@@ -32,7 +32,7 @@ from ._chart import (
 )
 from ._data import UNTYPED, Column, Table
 from ._derive import OrderedTable, _fields_of
-from ._errors import ChartError, UnknownOption, key_path, located, shown
+from ._errors import ChartError, UnknownOption, key_path, located, native, shown
 from ._events import _milliseconds
 from ._guides import guides_spec
 from ._interaction import check_where, clickable_reads
@@ -71,8 +71,8 @@ class LiveChart:
             else []
         )
         self._options = self._spec_options(settings)
-        self._layout = chart._layout_spec()
-        self._marks = chart._mark_specs()
+        self._layout = native(chart._layout_spec())
+        self._marks = native(chart._mark_specs(), "marks")
         # A chart made again (an express chart's, from new rows) keeps the
         # value axes an update declared, which its marks must be on.
         if "y_axes" in self.overrides:
@@ -105,7 +105,7 @@ class LiveChart:
             if isinstance(source, OrderedTable) and name in self._ordered:
                 self.ordinals[name] = source.order.astype(np.int64)
                 self.next_ordinal[name] = source.given
-        self._derived = chart._derived_specs()
+        self._derived = native(chart._derived_specs(), "data")
         self._matrices = chart._matrices()
         self._sources = chart._table_names()
         self._default = self._sources[chart._default][1] if chart._default is not None else None
@@ -122,7 +122,7 @@ class LiveChart:
             for source, name in self._sources
             if any(call.data is source for call in plots.values())
         }
-        rows = chart._spec_options().get("rowSelection")
+        rows = native(chart._spec_options().get("rowSelection"), "rowSelection")
         #: The spec's row selection, which updates never change, without the
         #: selections bindings start with: widgets send what each channel
         #: holds now with their state, as positions in the data as it is then.
@@ -232,19 +232,16 @@ class LiveChart:
                 "widget.append: a table of shapes is replaced whole; call widget.replace()"
             )
         batch = self._batch(name, rows, "widget.append")
-        count = _length(batch)
-        if count == 0:
+        if _length(batch) == 0:
             return None
         if name in self.ordinals:
             return self._merge(name, batch, max_rows)
-        if max_rows is not None and count > max_rows:
-            # Rows that would be dropped at once are not sent.
-            batch = {field: _tail(column, max_rows) for field, column in batch.items()}
+        # Rows that would be dropped at once are not sent.
+        batch = {field: _last(column, max_rows) for field, column in batch.items()}
         current = self._tables[name]
         before = self.length(name)
         for field, column in batch.items():
-            joined = _concatenate(current[field], column)
-            current[field] = _tail(joined, max_rows) if max_rows is not None else joined
+            current[field] = _last(_concatenate(current[field], column), max_rows)
         self.dropped[name] += before + _length(batch) - self.length(name)
         buffers: list[bytes] = []
         message: dict[str, Any] = {
@@ -525,9 +522,10 @@ class LiveChart:
     def _spec_options(self, settings: dict[str, Any]) -> dict[str, Any]:
         """The spec options of `settings`, with the panels' legends after their guides."""
         options = spec_options(settings, self._name_of)
-        if not self._panel_guides:
-            return options
-        return {**options, "guides": [*(options.get("guides") or []), *self._panel_guides]}
+        if self._panel_guides:
+            guides = [*(options.get("guides") or []), *self._panel_guides]
+            options = {**options, "guides": guides}
+        return native(options)
 
     def _changed_options(self, options: Mapping[str, Any]) -> dict[str, Any]:
         """The spec options that differ from this chart's, None for removed ones."""
@@ -635,21 +633,9 @@ class LiveChart:
     def _batch(self, name: str, rows: Any, method: str, table: Any = None) -> dict[str, Column]:
         """The table's columns from `rows` (or `table`, rows already read), converted
         to the kinds the table holds, for `method` (as messages name it)."""
-        current = self._tables[name]
         if table is None:
             table = _rows_table(rows)
-        missing = [field for field in current if field not in table.names]
-        if missing:
-            raise ChartError(
-                f"{method} rows: no column {', '.join(map(repr, missing))}; "
-                f"the chart reads {', '.join(map(repr, current))}",
-                code="unknown-field",
-                path="rows",
-            )
-        return {
-            field: _as_kind(_read_rows(table, field, method), column, field, method)
-            for field, column in current.items()
-        }
+        return _read_rows(table, self._tables[name], method, "the chart reads")
 
 
 def _movable(mark: Mapping[str, Any], axis: str) -> bool:
@@ -675,13 +661,10 @@ class ExpressData:
         """The columns with `rows` after them, the oldest beyond `max_rows` dropped."""
         _check_max_rows(max_rows)
         batch = self._batch(rows, "widget.append")
-        if max_rows is not None and _length(batch) > max_rows:
-            batch = {field: _tail(column, max_rows) for field, column in batch.items()}
-        out = {}
-        for field, column in self.columns.items():
-            joined = _concatenate(column, batch[field])
-            out[field] = _tail(joined, max_rows) if max_rows is not None else joined
-        return out
+        return {
+            field: _last(_concatenate(column, _last(batch[field], max_rows)), max_rows)
+            for field, column in self.columns.items()
+        }
 
     def replaced(self, rows: Any) -> dict[str, Column]:
         return self._batch(rows, "widget.replace")
@@ -696,20 +679,8 @@ class ExpressData:
         self.columns, self.chart, self.call = columns, chart, call
 
     def _batch(self, rows: Any, method: str) -> dict[str, Column]:
-        table = _rows_table(rows)
-        missing = [field for field in self.columns if field not in table.names]
-        if missing:
-            raise ChartError(
-                f"{method} rows: no column {', '.join(map(repr, missing))}; the "
-                f"{self.call.function.__name__} chart is computed from "
-                f"{', '.join(map(repr, self.columns))}",
-                code="unknown-field",
-                path="rows",
-            )
-        return {
-            field: _as_kind(_read_rows(table, field, method), column, field, method)
-            for field, column in self.columns.items()
-        }
+        reads = f"the {self.call.function.__name__} chart is computed from"
+        return _read_rows(_rows_table(rows), self.columns, method, reads)
 
 
 def _copied(column: Column) -> Column:
@@ -789,7 +760,26 @@ def _single(value: Any) -> bool:
         return False  # ragged lists are no single value
 
 
-def _read_rows(table: Table, field: str, method: str) -> Column:
+def _read_rows(
+    table: Table, current: Mapping[str, Column], method: str, reads: str
+) -> dict[str, Column]:
+    """The columns of `current` from the rows given, as the kinds they are now;
+    `reads` says what reads them ("the chart reads")."""
+    missing = [field for field in current if field not in table.names]
+    if missing:
+        raise ChartError(
+            f"{method} rows: no column {', '.join(map(repr, missing))}; "
+            f"{reads} {', '.join(map(repr, current))}",
+            code="unknown-field",
+            path="rows",
+        )
+    return {
+        field: _as_kind(_read_column(table, field, method), column, field, method)
+        for field, column in current.items()
+    }
+
+
+def _read_column(table: Table, field: str, method: str) -> Column:
     """A column of the rows given, its refusal at ``rows`` and the column."""
     try:
         return table.column(field)
@@ -799,7 +789,7 @@ def _read_rows(table: Table, field: str, method: str) -> Column:
             f"{method} rows: column {field!r}: {problem}",
             code=error.code,
             path=key_path("rows", field),
-        ) from None
+        ) from error.__cause__
 
 
 def _length(columns: dict[str, Column]) -> int:
@@ -851,7 +841,10 @@ def _concatenate(current: Column, new: Column) -> Column:
     )
 
 
-def _tail(column: Column, count: int) -> Column:
+def _last(column: Column, count: int | None) -> Column:
+    """`column`'s last `count` rows; every row for None."""
+    if count is None or len(column) <= count:
+        return column
     return Column(column.kind, column.values[-count:], column.dictionary)
 
 

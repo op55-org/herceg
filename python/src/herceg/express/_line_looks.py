@@ -15,9 +15,18 @@ import numpy as np
 
 from .._data import Column, listlike
 from .._encoding import Channel, Encodings
-from .._errors import ChartError, is_number, shown
+from .._errors import ChartError, is_finite, is_number, shown
 from .._guides import LegendEntry, Swatch, legend
-from ._common import Levels, Source, _order_label, category_column, levels, neutral, values
+from ._common import (
+    Levels,
+    Source,
+    _order_label,
+    category_column,
+    levels,
+    neutral,
+    option_of,
+    values,
+)
 
 #: Herceg's dash styles as Matplotlib's, in multiples of the line's width (style/dash.ts).
 _NAMED_DASHES: dict[str, tuple[float, ...]] = {
@@ -32,13 +41,10 @@ def base_width(theme: Any) -> float:
     """The theme's line width in pixels: its line style's ``stroke_width``,
     or its built-in theme's (theme.ts's ``lineWidth``)."""
 
-    def field(value: Any, name: str) -> Any:
-        return value.get(name) if isinstance(value, Mapping) else getattr(value, name, None)
-
-    own = field(field(field(theme, "style"), "line"), "stroke_width")
+    own = option_of(option_of(option_of(theme, "style"), "line"), "stroke_width")
     if is_number(own) and not isinstance(own, bool) and own >= 0:
         return float(own)
-    name = field(theme, "extends") if not isinstance(theme, str) else theme
+    name = theme if isinstance(theme, str) else option_of(theme, "extends")
     return 2.5 if name in ("high-contrast", "high-contrast-dark") else 2.0
 
 
@@ -84,60 +90,57 @@ def size_semantic(
     order: Sequence[Any] | None,
     norm: Any,
     width: float,
-    function: str = "lineplot",
 ) -> Semantic:
     """Seaborn's ``SizeMapping`` of `column` onto widths in pixels: numbers
     linearly from ``norm`` (or their extent) onto ``sizes`` (a range,
     by default half to twice the theme's line width), categories evenly
     from the largest; ``sizes`` as a list or dict gives each level's."""
-    data = source.column(column, f"{function} size")
+    data = source.column(column, "lineplot size")
     if norm is not None and not (
-        isinstance(norm, (tuple, list))
-        and len(norm) == 2
-        and all(is_number(v) and not isinstance(v, bool) and math.isfinite(v) for v in norm)
+        isinstance(norm, (tuple, list)) and len(norm) == 2 and all(map(is_finite, norm))
     ):
         raise ChartError(
-            f"{function} size_norm: expected the values (low, high) mapped onto the ends of "
+            f"lineplot size_norm: expected the values (low, high) mapped onto the ends of "
             f"sizes; received {shown(norm)}"
         )
     numeric = norm is not None or (not isinstance(sizes, (dict, list)) and data.kind == "number")
     if numeric and data.kind != "number":
         raise ChartError(
-            f"{function} size_norm: maps numbers onto widths, and column {column!r} holds "
+            f"lineplot size_norm: maps numbers onto widths, and column {column!r} holds "
             f"{'times' if data.kind == 'time' else 'categories'}; drop size_norm"
         )
     if numeric and order is not None:
         raise ChartError(
-            f"{function} size_order: numbers take widths by value, in ascending order; "
+            "lineplot size_order: numbers take widths by value, in ascending order; "
             "drop size_order, or give sizes as a list or dict"
         )
     default = (0.5 * width, 2 * width)
     if sizes is not None and not isinstance(sizes, (tuple, list, dict)):
         raise ChartError(
-            f"{function} sizes: expected (smallest, largest) widths in pixels, a list of "
+            f"lineplot sizes: expected (smallest, largest) widths in pixels, a list of "
             f"widths, one per level, or a dict of widths by level; received {shown(sizes)}"
         )
     if isinstance(sizes, tuple) and len(sizes) != 2:
         raise ChartError(
-            f"{function} sizes: a tuple gives the (smallest, largest) widths; received "
+            f"lineplot sizes: a tuple gives the (smallest, largest) widths; received "
             f"{len(sizes)} values"
         )
     given = sizes.values() if isinstance(sizes, dict) else sizes if sizes is not None else ()
     for value in given:
-        if not (is_number(value) and not isinstance(value, bool) and 0 <= value < math.inf):
-            raise ChartError(f"{function} sizes: widths are pixels from 0; received {shown(value)}")
+        if not (is_finite(value) and value >= 0):
+            raise ChartError(f"lineplot sizes: widths are pixels from 0; received {shown(value)}")
     if numeric:
         found = levels(data)
         v = values(data)
         distinct = np.unique(v[np.isfinite(v)])
         if isinstance(sizes, list):
             raise ChartError(
-                f"{function} sizes: a list gives each category's width, and size_norm maps "
+                "lineplot sizes: a list gives each category's width, and size_norm maps "
                 "numbers; give sizes as (smallest, largest), or drop size_norm"
             )
         lookup: dict[float, float] = {}
         if isinstance(sizes, dict):
-            lookup = {_number(key, function): float(value) for key, value in sizes.items()}
+            lookup = {_number(key): float(value) for key, value in sizes.items()}
             low, high = min(lookup.values()), max(lookup.values())
             known = np.array(sorted(lookup))
         else:
@@ -166,24 +169,15 @@ def size_semantic(
             for value in shown_values
         )
         return Semantic(column, found, found.labels, outputs, legend_widths)
-    found = levels(data, order, whole=True, role=f"{function} size_order")
+    found = levels(data, order, whole=True, role="lineplot size_order")
     mapped = found.dictionary if found.dictionary is not None else found.labels
     n = len(mapped)
     if isinstance(sizes, dict):
-        by_label = {
-            _order_label(key, data.kind, f"{function} sizes"): v for key, v in sizes.items()
-        }
-        missing = [label for label in mapped if label not in by_label]
-        if missing:
-            raise ChartError(
-                f"{function} sizes: gives no width for {', '.join(map(repr, missing))}; "
-                "give one for every level"
-            )
-        widths = [float(by_label[label]) for label in mapped]
+        widths = [float(v) for v in _by_level(sizes, data.kind, mapped, "sizes", "width")]
     elif isinstance(sizes, list):
         if len(sizes) != n:
             raise ChartError(
-                f"{function} sizes: expected {n} widths, one per level of {column!r}; "
+                f"lineplot sizes: expected {n} widths, one per level of {column!r}; "
                 f"received {len(sizes)}"
             )
         widths = [float(value) for value in sizes]
@@ -199,14 +193,13 @@ def style_semantic(
     column: str,
     dashes: Any,
     order: Sequence[Any] | None,
-    function: str = "lineplot",
 ) -> Semantic:
     """Seaborn's ``StyleMapping`` of `column` onto dashes, in line widths:
     its own (``dashes=True``), none (``False``: the lines are solid, apart),
     or a list or dict of them; a dash is ``""`` (solid), a sequence of
     lengths on and off, or one of Herceg's styles ("--", ":", "-.")."""
-    data = source.column(column, f"{function} style")
-    found = levels(data, order, whole=True, role=f"{function} style_order")
+    data = source.column(column, "lineplot style")
+    found = levels(data, order, whole=True, role="lineplot style_order")
     mapped = found.dictionary if found.dictionary is not None else found.labels
     n = len(mapped)
     if dashes is True:
@@ -214,57 +207,61 @@ def style_semantic(
     if dashes is False or dashes is None:
         return Semantic(column, found, tuple(mapped), tuple(() for _ in range(n)))
     if isinstance(dashes, Mapping):
-        by_label = {
-            _order_label(key, data.kind, f"{function} dashes"): value
-            for key, value in dashes.items()
-        }
-        missing = [label for label in mapped if label not in by_label]
-        if missing:
-            raise ChartError(
-                f"{function} dashes: gives no dash for {', '.join(map(repr, missing))}; "
-                "give one for every level"
-            )
-        given = [(label, by_label[label]) for label in mapped]
+        given = _by_level(dashes, data.kind, mapped, "dashes", "dash")
     elif listlike(dashes):
         if len(dashes) != n:
             raise ChartError(
-                f"{function} dashes: expected {n} dashes, one per level of {column!r}; "
+                f"lineplot dashes: expected {n} dashes, one per level of {column!r}; "
                 f"received {len(dashes)}"
             )
-        given = list(zip(mapped, dashes, strict=True))
+        given = list(dashes)
     else:
         raise ChartError(
-            f"{function} dashes: expected True, False, a list of dashes, one per level, or a "
+            f"lineplot dashes: expected True, False, a list of dashes, one per level, or a "
             f"dict of them by level; received {shown(dashes)}"
         )
     return Semantic(
         column,
         found,
         tuple(mapped),
-        tuple(_dash(value, f"{function} dashes", label) for label, value in given),
+        tuple(_dash(value, label) for label, value in zip(mapped, given, strict=True)),
     )
 
 
-def _dash(value: Any, role: str, label: str) -> tuple[float, ...]:
+def _by_level(
+    given: Mapping[Any, Any], kind: str, levels: Sequence[str], option: str, noun: str
+) -> list[Any]:
+    """The value ``sizes`` or ``dashes`` gives each level, from a dict by level."""
+    by_label = {
+        _order_label(key, kind, f"lineplot {option}"): value for key, value in given.items()
+    }
+    missing = [label for label in levels if label not in by_label]
+    if missing:
+        raise ChartError(
+            f"lineplot {option}: gives no {noun} for {', '.join(map(repr, missing))}; "
+            "give one for every level"
+        )
+    return [by_label[label] for label in levels]
+
+
+def _dash(value: Any, label: str) -> tuple[float, ...]:
     if isinstance(value, str):
         if value == "":
             return ()
         if value in _NAMED_DASHES:
             return _NAMED_DASHES[value]
-    elif listlike(value) and all(
-        is_number(v) and not isinstance(v, bool) and 0 <= v < math.inf for v in value
-    ):
+    elif listlike(value) and all(is_finite(v) and v >= 0 for v in value):
         return tuple(float(v) for v in value)
     raise ChartError(
-        f'{role}[{label!r}]: expected a dash: "" for solid, lengths on and off in line '
+        f'lineplot dashes[{label!r}]: expected a dash: "" for solid, lengths on and off in line '
         f'widths such as (4, 1.5), or "--", ":", "-."; received {shown(value)}'
     )
 
 
-def _number(value: Any, function: str) -> float:
+def _number(value: Any) -> float:
     if not (is_number(value) and not isinstance(value, bool)):
         raise ChartError(
-            f"{function} sizes: with size_norm, a dict maps numbers to widths; "
+            f"lineplot sizes: with size_norm, a dict maps numbers to widths; "
             f"received the key {shown(value)}"
         )
     return float(value)
@@ -374,12 +371,7 @@ class LineLooks:
         channel = None if given is None else given.color
         if channel is None:
             return Channel(field=self.series) if self.series is not None else None
-        named = (
-            channel.series
-            if isinstance(channel, Channel)
-            else (channel.get("series") if isinstance(channel, Mapping) else None)
-        )
-        if not named:
+        if not option_of(channel, "series"):
             return channel
         if self.series is None:
             raise ChartError(
@@ -388,14 +380,7 @@ class LineLooks:
                 "column, or give series",
                 path="encode",
             )
-        scale = (
-            channel.scale
-            if isinstance(channel, Channel)
-            else channel.get("scale")
-            if isinstance(channel, Mapping)
-            else None
-        )
-        return Channel(field=self.series, scale=scale)
+        return Channel(field=self.series, scale=option_of(channel, "scale"))
 
     def legends(self, series_title: str | None, given: Any, owned: bool) -> list[Any]:
         """Legends of the series' colors (when there are series and the
@@ -454,9 +439,4 @@ def _legend_options(given: Any) -> dict[str, Any]:
 def reads_column(channel: Any) -> bool:
     """Whether a color channel reads a column (a field's values name what
     the lines stand for), rather than giving colors of its own."""
-    field = (
-        channel.field
-        if isinstance(channel, Channel)
-        else (channel.get("field") if isinstance(channel, Mapping) else None)
-    )
-    return field is not None
+    return option_of(channel, "field") is not None

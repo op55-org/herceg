@@ -208,7 +208,7 @@ def test_ticks_no_finer_than_a_step_are_an_object_and_tick_whole_numbers():
     assert hg.Ticks(finest=1)._spec() == {"finest": 1}
     # With a count too, never collapsed to the count alone.
     assert hg.Ticks(count=6, finest=0.5)._spec() == {"count": 6, "finest": 0.5}
-    # Novi's quantities 1 to 5 tick halves by themselves.
+    # Quantities 1 to 5 tick halves by themselves.
     data = {"q": [1, 2, 3, 4, 5], "v": [3, 5, 4, 6, 2]}
 
     def labels(x: hg.AxisOptions) -> list[str]:

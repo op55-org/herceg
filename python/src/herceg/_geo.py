@@ -36,14 +36,9 @@ class Shapes:
 
 def geometry_of(value: Any) -> Mapping[str, Any] | None:
     """A GeoJSON geometry mapping from a mapping or an object with ``__geo_interface__``."""
-    if value is None:
-        return None
-    if isinstance(value, Mapping):
-        return value
-    interface = getattr(value, "__geo_interface__", None)
-    if interface is None:
-        return None
-    return interface if isinstance(interface, Mapping) else None
+    if not isinstance(value, Mapping):
+        value = getattr(value, "__geo_interface__", None)
+    return value if isinstance(value, Mapping) else None
 
 
 def is_geometry(value: Any) -> bool:
@@ -217,7 +212,7 @@ def feature_key(feature: Mapping[str, Any], key: str) -> Any:
 
 def key_text(value: Any) -> str | None:
     """Join keys compare as text; whole numbers lose a trailing ".0", and leading zeros stay."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if _missing(value):
         return None
     if isinstance(value, (float, np.floating)) and float(value).is_integer():
         return str(int(value))

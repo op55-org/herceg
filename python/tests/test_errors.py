@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import typing
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
-from malformed import malformed, misplaced, refusal, said
+from malformed import Converting, malformed, misplaced, refusal, said
 
 import herceg as hg
 import herceg.express as hx
@@ -879,7 +880,6 @@ def test_what_python_takes_besides_its_types():
 
 def test_options_take_subclasses_and_numpy_times_as_they_are():
     import enum
-    from fractions import Fraction
 
     def spec(chart: hg.Chart) -> Any:
         return chart.to_spec()[0]
@@ -890,8 +890,8 @@ def test_options_take_subclasses_and_numpy_times_as_they_are():
         given = hg.Chart(DATA).rule(x=np.datetime64("2026-01-01", unit))
         assert spec(given) == spec(hg.Chart(DATA).rule(x=day))
 
-    # Text of a str enum (as applications write them, not a StrEnum), a
-    # float's subclass, and a fraction are what they stand for.
+    # Text of a str enum (as applications write them, not a StrEnum) and a
+    # float's subclass are what they stand for.
     class Renderer(str, enum.Enum):  # noqa: UP042
         SVG = "svg"
 
@@ -900,8 +900,76 @@ def test_options_take_subclasses_and_numpy_times_as_they_are():
 
     assert spec(_chart(renderer=Renderer.SVG)) == spec(_chart(renderer="svg"))
     assert spec(_line(stroke_width=Width(1.5))) == spec(_line(stroke_width=1.5))
-    assert hg.Weight(Fraction(3, 2)).value == Fraction(3, 2)
     assert _line(stroke_width=Width(1.5)).to_svg().startswith("<svg")
+
+
+def _written(chart: hg.Chart) -> Any:
+    """A chart's spec, through JSON."""
+    return json.loads(json.dumps(chart.to_spec()[0]))
+
+
+#: A share a float has none of: it converts to 0.
+TINY = Fraction(1, 10**400)
+
+
+@pytest.mark.parametrize("given", [10**400, True, np.nan, Converting(ValueError())])
+def test_coordinates_refuse_what_is_no_finite_number(given):
+    for path, make in {
+        "value": lambda: hg.Pixels(given),
+        "offset": lambda: hg.Pixels(4, offset=given),
+        "offset[1]": lambda: hg.ItemAnchor("m", "i", at="center", offset=(0, given)),
+    }.items():
+        with pytest.raises(hg.ChartError) as raised:
+            make()
+        assert raised.value.path == path, raised.value
+    for owner in (
+        lambda: hg.Fraction(given),
+        lambda: hg.Fraction(0.5, offset=given),
+        lambda: hg.DataPosition(1, offset=given),
+        lambda: hg.ItemCoordinate("m", "i", at="center", offset=given),
+        lambda: hg.LabelPlace(offset=given),
+    ):
+        with pytest.raises(hg.ChartError, match=r"(value|offset): expected"):
+            owner()
+
+
+@pytest.mark.parametrize("given", [3, 2.5, np.int64(3), np.float32(2.5), Fraction(5, 2)])
+def test_coordinates_of_every_number_serialize(given):
+    label = hg.Label(text="x", place=hg.LabelPlace(offset=given))
+    chart = (
+        hg.Chart(DATA)
+        .rule(y=hg.Pixels(given, offset=given), label=label)
+        .rule(x=hg.Fraction(given, offset=given))
+    )
+    rule, share = json.loads(json.dumps(chart.to_spec()[0]))["marks"]
+    assert rule["y"] == {"px": float(given), "offset": float(given)}
+    assert rule["label"]["place"] == {"offset": float(given)}
+    assert share["x"] == {"fraction": float(given), "offset": float(given)}
+
+
+def test_ranges_hold_of_the_float_the_chart_uses():
+    # A fraction of nearly nothing is a float's 0, and one a hair above 1 is 1.
+    above = 1 + Fraction(1, 10**20)
+    for make in (
+        lambda: hg.Weight(TINY),
+        lambda: _chart(panels=["a"], layout=hg.GridLayout(columns=[TINY])).to_spec(),
+        lambda: _chart(panels=["a"], layout=hg.GridLayout(rows=[TINY])).to_spec(),
+        lambda: hx.regplot(DATA, x="t", y="v", x_bins=2, x_ci=TINY),
+    ):
+        with pytest.raises(hg.ChartError, match=r"received Fraction\(1, 1000"):
+            make()
+    spread = hx.stripplot(DATA, x="s", y="v", jitter=above)
+    assert spread.to_spec()[0]["marks"][0]["jitter"]["width"] == 1.0
+    assert _written(_line(opacity=above))["marks"][0]["opacity"] == 1.0
+    # These marks compare what they are given, too.
+    for make in (
+        lambda: hg.Chart(DATA).boxplot(x="s", y="v", fill_opacity=above),
+        lambda: hg.Chart(DATA).geopoint("t", "v", fill_opacity=above),
+        lambda: hg.Chart(DATA).bar(x="s", y="v", stroke_width=-TINY),
+        lambda: hg.Chart(DATA).point(x="t", y="v", stroke_width=-TINY),
+    ):
+        with pytest.raises(hg.ChartError, match=r"(fill_opacity|stroke_width): expected"):
+            make()
 
 
 def test_paths_do_not_depend_on_what_was_imported_first():
@@ -948,6 +1016,12 @@ def test_transform_steps_refuse_at_their_argument():
         with pytest.raises(hg.ChartError) as raised:
             make()
         assert raised.value.path == path, raised.value
+    # An expression has no truth to read; a flag is refused after its column.
+    with pytest.raises(hg.ChartError, match="sort descending: expected True or False") as raised:
+        rows.sort("t", descending=hg.col("t"))  # type: ignore[arg-type]
+    assert raised.value.path == "descending"
+    with pytest.raises(hg.ChartError, match="sort: no column 'missing'"):
+        rows.sort("missing", descending="False")  # type: ignore[arg-type]
     with pytest.raises(hg.ChartError, match=r"bin column: expected a string; received \['v'\]"):
         rows.bin(["v"])  # type: ignore[arg-type]
     with pytest.raises(hg.ChartError, match="expected a column name"):

@@ -10,22 +10,20 @@ import numpy as np
 
 from .._data import Matrix, listlike
 from .._encoding import pixels_option
-from .._errors import ChartError, is_number, listed, shown
-from .._style import Look, look_spec
+from .._errors import ChartError, finite, is_finite, is_number, listed, shown
+from .._style import Look, _flag
 from .common import (
     _NUMERIC,
     _WEEKDAYS,
     Clip,
     ColorType,
+    _check_fill_opacity,
     _check_method_options,
     _clip,
-    _color_type,
-    _colors,
-    _finite,
+    _looks,
     _mark_facet,
     _mark_legend,
-    _midpoint,
-    _range,
+    _ramp,
 )
 from .tooltips import Tooltip
 
@@ -169,10 +167,7 @@ def heatmap(
     shared = {
         "type": "heatmap",
         "color": color,
-        "colors": _colors(colors, "heatmap colors"),
-        "colorDomain": _range(color_domain, "heatmap color_domain"),
-        "colorMidpoint": _midpoint(color_midpoint, color_domain, "heatmap"),
-        "colorType": _color_type(color_type, color_domain, color_midpoint, "heatmap"),
+        **_ramp("heatmap", colors, color_domain, color_midpoint, color_type),
         "reduce": reduce,
         "sampling": sampled,
         "label": label,
@@ -183,9 +178,7 @@ def heatmap(
         "tooltip": self._mark_tooltip(table, tooltip, "heatmap"),
         "zIndex": z_index,
         "pick": pick,
-        "selected": look_spec(selected, "heatmap selected"),
-        "unselected": look_spec(unselected, "heatmap unselected"),
-        "partial": look_spec(partial, "heatmap partial"),
+        **_looks("heatmap", selected, unselected, partial),
         "inspect": inspect,
         "id": id,
     }
@@ -270,13 +263,10 @@ def heatmap(
         axis: str, field: str | None, step: float | None, bands: bool
     ) -> tuple[float | None, bool | None]:
         """The spec's step and banded option along one axis."""
-        if not isinstance(bands, bool):
-            raise ChartError(
-                f"heatmap {axis}_banded: expected True or False; received {shown(bands)}"
-            )
+        _flag(bands, f"heatmap {axis}_banded")
         category = field is not None and self._kind(table, field) == "category"
         if step is not None:
-            if not (_finite(step) and step > 0):
+            if not (is_finite(step) and step > 0):
                 raise ChartError(
                     f"heatmap {axis}_step: expected a positive number; received {shown(step)}"
                 )
@@ -389,14 +379,11 @@ def contour(
             "contour fill_opacity: fills bands; lines take stroke and stroke_width, so drop "
             'it or use variant="bands"'
         )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
+    if stroke_width is not None and not (is_finite(stroke_width) and stroke_width >= 0):
         raise ChartError(
             f"contour stroke_width: expected a number of at least 0; received {shown(stroke_width)}"
         )
-    if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
-        raise ChartError(
-            f"contour fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
+    _check_fill_opacity(fill_opacity, "contour")
     table = self._mark_table(data)
     self._require(table, x, _NUMERIC, "contour x")
     self._require(table, y, _NUMERIC, "contour y")
@@ -409,10 +396,7 @@ def contour(
             "color": color,
             "thresholds": _thresholds(thresholds, bands, color_type == "log"),
             "variant": variant,
-            "colors": _colors(colors, "contour colors"),
-            "colorDomain": _range(color_domain, "contour color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "contour"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "contour"),
+            **_ramp("contour", colors, color_domain, color_midpoint, color_type),
             "stroke": stroke,
             "strokeWidth": None if stroke_width is None else float(stroke_width),
             "fillOpacity": None if fill_opacity is None else float(fill_opacity),
@@ -462,7 +446,7 @@ def dendrogram(
         raise ChartError(
             f'dendrogram side: expected "bottom", "top", "left", or "right"; received {shown(side)}'
         )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
+    if stroke_width is not None and not (is_finite(stroke_width) and stroke_width >= 0):
         raise ChartError(
             "dendrogram stroke_width: expected a finite number of at least 0; "
             f"received {shown(stroke_width)}"
@@ -575,11 +559,11 @@ def _grid_of(values: Any, mark: str, option: str) -> np.ndarray:
     """A 2D array of numbers, given as the mark's `option`."""
     try:
         grid = np.asarray(values, dtype=np.float64)
-    except (TypeError, ValueError):
+    except Exception as error:  # a caller's own type of number may raise any
         raise ChartError(
             f"{mark} {option}: expected a 2D matrix of numbers, rows of equal length; "
             f"received {type(values).__name__}"
-        ) from None
+        ) from error
     if grid.ndim != 2:
         raise ChartError(f"{mark} {option}: expected a 2D matrix; received shape {grid.shape}")
     return grid
@@ -590,8 +574,8 @@ def _thresholds(thresholds: Any, bands: bool, log: bool = False) -> int | list[f
     values (above zero, for a ``log`` ramp)."""
     if thresholds is None:
         return None
-    if is_number(thresholds) and not isinstance(thresholds, (bool, np.bool_)):
-        count = float(thresholds) if _finite(thresholds) else math.nan
+    if is_number(thresholds) and not isinstance(thresholds, bool):
+        count = float(thresholds) if is_finite(thresholds) else math.nan
         if not (count.is_integer() and 1 <= count <= 1000):
             raise ChartError(
                 "contour thresholds: expected a whole number from 1 to 1000, or values; "
@@ -612,10 +596,9 @@ def _thresholds(thresholds: Any, bands: bool, log: bool = False) -> int | list[f
         )
     values: list[float] = []
     for i, value in enumerate(thresholds):
-        if not _finite(value):
-            raise ChartError(
-                f"contour thresholds[{i}]: expected a finite number; received {shown(value)}"
-            )
+        at = f"contour thresholds[{i}]"
+        if finite(value, at) is None:
+            raise ChartError(f"{at}: expected a finite number; received {shown(value)}")
         if log and not value > 0:
             raise ChartError(
                 f"contour thresholds[{i}]: a log ramp colors levels above zero; received "

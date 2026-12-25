@@ -3,19 +3,14 @@ Python's names, the columns charts send for them (through derived tables,
 and none for rules matching no column sent), events' ``InspectedField.link``,
 and export, where tooltips are not drawn."""
 
-import json
 import re
-from pathlib import Path
 
-import jsonschema
 import pytest
+from spec_schema import VALIDATOR
 
 import herceg as hg
 from herceg._fields import fields_spec
 
-SCHEMA = json.loads(
-    (Path(__file__).parents[2] / "packages" / "herceg" / "spec.schema.json").read_text()
-)
 DATA = {
     "t": [0, 1, 2],
     "p99": [120.0, 340.0, 250.0],
@@ -57,7 +52,7 @@ def test_links_write_in_the_specs_names():
         {"match": "trace", "link": False}
     ]
     chart = hg.Chart(DATA, fields={"trace": hg.FieldDisplay(link=TRACE)}).line(x="t", y="p99")
-    jsonschema.validate(chart.to_spec()[0], SCHEMA)
+    VALIDATOR.validate(chart.to_spec()[0])
 
 
 @pytest.mark.parametrize(

@@ -1,17 +1,17 @@
 {
   "about": [
-    "How copies of one data object name its rows (a data id, a generation, an ordinal), as TypeScript (packages/herceg/src/data/numbering.ts, data/channel-states.ts, web/envelope.ts; packages/herceg/test/data/sessions.test.ts) and Python (python/src/herceg/_numbering.py; python/tests/test_numbering.py) both answer. Each case names the languages that run it (runs) and, where it waits for a later slice's code, that slice (slice) with runs empty: its expected outcome is kept here so the slice runs it as written.",
+    "How copies of one data object name its rows (a data id, a generation, an ordinal), as TypeScript (packages/herceg/src/data/numbering.ts, data/channel-states.ts, web/envelope.ts; packages/herceg/test/data/sessions.test.ts) answers, and as the Python owner of a stream will. Each case names the languages that run it (runs) and, where it waits for a later slice's code, that slice (slice) with runs empty: its expected outcome is kept here so the slice runs it as written.",
     "Ordinals by position are written as ranges: [first, count] pairs in position order, [[0, 3], [10, 2]] for 0, 1, 2, 10, 11. A copy is {generation, ordinals, rowOffset, maxRows, revision, base, extendedBy}, each optional but ordinals (generation 0, rowOffset 0, no window, revision 0, no allocation facts); form is the numbering's (offset, runs, ordinals); held the ranges it holds, ascending; positions maps an ordinal to its position (-1 for none).",
     "numbering: a copy, then steps, each a list of mutations staged whole (refused names each language's message, and the copy stays as it was) or a front drop (drop), from the case's or the step's allocator.",
-    "history: Python's allocator numbers each copy's mutations (copies of the history's snapshot of snapshot rows; make adds one later); each step expects the mutations it sends, null for none. TypeScript stages those on its own copies of the snapshot. Both check each copy at the end, and the numbering its snapshot carries (spec, buffers by ranges), which TypeScript reads back.",
+    "history: Python's allocator is to number each copy's mutations (copies of the history's snapshot of snapshot rows; make adds one later); each step expects the mutations it is to send, null for none. TypeScript stages those on its own copies of the snapshot, and checks each copy at the end and the numbering its snapshot carries (spec, buffers by ranges), which it reads back; Python's runner is to check the same.",
     "page: realms (registries of one realm each: a page, a frame, the kernel's) and copies in them; a gesture writes a copy's rows by position (or clear, or a predicate) stamped after the realm's clock; receive delivers a state named by as to another realm; write and snapshot are a stream's server writes through a realm's fragment, stamped with the realm's name as writer; takeOver has the realm take over stamping, with the states of the realm named by from (none when it left); a copy's append or reset changes its numbering. Each step may expect what each copy resolves for its generation's channel: positions, [] for an empty selection, null for none.",
-    "agreement: allocation facts of two copies of one data id and generation, and the fact they disagree on. caps: an update's sizes against the limits one response carries, and a header's UTF-8 bytes, which both languages measure alike. stream: revisions a stream keeps, and the merged update Python writes from a base revision (null: a snapshot instead), which TypeScript reads. registry: Python's process registries."
+    "agreement: allocation facts of two copies of one data id and generation, and the fact they disagree on. caps: an update's sizes against the limits one response carries, and a header's UTF-8 bytes, which both languages are to measure alike. stream: revisions a stream keeps, and the merged update Python is to write from a base revision (null: a snapshot instead), which TypeScript reads. registry: Python's process registries, once it has them."
   ],
   "cases": [
     {
       "name": "a late lower ordinal fills a gap",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Copy B holds its own append (1010 to 1019) and not A's (1000 to 1009); A's arrives later with lower ordinals and fills the gap: gaps are allowed, overlaps refused.",
       "allocator": "a1",
       "copy": {
@@ -65,7 +65,7 @@
     {
       "name": "a failed second operation changes nothing",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A valid append, then one overlapping it: the batch is refused at its second operation and the copy keeps its rows and revision. 16-5a repeats it through real tables, stores, and the applied revision.",
       "copy": {
         "ordinals": [[0, 1000]],
@@ -102,7 +102,7 @@
     {
       "name": "a range edit keeps ordinals; a reset starts a newer generation",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Replacing rows in place keeps their ordinals; a replacement past the rows is refused; a reset numbers its rows from 0 in a generation newer than the copy's (not necessarily the next), and one not newer is refused; a reset to no rows, then an append.",
       "allocator": "a1",
       "copy": {
@@ -217,7 +217,7 @@
     {
       "name": "a mutation that skips a revision is refused",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A missed delta: each mutation carries the copy's revision after it, one more than the last, so a copy that missed one refuses the next and loads the snapshot.",
       "copy": {
         "ordinals": [[0, 10]],
@@ -247,7 +247,7 @@
     {
       "name": "windows drop whole appends and a batch's first rows",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A table's own window (maxRows 8) and an append's (maxRows) drop from the first row, batch rows included, every batch row numbered: a window that drops two whole appends; an empty append, which changes no rows but takes a revision and applies its window; a window that is not a positive whole number.",
       "copy": {
         "ordinals": [[0, 5]],
@@ -346,7 +346,7 @@
     {
       "name": "ordinals up to the largest safe integer",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "The last JS-safe ordinal (2^53 - 1) is a row's; an append past it is refused.",
       "copy": {
         "ordinals": [[9007199254740980, 10]]
@@ -403,7 +403,7 @@
     {
       "name": "runs near the largest safe integer, keyed from a row offset",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Runs keyed by local identities from a row offset past 0, holding ordinals up to 2^53 - 1: each lookup takes differences first, since an ordinal plus an identity can pass 2^53 and round.",
       "copy": {
         "ordinals": [[0, 6], [9007199254740989, 3]],
@@ -458,7 +458,7 @@
     {
       "name": "runs past a third of the rows switch to an ordinals column",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Runs take 24 bytes each and an ordinals column 8 a row: past a third as many runs as rows a copy holds a column, and goes back to runs only at a sixth.",
       "copy": {
         "ordinals": [[0, 6]]
@@ -525,7 +525,7 @@
     {
       "name": "a snapshot's rows in another order than their ordinals",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A snapshot gives each row's ordinal (a reordered copy): looked up both ways, dropped from the front, and appended to.",
       "copy": {
         "ordinals": [[5, 1], [3, 2], [0, 3]],
@@ -576,7 +576,7 @@
     {
       "name": "an append another allocator numbered is refused",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Two allocators' appends to copies of one data id: a copy whose generation one allocator extended refuses another's; a copy no allocator extended yet takes the first one's name.",
       "copy": {
         "ordinals": [[0, 1000]],
@@ -625,7 +625,7 @@
     {
       "name": "the first extension names its allocator",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A copy of a snapshot no allocator extended (an application's id, read-only so far) learns its allocator from its first append.",
       "copy": {
         "ordinals": [[0, 10]],
@@ -653,8 +653,8 @@
     {
       "name": "an append's window is a positive safe whole number",
       "kind": "numbering",
-      "runs": ["typescript", "python"],
-      "about": "maxRows past 2^53 - 1 is refused in both languages, as every count is; at 2^53 - 1 it keeps every row.",
+      "runs": ["typescript"],
+      "about": "maxRows past 2^53 - 1 is refused, as every count is, and is to be in Python too; at 2^53 - 1 it keeps every row.",
       "allocator": "a1",
       "copy": {
         "ordinals": [[0, 4]],
@@ -703,7 +703,7 @@
     {
       "name": "two widgets of one history mutate in turn",
       "kind": "history",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Divergent appends: widgets A and B of one snapshot append in turn, each taking the history's next ordinals, so they never collide; B's transaction of an append and a replacement ends at the last one's revision. Each copy's snapshot carries its ordinals as a buffer, its runs no form specs have.",
       "data": "trips",
       "allocator": "a1",
@@ -815,7 +815,7 @@
     {
       "name": "transactions, windows, and resets across copies",
       "kind": "history",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A transaction of three mutations, the last with a window, ends at revision 3; B's reset starts generation 1 and C's generation 2, while A keeps appending to generation 0 (the history keeps a next ordinal per generation); an empty append sends nothing; D's own window (maxRows 30) drops the snapshot's first rows; E, a copy of the snapshot made after the resets, still joins generation 0.",
       "data": "trips",
       "allocator": "a1",
@@ -1031,7 +1031,8 @@
     {
       "name": "a copy that claims another length for the snapshot",
       "kind": "history",
-      "runs": ["python"],
+      "runs": [],
+      "slice": "16-5b",
       "about": "Two lengths for one snapshot, caught where it is allocated: the allocator's side, which TypeScript does not have (it compares copies' allocation facts where they meet; see the agreement cases).",
       "data": "trips",
       "allocator": "a1",
@@ -1054,7 +1055,8 @@
     {
       "name": "an allocation past the largest ordinal",
       "kind": "history",
-      "runs": ["python"],
+      "runs": [],
+      "slice": "16-5b",
       "about": "The allocator gives the last JS-safe ordinal, then refuses the next nonempty append; a reset starts a new generation numbered from 0. The allocator is Python's alone.",
       "data": "trips",
       "allocator": "a1",
@@ -1132,7 +1134,8 @@
     {
       "name": "a refused allocation takes no ordinals",
       "kind": "history",
-      "runs": ["python"],
+      "runs": [],
+      "slice": "16-5b",
       "about": "The allocator checks a mutation whole before it moves on: an append or a reset refused takes no ordinals and no generation, so the next ones follow the last given.",
       "data": "trips",
       "allocator": "a1",
@@ -1213,7 +1216,8 @@
     {
       "name": "two registries and a restarted owner",
       "kind": "registry",
-      "runs": ["python"],
+      "runs": [],
+      "slice": "16-5b",
       "about": "Two allocators' copies of one snapshot: two processes name it by its digest and their allocators, so they never share a data id (only an id the application gives is shared across processes). A restarted owner is a new process: a new allocator, new data ids, and new epochs.",
       "digest": "9f2c41",
       "registries": {
@@ -3651,8 +3655,8 @@
     {
       "name": "an update past each limit",
       "kind": "caps",
-      "runs": ["typescript", "python"],
-      "about": "An update's header is at most 1 MiB of UTF-8, 4,096 operations, 8,192 buffer descriptors, and 64 MiB of buffers: each limit exactly, and one past it. TypeScript refuses the past ones as it reads (the length before decoding, the counts before staging); Python's writer sends a revision past them as a snapshot instead. A header with multibyte text measures the same in both.",
+      "runs": ["typescript"],
+      "about": "An update's header is at most 1 MiB of UTF-8, 4,096 operations, 8,192 buffer descriptors, and 64 MiB of buffers: each limit exactly, and one past it. TypeScript refuses the past ones as it reads (the length before decoding, the counts before staging); Python's writer is to send a revision past them as a snapshot instead, and to measure a header with multibyte text the same.",
       "limits": [
         {
           "headerBytes": 1048576,
@@ -3714,7 +3718,7 @@
     {
       "name": "merged revisions keep each server write's identity",
       "kind": "stream",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A delayed server write, as the stream writes it: an update merging revisions 39 to 41 keeps each select's revision and index, and each mutation's copy revision; buffers are renumbered into one list. TypeScript reads the update: its selects through a realm (then the first again, delayed through another fragment: dropped), its append staged on a copy at revision 6.",
       "stream": "latency",
       "epoch": "a1:2",
@@ -3900,7 +3904,7 @@
     {
       "name": "updates stop between whole revisions",
       "kind": "stream",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "A continuation: two revisions of 3,000 operations each do not fit one update, so it carries the first whole, with more; a single revision past the limits is never split: the stream answers with a snapshot (null). TypeScript checks the update it reads is within the limits, and the larger one is not.",
       "stream": "latency",
       "epoch": "a1:2",
@@ -3947,7 +3951,7 @@
     {
       "name": "merged revisions renumber every buffer a column names",
       "kind": "stream",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Buffers are numbered per revision and renumbered into one list as revisions merge: a number column's buffer, a category column's codes (its dictionary inline), a geometry column's coordinates, offsets, and codes, within one revision and across two; inline arrays stay as they are. Buffers are written as typed arrays ({\"float64\": [...]}, {\"int32\": [...]}).",
       "stream": "latency",
       "epoch": "a1:2",
@@ -4133,7 +4137,7 @@
     {
       "name": "updates stop at the bytes a browser materializes",
       "kind": "stream",
-      "runs": ["typescript", "python"],
+      "runs": ["typescript"],
       "about": "Two revisions of 40 MiB of buffers each do not fit one update's 64 MiB, so it carries the first whole, with more; a revision of 65 MiB alone answers with a snapshot (null).",
       "stream": "latency",
       "epoch": "a1:2",

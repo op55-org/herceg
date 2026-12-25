@@ -9,6 +9,7 @@ import functools
 import inspect
 import itertools
 import json
+import math
 import numbers
 import operator
 import os
@@ -16,10 +17,13 @@ import re
 import sys
 import types
 import typing
+import warnings
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from collections.abc import Callable as CallableABC
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
 from typing import Any, Literal, TypeGuard, TypeVar, Unpack
 
 import numpy as np
@@ -197,7 +201,7 @@ def located(at: str | Role | None, make: Callable[[], _T], *spelled: str) -> _T:
         return make()
     except ChartError as error:
         where = at.path if isinstance(at, Role) else at
-        raise _moved(error, spelled, None, where, None, None) from None
+        raise _moved(error, spelled, None, where, None, None) from error.__cause__
 
 
 class refusing:
@@ -229,7 +233,7 @@ class refusing:
 
     def __exit__(self, kind: object, error: BaseException | None, traceback: object) -> None:
         if isinstance(error, ChartError):
-            raise _moved(error, *self.frame) from None
+            raise _moved(error, *self.frame) from error.__cause__
 
 
 def _moved(
@@ -342,10 +346,10 @@ class Hint:
     lists, dicts, and functions where it names them (see `shaped`), and its
     own checks judge the rest. Subclasses count (a ``str`` enum is text,
     ``Fraction`` a number), and NumPy's scalars are taken as Python's (see
-    `_plain`). A fixed-length tuple (a pair, a box) is taken as a tuple from
+    `plain`). A fixed-length tuple (a pair, a box) is taken as a tuple from
     any list, array, Series, or iterator of its values (see `tupled`), and
     an array or a Series where a list goes (and no array) as a list of its
-    values (see `_values`), each taken as the list's `items` say, and a
+    values, each taken as the list's `items` say, and a
     dict's values as its `keys` say (see `parts_taken`), so that what runs
     next sees the types hinted."""
 
@@ -370,17 +374,17 @@ class Hint:
     positions: tuple[Hint | None, ...] = ()
 
     def taken(self, value: Any) -> tuple[bool, Any]:
-        """Whether `value` is taken, and as what (see `_plain`)."""
+        """Whether `value` is taken, and as what (see `plain`)."""
         if value is None:
             return self.optional, None
         # A 0-d array is a number only where an option takes no arrays.
-        value = _plain(value, arrays=not self.others)
+        value = plain(value, arrays=not self.others)
         if not (self.functions and callable(value)):
             # A list where lists go too stays one (reading it as a pair would cut it short).
             if self.fixed and not self.lists and tuplable(value):
                 value = tupled(value, self.fixed)
             elif self.lists and not self.arrays and _array_like(value):
-                value = _values(value)
+                value = list(value)  # by position, not a Series' index
         if not self.shaped(value):
             return False, value
         if isinstance(value, np.timedelta64) and not self.durations:
@@ -392,16 +396,21 @@ class Hint:
         if isinstance(value, str):
             # A word: which the option takes, its own check says, with what to do instead.
             return str in self.kinds or any(type(c) is str for c in self.choices), value
+        if self.unread(value) is not None:
+            return False, value
         if isinstance(value, numbers.Integral):
             whole = any(type(c) is int and c == value for c in self.choices)
             return whole or bool(self.kinds & {int, float}), value
         if isinstance(value, numbers.Real):
             if float in self.kinds:
                 return True, value  # which numbers it takes, its own check says
-            # A whole number computed as a float (800.0) is one.
-            whole = int in self.kinds and float(value).is_integer()
-            return whole, int(float(value)) if whole else value
+            if int in self.kinds and (count := whole_number(value)) is not None:
+                return True, count
         return False, value
+
+    def unread(self, value: Any) -> Exception | None:
+        """Why `value`, where a number goes, is one that cannot be read (see `_read`)."""
+        return _read(value)[1] if self.kinds & {int, float} and is_number(value) else None
 
     def shaped(self, value: Any) -> bool:
         """Whether `value` is of a shape the option takes: a function where
@@ -440,21 +449,59 @@ class Hint:
 _SCALARS = (str, bool, int, float)
 
 
-def _plain(value: Any, *, arrays: bool) -> Any:
+def plain(value: Any, *, arrays: bool = False) -> Any:
     """`value` as Python's scalar where it is NumPy's (a number, a flag, and
     with `arrays` a 0-d array of one), and text of a subclass (a ``str``
     enum, ``np.str_``) as text. NumPy's dates and times stay as they are:
-    their units matter."""
+    their units matter. Other real numbers (a ``Fraction``) stay as given
+    too, for their options to judge; specs hold their floats (see `native`)."""
+    if type(value) in _SCALARS:
+        return value
     if arrays and isinstance(value, np.ndarray) and value.ndim == 0 and value.dtype.kind in "biuf":
-        return value.item()
+        value = value[()]
     # NumPy's durations are integers of their unit, which they keep.
     if isinstance(value, (np.bool_, np.integer, np.floating)) and not isinstance(
         value, np.timedelta64
     ):
-        return value.item()
-    if isinstance(value, str) and type(value) is not str:
-        return str.__str__(value)
-    return value
+        return value.item()  # a long double stays one
+    return str.__str__(value) if isinstance(value, str) else value
+
+
+def native(value: Any, path: str = "") -> Any:
+    """What a spec holds of its options, at `path` in it, with their numbers
+    as Python's, which are all JSON has: a ``Fraction`` as its float, or as
+    an int where it is whole. The one place they convert, after every check
+    has read them as given, so one no float holds (too large, or so small
+    that it would be written as 0) is refused. Any sequence but text is a
+    list, or the tuple it is."""
+    if value is None or type(value) in _SCALARS:
+        return value
+    if isinstance(value, Mapping):
+        return {
+            key: item if type(item) in _SCALARS else native(item, key_path(path, str(key)))
+            for key, item in value.items()
+        }
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        items = [
+            item if type(item) in _SCALARS else native(item, f"{path}[{i}]")
+            for i, item in enumerate(value)
+        ]
+        return tuple(items) if isinstance(value, tuple) else items
+    value = plain(value, arrays=True)
+    if not is_number(value):
+        return value
+    number, cause = _read(value)
+    if cause is None:
+        if isinstance(value, (int, float)):
+            return value
+        if (whole := exact_int(value)) is not None:
+            return whole
+        if number is not None and math.isfinite(number) and (number != 0 or value == 0):
+            return number
+    at = python_path(path)
+    raise ChartError(
+        f"{at}: expected a number a float holds; received {shown(value)}", path=at
+    ) from cause
 
 
 def _listed(value: Any) -> bool:
@@ -486,10 +533,7 @@ def tupled(value: Any, lengths: tuple[int, ...]) -> tuple[Any, ...]:
     then refuses."""
     items = tuple(itertools.islice(iter(value), lengths[0] + 1))
     inner = lengths[1:]
-    return tuple(
-        tupled(item, inner) if inner and tuplable(item) else _plain(item, arrays=False)
-        for item in items
-    )
+    return tuple(tupled(item, inner) if inner and tuplable(item) else plain(item) for item in items)
 
 
 def _array_like(value: Any) -> bool:
@@ -503,13 +547,6 @@ def _array_like(value: Any) -> bool:
         and not isinstance(value, (np.generic, str, bytes, Mapping))
         and not isinstance(value, Sequence)
     )
-
-
-def _values(value: Any) -> list[Any]:
-    """An array's or a Series' values as a list, in order (by position, not
-    by index); its items are taken as the list's hint says (see
-    `parts_taken`)."""
-    return list(value)
 
 
 def parts_taken(at: Role, hint: Hint, value: Any, *, first: bool = False) -> tuple[Any, bool]:
@@ -560,8 +597,14 @@ def _breaking(hint: Hint, value: Any) -> bool:
     """Whether `value`, which `hint` does not take, would break a function's
     own checks of it, so is refused before them: a missing value (pandas'
     NA has no truth), a shape the hint does not take (a list where one
-    value goes), or a NumPy duration (which passes for a number)."""
-    return _missing(value) or not hint.shaped(value) or isinstance(value, np.timedelta64)
+    value goes), a NumPy duration (which passes for a number), or a number
+    that cannot be read."""
+    return (
+        _missing(value)
+        or not hint.shaped(value)
+        or isinstance(value, np.timedelta64)
+        or hint.unread(value) is not None
+    )
 
 
 def _missing(value: Any) -> bool:
@@ -596,8 +639,7 @@ def _keys(dicts: list[Any]) -> tuple[tuple[str, Hint], ...]:
     the union of its hints where several name it (a layout's ``type``)."""
     found: dict[str, list[Any]] = {}
     for kind in dicts:
-        names = {**vars(sys.modules[__package__]), **vars(sys.modules[kind.__module__])}
-        for key, annotation in typing.get_type_hints(kind, globalns=names).items():
+        for key, annotation in typing.get_type_hints(kind, globalns=_names(kind)).items():
             found.setdefault(key, []).append(annotation)
     keys = []
     for key, hints in found.items():
@@ -758,6 +800,81 @@ def is_number(value: object) -> TypeGuard[float]:
     return isinstance(value, numbers.Real) and not isinstance(value, np.timedelta64)
 
 
+def is_finite(value: object) -> TypeGuard[float]:
+    """Whether `value` is a finite real number, and no flag (see `finite`)."""
+    return finite(value) is not None
+
+
+def finite(value: object, role: str | None = None) -> float | None:
+    """`value` as a float, where it is a finite real number and no flag; None
+    where it is not (an integer too large for a float is not). For checks of
+    the number an option is used as, which its float rounds (a fraction of
+    almost nothing is 0). One that cannot be read is refused, at ``role``."""
+    if not is_number(value) or isinstance(value, bool):
+        return None
+    number, cause = _read(value)
+    if cause is not None:
+        at = f"{role}: " if role else ""
+        raise ChartError(f"{at}expected a finite number; received {shown(value)}") from cause
+    return number if number is not None and math.isfinite(number) else None
+
+
+_NUMBERS = (bool, int, float, Fraction)
+
+
+def _read(value: Any) -> tuple[float | None, Exception | None]:
+    """A number's float (None where it is too large for one), and why it
+    cannot be read: what a caller's own type of number raises as it is read,
+    or that it reads as another number than it is, which an option would
+    check as the one and write as the other."""
+    if type(value) in _NUMBERS or type(value).__module__ == "numpy":
+        try:
+            return float(value), None
+        except OverflowError:
+            return None, None
+    own: float | Fraction | None = float.__pos__(value) if isinstance(value, float) else None
+    whole = 0
+    try:
+        if isinstance(value, numbers.Rational):
+            own = Fraction(int(value.numerator), int(value.denominator))
+            whole = int(typing.cast("Any", value))
+        number = float(value)
+    except Exception as error:  # the caller's own code may raise any
+        large = isinstance(error, OverflowError) and own is not None and _read(own)[0] is None
+        return None, None if large else error
+    if own is None:
+        return number, None
+    known = _read(own)[0]
+    # Some types round their floats their own way.
+    same = known is not None and (
+        math.isclose(number, known, rel_tol=1e-9) or (math.isnan(number) and math.isnan(known))
+    )
+    if same and (isinstance(own, float) or whole == int(own)):
+        return number, None
+    return None, ValueError(f"{shown(value)} reads as {whole if same else number}")
+
+
+def exact_int(value: object) -> int | None:
+    """An integer's or a whole fraction's int, with the digits a float rounds;
+    None for any other value (flags too)."""
+    if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, numbers.Rational):
+        return None
+    return int(value.numerator) if value.denominator == 1 else None
+
+
+def whole_number(value: object, role: str | None = None) -> int | None:
+    """A whole number as an int: an integer, a whole fraction, or one computed
+    as a float (800.0). None for any other value, and for one that only a
+    float rounds to a whole number. One that cannot be read is refused, as by
+    `finite`."""
+    number = finite(value, role)
+    if (exact := exact_int(value)) is not None:
+        return exact
+    if number is None or not number.is_integer() or number != value:
+        return None
+    return int(number)
+
+
 def is_integer(value: object) -> TypeGuard[int]:
     """Whether `value` is an integer (see `is_number`)."""
     return isinstance(value, numbers.Integral) and not isinstance(value, np.timedelta64)
@@ -830,7 +947,9 @@ def _refusal(at: Role, hint: Hint, given: Any) -> ChartError:
             f"expected {hint.expected()}; received an iterator, which checking would use up; "
             "give a list of its values"
         )
-    return at.error(f"expected {hint.expected()}; received {shown(given)}")
+    error = at.error(f"expected {hint.expected()}; received {shown(given)}")
+    error.__cause__ = hint.unread(given)
+    return error
 
 
 class Arguments:
@@ -947,9 +1066,27 @@ def checks_hints(owner: str) -> Callable[[_F], _F]:
     return decorate
 
 
+def warn(message: str) -> None:
+    """Warns of ``message`` at the first caller outside herceg, which asked for it."""
+    package = Path(__file__).parent
+    frame, level = sys._getframe(1), 2
+    while frame.f_back is not None and Path(frame.f_code.co_filename).is_relative_to(package):
+        frame, level = frame.f_back, level + 1
+    warnings.warn(message, UserWarning, stacklevel=level)
+
+
 def shown(value: Any) -> str:
     """A value as error messages quote it: text in double quotes, Python's repr otherwise."""
-    return json.dumps(value) if isinstance(value, str) else repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    try:
+        return repr(value)
+    except ValueError:
+        # An integer past the digits Python writes (see sys.set_int_max_str_digits).
+        if not isinstance(value, int):
+            return f"a {type(value).__name__}"
+        digits = int(value.bit_length() * math.log10(2)) + 1
+        return f"a whole number of about {digits:,} digits"
 
 
 def keys_shown(keys: Collection[Any]) -> str:

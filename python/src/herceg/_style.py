@@ -7,14 +7,13 @@ dict of the same keyword names works too (``{"font_size": 14}`` for
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, MISSING, dataclass, fields, is_dataclass
 from types import MappingProxyType
 from typing import Any, Literal, TypedDict
 
 from ._data import listlike
-from ._errors import ChartError, Role, is_number, listed, placed, refuses, shown
+from ._errors import ChartError, Role, finite, listed, placed, refuses, shown
 
 ThemeName = Literal["light", "dark", "high-contrast", "high-contrast-dark", "auto"]
 THEME_NAMES = ("light", "dark", "high-contrast", "high-contrast-dark", "auto")
@@ -57,21 +56,33 @@ def _camel(name: str) -> str:
 
 
 def _number(value: Any, role: str, *, least: float = 0, positive: bool = False) -> None:
-    if (
-        isinstance(value, bool)
-        or not is_number(value)
-        or not math.isfinite(value)
-        or value < least
-        or (positive and value <= 0)
-    ):
+    if finite(value, role) is None or value < least or (positive and value <= 0):
         expected = "a positive number" if positive else f"a number of at least {least:g}"
         raise ChartError(f"{role}: expected {expected}; received {shown(value)}")
 
 
-def _fraction(value: Any, role: str) -> None:
-    """Refuses an opacity outside 0 to 1."""
-    if isinstance(value, bool) or not is_number(value) or not 0 <= float(value) <= 1:
+def number_spec(value: Any, role: str, *, positive: bool = False) -> float:
+    """A number of at least 0 (or positive) as its float, refused as given
+    and as that, which rounds it."""
+    _number(value, role, positive=positive)
+    number = float(value)
+    _number(number, role, positive=positive)
+    return number
+
+
+def _fraction(value: Any, role: str) -> float:
+    """An opacity's float, refused outside 0 to 1."""
+    share = finite(value, role)
+    if share is None or not 0 <= share <= 1:
         raise ChartError(f"{role}: expected a number from 0 to 1; received {shown(value)}")
+    return share
+
+
+def _flag(value: Any, role: str) -> bool | None:
+    """A flag, or None for an option left out; refuses anything else."""
+    if value is not None and not isinstance(value, bool):
+        raise ChartError(f"{role}: expected True or False; received {shown(value)}")
+    return value
 
 
 def _color(value: Any, role: str) -> None:
@@ -86,8 +97,11 @@ def _checked(
     colors: Sequence[str] = (),
     widths: Sequence[str] = (),
     fractions: Sequence[str] = (),
+    flags: Sequence[str] = (),
 ) -> None:
-    """Checks a builder's colors, widths (0 or more pixels), and opacities."""
+    """Checks a builder's flags, colors, widths (0 or more pixels), and opacities."""
+    for name in flags:
+        _flag(getattr(builder, name), f"{role} {name}")
     for name in colors:
         if (value := getattr(builder, name)) is not None:
             _color(value, f"{role} {name}")
@@ -97,11 +111,24 @@ def _checked(
     for name in fractions:
         if (value := getattr(builder, name)) is not None:
             _fraction(value, f"{role} {name}")
+            if isinstance(value, float):
+                # As given, which builders write: a subclass may convert to another.
+                _fraction(+value, f"{role} {name}")
 
 
 def _choice(value: Any, choices: Sequence[str], role: str) -> None:
+    """Refuses a value, None too, that is not one of `choices`."""
     if value not in choices:
         raise ChartError(f"{role}: expected {listed(choices)}; received {shown(value)}")
+
+
+def choice_option(value: Any, choices: Sequence[Any], role: str) -> Any:
+    """One of `choices` (strings, True, or False); None leaves it to its default."""
+    if value is None or any(
+        value is choice or (isinstance(value, str) and value == choice) for choice in choices
+    ):
+        return value
+    raise ChartError(f"{role}: expected {listed(choices)}; received {shown(value)}")
 
 
 _ALIGNS = ("top", "middle", "bottom")
@@ -237,17 +264,22 @@ def _spec(value: Any) -> Any:
     if hasattr(value, "_spec"):
         return value._spec()
     if hasattr(value, "__dataclass_fields__"):
-        out = {}
-        for f in fields(value):
-            item = getattr(value, f.name)
-            if item is not None:
-                out[_camel(f.name)] = _spec(item)
-        return out
+        return builder_spec(value)
     if isinstance(value, Mapping):
         return {key: _spec(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
         return [_spec(item) for item in value]
     return value
+
+
+def set_only(options: Mapping[str, Any]) -> dict[str, Any]:
+    """`options` without those left out (None)."""
+    return {name: value for name, value in options.items() if value is not None}
+
+
+def builder_spec(builder: Any) -> dict[str, Any]:
+    """A builder's set options in camelCase, each as the spec takes it."""
+    return set_only({_camel(f.name): _spec(getattr(builder, f.name)) for f in fields(builder)})
 
 
 class Insets(TypedDict, total=False):
@@ -373,8 +405,7 @@ class TextStyle:
                 "TextStyle font_weight: expected a whole number from 1 to 1000, such as 400 or "
                 f"600; received {shown(self.font_weight)}"
             )
-        if self.font_style is not None:
-            _choice(self.font_style, ("normal", "italic"), "TextStyle font_style")
+        choice_option(self.font_style, ("normal", "italic"), "TextStyle font_style")
         if self.font is not None and (not isinstance(self.font, str) or not self.font):
             raise ChartError(
                 f'TextStyle font: expected a CSS font family list such as "Inter, sans-serif"; '
@@ -383,14 +414,12 @@ class TextStyle:
         _checked(self, "TextStyle", colors=("color",), fractions=("opacity",))
         if self.line_height is not None:
             _number(self.line_height, "TextStyle line_height", positive=True)
-        if self.align is not None:
-            _choice(self.align, ("start", "center", "end"), "TextStyle align")
-        if self.vertical_align is not None:
-            _choice(
-                self.vertical_align,
-                ("top", "middle", "bottom", "baseline"),
-                "TextStyle vertical_align",
-            )
+        choice_option(self.align, ("start", "center", "end"), "TextStyle align")
+        choice_option(
+            self.vertical_align,
+            ("top", "middle", "bottom", "baseline"),
+            "TextStyle vertical_align",
+        )
         if self.halo not in (None, "auto", False):
             self.halo = _built(self.halo, Halo, "TextStyle halo")
         if self.background is not None and self.background is not False:
@@ -724,8 +753,7 @@ class Theme:
     style: Style | Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        if self.extends is not None:
-            _choice(self.extends, THEME_NAMES, "Theme extends")
+        choice_option(self.extends, THEME_NAMES, "Theme extends")
         self.tokens = _built(self.tokens, Tokens, "Theme tokens")
         self.style = _built(self.style, Style, "Theme style")
 
@@ -735,7 +763,7 @@ class Theme:
             "tokens": _spec(self.tokens) or None,
             "style": _spec(self.style) or None,
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def theme_spec(theme: Any) -> Any:
@@ -780,10 +808,8 @@ class Place:
             for name in ("align", "offset"):
                 if getattr(self, name) is not None:
                     raise ChartError(f"Place {name}: places on a side only; drop it")
-        if self.align is not None:
-            _choice(self.align, ("start", "center", "end"), "Place align")
-        if self.scope is not None:
-            _choice(self.scope, ("chart", "panel"), "Place scope")
+        choice_option(self.align, ("start", "center", "end"), "Place align")
+        choice_option(self.scope, ("chart", "panel"), "Place scope")
         if self.panel is not None and not isinstance(self.panel, str):
             raise ChartError(
                 f"Place panel: expected a string; give a panel name instead of {shown(self.panel)}"
@@ -861,12 +887,3 @@ def title_spec(title: Any, role: str, *, placed: bool) -> Any:
     if built.style is not None:
         spec["style"] = _spec(built.style)
     return spec
-
-
-def title_text(title: Any) -> str | None:
-    """A title's text, given alone or in an ``hg.Title`` (or a dict)."""
-    if title is None or isinstance(title, str):
-        return title
-    if isinstance(title, Mapping):
-        return title.get("text")
-    return str(title.text)

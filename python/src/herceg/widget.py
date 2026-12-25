@@ -12,10 +12,9 @@ from __future__ import annotations
 
 import functools
 import inspect
-import math
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, Unpack, overload
+from typing import Any, Literal, Unpack, overload
 
 try:
     import anywidget
@@ -37,7 +36,7 @@ from ._errors import (
     Role,
     checks_hints,
     hints_of,
-    is_number,
+    is_finite,
     listed,
     refusing,
     shown,
@@ -90,11 +89,8 @@ from ._events import (
 )
 from ._interaction import SNAPS, Snap
 from ._live import ExpressData, LiveChart, Message
-from ._rows import RowSelection, decode, encode
+from ._rows import RowSelection, decode, encode, held
 from .express._common import call_of
-
-if TYPE_CHECKING:
-    from ._chart import Chart
 
 __all__ = ["ChartWidget"]
 
@@ -258,8 +254,7 @@ class ChartWidget(anywidget.AnyWidget):
             # from several threads all take part.
             with self._lock:
                 changed = self._recompute(self._express.appended(rows, max_rows))
-            for key in changed:
-                self._callbacks[key](_decoded(key[0], self._states[key]))
+            self._tell(changed)
             return
         with self._lock:
             before = self._live.numbering()
@@ -272,8 +267,7 @@ class ChartWidget(anywidget.AnyWidget):
             )
             moved = self._follow_positions(message) if shrank else []
             self._follow_rows(before)
-        for key in moved:
-            self._callbacks[key](decode_item_positions(self._states[key]))
+        self._tell(moved)
 
     def replace(self, rows: Any, *, data: Any = None) -> None:
         """Replaces all rows of the chart's data (or of ``data``, as in
@@ -282,8 +276,7 @@ class ChartWidget(anywidget.AnyWidget):
             self._refuse_data(data, "widget.replace")
             with self._lock:
                 changed = self._recompute(self._express.replaced(rows))
-            for key in changed:
-                self._callbacks[key](_decoded(key[0], self._states[key]))
+            self._tell(changed)
             return
         with self._lock:
             before = self._live.numbering()
@@ -292,8 +285,12 @@ class ChartWidget(anywidget.AnyWidget):
             self._push(message)
             moved = self._follow_positions(message)
             self._follow_rows(before, generations)
-        for key in moved:
-            self._callbacks[key](decode_item_positions(self._states[key]))
+        self._tell(moved)
+
+    def _tell(self, changed: list[StateKey]) -> None:
+        """Calls the callbacks of the states a change of the chart changed."""
+        for key in changed:
+            self._callbacks[key](_decoded(key[0], self._states[key]))
 
     def _refuse_data(self, data: Any, method: str) -> None:
         if data is not None:
@@ -442,8 +439,7 @@ class ChartWidget(anywidget.AnyWidget):
                 self._view_requests = []
                 self._state_changes[("viewport", "")] = (None, self._revision)
             changed_cameras = self._reconcile_cameras(cameras)
-        for key in changed_cameras:
-            self._callbacks[key](_decoded("camera", self._states[key]))
+        self._tell(changed_cameras)
 
     @property
     def selection(self) -> ChartSelection | None:
@@ -844,7 +840,7 @@ class ChartWidget(anywidget.AnyWidget):
                 )
         with self._lock:
             selection, buffers = encode(value, self._live.length(name))
-            stored = _held(current, selection, buffers)
+            stored = held(current.channel, current.data, selection, buffers)
             self._rows[(name, current.channel)] = stored
             message = {"type": "rows", "table": name, "channel": current.channel}
             self._push(({**message, "selection": selection}, buffers))
@@ -1427,20 +1423,6 @@ def _setting(name: str, set: Callable[[Any, Any], None]) -> Callable[[Any, Any],
 _refuse_where_given(ChartWidget)
 
 
-def _held(
-    current: RowSelection, selection: dict[str, Any] | None, buffers: list[bytes]
-) -> RowSelection:
-    """What a channel holds once Python set `selection` (encoded) on it."""
-    if selection is None:
-        return RowSelection(channel=current.channel, data=current.data)
-    if selection["kind"] == "predicate":
-        return RowSelection(
-            channel=current.channel, data=current.data, condition=Expr(selection["expression"])
-        )
-    rows = np.frombuffer(buffers[0], dtype="<u4").astype(np.int64)
-    return RowSelection(channel=current.channel, data=current.data, rows=rows)
-
-
 def _decoded(
     event: str, payload: dict[str, Any] | None
 ) -> ChartSelection | DrillRoot | ItemPositions | Camera | VisibilityState | PinTarget | None:
@@ -1468,17 +1450,12 @@ def _check_plane(ranges: Mapping[str, Any], name: str, panel: str | None) -> Non
         raise ChartError(f"{name} y_axes: a map or network has no value axes; drop y_axes")
     for axis in ("x", "y"):
         ends = ranges.get(axis)
-        if ends is not None and not all(_plane_number(end) for end in ends):
+        if ends is not None and not all(map(is_finite, ends)):
             where = f" of {panel!r}" if panel else ""
             raise ChartError(
                 f"{name} {axis}: expected finite numbers in the plane's units{where}; "
                 f"received {shown(ends)}"
             )
-
-
-def _plane_number(value: Any) -> bool:
-    """Whether a view's end is a finite number (not a time, a label, or a bool)."""
-    return is_number(value) and not isinstance(value, (bool, np.bool_)) and math.isfinite(value)
 
 
 def _checked_state(event: str, payload: Any) -> dict[str, Any] | None:

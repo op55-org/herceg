@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from .._errors import ChartError, keys_shown, shown
-from .._style import Look, look_spec
+from .._style import Look, _flag
 from .common import (
     Clip,
     MarkAxis,
     _check_method_options,
     _clip,
-    _flag,
+    _looks,
     _mark_facet,
     _mark_legend,
     _other_axis,
@@ -140,9 +140,7 @@ def waterfall(
             "tooltip": self._mark_tooltip(table, tooltip, "waterfall"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "waterfall selected"),
-            "unselected": look_spec(unselected, "waterfall unselected"),
-            "partial": look_spec(partial, "waterfall partial"),
+            **_looks("waterfall", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "waterfall"),
             "id": id,

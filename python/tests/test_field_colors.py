@@ -6,17 +6,13 @@ Python writes."""
 
 import json
 import re
-from pathlib import Path
 
-import jsonschema
 import pytest
+from spec_schema import VALIDATOR
 
 import herceg as hg
 from herceg._fields import fields_spec
 
-SCHEMA = json.loads(
-    (Path(__file__).parents[2] / "packages" / "herceg" / "spec.schema.json").read_text()
-)
 GREEN, AMBER, RED = "#2e7d32", "#f9a825", "#c62828"
 LATENCY = {"t": [0, 1, 2], "p99": [100, 250, 640]}
 STEPS = hg.Thresholds(base=GREEN, steps=[(200, AMBER), (500, RED)])
@@ -53,7 +49,7 @@ def test_colors_write_in_the_specs_names():
         {"regex": "^5", "color": RED},
     ]
     chart = {"marks": [{"type": "line", "x": "t", "y": "p99"}], "fields": spec}
-    jsonschema.validate(json.loads(json.dumps(chart)), SCHEMA)
+    VALIDATOR.validate(json.loads(json.dumps(chart)))
 
 
 @pytest.mark.parametrize(
@@ -118,7 +114,7 @@ def test_threshold_places_name_their_tables_and_draw_in_their_steps_colors():
         {"type": "rule", "y": {"thresholds": "p99", "table": "data"}, "contributeDomain": True},
         {"type": "region", "y": {"thresholds": "p99"}, "fillOpacity": 0.12},
     ]
-    jsonschema.validate(json.loads(json.dumps(spec)), SCHEMA)
+    VALIDATOR.validate(json.loads(json.dumps(spec)))
     svg = chart.to_svg()
     for color in (GREEN, AMBER, RED):
         assert color in svg

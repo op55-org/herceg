@@ -1,4 +1,5 @@
 import datetime as dt
+import functools
 import inspect
 import json
 import re
@@ -148,12 +149,6 @@ def test_item_keys_name_rows_of_every_mark_drawing_rows(make):
     spec, _ = make(hg.Chart(ITEMS)).to_spec()
     assert spec["marks"][0]["itemKey"] == "id"
     assert "id" in spec["data"]["data"]["columns"]
-
-
-def test_3d_helpers_pass_item_keys():
-    for helper in (hg.scatter_3d, hg.line_3d):
-        spec, _ = helper(ITEMS, "t", "v", "low", item_key="id").to_spec()
-        assert spec["marks"][0]["itemKey"] == "id"
 
 
 def test_item_keys_are_checked_in_python_names():
@@ -851,7 +846,15 @@ def test_points_encode_size_color_opacity_and_shape():
         "unused": np.array([0.0, 0.0, 0.0]),
     }
     chart = hg.scatter(
-        values, "x", "y", size="pop", color="growth", colors="rdbu", color_midpoint=0, symbol="kind"
+        values,
+        "x",
+        "y",
+        size="pop",
+        radius_range=(1, 9),
+        color="growth",
+        colors="rdbu",
+        color_midpoint=0,
+        symbol="kind",
     )
     spec, _ = chart.to_spec()
     assert spec["marks"][0] == {
@@ -859,6 +862,7 @@ def test_points_encode_size_color_opacity_and_shape():
         "x": "x",
         "y": "y",
         "size": "pop",
+        "radiusRange": [1, 9],
         "color": "growth",
         "colors": "rdbu",
         "colorMidpoint": 0,
@@ -1180,18 +1184,6 @@ def test_ramp_refusals_name_and_locate_the_option_given():
                     add(color=color, **{name: value})
                 assert str(refused.value).startswith(f"{mark} {name}: {why}"), refused.value
                 assert refused.value.path == f"marks[0].{option}"
-
-
-def test_scatter_helper_takes_every_encoding():
-    values = {"x": np.array([1.0, 2.0]), "y": np.array([3.0, 4.0]), "s": np.array([1.0, 5.0])}
-    chart = hg.scatter(
-        values, "x", "y", size="s", radius_range=(1, 9), color="s", color_domain=(0, 10), width=300
-    )
-    spec, _ = chart.to_spec()
-    assert spec["marks"][0]["radiusRange"] == [1, 9]
-    assert spec["marks"][0]["colorDomain"] == [0, 10]
-    assert spec["width"] == 300
-    assert "<path" in chart.to_svg()
 
 
 def test_scheme_and_symbol_names_match_typescript():
@@ -2912,11 +2904,13 @@ HELPERS = {
     "scatter": "point",
     "heatmap": "heatmap",
     "contour": "contour",
+    "hexbin": "hexbin",
     "histogram": "histogram",
     "pie": "pie",
     "gauge": "gauge",
     "funnel": "funnel",
     "boxplot": "boxplot",
+    "boxen": "boxen",
     "violin": "violin",
     "treemap": "treemap",
     "sunburst": "sunburst",
@@ -2928,8 +2922,15 @@ HELPERS = {
     "candlestick": "candlestick",
     "waterfall": "waterfall",
     "scatter_3d": "point_3d",
+    "line_3d": "line_3d",
+    "segment": "segment",
     "surface": "surface",
 }
+
+
+def test_every_helper_is_listed_with_its_mark():
+    helpers = {name for name in hg.__all__ if inspect.isfunction(getattr(hg, name))}
+    assert {n for n in helpers if getattr(hg, n).__module__ == "herceg._helpers"} == set(HELPERS)
 
 
 def _parameters(function):
@@ -2987,6 +2988,8 @@ def test_helpers_pass_every_keyword_argument_to_their_mark(helper, monkeypatch):
     method = getattr(hg.Chart, HELPERS[helper])
     calls = []
 
+    # Helpers read the mark's signature.
+    @functools.wraps(method)
     def record(self, *args, **kwargs):
         calls.append(inspect.signature(method).bind(self, *args, **kwargs).arguments)
         return self
@@ -3005,6 +3008,22 @@ def test_helpers_pass_every_keyword_argument_to_their_mark(helper, monkeypatch):
     if helper == "choropleth":
         values["data"] = DATA
     assert arguments == values
+
+
+def test_helpers_refuse_the_first_option_at_fault_in_the_order_they_give_them():
+    rows = {"a": [1]}
+    bad = {"style": {"vertical_align": "bad"}}
+    with pytest.raises(hg.ChartError) as raised:
+        hg.heatmap(rows, x1=bad, date=bad)
+    assert raised.value.path == "marks[0].date.style.vertical_align"
+    for helper in (hg.line, hg.area, hg.scatter, hg.waterfall):
+        with pytest.raises(hg.ChartError) as raised:
+            helper(rows, "a", "a", tooltip=hg.Tooltip(content=[bad]), z_index=bad)
+        assert raised.value.path == "marks[0].z_index.style.vertical_align"
+    # A bar's tooltip goes before its z_index.
+    with pytest.raises(hg.ChartError) as raised:
+        hg.bar(rows, "a", "a", tooltip=hg.Tooltip(content=[bad]), z_index=bad)
+    assert raised.value.path == "marks[0].tooltip.content[0].style.vertical_align"
 
 
 def test_helpers_pass_mark_keywords_to_the_mark_and_the_rest_to_the_chart():
@@ -3109,11 +3128,11 @@ def test_boxplot_outliers_and_boxen_marks_serialize():
         hg.boxen(data, "v", "g", axis="right")
 
 
-@pytest.mark.parametrize("whiskers", ["tukey", "range", 0, 1.5, 2])
+@pytest.mark.parametrize("whiskers", ["tukey", "range", 0, 1.5, np.int64(2), np.float32(0.5)])
 def test_boxplot_whisker_rules_serialize(whiskers):
     data = {"g": ["a", "a", "a"], "v": [1, 2, 10]}
     spec, _ = hg.boxplot(data, x="g", y="v", whiskers=whiskers).to_spec()
-    assert spec["marks"][0]["whiskers"] == whiskers
+    assert json.loads(json.dumps(spec))["marks"][0]["whiskers"] == whiskers
 
 
 @pytest.mark.parametrize("whiskers", [-1, float("inf"), float("nan"), True, "other"])
@@ -3122,12 +3141,6 @@ def test_boxplot_rejects_invalid_whisker_rules(whiskers):
         ValueError, match="boxplot whiskers: expected .* a finite nonnegative IQR multiple"
     ):
         hg.boxplot({"g": ["a"], "v": [1]}, x="g", y="v", whiskers=whiskers)
-
-
-@pytest.mark.parametrize("whiskers", [np.int64(2), np.float32(0.5), np.float64(1.5)])
-def test_boxplot_numpy_whisker_multiples_serialize(whiskers):
-    spec, _ = hg.boxplot({"g": ["a"], "v": [1]}, x="g", y="v", whiskers=whiskers).to_spec()
-    assert json.loads(json.dumps(spec))["marks"][0]["whiskers"] == float(whiskers)
 
 
 def test_marks_of_one_column_share_its_values_colors_and_legend_entries():
@@ -3171,21 +3184,6 @@ def test_a_category_color_splits_lines_areas_and_bars_into_series():
         hg.Chart(rows).line(x="t", y="v", color="region", series=False).to_svg()
     each = hg.Chart(rows).bar(x="t", y="v", color="region", series=False).to_spec()
     assert each[0]["marks"][0]["series"] is False
-
-
-def test_helpers_take_the_series_and_color_their_methods_take():
-    for name in dir(hg):
-        helper = getattr(hg, name)
-        method = getattr(hg.Chart, name, None)
-        if not inspect.isfunction(helper) or not callable(method):
-            continue
-        given = set(inspect.signature(helper).parameters)
-        for option in ("series", "color"):
-            if option in inspect.signature(method).parameters:
-                assert option in given, f"hg.{name} lacks {option}="
-    rows = {"day": ["a", "a", "b"], "v": [1.0, 2.0, 3.0], "region": ["eu", "us", "eu"]}
-    svg = hg.boxen(rows, x="day", y="v", color="region", width=400, height=240).to_svg()
-    assert svg.count(">eu</text>") == 1
 
 
 def test_error_paths_keep_the_keys_brackets_name():
@@ -3339,9 +3337,9 @@ def test_points_dodge_and_jitter_in_category_bands():
 def test_marks_share_a_category_band_and_dodge_round_trips():
     # Two bar marks on one band, the second on the right axis, stand side by side.
     one = {"x": ["A"], "v": [10.0]}
-    novi = hg.Chart(width=480, height=300).bar(x="x", y="v", data=one)
-    novi = novi.bar(x="x", y="v", data={"x": ["A"], "v": [20.0]}, axis="right")
-    paths = re.findall(r'<path d="M([\d.]+) [^"]*" fill="(#[0-9a-f]{6})"', novi.to_svg())
+    pair = hg.Chart(width=480, height=300).bar(x="x", y="v", data=one)
+    pair = pair.bar(x="x", y="v", data={"x": ["A"], "v": [20.0]}, axis="right")
+    paths = re.findall(r'<path d="M([\d.]+) [^"]*" fill="(#[0-9a-f]{6})"', pair.to_svg())
     lefts = {color: float(x) for x, color in paths}
     assert len(lefts) == 2 and abs(lefts["#3266d6"] - lefts["#ec6a2c"]) > 50
     # Groups and overlays travel in the spec as written.
@@ -3387,7 +3385,7 @@ def test_marks_share_a_category_band_and_dodge_round_trips():
 
 
 def test_bar_marks_share_time_positions_where_they_ask():
-    # Novi's two numbers a month, on two y axes, stand side by side.
+    # Two numbers a month, on two y axes, stand side by side.
     months = [dt.datetime(2026, 1, 1), dt.datetime(2026, 2, 1)]
     chart = hg.Chart(width=480, height=300).bar(
         x="x", y="a", data={"x": months, "a": [10.0, 20.0]}, dodge=True

@@ -13,7 +13,7 @@ import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any, ClassVar, Literal, TypeVar
+from typing import Any, ClassVar, Literal, TypeGuard, TypeVar
 
 from ._data import _time_ms, listlike
 from ._derive import Expr
@@ -21,7 +21,9 @@ from ._errors import (
     ChartError,
     Hint,
     check_hints,
+    finite,
     hints_of,
+    is_finite,
     is_number,
     located,
     python_values,
@@ -110,6 +112,15 @@ class SeriesPair:
 
     field: str
     value: str | None
+
+
+def pair_problem(pair: SeriesPair) -> str | None:
+    """Why a pair's parts are no column's name and value (or None); None where they are."""
+    if isinstance(pair.field, str) and (pair.value is None or isinstance(pair.value, str)):
+        return None
+    return (
+        f"expected hg.SeriesPair(column, value), a value a string or None; received {shown(pair)}"
+    )
 
 
 @dataclass(frozen=True)
@@ -682,7 +693,7 @@ def _target(payload: Any) -> Target | None:
         )
     if kind == "axisLabel":
         scale, value = _scale_name(payload.get("scale")), payload.get("value")
-        if not scale or not _finite(value) or value is None:
+        if not scale or not _finite(value):
             raise ValueError(f"axisLabel target: expected a scale and a value, not {payload!r}")
         return AxisLabelTarget(
             panel=text("panel"),
@@ -736,7 +747,7 @@ def _provenance(payload: Any) -> Provenance | None:
                 raise ValueError(f"provenance group value: expected a value, not {value!r}")
             return ValueGroup(each["field"], _value(value, time))
         start, end = each.get("from"), each.get("to")
-        if not (_finite(start) and _finite(end)) or start is None or end is None:
+        if not (_finite(start) and _finite(end)):
             raise ValueError(f"provenance group: expected a value, or from and to, not {each!r}")
         return IntervalGroup(
             each["field"], _time(start, time), _time(end, time), each.get("closed") is True
@@ -1361,16 +1372,9 @@ def encode_item_positions(
     for key, pair in value.items():
         if not isinstance(key, str):
             raise ChartError(f"{name}: item keys must be strings; use inspection keys")
-        valid = (
-            isinstance(pair, (tuple, list))
-            and len(pair) == 2
-            and all(is_number(v) and not isinstance(v, bool) for v in pair)
-        )
-        try:
-            coordinates = [float(v) for v in pair] if valid else []
-        except OverflowError:
-            coordinates = []
-        if not coordinates or not all(math.isfinite(v) for v in coordinates):
+        paired = isinstance(pair, (tuple, list)) and len(pair) == 2
+        coordinates = [finite(v, name) for v in pair] if paired else []
+        if not paired or None in coordinates:
             raise ChartError(f"{name}: expected two finite coordinates per key; use (x, y) pairs")
         out[key] = coordinates
     return out
@@ -1583,20 +1587,13 @@ def _encode_chosen(value: ItemSelection | SeriesSelection) -> dict[str, Any] | N
             ]
             encoded.append({"mark": entry.mark, "item": parts})
         elif isinstance(entry, SeriesReference) and kind == "series":
-            series = entry.series
+            series: Any = entry.series
             if isinstance(series, SeriesPair):
-                if not isinstance(series.field, str) or not (
-                    series.value is None or isinstance(series.value, str)
-                ):
-                    raise ChartError(
-                        f"{name} {kind}[{i}].series: expected hg.SeriesPair(column, value), "
-                        f"a value a string or None; received {shown(series)}"
-                    )
-                encoded.append(
-                    {"mark": entry.mark, "series": {"field": series.field, "value": series.value}}
-                )
-            else:
-                encoded.append({"mark": entry.mark, "series": series})
+                problem = pair_problem(series)
+                if problem:
+                    raise ChartError(f"{name} {kind}[{i}].series: {problem}")
+                series = {"field": series.field, "value": series.value}
+            encoded.append({"mark": entry.mark, "series": series})
         else:
             reference = "hg.ItemReference" if kind == "items" else "hg.SeriesReference"
             raise ChartError(
@@ -1882,14 +1879,9 @@ def _checked_lasso(points: Any) -> list[Any] | None:
     return points
 
 
-def _finite(value: Any) -> bool:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        # An integer too large for a float, as JSON may give one.
-        return False
+def _finite(value: object) -> TypeGuard[float]:
+    """Whether a value read from JSON is a finite number."""
+    return isinstance(value, (int, float)) and is_finite(value)
 
 
 def same_values(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
@@ -2041,7 +2033,7 @@ def _time(value: float, time: bool) -> float | _dt.datetime:
 
 def _milliseconds(value: Any, role: str) -> float:
     if is_number(value):
-        number = float(value)
+        number = float(value) if isinstance(value, bool) else finite(value, role)
     else:
         try:
             number = _time_ms(value)
@@ -2049,6 +2041,6 @@ def _milliseconds(value: Any, role: str) -> float:
             raise ChartError(
                 f"{role}: expected numbers or datetimes; received {shown(value)}"
             ) from None
-    if not math.isfinite(number):
-        raise ChartError(f"{role}: expected finite values; received {value!r}")
+    if number is None or not math.isfinite(number):
+        raise ChartError(f"{role}: expected finite values; received {shown(value)}")
     return number

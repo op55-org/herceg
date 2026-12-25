@@ -7,9 +7,14 @@ import pyarrow as pa
 import pytest
 
 import herceg as hg
-from herceg._data import convert, to_columns
+from herceg._data import Table, convert
 
 JAN_1 = 1_767_225_600_000  # 2026-01-01T00:00:00Z in epoch milliseconds
+
+
+def to_columns(data):
+    table = Table(data)
+    return {name: table.column(name) for name in table.names}
 
 
 def test_numbers_become_float64_with_nan_for_missing():

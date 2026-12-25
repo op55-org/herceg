@@ -9,10 +9,8 @@ import io
 import json
 import math
 import re
-import sys
 import tempfile
 import uuid
-import warnings
 import webbrowser
 from collections.abc import Mapping, Sequence
 from functools import cache
@@ -22,8 +20,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from ._data import listlike
-from ._errors import ChartError, Hint, check_hints, is_number, shown, unknown_option
-from ._export import ExportPlan, plan_export
+from ._errors import (
+    ChartError,
+    Hint,
+    check_hints,
+    is_finite,
+    is_number,
+    native,
+    shown,
+    unknown_option,
+    warn,
+)
+from ._export import ExportPlan, LengthUnit, plan_export
 from ._items import SvgItemOutput, item_output_of
 from ._omissions import OmissionReport, ReportedOutput, report_of
 
@@ -39,9 +47,6 @@ SvgSizing = Literal["fixed", "fluid"]
 StrokeScaling = Literal["scale", "fixed"]
 #: What ``to_image`` writes.
 ImageFormat = Literal["png", "jpeg", "webp"]
-#: What an export's ``size`` is measured in: CSS pixels (96 per inch), inches,
-#: centimeters, millimeters, or points (72 per inch).
-LengthUnit = Literal["px", "in", "cm", "mm", "pt"]
 #: What ``save`` writes.
 SaveFormat = Literal["html", "svg", "png", "jpeg", "webp", "pdf"]
 PdfPageSize = Literal["A4", "Letter"]
@@ -164,7 +169,7 @@ def _call(function: str, *args: Any) -> str:
         return result
     if "output" in result:
         for message in result["warnings"]:
-            _warn(_in_python(message))
+            warn(_in_python(message))
         return cast(str, result["output"])
     raise ChartError.from_info(result["info"])
 
@@ -176,13 +181,10 @@ def _in_python(message: str) -> str:
     )
 
 
-def _warn(message: str) -> None:
-    """Warns of ``message`` at the first caller outside herceg, which asked for the export."""
-    package = Path(__file__).parent
-    frame, level = sys._getframe(1), 2
-    while frame.f_back is not None and Path(frame.f_code.co_filename).is_relative_to(package):
-        frame, level = frame.f_back, level + 1
-    warnings.warn(message, UserWarning, stacklevel=level)
+def _settings_json(settings: Mapping[str, Any]) -> str:
+    """An export's settings as the engine takes them, those left at None out."""
+    given = {name: value for name, value in settings.items() if value is not None}
+    return json.dumps(native(given))
 
 
 def _reworded(error: ChartError, message: str) -> ChartError:
@@ -204,7 +206,7 @@ def _plan(location: str, spec: dict[str, Any], **settings: Any) -> ExportPlan:
     try:
         return plan_export(_chart_size(spec), **settings)
     except ChartError as error:
-        raise _reworded(error, f"{location} {error}") from None
+        raise _reworded(error, f"{location} {error}") from error.__cause__
 
 
 def svg(
@@ -251,13 +253,18 @@ def svg(
         "strokeScaling": stroke_scaling,
         "report": report or None,
     }
-    drawn = _svg(
-        spec,
-        buffers,
-        _font_faces(fonts, location),
-        location=location,
-        settings={key: value for key, value in options.items() if value is not None},
-    )
+    faces = _font_faces(fonts, location)
+    try:
+        drawn = _call(
+            "hercegStatic.svg",
+            json.dumps(spec),
+            _encoded(buffers),
+            json.dumps(faces),
+            False,
+            _settings_json(options),
+        )
+    except ChartError as error:
+        raise _reworded(error, _located(str(error), location)) from error.__cause__
     if not report:
         return drawn
     reported = json.loads(drawn)
@@ -309,10 +316,7 @@ def snapshot(
     check_hints("to_snapshot", texts, dict.fromkeys(texts, _TEXT))
     for name, value in (("width", width), ("height", height)):
         if value is not None and not (
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-            and value > 0
+            isinstance(value, (int, float)) and is_finite(value) and value > 0
         ):
             raise ChartError(
                 f"to_snapshot {name}: expected a size in CSS pixels; received {shown(value)}"
@@ -335,37 +339,16 @@ def snapshot(
             "hercegStatic.snapshot",
             json.dumps(spec),
             _encoded(buffers),
-            json.dumps({key: value for key, value in options.items() if value is not None}),
+            _settings_json(options),
         )
     except ChartError as error:
         message = str(error)
         raise _reworded(
             error,
             message.replace("renderToSnapshot ", "to_snapshot ").replace("timeZone", "time_zone"),
-        ) from None
+        ) from error.__cause__
     snapshot: dict[str, Any] = json.loads(result)
     return snapshot
-
-
-def _svg(
-    spec: dict[str, Any],
-    buffers: list[bytes],
-    faces: list[dict[str, str]],
-    *,
-    location: str,
-    settings: dict[str, Any] | None = None,
-) -> str:
-    try:
-        return _call(
-            "hercegStatic.svg",
-            json.dumps(spec),
-            _encoded(buffers),
-            json.dumps(faces),
-            False,
-            json.dumps(settings or {}),
-        )
-    except ChartError as error:
-        raise _reworded(error, _located(str(error), location)) from None
 
 
 def _located(message: str, location: str) -> str:
@@ -456,12 +439,7 @@ def pdf(
             'to_pdf orientation: expected "portrait" or "landscape" with page_size; '
             "supply a named paper size"
         )
-    if margin is not None and (
-        isinstance(margin, bool)
-        or not isinstance(margin, (int, float))
-        or not math.isfinite(margin)
-        or margin < 0
-    ):
+    if margin is not None and not (is_finite(margin) and margin >= 0):
         raise ChartError(
             "to_pdf margin: expected finite nonnegative points; supply zero or a positive margin"
         )
@@ -479,32 +457,27 @@ def pdf(
             f"to_pdf {option}: chooses among embedded fonts; supply fonts, or leave {option} out"
         )
     _check_report(report, "to_pdf")
-    options: dict[str, Any] = {"fonts": faces, "fallback": list(fallback)}
-    if missing_glyph is not None:
-        options["missingGlyph"] = missing_glyph
-    if report:
-        options["report"] = True
-    options.update(
-        {
-            key: value
-            for key, value in {
-                "pageSize": page_size,
-                "orientation": orientation,
-                "margin": margin,
-                "title": title,
-                "subject": subject,
-                "language": language,
-            }.items()
-            if value is not None
-        }
-    )
+    options = {
+        "fonts": faces,
+        "fallback": list(fallback),
+        "missingGlyph": missing_glyph,
+        "report": report or None,
+        "pageSize": page_size,
+        "orientation": orientation,
+        "margin": margin,
+        "title": title,
+        "subject": subject,
+        "language": language,
+    }
     encoded_buffers = (
         [_encoded(page) for page in cast(list[list[bytes]], buffers)]
         if isinstance(spec, list)
         else _encoded(cast(list[bytes], buffers))
     )
     try:
-        encoded = _call("hercegStatic.pdf", json.dumps(spec), encoded_buffers, json.dumps(options))
+        encoded = _call(
+            "hercegStatic.pdf", json.dumps(spec), encoded_buffers, _settings_json(options)
+        )
     except ChartError as error:
         message = str(error)
         # Text the fonts do not cover is refused as SVG and PNG export refuse it,
@@ -526,7 +499,7 @@ def pdf(
             .replace("specToPDF", "to_pdf")
             .replace("pageSize", "page_size")
             .replace("missingGlyph", "missing_glyph"),
-        ) from None
+        ) from error.__cause__
     if not report:
         return base64.b64decode(encoded)
     written = json.loads(encoded)
@@ -593,11 +566,11 @@ def image(
             json.dumps(spec),
             _encoded(buffers),
             json.dumps(faces),
-            json.dumps({key: value for key, value in settings.items() if value is not None}),
+            _settings_json(settings),
             location,
         )
     except ChartError as error:
-        raise _reworded(error, _located(str(error), location)) from None
+        raise _reworded(error, _located(str(error), location)) from error.__cause__
     rendered = json.loads(result)
     width, height = (int(side) for side in plan.pixels)
     drawn = Image.open(io.BytesIO(_resvg(resvg_py, rendered, faces))).convert("RGBA")

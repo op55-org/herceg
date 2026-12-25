@@ -10,17 +10,20 @@ from __future__ import annotations
 import datetime as _dt
 import functools
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
 from typing import Any, Literal, get_args
 
 import numpy as np
 
-from ._data import duration_ms, listlike
+from ._colors import is_color
+from ._data import _time_ms, duration_ms, listlike
 from ._derive import Condition, Expr
 from ._errors import (
     ChartError,
     Role,
+    finite,
+    is_finite,
     is_number,
     key_path,
     listed,
@@ -39,10 +42,14 @@ from ._style import (
     _camel,
     _checked,
     _choice,
+    _flag,
     _fraction,
     _number,
     _spec,
     built_spec,
+    choice_option,
+    number_spec,
+    set_only,
 )
 
 #: A point's shape: a symbol column's values take the first eight in turn; "x" is named only.
@@ -65,9 +72,7 @@ def dash_spec(value: Any, role: str) -> Any:
     if isinstance(value, str) and value in ("-", "--", ":", "-."):
         return value
     if listlike(value):
-        for i, step in enumerate(value):
-            _number(step, f"{role}[{i}]")
-        return [float(step) for step in value]
+        return [number_spec(step, f"{role}[{i}]") for i, step in enumerate(value)]
     raise ChartError(
         f'{role}: expected a pixel pattern such as [4, 2], or "-", "--", ":", or "-."; '
         f"received {shown(value)}"
@@ -79,7 +84,9 @@ def _constant(value: Any, role: str) -> Any:
     if isinstance(value, str):
         return value
     if is_number(value) and not isinstance(value, bool):
-        number = float(value)
+        number = finite(value, role)
+        if number is None:
+            raise ChartError(f"{role}: expected a finite number; received {shown(value)}")
         return int(number) if number.is_integer() else number
     if isinstance(value, Sequence):
         return dash_spec(value, role)
@@ -191,34 +198,32 @@ OneChannel = Channel | Expr | Condition | Mapping[str, Any]
 ChannelOption = OneChannel | Sequence[OneChannel]
 
 
-def output_problem(
-    channel: str, value: Any, is_color: Callable[[str], bool] | None = None
-) -> str | None:
+def output_problem(channel: str, value: Any) -> str | None:
     """Why ``value`` cannot be what ``channel`` (as the spec names it) draws,
-    or None where it can, as the engine's ``outputProblem`` says; ``is_color``
-    tells a CSS color (herceg's parser by default)."""
-    number = is_number(value) and not isinstance(value, bool)
+    or None where it can, as the engine's ``outputProblem`` says."""
     if channel in ("color", "fill", "stroke"):
-        from ._colors import is_color as parsed
-
-        reads = is_color or parsed
-        return None if isinstance(value, str) and reads(value) else "a CSS color"
+        return None if isinstance(value, str) and is_color(value) else "a CSS color"
     if channel == "symbol":
         return None if value in SYMBOLS else f"a shape: {', '.join(SYMBOLS)}"
     if channel == "dash":
-        lengths = isinstance(value, list) and all(
-            is_number(n) and not isinstance(n, bool) and 0 <= float(n) < float("inf") for n in value
-        )
+        lengths = isinstance(value, list) and all(_at_least_zero(n) for n in value)
         return (
             None
             if lengths or value in ("-", "--", ":", "-.")
             else 'a dash: "-", "--", ":", "-.", or pixel lengths'
         )
     if channel in ("strokeWidth", "size"):
-        if number and 0 <= float(value) < float("inf"):
+        if _at_least_zero(value):
             return None
         return "an area of 0 or more square pixels" if channel == "size" else "0 or more pixels"
-    return None if number and 0 <= float(value) <= 1 else "a number from 0 to 1"
+    share = finite(value)
+    return None if share is not None and 0 <= share <= 1 else "a number from 0 to 1"
+
+
+def _at_least_zero(value: Any) -> bool:
+    """Whether ``value`` is a finite number, 0 or more once a float."""
+    number = finite(value)
+    return number is not None and number >= 0
 
 
 def channel_spec(value: Any, role: str, *, part: bool = False) -> Any:
@@ -384,8 +389,7 @@ class MarkerStyle:
     opacity: float | None = None
 
     def __post_init__(self) -> None:
-        if self.symbol is not None:
-            _choice(self.symbol, SYMBOLS, "MarkerStyle symbol")
+        choice_option(self.symbol, SYMBOLS, "MarkerStyle symbol")
         if self.radius is not None:
             _number(self.radius, "MarkerStyle radius", positive=True)
         _checked(
@@ -473,8 +477,7 @@ def segment_width_spec(value: Any, role: str) -> Any:
     """A segment's width at one end as the spec takes it: pixels, or a
     channel of each row's own (not the series' names)."""
     if is_number(value) and not isinstance(value, bool):
-        _number(value, role)
-        return float(value)
+        return number_spec(value, role)
     channel = isinstance(value, (Channel, Expr, Condition, Mapping)) or listlike(value)
     if not channel or isinstance(value, str):
         raise ChartError(
@@ -645,8 +648,7 @@ def gap_spec(value: Any, role: str, *, positive: bool = True, other: str = "") -
             )
         milliseconds = fixed
     else:
-        _number(value, role, positive=positive)
-        return float(value)
+        return number_spec(value, role, positive=positive)
     if milliseconds < 0 or (positive and milliseconds == 0):
         expected = "a positive duration" if positive else "a duration of at least 0"
         raise ChartError(f"{role}: expected {expected}; received {shown(value)}")
@@ -686,8 +688,7 @@ class Continuity:
     def _break_spec(self) -> Any:
         by = self.break_by
         if by is None or isinstance(by, str):
-            if by is not None:
-                _choice(by, CALENDAR_UNITS, "Continuity break_by")
+            choice_option(by, CALENDAR_UNITS, "Continuity break_by")
             return by
         json = by.to_json() if isinstance(by, Expr) else None
         if not (isinstance(json, list) and len(json) == 2 and json[0] == "field"):
@@ -703,7 +704,7 @@ class Continuity:
             "maxGap": self._gap() if self.max_gap is not None else None,
             "breakBy": self._break_spec(),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def condition_spec(value: Any, role: str) -> Any:
@@ -726,11 +727,12 @@ Frame = Literal["plot", "chart"]
 def _offset(value: Any, role: str) -> Any:
     if value is None:
         return None
-    if isinstance(value, bool) or not is_number(value) or not np.isfinite(value):
+    offset = finite(value, f"{role} offset")
+    if offset is None:
         raise ChartError(
             f"{role} offset: expected a finite number of pixels; received {shown(value)}"
         )
-    return float(value)
+    return offset
 
 
 def _share(value: Any, field: Any, role: str, expected: str) -> None:
@@ -739,9 +741,7 @@ def _share(value: Any, field: Any, role: str, expected: str) -> None:
         raise ChartError(f"{role}: give a value or field, one of them")
     if field is not None and (not isinstance(field, str) or not field):
         raise ChartError(f"{role} field: expected a column name; received {shown(field)}")
-    if value is not None and (
-        isinstance(value, bool) or not is_number(value) or not np.isfinite(value)
-    ):
+    if value is not None and finite(value, f"{role} value") is None:
         raise ChartError(f"{role} value: expected {expected}; received {shown(value)}")
 
 
@@ -761,15 +761,14 @@ class Fraction:
 
     def __post_init__(self) -> None:
         _share(self.value, self.field, "Fraction", "a number such as 0.03")
-        if self.frame is not None:
-            _choice(self.frame, ("plot", "chart"), "Fraction frame")
+        choice_option(self.frame, ("plot", "chart"), "Fraction frame")
         _offset(self.offset, "Fraction")
 
     def _spec(self) -> dict[str, Any]:
         share = float(self.value) if self.field is None else {"field": self.field}  # type: ignore[arg-type]
         spec = {"fraction": share, "frame": self.frame}
         spec["offset"] = _offset(self.offset, "Fraction")
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -789,15 +788,14 @@ class Pixels:
 
     def __post_init__(self) -> None:
         _share(self.value, self.field, "Pixels", "a number of pixels")
-        if self.frame is not None:
-            _choice(self.frame, ("plot", "chart"), "Pixels frame")
+        choice_option(self.frame, ("plot", "chart"), "Pixels frame")
         _offset(self.offset, "Pixels")
 
     def _spec(self) -> dict[str, Any]:
         place = float(self.value) if self.field is None else {"field": self.field}  # type: ignore[arg-type]
         spec = {"px": place, "frame": self.frame}
         spec["offset"] = _offset(self.offset, "Pixels")
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def length_spec(value: Any, role: str) -> Any:
@@ -815,8 +813,7 @@ def length_spec(value: Any, role: str) -> Any:
         raise ChartError(f"{role}: expected hg.Pixels(n), a length; received {shown(value)}")
     if value.field is not None or value.frame is not None or value.offset is not None:
         raise ChartError(f"{role}: a length is pixels alone; drop field, frame, and offset")
-    _number(value.value, role)
-    return {"px": float(value.value)}  # type: ignore[arg-type]
+    return {"px": number_spec(value.value, role)}
 
 
 @refuses
@@ -843,11 +840,7 @@ class DataPosition:
             )
         # A category's value, or a finite number or a datetime.
         if self.value is not None and not isinstance(self.value, str):
-            at = instant(self.value, "DataPosition value")
-            if not np.isfinite(at):
-                raise ChartError(
-                    f"DataPosition value: expected a finite number; received {shown(self.value)}"
-                )
+            instant(self.value, "DataPosition value")
         _offset(self.offset, "DataPosition")
         if self.scale is not None and (not isinstance(self.scale, str) or not self.scale):
             raise ChartError(
@@ -864,15 +857,16 @@ class DataPosition:
             spec = {"data": instant(self.value, "DataPosition value")}
         spec["scale"] = scale
         spec["offset"] = _offset(self.offset, "DataPosition")
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def instant(value: Any, role: str) -> float:
-    """A number as itself, a datetime as epoch milliseconds."""
+    """A finite number as itself, a datetime as epoch milliseconds."""
     if is_number(value) and not isinstance(value, bool):
-        return float(value)
-    from ._data import _time_ms
-
+        number = finite(value, role)
+        if number is None:
+            raise ChartError(f"{role}: expected a finite number; received {shown(value)}")
+        return number
     try:
         ms = _time_ms(value)
     except TypeError:
@@ -959,17 +953,19 @@ class ItemCoordinate:
 
     def __post_init__(self) -> None:
         item_names(self.mark, self.item, "ItemCoordinate")
-        if self.at is not None:
-            _choice(self.at, _ITEM_AT, "ItemCoordinate at")
+        choice_option(self.at, _ITEM_AT, "ItemCoordinate at")
         _offset(self.offset, "ItemCoordinate")
 
     def _spec(self) -> dict[str, Any]:
         spec = {
-            "item": {"mark": self.mark, "item": item_names(self.mark, self.item, "ItemCoordinate")},
+            "item": {
+                "mark": self.mark,
+                "item": item_names(self.mark, self.item, "ItemCoordinate"),
+            },
             "at": self.at,
             "offset": _offset(self.offset, "ItemCoordinate"),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -997,7 +993,7 @@ class ItemAnchor:
                 f"received {shown(self.offset)}"
             )
         for k, value in enumerate(self.offset or ()):
-            if isinstance(value, bool) or not is_number(value) or not np.isfinite(value):
+            if finite(value) is None:
                 raise ChartError(
                     f"ItemAnchor offset[{k}]: expected a finite number of pixels, right then "
                     f"down; received {shown(value)}"
@@ -1099,18 +1095,10 @@ class LabelPlace:
     room: Room | None = None
 
     def __post_init__(self) -> None:
-        if self.attachment is not None:
-            _choice(self.attachment, ("start", "center", "end"), "LabelPlace attachment")
-        if self.side is not None:
-            _choice(self.side, ("top", "right", "bottom", "left"), "LabelPlace side")
-        for name in ("outside", "reserve"):
-            value = getattr(self, name)
-            if value is not None and not isinstance(value, bool):
-                raise ChartError(
-                    f"LabelPlace {name}: expected True or False; received {shown(value)}"
-                )
-        if self.offset is not None:
-            _offset(self.offset, "LabelPlace")
+        choice_option(self.attachment, ("start", "center", "end"), "LabelPlace attachment")
+        choice_option(self.side, ("top", "right", "bottom", "left"), "LabelPlace side")
+        _checked(self, "LabelPlace", flags=("outside", "reserve"))
+        _offset(self.offset, "LabelPlace")
         if self.room is not None:
             if self.reserve is False:
                 raise ChartError(
@@ -1131,7 +1119,7 @@ class LabelPlace:
             "offset": self.offset,
             "room": room_spec(self.room, "LabelPlace room"),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -1439,8 +1427,7 @@ def _label_layout(owner: Any, role: str) -> None:
         raise ChartError(
             f'{role} overlap: "{owner.overlap}" is for tick labels; use "show", "hide", or "move"'
         )
-    if owner.overlap is not None:
-        _choice(owner.overlap, _OVERLAPS, f"{role} overlap")
+    choice_option(owner.overlap, _OVERLAPS, f"{role} overlap")
     if owner.leader is not None and not isinstance(owner.leader, bool):
         owner.leader = _built(owner.leader, StrokeStyle, f"{role} leader")
     _priority(owner.priority, f"{role} priority")
@@ -1448,9 +1435,7 @@ def _label_layout(owner: Any, role: str) -> None:
 
 def _priority(value: Any, role: str) -> None:
     """Refuses a label's priority unless a finite number."""
-    if value is not None and (
-        isinstance(value, bool) or not is_number(value) or not math.isfinite(value)
-    ):
+    if value is not None and not is_finite(value):
         raise ChartError(f"{role}: expected a number; received {shown(value)}")
 
 
@@ -1516,8 +1501,7 @@ class SeriesLabels:
 
     def __post_init__(self) -> None:
         _choice(self.at, _LABEL_AT, "SeriesLabels at")
-        if self.edge is not None:
-            _choice(self.edge, _EDGES, "SeriesLabels edge")
+        choice_option(self.edge, _EDGES, "SeriesLabels edge")
         content_spec(self.content, "SeriesLabels content")
         self.place = _built(self.place, LabelPlace, "SeriesLabels place")
         for name in ("attachment", "side"):
@@ -1535,11 +1519,11 @@ class SeriesLabels:
             "at": self.at,
             "content": content_spec(self.content, "SeriesLabels content"),
             "edge": self.edge,
-            "place": _spec(self.place) if self.place is not None else None,
-            "style": _spec(self.style) if self.style is not None else None,
+            "place": _spec(self.place),
+            "style": _spec(self.style),
             **_layout_spec(self),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -1558,12 +1542,10 @@ class MarkAnchor:
         if not isinstance(self.mark, str) or not self.mark:
             raise ChartError(f"MarkAnchor mark: expected a mark's id; received {shown(self.mark)}")
         _choice(self.at, _LABEL_AT, "MarkAnchor at")
-        if self.edge is not None:
-            _choice(self.edge, _EDGES, "MarkAnchor edge")
+        choice_option(self.edge, _EDGES, "MarkAnchor edge")
 
     def _spec(self) -> dict[str, Any]:
-        spec = {"mark": self.mark, "at": self.at, "edge": self.edge}
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only({"mark": self.mark, "at": self.at, "edge": self.edge})
 
 
 @refuses
@@ -1613,11 +1595,11 @@ class Label:
             "field": self.field,
             "content": content_spec(self.content, "Label content"),
             "format": format_spec(self.format, "Label format"),
-            "style": _spec(self.style) if self.style is not None else None,
-            "place": _spec(self.place) if self.place is not None else None,
+            "style": _spec(self.style),
+            "place": _spec(self.place),
             **_layout_spec(self),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def label_spec(value: Any, role: str, *, places: bool = True, following: bool = False) -> Any:
@@ -1719,8 +1701,7 @@ class BarLabels:
                 "BarLabels overlap: bar labels fit at their bar or are left out; "
                 'use "show" or "hide"'
             )
-        if self.overlap is not None:
-            _choice(self.overlap, ("show", "hide"), "BarLabels overlap")
+        choice_option(self.overlap, ("show", "hide"), "BarLabels overlap")
         _group_name(self.overlap_group, "BarLabels overlap_group")
         _priority(self.priority, "BarLabels priority")
 
@@ -1729,33 +1710,31 @@ class BarLabels:
             "field": self.field,
             "content": content_spec(self.content, "BarLabels content"),
             "format": format_spec(self.format, "BarLabels format"),
-            "style": _spec(self.style) if self.style is not None else None,
+            "style": _spec(self.style),
             "minLength": self.min_length,
-            "place": _spec(self.place) if self.place is not None else None,
+            "place": _spec(self.place),
             "overlap": self.overlap,
             "overlapGroup": self.overlap_group,
             "priority": self.priority,
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def fraction_option(value: Any, role: str) -> Any:
-    """An opacity option, refused outside 0 to 1."""
-    if value is not None:
-        _fraction(value, role)
-    return value
+    """An opacity option as the spec takes it, refused outside 0 to 1."""
+    if value is None:
+        return None
+    share = _fraction(value, role)
+    return value if isinstance(value, int) else share
 
 
 def pixels_option(value: Any, role: str) -> Any:
-    """A width in pixels, refused unless a finite number of at least 0."""
-    if value is not None and (
-        isinstance(value, bool)
-        or not is_number(value)
-        or not np.isfinite(float(value))
-        or float(value) < 0
-    ):
+    """A width in pixels as the spec takes it, refused unless a finite number of at least 0."""
+    if value is None:
+        return None
+    if not _at_least_zero(value):
         raise ChartError(f"{role}: expected 0 or more pixels; received {shown(value)}")
-    return value
+    return value if isinstance(value, int) else finite(value)
 
 
 def _tree_content(content: Any, role: str) -> None:
@@ -1799,12 +1778,8 @@ class TreemapLabels:
     style: TextStyle | Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        if self.at is not None:
-            _choice(self.at, ("top-left", "center"), "TreemapLabels at")
-        if self.parents is not None and not isinstance(self.parents, bool):
-            raise ChartError(
-                f"TreemapLabels parents: expected True or False; received {shown(self.parents)}"
-            )
+        choice_option(self.at, ("top-left", "center"), "TreemapLabels at")
+        _flag(self.parents, "TreemapLabels parents")
         _tree_content(self.content, "TreemapLabels")
         self.style = _built(self.style, TextStyle, "TreemapLabels style")
 
@@ -1813,9 +1788,9 @@ class TreemapLabels:
             "at": self.at,
             "parents": self.parents,
             "content": content_spec(self.content, "TreemapLabels content"),
-            "style": _spec(self.style) if self.style is not None else None,
+            "style": _spec(self.style),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -1839,16 +1814,15 @@ class SunburstLabels:
     style: TextStyle | Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        if self.rotation is not None:
-            _choice(self.rotation, ("horizontal", "radial"), "SunburstLabels rotation")
-        angle = self.min_angle
-        if angle is not None:
-            if isinstance(angle, bool) or not is_number(angle) or not 0 <= float(angle) <= 360:
+        choice_option(self.rotation, ("horizontal", "radial"), "SunburstLabels rotation")
+        if self.min_angle is not None:
+            angle = finite(self.min_angle)
+            if angle is None or not 0 <= angle <= 360:
                 raise ChartError(
                     "SunburstLabels min_angle: expected degrees from 0 to 360; "
-                    f"received {shown(angle)}"
+                    f"received {shown(self.min_angle)}"
                 )
-            self.min_angle = float(angle)
+            self.min_angle = angle
         _tree_content(self.content, "SunburstLabels")
         self.style = _built(self.style, TextStyle, "SunburstLabels style")
 
@@ -1857,9 +1831,9 @@ class SunburstLabels:
             "rotation": self.rotation,
             "minAngle": self.min_angle,
             "content": content_spec(self.content, "SunburstLabels content"),
-            "style": _spec(self.style) if self.style is not None else None,
+            "style": _spec(self.style),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 #: What a tree item's measure reads.
@@ -1896,15 +1870,6 @@ class Measure:
         return {"measure": self.measure, "range": list(self.range)}
 
 
-def choice_option(value: Any, choices: Sequence[Any], role: str) -> Any:
-    """One of `choices` (strings, True, or False); None leaves it to its default."""
-    if value is None or any(
-        value is choice or (isinstance(value, str) and value == choice) for choice in choices
-    ):
-        return value
-    raise ChartError(f"{role}: expected {listed(choices)}; received {shown(value)}")
-
-
 @refuses
 @dataclass
 class Stack:
@@ -1935,8 +1900,7 @@ class Stack:
     group_by: Literal["field", "series"] | None = None
 
     def __post_init__(self) -> None:
-        if self.offset is not None:
-            _choice(self.offset, ("zero", "fill", "center", "wiggle"), "Stack offset")
+        choice_option(self.offset, ("zero", "fill", "center", "wiggle"), "Stack offset")
         if self.order is not None:
             _choice(self.order, ("input", "inside-out"), "Stack order")
             if self.order == "inside-out" and self.offset in (None, "zero"):
@@ -1944,9 +1908,6 @@ class Stack:
                     'Stack order: inside-out orders nonnegative stacks; give offset="fill", '
                     '"center", or "wiggle", or drop order'
                 )
-        if self.gaps is not None:
-            _choice(self.gaps, ("zero", "interpolate"), "Stack gaps")
-        if self.support is not None:
-            _choice(self.support, ("union", "intersection"), "Stack support")
-        if self.group_by is not None:
-            _choice(self.group_by, ("field", "series"), "Stack group_by")
+        choice_option(self.gaps, ("zero", "interpolate"), "Stack gaps")
+        choice_option(self.support, ("union", "intersection"), "Stack support")
+        choice_option(self.group_by, ("field", "series"), "Stack group_by")

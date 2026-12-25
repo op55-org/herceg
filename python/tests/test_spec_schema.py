@@ -7,6 +7,7 @@ the docs' JSON examples, every option of every mark set once, and changes of
 each (scripts/spec-schema-cases.mjs, which gives what herceg says of each);
 and the specs Python writes from the shared fixtures."""
 
+import functools
 import json
 import re
 import shutil
@@ -16,6 +17,7 @@ from typing import Any
 
 import jsonschema
 import pytest
+from spec_schema import SCHEMA, VALIDATOR
 from test_api_defaults import DEFAULTS
 from test_api_defaults import made as default_chart
 from test_contracts import CONTRACTS
@@ -24,11 +26,9 @@ from test_contracts import made as contract_spec
 import herceg as hg
 
 ROOT = Path(__file__).parents[2]
-SCHEMA = json.loads((ROOT / "packages" / "herceg" / "spec.schema.json").read_text())
 FIXTURE = json.loads(
     (ROOT / "packages" / "herceg" / "test" / "fixtures" / "spec-schema.json").read_text()
 )
-VALIDATOR = jsonschema.Draft202012Validator(SCHEMA)
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +49,13 @@ def cases() -> list[dict[str, Any]]:
 
 def refusal(spec: Any) -> str | None:
     """Why the schema refuses ``spec``, or None where it takes it."""
-    error = jsonschema.exceptions.best_match(VALIDATOR.iter_errors(spec))
+    return _refusal_of(json.dumps(spec))
+
+
+@functools.cache
+def _refusal_of(text: str) -> str | None:
+    # A fifth of the cases' specs repeat: a change can give the spec another case starts from.
+    error = jsonschema.exceptions.best_match(VALIDATOR.iter_errors(json.loads(text)))
     return None if error is None else f"{error.json_path}: {error.message[:200]}"
 
 

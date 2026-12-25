@@ -66,6 +66,42 @@ def test_row_coordinates_are_checked_as_the_engine_checks_them():
     assert (refused.value.code, refused.value.path) == ("invalid-option", "marks[0].y")
 
 
+def test_places_off_their_axis_name_scales_as_python_does():
+    right = hg.DataPosition(field="v", scale="y_right")
+    left = hg.DataPosition(field="v", scale="y")
+    for make, message in (
+        (
+            lambda: chart().line(x="t", y=right),
+            'line y.scale: "y_right" is not this y axis\' scale ("y"); give axis="right"',
+        ),
+        (
+            lambda: chart().line(x="t", y=left, axis="right"),
+            'line y.scale: "y" is not this y axis\' scale ("y_right"); name "y_right"',
+        ),
+        # An x is on no right axis, whatever its mark is on.
+        (
+            lambda: chart().line(x=right, y="v", axis="right"),
+            'line x.scale: "y_right" is not this x axis\' scale ("x"); name "x"',
+        ),
+        (
+            lambda: chart().rule(y=hg.DataPosition(1, scale="y"), axis="right"),
+            'rule y.scale: "y" is not this y axis\' scale ("y_right"); name "y_right"',
+        ),
+        (
+            lambda: chart().line(x="t", y=hg.Fraction(field="lane"), axis="right"),
+            'line axis: "right" places y on y_right\'s scale, which y is not on; drop axis',
+        ),
+        (
+            lambda: chart().line(x="t", y=hg.DataPosition(1, scale="y_right")),
+            "line y: expected { field }, { fraction: { field } }, or { px: { field } }: each row "
+            'is placed by its own value; received {"data":1.0,"scale":"y_right"}',
+        ),
+    ):
+        with pytest.raises(hg.ChartError) as refused:
+            make()
+        assert str(refused.value) == message
+
+
 @pytest.mark.contract("position.fraction.annotations.python")
 def test_annotations_take_shares_from_columns():
     ruled = chart().line(x="t", y="v").rule(y=hg.Fraction(field="lane"))

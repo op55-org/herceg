@@ -5,15 +5,15 @@ Python's builders of the spec's ``interaction`` options."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
 from typing import Any, Literal, TypedDict, TypeVar, get_args
 
 from ._data import listlike
 from ._derive import Expr, _fields_of, _Kinds, _type
-from ._errors import ChartError, Role, hinted, is_number, listed, shown
-from ._events import _UNSET, SeriesPair, _encode_part, _milliseconds
+from ._errors import ChartError, Role, finite, hinted, is_finite, is_number, listed, shown
+from ._events import _UNSET, SeriesPair, _encode_part, _milliseconds, pair_problem
+from ._style import set_only
 
 Modifier = Literal["shift", "ctrl", "alt", "meta"]
 Axes = Literal["x", "y", "xy"]
@@ -99,7 +99,7 @@ class Brush:
             _choice(self.clear, ("click", "double-click"), role.field("clear"))
         if self.edit and self.shape == "lasso":
             raise role.field("edit").error("a lasso is not moved or resized; drop edit")
-        return _clean(
+        return set_only(
             {
                 "shape": self.shape,
                 "edit": True if self.edit else None,
@@ -172,13 +172,9 @@ class Clickable:
         if self.series is not _UNSET:
             series = self.series
             if isinstance(series, SeriesPair):
-                if not isinstance(series.field, str) or not (
-                    series.value is None or isinstance(series.value, str)
-                ):
-                    raise role.field("series").error(
-                        "expected hg.SeriesPair(column, value), a value a string or None; "
-                        f"received {shown(series)}"
-                    )
+                problem = pair_problem(series)
+                if problem:
+                    raise role.field("series").error(problem)
                 spec["series"] = {"field": series.field, "value": series.value}
             elif series is None or isinstance(series, str):
                 spec["series"] = series
@@ -204,7 +200,7 @@ def _part(part: Any, role: Role) -> Any:
     try:
         return _encode_part(part, "")
     except ChartError as error:
-        raise role.error(str(error).removeprefix(": ")) from None
+        raise role.error(str(error).removeprefix(": ")) from error.__cause__
 
 
 def clickable_spec(value: Any, role: Role) -> bool | list[dict[str, Any]] | None:
@@ -248,9 +244,7 @@ def clickable_reads(
         if not isinstance(rule, Clickable):
             continue
         role = Role(name, "clickable").index(i)
-        found = next(
-            ((data, nodes) for spec, data, nodes in marks if spec.get("id") == rule.mark), None
-        )
+        found = next((mark for mark in marks if mark[0].get("id") == rule.mark), None)
         if found is None:
             ids = any(spec.get("id") is not None for spec, _, _ in marks)
             raise role.field("mark").error(
@@ -262,8 +256,7 @@ def clickable_reads(
                 ),
                 code="unknown-reference",
             )
-        data, nodes = found
-        spec = next(spec for spec, _, _ in marks if spec.get("id") == rule.mark)
+        spec, data, nodes = found
         problem = _table_problem(rule, spec.get("type") == "graph", nodes is not None)
         if problem:
             raise role.field("table").error(problem)
@@ -346,11 +339,7 @@ def panel_interaction_spec(
         "rotate": rotate,
         "drag": drag,
     }
-    return {key: value for key, value in spec.items() if value is not None} or None
-
-
-def _clean(spec: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in spec.items() if value is not None}
+    return set_only(spec) or None
 
 
 # Gestures ------------------------------------------------------------------
@@ -369,7 +358,7 @@ class WheelGesture:
     focused: bool = False
 
     def _spec(self, role: Role) -> dict[str, Any]:
-        return _clean(
+        return set_only(
             {
                 "type": "wheel",
                 "axis": _choice(self.axis, ("x", "y"), role.field("axis")),
@@ -391,7 +380,7 @@ class DragGesture:
     modifiers: Sequence[Modifier] | None = None
 
     def _spec(self, role: Role) -> dict[str, Any]:
-        return _clean(
+        return set_only(
             {
                 "type": "drag",
                 "button": _choice(self.button, (0, 1, 2), role.field("button")) or None,
@@ -431,7 +420,7 @@ class KeyGesture:
                 f"{shown(self.key)} is a key the keyboard cursor takes; "
                 "bind another key, or hold ctrl, alt, or meta"
             )
-        return _clean({"type": "key", "key": self.key, "modifiers": modifiers})
+        return set_only({"type": "key", "key": self.key, "modifiers": modifiers})
 
 
 @hinted
@@ -442,7 +431,7 @@ class DoubleClickGesture:
     modifiers: Sequence[Modifier] | None = None
 
     def _spec(self, role: Role) -> dict[str, Any]:
-        return _clean(
+        return set_only(
             {
                 "type": "doubleClick",
                 "modifiers": _modifiers(self.modifiers, role.field("modifiers")),
@@ -469,15 +458,16 @@ class PanAction:
 
     def _spec(self, role: Role) -> dict[str, Any]:
         step = self.step
-        if step is not None and (
-            not listlike(step)
-            or len(step) != 2
-            or not all(is_number(v) and math.isfinite(v) for v in step)
+        # Flags are refused after the axes, as numbers their hint does not take.
+        if step is not None and not (
+            listlike(step)
+            and len(step) == 2
+            and all(isinstance(v, bool) or is_finite(v) for v in step)
         ):
             raise role.field("step").error(
                 f"expected two fractions of the view, across and up; received {shown(step)}"
             )
-        return _clean(
+        return set_only(
             {
                 "type": "pan",
                 "axes": _choice(self.axes, ("x", "y", "xy"), role.field("axes")),
@@ -499,17 +489,19 @@ class ZoomAction:
 
     def _spec(self, role: Role) -> dict[str, Any]:
         factor = self.factor
-        if factor is not None and not (is_number(factor) and math.isfinite(factor) and factor > 0):
-            raise role.field("factor").error(
-                f"expected a positive number; received {shown(factor)}"
-            )
-        return _clean(
-            {
-                "type": "zoom",
-                "axes": _choice(self.axes, ("x", "y", "xy"), role.field("axes")),
-                "factor": None if factor is None else float(factor),
-            }
+        refusal = role.field("factor").error(
+            f"expected a positive number; received {shown(factor)}"
         )
+        # Flags are refused last, as for steps.
+        if factor is not None and not (
+            (isinstance(factor, bool) or is_finite(factor)) and factor > 0
+        ):
+            raise refusal
+        axes = _choice(self.axes, ("x", "y", "xy"), role.field("axes"))
+        factor = None if factor is None else float(factor)
+        if factor == 0:  # a fraction too small for a float
+            raise refusal
+        return set_only({"type": "zoom", "axes": axes, "factor": factor})
 
 
 @hinted
@@ -524,7 +516,7 @@ class BrushAction:
     zoom: bool = False
 
     def _spec(self, role: Role) -> dict[str, Any]:
-        return _clean(
+        return set_only(
             {
                 "type": "brush",
                 "shape": _choice(self.shape, ("x", "y", "xy", "lasso"), role.field("shape")),
@@ -678,12 +670,8 @@ def bindings_spec(
         if not isinstance(binding, Binding):
             raise at.error(f"expected an hg.Binding; received {type(binding).__name__}")
         spec = binding._spec(at)
-        gesture = {key: v for key, v in spec["gesture"].items() if key != "modifiers"}
         for k, other in enumerate(specs):
-            same = {key: v for key, v in other["gesture"].items() if key != "modifiers"}
-            if same == gesture and other["gesture"].get("modifiers") == spec["gesture"].get(
-                "modifiers"
-            ):
+            if other["gesture"] == spec["gesture"]:
                 raise at.error(f"duplicates binding {k}; remove one or change its gesture")
         if spec["action"].get("zoom") is True and brushes_rows:
             raise (
@@ -715,13 +703,16 @@ class Edge:
     hysteresis: float = 0.05
 
     def _spec(self, role: Role) -> dict[str, Any]:
+        spec = {}
         for name in ("threshold", "hysteresis"):
             value = getattr(self, name)
-            if not (is_number(value) and math.isfinite(value) and float(value) >= 0):
+            distance = finite(value)
+            if distance is None or distance < 0:
                 raise role.field(name).error(
                     f"expected a number of at least 0; received {shown(value)}"
                 )
-        return {"threshold": float(self.threshold), "hysteresis": float(self.hysteresis)}
+            spec[name] = distance
+        return spec
 
 
 @hinted
@@ -862,7 +853,7 @@ class SyncChannel:
     panel: str | None = None
 
     def _show(self, role: Role) -> dict[str, Any]:
-        return _clean(
+        return set_only(
             {
                 "snap": _choice(self.snap, SNAPS, role.field("snap")),
                 "tooltip": None
@@ -915,7 +906,7 @@ class Sync:
                 raise role.field(name).error(
                     "snap and tooltip are how a cursor shows; give them to the cursor's channel"
                 )
-            spec[name] = _clean(
+            spec[name] = set_only(
                 {
                     "group": _group(channel.group, role.field(name).field("group")),
                     "scale": _choice(channel.scale, scales, role.field(name).field("scale")),

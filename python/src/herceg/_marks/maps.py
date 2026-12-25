@@ -13,13 +13,13 @@ from .._encoding import fraction_option, pixels_option
 from .._errors import ChartError, shown
 from .common import (
     ColorType,
+    _check_fill_opacity,
     _check_method_options,
     _check_size,
-    _color_type,
-    _colors,
-    _finite,
+    _check_split_color,
+    _check_stroke_width,
     _mark_facet,
-    _midpoint,
+    _ramp,
     _range,
 )
 from .tooltips import Tooltip
@@ -130,14 +130,8 @@ def geoshape(
     )
     if color is None and ramp is not None:
         raise ChartError(f"geoshape {ramp}: colors by a numeric color column; give color")
-    if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
-        raise ChartError(
-            f"geoshape fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
-        raise ChartError(
-            f"geoshape stroke_width: expected 0 or more pixels; received {shown(stroke_width)}"
-        )
+    _check_fill_opacity(fill_opacity, "geoshape")
+    _check_stroke_width(stroke_width, "geoshape")
     return self._add(
         {
             "type": "geoshape",
@@ -145,10 +139,7 @@ def geoshape(
             "geometry": geometry,
             "labelField": label_field,
             "color": color,
-            "colors": _colors(colors, "geoshape colors"),
-            "colorDomain": _range(color_domain, "geoshape color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "geoshape"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "geoshape"),
+            **_ramp("geoshape", colors, color_domain, color_midpoint, color_type),
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "geoshape fill_opacity"),
             "stroke": stroke,
@@ -217,18 +208,7 @@ def geopoint(
     self._require(table, label_field, ("category",), "geopoint label_field")
     # A category color names the series, as on points along axes; series=False keeps one.
     split = self._series_of(table, series, color, None, fill, "fill", "geopoint")
-    if (
-        color is not None
-        and fill is None
-        and self._kind(table, color) == "category"
-        and split != color
-    ):
-        raise ChartError(
-            f"geopoint color: {color!r} holds categories, which color "
-            "map points by series; leave series out "
-            f"(or give series={color!r}), or color by a numeric column",
-            path=self._path("geopoint", "color"),
-        )
+    _check_split_color(self, table, color, fill, split, "geopoint", "map points")
     _check_size(radius, size, "geopoint")
     self._require(table, size, ("number",), "geopoint size")
     self._check_point_color(
@@ -243,14 +223,8 @@ def geopoint(
         f"give fill={color!r} for the color, or rename the column",
         color_type=color_type,
     )
-    if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
-        raise ChartError(
-            f"geopoint fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
-        raise ChartError(
-            f"geopoint stroke_width: expected 0 or more pixels; received {shown(stroke_width)}"
-        )
+    _check_fill_opacity(fill_opacity, "geopoint")
+    _check_stroke_width(stroke_width, "geopoint")
     return self._add(
         {
             "type": "geopoint",
@@ -263,10 +237,7 @@ def geopoint(
             "size": size,
             "radiusRange": _range(radius_range, "geopoint radius_range", minimum=0),
             "color": color,
-            "colors": _colors(colors, "geopoint colors"),
-            "colorDomain": _range(color_domain, "geopoint color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "geopoint"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "geopoint"),
+            **_ramp("geopoint", colors, color_domain, color_midpoint, color_type),
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "geopoint fill_opacity"),
             "stroke": stroke,

@@ -35,9 +35,10 @@ from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any, TypeVar
 
-from ._errors import ChartError, shown
+from ._chart import Chart
+from ._errors import ChartError, native, shown
 from ._events import (
     ChartSelection,
     InputEvent,
@@ -59,9 +60,6 @@ from ._events import (
 )
 from ._payload import encode, inline
 from ._render import escape_html
-
-if TYPE_CHECKING:
-    from ._chart import Chart
 
 _T = TypeVar("_T")
 
@@ -216,7 +214,7 @@ def fragment(
         text = json.dumps(inline(spec, buffers), separators=(",", ":"), allow_nan=False)
         content = f"<template data-herceg-payload>{html.escape(text, quote=False)}</template>\n"
     elif isinstance(data_url, str) and data_url.strip():
-        options = chart._options
+        options = native(chart._options)
         attributes = f' data-herceg-src="{escape_html(data_url, url=True)}"'
     else:
         raise ChartError(
@@ -261,8 +259,6 @@ def payload(chart: Chart) -> bytes:
 
 
 def _check_chart(chart: Any, location: str) -> None:
-    from ._chart import Chart
-
     if not isinstance(chart, Chart):
         raise ChartError(
             f"{location} chart: expected an hg.Chart; received {shown(chart)}", path="chart"

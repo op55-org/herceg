@@ -13,7 +13,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -25,7 +25,7 @@ except ImportError as error:  # pragma: no cover - depends on the environment
     ) from error
 
 from . import _render
-from ._chart import Camera
+from ._chart import Camera, Chart
 from ._derive import Expr
 from ._errors import ChartError, shown
 from ._events import (
@@ -44,9 +44,6 @@ from ._events import (
 from ._live import check_live_rows
 from ._payload import encode
 from ._rows import RowSelection, bound_tables
-
-if TYPE_CHECKING:
-    from ._chart import Chart
 
 __all__ = ["ChartState", "chart"]
 
@@ -96,6 +93,18 @@ class ChartState:
 
 #: What a chart's reaction may be named: none, or running the script again.
 _REACTIONS = ("ignore", "rerun")
+#: The event each option reacts to, and the component's value for it: the
+#: selection and the row selection are state, kept across runs; a click is a
+#: trigger, reported to one run.
+_EVENTS = {
+    "on_select": ("select", "selection"),
+    "on_click": ("click", "click"),
+    "on_row_selection": ("rowSelection", "rows"),
+    "on_drill": ("drill", "drill_root"),
+    "on_item_move": ("itemMove", "item_positions"),
+    "on_viewport": ("viewport", "viewport"),
+    "on_camera": ("camera", "camera"),
+}
 
 
 def chart(
@@ -132,25 +141,14 @@ def chart(
     light or dark theme.
     """
     reactions = {
-        "select": on_select,
-        "click": on_click,
-        "rowSelection": on_row_selection,
-        "drill": on_drill,
-        "itemMove": on_item_move,
-        "viewport": on_viewport,
-        "camera": on_camera,
+        "on_select": on_select,
+        "on_click": on_click,
+        "on_row_selection": on_row_selection,
+        "on_drill": on_drill,
+        "on_item_move": on_item_move,
+        "on_viewport": on_viewport,
+        "on_camera": on_camera,
     }
-    options = {
-        "select": "on_select",
-        "click": "on_click",
-        "rowSelection": "on_row_selection",
-        "drill": "on_drill",
-        "itemMove": "on_item_move",
-        "viewport": "on_viewport",
-        "camera": "on_camera",
-    }
-    from ._chart import Chart
-
     if not isinstance(chart, Chart):
         raise ChartError(
             f"streamlit.chart chart: expected an hg.Chart; received {shown(chart)}", path="chart"
@@ -160,12 +158,12 @@ def chart(
             f"streamlit.chart key: expected a string naming the chart; received {shown(key)}",
             path="key",
         )
-    for name, reaction in reactions.items():
+    for option, reaction in reactions.items():
         if not (callable(reaction) or (isinstance(reaction, str) and reaction in _REACTIONS)):
             raise ChartError(
-                f'streamlit.chart {options[name]}: expected "ignore", "rerun", or a function; '
+                f'streamlit.chart {option}: expected "ignore", "rerun", or a function; '
                 f"received {shown(reaction)}",
-                path=options[name],
+                path=option,
             )
     if on_row_selection != "ignore":
         if len(chart._row_selection) != 1:
@@ -182,7 +180,8 @@ def chart(
             path="on_click",
         )
     spec, buffers = chart.to_spec()
-    events = [name for name, reaction in reactions.items() if reaction != "ignore"]
+    listening = {option: given for option, given in reactions.items() if given != "ignore"}
+    events = [_EVENTS[option][0] for option in listening]
     # Rows are positions in this run's data; the browser says which data they
     # are of. Runs that change only how the chart looks keep them, as do runs
     # that change only the selection a binding starts with, whose rows come
@@ -199,28 +198,13 @@ def chart(
     # Streamlit returns an event's value only when the event has a callback;
     # the browser sends only the events listed in the payload.
     callbacks = {
-        f"on_{_VALUES[name]}_change": reaction if callable(reaction) else _rerun
-        for name, reaction in reactions.items()
-        if reaction != "ignore"
+        f"on_{_EVENTS[option][1]}_change": reaction if callable(reaction) else _rerun
+        for option, reaction in listening.items()
     }
     digest = epoch.hexdigest()[:16]
-    item_epoch = _item_epoch(spec)
     payload = _payload(spec, buffers, events, digest)
     result = _component()(key=key, data=payload, **callbacks)
-    return _state(result, chart, digest, item_epoch)
-
-
-#: The component's value for each event: the selection and the row selection
-#: are state, kept across runs; a click is a trigger, reported to one run.
-_VALUES = {
-    "select": "selection",
-    "click": "click",
-    "rowSelection": "rows",
-    "drill": "drill_root",
-    "itemMove": "item_positions",
-    "viewport": "viewport",
-    "camera": "camera",
-}
+    return _state(result, chart, digest, _item_epoch(spec))
 
 
 def _item_epoch(spec: dict[str, Any]) -> str | None:
@@ -308,19 +292,13 @@ def _state(
         }
     cameras = result.get("camera")
     cameras = cameras if isinstance(cameras, dict) else {}
-    camera = _decoded(
-        lambda value: Camera(**value) if value else None, "camera", cameras.get("camera"), None
-    )
-    panel_cameras = {}
-    for panel, payload in _panels(cameras.get("panels")).items():
-        decoded = _decoded(
-            lambda value: Camera(**value) if value else None, "camera", payload, None
-        )
-        if decoded is not None:
-            panel_cameras[panel] = decoded
+    panel_cameras = {
+        panel: _decoded(_camera, "camera", payload, None)
+        for panel, payload in _panels(cameras.get("panels")).items()
+    }
     return ChartState(
-        camera=camera,
-        panel_cameras=panel_cameras,
+        camera=_decoded(_camera, "camera", cameras.get("camera"), None),
+        panel_cameras={panel: at for panel, at in panel_cameras.items() if at is not None},
         selection=selection,
         viewport=viewport,
         click=_click(result.get("click")),
@@ -339,6 +317,10 @@ def _decoded(decode: Callable[[Any], Any], event: str, payload: Any, default: An
         return decode(checked(event, payload))
     except ValueError:
         return default
+
+
+def _camera(value: dict[str, Any] | None) -> Camera | None:
+    return Camera(**value) if value else None
 
 
 def _panels(payload: Any) -> dict[str, Any]:

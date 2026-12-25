@@ -82,19 +82,6 @@ def test_a_log_ramp_refuses_a_domain_or_midpoint_at_or_below_zero(mark):
         MARKS[mark](color_type="sqrt")
 
 
-def test_helpers_pass_the_color_type_on():
-    for chart in (
-        hg.heatmap(VALUES, "x", "y", "v", color_type="log"),
-        hg.scatter(POINTS, "x", "y", color="v", color_type="log"),
-        hg.histogram(POINTS, "x", y="y", color_type="log"),
-        hg.contour(GRID, "x", "y", "v", color_type="log"),
-        hg.surface(GRID, "x", "y", "z", color="v", color_type="log"),
-        hg.scatter_3d(GRID, "x", "y", "z", color="v", color_type="log"),
-    ):
-        spec, _ = chart.to_spec()
-        assert spec["marks"][0]["colorType"] == "log"
-
-
 def test_contours_on_a_log_ramp_take_thresholds_above_zero():
     with pytest.raises(
         ValueError, match=r"contour thresholds\[0\]: a log ramp colors levels above zero"

@@ -7,11 +7,10 @@ and what charts draw from them."""
 import json
 import re
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
-import jsonschema
 import numpy as np
 import pytest
+from spec_schema import VALIDATOR
 
 import herceg as hg
 from herceg._events import decode_selection, encode_selection
@@ -19,9 +18,6 @@ from herceg._events import decode_selection, encode_selection
 # Every report is checked against `chart.omissions()` and other sizes (conftest.py).
 pytestmark = pytest.mark.usefixtures("omission_parity")
 
-SCHEMA = json.loads(
-    (Path(__file__).parents[2] / "packages" / "herceg" / "spec.schema.json").read_text()
-)
 KEEP = [hg.FieldDisplay(match="region", include_missing_category=True, missing="(none)")]
 SALES = {"region": ["North", "South", None], "sales": [3.0, 5.0, 2.0]}
 
@@ -82,7 +78,7 @@ def test_charts_band_the_missing_category_last_and_round_trip_through_json():
         {"match": "region", "missing": "(none)", "includeMissingCategory": True}
     ]
     assert json.loads(json.dumps(spec)) == spec
-    jsonschema.validate(spec, SCHEMA)
+    VALIDATOR.validate(spec)
     rendered = chart.to_svg(report=True)
     assert isinstance(rendered, hg.ReportedOutput)
     assert rendered.reports[0].marks[0].omissions == ()
@@ -185,7 +181,7 @@ def test_every_mark_family_draws_the_missing_category_by_its_text(make):
     chart = make(hg.Chart(SPLIT, fields=BOTH, width=420, height=280))
     spec, _ = chart.to_spec()
     assert json.loads(json.dumps(spec)) == spec
-    jsonschema.validate(spec, SCHEMA)
+    VALIDATOR.validate(spec)
     rendered = chart.to_svg(report=True)
     # The missing category is written by its text, beside the real "(none)".
     written = [t for t in texts(rendered.output) if t.startswith("(none)")]
@@ -212,7 +208,7 @@ def test_a_sankey_names_each_columns_missing_category_as_a_node_of_its_own():
         "kind": "items",
         "items": [{"mark": "flows", "item": [{"missing": "from"}, "South"]}],
     }
-    jsonschema.validate(spec, SCHEMA)
+    VALIDATOR.validate(spec)
     chart = hg.Chart(FLOWS, fields=ENDS).sankey("from", "to", "count", id="flows")
     rendered = chart.to_svg(report="items")
     assert [(item.kind, item.key, item.rows) for item in rendered.items] == [
@@ -303,7 +299,7 @@ def test_legend_targets_name_rows_missing_a_value_by_none():
     assert json.loads(json.dumps(spec))["legend"]["entries"][0]["targets"] == [
         {"mark": "p", "field": "zone", "values": [None, "a"]}
     ]
-    jsonschema.validate(spec, SCHEMA)
+    VALIDATOR.validate(spec)
     assert "No zone" in texts(chart.to_svg())
     # A target's column is sent though no mark reads it, so the spec loads.
     plain = hg.Chart(SPLIT, legend=hg.LegendOptions(include=[], entries=[entry]))

@@ -114,13 +114,13 @@ def _pdf(charts: Chart | Sequence[Chart], **settings: Any) -> bytes | ReportedOu
         try:
             pages.append(chart.to_spec())
         except ChartError as error:
-            raise _of_chart(error, i, alone) from None
+            raise _of_chart(error, i, alone) from error.__cause__
     try:
         return _render.pdf(
             [spec for spec, _ in pages], [buffers for _, buffers in pages], **settings
         )
     except ChartError as error:
-        raise _of_page(error, items, pages, settings, alone) from None
+        raise _of_page(error, items, pages, settings, alone) from error.__cause__
 
 
 def _of_page(
@@ -235,5 +235,5 @@ def _save(charts: Chart | Sequence[Chart], path: Any, options: Any) -> None:
         content = cast("bytes", to_pdf(charts, **given))
     except ChartError as error:
         # The settings are save's: the location says so (charts' own refusals keep theirs).
-        raise renamed(error, "to_pdf", "save") from None
+        raise renamed(error, "to_pdf", "save") from error.__cause__
     Path(path).write_bytes(content)

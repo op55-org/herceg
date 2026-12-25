@@ -11,7 +11,7 @@ import numpy as np
 from .._chart import AxisOptions, Chart, HelperOptions, Panel
 from .._colors import hex_color
 from .._data import Column, Matrix, _is_missing, listlike
-from .._errors import ChartError, is_number, located
+from .._errors import ChartError, is_finite, is_number, located, native
 from .._layout import GridLayout
 from .._style import Look, look_spec
 from . import _numerics as numerics
@@ -23,6 +23,7 @@ from ._common import (
     axis_defaults,
     by,
     category_column,
+    check_choice,
     check_n_boot,
     column_name,
     complete,
@@ -96,15 +97,8 @@ def pairplot(
     (``hg.Look``) where a selection holds their points (a brush's rows,
     with ``brush=`` and ``row_selection=``), or does not.
     """
-    if diag_kind not in ("auto", "hist", "kde", None):
-        raise ChartError(
-            'pairplot diag_kind: expected "auto", "hist", "kde", or None; '
-            f"received {shown(diag_kind)}"
-        )
-    if kind not in ("scatter", "reg", "kde", "hist"):
-        raise ChartError(
-            f'pairplot kind: expected "scatter", "reg", "kde", or "hist"; received {shown(kind)}'
-        )
+    check_choice(diag_kind, "pairplot diag_kind", ("auto", "hist", "kde", None))
+    check_choice(kind, "pairplot kind", ("scatter", "reg", "kde", "hist"))
     if series is not None and kind in ("kde", "hist"):
         raise ChartError(
             f'pairplot series: kind="{kind}" draws one distribution per plot; '
@@ -291,7 +285,7 @@ def pairplot(
             tables[f"{name} edges"] = {"edges": edges}
             chart.histogram(
                 name,
-                bins=[float(edge) for edge in edges],
+                bins=edges.tolist(),
                 series=series,
                 panel=id,
                 label=label,
@@ -303,15 +297,6 @@ def pairplot(
                 rows,
                 name,
                 series,
-                bw_method="scott",
-                bw_adjust=1.0,
-                cut=3.0,
-                grid_size=200,
-                clip=(None, None),
-                common_norm=False,
-                cumulative=False,
-                scale=None,
-                value_kind="number",
                 role="pairplot",
             )
             tables[f"{name} density"] = readable(density)
@@ -396,7 +381,7 @@ def _pair_distribution(
         chart.histogram(
             x,
             y=y,
-            bins={"x": [float(e) for e in edges["x"]], "y": [float(e) for e in edges["y"]]},
+            bins={"x": edges["x"].tolist(), "y": edges["y"].tolist()},
             panel=panel,
             label="Count",
         )
@@ -411,14 +396,6 @@ def _pair_distribution(
         rows,
         x,
         y,
-        bw_method="scott",
-        bw_adjust=1.0,
-        cut=3.0,
-        grid_size=200,
-        clip=None,
-        levels=10,
-        thresh=0.05,
-        filled=False,
         role="pairplot",
     )
     if not found["panels"]:
@@ -430,7 +407,7 @@ def _pair_distribution(
         y,
         density_name,
         data=grid,
-        thresholds=[float(t) for t in np.unique(found["thresholds"])],
+        thresholds=np.unique(found["thresholds"]).tolist(),
         label="density",
         panel=panel,
     )
@@ -483,11 +460,7 @@ def jointplot(
     Rows missing ``x`` or ``y`` are left out of every part, so all three
     show the same rows.
     """
-    if kind not in ("scatter", "reg", "kde", "hist", "hex"):
-        raise ChartError(
-            f'jointplot kind: expected "scatter", "reg", "kde", "hist", or "hex"; '
-            f"received {shown(kind)}"
-        )
+    check_choice(kind, "jointplot kind", ("scatter", "reg", "kde", "hist", "hex"))
     if filled and kind != "kde":
         raise ChartError('jointplot filled: fills kind="kde"\'s contours; drop it')
     if series is not None and kind in ("kde", "hist", "hex"):
@@ -497,15 +470,11 @@ def jointplot(
         )
     if not (ratio > 0):
         raise ChartError(f"jointplot ratio: expected a positive number; received {shown(ratio)}")
-    if not (is_number(space) and not isinstance(space, bool) and 0 <= space < math.inf):
+    if not (is_finite(space) and space >= 0):
         raise ChartError(f"jointplot space: expected a number from 0; received {shown(space)}")
-    if not isinstance(marginal_ticks, bool):
-        raise ChartError(
-            f"jointplot marginal_ticks: expected True or False; received {shown(marginal_ticks)}"
-        )
     numerics.check_bins(bins, "jointplot")
     check_ci(ci, "jointplot")
-    n_boot = check_n_boot(n_boot, "jointplot")
+    check_n_boot(n_boot, "jointplot")
     refuse_facets(options, "jointplot", "jointplot lays out panels of its own")
     source = Source(data)
     xc = source.column(x, "jointplot x", ("number",))
@@ -571,7 +540,8 @@ def jointplot(
     )
     if fit_table is not None:
         sentence += "; a line shows a linear least-squares fit" + (
-            f" with a {ci:g}% bootstrap confidence band ({n_boot:,} resamples, seed {used_seed})"
+            f" with a {native(ci, 'ci'):g}% bootstrap confidence band "
+            f"({n_boot:,} resamples, seed {used_seed})"
             if ci is not None
             else ""
         )
@@ -606,14 +576,14 @@ def jointplot(
         tables["fit"] = readable(fit_table)
     chart.histogram(
         x,
-        bins=[float(e) for e in x_edges],
+        bins=x_edges.tolist(),
         series=series,
         panel="x",
         label=label,
     )
     chart.histogram(
         y=y,
-        bins=[float(e) for e in y_edges],
+        bins=y_edges.tolist(),
         series=series,
         panel="y",
         label=label,
@@ -660,13 +630,13 @@ def _joint_density(
             chart.histogram(
                 x,
                 y=y,
-                bins={"x": [float(e) for e in x_edges], "y": [float(e) for e in y_edges]},
+                bins={"x": x_edges.tolist(), "y": y_edges.tolist()},
                 panel="joint",
                 label="Count",
             )
         tables.update({"x edges": {"edges": x_edges}, "y edges": {"edges": y_edges}})
-        chart.histogram(x, bins=[float(e) for e in x_edges], panel="x", label=x)
-        chart.histogram(y=y, bins=[float(e) for e in y_edges], panel="y", label=y)
+        chart.histogram(x, bins=x_edges.tolist(), panel="x", label=x)
+        chart.histogram(y=y, bins=y_edges.tolist(), panel="y", label=y)
         return record(chart, Statistics("jointplot", description, tables, None, dropped))
     # The complete rows' values, by position.
     everyone = np.arange(len(xv))
@@ -677,13 +647,6 @@ def _joint_density(
         everyone,
         x,
         y,
-        bw_method="scott",
-        bw_adjust=1.0,
-        cut=3.0,
-        grid_size=200,
-        clip=None,
-        levels=10,
-        thresh=0.05,
         filled=filled,
         role="jointplot",
     )
@@ -694,15 +657,6 @@ def _joint_density(
             everyone,
             name,
             None,
-            bw_method="scott",
-            bw_adjust=1.0,
-            cut=3.0,
-            grid_size=200,
-            clip=(None, None),
-            common_norm=False,
-            cumulative=False,
-            scale=None,
-            value_kind="number",
             role="jointplot",
         )
         for name, v in ((x, xv), (y, yv))
@@ -717,7 +671,7 @@ def _joint_density(
             y,
             density_name,
             data=grid,
-            thresholds=[float(t) for t in np.unique(found["thresholds"])],
+            thresholds=np.unique(found["thresholds"]).tolist(),
             variant="bands" if filled else None,
             label="density",
             panel="joint",
@@ -814,12 +768,6 @@ def clustermap(
         raise ChartError(
             "clustermap z_score: z_score and standard_scale exclude each other; give one"
         )
-    for name, axis in (("z_score", z_score), ("standard_scale", standard_scale)):
-        if axis not in (None, 0, 1):
-            raise ChartError(
-                f"clustermap {name}: expected 0 (rows), 1 (columns), or None; "
-                f"received {shown(axis)}"
-            )
     row_dendrogram, col_dendrogram = _ratios(dendrogram_ratio, "dendrogram_ratio")
     row_strip, col_strip = _ratios(colors_ratio, "colors_ratio")
     for option, linkage, cluster in (
@@ -923,8 +871,8 @@ def clustermap(
     tables: dict[str, Mapping[str, np.ndarray]] = {
         "matrix": {name: matrix[:, j] for j, name in enumerate(names)}
         | {labels_name: np.array(rows, dtype=object)},
-        "row order": {row_name: np.array([rows[i] for i in row_order], dtype=object)},
-        "column order": {col_name: np.array([names[j] for j in col_order], dtype=object)},
+        "row order": {row_name: np.array(row_labels, dtype=object)},
+        "column order": {col_name: np.array(col_labels, dtype=object)},
     }
     for merges, labels, side, panel, part in (
         (col_merges, names, "bottom", "top", "column"),
@@ -1027,7 +975,7 @@ def _ratios(value: Any, option: str) -> tuple[float, float]:
     rows' share of the width, the columns' of the height), as Seaborn takes
     ``dendrogram_ratio`` and ``colors_ratio``."""
     pair = tuple(value) if isinstance(value, (tuple, list)) and len(value) == 2 else (value, value)
-    if not all(is_number(v) and not isinstance(v, bool) and 0 < v < 1 for v in pair):
+    if not all(is_finite(v) and 0 < v < 1 for v in pair):
         raise ChartError(
             f"clustermap {option}: expected a number between 0 and 1, or a pair of them "
             f"(rows' share of the width, columns' of the height); received {shown(value)}"
@@ -1045,10 +993,11 @@ def _merges(
         return None
     if given is None:
         return numerics.linkage(matrix, method, metric)
+    merges, cause = None, None
     try:
         merges = np.asarray(given, dtype=float) if _array_like(given) else None
-    except (TypeError, ValueError):
-        merges = None  # not numbers, or not a table of them
+    except Exception as error:  # not numbers, not a table of them, or not to be read
+        cause = error
     if merges is None or merges.shape != (n - 1, 4):
         raise ChartError(
             f"clustermap {option}: received "
@@ -1057,7 +1006,7 @@ def _merges(
             f"{'rows' if option == 'row_linkage' else 'columns'}: {n - 1} merges of 4 numbers "
             "(two clusters, their distance, the merged size), as scipy.cluster.hierarchy.linkage "
             "returns"
-        )
+        ) from cause
     sizes = np.ones(2 * n - 1)
     used = np.zeros(2 * n - 1, dtype=bool)
     for i, (first, second, height, size) in enumerate(merges):

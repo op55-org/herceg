@@ -42,10 +42,30 @@ from .._encoding import (
     pixels_option,
     segment_width_spec,
 )
-from .._errors import ChartError, Role, is_integer, is_number, listed, python_path, refuses, shown
+from .._errors import (
+    ChartError,
+    Role,
+    is_finite,
+    is_integer,
+    is_number,
+    listed,
+    python_path,
+    refuses,
+    shown,
+)
 from .._events import SeriesPair
 from .._guides import _NUMBER_FORMAT, FORMS, _check_format
-from .._style import HaloOption, Look, Side, _built, _camel, _spec, built_spec, look_spec
+from .._style import (
+    HaloOption,
+    Look,
+    Side,
+    _built,
+    _camel,
+    _flag,
+    _spec,
+    built_spec,
+    halo_spec,
+)
 from .common import (
     _ANY,
     _NUMERIC,
@@ -56,19 +76,16 @@ from .common import (
     MarkAxis,
     _check_method_options,
     _check_size,
+    _check_stroke_width,
     _clip,
-    _color_type,
-    _colors,
     _dash,
     _dodge,
     _entries,
-    _finite,
-    _flag,
-    _halo,
+    _looks,
     _mark_facet,
     _mark_legend,
-    _midpoint,
     _other_axis,
+    _ramp,
     _range,
     _sides,
 )
@@ -98,7 +115,7 @@ class Jitter:
     seed: int = 0
 
     def _spec(self) -> dict[str, Any]:
-        if isinstance(self.width, bool) or not (_finite(self.width) and 0 <= self.width <= 1):
+        if not (is_finite(self.width) and 0 <= self.width <= 1):
             raise ChartError(
                 f"Jitter width: expected a number from 0 to 1; received {shown(self.width)}"
             )
@@ -241,9 +258,7 @@ def line(
             ),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "line selected"),
-            "unselected": look_spec(unselected, "line unselected"),
-            "partial": look_spec(partial, "line partial"),
+            **_looks("line", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "line"),
             "id": id,
@@ -357,10 +372,7 @@ def area(
     else:
         _check_stack(stack, "area")
         spread, gaps, support, group_by = stack, None, None, None
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
-        raise ChartError(
-            f"area stroke_width: expected 0 or more pixels; received {shown(stroke_width)}"
-        )
+    _check_stroke_width(stroke_width, "area")
     places = self._places(
         "area", {"x": x, "y": y, "x1": x1, "x2": x2, "y1": y1, "y2": y2}, axis == "right"
     )
@@ -415,9 +427,7 @@ def area(
         values = y_values if runs == "x" else x_values
         self._distinct_values(values, f"area {'y' if runs == 'x' else 'x'}")
         if isinstance(spread, str):
-            _check_stack_values(
-                self._tables[table][1], y_values if runs == "x" else x_values, "area"
-            )
+            _check_stack_values(self._tables[table][1], values, "area")
         if dodge and spread:
             raise ChartError(
                 "area dodge: a stack's layers stand on each other; drop dodge or stack"
@@ -476,14 +486,12 @@ def area(
                 table,
                 tooltip,
                 "area",
-                ("y" if runs == "x" else "x", values),
+                (across, values),
                 band=along_x or along_y,
             ),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "area selected"),
-            "unselected": look_spec(unselected, "area unselected"),
-            "partial": look_spec(partial, "area partial"),
+            **_looks("area", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "area"),
             "id": id,
@@ -595,7 +603,7 @@ def bar(
         if isinstance(width, Mapping)
         else 0
     )
-    if not (_finite(px) and px >= 0):
+    if not (is_finite(px) and px >= 0):
         raise ChartError(
             f"bar width.px: expected a number of at least 0; received {shown(px)}",
             path=self._path("bar", "width.px"),
@@ -624,10 +632,7 @@ def bar(
             )
     for name, value in (("stroke_opacity", stroke_opacity), ("opacity", opacity)):
         fraction_option(value, f"bar {name}")
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
-        raise ChartError(
-            f"bar stroke_width: expected 0 or more pixels; received {shown(stroke_width)}"
-        )
+    _check_stroke_width(stroke_width, "bar")
     places = self._places("bar", {"x": x, "y": y}, axis == "right", needed=True)
     x, y = places.columns["x"], places.columns["y"]
     table = self._mark_table(data)
@@ -708,7 +713,7 @@ def bar(
     return self._add(
         {
             "type": "bar",
-            "halo": _halo(halo, "bar"),
+            "halo": halo_spec(halo, "bar"),
             "x": places.spec("x", xs),
             "y": places.spec("y", ys),
             "series": series,
@@ -747,9 +752,7 @@ def bar(
             "orient": orient,
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "bar selected"),
-            "unselected": look_spec(unselected, "bar unselected"),
-            "partial": look_spec(partial, "bar partial"),
+            **_looks("bar", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "bar"),
             "id": id,
@@ -806,11 +809,11 @@ def rug(
         )
     if y is not None and axis not in (None, "left"):
         raise ChartError(f"rug axis: a rug along y has no {_other_axis(axis)}")
-    if length is not None and not (_finite(length) and length > 0):
+    if length is not None and not (is_finite(length) and length > 0):
         raise ChartError(
             f"rug length: expected a finite, positive number of pixels; received {shown(length)}"
         )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
+    if stroke_width is not None and not (is_finite(stroke_width) and stroke_width >= 0):
         raise ChartError(
             "rug stroke_width: expected a finite number of at least 0; "
             f"received {shown(stroke_width)}"
@@ -840,9 +843,7 @@ def rug(
             "tooltip": self._mark_tooltip(table, tooltip, "rug"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "rug selected"),
-            "unselected": look_spec(unselected, "rug unselected"),
-            "partial": look_spec(partial, "rug partial"),
+            **_looks("rug", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "rug"),
             "id": id,
@@ -1131,9 +1132,7 @@ def errorbar(
             "tooltip": self._mark_tooltip(table, tooltip, "errorbar"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "errorbar selected"),
-            "unselected": look_spec(unselected, "errorbar unselected"),
-            "partial": look_spec(partial, "errorbar partial"),
+            **_looks("errorbar", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "errorbar"),
             "id": id,
@@ -1264,7 +1263,7 @@ def point(
             "a number from 0 to 1, a column's name, or an hg.Channel",
         ),
     ):
-        constant = option == "fill_opacity" and _finite(value)
+        constant = option == "fill_opacity" and is_finite(value)
         if not (
             value is None
             or constant
@@ -1308,10 +1307,7 @@ def point(
             "point fill_opacity: expected a number from 0 to 1 or a column; "
             f"received {shown(fill_opacity)}"
         )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
-        raise ChartError(
-            f"point stroke_width: expected 0 or more pixels; received {shown(stroke_width)}"
-        )
+    _check_stroke_width(stroke_width, "point")
     if isinstance(color, str):
         self._check_point_color(
             table,
@@ -1332,8 +1328,7 @@ def point(
         raise ChartError(
             f"point jitter: expected a width from 0 to 1 or an hg.Jitter; received {shown(jitter)}"
         )
-    if not isinstance(swarm, bool):
-        raise ChartError(f"point swarm: expected True or False; received {shown(swarm)}")
+    _flag(swarm, "point swarm")
     if swarm and spread is not None:
         raise ChartError("point swarm: places points itself; drop jitter or swarm")
     if swarm and sampling == "pixel":
@@ -1358,10 +1353,7 @@ def point(
             "stroke": stroke,
             "strokeWidth": pixels_option(stroke_width, "point stroke_width"),
             "color": color,
-            "colors": _colors(colors, "point colors"),
-            "colorDomain": _range(color_domain, "point color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "point"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "point"),
+            **_ramp("point", colors, color_domain, color_midpoint, color_type),
             "symbol": symbol_spec,
             "encode": encoded,
             "sampling": choice_option(sampling, ("none", "pixel"), "point sampling"),
@@ -1377,9 +1369,7 @@ def point(
             "tooltip": self._mark_tooltip(table, tooltip, "point", ("y", y)),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "point selected"),
-            "unselected": look_spec(unselected, "point unselected"),
-            "partial": look_spec(partial, "point partial"),
+            **_looks("point", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "point"),
             "id": id,
@@ -1455,9 +1445,7 @@ def candlestick(
             "tooltip": self._mark_tooltip(table, tooltip, "candlestick"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "candlestick selected"),
-            "unselected": look_spec(unselected, "candlestick unselected"),
-            "partial": look_spec(partial, "candlestick partial"),
+            **_looks("candlestick", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "candlestick"),
             "id": id,

@@ -11,8 +11,8 @@ import numpy as np
 
 from .._data import Column
 from .._errors import ChartError, listed, located, shown
-from .._style import HaloOption
-from .common import _check_method_options, _flag, _halo
+from .._style import HaloOption, _flag, halo_spec
+from .common import _check_method_options
 
 if TYPE_CHECKING:
     from .._chart import Chart
@@ -145,7 +145,7 @@ def graph(
     self._add(
         {
             "type": "graph",
-            "halo": _halo(halo, "graph"),
+            "halo": halo_spec(halo, "graph"),
             "source": source,
             "target": target,
             "value": value,

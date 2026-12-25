@@ -22,6 +22,8 @@ from ._data import _time_ms, duration_ms, listlike
 from ._errors import (
     ChartError,
     Role,
+    finite,
+    is_finite,
     is_number,
     key_path,
     listed,
@@ -31,7 +33,7 @@ from ._errors import (
     shown,
     unknown_option,
 )
-from ._events import SeriesPair
+from ._events import SeriesPair, pair_problem
 from ._style import (
     AXIS_ROLES,
     LEGEND_ROLES,
@@ -39,13 +41,16 @@ from ._style import (
     Style,
     TextStyle,
     _built,
-    _camel,
+    _checked,
     _choice,
-    _fraction,
+    _flag,
     _number,
     _spec,
+    builder_spec,
     built_list,
     built_spec,
+    choice_option,
+    set_only,
     style_spec,
 )
 
@@ -90,15 +95,6 @@ _NAME_DIRECTIVES = "aAbBpz%"
 _CATEGORY_TYPES = frozenset((str, type(None)))
 
 
-def _fields(builder: Any) -> dict[str, Any]:
-    """A builder's set options in camelCase, each as the spec takes it."""
-    return {
-        _camel(f.name): _spec(getattr(builder, f.name))
-        for f in fields(builder)
-        if getattr(builder, f.name) is not None
-    }
-
-
 def _instant(value: Any, role: str) -> float:
     """A number, or a time as epoch milliseconds (naive datetimes are UTC)."""
     if isinstance(value, (_dt.datetime, _dt.date)) or type(value).__name__ in (
@@ -109,9 +105,10 @@ def _instant(value: Any, role: str) -> float:
         if not math.isfinite(ms):
             raise ChartError(f"{role}: expected a datetime; received {shown(value)}, no time")
         return ms
-    if isinstance(value, bool) or not is_number(value) or not math.isfinite(value):
+    number = finite(value, role)
+    if number is None:
         raise ChartError(f"{role}: expected a finite number or a datetime; received {shown(value)}")
-    return float(value)
+    return number
 
 
 def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | None:
@@ -196,7 +193,7 @@ def check_band_orders(spec: Mapping[str, Any]) -> None:
                 )
 
 
-def _interval(value: Any, role: str) -> Any:
+def _interval(value: Any) -> Any:
     """A time interval as the spec takes it: calendar steps, or elapsed milliseconds."""
     if isinstance(value, np.timedelta64):
         # Of a fixed length alone (months and years are calendar steps),
@@ -204,22 +201,24 @@ def _interval(value: Any, role: str) -> Any:
         milliseconds = duration_ms(value)
         if milliseconds is None:
             raise ChartError(
-                f"{role}: expected an elapsed time; received {shown(value)}; give months and "
+                f"Ticks every: expected an elapsed time; received {shown(value)}; give months and "
                 'years as calendar steps ("month", "3 months")'
             )
         if not milliseconds > 0:
-            raise ChartError(f"{role}: expected a positive elapsed time; received {shown(value)}")
+            raise ChartError(
+                f"Ticks every: expected a positive elapsed time; received {shown(value)}"
+            )
         return {"milliseconds": milliseconds}
     if isinstance(value, _dt.timedelta):
         milliseconds = value / _dt.timedelta(milliseconds=1)
         if not milliseconds > 0:
-            raise ChartError(f"{role}: expected a positive timedelta; received {value!r}")
+            raise ChartError(f"Ticks every: expected a positive timedelta; received {value!r}")
         return {"milliseconds": milliseconds}
     if isinstance(value, str):
         match = _INTERVAL.match(value.strip())
         if not match or match.group(2) not in _UNITS:
             raise ChartError(
-                f'{role}: {shown(value)} is not a time interval; write a unit ("hour", "day", '
+                f'Ticks every: {shown(value)} is not a time interval; write a unit ("hour", "day", '
                 '"week", "month", "quarter", "year"), a count and a unit ("6 hours", '
                 '"15 minutes"), or a timedelta for elapsed time'
             )
@@ -227,11 +226,11 @@ def _interval(value: Any, role: str) -> Any:
         unit = match.group(2)
         if step < 1:
             raise ChartError(
-                f"{role}: {shown(value)} steps by {step}; give a count of 1 or more, "
+                f"Ticks every: {shown(value)} steps by {step}; give a count of 1 or more, "
                 'such as "6 hours"'
             )
         return {"unit": unit, "step": step} if step != 1 else {"unit": unit}
-    _number(value, role, positive=True)
+    _number(value, "Ticks every", positive=True)
     return value
 
 
@@ -258,8 +257,7 @@ class Fiscal:
             raise ChartError(
                 f"Fiscal start: expected a month from 1 to 12; received {shown(self.start)}"
             )
-        if self.name is not None:
-            _choice(self.name, ("end", "start"), "Fiscal name")
+        choice_option(self.name, ("end", "start"), "Fiscal name")
 
     def _spec(self) -> dict[str, Any]:
         return {"start": self.start, **({"name": self.name} if self.name is not None else {})}
@@ -315,12 +313,7 @@ class Ticks:
                 )
             finest = self.finest
             unit = isinstance(finest, str) and finest in _UNITS
-            step = (
-                not isinstance(finest, (str, bool))
-                and is_number(finest)
-                and math.isfinite(finest)
-                and finest > 0
-            )
+            step = is_finite(finest) and finest > 0
             if not (unit or step):
                 raise ChartError(
                     f"Ticks finest: {shown(finest)} is not a step above 0 or a time unit; "
@@ -361,7 +354,7 @@ class Ticks:
                     "Ticks fiscal: fiscal years step through time, by calendar months or years; "
                     f"{correction}"
                 )
-            unit = _interval(self.every, "Ticks every")["unit"]
+            unit = _interval(self.every)["unit"]
             if unit == "quarter":
                 raise ChartError(
                     "Ticks fiscal: quarters start in January; for fiscal quarters step by "
@@ -392,7 +385,7 @@ class Ticks:
                     for i, value in enumerate(self.values)
                 ]
             }
-        spec: dict[str, Any] = {"every": _interval(self.every, "Ticks every")}
+        spec: dict[str, Any] = {"every": _interval(self.every)}
         if self.anchor is not None:
             spec["anchor"] = _instant(self.anchor, "Ticks anchor")
         if self.fiscal is not None:
@@ -578,17 +571,9 @@ class Format:
             "decimals": self.decimals,
             "prefix": self.prefix,
             "suffix": self.suffix,
-            "fiscal": None if self.fiscal is None else _spec(self.fiscal),
+            "fiscal": _spec(self.fiscal),
         }
-        return {key: value for key, value in spec.items() if value is not None}
-
-
-def _flags(options: Any, owner: str, names: Sequence[str]) -> None:
-    """Refuses those of an object's options `names` that are not None, True, or False."""
-    for name in names:
-        value = getattr(options, name)
-        if value is not None and not isinstance(value, bool):
-            raise ChartError(f"{owner} {name}: expected True or False; received {shown(value)}")
+        return set_only(spec)
 
 
 def format_spec(value: Any, role: str) -> Any:
@@ -608,7 +593,7 @@ def format_spec(value: Any, role: str) -> Any:
         # Intl's options, each a word, a number, or a flag.
         for key, option in value.items():
             if not isinstance(key, str) or not (
-                isinstance(option, (str, bool)) or (is_number(option) and math.isfinite(option))
+                isinstance(option, (str, bool)) or finite(option, role) is not None
             ):
                 raise ChartError(
                     f"{role}: Intl options are names of text, numbers, or True or False; "
@@ -632,8 +617,7 @@ class Tick:
     length: float | None = None
 
     def __post_init__(self) -> None:
-        if self.direction is not None:
-            _choice(self.direction, ("out", "in", "cross"), "Tick direction")
+        choice_option(self.direction, ("out", "in", "cross"), "Tick direction")
         if self.length is not None:
             _number(self.length, "Tick length")
 
@@ -681,29 +665,15 @@ class TickLabels:
     ends: TickEnds | None = None
 
     def __post_init__(self) -> None:
-        for name in ("context", "inside"):
-            value = getattr(self, name)
-            if value is not None and not isinstance(value, bool):
-                raise ChartError(
-                    f"TickLabels {name}: expected True or False; received {shown(value)}"
-                )
-        if self.gap is not None:
-            _number(self.gap, "TickLabels gap")
-        if self.overlap is not None:
-            _choice(self.overlap, ("show", "hide", "stagger", "wrap"), "TickLabels overlap")
-        if self.duplicates is not None:
-            _choice(self.duplicates, ("hide", "show"), "TickLabels duplicates")
-        if self.ends is not None:
-            _choice(self.ends, ("room", "hide"), "TickLabels ends")
+        _checked(self, "TickLabels", flags=("context", "inside"), widths=("gap",))
+        choice_option(self.overlap, ("show", "hide", "stagger", "wrap"), "TickLabels overlap")
+        choice_option(self.duplicates, ("hide", "show"), "TickLabels duplicates")
+        choice_option(self.ends, ("room", "hide"), "TickLabels ends")
         if self.row is not None and (
             isinstance(self.row, bool) or not isinstance(self.row, int) or self.row < 0
         ):
             raise ChartError(f"TickLabels row: expected 0, 1, 2, ...; received {shown(self.row)}")
-        if self.priority is not None and not (
-            is_number(self.priority)
-            and not isinstance(self.priority, bool)
-            and math.isfinite(self.priority)
-        ):
+        if self.priority is not None and not is_finite(self.priority):
             raise ChartError(
                 f"TickLabels priority: expected a number; received {shown(self.priority)}"
             )
@@ -713,16 +683,15 @@ class TickLabels:
             else [self.rotation]
         )
         for turn in turns:
-            if turn is not None and not (
-                is_number(turn) and not isinstance(turn, bool) and -90 <= turn <= 90
-            ):
+            degrees = finite(turn, "TickLabels rotation")
+            if turn is not None and (degrees is None or not -90 <= turn <= 90):
                 raise ChartError(
                     "TickLabels rotation: expected degrees from -90 (reading up) to 90 "
                     f"(reading down); received {shown(turn)}"
                 )
 
     def _spec(self) -> dict[str, Any]:
-        spec = _fields(self)
+        spec = builder_spec(self)
         rotation = self.rotation
         # A list of angles is tried in turn.
         if isinstance(rotation, Sequence):
@@ -732,10 +701,7 @@ class TickLabels:
 
 def _marks(value: Any, kind: type[Any], role: str) -> Any:
     """Tick marks or labels as the spec takes them: ``False`` for none, or the builder's spec."""
-    if value is None or value is False:
-        return value
-    built = _built(value, kind, role)
-    return built._spec() if hasattr(built, "_spec") else _spec(built)
+    return False if value is False else _spec(_built(value, kind, role))
 
 
 @refuses
@@ -775,7 +741,7 @@ class TickLayer:
             "labels": _marks(self.labels, TickLabels, "TickLayer labels"),
             "style": style_spec(self.style, "TickLayer style", ("tick", "tick_label")),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def scope_spec(scope: Any, role: str) -> Any:
@@ -828,12 +794,13 @@ def padding_spec(value: Any, role: str) -> Any:
     if value is None or value == "auto":
         return value
     if is_number(value) and not isinstance(value, bool):
-        if not 0 <= float(value) < 0.5:
+        share = finite(value, role)
+        if share is None or not 0 <= share < 0.5:
             raise ChartError(
                 f"{role}: expected a share of the domain from 0 up to 0.5, not 0.5; "
                 f"received {shown(value)}"
             )
-        return float(value)
+        return share
     from ._encoding import length_spec
 
     return length_spec(value, role)
@@ -870,15 +837,11 @@ class Scale:
     tooltip_format: Format | Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        if self.type is not None:
-            _choice(self.type, ("linear", "log", "time"), "Scale type")
+        choice_option(self.type, ("linear", "log", "time"), "Scale type")
         padding_spec(self.padding, "Scale padding")
         band_order(self.order, self.domain, self.type, "Scale order")
         scope_spec(self.scope, "Scale scope")
-        for name in ("nice", "zero"):
-            value = getattr(self, name)
-            if value is not None and not isinstance(value, bool):
-                raise ChartError(f"Scale {name}: expected True or False; received {shown(value)}")
+        _checked(self, "Scale", flags=("nice", "zero"))
 
     def _spec(self) -> dict[str, Any]:
         spec = {
@@ -891,7 +854,7 @@ class Scale:
             "padding": padding_spec(self.padding, "Scale padding"),
             "tooltipFormat": format_spec(self.tooltip_format, "Scale tooltip_format"),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -932,8 +895,7 @@ class OrdinalScale:
     scope: Literal["chart", "panel"] | None = None
 
     def __post_init__(self) -> None:
-        if self.scope is not None:
-            _choice(self.scope, ("chart", "panel"), "OrdinalScale scope")
+        choice_option(self.scope, ("chart", "panel"), "OrdinalScale scope")
         if self.domain is not None and (
             not listlike(self.domain)
             or any(not (isinstance(v, (str, SeriesPair)) or v is None) for v in self.domain)
@@ -983,11 +945,9 @@ class OrdinalScale:
 
 def _check_pair(pair: SeriesPair, role: str) -> None:
     """Refuses a pair whose parts are not a column's name and a value (or None)."""
-    if not isinstance(pair.field, str) or not (pair.value is None or isinstance(pair.value, str)):
-        raise ChartError(
-            f"{role}: expected hg.SeriesPair(column, value), a value a string or None; "
-            f"received {shown(pair)}"
-        )
+    problem = pair_problem(pair)
+    if problem:
+        raise ChartError(f"{role}: {problem}")
 
 
 def _ordinal_value(value: str | SeriesPair | None) -> Any:
@@ -1038,9 +998,8 @@ class ChannelScale:
 
     def __post_init__(self) -> None:
         _choice(self.type, ("linear", "log", "sqrt"), "ChannelScale type")
-        finite = lambda v: is_number(v) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
         stops = list(self.range) if listlike(self.range) else None
-        if stops and all(finite(v) for v in stops):
+        if stops and all(finite(v, "ChannelScale range") is not None for v in stops):
             if len(stops) != 2:
                 raise ChartError(
                     "ChannelScale range: a range of numbers is (low, high); "
@@ -1060,15 +1019,13 @@ class ChannelScale:
                 f'var()), such as ("#f7fbff", "#08306b"); received {shown(self.range)}'
             )
         if self.domain is not None:
-            low = 0 if self.type == "sqrt" else None
             valid = (
                 listlike(self.domain)
                 and len(self.domain) == 2
-                and all(finite(v) for v in self.domain)
+                and all(finite(v, "ChannelScale domain") is not None for v in self.domain)
                 and self.domain[0] != self.domain[1]
-                and all(
-                    v > 0 if self.type == "log" else low is None or v >= low for v in self.domain
-                )
+                and (self.type != "log" or min(self.domain) > 0)
+                and (self.type != "sqrt" or min(self.domain) >= 0)
             )
             if not valid:
                 which = {"log": "positive ", "sqrt": "non-negative "}.get(self.type, "")
@@ -1076,10 +1033,7 @@ class ChannelScale:
                     f"ChannelScale domain: expected two different {which}finite numbers; "
                     f"received {shown(self.domain)}"
                 )
-        if self.clamp is not None and not isinstance(self.clamp, bool):
-            raise ChartError(
-                f"ChannelScale clamp: expected True or False; received {shown(self.clamp)}"
-            )
+        _flag(self.clamp, "ChannelScale clamp")
 
     def _spec(self) -> dict[str, Any]:
         out: dict[str, Any] = {"type": self.type}
@@ -1094,10 +1048,11 @@ class ChannelScale:
 def _output(value: Any, role: str = "OrdinalScale map") -> Any:
     """A scale's output: a color, a shape, a dash, or a number."""
     if isinstance(value, (list, tuple)):
-        if not all(is_number(step) and not isinstance(step, bool) for step in value):
+        steps = [finite(step, role) for step in value]
+        if None in steps:
             raise ChartError(f"{role}: a dash is a list of lengths; received {shown(value)}")
-        return [float(step) for step in value]
-    if isinstance(value, bool) or not (isinstance(value, str) or is_number(value)):
+        return steps
+    if not (isinstance(value, str) or finite(value, role) is not None):
         raise ChartError(
             f"{role}: expected a color, a shape, a dash, or a number; received {shown(value)}"
         )
@@ -1308,26 +1263,14 @@ class Swatch:
         ]
         if getattr(self, needs) is None:
             raise ChartError(f"Swatch {needs}: a {self.type} swatch needs {needs}; give it")
-        takes = _SWATCH_FIELDS[self.type]
-        for name in (
-            "stroke",
-            "fill",
-            "stroke_width",
-            "dash",
-            "symbol",
-            "size",
-            "opacity",
-            "parts",
-        ):
-            if getattr(self, name) is not None and name not in takes:
+        takes = ("type", *_SWATCH_FIELDS[self.type])
+        for f in fields(self):
+            if getattr(self, f.name) is not None and f.name not in takes:
                 raise ChartError(
-                    f"Swatch {name}: a {self.type} swatch takes {listed(takes)}; drop {name}"
+                    f"Swatch {f.name}: a {self.type} swatch takes {listed(takes[1:])}; "
+                    f"drop {f.name}"
                 )
-        for name in ("stroke_width", "size"):
-            if getattr(self, name) is not None:
-                _number(getattr(self, name), f"Swatch {name}")
-        if self.opacity is not None:
-            _fraction(self.opacity, "Swatch opacity")
+        _checked(self, "Swatch", widths=("stroke_width", "size"), fractions=("opacity",))
         if self.dash is not None:
             from ._encoding import dash_spec
 
@@ -1335,7 +1278,7 @@ class Swatch:
         self.parts = built_list(self.parts, Swatch, "Swatch parts")
 
     def _spec(self) -> dict[str, Any]:
-        spec = _fields(self)
+        spec = builder_spec(self)
         if self.dash is not None and not isinstance(self.dash, str):
             spec["dash"] = list(self.dash)
         return spec
@@ -1435,10 +1378,8 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
             raise ChartError(
                 f"{role} {name}: expected a whole number of at least 1; received {shown(value)}"
             )
-    if builder.order is not None:
-        _choice(builder.order, ("row", "column"), f"{role} order")
-    if builder.swatches is not None:
-        _choice(builder.swatches, ("mark",), f"{role} swatches")
+    choice_option(builder.order, ("row", "column"), f"{role} order")
+    choice_option(builder.swatches, ("mark",), f"{role} swatches")
     action = builder.action
     if not (action is None or action is False or action in ("hide", "select")):
         raise ChartError(
@@ -1449,12 +1390,7 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
         raise ChartError(f"{role} room: a legend inside a plot takes no room; place it on a side")
     max_share = builder.max_share
     if max_share is not None:
-        if (
-            isinstance(max_share, bool)
-            or not isinstance(max_share, (int, float))
-            or not 0 < max_share <= 1
-            or not math.isfinite(max_share)
-        ):
+        if not (is_finite(max_share) and 0 < max_share <= 1):
             raise ChartError(
                 f"{role} max_share: expected a finite number greater than 0 and at most 1; "
                 "give a share such as 1 / 3"
@@ -1471,7 +1407,7 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
                 "drop max_share, or place the legend beside the chart"
             )
     entries = builder.entries
-    if entries is not None and (not listlike(entries)):
+    if entries is not None and not listlike(entries):
         raise ChartError(
             f"{role} entries: expected a list of hg.LegendEntry; received {shown(entries)}"
         )
@@ -1495,7 +1431,7 @@ def legend_layout(builder: Any, role: str) -> dict[str, Any]:
         "style": style_spec(builder.style, f"{role} style", LEGEND_ROLES),
         "action": action,
     }
-    return {key: value for key, value in spec.items() if value is not None}
+    return set_only(spec)
 
 
 @refuses
@@ -1532,9 +1468,8 @@ class AxisGuide:
         # The side of a scale of the chart's own is checked with the chart: a
         # value axis of its y_axes has one already.
         own = self.scale not in ("x", "y", "y_right")
-        if self.repeat is not None:
-            _choice(self.repeat, ("outer", "all"), "axis repeat")
-        _flags(self, "axis", ("line", "show"))
+        choice_option(self.repeat, ("outer", "all"), "axis repeat")
+        _checked(self, "axis", flags=("line", "show"))
         self.place = axis_place(self.place, "axis place", None if own else self.scale)
         self.layers = built_list(self.layers, TickLayer, "axis layers")
         room_spec(self.room, "axis room")
@@ -1563,7 +1498,7 @@ class AxisGuide:
             "room": room_spec(self.room, "axis room"),
             "style": style_spec(self.style, "axis style", AXIS_ROLES),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 #: The sides an axis of the chart's x, y, and y_right goes on, as refusals say them.
@@ -1612,9 +1547,7 @@ def room_spec(room: Any, role: str) -> Any:
     given = [b for b in bounds if b is not None] if isinstance(room, tuple) else [room]
     if (
         len(bounds) != 2
-        or not all(
-            is_number(b) and not isinstance(b, bool) and math.isfinite(b) and b >= 0 for b in given
-        )
+        or not all(is_finite(b) and b >= 0 for b in given)
         or (len(given) == 2 and given[0] > given[1])
     ):
         raise ChartError(
@@ -1636,13 +1569,10 @@ class GridLines:
     z_index: float | None = None
 
     def __post_init__(self) -> None:
-        if self.z_index is not None:
-            _finite(self.z_index, "GridLines z_index")
-
-
-def _finite(value: Any, role: str) -> None:
-    if isinstance(value, bool) or not is_number(value) or not math.isfinite(value):
-        raise ChartError(f"{role}: expected a finite number; received {shown(value)}")
+        if self.z_index is not None and not is_finite(self.z_index):
+            raise ChartError(
+                f"GridLines z_index: expected a finite number; received {shown(self.z_index)}"
+            )
 
 
 def grid_spec(value: Any, role: str) -> Any:
@@ -1760,7 +1690,7 @@ class LegendGuide:
     action: Literal["hide", "select", False] | None = None
 
     def _spec(self) -> dict[str, Any]:
-        _flags(self, "legend", ("show",))
+        _flag(self.show, "legend show")
         spec: dict[str, Any] = {"type": "legend", **legend_layout(self, "legend")}
         if self.id is not None:
             spec["id"] = self.id
@@ -1818,7 +1748,7 @@ class Colorbar:
         for name in ("length", "thickness"):
             if getattr(self, name) is not None:
                 _number(getattr(self, name), f"colorbar {name}", positive=True)
-        _flags(self, "colorbar", ("show",))
+        _flag(self.show, "colorbar show")
         self.layers = built_list(self.layers, TickLayer, "colorbar layers")
 
     def _spec(self) -> dict[str, Any]:
@@ -1855,7 +1785,7 @@ class Colorbar:
                 self.style, "colorbar style", ("tick", "tick_label", "legend_title")
             ),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 def colorbar(**options: Any) -> Colorbar:
@@ -1893,11 +1823,11 @@ def guide_problem(guide: Any) -> tuple[str, str] | None:
 
     grid = get(guide, "grid")
     z = grid.get("z_index") if isinstance(grid, Mapping) else None
-    if z is not None and (isinstance(z, bool) or not is_number(z) or not math.isfinite(z)):
+    if z is not None and not is_finite(z):
         return "grid.z_index", f"expected a finite number; received {shown(z)}"
     labels = [("labels", get(guide, "labels"))]
     layers = get(guide, "layers")
-    if layers is not None and (not listlike(layers)):
+    if layers is not None and not listlike(layers):
         return "layers", f"expected a list of tick layers; received {shown(layers)}"
     for k, layer in enumerate(() if layers is None else layers):
         labels.append((f"layers[{k}].labels", get(layer, "labels")))
@@ -1911,11 +1841,11 @@ def guide_problem(guide: Any) -> tuple[str, str] | None:
         if inside is not None and not isinstance(inside, bool):
             return f"{at}.inside", f"expected True or False; received {shown(inside)}"
     entries = get(guide, "entries")
-    if entries is not None and (not listlike(entries)):
+    if entries is not None and not listlike(entries):
         return "entries", f"expected a list of hg.LegendEntry; received {shown(entries)}"
     for k, entry in enumerate(() if entries is None else entries):
         targets = get(entry, "targets")
-        if targets is not None and (not listlike(targets)):
+        if targets is not None and not listlike(targets):
             return f"entries[{k}].targets", f"expected a list of targets; received {shown(targets)}"
         for t, target in enumerate(() if targets is None else targets):
             if not isinstance(target, Mapping):

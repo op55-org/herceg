@@ -5,8 +5,7 @@
 // applies numbered mutations and maps its own rows to those ordinals through
 // its numbering. Plain data and functions over it, with no table values:
 // page sharing and the update applier build on it.
-// python/src/herceg/_numbering.py is the same contract in Python, and
-// test/contracts/fixtures/sessions.json holds the cases both answer.
+// test/contracts/fixtures/sessions.json holds the cases it answers.
 
 import { bisect } from "./bisect.ts";
 

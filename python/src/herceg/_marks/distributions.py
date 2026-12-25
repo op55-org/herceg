@@ -10,24 +10,32 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from .._derive import BinSpec, bin_spec
 from .._encoding import LabelPart, fraction_option, name_spec
-from .._errors import ChartError, is_integer, is_number, keys_shown, refuses, shown
-from .._style import Look, look_spec
+from .._errors import (
+    ChartError,
+    finite,
+    is_finite,
+    is_integer,
+    is_number,
+    keys_shown,
+    refuses,
+    shown,
+)
+from .._style import Look, _flag
 from .common import (
     _NUMERIC,
     Clip,
     ColorType,
     Dodge,
     MarkAxis,
+    _check_fill_opacity,
     _check_method_options,
     _clip,
-    _color_type,
-    _colors,
     _dodge,
-    _flag,
+    _looks,
     _mark_facet,
     _mark_legend,
-    _midpoint,
     _other_axis,
+    _ramp,
     _range,
 )
 
@@ -80,15 +88,16 @@ class Bandwidth:
 
 
 def _positive(value: Any) -> bool:
-    """Whether `value` is a finite number above 0 (not a bool)."""
-    return is_number(value) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+    """Whether `value` is a finite number (not a bool), above 0 once a float."""
+    number = finite(value)
+    return number is not None and number > 0
 
 
 def _threshold(value: Any) -> float | Literal[False] | None:
     """A 2D histogram's ``threshold`` as the spec takes it."""
     if value is None or value is False:
         return value
-    if isinstance(value, bool) or not (is_number(value) and math.isfinite(value) and value >= 0):
+    if not (is_finite(value) and value >= 0):
         raise ChartError(
             "histogram threshold: expected a number of at least 0, or False; "
             f"received {shown(value)}"
@@ -218,10 +227,7 @@ def histogram(
                 "bins": _bins_2d(bins),
                 "weight": weight,
                 "normalize": normalize,
-                "colors": _colors(colors, "histogram colors"),
-                "colorDomain": _range(color_domain, "histogram color_domain"),
-                "colorMidpoint": _midpoint(color_midpoint, color_domain, "histogram"),
-                "colorType": _color_type(color_type, color_domain, color_midpoint, "histogram"),
+                **_ramp("histogram", colors, color_domain, color_midpoint, color_type),
                 "threshold": _threshold(threshold),
                 "label": label,
                 "legend": _mark_legend(legend, "histogram"),
@@ -230,9 +236,7 @@ def histogram(
                 "clip": _clip(clip, "histogram"),
                 "zIndex": z_index,
                 "pick": pick,
-                "selected": look_spec(selected, "histogram selected"),
-                "unselected": look_spec(unselected, "histogram unselected"),
-                "partial": look_spec(partial, "histogram partial"),
+                **_looks("histogram", selected, unselected, partial),
                 "inspect": inspect,
                 "id": id,
             },
@@ -258,13 +262,9 @@ def histogram(
         )
     if y is not None and axis not in (None, "left"):
         raise ChartError(f"histogram axis: a horizontal histogram (y) has no {_other_axis(axis)}")
-    for name, flag in (
-        ("common_norm", common_norm),
-        ("cumulative", cumulative),
-        ("dodge", dodge),
-    ):
-        if not isinstance(flag, bool):
-            raise ChartError(f"histogram {name}: expected True or False; received {shown(flag)}")
+    _flag(common_norm, "histogram common_norm")
+    _flag(cumulative, "histogram cumulative")
+    _flag(dodge, "histogram dodge")
     if not isinstance(stack, bool) and stack != "fill":
         raise ChartError(
             f'histogram stack: expected True, False, or "fill"; received {shown(stack)}'
@@ -280,9 +280,7 @@ def histogram(
             "histogram dodge: places bars side by side in each bin; drop dodge, or draw "
             'element="bars"'
         )
-    if shrink is not None and (
-        isinstance(shrink, bool) or not (is_number(shrink) and 0 < shrink <= 1)
-    ):
+    if shrink is not None and not (is_finite(shrink) and 0 < shrink <= 1):
         raise ChartError(
             "histogram shrink: expected a share of the bin above 0, up to 1; "
             f"received {shown(shrink)}"
@@ -320,7 +318,7 @@ def histogram(
             "normalize": normalize,
             "commonNorm": common_norm or None,
             "cumulative": cumulative or None,
-            "dodge": _flag(dodge, "histogram dodge") or None,
+            "dodge": dodge or None,
             "stack": stack or None,
             "element": element,
             "fill": fill,
@@ -335,9 +333,7 @@ def histogram(
             "clip": _clip(clip, "histogram"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "histogram selected"),
-            "unselected": look_spec(unselected, "histogram unselected"),
-            "partial": look_spec(partial, "histogram partial"),
+            **_looks("histogram", selected, unselected, partial),
             "inspect": inspect,
             "id": id,
         },
@@ -521,10 +517,7 @@ def hexbin(
             "extent": spec_extent,
             "aggregate": spec_aggregate,
             "minCount": min_count,
-            "colors": _colors(colors, "hexbin colors"),
-            "colorDomain": _range(color_domain, "hexbin color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "hexbin"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "hexbin"),
+            **_ramp("hexbin", colors, color_domain, color_midpoint, color_type),
             "label": label,
             "legend": _mark_legend(legend, "hexbin"),
             "facet": _mark_facet(facet, "hexbin"),
@@ -532,9 +525,7 @@ def hexbin(
             "clip": _clip(clip, "hexbin"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "hexbin selected"),
-            "unselected": look_spec(unselected, "hexbin unselected"),
-            "partial": look_spec(partial, "hexbin partial"),
+            **_looks("hexbin", selected, unselected, partial),
             "inspect": inspect,
             "id": id,
         },
@@ -629,12 +620,7 @@ def boxplot(
     if (
         whiskers is not None
         and whiskers not in ("tukey", "range")
-        and not (
-            is_number(whiskers)
-            and not isinstance(whiskers, bool)
-            and math.isfinite(whiskers)
-            and whiskers >= 0
-        )
+        and not (is_finite(whiskers) and whiskers >= 0)
     ):
         raise ChartError(
             'boxplot whiskers: expected "tukey", "range", or a finite nonnegative IQR '
@@ -642,10 +628,8 @@ def boxplot(
         )
     if is_number(whiskers):
         whiskers = float(whiskers)
-    if notch is not None and not isinstance(notch, bool):
-        raise ChartError(f"boxplot notch: expected True or False; received {shown(notch)}")
-    if outliers is not None and not isinstance(outliers, bool):
-        raise ChartError(f"boxplot outliers: expected True or False; received {shown(outliers)}")
+    _flag(notch, "boxplot notch")
+    _flag(outliers, "boxplot outliers")
     return self._distribution(
         {
             "type": "boxplot",
@@ -661,9 +645,7 @@ def boxplot(
             "clip": _clip(clip, "boxplot"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "boxplot selected"),
-            "unselected": look_spec(unselected, "boxplot unselected"),
-            "partial": look_spec(partial, "boxplot partial"),
+            **_looks("boxplot", selected, unselected, partial),
             "inspect": inspect,
         },
         x,
@@ -743,9 +725,7 @@ def boxen(
         ("outlier_proportion", outlier_proportion),
         ("trust_alpha", trust_alpha),
     ):
-        if value is not None and not (
-            is_number(value) and not isinstance(value, bool) and 0 < value < 1
-        ):
+        if value is not None and not (is_finite(value) and 0 < value < 1):
             raise ChartError(
                 f"boxen {name}: expected a number between 0 and 1; received {shown(value)}"
             )
@@ -754,8 +734,7 @@ def boxen(
             'boxen width_method: expected "exponential", "linear", or "area"; '
             f"received {shown(width_method)}"
         )
-    if outliers is not None and not isinstance(outliers, bool):
-        raise ChartError(f"boxen outliers: expected True or False; received {shown(outliers)}")
+    _flag(outliers, "boxen outliers")
     return self._distribution(
         {
             "type": "boxen",
@@ -771,9 +750,7 @@ def boxen(
             "clip": _clip(clip, "boxen"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "boxen selected"),
-            "unselected": look_spec(unselected, "boxen unselected"),
-            "partial": look_spec(partial, "boxen partial"),
+            **_looks("boxen", selected, unselected, partial),
             "inspect": inspect,
         },
         x,
@@ -871,8 +848,7 @@ def violin(
             'violin density_norm: expected "width", "area", or "count"; '
             f"received {shown(density_norm)}"
         )
-    if split is not None and not isinstance(split, bool):
-        raise ChartError(f"violin split: expected True or False; received {shown(split)}")
+    _flag(split, "violin split")
     if inner is not None and inner not in ("box", "quartiles", "none"):
         raise ChartError(
             f'violin inner: expected "box", "quartiles", or "none"; received {shown(inner)}'
@@ -894,9 +870,7 @@ def violin(
             "clip": _clip(clip, "violin"),
             "zIndex": z_index,
             "pick": pick,
-            "selected": look_spec(selected, "violin selected"),
-            "unselected": look_spec(unselected, "violin unselected"),
-            "partial": look_spec(partial, "violin partial"),
+            **_looks("violin", selected, unselected, partial),
             "inspect": inspect,
         },
         x,
@@ -951,12 +925,7 @@ def _distribution(
     if horizontal and axis not in (None, "left"):
         noun = {"boxplot": "box plots", "boxen": "boxen plots", "violin": "violins"}[kind]
         raise ChartError(f"{kind} axis: horizontal {noun} have no {_other_axis(axis)}")
-    if fill_opacity is not None and not (
-        is_number(fill_opacity) and not isinstance(fill_opacity, bool) and 0 <= fill_opacity <= 1
-    ):
-        raise ChartError(
-            f"{kind} fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
+    _check_fill_opacity(fill_opacity, kind)
     return self._add(
         {
             "type": kind,

@@ -17,18 +17,14 @@ needs. Needs the ``flask`` extra (``pip install 'herceg[flask]'``).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 try:
     from flask import Blueprint, Flask, Response, abort, send_file, url_for
 except ImportError as error:  # pragma: no cover - depends on the environment
     raise ImportError("herceg.flask needs Flask: pip install 'herceg[flask]'") from error
 
 from . import web
+from ._chart import Chart
 from ._errors import ChartError, shown
-
-if TYPE_CHECKING:
-    from ._chart import Chart
 
 __all__ = ["init_app"]
 

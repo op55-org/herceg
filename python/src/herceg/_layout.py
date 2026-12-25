@@ -18,10 +18,10 @@ size the panels' plots, titles and axes beside them, as matplotlib's ratios do.
 
 from __future__ import annotations
 
-import math
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, get_args
 
 import numpy as np
 
@@ -30,6 +30,7 @@ from ._encoding import Fraction, Pixels, Position
 from ._errors import (
     ChartError,
     Role,
+    finite,
     is_integer,
     is_number,
     keys_shown,
@@ -38,9 +39,10 @@ from ._errors import (
     shown,
     tuplable,
     tupled,
+    whole_number,
 )
 from ._interaction import Limits
-from ._style import StrokeStyle
+from ._style import Place, StrokeStyle, _built, _spec, choice_option, set_only
 
 if TYPE_CHECKING:
     from ._chart import AxisOptions, Camera, Panel
@@ -129,7 +131,7 @@ class Weight:
 
     def __post_init__(self) -> None:
         _weight(self.value, Role("Weight").field("value"))
-        if self.min is not None and not _pixels(self.min, zero=True):
+        if self.min is not None and not _pixels(self.min, Role("Weight").field("min"), zero=True):
             raise ChartError(
                 f"Weight min: expected pixels of at least 0; received {shown(self.min)}"
             )
@@ -142,29 +144,16 @@ Track = float | Weight | Pixels
 Tracks = int | Sequence[Track]
 
 
-def _number(value: Any) -> bool:
-    """Whether `value` is a number: no flag, and no NumPy duration (an integer
-    of its unit)."""
-    return is_number(value) and not isinstance(value, (bool, np.timedelta64))
-
-
 def _weight(value: Any, role: Role) -> float:
-    if not _number(value) or not (0 < float(value) < math.inf):
+    weight = role.check(finite, value)
+    if weight is None or weight <= 0:
         raise role.error(f"expected a weight greater than 0; received {shown(value)}")
-    return float(value)
+    return weight
 
 
-def _whole(value: Any) -> bool:
-    """Whether `value` is a whole number, a float of one too (no flag, no
-    NumPy duration)."""
-    return _number(value) and math.isfinite(value) and float(value).is_integer()
-
-
-def _pixels(value: Any, *, zero: bool = False) -> bool:
-    if not _number(value):
-        return False
-    pixels = float(value)
-    return math.isfinite(pixels) and (pixels >= 0 if zero else pixels > 0)
+def _pixels(value: Any, role: Role, *, zero: bool = False) -> bool:
+    pixels = role.check(finite, value)
+    return pixels is not None and (pixels >= 0 if zero else pixels > 0)
 
 
 def track_spec(track: Any, role: Role) -> Any:
@@ -178,7 +167,7 @@ def track_spec(track: Any, role: Role) -> Any:
     if isinstance(track, Pixels):
         if track.field is not None or track.frame is not None or track.offset is not None:
             raise role.error("a track's pixels take no field, frame, or offset; drop them")
-        if track.value is None or not _pixels(track.value):
+        if track.value is None or not _pixels(track.value, role):
             raise role.error(f"expected pixels greater than 0; received {shown(track.value)}")
         return {"px": float(track.value)}
     if isinstance(track, Fraction):
@@ -194,9 +183,14 @@ def tracks_spec(tracks: Any, role: Role) -> list[Any]:
     if isinstance(tracks, (bool, np.timedelta64)):
         raise role.error(f"expected a whole number or a list of sizes; received {shown(tracks)}")
     if is_integer(tracks):
-        if tracks < 1:
-            raise role.error(f"expected a whole number of at least 1; received {tracks}")
-        return [1.0] * int(tracks)
+        count = role.check(whole_number, tracks) or 0
+        if count < 1:
+            raise role.error(f"expected a whole number of at least 1; received {shown(tracks)}")
+        if count > sys.maxsize:
+            raise role.error(
+                f"expected a whole number of tracks a list can hold; received {shown(tracks)}"
+            )
+        return [1.0] * count
     # NumPy arrays of weights are sizes too.
     sizes = list(tracks) if listlike(tracks) else None
     if not sizes:
@@ -215,10 +209,10 @@ def _gap(gap: Any, role: Role, *, pairs: bool = True) -> Any:
     if pairs and not is_number(gap) and tuplable(gap):
         gap = tupled(gap, (2,))
     if isinstance(gap, tuple) and pairs:
-        if len(gap) != 2 or not all(_pixels(g, zero=True) for g in gap):
+        if len(gap) != 2 or not all(_pixels(g, role, zero=True) for g in gap):
             raise role.error(f"expected (row, column) pixels; received {shown(gap)}")
         return {"row": float(gap[0]), "column": float(gap[1])}
-    if not _pixels(gap, zero=True):
+    if not _pixels(gap, role, zero=True):
         raise role.error(f"expected pixels of at least 0; received {shown(gap)}")
     return float(gap)
 
@@ -239,14 +233,14 @@ class GridLayout:
     id: str | None = None
 
     def _spec(self) -> dict[str, Any]:
-        spec: dict[str, Any] = {
+        spec = {
             "type": "grid",
             "id": _id(self.id, _GRID.field("id")),
             "rows": tracks_spec(self.rows, _GRID.field("rows")) if self.rows is not None else None,
             "columns": tracks_spec(self.columns, _GRID.field("columns")),
             "gap": _gap(self.gap, _GRID.field("gap")),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 _GRID = Role("GridLayout")
@@ -294,8 +288,6 @@ def inset_spec(
     role: str,
 ) -> dict[str, Any]:
     """How an inset is placed, as the spec takes it."""
-    from ._style import Place, _built, _spec
-
     spec: dict[str, Any] = {}
     if isinstance(place, Place):
         if place.inside is None or place.scope is not None or place.panel is not None:
@@ -330,24 +322,15 @@ def inset_spec(
         raise ChartError(
             f"{role} anchor: anchors an inset placed at a position; give place=hg.Position(...)"
         )
-    if anchor is not None and anchor not in (
-        "top-left",
-        "top-right",
-        "bottom-left",
-        "bottom-right",
-        "center",
-    ):
-        raise ChartError(
-            f'{role} anchor: expected "top-left", "top-right", "bottom-left", "bottom-right", '
-            f'or "center"; received {shown(anchor)}'
-        )
+    choice_option(anchor, get_args(InsetAnchor), f"{role} anchor")
     for name, size in (("width", width), ("height", height)):
         if size is None:
             continue
         if isinstance(size, Fraction):
+            share = finite(size.value)
             if (
-                size.value is None
-                or not (0 < size.value <= 1)
+                share is None
+                or not (0 < share <= 1)
                 or size.frame is not None
                 or size.offset is not None
             ):
@@ -355,11 +338,11 @@ def inset_spec(
                     f"{role} {name}: expected a fraction of the parent's plot above 0, at most 1; "
                     f"received {shown(size)}"
                 )
-            spec[name] = {"fraction": float(size.value)}
+            spec[name] = {"fraction": share}
         elif isinstance(size, Pixels):
             if (
                 size.value is None
-                or not _pixels(size.value)
+                or not _pixels(size.value, Role(f"{role} {name}"))
                 or size.frame is not None
                 or size.offset is not None
             ):
@@ -452,7 +435,7 @@ class _GridNode:
             "gap": self.gap,
             "cells": cells,
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 class Cell:
@@ -598,22 +581,25 @@ class GridLayoutCells:
         rows, columns = len(self._node.rows), len(self._node.columns)
         at = Role(f"{self._role}.cell")
         given = {"row": row, "column": column, "row_span": row_span, "column_span": column_span}
+        # As Python's ints for the sums below, which NumPy's would overflow,
+        # and as the spec and the cells made are keyed by them.
         for name, value in given.items():
-            if name.endswith("_span") and not (_whole(value) and value >= 1):
+            whole = at.field(name).check(whole_number, value)
+            if name.endswith("_span") and (whole is None or whole < 1):
                 raise at.field(name).error(
                     f"expected a whole number of at least 1; received {shown(value)}"
                 )
-            if not (_whole(value) and value >= 0):
+            if whole is None or whole < 0:
                 raise at.field(name).error(
                     f"expected a whole number from 0; received {shown(value)}"
                 )
-        # As Python's ints before the sums below, which NumPy's would overflow,
-        # and as the spec and the cells made are keyed by them.
-        row, column, row_span, column_span = (int(v) for v in given.values())
+            given[name] = whole
+        row, column, row_span, column_span = given.values()
         for name, index, count in (("row", row, rows), ("column", column, columns)):
             if index >= count:
                 raise at.field(name).error(
-                    f"{index} is past the grid's {count} {name}s; add {name}s or move the cell"
+                    f"{shown(index)} is past the grid's {count} {name}s; "
+                    f"add {name}s or move the cell"
                 )
         for name, span, start, count in (
             ("row_span", row_span, row, rows),

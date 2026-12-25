@@ -96,6 +96,22 @@ def test_mosaics_span_repeated_names_and_refuse_other_shapes():
         hg.Chart(DATA).mosaic([["a", "b"], ["b", "a"]])
 
 
+def test_mosaics_keep_every_setting_of_their_panels():
+    panels = {
+        "turned": hg.Panel("turned", rotate=False),
+        "moved": hg.Panel("moved", drag=True, title="Moved", style={"plot": {"fill": "white"}}),
+        "zoomed": hg.Panel("zoomed", zoom="x", limits={"x": hg.ViewLimits(extent=(0, 1))}),
+    }
+    chart = hg.Chart(DATA)
+    chart.mosaic([list(panels)], panels=panels)
+    given, _ = hg.Chart(DATA, panels=list(panels.values())).to_spec()
+    assert chart.to_spec()[0]["panels"] == given["panels"]
+    turned, moved, zoomed = given["panels"]
+    assert turned["interaction"] == {"rotate": False}
+    assert moved["interaction"] == {"drag": True}
+    assert set(zoomed["interaction"]) == {"zoom", "limits"}
+
+
 def test_insets_draw_over_a_panel_with_an_indicator():
     chart = hg.Chart(DATA, height=500)
     [cell] = chart.columns([1])

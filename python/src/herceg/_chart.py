@@ -8,7 +8,7 @@ import inspect
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from dataclasses import field as dataclass_field
 from dataclasses import fields as dataclass_fields
@@ -32,7 +32,7 @@ import numpy as np
 
 from . import _marks, _render
 from ._colors import is_color
-from ._data import UNTYPED, Column, Matrix, Table, listlike
+from ._data import UNTYPED, Column, Matrix, Table, _time_ms, listlike
 from ._derive import (
     Derivation,
     Expr,
@@ -51,7 +51,6 @@ from ._encoding import (
     Pixels,
     Position,
     axis_title_spec,
-    choice_option,
     gap_spec,
     label_dict_problem,
     length_spec,
@@ -64,12 +63,15 @@ from ._errors import (
     Role,
     check_hints,
     checks_hints,
+    finite,
     hints_of,
+    is_finite,
     is_number,
     key_path,
     keys_shown,
     listed,
     located,
+    native,
     python_path,
     refuses,
     refusing,
@@ -173,9 +175,6 @@ from ._marks.common import (
     _WEEKDAYS,
     _check_method_options,
     _entries,
-    _finite,
-    _flag,
-    _halo,
     _range,
 )
 from ._marks.maps import _JoinedShapes
@@ -196,7 +195,12 @@ from ._style import (
     ThemeName,
     Title,
     _built,
+    _choice,
+    _flag,
+    choice_option,
+    halo_spec,
     insets,
+    set_only,
     style_spec,
     theme_spec,
     title_spec,
@@ -220,12 +224,7 @@ def _seams_spec(seams: Any) -> Any:
             f"received {shown(seams)}"
         )
     spacing = seams.get("min_spacing", 40)
-    if (
-        isinstance(spacing, bool)
-        or not is_number(spacing)
-        or not math.isfinite(spacing)
-        or spacing <= 0
-    ):
+    if not (is_finite(spacing) and spacing > 0):
         raise (
             Role("AxisOptions")
             .field("seams")
@@ -391,17 +390,15 @@ def _iso_date(value: str | _dt.date) -> str:
 def _instant(value: Any, role: str) -> int:
     """An instant as whole epoch milliseconds."""
     if is_number(value) and not isinstance(value, bool):
-        ms = float(value)
+        ms = finite(value, f"Break {role}")
     else:
-        from ._data import _time_ms
-
         try:
             ms = _time_ms(value)
         except TypeError:
             raise ChartError(
                 f"Break {role}: expected a number or a datetime; received {shown(value)}"
             ) from None
-    if not (math.isfinite(ms) and ms == int(ms)):
+    if ms is None or not ms.is_integer():
         raise ChartError(f"Break {role}: expected a whole millisecond; received {shown(value)}")
     return int(ms)
 
@@ -430,7 +427,7 @@ def _break(rule: Break | dict[str, Any]) -> dict[str, Any]:
             role = Role("Break")
             raise (role.field(said[error.path]) if error.path in said else role).error(
                 problem
-            ) from None
+            ) from error.__cause__
     raise ChartError(
         f"AxisOptions breaks: expected hg.Break objects or dicts; received {shown(rule)}"
     )
@@ -541,10 +538,7 @@ class AxisOptions:
         scope_spec(self.scope, "AxisOptions scope")
         padding_spec(self.padding, "AxisOptions padding")
         grid_spec(self.grid, "AxisOptions grid")
-        if self.repeat is not None and self.repeat not in ("outer", "all"):
-            raise ChartError(
-                f'AxisOptions repeat: expected "outer" or "all"; received {shown(self.repeat)}'
-            )
+        choice_option(self.repeat, ("outer", "all"), "AxisOptions repeat")
 
     def _spec(self) -> dict[str, Any]:
         seams = _seams_spec(self.seams)
@@ -553,7 +547,7 @@ class AxisOptions:
                 "AxisOptions seams: mark the breaks of a time x axis, and the axis has none; "
                 "give breaks or drop seams"
             )
-        if self.breaks is not None and (not listlike(self.breaks)):
+        if self.breaks is not None and not listlike(self.breaks):
             raise ChartError(
                 f"AxisOptions breaks: expected a list of hg.Break; received {shown(self.breaks)}"
             )
@@ -583,7 +577,7 @@ class AxisOptions:
             "room": room_spec(self.room, "AxisOptions room"),
             "style": style_spec(self.style, "AxisOptions style", AXIS_ROLES),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 #: Names ``y_axes`` cannot declare, with what each names already.
@@ -757,7 +751,7 @@ def _y_axes_spec(y_axes: Any, scales: Any) -> list[dict[str, Any]] | None:
 ProjectionName = Literal[
     "equal-earth", "natural-earth", "mercator", "equirectangular", "conic-equal-area"
 ]
-PROJECTIONS = ("equal-earth", "natural-earth", "mercator", "equirectangular", "conic-equal-area")
+PROJECTIONS: tuple[str, ...] = get_args(ProjectionName)
 
 
 @refuses
@@ -784,11 +778,8 @@ class Projection:
     fit: Literal["data", "world"] | tuple[tuple[float, float], tuple[float, float]] | None = None
 
     def _spec(self) -> dict[str, Any]:
-        if self.type not in PROJECTIONS:
-            raise ChartError(
-                f"Projection type: expected {listed(PROJECTIONS)}; received {shown(self.type)}"
-            )
-        if self.central_meridian is not None and not _finite(self.central_meridian):
+        _choice(self.type, PROJECTIONS, "Projection type")
+        if self.central_meridian is not None and not is_finite(self.central_meridian):
             raise ChartError(
                 "Projection central_meridian: expected a finite longitude; "
                 f"received {shown(self.central_meridian)}"
@@ -832,7 +823,7 @@ class Projection:
             "parallels": parallels,
             "fit": fit,
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 class BasemapAttribution(TypedDict, total=False):
@@ -954,11 +945,7 @@ class Basemap:
                     f"received {shown(self.subdomains)}"
                 )
             subdomains = list(self.subdomains)
-        if self.referrer_policy is not None and self.referrer_policy not in REFERRER_POLICIES:
-            raise ChartError(
-                f"Basemap referrer_policy: expected {listed(REFERRER_POLICIES)}; "
-                f"received {shown(self.referrer_policy)}"
-            )
+        choice_option(self.referrer_policy, REFERRER_POLICIES, "Basemap referrer_policy")
         if self.cross_origin not in (None, "anonymous", "use-credentials", False):
             raise ChartError(
                 'Basemap cross_origin: expected "anonymous", "use-credentials", or False (no '
@@ -975,7 +962,7 @@ class Basemap:
             "subdomains": subdomains,
             "referrerPolicy": self.referrer_policy,
         }
-        out: dict[str, Any] = {key: value for key, value in spec.items() if value is not None}
+        out = set_only(spec)
         if self.cross_origin is not None:
             out["crossOrigin"] = None if self.cross_origin is False else self.cross_origin
         return out
@@ -1046,8 +1033,7 @@ class InspectionOptions:
         return gap_spec(self.within, role, positive=False)
 
     def _spec(self) -> dict[str, Any]:
-        spec = {"mode": self.mode, "snap": self.snap, "within": self._within()}
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only({"mode": self.mode, "snap": self.snap, "within": self._within()})
 
 
 @refuses
@@ -1080,7 +1066,7 @@ class Animation:
     easing: Easing = "cubic-out"
 
     def _spec(self) -> dict[str, Any]:
-        if not (_finite(self.duration) and self.duration >= 0):
+        if not (is_finite(self.duration) and self.duration >= 0):
             raise ChartError(
                 "Animation duration: expected milliseconds of at least 0; "
                 f"received {shown(self.duration)}"
@@ -1088,11 +1074,7 @@ class Animation:
         spec: dict[str, Any] = {"duration": self.duration}
         if _flag(self.values, "Animation values"):
             spec["values"] = True
-        if self.easing not in get_args(Easing):
-            raise ChartError(
-                f"Animation easing: expected {listed(get_args(Easing))}; "
-                f"received {shown(self.easing)}"
-            )
+        _choice(self.easing, get_args(Easing), "Animation easing")
         if self.easing != "cubic-out":
             spec["easing"] = self.easing
         return spec
@@ -1125,7 +1107,7 @@ class Navigator:
     def _spec(self) -> dict[str, Any]:
         spec: dict[str, Any] = {}
         if self.height is not None:
-            if isinstance(self.height, bool) or not (_finite(self.height) and self.height >= 16):
+            if not (is_finite(self.height) and self.height >= 16):
                 raise ChartError(
                     f"Navigator height: expected at least 16 pixels; received {shown(self.height)}"
                 )
@@ -1143,7 +1125,7 @@ class Navigator:
                 )
             spec["marks"] = ids
         if self.halo is not None:
-            spec["halo"] = _halo(self.halo, "Navigator")
+            spec["halo"] = halo_spec(self.halo, "Navigator")
         if self.panel is not None:
             if not isinstance(self.panel, str) or self.panel in ("", "*"):
                 raise ChartError(
@@ -1174,24 +1156,21 @@ class Camera:
     perspective: bool = False
 
     def _spec(self) -> dict[str, Any]:
-        if not _finite(self.azimuth):
+        if not is_finite(self.azimuth):
             raise ChartError(
                 "Camera azimuth: expected a finite number of degrees; "
                 f"received {shown(self.azimuth)}"
             )
-        if not (_finite(self.elevation) and -90 <= self.elevation <= 90):
+        if not (is_finite(self.elevation) and -90 <= self.elevation <= 90):
             raise ChartError(
                 "Camera elevation: expected degrees from -90 to 90; "
                 f"received {shown(self.elevation)}"
             )
-        if not (_finite(self.zoom) and 0.5 <= self.zoom <= 10):
+        if not (is_finite(self.zoom) and 0.5 <= self.zoom <= 10):
             raise ChartError(
                 f"Camera zoom: expected a number from 0.5 to 10; received {shown(self.zoom)}"
             )
-        if not isinstance(self.perspective, bool):
-            raise ChartError(
-                f"Camera perspective: expected True or False; received {shown(self.perspective)}"
-            )
+        _flag(self.perspective, "Camera perspective")
         spec: dict[str, Any] = {
             "azimuth": float(self.azimuth),
             "elevation": float(self.elevation),
@@ -1364,7 +1343,7 @@ def _output_settings(function: Callable[_P, _R]) -> Callable[_P, _R]:
             try:
                 return hinted(*args, **kwargs)
             except ChartError as error:
-                raise in_python(error, cast(Chart, args[0])) from None
+                raise in_python(error, cast(Chart, args[0])) from error.__cause__
 
     return output
 
@@ -1479,10 +1458,7 @@ class Chart:
                     f"Chart {name}: spaces the panels of facet; give facet, facet_row, "
                     "or facet_column"
                 )
-        if facet_header is not None and not isinstance(facet_header, bool):
-            raise ChartError(
-                f"Chart facet_header: expected True or False; received {shown(facet_header)}"
-            )
+        _flag(facet_header, "Chart facet_header")
         if facet is not None and (facet_row is not None or facet_column is not None):
             raise ChartError(
                 "Chart facet: facet, or facet_row and facet_column, not both; drop one"
@@ -1756,18 +1732,11 @@ class Chart:
                 settings = given.get(name) or Panel(name)
                 out[name] = cell.panel(
                     name,
-                    title=settings.title,
-                    x=settings.x,
-                    y=settings.y,
-                    y_right=settings.y_right,
-                    y_axes=settings.y_axes,
-                    camera=settings.camera,
-                    style=settings.style,
-                    zoom=settings.zoom,
-                    pan=settings.pan,
-                    brush=settings.brush,
-                    bindings=settings.bindings,
-                    limits=settings.limits,
+                    **{
+                        field.name: getattr(settings, field.name)
+                        for field in dataclass_fields(Panel)
+                        if field.init and field.name != "id"
+                    },
                 )
             return out
 
@@ -2054,7 +2023,7 @@ class Chart:
         _check_colorbars(spec)
         if any(mark["type"] in _MARKS_3D for mark in spec["marks"]):
             _refuse_depth(spec)
-        return spec, buffers
+        return _native_spec(spec), buffers
 
     def _layouts(self) -> list[dict[str, Any]]:
         """The specs of the chart's layout marks, in order."""
@@ -2187,10 +2156,7 @@ class Chart:
         ]
         named = self._declared_axes()
         for index, (mark, _) in enumerate(self._marks):
-            places = {name: mark.get(name) for name in ("x", "y", "x1", "x2", "y1", "y2")}
-            places.update({f"span[{i}]": place for i, place in enumerate(mark.get("span") or ())})
-            places.update({f"at.{name}": place for name, place in (mark.get("at") or {}).items()})
-            for at, place in places.items():
+            for at, place in _places(mark).items():
                 scale = place.get("scale") if isinstance(place, Mapping) else None
                 if not isinstance(scale, str) or scale in ("x", "y", "yRight", *positions):
                     continue
@@ -2763,7 +2729,7 @@ class Chart:
                     language=language,
                 )
             except ChartError as error:
-                raise renamed(error, "to_pdf", "save") from None
+                raise renamed(error, "to_pdf", "save") from error.__cause__
         else:
             content = cast(
                 "bytes",
@@ -3139,54 +3105,31 @@ class Chart:
         """The marks and columns legend entries' targets name
         (``hg.LegendTarget(mark=..., field=...)``), in the chart's legend,
         its guides, and its panels' legends."""
-        named: list[tuple[Any, str]] = []
-
-        def read(value: Any) -> None:
-            if isinstance(value, dict):
-                targets = value.get("targets")
-                if isinstance(targets, list):
-                    named.extend(
-                        (target["mark"], target["field"])
-                        for target in targets
-                        if isinstance(target, dict)
-                        and "mark" in target
-                        and isinstance(target.get("field"), str)
-                    )
-                for item in value.values():
-                    read(item)
-            elif isinstance(value, list):
-                for item in value:
-                    read(item)
-
-        read([self._options.get("legend"), self._options.get("guides")])
-        read(guides_spec(self._panel_guides))
-        return named
+        legends = [self._options.get("legend"), self._options.get("guides")]
+        return [
+            (target["mark"], target["field"])
+            for part in _dicts_in([*legends, guides_spec(self._panel_guides)])
+            if isinstance(part.get("targets"), list)
+            for target in part["targets"]
+            if isinstance(target, dict)
+            and "mark" in target
+            and isinstance(target.get("field"), str)
+        ]
 
     def _titled_fields(self) -> set[str]:
         """The columns axes' titles of parts name by their labels
         (``hg.LabelPart(label="ms")``), where field displays label them."""
         if self._settings.get("fields") is None:
             return set()
-        named: set[str] = set()
-
-        def read(value: Any) -> None:
-            if isinstance(value, dict):
-                title = value.get("title")
-                if isinstance(title, list):
-                    named.update(
-                        part["label"]
-                        for part in title
-                        if isinstance(part, dict) and isinstance(part.get("label"), str)
-                    )
-                for item in value.values():
-                    read(item)
-            elif isinstance(value, list):
-                for item in value:
-                    read(item)
-
         # Chart axes, scales, and guides, and panels' own.
-        read([self._options, guides_spec(self._panel_guides), self._layout_spec()])
-        return named
+        parts = [self._options, guides_spec(self._panel_guides), self._layout_spec()]
+        return {
+            part["label"]
+            for titled in _dicts_in(parts)
+            if isinstance(titled.get("title"), list)
+            for part in titled["title"]
+            if isinstance(part, dict) and isinstance(part.get("label"), str)
+        }
 
     def _used_columns(
         self, settings: Mapping[str, Any] | None = None
@@ -3350,7 +3293,7 @@ class Chart:
                 return index
         if isinstance(data, (Derivation, RowGroups, RowTotals)):
             source = self._table(data.source, data._table)
-            self._tables.append((data, _DerivedColumns(data)))
+            self._tables.append((data, _SchemaColumns(tuple(data._kinds), data._kinds)))
             self._derived[len(self._tables) - 1] = source
         elif isinstance(data, RowView):
             # A view's columns are its data's: marks check fields against them.
@@ -3468,48 +3411,34 @@ class Chart:
                         f"{axis} {summed!r} is a {kind} column, whose points have no sum; "
                         "drop total"
                     )
-        parts = [
-            (name, i, part)
-            for name in ("content", "heading")
-            for i, part in enumerate(spec.get(name, ()))
-        ]
-        for name, i, part in parts:
-            column = part.get("field", part.get("label")) if isinstance(part, dict) else None
-            if column is None:
-                continue
-            at = f"{mark} tooltip {name}[{i}] {'field' if 'field' in part else 'label'}"
-            self._require(table, column, ("number", "time", "category"), at)
-            kind = self._kind(table, column)
-            if "field" in part and "format" in part and kind is not None:
-                if kind == "category" or not writes(part["format"], kind):
-                    fix = {
-                        "category": "formats are for numbers and times; drop format",
-                        "time": "give hg.Format(time=...) or Intl date options",
-                        "number": "give a number format",
-                    }[kind]
-                    raise ChartError(
-                        f"{mark} tooltip {name}[{i}] format: {shown(column)} holds "
-                        f"{'categories' if kind == 'category' else kind + 's'}; {fix}"
-                    )
+        for name in ("content", "heading"):
+            for i, part in enumerate(spec.get(name, ())):
+                at = f"{mark} tooltip {name}[{i}]"
+                if isinstance(part, dict) and "field" in part:
+                    self._require(table, part["field"], (*_NUMERIC, "category"), f"{at} field")
+                    self._check_written(table, part["field"], part.get("format"), at)
+                elif isinstance(part, dict) and part.get("label") is not None:
+                    self._require(table, part["label"], (*_NUMERIC, "category"), f"{at} label")
         for i, entry in enumerate(spec.get("fields", ())):
-            field = entry if isinstance(entry, str) else entry["field"]
-            self._require(
-                table, field, ("number", "time", "category"), f"{mark} tooltip fields[{i}]"
+            field, format = (
+                (entry, None) if isinstance(entry, str) else (entry["field"], entry.get("format"))
             )
-            # A format writes its field's kind: numbers' forms, times', none for categories.
-            kind = self._kind(table, field)
-            if isinstance(entry, dict) and "format" in entry and kind is not None:
-                if kind == "category" or not writes(entry["format"], kind):
-                    fix = {
-                        "category": "formats are for numbers and times; drop format",
-                        "time": "give hg.Format(time=...) or Intl date options",
-                        "number": "give a number format",
-                    }[kind]
-                    raise ChartError(
-                        f"{mark} tooltip fields[{i}] format: {shown(field)} holds "
-                        f"{'categories' if kind == 'category' else kind + 's'}; {fix}"
-                    )
+            self._require(table, field, (*_NUMERIC, "category"), f"{mark} tooltip fields[{i}]")
+            self._check_written(table, field, format, f"{mark} tooltip fields[{i}]")
         return spec or None
+
+    def _check_written(self, table: int, column: str, format: Any, at: str) -> None:
+        """Refuses a tooltip's ``format`` that does not write the column's
+        kind: numbers' forms, times', none for categories."""
+        kind = self._kind(table, column)
+        if format is None or kind is None or (kind != "category" and writes(format, kind)):
+            return
+        held, fix = {
+            "category": ("categories", "formats are for numbers and times; drop format"),
+            "time": ("times", "give hg.Format(time=...) or Intl date options"),
+            "number": ("numbers", "give a number format"),
+        }[kind]
+        raise ChartError(f"{at} format: {shown(column)} holds {held}; {fix}")
 
     def _kind(self, table: int, field: str) -> str | None:
         """The kind of column `field`; None where the data lacks it, or its
@@ -3580,9 +3509,13 @@ class Chart:
                         if form == "field"
                         else "{ field }"
                     )
-                    received = json.dumps(
-                        spec if form == "field" else spec[form], separators=(",", ":")
+                    # A scale as Python names it ("y_right").
+                    given = (
+                        set_only({**spec, "scale": value.scale})
+                        if isinstance(value, DataPosition)
+                        else spec[form]
                     )
+                    received = json.dumps(given, separators=(",", ":"))
                     raise ChartError(
                         f"{mark} {at}: expected {expected}: each row is placed by its own "
                         f"value; received {received}",
@@ -3598,13 +3531,7 @@ class Chart:
                 elif spec.get("scale", own) in ("x", "y", "yRight"):
                     scale = spec.get("scale", own)
                     if scale != own:
-                        fix = 'give axis="right"' if scale == "yRight" else f'name "{own}"'
-                        raise ChartError(
-                            f'{mark} {name}.scale: "{scale}" is not this {axis} axis\' scale '
-                            f'("{own}"); {fix}',
-                            code="invalid-option",
-                            path=self._path(mark, f"{name}.scale"),
-                        )
+                        raise self._off_axis(mark, name, axis, scale, own)
                     binding = ("axis", offset) if offset else None
                 else:
                     binding = ("scale", spec["scale"], offset)
@@ -3623,7 +3550,7 @@ class Chart:
         y = found.get("y")
         if right and y and y[1] and y[1][0] != "axis":
             raise ChartError(
-                f'{mark} axis: "right" places y on yRight\'s scale, which {y[0]} is not on; '
+                f'{mark} axis: "right" places y on y_right\'s scale, which {y[0]} is not on; '
                 "drop axis",
                 code="invalid-option",
                 path=self._path(mark, "axis"),
@@ -3687,22 +3614,8 @@ class Chart:
             raise ChartError(
                 f"{mark} color: expected a column name or a color; received {shown(color)}"
             )
-        names = self._tables[table][1].names
-        if color not in names:
-            if not is_color(color):
-                raise ChartError(
-                    f"{mark} color: {color!r} is neither a column nor a color; the data has "
-                    f"{', '.join(repr(name) for name in names)}, and colors are hex, rgb(), "
-                    "hsl(), var(), or CSS names",
-                    path=self._path(mark, "color"),
-                )
+        if not self._names_column(table, color, mark, f"give series={color!r}, or {paint}"):
             return series
-        if is_color(color):
-            raise ChartError(
-                f"{mark} color: {color!r} names both a column and a color; give "
-                f"series={color!r}, or {paint}",
-                path=self._path(mark, "color"),
-            )
         self._require(table, color, ("category",), f"{mark} color")
         if series is not None and series != color:
             raise ChartError(
@@ -3712,6 +3625,23 @@ class Chart:
             )
         return color
 
+    def _names_column(self, table: int, color: str, mark: str, both: str) -> bool:
+        """Whether a mark's ``color`` names a column, or else is a color;
+        refused where it is neither, or both (``both`` says how to tell them
+        apart)."""
+        names = self._tables[table][1].names
+        column = color in names
+        if column != is_color(color):
+            return column
+        problem = (
+            f"names both a column and a color; {both}"
+            if column
+            else "is neither a column nor a color; the data has "
+            f"{', '.join(repr(name) for name in names)}, and colors are hex, rgb(), "
+            "hsl(), var(), or CSS names"
+        )
+        raise ChartError(f"{mark} color: {color!r} {problem}", path=self._path(mark, "color"))
+
     def _check_annotation_scales(self, spec: Mapping[str, Any]) -> None:
         """Refuses an annotation's place on another axis' scale, as the engine
         does: y_right needs axis="right". Scales of the chart's own are its
@@ -3720,22 +3650,24 @@ class Chart:
         own = {"x": "x", "y": "yRight" if spec.get("axis") == "right" else "y"}
         # A rule's span lies across it.
         across = "y" if mark == "rule" and spec.get("x") is not None else "x"
-        places = {name: spec.get(name) for name in ("x", "y", "x1", "x2", "y1", "y2")}
-        places.update({f"span[{i}]": place for i, place in enumerate(spec.get("span") or ())})
-        places.update({f"at.{name}": place for name, place in (spec.get("at") or {}).items()})
-        for name, place in places.items():
+        for name, place in _places(spec).items():
             scale = place.get("scale") if isinstance(place, Mapping) else None
             letter = name.removeprefix("at.")[0]
             axis = letter if letter in own else across
             if scale not in ("x", "y", "yRight") or scale == own[axis]:
                 continue
-            fix = 'give axis="right"' if scale == "yRight" else f'name "{own[axis]}"'
-            raise ChartError(
-                f'{mark} {name}.scale: "{python_path(scale)}" is not this {axis} axis\' scale '
-                f'("{python_path(own[axis])}"); {fix}',
-                code="invalid-option",
-                path=self._path(mark, f"{name}.scale"),
-            )
+            raise self._off_axis(mark, name, axis, scale, own[axis])
+
+    def _off_axis(self, mark: str, name: str, axis: str, scale: str, own: str) -> ChartError:
+        """The refusal of a place `name` on the scale of another axis than its
+        `own` (both as the spec names them)."""
+        scale, own = python_path(scale), python_path(own)
+        fix = 'give axis="right"' if (axis, scale) == ("y", "y_right") else f'name "{own}"'
+        return ChartError(
+            f'{mark} {name}.scale: "{scale}" is not this {axis} axis\' scale ("{own}"); {fix}',
+            code="invalid-option",
+            path=self._path(mark, f"{name}.scale"),
+        )
 
     def _check_label_dict(self, value: Any, mark: str, option: str, keys: tuple[str, ...]) -> None:
         """Refuses a label option given as a dict (``labels``, ``label``,
@@ -3776,7 +3708,7 @@ class Chart:
             refuse("scale", "a scale's name, or hg.IdentityScale()")
         if "value" in channel:
             name = at.rpartition(".")[2].partition("[")[0]
-            problem = output_problem(name, channel["value"], is_color)
+            problem = output_problem(name, channel["value"])
             if problem:
                 refuse("value", problem)
 
@@ -3802,7 +3734,7 @@ class Chart:
                 ]
             )
             for key, value in branches:
-                problem = output_problem(name, value, is_color)
+                problem = output_problem(name, value)
                 if problem:
                     path = self._path(mark, python_path(f"{at}.{key}"))
                     raise ChartError(
@@ -3824,28 +3756,13 @@ class Chart:
         both (``both`` says how to tell them apart), or a column not of
         ``kinds``, and channels reading columns the data does not have or that
         hold no categories, as the engine would as it draws."""
-        names = self._tables[table][1].names
-        if color is not None and isinstance(color, str):
-            column, css = color in names, is_color(color)
-            if column and css:
-                raise ChartError(
-                    f"{mark} color: {color!r} names both a column and a color; "
-                    + (
-                        both
-                        or f"give encode=hg.Encodings(color=hg.Channel(field={color!r})) or "
-                        f"hg.Channel(value={color!r})"
-                    ),
-                    path=self._path(mark, "color"),
-                )
-            if not column and not css:
-                raise ChartError(
-                    f"{mark} color: {color!r} is neither a column nor a color; the data has "
-                    f"{', '.join(repr(name) for name in names)}, and colors are hex, rgb(), "
-                    "hsl(), var(), or CSS names",
-                    path=self._path(mark, "color"),
-                )
+        if isinstance(color, str):
+            both = both or (
+                f"give encode=hg.Encodings(color=hg.Channel(field={color!r})) or "
+                f"hg.Channel(value={color!r})"
+            )
             # Lines, areas, and bars color by categories, through a scale; points by numbers too.
-            if column:
+            if self._names_column(table, color, mark, both):
                 self._require(table, color, kinds, f"{mark} color")
         for name, given in (channels or {}).items():
             for at, channel in _entries(f"encode.{name}", given):
@@ -3987,7 +3904,7 @@ class Chart:
 
     def _add(self, spec: dict[str, Any], table: int | None) -> Chart:
         z = spec.get("zIndex")
-        if z is not None and (isinstance(z, bool) or not is_number(z) or not math.isfinite(z)):
+        if z is not None and not is_finite(z):
             raise ChartError(
                 f"{_method(spec['type'])} z_index: expected a finite number, where the mark is "
                 f"painted among its panel's marks; received {shown(z)}",
@@ -4387,7 +4304,7 @@ class Panel:
                 drag=self.drag,
             ),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
     def _layout_spec(self) -> dict[str, Any]:
         spec: dict[str, Any] = {"type": "panel", "panel": self.id}
@@ -4611,11 +4528,23 @@ def _named(kind: str) -> str:
     return f"{'an' if name[0] in 'aeiou' else 'a'} {name}"
 
 
-def _places(spec: Mapping[str, Any]) -> list[Any]:
-    """The positions a text, rule, or region mark is placed by."""
-    given = [spec.get(name) for name in ("x", "y", "x1", "x2", "y1", "y2")]
-    given += [*(spec.get("span") or ()), *(spec.get("at") or {}).values()]
-    return [place for place in given if place is not None]
+def _places(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The positions a mark is placed by, by where they are in its spec: its
+    own (``x1``), its span's ends (``span[0]``), and text's (``at.x``)."""
+    places = {name: spec.get(name) for name in ("x", "y", "x1", "x2", "y1", "y2")}
+    places.update({f"span[{i}]": place for i, place in enumerate(spec.get("span") or ())})
+    places.update({f"at.{name}": place for name, place in (spec.get("at") or {}).items()})
+    return set_only(places)
+
+
+def _dicts_in(value: Any) -> Iterator[dict[str, Any]]:
+    """The dicts in a spec's part, however nested: each before those in it."""
+    if isinstance(value, dict):
+        yield value
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from _dicts_in(item)
 
 
 def _item_marks(spec: Mapping[str, Any]) -> list[str]:
@@ -4624,7 +4553,7 @@ def _item_marks(spec: Mapping[str, Any]) -> list[str]:
         return []
     anchor = spec.get("from")
     places = [anchor] if anchor is not None and "item" in anchor else []
-    places += [p["item"] for p in _places(spec) if isinstance(p, Mapping) and "item" in p]
+    places += [p["item"] for p in _places(spec).values() if isinstance(p, Mapping) and "item" in p]
     return list(dict.fromkeys(place["mark"] for place in places))
 
 
@@ -4639,7 +4568,7 @@ def _follows(spec: Mapping[str, Any]) -> list[str] | None:
         return [anchor["mark"]] if "item" in anchor else None
     if not all(
         isinstance(place, Mapping) and {"item", "fraction", "px"} & set(place)
-        for place in _places(spec)
+        for place in _places(spec).values()
     ):
         return None
     return _item_marks(spec)
@@ -4659,11 +4588,11 @@ def _dropped(option: str) -> str:
 _NODE_FIELDS = ("node", "color", "size")
 
 
-#: Chart options a live chart can change after display: all but data and facets,
-#: which decide the columns sent.
 #: Where the chart's own options are, as their refusals say it.
 _CHART = Role("Chart")
 
+#: Chart options a live chart can change after display: all but data and facets,
+#: which decide the columns sent.
 OPTIONS = (
     *("title", "description", "omission_caption", "fields", "width", "height"),
     *("x", "y", "y_right", "y_axes", "legend"),
@@ -4676,16 +4605,6 @@ OPTIONS = (
     *("rotate", "navigator"),
     *("drag", "toolbar", "align"),
 )
-
-
-def on_right_axis(spec: Mapping[str, Any]) -> bool:
-    """Whether a mark places values on the right y axis: with ``axis="right"``,
-    unless it is a rule at an x or a region across an x range, which have no y."""
-    if spec.get("axis") != "right":
-        return False
-    return spec["type"] not in ("rule", "region") or any(
-        spec.get(key) is not None for key in ("y", "y1", "y2")
-    )
 
 
 def check_layout_options(
@@ -4907,12 +4826,14 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         problem = guide_problem(guide)
         if problem:
             raise ChartError(f"{at}.{problem[0]}: {problem[1]}", path=f"{at}.{problem[0]}")
-    options = {
+    spec = {
         "title": title_spec(settings["title"], "Chart title", placed=True),
         "description": settings["description"],
         "omissionCaption": settings.get("omission_caption") or None,
         "fields": located(
-            None, lambda: fields_spec(settings.get("fields"), "Chart fields", table_name), "Chart"
+            None,
+            lambda: fields_spec(settings.get("fields"), "Chart fields", table_name),
+            "Chart",
         ),
         "width": settings["width"],
         "height": settings["height"],
@@ -4960,7 +4881,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         "visibility": located("visibility", lambda: visibility_option(settings.get("visibility"))),
         "drillRoot": located("drill_root", lambda: drill_root_option(settings.get("drill_root"))),
     }
-    return {key: value for key, value in options.items() if value is not None}
+    return set_only(spec)
 
 
 def assemble_spec(
@@ -5001,6 +4922,25 @@ def assemble_spec(
     return spec, buffers
 
 
+def _native_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """A spec with its options' numbers as Python's (see `native`); its
+    data's columns, which can hold a label for every row, have none."""
+
+    def table(name: str, held: Mapping[str, Any]) -> dict[str, Any]:
+        at = key_path("data", name)
+        return {
+            key: part if key == "columns" else native(part, f"{at}.{key}")
+            for key, part in held.items()
+        }
+
+    return {
+        key: {name: table(name, held) for name, held in value.items()}
+        if key == "data"
+        else native(value, key)
+        for key, value in spec.items()
+    }
+
+
 def _selection_buffers(rows: Any, buffers: list[bytes]) -> Any:
     """A spec's row selection with the rows its bindings start with (bytes of
     uint32 positions) appended to `buffers`, which they then index."""
@@ -5029,24 +4969,11 @@ class _Columns(Protocol):
     def column(self, name: str) -> Column: ...
 
 
-class _DerivedColumns:
-    """A derived table's columns (or groups' or totals'), as charts check
-    fields: names and kinds, no values."""
-
-    def __init__(self, derived: Derivation | RowGroups | RowTotals) -> None:
-        self.names = tuple(derived._kinds)
-        self._kinds = derived._kinds
-
-    def column(self, name: str) -> Column:
-        if name not in self._kinds:
-            raise KeyError(name)
-        return Column(self._kinds[name], np.empty(0))
-
-
 class _SchemaColumns:
-    """A live chart's column names and usable kinds, without source data."""
+    """The columns of a derived table (or groups or totals), or of a live
+    chart's table, as charts check fields: names and kinds, no values."""
 
-    def __init__(self, names: tuple[str, ...], kinds: dict[str, str]) -> None:
+    def __init__(self, names: tuple[str, ...], kinds: Mapping[str, str]) -> None:
         self.names = names
         self._kinds = kinds
 
@@ -5106,9 +5033,11 @@ def _fields(spec: dict[str, Any]) -> set[str]:
         if field is not None:
             fields.add(field)
     # Items' names that columns give, in places on items and text from an item.
-    places = [spec.get(key) for key in ("x", "y", "x1", "x2", "y1", "y2")]
-    places += [*(spec.get("at") or {}).values(), *(spec.get("span") or ())]
-    refs = [place["item"] for place in places if isinstance(place, dict) and "item" in place]
+    refs = [
+        place["item"]
+        for place in _places(spec).values()
+        if isinstance(place, dict) and "item" in place
+    ]
     anchor = spec.get("from")
     if isinstance(anchor, dict) and "item" in anchor:
         refs.append(anchor)
@@ -5139,8 +5068,8 @@ def coordinate_field_spec(place: Any) -> str | None:
 
 
 def _feature_fields(spec: dict[str, Any]) -> set[str]:
-    """The columns a mark's encodings, conditions, styles by value, labels,
-    and places read."""
+    """The columns a mark's encodings, conditions, styles by value, and
+    labels read."""
     fields: set[str] = set()
     channels = list((spec.get("encode") or {}).values())
     # A point's color, size, opacity, and symbol may be channels themselves.
@@ -5172,13 +5101,7 @@ def _feature_fields(spec: dict[str, Any]) -> set[str]:
     by = (spec.get("style") or {}).get("by") or {}
     if isinstance(by.get("field"), str):
         fields.add(by["field"])
-    fields |= _label_fields(spec)
-    for place in [*(spec.get("at") or {}).values(), *(spec.get("span") or ())]:
-        if isinstance(place, str):
-            fields.add(place)
-        elif isinstance(place, dict) and isinstance(place.get("field"), str):
-            fields.add(place["field"])
-    return fields
+    return fields | _label_fields(spec)
 
 
 def _read(source: _Columns, field: str, role: str, path: str | None = None) -> Column:
@@ -5188,7 +5111,7 @@ def _read(source: _Columns, field: str, role: str, path: str | None = None) -> C
         return source.column(field)
     except ChartError as error:
         problem = str(error).removeprefix(f"Column {field!r}: ")
-        raise ChartError(f"{role}: column {field!r}: {problem}", path=path) from None
+        raise ChartError(f"{role}: column {field!r}: {problem}", path=path) from error.__cause__
 
 
 def _passes(data: Any, name: str) -> bool:
@@ -5268,7 +5191,7 @@ def _check_axis_dict(axis: Any, at: str) -> None:
         located(f"{at}.order", lambda: band_order(*order))
     padding = axis.get("padding")
     px: Any = padding.get("px") if isinstance(padding, Mapping) else None
-    if isinstance(padding, Mapping) and not (_finite(px) and px >= 0):
+    if isinstance(padding, Mapping) and not (is_finite(px) and px >= 0):
         raise ChartError(
             f"{at}.padding.px: expected a number of at least 0; received {shown(px)}",
             path=f"{at}.padding.px",
@@ -5277,7 +5200,7 @@ def _check_axis_dict(axis: Any, at: str) -> None:
         located(f"{at}.padding", lambda: padding_spec(padding, f"{at}.padding"))
     grid = axis.get("grid")
     z = grid.get("z_index") if isinstance(grid, Mapping) else None
-    if z is not None and not _finite(z):
+    if z is not None and not is_finite(z):
         raise ChartError(
             f"{at}.grid.z_index: expected a finite number; received {shown(z)}",
             path=f"{at}.grid.z_index",
@@ -5445,7 +5368,7 @@ def _animation(animation: Any) -> bool | dict[str, Any] | None:
         return animation or None
     if isinstance(animation, Animation):
         return animation._spec()
-    if not (_finite(animation) and animation >= 0):
+    if not (is_finite(animation) and animation >= 0):
         raise ChartError(
             "Chart animation: expected True, False, milliseconds of at least 0, or an "
             f"hg.Animation; received {shown(animation)}"
@@ -5662,7 +5585,7 @@ def _refuse_depth(spec: Mapping[str, Any]) -> None:
 
 def _size(value: Any, role: str) -> None:
     """Refuses a chart's width or height unless a positive number of pixels."""
-    if value is not None and not (_finite(value) and value > 0):
+    if value is not None and not (is_finite(value) and value > 0):
         raise ChartError(f"{role}: expected a positive number of pixels; received {shown(value)}")
 
 

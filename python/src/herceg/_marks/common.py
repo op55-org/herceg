@@ -19,14 +19,14 @@ from .._errors import (
     UnknownOption,
     check_hints,
     hints_of,
-    is_number,
+    is_finite,
     keys_shown,
     listed,
     python_values,
     refusing,
     shown,
 )
-from .._style import HaloOption, halo_spec, vertical_align_problem
+from .._style import look_spec, vertical_align_problem
 
 if TYPE_CHECKING:
     from .._chart import Chart
@@ -295,10 +295,25 @@ def _check_size(radius: float | None, size: str | None, mark: str) -> None:
     with a size column."""
     if radius is not None and size is not None:
         raise ChartError(f"{mark} radius: a constant radius or a size column, not both; drop one")
-    if radius is not None and not (_finite(radius) and radius > 0):
+    if radius is not None and not (is_finite(radius) and radius > 0):
         raise ChartError(
             f"{mark} radius: expected a positive number of pixels; received {shown(radius)}"
         )
+
+
+def _check_fill_opacity(value: Any, mark: str) -> None:
+    """Refuses a fill opacity outside 0 to 1 as it is given, before a mark
+    reads its data; its float is checked as the spec takes it."""
+    if value is not None and not (is_finite(value) and 0 <= value <= 1):
+        raise ChartError(
+            f"{mark} fill_opacity: expected a number from 0 to 1; received {shown(value)}"
+        )
+
+
+def _check_stroke_width(value: Any, mark: str) -> None:
+    """Refuses a stroke width below 0 as it is given (see `_check_fill_opacity`)."""
+    if value is not None and not (is_finite(value) and value >= 0):
+        raise ChartError(f"{mark} stroke_width: expected 0 or more pixels; received {shown(value)}")
 
 
 _SIDES = ("top", "right", "bottom", "left")
@@ -371,12 +386,12 @@ def _range(
     bound = "" if minimum == -math.inf else f", from {minimum:g} up"
     try:
         low, high = values
-        if not all(_finite(v) for v in (low, high)):
+        if not (is_finite(low) and is_finite(high)):
             raise ValueError
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as error:
         raise ChartError(
             f"{role}: expected two finite numbers, ascending{bound}; received {shown(values)}"
-        ) from None
+        ) from error.__cause__
     if not minimum <= low < high:
         raise ChartError(
             f"{role}: expected two finite numbers, ascending{bound}; received {values!r}"
@@ -390,7 +405,7 @@ def _midpoint(
     """A finite color midpoint, inside the color domain when there is one."""
     if midpoint is None:
         return None
-    if not _finite(midpoint):
+    if not is_finite(midpoint):
         raise ChartError(
             f"{role} color_midpoint: expected a finite number; received {shown(midpoint)}"
         )
@@ -430,9 +445,54 @@ def _color_type(
     return str(color_type)
 
 
-def _finite(value: Any) -> bool:
-    """A real, finite number; booleans are not numbers here."""
-    return is_number(value) and not isinstance(value, bool) and math.isfinite(value)
+def _ramp(
+    mark: str,
+    colors: Any,
+    domain: tuple[float, float] | None,
+    midpoint: float | None,
+    color_type: Any,
+) -> dict[str, Any]:
+    """A mark's color ramp as the spec writes it."""
+    return {
+        "colors": _colors(colors, f"{mark} colors"),
+        "colorDomain": _range(domain, f"{mark} color_domain"),
+        "colorMidpoint": _midpoint(midpoint, domain, mark),
+        "colorType": _color_type(color_type, domain, midpoint, mark),
+    }
+
+
+def _looks(mark: str, selected: Any, unselected: Any, partial: Any) -> dict[str, Any]:
+    """How a mark's rows look by the selection, as the spec writes it."""
+    return {
+        "selected": look_spec(selected, f"{mark} selected"),
+        "unselected": look_spec(unselected, f"{mark} unselected"),
+        "partial": look_spec(partial, f"{mark} partial"),
+    }
+
+
+def _check_split_color(
+    chart: Chart,
+    table: int,
+    color: str | None,
+    fill: str | None,
+    split: str | None,
+    mark: str,
+    what: str,
+) -> None:
+    """Refuses a category ``color`` of points that ``split`` does not name:
+    maps' and 3D points take their categories' colors as series."""
+    if (
+        color is not None
+        and fill is None
+        and chart._kind(table, color) == "category"
+        and split != color
+    ):
+        raise ChartError(
+            f"{mark} color: {color!r} holds categories, which color "
+            f"{what} by series; leave series out "
+            f"(or give series={color!r}), or color by a numeric column",
+            path=chart._path(mark, "color"),
+        )
 
 
 class DodgeGroup(TypedDict):
@@ -464,13 +524,3 @@ def _dodge(value: Any, role: str) -> bool | dict[str, str] | None:
             f'{role}["group"]: expected a name, such as "sales"; received {shown(group)}'
         )
     return {"group": group}
-
-
-def _flag(value: Any, role: str) -> bool | None:
-    if value is not None and not isinstance(value, bool):
-        raise ChartError(f"{role}: expected True or False; received {shown(value)}")
-    return value
-
-
-def _halo(value: HaloOption | None, location: str) -> Any:
-    return halo_spec(value, location)

@@ -58,6 +58,23 @@ def test_ordered_refuses_what_it_cannot_order():
         hg.ordered_table(hg.derive(frame), by="t")
 
 
+@pytest.mark.parametrize(
+    "by, max_rows, path",
+    [
+        ("t", True, "max_rows"),
+        ("t", np.int64(2), "max_rows"),
+        ("t", 1.5, "max_rows"),
+        ("t", "two", "max_rows"),
+        (np.array(["t"]), None, "by"),
+    ],
+)
+def test_the_ordered_table_class_checks_its_options_itself(by, max_rows, path):
+    # Made directly, it has no type hints checked before it runs.
+    with pytest.raises(hg.ChartError, match=f"ordered_table {path}: ") as raised:
+        hg.OrderedTable({"t": [1.0, 2.0]}, by, max_rows)
+    assert raised.value.path == path
+
+
 def test_views_send_a_question_about_their_data():
     flights = pd.DataFrame(
         {"delay": [-30.0, 5.0, 40.0, 0.0], "distance": [100.0, 200.0, 300.0, 400.0]}

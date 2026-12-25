@@ -108,7 +108,7 @@ def test_names_unlisted_marks_beside_listed_items():
         )
 
 
-def test_novis_crowded_bars_and_a_line():
+def test_crowded_bars_are_unlisted_beside_a_line():
     days = [datetime(2020, 1, 1, tzinfo=UTC) + timedelta(days=i) for i in range(2000)]
     data = {"at": days, "v": [(i % 7) + 1 for i in range(2000)]}
     chart = hg.Chart(data, width=400, height=200).bar(x="at", y="v")

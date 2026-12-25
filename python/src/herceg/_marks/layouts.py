@@ -3,7 +3,6 @@ treemaps, sunbursts, radars, and Sankey diagrams."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -11,10 +10,10 @@ import numpy as np
 
 from .._data import listlike
 from .._encoding import Measure, SunburstLabels, TreemapLabels, choice_option, fraction_option
-from .._errors import ChartError, is_number, shown, tuplable, tupled
+from .._errors import ChartError, is_finite, is_number, shown, tuplable, tupled
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
-from .._style import HaloOption, Look, _built, _color, _spec, built_spec
-from .common import _check_method_options, _finite, _flag, _halo, _part_fields, _range
+from .._style import HaloOption, Look, _built, _color, _flag, _spec, built_spec, halo_spec
+from .common import _check_fill_opacity, _check_method_options, _part_fields, _range
 from .matrices import CellReduce
 from .tooltips import Tooltip
 
@@ -50,9 +49,7 @@ def pie(
     panel, a pie of the panel's rows; with panels, the one ``panel`` names.
     """
     self._layout_place("pie")
-    if inner_radius is not None and not (
-        is_number(inner_radius) and not isinstance(inner_radius, bool) and 0 <= inner_radius < 1
-    ):
+    if inner_radius is not None and not (is_finite(inner_radius) and 0 <= inner_radius < 1):
         raise ChartError(
             "pie inner_radius: expected a fraction of at least 0 and below 1; "
             f"received {shown(inner_radius)}"
@@ -117,7 +114,7 @@ def gauge(
     table = self._mark_table(data)
     self._require(table, value, ("number",), "gauge value")
     for name, end in (("min", min), ("max", max)):
-        if end is not None and not _finite(end):
+        if end is not None and not is_finite(end):
             raise ChartError(f"gauge {name}: expected a finite number; received {shown(end)}")
     # Ends the gauge does not give may come from the value column's
     # display, which the engine reads and checks them by; without
@@ -189,7 +186,7 @@ def funnel(
     return self._add(
         {
             "type": "funnel",
-            "halo": _halo(halo, "funnel"),
+            "halo": halo_spec(halo, "funnel"),
             "category": category,
             "color": color,
             "value": value,
@@ -251,9 +248,7 @@ def treemap(
     of the panel's rows; with panels, the one ``panel`` names.
     """
     kind = "treemap"
-    if gap is not None and not (
-        is_number(gap) and not isinstance(gap, bool) and 0 <= gap < math.inf
-    ):
+    if gap is not None and not (is_finite(gap) and gap >= 0):
         raise ChartError(f"treemap gap: expected pixels of at least 0; received {shown(gap)}")
     return self._tree(
         kind,
@@ -320,16 +315,14 @@ def sunburst(
     they fit or, with ``min_angle``, in every sector at least that many
     degrees wide. Colors, ``fill_opacity``, ``leaf``, ``branch``, ``sort``,
     and ``breadcrumbs`` as for ``treemap``."""
-    if inner_radius is not None and not (
-        is_number(inner_radius) and not isinstance(inner_radius, bool) and 0 <= inner_radius < 1
-    ):
+    if inner_radius is not None and not (is_finite(inner_radius) and 0 <= inner_radius < 1):
         raise ChartError(
             "sunburst inner_radius: expected a fraction of at least 0 and below 1; "
             f"received {shown(inner_radius)}"
         )
 
     def pixels(g: Any) -> bool:
-        return is_number(g) and not isinstance(g, bool) and 0 <= g < math.inf
+        return is_finite(g) and g >= 0
 
     spread: Any = gap
     pair = tupled(gap, (2,)) if gap is not None and not is_number(gap) and tuplable(gap) else None
@@ -561,16 +554,11 @@ def radar(
             'radar reduce: expected "last", "mean", "sum", "min", or "max"; '
             f"received {shown(reduce)}"
         )
-    if fill_opacity is not None and not (
-        is_number(fill_opacity) and not isinstance(fill_opacity, bool) and 0 <= fill_opacity <= 1
-    ):
-        raise ChartError(
-            f"radar fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
+    _check_fill_opacity(fill_opacity, "radar")
     return self._add(
         {
             "type": "radar",
-            "halo": _halo(halo, "radar"),
+            "halo": halo_spec(halo, "radar"),
             "category": category,
             "value": value,
             "fields": list(fields) if fields is not None else None,
@@ -621,9 +609,7 @@ def sankey(
     ``panel`` names.
     """
     self._layout_place("sankey")
-    if node_width is not None and not (
-        is_number(node_width) and not isinstance(node_width, bool) and 0 < node_width < math.inf
-    ):
+    if node_width is not None and not (is_finite(node_width) and node_width > 0):
         raise ChartError(
             f"sankey node_width: expected a positive number of pixels; received {shown(node_width)}"
         )
@@ -636,7 +622,7 @@ def sankey(
     return self._add(
         {
             "type": "sankey",
-            "halo": _halo(halo, "sankey"),
+            "halo": halo_spec(halo, "sankey"),
             "source": source,
             "target": target,
             "value": value,
@@ -684,7 +670,7 @@ def _gauge_bands(
         else:
             to, color = band, None
         if (
-            not _finite(to)
+            not is_finite(to)
             or (low is not None and not low < to)
             or (high is not None and to > high)
         ):

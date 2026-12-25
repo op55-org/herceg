@@ -8,19 +8,16 @@ import datetime as dt
 import json
 import re
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
-import jsonschema
 import numpy as np
 import pytest
+from malformed import Converting
+from spec_schema import VALIDATOR
 
 import herceg as hg
 from herceg._fields import fields_spec
 
 USAGE = {"t": [0, 1, 2, 3], "ms": [450, 66_000, 95_000, 120_000], "bytes": [0, 1e6, 2e6, 1_572_864]}
-SCHEMA = json.loads(
-    (Path(__file__).parents[2] / "packages" / "herceg" / "spec.schema.json").read_text()
-)
 
 
 def texts(chart: hg.Chart) -> list[str]:
@@ -144,7 +141,7 @@ def test_displays_write_rules_and_records_in_the_specs_names():
     # The schema takes what Python writes.
     for fields in (rules, record):
         spec = {"marks": [{"type": "line", "x": "t", "y": "v"}], "fields": fields}
-        jsonschema.validate(json.loads(json.dumps(spec)), SCHEMA)
+        VALIDATOR.validate(json.loads(json.dumps(spec)))
 
 
 @pytest.mark.parametrize(
@@ -228,6 +225,16 @@ def test_matches_mappings_and_formats_refuse_what_typescript_refuses():
         hg.Mapping(between=(np.datetime64("NaT", "ms"), None), text="none")
     with pytest.raises(ValueError, match='"maximumFractionDigts" is not an Intl format option'):
         hg.FieldDisplay(format={"maximumFractionDigts": 1})
+    # Whole numbers past 2**53 keep every digit, and are compared by them.
+    large = 2**53 + 1
+    named = hg.FieldDisplay(mappings=[hg.Mapping(value=large, text="x")])
+    chart = hg.Chart({"t": [0.0], "v": [1.0]}, fields={"v": named}).line(x="t", y="v")
+    written = json.loads(json.dumps(chart.to_spec()[0]))["fields"]["v"]["mappings"]
+    assert written == [{"value": large, "text": "x"}]
+    with pytest.raises(hg.ChartError, match="Mapping value: expected .*a finite number"):
+        hg.Mapping(value=Converting(5.0, given=np.inf), text="x")
+    with pytest.raises(ValueError, match=f"Mapping between: {large} is above {large - 1}; give"):
+        hg.Mapping(between=(large, large - 1), text="x")
     # Intl options take the kinds whose formatters take every option given.
     assert hg.FieldDisplay(match=hg.Match(kind="time"), format={"timeZone": "UTC"})._spec()
     with pytest.raises(ValueError, match='this rule matches kind "number"; give a number format'):

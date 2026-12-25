@@ -23,7 +23,6 @@ iterate together, each resample stopping when its own fit converges.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -36,6 +35,10 @@ Model = Literal["polynomial", "logistic", "robust"]
 
 #: Machine epsilon, which statsmodels clips probabilities and ratios to.
 _EPS = float(np.finfo(float).eps)
+#: The least a polynomial design's smallest singular value may be of its
+#: largest. The solver's rounding grows by up to the inverse between the
+#: points it fits: at 1e-12, a float's 2e-16 to some 2e-4 of y's size.
+_LEAST_SINGULAR = 1e-12
 #: The standard normal's upper quartile, which normalizes the MAD.
 _GAUSSIAN_3_4 = 0.6744897501960817
 #: Huber's T tuning constant, statsmodels' default.
@@ -58,6 +61,9 @@ class Fit:
     scale: float
     coefficients: np.ndarray
     logistic: bool = False
+    #: How many of a polynomial's terms the solver told apart (see
+    #: `_LEAST_SINGULAR`): with fewer than it has, others fit as well.
+    rank: int | None = None
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         """The fitted values at `x` (each fit's, stacked)."""
@@ -67,12 +73,17 @@ class Fit:
 
     def in_x(self) -> np.ndarray:
         """The coefficients of powers of x itself, constant first, for reports
-        (of the linear predictor, for logistic fits)."""
+        (of the linear predictor, for logistic fits). They are no way to
+        predict with: high powers of an x far from zero cancel to nothing in
+        floats. Call the fit instead."""
         out = np.zeros(len(self.coefficients))
-        # c (x - m)^j / s^j = c / s^j * sum_i C(j, i) x^i (-m)^(j - i)
-        for j, c in enumerate(self.coefficients):
-            for i in range(j + 1):
-                out[i] += c * math.comb(j, i) * (-self.center) ** (j - i) / self.scale**j
+        # Horner's rule in x / s - m / s, which raises neither x's mean nor its
+        # spread to a power: a predictor far from zero would overflow.
+        shift = self.center / self.scale
+        for c in self.coefficients[::-1]:
+            shifted = out * shift
+            out[1:] = out[:-1] / self.scale - shifted[1:]
+            out[0] = c - shifted[0]
         return out
 
 
@@ -98,10 +109,10 @@ def fit(
         design = _design(z, order)
         if weights is not None:
             root = np.sqrt(weights)
-            coefficients, *_ = np.linalg.lstsq(design * root[:, None], y * root, rcond=None)
-        else:
-            coefficients, *_ = np.linalg.lstsq(design, y, rcond=None)
-        return Fit(center, scale, coefficients)
+            design, y = design * root[:, None], y * root
+        coefficients, _, rank, singular = np.linalg.lstsq(design, y, rcond=None)
+        apart = np.count_nonzero(singular >= _LEAST_SINGULAR * singular[0])
+        return Fit(center, scale, coefficients, rank=min(int(rank), int(apart)))
     starts = np.zeros(1, dtype=np.intp)
     solve = _logistic if model == "logistic" else _robust
     return Fit(center, scale, solve(z, y, starts)[0], logistic=model == "logistic")
@@ -154,8 +165,7 @@ def bootstrap(
     # An index, its x, y, weight, and a few temporaries per resampled row.
     for rows, starts in flat_resamples(len(x), n_boot, rng, item_bytes=64, units=units):
         count = len(starts)
-        lengths = np.diff(np.r_[starts, len(rows)])
-        segment = np.repeat(np.arange(count), lengths)
+        lengths, segment = _segments(rows, starts)
         zs, ys = x[rows], y[rows]
         center = np.add.reduceat(zs, starts) / lengths
         zs -= center[segment]
@@ -232,7 +242,7 @@ def _solve(gram: np.ndarray, moments: np.ndarray) -> np.ndarray:
 
 def band(predictions: np.ndarray, level: float) -> tuple[np.ndarray, np.ndarray]:
     """The central ``level`` percent of resampled predictions at each grid point."""
-    edge = (100 - level) / 2
+    edge = (100 - float(level)) / 2
     low, high = np.nanpercentile(predictions, [edge, 100 - edge], axis=0)
     return low, high
 

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Literal, ParamSpec, TypeVar, Unpack, cast
+from typing import Any, Literal, ParamSpec, TypeVar, Unpack
 
 import numpy as np
 
@@ -116,7 +117,7 @@ def helper(function: Callable[_P, _R]) -> Callable[_P, _R]:
             try:
                 return function(*args, **kwargs)
             except ChartError as error:
-                raise _helper_axis(error, function.__name__) from None
+                raise _helper_axis(error, function.__name__) from error.__cause__
 
     return checked
 
@@ -131,7 +132,7 @@ def _helper_axis(error: ChartError, name: str) -> ChartError:
     message = str(error)
     if re.match(rf"Chart {axis}[ :]", message):
         message = f"{name} {axis}_axis{message[len(f'Chart {axis}') :]}"
-    refused = ChartError(
+    return ChartError(
         message,
         code=error.code,
         path=f"{axis}_axis{path[len(axis) :]}",
@@ -139,24 +140,18 @@ def _helper_axis(error: ChartError, name: str) -> ChartError:
         panel=error.panel,
         phase=error.phase,
     )
-    return refused
 
 
-def _rows_chart_of(data: Any, options: RadarOptions) -> tuple[Chart, Tooltip | None]:
-    """The chart of a helper whose mark's points are rows, and the mark's
-    tooltip: the ``fields``, ``content``, heading parts, and ``total`` of
-    the helper's ``tooltip``, which are the mark's; ``heading=False`` is the
-    chart's."""
+def _chart_and_tooltip(data: Any, options: RadarOptions) -> tuple[Chart, Tooltip | None]:
+    """A helper's chart, and its mark's tooltip: the ``fields``, ``content``,
+    heading parts, and ``total`` of the helper's ``tooltip``, which marks of
+    rows take (see `helper`); ``heading=False`` is the chart's."""
     tooltip = options.get("tooltip")
     if not isinstance(tooltip, Tooltip):
         return _chart_of(data, options), None
     parts = None if tooltip.heading is False else tooltip.heading
-    if (
-        tooltip.fields is None
-        and tooltip.content is None
-        and parts is None
-        and tooltip.total is None
-    ):
+    own = (tooltip.fields, tooltip.content, parts, tooltip.total)
+    if all(option is None for option in own):
         return _chart_of(data, options), None
     # The chart keeps the rest, or its default tooltip without any.
     heading: Literal[False] | None = False if tooltip.heading is False else None
@@ -179,6 +174,43 @@ def _chart_of(data: Any, options: RadarOptions) -> Chart:
         if f"{axis}_axis" in settings:
             settings[axis] = settings.pop(f"{axis}_axis")
     return Chart(data, **settings)
+
+
+#: Options helpers give these marks after another, not where the mark's signature has
+#: them. A mark refuses the first option at fault in the order given.
+_GIVEN_AFTER: dict[str, dict[str, tuple[str, ...]]] = {
+    **dict.fromkeys(
+        ("line", "area", "point", "candlestick", "waterfall"), {"inspect": ("tooltip",)}
+    ),
+    "heatmap": {"sampling": ("x1", "x2", "y1", "y2"), "inspect": ("tooltip",)},
+}
+
+
+@functools.cache
+def _taken(method: Callable[..., Chart]) -> tuple[list[str], list[str]]:
+    """The names of the options a helper gives a mark's method by position and by
+    keyword, in the order it gives them."""
+    parameters = list(inspect.signature(method).parameters.values())[1:]
+    keywords = [p.name for p in parameters if p.kind is p.KEYWORD_ONLY]
+    for option, later in _GIVEN_AFTER.get(method.__name__, {}).items():
+        keywords = [name for name in keywords if name not in later]
+        at = keywords.index(option) + 1
+        keywords[at:at] = later
+    return [p.name for p in parameters if p.kind is p.POSITIONAL_OR_KEYWORD], keywords
+
+
+def _draw(method: Callable[..., Chart], given: Mapping[str, Any]) -> Chart:
+    """The chart of a helper whose options are its mark's, by the same names:
+    `method`'s mark of what the helper was given, its ``locals()``."""
+    chart, tooltip = _chart_and_tooltip(given["data"], given["options"])
+    options = {**given, "tooltip": tooltip}
+    del options["data"], options["options"]
+    positional, keywords = _taken(method)
+    return method(
+        chart,
+        *(options[name] for name in positional),
+        **{name: options[name] for name in keywords if name in options},
+    )
 
 
 @helper
@@ -220,41 +252,7 @@ def line(
 ) -> Chart:
     """A line chart, along x, or along y with ``orient="y"`` (see ``Chart.line``).
     Remaining keyword arguments are chart options (``HelperOptions``)."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.line(
-        x,
-        y,
-        orient=orient,
-        series=series,
-        dodge=dodge,
-        color=color,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        dash=dash,
-        opacity=opacity,
-        stroke_opacity=stroke_opacity,
-        encode=encode,
-        style=style,
-        markers=markers,
-        continuity=continuity,
-        where=where,
-        curve=curve,
-        label=label,
-        pair_names=pair_names,
-        labels=labels,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        tooltip=tooltip,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.line, locals())
 
 
 @helper
@@ -309,48 +307,7 @@ def area(
     any of them has: ``hg.Stack(gaps=...)`` says what a series counts as
     where it has no row, ``"zero"`` (the default) or ``"interpolate"``.
     """
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.area(
-        x,
-        y,
-        y1=y1,
-        y2=y2,
-        x1=x1,
-        x2=x2,
-        orient=orient,
-        series=series,
-        stack=stack,
-        dodge=dodge,
-        color=color,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        line=line,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        opacity=opacity,
-        stroke_opacity=stroke_opacity,
-        encode=encode,
-        style=style,
-        markers=markers,
-        continuity=continuity,
-        where=where,
-        curve=curve,
-        label=label,
-        pair_names=pair_names,
-        labels=labels,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        tooltip=tooltip,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.area, locals())
 
 
 @helper
@@ -395,43 +352,7 @@ def bar(
     """A bar chart: series side by side (overlapping with ``dodge=False``) or
     stacked; horizontal when ``y`` is a category, or with ``orient="y"``
     (see ``Chart.bar``)."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.bar(
-        x,
-        y,
-        series=series,
-        stack=stack,
-        dodge=dodge,
-        color=color,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        stroke_opacity=stroke_opacity,
-        dash=dash,
-        opacity=opacity,
-        encode=encode,
-        style=style,
-        label=label,
-        pair_names=pair_names,
-        labels=labels,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        tooltip=tooltip,
-        halo=halo,
-        stroke_sides=stroke_sides,
-        outline=outline,
-        orient=orient,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.bar, locals())
 
 
 @helper
@@ -475,43 +396,7 @@ def scatter(
 ) -> Chart:
     """A scatter plot; ``size``, ``color``, and ``symbol`` can encode columns
     (see ``Chart.point``)."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.point(
-        x,
-        y,
-        series=series,
-        item_key=item_key,
-        radius=radius,
-        size=size,
-        radius_range=radius_range,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        color=color,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        symbol=symbol,
-        encode=encode,
-        sampling=sampling,
-        dodge=dodge,
-        jitter=jitter,
-        swarm=swarm,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        tooltip=tooltip,
-        id=id,
-    )
+    return _draw(Chart.point, locals())
 
 
 @helper
@@ -540,27 +425,7 @@ def scatter_3d(
     """A 3D scatter plot (see ``Chart.point_3d``). Remaining keyword arguments
     are chart options (``HelperOptions``), such as ``camera``; ``z_axis`` is
     the chart's ``z``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.point_3d(
-        x,
-        y,
-        z,
-        series=series,
-        label_field=label_field,
-        radius=radius,
-        color=color,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        label=label,
-        tooltip=tooltip,
-        panel=panel,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.point_3d, locals())
 
 
 @helper
@@ -585,20 +450,7 @@ def line_3d(
 
         hg.line_3d(df, x="east", y="north", z="altitude", series="flight")
     """
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.line_3d(
-        x,
-        y,
-        z,
-        series=series,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        label=label,
-        tooltip=tooltip,
-        panel=panel,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.line_3d, locals())
 
 
 @helper
@@ -628,24 +480,7 @@ def surface(
         hg.surface(df, x="east", y="north", z="height")
         hg.surface(z=heights, x=eastings, y=northings)
     """
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.surface(
-        x,
-        y,
-        z,
-        color=color,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        fill_opacity=fill_opacity,
-        shading=shading,
-        wireframe=wireframe,
-        label=label,
-        tooltip=tooltip,
-        panel=panel,
-        id=id,
-    )
+    return _draw(Chart.surface, locals())
 
 
 @helper
@@ -686,39 +521,7 @@ def heatmap(
     """A heatmap of columns of ``data``, or with a 2D array ``color``, of the matrix (see
     ``Chart.heatmap``); ``colors`` is a scheme name or a list of hex colors. A calendar's
     weeks start on the chart's ``week_start``, which its week ticks follow too."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.heatmap(
-        x,
-        y,
-        color,
-        date=date,
-        calendar=calendar,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        reduce=reduce,
-        sampling=sampling,
-        x1=x1,
-        x2=x2,
-        y1=y1,
-        y2=y2,
-        x_step=x_step,
-        y_step=y_step,
-        x_banded=x_banded,
-        y_banded=y_banded,
-        label=label,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        tooltip=tooltip,
-        id=id,
-    )
+    return _draw(Chart.heatmap, locals())
 
 
 @helper
@@ -748,27 +551,7 @@ def contour(
 ) -> Chart:
     """Contours of a field on a grid (see ``Chart.contour``): of columns of
     ``data``, or with a 2D array ``color``, of the matrix, at ``x`` and ``y``."""
-    return _chart_of(data, options).contour(
-        x,
-        y,
-        color,
-        thresholds=thresholds,
-        variant=variant,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        fill_opacity=fill_opacity,
-        label=label,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        inspect=inspect,
-        id=id,
-    )
+    return _draw(Chart.contour, locals())
 
 
 @helper
@@ -811,40 +594,7 @@ def histogram(
 ) -> Chart:
     """A histogram of ``x`` or ``y``, or with both a 2D histogram's cells (see
     ``Chart.histogram``)."""
-    return _chart_of(data, options).histogram(
-        x,
-        y=y,
-        bins=bins,
-        series=series,
-        color=color,
-        weight=weight,
-        normalize=normalize,
-        common_norm=common_norm,
-        cumulative=cumulative,
-        dodge=dodge,
-        stack=stack,
-        element=element,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        shrink=shrink,
-        outline=outline,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        threshold=threshold,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        id=id,
-    )
+    return _draw(Chart.histogram, locals())
 
 
 @helper
@@ -874,28 +624,7 @@ def hexbin(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """Hexagonal bins of ``x`` and ``y`` (see ``Chart.hexbin``)."""
-    return _chart_of(data, options).hexbin(
-        x,
-        y,
-        bins=bins,
-        extent=extent,
-        aggregate=aggregate,
-        min_count=min_count,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        label=label,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        id=id,
-    )
+    return _draw(Chart.hexbin, locals())
 
 
 @helper
@@ -912,17 +641,7 @@ def pie(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A pie, or with ``inner_radius`` a donut, of ``value`` per ``category``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.pie(
-        category,
-        value,
-        inner_radius=inner_radius,
-        sort=sort,
-        labels=labels,
-        tooltip=tooltip,
-        panel=panel,
-        id=id,
-    )
+    return _draw(Chart.pie, locals())
 
 
 @helper
@@ -940,18 +659,7 @@ def gauge(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A gauge of the last finite value of ``value``, on a dial from ``min`` to ``max``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.gauge(
-        value,
-        min=min,
-        max=max,
-        bands=bands,
-        label=label,
-        format=format,
-        tooltip=tooltip,
-        panel=panel,
-        id=id,
-    )
+    return _draw(Chart.gauge, locals())
 
 
 @helper
@@ -970,18 +678,7 @@ def funnel(
 ) -> Chart:
     """A funnel of ``value`` (or row counts) per stage of ``category``, top to
     bottom; ``color=`` the category again colors each stage (see ``Chart.funnel``)."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.funnel(
-        category,
-        value,
-        color=color,
-        sort=sort,
-        labels=labels,
-        tooltip=tooltip,
-        panel=panel,
-        halo=halo,
-        id=id,
-    )
+    return _draw(Chart.funnel, locals())
 
 
 @helper
@@ -1018,35 +715,7 @@ def boxplot(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """Box plots of ``y`` per category of ``x``, or of ``x`` per category of ``y``."""
-    return _chart_of(data, options).boxplot(
-        x,
-        y,
-        low=low,
-        q1=q1,
-        median=median,
-        q3=q3,
-        high=high,
-        count=count,
-        whiskers=whiskers,
-        notch=notch,
-        outliers=outliers,
-        series=series,
-        dodge=dodge,
-        color=color,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        id=id,
-    )
+    return _draw(Chart.boxplot, locals())
 
 
 @helper
@@ -1079,31 +748,7 @@ def boxen(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """Letter-value plots of ``y`` per category of ``x``, or of ``x`` per category of ``y``."""
-    return _chart_of(data, options).boxen(
-        x,
-        y,
-        series=series,
-        dodge=dodge,
-        color=color,
-        depth=depth,
-        outlier_proportion=outlier_proportion,
-        trust_alpha=trust_alpha,
-        width_method=width_method,
-        outliers=outliers,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        id=id,
-    )
+    return _draw(Chart.boxen, locals())
 
 
 @helper
@@ -1138,33 +783,7 @@ def violin(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """Violins of ``y`` per category of ``x``, or of ``x`` per category of ``y``."""
-    return _chart_of(data, options).violin(
-        x,
-        y,
-        series=series,
-        dodge=dodge,
-        color=color,
-        bandwidth=bandwidth,
-        cut=cut,
-        grid_size=grid_size,
-        density_norm=density_norm,
-        common_norm=common_norm,
-        split=split,
-        inner=inner,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        id=id,
-    )
+    return _draw(Chart.violin, locals())
 
 
 @helper
@@ -1190,26 +809,7 @@ def treemap(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A treemap of a tree given by ``path`` columns, or ``node`` and ``parent``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.treemap(
-        path,
-        value,
-        node=node,
-        parent=parent,
-        labels=labels,
-        tile=tile,
-        sort=sort,
-        gap=gap,
-        levels=levels,
-        color=color,
-        fill_opacity=fill_opacity,
-        leaf=leaf,
-        branch=branch,
-        breadcrumbs=breadcrumbs,
-        tooltip=tooltip,
-        panel=panel,
-        id=id,
-    )
+    return _draw(Chart.treemap, locals())
 
 
 @helper
@@ -1236,27 +836,7 @@ def sunburst(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A sunburst of a tree given by ``path`` columns, or ``node`` and ``parent``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.sunburst(
-        path,
-        value,
-        node=node,
-        parent=parent,
-        labels=labels,
-        levels=levels,
-        inner_radius=inner_radius,
-        center=center,
-        gap=gap,
-        sort=sort,
-        color=color,
-        fill_opacity=fill_opacity,
-        leaf=leaf,
-        branch=branch,
-        breadcrumbs=breadcrumbs,
-        tooltip=tooltip,
-        panel=panel,
-        id=id,
-    )
+    return _draw(Chart.sunburst, locals())
 
 
 @helper
@@ -1279,23 +859,7 @@ def radar(
     **options: Unpack[RadarOptions],
 ) -> Chart:
     """A radar of ``value`` per ``category``, or of the columns ``fields`` per row."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.radar(
-        category,
-        value,
-        fields=fields,
-        series=series,
-        color=color,
-        reduce=reduce,
-        domain=domain,
-        fill_opacity=fill_opacity,
-        points=points,
-        label=label,
-        tooltip=tooltip,
-        panel=panel,
-        halo=halo,
-        id=id,
-    )
+    return _draw(Chart.radar, locals())
 
 
 @helper
@@ -1314,19 +878,7 @@ def sankey(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A Sankey diagram of flows from ``source`` to ``target``, sized by ``value``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.sankey(
-        source,
-        target,
-        value,
-        labels=labels,
-        node_width=node_width,
-        sort=sort,
-        tooltip=tooltip,
-        panel=panel,
-        halo=halo,
-        id=id,
-    )
+    return _draw(Chart.sankey, locals())
 
 
 @helper
@@ -1351,22 +903,7 @@ def graph(
 ) -> Chart:
     """A network of links from ``source`` to ``target``, with ``nodes`` for colors and sizes,
     placed by ``layout`` (``"force"``, ``"circular"``, or ``"layered"``)."""
-    return _chart_of(data, options).graph(
-        source,
-        target,
-        value,
-        nodes=nodes,
-        node=node,
-        color=color,
-        size=size,
-        labels=labels,
-        directed=directed,
-        link_label_field=link_label_field,
-        layout=layout,
-        panel=panel,
-        halo=halo,
-        id=id,
-    )
+    return _draw(Chart.graph, locals())
 
 
 @helper
@@ -1399,7 +936,7 @@ def choropleth(
     joined to the features of ``geojson`` by ``locations`` and ``feature_id_key``.
     Remaining keyword arguments are chart options (title, projection, ...)."""
     joined = geojson is not None
-    chart, tooltip = _rows_chart_of(None if joined else data, options)
+    chart, tooltip = _chart_and_tooltip(None if joined else data, options)
     return chart.geoshape(
         data=data if joined else None,
         color=color,
@@ -1453,31 +990,7 @@ def scatter_geo(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """Points or bubbles on a map at ``longitude`` and ``latitude`` (see ``Chart.geopoint``)."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.geopoint(
-        longitude,
-        latitude,
-        label_field=label_field,
-        series=series,
-        radius=radius,
-        size=size,
-        radius_range=radius_range,
-        color=color,
-        colors=colors,
-        color_domain=color_domain,
-        color_midpoint=color_midpoint,
-        color_type=color_type,
-        fill=fill,
-        fill_opacity=fill_opacity,
-        stroke=stroke,
-        stroke_width=stroke_width,
-        label=label,
-        panel=panel,
-        tooltip=tooltip,
-        inspect=inspect,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.geopoint, locals())
 
 
 @helper
@@ -1508,30 +1021,7 @@ def candlestick(
 ) -> Chart:
     """A candlestick chart of open, high, low, and close prices; OHLC bars with
     ``variant="ohlc"``."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.candlestick(
-        x,
-        open,
-        high,
-        low,
-        close,
-        variant=variant,
-        rise=rise,
-        fall=fall,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        tooltip=tooltip,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.candlestick, locals())
 
 
 @helper
@@ -1564,31 +1054,7 @@ def waterfall(
     """A waterfall chart: a running total carried across ``x``, each row a
     step of ``y``; ``measure`` names each step's role ("relative",
     "absolute", or "total"), and a category ``y`` lays it along y."""
-    chart, tooltip = _rows_chart_of(data, options)
-    return chart.waterfall(
-        x,
-        y,
-        measure=measure,
-        orient=orient,
-        rise=rise,
-        fall=fall,
-        total_color=total_color,
-        connectors=connectors,
-        labels=labels,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        z_index=z_index,
-        pick=pick,
-        selected=selected,
-        unselected=unselected,
-        partial=partial,
-        inspect=inspect,
-        tooltip=tooltip,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.waterfall, locals())
 
 
 @helper
@@ -1616,23 +1082,4 @@ def segment(
     """A chart of segments, each row from one place to another (see
     ``Chart.segment``): dumbbells, arrows, comets. ``width`` is the
     segments'; give the chart's as ``hg.Chart(data, width=800).segment(...)``."""
-    chart, tooltip = _rows_chart_of(data, cast("RadarOptions", options))
-    return chart.segment(
-        x,
-        y,
-        series=series,
-        color=color,
-        width=width,
-        caps=caps,
-        encode=encode,
-        label=label,
-        axis=axis,
-        panel=panel,
-        clip=clip,
-        tooltip=tooltip,
-        z_index=z_index,
-        pick=pick,
-        inspect=inspect,
-        item_key=item_key,
-        id=id,
-    )
+    return _draw(Chart.segment, locals())

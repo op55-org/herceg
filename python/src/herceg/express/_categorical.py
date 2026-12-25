@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Unpack
 
@@ -12,7 +11,7 @@ import numpy as np
 from .._chart import Chart
 from .._data import Column
 from .._encoding import Encodings
-from .._errors import ChartError, is_integer, is_number
+from .._errors import ChartError, finite, is_finite, native, warn
 from .._marks.distributions import Bandwidth
 from .._marks.series import _POINT_CHANNELS, Jitter
 from . import _numerics as numerics
@@ -22,6 +21,7 @@ from ._common import (
     Source,
     Statistics,
     by,
+    category_axes,
     category_column,
     check_axes_differ,
     check_choice,
@@ -33,9 +33,11 @@ from ._common import (
     facets,
     fresh,
     group,
+    keyed_table,
     levels,
     make_chart,
     number_column,
+    option_of,
     readable,
     record,
     rows_table,
@@ -45,7 +47,7 @@ from ._common import (
     values,
     variables_of,
 )
-from ._distributions import _check_kernel
+from ._distributions import _check_kernel, bandwidth_rule
 from ._forward import MarkOptions, Outputs, carry, mark_options
 from ._numerics import BandwidthMethod
 
@@ -99,7 +101,7 @@ def stripplot(
     sentence = f"Points show each {layout.value} for each {layout.category}{by(series)}"
     if spread is not None:
         sentence += (
-            f", jittered across {spread.width:.0%} of each "
+            f", jittered across {native(spread.width, 'jitter'):.0%} of each "
             + ("series' slot in the category" if dodge and series else "category")
             + f" by a hash of their rows (seed {spread.seed})"
         )
@@ -159,11 +161,11 @@ def swarmplot(
     point) go to the points, as ``Chart.point`` takes them, reading any
     column of the data.
     """
-    if not (is_number(radius) and math.isfinite(radius) and radius > 0):
+    if not (is_finite(radius) and radius > 0):
         raise ChartError(
             f"swarmplot radius: expected a positive number of pixels; received {shown(radius)}"
         )
-    if isinstance(warn_thresh, bool) or not (is_number(warn_thresh) and 0 <= warn_thresh <= 1):
+    if not (is_finite(warn_thresh) and 0 <= warn_thresh <= 1):
         raise ChartError(
             f"swarmplot warn_thresh: expected a share from 0 to 1; received {shown(warn_thresh)}"
         )
@@ -220,10 +222,7 @@ def _warn_unplaced(
     columns = sizes.get(facet_column, 1) if facet_column else 1
     axis = options.get("x_axis" if layout.horizontal else "y_axis")
 
-    def setting(name: str) -> Any:
-        return axis.get(name) if isinstance(axis, Mapping) else getattr(axis, name, None)
-
-    log = setting("type") == "log"
+    log = option_of(axis, "type") == "log"
     # Log axes draw only positive values.
     drawn = layout.rows[layout.values[layout.rows] > 0] if log else layout.rows
     values = layout.values[drawn]
@@ -249,16 +248,13 @@ def _warn_unplaced(
         keys.append(key)
         groups.append(np.log10(layout.values[members]) if log else layout.values[members])
 
-    def sharing(scope: str | None) -> list[int]:
-        """Where in a swarm's key the panel fields an axis is shared by are."""
-        return [panels.index(name) for name in sharing_fields(scope, facet_row, facet_column)]
-
-    def scope_of(axis: str) -> str | None:
-        given = options.get(axis)
-        return given.get("scope") if isinstance(given, Mapping) else getattr(given, "scope", None)
+    def sharing(axis: str) -> list[str]:
+        """The panel fields an axis is shared by."""
+        return sharing_fields(option_of(options.get(axis), "scope"), facet_row, facet_column)
 
     # Panels sharing a value axis share its domain.
-    value_shared = sharing(scope_of("x_axis" if layout.horizontal else "y_axis"))
+    value_fields = sharing("x_axis" if layout.horizontal else "y_axis")
+    value_shared = [panels.index(name) for name in value_fields]
     extents: dict[tuple[int, ...], tuple[float, float]] = {}
     for key, part in zip(keys, groups, strict=True):
         scope = tuple(key[i] for i in value_shared)
@@ -266,9 +262,7 @@ def _warn_unplaced(
         extents[scope] = (min(lo, float(part.min())), max(hi, float(part.max())))
     # A band axis holds the categories of the rows of the panels sharing it,
     # drawn or not (log axes leave out values, not their categories).
-    band_fields = sharing_fields(
-        scope_of("y_axis" if layout.horizontal else "x_axis"), facet_row, facet_column
-    )
+    band_fields = sharing("y_axis" if layout.horizontal else "x_axis")
     band_shared = [panels.index(name) for name in band_fields]
     held: dict[tuple[int, ...], set[int]] = {}
     roster = [*(layout.variables[name] for name in band_fields), layout.categories]
@@ -282,10 +276,10 @@ def _warn_unplaced(
             across=across,
             radius=radius,
             log=log,
-            fixed=setting("domain"),
-            rounded=setting("nice") is not False,
-            ticks=setting("ticks"),
-            zero=setting("zero") is True,
+            fixed=option_of(axis, "domain"),
+            rounded=option_of(axis, "nice") is not False,
+            ticks=option_of(axis, "ticks"),
+            zero=option_of(axis, "zero") is True,
         )
         for scope, (lo, hi) in extents.items()
     }
@@ -309,12 +303,10 @@ def _warn_unplaced(
         place = f"{layout.category} {layout.categories.labels[key[-1]]!r}" + (
             f" ({where})" if where else ""
         )
-        warnings.warn(
+        warn(
             f"swarmplot: {share:.1%} of the points of {place} cannot be placed at "
             f"{size} pixels; you may want to decrease the size of the markers (radius) "
-            "or use stripplot",
-            UserWarning,
-            stacklevel=3,
+            "or use stripplot"
         )
 
 
@@ -330,9 +322,8 @@ def _jitter(jitter: bool | float | Jitter, seed: int | None) -> Jitter | None:
         width: Any = jitter.width
     else:
         width = 0.5 if jitter is True else 0 if jitter is False else jitter
-    if isinstance(width, bool) or not (
-        is_number(width) and math.isfinite(width) and 0 <= float(width) <= 1
-    ):
+    spread = finite(width)
+    if spread is None or not 0 <= spread <= 1:
         raise ChartError(
             "stripplot jitter: expected True, False, a width from 0 to 1, or an hg.Jitter; "
             f"received {shown(jitter)}"
@@ -341,7 +332,7 @@ def _jitter(jitter: bool | float | Jitter, seed: int | None) -> Jitter | None:
         return None
     if isinstance(jitter, Jitter):
         return jitter
-    return Jitter(width=float(width), seed=seed_of(seed, "stripplot"))
+    return Jitter(width=spread, seed=seed_of(seed, "stripplot"))
 
 
 @express
@@ -378,13 +369,12 @@ def boxplot(
     ``Chart.boxplot`` takes it."""
     marks = mark_options("boxplot", z_index=z_index)
     reach = _whisker_reach(whiskers)
-    for name, flag in (("outliers", outliers), ("filled", filled)):
-        if not isinstance(flag, bool):
-            raise ChartError(f"boxplot {name}: expected True or False; received {shown(flag)}")
     layout = _Categories(data, x, y, series, order, series_order, orient, options, "boxplot")
     apart = layout.dodged(dodge, "boxplot")
-    boxes, _ = _box_statistics(layout, reach)
-    within = "the whole range" if math.isinf(reach) else f"{reach:g} IQR of the box"
+    boxes = _box_statistics(layout, reach)
+    within = (
+        "the whole range" if math.isinf(reach) else f"{native(reach, 'whiskers'):g} IQR of the box"
+    )
     sentence = (
         f"Boxes show the quartiles and median of {layout.value} for each "
         f"{layout.category}{by(series)}; "
@@ -453,33 +443,28 @@ def boxenplot(
     goes to the boxes, as ``Chart.boxen`` takes it."""
     marks = mark_options("boxenplot", z_index=z_index)
     check_choice(width_method, "boxenplot width_method", ("exponential", "linear", "area"))
-    if depth not in ("tukey", "proportion", "trustworthy", "full") and not (
-        is_integer(depth) and not isinstance(depth, bool) and depth >= 1
-    ):
+    rules = ("tukey", "proportion", "trustworthy", "full")
+    if depth not in rules if isinstance(depth, str) else depth < 1:
         raise ChartError(
             'boxenplot depth: expected "tukey", "proportion", "trustworthy", "full", or a '
             f"whole number of levels from 1; received {shown(depth)}"
         )
-    if is_integer(depth):
-        depth = int(depth)
     for name, value in (("outlier_proportion", outlier_proportion), ("trust_alpha", trust_alpha)):
-        if isinstance(value, bool) or not (is_number(value) and 0 < value < 1):
+        if not (is_finite(value) and 0 < value < 1):
             raise ChartError(
                 f"boxenplot {name}: expected a number between 0 and 1; received {shown(value)}"
             )
-    for name, flag in (("outliers", outliers), ("filled", filled)):
-        if not isinstance(flag, bool):
-            raise ChartError(f"boxenplot {name}: expected True or False; received {shown(flag)}")
     layout = _Categories(data, x, y, series, order, series_order, orient, options, "boxenplot")
     apart = layout.dodged(dodge, "boxenplot")
-    letters = _letter_statistics(layout, depth, float(outlier_proportion), float(trust_alpha))
+    leaving, alpha = float(outlier_proportion), float(trust_alpha)
+    letters = _letter_statistics(layout, depth, leaving, alpha)
     rule = (
         f"{depth} levels"
         if not isinstance(depth, str)
         else {
             "tukey": "Tukey's depth rule",
-            "proportion": f"levels leaving about {outlier_proportion:g} of the values beyond them",
-            "trustworthy": f"trustworthy levels at alpha {trust_alpha:g}",
+            "proportion": f"levels leaving about {leaving:g} of the values beyond them",
+            "trustworthy": f"trustworthy levels at alpha {alpha:g}",
             "full": "levels reaching every value",
         }[depth]
     )
@@ -515,17 +500,15 @@ def _letter_statistics(
     """Each group's letter values, as the boxen mark computes them: a table
     of boxes (``level`` 1 the quartiles' box, up to the group's levels out)
     and one of groups (median, values, levels, and outliers)."""
-    variables = [*layout.variables.values(), layout.categories]
-    columns = [*layout.variables, layout.category]
-    taken = {*columns, layout.value}
     level_name, low, high, median, n, levels_name, beyond = fresh(
-        ["level", "low", "high", "median", "n", "levels", "outliers"], taken
+        ["level", "low", "high", "median", "n", "levels", "outliers"],
+        {*layout.keys, layout.value},
     )
     box_keys: list[tuple[int, ...]] = []
     group_keys: list[tuple[int, ...]] = []
     box: dict[str, list[float]] = {level_name: [], low: [], high: []}
     groups: dict[str, list[float]] = {median: [], n: [], levels_name: [], beyond: []}
-    for key, members in group(variables, layout.rows):
+    for key, members in group(list(layout.keys.values()), layout.rows):
         sample = np.sort(layout.values[members])
         k = numerics.letter_depth(len(sample), depth, proportion, alpha)
         values = numerics.letter_values(sample, k, depth == "full")
@@ -543,10 +526,7 @@ def _letter_statistics(
         )
 
     def table_of(keys: list[tuple[int, ...]], stats: dict[str, list[float]]) -> dict[str, Column]:
-        out: dict[str, Column] = {
-            name: variable.column([k[i] for k in keys])
-            for i, (name, variable) in enumerate(zip(columns, variables, strict=True))
-        }
+        out = keyed_table(layout.keys, keys)
         for name, column in stats.items():
             out[name] = number_column(column)
         return out
@@ -563,11 +543,7 @@ def _whisker_reach(whiskers: Whiskers) -> float:
         return 1.5
     if whiskers == "range":
         return math.inf
-    if (
-        isinstance(whiskers, bool)
-        or not is_number(whiskers)
-        or not (math.isfinite(whiskers) and whiskers >= 0)
-    ):
+    if not (is_finite(whiskers) and whiskers >= 0):
         raise ChartError(
             'boxplot whiskers: expected "tukey", "range", or a finite nonnegative IQR multiple; '
             f"received {shown(whiskers)}"
@@ -628,9 +604,6 @@ def violinplot(
     outlines only. ``z_index`` goes to the violins, as ``Chart.violin``
     takes it."""
     marks = mark_options("violinplot", z_index=z_index)
-    for name, flag in (("split", split), ("common_norm", common_norm), ("filled", filled)):
-        if not isinstance(flag, bool):
-            raise ChartError(f"violinplot {name}: expected True or False; received {shown(flag)}")
     check_choice(inner, "violinplot inner", ("box", "quartiles", "none"))
     check_choice(density_norm, "violinplot density_norm", ("area", "count", "width"))
     _check_kernel(bw_method, bw_adjust, cut, grid_size, (None, None), "violinplot")
@@ -652,13 +625,7 @@ def violinplot(
                 f"violinplot split: needs a series of at most two levels; {series!r} has "
                 f"{count}, so pass split=False or a series_order of two"
             )
-    rule = (
-        "Scott's rule"
-        if bw_method == "scott"
-        else "Silverman's rule"
-        if bw_method == "silverman"
-        else f"factor {bw_method:g}"
-    ) + (f" × {bw_adjust:g}" if bw_adjust != 1 else "")
+    rule = bandwidth_rule(bw_method, bw_adjust)
     scaled = {
         "area": "on one density scale",
         "count": "as wide as their share of the largest count",
@@ -670,7 +637,8 @@ def violinplot(
         "none": "",
     }[inner]
     sentence = (
-        f"Violins show the Gaussian kernel density ({rule}, {grid_size} points, cut {cut:g}) "
+        f"Violins show the Gaussian kernel density ({rule}, {grid_size} points, "
+        f"cut {native(cut, 'cut'):g}) "
         f"of {layout.value} for each {layout.category}{by(series)}, {scaled}"
         + (f", each level of {series} on one side" if split else "")
         + inside
@@ -696,7 +664,7 @@ def violinplot(
         label=None if series else column_name(chart, layout.value),
         z_index=marks.z_index,
     )
-    boxes, _ = _box_statistics(layout, 1.5)
+    boxes = _box_statistics(layout, 1.5)
     densities = _violin_densities(
         layout, bw_method, bw_adjust, cut, grid_size, density_norm, common_norm
     )
@@ -726,12 +694,11 @@ def _violin_densities(
     ``density_norm``, among the violins of each series of each facet panel,
     or with ``common_norm`` among all. Violins whose values do not vary have
     none."""
-    variables = [*layout.variables.values(), layout.categories]
-    columns = [*layout.variables, layout.category]
-    taken = {*columns, layout.value}
-    density_name, width_name, bandwidth_name = fresh(["density", "width", "bandwidth"], taken)
+    density_name, width_name, bandwidth_name = fresh(
+        ["density", "width", "bandwidth"], {*layout.keys, layout.value}
+    )
     found: list[tuple[tuple[int, ...], int, float, np.ndarray, np.ndarray]] = []
-    for key, members in group(variables, layout.rows):
+    for key, members in group(list(layout.keys.values()), layout.rows):
         sample = layout.values[members]
         if len(sample) < 2 or not np.ptp(sample) > 0:
             found.append((key, len(sample), math.nan, np.empty(0), np.empty(0)))
@@ -773,10 +740,7 @@ def _violin_densities(
         out[density_name].append(density)
         out[width_name].append(density / full)
         out[bandwidth_name].append(np.full(len(grid), deviation))
-    table: dict[str, Column] = {
-        name: variable.column([k[i] for k in keys])
-        for i, (name, variable) in enumerate(zip(columns, variables, strict=True))
-    }
+    table = keyed_table(layout.keys, keys)
     table[layout.value] = number_column(np.concatenate(out["value"]) if keys else [])
     for name in (density_name, width_name, bandwidth_name):
         table[name] = number_column(np.concatenate(out[name]) if keys else [])
@@ -808,24 +772,9 @@ class _Categories:
         check_axes_differ(x, y, function)
         facet_row, facet_column = facets(options, function)
         source = Source(data)
-        xc, yc = source.column(x, f"{function} x"), source.column(y, f"{function} y")
-        horizontal = orient in ("h", "y") or (
-            orient is None and yc.kind == "category" and xc.kind != "category"
+        self.horizontal, self.category, self.value, value_column = category_axes(
+            source, x, y, series, orient, function
         )
-        self.horizontal = horizontal
-        self.category, self.value = (y, x) if horizontal else (x, y)
-        value_column = xc if horizontal else yc
-        if value_column.kind != "number":
-            axis = "x" if horizontal else "y"
-            raise ChartError(
-                f"{function} {axis}: column {self.value!r} holds {value_column.kind} values; "
-                "expected number"
-            )
-        if series is not None and series == self.category:
-            raise ChartError(
-                f"{function} series: column {series!r} is the category axis; "
-                "split by another column"
-            )
         variables = variables_of(
             source, function, facet_row, facet_column, series, series_order, axes=[x, y]
         )
@@ -838,13 +787,15 @@ class _Categories:
         self.rows = rows
         self.variables = variables
         self.categories = categories
+        #: What groups the values: the variables, then the categories, by column.
+        self.keys = {**variables, self.category: categories}
         table = rows_table(variables, rows)
         table[self.category] = category_column(categories.codes[rows], categories.labels)
         table[self.value] = number_column(self.values[rows])
         if marks is not None:
             carry(table, Outputs(source, marks, {x, y, *variables}).rows(rows))
         self.table = table
-        self.xy = (self.value, self.category) if horizontal else (self.category, self.value)
+        self.xy = (self.value, self.category) if self.horizontal else (self.category, self.value)
         self.roles = [x, y, *variables]
         self.ordered = order is not None or series_order is not None
         self.series = series
@@ -858,20 +809,15 @@ class _Categories:
 _STATISTICS = ("low", "q1", "median", "q3", "high", "n", "outliers")
 
 
-def _box_statistics(
-    layout: _Categories, multiple: float
-) -> tuple[dict[str, Column], dict[str, str]]:
+def _box_statistics(layout: _Categories, multiple: float) -> dict[str, Column]:
     """Each box's statistics, as the box plot mark computes them from raw
     values (data/quantile.ts `boxStats`): linear quartiles, and whiskers at
     the most extreme values within ``multiple`` IQR of the box (with other than
     the default 1.5, never inside the quartiles). Also the statistics' column
     names, kept apart from the data's."""
-    variables = [*layout.variables.values(), layout.categories]
-    taken = {*layout.variables, layout.category, layout.value}
-    names = dict(zip(_STATISTICS, fresh(_STATISTICS, taken), strict=True))
     keys: list[tuple[int, ...]] = []
-    stats: dict[str, list[float]] = {name: [] for name in _STATISTICS}
-    for key, members in group(variables, layout.rows):
+    stats: list[tuple[float, ...]] = []
+    for key, members in group(list(layout.keys.values()), layout.rows):
         sample = np.sort(layout.values[members])
         q1, median, q3 = (float(q) for q in np.percentile(sample, [25, 50, 75]))
         if math.isinf(multiple):
@@ -886,21 +832,10 @@ def _box_statistics(
             low = min(q1, float(sample[first])) if first < len(sample) else q1
             high = max(q3, float(sample[last])) if last >= 0 else q3
         keys.append(key)
-        for name, value in (
-            ("low", low),
-            ("q1", q1),
-            ("median", median),
-            ("q3", q3),
-            ("high", high),
-        ):
-            stats[name].append(value)
-        stats["n"].append(float(len(sample)))
-        stats["outliers"].append(float(first + len(sample) - 1 - last))
-    columns = [*layout.variables, layout.category]
-    table: dict[str, Column] = {
-        name: variable.column([k[i] for k in keys])
-        for i, (name, variable) in enumerate(zip(columns, variables, strict=True))
-    }
-    for name, column in stats.items():
-        table[names[name]] = number_column(column)
-    return table, names
+        outliers = first + len(sample) - 1 - last
+        stats.append((low, q1, median, q3, high, len(sample), outliers))
+    table = keyed_table(layout.keys, keys)
+    names = fresh(_STATISTICS, {*layout.keys, layout.value})
+    for i, name in enumerate(names):
+        table[name] = number_column([box[i] for box in stats])
+    return table

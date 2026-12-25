@@ -11,14 +11,13 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import jsonschema
 import pytest
+from spec_schema import VALIDATOR
 
 import herceg as hg
 from herceg._events import decode_selection, encode_selection
 
 ROOT = Path(__file__).parents[2]
-SCHEMA = json.loads((ROOT / "packages" / "herceg" / "spec.schema.json").read_text())
 REFERENCES = json.loads(
     (ROOT / "packages" / "herceg" / "test" / "fixtures" / "pair-references.json").read_text()
 )
@@ -33,7 +32,7 @@ def texts(svg: str) -> list[str]:
 def spec_of(chart: hg.Chart) -> dict:
     spec, _ = chart.to_spec()
     spec = json.loads(json.dumps(spec))
-    jsonschema.validate(spec, SCHEMA)
+    VALIDATOR.validate(spec)
     return spec
 
 

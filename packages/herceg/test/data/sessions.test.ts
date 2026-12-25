@@ -1,7 +1,6 @@
 // The session fixtures (test/contracts/fixtures/sessions.json): how copies
 // of one data object name its rows, through the numbering, channel states,
-// and envelope of TypeScript. python/tests/test_numbering.py answers the
-// cases Python runs from the same file.
+// and envelope of TypeScript.
 
 import { describe, expect, it } from "vitest";
 import fixture from "../../../../test/contracts/fixtures/sessions.json";

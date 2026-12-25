@@ -12,9 +12,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ._errors import ChartError, is_number, shown
+from ._errors import ChartError, is_finite, shown
 
 ExportFormat = Literal["svg", "png", "jpeg", "webp"]
+#: What an export's ``size`` is measured in: CSS pixels (96 per inch), inches,
+#: centimeters, millimeters, or points (72 per inch).
 LengthUnit = Literal["px", "in", "cm", "mm", "pt"]
 
 #: CSS pixels per unit.
@@ -49,12 +51,8 @@ def _refuse(path: str, message: str, code: str = "invalid-option") -> ChartError
     return ChartError(f"{path}: {message}", code=code, path=path)  # type: ignore[arg-type]
 
 
-def _number(value: Any) -> bool:
-    return is_number(value) and not isinstance(value, bool) and math.isfinite(value)
-
-
 def _positive(value: Any, path: str) -> float:
-    if not _number(value) or not value > 0:
+    if not is_finite(value) or not value > 0:
         raise _refuse(path, f"expected a positive number; received {shown(value)}")
     return float(value)
 
@@ -65,12 +63,12 @@ def _css_pixels(length: float, unit: str) -> float:
     return math.floor(length * UNITS[unit] * 1e4 + 0.5) / 1e4
 
 
-def _pixels_of(length: float, dpi: float, path: str) -> int:
+def _pixels_of(length: float, dpi: float) -> int:
     """A dimension of ``length`` CSS pixels in image pixels at ``dpi``: rounded half up, never 0."""
     pixels = math.floor(length * dpi / 96 + 0.5)
     if pixels < 1:
         raise _refuse(
-            path, f"{length} CSS pixels at {dpi} dpi is less than a pixel; give a larger size"
+            "size", f"{length} CSS pixels at {dpi} dpi is less than a pixel; give a larger size"
         )
     return pixels
 
@@ -125,7 +123,7 @@ def plan_export(
                 f"compresses JPEG and WebP; {format.upper()} keeps every pixel, so drop quality",
                 "unsupported",
             )
-        if not _number(quality) or not 0 <= quality <= 100:
+        if not is_finite(quality) or not 0 <= quality <= 100:
             raise _refuse("quality", f"expected a number from 0 to 100; received {shown(quality)}")
     if background is not None and (not isinstance(background, str) or not background):
         raise _refuse("background", f"expected a CSS color; received {shown(background)}")
@@ -141,7 +139,7 @@ def plan_export(
             )
     resolution = float(dpi) if dpi is not None else 96.0
     pixels: tuple[float, float] = (
-        (_pixels_of(width, resolution, "size"), _pixels_of(height, resolution, "size"))
+        (_pixels_of(width, resolution), _pixels_of(height, resolution))
         if raster
         else (width, height)
     )

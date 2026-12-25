@@ -10,7 +10,6 @@ from __future__ import annotations
 import datetime as _dt
 import functools
 import inspect
-import math
 import re
 import zoneinfo
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -26,6 +25,7 @@ from ._errors import (
     Role,
     check_hints,
     checks_hints,
+    finite,
     hints_of,
     is_integer,
     is_number,
@@ -36,6 +36,7 @@ from ._errors import (
     refuses,
     refusing,
     shown,
+    whole_number,
 )
 
 #: Kinds of columns whose values steps can compare and group: all but shapes.
@@ -61,7 +62,7 @@ def _operand(value: Any, role: str) -> Any:
         return _literal(value)
     except (TypeError, ValueError) as error:
         code = error.code if isinstance(error, ChartError) else "invalid-option"
-        raise ChartError(str(error).replace("expression", role, 1), code=code) from None
+        raise ChartError(str(error).replace("expression", role, 1), code=code) from error.__cause__
 
 
 def _literal(value: Any) -> Any:
@@ -86,9 +87,9 @@ def _literal(value: Any) -> Any:
         moment = value if value.tzinfo else value.replace(tzinfo=_dt.UTC)
         return moment.timestamp() * 1000
     if is_number(value) and not isinstance(value, bool):
-        number = float(value)
-        if not np.isfinite(number):
-            raise ChartError(f"expression: expected finite numbers; received {value!r}")
+        number = finite(value, "expression")
+        if number is None:
+            raise ChartError(f"expression: expected finite numbers; received {shown(value)}")
         return int(number) if number.is_integer() and abs(number) < 2**53 else number
     raise ChartError(
         "expression: expected numbers, text, True, False, None, datetimes, or expressions; "
@@ -322,16 +323,16 @@ class Rank:
 
 
 def _rank(side: str, n: Any, field: Any) -> Rank:
-    if not (is_integer(n) and not isinstance(n, bool) and n >= 1):
-        raise ChartError(
-            f"{side} n: expected a whole number of rows from 1; received {shown(n)}", path="n"
-        )
+    at = Role(f"{side} n", "n")
+    count = at.check(whole_number, n) if is_integer(n) and not isinstance(n, bool) else None
+    if count is None or count < 1:
+        raise at.error(f"expected a whole number of rows from 1; received {shown(n)}")
     if not (isinstance(field, str) and field):
         raise ChartError(
             f"{side} field: expected a number or datetime column's name; received {shown(field)}",
             path="field",
         )
-    return Rank({side: int(n), "field": field})
+    return Rank({side: count, "field": field})
 
 
 def top(n: int, field: str) -> Rank:
@@ -412,7 +413,7 @@ def when(condition: Expr | Rank, then: Any, otherwise: Any = _OMITTED) -> Expr |
     )
 
 
-class _Kinds:
+class _Kinds(Mapping[str, str]):
     """Column names in order, each kind looked up only when first asked for, so
     columns no step or mark reads are never converted."""
 
@@ -432,6 +433,9 @@ class _Kinds:
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._names)
+
+    def __len__(self) -> int:
+        return len(self._names)
 
     def __getitem__(self, name: str) -> str:
         if name not in self._known:
@@ -570,16 +574,6 @@ class BinStep(_Step, total=False):
 BinSpec = int | BinStep | Sequence[float] | np.ndarray[Any, Any]
 
 
-def _finite(value: Any) -> bool:
-    """Whether a value is a finite real number (NumPy's included), not a bool."""
-    if not is_number(value) or isinstance(value, (bool, np.bool_)):
-        return False
-    try:
-        return math.isfinite(float(value))
-    except (OverflowError, ValueError):
-        return False
-
-
 def bin_spec(bins: Any, role: str) -> int | dict[str, float] | list[float]:
     """Bins along one axis as the spec takes them, as histograms and the bin
     transform do: about how many round bins (a whole number), a
@@ -591,18 +585,21 @@ def bin_spec(bins: Any, role: str) -> int | dict[str, float] | list[float]:
             given = keys_shown(unknown)
             raise ChartError(f"{role}: a step/start dict takes step and start; received {given}")
         step = bins.get("step")
-        if step is None or not _finite(step) or step <= 0:
+        width = finite(step, f"{role} step")
+        if width is None or width <= 0:
             raise ChartError(f"{role} step: expected a positive number; received {shown(step)}")
         start = bins.get("start")
-        if start is not None and not _finite(start):
+        origin = finite(start, f"{role} start")
+        if start is not None and origin is None:
             raise ChartError(f"{role} start: expected a finite number; received {shown(start)}")
-        return {"step": float(step), **({"start": float(start)} if start is not None else {})}
-    if is_number(bins) and not isinstance(bins, (bool, np.bool_)):
-        if not _finite(bins) or float(bins) < 1 or not float(bins).is_integer():
+        return {"step": width, **({"start": origin} if origin is not None else {})}
+    if is_number(bins) and not isinstance(bins, bool):
+        count = finite(bins, role)
+        if count is None or count < 1 or not count.is_integer():
             raise ChartError(
                 f"{role}: expected a whole number of at least 1; received {shown(bins)}"
             )
-        return int(float(bins))
+        return int(count)
     if isinstance(bins, np.ndarray) and bins.ndim != 1:
         raise ChartError(f"{role}: expected a 1-D array of edges; received shape {bins.shape}")
     if not (listlike(bins) or isinstance(bins, np.ndarray)):
@@ -614,9 +611,9 @@ def bin_spec(bins: Any, role: str) -> int | dict[str, float] | list[float]:
         raise ChartError(f"{role}: expected 2 to 1001 edges; received {len(bins)}")
     edges: list[float] = []
     for i, edge in enumerate(bins):
-        if not _finite(edge):
+        value = finite(edge, f"{role}[{i}]")
+        if value is None:
             raise ChartError(f"{role}[{i}]: expected a finite number; received {shown(edge)}")
-        value = float(edge)
         if edges and not value > edges[-1]:
             raise ChartError(
                 f"{role}[{i}]: expected an edge above the one before; "
@@ -683,7 +680,7 @@ class Derivation:
     @property
     def columns(self) -> dict[str, str]:
         """The derived table's columns and their kinds."""
-        return {name: self._kinds[name] for name in self._kinds}
+        return dict(self._kinds)
 
     def _then(self, step: dict[str, Any], kinds: _Kinds) -> Derivation:
         return Derivation(self.source, [*self.steps, step], kinds, self._table)
@@ -782,24 +779,24 @@ class Derivation:
         """One row per group of ``by`` columns, with each named operation, as in
         pandas' named aggregation: ``n="count"`` or ``mean=("temp", "mean")``."""
         self._require([] if by is None else by, "aggregate by", _VALUES, at="by", given=True)
-        keys = [by] if isinstance(by, str) else [] if by is None else list(by)
+        keys = _keys_of(by)
         if not operations:
             raise ChartError('aggregate: needs at least one operation, such as n="count"')
-        kinds = {name: self._kinds[name] for name in keys}
-        named = self._operations("aggregate", operations, AGGREGATES)
-        specs = [{**spec, "as": name} for name, (spec, _) in named.items()]
-        kinds |= {name: kind for name, (_, kind) in named.items()}
+        ops, made = self._operations("aggregate", operations, AGGREGATES)
+        kinds = {name: self._kinds[name] for name in keys} | made
+        specs = [{**spec, "as": name} for name, spec in ops.items()]
         step = {"aggregate": specs, **({"by": keys} if keys else {})}
         return self._then(step, _Kinds(list(kinds), kinds))
 
     def _operations(
         self, role: str, operations: Mapping[str, Any], known: Sequence[str]
-    ) -> dict[str, tuple[dict[str, Any], str]]:
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
         """Named operations as pandas' named aggregation writes them, each as
         the spec's ``{"op", "field"}`` with the kind of its result, refused at
         the keyword naming it; groups and totals know fewer than derived
         tables do (`known`), and refuse the others in words."""
-        named: dict[str, tuple[dict[str, Any], str]] = {}
+        specs: dict[str, dict[str, Any]] = {}
+        kinds: dict[str, str] = {}
         kept = "totals" if role == "row_totals" else "groups"
         for name, operation in operations.items():
             # Each operation is at the keyword naming its output.
@@ -826,13 +823,13 @@ class Derivation:
             if column is None and op != "count":
                 raise at.error(f'{shown(op)} needs a column; give ("column", {shown(op)})')
             if column is not None:
-                kinds = _VALUES if op in _ANY_KIND else ("number", "time")
-                self._require(column, at.label, kinds, at=str(at.path), one=True)
+                read = _VALUES if op in _ANY_KIND else ("number", "time")
+                self._require(column, at.label, read, at=str(at.path), one=True)
             kind = None if column is None else self._kinds[column]
             keeps = op in _KEEPS_KIND and kind in ("time", "category")
-            spec = {"op": op, **({"field": column} if column is not None else {})}
-            named[name] = (spec, kind if keeps and kind is not None else "number")
-        return named
+            specs[name] = {"op": op, **({"field": column} if column is not None else {})}
+            kinds[name] = kind if keeps and kind is not None else "number"
+        return specs, kinds
 
     @_step
     def rolling(
@@ -845,7 +842,7 @@ class Derivation:
                 f"rolling size: expected a whole number of at least 1; received {shown(size)}"
             )
         self._require([] if by is None else by, "rolling by", _VALUES, at="by", given=True)
-        keys = [by] if isinstance(by, str) else [] if by is None else list(by)
+        keys = _keys_of(by)
         if not operations:
             raise ChartError('rolling: needs at least one operation, such as avg=("temp", "mean")')
         specs = []
@@ -872,6 +869,7 @@ class Derivation:
     def sort(self, column: str, *, descending: bool = False) -> Derivation:
         """Orders rows by a column, stably, missing values last."""
         self._require(column, "sort", _VALUES, at="column", one=True)
+        # An expression has no truth, so is refused before the flag is read.
         if not isinstance(descending, bool):
             raise ChartError(
                 f"sort descending: expected True or False; received {shown(descending)}"
@@ -891,6 +889,11 @@ class Derivation:
             needs |= _reads(step) - made
             made |= _writes(step)
         return needs | ({name for name in used if name in self._kinds} - made)
+
+
+def _keys_of(by: str | Sequence[str] | None) -> list[str]:
+    """The grouping columns ``by`` names: one, several, or none."""
+    return [by] if isinstance(by, str) else [] if by is None else list(by)
 
 
 def _names_used(used: Any) -> list[str]:
@@ -993,7 +996,7 @@ class RowView:
     @property
     def columns(self) -> dict[str, str]:
         """The view's columns, the data's, and their kinds."""
-        return {name: self._kinds[name] for name in self._kinds}
+        return dict(self._kinds)
 
     def source_columns(self, used: Iterable[str] = ()) -> set[str]:
         """Columns of the data the filter and sort read, with those of ``used``."""
@@ -1154,7 +1157,7 @@ class RowGroups:
     def columns(self) -> dict[str, str]:
         """The table's columns and their kinds: the grouping columns down to
         its level, then each operation's."""
-        return {name: self._kinds[name] for name in self._kinds}
+        return dict(self._kinds)
 
     def level(self, column: str) -> RowGroups:
         """The table of the groups by ``by`` down to ``column``: ``groups.
@@ -1210,7 +1213,7 @@ class RowTotals:
     @property
     def columns(self) -> dict[str, str]:
         """The table's columns, one per operation, and their kinds."""
-        return {name: self._kinds[name] for name in self._kinds}
+        return dict(self._kinds)
 
     def _spec(self) -> dict[str, Any]:
         """The totals as a spec's data entry writes them, but for its source."""
@@ -1252,18 +1255,15 @@ def group_rows(data: Any, *, by: str | Sequence[str], **operations: Any) -> RowG
         raise ChartError("group_rows by: expected at least one column to group by", path="by")
     if len(set(keys)) != len(keys):
         raise ChartError("group_rows by: each column once", path="by")
-    named = rows._operations("group_rows", operations, GROUP_OPERATIONS)
-    clash = next((name for name in named if name in keys), None)
+    ops, made = rows._operations("group_rows", operations, GROUP_OPERATIONS)
+    clash = next((name for name in ops if name in keys), None)
     if clash is not None:
         raise (
             Role("group_rows")
             .key(clash)
             .error("an operation cannot have the name of a grouping column; rename it")
         )
-    kinds = {name: rows._kinds[name] for name in keys} | {
-        name: kind for name, (_, kind) in named.items()
-    }
-    ops = {name: spec for name, (spec, _) in named.items()}
+    kinds = {name: rows._kinds[name] for name in keys} | made
     table = data._table if isinstance(data, RowView) else rows._table
     return RowGroups(data, keys, ops, _Kinds(list(kinds), kinds), keys[-1], table)
 
@@ -1275,9 +1275,7 @@ def row_totals(data: Any, **operations: Any) -> RowTotals:
     rows = _rows_of(data, "row_totals")
     if not operations:
         raise ChartError('row_totals: needs at least one operation, such as n="count"')
-    named = rows._operations("row_totals", operations, GROUP_OPERATIONS)
-    kinds = {name: kind for name, (_, kind) in named.items()}
-    ops = {name: spec for name, (spec, _) in named.items()}
+    ops, kinds = rows._operations("row_totals", operations, GROUP_OPERATIONS)
     table = data._table if isinstance(data, RowView) else rows._table
     return RowTotals(data, ops, _Kinds(list(kinds), kinds), table)
 

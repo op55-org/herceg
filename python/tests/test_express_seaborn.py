@@ -491,7 +491,7 @@ def _numbers(chart, mark, column):
     return np.frombuffer(data[index], dtype="<f8")
 
 
-# Edge cases the review found -------------------------------------------------------
+# Edge cases ------------------------------------------------------------------------
 
 
 def test_clustermap_keeps_masked_rows_and_columns_in_their_places():

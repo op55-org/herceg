@@ -6,17 +6,15 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from .._encoding import fraction_option, pixels_option
-from .._errors import ChartError, shown
+from .._errors import ChartError, is_finite, shown
 from .common import (
     _NUMERIC,
     ColorType,
+    _check_fill_opacity,
     _check_method_options,
     _check_size,
-    _color_type,
-    _colors,
-    _finite,
-    _midpoint,
-    _range,
+    _check_split_color,
+    _ramp,
 )
 from .matrices import _grid_of, _matrix_of
 from .tooltips import Tooltip
@@ -71,18 +69,7 @@ def point_3d(
         self._require(table, field, _NUMERIC, f"point_3d {axis}")
     # A category color names the series, as on points along axes; series=False keeps one.
     split = self._series_of(table, series, color, None, fill, "fill", "point_3d")
-    if (
-        color is not None
-        and fill is None
-        and self._kind(table, color) == "category"
-        and split != color
-    ):
-        raise ChartError(
-            f"point_3d color: {color!r} holds categories, which color "
-            "3D points by series; leave series out "
-            f"(or give series={color!r}), or color by a numeric column",
-            path=self._path("point_3d", "color"),
-        )
+    _check_split_color(self, table, color, fill, split, "point_3d", "3D points")
     self._require(table, label_field, ("category",), "point_3d label_field")
     self._check_point_color(
         table,
@@ -97,10 +84,7 @@ def point_3d(
         color_type=color_type,
     )
     _check_size(radius, None, "point_3d")
-    if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
-        raise ChartError(
-            f"point_3d fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
+    _check_fill_opacity(fill_opacity, "point_3d")
     return self._add(
         {
             "type": "point3d",
@@ -111,10 +95,7 @@ def point_3d(
             "labelField": label_field,
             "radius": radius,
             "color": color,
-            "colors": _colors(colors, "point_3d colors"),
-            "colorDomain": _range(color_domain, "point_3d color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "point_3d"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "point_3d"),
+            **_ramp("point_3d", colors, color_domain, color_midpoint, color_type),
             "fill": fill,
             "fillOpacity": fraction_option(fill_opacity, "point_3d fill_opacity"),
             "label": label,
@@ -161,7 +142,7 @@ def line_3d(
     for axis, field in (("x", x), ("y", y), ("z", z)):
         self._require(table, field, _NUMERIC, f"line_3d {axis}")
     self._require(table, series, ("category",), "line_3d series")
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width > 0):
+    if stroke_width is not None and not (is_finite(stroke_width) and stroke_width > 0):
         raise ChartError(
             "line_3d stroke_width: expected a positive number of pixels; "
             f"received {shown(stroke_width)}"
@@ -246,10 +227,7 @@ def surface(
     self._require(table, y, (*_NUMERIC, "category"), "surface y")
     self._require(table, z, ("number",), "surface z")
     self._require(table, color, ("number",), "surface color")
-    if fill_opacity is not None and not (_finite(fill_opacity) and 0 <= fill_opacity <= 1):
-        raise ChartError(
-            f"surface fill_opacity: expected a number from 0 to 1; received {shown(fill_opacity)}"
-        )
+    _check_fill_opacity(fill_opacity, "surface")
     return self._add(
         {
             "type": "surface",
@@ -257,10 +235,7 @@ def surface(
             "y": y,
             "z": z,
             "color": color,
-            "colors": _colors(colors, "surface colors"),
-            "colorDomain": _range(color_domain, "surface color_domain"),
-            "colorMidpoint": _midpoint(color_midpoint, color_domain, "surface"),
-            "colorType": _color_type(color_type, color_domain, color_midpoint, "surface"),
+            **_ramp("surface", colors, color_domain, color_midpoint, color_type),
             "fillOpacity": fraction_option(fill_opacity, "surface fill_opacity"),
             "shading": shading,
             "wireframe": wireframe,

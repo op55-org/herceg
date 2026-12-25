@@ -1,3 +1,6 @@
+import json
+from fractions import Fraction
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -388,6 +391,31 @@ def test_python_selects_rows_conditions_and_nothing():
         match=r"widget.row_selection: expected a mask of 4 values, .*; received shape \(2,\)",
     ):
         widget.row_selection = [True, False]
+
+
+def test_conditions_reach_the_browser_as_pythons_numbers():
+    third = hg.Expr([">", ["field", "km"], Fraction(1, 3)])
+    binding = SelectionBinding("s", selection=third)
+    widget = hg.Chart(trips(), row_selection=binding).line(x="km", y="fare").widget()
+    browser = Browser(widget)
+    written = {"kind": "predicate", "expression": [">", ["field", "km"], 1 / 3]}
+
+    def held():
+        state = json.loads(json.dumps(widget.get_state()["_chart"]["rowSelections"]))
+        return [selection["selection"] for selection in state]
+
+    assert held() == [written]
+    widget.row_selection = third
+    assert json.loads(json.dumps(browser.messages[-1][0]))["selection"] == written
+    assert held() == [written]
+    tiny = hg.Expr([">", ["field", "km"], Fraction(1, 10**400)])
+    with pytest.raises(
+        hg.ChartError, match=r"widget.row_selection\[2\]: expected a number a float"
+    ):
+        widget.row_selection = tiny
+    with pytest.raises(hg.ChartError, match="expected a number a float holds") as raised:
+        SelectionBinding("s", selection=tiny)
+    assert raised.value.path == "selection[2]"
 
 
 def test_conditions_set_from_python_test_columns_the_browser_has():

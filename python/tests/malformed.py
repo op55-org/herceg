@@ -20,6 +20,22 @@ import herceg as hg
 TAKES_ANYTHING = {"self"}
 
 
+class Converting(float):
+    """A float, `given`, that converts to `other`, or raises it."""
+
+    def __new__(cls, other: float | Exception, given: float = 1.0) -> Converting:
+        made = super().__new__(cls, given)
+        made.other = other
+        return made
+
+    other: float | Exception
+
+    def __float__(self) -> float:
+        if isinstance(self.other, Exception):
+            raise self.other
+        return self.other
+
+
 def _union(hint: Any) -> tuple[Any, ...]:
     if typing.get_origin(hint) in (typing.Union, types.UnionType):
         return tuple(arg for member in typing.get_args(hint) for arg in _union(member))

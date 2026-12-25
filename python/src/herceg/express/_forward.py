@@ -23,7 +23,6 @@ where a group has one value) takes its color channel and depth whole.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,7 +37,7 @@ from .._encoding import (
     encodings_spec,
     label_dict_problem,
 )
-from .._errors import ChartError, is_number, listed, shown
+from .._errors import ChartError, is_finite, listed, shown
 from .._style import _built
 from ._common import Grouping, Levels, Source, fresh
 
@@ -124,9 +123,7 @@ def mark_options(
     it draws (none without), which follow a band's edge where `edges` (an
     area's) and the line otherwise, and the column naming its rows' items
     (`item_key`, for functions whose mark draws rows)."""
-    if z_index is not None and (
-        isinstance(z_index, bool) or not is_number(z_index) or not math.isfinite(z_index)
-    ):
+    if z_index is not None and not is_finite(z_index):
         raise ChartError(
             f"{function} z_index: expected a finite number, where the plot's mark is painted "
             f"among its panel's marks; received {shown(z_index)}",
@@ -136,11 +133,6 @@ def mark_options(
     reads: dict[str, str] = {}
     color: Mapping[str, Any] | None = None
     if item_key is not None:
-        if not isinstance(item_key, str):
-            raise ChartError(
-                f"{function} item_key: expected a column's name; received {shown(item_key)}",
-                path="item_key",
-            )
         reads[item_key] = "item_key"
     if encode is not None:
         if not channels:

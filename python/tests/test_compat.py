@@ -8,36 +8,20 @@ import json
 from pathlib import Path
 from typing import Any
 
-import jsonschema
 import pytest
 from compat_charts import examples
+from spec_schema import VALIDATOR
+from test_contracts import built
 
 import herceg as hg
 from herceg import web
 
 ROOT = Path(__file__).parents[2]
 CORPUS = ROOT / "test" / "compat" / "v0.1.0"
-SCHEMA = jsonschema.Draft202012Validator(
-    json.loads((ROOT / "packages" / "herceg" / "spec.schema.json").read_text())
-)
 
 
 def read(name: str) -> Any:
     return json.loads((CORPUS / name).read_text())
-
-
-def built(value: Any) -> Any:
-    """``value`` with each ``{"hg": name, "args": ...}`` made into herceg's ``name``,
-    and each ``{"dict": [[key, value], ...]}`` into a dict of those entries."""
-    if isinstance(value, dict):
-        if "hg" in value:
-            return getattr(hg, value["hg"])(**built(value["args"]))
-        if "dict" in value:
-            return {built(key): built(item) for key, item in value["dict"]}
-        return {key: built(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [built(item) for item in value]
-    return value
 
 
 PYTHON = read("python.json")
@@ -58,7 +42,7 @@ def test_builders_write_covered_specs_of_version_1(item):
     spec, _ = chart.to_spec()
     assert spec["version"] == item["spec"]["version"] == 1
     assert spec["generator"] == {"name": "herceg", "version": hg.__version__, "language": "python"}
-    assert SCHEMA.is_valid(spec)
+    assert VALIDATOR.is_valid(spec)
 
 
 def promised_specs() -> list[tuple[str, dict[str, Any]]]:
@@ -102,7 +86,7 @@ def promised_specs() -> list[tuple[str, dict[str, Any]]]:
 )
 def test_specs_that_draw_are_valid(where, spec):
     # Covered: valid against the JSON Schema of version 1, as the promise asks.
-    assert SCHEMA.is_valid(spec), where
+    assert VALIDATOR.is_valid(spec), where
 
 
 @pytest.mark.parametrize(
@@ -112,7 +96,7 @@ def test_specs_that_draw_are_valid(where, spec):
 )
 def test_refusals_keep_their_schema_verdict(case):
     # Which refusals are of valid specs, which a later release may lift if unsupported.
-    assert SCHEMA.is_valid(case["spec"]) == case["valid"]
+    assert VALIDATOR.is_valid(case["spec"]) == case["valid"]
 
 
 def rows_refusals() -> list[tuple[str, dict[str, Any], bool]]:
@@ -128,7 +112,7 @@ def rows_refusals() -> list[tuple[str, dict[str, Any], bool]]:
 
 @pytest.mark.parametrize(("where", "spec", "valid"), rows_refusals())
 def test_rows_refusals_keep_their_schema_verdict(where, spec, valid):
-    assert SCHEMA.is_valid(spec) == valid, where
+    assert VALIDATOR.is_valid(spec) == valid, where
 
 
 EVENTS = read("events.json")["events"]

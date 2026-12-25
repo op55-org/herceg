@@ -18,19 +18,20 @@ import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, TypeVar, get_args
 
 import numpy as np
 
 from .._chart import AxisOptions, Chart, HelperOptions, Panel
-from .._data import Column, Table, listlike
-from .._encoding import LabelPart
+from .._data import Column, Table, _is_missing, _time_ms, listlike
+from .._encoding import SYMBOLS, LabelPart
 from .._errors import (
     ChartError,
     Role,
     check_hints,
+    finite,
     hints_of,
-    is_integer,
+    is_finite,
     is_number,
     listed,
     located,
@@ -43,9 +44,8 @@ from .._helpers import _chart_of, helper
 from .._marks.common import _colors
 from .._rows import SelectionBinding
 from .._style import Theme, Tokens, _built
-from ._numerics import ErrorFunction, Estimator
+from ._numerics import ErrorFunction, ErrorMethod, Estimator, NamedEstimator
 
-ErrorMethod = Literal["ci", "pi", "se", "sd"]
 ErrorBar = tuple[ErrorMethod, float] | ErrorMethod | ErrorFunction | None
 
 #: The level each error method takes when only its name is given, as in Seaborn.
@@ -252,11 +252,6 @@ def express(function: _F) -> _F:
     return make  # type: ignore[return-value]
 
 
-def real(value: Any) -> bool:
-    """A finite real number; booleans are not numbers here."""
-    return is_number(value) and not isinstance(value, bool) and math.isfinite(value)
-
-
 def _check_shared(arguments: Mapping[str, Any], function: str, levels: Sequence[str]) -> None:
     """Refuses what express functions take alike of another shape: orders of
     levels and palettes."""
@@ -333,7 +328,7 @@ def _draw_in(
                 "give the chart a theme with that palette",
                 path="palette",
             )
-        if name not in _own_parameters(function):
+        if name not in _PARAMETERS[function]:
             raise ChartError(
                 f"{function} {name}: sets the whole chart, and panel= draws in one of its "
                 f"panels; set {name} on the chart",
@@ -380,6 +375,7 @@ def _draw_in(
     return chart
 
 
+#: The parameters each express function takes by name, beside the chart's options.
 _PARAMETERS: dict[str, frozenset[str]] = {}
 
 #: The theme and legend of the chart a plot is drawn in a panel of, while it is drawn.
@@ -391,11 +387,6 @@ def host_option(options: Mapping[str, Any], name: str) -> Any:
     or in a panel of another chart, that chart's."""
     given = options.get(name)
     return given if given is not None else (_HOST.get() or {}).get(name)
-
-
-def _own_parameters(function: str) -> frozenset[str]:
-    """The parameters express function `function` takes by name, beside the chart's options."""
-    return _PARAMETERS.get(function, frozenset())
 
 
 #: Matplotlib's marker codes Seaborn takes, as the point mark's shapes.
@@ -416,8 +407,6 @@ _MARKERS = {
 
 def marker_symbol(marker: Any, role: str) -> str:
     """A point's shape from a shape's name or Matplotlib's code for it."""
-    from .._encoding import SYMBOLS
-
     if isinstance(marker, str) and marker in SYMBOLS:
         return marker
     if isinstance(marker, str) and marker in _MARKERS:
@@ -609,7 +598,7 @@ class Source:
             column = self._table.column(name)
         except ChartError as error:
             problem = str(error).removeprefix(f"Column {name!r}: ")
-            raise ChartError(f"{role}: column {name!r}: {problem}") from None
+            raise ChartError(f"{role}: column {name!r}: {problem}") from error.__cause__
         if kinds is not None and column.kind not in kinds:
             raise ChartError(
                 f"{role}: column {name!r} holds {column.kind} values; expected {' or '.join(kinds)}"
@@ -698,8 +687,6 @@ def _order_label(level: Any, kind: str, role: str) -> str:
     """A level of an order as the column's levels are labeled: numbers and
     times of a number or time column as their labels, anything else as text;
     a missing value (NaN, NaT, pandas' NA) is refused at `role`."""
-    from .._data import _is_missing, _time_ms
-
     if _is_missing(level):
         raise ChartError(f"{role}: expected a level; received {shown(level)}, a missing value")
     if isinstance(level, str) or kind not in ("number", "time"):
@@ -844,6 +831,30 @@ def check_axes_differ(x: str, y: str, function: str) -> None:
         )
 
 
+def category_axes(
+    source: Source, x: str, y: str, series: str | None, orient: str | None, function: str
+) -> tuple[bool, str, str, Column]:
+    """Whether a categorical plot's values run along x, the names of its
+    category and value columns, and the value column, refused unless it
+    holds numbers."""
+    xc, yc = source.column(x, f"{function} x"), source.column(y, f"{function} y")
+    horizontal = orient in ("h", "y") or (
+        orient is None and yc.kind == "category" and xc.kind != "category"
+    )
+    category, value = (y, x) if horizontal else (x, y)
+    column = xc if horizontal else yc
+    if column.kind != "number":
+        raise ChartError(
+            f"{function} {'x' if horizontal else 'y'}: column {value!r} holds {column.kind} "
+            "values; expected number"
+        )
+    if series is not None and series == category:
+        raise ChartError(
+            f"{function} series: column {series!r} is the category axis; split by another column"
+        )
+    return horizontal, category, value, column
+
+
 def complete(n: int, *columns: Column | None, levels_of: Sequence[Levels] = ()) -> np.ndarray:
     """Indexes of the rows with a value in every given column and a level
     in every given category variable."""
@@ -946,6 +957,14 @@ def keyed_table(
     }
 
 
+def repeated(
+    keys: Sequence[Sequence[int]] | np.ndarray, counts: int | Sequence[int], width: int
+) -> np.ndarray:
+    """Each group's key, of `width` levels, once for each of its rows (`counts` of them)."""
+    stacked = np.asarray(keys, dtype=np.int64).reshape(len(keys), width)
+    return np.repeat(stacked, np.asarray(counts, dtype=np.intp), axis=0)
+
+
 def subset(table: Mapping[str, Column], rows: np.ndarray | slice) -> dict[str, Column]:
     """Some rows of a table."""
     return {
@@ -995,11 +1014,11 @@ def seed_of(seed: int | None, function: str) -> int:
         if making is not None:
             making.resolved["seed"] = drawn
         return drawn
-    if isinstance(seed, bool) or not is_integer(seed) or seed < 0:
+    if seed < 0:
         raise ChartError(
             f"{function} seed: expected a whole number of at least 0; received {shown(seed)}"
         )
-    return int(seed)
+    return seed
 
 
 def error_method(
@@ -1024,7 +1043,7 @@ def error_method(
             f"{function} errorbar: expected the method {listed(list(_LEVELS))}; "
             f"received {shown(method)}"
         )
-    if isinstance(level, bool) or not is_number(level) or not math.isfinite(level):
+    if not is_finite(level):
         raise ChartError(f"{function} errorbar: expected a finite level; received {shown(level)}")
     if level <= 0 or (method in ("ci", "pi") and level > 100):
         bound = "from above 0 to 100" if method in ("ci", "pi") else "above 0"
@@ -1034,40 +1053,27 @@ def error_method(
     return method, float(level)
 
 
-#: The estimators express names.
-ESTIMATORS = ("mean", "median", "sum", "min", "max")
-
-
-def check_estimator(estimator: Any, role: str, *, none: bool = False) -> Estimator | None:
+def check_estimator(estimator: Any, role: str, *, none: bool = False) -> None:
     """Refuses, at `role` (the function and option), an estimator other than
     a named one or a function (or, with `none`, None)."""
-    if none and estimator is None:
-        return estimator
-    # A function first, whatever else it is (a callable Series compares as no name).
-    if callable(estimator) and not isinstance(estimator, str):
-        return estimator
-    if isinstance(estimator, str) and estimator in ESTIMATORS:
-        return cast("Estimator", estimator)
-    named = ", ".join(f'"{name}"' for name in ESTIMATORS)
-    raise ChartError(
-        f"{role}: expected {named}, a function of the values"
-        + (", or None" if none else "")
-        + f"; received {shown(estimator)}"
-    )
+    if callable(estimator) or (none and estimator is None):
+        return
+    names = get_args(NamedEstimator)
+    if not isinstance(estimator, str) or estimator not in names:
+        raise ChartError(
+            f"{role}: expected {', '.join(map(shown, names))}, a function of the values"
+            + (", or None" if none else "")
+            + f"; received {shown(estimator)}"
+        )
 
 
 def checked_estimate(value: Any, role: str, where: str) -> float:
     """What an estimator function returned for a group (`where`), refused at
     `role` unless it is one finite number."""
-    number = math.nan
-    if is_number(value) and not isinstance(value, bool | np.bool_ | np.timedelta64):
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
-            number = math.nan
-    if math.isfinite(number):
-        return number
-    raise ChartError(f"{role}: returned {shown(value)} for {where}; return one finite number")
+    number = finite(value, role)
+    if number is None:
+        raise ChartError(f"{role}: returned {shown(value)} for {where}; return one finite number")
+    return number
 
 
 def checking(
@@ -1090,15 +1096,17 @@ def checking(
 def checked_ends(value: Any, role: str, where: str) -> tuple[float, float]:
     """What an interval function returned for a group (`where`), refused at
     `role` unless it is two finite numbers, low first."""
+    cause = None
     try:
         low, high = (checked_estimate(end, role, where) for end in value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as error:
         low = high = math.nan
+        cause = error.__cause__
     if not low <= high:
         raise ChartError(
             f"{role}: returned {shown(value)} for {where}; return the interval's two finite "
             "ends, low first"
-        )
+        ) from cause
     return low, high
 
 
@@ -1151,21 +1159,19 @@ def dropped_sentence(dropped: int, roles: Sequence[str | None], ordered: bool = 
     return f" {dropped:,} {rows} missing {listed}{outside} were left out."
 
 
-def check_n_boot(n_boot: int, function: str) -> int:
-    if isinstance(n_boot, bool) or not is_integer(n_boot) or n_boot < 1:
+def check_n_boot(n_boot: int, function: str) -> None:
+    if n_boot < 1:
         raise ChartError(
             f"{function} n_boot: expected a whole number of at least 1; received {shown(n_boot)}"
         )
-    return int(n_boot)
 
 
-def check_grid_size(grid_size: int, role: str) -> int:
+def check_grid_size(grid_size: int, role: str) -> None:
     """Refuses a density or fit grid of fewer than two points, at ``role``."""
-    if isinstance(grid_size, bool) or not is_integer(grid_size) or grid_size < 2:
+    if grid_size < 2:
         raise ChartError(
             f"{role}: expected a whole number of at least 2; received {shown(grid_size)}"
         )
-    return int(grid_size)
 
 
 def dodged(
@@ -1179,14 +1185,11 @@ def dodged(
     """Whether a categorical function's series stand side by side: as
     ``dodge`` says, or with ``"auto"``, as Seaborn's, where some category
     of some facet panel holds rows of two series levels or more."""
-    if dodge != "auto" and not isinstance(dodge, bool):
-        raise ChartError(
-            f'{function} dodge: expected True, False, or "auto"; received {shown(dodge)}'
-        )
-    if series is None or dodge is False:
+    check_choice(dodge, f"{function} dodge", (True, False, "auto"))
+    if series is None:
         return False
-    if dodge is True:
-        return True
+    if dodge != "auto":
+        return dodge
     # Each row's place (its facet panel and category), and the place with its
     # series level, as one number each.
     place = np.zeros(len(rows), dtype=np.int64)
@@ -1197,12 +1200,16 @@ def dodged(
     return len(np.unique(place)) != len(np.unique(pair))
 
 
-def check_choice(value: Any, name: str, choices: Sequence[Any]) -> Any:
+def check_choice(value: Any, name: str, choices: Sequence[Any]) -> None:
     """Refuses a value not among `choices`, at `name` (the function and option)."""
     # Only words and numbers are compared: pandas' NA, or an array, has no truth.
     if not (value is None or isinstance(value, (str, numbers.Number))) or value not in choices:
         raise ChartError(f"{name}: expected {listed(choices)}; received {shown(value)}")
-    return value
+
+
+def option_of(given: Any, name: str) -> Any:
+    """Option `name` of options given as an object or a dict of them; None unset."""
+    return given.get(name) if isinstance(given, Mapping) else getattr(given, name, None)
 
 
 def neutral(theme: Any) -> str:
@@ -1233,9 +1240,7 @@ def whole_counts(settings: dict[str, Any], axis: str) -> None:
     """Gives the chart's ``axis``, of counts of rows, ticks no finer than
     whole numbers, unless its caller's own axis sets ticks or is a log axis
     (whose ticks follow powers of ten)."""
-    given = settings.get(axis)
-    kind = given.get("type") if isinstance(given, Mapping) else getattr(given, "type", None)
-    if kind != "log":
+    if option_of(settings.get(axis), "type") != "log":
         axis_defaults(settings, axis, ticks=Ticks(finest=1))
 
 
@@ -1262,8 +1267,6 @@ def make_chart(
     ending with ``sentence``."""
     settings: dict[str, Any] = dict(options)
     if palette is not None:
-        if isinstance(palette, str) or not all(isinstance(c, str) for c in palette):
-            raise ChartError(f"palette: expected a list of colors; received {shown(palette)}")
         given = settings.get("theme")
         theme = (
             Theme(extends=given)  # type: ignore[arg-type]

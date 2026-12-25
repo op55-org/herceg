@@ -27,9 +27,19 @@ import numpy as np
 
 from ._data import _time_ms
 from ._encoding import LabelPart
-from ._errors import ChartError, is_number, key_path, listed, placed, refuses, shown
+from ._errors import (
+    ChartError,
+    exact_int,
+    finite,
+    is_finite,
+    key_path,
+    listed,
+    placed,
+    refuses,
+    shown,
+)
 from ._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
-from ._style import _built
+from ._style import _built, _checked, choice_option, set_only
 
 #: Kinds of columns displays write.
 Kind = Literal["number", "time", "category"]
@@ -54,8 +64,10 @@ def _value(value: Any, role: str) -> float | str:
         if not math.isfinite(ms):
             raise ChartError(f"{role}: a missing time matches nothing; give missing= its text")
         return ms
-    if is_number(value) and not isinstance(value, bool) and math.isfinite(value):
-        return float(value) if not float(value).is_integer() else int(value)
+    number = finite(value, role)
+    if number is not None:
+        whole = exact_int(value)
+        return whole if whole is not None else int(number) if number.is_integer() else number
     raise ChartError(
         f"{role}: expected text, a finite number, or a datetime; received {shown(value)}"
     )
@@ -119,8 +131,7 @@ class Mapping:
             way = {"regex": self.regex}
         else:
             way = {"value": _value(self.value, "value")}
-        shows = {"text": self.text, "color": self.color}
-        return {**way, **{key: value for key, value in shows.items() if value is not None}}
+        return {**way, **set_only({"text": self.text, "color": self.color})}
 
 
 #: A step of thresholds: its value and color, as a pair or a dict.
@@ -150,10 +161,7 @@ class Thresholds:
     mode: Literal["absolute", "percent"] | None = None
 
     def __post_init__(self) -> None:
-        if self.mode is not None and self.mode not in ("absolute", "percent"):
-            raise ChartError(
-                f'Thresholds mode: expected "absolute" or "percent"; received {shown(self.mode)}'
-            )
+        choice_option(self.mode, ("absolute", "percent"), "Thresholds mode")
         if self.base is not None:
             _color(self.base, "Thresholds base")
         if isinstance(self.steps, (str, bytes, MappingABC)) or not isinstance(self.steps, Sequence):
@@ -186,7 +194,7 @@ class Thresholds:
             value, color = step
         else:
             raise ChartError(f"{role}: expected (value, color); received {shown(step)}")
-        if not (is_number(value) and not isinstance(value, bool) and math.isfinite(value)):
+        if not is_finite(value):
             raise ChartError(f"{role} value: expected a finite number; received {shown(value)}")
         return float(value), color
 
@@ -195,8 +203,7 @@ class Thresholds:
         for i, step in enumerate(self.steps):
             value, color = self._step(step, f"steps[{i}]")
             steps.append({"value": _number(value), "color": color})
-        spec = {"mode": self.mode, "base": self.base, "steps": steps}
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only({"mode": self.mode, "base": self.base, "steps": steps})
 
 
 def _number(value: float) -> float | int:
@@ -308,7 +315,7 @@ class Match:
             "kind": self.kind if isinstance(self.kind, (str, type(None))) else list(self.kind),
             "table": table,
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 #: A part of a link: literal text, or an ``hg.LabelPart`` reading a column of
@@ -515,21 +522,14 @@ class FieldDisplay:
                 "FieldDisplay missing: expected text, a dict of text and color, or False; "
                 f"received {shown(missing)}"
             )
-        for name in ("include_missing_category", "expect_missing"):
-            value = getattr(self, name)
-            if value is not None and not isinstance(value, bool):
-                raise ChartError(
-                    f"FieldDisplay {name}: expected True or False; received {shown(value)}"
-                )
+        _checked(self, "FieldDisplay", flags=("include_missing_category", "expect_missing"))
         if _given(self.thresholds):
             self.thresholds = _built(self.thresholds, Thresholds, "FieldDisplay thresholds")
         if _given(self.link):
             self.link = _built(self.link, Link, "FieldDisplay link")
         for name in ("min", "max"):
             value = getattr(self, name)
-            if _given(value) and not (
-                is_number(value) and not isinstance(value, bool) and math.isfinite(value)
-            ):
+            if _given(value) and not is_finite(value):
                 raise ChartError(
                     f"FieldDisplay {name}: expected a finite number or False; "
                     f"received {shown(value)}"
@@ -643,7 +643,7 @@ class FieldDisplay:
             "thresholds": thresholds,
             "link": link,
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 #: Field displays: by column name, or rules in order.
@@ -723,21 +723,3 @@ def link_needs(
         elif matched is None:
             needs |= fields
     return needs
-
-
-__all__ = [
-    "FORMS",
-    "AtThresholds",
-    "FieldDisplay",
-    "FieldDisplays",
-    "Kind",
-    "Link",
-    "LinkPart",
-    "Mapping",
-    "Match",
-    "TableName",
-    "Thresholds",
-    "fields_spec",
-    "link_needs",
-    "link_rules",
-]

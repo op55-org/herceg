@@ -25,9 +25,9 @@ from .._encoding import (
     pixels_option,
     tagged_spec,
 )
-from .._errors import ChartError, python_path, shown
+from .._errors import ChartError, is_finite, python_path, shown
 from .._fields import AtThresholds
-from .._style import HaloOption, Side, _built, built_spec
+from .._style import HaloOption, Side, _built, _flag, built_spec, halo_spec
 from .common import (
     _ANY,
     _NUMERIC,
@@ -38,9 +38,6 @@ from .common import (
     _clip,
     _dash,
     _entries,
-    _finite,
-    _flag,
-    _halo,
     _mark_facet,
     _part_fields,
     _sides,
@@ -257,7 +254,7 @@ def region(
             f"region stroke: expected a color; received {shown(stroke)}",
             path=self._path("region", "stroke"),
         )
-    if stroke_width is not None and not (_finite(stroke_width) and stroke_width >= 0):
+    if stroke_width is not None and not (is_finite(stroke_width) and stroke_width >= 0):
         raise ChartError(
             f"region stroke_width: expected 0 or more pixels; received {shown(stroke_width)}",
             path=self._path("region", "stroke_width"),
@@ -298,7 +295,7 @@ def region(
     return self._add(
         {
             "type": "region",
-            "halo": _halo(halo, "region"),
+            "halo": halo_spec(halo, "region"),
             # Named once the chart's tables are known (`_mark_specs`).
             "x": x,
             "y": y,
@@ -442,7 +439,7 @@ def text(
         {
             "type": "text",
             "from": anchor,
-            "halo": _halo(halo, "text"),
+            "halo": halo_spec(halo, "text"),
             "x": coordinate_spec(x, "text x"),
             "y": coordinate_spec(y, "text y"),
             "at": self._option("text at", at._spec) if at is not None else None,

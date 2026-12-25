@@ -72,9 +72,9 @@ options; option objects refuse as they are made (`hg.Tokens(palette=5)` at
 `palette`); outputs and layouts refuse at their own arguments
 (`to_png(dpi=None)` at `dpi`). Lists accept tuples, NumPy arrays, and
 pandas or Polars Series (by position); iterators are refused where a list
-goes, since checking would use them up. NumPy scalars are taken as Python
-numbers. An unknown keyword is a `TypeError` naming what was likely meant,
-including common matplotlib names.
+goes, since checking would use them up. NumPy scalars, fractions, and other
+real numbers are taken as Python numbers. An unknown keyword is a
+`TypeError` naming what was likely meant, including common matplotlib names.
 
 ## Static export
 

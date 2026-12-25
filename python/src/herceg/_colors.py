@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ._errors import is_number
+from ._errors import is_finite
 
 
 def _named(text: str) -> dict[str, str]:
@@ -82,7 +82,7 @@ def hex_color(value: Any) -> str | None:
     if (
         isinstance(value, (tuple, list))
         and len(value) in (3, 4)
-        and all(is_number(v) and not isinstance(v, bool) and 0 <= v <= 1 for v in value)
+        and all(is_finite(v) and 0 <= v <= 1 for v in value)
     ):
         return "#" + "".join(f"{round(float(v) * 255):02x}" for v in value[:3])
     return None

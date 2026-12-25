@@ -18,7 +18,7 @@ FIXTURE = json.loads(
 MONTHS = FIXTURE["data"]["data"]["columns"]
 
 
-def novi(width=640):
+def three_axes(width=640):
     chart = hg.Chart(MONTHS, width=width, height=320, y_axes=[hg.NamedYAxis("rate", side="right")])
     chart.bar(x="month", y="revenue")
     chart.line(x="month", y="orders", axis="right")
@@ -27,7 +27,7 @@ def novi(width=640):
 
 
 def test_a_chart_with_a_third_axis_writes_the_engines_spec():
-    spec, _ = novi().to_spec()
+    spec, _ = three_axes().to_spec()
     for name in ("width", "height", "yAxes", "marks"):
         assert spec[name] == FIXTURE[name], name
     # As dicts of the options too.
@@ -88,14 +88,14 @@ def test_layout_cells_and_insets_set_their_own():
 
 
 def test_the_chart_draws_three_axes_and_reports_one_it_is_too_narrow_for():
-    svg = novi().to_svg()
+    svg = three_axes().to_svg()
     for label in (">70,000<", ">52<", ">0.032<"):
         assert label in svg
-    narrow = novi(width=200).to_svg(report=True)
+    narrow = three_axes(width=200).to_svg(report=True)
     assert narrow.reports[0].omitted_axes == ("rate",)
     assert ">0.032<" not in narrow.output
-    assert novi().to_svg(report=True).reports[0].omitted_axes == ()
-    assert novi(width=100).omissions().omitted_axes == ("rate", "right", "left")
+    assert three_axes().to_svg(report=True).reports[0].omitted_axes == ()
+    assert three_axes(width=100).omissions().omitted_axes == ("rate", "right", "left")
 
 
 def test_axes_omitted_for_width_agree_before_and_after_laying_out_a_caption():
@@ -254,7 +254,7 @@ DROPPED = (
 def test_live_updates_refuse_declarations_leaving_marks_or_subplots_on_no_axis():
     from herceg._live import LiveChart
 
-    live = LiveChart(novi())
+    live = LiveChart(three_axes())
     before = live.to_spec()
     # Declarations a mark's axis is not among are refused before anything changes.
     for y_axes in ([], [hg.NamedYAxis("rates", side="right")], None):
@@ -276,8 +276,8 @@ def test_live_updates_refuse_declarations_leaving_marks_or_subplots_on_no_axis()
     # A chart made again under declarations an update gave, as an express
     # chart is from new rows, is checked against them: its marks are new.
     with pytest.raises(hg.ChartError, match=re.escape(DROPPED)):
-        LiveChart(novi(), {"y_axes": []})
-    LiveChart(novi(), {"y_axes": [hg.NamedYAxis("rate", side="left")]})
+        LiveChart(three_axes(), {"y_axes": []})
+    LiveChart(three_axes(), {"y_axes": [hg.NamedYAxis("rate", side="left")]})
     # A subplot's own settings of an axis keep it declared too.
     chart = hg.Chart(
         MONTHS,
@@ -323,7 +323,7 @@ def test_a_widget_refuses_declarations_leaving_marks_on_no_axis_and_sends_nothin
     pytest.importorskip("anywidget")
     from herceg._live import LiveChart
 
-    widget = novi().widget()
+    widget = three_axes().widget()
     sent = []
     widget.comm.send = lambda data=None, buffers=None, **_: sent.append(data)
     declared = widget.get_state()["_chart"]["spec"]["yAxes"]
@@ -475,7 +475,7 @@ def test_moves_and_readings_on_a_named_axis_name_it():
     from herceg import _events as ev
 
     pytest.importorskip("anywidget")
-    chart = novi()
+    chart = three_axes()
     chart.rule(y=0.025, axis="rate", id="target", drag=True)
     widget = chart.widget()
     moves, hovers = [], []
@@ -530,7 +530,7 @@ def test_moves_and_readings_on_a_named_axis_name_it():
 
 def test_a_widget_sets_and_reads_views_of_a_named_axis_by_name():
     pytest.importorskip("anywidget")
-    widget = novi().widget()
+    widget = three_axes().widget()
     sent = []
     widget.comm.send = lambda data=None, buffers=None, **_: sent.append(data)
     widget.set_viewport(y_axes={"rate": (0.02, 0.03)})

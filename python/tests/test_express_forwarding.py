@@ -334,7 +334,7 @@ def test_recompute_reads_carried_columns_again_and_panels_take_the_options():
     assert np.all([m["encode"] == BY_SITE._spec() for m in drawn])
 
 
-def test_chart_options_of_round_2_reach_the_chart_as_given():
+def test_chart_options_reach_the_chart_as_given():
     chart = hx.lineplot(
         DATA,
         x="t",

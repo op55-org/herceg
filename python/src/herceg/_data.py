@@ -206,12 +206,6 @@ class Matrix:
         return self._columns[name]
 
 
-def to_columns(data: Any) -> dict[str, Column]:
-    """Converts every column of a supported data source."""
-    table = Table(data)
-    return {name: table.column(name) for name in table.names}
-
-
 def _accessor(data: Any) -> tuple[Callable[[Any], Any], list[Any], list[Any]]:
     """How to read the columns of `data`: a getter, its keys, and the column names.
 
@@ -450,9 +444,7 @@ def _categories(values: Sequence[Any]) -> Column:
     return Column("category", codes, tuple(lookup))
 
 
-#: Milliseconds in each of NumPy's duration units of a fixed length, and
-#: each unit below a millisecond in one (divided by, for rounding as written).
-_UNIT_MS = {"W": 604_800_000, "D": 86_400_000, "h": 3_600_000, "m": 60_000, "s": 1_000, "ms": 1}
+#: Each unit below a millisecond in one (divided by, for rounding as written).
 _PER_MS = {"us": 1e3, "ns": 1e6, "ps": 1e9, "fs": 1e12, "as": 1e15}
 
 
@@ -461,10 +453,10 @@ def duration_ms(value: np.timedelta64) -> float | None:
     conversion between units overflows for large counts); None for NaT and
     for units of no fixed length (months, years, or none given)."""
     unit, step = np.datetime_data(value.dtype)
-    if np.isnat(value) or not (unit in _UNIT_MS or unit in _PER_MS):
+    if np.isnat(value) or unit not in _MS_PER_UNIT:
         return None
     count = float(value.astype(np.int64)) * step
-    return count * _UNIT_MS[unit] if unit in _UNIT_MS else count / _PER_MS[unit]
+    return count / _PER_MS[unit] if unit in _PER_MS else count * _MS_PER_UNIT[unit]
 
 
 def _time_ms(value: Any) -> float:
@@ -491,11 +483,10 @@ def _time_ms(value: Any) -> float:
 
 def _dictionary(codes: np.ndarray, labels: Sequence[Any]) -> Column:
     """Codes into `labels`; missing labels become missing codes."""
-    missing = [i for i, label in enumerate(labels) if _is_missing(label)]
+    missing = {i for i, label in enumerate(labels) if _is_missing(label)}
     if missing:
-        remap = np.arange(len(labels), dtype="<i4")
-        kept = [i for i in range(len(labels)) if i not in set(missing)]
-        remap[:] = -1
+        kept = [i for i in range(len(labels)) if i not in missing]
+        remap = np.full(len(labels), -1, dtype="<i4")
         remap[kept] = np.arange(len(kept), dtype="<i4")
         codes = np.where(codes >= 0, remap[np.maximum(codes, 0)], -1).astype("<i4")
         labels = [labels[i] for i in kept]
@@ -557,16 +548,13 @@ def _from_polars(series: Any) -> Column:
         values = series.cast(pl.String)
         present = values.drop_nulls().unique(maintain_order=True)
         return _from_polars(values.cast(pl.Enum(present)))
-    if isinstance(dtype, pl.Datetime):
-        # Physical values are UTC instants in the column's time unit.
+    if isinstance(dtype, pl.Datetime) or dtype == pl.Date:
+        # Physical values are UTC instants in the column's time unit, or days.
+        unit = "D" if dtype == pl.Date else dtype.time_unit
         integers = series.to_physical()
         missing = integers.is_null().to_numpy()
-        values = integers.fill_null(0).to_numpy().astype("<i8")
-        return Column("time", _scaled(values, _MS_PER_UNIT[dtype.time_unit], missing))
-    if dtype == pl.Date:
-        days = series.to_physical()
-        missing = days.is_null().to_numpy()
-        return Column("time", _scaled(days.fill_null(0).to_numpy(), _MS_PER_UNIT["D"], missing))
+        values = integers.fill_null(0).to_numpy()
+        return Column("time", _scaled(values, _MS_PER_UNIT[unit], missing))
     if dtype.is_float():
         target = pl.Float32 if dtype == pl.Float32 else pl.Float64
         values = series.cast(target).fill_null(float("nan")).to_numpy()
@@ -601,14 +589,9 @@ def _from_arrow(array: Any) -> Column:
         return _dictionary(codes, array.dictionary.to_pylist())
     if pa.types.is_string(kind) or pa.types.is_large_string(kind):
         return _from_arrow(pc.dictionary_encode(array))
-    if pa.types.is_timestamp(kind):
-        # The integers are UTC instants in the column's unit.
-        integers = array.cast(pa.int64())
-        missing = integers.is_null().to_numpy(zero_copy_only=False)
-        values = pc.fill_null(integers, 0).to_numpy(zero_copy_only=False)
-        return Column("time", _scaled(values, _MS_PER_UNIT[kind.unit], missing))
-    if pa.types.is_date32(kind) or pa.types.is_date64(kind):
-        unit = "D" if pa.types.is_date32(kind) else "ms"
+    if pa.types.is_timestamp(kind) or pa.types.is_date(kind):
+        # The integers are UTC instants in the column's unit, or days.
+        unit = "D" if pa.types.is_date32(kind) else getattr(kind, "unit", "ms")
         integers = array.cast(pa.int32() if unit == "D" else pa.int64())
         missing = integers.is_null().to_numpy(zero_copy_only=False)
         values = pc.fill_null(integers, 0).to_numpy(zero_copy_only=False)

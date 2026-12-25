@@ -1,5 +1,6 @@
 import json
 import re
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -79,6 +80,7 @@ def test_histogram_edges_are_copied_and_numpy_numbers_become_json_numbers():
         (np.array(1), "histogram bins: expected a 1-D array of edges"),
         (0, "histogram bins: expected a whole number of at least 1; received 0"),
         ({"step": 0}, "histogram bins step: expected a positive number; received 0"),
+        ({"step": Fraction(1, 10**400)}, "histogram bins step: expected a positive number"),
         (
             {"step": 1, "start": np.inf},
             "histogram bins start: expected a finite number; received inf",
@@ -100,6 +102,20 @@ def test_histogram_refuses_invalid_edges(bins, message):
         ({"x": "v", "bins": {"x": 3}}, "histogram bins: .* bins both axes of a 2D histogram"),
         ({"y": "v", "axis": "right"}, r"histogram axis: a horizontal histogram \(y\) has no right"),
         ({"x": "v", "stack": True, "dodge": True}, "histogram dodge: dodge or stack, not both"),
+        (
+            {"x": "v", "series": "g", "stack": "fill", "dodge": True},
+            "histogram dodge: dodge or stack, not both",
+        ),
+        (
+            {"x": "v", "stack": "yes"},
+            'histogram stack: expected True, False, or "fill"; received "yes"',
+        ),
+        ({"x": "v", "element": "line"}, 'histogram element: expected "bars", "step", or "poly"'),
+        ({"x": "v", "dodge": True, "element": "step"}, "histogram dodge: places bars side by side"),
+        (
+            {"x": "v", "weight": "g"},
+            "histogram weight: column 'g' holds category values; expected number",
+        ),
         ({"x": "v", "normalize": "fraction"}, 'histogram normalize: .*; received "fraction"'),
         ({"x": "v", "common_norm": 1}, "histogram common_norm: expected True or False; received 1"),
     ],
@@ -154,22 +170,6 @@ def test_histogram_weights_steps_fills_and_frequency_serialize_and_draw():
     assert mark["stack"] == "fill" and mark["element"] == "step"
     assert "<path" in chart.to_svg()
     assert hg.Chart(data).histogram("v", stack=True).to_spec()[0]["marks"][0]["stack"] is True
-
-
-@pytest.mark.parametrize(
-    ("options", "message"),
-    [
-        ({"stack": "yes"}, 'histogram stack: expected True, False, or "fill"; received "yes"'),
-        ({"stack": "fill", "dodge": True}, "histogram dodge: dodge or stack, not both"),
-        ({"element": "line"}, 'histogram element: expected "bars", "step", or "poly"'),
-        ({"dodge": True, "element": "step"}, "histogram dodge: places bars side by side"),
-        ({"weight": "g"}, "histogram weight: column 'g' holds category values; expected number"),
-        ({"normalize": "share"}, 'or "density"; received "share"'),
-    ],
-)
-def test_histogram_new_option_errors(options, message):
-    with pytest.raises((ValueError, TypeError), match=message):
-        hg.Chart(DATA).histogram("v", series="g", **options)
 
 
 def test_histogram_bars_shrink_and_outline_and_2d_cells_take_a_threshold():

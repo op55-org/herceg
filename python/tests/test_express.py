@@ -5,12 +5,14 @@ import math
 import re
 import warnings
 import xml.etree.ElementTree as ET
+from collections import UserList
 from pathlib import Path
 from typing import Any
 
-import jsonschema
 import numpy as np
 import pytest
+from malformed import Converting
+from spec_schema import VALIDATOR
 
 import herceg as hg
 import herceg.express as hx
@@ -201,6 +203,98 @@ def test_regplot_lowess_and_polynomials():
         hx.regplot(data, x="x", y="y", lowess=True, order=2)
     one = hx.regplot({"x": [1.0, 1.0], "y": [2.0, 3.0]}, x="x", y="y")
     assert "had no fit" in hx.statistics(one).description
+
+
+LINE = {"x": np.linspace(0, 6, 150), "y": 1 + 2 * np.linspace(0, 6, 150)}
+#: A line over minutes of epoch milliseconds.
+MINUTES = {"x": 1.7e12 + 60_000 * np.arange(150), "y": np.arange(150.0)}
+
+
+@pytest.mark.parametrize("order", [1, 3, 20, 26])
+def test_polynomial_fits_of_a_line_are_the_line(order):
+    for data, line in ((LINE, lambda x: 1 + 2 * x), (MINUTES, lambda x: (x - 1.7e12) / 60_000)):
+        # What overflows on the way is no warning.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            fitted = hx.regplot(data, x="x", y="y", order=order, ci=None, grid_size=101)
+            left = hx.residplot(data, x="x", y="y", order=order)
+        fit = hx.statistics(fitted).tables["fit"]
+        assert np.allclose(fit["y"], line(np.asarray(fit["x"])), rtol=0, atol=1e-6)
+        assert np.allclose(hx.statistics(left).tables["residuals"]["residual"], 0, atol=1e-6)
+        coefficients = hx.statistics(fitted).tables["coefficients"]
+        assert np.isfinite([coefficients[f"x^{power}"][0] for power in range(order + 1)]).all()
+
+
+@pytest.mark.parametrize("count, last", [(12, 50.0), (15, 30.0)])
+def test_fits_through_points_that_leave_the_curve_between_them_loose_are_refused(count, last):
+    # The solver counts every term, though the curve would miss the line between points.
+    x = np.r_[np.arange(float(count)), last]
+    data = {"x": x, "y": 1 + 2 * x}
+    for name, options in (("regplot", {"ci": None}), ("residplot", {})):
+        with pytest.raises(hg.ChartError, match=f"^{name} order: floats tell") as raised:
+            getattr(hx, name)(data, x="x", y="y", order=count, **options)
+        assert raised.value.path == "order"
+    # A lower order that is drawn is the line all the way.
+    chart = hx.regplot(data, x="x", y="y", order=5, grid_size=101, ci=None)
+    fit = hx.statistics(chart).tables["fit"]
+    assert np.allclose(fit["y"], 1 + 2 * np.asarray(fit["x"]), rtol=0, atol=1e-6)
+
+
+def test_fits_floats_cannot_hold_are_refused_at_order():
+    years = np.arange(2000.0, 2150.0)
+    wave = {"x": years, "y": np.sin(years)}
+    apart = (
+        r"order: floats tell \d+ of the 101 terms of an order-100 fit in x apart, .*; lower order$"
+    )
+    for data in (LINE, wave, MINUTES):
+        for name, options in (("regplot", {"ci": None}), ("residplot", {})):
+            with pytest.raises(hg.ChartError, match=f"^{name} {apart}") as raised:
+                getattr(hx, name)(data, x="x", y="y", order=100, **options)
+            assert raised.value.path == "order"
+    # Fits floats hold in x's own scale, whose coefficients of powers of x they do not.
+    for scale in (1e11, 1e-14):
+        far = {"x": scale * np.arange(150.0), "y": np.sin(np.arange(150.0))}
+        with pytest.raises(
+            hg.ChartError, match="an order-27 fit in x passes a float's range; lower"
+        ):
+            hx.regplot(far, x="x", y="y", order=27, ci=None)
+        assert marks(hx.residplot(far, x="x", y="y", order=27))
+    # So is a highest coefficient below the floats held in full.
+    wide = np.linspace(-1, 1, 151)
+    with pytest.raises(hg.ChartError, match="an order-3 fit in x passes a float's range; lower"):
+        hx.regplot({"x": 5e107 * wide, "y": wide**3}, x="x", y="y", order=3, ci=None)
+    huge = {"x": [0.0, 1e200, 3e200], "y": [0.0, 1.0, 2.0]}
+    with pytest.raises(hg.ChartError, match="order-1 fit in x passes a float's range; rescale x"):
+        hx.residplot(huge, x="x", y="y")
+    light = {"x": [0.0, 1.0], "y": [0.0, 1.0], "w": [1.0, 1e-40]}
+    with pytest.raises(hg.ChartError, match="1 of the 2 terms .* give its rows weights closer"):
+        hx.regplot(light, x="x", y="y", weight="w", ci=None)
+
+
+def test_grids_and_residuals_past_floats_are_refused_at_their_column():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(hg.ChartError, match='"a" spans more than a float\'s range') as raised:
+            hx.regplot({"a": [-1e308, 1e308], "b": [0.0, 1.0]}, x="a", y="b", ci=None)
+        assert raised.value.path == "x"
+        tall = {"a": [0.0, 1.0, 2.0], "b": [1.5e308, -1.5e308, 1.5e308]}
+        with pytest.raises(hg.ChartError, match='"b" spans more than .*; rescale it') as raised:
+            hx.residplot(tall, x="a", y="b")
+        assert raised.value.path == "y"
+
+
+@pytest.mark.parametrize("name", ["regplot", "residplot"])
+def test_fits_take_orders_from_1_to_100(name):
+    message = f"^{name} order: expected a whole number from 1 to 100; received "
+    for order, received in (
+        (0, "0"),
+        (101, "101"),
+        (10**400, "1000"),
+        (10**5000, "a whole number"),
+    ):
+        with pytest.raises(hg.ChartError, match=message + received) as raised:
+            getattr(hx, name)(LINE, x="x", y="y", order=order)
+        assert raised.value.path == "order"
 
 
 def test_residplot_draws_residuals_around_zero():
@@ -988,7 +1082,7 @@ def test_jointplot_hex_counts_rows_with_the_hist_kinds_marginal_edges(bins):
     assert joint["bins"] == across == (10 if bins == "auto" else bins)
     assert stats.tables["hex bins"]["across"].tolist() == [across]
     assert "Hexagons count rows by x and y" in stats.description == spec["description"]
-    jsonschema.validate(spec, hg.spec_schema())
+    VALIDATOR.validate(spec)
     # Static export reads and validates the portable spec before rendering it.
     svg = chart.to_svg()
     assert "<svg" in svg and "<path" in svg and "Count" in svg
@@ -1140,7 +1234,7 @@ def test_clustermap_reads_labels_from_an_index_column():
         hx.clustermap({"name": ["x", "x"], "a": [1.0, 2.0]}, index="name")
 
 
-# Edge cases the review found --------------------------------------------------------
+# Edge cases -------------------------------------------------------------------------
 
 
 def test_regressions_of_timestamps_and_tiny_samples():
@@ -1440,6 +1534,11 @@ def test_pointplot_joins_its_estimates_with_lines_that_break_at_missing_categori
         hx.pointplot(data, x="day", y="tip", series="sex", linestyles=["-"])
     with pytest.raises(ValueError, match="pointplot linestyle: give one style"):
         hx.pointplot(data, x="day", y="tip", linestyle="-", linestyles="--")
+    # A sequence other than a list has its styles checked as they are read.
+    for style in (np.array(["--", "-"]), hg.col("tip")):
+        with pytest.raises(hg.ChartError, match="pointplot linestyles") as raised:
+            hx.pointplot(data, x="day", y="tip", linestyles=UserList([style]), errorbar=None)
+        assert raised.value.path == "linestyles[0]"
     assert "<path" in chart.to_svg()
 
 
@@ -1703,6 +1802,11 @@ def test_estimators_and_intervals_may_be_functions():
     for returned in (np.complex128(2 + 3j), np.timedelta64(3, "D"), "2", 10**1000):
         with pytest.raises(ValueError, match="barplot estimator: returned .* return one finite"):
             hx.barplot(frame, x="day", y="tip", estimator=lambda v, r=returned: r)
+    with pytest.raises(
+        hg.ChartError, match="barplot estimator: expected a finite number"
+    ) as raised:
+        hx.barplot(frame, x="day", y="tip", estimator=lambda v: Converting(RuntimeError()))
+    assert isinstance(raised.value.__cause__, RuntimeError)
     with pytest.raises(ValueError, match=r"barplot estimator: returned array\(\[.*\]\) for day"):
         hx.barplot(frame, x="day", y="tip", estimator=lambda v: np.percentile(v, [25, 75]))
     with pytest.raises(ValueError, match=r"barplot errorbar: returned \(2.0, 1.0\) for day"):
@@ -2271,6 +2375,36 @@ def test_kdeplot_stacks_fills_and_shares_grids_as_seaborn_does():
         hx.kdeplot(frame, x="flipper", multiple="dodge")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="kdeplot multiple: for densities of x or y alone"):
         hx.kdeplot(frame, x="flipper", y="mass", multiple="stack")
+
+
+ALIKE = {"g": ["a"] * 900, "v": [3.0] * 900, "u": [4.0] * 900}
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda **panel: hx.histplot(ALIKE, x="v", weight="u", **panel),
+        lambda **panel: hx.histplot(ALIKE, x="v", y="u", weight="u", **panel),
+        lambda **panel: hx.kdeplot(ALIKE, x="v", **panel),
+        lambda **panel: hx.kdeplot(ALIKE, x="v", y="u", **panel),
+        lambda **panel: hx.swarmplot(ALIKE, x="g", y="v", **panel),
+    ],
+    ids=["histplot", "histplot-2d", "kdeplot", "kdeplot-2d", "swarmplot"],
+)
+def test_express_warnings_point_at_the_callers_line(make):
+    def warned(call):
+        with pytest.warns(UserWarning) as told:
+            made = call()
+        # On the lambda's line, whatever of herceg runs between.
+        assert {(w.filename, w.lineno) for w in told} == {(__file__, call.__code__.co_firstlineno)}
+        return made
+
+    chart = warned(make)
+    warned(lambda: hx.recompute(chart, ALIKE))
+    (cell,) = hg.Chart().columns(1)
+    with pytest.warns(UserWarning) as told:
+        make(panel=cell.panel("p"))
+    assert {(w.filename, w.lineno) for w in told} == {(__file__, make.__code__.co_firstlineno)}
 
 
 def test_kdeplot_warns_of_singular_densities_unless_told_not_to():

@@ -18,7 +18,8 @@ import numpy as np
 
 from ._data import listlike
 from ._derive import Expr
-from ._errors import ChartError, listed, refuses, shown
+from ._errors import ChartError, is_finite, listed, native, refuses, shown
+from ._style import _flag
 
 #: What selects rows: range and rectangle brushes, lassos, and clicks.
 Gesture = Literal["brush", "lasso", "click"]
@@ -75,10 +76,7 @@ class SelectionBinding:
     budget: float | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.live, bool):
-            raise ChartError(
-                f"SelectionBinding live: expected True or False; received {shown(self.live)}"
-            )
+        _flag(self.live, "SelectionBinding live")
         if not isinstance(self.channel, str) or not self.channel:
             raise ChartError(
                 f"SelectionBinding channel: expected a name; received {shown(self.channel)}"
@@ -104,12 +102,7 @@ class SelectionBinding:
                 'SelectionBinding fields: expected a list of column names, such as ["fare"]; '
                 f"received {shown(self.fields)}"
             )
-        if self.budget is not None and (
-            isinstance(self.budget, bool)
-            or not isinstance(self.budget, (int, float))
-            or not self.budget > 0
-            or self.budget == float("inf")
-        ):
+        if self.budget is not None and not (is_finite(self.budget) and self.budget > 0):
             raise ChartError(
                 f"SelectionBinding budget: expected bytes above 0; received {shown(self.budget)}"
             )
@@ -142,14 +135,19 @@ class SelectionBinding:
         """What the channel holds before a browser selects anything, in Python's
         terms: rows by position among the data's `length` rows, when known."""
         selection, buffers = encode(self.selection, length, "SelectionBinding selection")
-        if selection is None:
-            return RowSelection(channel=self.channel, data=data)
-        if selection["kind"] == "predicate":
-            return RowSelection(
-                channel=self.channel, data=data, condition=Expr(selection["expression"])
-            )
-        rows = np.frombuffer(buffers[0], dtype="<u4").astype(np.int64)
-        return RowSelection(channel=self.channel, data=data, rows=rows)
+        return held(self.channel, data, selection, buffers)
+
+
+def held(
+    channel: str, data: Any, selection: dict[str, Any] | None, buffers: list[bytes]
+) -> RowSelection:
+    """What a channel holds of a selection `encode` wrote, in Python's terms."""
+    if selection is None:
+        return RowSelection(channel=channel, data=data)
+    if selection["kind"] == "predicate":
+        return RowSelection(channel=channel, data=data, condition=Expr(selection["expression"]))
+    rows = np.frombuffer(buffers[0], dtype="<u4").astype(np.int64)
+    return RowSelection(channel=channel, data=data, rows=rows)
 
 
 def bindings(value: Any) -> tuple[SelectionBinding, ...]:
@@ -260,13 +258,19 @@ def encode(
         else:
             value = value.rows
     if isinstance(value, Expr):
-        return {"kind": "predicate", "expression": value._json}, []
+        try:
+            return {"kind": "predicate", "expression": native(value._json)}, []
+        except ChartError as error:
+            raise ChartError(f"{name}{error}") from error.__cause__
     if isinstance(value, (str, bytes)):
         raise ChartError(
             f"{name}: expected a condition, positions of rows (whole numbers), or a boolean "
             f"mask; received {shown(value)}"
         )
-    rows = np.asarray(value)
+    try:
+        rows = np.asarray(value)
+    except Exception as error:  # what the caller's own types raise as NumPy reads them
+        raise ChartError(f"{name}: expected positions of rows; received {shown(value)}") from error
     if rows.dtype == bool:
         if rows.ndim != 1 or (length is not None and rows.shape != (length,)):
             many = "a value" if length is None else f"{length} values"

@@ -12,7 +12,7 @@ from .._encoding import LabelPart, choice_option, content_spec
 from .._errors import ChartError, Role, located, refuses, shown
 from .._fields import writes
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
-from .common import _flag
+from .._style import _flag, set_only
 
 
 @refuses
@@ -50,7 +50,7 @@ class TooltipField:
             "label": self.label,
             "format": format_spec(self.format, "TooltipField format"),
         }
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only(spec)
 
 
 @refuses
@@ -78,8 +78,7 @@ class TooltipTotal:
         written = format_spec(self.format, "TooltipTotal format")
         if written is not None and not writes(written, "number"):
             raise ChartError("TooltipTotal format: totals are numbers; give a number format")
-        spec = {"label": self.label, "format": written}
-        return {key: value for key, value in spec.items() if value is not None}
+        return set_only({"label": self.label, "format": written})
 
 
 #: Marks whose tooltips total a reading's points.

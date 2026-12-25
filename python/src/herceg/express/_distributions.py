@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, TypedDict, Unpack, cast
 
@@ -13,7 +12,7 @@ from .. import _data as hg_data
 from .._chart import AxisOptions, Chart, HelperOptions
 from .._data import Column, listlike
 from .._encoding import Encodings, Pixels, SeriesLabels
-from .._errors import ChartError, Role, is_number, listed, located
+from .._errors import ChartError, Role, finite, is_finite, is_number, listed, located, native, warn
 from .._marks.series import _AREA_CHANNELS, _LINE_CHANNELS
 from . import _numerics as numerics
 from ._common import (
@@ -36,8 +35,8 @@ from ._common import (
     make_chart,
     number_column,
     readable,
-    real,
     record,
+    repeated,
     rows_table,
     shown,
     subset,
@@ -48,13 +47,11 @@ from ._common import (
     whole_counts,
 )
 from ._forward import Outputs, carry, keys_of, mark_options
-from ._numerics import Normalize
+from ._numerics import BandwidthMethod, Normalize
 
 Multiple = Literal["layer", "stack", "dodge", "fill"]
 Element = Literal["bars", "step", "poly"]
 Orient = Literal["v", "h", "x", "y"]
-BandwidthMethod = Literal["scott", "silverman"] | float
-
 #: AxisOptions titles of what histogram bars measure.
 _MEASURES = {
     "count": "Count",
@@ -157,13 +154,11 @@ def histplot(
     """
     _check_bins(bins, binwidth, binrange, discrete, y is not None and x is not None)
     marks = mark_options("histplot", z_index=z_index)
-    if isinstance(shrink, bool) or not (real(shrink) and 0 < shrink <= 1):
+    if not (is_finite(shrink) and 0 < shrink <= 1):
         raise ChartError(
             "histplot shrink: expected a share of the bin above 0, up to 1; "
             f"received {shown(shrink)}"
         )
-    if not isinstance(filled, bool):
-        raise ChartError(f"histplot filled: expected True or False; received {shown(filled)}")
     if x is not None and y is not None:
         unused = {
             "series": series is not None,
@@ -188,14 +183,12 @@ def histplot(
             )
         check_choice(normalize, "histplot normalize", tuple(_MEASURES))
         for name, proportion in (("pthresh", pthresh), ("pmax", pmax)):
-            if proportion is not None and (
-                isinstance(proportion, bool) or not (real(proportion) and 0 <= proportion <= 1)
-            ):
+            if proportion is not None and not (is_finite(proportion) and 0 <= proportion <= 1):
                 raise ChartError(
                     f"histplot {name}: expected a proportion from 0 to 1; "
                     f"received {shown(proportion)}"
                 )
-        if thresh is not None and (isinstance(thresh, bool) or not (real(thresh) and thresh >= 0)):
+        if thresh is not None and not (is_finite(thresh) and thresh >= 0):
             raise ChartError(
                 "histplot thresh: expected a number of at least 0, or None; "
                 f"received {shown(thresh)}"
@@ -248,9 +241,7 @@ def histplot(
     facet_row, facet_column = facets(options, "histplot")
     source = Source(data)
     column = source.column(name, f"histplot {axis}", ("number", "time"))
-    weights_column = (
-        source.column(weight, "histplot weight", ("number",)) if weight is not None else None
-    )
+    weights_column = weight_column(source, weight, "histplot", ())
     variables = variables_of(
         source,
         "histplot",
@@ -263,12 +254,7 @@ def histplot(
     rows = complete(len(column), column, weights_column, levels_of=list(variables.values()))
     dropped = len(column) - len(rows)
     v = values(column)
-    w = values(weights_column) if weights_column is not None else None
-    if w is not None and np.any(w[rows] < 0):
-        raise ChartError(
-            f"histplot weight: column {weight!r} holds negative values; "
-            "weights count rows, from 0 up"
-        )
+    w = weights_of(weights_column, rows, weight, "histplot")
     if (
         w is not None
         and isinstance(bins, str)
@@ -277,12 +263,7 @@ def histplot(
         and not discrete
     ):
         # NumPy estimates no bin count for weighted data, as Seaborn says.
-        warnings.warn(
-            'histplot bins: "auto" bins cannot follow weights; using bins=10, '
-            "which you will likely want to adjust",
-            UserWarning,
-            stacklevel=2,
-        )
+        _warn_auto_bins()
         bins = 10
     if isinstance(bins, (list, tuple, np.ndarray)):
         edges = np.asarray(bins, dtype=float)
@@ -324,7 +305,7 @@ def histplot(
         + f" in {len(edges) - 1} bins from "
         f"{_number(edges[0])} to {_number(edges[-1])}{by(series)}"
         + (", cumulative" if cumulative else "")
-        + (f", each bar {shrink:.0%} of its bin" if shrink != 1 else "")
+        + (f", each bar {native(shrink, 'shrink'):.0%} of its bin" if shrink != 1 else "")
         + (", as outlines" if not filled else "")
         + (
             {
@@ -411,7 +392,7 @@ def histplot(
     chart.histogram(
         name if is_x else None,
         y=None if is_x else name,
-        bins=[float(edge) for edge in edges],
+        bins=edges.tolist(),
         series=series,
         weight=weight,
         normalize=normalize,
@@ -516,13 +497,6 @@ def kdeplot(
     """
     facet_row, facet_column = facets(options, "kdeplot")
     check_choice(multiple, "kdeplot multiple", ("layer", "stack", "fill"))
-    for name, flag in (
-        ("common_grid", common_grid),
-        ("warn_singular", warn_singular),
-        ("filled", True if filled is None else filled),
-    ):
-        if not isinstance(flag, bool):
-            raise ChartError(f"kdeplot {name}: expected True or False; received {shown(flag)}")
     if x is not None and y is not None:
         for option, value in (("encode", encode), ("labels", labels)):
             if value is not None:
@@ -741,7 +715,7 @@ def ecdfplot(
     dropped = len(column) - len(rows)
     v = values(column)
     (share,) = outputs.named(normalize.capitalize())
-    keys: list[np.ndarray] = []
+    keys: list[tuple[int, ...]] = []
     positions: list[np.ndarray] = []
     heights: list[np.ndarray] = []
     grouping = group(list(variables.values()), rows)
@@ -754,8 +728,9 @@ def ecdfplot(
         )
         positions.append(distinct)
         heights.append(steps)
-        keys.append(np.tile(np.asarray(key, dtype=np.int64), (len(distinct), 1)))
-    stacked = _stack(keys, len(variables))
+        keys.append(key)
+    sizes = [len(p) for p in positions]
+    stacked = repeated(keys, sizes, len(variables))
     table = keyed_table(variables, stacked)
     table[name] = number_column(np.concatenate(positions) if positions else [], column.kind)
     table[share] = number_column(np.concatenate(heights) if heights else [])
@@ -769,14 +744,13 @@ def ecdfplot(
             instead="split the steps by it with series, or precompute one value per series",
         ),
     )
-    sizes = [len(p) for p in positions]
 
     def steps_of(chosen: Sequence[bool]) -> dict[str, Column]:
         """The chosen groups' steps."""
         return subset(table, np.repeat(np.asarray(chosen, dtype=bool), sizes))
 
     # A group of one distinct value has no step to draw: it shows as a point.
-    single = [len(p) == 1 for p in positions]
+    single = [size == 1 for size in sizes]
     side = "above" if complementary else "at or below"
     weighted = f", each row weighted by {weight}," if weight is not None else ""
     sentence = (
@@ -816,7 +790,7 @@ def ecdfplot(
         # (and colors) in the legend group whichever draw as points.
         position = list(variables).index(series) if series else None
         for level, label in enumerate(variables[series].labels if series else (name,)):
-            ours = [position is None or int(k[0, position]) == level for k in keys]
+            ours = [position is None or key[position] == level for key in keys]
             stepped = [mine and not one for mine, one in zip(ours, single, strict=True)]
             points = [mine and one for mine, one in zip(ours, single, strict=True)]
             if any(stepped):
@@ -859,10 +833,6 @@ def rugplot(
     and ``item_key`` (the column naming each tick) go to the rug, as
     ``Chart.rug`` takes them, reading any column of the data."""
     marks = mark_options("rugplot", z_index=z_index, item_key=item_key)
-    if not isinstance(expand_margins, bool):
-        raise ChartError(
-            f"rugplot expand_margins: expected True or False; received {shown(expand_margins)}"
-        )
     axis, name = _one_axis(x, y, "rugplot")
     facet_row, facet_column = facets(options, "rugplot")
     source = Source(data)
@@ -883,7 +853,7 @@ def rugplot(
     settings: dict[str, Any] = dict(options)
     other = "y_axis" if is_x else "x_axis"
     settings.setdefault(other, AxisOptions(show=False, grid=False))
-    if expand_margins and is_number(length) and length > 0:
+    if expand_margins and length > 0:
         axis_defaults(settings, other, padding=Pixels(float(length)))
     chart = make_chart(
         table,
@@ -931,9 +901,7 @@ def _histplot_2d(
     source = Source(data)
     xc = source.column(x, "histplot x", ("number", "time"))
     yc = source.column(y, "histplot y", ("number", "time"))
-    weights_column = (
-        source.column(weight, "histplot weight", ("number",)) if weight is not None else None
-    )
+    weights_column = weight_column(source, weight, "histplot", ())
     variables = variables_of(
         source,
         "histplot",
@@ -945,12 +913,7 @@ def _histplot_2d(
     rows = complete(len(xc), xc, yc, weights_column, levels_of=list(variables.values()))
     dropped = len(xc) - len(rows)
     xv, yv = values(xc), values(yc)
-    w = values(weights_column) if weights_column is not None else None
-    if w is not None and np.any(w[rows] < 0):
-        raise ChartError(
-            f"histplot weight: column {weight!r} holds negative values; "
-            "weights count rows, from 0 up"
-        )
+    w = weights_of(weights_column, rows, weight, "histplot")
 
     def per_axis(option: Any, i: int, scalar: Callable[[Any], bool]) -> Any:
         """Seaborn's bivariate bin parameters: one for both axes, or a pair, one each."""
@@ -964,11 +927,11 @@ def _histplot_2d(
         axis_bins = (
             bins[i] if isinstance(bins, (list, tuple, np.ndarray)) and len(bins) == 2 else bins
         )
-        if real(axis_bins) and float(axis_bins).is_integer():
+        if is_finite(axis_bins) and float(axis_bins).is_integer():
             axis_bins = int(axis_bins)  # a count computed as a float (NumPy takes ints alone)
         axis_width = per_axis(binwidth, i, lambda o: o is None or is_number(o))
         axis_range = per_axis(binrange, i, lambda o: o is None or is_number(o[0]))
-        axis_discrete = per_axis(discrete, i, lambda o: isinstance(o, (bool, np.bool_)))
+        axis_discrete = per_axis(discrete, i, lambda o: isinstance(o, bool))
         if (
             w is not None
             and isinstance(axis_bins, str)
@@ -978,12 +941,7 @@ def _histplot_2d(
         ):
             # NumPy estimates no bin count for weighted data, as for one variable.
             if not warned:
-                warnings.warn(
-                    'histplot bins: "auto" bins cannot follow weights; using bins=10, '
-                    "which you will likely want to adjust",
-                    UserWarning,
-                    stacklevel=3,
-                )
+                _warn_auto_bins()
                 warned = True
             axis_bins = 10
         if listlike(axis_bins):
@@ -1052,7 +1010,7 @@ def _histplot_2d(
     chart.histogram(
         x,
         y=y,
-        bins={"x": [float(e) for e in x_edges], "y": [float(e) for e in y_edges]},
+        bins={"x": x_edges.tolist(), "y": y_edges.tolist()},
         weight=weight,
         normalize=normalize,
         colors=colors,
@@ -1076,6 +1034,13 @@ def _histplot_2d(
         "cells": cells,
     }
     return record(chart, Statistics("histplot", sentence, tables, None, dropped))
+
+
+def _warn_auto_bins() -> None:
+    warn(
+        'histplot bins: "auto" bins cannot follow weights; using bins=10, '
+        "which you will likely want to adjust"
+    )
 
 
 def _cell_heights(
@@ -1164,12 +1129,7 @@ def _heights(
                 for key, height in zip(keys, heights, strict=True)
             ]
     bins = len(edges) - 1
-    table = keyed_table(
-        variables,
-        _stack(
-            [np.tile(np.asarray(key, dtype=np.int64), (bins, 1)) for key in keys], len(variables)
-        ),
-    )
+    table = keyed_table(variables, repeated(keys, bins, len(variables)))
     left, right, measure = fresh(["left", "right", "height"], set(variables))
     table[left] = number_column(np.concatenate([edges[:-1] for _ in keys]) if keys else [])
     table[right] = number_column(np.concatenate([edges[1:] for _ in keys]) if keys else [])
@@ -1196,26 +1156,26 @@ def _check_kernel(
     bw_method: Any, bw_adjust: Any, cut: Any, grid_size: Any, clip: Any, role: str
 ) -> None:
     """Refuses a kernel density's settings that it cannot take."""
-    if not (real(bw_adjust) and bw_adjust > 0):
+    if not (is_finite(bw_adjust) and bw_adjust > 0):
         raise ChartError(
             f"{role} bw_adjust: expected a positive number; received {shown(bw_adjust)}"
         )
-    if not (real(cut) and cut >= 0):
+    if not (is_finite(cut) and cut >= 0):
         raise ChartError(f"{role} cut: expected a number of at least 0; received {shown(cut)}")
     try:
         low, high = clip
-        if not all(end is None or real(end) for end in (low, high)):
+        if not all(end is None or is_finite(end) for end in (low, high)):
             raise ValueError
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as error:
         raise ChartError(
             f"{role} clip: expected (low, high), either of them None; received {shown(clip)}"
-        ) from None
+        ) from error.__cause__
     if low is not None and high is not None and not low < high:
         raise ChartError(f"{role} clip: expected low below high; received {shown(clip)}")
     check_grid_size(grid_size, f"{role} grid_size")
     if isinstance(bw_method, str):
         check_choice(bw_method, f"{role} bw_method", ("scott", "silverman"))
-    elif not (real(bw_method) and bw_method > 0 and math.isfinite(bw_method)):
+    elif not (is_finite(bw_method) and bw_method > 0):
         raise ChartError(
             f'{role} bw_method: expected "scott", "silverman", or a positive number; '
             f"received {shown(bw_method)}"
@@ -1229,16 +1189,16 @@ def densities(
     name: str,
     series: str | None,
     *,
-    bw_method: BandwidthMethod,
-    bw_adjust: float,
-    cut: float,
-    grid_size: int,
-    clip: tuple[float | None, float | None],
-    common_norm: bool,
-    cumulative: bool,
-    scale: Any,
-    value_kind: str,
     role: str,
+    bw_method: BandwidthMethod = "scott",
+    bw_adjust: float = 1.0,
+    cut: float = 3.0,
+    grid_size: int = 200,
+    clip: tuple[float | None, float | None] = (None, None),
+    common_norm: bool = False,
+    cumulative: bool = False,
+    scale: Callable[[np.ndarray], float] | None = None,
+    value_kind: str = "number",
     common_grid: bool = False,
     weights: np.ndarray | None = None,
     column: str | None = None,
@@ -1289,7 +1249,7 @@ def densities(
     # One grid over every row, in every panel, as Seaborn's common grid.
     common = grid_of(rows, deviation_of(rows)) if common_grid and len(rows) else None
     shared = dict.fromkeys(members_of, common) if common is not None else {}
-    keys: list[np.ndarray] = []
+    keys: list[tuple[int, ...]] = []
     grids: list[np.ndarray] = []
     densities: list[np.ndarray] = []
     singular = 0
@@ -1300,14 +1260,10 @@ def densities(
         singular += 1
         if not warn_singular:
             return
-        where = ", ".join(
-            f"{field} {held.labels[key[i]]!r}" for i, (field, held) in enumerate(variables.items())
-        )
-        warnings.warn(
+        where = _panel_name(variables, key)
+        warn(
             f"{role}: {where or 'the data'} has fewer than two distinct values of {name}, so it "
-            "has no density; pass warn_singular=False to leave this unsaid",
-            UserWarning,
-            stacklevel=4,
+            "has no density; pass warn_singular=False to leave this unsaid"
         )
 
     for key, members in grouping:
@@ -1332,26 +1288,18 @@ def densities(
             density = density * (weighed(members) / totals[panel] if totals[panel] > 0 else 0.0)
         if scale is not None:
             density = density * scale(members)
-        keys.append(np.tile(np.asarray(key, dtype=np.int64), (grid_size, 1)))
+        keys.append(key)
         grids.append(grid)
         densities.append(density)
-    table = keyed_table(variables, _stack(keys, len(variables)))
+    table = keyed_table(variables, repeated(keys, grid_size, len(variables)))
     table[name] = number_column(np.concatenate(grids) if grids else [], value_kind)
     if column is None:
         (column,) = fresh(["density"], {name, *variables})
     table[column] = number_column(np.concatenate(densities) if densities else [])
-    rule = (
-        "Scott's rule"
-        if bw_method == "scott"
-        else "Silverman's rule"
-        if bw_method == "silverman"
-        else f"factor {bw_method:g}"
-    )
     note = (
         f"{'cumulative ' if cumulative else ''}Gaussian kernel density estimates "
-        f"(SciPy's gaussian_kde, {rule}"
-        + (f" × {bw_adjust:g}" if bw_adjust != 1 else "")
-        + f", {grid_size} points, cut {cut:g})"
+        f"(SciPy's gaussian_kde, {bandwidth_rule(bw_method, bw_adjust)}, "
+        f"{grid_size} points, cut {native(cut, 'cut'):g})"
     )
     if common_norm:
         note += ", weighted by each series' share of the rows"
@@ -1359,6 +1307,22 @@ def densities(
         groups = "groups" if singular > 1 else "group"
         note += f"; {singular} {groups} with fewer than two distinct values had none"
     return table, note, column
+
+
+def bandwidth_rule(method: BandwidthMethod, adjust: float) -> str:
+    """How a description names a kernel's bandwidth."""
+    rule = {"scott": "Scott's rule", "silverman": "Silverman's rule"}.get(str(method))
+    return (rule or f"factor {native(method, 'bw_method'):g}") + (
+        f" × {native(adjust, 'bw_adjust'):g}" if adjust != 1 else ""
+    )
+
+
+def _panel_name(variables: Mapping[str, Levels], key: Sequence[int]) -> str:
+    """A group as a warning names it, by its level of each variable; empty without any."""
+    return ", ".join(
+        f"{name} {levels.labels[code]!r}"
+        for (name, levels), code in zip(variables.items(), key, strict=True)
+    )
 
 
 class Bivariate(TypedDict):
@@ -1382,16 +1346,16 @@ def bivariate(
     x: str,
     y: str,
     *,
-    w: np.ndarray | None = None,
-    bw_method: BandwidthMethod,
-    bw_adjust: float,
-    cut: float,
-    grid_size: int,
-    clip: tuple[float | None, float | None] | None,
-    levels: int | Sequence[float],
-    thresh: float,
-    filled: bool,
     role: str,
+    w: np.ndarray | None = None,
+    bw_method: BandwidthMethod = "scott",
+    bw_adjust: float = 1.0,
+    cut: float = 3.0,
+    grid_size: int = 200,
+    clip: tuple[float | None, float | None] | None = None,
+    levels: int | Sequence[float] = 10,
+    thresh: float = 0.05,
+    filled: bool = False,
     warn_singular: bool = False,
 ) -> Bivariate:
     """The bivariate kernel density of each panel's rows on one grid (SciPy's
@@ -1400,7 +1364,7 @@ def bivariate(
     every panel's."""
     limits = (None, None) if clip is None else clip
     _check_kernel(bw_method, bw_adjust, cut, grid_size, limits, role)
-    if isinstance(levels, bool) or not (isinstance(levels, int) or listlike(levels)):
+    if not isinstance(levels, int) and not listlike(levels):
         raise ChartError(
             f"{role} levels: expected a count or iso-proportions from 0 to 1; "
             f"received {shown(levels)}"
@@ -1410,11 +1374,12 @@ def bivariate(
             raise ChartError(
                 f"{role} levels: expected a count of at least 1; received {shown(levels)}"
             )
-        if not (isinstance(thresh, (int, float)) and 0 <= thresh <= 1):
+        least = finite(thresh)
+        if least is None or not 0 <= least <= 1:
             raise ChartError(
                 f"{role} thresh: expected a proportion from 0 to 1; received {shown(thresh)}"
             )
-        proportions = np.linspace(thresh, 1, levels)
+        proportions = np.linspace(least, 1, levels)
     else:
         try:
             proportions = np.sort(np.asarray(levels, dtype=np.float64))
@@ -1442,14 +1407,10 @@ def bivariate(
         """Warns of a panel with no density, as Seaborn warns, when asked."""
         if not warn_singular:
             return
-        where = ", ".join(
-            f"{field} {held.labels[key[i]]!r}" for i, (field, held) in enumerate(variables.items())
-        )
-        warnings.warn(
+        where = _panel_name(variables, key)
+        warn(
             f"{role}: {where or 'the data'} has too few or too alike values of {x} and {y} for "
-            "a density; pass warn_singular=False to leave this unsaid",
-            UserWarning,
-            stacklevel=5,
+            "a density; pass warn_singular=False to leave this unsaid"
         )
 
     for key, members in group(list(variables.values()), rows):
@@ -1483,18 +1444,11 @@ def bivariate(
             f"{role} levels: filled contours need two levels or more, a band between each two; "
             f"these resolve to {len(effective)}"
         )
-    rule = (
-        "Scott's rule"
-        if bw_method == "scott"
-        else "Silverman's rule"
-        if bw_method == "silverman"
-        else f"factor {bw_method:g}"
-    )
     held = [f"{(1 - p) * 100:.0f}%" for p in proportions]
     span = held[0] if len(held) == 1 else f"{held[0]} down to {held[-1]}"
     sentence = (
         f"{'Bands' if filled else 'Lines'} show the bivariate Gaussian kernel density of {x} and "
-        f"{y} (SciPy's gaussian_kde, {rule}{f' × {bw_adjust:g}' if bw_adjust != 1 else ''}) on a "
+        f"{y} (SciPy's gaussian_kde, {bandwidth_rule(bw_method, bw_adjust)}) on a "
         f"{grid_size} by {grid_size} grid, at {len(proportions)} "
         f"{'level' if len(proportions) == 1 else 'levels'} bounding the regions of highest "
         f"density holding {span} of its mass"
@@ -1584,8 +1538,8 @@ def _bivariate(
     (density,) = fresh(["density"], {x, y, *variables})
     # The density's grid points, a row each, as statistics report them.
     gx, gy = np.meshgrid(xs, ys)
-    keys = [np.tile(np.asarray(key, dtype=np.int64), (gx.size, 1)) for key, _ in panels]
-    table = keyed_table(variables, _stack(keys, len(variables)))
+    keys = [key for key, _ in panels]
+    table = keyed_table(variables, repeated(keys, gx.size, len(variables)))
     table[x] = number_column(np.tile(gx.ravel(), len(panels)))
     table[y] = number_column(np.tile(gy.ravel(), len(panels)))
     table[density] = number_column(
@@ -1603,13 +1557,12 @@ def _bivariate(
         else table
     )
     chart = make_chart(drawn, options, sentence=sentence, x_label=x, y_label=y)
-    thresholds = np.unique(found["thresholds"])
     if panels:
         chart.contour(
             x,
             y,
             density,
-            thresholds=[float(t) for t in thresholds],
+            thresholds=np.unique(found["thresholds"]).tolist(),
             variant="bands" if filled else None,
             colors=colors,
             label="density",
@@ -1628,11 +1581,6 @@ def _bivariate(
     )
 
 
-def _stack(keys: list[np.ndarray], width: int) -> np.ndarray:
-    """Per-row keys of groups, one block of rows each, as one array."""
-    return np.concatenate(keys) if keys else np.zeros((0, width), dtype=np.int64)
-
-
 def _check_bins(bins: Any, binwidth: Any, binrange: Any, discrete: Any, pairs: bool) -> None:
     """Refuses histplot's ``bins`` unless a count, a rule's name, or edges,
     ``binwidth`` unless positive, ``discrete`` unless True or False, and
@@ -1642,23 +1590,23 @@ def _check_bins(bins: Any, binwidth: Any, binrange: Any, discrete: Any, pairs: b
     def count_or_edges(value: Any) -> bool:
         if isinstance(value, str):
             return value in numerics.BIN_RULES
-        if real(value) and float(value).is_integer():
+        if is_finite(value) and float(value).is_integer():
             return value >= 1  # a count, a whole float too (one axis' of two columns)
         # Each edge a number before the cast, which reads a duration as a count of its units.
-        if not listlike(value) or not all(real(edge) for edge in value):
+        if not listlike(value) or not all(is_finite(edge) for edge in value):
             return False
         edges = np.asarray(value, dtype=float)
         return edges.ndim == 1 and len(edges) >= 2 and bool(np.all(np.diff(edges) > 0))
 
     def width(value: Any) -> bool:
-        return value is None or (real(value) and value > 0)
+        return value is None or (is_finite(value) and value > 0)
 
     def ends(value: Any) -> bool:
         try:
             low, high = value
         except (TypeError, ValueError):
             return False
-        return real(low) and real(high) and low < high
+        return is_finite(low) and is_finite(high) and low < high
 
     def either(value: Any, check: Callable[[Any], bool]) -> bool:
         if check(value):
@@ -1670,12 +1618,9 @@ def _check_bins(bins: Any, binwidth: Any, binrange: Any, discrete: Any, pairs: b
     if not pairs and listlike(bins):
         # One column's edges, each refused where it is (as a pair's are).
         for i, edge in enumerate(bins):
-            if not real(edge):
-                raise (
-                    Role("histplot bins", "bins")
-                    .index(i)
-                    .error(f"expected a finite number, an edge; received {shown(edge)}")
-                )
+            at = Role("histplot bins", "bins").index(i)
+            if at.check(finite, edge) is None:
+                raise at.error(f"expected a finite number, an edge; received {shown(edge)}")
     expected = (
         f"expected a number of bins, a rule's name ({listed(numerics.BIN_RULES)}), "
         "or ascending edges"
@@ -1695,7 +1640,7 @@ def _check_bins(bins: Any, binwidth: Any, binrange: Any, discrete: Any, pairs: b
         raise ChartError(
             f"histplot binwidth: expected a positive number; received {shown(binwidth)}"
         )
-    if not either(discrete, lambda value: isinstance(value, (bool, np.bool_))):
+    if not either(discrete, lambda value: isinstance(value, bool)):
         raise ChartError(
             f"histplot discrete: expected True or False (a pair, one per axis, with x and y); "
             f"received {shown(discrete)}"

@@ -14,7 +14,7 @@ from .._chart import Chart
 from .._colors import is_color
 from .._data import Column
 from .._encoding import Encodings, SeriesLabels
-from .._errors import ChartError, is_integer, is_number
+from .._errors import ChartError, finite, is_finite, native
 from .._marks.series import _LINE_CHANNELS, _POINT_CHANNELS
 from . import _numerics as numerics
 from . import _regression as regression
@@ -42,9 +42,9 @@ from ._common import (
     neutral,
     number_column,
     readable,
-    real,
     record,
     refuse_facets,
+    repeated,
     reused,
     rows_table,
     seed_of,
@@ -107,9 +107,9 @@ def regplot(
     Points of ``y`` against ``x`` with a regression line and its
     confidence band, per ``series`` (and facet panel).
 
-    The fit is a least-squares polynomial of ``order`` (1, a straight line,
-    by default; rows weighted by ``weight``), or one of: ``logistic=True``,
-    a logistic regression of a ``y`` from 0 to 1 (statsmodels' GLM; a
+    The fit is a least-squares polynomial of ``order`` (1 to 100; 1, a
+    straight line, by default; rows weighted by ``weight``), or one of:
+    ``logistic=True``, a logistic regression of a ``y`` from 0 to 1 (statsmodels' GLM; a
     resample whose classes x separates perfectly has no fit, as in
     Seaborn); ``robust=True``, a line downweighting outliers (statsmodels'
     RLM with Huber's T); ``logx=True``, a line in log x; or
@@ -120,6 +120,12 @@ def regplot(
     with ``truncate=False``), with a ``ci`` percent bootstrap band: the fit
     repeated on ``n_boot`` resamples of the rows, or with ``units`` of the
     units and the rows within them, drawn with ``seed``.
+
+    ``hx.statistics(chart).tables`` holds the drawn curve as ``"fit"``, which
+    is what to read predictions from, and the ``"coefficients"`` of powers of
+    ``x`` (columns ``"x^0"``, ``"x^1"``, ...). Those of high powers can be too
+    poorly scaled to give the curve back, above all where ``x`` is far from
+    zero.
 
     ``x_estimator`` (an estimator, as in ``barplot``) draws, instead of
     the points, its estimate of ``y`` at each distinct ``x``, or with
@@ -149,7 +155,7 @@ def regplot(
         channels=_LINE_CHANNELS,
         labels_of=SeriesLabels,
     )
-    if fit_reg is False:
+    if not fit_reg:
         for option in ("z_index", "encode", "labels"):
             marks.refuse(
                 option,
@@ -163,13 +169,10 @@ def regplot(
             "the keyboard read; draw the points with hg.Chart.point over binned values, or "
             "use x_estimator"
         )
-    for name, flag in (("scatter", scatter), ("fit_reg", fit_reg), ("truncate", truncate)):
-        if not isinstance(flag, bool):
-            raise ChartError(f"regplot {name}: expected True or False; received {shown(flag)}")
     check_ci(ci, "regplot")
-    grid_size = check_grid_size(grid_size, "regplot grid_size")
+    check_grid_size(grid_size, "regplot grid_size")
     _check_lowess(frac, it, delta, "regplot")
-    n_boot = check_n_boot(n_boot, "regplot")
+    check_n_boot(n_boot, "regplot")
     if weight is not None and model.kind != "polynomial":
         raise ChartError(
             f"regplot weight: weights weigh least-squares fits; drop weight, or {model.option}"
@@ -240,7 +243,7 @@ def regplot(
     (fitted,) = [y] if y != x else outputs.named(y)
     low, high = outputs.named("low", "high")
     fits: dict[str, list[np.ndarray]] = {x: [], fitted: [], low: [], high: []}
-    keys: list[np.ndarray] = []
+    keys: list[tuple[int, ...]] = []
     coefficients: list[np.ndarray] = []
     estimates: list[dict[str, Any]] = []
     unfit = 0
@@ -298,11 +301,12 @@ def regplot(
             coefficients.append(np.full(2, np.nan))
         else:
             start, stop = (float(gx.min()), float(gx.max())) if truncate else span
-            grid = np.linspace(start, stop, grid_size)
+            with np.errstate(over="ignore", invalid="ignore"):
+                grid = np.linspace(start, stop, grid_size)
+            _check_floats(grid, "regplot x", x)
             fx, fgrid = (np.log(gx), np.log(grid)) if logx else (gx, grid)
-            result = regression.fit(fx, gy, model.kind, model.order, gw)
-            coefficients.append(result.in_x())
-            fit = result(fgrid)
+            result, fit = _fitted(fx, gy, fgrid, model, "regplot", x, gw)
+            coefficients.append(_in_x(result, model, "regplot", x))
             lo = hi = np.full(len(grid), np.nan)
             if banded:
                 lo, hi = fit_band(
@@ -318,11 +322,10 @@ def regplot(
                     weights=gw,
                     ranks=ranks,
                 )
-        keys.append(np.tile(np.asarray(key, dtype=np.int64), (len(grid), 1)))
+        keys.append(key)
         for name, part in ((x, grid), (fitted, fit), (low, lo), (high, hi)):
             fits[name].append(np.asarray(part, dtype=float))
-    width = len(names)
-    key_rows = np.concatenate(keys) if keys else np.zeros((0, width), dtype=np.int64)
+    key_rows = repeated(keys, [len(grid) for grid in fits[x]], len(names))
     fit_table = keyed_table(variables, key_rows)
     for name in (x, fitted, low, high):
         fit_table[name] = number_column(np.concatenate(fits[name]) if fits[name] else [])
@@ -454,18 +457,20 @@ class _Model:
     option: str
 
 
+#: The highest order taken, which bounds a fit's work and its table of
+#: coefficients. Whether floats can hold a fit is known once it is made (see
+#: `_fitted`), most often at far lower orders.
+_MOST_ORDER = 100
+
+
 def _model(
     order: int, logistic: bool, robust: bool, lowess: bool, logx: bool, function: str
 ) -> _Model:
-    if not (isinstance(order, int) and not isinstance(order, bool) and order >= 1):
+    if not 1 <= order <= _MOST_ORDER:
         raise ChartError(
-            f"{function} order: expected a whole number of at least 1; received {shown(order)}"
+            f"{function} order: expected a whole number from 1 to {_MOST_ORDER}; "
+            f"received {shown(order)}"
         )
-    for name, flag in (("logistic", logistic), ("robust", robust), ("lowess", lowess)):
-        if not isinstance(flag, bool):
-            raise ChartError(f"{function} {name}: expected True or False; received {shown(flag)}")
-    if not isinstance(logx, bool):
-        raise ChartError(f"{function} logx: expected True or False; received {shown(logx)}")
     chosen = [
         name
         for name, flag in (
@@ -488,6 +493,73 @@ def _model(
     if lowess:
         return _Model("lowess", 1, "lowess")
     return _Model("polynomial", order, "logx" if logx else "order")
+
+
+def _fitted(
+    x: np.ndarray,
+    y: np.ndarray,
+    at: np.ndarray,
+    model: _Model,
+    function: str,
+    name: str,
+    weights: np.ndarray | None = None,
+) -> tuple[regression.Fit, np.ndarray]:
+    """The model's fit of y on x (column `name`) and its values `at`; refused,
+    at `function`'s order, where floats cannot tell a polynomial's terms
+    apart or hold its values."""
+    order = model.order
+    if model.kind != "polynomial":
+        made = regression.fit(x, y, model.kind, order, weights)  # type: ignore[arg-type]
+        return made, made(at)
+    try:
+        # What overflows is refused below, rather than warned of.
+        with np.errstate(over="ignore", invalid="ignore"):
+            made = regression.fit(x, y, "polynomial", order, weights)
+            values = made(at)
+    except np.linalg.LinAlgError:
+        raise _past_floats(function, order, name) from None
+    if not all(np.isfinite(part).all() for part in (made.scale, made.coefficients, values)):
+        raise _past_floats(function, order, name)
+    if made.rank != order + 1:
+        if order > 1:
+            fix = "lower order"
+        else:
+            fix = f"rescale {name}" if weights is None else "give its rows weights closer in size"
+        raise ChartError(
+            f"{function} order: floats tell {made.rank} of the {order + 1} terms of an "
+            f"order-{order} fit in {name} apart, too few to determine it; {fix}"
+        )
+    return made, values
+
+
+def _in_x(made: regression.Fit, model: _Model, function: str, name: str) -> np.ndarray:
+    """A fit's coefficients of powers of x itself (column `name`), refused as
+    `_fitted` refuses where a polynomial's pass a float's range, or its
+    highest falls below what floats hold in full."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        coefficients = made.in_x()
+    vanished = abs(coefficients[-1]) < np.finfo(float).tiny and made.coefficients[-1] != 0
+    if model.kind == "polynomial" and (vanished or not np.isfinite(coefficients).all()):
+        raise _past_floats(function, model.order, name)
+    return coefficients
+
+
+def _check_floats(made: np.ndarray, role: str, name: str) -> None:
+    """Refuses what was made of a column (`name`, given at `role`) where it
+    passes a float's range."""
+    if not np.isfinite(made).all():
+        raise ChartError(
+            f"{role}: {shown(name)} spans more than a float's range; rescale it, such as by "
+            "dividing by its largest value"
+        )
+
+
+def _past_floats(function: str, order: int, name: str) -> ChartError:
+    lower = "lower order, or " if order > 1 else ""
+    return ChartError(
+        f"{function} order: an order-{order} fit in {name} passes a float's range; {lower}"
+        f"rescale {name}, such as by subtracting its mean and dividing by its spread"
+    )
 
 
 def _sentence(
@@ -513,13 +585,14 @@ def _sentence(
     if x_estimator is not None or x_bins is not None:
         estimator = x_estimator or "mean"
         name = estimator if isinstance(estimator, str) else function_name(estimator, "estimate")
-        at = f"each of {_bin_count(x_bins)} bins of {x}" if x_bins is not None else f"each {x}"
+        count = x_bins if isinstance(x_bins, int) or x_bins is None else len(x_bins)
+        at = f"each {x}" if count is None else f"each of {count} bins of {x}"
         sentence = f"Points show the {name} of {y} at {at}{by(series)}"
         if x_ci == "sd":
             sentence += ", with error bars of ±1 standard deviation"
         elif x_ci is not None and not (x_ci == "ci" and ci is None):
             level = ci if x_ci == "ci" else x_ci
-            sentence += f", with {level:g}% bootstrap confidence intervals"
+            sentence += f", with {finite(level):g}% bootstrap confidence intervals"
     else:
         sentence = f"Points show {y} against {x}{by(series)}"
     removed = [name for name in partials if name is not None]
@@ -527,7 +600,7 @@ def _sentence(
         sentence += f", with the linear effect of {' and '.join(removed)} removed"
     if fit_reg:
         if model.kind == "lowess":
-            method = f"lowess (frac {frac:.3g}, {it} robustifying iterations)"
+            method = f"lowess (frac {native(frac, 'frac'):.3g}, {it} robustifying iterations)"
         elif model.kind == "logistic":
             method = "logistic regression fits"
         elif model.kind == "robust":
@@ -548,14 +621,10 @@ def _sentence(
                 else f"{n_boot:,} resamples of the rows"
             )
             sentence += (
-                f", with {ci:g}% bootstrap confidence bands ({resampled}, "
+                f", with {finite(ci):g}% bootstrap confidence bands ({resampled}, "
                 f"seed {seed}, percentile method)"
             )
     return sentence + "."
-
-
-def _bin_count(x_bins: Any) -> int:
-    return int(x_bins) if is_integer(x_bins) else len(x_bins)
 
 
 def _x_estimates(
@@ -636,10 +705,8 @@ def _estimate_table(
     ends: tuple[str, str],
 ) -> dict[str, Column]:
     """The groups' estimates as one table."""
-    keys = [np.tile(np.asarray(e["key"], dtype=np.int64), (len(e["x"]), 1)) for e in estimates]
-    table = keyed_table(
-        variables, np.concatenate(keys) if keys else np.zeros((0, len(variables)), dtype=np.int64)
-    )
+    keys, sizes = [e["key"] for e in estimates], [len(e["x"]) for e in estimates]
+    table = keyed_table(variables, repeated(keys, sizes, len(variables)))
     for name, field in ((x, "x"), (y, "y"), (ends[0], "low"), (ends[1], "high")):
         parts = [np.asarray(e[field], dtype=float) for e in estimates]
         table[name] = number_column(np.concatenate(parts) if parts else [])
@@ -649,7 +716,8 @@ def _estimate_table(
 def _check_x_ci(x_ci: Any, function: str) -> None:
     if x_ci in (None, "ci", "sd"):
         return
-    if isinstance(x_ci, bool) or not (is_number(x_ci) and 0 < float(x_ci) <= 100):
+    level = finite(x_ci)
+    if level is None or not 0 < level <= 100:
         raise ChartError(
             f'{function} x_ci: expected "ci", "sd", a percentage above 0 and at most 100, or '
             f"None; received {shown(x_ci)}"
@@ -659,8 +727,8 @@ def _check_x_ci(x_ci: Any, function: str) -> None:
 def _check_bins(x_bins: Any, function: str) -> None:
     if x_bins is None:
         return
-    if is_integer(x_bins) and not isinstance(x_bins, bool):
-        if int(x_bins) < 1:
+    if isinstance(x_bins, int):
+        if x_bins < 1:
             raise ChartError(
                 f"{function} x_bins: expected a count of at least 1 or bin centers; "
                 f"received {shown(x_bins)}"
@@ -679,7 +747,7 @@ def _check_bins(x_bins: Any, function: str) -> None:
 
 def check_ci(ci: float | None, function: str) -> None:
     """Refuses a confidence level that is not a percentage."""
-    if ci is not None and not (real(ci) and 0 < ci <= 100):
+    if ci is not None and not (is_finite(ci) and 0 < ci <= 100):
         raise ChartError(
             f"{function} ci: expected a percentage above 0 and at most 100; received {shown(ci)}"
         )
@@ -786,7 +854,7 @@ def residplot(
     """Experimental: may change in a minor release without a deprecation period.
 
     The residuals of ``y`` from a least-squares polynomial fit of
-    ``order`` in ``x`` (or with ``robust=True`` a robust line), against
+    ``order`` (1 to 100) in ``x`` (or with ``robust=True`` a robust line), against
     ``x``, around a rule at zero. ``lowess=True`` adds a lowess line
     through the residuals, showing structure the fit missed.
     ``x_partial`` and ``y_partial`` remove the linear effect of other
@@ -807,8 +875,6 @@ def residplot(
             "residplot color: colors the points, and so does encode.color; give one",
             path="color",
         )
-    if not isinstance(lowess, bool):
-        raise ChartError(f"residplot lowess: expected True or False; received {shown(lowess)}")
     _check_lowess(frac, it, delta, "residplot")
     refuse_facets(options, "residplot", "residplot fits all the rows at once")
     source = Source(data)
@@ -831,7 +897,11 @@ def residplot(
             f"residplot order: an order-{model.order} fit needs more than {model.order} "
             f"distinct {x} values; lower order"
         )
-    residual = yv - regression.fit(xv, yv, model.kind, model.order)(xv)  # type: ignore[arg-type]
+    _, fitted = _fitted(xv, yv, xv, model, "residplot", x)
+    with np.errstate(over="ignore", invalid="ignore"):
+        residual = yv - fitted
+    # A robust line that could not be made has none.
+    _check_floats(residual[~np.isnan(fitted)], "residplot y", y)
     (name,) = outputs.named("residual")
     table = {x: number_column(xv), name: number_column(residual)}
     carry(table, outputs.rows(rows))
@@ -848,7 +918,8 @@ def residplot(
         sentence += f", with the linear effect of {' and '.join(removed)} removed"
     if lowess:
         sentence += (
-            f", with a lowess line through them (frac {frac:.3g}, {it} robustifying iterations)"
+            f", with a lowess line through them (frac {native(frac, 'frac'):.3g}, "
+            f"{it} robustifying iterations)"
         )
     sentence += "." + dropped_sentence(dropped, [x, y, x_partial, y_partial])
     chart = make_chart(table, options, sentence=sentence, x_label=x, y_label=f"{y} residual")
@@ -876,13 +947,13 @@ def residplot(
 
 
 def _check_lowess(frac: float, it: int, delta: float, function: str) -> None:
-    if not (real(frac) and 0 < frac <= 1):
+    if not (is_finite(frac) and 0 < frac <= 1):
         raise ChartError(
             f"{function} frac: expected a number above 0 and at most 1; received {shown(frac)}"
         )
-    if not (isinstance(it, int) and not isinstance(it, bool) and it >= 0):
+    if it < 0:
         raise ChartError(
             f"{function} it: expected a whole number of at least 0; received {shown(it)}"
         )
-    if not (real(delta) and delta >= 0):
+    if not (is_finite(delta) and delta >= 0):
         raise ChartError(f"{function} delta: expected at least 0; received {shown(delta)}")

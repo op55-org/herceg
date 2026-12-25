@@ -55,7 +55,7 @@ def test_existing_axes_are_accepted(axis):
         getattr(hg.Chart(DATA), kind)(**options, axis=axis).to_spec()
 
 
-def test_novis_line_and_the_high_level_helper_refuse_right2_until_y_axes_declares_it():
+def test_a_line_and_its_helper_refuse_a_value_axis_until_y_axes_declares_it():
     rows = {"month": ["Jan", "Feb"], "rate": [1, 2]}
     for make in [hg.Chart(rows).line, lambda **options: hg.line(rows, **options)]:
         with pytest.raises(hg.ChartError, match='line axis: unknown value axis "right2"'):

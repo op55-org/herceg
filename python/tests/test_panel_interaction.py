@@ -1,9 +1,11 @@
 """Maps, networks, and trees in facets and subplots: what charts take, and the
 interaction state live charts keep per subplot."""
 
+import math
 from datetime import datetime
 
 import pytest
+from malformed import Converting
 
 import herceg as hg
 from herceg._events import decode_selection, encode_selection
@@ -231,6 +233,23 @@ def test_widgets_keep_each_subplot_networks_moves_and_views():
     assert widget.panel_item_positions == {"a": {'[0,"a"]': (1.0, 2.0)}, "b": {}}
     widget.replace({"source": ["b"], "target": ["c"]}, data=None)
     assert widget.panel_item_positions == {"a": {}, "b": {}}
+
+
+def test_moves_are_refused_by_the_coordinates_sent():
+    alone = hg.graph(LINKS, "source", "target", drag=True).widget()
+    split = hg.Chart(LINKS, panels=["a"], drag=True).graph("source", "target", panel="a").widget()
+    browsers = [Browser(alone), Browser(split)]
+    unread = Converting(math.nan)
+    for x in (unread, Converting(RuntimeError()), math.nan, 10**400, True):
+        moved = {'[0,"b"]': (0, 0), '[0,"a"]': (x, 2)}
+        with pytest.raises(hg.ChartError, match="widget.item_positions: expected") as raised:
+            alone.item_positions = moved
+        assert raised.value.path == "item_positions"
+        with pytest.raises(hg.ChartError, match="expected") as raised:
+            split.panel_item_positions = {"a": moved}
+        assert raised.value.path == "panel_item_positions"
+    assert alone.item_positions == {} and split.panel_item_positions == {"a": {}}
+    assert [browser.messages for browser in browsers] == [[], []]
 
 
 def test_widgets_keep_moves_of_networks_whose_data_did_not_change():

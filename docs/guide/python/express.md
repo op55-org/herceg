@@ -65,7 +65,7 @@ Herceg takes Herceg's names:
 | --- | --- |
 | `x`, `y` | Columns. Densities and ECDFs of `y` alone run along y. |
 | `series` | A category column splitting the plot's marks into series in one legend group, so a series' bars and error bars share an entry. |
-| `order`, `series_order` | Which levels, in which order; other rows are left out. |
+| `order`, `series_order` | Which levels, in which order; other rows are left out. For `regplot` and `residplot`, `order` is a polynomial's degree instead, 1 to 100. |
 | `palette` | A list of colors. |
 | `facet_row`, `facet_column` | Facet the chart, each panel with statistics of its own. Not for `pairplot`, `jointplot`, `clustermap`, `residplot`. |
 | `weight` | A column of weights from 0 up, in histplot, kdeplot, ecdfplot, regplot, barplot, pointplot, and lineplot. |
@@ -160,7 +160,7 @@ each y.
 
 | Option | Fit |
 | --- | --- |
-| `order` | Least-squares polynomial (weighted by `weight`) |
+| `order` | Least-squares polynomial of degree 1 to 100 (weighted by `weight`), refused where floats cannot tell its terms apart, often from 20 to 30 up |
 | `logistic=True` | Logistic regression of outcomes from 0 to 1 (as statsmodels' GLM, IRLS) |
 | `robust=True` | Huber's T line, the scale re-estimated by the MAD each pass (as statsmodels' RLM) |
 | `logx=True` | A line in log x |
@@ -169,6 +169,10 @@ each y.
 - `x_estimator` and `x_bins` draw estimates of y at each x or bin instead
   of points, with intervals per `x_ci`; the fit uses every row.
 - `x_partial` and `y_partial` remove the linear effect of other columns.
+- Read predictions from the `"fit"` table of `hx.statistics(chart)`, the
+  curve as drawn. Its `"coefficients"` of powers of x are for reports: those
+  of high powers can be too poorly scaled to give the curve back, above all
+  where x is far from zero.
 - `fit_reg=False`, `scatter=False`, and `truncate=False` (fit over the
   whole x range) as in Seaborn. `x_jitter` and `y_jitter` are refused:
   they would move points off the values tooltips read.

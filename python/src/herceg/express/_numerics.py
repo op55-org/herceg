@@ -36,7 +36,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .._errors import ChartError, is_integer, listed, shown
+from .._errors import ChartError, is_integer, listed, native, shown
 
 #: Bytes the arrays of one chunk of resamples, kernels, or windows take
 #: together: enough elements per NumPy call that its overhead is lost in the
@@ -359,8 +359,8 @@ def support(
     grid_size: int,
 ) -> np.ndarray:
     """Seaborn's grid: ``cut`` kernel deviations past the extreme values, within ``clip``."""
-    low = -math.inf if clip[0] is None else clip[0]
-    high = math.inf if clip[1] is None else clip[1]
+    low = -math.inf if clip[0] is None else native(clip[0], "clip[0]")
+    high = math.inf if clip[1] is None else native(clip[1], "clip[1]")
     start = max(float(values.min()) - deviation * cut, low)
     stop = min(float(values.max()) + deviation * cut, high)
     return np.linspace(start, stop, grid_size)
@@ -567,6 +567,8 @@ def bin_edges(
     they are made where that can be known, past ``MAX_BINS`` bins. ``role``
     names the function in errors."""
     check_bins(bins, role)
+    # NumPy computes with Python's numbers.
+    binwidth, binrange = native(binwidth, "binwidth"), native(binrange, "binrange")
     start, stop = (float(values.min()), float(values.max())) if binrange is None else binrange
     if discrete:
         if stop - start + 1 > MAX_BINS:

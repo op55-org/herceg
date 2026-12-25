@@ -158,7 +158,7 @@ def test_live_charts_keep_derived_tables_and_point_appends_at_the_source():
     assert message["table"] == "data"
 
 
-def test_review_fixes_hold():
+def test_steps_read_only_their_columns_and_type_expressions_as_the_compiler_does():
     # Columns no step reads are never converted, so unsupported ones do no harm.
     data = {"x": np.array([1.0, 2.0, 3.0]), "blob": [{"a": 1}, {"b": 2}, {"c": 3}]}
     counted = hg.derive(data).aggregate(n="count")

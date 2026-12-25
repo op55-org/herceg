@@ -25,6 +25,7 @@ from ._common import (
     Source,
     Statistics,
     by,
+    category_axes,
     category_column,
     check_axes_differ,
     check_choice,
@@ -48,6 +49,7 @@ from ._common import (
     make_chart,
     neutral,
     number_column,
+    option_of,
     readable,
     record,
     reused,
@@ -158,8 +160,6 @@ def barplot(
     label = None if series else column_name(chart, est.value)
     xy = (est.value, est.category) if est.horizontal else (est.category, est.value)
     apart = dodged(dodge, "barplot", est.variables, series, est.categories, est.rows)
-    if not isinstance(filled, bool):
-        raise ChartError(f"barplot filled: expected True or False; received {shown(filled)}")
     chart.bar(
         *xy,
         series=series,
@@ -259,8 +259,7 @@ def pointplot(
     )
     if drawn:
         axis = options.get("y_axis" if est.horizontal else "x_axis")
-        scope = axis.get("scope") if isinstance(axis, Mapping) else getattr(axis, "scope", None)
-        joined = est.joined(scope)
+        joined = est.joined(option_of(axis, "scope"))
         for style in drawn:
             levels = [i for i, given in enumerate(styles) if given == style]
             chart.line(
@@ -368,7 +367,7 @@ def lineplot(
     """
     check_choice(error_style, "lineplot error_style", ("band", "bars"))
     check_choice(orient, "lineplot orient", ("x", "y", "v", "h"))
-    estimator = check_estimator(estimator, "lineplot estimator", none=True)
+    check_estimator(estimator, "lineplot estimator", none=True)
     marks = mark_options(
         "lineplot",
         z_index=z_index,
@@ -600,14 +599,7 @@ def _looks(
     width = base_width(theme)
     # Without size, the lines' width is the caller's constant one, which
     # their dashes scale with, or the theme's.
-    given = None if encode is None else encode.stroke_width
-    constant = (
-        given.value
-        if isinstance(given, Channel)
-        else given.get("value")
-        if isinstance(given, Mapping)
-        else None
-    )
+    constant = option_of(None if encode is None else encode.stroke_width, "value")
     return LineLooks(
         series,
         None
@@ -782,10 +774,12 @@ class _Aggregation:
         weight: str | None,
         units: str | None,
     ) -> None:
+        check_estimator(estimator, f"{function} estimator")
         self.function = function
-        self.estimator: Estimator = check_estimator(estimator, f"{function} estimator")  # type: ignore[assignment]
+        self.estimator: Estimator = estimator
         self.interval = error_method(errorbar, function)
-        self.n_boot = check_n_boot(n_boot, function)
+        check_n_boot(n_boot, function)
+        self.n_boot = n_boot
         self.weight = weight
         self.units = units
         method = self.interval[0] if isinstance(self.interval, tuple) else None
@@ -903,23 +897,7 @@ class _CategoryEstimates:
         check_choice(orient, f"{function} orient", ("v", "h", "x", "y", None))
         facet_row, facet_column = facets(options, function)
         source = Source(data)
-        xc = source.column(x, f"{function} x")
-        yc = source.column(y, f"{function} y")
-        horizontal = orient in ("h", "y") or (
-            orient is None and yc.kind == "category" and xc.kind != "category"
-        )
-        category, value = (y, x) if horizontal else (x, y)
-        vc = yc if not horizontal else xc
-        if vc.kind != "number":
-            axis = "x" if horizontal else "y"
-            raise ChartError(
-                f"{function} {axis}: column {value!r} holds {vc.kind} values; expected number"
-            )
-        if series is not None and series == category:
-            raise ChartError(
-                f"{function} series: column {series!r} is the category axis; "
-                "split by another column"
-            )
+        horizontal, category, value, vc = category_axes(source, x, y, series, orient, function)
         self.horizontal = horizontal
         self.category, self.value = category, value
         self.series = series
@@ -928,8 +906,7 @@ class _CategoryEstimates:
         variables = variables_of(
             source, function, facet_row, facet_column, series, series_order, axes=[category, value]
         )
-        axis = f"{function} {'y' if horizontal else 'x'}"
-        cats = levels(source.column(category, axis), order, role=f"{function} order")
+        cats = levels(source.column(category, function), order, role=f"{function} order")
         taken = [category, value, *variables]
         weight_values = weight_column(source, aggregation.weight, function, taken)
         ranked = unit_ranks(source, aggregation.units, function, [*taken, aggregation.weight])
