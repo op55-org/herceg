@@ -914,12 +914,13 @@ describe("a mounted chart with a basemap", () => {
       { x: 0, y: 366 - tall, width: 400, height: 20 },
       { x: 0, y: 374, width: 400, height: 20 },
     );
-    toolbar.place({ x: 0, y: 0, width: 400, height: 400 }, 400, 400, avoid);
+    const plot = { x: 0, y: 0, width: 400, height: 400 };
+    toolbar.place({ width: 400, height: 400, reserved: avoid }, { state: "", key: "", plot });
     expect(covers(toolbar.element)).toBe(false);
     toolbar.dispose();
   });
 
-  it("keeps a tooltip clear on the pointer's other side, and a toolbar in a chart too short to clear", () => {
+  it("keeps a tooltip clear on the pointer's other side, and a toolbar out of a chart too short to clear", () => {
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:400px;height:300px";
     document.body.append(host);
@@ -936,15 +937,14 @@ describe("a mounted chart with a basemap", () => {
     expect(tooltip.element.style.transform).toBe(
       `translate(${200 - 14 - wide}px, ${Math.round(180 - tall / 2)}px)`,
     );
-    // A credit as tall as the chart's foot: the toolbar stays whole in its corner.
+    // Less than a button above and under the credit: the toolbar is left out.
     host.style.height = "60px";
     const toolbar = new Toolbar(host, "Map", [{ label: "Zoom in", glyph: "M4 8h8", act() {} }]);
     toolbar.shown = true;
-    toolbar.place({ x: 0, y: 0, width: 400, height: 60 }, 400, 60, [
-      { x: 0, y: 10, width: 400, height: 44 },
-    ]);
-    const top = toolbar.element.getBoundingClientRect().top - host.getBoundingClientRect().top;
-    expect(top).toBeGreaterThanOrEqual(0);
+    const reserved = [{ x: 0, y: 10, width: 400, height: 44 }];
+    const plot = { x: 0, y: 0, width: 400, height: 60 };
+    toolbar.place({ width: 400, height: 60, reserved }, { state: "", key: "", plot });
+    expect(toolbar.element.offsetWidth).toBe(0);
     toolbar.dispose();
   });
 

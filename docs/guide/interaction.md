@@ -925,14 +925,26 @@ no cursor.
 
 **Controls' buttons.** Trees that drill, maps, networks, and 3D charts show
 a toolbar of buttons (drill out, zoom, pan, turn, reset) while the pointer
-or focus is in the chart. If the row is wider than the chart, one button
-opens a scrolling menu inside the chart. Enter, Space or Down opens it.
-Up and Down move between actions, Escape returns to the button and Tab
-leaves the menu. If even the button cannot fit, the toolbar stays hidden.
-`interaction: { toolbar: false }` also hides the toolbar. In both cases
-the keys and gestures stay (a drilled tree still goes up on its middle,
-Backspace, and 0). It is the chart's: panels take no `toolbar` of their
-own.
+or focus is in the chart. If the row is wider than the chart, or than its
+subplot, one button opens a menu inside the chart: above the button, or,
+where not every action fits there and the chart is wide enough, beside it
+with the chart's whole height, scrolling where it is taller than its room.
+Enter, Space or Down opens it. Up and Down move between actions, Escape
+returns to the button and Tab leaves the menu. Buttons and menu keep clear of
+a street map's credit, and a map's buttons keep off its insets, which have
+their own. A pointer over a button still reads the data under it. If even the
+one button cannot fit beside them in the chart, or in its subplot, as in a
+very small map whose credit wraps, the toolbar stays hidden.
+`interaction: { toolbar: false }` also hides it. In
+both cases the keys and gestures stay (a drilled tree still goes up on its
+middle, Backspace, and 0). The option is the chart's: panels take no
+`toolbar` of their own.
+
+The buttons are 24 px wide and high. Where the page's primary pointer is a
+finger (`(pointer: coarse)`), they and the menu's entries are 44 px; a
+laptop with a trackpad and a touch screen keeps 24 px. A chart takes the
+size as it is drawn. A touch that finds the buttons hidden shows them, and
+the next one presses.
 
 ## Events
 

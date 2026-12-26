@@ -383,6 +383,15 @@ describe("mounting", () => {
           (chart) => expect(said(chart)).toMatch(/ 0, \S+ 1, \S+ 4$/),
         ],
       },
+      {
+        after: "a tree's toolbar was made",
+        options: ({ data, format }) => ({
+          marks: [treemap(data, { path: ["name"], value: "b" })],
+          interaction: { zoom: true },
+          onError: () => format(0),
+        }),
+        reads: [(chart) => expect(chart.root.querySelector('[aria-label="Tree"]')).not.toBeNull()],
+      },
     ])("after $after", async ({ options, reads, listen, later }) => {
       const { kept, holders } = await keptOf(options, reads, listen, later);
       expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);

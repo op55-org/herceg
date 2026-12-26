@@ -46,6 +46,20 @@ const engines: BrowserInstanceOption[] = [
   },
 ];
 
+/** A context whose primary pointer is a finger: `(pointer: coarse)` in every engine. */
+const contextOptions = { hasTouch: true };
+const touchEngines: BrowserInstanceOption[] = [
+  {
+    browser: "chromium",
+    provider: playwright({ launchOptions: { channel: "chrome" }, contextOptions }),
+  },
+  {
+    browser: "firefox",
+    provider: playwright({ launchOptions: { env: firefoxData.env }, contextOptions }),
+  },
+  { browser: "webkit", provider: playwright({ contextOptions }) },
+];
+
 const chosen = process.env.HERCEG_BROWSERS?.split(",").map((name) => name.trim());
 for (const name of chosen ?? [])
   if (!engines.some(({ browser }) => browser === name))
@@ -62,7 +76,12 @@ for (const name of chosen ?? [])
  */
 export const browserServer = { host: "127.0.0.1" };
 
-export const browsers = engines.filter(({ browser }) => !chosen || chosen.includes(browser));
+const named = ({ browser }: BrowserInstanceOption) => !chosen || chosen.includes(browser);
+
+export const browsers = engines.filter(named);
+
+/** `browsers` with pages touched by a finger, and no finer pointer. */
+export const touchBrowsers = touchEngines.filter(named);
 
 /**
  * `browsers` with WebKit running one file at a time everywhere, for the

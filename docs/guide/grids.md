@@ -256,7 +256,8 @@ model.setColumns(JSON.parse(localStorage.layout));
   Alt+Left/Right resizes it by 16 pixels; Alt+Down, Shift+F10, or a right
   click opens its menu (move, resize, pin, unpin, hide, and show any
   column but those of an aggregate a pivot
-  [hides](#aggregates-asked-for-and-not-shown)).
+  [hides](#aggregates-asked-for-and-not-shown)). Its entries are 44 px tall
+  where the primary pointer is a finger.
 - **Pinned columns** show first (left) or last (right) and stay in place
   as the others scroll. They must leave the others 120 pixels
   (`MIN_SCROLLING_WIDTH`): `pinColumn` refuses a column without room

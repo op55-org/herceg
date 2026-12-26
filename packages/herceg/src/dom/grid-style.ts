@@ -17,6 +17,7 @@
 
 import { colorChannels, isLightColor } from "../scale/color.ts";
 import type { ResolvedTokens } from "../theme.ts";
+import { COARSE, TOUCH_SIZE } from "./control-size.ts";
 
 const G = ".herceg-grid";
 
@@ -118,6 +119,9 @@ ${G} [aria-expanded=true] .hg-toggle::before{content:"\\25BE"}
 ${G} .hg-check{width:12px;height:12px;box-sizing:border-box;border:1px solid var(--hg-muted);border-radius:2px;cursor:pointer}
 ${G} .hg-check[aria-checked=true]{background:var(--hg-accent);border-color:var(--hg-accent)}
 ${G} .hg-check[aria-checked=mixed]{background:linear-gradient(var(--hg-accent),var(--hg-accent)) center/6px 2px no-repeat}
+@media ${COARSE}{
+${G} .hg-menu [role^=menuitem]{box-sizing:border-box;min-height:${TOUCH_SIZE}px;align-items:center}
+}
 @media (forced-colors:active){
 ${G} [data-selection=all]{forced-color-adjust:none;background:Highlight;color:HighlightText;box-shadow:none}
 ${G} [role=gridcell]:focus,${G} [role=columnheader]:focus,${G} .hg-scroller:focus-visible,${G} .hg-menu [role^=menuitem]:focus{outline-color:CanvasText}

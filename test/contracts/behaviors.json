@@ -273,6 +273,7 @@
     "interaction.toolbar.hidden.engine": "herceg-browser",
     "interaction.toolbar.keys.engine": "herceg-browser",
     "interaction.toolbar.python": "python",
+    "interaction.toolbar.touch-size.engine": "herceg-touch",
     "interaction.zoom-y.chart.right-log.engine": "herceg-browser",
     "jointplot.own-chart.python": "python",
     "label.attached.align": "herceg-unit",

@@ -42,7 +42,10 @@ export async function mountControls(
   parts: ChartParts,
 ): Promise<Controls> {
   // Bindings come with the interaction controller, which the chart loads too.
-  const [{ Controls }, { Bindings }] = await Promise.all([load(kind), import("./interaction.ts")]);
+  const [{ Controls }, { Bindings, onToolbar }] = await Promise.all([
+    load(kind),
+    import("./interaction.ts"),
+  ]);
   const { live, legend, cursor, ...shared } = parts;
   // Each panel's bindings, compiled again when the configuration changes:
   // held weakly, as a gesture long ago must not keep the marks it had.
@@ -73,7 +76,7 @@ export async function mountControls(
     announce(text) {
       live.textContent = live.textContent === text ? `${text}\u00a0` : text;
     },
-    onPlot: (target) => !legend.contains(target as Node),
+    onPlot: (target) => !legend.contains(target as Node) && !onToolbar(parts.chart.root, target),
     focused: () => parts.chart.root.ownerDocument.activeElement === parts.chart.root,
     cursor: () => {
       const at = cursor();

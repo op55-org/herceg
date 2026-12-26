@@ -1,6 +1,6 @@
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
-import { browserServer, browsers } from "../../scripts/browser/browsers.ts";
+import { browserServer, browsers, touchBrowsers } from "../../scripts/browser/browsers.ts";
 import { commands } from "../../scripts/browser/commands.ts";
 import { tileResponse } from "./test/fixtures/tile-server.ts";
 
@@ -31,9 +31,13 @@ const gpuFiles = [
   "test/browser/contracts/gpu*.test.ts",
   "test/browser/{clouds-fallback,hydrate,marks,streaming-clouds,three,three-gpu}.test.ts",
 ];
+// Pages with a finger for a pointer, in browsers of their own, which
+// `npm run test:touch` runs apart from the others' (scripts/browser/run.mjs
+// says why).
+const touchFiles = "test/browser/touch/**/*.test.ts";
 const chromium = browsers.filter((engine) => engine.browser === "chromium");
 const regular = browsers.map((engine) =>
-  engine.browser === "chromium" ? { ...engine, exclude: gpuFiles } : engine,
+  engine.browser === "chromium" ? { ...engine, exclude: [...gpuFiles, touchFiles] } : engine,
 );
 
 function browserTests(instances: typeof browsers) {
@@ -60,7 +64,17 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["test/browser/**/*.test.ts"],
+          exclude: [touchFiles],
           ...browserTests(regular),
+        },
+      },
+      {
+        plugins: [tiles],
+        test: {
+          name: "browser-touch",
+          include: [touchFiles],
+          fileParallelism: false,
+          ...browserTests(touchBrowsers),
         },
       },
       ...chromium.map((engine) => ({

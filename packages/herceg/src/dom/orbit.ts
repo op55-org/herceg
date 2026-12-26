@@ -94,13 +94,38 @@ export class Controls implements ChartControls {
   }
 
   #at(event: MouseEvent): string | undefined {
-    if (!this.#onPlot(event.target)) return undefined;
+    if (!this.#host.onPlot(event.target)) return undefined;
     const rect = this.#root.getBoundingClientRect();
     const x = ((event.clientX - rect.left) * this.#host.model.width) / rect.width;
     const y = ((event.clientY - rect.top) * this.#host.model.height) / rect.height;
     const { model } = this.#host;
     const panels = this.#panels();
     return (model.items?.alone ? panels[0] : model.panelAt(panels, x, y))?.key;
+  }
+
+  /**
+   * The toolbar for state `state`, made the first time to turn panel `key`:
+   * apart from where that is drawn, as its buttons outlive the panel, which
+   * holds the chart's data and options, and Firefox would keep it for them.
+   */
+  #toolbar(state: string, key: string, name: string): Toolbar {
+    let toolbar = this.#toolbars.get(state);
+    if (toolbar) return toolbar;
+    toolbar = new Toolbar(
+      this.#root,
+      name,
+      BUTTONS.map(({ label, glyph, act }) => ({
+        label,
+        glyph,
+        act: (cause) => {
+          if (!this.#panels().some((panel) => panel.key === key)) return;
+          const camera = this.#host.chart.getCamera({ panel: key });
+          if (camera) this.#turn(act(camera), true, key, cause);
+        },
+      })),
+    );
+    this.#toolbars.set(state, toolbar);
+    return toolbar;
   }
 
   draw(scene: Scene): void {
@@ -111,28 +136,13 @@ export class Controls implements ChartControls {
         toolbar.dispose();
         this.#toolbars.delete(state);
       }
-    for (const { key, state, label, plot } of panels) {
+    for (const panel of panels) {
+      const { key, state, label } = panel;
       const name = state === "" ? "View" : `View, ${label || key}`;
-      let toolbar = this.#toolbars.get(state);
-      if (!toolbar) {
-        toolbar = new Toolbar(
-          this.#root,
-          name,
-          BUTTONS.map(({ label, glyph, act }) => ({
-            label,
-            glyph,
-            act: (cause) => {
-              if (!this.#panels().some((panel) => panel.key === key)) return;
-              const camera = this.#host.chart.getCamera({ panel: key });
-              if (camera) this.#turn(act(camera), true, key, cause);
-            },
-          })),
-        );
-        this.#toolbars.set(state, toolbar);
-      }
+      const toolbar = this.#toolbar(state, key, name);
       toolbar.element.setAttribute("aria-label", name);
       toolbar.shown = toolbars(this.#host);
-      toolbar.place(state === "" ? undefined : plot, scene.width, scene.height);
+      toolbar.place(scene, panel);
       toolbar.style(scene.theme);
     }
   }
@@ -143,15 +153,6 @@ export class Controls implements ChartControls {
     for (const toolbar of this.#toolbars.values()) toolbar.dispose();
     this.#toolbars.clear();
     this.#press = null;
-  }
-
-  /** Whether an event's target is the chart's drawing, not its legend or these buttons. */
-  #onPlot(target: EventTarget | null): boolean {
-    return (
-      ![...this.#toolbars.values()].some((toolbar) => toolbar.contains(target)) &&
-      this.#host.onPlot(target) &&
-      !(target as Element | null)?.closest?.("[role=toolbar]")
-    );
   }
 
   /** Moves the camera (null: back to the configured one); `announce` reads the new view aloud. */
@@ -186,7 +187,7 @@ export class Controls implements ChartControls {
       const panel = this.#at(event);
       const from = panel === undefined ? undefined : this.#host.chart.getCamera({ panel });
       // A second finger neither turns nor takes over the first one's drag.
-      if (this.#press || !from || !this.#onPlot(event.target)) return;
+      if (this.#press || !from) return;
       const action = this.#host
         .bindings(panel)
         .match("drag", event, ({ type }) => type === "orbit" || type === "pageScroll")?.action;

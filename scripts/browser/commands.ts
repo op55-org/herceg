@@ -72,6 +72,9 @@ const mouse: BrowserCommand<[MouseInput]> = async (context, input) => {
   }
 };
 
+/** A real touch at a point of the page, as a finger taps it: for pages whose context has touch. */
+const tap: BrowserCommand<[x: number, y: number]> = ({ page }, x, y) => page.touchscreen.tap(x, y);
+
 /**
  * Writes over the stack of the test's page in WebKit: JavaScriptCore scans
  * it conservatively, and a pointer earlier calls left there keeps its
@@ -258,4 +261,5 @@ export const commands = {
   heapUsage,
   mouse,
   retainers,
+  tap,
 };

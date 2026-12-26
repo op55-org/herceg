@@ -20,7 +20,7 @@ import { itemAt, keyedItem } from "../../src/model/keyboard.ts";
 import { panels } from "../../src/model/panels.ts";
 import { pinPayload } from "../../src/web/events.ts";
 import { positionOf } from "../helpers/keyboard.ts";
-import { MOUSE, modelOf } from "./helpers.ts";
+import { MOUSE, modelOf, pageOrigin, realMouse } from "./helpers.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -124,6 +124,61 @@ describe("a click on what the tooltip shows", () => {
     hover(chart, pixel(chart, 1, 3));
     expect(tip.textContent).toBe(text);
     expect(tip.style.display).toBe("block");
+  });
+
+  it("clicks nothing of the chart where a press beside the pinned tooltip ends on it", async () => {
+    const chart = await mount();
+    const [pins, clicks] = [heard(chart, "pin"), heard(chart, "click")];
+    click(chart, 3, 5);
+    chart.render();
+    const tip = tooltipOf(chart);
+    const { left, top, height } = tip.getBoundingClientRect();
+    const at = { bubbles: true, clientY: top + height / 2, pointerId: MOUSE, button: 0 };
+    const send = (target: Element, type: string, clientX: number) =>
+      target.dispatchEvent(new PointerEvent(type, { ...at, clientX }));
+    send(chart.root, "pointerdown", left - 1);
+    send(tip, "pointermove", left + 1);
+    send(tip, "pointerup", left + 1);
+    expect([pins.length, clicks.length]).toEqual([1, 1]);
+    // The same press released where it began.
+    clickAt(chart, [left - 1, at.clientY]);
+    expect(clicks).toHaveLength(2);
+  });
+
+  it("clicks nothing where a press the chart could pan with reaches it, and pans through it", async () => {
+    // Within the test frame's 414 pixels: input beyond them lands nowhere.
+    host.style.width = "380px";
+    const chart = await mount({ interaction: { pan: "x" } });
+    const clicks = heard(chart, "click");
+    const root = chart.root.getBoundingClientRect();
+    const origin = pageOrigin(chart.root);
+    const mouse = (type: "move" | "press" | "release", x: number, y: number) =>
+      realMouse({ type, x: origin.x + x - root.left, y: origin.y + y - root.top });
+    const press = async (x: number, y: number, ...offsets: number[]) => {
+      await mouse("move", x, y);
+      await mouse("press", x, y);
+      for (const dx of offsets) await mouse("move", x + dx, y);
+      await mouse("release", x + (offsets.at(-1) ?? 0), y);
+      chart.render();
+    };
+    const view: [number, number] = [0.5, 3.5];
+    chart.setViewport({ x: view });
+    chart.render();
+    await press(...pixel(chart, 1, 3));
+    expect(clicks).toHaveLength(1);
+    const { left, top, height } = tooltipOf(chart).getBoundingClientRect();
+    const [x, y] = [left - 1, top + height / 2];
+    await press(x, y, 2);
+    await press(x, y, 2, 0);
+    expect(clicks).toHaveLength(1);
+    expect(chart.getViewport().x).toEqual(view);
+    await press(x, y, 2, 30);
+    expect(clicks).toHaveLength(1);
+    expect(chart.getViewport().x).not.toEqual(view);
+    chart.setViewport({ x: view });
+    chart.render();
+    await press(x, y);
+    expect(clicks).toHaveLength(2);
   });
 
   it("pins the value its own inspection reads, not the row of the line it picked", async () => {

@@ -228,6 +228,33 @@ describe("remote grids in the browser", () => {
     expect(scroller.contains(document.activeElement)).toBe(true);
   });
 
+  it("keep the rows above a notice whose own size changes, until destroyed", async () => {
+    const { source } = synthetic(1000, () => true);
+    const { grid } = mount(source);
+    await until(() => rows(grid)[0]!.state === "failed");
+    const notice = grid.root.querySelector<HTMLElement>(".hg-status")!;
+    const button = notice.querySelector("button")!;
+    const scroller = scrollerOf(grid);
+    const under = () =>
+      notice.getBoundingClientRect().top - scroller.getBoundingClientRect().bottom;
+    await expect.poll(() => Math.abs(under())).toBeLessThan(1);
+    const { bottom } = scroller.style;
+    button.style.minHeight = "60px";
+    await expect.poll(() => Math.abs(under())).toBeLessThan(1);
+    expect(Number.parseFloat(scroller.style.bottom)).toBeGreaterThan(Number.parseFloat(bottom));
+    button.style.minHeight = "";
+    await expect.poll(() => scroller.style.bottom).toBe(bottom);
+    // The page keeps the elements of a grid it destroyed: nothing measures them.
+    const kept = grid.root.parentElement!;
+    grid.destroy();
+    kept.append(grid.root);
+    button.style.minHeight = "60px";
+    await frame();
+    await frame();
+    await frame();
+    expect(scroller.style.bottom).toBe(bottom);
+  });
+
   it("try again where the rows failed, keeping the grid there", async () => {
     let failing = true;
     const { source } = synthetic(10_000, (request) => failing && request.offset >= 500);

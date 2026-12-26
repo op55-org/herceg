@@ -24,6 +24,7 @@ declare module "vitest/browser" {
     heapUsage(): Promise<{ js: number; blink: number } | null>;
     mouse(input: MouseInput): Promise<void>;
     retainers(name: string): Promise<string | null>;
+    tap(x: number, y: number): Promise<void>;
   }
 }
 
@@ -100,7 +101,8 @@ export interface OwnData {
   format: (value: number) => string;
 }
 
-const ownTable = () => table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1] });
+const ownTable = () =>
+  table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1], name: ["p", "q", "r", "s"] });
 
 /** Gives each of `count` charts data and options of its own (`give`): weak references to them, by chart. */
 async function giveOwn(

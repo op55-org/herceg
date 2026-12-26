@@ -104,6 +104,21 @@ import type { ownContent } from "./tooltip-content.ts";
 // of its own, it would be one more round trip before the first input.
 export { Bindings };
 
+/**
+ * Whether an event's target is in a toolbar of the chart on `root` (its
+ * controls', any panel's, or one in an anchor), whose menu may lie over
+ * another panel's plot; or in such a menu alone (`part`). A chart in a
+ * toolbar of the page's is not in one.
+ */
+export function onToolbar(
+  root: Element,
+  target: EventTarget | null,
+  part: "toolbar" | "menu" = "toolbar",
+): boolean {
+  const found = (target as Element | null)?.closest?.(`[role=${part}]`);
+  return !!found && root.contains(found);
+}
+
 /** Picking's module, loaded when needed (see `Interaction.needPicking`). */
 type PickModule = typeof import("../model/pick.ts");
 
@@ -363,6 +378,8 @@ interface Press {
   /** What the press's binding does. */
   action: Binding["action"] | undefined;
   moved: boolean;
+  /** Whether it reached content of its own (see `#overContent`): it may still drag, but clicks nothing. */
+  off?: boolean;
   /** What a brush's gesture last reported it shows (as JSON); undefined before it reported any. */
   previewed?: string | undefined;
   /** The view when it started and the last its pan set, which Escape goes back from to the first. */
@@ -1408,10 +1425,29 @@ export class Interaction {
     return !!rule && rule.pointer !== event.pointerId;
   }
 
-  /** Whether an event's target is content that takes its own input: the pinned tooltip's, or an anchor. */
-  #onContent(target: EventTarget | null): boolean {
+  /**
+   * Whether an event's target is content that takes its own input: the
+   * pinned tooltip's, an anchor, or a toolbar (or its menu alone), which
+   * only layout marks' controls show (every move asks).
+   */
+  #onContent(target: EventTarget | null, part?: "menu"): boolean {
     return (
-      (!!this.#pin && this.#tooltip.element.contains(target as Node)) || this.#inAnchor(target)
+      (!!this.#pin && this.#tooltip.element.contains(target as Node)) ||
+      this.#inAnchor(target) ||
+      (this.#host.model.layouts.length > 0 && onToolbar(this.#host.root, target, part))
+    );
+  }
+
+  /**
+   * Whether a press that may still click is over such content now. Events of
+   * a captured pointer target what captured it, so the page is asked what is
+   * there; not for an event played later, by when that may have changed.
+   */
+  #overContent(event: PointerEvent): boolean {
+    const page = this.#host.root.getRootNode() as Document | ShadowRoot;
+    return (
+      this.#onContent(event.target) ||
+      (event.eventPhase > 0 && this.#onContent(page.elementFromPoint(event.clientX, event.clientY)))
     );
   }
 
@@ -3002,7 +3038,7 @@ export class Interaction {
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     };
 
-    // Over a pinned tooltip or an anchor, the pointer is on its content, not on the chart.
+    // Over a pinned tooltip, an anchor, or a toolbar's menu, the pointer is on its content, not on the chart.
     const leave = () => {
       this.#pointer = this.#reading = this.#pointerShared = this.#over = this.#on = null;
       this.#ruleCursor = "";
@@ -3013,7 +3049,11 @@ export class Interaction {
     on("pointermove", (event) => {
       // Another finger than the chart's moves nothing of the chart's, wherever it goes.
       if (this.#stray(event)) return;
-      if (this.#onContent(event.target) && !this.#press) {
+      // A toolbar's buttons show unasked, over points the pointer may have
+      // come for: those still read under them, though not under a menu.
+      if (!this.#press && this.#onContent(event.target, "menu")) {
+        // A press that reaches it is not a click, even if it comes back.
+        if (this.#tap?.pointer === event.pointerId) this.#tap.moved = true;
         if (this.#pointer) {
           leave();
           host.schedule();
@@ -3042,10 +3082,12 @@ export class Interaction {
       const tap = this.#tap;
       // A press that strays is not a click, even if it comes back.
       if (tap?.pointer === event.pointerId)
-        tap.moved ||= Math.hypot(x - tap.x, y - tap.y) >= DRAG_THRESHOLD;
+        tap.moved ||=
+          Math.hypot(x - tap.x, y - tap.y) >= DRAG_THRESHOLD || this.#overContent(event);
       if (press && !this.#still(press.panel)) this.#cancelPress();
       else if (press) {
         press.moved ||= Math.hypot(x - press.x, y - press.y) >= DRAG_THRESHOLD;
+        press.off ||= !press.moved && this.#overContent(event);
         if (press.moved && press.mode === "pan") {
           this.#pan(press, x, y);
           return;
@@ -3113,7 +3155,7 @@ export class Interaction {
     on(
       "wheel",
       (event) => {
-        // A pinned tooltip's content scrolls as its own, as an anchor does.
+        // A pinned tooltip's content scrolls as its own, as an anchor and a toolbar's menu do.
         if (!host.scene() || this.#onContent(event.target)) return;
         const point = local(event);
         if (this.#itemsAt(point.x, point.y)) return;
@@ -3151,8 +3193,8 @@ export class Interaction {
       { passive: false },
     );
     on("pointerdown", (event) => {
-      // Buttons (the legend's, controls'), a pinned tooltip's content, and
-      // anchors take their own presses; a rule being dragged keeps its pointer's.
+      // Buttons (the legend's), a pinned tooltip's content, anchors, and
+      // toolbars take their own presses; a rule being dragged keeps its pointer's.
       if (
         !host.scene() ||
         (event.target as Element).closest?.("button") ||
@@ -3238,16 +3280,15 @@ export class Interaction {
     });
     on("pointerup", (event) => {
       if (this.#stray(event)) return;
-      // Released over an anchor, a press clicks nothing of the chart's.
-      const off = this.#inAnchor(event.target);
       if (this.#lift(event.pointerId)) return;
       const tap = this.#tap;
       // A rule's drag ends with its own pointer's release, whatever another's tap waits for.
       if (tap && this.#press?.rule?.pointer !== event.pointerId) {
         if (tap.pointer !== event.pointerId) return;
         this.#tap = null;
-        if (!tap.moved && !off) this.#click(local(event), event, tap.label);
-        else if (tap.moved) this.#aimAgain();
+        // Released over content of its own, a press clicks nothing of the chart's.
+        if (tap.moved) this.#aimAgain();
+        else if (!this.#overContent(event)) this.#click(local(event), event, tap.label);
         return;
       }
       if (this.#besideRule(event)) return;
@@ -3256,7 +3297,13 @@ export class Interaction {
       if (!press) return;
       if (press.moved) this.#aimAgain();
       if (!press.moved) {
-        if (event.button === 0 && press.mode !== "cursor" && !off) this.#click(local(event), event);
+        if (
+          event.button === 0 &&
+          press.mode !== "cursor" &&
+          !press.off &&
+          !this.#overContent(event)
+        )
+          this.#click(local(event), event);
         return;
       }
       if (press.mode === "move") {

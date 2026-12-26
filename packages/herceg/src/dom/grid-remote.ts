@@ -11,6 +11,7 @@ import type { Schema } from "../data/table.ts";
 import type { ShownRow } from "../grid/base.ts";
 import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/remote.ts";
 import type { RemotePivotModel } from "../grid/remote-pivot.ts";
+import { COARSE, TOUCH_SIZE } from "./control-size.ts";
 import { CELL_KEYS, Grid, type GridExtras, type GridOptions, HEADER_KEYS } from "./grid.ts";
 import { endAbove, endListening, newDiv, setAttribute } from "./grid-place.ts";
 
@@ -35,7 +36,8 @@ const CSS = `.herceg-grid [data-state] [aria-colindex]{color:var(--hg-muted)}
 .herceg-grid [data-state=failed] [aria-colindex="1"],.herceg-grid [data-state=refused] [aria-colindex="1"]{font-style:italic}
 .herceg-grid .hg-status{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;gap:8px;align-items:center;padding:4px 8px;background:var(--hg-surface);border-top:1px solid var(--hg-rule)}
 .herceg-grid .hg-status[hidden],.herceg-grid .hg-status [hidden]{display:none}
-.herceg-grid .hg-status button{font:inherit}`;
+.herceg-grid .hg-status button{font:inherit}
+@media ${COARSE}{.herceg-grid .hg-status button{min-width:${TOUCH_SIZE}px;min-height:${TOUCH_SIZE}px}}`;
 
 /**
  * A remote grid in `container`, which should have a height; see `Grid`.
@@ -142,6 +144,17 @@ export class LoadingRows implements GridExtras {
     this.#note = span("hg-status-note");
     notice.append(this.#text, button, this.#note);
     this.#notice = notice;
+    // Its box may change where the grid draws nothing: a pointer, or a font, that changes.
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(() => {
+        // In a frame of its own: the rows' new height is the grid's observer's to hear.
+        requestAnimationFrame(() => {
+          if (this.#scroller && !this.#listening.signal.aborted) endAbove(notice, this.#scroller);
+        });
+      });
+      observer.observe(notice);
+      this.#listening.signal.addEventListener("abort", () => observer.disconnect());
+    }
   }
 
   instructions(grouped: boolean): string {

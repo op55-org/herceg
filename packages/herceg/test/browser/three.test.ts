@@ -1,5 +1,6 @@
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
@@ -15,6 +16,7 @@ import { renderToPDF } from "../../src/pdf.ts";
 import { cloudPainter } from "../../src/render/webgl.ts";
 import type { Camera } from "../../src/three/camera.ts";
 import { MOUSE, modelOf } from "./helpers.ts";
+import { pressOverMap } from "./toolbar-cases.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
 const gpu = it.skipIf(!hasWebGL2());
@@ -879,6 +881,8 @@ it("combines map and orbit touch controls while keeping gestures in their panels
   chart.update({ interaction: { zoom: false } });
   expect(chart.root.style.touchAction).toBe("pan-y pinch-zoom");
   chart.destroy();
+  // Of a menu reaching over the map, too (touch/controls.test.ts taps it).
+  await pressOverMap((element) => userEvent.click(element));
 });
 
 it("ends a drag when its subplot loses its camera and refreshes retained toolbar names", async () => {

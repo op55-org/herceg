@@ -186,7 +186,7 @@ export class Controls implements ChartControls {
     const on = listens(root, this.#stop);
     on("pointerdown", (event) => {
       if (this.#press) return;
-      if (this.#navigation.contains(event.target) || !this.#host.onPlot(event.target)) return;
+      if (!this.#host.onPlot(event.target)) return;
       const [x, y] = this.#point(event);
       const panel = this.#panelAt(x, y);
       if (panel === undefined || this.#navigation.dragAction(event, panel)?.type !== "moveItem")

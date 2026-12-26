@@ -1614,9 +1614,14 @@ describe("a finger on a map or a network", () => {
         async (at, where) => {
           expect(await drag(at), where).toBe("page");
         },
-        (pressed) => {
+        async (pressed) => {
           const { x, y } = pageOrigin(pressed);
-          return tap([x + 12, y + 12]);
+          // A touch that finds the buttons hidden shows them, and focuses the chart.
+          if (pressed.closest<HTMLElement>("[role=toolbar]")!.style.opacity === "0") {
+            await tap([x + 12, y + 12]);
+            await expect.poll(() => document.activeElement).toBe(chart.root);
+          }
+          await tap([x + 12, y + 12]);
         },
       ),
     );

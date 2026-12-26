@@ -121,6 +121,11 @@ those paths in `gpuFiles` in `packages/herceg/vitest.config.ts`. Both
 projects contribute to one report. Firefox and WebKit run the same files
 in `browser`.
 
+The files in `test/browser/touch/` run after the others, in a run of their
+own (`npm run test:touch -w herceg`; `npm run test:browser` covers both), in
+contexts whose primary pointer is a finger: Playwright's `hasTouch` makes
+`(pointer: coarse)` match in every engine. `commands.tap` touches the page.
+
 `scripts/browser/` holds the engines (`browsers.ts`) and the commands
 tests run in Node for features Playwright lacks in some browsers.
 

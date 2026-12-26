@@ -24,6 +24,7 @@ export function chosenEngines(value) {
 export const SUITES = {
   "herceg-unit": { command: "npm test", runs: "node" },
   "herceg-browser": { command: "npm run test:browser -w herceg", runs: "browser" },
+  "herceg-touch": { command: "npm run test:touch -w herceg", runs: "browser" },
   react: { command: "npm run test:browser -w @herceg/react", runs: "browser" },
   vue: { command: "npm run test:browser -w @herceg/vue", runs: "browser" },
   svelte: { command: "npm run test:browser -w @herceg/svelte", runs: "browser" },

@@ -82,6 +82,32 @@ export class Controls implements ChartControls {
   /** Charts load these controls only while `interaction.zoom` is on: nothing changes here. */
   update(): void {}
 
+  /**
+   * The toolbar for state `state`, made the first time: apart from where
+   * its tree is drawn, which Firefox would keep for its buttons (see
+   * orbit.ts). They act in the first panel drawn with the state, whichever
+   * facet panels are drawn now.
+   */
+  #toolbar(state: string, label: string): Toolbar {
+    let toolbar = this.#toolbars.get(state);
+    if (toolbar) return toolbar;
+    const panel = () => this.#trees().find((tree) => tree.state === state)?.key;
+    toolbar = new Toolbar(this.#root, state === "" ? "Tree" : `Tree, ${label}`, [
+      {
+        label: "Up one level",
+        glyph: "M4 9l4-4 4 4M8 5v7",
+        act: (cause) => this.#up(panel(), cause),
+      },
+      {
+        label: "Show the whole tree",
+        glyph: RESET_GLYPH,
+        act: (cause) => this.#open(null, panel(), cause),
+      },
+    ]);
+    this.#toolbars.set(state, toolbar);
+    return toolbar;
+  }
+
   draw(scene: Scene): void {
     const trees = this.#trees();
     const states = new Map<string, TreePanel>();
@@ -91,28 +117,12 @@ export class Controls implements ChartControls {
         toolbar.dispose();
         this.#toolbars.delete(state);
       }
-    for (const [state, { key, label, plot }] of states) {
-      let toolbar = this.#toolbars.get(state);
-      if (!toolbar) {
-        // Its buttons act in the first panel drawn with the state, whichever facet panels are drawn now.
-        const panel = () => this.#trees().find((tree) => tree.state === state)?.key;
-        toolbar = new Toolbar(this.#root, state === "" ? "Tree" : `Tree, ${label}`, [
-          {
-            label: "Up one level",
-            glyph: "M4 9l4-4 4 4M8 5v7",
-            act: (cause) => this.#up(panel(), cause),
-          },
-          {
-            label: "Show the whole tree",
-            glyph: RESET_GLYPH,
-            act: (cause) => this.#open(null, panel(), cause),
-          },
-        ]);
-        this.#toolbars.set(state, toolbar);
-      }
+    for (const [state, tree] of states) {
+      const toolbar = this.#toolbar(state, tree.label);
       toolbar.style(scene.theme);
-      toolbar.place(state === "" ? undefined : plot, scene.width, scene.height);
-      toolbar.shown = toolbars(this.#host) && this.#host.model.items?.drillRoot(key)?.key != null;
+      toolbar.place(scene, tree);
+      toolbar.shown =
+        toolbars(this.#host) && this.#host.model.items?.drillRoot(tree.key)?.key != null;
     }
     this.#placeCrumbs(trees, scene);
   }

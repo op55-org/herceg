@@ -227,10 +227,6 @@ export class Controls implements ChartControls {
     if (press && name === (press.mode === "pan" ? "viewport" : "selection")) this.#cancel();
   }
 
-  contains(target: EventTarget | null): boolean {
-    return [...this.#toolbars.values()].some((toolbar) => toolbar.contains(target));
-  }
-
   get busy(): boolean {
     return this.#press?.mode === "pan" && this.#press.moved;
   }
@@ -272,11 +268,10 @@ export class Controls implements ChartControls {
         toolbar.dispose();
         this.#toolbars.delete(state);
       }
-    for (const [state, { label, plot }] of states) {
-      const toolbar = this.#toolbar(state, label);
+    for (const [state, panel] of states) {
+      const toolbar = this.#toolbar(state, panel.label);
       toolbar.style(scene.theme);
-      // The chart's own toolbar (state "") is in its corner.
-      toolbar.place(state === "" ? undefined : plot, scene.width, scene.height, scene.reserved);
+      toolbar.place(scene, panel);
     }
     this.#showToolbars();
     // The lasso selected stays on the plane as it pans and zooms; one being
@@ -469,11 +464,6 @@ export class Controls implements ChartControls {
     this.#host.announce(text);
   }
 
-  /** Whether an event is on the layout's drawing: not the legend or a toolbar. */
-  #onPlot(event: Event): boolean {
-    return !this.contains(event.target) && this.#host.onPlot(event.target);
-  }
-
   /** A pointer event's pixel, from the chart's top left corner. */
   #point(event: MouseEvent): { x: number; y: number } {
     const rect = this.#root.getBoundingClientRect();
@@ -488,7 +478,7 @@ export class Controls implements ChartControls {
       (event) => {
         this.#cause = "wheel";
         const at = this.#point(event);
-        const panel = this.#onPlot(event) ? this.#planeAt(at.x, at.y) : undefined;
+        const panel = this.#host.onPlot(event.target) ? this.#planeAt(at.x, at.y) : undefined;
         const action =
           panel &&
           this.#host
@@ -507,7 +497,7 @@ export class Controls implements ChartControls {
     on("pointerdown", (event) => {
       // A second finger neither pans nor takes over the first one's drag;
       // which buttons drag is the bindings'.
-      if (this.#press || !this.#onPlot(event)) return;
+      if (this.#press || !this.#host.onPlot(event.target)) return;
       const at = this.#point(event);
       const panel = this.#planeAt(at.x, at.y)?.key;
       const view = panel === undefined ? undefined : this.#view(panel);
@@ -584,7 +574,7 @@ export class Controls implements ChartControls {
     on("dblclick", (event) => {
       this.#cause = "pointer";
       const at = this.#point(event);
-      const panel = this.#onPlot(event) ? this.#planeAt(at.x, at.y) : undefined;
+      const panel = this.#host.onPlot(event.target) ? this.#planeAt(at.x, at.y) : undefined;
       const action =
         panel && this.#host.bindings(panel.key).match("doubleClick", event, this.#clears)?.action;
       if (action?.type === "clearBrush") this.#clear("pointer");

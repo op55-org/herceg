@@ -35,7 +35,7 @@ export interface ControlsHost {
   announce(text: string): void;
   /** Draws again on the next frame, for changes no public method reports (a node being dragged). */
   invalidate(): void;
-  /** Whether an event's target is the chart's drawing, not its legend. */
+  /** Whether an event's target is the chart's drawing, not its legend or a toolbar, whichever controls' it is. */
   onPlot(target: EventTarget | null): boolean;
   /** Where the keyboard cursor is: its panel's key, and the item's if it is on one. */
   cursor(): { panel: string; key: string | undefined } | undefined;

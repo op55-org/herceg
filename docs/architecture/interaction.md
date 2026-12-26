@@ -908,6 +908,26 @@ chunk:
   hidden, which `interaction.toolbar: false` keeps from showing (`toolbars`,
   read each time a family shows it); keys and gestures stay. Ordinary line charts carry only the public setters and small
   bridges for loading, drawing, and events.
+- A toolbar stays in its panel's plot, clear of the strips kept for credits
+  (`scene.reserved`) and of the insets painted over the panel; without room
+  for one button there, it is left out. Its open menu may lie over other
+  panels and insets, but not over a credit: the button is clear of them, so
+  a menu over the button always has somewhere to go.
+- Presses and the wheel on a toolbar are never a plot's, whichever family's
+  it is: the interaction controller and every family's gestures ask one
+  predicate (`onToolbar`). Its buttons show unasked, over points the pointer
+  may have come for, so a pointer over them still reads the plot; over its
+  menu it reads nothing. A press on a plot that moves onto a toolbar, or is
+  released there, clicks nothing. Events of a captured press target what
+  captured it, so until the press drags, the controller asks the page what
+  is under the pointer.
+- Controls a finger presses are 44 px wide and high, by one rule
+  (`dom/control-size.ts`): the media query of a coarse primary pointer, and
+  the size. The toolbar reads the query each time a scene places it, with
+  the arithmetic of whether its row fits, and listens for no change: a
+  pointer that changes counts from the next scene. The grids' stylesheets
+  put the same two constants in a media rule (the column menu's entries,
+  the button of a remote grid's notice).
 
 ## Selected rows
 

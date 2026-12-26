@@ -800,6 +800,42 @@ describe("treemaps and sunbursts", () => {
     expect(drills.at(-1)!.key).toBe('[0,"Europe"]');
   });
 
+  it("take no click of a press that ends on their toolbar, or comes back from it", async () => {
+    const chart = await mount({
+      marks: [treemap(sales(), { path: ["region", "country", "city"], value: "revenue" })],
+      drillRoot: '[0,"Europe"]',
+      interaction: { zoom: true },
+    });
+    const [clicks, drills] = [heard(chart, "click"), heard(chart, "drill")];
+    const [up] = chart.root.querySelectorAll<HTMLElement>("[role=toolbar] button");
+    const [box, at] = [up!, chart.root].map((element) => element.getBoundingClientRect());
+    // One pixel above the button, on the tree.
+    const x = box!.left - at!.left + box!.width / 2;
+    const edge = box!.top - at!.top;
+    const press = async (...ys: number[]) => {
+      // A drag here selects the chart's text, and on Linux a press on text
+      // selected drags it, which takes the mouse from the page.
+      getSelection()!.removeAllRanges();
+      await mouse(chart, "mouseMoved", x, edge - 1);
+      await mouse(chart, "mousePressed", x, edge - 1);
+      for (const y of ys) await mouse(chart, "mouseMoved", x, y);
+      await mouse(chart, "mouseReleased", x, ys.at(-1) ?? edge - 1);
+      await frame();
+    };
+    await press(edge + 11);
+    expect(clicks).toEqual([]);
+    // Two pixels are no drag, but the release is still the button's.
+    await press(edge + 1);
+    expect(clicks).toEqual([]);
+    await press(edge + 11, edge - 1);
+    expect(clicks).toEqual([]);
+    expect(drills).toEqual([]);
+    expect(chart.getDrillRoot()?.key).toBe('[0,"Europe"]');
+    // The same pixel clicked, without the trip.
+    await press();
+    expect(clicks).toHaveLength(1);
+  });
+
   it("name nodes through field displays, drilling and reporting by raw values", async () => {
     const chart = await mount({
       marks: [treemap(sales(), { path: ["region", "country"], value: "revenue" })],
