@@ -1,7 +1,7 @@
 // Helpers shared by the browser tests.
 
 import "./interactive.ts";
-import { commands } from "vitest/browser";
+import { commands, server } from "vitest/browser";
 import type { MouseInput } from "../../../../scripts/browser/commands.ts";
 
 export { MOUSE } from "../../../../scripts/browser/mouse.ts";
@@ -93,6 +93,70 @@ export async function whatHolds(refs: readonly WeakRef<object>[]): Promise<strin
     delete page.hercegSurvivors;
   }
 }
+
+/** What a chart is given in `firstKept`, which nothing else holds: its table, and a function among its options. */
+export interface OwnData {
+  data: ReturnType<typeof ownTable>;
+  format: (value: number) => string;
+}
+
+const ownTable = () => table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1] });
+
+/** Gives each of `count` charts data and options of its own (`give`): weak references to them, by chart. */
+async function giveOwn(
+  count: number,
+  give: (own: readonly OwnData[]) => unknown,
+): Promise<WeakRef<object>[][]> {
+  const refs: WeakRef<object>[][] = [];
+  const own = Array.from({ length: count }, (): OwnData => {
+    const data = ownTable();
+    // Reached by the function alone.
+    const reached = {};
+    refs.push([new WeakRef(data), new WeakRef(reached)]);
+    return { data, format: (value) => (reached ? `${value}` : "") };
+  });
+  await give(own);
+  return refs;
+}
+
+/**
+ * Of `count` mounted charts that `give` gave data and options, which `read`
+ * then read as a user does, and that `give` gave others since: how many
+ * keep some of the first, of which a check takes `KEPT_BY_JIT` as none; and
+ * what holds it, as `holding` tells.
+ */
+export async function firstKept(
+  count: number,
+  give: (own: readonly OwnData[]) => unknown,
+  read: () => Promise<void>,
+  holding = whatHolds,
+): Promise<{ kept: number; holders: string }> {
+  const first = await giveOwn(count, give);
+  await read();
+  // Frameworks keep what the render or two before the last gave.
+  for (let i = 0; i < 5; i++) {
+    await giveOwn(count, give);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  await collectUntilGone(first.flat());
+  // Asked before they are read here, which would hold them while asking.
+  const holders = await holding(first.flat());
+  const kept = first.filter((refs) => refs.some((ref) => ref.deref() !== undefined)).length;
+  return { kept, holders };
+}
+
+/**
+ * How many of a page's charts made alike may keep what the others let go
+ * of: Firefox's JIT keeps what one of them held (which one depends on what
+ * ran before; with the JIT off, none), so a check there makes several.
+ */
+export const KEPT_BY_JIT = server.browser === "firefox" ? 1 : 0;
+
+/**
+ * The options of tests that collect garbage many times: a page starved by
+ * the files beside it, on a busy machine, takes seconds for one collection.
+ */
+export const COLLECTING = { timeout: 60_000 };
 
 /**
  * Real mouse input, at a point of the page the browser's input lands on

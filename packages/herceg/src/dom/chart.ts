@@ -570,8 +570,12 @@ export class MountedChart implements Chart, ExportsScene {
   #checked: number | undefined;
   #destroyed = false;
   #describedAt = -Infinity;
-  /** What the current summary was written from; zooming and hovering do not change it. */
-  #described: { config: unknown; key: string } | undefined;
+  /**
+   * What the current summary was written from, undefined once options
+   * change; zooming and hovering do not change it. A key alone: the options
+   * would keep tables replaced until the next summary, a second later.
+   */
+  #described: string | undefined;
   #describeTimer: ReturnType<typeof setTimeout> | 0 = 0;
   /** The navigator's sliders, which load when the chart first has a navigator. */
   #navigator: NavigatorControls | undefined;
@@ -929,6 +933,7 @@ export class MountedChart implements Chart, ExportsScene {
     // Refused options changed nothing, so only applied ones count.
     this.#revision++;
     this.#refusal = undefined;
+    this.#described = undefined;
     // Taken before listeners hear of them: one may export.
     if (!checked) this.#taken(whole ?? options, next);
     // A controller that refused the options, or failed to load, tries again with these.
@@ -3333,7 +3338,7 @@ export class MountedChart implements Chart, ExportsScene {
       // A resize or another member of the group can change which axes fit.
       model.omittedAxes(),
     ]);
-    if (this.#described?.config === config && this.#described.key === key) return;
+    if (this.#described === key) return;
     // Summaries scan the data, so streaming charts refresh them at most once
     // a second; a trailing refresh picks up the last change.
     const wait = this.#describedAt + 1000 - performance.now();
@@ -3349,7 +3354,7 @@ export class MountedChart implements Chart, ExportsScene {
       return;
     }
     this.#describedAt = performance.now();
-    this.#described = { config, key };
+    this.#described = key;
     this.#description.textContent = chartDescription(model);
     // The caption says what the description says, drawn again where it changed.
     if (model.recountCaption()) this.#invalidate(false);

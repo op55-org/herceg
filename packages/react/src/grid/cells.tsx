@@ -229,7 +229,8 @@ function GridCells<S extends Schema>({
     portals.show = setEntries;
     // Handed over before this listened.
     if (portals.entries !== entries) setEntries(portals.entries);
-    return () => portals.detach();
+    // Bound, not a closure, which would keep this render's cells.
+    return portals.detach.bind(portals);
   }, [portals]);
   useLayoutEffect(() => portals.commit(entries), [portals, entries]);
   return entries.map(({ key, column, renderer, cell }) => {

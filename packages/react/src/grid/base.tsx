@@ -64,6 +64,34 @@ export type Make<S extends Schema, G> = (
   >,
 ) => G;
 
+// What outlives a render is made here, outside the hooks: a closure made
+// there keeps what every closure of that render reaches (its handlers, its
+// cells) as long as itself.
+
+/** Destroys `created`, as its model or the component goes. */
+const destroying = (created: Made, grid: RefObject<Made | null>) => () => {
+  created.destroy();
+  grid.current = null;
+};
+
+/** Calls the handler `latest` holds, if any. */
+const relay =
+  <E,>(latest: RefObject<((event: E) => void) | undefined>) =>
+  (event: E) =>
+    latest.current?.(event);
+
+/** What a grid's listener is subscribed to, and what stops it. */
+interface Subscribed {
+  grid: Listened;
+  stop: () => void;
+}
+
+/** Ends the subscription, as the component goes. */
+const ending = (subscribed: RefObject<Subscribed | null>) => () => {
+  subscribed.current?.stop();
+  subscribed.current = null;
+};
+
 /**
  * A grid of `model` made by `make` in the returned element, a new one for a
  * new model; with `cells` (`useReactCells`, of a component taking them), its
@@ -105,10 +133,7 @@ export function useGrid<S extends Schema, G extends Made>(
     });
     grid.current = created;
     applied.current = { key, renderers };
-    return () => {
-      created.destroy();
-      grid.current = null;
-    };
+    return destroying(created, grid);
   }, [model]);
 
   // Handlers are current before options apply: an update can tell the
@@ -177,7 +202,7 @@ function useGridEvent<K extends keyof GridEvents>(
   handler: ((event: GridEvents[K]) => void) | undefined,
 ): RefObject<((event: GridEvents[K]) => void) | undefined> {
   const latest = useRef(handler);
-  const subscribed = useRef<{ grid: Listened; stop: () => void } | null>(null);
+  const subscribed = useRef<Subscribed | null>(null);
   useLayoutEffect(() => {
     latest.current = handler;
     const current = handler === undefined ? null : grid.current;
@@ -185,15 +210,9 @@ function useGridEvent<K extends keyof GridEvents>(
     subscribed.current?.stop();
     subscribed.current = current && {
       grid: current,
-      stop: current.on(type, (event) => latest.current?.(event)),
+      stop: current.on(type, relay(latest)),
     };
   });
-  useLayoutEffect(
-    () => () => {
-      subscribed.current?.stop();
-      subscribed.current = null;
-    },
-    [],
-  );
+  useLayoutEffect(() => ending(subscribed), []);
   return latest;
 }

@@ -195,6 +195,44 @@ describe("the tooltip", () => {
     expect(rows(chart)).toEqual(["2", "p99250"]);
   });
 
+  it("empties its hidden box once the options or data its content was made for are replaced", async () => {
+    let calls = 0;
+    const renderTooltip = () => {
+      calls++;
+      return document.createElement("button");
+    };
+    const chart = await mount({
+      marks: [line(requests(), { x: "t", y: "p99" })],
+      renderTooltip,
+    });
+    const leave = () => {
+      chart.root.dispatchEvent(new PointerEvent("pointerleave"));
+      chart.render();
+    };
+    const button = () => chart.root.querySelector("[aria-hidden] > button");
+    hover(chart, 1);
+    const shown = button();
+    expect(shown).not.toBeNull();
+    leave();
+    expect(box(chart)).toBeUndefined();
+    // Back where it was, nothing replaced since: the same content, not asked for again.
+    hover(chart, 1);
+    expect(button()).toBe(shown);
+    expect(calls).toBe(1);
+    leave();
+    // Hidden before the update.
+    chart.update({ marks: [line(requests(), { x: "t", y: "p99" })] });
+    chart.render();
+    expect(button()).toBeNull();
+    hover(chart, 1);
+    expect(button()).not.toBeNull();
+    expect(calls).toBe(2);
+    // Hidden by the update, which also takes the renderer away.
+    chart.update({ tooltip: false, renderTooltip: undefined });
+    chart.render();
+    expect(button()).toBeNull();
+  });
+
   it("asks for content again when the data it was inspected on changes, the inspection alike", async () => {
     const data = table({ t: [0, 1, 2], p99: [210, 304, 250], host: ["a", "b", "c"] });
     const chart = await mount({

@@ -40,8 +40,15 @@ import {
 } from "vue";
 import { prepareFonts } from "../../herceg/src/fonts.ts";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
-import { loaded, pointAt, spyUpdates } from "../../herceg/test/browser/charts.ts";
-import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
+import { loaded, pointAt, pointAtEach, spyUpdates } from "../../herceg/test/browser/charts.ts";
+import {
+  COLLECTING,
+  clickItem,
+  firstKept,
+  KEPT_BY_JIT,
+  missingEnds,
+  type OwnData,
+} from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Area,
@@ -1008,6 +1015,48 @@ describe("<Chart>", () => {
     expect(named).not.toContain("a");
     expect(box()!.textContent!.trim()).toBe("b");
   });
+
+  it.each([
+    { with: "built-in tooltips", slot: "" },
+    {
+      with: "tooltips of the renderTooltip slot",
+      slot: `<template #renderTooltip="{ inspection }"><b>{{ given.format(inspection.value) }}</b></template>`,
+    },
+  ])(
+    "lets go of data and options later renders replace, with $with",
+    COLLECTING,
+    async ({ slot }) => {
+      const views = shallowRef<InstanceType<typeof Chart>[]>([]);
+      const own = shallowRef<readonly OwnData[]>([]);
+      let shown = "";
+      const { kept, holders } = await firstKept(
+        4,
+        (next) => {
+          own.value = next;
+          if (app) return nextTick();
+          mount(
+            `<Chart v-for="(given, i) in own" :key="i" ref="views" :height="150" :y="{ format: given.format }" @error="() => given.format(0)">
+            <Line :data="given.data" x="t" y="a" />${slot}
+          </Chart>`,
+            () => ({ own, views }),
+          );
+        },
+        () =>
+          pointAtEach(
+            views.value.map((view) => view.chart!),
+            async () => {
+              await frame();
+              await nextTick();
+              shown += box()?.textContent ?? "";
+            },
+          ),
+        // WebKit's page crashes as it takes a heap snapshot of a leak here (`whatHolds`).
+        async () => "of what they were first given",
+      );
+      expect(shown).not.toBe("");
+      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+    },
+  );
 
   it("rejects children that are not marks", () => {
     const errors: unknown[] = [];

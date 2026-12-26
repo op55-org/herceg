@@ -1,11 +1,17 @@
 import { category, count, groupRows, mean, rowTotals, rowView, sum, table } from "herceg";
 import { type CompiledFields, compileFields } from "herceg/fields";
 import { createGridModel, type Grid as HercegGrid } from "herceg/grid";
-import { act, Profiler, StrictMode, useEffect, useMemo, useState } from "react";
+import { act, Profiler, type ReactNode, StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { frames } from "../../herceg/test/browser/frames.ts";
+import {
+  COLLECTING,
+  firstKept,
+  KEPT_BY_JIT,
+  type OwnData,
+} from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.tsx";
 
 declare global {
@@ -33,6 +39,24 @@ function requests(rows: number) {
     id: Float64Array.from({ length: rows }, (_, i) => i),
     ms: Float64Array.from({ length: rows }, (_, i) => (i * 37) % 500),
   });
+}
+
+const ids = createGridModel({ data: rowView(requests(3)), columns: [{ field: "id" }] });
+
+/** A grid for each of `own`, which its handlers reach: made as `ownCharts` (chart.test.tsx) makes charts. */
+function ownGrids(own: readonly OwnData[]) {
+  const elements: ReactNode[] = [];
+  for (const [i, { data, format }] of own.entries())
+    elements.push(
+      <Grid
+        key={i}
+        model={ids}
+        ariaLabel="Requests"
+        onSelect={() => format(data.length)}
+        onRender={() => format(data.length)}
+      />,
+    );
+  return elements;
 }
 
 const grid = () => host.querySelector<HTMLElement>("[role=grid]")!;
@@ -250,6 +274,18 @@ describe("<Grid>", () => {
     });
     act(() => draw("second", 48));
     expect(heard).toEqual(["second api"]);
+  });
+
+  it("lets go of handlers later renders replace", COLLECTING, async () => {
+    const { kept, holders } = await firstKept(
+      4,
+      (own) => {
+        const view = ownGrids(own);
+        act(() => root.render(view));
+      },
+      frames,
+    );
+    expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
   });
 
   it("draws its model, and applies changed props without a new grid", async () => {

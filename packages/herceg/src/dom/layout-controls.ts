@@ -44,14 +44,17 @@ export async function mountControls(
   // Bindings come with the interaction controller, which the chart loads too.
   const [{ Controls }, { Bindings }] = await Promise.all([load(kind), import("./interaction.ts")]);
   const { live, legend, cursor, ...shared } = parts;
-  // Each panel's bindings, compiled again when the configuration changes.
+  // Each panel's bindings, compiled again when the configuration changes:
+  // held weakly, as a gesture long ago must not keep the marks it had.
   // Those it refuses are its controller's to report: here they bind nothing.
-  let config: ChartConfig | undefined;
-  const compiled = new Map<string | undefined, Bindings>();
+  const configs = new WeakMap<ChartConfig, Map<string | undefined, Bindings>>();
   const bindings = (panel?: string) => {
     const { model } = parts;
-    if (config !== model.config) compiled.clear();
-    config = model.config;
+    let compiled = configs.get(model.config);
+    if (!compiled) {
+      compiled = new Map();
+      configs.set(model.config, compiled);
+    }
     let bound = compiled.get(panel);
     if (!bound) {
       try {

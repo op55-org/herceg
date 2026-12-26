@@ -6,7 +6,7 @@ import { col } from "../../src/data/expr.ts";
 import { geometry } from "../../src/data/geometry.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
-import { type Chart, createChart } from "../../src/dom/chart.ts";
+import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
@@ -19,6 +19,7 @@ import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
+import { point3d } from "../../src/marks/point3d.ts";
 import { radar } from "../../src/marks/radar.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { sankey } from "../../src/marks/sankey.ts";
@@ -30,7 +31,19 @@ import { resolveTheme } from "../../src/theme.ts";
 import { xScale, yRightScale, yScale } from "../helpers/scales.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { brief } from "../helpers/views.ts";
-import { bandBox, collectUntilGone, labelsOf, MOUSE, modelOf, whatHolds } from "./helpers.ts";
+import { loaded, pointAt } from "./charts.ts";
+import {
+  bandBox,
+  COLLECTING,
+  collectUntilGone,
+  firstKept,
+  KEPT_BY_JIT,
+  labelsOf,
+  MOUSE,
+  modelOf,
+  type OwnData,
+  whatHolds,
+} from "./helpers.ts";
 
 /** Without a background, the canvas holds what marks paint alone. */
 const CLEAR = { tokens: { background: "transparent" } } as const;
@@ -209,6 +222,148 @@ describe("mounting", () => {
       // The controls were among what the page kept.
       for (const selector of controls)
         expect(elements.some((element) => element.matches(selector))).toBe(true);
+    });
+  });
+
+  // A chart on a dashboard lives as long as the page, its data replaced again and again.
+  describe("lets go of the marks and options an update replaces", COLLECTING, () => {
+    const lines = ({ data, format }: OwnData): ChartOptions => ({
+      marks: [line(data, { x: "t", y: ["a", "b"] })],
+      y: { format },
+    });
+    /** `firstKept` of four charts of `options`, read by `reads` in turn and updated to `later`. */
+    async function keptOf(
+      options: (own: OwnData) => ChartOptions,
+      reads: readonly ((chart: Chart) => void)[] = [],
+      listen?: (chart: Chart) => void,
+      later = options,
+    ) {
+      const charts: Chart[] = [];
+      onTestFinished(() => {
+        for (const chart of charts) chart.destroy();
+      });
+      return firstKept(
+        4,
+        (own) => {
+          for (const [i, given] of own.entries()) {
+            if (charts[i]) {
+              expect(charts[i].update(later(given))).toBe(true);
+              continue;
+            }
+            // Small enough for all to be on screen, where each update draws.
+            const chart = createChart(host, { ...options(given), width: 300, height: 120 });
+            listen?.(chart);
+            charts.push(chart);
+          }
+        },
+        async () => {
+          // Their first frame asks for what they load, and so may what is read.
+          await frame();
+          for (const chart of charts) await loaded(chart);
+          for (const read of reads) {
+            for (const chart of charts) read(chart);
+            await frame();
+            for (const chart of charts) await loaded(chart);
+          }
+        },
+      );
+    }
+
+    it("before it describes the next", async () => {
+      // The clock stands still: a description waits a second after the last.
+      vi.useFakeTimers({ toFake: ["performance"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { kept, holders } = await keptOf(lines);
+      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+    });
+
+    // Each case checks that its input was read, by what is on the page: a
+    // chart that read nothing would have nothing to let go of.
+    /** On the row where `a` is 2. */
+    const enter = (chart: Chart) =>
+      pointAt(chart, chart.toPixel(1, { axis: "x" })!, chart.toPixel(2, { axis: "y" })!);
+    const leave = (chart: Chart) => pointAt(chart, -1, -1);
+    const right = (chart: Chart, shiftKey = false) =>
+      chart.root.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey, bubbles: true }),
+      );
+    const said = (chart: Chart) => chart.root.querySelector("[aria-live]")!.textContent;
+    /** A tooltip whose button's listener reads the chart's own table. */
+    const withButton = (own: OwnData): ChartOptions => ({
+      ...lines(own),
+      renderTooltip: ({ value }) => {
+        const button = document.createElement("button");
+        button.textContent = own.format(Number(value));
+        button.onclick = () => own.data.length;
+        return button;
+      },
+    });
+    const buttonOf = (chart: Chart) =>
+      chart.root.querySelector<HTMLElement>("[aria-hidden] > button");
+    const readButton = [
+      enter,
+      (chart: Chart) => {
+        expect(buttonOf(chart)?.textContent).toBe("1");
+        expect(buttonOf(chart)!.parentElement!.style.display).toBe("block");
+      },
+      leave,
+      // Hidden before the update, its content still there.
+      (chart: Chart) => expect(buttonOf(chart)?.parentElement?.style.display).toBe("none"),
+    ];
+    it.for<{
+      after: string;
+      options: (own: OwnData) => ChartOptions;
+      reads: ((chart: Chart) => void)[];
+      listen?: (chart: Chart) => void;
+      later?: (own: OwnData) => ChartOptions;
+    }>([
+      {
+        after: "a hover listener heard of a row",
+        options: lines,
+        listen: (chart) =>
+          chart.on("hover", ({ inspection }) => {
+            if (inspection) chart.root.dataset.heard = String(inspection.value);
+          }),
+        reads: [enter, (chart) => expect(chart.root.dataset.heard).toBe("1"), leave],
+      },
+      {
+        after: "the keyboard's cursor was on a row",
+        options: lines,
+        reads: [(chart) => right(chart), (chart) => expect(said(chart)).toMatch(/^a: 1 at 0/)],
+      },
+      {
+        after: "renderTooltip gave a tooltip's content",
+        options: withButton,
+        reads: readButton,
+      },
+      {
+        after: "renderTooltip gave a tooltip's content and was removed",
+        options: withButton,
+        reads: readButton,
+        later: (own) => ({ ...lines(own), renderTooltip: undefined }),
+      },
+      {
+        after: "keys turned a 3D chart and read a point of it",
+        options: ({ data, format }) => ({
+          marks: [point3d(data, { x: "t", y: "a", z: "b" })],
+          onError: () => format(0),
+        }),
+        listen: (chart) =>
+          chart.on("camera", ({ camera }) => {
+            chart.root.dataset.azimuth = String(camera.azimuth);
+          }),
+        reads: [
+          (chart) => right(chart, true),
+          (chart) => expect(chart.root.dataset.azimuth).toMatch(/\d/),
+          (chart) => right(chart),
+          (chart) => expect(said(chart)).toMatch(/ 0, \S+ 1, \S+ 4$/),
+        ],
+      },
+    ])("after $after", async ({ options, reads, listen, later }) => {
+      const { kept, holders } = await keptOf(options, reads, listen, later);
+      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
     });
   });
 });

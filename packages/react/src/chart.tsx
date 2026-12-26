@@ -153,9 +153,18 @@ export interface ChartProps
 
 type Handlers = { [K in keyof ChartEvents]?: ChartListener<K> | undefined };
 
-// What outlives a render is made here, not in the hook that uses it: a
-// closure made there would keep all its render's handlers, and what they
-// reach, alive as long as itself.
+// What outlives a render (a cleanup, a listener, a function the chart is
+// given) is made here, outside the component and its hooks: a closure made
+// there keeps what every closure of that render reaches (its tables, its
+// handlers) as long as itself.
+
+/** Destroys the chart on unmount. */
+const destroying =
+  (chart: RefObject<HercegChart | null>, applied: RefObject<Applied | null>) => () => {
+    chart.current?.destroy();
+    chart.current = null;
+    applied.current = null;
+  };
 
 /** Calls the handler `latest` has for `type`, if any. */
 const relay =
@@ -316,22 +325,56 @@ function TooltipContent({
   return shown && holds(shown.basis, marks) && createPortal(render(shown.inspection), shown.host);
 }
 
+type RenderContent = (inspection: Inspection) => ReactNode;
+
+/** What the chart last asked the tooltip's content of, and whether there was none. */
+interface Asked {
+  inspection: Inspection;
+  basis: Basis;
+  empty: boolean;
+}
+
+/**
+ * The chart's `renderTooltip`, calling the `renderTooltip` prop `latest`
+ * holds of inspections of the marks `applied` says the chart shows.
+ */
+function tooltipOption(
+  latest: RefObject<RenderContent | undefined>,
+  applied: RefObject<Applied | null>,
+  asked: RefObject<Asked | null>,
+  shows: RefObject<((shown: Shown | null) => void) | null>,
+): RenderTooltip {
+  let host: HTMLElement | undefined;
+  return (inspection) => {
+    const basis = basisOf(applied.current?.marks ?? []);
+    const empty = latest.current?.(inspection) == null;
+    asked.current = { inspection, basis, empty };
+    if (empty) {
+      shows.current?.(null);
+      return null;
+    }
+    host ??= document.createElement("div");
+    shows.current?.({ inspection, basis, host });
+    return host;
+  };
+}
+
 /**
  * The chart's `renderTooltip` for a `renderTooltip` prop: it hands what the
  * tooltip is at to `TooltipContent`, and the chart one element to show, or
  * nothing, for the built-in content, where the prop gives none. `version`
  * changes when a new prop would answer that differently for what the chart
- * last asked about, so the chart asks again. `shown()` is what the chart
- * shows, which inspections are made on.
+ * last asked about, so the chart asks again. `forget` lets go of what it
+ * asked, once the chart is given other marks.
  */
 function useTooltip(
-  render: ((inspection: Inspection) => ReactNode) | undefined,
+  render: RenderContent | undefined,
   marks: readonly ChartMark[],
-  shown: () => readonly ChartMark[],
+  applied: RefObject<Applied | null>,
 ) {
   const shows = useRef<((shown: Shown | null) => void) | null>(null);
   const latest = useRef(render);
-  const asked = useRef<{ inspection: Inspection; basis: Basis; empty: boolean } | null>(null);
+  const asked = useRef<Asked | null>(null);
   const [version, setVersion] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again of a new renderer, not of new marks, which the chart inspects again
   useLayoutEffect(() => {
@@ -347,23 +390,15 @@ function useTooltip(
   }, [render]);
   const rendered = render !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version is a new renderer, which the chart asks again
-  const option = useMemo<RenderTooltip | undefined>(() => {
-    if (!rendered) return undefined;
-    let host: HTMLElement | undefined;
-    return (inspection) => {
-      const basis = basisOf(shown());
-      const empty = latest.current?.(inspection) == null;
-      asked.current = { inspection, basis, empty };
-      if (empty) {
-        shows.current?.(null);
-        return null;
-      }
-      host ??= document.createElement("div");
-      shows.current?.({ inspection, basis, host });
-      return host;
-    };
-  }, [rendered, version]);
-  return { shows, option };
+  const option = useMemo(
+    () => (rendered ? tooltipOption(latest, applied, asked, shows) : undefined),
+    [rendered, version],
+  );
+  const forget = () => {
+    asked.current = null;
+    shows.current?.(null);
+  };
+  return { shows, option, forget };
 }
 
 interface Applied {
@@ -375,6 +410,12 @@ interface Applied {
   declined?: boolean;
 }
 
+/** What hears of errors, as the last committed render gave it. */
+interface Reporting {
+  onError: ((error: ChartError) => void) | undefined;
+  mode: ChartProps["errorMode"];
+}
+
 /**
  * What the chart reports of what keeps it from drawing: `report`, a stable
  * `onError` for the chart (so the options compare equal across renders),
@@ -382,43 +423,46 @@ interface Applied {
  * render; `show` says why mark elements were refused, over the chart (or
  * in its place before there is one), until marks are built again.
  */
+function failures(latest: RefObject<Reporting>, setThrown: (error: ChartError) => void) {
+  let failure: { element: HTMLElement; message: string } | undefined;
+  const report = (error: ChartError) => {
+    latest.current.onError?.(error);
+    if (error.fatal && latest.current.mode === "throw") setThrown(error);
+  };
+  const show = (
+    refused: ChartError | undefined,
+    chart: HercegChart | null,
+    container: HTMLElement,
+    size: { width?: number | undefined; height?: number | undefined },
+  ) => {
+    if (failure && failure.message === refused?.message) return;
+    failure?.element.remove();
+    failure = undefined;
+    if (!refused) return;
+    const element = chart
+      ? showFailure(chart.root, refused, true)
+      : showFailure(container, refused, false, {
+          width: size.width ?? (container.getBoundingClientRect().width || 640),
+          height: size.height ?? (container.getBoundingClientRect().height || 320),
+        });
+    failure = { element, message: refused.message };
+    latest.current.onError?.(refused);
+  };
+  return { report, show };
+}
+
+/** The chart's `failures`, hearing the `onError` and error mode of the last committed render. */
 function useFailures(
-  onError: ((error: ChartError) => void) | undefined,
-  mode: ChartProps["errorMode"],
+  onError: Reporting["onError"],
+  mode: Reporting["mode"],
   setThrown: (error: ChartError) => void,
 ) {
-  const latest = useRef({ onError, mode });
+  const latest = useRef<Reporting>({ onError, mode });
   useLayoutEffect(() => {
     latest.current = { onError, mode };
   });
-  const failure = useRef<{ element: HTMLElement; message: string } | null>(null);
-  return useMemo(() => {
-    const report = (error: ChartError) => {
-      latest.current.onError?.(error);
-      if (error.fatal && latest.current.mode === "throw") setThrown(error);
-    };
-    const show = (
-      refused: ChartError | undefined,
-      chart: HercegChart | null,
-      container: HTMLElement,
-      size: { width?: number | undefined; height?: number | undefined },
-    ) => {
-      const shown = failure.current;
-      if (shown && shown.message === refused?.message) return;
-      shown?.element.remove();
-      failure.current = null;
-      if (!refused) return;
-      const element = chart
-        ? showFailure(chart.root, refused, true)
-        : showFailure(container, refused, false, {
-            width: size.width ?? (container.getBoundingClientRect().width || 640),
-            height: size.height ?? (container.getBoundingClientRect().height || 320),
-          });
-      failure.current = { element, message: refused.message };
-      latest.current.onError?.(refused);
-    };
-    return { report, show };
-  }, [setThrown]);
+  const [failing] = useState(() => failures(latest, setThrown));
+  return failing;
 }
 
 /**
@@ -501,7 +545,7 @@ export function Chart({
     if (props.errorMode === "throw") throw error;
     refused = chartError(error, "validate");
   }
-  const tooltip = useTooltip(renderTooltip, marks, () => applied.current?.marks ?? []);
+  const tooltip = useTooltip(renderTooltip, marks, applied);
   const options: Options = {
     ...props,
     ...made,
@@ -550,14 +594,7 @@ export function Chart({
   });
   // After the handlers' own cleanup: a click listener that stops asks the
   // chart for a frame (its cursor may change), which a destroyed one must not.
-  useLayoutEffect(
-    () => () => {
-      chart.current?.destroy();
-      chart.current = null;
-      applied.current = null;
-    },
-    [],
-  );
+  useLayoutEffect(() => destroying(chart, applied), []);
 
   // Each commit: the chart may be made in this one's layout effects, above.
   useImperativeHandle<HercegChart | null, HercegChart | null>(ref, () => chart.current);
@@ -614,6 +651,7 @@ export function Chart({
     const reset = Object.fromEntries(cleared.map((key) => [key, undefined]));
     const now: Applied = { marks: next, options, key: optionsKey };
     applied.current = now;
+    if (!sameMarks) tooltip.forget();
     if (chart.current.update({ ...reset, ...options, marks: next })) installed();
     else now.declined = true;
   });

@@ -28,9 +28,15 @@ import {
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { server, userEvent } from "vitest/browser";
 import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
-import { collectGarbage } from "../../herceg/test/browser/helpers.ts";
+import {
+  COLLECTING,
+  collectGarbage,
+  firstKept,
+  KEPT_BY_JIT,
+  type OwnData,
+} from "../../herceg/test/browser/helpers.ts";
 import { PivotGrid } from "../src/grid/pivot.tsx";
 import { RemoteGrid } from "../src/grid/remote.tsx";
 import { Grid, type ReactGridCells } from "../src/grid.tsx";
@@ -1385,6 +1391,37 @@ describe("<Grid> cells", () => {
     await collectGarbage();
     expect(refs.filter((ref) => ref.deref() !== undefined).length).toBe(refs.length - gone);
   });
+
+  it(
+    "let go of what render functions later renders replace reached",
+    COLLECTING,
+    async (context) => {
+      if (server.browser === "chromium")
+        context.skip(
+          "React's development build keeps the stack each cell's element was first made on, and Chrome with it what the functions there close over",
+        );
+      const model = servicesModel(3);
+      const grids = (own: readonly OwnData[]) =>
+        own.map(({ data, format }, i) => (
+          <Grid
+            // biome-ignore lint/suspicious/noArrayIndexKey: the same grids in every render
+            key={i}
+            model={model}
+            ariaLabel="Services"
+            cells={{ service: () => <i>{format(data.length)}</i> }}
+          />
+        ));
+      const { kept, holders } = await firstKept(
+        4,
+        (own) => act(() => root.render(grids(own))),
+        async () => {
+          await frames();
+          expect(host.querySelector(".hg-body i")!.textContent).toBe("4");
+        },
+      );
+      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+    },
+  );
 
   it("are collected with their grids over many mounts and unmounts", async () => {
     const model = servicesModel(1000);

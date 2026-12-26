@@ -18,10 +18,17 @@ import {
 } from "herceg";
 import { alignGroup } from "herceg/layout";
 import { type Component, flushSync, mount, unmount } from "svelte";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
-import { loaded, pointAt, spyUpdates } from "../../herceg/test/browser/charts.ts";
-import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
+import { loaded, pointAt, pointAtEach, spyUpdates } from "../../herceg/test/browser/charts.ts";
+import {
+  COLLECTING,
+  clickItem,
+  firstKept,
+  KEPT_BY_JIT,
+  missingEnds,
+  type OwnData,
+} from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import Bound from "./Bound.svelte";
 import Charts from "./Charts.svelte";
@@ -34,6 +41,7 @@ import Maps from "./Maps.svelte";
 import MarkTips from "./MarkTips.svelte";
 import Measures from "./Measures.svelte";
 import Nodes from "./Nodes.svelte";
+import Own from "./Own.svelte";
 import Parent from "./Parent.svelte";
 import RowTips from "./RowTips.svelte";
 import Solids from "./Solids.svelte";
@@ -96,6 +104,27 @@ function lines(initial: Partial<LinesProps> = {}): LinesProps & { chart: HercegC
   const props = $state({ data: metrics, chart: null, ...initial });
   render(Lines, props);
   return props as LinesProps & { chart: HercegChart };
+}
+
+/** Props for <Own>, given anew whole: an object of `$state` would keep the first data it held. */
+function ownProps(first: OwnData, tooltips: boolean) {
+  let own = $state.raw(first);
+  let chart = $state.raw<HercegChart | null>(null);
+  return {
+    tooltips,
+    get own() {
+      return own;
+    },
+    set own(next) {
+      own = next;
+    },
+    get chart() {
+      return chart;
+    },
+    set chart(made) {
+      chart = made;
+    },
+  };
 }
 
 const order = (chart: HercegChart) =>
@@ -794,6 +823,45 @@ describe("<Chart renderTooltip>", () => {
     expect(named).not.toContain("a");
     expect(box()!.textContent!.trim()).toBe("b");
   });
+
+  it.each([
+    { with: "built-in tooltips", tooltips: false },
+    { with: "tooltips of a renderTooltip snippet", tooltips: true },
+  ])(
+    "lets go of data and options later props replace, with $with",
+    COLLECTING,
+    async ({ tooltips }) => {
+      const charts: ReturnType<typeof ownProps>[] = [];
+      let shown = "";
+      const { kept, holders } = await firstKept(
+        4,
+        (next) => {
+          for (const [i, own] of next.entries()) {
+            if (charts[i]) {
+              charts[i].own = own;
+              continue;
+            }
+            const props = ownProps(own, tooltips);
+            const component = mount(Own, { target: host, props });
+            onTestFinished(() => unmount(component));
+            charts.push(props);
+          }
+          flushSync();
+        },
+        () =>
+          pointAtEach(
+            charts.map(({ chart }) => chart!),
+            async () => {
+              await frame();
+              flushSync();
+              shown += box()?.textContent ?? "";
+            },
+          ),
+      );
+      expect(shown).not.toBe("");
+      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+    },
+  );
 });
 
 describe("<Chart> with value axes of yAxes", () => {

@@ -329,6 +329,8 @@
       if (!last.declined) next.forEach(install);
       return;
     }
+    // What the tooltip was at would keep the marks replaced, and their tables.
+    if (!sameMarks) shown = null;
     // Props are the whole configuration: options no longer passed go back
     // to their defaults rather than keeping their previous values.
     const cleared = Object.keys(last.options).filter((key) => !(key in view.options));

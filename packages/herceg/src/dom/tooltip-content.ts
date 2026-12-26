@@ -31,6 +31,10 @@ export function ownContent(
 ): () => void {
   const { element } = tooltip;
   const document = element.ownerDocument;
+  /**
+   * What the box was last drawn for. What `render()` gave changes only as
+   * `revision()` does, and is not kept: options may have replaced it.
+   */
   let shown: unknown[] = [];
   let at: [{ x: number; y: number }, TooltipBounds] | undefined;
   /** As the built-in tooltip is placed. */
@@ -138,12 +142,11 @@ export function ownContent(
     const key = JSON.stringify([inspection, ownRow, heading]);
     const revised = revision();
     // A framework may have taken its content out of the box (a snippet removed and given again).
-    const kept = !(shown[5] instanceof Node) || element.contains(shown[5]);
-    const changed =
-      own !== shown[0] || theme !== shown[1] || key !== shown[2] || revised !== shown[3] || !kept;
+    const kept = !(shown[4] instanceof Node) || element.contains(shown[4]);
+    const changed = theme !== shown[0] || key !== shown[1] || revised !== shown[2] || !kept;
     // The built-in content's links are links while pinned: it is drawn again
     // as the pin changes, the application's content not asked for again.
-    if (changed || (shown[4] !== undefined && linked !== shown[4])) {
+    if (changed || (shown[3] !== undefined && linked !== shown[3])) {
       element.style.background = theme.style.tooltip.fill;
       element.style.color = theme.text;
       element.style.border = `1px solid ${theme.style.tooltip.stroke}`;
@@ -164,7 +167,6 @@ export function ownContent(
       // Whether the built-in content was drawn pinned; a fragment leaves its
       // children in the box, not itself.
       shown = [
-        own,
         theme,
         key,
         revised,
@@ -182,6 +184,15 @@ export function ownContent(
     element.style.display = "block";
     at = [pointer, bounds];
     place();
+  };
+  // Every frame hides the boxes it does not show. Content of options or data
+  // replaced since is never shown again, and what it listens with may hold them.
+  tooltip.hide = () => {
+    element.style.display = "none";
+    if (shown.length && shown[2] !== revision()) {
+      element.replaceChildren();
+      shown = [];
+    }
   };
   return () => resized.disconnect();
 }

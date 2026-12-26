@@ -452,6 +452,36 @@ export const Chart = defineComponent({
     listenWhile("click", () => props.onClick);
     listenWhile("contextMenu", () => props.onContextMenu);
 
+    /**
+     * Emits `made`'s events. Apart from `sync`, whose variables these
+     * listeners would keep as long as the chart: its first marks and options.
+     */
+    function emitting(made: HercegChart) {
+      // Bindings hear of states as they commit; previews come as events.
+      made.on("viewport", (event) => {
+        emit("viewport", event);
+        emit("update:viewport", event.state);
+      });
+      made.on("edge", (event) => emit("edge", event));
+      made.on("select", (event) => {
+        emit("select", event);
+        if (event.phase === "commit") emit("update:selection", event.selection);
+      });
+      made.on("rowSelection", (event) => emit("rowSelection", event));
+      made.on("camera", (event) => emit("camera", event));
+      made.on("drill", (event) => {
+        emit("drill", event);
+        emit("update:drillRoot", event.state);
+      });
+      made.on("itemMove", (event) => emit("itemMove", event));
+      made.on("pin", (event) => emit("pin", event));
+      made.on("visibility", (event) => {
+        emit("visibility", event);
+        emit("update:visibility", event.state);
+      });
+      made.on("render", (event) => emit("render", event));
+    }
+
     // Creates the chart, or brings it up to date with the last render.
     function sync() {
       if (failure) {
@@ -467,29 +497,7 @@ export const Chart = defineComponent({
         const created = snapshot
           ? snapshot.hydrate(snapshotHost.value!, config)
           : createChart(container.value!, config);
-        // Bindings hear of states as they commit; previews come as events.
-        created.on("viewport", (event) => {
-          emit("viewport", event);
-          emit("update:viewport", event.state);
-        });
-        created.on("edge", (event) => emit("edge", event));
-        created.on("select", (event) => {
-          emit("select", event);
-          if (event.phase === "commit") emit("update:selection", event.selection);
-        });
-        created.on("rowSelection", (event) => emit("rowSelection", event));
-        created.on("camera", (event) => emit("camera", event));
-        created.on("drill", (event) => {
-          emit("drill", event);
-          emit("update:drillRoot", event.state);
-        });
-        created.on("itemMove", (event) => emit("itemMove", event));
-        created.on("pin", (event) => emit("pin", event));
-        created.on("visibility", (event) => {
-          emit("visibility", event);
-          emit("update:visibility", event.state);
-        });
-        created.on("render", (event) => emit("render", event));
+        emitting(created);
         chart.value = created;
         applied = next;
         // The first frame was drawn as the chart was created, before it had
@@ -523,6 +531,8 @@ export const Chart = defineComponent({
         if (!last.declined) installed();
         return;
       }
+      // What the tooltip was at would keep the marks replaced, and their tables.
+      if (!sameMarks) shown.value = null;
       // Props are the whole configuration: options no longer passed go back
       // to their defaults rather than keeping their previous values.
       const declined = !chart.value.update({

@@ -147,6 +147,12 @@ tests run in Node for features Playwright lacks in some browsers.
   a page (the fourth made) through its baseline interpreter: with
   `javascript.options.blinterp`, `baselinejit`, and `ion` all false it is
   collected, with the baseline interpreter alone on it is not.
+  `firstKept`, in the same helpers, counts the mounted charts that keep
+  data or options which later updates replaced. It makes several, as
+  Firefox's JIT keeps what one of them held (`KEPT_BY_JIT`). React's
+  development build keeps the stack each element was made on, and Chrome
+  keeps with it what the functions there close over: a test makes its
+  elements in a function outside the closures that hold its data.
 - **Firefox** gets an application data folder of its own (`MOZ_APP_DATA`).
 - **Linux CI** runs browser tests in a step per engine, each with its own
   time limit, so an engine that hangs is named by its step and the others

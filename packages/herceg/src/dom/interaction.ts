@@ -1587,6 +1587,8 @@ export class Interaction {
     const options = host.options();
     this.#bindings = bindings;
     this.#own = own;
+    // Made for marks replaced since, it would keep them until it names another item.
+    if (this.#resolver?.marks !== host.model.config.marks) this.#resolver = undefined;
     // Where clicks act is decided again, by what the options declare now.
     this.#clickable = clickable;
     if (this.#on) this.#on[4] = undefined;
@@ -2256,7 +2258,8 @@ export class Interaction {
       if (keyboard) {
         const now = this.#itemNow(keyboard, keyboard.item);
         if (now) now.stood = standing(host.model, now.panel, now.key, now.position, this.#kit);
-        else this.#gone = keyboard;
+        // What it was on is not looked for again, and its table may be replaced.
+        else this.#gone = { ...keyboard, item: undefined };
         lost = !now;
         this.#keyboard = now;
       }

@@ -32,8 +32,14 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetChecks } from "../../herceg/src/dom/chart.ts";
-import { loaded, pointAt, spyUpdates } from "../../herceg/test/browser/charts.ts";
-import { collectUntilGone } from "../../herceg/test/browser/helpers.ts";
+import { loaded, pointAt, pointAtEach, spyUpdates } from "../../herceg/test/browser/charts.ts";
+import {
+  COLLECTING,
+  collectUntilGone,
+  firstKept,
+  KEPT_BY_JIT,
+  type OwnData,
+} from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Bar,
@@ -95,6 +101,32 @@ function renderCapturing(render: (onSelect: () => void) => void): WeakRef<number
   const heard: number[] = [];
   render(() => heard.push(0));
   return new WeakRef(heard);
+}
+
+/**
+ * A chart of each of `own`. React's development build keeps the stack each
+ * element was made on, and Chrome with it the functions there, what they
+ * close over, and what they were called on: hence a function of its own,
+ * and a loop rather than `own.map`.
+ */
+function ownCharts(own: readonly OwnData[], charts: (HercegChart | null)[], tooltips: boolean) {
+  const elements: ReactNode[] = [];
+  for (const [i, { data, format }] of own.entries())
+    elements.push(
+      <Chart
+        key={i}
+        ref={(chart) => {
+          charts[i] = chart;
+        }}
+        height={150}
+        y={{ format }}
+        onError={() => format(0)}
+        renderTooltip={tooltips ? ({ value }) => <b>{format(Number(value))}</b> : undefined}
+      >
+        <Line data={data} x="t" y="a" />
+      </Chart>,
+    );
+  return elements;
 }
 
 describe("<Chart>", () => {
@@ -568,6 +600,32 @@ describe("<Chart>", () => {
     act(() => ref.current!.select([1, 2]));
     expect(selections).toBe(1);
   });
+
+  it.each([
+    { with: "built-in tooltips", tooltips: false },
+    { with: "tooltips React renders", tooltips: true },
+  ])(
+    "lets go of data and options later renders replace, with $with",
+    COLLECTING,
+    async ({ tooltips }) => {
+      const charts: (HercegChart | null)[] = [];
+      let shown = "";
+      const { kept, holders } = await firstKept(
+        4,
+        (own) => {
+          const view = ownCharts(own, charts, tooltips);
+          act(() => root.render(view));
+        },
+        () =>
+          pointAtEach(charts as HercegChart[], async () => {
+            await act(frame);
+            shown += box()?.textContent ?? "";
+          }),
+      );
+      expect(shown).not.toBe("");
+      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+    },
+  );
 
   it("calls no handler of a chart another listener of the event replaced", () => {
     const ref: { current: HercegChart | null } = { current: null };
