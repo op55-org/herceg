@@ -15,6 +15,7 @@ import { pie } from "../../src/marks/pie.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
+import type { ItemReader, ItemValue } from "../../src/marks/tooltip-fields.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
@@ -209,6 +210,50 @@ describe("tooltip content", () => {
     for (const format of [...times, { number: ".1f" }])
       expect(written(gaugeIn(format), Number.NaN)).toBe("–");
     for (const format of times) expect(written(gaugeIn(format), 1e20)).toBe("–");
+  });
+
+  it("writes what an item says of itself first, then its names, then its row", () => {
+    const hour = 3_600_000;
+    const orders = table({ region: ["West", "East"], total: [12, 30], at: time([start, start]) });
+    const says: Record<string, ItemValue> = {
+      total: { from: 20, to: 40 },
+      region: { value: null },
+      at: { from: start + hour, to: start + 2 * hour },
+      median: { value: 27.5, text: "$27.50" },
+      latest: { value: start, text: "today", time: true },
+      least: { value: 0 },
+      q1: { value: null },
+    };
+    const item: ItemReader = (read) => says["field" in read ? read.field : read.measure];
+    const write = tooltipWriters("en-US", "UTC", GUIDE_KIT);
+    const written = (mark: object, reader?: ItemReader) => {
+      const point = { label: "", value: 0, text: "" };
+      return texts(write(mark as never, 0, point, reader, ["North"])?.content);
+    };
+    const number = { number: ".1f" };
+    for (const [part, own, without] of [
+      // A bin's edges, each in the format.
+      [{ field: "total" }, "20 – 40", "12"],
+      [{ field: "total", format: number }, "20.0 – 40.0", "12.0"],
+      [{ field: "total", measure: "median" }, "20 – 40", "12"],
+      // A missing value is the item's answer: neither its name nor its row is asked.
+      [{ field: "region" }, "–", "North"],
+      [{ field: "at", format: { time: "%H:%M" } }, "12:42 – 13:42", "11:42"],
+      // The mark's own text, unless the part has a format.
+      [{ measure: "median" }, "$27.50", "–"],
+      [{ measure: "median", format: number }, "27.5", "–"],
+      // Intl options that write numbers and times alike: the measure says which it is.
+      [{ measure: "latest", format: {} }, "10/1/2026", "–"],
+      [{ measure: "least" }, "0", "–"],
+      [{ measure: "q1" }, "–", "–"],
+      [{ measure: "q1", format: number }, "–", "–"],
+    ] as const) {
+      // One mark's items in turn, whose parts are made once.
+      const spec = { type: "pie", category: "region", tooltip: { content: [part] } };
+      const mark = { table: orders, spec };
+      expect(written(mark, item), JSON.stringify(part)).toBe(own);
+      expect(written(mark), JSON.stringify(part)).toBe(without);
+    }
   });
 
   it("writes layout items' parts: names by their fields, and – where no one row is the item", () => {

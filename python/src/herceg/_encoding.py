@@ -1161,6 +1161,10 @@ class LabelPart:
 
         chart.sunburst(path=["level1", "level2"], value="size", tooltip=hg.Tooltip(
             content=["flare/", hg.LabelPart(path=True, separator="/")]))
+
+    In tooltips, ``measure`` names a number the mark worked out for the item
+    it is on, written with ``format``, else as the mark writes it; marks
+    whose items have none, and labels, refuse it.
     """
 
     _: KW_ONLY
@@ -1173,15 +1177,22 @@ class LabelPart:
     path: bool | None = None
     separator: str | None = None
     series_part: Literal["field", "series"] | None = None
+    measure: str | None = None
 
     def __post_init__(self) -> None:
         given = [name for name in _PART_KINDS if getattr(self, name) is not None]
         if self.path is not None and len(given) > 1:
             other = next(name for name in given if name != "path")
             raise ChartError(f"LabelPart path: names a node's levels alone; drop {other}")
+        if self.measure is not None and len(given) > 1:
+            raise ChartError(f"LabelPart measure: names a number alone; drop {given[0]}")
         if len(given) != 1:
             raise ChartError(
                 "LabelPart: give field, series=True, value=True, label, or series_part, one of them"
+            )
+        if self.measure is not None and (not isinstance(self.measure, str) or not self.measure):
+            raise ChartError(
+                f"LabelPart measure: expected a measure's name; received {shown(self.measure)}"
             )
         if self.series_part is not None:
             _choice(self.series_part, ("field", "series"), "LabelPart series_part")
@@ -1240,6 +1251,8 @@ class LabelPart:
             if self.path
             else {"seriesPart": self.series_part}
             if self.series_part is not None
+            else {"measure": self.measure}
+            if self.measure is not None
             else {"value": True}
         )
         if self.separator is not None:
@@ -1252,7 +1265,7 @@ class LabelPart:
 
 
 #: The kinds of parts, one of which each part is.
-_PART_KINDS = ("field", "series", "value", "label", "path", "series_part")
+_PART_KINDS = ("field", "series", "value", "label", "path", "series_part", "measure")
 
 #: What a label's block has once, which its parts' styles leave to it.
 _PART_BLOCK = ("font", "line_height", "align", "vertical_align", "halo", "background", "padding")
@@ -1283,6 +1296,11 @@ def content_spec(value: Any, role: str, paths: bool = False) -> Any:
             raise ChartError(
                 f"{role}[{i}] series_part: names a part of a pair in a series' name alone; "
                 "give it in the mark's label, or use hg.LabelPart(series=True)"
+            )
+        if isinstance(part, dict) and "measure" in part:
+            raise ChartError(
+                f"{role}[{i}] measure: there are no measures here; give "
+                "hg.LabelPart(value=True) or (field=...)"
             )
     return parts
 
@@ -1318,6 +1336,11 @@ def name_spec(value: Any, mark: str, pairs: bool = False) -> Any:
             raise at.field("path").error(
                 "only treemaps' and sunbursts' nodes have levels; use hg.LabelPart(series=True), "
                 "(field=...), or (label=...)"
+            )
+        if built.measure is not None:
+            raise at.field("measure").error(
+                "a series' name has no measures; use hg.LabelPart(series=True), (field=...), "
+                "or (label=...)"
             )
         for name in ("style", "format"):
             if getattr(built, name) is not None:

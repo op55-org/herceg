@@ -467,6 +467,7 @@ REPLACING = {("Ticks", "every"), ("Ticks", "values"), ("Place", "inside"), ("Lab
 REPLACING |= {("Channel", "value"), ("Channel", "series"), ("Channel", "series_part")}
 REPLACING |= {("LabelPart", "field")}
 REPLACING |= {("LabelPart", "series"), ("LabelPart", "label"), ("LabelPart", "series_part")}
+REPLACING |= {("LabelPart", "measure")}
 REPLACING |= {("Mapping", "between"), ("Mapping", "regex")}
 REPLACING |= {("Break", "start"), ("Break", "end"), ("Label", "field"), ("ScaleRef", "scale")}
 REPLACING |= {("DataPosition", "field"), ("Fraction", "field"), ("Pixels", "field")}

@@ -1933,7 +1933,7 @@ export class ItemViews {
     const one =
       row ??
       (owner?.spec.tooltip && owner.table ? this.soleRowAt(key, owner.table, view.key) : undefined);
-    const written = this.writer?.(owner, one, { label, value, text }, names);
+    const written = this.writer?.(owner, one, { label, value, text }, item.itemReader, names);
     return {
       axis: "item",
       key,

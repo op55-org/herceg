@@ -19,6 +19,8 @@ import type { FormatSpec } from "../spec/guides.ts";
 import type {
   ContentRun,
   InspectedField,
+  ItemReader,
+  ItemValue,
   PointText,
   TooltipWriter,
   TooltipWriters,
@@ -33,10 +35,11 @@ const MISSING = "–";
 /** The marks' tooltips each chart (by its report) was told of: a misused part is reported once. */
 const told = new WeakMap<object, WeakSet<object>>();
 
-/** One part of a row's content, as it writes a point: of `row`, named by `names` (a layout item's). */
+/** One part of a row's content, as it writes a point: of what `item` says, `names` (a layout item's), and `row`. */
 type PartWriter = (
   row: number | undefined,
   point: PointText,
+  item?: ItemReader,
   names?: readonly (string | null)[],
 ) => string;
 
@@ -55,11 +58,13 @@ type PartWriter = (
  * format on it is reported, once, and not used);
  * `{ value: true }` as the tooltip writes the value, or in its format (a
  * time pattern or Intl date options write it as a time); `{ field }` as a
- * field is written, "–" where no one row is the point, and for a layout
- * item named by fields (a pie's category, a tree's path, or its node and
- * parent fields) its name at that field; `{ label }` as the field's label;
- * `{ path: true }` a tree node's names, each as its level's field writes
- * it, joined by its separator.
+ * field is written: what the item itself says of the field (a bin's edges),
+ * else the name at that field of a layout item named by fields (a pie's
+ * category, a tree's path, or its node and parent fields), else the row's
+ * value, "–" where no one row is the point; `{ measure }` as the mark
+ * writes that number of the item, or in its format; `{ label }` as the
+ * field's label; `{ path: true }` a tree node's names, each as its level's
+ * field writes it, joined by its separator.
  *
  * A reading's total of a mark is the sum of the values it lists of the
  * mark, written in the total's format, else as the mark's points' values
@@ -140,6 +145,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
       const part = given as {
         series?: true;
         value?: true;
+        measure?: string;
         field?: string;
         label?: string;
         path?: true;
@@ -171,13 +177,18 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
         );
         const separator = part.separator ?? " / ";
         return [
-          (_row, _point, names) =>
+          (_row, _point, _item, names) =>
             names
               ?.map((name, level) => levels[Math.min(level, levels.length - 1)]!(name))
               .join(separator) ?? MISSING,
           style,
         ];
       }
+      /** A number in the part's format, missing ones and times beyond what dates hold as such. */
+      const amount = (value: number | null, kind: "number" | "time") =>
+        value !== null && Math.abs(value) <= (kind === "time" ? 8.64e15 : Infinity)
+          ? (format ? write("the value is", kind, format, `${at}.format`) : fallback(kind))(value)
+          : MISSING;
       if (part.value) {
         // A value is what its format writes: a time for a time pattern or Intl date options.
         const form = format && formOf(format, `${at}.format`);
@@ -185,22 +196,25 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
           form === "time" || (form === "intl" && !intlWrites(format!, "number"))
             ? "time"
             : "number";
-        return [
-          (_row, point) =>
-            !format
-              ? point.text
-              : // Missing, or a time beyond what dates hold: nothing to write.
-                Math.abs(point.value) <= (kind === "time" ? 8.64e15 : Infinity)
-                ? write("the value is", kind, format, `${at}.format`)(point.value)
-                : MISSING,
-          style,
-        ];
+        return [(_row, point) => (format ? amount(point.value, kind) : point.text), style];
       }
       if (part.label !== undefined) {
         const label = features?.fields?.of(table, part.label)?.label ?? part.label;
         return [() => label, style];
       }
-      const field = part.field!;
+      const { field, measure } = part;
+      // A part given both, which types cannot refuse of a variable, writes its field.
+      if (field === undefined) {
+        return [
+          (_row, _point, item) => {
+            const found = item?.({ measure: measure! });
+            if (!found) return MISSING;
+            const kind = "time" in found && found.time ? "time" : "number";
+            return itemText(found, (value) => amount(value as number | null, kind), format);
+          },
+          style,
+        ];
+      }
       const { text } = fieldText(table!, field, format, `${at}.format`);
       // Which of a layout item's names the field is: a level of a tree's
       // path, a pie's or a funnel's category, a tree's node or its parent.
@@ -216,7 +230,9 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
               ? (names: Names) => names.at(-2)
               : undefined;
       return [
-        (row, _point, names) => {
+        (row, _point, item, names) => {
+          const found = item?.({ field });
+          if (found) return itemText(found, text, format);
           if (names && named) {
             const name = named(names);
             return name === undefined ? MISSING : text(name);
@@ -235,13 +251,14 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
     list: "content" | "heading",
     row: number | undefined,
     point: PointText,
+    item: ItemReader | undefined,
     names: readonly (string | null)[] | undefined,
   ) => {
     const given = mark.spec.tooltip![list];
     return (
       given &&
       partsOf(mark, list, given).map(([part, style]): ContentRun => {
-        const text = part(row, point, names);
+        const text = part(row, point, item, names);
         return style ? { text, style } : { text };
       })
     );
@@ -336,6 +353,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
     mark: Parameters<TooltipWriter>[0],
     row: number | undefined,
     point: PointText,
+    item?: ItemReader,
     names?: readonly (string | null)[],
   ) => {
     const tooltip = mark?.spec.tooltip;
@@ -366,14 +384,24 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
             if (link) read.link = link;
             return read;
           });
-    const content = runsOf(mark, "content", row, point, names);
-    const heading = runsOf(mark, "heading", row, point, names);
+    const content = runsOf(mark, "content", row, point, item, names);
+    const heading = runsOf(mark, "heading", row, point, item, names);
     return fields || content || heading
       ? { ...(fields && { fields }), ...(content && { content }), ...(heading && { heading }) }
       : undefined;
   };
   return Object.assign(writer, { total, totals });
 };
+
+/** What an item says of itself, each end of a range written by `write`: the mark's own text gives way to a `format`. */
+function itemText(
+  found: ItemValue,
+  write: (value: number | string | null) => string,
+  format: FormatSpec | undefined,
+): string {
+  if ("from" in found) return `${write(found.from)} – ${write(found.to)}`;
+  return (format ? undefined : found.text) ?? write(found.value);
+}
 
 /** The pair a series key names (`[mark, { field, value }]`, see marks/mark.ts `seriesKey`), if any. */
 function pairIn(key: string): { field: string; value: string | null } | undefined {

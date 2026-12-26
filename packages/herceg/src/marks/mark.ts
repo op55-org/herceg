@@ -42,6 +42,7 @@ import { isSortedSubset, rowsByCode, type Series, type SeriesStream } from "./se
 import type { SplitRows } from "./split.ts";
 import type { SummaryBudget } from "./summary-budget.ts";
 import type { inNoPanel } from "./summary-losses.ts";
+import type { ItemReader } from "./tooltip-fields.ts";
 
 /**
  * How opaque rows a chart's selection leaves out are drawn when it
@@ -1181,6 +1182,11 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * bins, a contour's band by its field). Undefined leaves the series' name.
    */
   pointLabel?(series: Series, row: number, format: AxisFormat): string | undefined;
+  /**
+   * What tooltips' parts read of a row's point, for marks whose points are
+   * no one row (a bin's edges and count, a box's quartiles).
+   */
+  itemReader?(series: Series, row: number, format: AxisFormat): ItemReader;
   /**
    * The inspected point's pixels for marks that draw a row away from its
    * values altogether (a heatmap cell, at its center); marks that move rows

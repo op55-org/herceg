@@ -628,12 +628,15 @@ the view, and the selection, each on one of the chart's scales.
   rejects. The model hands each inspector a writer in the chart's locale
   and time zone, and inspections carry the fields and each point's content
   and heading (its parts' text and styles), written when inspected for
-  every point of such a mark, shown or not; layout items write
-  them at their row, or at the one row `rowsOf` gives. A part's problem
-  drawn on (a format on `{ series: true }`) is told once through the
-  model's `report`, which the chart sets to its error path. Drawing
-  content's styled runs in the box (`dom/tooltip-content.ts`) loads with
-  the controller.
+  every point of such a mark, shown or not; layout items write them at
+  their row, or at the one row `rowsOf` gives. A part's field is asked
+  of the item first, for items that are no one row (`Mark.itemReader`,
+  `LayoutItem.itemReader`: a value, or a range's ends), then of a layout
+  item's names, then of the row; a `{ measure }`, a number worked out
+  for the item, of the item alone. A part's problem drawn on (a format
+  on `{ series: true }`) is told once through the model's `report`,
+  which the chart sets to its error path. Drawing content's styled runs
+  in the box (`dom/tooltip-content.ts`) loads with the controller.
 - **Paths and totals** are the writers' too. A `{ path: true }` part
   writes a tree item's names from the top of the whole tree, each level
   through its field's display, the same text as the default tooltip's

@@ -863,7 +863,7 @@ export class Inspector {
       key: s.key,
       label,
       row: one,
-      ...this.#writer?.(mark, one, { label, value, text }),
+      ...this.#writer?.(mark, one, { label, value, text }, mark.itemReader?.(s, row, format)),
       color: mark.pointColor?.(s, row, this.#frame.theme, this.#frame.paint) ?? s.color,
       value,
       text,

@@ -163,6 +163,22 @@ export interface PointText {
   text: string;
 }
 
+/** What a tooltip's part asks an item for: its value of a field it groups by, or a number worked out for it. */
+export type ItemRead = { readonly field: string } | { readonly measure: string };
+
+/**
+ * An item's own value of what a part asks for: one value (null where it is
+ * missing), with its `text` where the mark writes it otherwise than fields
+ * are written, and `time` for a measure that is one (a median of times), or
+ * the ends of a range (a bin's edges).
+ */
+export type ItemValue =
+  | { readonly value: number | string | null; readonly text?: string; readonly time?: boolean }
+  | { readonly from: number; readonly to: number };
+
+/** Reads an item that is no one row; undefined for what is not its own to say, which its names or row are asked for. */
+export type ItemReader = (read: ItemRead) => ItemValue | undefined;
+
 /** What a mark's tooltip writes of a point besides its name and value. */
 export interface TooltipText {
   fields?: InspectedField[];
@@ -205,14 +221,15 @@ export interface TooltipWriter {
   /**
    * What `mark`'s tooltip writes of `point`: the fields of `row` (its
    * table's row the point is; undefined where no one row is), its content,
-   * and its heading, a layout item's `names` (from the top) naming it by
-   * the fields of its path or category; undefined for a mark that writes
-   * none.
+   * and its heading: `item` reads what the point itself says of a field or
+   * measure, and a layout item's `names` (from the top) name it by the
+   * fields of its path or category; undefined for a mark that writes none.
    */
   (
     mark: WrittenMark | undefined,
     row: number | undefined,
     point: PointText,
+    item?: ItemReader,
     names?: readonly (string | null)[],
   ): TooltipText | undefined;
   /**

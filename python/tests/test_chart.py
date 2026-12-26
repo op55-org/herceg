@@ -3494,6 +3494,23 @@ def test_tooltip_path_is_a_part_of_trees_tooltips():
             "LabelPart path: names a node's levels alone; drop field",
         ),
         (lambda: hg.LabelPart(path=1), "LabelPart path: expected True; received 1"),  # type: ignore[arg-type]
+        # Measures are other marks' items'.
+        (
+            lambda: hg.LabelPart(field="region", measure="median"),
+            "LabelPart measure: names a number alone; drop field",
+        ),
+        (
+            lambda: hg.Chart(data).line(
+                "region", "v", tooltip=hg.Tooltip(content=[hg.LabelPart(measure="median")])
+            ),
+            "line tooltip content[0] measure: there are no measures here; give "
+            "hg.LabelPart(value=True) or (field=...)",
+        ),
+        (
+            lambda: hg.Chart(data).line("region", "v", label=[hg.LabelPart(measure="median")]),
+            "line label[0] measure: a series' name has no measures; use "
+            "hg.LabelPart(series=True), (field=...), or (label=...)",
+        ),
         # Names, labels, and links take no levels either.
         (
             lambda: hg.Chart(data).line("region", "v", label=[hg.LabelPart(path=True)]),

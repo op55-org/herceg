@@ -473,6 +473,21 @@ export interface PathPart {
 }
 
 /**
+ * A part writing a number the mark worked out for the item a tooltip is
+ * on, by its name (`{ measure: "median" }`), with `format`, else as the
+ * mark writes it. Marks say which measures their items have.
+ */
+export interface MeasurePart<M extends string = string> {
+  measure: M;
+  format?: FormatSpec;
+  style?: PartStyle;
+  field?: never;
+  series?: never;
+  value?: never;
+  label?: never;
+}
+
+/**
  * A tree node's tooltip row or heading, its parts in order: the parts
  * labels take, and `{ path: true }`.
  * @minItems 1
