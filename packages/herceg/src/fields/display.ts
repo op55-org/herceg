@@ -348,37 +348,52 @@ export interface Shown {
 export function mapper(
   mappings: readonly ValueMapping[],
 ): (value: number | string) => Shown | undefined {
-  const tests = mappings.map((mapping): ((value: number | string) => Shown | undefined) => {
-    const { text } = mapping;
-    if (mapping.regex !== undefined) {
-      const pattern = new RegExp(mapping.regex);
-      return (value) => {
-        const match = typeof value === "string" ? pattern.exec(value) : null;
-        // "$1" to "$9" write the expression's groups.
-        return match
-          ? {
-              text: text?.replace(/\$(\d)/g, (_, group: string) => match[Number(group)] ?? ""),
-              color: mapping.color,
-            }
-          : undefined;
-      };
-    }
-    if (mapping.between !== undefined) {
-      const [from, to] = mapping.between;
-      return (value) =>
-        typeof value === "number" &&
-        (from === null || value >= from) &&
-        (to === null || value <= to)
-          ? mapping
-          : undefined;
-    }
-    return (value) => (value === mapping.value ? mapping : undefined);
-  });
+  // Mappings of one value are looked up where there are more than a few
+  // (hashing a number costs more than comparing it with some), each with how
+  // many of the others, tested in order, come before it. A map finds what
+  // `===` does: mappings hold no NaN, and -0 finds 0.
+  const named =
+    mappings.length > 4
+      ? new Map<number | string, { mapping: ValueMapping; before: number }>()
+      : undefined;
+  const tests: ((value: number | string) => Shown | undefined)[] = [];
+  for (const mapping of mappings) {
+    if (!named || mapping.value === undefined) tests.push(tester(mapping));
+    else if (!named.has(mapping.value)) named.set(mapping.value, { mapping, before: tests.length });
+  }
   return (value) => {
-    for (const test of tests) {
-      const shown = test(value);
+    const own = named?.get(value);
+    const before = own ? own.before : tests.length;
+    for (let i = 0; i < before; i++) {
+      const shown = tests[i]!(value);
       if (shown) return shown;
     }
-    return undefined;
+    return own?.mapping;
   };
+}
+
+/** What one mapping shows a value it matches as. */
+function tester(mapping: ValueMapping): (value: number | string) => Shown | undefined {
+  const { text } = mapping;
+  if (mapping.regex !== undefined) {
+    const pattern = new RegExp(mapping.regex);
+    return (value) => {
+      const match = typeof value === "string" ? pattern.exec(value) : null;
+      // "$1" to "$9" write the expression's groups.
+      return match
+        ? {
+            text: text?.replace(/\$(\d)/g, (_, group: string) => match[Number(group)] ?? ""),
+            color: mapping.color,
+          }
+        : undefined;
+    };
+  }
+  if (mapping.between !== undefined) {
+    const [from, to] = mapping.between;
+    return (value) =>
+      typeof value === "number" && (from === null || value >= from) && (to === null || value <= to)
+        ? mapping
+        : undefined;
+  }
+  return (value) => (value === mapping.value ? mapping : undefined);
 }

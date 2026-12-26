@@ -173,17 +173,18 @@ function categories(
     }
   }
   if (![...agreed.values()].some(Boolean)) return undefined;
+  // One writer per kind of key; values neither mapped nor formatted keep their band's label.
+  let label = "";
+  const writers = new Map(
+    [...agreed].map(([kind, shown]) => [kind, shown?.writer(undefined, () => label)]),
+  );
   return keys.map((key, i) => {
     // The missing category's band ("m:", `MISSING_BAND`) is written as its field's missing value.
     const missing = key === "m:";
     const kind = missing ? "c:" : key.slice(0, 2);
-    const shown = agreed.get(kind);
-    const label = labels[i] ?? "–";
+    label = labels[i] ?? "–";
     const raw = key.slice(2);
-    // Values it neither maps nor formats keep their labels.
-    return shown
-      ? shown.writer(undefined, () => label)(kind === "n:" ? Number(raw) : missing ? null : raw)
-      : label;
+    return writers.get(kind)?.(kind === "n:" ? Number(raw) : missing ? null : raw) ?? label;
   });
 }
 

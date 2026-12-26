@@ -8,8 +8,15 @@ import { derive } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
+import { mapper } from "../../src/fields/display.ts";
 import { columnDisplay } from "../../src/fields/grid.ts";
-import { compileFields, displayOf, type FieldDisplays, fieldsOf } from "../../src/fields.ts";
+import {
+  compileFields,
+  displayOf,
+  type FieldDisplays,
+  fieldsOf,
+  type ValueMapping,
+} from "../../src/fields.ts";
 
 const hosts = table(
   {
@@ -191,6 +198,62 @@ describe("displays", () => {
     expect(text(status, "cpu", Number.NaN)).toBe("–");
     expect(text(status, "cpu", 50)).toBe("Half");
     expect(text(status, "cpu", 42)).toBe("42%");
+  });
+
+  it("take the first match in every order of values, ranges, and expressions", () => {
+    const at = Date.UTC(2026, 0, 1);
+    const orders = <T>(of: readonly T[]): T[][] =>
+      of.length === 0
+        ? [[]]
+        : of.flatMap((one, i) => orders(of.toSpliced(i, 1)).map((rest) => [one, ...rest]));
+    const matches = (mapping: ValueMapping, value: number | string) => {
+      if (mapping.regex !== undefined)
+        return typeof value === "string" && new RegExp(mapping.regex).test(value);
+      if (mapping.between === undefined) return value === mapping.value;
+      const [from, to] = mapping.between;
+      if (typeof value !== "number") return false;
+      return (from === null || value >= from) && (to === null || value <= to);
+    };
+    const values = [0, -0, 1, 2, at, at + 1, Number.NaN, Infinity, "0", "1", "true", "", "NaN"];
+    // Lists of up to four are walked, and longer ones look their values up.
+    for (const mappings of [
+      // A value given twice, a number's text, and zero as -0.
+      [{ value: 1 }, { value: 1 }, { value: "1" }, { value: -0 }, { between: [0, 1] }],
+      [{ value: 1 }, { between: [0, 1] }, { value: 1 }, { value: "1" }],
+      [
+        { value: at },
+        { between: [at, null] },
+        { value: at + 1 },
+        { between: [null, 1] },
+        { value: 2 },
+      ],
+      [{ value: "true" }, { regex: "^(t|1)" }, { value: "" }, { regex: "^$" }, { value: "1" }],
+    ])
+      for (const order of orders<object>(mappings)) {
+        const mapped = order.map((one, i) => ({ ...one, text: `${i}` }) as ValueMapping);
+        const shown = mapper(mapped);
+        for (const value of values)
+          expect(shown(value)?.text, `${JSON.stringify(mapped)} of ${value}`).toBe(
+            mapped.find((mapping) => matches(mapping, value))?.text,
+          );
+      }
+  });
+
+  it("find a value's own mapping without testing the others", () => {
+    let reads = 0;
+    const names = Array.from({ length: 100 }, (_, i) => `day ${i}`);
+    const shown = mapper(
+      names.map((name) => ({
+        get value() {
+          reads++;
+          return name;
+        },
+        text: name.toUpperCase(),
+      })),
+    );
+    reads = 0;
+    expect(names.map((name) => shown(name)?.text)).toEqual(names.map((n) => n.toUpperCase()));
+    expect(reads).toBe(0);
   });
 
   it("include both ends of a range, and leave null ends open", () => {
