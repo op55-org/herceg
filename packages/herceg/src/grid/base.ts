@@ -163,10 +163,20 @@ export interface GridCellRead {
   readonly value: number | string | null | undefined;
   /**
    * The value's exact digits, where a remote source sent them beside its
-   * double (`ColumnDigits`): null where the value is missing; undefined
-   * where it sent none, and in local grids.
+   * double (`ColumnDigits`): null or undefined where it has none for this
+   * value, so that the double stands, and in local grids. Whether a value
+   * is missing is the `state`'s to say.
    */
   readonly digits?: string | null | undefined;
+  /**
+   * On a pivot, how many records the result is of, whichever of them its
+   * aggregate reads: those of a cell's combination (0 where none has it),
+   * of a row, of a key across, or all. A local pivot always knows; a remote
+   * one where its query counts records (`{ op: "count", as }`, without a
+   * field), shown or not. Undefined in a field down, and in a row still
+   * loading, failed, or refused.
+   */
+  readonly records?: number | undefined;
   /** The value's kind: its column's, or on group rows its aggregate's (a count in a time column is a number); null without a value. */
   readonly kind: "number" | "time" | "category" | null;
   /** The text the grid writes, as `textAt` gives it. */

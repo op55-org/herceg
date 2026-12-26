@@ -167,6 +167,11 @@ export interface PivotSnapshot<A extends Schema = Schema> {
     aggregate: K,
   ): PivotResult<ResultValue<A[K]>>;
   /**
+   * How many of the view's rows a result is of: 0 where the combination is
+   * absent. `row` and `index` as `result` takes them.
+   */
+  size(row: number, index: number): number;
+  /**
    * With a totals row (`totals: { row: true }`): an aggregate of every row
    * with the value at `index` of `values` (the column's total), or of every
    * row with -1 (the grand total); NaN or null where it holds none or
@@ -760,25 +765,40 @@ class Crosstab implements PivotSnapshot {
 
   result(row: number, index: number, aggregate: string): PivotResult {
     const k = this.#aggregate(aggregate);
-    const [rows, combinations] = levelsOf(pivotGroups(this.#pivot));
-    if (row === -1) {
-      const { level, group } = this.#total(index, "result");
-      return level.read(k, group);
-    }
-    if (!(Number.isInteger(row) && row >= 0 && row < this.rowCount))
-      throw new RangeError(
-        `pivot result: no row ${row}; there are ${this.rowCount}, and -1 for the totals row`,
-      );
-    if (index === -1) return rows!.read(k, row);
-    this.#checked(index, "result");
-    const position = this.cell(row, index);
-    return position < 0 ? { state: "absent" } : combinations!.read(k, position);
+    const at = this.#groupAt(row, index, "result");
+    return at ? at.level.read(k, at.group) : { state: "absent" };
+  }
+
+  size(row: number, index: number): number {
+    const at = this.#groupAt(row, index, "size");
+    return at ? at.level.rows[at.group]! : 0;
   }
 
   columnTotal(index: number, aggregate: string): number | string | null {
     const k = this.#aggregate(aggregate);
     const { level, group } = this.#total(index, "columnTotal");
     return level.value(k, group);
+  }
+
+  /**
+   * The level and group holding the rows of `row` with the value at `index`
+   * (-1 for the totals row, and for a row's total), read by `method`; null
+   * where the combination is absent.
+   */
+  #groupAt(
+    row: number,
+    index: number,
+    method: string,
+  ): { level: GroupLevel; group: number } | null {
+    if (row === -1) return this.#total(index, method);
+    if (!(Number.isInteger(row) && row >= 0 && row < this.rowCount))
+      throw new RangeError(
+        `pivot ${method}: no row ${row}; there are ${this.rowCount}, and -1 for the totals row`,
+      );
+    const [rows, combinations] = levelsOf(pivotGroups(this.#pivot));
+    if (index === -1) return { level: rows!, group: row };
+    const group = this.cell(row, this.#checked(index, method));
+    return group < 0 ? null : { level: combinations!, group };
   }
 
   /** The totals row's level and group of the value at `index` (-1 for every row), read by `method`. */

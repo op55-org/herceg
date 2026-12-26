@@ -574,9 +574,9 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
    * A reader of the exact digits the source sent beside the doubles of
    * the record or group at `rowIndex` (`ColumnDigits`), bound to its window
    * as `rowValues` is: a field's digits (a group's grouping fields' and
-   * aggregates'), null where the value is missing, undefined where the
-   * source sent none. Throws for a row still loading; the reader throws for
-   * a field the rows do not hold.
+   * aggregates'), null where the source has none for this value, whose
+   * double stands, undefined where it sent none of the field. Throws for a
+   * row still loading; the reader throws for a field the rows do not hold.
    */
   override rowDigits(rowIndex: number): (field: string) => string | null | undefined {
     const at = this.#reader("rowDigits", rowIndex, false);

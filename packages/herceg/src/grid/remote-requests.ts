@@ -98,7 +98,7 @@ export function bytesOf(data: RowsWindow): number {
       for (const label of column.dictionary) bytes += 2 * label.length + 16;
     }
   }
-  bytes += digitsBytes(data.digits);
+  bytes += digitsBytes(Object.values(data.digits ?? {}));
   if (data.kind === "groups") {
     for (const states of Object.values(data.states ?? {})) bytes += states.length * 8;
     buffers.add(data.rowCounts.buffer);
@@ -108,12 +108,10 @@ export function bytesOf(data: RowsWindow): number {
   return bytes;
 }
 
-/** Bytes digits keep: their lists' slots, and their strings at a byte a digit. */
-export function digitsBytes(
-  digits: Readonly<Record<string, readonly (string | null)[]>> | undefined,
-): number {
+/** Bytes digits keep: their columns' lists (undefined where a column has none), a slot a value, and their strings at a byte a digit. */
+export function digitsBytes(columns: readonly (readonly (string | null)[] | undefined)[]): number {
   let bytes = 0;
-  for (const column of Object.values(digits ?? {}))
-    for (const one of column) bytes += 8 + (one === null ? 0 : one.length + 16);
+  for (const column of columns)
+    for (const one of column ?? []) bytes += 8 + (one === null ? 0 : one.length + 16);
   return bytes;
 }

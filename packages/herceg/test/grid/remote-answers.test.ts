@@ -9,6 +9,7 @@ import { type GridRecordQuery, validateRecordQuery } from "../../src/grid/query.
 import { checkTotals, checkWindow } from "../../src/grid/remote-checks.ts";
 import {
   checkLocate,
+  decodeGroupPath,
   type RowsRequest,
   type RowsWindow,
   type TotalsAnswer,
@@ -188,11 +189,98 @@ describe("properties of source answers", () => {
     );
   });
 
+  it("names what stands where a number or a name belongs, though it has no text of its own", () => {
+    const read = (answer: object) => checkWindow(answer as RowsWindow, request, "rows", kinds);
+    const pivoted = (answer: object) => check({ ...pivot, ...answer } as PivotWindow);
+    const grouped = (answer: object) => checkGroups({ ...groups, ...answer } as RowsWindow);
+    for (const [sent, shown] of [
+      [Symbol("two"), "Symbol\\(two\\)"],
+      // As JSON may carry it: an object whose own property hides how it is written.
+      [JSON.parse('{"toString":0}'), '{"toString":0}'],
+      [Object.assign(() => 0, { toString: 0 }), "a function"],
+    ]) {
+      for (const [run, words] of [
+        [read, "The answer"],
+        [grouped, "The answer"],
+        [pivoted, "The pivot's answer"],
+      ] as const) {
+        const own = run === read ? rows : {};
+        refused(
+          () => run({ ...own, total: sent }),
+          new RegExp(`${words} has a total of ${shown}$`),
+        );
+        refused(() => run({ ...own, length: sent }), new RegExp(`${words} has ${shown} rows `));
+        refused(() => run({ ...own, kind: sent }), new RegExp(`${words} is of ${shown}, not `));
+        refused(
+          () => run({ ...own, snapshot: sent }),
+          new RegExp(`^${words} (comes from another|names no) snapshot$`),
+        );
+      }
+      refused(
+        () => read({ ...rows, length: 2, total: null, estimate: sent }),
+        new RegExp(`has an estimate of ${shown}$`),
+      );
+      refused(
+        () => pivoted({ acrossCount: sent }),
+        new RegExp(`counts ${shown} keys across for 1`),
+      );
+    }
+  });
+
+  it("refuses a parent that is no path, or of another place, before reading it as one", () => {
+    const query = { ...grouped.query, group: { by: ["price", "region"], aggregate } } as const;
+    const read = (parent: unknown, asked: RowsRequest["parent"] = [3]) =>
+      checkWindow(
+        { ...groups, parent } as RowsWindow,
+        { ...grouped, query, parent: asked },
+        "groups",
+        kinds,
+      );
+    const cycle: { number?: unknown } = {};
+    cycle.number = cycle;
+    for (const parent of [
+      [1n],
+      [cycle],
+      [Symbol("three")],
+      [Number.NaN],
+      Array(1),
+      [],
+      [3, 3],
+      "3",
+    ])
+      refused(() => read(parent), /^The answer is of another place$/);
+    // Missing is a key: what is no key is not taken for it.
+    for (const parent of [[Symbol("none")], [undefined], [Number.NaN]])
+      refused(() => read(parent, [null]), /^The answer is of another place$/);
+    // Nor for the one asked for, itself no key: a malformed fixture's parent, given back.
+    for (const parent of [[true], [{ number: "3" }], Array(1)])
+      refused(() => read(parent, parent as never), /^The answer is of another place$/);
+    refused(() => read(["wrong"], Array(1)), /^The answer is of another place$/);
+    read([null], [null]);
+    read([{ number: "+infinity" }], [{ number: "+infinity" }]);
+    const number = "+infinity";
+    for (const parent of [[{ number: "-infinity" }], [Object.assign(() => 3, { number })]])
+      refused(() => read(parent, [{ number }]), /^The answer is of another place$/);
+  });
+
+  it("refuses a pivot's keys with a hole among them, which is no key", () => {
+    refused(
+      () => check({ ...pivot, across: Array(1) }),
+      /^The pivot's answer has keys across that are not keys$/,
+    );
+    refused(
+      () => check({ ...pivot, rows: [{ ...row, key: Array(1) }] }),
+      /^The pivot's answer has row 0 keyed by no key$/,
+    );
+    expect(() => decodeGroupPath(["A", ...Array(1)])).toThrow("Not a group path value: undefined");
+    expect(() => decodeGroupPath(Array(1))).toThrow("Not a group path value: undefined");
+  });
+
   it("checks the kind and object shape first and ignores undefined properties", () => {
     const read = (answer: RowsWindow) =>
       checkWindow(answer, request, "rows", { region: "category" });
-    refused(() => read(groups), /is of groups, not rows/);
-    refused(() => check(rows as never), /is of rows, not a pivot/);
+    refused(() => read(groups), /is of "groups", not rows/);
+    refused(() => check(rows as never), /is of "rows", not a pivot/);
     for (const run of [
       () => read([] as never),
       () => checkGroups([] as never),
@@ -369,17 +457,17 @@ describe("source results", () => {
     );
     refused(
       () => check({ ...pivot, grandTotalDigits: ["1", null, null, null] }),
-      /"shade".*category/,
+      /"shade" in the grand totals: has digits, but is a category; only numbers have them/,
     );
     const precise = {
       ...pivot,
       grandTotal: ["red", 2, several, 2],
       grandTotalDigits: [null, "2", null, null],
     };
-    expect(check(precise).meta.grandTotalDigits).toEqual(precise.grandTotalDigits);
+    expect(check(precise).meta.grandTotal!.digits).toEqual([precise.grandTotalDigits]);
     refused(
       () => check({ ...pivot, grandTotalDigits: [null, "2", null, null] }),
-      /"amount".*grand totals.*missing/,
+      /"amount" in the grand totals: digits "2", where there is no value; send null/,
     );
   });
 

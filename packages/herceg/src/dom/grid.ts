@@ -266,8 +266,12 @@ export interface GridExtras {
   rowCount?(): number | null;
   /** Marks a mounted row as it is drawn. */
   row?(element: HTMLElement, row: ShownRow): void;
-  /** Called after each frame drawn, with the grid's scroller (in its root) and its live region. */
-  drawn?(scroller: HTMLElement, say: (text: string) => void): void;
+  /**
+   * Called after each frame drawn, with the grid's scroller (in its root)
+   * and what the frame has to say of a new sort (empty for nothing). Gives
+   * all that the frame says, that included; the sort alone where undefined.
+   */
+  drawn?(scroller: HTMLElement, sorted: string): string | undefined;
   /** Style rules for what it adds, adopted with the grid's own. */
   readonly css?: string;
   /** What makes the grid, in messages ("createRemoteGrid"); refuses `cells` where it says why. */
@@ -358,6 +362,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #visible = true;
   #destroyed = false;
   #rendering = false;
+  /** What there is to say of a new sort as the frame ends; empty for nothing. */
+  #sorted = "";
   /** Set while the grid draws in its own animation frame (`flush`). */
   #frame = false;
   /** Set by commands that move the page's focus into the grid on the next draw. */
@@ -782,7 +788,10 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         page !== this.root.ownerDocument.body &&
         !this.#scroller.contains(focusedIn(this.root));
       this.#placeFocus(focus, requested || (holding && !away));
-      this.#extras.drawn?.(this.#scroller, (text) => this.#say(text));
+      // Once: a second text would take the first's place in the live region unread.
+      const said = this.#extras.drawn?.(this.#scroller, this.#sorted) ?? this.#sorted;
+      if (said) this.#say(said);
+      this.#sorted = "";
     } finally {
       this.#rendering = false;
     }
@@ -1831,6 +1840,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #announceSort() {
     const model = this.model;
     const title = (field: string) => {
+      // A remote pivot sorts by columns' ids, of columns it has yet to generate too.
+      if (this.#extras.kind === "remote pivot") return model.columnTitle(field);
       const column = model.columns.find((column) => column.field === field);
       return column ? model.columnTitle(column.id ?? field) : field;
     };
@@ -1838,12 +1849,11 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       column: title(field),
       order,
     }));
-    this.#say(
+    this.#sorted =
       model.messages.sorted?.(keys) ??
-        (keys.length === 0
-          ? "Not sorted"
-          : `Sorted by ${keys.map(({ column, order }) => `${column}, ${order}`).join(", then ")}`),
-    );
+      (keys.length === 0
+        ? "Not sorted"
+        : `Sorted by ${keys.map(({ column, order }) => `${column}, ${order}`).join(", then ")}`);
   }
 
   #announceSelection() {

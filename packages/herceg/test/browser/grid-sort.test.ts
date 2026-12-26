@@ -234,3 +234,33 @@ describe("manual header sort requests", () => {
     expect(grid.root.querySelector("[aria-live]")!.textContent).toBe("Sorted by value, descending");
   });
 });
+
+describe("the announcement of a sort", () => {
+  it("names a field by the column that shows it, never by one whose id is alike", async () => {
+    const data = () => table({ value: [30, 10, 20], other: [2, 3, 1] });
+    // The column called "value" shows the other field.
+    const columns = [{ id: "value", field: "other", title: "Others" }] as const;
+    const model = createGridModel({ data: rowView(data()), columns });
+    const remote = createRemoteGridModel({ source: memorySource(data()), columns });
+    const grids = [
+      createGrid(host(), { model, ariaLabel: "Local" }),
+      createRemoteGrid(host(), { model: remote, ariaLabel: "Remote" }),
+    ];
+    cleanups.push(() => {
+      for (const grid of grids) grid.destroy();
+      model.dispose();
+      remote.dispose();
+    });
+    await frames();
+    for (const [i, sorted] of [model, remote].entries()) {
+      const said = () => grids[i]!.root.querySelector("[aria-live]")!.textContent;
+      for (const [field, name] of [
+        ["value", "value"],
+        ["other", "Others"],
+      ] as const) {
+        sorted.setSort([{ field }]);
+        await expect.poll(said).toBe(`Sorted by ${name}, ascending`);
+      }
+    }
+  });
+});

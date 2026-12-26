@@ -40,9 +40,9 @@ export interface GridCellContext<S extends Schema = Schema> extends GridCellRead
   read<F extends FieldName<S>>(field: F): ReadValue<S[F]>;
   /**
    * The exact digits a remote source sent beside the double of a field
-   * the renderer names (see `RemoteGridModel.rowDigits`): undefined where
-   * it sent none (always, in local grids), null where the value is
-   * missing; until `signal` aborts.
+   * the renderer names (see `RemoteGridModel.rowDigits`): null where it
+   * has none for this value, undefined where it sent none of the field
+   * (always, in local grids); until `signal` aborts.
    */
   readDigits(field: FieldName<S>): string | null | undefined;
 }

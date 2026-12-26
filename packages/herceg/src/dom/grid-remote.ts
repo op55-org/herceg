@@ -180,7 +180,7 @@ export class LoadingRows implements GridExtras {
     setAttribute(element, "aria-busy", state === "loading" ? "true" : undefined);
   }
 
-  drawn(scroller: HTMLElement, say: (text: string) => void): void {
+  drawn(scroller: HTMLElement, sorted: string): string {
     const root = scroller.parentElement!;
     const notice = this.#notice;
     if (notice.parentElement !== root) root.append(notice);
@@ -195,17 +195,22 @@ export class LoadingRows implements GridExtras {
     // Measured each frame: the grid draws one whenever it is resized, which can wrap the notice's text.
     endAbove(notice, scroller);
     const said = this.#said;
+    let text = sorted;
+    const add = (more: string) => {
+      text += (text && (/[.!?]$/.test(text) ? " " : ". ")) + more;
+    };
     // A failure is announced in the notice's words, again where they change.
-    if (status.error && (status.error !== said.error || failure !== said.failure)) say(failure);
+    if (status.error && (status.error !== said.error || failure !== said.failure)) add(failure);
     // A window the source refused on its own is announced in its words alone.
     if (status.refused && !this.#refusals.has(status.refused)) {
       this.#refusals.add(status.refused);
-      say(status.refused.message);
+      add(status.refused.message);
     }
     const message = model.message;
-    if (message && message.count !== said.message) say(message.text);
-    if (note && note !== said.note) say(note);
+    if (message && message.count !== said.message) add(message.text);
+    if (note && note !== said.note) add(note);
     this.#said = { error: status.error, failure, message: message?.count ?? 0, note };
+    return text;
   }
 
   /**

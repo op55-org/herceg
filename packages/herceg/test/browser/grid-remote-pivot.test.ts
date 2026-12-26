@@ -9,6 +9,7 @@ import { userEvent } from "vitest/browser";
 import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { createRemotePivotGrid, type RemotePivotGrid } from "../../src/dom/grid-remote-pivot.ts";
+import { exportGrid } from "../../src/grid/export.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import type { PivotRequest } from "../../src/grid/pivot-source.ts";
 import {
@@ -218,6 +219,62 @@ describe("remote pivot grids in the browser", () => {
     } finally {
       document.removeEventListener("copy", listen);
     }
+  });
+
+  it("writes and copies exact digits where the source gives them, beside results without any", async () => {
+    const memory = memorySource(
+      table({
+        id: [1, 2, 3],
+        region: category(["E", "E", "W"]),
+        side: category(["a", "b", "a"]),
+        amount: [2 ** 53, 1234, 5],
+      }),
+      { key: "id" },
+    );
+    models.push(memory);
+    const { grid, model } = mount({
+      source: {
+        schema: memory.schema,
+        rows: memory.rows.bind(memory),
+        async pivot(request, signal) {
+          const answer = await memory.pivot(request, signal);
+          const [first, ...rest] = answer.rows;
+          return {
+            ...answer,
+            rows: [{ ...first!, cellDigits: [["9007199254740993"], null] }, ...rest],
+          };
+        },
+      },
+      query: {
+        pivot: {
+          by: ["region"],
+          across: "side",
+          aggregate: [{ op: "sum", field: "amount", as: "sum" }],
+        },
+      },
+    });
+    await until(() => model.status.total === 2);
+    grid.render();
+    expect(body(grid)).toEqual([
+      ["E", "9,007,199,254,740,993", "1,234"],
+      ["W", "5", ""],
+    ]);
+    const copied: string[] = [];
+    const listen = (e: ClipboardEvent) => copied.push(e.clipboardData!.getData("text/plain"));
+    document.addEventListener("copy", listen);
+    try {
+      model.focusCell(0, model.columns[1]!.id);
+      scrollerOf(grid).focus();
+      const copy = `{${COMMAND}>}c{/${COMMAND}}`;
+      await userEvent.keyboard(`${copy}{ArrowRight}${copy}{ArrowLeft}{ArrowDown}${copy}`);
+      expect(copied).toEqual(["9,007,199,254,740,993", "1,234", "5"]);
+    } finally {
+      document.removeEventListener("copy", listen);
+    }
+    // A CSV file mixes them alike: as text, and raw.
+    const csv = async (values: "text" | "raw") => (await exportGrid(model, { values })).text();
+    expect(await csv("text")).toBe('region,a,b\r\nE,"9,007,199,254,740,993","1,234"\r\nW,5,\r\n');
+    expect(await csv("raw")).toBe("region,a,b\r\nE,9007199254740993,1234\r\nW,5,\r\n");
   });
 
   it("sort by a header in a new query: a month's values, then the total", async () => {

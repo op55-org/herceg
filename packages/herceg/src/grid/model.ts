@@ -47,6 +47,7 @@ import type { CellBinding } from "./cells.ts";
 import {
   aggregateWriter,
   bindCells,
+  type CellValue,
   type ColumnContent,
   cellText,
   checkKeys,
@@ -324,7 +325,7 @@ export interface GridPivot {
   readonly totalsRow: boolean;
   readonly totalsVersion: string;
   /** What the totals row's cell of column `column` holds; null for the rows column, which says "Total". */
-  total(column: string): Pick<GridCellRead, "state" | "value" | "kind"> | null;
+  total(column: string): CellValue | null;
   /** Refuses `settings` that cannot write what the pivot shows, changing nothing; `columns` then takes them. */
   check(settings: FormatSettings): void;
   /**
@@ -340,7 +341,7 @@ export interface GridPivot {
   /** Its aggregates' looks compiled as `settings` say; throws where they are refused. */
   looks(settings: LookSettings): PivotLooks;
   /** What the cell of column `column` in pivot row `row` holds. */
-  read(column: string, row: number): Pick<GridCellRead, "state" | "value" | "kind">;
+  read(column: string, row: number): CellValue;
 }
 
 /** A model's looks, compiled (see grid/looks.ts). */

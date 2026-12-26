@@ -255,7 +255,8 @@ model.setColumns(JSON.parse(localStorage.layout));
 - **Keys on a focused header.** Shift+Left/Right moves the column;
   Alt+Left/Right resizes it by 16 pixels; Alt+Down, Shift+F10, or a right
   click opens its menu (move, resize, pin, unpin, hide, and show any
-  column).
+  column but those of an aggregate a pivot
+  [hides](#aggregates-asked-for-and-not-shown)).
 - **Pinned columns** show first (left) or last (right) and stay in place
   as the others scroll. They must leave the others 120 pixels
   (`MIN_SCROLLING_WIDTH`): `pinColumn` refuses a column without room
@@ -837,9 +838,10 @@ other presentation options, notifies once, and preserves sort, selection,
 and scroll. A label-only remote update makes no requests. Label settings
 persist while totals are off and do not enable totals.
 
-In pivot grids, `totalsLabel.text` also names total columns: the title for
-one aggregate, or the parent heading over several aggregate titles. Full
-titles in menus, announcements, and CSV/TSV headers use the same word.
+In pivot grids, `totalsLabel.text` also names total columns: the title
+where one aggregate shows, or the parent heading over the titles of
+several. Full titles in menus, announcements, and CSV/TSV headers use the
+same word.
 `column` affects only the footer label, so `column: null` keeps the total
 column headings. Omitted or empty text names these headings `"Total"`;
 empty text still leaves the footer cell blank. Updating the text keeps
@@ -907,8 +909,10 @@ model.pinColumn("region", "left");
 ```
 
 - A row per pivot row; columns for the rows field, each value and
-  aggregate, and the totals. With several aggregates, a header row of
-  values spans their aggregates' columns.
+  aggregate, and the totals. With several aggregates shown, a header row
+  of values spans their aggregates' columns; with one, its columns are
+  headed by the values alone. An aggregate can be
+  [asked for and not shown](#aggregates-asked-for-and-not-shown).
 - **Field displays** (`fields`, as other grids take them) title the rows
   column by its field's label and write its keys, and head each pivot
   value's columns by its text ("Unavailable"; the columns' ids keep the
@@ -940,7 +944,8 @@ model.pinColumn("region", "left");
   aggregates in `column.pivot`, as remote pivots do. They take the usual
   commands by id, with full titles
   ("api, Latency") as their accessible names. A value streaming in later
-  gets columns of its own without moving the columns in view.
+  gets columns of its own without moving the columns in view, and
+  [layouts](#layouts-of-pivot-columns) hold as values come and go.
 - Clicking a header sorts the rows by its column: values in the order
   asked for (numbers and times by value, labels by their text as views
   sort them), then, in either order, several values, missing ones, and
@@ -1373,8 +1378,8 @@ says so:
 
 A double holds whole numbers exactly up to 2^53, and about 17 significant
 digits in all. A source whose numbers hold more (a 64-bit key, a
-`DECIMAL(38, 20)`) sends each value's exact digits beside its double, and
-the grid writes the digits:
+`DECIMAL(38, 20)`) sends a value's exact digits beside its double, and the
+grid writes the digits:
 
 ```ts
 return {
@@ -1391,32 +1396,44 @@ a sum the source totals as `"18014398509481989"` reads
 "18,014,398,509,481,989".
 
 - **Where.** `digits` (`ColumnDigits`) maps a number column's field (or an
-  aggregate's `as`) to one string per value. Rows windows take it for
-  their fields, groups windows for their aggregates and the number fields
-  they group by (not bins, keyed by their starts), and totals answers for
-  their totals. A
-  [pivot window](#remote-pivots) gives `cellDigits` and `rowTotalsDigits`
-  on each row, a vector (or null) per cell as `cells` holds them, and
-  `columnTotalsDigits` and `grandTotalDigits` beside its totals
-  (`PivotDigits`). The columns stay `Float64Array`s, and the digits plain
-  JSON beside them, so a source adds them where it has them and every
-  reader of doubles reads on.
-- **Rules.** A column (a pivot's aggregate) has digits for every value or
-  for none. Each is a plain decimal: an optional `-`, digits, and
-  optionally `.` and digits, without exponent or grouping. It is null
-  where the result is missing or several. For a value, the nearest
-  double must match (`Number(digits) === value`, with `"0"` for `-0` too). An
-  answer breaking a rule is malformed (`"invalid-response"`), its message
-  naming the column and row. No plain decimal is an infinity, so a column
-  holding one gives no digits.
+  aggregate's `as`) to a string or `null` for each value. Rows windows
+  take it for their fields, groups windows for their aggregates and the
+  number fields they group by (not bins, keyed by their starts), and
+  totals answers for their totals. A [pivot window](#remote-pivots) gives
+  `cellDigits` and `rowTotalsDigits` on each row, and `columnTotalsDigits`
+  and `grandTotalDigits` beside its totals: a vector (`PivotDigits`)
+  beside each vector of results. The columns stay `Float64Array`s, and the
+  digits plain JSON beside them, so a source adds them where it has them
+  and every reader of doubles reads on.
+- **Rules.** Each value stands on its own: its digits are a plain decimal
+  (an optional `-`, digits, and optionally `.` and digits, without
+  exponent or grouping) whose nearest double is the value
+  (`Number(digits) === value`, with `"0"` for `-0` too), or `null` where
+  the source has none for it and the double stands. A column, a pivot's
+  aggregate, or a row may have digits for some values and not for others.
+  They are `null` beside a missing or several value, a label, and a time,
+  and beside an infinity unless it stands for a decimal past the doubles.
+  An answer breaking a rule is malformed (`"invalid-response"`), its
+  message naming the value: `The pivot's result "sales" in row 0.cells[1]:
+  digits "0.2" for 0.1, whose nearest double it is not; send the value's
+  own, or null`.
+- **What the grid cannot tell.** Without digits it shows the double, as it
+  is, and does not know whether the source's number was another. A source
+  gives digits wherever the original number matters, and decides alike each
+  time it answers for a snapshot: the totals that a pivot's windows repeat
+  must have the same digits, or none, in each.
 - **Writing.** Cells, group rows' keys and aggregates, the totals row, and
   each place of a pivot write the digits through the column's format exactly
   (`Intl.NumberFormat` takes them as a decimal): Intl options, number
   patterns (`{ number: ",.2f" }`), and, without a format, the default (two
   decimals; three significant digits below 1). The forms that write a
-  value in units, `si`, `binary`, and `duration`, write the digits as the
-  source gives them, as a [link](fields.md#links) does in its text and its
-  URL. Mappings are decided on the double, as they compare values.
+  value in units, `si`, `binary`, and `duration`, write the double,
+  "12.3 EB", so that a column reads in units whichever of its values have
+  digits; `cellAt` and a raw export still give the digits. A
+  [link](fields.md#links) writes the digits as the source gives them, in
+  its text and its URL: give a linked number digits for every value, or
+  link a label, for a column that reads alike. Mappings are decided on the
+  double, as they compare values.
 - **A number in every other way.** The column aligns as a number, takes
   totals, and sorts as the source sorts it; where the grid compares values
   itself (a selection's condition on the rows loaded) it compares the
@@ -1424,15 +1441,18 @@ a sum the source totals as `"18014398509481989"` reads
   formatted as cells do or, with `values: "raw"`, as given.
 - **Reading.** `model.rowDigits(row)(field)` gives a loaded row's (or a
   group header's) digits beside `rowValues`: the string, null where the
-  value is missing, undefined where the source sent none. `cellAt` gives
-  them as `digits`, a custom cell's context as `cell.readDigits(field)`,
-  and a pivot's cells as `digits` too: a page acting on a row (a link, a
-  filter by its id) takes the exact value from them.
+  source has none for this value, undefined where it sent none of the
+  field. `cellAt` gives them as `digits`, a custom cell's context as
+  `cell.readDigits(field)`, and a pivot's cells as `digits` too: a page
+  acting on a row (a link, a filter by its id) takes the value from
+  `cell.digits ?? cell.value`, the best the source gave: null and
+  undefined both leave the double to stand. `state` says whether a value
+  is missing.
 - **Group keys** stay doubles: the grid opens, matches, and selects groups
   by them, and parent paths and conditions carry them. The header (and a
   column of the field) writes the key's digits. Two groups of one parent
   whose digits differ but share a double are refused
-  (`"invalid-response"`, naming the field and both digits), in one window
+  (`"invalid-response"`, naming the field and both numbers), in one window
   or across windows, as any two groups keyed alike are; a pivot's rows or
   keys across keyed alike are refused naming their fields. **Identifiers
   past 2^53 belong in a category field**: labels are exact in keys, paths,
@@ -1619,6 +1639,7 @@ aggregates as it compiles groups'. Totals are written alike.
 | Keys across | Every value, within the pivot's limits | The first `maxKeys`, with a notice when keys are left out |
 | Aggregates | Any `herceg` aggregate, `only` too | `count`, `sum`, `mean`, `min`, `max`, and named ones |
 | Labels and several values | Category aggregates and `only` | Named aggregates with a declared kind and display |
+| [Records behind a result](#records-behind-a-result) | Always known | Where the query counts them: `{ op: "count", as }` |
 | Column descriptions | `column.pivot` and `event.pivot` | The same |
 | Row order | Values' first appearance; header clicks sort in the page | `pivot.sort`, which the source runs |
 | Selecting a row | Its rows of the view | Its records, as a condition |
@@ -1643,6 +1664,14 @@ months:
 }
 ```
 
+One with a result past 2^53 gives [its digits](#exact-digits) beside it
+and `null` elsewhere, or leaves them out where a row has none:
+
+```json
+{ "key": ["N"], "cells": [[9007199254740992], [12]], "cellDigits": [["9007199254740993"], null],
+  "rowTotals": [9007199254741004], "rowTotalsDigits": ["9007199254741005"] }
+```
+
 - `total` (the pivot's rows), `across` (the keys kept, in their order),
   `acrossCount` (how many keys there are, where the source knows),
   `truncated`, and the totals are the same in every window of a snapshot,
@@ -1654,7 +1683,9 @@ months:
   (times as epoch ms), infinities are `{ "number": "+infinity" }` or
   `{ "number": "-infinity" }`, and `null` means missing. A named category
   gives its label as a string. A named aggregate of any kind may give
-  `{ "several": true }`. The same rules hold for every total.
+  `{ "several": true }`. The same rules hold for every total. A count
+  without a field counts records, so it is 0 only in the grand total of a
+  pivot without rows: a combination no record has is `null`, not `[0]`.
 - A numeric key down or across has the identity of its double. Where two
   identifiers can round to the same double, send them as distinct category
   labels. That changes the field's kind for every query against the schema.
@@ -1663,6 +1694,13 @@ months:
   apply to a pivot's results only.
 - `rowTotals` come with `totals.columns`, `columnTotals` (each kept key's)
   with `totals.row`, and `grandTotal` with both.
+- Digits go where the results do: `cellDigits` and `columnTotalsDigits`
+  have an entry for each key across, a vector or `null`; `rowTotalsDigits`
+  and `grandTotalDigits` are a vector or `null`; and a vector has a string
+  or `null` for each aggregate. `null` for a vector says that none of its
+  results has any, and it stands beside a `null` cell. Leave a property
+  out where nothing it is beside has digits, and where the query did not
+  ask for its totals; a list that is given has every entry.
 - The grid checks each answer against its request and the snapshot's
   other windows (`"invalid-response"` where they disagree). Keys across
   must be unique, and in UTF-16 order unless the source
@@ -1671,11 +1709,16 @@ months:
 **In the grid:**
 
 - Columns are the fields down, then each key's aggregates (headed by the
-  key as group headers write it: "Jan 2025"; with several aggregates, a
-  heading of the key spans them), then the totals. A layout given by id
-  (`setColumns`: order, widths, pins, hidden columns) holds for the keys
-  it names as queries change. Until a new query's first answer, the grid
-  keeps the columns it has.
+  key as group headers write it: "Jan 2025"; with several aggregates
+  shown, a heading of the key spans them), then the totals. The columns
+  that the latest `setColumns` names keep its order among themselves, as
+  the user has moved them since, whichever of their keys an answer has;
+  the next `setColumns` replaces it. One can be restored before the first
+  answer. See [layouts of pivot columns](#layouts-of-pivot-columns).
+- **Until a new query's first answer**, the grid keeps the columns of the
+  keys it has, if the query groups them alike and asks for the same
+  aggregates in the same order (another sort, filter, `maxKeys`, or fields
+  down). Otherwise it shows the fields down and the totals alone.
 - `rowColumns` (by field) and `aggregates` (by `as`) take titles, widths,
   alignment, and [formats](#formats); `fields` displays write keys and
   values as in remote grids.
@@ -1687,11 +1730,21 @@ months:
 - **The column bound.** A query whose `maxKeys` times its aggregates
   passes `limits.generatedColumns` (1,024 by default, as the local
   pivot's) is refused when the model is made or the query set, before
-  anything is asked.
+  anything is asked. An aggregate that is not shown counts as the others.
+- **The cache** (`cacheBytes`, as [remote grids'](#remote-grids)) counts 8
+  bytes for each aggregate of each cell and row total of a block, shown or
+  not: a count of records takes as much as a sum, 64 KB of a block of 128
+  rows by 64 keys. Labels and exact digits add their own. The totals of
+  the keys across and the grand total are the whole pivot's: the grid
+  keeps them once for a snapshot, beside the cache.
 - **Sorting.** Clicking a header sorts by its column (a field down, a
   key's aggregate, or a total; Shift adds a key) and asks the source
   again; `aria-sort` marks the column. A sort on a key left out or a
-  hidden column stays in the query.
+  hidden column stays in the query. `model.sort` names columns by id, and
+  `model.columnTitle(model.sort[0].field)` gives the title to show a
+  person ("Feb 2025", or "Feb 2025, Orders"), before the first answer and
+  for a key `maxKeys` leaves out too. An id it does not know comes back
+  as it is.
 - **Selecting.** A loaded row selects its records as a condition, the
   query's filter and the row's keys (`["and", filter, ["==", ["field",
   "region"], "N"]]`), so a chart restricted to the selection shows them.
@@ -1757,27 +1810,8 @@ Treat column ids as opaque strings. Compare and store them. A generated
 column's `field` equals its `id` for grid layout and sorting. To find the
 source field of a column down, read `column.pivot.field`.
 
-For record counts, include `{ op: "count", as: "records" }` in the query
-(locally, `records: count()` in `ops`). Set `aggregates` on either model
-to hide all count columns, including totals and keys that arrive later.
-A layout chosen for an individual id with `setColumns` or `setColumnVisible`
-takes precedence. A numeric index into `cellAt` counts shown columns only.
-Use the id to read a hidden column.
-
-```ts
-const model = createRemotePivotModel({
-  source, query,
-  aggregates: { records: { hidden: true } },
-});
-
-// Once the columns are ready
-const east = model.columns.find(({ pivot }) =>
-  pivot.part === "cell" && pivot.aggregate === "records" && pivot.across.value === "East",
-);
-if (east && model.cellAt(0, east.id).value === 1) {
-  // One record contributed to the first row under East.
-}
-```
+A numeric index into `cellAt` counts shown columns only. Use the id to read
+a hidden column.
 
 To sort by the clicked column, pass its id to the model. The model
 translates the id into the corresponding sort key, including keys across
@@ -1791,6 +1825,104 @@ When building a separate portable query from a cell's description,
 use `encodeGroupPath([pivot.across.value])[0]!` from `herceg/grid/remote`
 for the sort's `across` key. Serializing `Infinity` or `-Infinity` directly
 would turn it into the missing key `null`.
+
+### Layouts of pivot columns
+
+Generated columns come and go with their keys. Local and remote pivots keep
+their layout by id:
+
+- **A layout given** (`setColumns`: order, widths, pins, hidden columns) is
+  never forgotten. A column it names that is not generated yet takes its
+  place, width, and pin once its key comes. The columns named keep their
+  order among themselves, as the user has moved them since. Only the
+  latest layout counts: the next one replaces its order and its names.
+- **Changes the user makes without one** (a width, a pin, a column hidden
+  or moved) also come back with their columns, but only for a while. The
+  grid remembers at least the last 64 columns that went, changed or not,
+  and forgets the oldest first. A moved column goes back after the column
+  it followed, so its place is lost once that one is unknown too.
+- **To hold them for good,** give the grid its own columns after such a
+  change: `model.setColumns(model.columns)`, or a saved copy
+  [as in any grid](#columns). That names the columns there are now, in
+  place of those named before: do it while every key that matters is
+  there.
+- **Columns nobody has ordered** follow the query: when it lists its
+  aggregates or its keys in another order, so do they. Once the user or a
+  layout has ordered them, a new aggregate's column goes beside those of
+  its key, and a new key before the key, or the totals, that comes after
+  it.
+
+### Records behind a result
+
+`cellAt(row, column).records` says how many records a result is of, so that
+a click can open one record or list several:
+
+```ts
+grid.on("cellClick", ({ rowIndex, column, pivot }) => {
+  if (rowIndex < 0 || pivot?.part !== "cell") return;
+  const { records } = model.cellAt(rowIndex, column);
+  if (!records) return; // absent, still loading, or failed
+  if (records === 1) openRecord(rowIndex, pivot);
+  else openRecords(rowIndex, pivot);
+});
+```
+
+| Cell | `records` |
+| --- | --- |
+| A key's result, whatever it holds: a value, missing, or several | The records of its combination |
+| A combination no record has (`"absent"`) | 0 |
+| A total column's | The row's records |
+| The totals row's (`totalsRow.cellAt`) | The key's; every record in the total columns |
+| A field down's; a row loading, failed, or refused | `undefined` |
+
+- They are the same whichever aggregate the column shows. "Several values"
+  says that the values differ; `records` says how many records there are.
+  Two records of one value read as that value, with `records: 2`.
+- A local pivot always knows them. A remote one reads them from the first
+  count without a field in its query (`{ op: "count", as: "records" }`,
+  under any name), shown or not, and without one gives `undefined` but
+  for absent combinations. A count of a field counts its finite values
+  instead, so it never stands in: 1 amount may be of five records.
+- They are as of what the grid shows: a pivot that stopped at a limit and
+  a remote snapshot say what they counted then.
+
+### Aggregates asked for and not shown
+
+`hidden` in either model's `aggregates` asks for an aggregate without
+showing it, such as a count that is there for `records` alone:
+
+```ts
+const model = createRemotePivotModel({
+  source,
+  query: {
+    pivot: {
+      by: ["region"],
+      across: "side",
+      aggregate: [
+        { op: "sum", field: "amount", as: "sales" },
+        { op: "count", as: "records" },
+      ],
+      totals: true,
+    },
+  },
+  aggregates: { records: { hidden: true } },
+});
+```
+
+- **The grid is that of the aggregates shown.** With one shown, the header
+  is one row of the keys ("East", "West", "Total"); the hidden one's
+  columns, those of totals and of keys that arrive later too, are in
+  neither the headings nor the column menu. A column the user hides stays
+  in the menu, to be brought back.
+- **It is asked for as any other.** The source finds it in the query's
+  `aggregate` and answers it in each vector. `hidden` is the grid's: a
+  query does not take it.
+- **Its columns are in `model.columns`**, named with their key ("East,
+  records"), and read by id: `cellAt(row, id)`. `exportGrid` writes one
+  named in `columns`, and leaves them out otherwise.
+- **A layout by id wins.** `setColumnVisible(id, true)`, or a `setColumns`
+  that names the column without `hidden`, shows it under its full name,
+  and in the menu while it shows.
 
 ## Export and copy
 

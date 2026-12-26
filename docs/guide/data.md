@@ -1218,6 +1218,7 @@ The aggregates are row groups by the two fields:
 | `cell(row, index)` | The combination's position in `table`, or -1 where it is absent. |
 | `value(row, index, aggregate)` | An aggregate, typed by its kind: a number (NaN where it holds none or several), or a category's label (null there); `undefined` where absent. With `zeroFill: "count"`, absent counts read 0. |
 | `result(row, index, aggregate)` | An aggregate with its state: `absent` (no row has the combination), `none`, `one` with its value, or `several` (`only`). With `index` -1, the row's total; with `row` -1, the totals row's (both -1: the grand total). Counts of absent combinations are absent whatever `zeroFill` says. |
+| `size(row, index)` | How many of the view's rows a result is of, `row` and `index` as `result` takes them: 0 where the combination is absent. |
 | `members(row)`, `cellMembers(row, value)` | The rows behind a row or a combination, to drill down. |
 | `columns` | The generated columns: each value's aggregates, then a total per aggregate with total columns. Ids are JSON of the field, the value with its kind, and the aggregate, so they stay stable as values come and go. |
 | `columnTotal(index, aggregate)` | With a totals row: an aggregate of every row with value `index` (-1: of every row). |

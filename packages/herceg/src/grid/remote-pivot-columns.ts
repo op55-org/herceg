@@ -19,6 +19,8 @@ import {
   type Described,
   generatedColumn,
   generatedContent,
+  generatedTitle,
+  headingsSpan,
 } from "./column-order.ts";
 import {
   type CellValue,
@@ -35,7 +37,7 @@ import { type KeyWriter, keyWriter } from "./group-labels.ts";
 import { declaredAggregate } from "./named-aggregates.ts";
 import type { PivotColumnOptions, PivotRowColumnOptions } from "./pivot.ts";
 import { pivotTotals } from "./pivot-query.ts";
-import type { PivotMeta, PivotPage } from "./pivot-source.ts";
+import { digitsAt, type PivotMeta, type PivotPage, type Results } from "./pivot-source.ts";
 import {
   aggregateAs,
   aggregateKind,
@@ -79,6 +81,8 @@ export interface PivotWriters {
   /** A key across as it heads its columns. */
   readonly heading: KeyWriter;
   readonly aggregates: readonly AggregateColumns[];
+  /** The place among them of the first count of records (a count without a field), read beside every result; -1 without one. */
+  readonly records: number;
   readonly totals: { readonly row: boolean; readonly columns: boolean };
   /** What the keys across are, in the notice of keys left out: "month" keys, "all months". */
   readonly noun: { readonly one: string; readonly all: string };
@@ -162,6 +166,7 @@ export function pivotWriters(
     grouping: groupingId([pivot.across], query),
     heading: keyWriter(across, kinds[across.field]!, settings),
     aggregates,
+    records: pivot.aggregate.findIndex(({ op, field }) => op === "count" && field === undefined),
     totals: pivotTotals(pivot),
     noun:
       across.kind === "bucket"
@@ -221,14 +226,14 @@ export function describePivot(
     described.set(level.id, level.described);
     targets.set(level.id, { kind: "down", level: k });
   });
-  const alone = writers.aggregates.length === 1;
+  const spans = headingsSpan(writers.aggregates);
   meta?.across.forEach((value, key) => {
     // Headings by the key, not its text: two keys written alike head their own columns.
     const heading = { id: JSON.stringify([encodeKey(value)]), title: writers.heading(value) };
     writers.aggregates.forEach((column, aggregate) => {
       const id = acrossId(writers, value, column);
-      const content = generatedContent(column, heading, { value }, alone, UNREAD);
-      described.set(id, generatedColumn(column, heading.title, alone, content));
+      const content = generatedContent(column, heading, { value }, spans, UNREAD);
+      described.set(id, generatedColumn(column, heading.title, spans, content));
       targets.set(id, { kind: "across", key, aggregate });
     });
   });
@@ -236,8 +241,8 @@ export function describePivot(
     const heading = { id: "total", title: totalLabel(writers.settings, true) };
     writers.aggregates.forEach((column, aggregate) => {
       const id = totalId(column);
-      const content = generatedContent(column, heading, null, alone, UNREAD);
-      described.set(id, generatedColumn(column, heading.title, alone, content));
+      const content = generatedContent(column, heading, null, spans, UNREAD);
+      described.set(id, generatedColumn(column, heading.title, spans, content));
       targets.set(id, { kind: "total", aggregate });
     });
   }
@@ -263,7 +268,7 @@ function totalId(column: AggregateColumns): string {
 /** A read cell: what it holds, and its text. */
 export type PivotCell = CellValue & { readonly text: string };
 
-const ABSENT: PivotCell = { state: "absent", value: undefined, kind: null, text: "" };
+const ABSENT: PivotCell = { state: "absent", value: undefined, kind: null, records: 0, text: "" };
 
 /** What `target`'s cell holds in row `row` of `page`, of an answer with `keys` keys across. */
 export function pivotCell(
@@ -290,25 +295,33 @@ export function pivotCell(
   const at = total ? row : row * keys + target.key;
   // No record holds the combination: nothing, not a missing result.
   if (!total && page.present[at] === 0) return ABSENT;
-  const index = at * width + aggregate;
+  const start = at * width;
+  const block = total ? page.rowTotals! : page.cells;
   const { kind, write } = column;
-  const value = result(kind, total ? page.rowTotals! : page.cells, index);
-  if (value === undefined) return { state: "several", value: null, kind, text: column.several };
+  const value = result(kind, block, start + aggregate);
+  const records = recordsAt(writers, block, start);
+  if (value === undefined)
+    return { state: "several", value: null, kind, text: column.several, records };
   // Its exact digits where the source gives them.
-  const digits = (total ? page.rowTotalsDigits : page.digits)?.[index];
-  return { state: stateOf(value), value, kind, text: write(value, digits), digits };
+  const digits = digitsAt(block, start + aggregate);
+  return { state: stateOf(value), value, kind, text: write(value, digits), digits, records };
 }
 
 /** The result at `index` of a packed block: its value, null where it is missing, or undefined for several values. */
 function result(
   kind: AggregateColumns["kind"],
-  { values, labels, several }: PivotPage["cells"],
+  { values, labels, several }: Results,
   index: number,
 ): number | string | null | undefined {
   if (several?.[index]) return undefined;
   const code = values[index]!;
   const value = kind === "category" && !Number.isNaN(code) ? labels![code]! : code;
   return missingValue(kind, value) ? null : value;
+}
+
+/** How many records the results of the vector at `start` are of, where the query counts them. */
+function recordsAt({ records }: PivotWriters, { values }: Results, start: number) {
+  return records < 0 ? undefined : values[start + records]!;
 }
 
 const stateOf = (value: number | string | null) => (value === null ? "missing" : "value");
@@ -333,11 +346,12 @@ export function pivotTotalsRow(
       const total = target.kind === "total";
       const block = total ? meta.grandTotal : meta.columnTotals;
       if (!block) return EMPTY_CELL;
-      const index = total ? aggregate : target.key * width + aggregate;
-      const value = result(kind, block, index);
-      if (value === undefined) return { state: "several", value: null, kind };
-      const digits = (total ? meta.grandTotalDigits : meta.columnTotalsDigits)?.[index];
-      return { state: stateOf(value), value, kind, digits };
+      const start = total ? 0 : target.key * width;
+      const value = result(kind, block, start + aggregate);
+      const records = recordsAt(writers, block, start);
+      if (value === undefined) return { state: "several", value: null, kind, records };
+      const digits = digitsAt(block, start + aggregate);
+      return { state: stateOf(value), value, kind, digits, records };
     },
   };
 }
@@ -345,10 +359,27 @@ export function pivotTotalsRow(
 /** A sort key of the query as a column's id: the column it sorts by, whether shown now or not. */
 export function sortId(writers: PivotWriters, key: GridPivotSort): string {
   if ("field" in key) return downId(key.field);
-  const alias = "total" in key ? key.total : key.aggregate;
-  const column = writers.aggregates.find(({ as }) => as === alias)!;
+  const column = sortedAggregate(writers, key);
   if ("total" in key) return totalId(column);
   return acrossId(writers, decodeKey(key.across) as Key, column);
+}
+
+/** A sort key of the query by an aggregate: under a key across, or its total. */
+type AggregateSort = Exclude<GridPivotSort, { readonly field: string }>;
+
+/** The full title of the column a sort key names, which need not be generated. */
+export function sortTitle(writers: PivotWriters, key: AggregateSort): string {
+  const heading =
+    "total" in key
+      ? totalLabel(writers.settings, true)
+      : writers.heading(decodeKey(key.across) as Key);
+  return generatedTitle(sortedAggregate(writers, key), heading, headingsSpan(writers.aggregates));
+}
+
+/** The aggregate of the column a sort key names. */
+function sortedAggregate({ aggregates }: PivotWriters, key: AggregateSort): AggregateColumns {
+  const alias = "total" in key ? key.total : key.aggregate;
+  return aggregates.find(({ as }) => as === alias)!;
 }
 
 /** What a column sorts the query by: its field, its key across's aggregate, or its aggregate's total. */

@@ -305,6 +305,8 @@ export interface ColumnContent {
   /** A sparkline column's reading of its data, kept with this content and released with it. */
   readonly sparkline?: Sparkline | undefined;
   readonly aggregate: string | undefined;
+  /** An aggregate's column a pivot hides (`hidden`): left out of the column menu while it is not shown. */
+  readonly unlisted?: boolean | undefined;
   /** The headings over the column, from the top (a pivot's value over its aggregates). */
   readonly headings: readonly ColumnHeading[];
   /** A column without a field that writes no text (no `text`, nor a cell writing one): copy and export leave it out. */
@@ -681,7 +683,7 @@ export function resultCell(result: AggregateResult | PivotResult, kind: CellFiel
 }
 
 /** What a cell holds, apart from how it is written. */
-export type CellValue = Pick<GridCellRead, "state" | "value" | "kind" | "digits">;
+export type CellValue = Pick<GridCellRead, "state" | "value" | "kind" | "digits" | "records">;
 
 /** A cell with nothing to show: no field, no key, no total. */
 export const EMPTY_CELL: CellValue = { state: "empty", value: undefined, kind: null };

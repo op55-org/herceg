@@ -694,8 +694,24 @@ export function frozen(expression: Expression): Expression {
   ) as Expression;
 }
 
+/** A value as messages show it, whatever a caller or a source sent: its JSON where it has any. */
 export function show(value: unknown): string {
-  return typeof value === "string" ? `"${value}"` : String(JSON.stringify(value) ?? value);
+  // What JSON has no form for, or writes as null.
+  const written = (one: unknown) =>
+    typeof one === "bigint"
+      ? `${one}n`
+      : typeof one === "number" && !Number.isFinite(one)
+        ? String(one)
+        : one;
+  if (typeof value === "string") return `"${value}"`;
+  // Its own properties may keep a function from being written as text.
+  if (typeof value === "function") return "a function";
+  if (typeof value !== "object") return String(written(value));
+  try {
+    return JSON.stringify(value, (_, one) => written(one)) ?? "an object";
+  } catch {
+    return Array.isArray(value) ? "a list" : "an object";
+  }
 }
 
 /** Names as messages list them: "a", "b", or "c". */

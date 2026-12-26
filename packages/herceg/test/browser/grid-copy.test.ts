@@ -294,13 +294,24 @@ describe("copy in a grid", () => {
     grid.focusCell(0, "latency");
     // Chrome's pages may read the clipboard; other engines' only the event's data.
     if ((await commands.clipboard("before")) === null) return;
-    await userEvent.keyboard(`{${COMMAND}>}c{/${COMMAND}}`);
-    expect(await commands.clipboard()).toBe("120");
-    await commands.clipboard("before");
+    // What the clipboard holds after a copy the grid took, as it must take
+    // each. Files running beside this one copy to the same clipboard: a text
+    // that is neither what was there, nor `own`, nor empty is theirs, and
+    // the copy is made again, a few times at most.
+    const left = async (text: string | null, own: string) => {
+      let held: string | null = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await commands.clipboard("before");
+        expect(await copy(grid)).toMatchObject({ text, taken: true });
+        held = await commands.clipboard();
+        if (!held || held === "before" || held === own) break;
+      }
+      return held;
+    };
+    expect(await left("120", "120")).toBe("120");
     model.selectionStore.set("grid-rows", selectRows(new RowSet(data).add(0).add(1)));
     grid.focusCell(0, "latency");
-    await userEvent.keyboard(`{${COMMAND}>}c{/${COMMAND}}`);
-    expect(await commands.clipboard()).toBe("before");
+    expect(await left(null, "auth\t120\r\n'=1+2\t-5")).toBe("before");
   });
 });
 

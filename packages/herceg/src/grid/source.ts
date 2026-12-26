@@ -16,13 +16,14 @@ import type { LinkRows } from "../fields/links.ts";
 import { closest } from "../options/closest.ts";
 import { decodeKey, encodeKey, fits, groupLevels, keyCondition } from "./group-keys.ts";
 import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
-import type {
-  GridAggregate,
-  GridCalendar,
-  GridGroupBy,
-  GridRecordQuery,
-  GridSchema,
-  RowKey,
+import {
+  type GridAggregate,
+  type GridCalendar,
+  type GridGroupBy,
+  type GridRecordQuery,
+  type GridSchema,
+  type RowKey,
+  show,
 } from "./query.ts";
 
 /**
@@ -82,10 +83,10 @@ export type WindowColumn =
 /**
  * Exact decimal digits of number columns, by field (or aggregate's `as`),
  * beside their doubles: a value's digits as a plain decimal (an optional
- * `-`, digits, and optionally `.` and digits), null where the value is
- * missing or several. A column has digits for every value or none, and each value is
- * its digits' nearest double. The grid writes the digits and compares the
- * doubles.
+ * `-`, digits, and optionally `.` and digits) whose nearest double is the
+ * value, or null where the source has none for it and the double stands,
+ * as it is where the value is missing or several. The grid writes the
+ * digits and compares the doubles.
  * @experimental
  */
 export type ColumnDigits = Readonly<Record<string, readonly (string | null)[]>>;
@@ -351,9 +352,10 @@ export function encodeGroupPath(key: GroupKey): GroupPath {
  */
 export function decodeGroupPath(path: GroupPath): GroupKey {
   if (!Array.isArray(path)) throw new TypeError("A group path must be a list");
-  return path.map((value: GroupValue) => {
+  // Not `map`, which passes over holes: a hole is no value of a path.
+  return Array.from(path, (value: GroupValue) => {
     const key = decodeKey(value);
-    if (key === undefined) throw new TypeError(`Not a group path value: ${JSON.stringify(value)}`);
+    if (key === undefined) throw new TypeError(`Not a group path value: ${show(value)}`);
     return key;
   });
 }
@@ -399,8 +401,8 @@ export type WindowRows = Fields &
 
 /**
  * A window's columns as expressions, cell readers, and links read them, by
- * the schema's kinds. Links read a number's digits where it has them, so
- * that a URL holds the number the source has.
+ * the schema's kinds. Links read a number's digits where it has them, else
+ * its double, so that a URL holds the number the source has.
  */
 export function windowFields(
   kinds: Readonly<Record<string, string>>,
@@ -425,8 +427,8 @@ export function windowFields(
     digits: exact,
     states,
     value(name, row) {
-      const given = exact(name);
-      if (given) return given[row] ?? null;
+      const given = exact(name)?.[row];
+      if (given != null) return given;
       const values = column(name);
       if (values instanceof Float64Array) {
         const value = values[row]!;
@@ -441,28 +443,20 @@ export function windowFields(
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 
 /**
- * What is wrong with `digits` as the exact digits of `value`, or null
- * where nothing is: they are a plain decimal whose nearest double is the
- * value, or null where it is missing. Says it as what the answer has and
- * why, for a message to put where they are between.
+ * What is wrong with `digits` as the exact digits of `value` (NaN where it
+ * has none), and what to send instead, or null where nothing is: they are
+ * a plain decimal whose nearest double is the value. Where a source has no
+ * digits it says null, which is never asked here.
  */
-export function digitsProblem(digits: unknown, value: number): [what: string, why: string] | null {
-  if (Number.isNaN(value))
-    return digits === null
-      ? null
-      : [`digits ${JSON.stringify(digits)}`, ", where the value is missing"];
-  if (typeof digits !== "string")
-    return digits == null
-      ? [`no digits for ${value}`, ", though the column has digits"]
-      : ["digits that are no string", ""];
-  if (!DECIMAL.test(digits))
-    return [
-      `digits "${digits}"`,
-      ', which are no plain decimal (an optional "-", digits, and optionally "." and digits)',
-    ];
-  return Number(digits) === value
-    ? null
-    : [`digits "${digits}" for ${value}`, ", whose nearest double it is not"];
+export function digitsProblem(digits: unknown, value: number): string | null {
+  if (typeof digits !== "string") return `digits ${show(digits)}; send them as a string, or null`;
+  const plain = DECIMAL.test(digits);
+  if (plain && Number(digits) === value) return null;
+  const given = `digits "${digits}"`;
+  if (Number.isNaN(value)) return `${given}, where there is no value; send null`;
+  return plain
+    ? `${given} for ${value}, whose nearest double it is not; send the value's own, or null`
+    : `${given}, which are no plain decimal (an optional "-", digits, and optionally "." and digits)`;
 }
 
 /** A field's value at a window's row: a label, a number (-0 as 0), or null for missing. */

@@ -64,7 +64,7 @@ class Notice implements GridExtras {
     this.#model = model;
   }
 
-  drawn(scroller: HTMLElement): void {
+  drawn(scroller: HTMLElement): undefined {
     const root = scroller.parentElement!;
     let notice = this.#notice;
     if (!notice) {

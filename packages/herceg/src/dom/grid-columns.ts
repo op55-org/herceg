@@ -13,6 +13,7 @@ import {
   MIN_COLUMN_WIDTH,
   type PinSide,
 } from "../grid/columns.ts";
+import { CONTENTS } from "../grid/export-rows.ts";
 import { ColumnMenu, type MenuGroup, type MenuItem } from "./grid-menu.ts";
 import { endListening, focusedIn, newDiv } from "./grid-place.ts";
 
@@ -420,8 +421,13 @@ export class ColumnControls<S extends Schema> {
       disabled: shown <= 1,
       run: act(() => this.#setVisible(id, false)),
     });
-    // Every column, checked when shown; the last one shown stays.
-    const choices = model.columns.map(
+    // Every column, checked when shown; the last one shown stays. Those of an
+    // aggregate the pivot hides are listed only while they show.
+    const contents = model[CONTENTS];
+    const listed = model.columns.filter(
+      ({ id, hidden }) => !(hidden && contents.get(id!)?.unlisted),
+    );
+    const choices = listed.map(
       (other): MenuItem => ({
         // Column ids may be any text; a prefix keeps them apart from actions.
         key: `column:${other.id}`,

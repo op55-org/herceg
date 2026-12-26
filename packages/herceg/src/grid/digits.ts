@@ -3,12 +3,14 @@
 // through Intl.NumberFormat's exact decimal input, so that a whole number
 // past 2^53 or a decimal of more digits than a double holds is written as
 // the source has it. The forms that turn a value into units (si, binary,
-// duration) write the digits as given. The grid compares the doubles; only
-// the writing reads the digits.
+// duration) round it to read at a glance, and write the double, so that a
+// column whose values have digits here and there reads in one unit. The
+// grid compares the doubles; only the writing reads the digits.
 
+import { KIT } from "../fields/compiled.ts";
 import type { FieldText } from "../fields/display.ts";
 import { type Formatter, numberFormatter } from "../format/format.ts";
-import { formOf, intlOptions, NUMBER, PREFIXES } from "../format/patterns.ts";
+import { formatWriter, formOf, intlOptions, NUMBER, PREFIXES } from "../format/patterns.ts";
 import { minusSign } from "../format/units.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import {
@@ -25,16 +27,14 @@ import { aggregateKind, type GridAggregate, type GridSchema } from "./query.ts";
 /** Writes a value's digits; `value` is their double, which decides what a format decides by size. */
 export type DigitsWriter = (digits: string, value: number) => string;
 
-const asGiven: DigitsWriter = (digits) => digits;
-
 /** Intl's writer of decimal strings: its `format` takes them exactly, as numbers' mathematical values. */
 const decimal = (write: Formatter, digits: string) => write(digits as unknown as number);
 
 /**
  * What writes digits as `format` writes values of a number field: readably
  * where none is given (two decimals, or three significant digits below
- * one), Intl options and number patterns exactly, the unit forms as given.
- * `format` was checked where the column's writer was made.
+ * one), Intl options and number patterns exactly, and the unit forms from
+ * the double. `format` was checked where the column's writer was made.
  */
 export function digitsWriter(
   format: FormatSpec | undefined,
@@ -50,7 +50,8 @@ export function digitsWriter(
     return (digits) => decimal(write, digits);
   }
   if (form === "number") return patternDigits(format as { number: string }, locale);
-  return asGiven;
+  const write = formatWriter(KIT, format, false, "UTC", locale, "");
+  return (_, value) => write(value);
 }
 
 /**
@@ -120,7 +121,6 @@ function aggregateDigits(
       ? cellDigits(column.content, settings)
       : digitsWriter(column.content.written, locale);
   }
-  if (aggregateKind(aggregate, schema) !== "number") return asGiven;
   const shown = namedDisplay(aggregate, schema, settings, format);
   return shown ? mappedDigits(shown.text, shown.written, locale) : digitsWriter(format, locale);
 }

@@ -49,6 +49,7 @@ import {
   type PivotMeta,
   type PivotPage,
   type PivotRequest,
+  type Results,
 } from "./pivot-source.ts";
 import type { GridPivotQuery, GridPivotQueryOf, GridPivotSort } from "./query.ts";
 import { groupingOf, RemoteModel } from "./remote-base.ts";
@@ -71,6 +72,7 @@ import {
   pivotWriters,
   sortId,
   sortTarget,
+  sortTitle,
 } from "./remote-pivot-columns.ts";
 import type { PivotPreparation, RemotePivotRead } from "./remote-pivot-export.ts";
 import { digitsBytes } from "./remote-requests.ts";
@@ -539,6 +541,18 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
   }
 
   /**
+   * As in every grid, and of a column the query sorts by before an answer
+   * names its key, or where `maxKeys` leaves it out.
+   */
+  override columnTitle(id: string): string {
+    const title = super.columnTitle(id);
+    if (title !== id) return title;
+    const at = this.sort.findIndex(({ field }) => field === id);
+    const key = this.#revision.query.pivot.sort?.[at];
+    return key && !("field" in key) ? sortTitle(this.#writers, key) : id;
+  }
+
+  /**
    * Sorts the pivot's rows by these columns (ids, as `sort` gives them) in
    * a new query; see `setQuery`. The source orders rows by their keys
    * down where these tie.
@@ -883,13 +897,12 @@ function sameColumns(a: PivotWriters, b: PivotWriters): boolean {
   );
 }
 
-/** Bytes a block keeps: its arrays, its digits, and its keys at two bytes a character. */
+/** Bytes a block keeps: its results, and its keys at two bytes a character. */
 function bytesOf(page: PivotPage): number {
   let bytes =
     resultBytes(page.cells) +
     page.present.byteLength +
-    (page.rowTotals ? resultBytes(page.rowTotals) : 0) +
-    digitsBytes({ cells: page.digits ?? [], totals: page.rowTotalsDigits ?? [] });
+    (page.rowTotals ? resultBytes(page.rowTotals) : 0);
   for (const key of page.keys) {
     bytes += 16;
     for (const value of key) bytes += typeof value === "string" ? 2 * value.length + 16 : 8;
@@ -897,9 +910,10 @@ function bytesOf(page: PivotPage): number {
   return bytes;
 }
 
-/** The numeric slots, optional marker bytes and one entry per distinct label. */
-function resultBytes({ values, several, labels }: PivotPage["cells"]): number {
+/** The numeric slots, optional marker bytes, exact digits with a slot for each column's list, and one entry per distinct label. */
+function resultBytes({ values, several, labels, digits }: Results): number {
   let bytes = values.byteLength + (several?.byteLength ?? 0);
+  if (digits) bytes += 8 * digits.length + digitsBytes(digits);
   if (labels) for (const label of labels) bytes += 8 + 16 + label.length * 2;
   return bytes;
 }

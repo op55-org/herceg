@@ -293,10 +293,15 @@ describe("named results in remote pivots", () => {
     models.push(local, remote, source, grouped, view);
     for (const model of [local, remote]) model.setViewport(1000, 400);
     await expect.poll(() => remote.status.total).toBe(3);
+    // Alike but for the records, which the remote pivot's query does not count.
+    const uncounted = { records: undefined };
     for (let col = 1; col < 5; col++) {
       for (let row = 0; row < 3; row++)
-        expect(remote.cellAt(row, col)).toEqual(local.cellAt(row, col));
-      expect(remote.totalsRow!.cellAt(col)).toEqual(local.totalsRow!.cellAt(col));
+        expect(remote.cellAt(row, col)).toEqual({ ...local.cellAt(row, col), ...uncounted });
+      expect(remote.totalsRow!.cellAt(col)).toEqual({
+        ...local.totalsRow!.cellAt(col),
+        ...uncounted,
+      });
     }
     for (const model of [local, remote]) {
       expect([0, 1, 2].map((i) => model.textAt(i, 1))).toEqual(["1.00", "Amounts", "No amount"]);

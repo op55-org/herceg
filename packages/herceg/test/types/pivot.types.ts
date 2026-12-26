@@ -10,10 +10,12 @@ import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
 import { exportGrid } from "../../src/grid/export.ts";
+import { memorySource } from "../../src/grid/memory.ts";
 import { createPivotGridModel, type PivotGridModel } from "../../src/grid/pivot.ts";
+import { createRemotePivotModel } from "../../src/grid/remote-pivot.ts";
 import type { PivotColumnDescription } from "../../src/grid-pivot.ts";
 import { bar } from "../../src/marks/bar.ts";
-import type { PivotResult, PivotScalar } from "../../src/pivot.ts";
+import type { PivotResult, PivotScalar, PivotSnapshot } from "../../src/pivot.ts";
 
 const requests = table({
   at: time(new Float64Array(3)),
@@ -53,6 +55,8 @@ expectTypeOf(crosstab.columnTotal(-1, "team")).toEqualTypeOf<string | null>();
 expectTypeOf(crosstab.result(0, 0, "who")).toEqualTypeOf<PivotResult<string>>();
 expectTypeOf(crosstab.result(0, -1, "latest")).toEqualTypeOf<PivotResult<number>>();
 expectTypeOf(crosstab.columnTotal(0, "who")).toEqualTypeOf<PivotScalar<"category">>();
+expectTypeOf(crosstab.size(0, -1)).toEqualTypeOf<number>();
+expectTypeOf((crosstab as PivotSnapshot).size(0, 0)).toEqualTypeOf<number>();
 const read = crosstab.result(-1, -1, "team");
 if (read.state === "one") expectTypeOf(read.value).toEqualTypeOf<string>();
 // @ts-expect-error the pivot has no aggregate "nope"
@@ -178,6 +182,19 @@ expectTypeOf(grid.model).toEqualTypeOf(model);
 const generated = model.columns[0]!;
 expectTypeOf(generated.pivot).toEqualTypeOf<PivotColumnDescription>();
 expectTypeOf(model.cellAt(0, generated.id)).toEqualTypeOf(model.cellAt(0, 0));
+// How many records a cell's result is of, on local and remote pivots alike; undefined where that is unknown.
+expectTypeOf(model.cellAt(0, generated.id).records).toEqualTypeOf<number | undefined>();
+const remote = createRemotePivotModel({
+  source: memorySource(requests),
+  query: {
+    pivot: { by: ["region"], across: "host", aggregate: [{ op: "count", as: "records" }] },
+  },
+  aggregates: { records: { hidden: true } },
+});
+expectTypeOf(remote.cellAt(0, remote.columns[0]!.id).records).toEqualTypeOf<number | undefined>();
+expectTypeOf(remote.totalsRow!.cellAt(0).records).toEqualTypeOf<number | undefined>();
+// @ts-expect-error a page reads them; it does not write them
+remote.cellAt(0, 0).records = 1;
 grid.on("sortRequest", ({ pivot }) =>
   expectTypeOf(pivot).toEqualTypeOf<PivotColumnDescription | undefined>(),
 );

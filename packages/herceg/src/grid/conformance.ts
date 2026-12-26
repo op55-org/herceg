@@ -22,6 +22,7 @@
 import { missingValue } from "../fields/display.ts";
 import {
   checkPivotWindow,
+  type PivotMeta,
   type PivotRequest,
   type PivotWindow,
   type PivotWindowValue,
@@ -1778,6 +1779,7 @@ export async function checkGridSource(
     const checking: Checking = {
       source,
       snapshots: new Map(),
+      pivots: new Map(),
       totals: new Map(),
       opened: new Set(),
       inserted: false,
@@ -1840,6 +1842,8 @@ interface Checking {
   readonly source: GridSource;
   /** Each query's snapshot, by its JSON. */
   readonly snapshots: Map<string, string>;
+  /** Each pivot's, with what its first answer says of the whole pivot, which the others repeat. */
+  readonly pivots: Map<string, { readonly snapshot: string; readonly meta: PivotMeta }>;
   /** Each list's total in each snapshot, which must not change. */
   readonly totals: Map<string, number>;
   /** Snapshots the source started, released when the fixture is done. */
@@ -2009,11 +2013,12 @@ async function checkTotalsStep(
 }
 
 async function checkPivotStep(checking: Checking, step: FixturePivot): Promise<string | null> {
-  const { source, snapshots } = checking;
+  const { source, pivots } = checking;
   const query: GridPivotQuery = { ...step.query, version: 1, source: source.schema.source };
   const id = JSON.stringify(query);
+  const first = pivots.get(id);
   const request: PivotRequest = {
-    ...requestOf(source, query, snapshots.get(id) ?? null),
+    ...requestOf(source, query, first?.snapshot ?? null),
     offset: step.offset,
     limit: step.limit,
   };
@@ -2021,12 +2026,12 @@ async function checkPivotStep(checking: Checking, step: FixturePivot): Promise<s
   if (!("answer" in asked)) return asked.problem;
   const { answer } = asked;
   try {
-    // What the grid checks of every answer, first.
-    checkPivotWindow(answer, request, source.schema);
+    // What the grid checks of every answer, and as it does against the snapshot's first.
+    const { meta } = checkPivotWindow(answer, request, source.schema, first?.meta);
+    if (!first) pivots.set(id, { snapshot: answer.snapshot, meta });
   } catch (error) {
     return (error as Error).message;
   }
-  if (request.snapshot === null) snapshots.set(id, answer.snapshot);
   const expect = step.expect as Exclude<FixturePivot["expect"], { error: unknown }>;
   if (answer.acrossCount !== undefined && answer.acrossCount !== expect.acrossCount)
     return `counts ${answer.acrossCount} keys across, expected ${expect.acrossCount}`;

@@ -108,9 +108,17 @@ as a portable JSON spec. Custom drawing code stays in the application.
   and export from one snapshot. Named aggregates can return category
   labels or mark several values in groups, totals and pivots. Local and
   remote pivots describe generated columns on the model and in click events
-  and read hidden cells by column id. An aggregate can start hidden for
-  every key, including new ones. Remote grids reject unknown properties
-  in windows, totals and locate answers and suggest close spellings.
+  and read hidden cells by column id. A pivot's cell says
+  [how many records](docs/guide/grids.md#records-behind-a-result) it is
+  of, and an aggregate can be [asked for without being
+  shown](docs/guide/grids.md#aggregates-asked-for-and-not-shown). The
+  `total` and `read` of `herceg/grid`'s `GridPivot` give a cell's `digits`
+  and `records` beside its state, value and kind, where it has them. Remote
+  grids take [exact digits](docs/guide/grids.md#exact-digits) value by
+  value, `null` where the double stands. The `si`, `binary` and
+  `duration` formats write the double; `cellAt().digits` and raw exports
+  keep the string. Remote grids reject unknown properties in windows,
+  totals and locate answers and suggest close spellings.
 - **Python.** [Build charts](docs/guide/python/README.md) over pandas,
   Polars, PyArrow, and NumPy. Use notebook widgets and Streamlit, write
   HTML, SVG, PNG, and PDF, or serve Flask, Django, and FastAPI pages.

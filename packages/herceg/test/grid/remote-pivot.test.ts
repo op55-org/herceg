@@ -444,6 +444,13 @@ const model = ({ source, query, ...options }: ModelOptions = {}) => {
   return m;
 };
 
+/** An export's lines, each a list of its cells. */
+const csv = async (blob: Blob) =>
+  (await blob.text())
+    .split("\r\n")
+    .filter((line) => line !== "")
+    .map((line) => line.split(","));
+
 const titles = (m: RemotePivotModel) => m.columnLayout.map(({ title }) => title);
 const texts = (m: RemotePivotModel, rows = m.rowCount) =>
   Array.from({ length: rows }, (_, r) => m.columnLayout.map((_, c) => m.textAt(r, c)));
@@ -535,6 +542,420 @@ describe("remote pivot models", () => {
     await settle();
     expect(m.columnLayout.length).toBe(42);
     expect(m.left).toBe(0);
+  });
+
+  it("restore a whole saved layout before the first answer, however few columns are generated yet", async () => {
+    const keys = Array.from({ length: 64 }, (_, i) => `k${String(i).padStart(2, "0")}`);
+    const wide = table({
+      id: keys.map((_, i) => i),
+      down: category(keys.map((_, i) => (i % 2 === 0 ? "a" : "b"))),
+      across: category(keys),
+      amount: keys.map((_, i) => i),
+    });
+    const options = {
+      source: memorySource(wide, { key: "id" }),
+      query: {
+        pivot: {
+          by: ["down"],
+          across: "across",
+          aggregate: [...SALES, { op: "count", as: "records" }],
+          totals: true,
+        },
+      },
+      aggregates: { records: { hidden: true } },
+    } as const;
+    const first = model(options);
+    await settle();
+    // The field down, two columns for each of 64 keys, and two totals.
+    expect(first.columns).toHaveLength(131);
+    // Every width of its own, one column pinned, one count shown, and one key moved to the end.
+    const [moved, ...rest] = first.columns.slice(1);
+    const saved = [first.columns[0]!, ...rest, moved!].map(({ id, hidden }, i) => ({
+      field: id,
+      id,
+      width: 100 + i,
+      ...(i === 0 && { pin: "left" as const }),
+      ...(hidden && i !== 5 && { hidden }),
+    }));
+    expect(saved.filter(({ hidden }) => hidden)).toHaveLength(64);
+    const layout = (m: RemotePivotModel) =>
+      m.columns.map(({ id, width, pin, hidden }) => ({ id, width, pin, hidden }));
+    const wanted = saved.map(({ id, width, pin, hidden }) => ({ id, width, pin, hidden }));
+
+    const second = model(options);
+    second.setColumns(saved);
+    // Generated again before the answer, which must not forget them either.
+    second.update({ messages: {} });
+    expect(second.columns).toHaveLength(3);
+    await settle();
+    expect(layout(second)).toEqual(wanted);
+
+    // An export asked for before the first answer lays its columns out so too.
+    const third = model(options);
+    third.setColumns(saved);
+    const exported = await exportGrid(third);
+    expect(await exported.text()).toBe(await (await exportGrid(second)).text());
+  });
+
+  it("hold a layout given for its keys however many others come between", async () => {
+    // 64 keys of a set, as many others in the next, one in the third.
+    const across = (["a", "b", "c"] as const).flatMap((set) =>
+      Array.from({ length: set === "c" ? 1 : 64 }, (_, i) => ({ set, key: `${set}${i + 10}` })),
+    );
+    const source = memorySource(
+      table({
+        id: across.map((_, i) => i),
+        down: category(across.map(() => "x")),
+        set: category(across.map(({ set }) => set)),
+        across: category(across.map(({ key }) => key)),
+        amount: across.map((_, i) => i),
+      }),
+      { key: "id" },
+    );
+    const of = (set: string) => ({
+      filter: ["==", ["field", "set"], set],
+      pivot: {
+        by: ["down"],
+        across: "across",
+        aggregate: [...SALES, { op: "count", as: "records" }],
+        totals: true,
+      },
+    });
+    const m = model({
+      source,
+      query: of("a") as never,
+      aggregates: { records: { hidden: true } },
+    });
+    await settle();
+    expect(m.columns).toHaveLength(131);
+    const named = (title: string) => m.columns.find((column) => column.title === title)!;
+    // Every width of its own, a key moved to the end, a hidden count shown, a sum hidden.
+    const [shown, hid] = [named("a10, records").id, named("a11").id];
+    const [moved, ...rest] = m.columns.slice(1);
+    m.setColumns(
+      [m.columns[0]!, ...rest, moved!].map(({ id, hidden }, i) => ({
+        field: id,
+        id,
+        width: 100 + i,
+        ...((id === shown ? false : id === hid || hidden) && { hidden: true }),
+      })),
+    );
+    // One the user changes afterwards keeps the change.
+    m.resizeColumn(shown, 333);
+    m.setColumnVisible(named("a12").id, false);
+    const layout = () =>
+      m.columns.map(({ id, width, pin, hidden }) => ({ id, width, pin, hidden }));
+    const wanted = layout();
+    for (const [set, columns] of [
+      ["b", 131],
+      ["c", 5],
+      ["a", 131],
+    ] as const) {
+      m.setQuery(of(set) as never);
+      await settle();
+      expect(m.columns).toHaveLength(columns);
+    }
+    expect(named("a10, records")).toMatchObject({ width: 333 });
+    expect(named("a10, records").hidden).toBeUndefined();
+    expect([named("a11").hidden, named("a12").hidden]).toEqual([true, true]);
+    expect(layout()).toEqual(wanted);
+  });
+
+  it("remember the last columns that went, and all of a layout given", async () => {
+    const keys = Array.from({ length: 100 }, (_, i) => `k${String(i).padStart(2, "0")}`);
+    const source = memorySource(
+      table({
+        id: keys.map((_, i) => i),
+        down: category(keys.map(() => "x")),
+        across: category(keys),
+        amount: keys.map((_, i) => i),
+      }),
+      { key: "id" },
+    );
+    const of = (filter?: unknown) =>
+      ({
+        ...(filter !== undefined && { filter }),
+        pivot: { by: ["down"], across: "across", aggregate: SALES, maxKeys: 100 },
+      }) as never;
+    for (const [saved, hidden] of [
+      [false, ["k99"]],
+      [true, ["k00", "k99"]],
+    ] as const) {
+      const m = model({ source, query: of() });
+      await settle();
+      for (const title of ["k00", "k99"])
+        m.setColumnVisible(m.columns.find((column) => column.title === title)!.id, false);
+      if (saved) m.setColumns(m.columns);
+      m.setQuery(of(["==", ["field", "across"], "k50"]));
+      await settle();
+      expect(titles(m)).toEqual(["down", "k50"]);
+      m.setQuery(of());
+      await settle();
+      expect(m.columns).toHaveLength(101);
+      expect(m.columns.filter((column) => column.hidden).map(({ title }) => title)).toEqual(hidden);
+    }
+  });
+
+  describe("a layout given for keys that come and go one by one", () => {
+    const query = (keys: readonly string[], totals = false) =>
+      ({
+        filter: ["in", ["field", "across"], ...keys],
+        pivot: {
+          by: ["down"],
+          across: "across",
+          aggregate: [...SALES, { op: "count", as: "records" }],
+          totals,
+        },
+      }) as never;
+    const options = () => {
+      const keys = ["A", "B", "C", "D"];
+      const rows = table({
+        id: keys.map((_, i) => i),
+        down: category(keys.map(() => "x")),
+        across: category(keys),
+        amount: keys.map((_, i) => i),
+      });
+      return {
+        source: memorySource(rows, { key: "id" }),
+        aggregates: { records: { hidden: true } },
+      };
+    };
+    const shown = (m: RemotePivotModel) => m.columnLayout.map(({ title }) => title);
+    const layout = (m: RemotePivotModel) =>
+      m.columns.map(({ title, width, hidden }) => [title, width, hidden]);
+    const show = async (m: RemotePivotModel, ...keys: string[]) => {
+      m.setQuery(query(keys));
+      await settle();
+      return shown(m);
+    };
+    /** The columns by title, of these widths in turn, as `setColumns` takes them. */
+    const laid = (m: RemotePivotModel, titles: readonly string[]) =>
+      titles.map((title, i) => {
+        const { id, hidden } = m.columns.find((column) => column.title === title)!;
+        return { field: id, id, width: 100 + i, ...(hidden && { hidden }) };
+      });
+    const both = (...keys: string[]) => keys.flatMap((key) => [key, `${key}, records`]);
+
+    it("keeps its order, widths and hidden columns", async () => {
+      const m = model({ ...options(), query: query(["A", "B"]) });
+      await settle();
+      m.setColumns(laid(m, ["down", ...both("B", "A")]));
+      const given = layout(m);
+      expect(shown(m)).toEqual(["down", "B", "A"]);
+      // B leaves first, so what is left is in the order of the keys.
+      expect(await show(m, "A")).toEqual(["down", "A"]);
+      expect(await show(m, "C")).toEqual(["down", "C"]);
+      expect(await show(m, "A", "B")).toEqual(["down", "B", "A"]);
+      expect(layout(m)).toEqual(given);
+      // The other of the two first, and one it does not name among them.
+      expect(await show(m, "B")).toEqual(["down", "B"]);
+      expect(await show(m, "C")).toEqual(["down", "C"]);
+      expect(await show(m, "A", "B", "C")).toEqual(["down", "B", "A", "C"]);
+      expect(await show(m, "A", "C")).toEqual(["down", "A", "C"]);
+      expect(await show(m, "A", "B")).toEqual(["down", "B", "A"]);
+      expect(layout(m)).toEqual(given);
+    });
+
+    it("keeps the order the user moves its columns to later", async () => {
+      const m = model({ ...options(), query: query(["A", "B", "D"]) });
+      await settle();
+      m.setColumns(laid(m, ["down", ...both("D", "B", "A")]));
+      const move = (title: string, before: string) => {
+        const id = (named: string) => m.columns.find((column) => column.title === named)!.id;
+        for (const each of both(title)) m.moveColumn(id(each), id(before));
+      };
+      // While D is away: it goes back after the column it followed.
+      expect(await show(m, "A", "B")).toEqual(["down", "B", "A"]);
+      move("A", "B");
+      expect(shown(m)).toEqual(["down", "A", "B"]);
+      expect(await show(m, "B")).toEqual(["down", "B"]);
+      expect(await show(m, "C")).toEqual(["down", "C"]);
+      expect(await show(m, "A", "B")).toEqual(["down", "A", "B"]);
+      expect(await show(m, "A", "B", "D")).toEqual(["down", "D", "A", "B"]);
+      // Moved again with all of them there, then every one gone and back in turn.
+      move("B", "D");
+      const wanted = ["down", "B", "D", "A"];
+      expect(shown(m)).toEqual(wanted);
+      for (const keys of ["A", "C", "DA", "B", "C"]) await show(m, ...keys);
+      expect(await show(m, "A", "B", "D")).toEqual(wanted);
+      expect(m.columns.map(({ title }) => title)).toEqual(["down", ...both("B", "D", "A")]);
+      // A new layout takes its place, order and all.
+      m.setColumns(laid(m, ["down", ...both("A", "B", "D")]));
+      for (const keys of ["D", "C"]) await show(m, ...keys);
+      expect(await show(m, "A", "B", "D")).toEqual(["down", "A", "B", "D"]);
+    });
+
+    it("leaves an export under way the order it started with", async () => {
+      const first = model({ ...options(), query: query(["A", "B"], true) });
+      await settle();
+      const saved = laid(first, ["down", ...both("B", "A"), "Total", "Total, records"]);
+      const m = model({ ...options(), query: query(["A", "B"], true) });
+      m.setColumns(saved);
+      const exported = exportGrid(m);
+      // Before any answer: the total goes first, then a layout of another order.
+      const total = saved[5]!.id;
+      m.moveColumn(total, "down");
+      const moved = exportGrid(m);
+      m.setColumns([...saved].reverse());
+      const header = async (blob: Promise<Blob>) => (await (await blob).text()).split("\r\n")[0];
+      expect(await header(exported)).toBe("down,B,A,Total");
+      expect(await header(moved)).toBe("Total,down,B,A");
+      await settle();
+      expect(shown(m)).toEqual(["Total", "A", "B", "down"]);
+    });
+  });
+
+  describe("columns whose query changes its aggregates", () => {
+    const sales = SALES[0];
+    const records = { op: "count", as: "records" } as const;
+    const largest = { op: "max", field: "amount", as: "largest" } as const;
+    const query = (aggregate: readonly object[], keys: readonly string[] = ["A", "B"]) =>
+      ({
+        filter: ["in", ["field", "across"], ...keys],
+        pivot: { by: ["down"], across: "across", aggregate, totals: true },
+      }) as never;
+    const pivotOf = async (aggregate: readonly object[], hidden = false) => {
+      const keys = ["A", "B", "C"];
+      const rows = table({
+        id: keys.map((_, i) => i),
+        down: category(keys.map(() => "x")),
+        across: category(keys),
+        amount: keys.map((_, i) => i),
+      });
+      const m = model({
+        source: memorySource(rows, { key: "id" }),
+        query: query(aggregate),
+        aggregates: { records: { hidden } },
+      });
+      await settle();
+      return m;
+    };
+    /** Every column, hidden ones too: its key and its aggregate. */
+    const names = (m: RemotePivotModel) =>
+      m.columns.map(({ pivot }) =>
+        pivot.part === "down"
+          ? pivot.field
+          : `${pivot.part === "cell" ? pivot.across.label : "Total"} ${pivot.aggregate}`,
+      );
+    const idOf = (m: RemotePivotModel, name: string) => m.columns[names(m).indexOf(name)]!.id;
+    const header = async (m: RemotePivotModel) =>
+      (await (await exportGrid(m)).text()).split("\r\n")[0];
+    /** Moves these columns before `before`, in turn. */
+    const move = (m: RemotePivotModel, before: string, ...moved: string[]) => {
+      for (const name of moved) m.moveColumn(idOf(m, name), idOf(m, before));
+    };
+
+    it.each([
+      [true, "down,A,B,Total"],
+      [
+        false,
+        'down,"A, records","A, sales","B, records","B, sales","Total, records","Total, sales"',
+      ],
+    ])(
+      "follow its new order where the user moved none (a count hidden: %s)",
+      async (hidden, csv) => {
+        const m = await pivotOf([sales, records], hidden);
+        m.resizeColumn(idOf(m, "Total sales"), 222);
+        m.setQuery(query([records, sales]));
+        expect(names(m)).toEqual(["down", "Total records", "Total sales"]);
+        // An export asked for before the answer lays its columns out as the answered grid does.
+        const pending = header(m);
+        await settle();
+        const wanted = ["A", "B", "Total"].flatMap((key) => [`${key} records`, `${key} sales`]);
+        expect(names(m)).toEqual(["down", ...wanted]);
+        expect(m.columns.at(-1)).toMatchObject({ width: 222 });
+        expect([await pending, await header(m)]).toEqual([csv, csv]);
+        // And with another key at once.
+        m.setQuery(query([sales, records], ["A", "B", "C"]));
+        await settle();
+        expect(names(m)).toEqual([
+          "down",
+          ...["A", "B", "C", "Total"].flatMap((key) => [`${key} sales`, `${key} records`]),
+        ]);
+      },
+    );
+
+    it("follow the other order of its keys", async () => {
+      const m = await pivotOf([sales]);
+      m.setQuery({
+        pivot: {
+          by: ["down"],
+          across: "across",
+          aggregate: [sales],
+          acrossOrder: "descending",
+          totals: true,
+        },
+      } as never);
+      await settle();
+      expect(names(m)).toEqual(["down", "C sales", "B sales", "A sales", "Total sales"]);
+    });
+
+    it("keep totals the user moved where they are", async () => {
+      const m = await pivotOf([sales, records], true);
+      move(m, "A sales", "Total sales", "Total records");
+      const moved = names(m);
+      expect(moved.slice(0, 4)).toEqual(["down", "Total sales", "Total records", "A sales"]);
+      m.setQuery(query([records, sales]));
+      expect(names(m)).toEqual(["down", "Total sales", "Total records"]);
+      const pending = header(m);
+      await settle();
+      expect(names(m)).toEqual(moved);
+      expect([await pending, await header(m)]).toEqual(["down,Total,A,B", "down,Total,A,B"]);
+    });
+
+    it("keep the order of a layout given, with a new aggregate beside its key's others", async () => {
+      const m = await pivotOf([sales]);
+      m.setColumns(
+        ["down", "B sales", "A sales", "Total sales"].map((name) => {
+          const id = idOf(m, name);
+          return { field: id, id };
+        }),
+      );
+      m.setQuery(query([sales, records]));
+      const pending = header(m);
+      await settle();
+      const beside = (...aggregates: string[]) => [
+        "down",
+        ...["B", "A", "Total"].flatMap((key) => aggregates.map((name) => `${key} ${name}`)),
+      ];
+      expect(names(m)).toEqual(beside("sales", "records"));
+      expect(await pending).toBe(await header(m));
+      // One before the others, and two after them at once.
+      m.setQuery(query([largest, sales]));
+      await settle();
+      expect(names(m)).toEqual(beside("largest", "sales"));
+      m.setQuery(query([sales, largest, records]));
+      await settle();
+      expect(names(m).filter((name) => /sales/.test(name))).toEqual(beside("sales").slice(1));
+    });
+
+    it("put a key that a layout given does not name before its totals, whatever their order now", async () => {
+      const m = await pivotOf([sales, records]);
+      m.setColumns(m.columns.map(({ id }) => ({ field: id, id })));
+      m.setQuery(query([records, sales], ["A", "B", "C"]));
+      await settle();
+      const [saved, own] = [
+        ["sales", "records"],
+        ["records", "sales"],
+      ];
+      expect(names(m)).toEqual([
+        "down",
+        ...[
+          ["A", saved],
+          ["B", saved],
+          ["C", own],
+          ["Total", saved],
+        ].flatMap(([key, order]) => (order as string[]).map((name) => `${key} ${name}`)),
+      ]);
+    });
+
+    it("put a new key before all of the totals, in whichever order the user has them", async () => {
+      const m = await pivotOf([sales, records]);
+      move(m, "Total sales", "Total records");
+      m.setQuery(query([sales, records], ["A", "B", "C"]));
+      await settle();
+      expect(names(m).slice(-4)).toEqual(["C sales", "C records", "Total records", "Total sales"]);
+    });
   });
 
   it("show Novi's pivot: a column per region field, month, and total", async () => {
@@ -922,11 +1343,6 @@ describe("remote pivot models", () => {
 
 describe("exportGrid of a remote pivot", () => {
   /** A CSV's rows (none of these cells are quoted). */
-  const csv = async (blob: Blob) =>
-    (await blob.text())
-      .split("\r\n")
-      .filter((line) => line !== "")
-      .map((line) => line.split(","));
   // Sorted by the total, largest first: r299 (598 + 599) down to r000 (0 + 1).
   const SORTED = { ...NOVI, totals: true, sort: [{ total: "sales", order: "descending" }] };
 

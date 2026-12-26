@@ -14,7 +14,7 @@ import {
   type SourceFixture,
 } from "../../src/grid/conformance.ts";
 import { type MemorySource, memorySource } from "../../src/grid/memory.ts";
-import type { PivotWindow } from "../../src/grid/pivot-source.ts";
+import type { PivotWindow, PivotWindowValue } from "../../src/grid/pivot-source.ts";
 import {
   aggregateAs,
   aggregateKind,
@@ -218,6 +218,14 @@ function labels(
     },
   };
 }
+
+/** The digits of `value` a source would give: none for missing, a decimal past the doubles for infinities. */
+const exact = (value: number): string | null =>
+  Number.isNaN(value)
+    ? null
+    : Number.isFinite(value)
+      ? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 })
+      : `${value < 0 ? "-" : ""}1${"0".repeat(400)}`;
 
 describe("grid source conformance", () => {
   it("covers each topic", () => {
@@ -630,14 +638,7 @@ describe("grid source conformance", () => {
   });
 
   it("takes a source's exact digits, and catches digits that break a rule", async () => {
-    /** The digits of `value` a source would give: none for missing, a decimal past the doubles for infinities. */
-    const exact = (value: number): string | null =>
-      Number.isNaN(value)
-        ? null
-        : Number.isFinite(value)
-          ? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 })
-          : `${value < 0 ? "-" : ""}1${"0".repeat(400)}`;
-    /** Digits of each number column `numbers` says of, spoiled at the first value by `spoil`. */
+    /** Digits of every other value, from a source that has them for some alone, in each number column `numbers` says of; `spoil` breaks a rule. */
     const digitsOf = (
       columns: Readonly<Record<string, unknown>>,
       numbers: (name: string) => boolean,
@@ -646,7 +647,7 @@ describe("grid source conformance", () => {
       const digits: Record<string, (string | null)[]> = {};
       for (const [name, column] of Object.entries(columns)) {
         if (!(column instanceof Float64Array) || !numbers(name)) continue;
-        digits[name] = Array.from(column, exact);
+        digits[name] = Array.from(column, (value, i) => (i % 2 === 0 ? exact(value) : null));
         if (column.length > 0) spoil?.(digits[name], column);
       }
       return digits;
@@ -689,11 +690,11 @@ describe("grid source conformance", () => {
     const passing = await checkGridSource(giving());
     expect(passing.failures).toEqual([]);
     expect(passing.checked).toBeGreaterThan(0);
-    // Each rule broken: digits for some values only, no plain decimal, digits
-    // where the value is missing (or none where it is not), and digits whose
-    // nearest double is another.
+    // Each rule broken: a list shorter than its column, no plain decimal,
+    // digits where the value is missing, and digits whose nearest double is
+    // another.
     const broken: [string, (digits: (string | null)[], values: Float64Array) => void, RegExp][] = [
-      ["some", (digits) => digits.pop(), /digits of "\w+" for \d+ values/],
+      ["short", (digits) => digits.pop(), /digits of "\w+" for \d+ values/],
       [
         "exponent",
         (digits, values) => {
@@ -705,9 +706,10 @@ describe("grid source conformance", () => {
       [
         "missing",
         (digits, values) => {
-          digits[0] = Number.isNaN(values[0]!) ? "0" : null;
+          const at = values.findIndex(Number.isNaN);
+          if (at >= 0) digits[at] = "0";
         },
-        /where the value is missing|though the column has digits/,
+        /where there is no value; send null/,
       ],
       [
         "another",
@@ -913,21 +915,27 @@ describe("grid source conformance", () => {
       steps.filter((step) => "query" in step && "pivot" in step.query),
     ).length;
     expect(pivotSteps).toBeGreaterThanOrEqual(20);
-    const wrong = (change: (window: PivotWindow) => PivotWindow): ConformanceDriver => ({
+    type Change = (window: PivotWindow, aggregates: readonly GridAggregate[]) => PivotWindow;
+    const kinds = new Map<GridAggregate, string>();
+    const wrong = (change: Change): ConformanceDriver => ({
       ...memory,
       async install(fixture) {
         const source = (await memory.install(fixture)) as MemorySource;
         const wrapper: GridSource = {
           schema: source.schema,
           rows: (request, signal) => source.rows(request, signal),
-          pivot: async (request, signal) => change(await source.pivot(request, signal)),
+          pivot: async (request, signal) => {
+            const { aggregate } = request.query.pivot;
+            for (const one of aggregate) kinds.set(one, aggregateKind(one, source.schema));
+            return change(await source.pivot(request, signal), aggregate);
+          },
         };
         tables.set(wrapper, tables.get(source)!);
         return wrapper;
       },
       remove: () => {},
     });
-    const failed = async (change: (window: PivotWindow) => PivotWindow, problem: RegExp) =>
+    const failed = async (change: Change, problem: RegExp) =>
       (await checkGridSource(wrong(change))).failures.some((failure) =>
         problem.test(failure.problem),
       );
@@ -968,6 +976,101 @@ describe("grid source conformance", () => {
         /did not ask for/,
       ),
     ).toBe(true);
+    // A combination no record has, answered with a count of none.
+    expect(
+      await failed(
+        (window, aggregates) => ({
+          ...window,
+          rows: window.rows.map((row) => ({
+            ...row,
+            cells: row.cells.map(
+              (cell) => cell ?? aggregates.map(({ op }) => (op === "count" ? 0 : null)),
+            ),
+          })),
+        }),
+        /a count of 0 records; give their count, or null for a cell no record has/,
+      ),
+    ).toBe(true);
+    // Digits of some results of an aggregate and none of others, in cells and totals.
+    let given = 0;
+    const some = await checkGridSource(
+      wrong((window, aggregates) => {
+        const digits = (values: readonly PivotWindowValue[] | null | undefined, at: number) =>
+          values
+            ? values.map((value, a) => {
+                if (kinds.get(aggregates[a]!) !== "number" || (at + a) % 2 !== 0) return null;
+                const number =
+                  typeof value === "object" && value !== null && "number" in value
+                    ? Number(value.number.replace("infinity", "Infinity"))
+                    : value;
+                if (typeof number !== "number") return null;
+                given++;
+                return exact(number);
+              })
+            : null;
+        return {
+          ...window,
+          // By the row's place in the pivot: windows that overlap say the same of it.
+          rows: window.rows.map((row, r) => ({
+            ...row,
+            cellDigits: row.cells.map((cell, j) => digits(cell, window.offset + r + j)),
+            ...(row.rowTotals && { rowTotalsDigits: digits(row.rowTotals, window.offset + r) }),
+          })),
+          ...(window.columnTotals && { columnTotalsDigits: window.columnTotals.map(digits) }),
+          ...(window.grandTotal && { grandTotalDigits: digits(window.grandTotal, 0) }),
+        };
+      }),
+    );
+    expect(some.failures).toEqual([]);
+    expect(given).toBeGreaterThan(20);
+    // An answer naming no snapshot is told so, whatever it has in its place.
+    for (const snapshot of [Symbol("s"), JSON.parse('{"toString":0}'), undefined]) {
+      const { failures } = await checkGridSource(
+        wrong((window) => ({ ...window, snapshot: snapshot as string })),
+        GRID_SOURCE_FIXTURES.filter(({ name }) => name === "pivot of orders"),
+      );
+      expect(failures[0]).toEqual({
+        fixture: "pivot of orders",
+        step: 0,
+        problem: "The pivot's answer names no snapshot",
+      });
+    }
+    // Digits of the totals that a snapshot's windows repeat, given as "210.0"
+    // in the first and as "210", or not at all, in those after it.
+    for (const total of ["grandTotal", "columnTotals"] as const)
+      for (const later of [exact, () => null]) {
+        const windows = new Map<string, number>();
+        const { failures } = await checkGridSource(
+          wrong((window, aggregates) => {
+            const value =
+              total === "grandTotal" ? window.grandTotal?.[0] : window.columnTotals?.[0]?.[0];
+            if (typeof value !== "number" || !Number.isInteger(value)) return window;
+            if (kinds.get(aggregates[0]!) !== "number") return window;
+            const seen = windows.get(window.snapshot) ?? 0;
+            windows.set(window.snapshot, seen + 1);
+            const vector = aggregates.map((_, a) =>
+              a > 0 ? null : seen === 0 ? `${exact(value)}.0` : later(value),
+            );
+            return total === "grandTotal"
+              ? { ...window, grandTotalDigits: vector }
+              : {
+                  ...window,
+                  columnTotalsDigits: window.across.map((_, j) => (j === 0 ? vector : null)),
+                };
+          }),
+          GRID_SOURCE_FIXTURES.filter(({ name }) => name === "pivot of orders"),
+        );
+        // The first steps are four windows of one query: every one after the first disagrees.
+        expect(failures.slice(0, 3)).toEqual(
+          [1, 2, 3].map((step) => ({
+            fixture: "pivot of orders",
+            step,
+            problem:
+              "The pivot's answer says other keys across, totals (or digits of them), or rows than the snapshot's other answers",
+          })),
+        );
+        expect(failures.every(({ problem }) => problem === failures[0]!.problem)).toBe(true);
+      }
     // A count of keys across that disagrees with the fixture's.
     expect(
       await failed(

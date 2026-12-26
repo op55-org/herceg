@@ -1136,8 +1136,9 @@ typed columns from one snapshot, with grouped results as windows of
 siblings under a key path; focus and selection follow keys or conditions;
 conformance fixtures say what a server must answer. A source may send
 numbers' exact digits beside their doubles (64-bit keys, wide decimals),
-which cells, group headers, totals, copy, and exports write through the
-column's format and the page reads beside a row's values; answer an
+for the values that need them, which cells, group headers, totals, copy,
+and exports write through the column's format and the page reads beside a
+row's values; answer an
 estimate of the length while it has no count, for a group's rows too; and refuse one window with
 a sentence the grid shows while its rows are rendered. `refresh()` reads
 a new snapshot without moving the view: expanded groups keep their places
@@ -1148,7 +1149,8 @@ a notice of how many were left out) and totals the source computed over
 all of them. Exports read the whole pivot from one snapshot. Named
 aggregates can return labels and distinguish several values from missing
 ones. Local and remote pivots describe the key and aggregate of each
-generated column on the model and in click events. AG Grid's
+generated column on the model and in click events, say how many records a
+cell is of, and can ask for an aggregate without showing it. AG Grid's
 server-side row model pivots on the server too, in Enterprise; no remote
 pivot is benchmarked here. With `sortMode: "manual"`, local, pivot, and remote
 models let the application decide a header's frozen `sortRequest` before

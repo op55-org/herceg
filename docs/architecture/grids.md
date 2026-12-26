@@ -167,6 +167,25 @@ of it.
   edge, so values parted by pinning get a header each. Only headers over
   mounted columns are mounted, with logical `aria-colindex` and
   `aria-colspan`.
+- **Hidden aggregates** (`hidden`, local and remote alike) are decided as
+  columns are generated (`grid/column-order.ts`): headings span
+  aggregates only where several show (`headingsSpan`), and a hidden one's
+  columns are marked `unlisted`, which the column menu reads. Their
+  columns are generated and laid out as the others.
+- **Records behind a result** come of what the pivot holds: a local
+  crosstab's groups count their rows (`PivotSnapshot.size`), and a remote
+  one reads the query's count of records, found once per query
+  (`PivotWriters.records`), beside the result in its vector.
+- `GeneratedColumns` keeps the layout of columns that are not generated
+  now, a bounded number of them and always those of the last layout given:
+  a saved layout restored before a remote pivot's first answer names
+  columns of every key across. Those keep its order among themselves too,
+  as the user has moved them since, whichever of them an answer names.
+- **New columns' places.** Columns in the order they were generated in
+  take the new one as a query changes it (its aggregates or its keys in
+  another order). Where the user or a layout ordered them, a new column
+  goes beside those of its key, and a new key before the whole of the key
+  or the totals after it.
 
 ## Headings and the totals row
 
@@ -450,10 +469,11 @@ changes a block, and checks again that the block is wanted. Key paths cross
 JSON with infinities spelled out (`encodeGroupPath`). Windows viewing a
 much larger buffer are copied, so the cache cannot hold a source's arrays.
 Numbers' exact digits (`digits`) ride beside the columns as strings, never
-in them: every reader of a window reads doubles, and only writing text
-(`grid/digits.ts`: Intl's exact decimal input, number patterns rounded in
-decimal), raw exports, and the page's readers (`rowDigits`, `cellAt`'s
-`digits`, a custom cell's `readDigits`) read the digits. A groups
+in them, or null for a value the source has none for: every reader of a
+window reads doubles, and only writing text (`grid/digits.ts`: Intl's
+exact decimal input, and number patterns rounded in decimal; unit forms
+write the double), raw exports, and the page's readers (`rowDigits`,
+`cellAt`'s `digits`, a custom cell's `readDigits`) read the digits. A groups
 window's digits of its grouping field are its keys' text; the keys stay
 doubles, so siblings whose digits share a double are refused, against
 loaded windows of the list too. A window may say an `estimate`
@@ -545,7 +565,9 @@ keys down, which never expand. An answer
 a vector of results by row, key across and aggregate, with a byte per cell
 for presence. Each result occupies a `Float64Array` slot. Categories use
 codes into a dictionary, missing values use `NaN`, and a `Uint8Array`
-marks several values where any occur. The cells and each set of totals
+marks several values where any occur. Exact digits are lists of strings,
+one for each column of the block that has any (a key's aggregate), made as
+the first arrives. The cells and each set of totals
 have independent dictionaries, so the codes for repeated totals do not
 depend on which rows a page holds. What every
 window of a snapshot repeats (the row count, the keys across, the totals)

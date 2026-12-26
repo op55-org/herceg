@@ -49,9 +49,11 @@ import {
   GeneratedColumns,
   generatedColumn,
   generatedContent,
+  headingsSpan,
   type PivotGridColumn,
 } from "./column-order.ts";
 import {
+  type CellValue,
   type ColumnContent,
   describeColumn,
   type FormatOf,
@@ -87,7 +89,12 @@ import { GridModel, type GridPivot, type PivotLooks } from "./model.ts";
 export interface PivotColumnOptions<K = "number" | "time"> {
   title?: string;
   width?: number;
-  /** Start every column of this aggregate hidden, including totals and keys that arrive later. */
+  /**
+   * Ask for this aggregate without showing it: its columns, those of totals
+   * and of keys that arrive later too, are left out of the grid, its
+   * headings, and its column menu. `cellAt` reads them by id, and
+   * `setColumnVisible` shows one.
+   */
   hidden?: boolean;
   align?: "start" | "center" | "end";
   format?: FormatOf<K>;
@@ -342,10 +349,9 @@ class PivotLayout implements GridPivot {
   }
 
   total(id: string): ReturnType<GridPivot["total"]> {
-    const crosstab = this.#pivot.read();
-    const column = crosstab.column(id);
+    const column = this.#pivot.read().column(id);
     // The rows column says "Total".
-    return column ? this.#cell(column, -1) : null;
+    return column ? this.#counted(column, -1) : null;
   }
 
   compare(keys: readonly SortKey[]): (a: number, b: number) => number {
@@ -492,9 +498,21 @@ class PivotLayout implements GridPivot {
     const pivot = this.#pivot;
     const crosstab = pivot.read();
     const column = crosstab.column(id);
-    if (column) return this.#cell(column, row);
+    if (column) return this.#counted(column, row);
     const kind = this.rows.kind(pivot.rows) as "number" | "time" | "category";
     return resultCell({ state: "one", value: crosstab.rowKey(row)! }, kind);
+  }
+
+  /**
+   * `#cell` with the records its result is of (`GridCellRead.records`). Apart
+   * from it, since sorting and writing text read the result of every row.
+   */
+  #counted(column: PivotColumn, row: number): CellValue {
+    const crosstab = this.#pivot.read();
+    const index = column.kind === "total" ? -1 : crosstab.indexOf(column.value);
+    // A value gone from the crosstab has no place, and -1 would read a total.
+    const gone = index < 0 && column.kind === "value";
+    return { ...this.#cell(column, row), records: gone ? 0 : crosstab.size(row, index) };
   }
 
   /**
@@ -502,7 +520,7 @@ class PivotLayout implements GridPivot {
    * with -1): its result, and an absent count's 0 where the pivot fills
    * counts (`zeroFill`).
    */
-  #cell(column: PivotColumn, row: number): Pick<GridCellRead, "state" | "value" | "kind"> {
+  #cell(column: PivotColumn, row: number): CellValue {
     const pivot = this.#pivot;
     const crosstab = pivot.read();
     const { name, op } = column.aggregate;
@@ -577,8 +595,8 @@ class PivotLayout implements GridPivot {
   #describe(settings: FormatSettings): Map<string, Described> {
     const pivot = this.#pivot;
     const crosstab = pivot.read();
-    const alone = pivot.aggregates.length === 1;
     const written = this.#writtenFor(settings);
+    const spans = headingsSpan([...written.aggregates.values()]);
     const described = new Map<string, Described>([[pivot.rows, written.rows]]);
     for (const column of crosstab.columns) {
       const aggregate = written.aggregates.get(column.aggregate.name)!;
@@ -592,9 +610,9 @@ class PivotLayout implements GridPivot {
         // Its aggregate's result in each row, read from the crosstab as it is.
         const text = (_: unknown, row: number) =>
           resultText(this.#cell(column, row), aggregate, aggregate.write);
-        content = generatedContent(aggregate, { id, title }, across, alone, text);
+        content = generatedContent(aggregate, { id, title }, across, spans, text);
       }
-      described.set(column.id, generatedColumn(aggregate, title, alone, content));
+      described.set(column.id, generatedColumn(aggregate, title, spans, content));
     }
     this.#written = written;
     this.#staged = null;

@@ -173,6 +173,7 @@ function expectMatches(pivot: RowPivot, t: Table, ordered = true) {
     expected.values.forEach((value, index) => {
       const members = expected.cells.get(pair(row, value));
       const position = snapshot.cell(r, index);
+      expect(snapshot.size(r, index), `rows of ${row} × ${value}`).toBe(members?.length ?? 0);
       if (!members) {
         expect(position, `${row} × ${value} is absent`).toBe(-1);
         expect(snapshot.value(r, index, "avg")).toBeUndefined();
@@ -184,6 +185,7 @@ function expectMatches(pivot: RowPivot, t: Table, ordered = true) {
         expect(snapshot.value(r, index, name), `${name} of ${row} × ${value}`).toBe(aggregate);
       expect([...pivot.cellMembers(r, value)].sort((a, b) => a - b)).toEqual(members);
     });
+    expect(snapshot.size(r, -1)).toBe(expected.totals.get(row)!.length);
     const total = aggregates(t, expected.totals.get(row)!);
     for (const [name, value] of Object.entries(total))
       expect((pivot.rowTable as unknown as Table).numbers(name)[r]).toBe(value);
@@ -202,9 +204,11 @@ function expectMatches(pivot: RowPivot, t: Table, ordered = true) {
           (t.value("key", p) as PivotValue) === 0 ? 0 : (t.value("key", p) as PivotValue),
         ) === pair(null, value),
     );
+    expect(snapshot.size(-1, index)).toBe(members.length);
     for (const [name, want] of Object.entries(aggregates(t, members)))
       close(snapshot.columnTotal(index, name), want, `${name} of ${value}`);
   });
+  expect(snapshot.size(-1, -1)).toBe(positions.length);
   for (const [name, want] of Object.entries(aggregates(t, positions)))
     close(snapshot.columnTotal(-1, name), want, `${name} of every row`);
 }
@@ -480,6 +484,8 @@ describe("row pivots", () => {
           at: values("at") as number[],
         });
         if (from % 3 === 0 && t.length > 10) t.set("ms", 3, 7.5);
+        // A row moved to another row of the pivot.
+        if (from % 2 === 0) t.set("region", 5, "us");
         expectMatches(pivot as unknown as RowPivot, t as unknown as Table, false);
         seen.push(pivot.read());
       }
@@ -1118,6 +1124,20 @@ describe("a pivot's totals row", () => {
       "pivot columnTotal: the pivot has no totals row; give totals: { row: true }",
     );
     expect(() => crosstab.columnTotal(9, "n")).toThrow("pivot columnTotal: no value at 9");
+    // Rows of a result, whichever total the pivot has a column or row of.
+    expect(columns.read().size(0, -1)).toBe(2);
+    expect(crosstab.size(1, -1)).toBe(3);
+    expect(crosstab.size(-1, crosstab.indexOf("api"))).toBe(3);
+    expect(crosstab.size(0, crosstab.indexOf("db"))).toBe(0);
+    expect(() => columns.read().size(-1, 0)).toThrow(
+      "pivot size: the pivot has no totals row; give totals: { row: true }",
+    );
+    expect(() => crosstab.size(2, 0)).toThrow(
+      "pivot size: no row 2; there are 2, and -1 for the totals row",
+    );
+    expect(() => crosstab.size(0, 3)).toThrow(
+      "pivot size: no value at 3; there are 3, and -1 for the totals",
+    );
     expect(() => crosstab.columnTotal(0, "nope" as never)).toThrow(
       'The pivot has no aggregate "nope"',
     );
@@ -1158,5 +1178,7 @@ describe("a pivot's totals row", () => {
     expect(crosstab.columnTotal(crosstab.indexOf("api"), "n")).toBe(2);
     t.append({ region: ["us"], key: ["api"], ms: [5] });
     expect(pivot.read().columnTotal(-1, "n")).toBe(3);
+    expect(pivot.read().size(-1, -1)).toBe(3);
+    expect(pivot.read().size(1, crosstab.indexOf("api"))).toBe(0);
   });
 });

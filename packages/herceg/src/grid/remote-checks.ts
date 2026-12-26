@@ -6,13 +6,14 @@
 // as it first exports.
 
 import { groupId } from "../data/groups.ts";
-import { groupLevels, holdsKey } from "./group-keys.ts";
+import { decodeKey, groupLevels, holdsKey } from "./group-keys.ts";
 import {
   aggregateAs,
   type GridAggregate,
   type GridSchema,
   type RowKey,
   resultKinds,
+  show,
 } from "./query.ts";
 import {
   answerKeys,
@@ -68,7 +69,7 @@ export function checkWindow(
     throw new GridSourceError("invalid-response", `The answer ${problem}`);
   };
   if (!answer || typeof answer !== "object" || Array.isArray(answer)) fail("is not an object");
-  if (answer.kind !== kind) fail(`is of ${answer.kind}, not ${kind}`);
+  if (answer.kind !== kind) fail(`is of ${show(answer.kind)}, not ${kind}`);
   const where = kind === "groups" ? "The groups window" : "The rows window";
   answerKeys(answer, kind === "groups" ? GROUP_KEYS : ROW_KEYS, where);
   checkPathKeys(answer.parent, `${where}.parent`);
@@ -80,9 +81,9 @@ export function checkWindow(
     fail("is of another place");
   const { length, total } = answer;
   if (!(Number.isSafeInteger(length) && length >= 0 && length <= request.limit))
-    fail(`has ${length} rows for a limit of ${request.limit}`);
+    fail(`has ${show(length)} rows for a limit of ${request.limit}`);
   if (total !== null && !(Number.isSafeInteger(total) && total >= 0))
-    fail(`has a total of ${total}`);
+    fail(`has a total of ${show(total)}`);
   // Past the end, an answer has no rows and says where the end is.
   const past = length === 0 && total !== null && total <= request.offset;
   if (!past && total !== null && total < request.offset + length)
@@ -94,7 +95,8 @@ export function checkWindow(
   if (estimate !== undefined) {
     if (total !== null)
       fail(`has an estimate beside its total; an estimate stands in for a total not known`);
-    if (!(Number.isSafeInteger(estimate) && estimate >= 0)) fail(`has an estimate of ${estimate}`);
+    if (!(Number.isSafeInteger(estimate) && estimate >= 0))
+      fail(`has an estimate of ${show(estimate)}`);
   }
   const columns = checkedColumns(answer, kinds, length, infinities, where, fail, fields);
   if (answer.kind === "groups")
@@ -107,7 +109,7 @@ export function checkWindow(
           level.kind === "bin" ? [level.field] : [],
         )
       : [];
-  const digits = checkedDigits(answer.digits, columns, request.offset, fail, (field) =>
+  const digits = checkedDigits(answer.digits, columns, where, fail, (field) =>
     kinds[field] === "number" && !binned.includes(field)
       ? true
       : binned.includes(field)
@@ -184,7 +186,7 @@ export function checkTotals(
   const kinds = resultKinds(request.aggregate, schema);
   const columns = checkedColumns(answer, kinds, 1, schema.infinities !== false, where, fail);
   checkStates(answer, request.aggregate, 1, where);
-  const digits = checkedDigits(answer.digits, columns, 0, fail, (as) =>
+  const digits = checkedDigits(answer.digits, columns, where, fail, (as) =>
     kinds[as] === "number" ? true : `of "${as}", a ${kinds[as]}; digits are of number aggregates`,
   );
   return columns === answer.columns && digits === answer.digits
@@ -281,28 +283,29 @@ function checkStates(
 /**
  * Why two sibling groups of `field` (at rows `a` and `b` of their list)
  * cannot both be: they are keyed alike, a number key perhaps by digits
- * (`digits`, where given) that differ but whose double is one.
+ * that differ (`digits`; the key's own where a group has none) but whose
+ * double is one.
  */
 export function sameKeys(
   field: string,
   key: string | number | null,
   a: number,
   b: number,
-  [x, y]: readonly (string | null | undefined)[] = [],
+  digits: readonly [string | null | undefined, string | null | undefined],
 ): string {
-  return `has two groups of "${field}" keyed ${JSON.stringify(key)}${x && y && x !== y ? `, of digits ${x} and ${y}` : ""}, at rows ${a} and ${b}`;
+  const [x, y] = digits.map((one) => one ?? String(key));
+  return `has two groups of "${field}" keyed ${show(key)}${x === y ? "" : `, of digits ${x} and ${y}`}, at rows ${a} and ${b}`;
 }
 
 /**
  * An answer's digits as the grid reads them, checked against its columns
  * as it reads them (`columns`, after infinities): only of fields `allowed`
- * says `true` of. Throws through `fail` otherwise, naming the column and row
- * (rows counted from `first`).
+ * says `true` of. Throws otherwise, naming the column and the place in it.
  */
 function checkedDigits(
   digits: ColumnDigits | undefined,
   columns: Readonly<Record<string, WindowColumn>>,
-  first: number,
+  where: string,
   fail: (problem: string) => never,
   allowed: (field: string) => true | string,
 ): ColumnDigits | undefined {
@@ -319,8 +322,9 @@ function checkedDigits(
         `has ${Array.isArray(column) ? column.length : "no"} digits of "${field}" for ${values.length} values`,
       );
     for (let row = 0; row < values.length; row++) {
-      const problem = digitsProblem((column as unknown[])[row], values[row]!);
-      if (problem) fail(`has ${problem[0]} in "${field}" at row ${first + row}${problem[1]}`);
+      const given = (column as unknown[])[row];
+      const problem = given === null ? null : digitsProblem(given, values[row]!);
+      if (problem) invalid(`${where}.digits["${field}"][${row}]`, problem);
     }
     kept ??= Object.create(null) as Record<string, readonly (string | null)[]>;
     kept[field] = column as readonly (string | null)[];
@@ -341,6 +345,15 @@ function finiteColumn(column: Float64Array): Float64Array {
   return column;
 }
 
-function samePath(a: GroupPath, b: GroupPath): boolean {
-  return Array.isArray(a) && JSON.stringify(a) === JSON.stringify(b);
+/** Whether an answer's path is the one asked for, `path`; one with a value that is no key is not. */
+function samePath(given: GroupPath, path: GroupPath): boolean {
+  return (
+    Array.isArray(given) &&
+    given.length === path.length &&
+    // Spread, so that a hole is read too: a value that is no key.
+    [...path].every((value, i) => {
+      const key = decodeKey(value);
+      return key !== undefined && key === decodeKey(given[i]);
+    })
+  );
 }
