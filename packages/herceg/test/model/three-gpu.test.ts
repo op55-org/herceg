@@ -208,6 +208,17 @@ function cpuColors(
 }
 
 describe("surfaces' triangles", () => {
+  it("packs two triangles for every complete cell, including after upload", () => {
+    const data = field(102, hills);
+    const { scene } = build({ marks: [surface(data, { x: "x", y: "y", z: "z" })] });
+    const batch = batches(scene)!.batches[0] as TriangleBatch3D;
+    expect(batch.cells).toBe(101 * 101);
+    const { indices } = batch.arrays();
+    expect(indices.length).toBe(6 * batch.cells);
+    expect([...indices.subarray(0, 6)]).toEqual([0, 1, 103, 102, 0, 103]);
+    expect(batch.arrays().indices).toEqual(indices);
+  });
+
   it("take heights written since a painter took the cells", () => {
     const data = field(102, hills);
     const config: ChartConfig = {

@@ -653,10 +653,15 @@ export class Table<S extends Schema = Schema> {
     for (const [field, input] of entries) {
       const column = this.#column(field);
       if (!column.owned) own(column);
-      writeValues(column, this.#start + start, input, 0);
+      const at = this.#start + start;
+      // A small replacement can only shrink a cached range if it removes an extreme.
+      const extent = this.#extents.get(field);
+      const bulk = count * 4 >= this.#length;
+      const old = extent && !bulk ? scanExtent(column.buffer, at, at + count) : undefined;
+      writeValues(column, at, input, 0);
       // Updating an index costs as much as rebuilding it for large ranges, and
       // data replaced in bulk is often replaced again before it pays off.
-      if (count * 4 >= this.#length) {
+      if (bulk) {
         this.#indexes.delete(field);
         this.#replaced = this.#version + 1;
       } else {
@@ -665,7 +670,8 @@ export class Table<S extends Schema = Schema> {
           ?.update(column.buffer, this.#start + start, this.#start + start + count);
       }
       this.#sorted.delete(field);
-      this.#extents.delete(field);
+      const removed = bulk || !!(old && extent && (old[0] === extent[0] || old[1] === extent[1]));
+      this.#extendDerived(field, column.buffer, at, count, removed);
     }
     this.#modified = this.#version + 1;
     this.#changed({
@@ -905,9 +911,10 @@ export class Table<S extends Schema = Schema> {
     }
     const added = scanExtent(buffer, at, at + count);
     if (!added) return;
+    // Adding 0 keeps a zero positive, whichever of 0 and -0 came first.
     this.#extents.set(
       field,
-      extent ? [Math.min(extent[0], added[0]), Math.max(extent[1], added[1])] : added,
+      extent ? [Math.min(extent[0], added[0]) + 0, Math.max(extent[1], added[1]) + 0] : added,
     );
   }
 

@@ -139,6 +139,13 @@ export function monotonePolyline(source: Polyline, out: Polyline): void {
     out.break();
     const start = source.starts[run]!;
     const n = source.runEnd(run) - start;
+    // Dense runs with only straight segments need no tangents.
+    let i = start + 1;
+    while (i < start + n && Math.abs(c[i * 2]! - c[i * 2 - 2]!) < MIN_CURVE_WIDTH) i++;
+    if (i >= start + n) {
+      for (let k = start; k < start + n; k++) out.push(c[k * 2]!, c[k * 2 + 1]!);
+      continue;
+    }
     // x, y, and tangents side by side in one scratch buffer.
     const f = floatScratch(3 * n);
     const x = f.subarray(0, n);

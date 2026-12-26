@@ -63,4 +63,13 @@ describe("GridIndex", () => {
     );
     expect(within.sort((a, b) => a - b)).toEqual(all);
   });
+
+  it("retains only visible points and preserves their order on a distance tie", () => {
+    const coords = new Float32Array(20_000).fill(2);
+    const ids = new Uint32Array(10_000);
+    ids.set([19, 7]);
+    const index = new GridIndex(coords, ids, 2, { x: 0, y: 0, width: 16, height: 16 });
+    expect(index.byteLength).toBe(2 * (8 + 2 + 4) + 2 * 4);
+    expect(nearest(index, 2, 2)).toEqual({ id: 19, distance: 0 });
+  });
 });

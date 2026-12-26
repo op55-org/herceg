@@ -96,3 +96,20 @@ describe("empty and tagged columns", () => {
     expect(() => t.numbers("y")).toThrow();
   });
 });
+
+it("keeps a live extent across interior replacements, storage conversion and lost extremes", () => {
+  const t = table({ x: new Int8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) });
+  t.dropFirst(1);
+  expect(t.extent("x")).toEqual([1, 9]);
+  t.replace(2, { x: [10, 255] });
+  expect(t.extent("x")).toEqual([-1, 10]);
+  t.replace(2, { x: [4, 3] });
+  expect(t.extent("x")).toEqual([1, 9]);
+  t.set("x", 8, 2);
+  expect(t.extent("x")).toEqual([1, 8]);
+
+  const zeros = table({ x: [0, 2, 1, 3] });
+  expect(zeros.extent("x")).toEqual([0, 3]);
+  zeros.set("x", 2, -0);
+  expect(zeros.extent("x")).toEqual([0, 3]);
+});

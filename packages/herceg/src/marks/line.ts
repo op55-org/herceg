@@ -271,7 +271,17 @@ export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSp
     const curved = this.spec.curve === "monotone";
     return unionExtent(
       series.map((s) =>
-        yExtent(s, x0, x1, s.y, log, this.#indexes.index(this.table, s), curved, breaks),
+        yExtent(
+          s,
+          x0,
+          x1,
+          s.y,
+          log,
+          this.#indexes.index(this.table, s),
+          curved,
+          breaks,
+          this.table,
+        ),
       ),
     );
   }

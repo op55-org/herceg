@@ -6,9 +6,8 @@ export interface GridQuery {
 
 /**
  * Uniform grid over pixel positions for nearest-point queries. Points are
- * bucketed by cell with a counting sort (two Uint32Arrays, no per-point
- * objects); a query visits rings of cells around the target until no closer
- * point can exist.
+ * bucketed by cell with a stable counting sort. A query visits rings of
+ * cells around the target until no closer point can exist.
  */
 export class GridIndex {
   readonly #cell: number;
@@ -17,7 +16,7 @@ export class GridIndex {
   readonly #x0: number;
   readonly #y0: number;
   readonly #starts: Uint32Array;
-  readonly #items: Uint32Array;
+  readonly #items: Uint16Array | Uint32Array;
   readonly #coords: Float32Array;
   readonly #ids: Uint32Array;
 
@@ -39,8 +38,12 @@ export class GridIndex {
     this.#rows = Math.max(1, Math.ceil(bounds.height / cell));
     const cells = this.#columns * this.#rows;
     this.#starts = new Uint32Array(cells + 1);
-    this.#coords = coords;
-    const cellOf = new Uint32Array(count);
+    // A narrow viewport can keep very few of the source's rows. Subarrays
+    // would keep the entire candidate buffers alive until the next zoom.
+    // Copy only when less than half of the backing store is in use.
+    this.#coords = coords.buffer.byteLength <= count * 16 ? coords : coords.slice(0, count * 2);
+    this.#ids = ids.buffer.byteLength <= count * 8 ? ids : ids.slice(0, count);
+    const cellOf = cells <= 65536 ? new Uint16Array(count) : new Uint32Array(count);
     for (let i = 0; i < count; i++) {
       const c = this.#cellOf(coords[i * 2]!, coords[i * 2 + 1]!);
       cellOf[i] = c;
@@ -48,9 +51,8 @@ export class GridIndex {
     }
     for (let c = 0; c < cells; c++) this.#starts[c + 1]! += this.#starts[c]!;
     const fill = this.#starts.slice(0, cells);
-    this.#items = new Uint32Array(count);
+    this.#items = count <= 65536 ? new Uint16Array(count) : new Uint32Array(count);
     for (let i = 0; i < count; i++) this.#items[fill[cellOf[i]!]!++] = i;
-    this.#ids = ids;
   }
 
   #cellOf(x: number, y: number): number {
@@ -103,6 +105,11 @@ export class GridIndex {
 
   /** Bytes held by the index, for memory accounting. */
   get byteLength(): number {
-    return this.#starts.byteLength + this.#items.byteLength;
+    return (
+      this.#starts.byteLength +
+      this.#items.byteLength +
+      this.#coords.buffer.byteLength +
+      this.#ids.buffer.byteLength
+    );
   }
 }

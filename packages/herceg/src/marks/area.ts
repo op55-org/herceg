@@ -899,7 +899,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
             : undefined;
         const top = stacked?.top ?? this.#indexes.index(this.table, s);
         return [
-          yExtent(s, x0, x1, s.y, log, top, curved, breaks),
+          yExtent(s, x0, x1, s.y, log, top, curved, breaks, this.table),
           s.y0 ? yExtent(s, x0, x1, s.y0, log, stacked?.bottom, curved, breaks) : undefined,
         ];
       }),

@@ -7,6 +7,7 @@ import type { RangeExtremes, RangeIndex } from "../lod/minmax-index.ts";
 import type { TraceBuffers, TraceColumns, TraceSource } from "../lod/point-view.ts";
 import type { PointSink } from "../lod/polyline.ts";
 import type { SeriesFeatures } from "../model/features.ts";
+import { scanFacts } from "../model/plain-facts.ts";
 import type { SeriesPair } from "../spec/state.ts";
 import type { AxisFormat } from "./mark.ts";
 
@@ -337,7 +338,8 @@ function usable(value: number, log: boolean): boolean {
  * [min, max] of the y values a viewport [x0, x1] shows: points inside it,
  * plus, for sorted series, where segments cross its edges, so a line zoomed
  * in between two samples stays in view. With `log`, only positive values
- * count; with x `breaks`, only points they do not hide.
+ * count; with x `breaks`, only points they do not hide. With the `table`
+ * the series' columns are, a scan of all its rows is kept (`scanFacts`).
  */
 export function yExtent(
   series: Series,
@@ -348,6 +350,7 @@ export function yExtent(
   index?: RangeIndex,
   curved = false,
   breaks?: Breaks,
+  table?: Table,
 ): [number, number] | undefined {
   const own = series.features?.extent;
   if (own) return own(series, x0, x1, y, log, index, curved, breaks);
@@ -381,7 +384,12 @@ export function yExtent(
         inside = inside ? [Math.min(inside[0], extent[0]), Math.max(inside[1], extent[1])] : extent;
     }
   } else {
-    inside = extentOf(start, end);
+    // A scan of all rows also reads what the description and the omission
+    // report say of the series, so that they need no scan of their own.
+    const all = linear && !indexed && !series.rows && start === 0 && end === series.length;
+    const facts =
+      table && all && end >= 1024 && y === series.values ? scanFacts(series, table) : undefined;
+    inside = facts?.count ? [facts.min, facts.max] : extentOf(start, end);
   }
   let [min, max] = inside ?? [Infinity, -Infinity];
   if (series.sorted) {

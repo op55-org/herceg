@@ -170,6 +170,8 @@ interface Reading extends Placing {
   readable: Uint32Array | undefined;
   /** How many grid points are read. */
   count: number;
+  /** Every cell has four corners inside the box and a finite tone. */
+  full: boolean;
   /** How many of them lie in the box. */
   inside: number;
   /** Grid points outside the box that are read: the normalized place of the cut cell's corner nearest each. */
@@ -489,6 +491,12 @@ export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
       ...placing,
       key,
       heights: w,
+      full:
+        nx > 1 &&
+        ny > 1 &&
+        inside === nx * ny &&
+        this.spec.color === undefined &&
+        this.spec.colorType !== "log",
       readable: read,
       count,
       inside,
@@ -542,7 +550,12 @@ export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
     const aspect = half.join();
     let mesh = meshes.get(frame);
     if (!mesh || mesh.reading !== reading || mesh.aspect !== aspect) {
-      const cells = scale ? this.#cells(reading, () => {}) : 0;
+      const { nx, ny } = reading.grid;
+      const cells = !scale
+        ? 0
+        : reading.full
+          ? (nx - 1) * (ny - 1)
+          : this.#cells(reading, () => {});
       mesh = meshes.set(frame, { reading, aspect, key: {}, cells });
     }
     const shading = spec.shading ?? true;
@@ -662,18 +675,20 @@ export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
         if (kept.length >= 9) piece(kept);
       }
     };
-    this.#cells(reading, (a, corners, m) => {
-      if (whole(corners, m)) {
-        triangles += m - 2;
-        if (m === 3 && Number.isNaN(w[a + nx + 1]!)) extra++;
-        return;
-      }
-      facing(corners, m);
-      pieces(m, (kept) => {
-        extra += kept.length / 3;
-        triangles += kept.length / 3 - 2;
+    if (reading.full) triangles = 2 * (nx - 1) * (ny - 1);
+    else
+      this.#cells(reading, (a, corners, m) => {
+        if (whole(corners, m)) {
+          triangles += m - 2;
+          if (m === 3 && Number.isNaN(w[a + nx + 1]!)) extra++;
+          return;
+        }
+        facing(corners, m);
+        pieces(m, (kept) => {
+          extra += kept.length / 3;
+          triangles += kept.length / 3 - 2;
+        });
       });
-    });
     const points = nx * ny;
     const vertices = points + extra;
     const positions = new Float32Array(vertices * 3);
@@ -702,7 +717,7 @@ export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
     this.#cells(reading, (a, corners, m, tone) => {
       facing(corners, m);
       const color = scale!.index(tone);
-      if (!whole(corners, m)) {
+      if (!reading.full && !whole(corners, m)) {
         // Each piece's vertices are its own, all carrying the cell's attributes.
         pieces(m, (kept) => {
           const first = next;

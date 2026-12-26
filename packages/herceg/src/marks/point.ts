@@ -527,6 +527,19 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
 
   xExtent(series: readonly Series[], log: boolean) {
     if (this.#banded.x) return undefined;
+    // Only a whole numeric column can reuse the table's bounds across viewports.
+    const s = series[0];
+    if (
+      !log &&
+      !this.#banded.y &&
+      series.length === 1 &&
+      s &&
+      !s.sorted &&
+      !s.rows &&
+      s.length === this.table.length &&
+      s.x === this.table.numbers(this.#fields.x as never)
+    )
+      return this.table.extent(this.#fields.x as never);
     return unionExtent(
       series.map((s) => (this.#banded.y ? bandedExtent(s, "x", log) : xExtent(s, log))),
     );

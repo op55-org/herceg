@@ -691,3 +691,25 @@ describe("level of detail", () => {
     expect(curved.some((d) => /C[^Z]*L[^Z]*C/.test(d))).toBe(true);
   });
 });
+
+it("keeps dense line facts for the whole table across zooms and edits", () => {
+  const x = Array.from({ length: 2000 }, (_, i) => i);
+  const data = table({ x, y: x.with(19, NaN) });
+  const model = new ChartModel({ marks: [line(data, { x: "x", y: "y" })] });
+  model.setSize(480, 300, 1);
+  const facts = () => {
+    model.scene(estimateText);
+    return model.factsOf(model.series()[0]!);
+  };
+  expect(facts()).toMatchObject({ count: 1999, min: 0, max: 1999, last: 1999 });
+  setViewport(model, [200, 400]);
+  expect(facts()).toMatchObject({ count: 1999, min: 0, max: 1999, last: 1999 });
+  setViewport(model, [0, 1999]);
+  expect(facts()).toMatchObject({ count: 1999, min: 0, max: 1999, last: 1999 });
+  // A report read between a write and the next scene counts the row as written.
+  data.set("y", 1999, Infinity);
+  expect(model.omissions()).toMatchObject([{ omissions: [{ count: 2 }] }]);
+  expect(facts()).toMatchObject({ count: 1998, min: 0, max: 1998, last: 1998 });
+  data.set("y", 19, -100);
+  expect(facts()).toMatchObject({ count: 1999, min: -100, max: 1998, last: 1998 });
+});

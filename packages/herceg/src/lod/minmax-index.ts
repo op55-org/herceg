@@ -114,10 +114,9 @@ export class MinMaxIndex implements RangeIndex {
     out.low = -1;
     out.high = -1;
     out.gap = false;
-    let i = from;
     // Leading values up to the first block boundary.
-    const head = Math.min(to, Math.ceil(from / BLOCK) * BLOCK);
-    for (; i < head; i++) includeValue(values, i, out);
+    let i = Math.min(to, Math.ceil(from / BLOCK) * BLOCK);
+    if (i > from) includeRange(values, from, i, out);
     // Whole blocks, the largest aligned ones that fit.
     while (i + BLOCK <= to) {
       let level = 0;
@@ -134,7 +133,7 @@ export class MinMaxIndex implements RangeIndex {
       i += size;
     }
     // Trailing values.
-    for (; i < to; i++) includeValue(values, i, out);
+    if (i < to) includeRange(values, i, to, out);
     return out;
   }
 
@@ -164,7 +163,7 @@ export class MinMaxIndex implements RangeIndex {
   #leaf(values: NumericArray, level: Level, b: number): void {
     const out: RangeExtremes = { low: -1, high: -1, gap: false };
     const end = Math.min(this.#length, (b + 1) * BLOCK);
-    for (let i = b * BLOCK; i < end; i++) includeValue(values, i, out);
+    includeRange(values, b * BLOCK, end, out);
     this.#gaps += Number(out.gap) - level.gap[b]!;
     level.low[b] = out.low;
     level.high[b] = out.high;
@@ -177,15 +176,28 @@ function grow<T extends Int32Array | Uint8Array>(from: T, to: T): T {
   return to;
 }
 
-function includeValue(values: NumericArray, i: number, out: RangeExtremes): void {
-  const value = values[i]!;
-  // Finite values satisfy v - v === 0; NaN and infinities do not.
-  if (!(value - value === 0)) {
-    out.gap = true;
-    return;
+/** Keep both extremes local for a leaf or an unaligned end of a query. */
+function includeRange(values: NumericArray, from: number, to: number, out: RangeExtremes): void {
+  let { low, high } = out;
+  let min = low < 0 ? Infinity : values[low]!;
+  let max = high < 0 ? -Infinity : values[high]!;
+  for (let i = from; i < to; i++) {
+    const value = values[i]!;
+    if (value - value !== 0) {
+      out.gap = true;
+      continue;
+    }
+    if (value < min) {
+      low = i;
+      min = value;
+    }
+    if (value > max) {
+      high = i;
+      max = value;
+    }
   }
-  if (out.low < 0 || value < values[out.low]!) out.low = i;
-  if (out.high < 0 || value > values[out.high]!) out.high = i;
+  out.low = low;
+  out.high = high;
 }
 
 /** Merges a block's extreme; blocks arrive in order, so ties keep the earlier position. */
