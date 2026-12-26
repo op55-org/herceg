@@ -9,9 +9,10 @@ import { eachPainted } from "../scene/paint.ts";
 import {
   type CloudOptions,
   clipOf,
+  contextOf,
   type Panel,
   plotCuts,
-  type RasterGeometry,
+  type RasterEncoder,
   type Rect,
   type Scene,
 } from "../scene/scene.ts";
@@ -36,7 +37,7 @@ export function paintCanvas(
     canvas.width = width;
     canvas.height = height;
   }
-  const context = canvas.getContext("2d");
+  const context = contextOf(canvas, scene);
   if (!context) return;
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, width, height);
@@ -106,6 +107,7 @@ export function paintCanvas(
         pixelRatio: ratio,
         clouds: clip === "plot" ? clouds : cpu,
         theme,
+        scene,
       });
       context.restore();
     });
@@ -122,11 +124,8 @@ export function paintCanvas(
   for (let i = 0; i < 2 * paths; i++) context.fillRect(0, 0, 1, 1);
 }
 
-/** Raster pixels as a PNG data URL, encoded by the browser through a canvas. */
-export function canvasRasterUrl(mark: RasterGeometry, document: Document): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = mark.columns;
-  canvas.height = mark.rows;
-  canvas.getContext("2d")?.putImageData(new ImageData(mark.pixels, mark.columns, mark.rows), 0, 0);
-  return canvas.toDataURL();
-}
+/** Encodes rasters, those of `scene`, through a canvas each of the chart's `document` (see `contextOf`). */
+export const encodeInPage =
+  (document: Document, scene?: Scene): RasterEncoder =>
+  (raster, encodeOn) =>
+    encodeOn(document.createElement("canvas"), raster, scene);

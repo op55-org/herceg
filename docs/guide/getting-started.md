@@ -244,6 +244,21 @@ Each failure is reported once: to `onError`, to `"error"` listeners, or,
 with neither, to the console. Exports (`toSVG`, `toPNG`) throw what keeps a
 frame from drawing.
 
+A chart whose canvas the browser gives no 2D context (too many canvases on
+the page), or whose context is lost, reports `"render-failed"` in phase
+`"render"`, once until a frame paints again or fails for another reason. A
+chart on screen reports its canvas's context as it is lost, and draws again
+as the browser gives it back. With `errorMode: "throw"`, a chart that has
+drawn before draws on without what it cannot paint, its axes and legend up
+to date, so it reports this with `fatal` false.
+
+`renderer: "svg"` draws without a canvas, except heatmaps and 2D histograms
+with more than 4,096 cells in view, whose image a canvas of its own encodes:
+show fewer cells there. That canvas is not watched, so an image it lacks
+comes back with the chart's next draw. `toSVG` needs no context for the
+chart's canvas, but throws without one for such an image; `toPNG` draws on a
+canvas, and rejects without one.
+
 ```ts
 const chart = createChart(element, { marks, onError: (error) => report(error.code, error.path) });
 await chart.ready; // the first frame is on screen, or the error that kept it off

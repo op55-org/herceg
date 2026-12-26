@@ -17,6 +17,7 @@ import type { Polyline } from "../lod/polyline.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
 import type { ItemInfo, LayoutItem } from "../marks/layout-mark.ts";
 import type { PositionScale } from "../scale/scale.ts";
+import { ChartError } from "../spec/errors.ts";
 import type { LegendAction } from "../spec/guides.ts";
 import type { Clip } from "../spec/spec.ts";
 import type { PlotPaint, ResolvedHalo, StrokePaint, TextPaint } from "../style/style.ts";
@@ -159,10 +160,43 @@ export interface SvgElement {
   attributes: Record<string, string>;
 }
 
+/**
+ * The 2D context of a canvas `scene` is drawn with. Where the browser gives
+ * none, or has lost it, the drawing is left out, and the scene says so.
+ */
+export function contextOf(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+  scene: Pick<Scene, "unpainted">,
+): CanvasRenderingContext2D | undefined {
+  const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
+  if (context && !context.isContextLost?.()) return context;
+  scene.unpainted = new ChartError({
+    code: "render-failed",
+    phase: "render",
+    path: "renderer",
+    message: 'renderer: no 2D canvas context; use "svg"',
+  });
+}
+
+/**
+ * Encodes raster pixels as an image URL; undefined leaves the raster out.
+ * `encodeOn` does it through a canvas of the page, for renderers with one:
+ * it comes from the rasters' drawing, which charts without rasters do not
+ * carry.
+ */
+export type RasterEncoder = (
+  raster: RasterGeometry,
+  encodeOn: (
+    canvas: HTMLCanvasElement,
+    raster: RasterGeometry,
+    scene?: Pick<Scene, "unpainted">,
+  ) => string | undefined,
+) => string | undefined;
+
 export interface SvgContext {
   theme: Theme;
-  /** Encodes raster pixels as an image URL; rasters are left out without one. */
-  encodeRaster: ((raster: RasterGeometry) => string) | undefined;
+  /** Encodes rasters, which are left out without one. */
+  encodeRaster: RasterEncoder | undefined;
   /** Markup after a geometry's own: its titled pointer targets (render/titles.ts), where it has some. */
   titles?: ((mark: Geometry) => string | undefined) | undefined;
 }
@@ -173,6 +207,8 @@ export interface CanvasOptions {
   clouds: CloudOptions;
   /** The chart's theme, whose font text without a paint of its own is drawn in. */
   theme: Theme;
+  /** The scene drawn, which says what a drawing leaves out (see `contextOf`). */
+  scene: Pick<Scene, "unpainted">;
 }
 
 /** How point clouds are painted on a canvas. */
@@ -1600,6 +1636,8 @@ export interface Scene {
    * which tooltips and toolbars keep clear (dom/tile-layer.ts).
    */
   reserved?: readonly Rect[] | undefined;
+  /** Why drawing the scene left something out: a canvas without a 2D context (see `contextOf`). */
+  unpainted?: ChartError | undefined;
 }
 
 export const LEGEND_SWATCH = 10;

@@ -12,6 +12,15 @@ release may change.
 
 ## Unreleased
 
+- **Canvases without a context.** A chart whose canvas the browser gives no
+  2D context, or whose context is lost, reports a `"render-failed"` error to
+  `onError`, `"error"` listeners, or the console, once until a frame paints
+  again or fails for another reason, instead of drawing an empty plot;
+  `ready` rejects when its first frame cannot paint. `chart.toPNG()` rejects
+  with the same code, as a `ChartError` rather than a plain error, and
+  `chart.toSVG()` throws it for a heatmap's image it cannot encode. See
+  [When a chart cannot draw](docs/guide/getting-started.md#when-a-chart-cannot-draw).
+
 ## 0.1.0
 
 Herceg's first release is a preview for analytics applications. TypeScript,

@@ -29,6 +29,7 @@ import {
   missingEnds,
   type OwnData,
 } from "../../herceg/test/browser/helpers.ts";
+import { refuseContexts } from "../../herceg/test/helpers/contexts.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import Bound from "./Bound.svelte";
 import Charts from "./Charts.svelte";
@@ -724,6 +725,41 @@ describe("<Chart>", () => {
       .toEqual([expect.stringMatching(/changes within series "p"/)]);
     flushSync();
     expect(host.querySelector("p")!.textContent).toMatch(/changes within series/);
+  });
+
+  it("reports a canvas that lost its context, thrown only when the chart never drew", async () => {
+    const rows = table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] });
+    const errors: ChartError[] = [];
+    const props = {
+      data: rows,
+      options: {
+        renderer: "canvas",
+        errorMode: "throw",
+        onerror: (error: ChartError) => errors.push(error),
+      },
+    };
+    let give = refuseContexts();
+    try {
+      expect(() => {
+        render(Lines, props);
+        flushSync();
+      }).toThrow(expect.objectContaining({ code: "render-failed", fatal: true }));
+      give();
+      host.replaceChildren();
+      render(Lines, props);
+      flushSync();
+      give = refuseContexts();
+      rows.append({ t: [3], a: [4], b: [0] });
+      await frame();
+      await frame();
+      flushSync();
+      expect(errors).toEqual([
+        expect.objectContaining({ code: "render-failed", phase: "render", fatal: false }),
+      ]);
+      expect(host.querySelector("canvas")).not.toBeNull();
+    } finally {
+      give();
+    }
   });
 
   it("shows marks invalid from the start in its place, and draws once they are fixed", () => {

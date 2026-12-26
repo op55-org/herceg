@@ -49,6 +49,7 @@ import {
   missingEnds,
   type OwnData,
 } from "../../herceg/test/browser/helpers.ts";
+import { refuseContexts } from "../../herceg/test/helpers/contexts.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Area,
@@ -717,6 +718,44 @@ describe("<Chart>", () => {
     expect(host.querySelector('[role="figure"]')).toBe(figure);
     expect(figure!.isConnected).toBe(true);
     expect(paths()).toHaveLength(1);
+  });
+
+  it("reports a canvas that lost its context, thrown only when the chart never drew", async () => {
+    const rows = table({ t: [0, 1], v: [1, 2] });
+    const thrown: unknown[] = [];
+    const errors: ChartError[] = [];
+    const mountChart = () => {
+      app = createApp(
+        defineComponent({
+          components,
+          setup: () => ({ rows, hear: (error: ChartError) => errors.push(error) }),
+          template: `<Chart renderer="canvas" error-mode="throw" @error="hear">
+            <Line :data="rows" x="t" y="v" />
+          </Chart>`,
+        }),
+      );
+      app.config.errorHandler = (error) => thrown.push(error);
+      app.mount(host);
+    };
+    let give = refuseContexts();
+    try {
+      mountChart();
+      expect(thrown).toEqual([expect.objectContaining({ code: "render-failed", fatal: true })]);
+      give();
+      app!.unmount();
+      mountChart();
+      give = refuseContexts();
+      rows.append({ t: [2], v: [3] });
+      await frame();
+      await frame();
+      expect(errors).toEqual([
+        expect.objectContaining({ code: "render-failed", phase: "render", fatal: false }),
+      ]);
+      expect(thrown).toHaveLength(1);
+      expect(host.querySelector("canvas")).not.toBeNull();
+    } finally {
+      give();
+    }
   });
 
   it("applies prop changes to the same chart", async () => {

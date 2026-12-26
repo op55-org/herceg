@@ -11,7 +11,6 @@ import { type Fail, type RasterSource, rasterize } from "./image/raster.ts";
 import { describeChart } from "./model/describe.ts";
 import type { OmissionReport } from "./model/omissions.ts";
 import { checkChart } from "./options/check.ts";
-import { canvasRasterUrl } from "./render/canvas.ts";
 import { checkCoverage } from "./render/coverage.ts";
 import {
   EXPORT_FONTS,
@@ -128,7 +127,7 @@ export function renderToImage(
         const svg = renderSvg(scene, {
           idPrefix: "herceg-image",
           unkerned: fonts !== undefined,
-          encodeRaster: (mark) => {
+          encodeRaster: (mark, encodeOn) => {
             // The chart's own bitmap, encoded through a canvas of its size.
             const { columns, rows } = mark;
             const { side, pixels } = EXPORT_LIMITS;
@@ -137,7 +136,7 @@ export function renderToImage(
                 code: "invalid-option",
                 message: `${where}: the chart draws an image of ${columns} by ${rows} pixels, more than exports allocate (${side} a side, ${pixels} in all); export the chart's options, which draw it at the image's resolution`,
               });
-            return canvasRasterUrl(mark, document);
+            return encodeOn(document.createElement("canvas"), mark);
           },
           description: describeChart(model),
         });

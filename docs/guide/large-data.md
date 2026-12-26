@@ -29,6 +29,13 @@ SVG keeps small charts crisp and cheap in memory (no canvas backing
 store). The count depends on width and device pixel ratio: a dense line at
 800 px stays in SVG at DPR 1 and moves to Canvas at DPR 2.
 
+Where the browser gives a chart's canvas no 2D context, as with too many
+canvases on a page, the chart reports `"render-failed"`
+([When a chart cannot draw](getting-started.md#when-a-chart-cannot-draw));
+`renderer: "svg"` draws without a canvas, except heatmaps and 2D histograms
+with more than 4,096 cells in view, whose image a canvas encodes: show fewer
+cells there.
+
 `renderer` does not choose the GPU. In the browser, point series of 100,000
 points or more, networks of 50,000 work units or more (a node counting one
 and a link a twentieth: 40,000 nodes with 200,000 links), and standalone 3D

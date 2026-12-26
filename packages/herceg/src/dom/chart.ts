@@ -49,7 +49,7 @@ import { groupIn, primaryOf, scaleIn, verticalOf, viewKey, withY } from "../mode
 import { viewReport } from "../model/view-report.ts";
 import { CHART_NAMES } from "../options/names.ts";
 import { type ChartCheck, REFUSAL, refuseUnknown } from "../options/refuse.ts";
-import { canvasRasterUrl, paintCanvas } from "../render/canvas.ts";
+import { encodeInPage, paintCanvas } from "../render/canvas.ts";
 import { EXPORT_FONTS, EXPORT_SCENE, type ExportsScene } from "../render/export-scene.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "../render/svg.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -378,6 +378,12 @@ function cloudsIn(scene: Scene): number {
 const HIDDEN_TEXT =
   "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
 
+/** Gives an element its size in CSS pixels. */
+function sized({ style }: HTMLElement, width: number, height: number): void {
+  style.width = `${width}px`;
+  style.height = `${height}px`;
+}
+
 /** The chart behind a `Chart` handle: what `createChart` mounts. */
 export class MountedChart implements Chart, ExportsScene {
   readonly root: HTMLDivElement;
@@ -654,7 +660,11 @@ export class MountedChart implements Chart, ExportsScene {
   #failure: HTMLElement | undefined;
   /** Counts changes of options and data; a failure is reported once per count. */
   #content = 0;
-  #reportedFailure = -1;
+  /**
+   * The count the last failure was reported at; null for a canvas without a
+   * 2D context, reported once until a frame is drawn whole.
+   */
+  #reportedFailure: number | null = -1;
   /** Whether what keeps the chart from drawing still does: until a frame draws. */
   #failing = false;
   /** Counts changes of options, data, and state (see `Chart.revision`). */
@@ -801,6 +811,16 @@ export class MountedChart implements Chart, ExportsScene {
       } else if (!checked) this.#taken(options);
       this.#cleanup.push(observeVisibility(this.root, (visible) => this.#setVisible(visible)));
       this.#cleanup.push(() => this.#leaveSync?.());
+      // A canvas losing its 2D context is told of as it does, before it may
+      // get it back, blank, to be drawn on again. The events do not bubble.
+      const redraw = () => {
+        this.#dirty = true;
+        this.#loaded();
+      };
+      for (const type of ["contextlost", "contextrestored"]) {
+        this.root.addEventListener(type, redraw, true);
+        this.#cleanup.push(() => this.root.removeEventListener(type, redraw, true));
+      }
       if (typeof ResizeObserver !== "undefined") {
         // Observers report once on attach; only real size changes re-render.
         const observer = new ResizeObserver(() => {
@@ -1909,25 +1929,23 @@ export class MountedChart implements Chart, ExportsScene {
 
   toPNG(settings?: { dpi?: number }): Promise<Blob> {
     // The state now, and the fonts it is drawn in, whatever changes while the encoder loads.
-    const [svg, width, height, faces] = this[EXPORT_SCENE](
-      (scene, model) =>
-        [this.#svgOf(scene, model), scene.width, scene.height, this.#fonts?.faces] as const,
+    const [svg, scene, faces] = this[EXPORT_SCENE](
+      (scene, model) => [this.#svgOf(scene, model, {}, scene), scene, this.#fonts?.faces] as const,
     );
     return import("../image/raster.ts").then((raster) =>
-      raster.pngOf(svg, width, height, this.root.ownerDocument, settings, faces),
+      raster.pngOf(svg, scene, this.root.ownerDocument, ChartError, settings, faces),
     );
   }
 
-  /** The SVG export of a scene of the chart. */
-  #svgOf(scene: Scene, model: ChartModel, sizing: SvgSizing = {}): string {
+  /** The SVG export of a scene of the chart; an image it cannot encode throws, unless `drawn` is to say so. */
+  #svgOf(scene: Scene, model: ChartModel, sizing: SvgSizing, drawn?: Scene): string {
     // The page's fonts draw what the chart's do not cover; an export has only the chart's.
     this.#page?.check(scene);
-    const document = this.root.ownerDocument;
     return renderSvg(scene, {
       ...sizing,
       unkerned: this.#fonts !== undefined,
       idPrefix: `${this.#id}-export`,
-      encodeRaster: (mark) => canvasRasterUrl(mark, document),
+      encodeRaster: encodeInPage(this.root.ownerDocument, drawn),
       description: describeChart(model),
     });
   }
@@ -1963,7 +1981,6 @@ export class MountedChart implements Chart, ExportsScene {
       this.#fail(error, "render");
       throw error;
     }
-    if (drawn) this.#succeed();
     // An export's caption reads what its marks left out now, as its report
     // does, and says it leaves its layers out (a street map's tiles).
     const live = this.#model.liveLayers;
@@ -2025,21 +2042,23 @@ export class MountedChart implements Chart, ExportsScene {
     let drawn: boolean;
     try {
       drawn = this.#drawPending();
+      const unpainted = this.#scene?.unpainted;
+      if (rethrow && unpainted) throw unpainted;
     } catch (error) {
       if (rethrow && this.#options.errorMode === "throw") throw chartError(error, "render");
       this.#fail(error, "render");
       return;
     }
-    if (drawn) this.#succeed();
-    then?.();
-    this.#finishFrame(drawn);
+    this.#finishFrame(drawn, then);
   }
 
   /**
    * Shows and reports what keeps the chart from drawing (see
    * `ChartOptions.errorMode`): over the last frame where it is still right
    * (`kept`), else in its place. Each change of options or data is
-   * reported once, whatever frames fail again for it; the next change tries again.
+   * reported once, whatever frames fail again for it; the next change tries
+   * again. A canvas without a 2D context is reported once, whatever
+   * changes, until a frame is drawn whole or fails otherwise.
    */
   #fail(error: unknown, phase: ChartErrorPhase, kept = false): void {
     if (this.#destroyed) return;
@@ -2048,18 +2067,16 @@ export class MountedChart implements Chart, ExportsScene {
     // Content that failed to draw leaves the last frame behind; refused
     // options keep the chart as it was.
     if (phase === "render") this.#failing = true;
-    const reported = this.#reportedFailure === this.#content;
-    this.#reportedFailure = this.#content;
+    const previous = this.#reportedFailure;
+    this.#reportedFailure = failure === this.#scene?.unpainted ? null : this.#content;
+    const reported = previous === this.#reportedFailure;
     if (this.#options.errorMode !== "throw" && !(reported && this.#failure)) {
       this.#failure?.remove();
       // The chart keeps its size, its drawing hidden under a box saying why.
       if (!kept) {
         const { width, height } = this.#size();
-        Object.assign(this.root.style, {
-          width: `${width}px`,
-          height: `${height}px`,
-          visibility: "hidden",
-        });
+        sized(this.root, width, height);
+        this.root.style.visibility = "hidden";
       }
       // The alert's text shows at once, styled once its module loads (an
       // error should not wait for code, nor fail with it). Its wording is
@@ -2102,17 +2119,6 @@ export class MountedChart implements Chart, ExportsScene {
     if (!onError && !this.#events.has("error")) console.error(failure);
   }
 
-  /** A frame is on screen: what showed it could not draw goes. */
-  #succeed(): void {
-    this.#drawn = true;
-    this.#failing = false;
-    this.#ready();
-    if (!this.#failure) return;
-    this.#failure.remove();
-    this.#failure = undefined;
-    this.root.style.visibility = "";
-  }
-
   /**
    * Resolves `ready` once a frame is on screen with the code it waits for
    * (inspections after it carry what the tooltip writers write), and the
@@ -2141,9 +2147,11 @@ export class MountedChart implements Chart, ExportsScene {
         this.#dirty = true;
       }
     }
-    const drawn = this.#dirty;
     // Tiles that came in are painted with the scene on screen (SVG places them itself).
-    if (!drawn && this.#repaint && this.#onCanvas && this.#scene) this.#paint(this.#scene, false);
+    if (!this.#dirty && this.#repaint && this.#onCanvas && this.#scene)
+      this.#paint(this.#scene, false);
+    // Where they, or the frame before them, lack a 2D context, the whole frame is drawn again.
+    const drawn = this.#dirty || (this.#repaint && !!this.#scene?.unpainted);
     this.#repaint = false;
     if (drawn) {
       this.#dirty = this.#panelsChanged = this.#shapeChanged = false;
@@ -2167,9 +2175,33 @@ export class MountedChart implements Chart, ExportsScene {
 
   /**
    * Draws the cursor, tooltip, and brush, and reports what the frame
-   * changed: what is hovered, the camera, and with `drawn`, the frame.
+   * changed: what is hovered, the camera, and with `drawn`, the frame. A
+   * frame that lacked a 2D context fails; a later one of a chart made to
+   * throw only tells of it, the chart drawing on without its plot.
    */
-  #finishFrame(drawn: boolean): void {
+  #finishFrame(drawn: boolean, then?: () => void): void {
+    const lacking = drawn && this.#scene?.unpainted;
+    if (lacking && !(this.#drawn && this.#options.errorMode === "throw")) {
+      this.#fail(lacking, "render");
+      // Its scales are laid out, for a view a synced chart shared.
+      if (!this.#destroyed) then?.();
+      return;
+    }
+    // Kept before listeners hear of the frame, which may draw the next.
+    const reported = this.#reportedFailure;
+    if (drawn) {
+      this.#reportedFailure = lacking ? null : (reported ?? -1);
+      this.#drawn = true;
+      this.#failing = false;
+      this.#ready();
+      // What showed it could not draw goes.
+      if (this.#failure) {
+        this.#failure.remove();
+        this.#failure = undefined;
+        this.root.style.visibility = "";
+      }
+    }
+    then?.();
     // What changed the panels changes what the frame retires (views, a
     // selection), reported with the revision drawn: taken before listeners
     // of its reports make the next frame's changes.
@@ -2215,6 +2247,7 @@ export class MountedChart implements Chart, ExportsScene {
       // A scene a listener drew since is the next report's to read (hover).
       if (this.#scene === scene) this.#controller?.draw(drawn);
       if (rendered) this.#events.emit("render", { revision: shown });
+      if (lacking && reported !== null) this.#report(lacking);
     };
     this.#inTurn(report);
   }
@@ -2826,8 +2859,7 @@ export class MountedChart implements Chart, ExportsScene {
     // Hosts measured each frame change size without the resize observer.
     if (width !== this.#model.width || height !== this.#model.height) this.#animation?.settle();
     this.#model.setSize(width, height, window?.devicePixelRatio ?? 1);
-    this.root.style.width = `${width}px`;
-    this.root.style.height = `${height}px`;
+    sized(this.root, width, height);
     const measure = this.#measure();
     const cloudsAllowed = this.#cloudsAllowed();
     const animation = this.#animation;
@@ -2898,8 +2930,7 @@ export class MountedChart implements Chart, ExportsScene {
         this.#canvas.style.cssText = "position:absolute;left:0;top:0;direction:ltr";
         this.root.prepend(this.#canvas);
       }
-      this.#canvas.style.width = `${width}px`;
-      this.#canvas.style.height = `${height}px`;
+      sized(this.#canvas, width, height);
       this.#paint(scene, deferred);
     } else if (this.#canvas) {
       // Release the backing store when marks move back to SVG.

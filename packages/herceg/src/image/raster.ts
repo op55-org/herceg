@@ -3,16 +3,13 @@
 // says. Loaded by `chart.toPNG()` the first time, and by herceg/image.
 
 import type { FontSource } from "../fonts/registry.ts";
-import type { ChartErrorInfo } from "../spec/errors.ts";
+import type { Scene } from "../scene/scene.ts";
+import type { ChartError } from "../spec/errors.ts";
 import { type ExportPlan, planWith } from "../spec/export-plan.ts";
 import { jpegWithDensity, pngWithDensity, webpWithDensity } from "./metadata.ts";
 
-/**
- * How a raster export fails: with a ChartError in herceg/image; with a
- * plain error in `chart.toPNG()`, whose chunk must not refer to ChartError
- * (see `planWith`).
- */
-export type Fail = (failure: Omit<ChartErrorInfo, "phase">) => never;
+/** How a raster export fails: with a ChartError of `failure`. */
+export type Fail = (failure: ConstructorParameters<typeof ChartError>[0]) => never;
 
 /** What a raster export draws, captured when it is asked for. */
 export interface RasterSource {
@@ -40,29 +37,30 @@ export function sizedRoot(svg: string, width: string, height: string, stretch = 
   );
 }
 
-/** A mounted chart's SVG as `chart.toPNG(settings)` writes it, of a chart `width` by `height` CSS pixels. */
+/**
+ * A mounted chart's SVG of `scene` as `chart.toPNG(settings)` writes it;
+ * refused where the SVG lacks what the scene says. The chart hands in
+ * ChartError, to which its lazy chunks must not refer (see `planWith`).
+ */
 export function pngOf(
   svg: string,
-  width: number,
-  height: number,
+  scene: Pick<Scene, "width" | "height" | "unpainted">,
   document: Document,
+  Failure: typeof ChartError,
   settings: { dpi?: number } = {},
   faces?: readonly FontSource[],
 ): Promise<Blob> {
+  if (scene.unpainted) throw scene.unpainted;
   for (const key of Object.keys(settings))
     if (key !== "dpi")
       throw new TypeError(
         `toPNG ${key}: is not a setting of toPNG, which takes dpi; renderToImage (herceg/image) takes the format, size, quality, and background`,
       );
-  const plan = planWith(
-    { format: "png", dpi: settings.dpi },
-    { width, height },
-    (path, message) => {
-      throw new RangeError(`toPNG ${path}: ${message}`);
-    },
-  );
-  const fail: Fail = ({ message }) => {
-    throw new Error(message);
+  const plan = planWith({ format: "png", dpi: settings.dpi }, scene, (path, message) => {
+    throw new RangeError(`toPNG ${path}: ${message}`);
+  });
+  const fail: Fail = (failure) => {
+    throw new Failure(failure);
   };
   return rasterize({ where: "toPNG", fail, svg, plan, faces }, document);
 }
@@ -90,9 +88,10 @@ export async function rasterize(source: RasterSource, document: Document): Promi
   canvas.height = height;
   try {
     const context = canvas.getContext("2d");
-    if (!context)
+    if (!context || context.isContextLost?.())
       return fail({
         code: "render-failed",
+        phase: "render",
         message: `${where}: the browser gave no canvas of ${width} by ${height} pixels to draw the chart on; lower the dpi or the size`,
       });
     for (const color of under) {
@@ -106,6 +105,7 @@ export async function rasterize(source: RasterSource, document: Document): Promi
     if (!blob)
       return fail({
         code: "render-failed",
+        phase: "render",
         message: `${where}: the browser could not encode the ${NAMES[format]} image of ${width} by ${height} pixels; lower the dpi or the size`,
       });
     const bytes = new Uint8Array(await blob.arrayBuffer());

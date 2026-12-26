@@ -1,4 +1,5 @@
 import {
+  type ChartError,
   col,
   custom,
   type Chart as HercegChart,
@@ -40,6 +41,7 @@ import {
   KEPT_BY_JIT,
   type OwnData,
 } from "../../herceg/test/browser/helpers.ts";
+import { refuseContexts } from "../../herceg/test/helpers/contexts.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Bar,
@@ -1467,5 +1469,53 @@ describe("<Chart> that cannot draw", () => {
     expect(caught[0]).toMatch(/changes within series "p"/);
     expect(host.querySelector("p")!.textContent).toMatch(/changes within series/);
     expect(alert()).toBeNull();
+  });
+
+  it("throws, with errorMode throw, for a canvas without a context at first, and reports one lost later", async () => {
+    class Boundary extends Component<{ children: ReactNode }, { error: string | null }> {
+      override state = { error: null as string | null };
+      static getDerivedStateFromError(error: ChartError) {
+        return { error: error.code };
+      }
+      override render() {
+        return this.state.error ? <p>{this.state.error}</p> : this.props.children;
+      }
+    }
+    const rows = table({ t: [0, 1], v: [1, 2] });
+    const errors: ChartError[] = [];
+    const chart = (key: string) => (
+      <Boundary key={key}>
+        <Chart
+          height={200}
+          renderer="canvas"
+          errorMode="throw"
+          onError={(error) => errors.push(error)}
+        >
+          <Line data={rows} x="t" y="v" />
+        </Chart>
+      </Boundary>
+    );
+    let give = refuseContexts();
+    try {
+      act(() => root.render(chart("refused")));
+      expect(host.querySelector("p")!.textContent).toBe("render-failed");
+      expect(errors).toEqual([]);
+      give();
+      act(() => root.render(chart("given")));
+      expect(host.querySelector("canvas")).not.toBeNull();
+      give = refuseContexts();
+      await act(async () => {
+        rows.append({ t: [2], v: [3] });
+        await frame();
+        await frame();
+      });
+      expect(errors).toEqual([
+        expect.objectContaining({ code: "render-failed", phase: "render", fatal: false }),
+      ]);
+      expect(host.querySelector("p")).toBeNull();
+      expect(host.querySelector("canvas")).not.toBeNull();
+    } finally {
+      give();
+    }
   });
 });

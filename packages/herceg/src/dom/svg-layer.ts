@@ -1,5 +1,5 @@
 import { rectMarkup, SvgPath } from "../draw/markup.ts";
-import { canvasRasterUrl } from "../render/canvas.ts";
+import { encodeInPage } from "../render/canvas.ts";
 import { clipId, cutToChart, gridElement, guidesMarkup, underMarkup } from "../render/svg.ts";
 import { eachPainted } from "../scene/paint.ts";
 import {
@@ -231,7 +231,7 @@ export class SvgLayer {
     const document = this.#document;
     const context: SvgContext = {
       theme,
-      encodeRaster: options.encodeRaster ?? ((raster) => canvasRasterUrl(raster, document)),
+      encodeRaster: options.encodeRaster ?? encodeInPage(document, scene),
     };
     const seen = new Set<string>();
     if (cutToChart(scene)) {

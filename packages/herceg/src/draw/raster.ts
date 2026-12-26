@@ -1,15 +1,19 @@
-import type {
-  Drawing,
-  RasterCells,
-  RasterGeometry,
-  RasterSource,
-  SvgContext,
-  SvgElement,
+import {
+  contextOf,
+  type Drawing,
+  type RasterCells,
+  type RasterGeometry,
+  type RasterSource,
+  type Scene,
+  type SvgContext,
+  type SvgElement,
 } from "../scene/scene.ts";
 import { markupOf, n } from "./markup.ts";
 
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
-type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** The scene drawn, for `contextOf` to say in what it leaves out. */
+type Drawn = Pick<Scene, "unpainted">;
 
 /**
  * Offscreen canvases holding the pixels of rasters without a source of
@@ -27,9 +31,39 @@ export const rasterWork = { put: 0 };
 /** Changed rectangles a draw puts one by one; past this, it puts the whole image. */
 const MOST_RECTS = 16;
 
-/** The raster as an image, left out without an encoder. */
+/** `contextOf` for an image of cells, which SVG draws as rectangles while few are in view. */
+function cellsContext(canvas: Canvas, scene: Drawn): CanvasRenderingContext2D | undefined {
+  const context = contextOf(canvas, scene);
+  if (!context) scene.unpainted!.message += " with at most 4,096 cells in view";
+  return context;
+}
+
+/**
+ * Raster pixels as a PNG data URL, which the browser encodes through
+ * `canvas`. Without its 2D context the image is left out of `scene`, or
+ * fails where none is given.
+ */
+function encodeOn(
+  canvas: HTMLCanvasElement,
+  { columns, rows, pixels }: RasterGeometry,
+  scene?: Drawn,
+): string | undefined {
+  canvas.width = columns;
+  canvas.height = rows;
+  const drawn = scene ?? {};
+  const context = cellsContext(canvas, drawn);
+  if (!context) {
+    if (scene) return undefined;
+    throw drawn.unpainted;
+  }
+  context.putImageData(new ImageData(pixels, columns, rows), 0, 0);
+  return canvas.toDataURL();
+}
+
+/** The raster as an image, left out without an encoder or its URL. */
 function imageElements(mark: RasterGeometry, { encodeRaster }: SvgContext): SvgElement[] {
-  if (!encodeRaster) return [];
+  const href = encodeRaster?.(mark, encodeOn);
+  if (!href) return [];
   return [
     {
       tag: "image",
@@ -40,7 +74,7 @@ function imageElements(mark: RasterGeometry, { encodeRaster }: SvgContext): SvgE
         height: n(mark.height),
         preserveAspectRatio: "none",
         "image-rendering": "pixelated",
-        href: encodeRaster(mark),
+        href,
       },
     },
   ];
@@ -93,12 +127,12 @@ export const rasterDrawing: Drawing<RasterGeometry> = {
     const cells = mark.cells?.();
     return cells ? cellsMarkup(cells) : markupOf(imageElements(mark, context));
   },
-  canvas(context, mark) {
+  canvas(context, mark, { scene }) {
     const { source } = mark;
     const image =
       source && source.pixels === mark.pixels
-        ? sourceCanvas(context, source)
-        : looseCanvas(context, mark);
+        ? sourceCanvas(context, source, scene)
+        : looseCanvas(context, mark, scene);
     if (!image) return;
     // Cells are flat colors; smoothing would blur their edges.
     const smoothing = context.imageSmoothingEnabled;
@@ -117,17 +151,19 @@ function newCanvas(context: CanvasRenderingContext2D, columns: number, rows: num
       });
 }
 
-const contextOf = (canvas: Canvas) => canvas.getContext("2d") as Context2D | null;
-
 /** A canvas of the raster's pixels, put whole. */
-function looseCanvas(context: CanvasRenderingContext2D, mark: RasterGeometry): Canvas | undefined {
+function looseCanvas(
+  context: CanvasRenderingContext2D,
+  mark: RasterGeometry,
+  scene: Drawn,
+): Canvas | undefined {
   let canvas = loose.get(mark.pixels.buffer);
   if (!canvas || canvas.width !== mark.columns || canvas.height !== mark.rows) {
     canvas = newCanvas(context, mark.columns, mark.rows);
     loose.set(mark.pixels.buffer, canvas);
   }
-  const target = contextOf(canvas);
-  if (!target) return undefined;
+  const target = cellsContext(canvas, scene);
+  if (!target) return;
   target.putImageData(new ImageData(mark.pixels, mark.columns, mark.rows), 0, 0);
   rasterWork.put += mark.columns * mark.rows;
   return canvas;
@@ -139,7 +175,11 @@ function looseCanvas(context: CanvasRenderingContext2D, mark: RasterGeometry): C
  * holds are kept, shifted once and the rectangles they changed put; else,
  * and on a new canvas, the whole image put.
  */
-function sourceCanvas(context: CanvasRenderingContext2D, source: RasterSource): Canvas | undefined {
+function sourceCanvas(
+  context: CanvasRenderingContext2D,
+  source: RasterSource,
+  scene: Drawn,
+): Canvas | undefined {
   const { columns, rows } = source;
   let entry = held.get(source);
   if (!entry || entry.canvas.width !== columns || entry.canvas.height !== rows) {
@@ -152,9 +192,9 @@ function sourceCanvas(context: CanvasRenderingContext2D, source: RasterSource): 
     held.set(source, entry);
   }
   const { canvas } = entry;
+  const target = cellsContext(canvas, scene);
+  if (!target) return;
   if (entry.revision === source.revision) return canvas;
-  const target = contextOf(canvas);
-  if (!target || target.isContextLost?.()) return undefined;
   const image = new ImageData(source.pixels, columns, rows);
   const changed = changedSince(source, entry.revision);
   if (!changed) {

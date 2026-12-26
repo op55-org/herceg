@@ -219,19 +219,24 @@ export const facesDrawing: Drawing<FaceGeometry> = {
       const key = `${plot.x},${plot.y},${width},${height},${pixelRatio}`;
       if (!held) {
         const canvas = owner.createElement("canvas");
-        held = { canvas, mark: undefined, key: "" };
+        const made: HeldFaces = { canvas, mark: undefined, key: "" };
+        // A canvas whose context was lost and given back holds nothing.
+        canvas.addEventListener("contextrestored", () => {
+          made.mark = undefined;
+        });
+        held = made;
         owners.set(mark.rasterOwner, held);
       }
+      const { canvas } = held;
+      const raster = canvas.getContext("2d");
+      if (!raster || raster.isContextLost?.()) {
+        paintFaces(context, mark);
+        return;
+      }
       if (held.mark !== mark || held.key !== key) {
-        const { canvas } = held;
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width;
           canvas.height = height;
-        }
-        const raster = canvas.getContext("2d");
-        if (!raster) {
-          paintFaces(context, mark);
-          return;
         }
         raster.setTransform(1, 0, 0, 1, 0, 0);
         raster.clearRect(0, 0, width, height);
@@ -247,20 +252,22 @@ export const facesDrawing: Drawing<FaceGeometry> = {
         held.mark = mark;
         held.key = key;
       }
-      context.drawImage(held.canvas, plot.x, plot.y, width / pixelRatio, height / pixelRatio);
+      context.drawImage(canvas, plot.x, plot.y, width / pixelRatio, height / pixelRatio);
       return;
     }
     paintFaces(context, mark);
   },
 };
 
+/** The canvas a panel's faces were last painted on, and which it holds, for the plot of `key`. */
+interface HeldFaces {
+  canvas: HTMLCanvasElement;
+  mark: FaceGeometry | undefined;
+  key: string;
+}
+
 /** One latest raster per panel and live Canvas target; owners are collected with their chart. */
-let rasters:
-  | WeakMap<
-      HTMLCanvasElement,
-      WeakMap<object, { canvas: HTMLCanvasElement; mark: FaceGeometry | undefined; key: string }>
-    >
-  | undefined;
+let rasters: WeakMap<HTMLCanvasElement, WeakMap<object, HeldFaces>> | undefined;
 
 function paintFaces(context: CanvasRenderingContext2D, mark: FaceGeometry): void {
   const sink = canvasSink(context);
