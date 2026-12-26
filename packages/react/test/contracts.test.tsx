@@ -2,15 +2,16 @@
 // the row's mark element in a <Chart> draws what the chart of its spec
 // draws, reports the datum under the pointer and a refused option through
 // its props, takes a new prop without a new chart, and leaves nothing when
-// unmounted.
+// unmounted. And what every adapter's charts do as they are rendered again.
 
 import type { Chart as HercegChart } from "herceg";
 import type { ComponentType } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Inspection } from "../../herceg/src/model/inspect.ts";
 import { ChartError } from "../../herceg/src/spec/errors.ts";
+import { type RenderCharts, UPDATES } from "../../herceg/test/browser/contracts/adapters.ts";
 import {
   firstPoint,
   host,
@@ -30,13 +31,14 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const elements = components as unknown as Record<string, ComponentType<object>>;
 
 describe("integration.react", () => {
   for (const cell of cellsOf("integration.react"))
     contractTest(`${cell.row}.integration.react`, async () => {
       if (cell.state !== "works") throw new Error(`integration.react is never ${cell.state}`);
       const { element, props, reference, reading } = integrationOf(cell.row, "react");
-      const Mark = (components as unknown as Record<string, ComponentType<object>>)[element]!;
+      const Mark = elements[element]!;
       const ref: { current: HercegChart | null } = { current: null };
       const hovers: (Inspection | undefined)[] = [];
       const errors: ChartError[] = [];
@@ -88,6 +90,44 @@ describe("integration.react", () => {
         drawn.destroy();
         mine.remove();
         theirs.remove();
+      }
+    });
+});
+
+describe("charts rendered again", () => {
+  for (const [what, run] of Object.entries(UPDATES))
+    it(what, async () => {
+      const mine = host();
+      const root = createRoot(mine);
+      const render: RenderCharts = async (views) => {
+        const charts: HercegChart[] = [];
+        await act(async () =>
+          root.render(
+            views.map(({ key, options, onClick, onCamera, marks }, i) => (
+              <components.Chart
+                key={key}
+                ref={(chart) => {
+                  if (chart) charts[i] = chart;
+                }}
+                {...options}
+                onClick={onClick}
+                onCamera={onCamera}
+              >
+                {marks.map(([element, props]) => {
+                  const Mark = elements[element]!;
+                  return <Mark key={element} {...props} />;
+                })}
+              </components.Chart>
+            )),
+          ),
+        );
+        return charts;
+      };
+      try {
+        await run(render);
+      } finally {
+        act(() => root.unmount());
+        mine.remove();
       }
     });
 });

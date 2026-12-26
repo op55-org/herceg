@@ -29,7 +29,7 @@
     install,
     sameMark,
   } from "./chart.js";
-  import { type Entry, type LayoutEntry, plain, provideMarks } from "./marks.js";
+  import { type Entry, type LayoutEntry, plain, provideMarks } from "./marks.svelte.js";
 
   let {
     marks = [],
@@ -220,7 +220,7 @@
   // The chart is created before its handlers subscribe, and updated after
   // they do (below), so events an update emits reach a handler given with it.
   $effect(() => {
-    untrack(() => create(described));
+    untrack(() => show(described));
   });
 
   /**
@@ -276,8 +276,6 @@
   }
 
   function create(view: View) {
-    refuse(view.refused);
-    if (view.refused) return;
     // Options given as undefined take their defaults, as if left out.
     const given = Object.entries(view.options).filter(([, value]) => value !== undefined);
     const config = {
@@ -302,13 +300,13 @@
     applied = view;
   }
 
-  /** Brings the chart up to date with the props. */
+  /** Creates the chart, or brings it up to date with the props. */
   function show(view: View) {
     refuse(view.refused);
-    if (view.refused) return;
     const last = applied;
+    if (view.refused || view === last) return;
     if (!current || !last) {
-      if (!current) create(view);
+      create(view);
       return;
     }
     // Unchanged marks keep their identity, so their caches survive.

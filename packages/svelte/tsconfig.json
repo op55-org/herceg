@@ -6,7 +6,9 @@
     "types": [],
     "paths": {
       "herceg": ["../herceg/src/index.ts"],
+      "herceg/spec": ["../herceg/src/from-spec.ts"],
       "herceg/grid": ["../herceg/src/grid.ts"],
+      "herceg/grid/model": ["../herceg/src/grid/model.ts"],
       "herceg/grid/remote": ["../herceg/src/grid-remote.ts"],
       "herceg/grid/pivot": ["../herceg/src/grid-pivot.ts"],
       "herceg/grid/memory": ["../herceg/src/grid-memory.ts"],

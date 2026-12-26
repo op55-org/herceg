@@ -6,8 +6,7 @@
 <script lang="ts">
   import type { GridLayoutSettings, Tracks } from "herceg/layout";
   import type { Snippet } from "svelte";
-  import { providePanel } from "./marks.js";
-  import { layoutAnchor } from "./place.js";
+  import { layoutAnchor } from "./place.svelte.js";
 
   let {
     children,
@@ -17,7 +16,6 @@
     columns?: Tracks | undefined;
     children?: Snippet;
   } = $props();
-  providePanel({ id: undefined, where: "<GridLayout>" });
   const anchor = layoutAnchor("GridLayout", () => props);
 </script>
 

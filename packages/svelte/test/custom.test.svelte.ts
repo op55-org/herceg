@@ -4,6 +4,7 @@
 import type { DataDrawContext, Chart as HercegChart } from "herceg";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loaded, pointAt } from "../../herceg/test/browser/charts.ts";
 import { collectUntilGone, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import Flights from "./Flights.svelte";
 import { type FlightSchema, flights, points } from "./flights.ts";
@@ -229,15 +230,8 @@ describe("<Custom>", () => {
     mounted = mount(Points, { target: host, props });
     flushSync();
     const chart = props.chart!;
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    const rect = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + chart.toPixel(1, { axis: "x" })!,
-        clientY: rect.top + chart.toPixel(3, { axis: "y" })!,
-      }),
-    );
+    await loaded(chart);
+    pointAt(chart, chart.toPixel(1, { axis: "x" })!, chart.toPixel(3, { axis: "y" })!);
     await frame();
     const box = () =>
       [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(

@@ -38,9 +38,16 @@ import {
   panel as toPanel,
   rows as toRows,
 } from "herceg/layout";
-import { Comment, cloneVNode, Fragment, isVNode, Text, type VNode } from "vue";
-import { collect, type PartComponent, type Parts, type Placing, pathKey } from "./chart.ts";
+import { cloneVNode, type VNode } from "vue";
 import { optionsOf } from "./marks.ts";
+import {
+  collect,
+  eachVNode,
+  type PartComponent,
+  type Placing,
+  partComponent,
+  pathKey,
+} from "./parts.ts";
 
 export interface ColumnsProps extends GridLayoutSettings {
   /** The columns' widths, left to right: weights, `{ weight, min }`, or `{ px }`; equal by default. */
@@ -83,25 +90,16 @@ interface LayoutComponent extends PartComponent {
 }
 
 /**
- * The vnodes among `children`, those of fragments (v-for, v-if) included,
- * without text and comments, each keyed by its path there: the keys, or
- * places among their siblings, of its fragments and its own, so that what
- * a panel's slot renders (`<Anchor>`'s) keeps its identity as fragments
- * come and go (see chart.ts `collect`).
+ * The vnodes `eachVNode` visits among `children`, each keyed by its path
+ * there, so that what a panel's slot renders (`<Anchor>`'s) keeps its
+ * identity as fragments come and go.
  */
-function vnodesOf(children: unknown, out: VNode[] = [], path: unknown[] = []): VNode[] {
-  if (Array.isArray(children)) {
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i] as VNode | null;
-      vnodesOf(child, out, [...path, child?.key ?? [i]]);
-    }
-    return out;
-  }
-  // Text and comments (such as a false v-if) are not marks.
-  if (!isVNode(children) || children.type === Comment || children.type === Text) return out;
-  if (children.type === Fragment) return vnodesOf(children.children, out, path);
-  out.push(path.length ? cloneVNode(children, { key: pathKey(path) }) : children);
-  return out;
+function vnodesOf(children: unknown): VNode[] {
+  const vnodes: VNode[] = [];
+  eachVNode(children, (vnode, path) => {
+    vnodes.push(path.length ? cloneVNode(vnode, { key: pathKey(path) }) : vnode);
+  });
+  return vnodes;
 }
 
 /** What a component's vnode holds: its default slot's content. */
@@ -167,29 +165,25 @@ function nodeOf(vnode: VNode, drawn: Drawn[], parent: string): LayoutOptions {
 function layoutComponent<P>(
   name: string,
   node: (props: P, children: VNode[], drawn: Drawn[]) => LayoutOptions,
-  flags: readonly string[] = [],
 ): Component<P> {
-  const tag = `<${name}>`;
-  const component = (() => null) as unknown as LayoutComponent;
-  component.displayName = name;
-  component.nodeOf = (vnode, drawn) =>
-    node(optionsOf(vnode.props, flags) as P, vnodesOf(slotOf(vnode)), drawn);
-  component.addTo = (vnode, parts: Parts, inside) => {
+  const nodeOf: LayoutComponent["nodeOf"] = (vnode, drawn) =>
+    node(optionsOf(vnode.props) as P, vnodesOf(slotOf(vnode)), drawn);
+  const component = partComponent(name, (vnode, parts, inside) => {
     if (inside)
       throw new Error(
-        `${tag} goes in a <Chart> or another layout component, not in panel "${inside.panel}": put it beside the <Panel>`,
+        `<${name}> goes in a <Chart> or another layout component, not in panel "${inside.panel}": put it beside the <Panel>`,
       );
     if (parts.panels)
       throw new Error(
-        `<Chart>: one layout component places its panels, and ${tag} is a second; put it inside the first`,
+        `<Chart>: one layout component places its panels, and <${name}> is a second; put it inside the first`,
       );
     const drawn: Drawn[] = [];
-    const normal = normalizeLayout([], component.nodeOf(vnode, drawn));
+    const normal = normalizeLayout([], nodeOf(vnode, drawn));
     parts.panels = panels(normal.list, normal.layout);
     for (const { definition, children } of drawn)
       collect(children, parts, placing(normal.idOf(definition)));
-  };
-  return component as unknown as Component<P>;
+  });
+  return Object.assign(component, { nodeOf });
 }
 
 /**
@@ -202,42 +196,35 @@ function placedComponent<P>(
   where: string,
   flags: readonly string[] = [],
 ): Component<P> & { flags: readonly string[] } {
-  const component = (() => null) as unknown as PartComponent & { flags: readonly string[] };
-  component.displayName = name;
-  component.flags = flags;
-  component.addTo = () => {
+  const component = partComponent(name, () => {
     throw new Error(`<${name}> goes in ${where}`);
-  };
-  return component as unknown as Component<P> & { flags: readonly string[] };
+  });
+  return Object.assign(component, { flags });
 }
 
-/** Tracks of `children.length` weights 1, or `weights`, which must give one per child. */
-function tracksFor(tag: string, weights: Tracks | undefined, children: readonly unknown[]): Tracks {
-  if (children.length === 0) throw new Error(`${tag}: expected children; received none`);
-  if (weights !== undefined && count(weights) !== children.length)
-    throw new Error(
-      `${tag} weights: expected one per child, ${children.length}; received ${count(weights)}`,
-    );
-  return weights ?? children.length;
+/** <Columns> or <Rows>: a track per child, as long as `weights` say (which must give one each). */
+function tracksComponent<P extends ColumnsProps | RowsProps>(
+  name: string,
+  make: typeof toColumns,
+): Component<P> {
+  const tag = `<${name}>`;
+  return layoutComponent(name, ({ weights, id, gap }: P, children, drawn) => {
+    const nodes = children.map((child) => nodeOf(child, drawn, tag));
+    if (nodes.length === 0) throw new Error(`${tag}: expected children; received none`);
+    const tracks = weights === undefined ? nodes.length : weights;
+    if (count(tracks) !== nodes.length)
+      throw new Error(
+        `${tag} weights: expected one per child, ${nodes.length}; received ${count(tracks)}`,
+      );
+    return make(tracks, nodes, given({ id, gap }));
+  });
 }
 
 /** Cells side by side, as wide as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <GridLayout> each. */
-export const Columns = /* @__PURE__ */ layoutComponent(
-  "Columns",
-  ({ weights, id, gap }: ColumnsProps, children, drawn) => {
-    const nodes = children.map((child) => nodeOf(child, drawn, "<Columns>"));
-    return toColumns(tracksFor("<Columns>", weights, nodes), nodes, given({ id, gap }));
-  },
-);
+export const Columns = /* @__PURE__ */ tracksComponent<ColumnsProps>("Columns", toColumns);
 
 /** Cells from the top down, as tall as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <GridLayout> each. */
-export const Rows = /* @__PURE__ */ layoutComponent(
-  "Rows",
-  ({ weights, id, gap }: RowsProps, children, drawn) => {
-    const nodes = children.map((child) => nodeOf(child, drawn, "<Rows>"));
-    return toRows(tracksFor("<Rows>", weights, nodes), nodes, given({ id, gap }));
-  },
-);
+export const Rows = /* @__PURE__ */ tracksComponent<RowsProps>("Rows", toRows);
 
 /** A cell of a <GridLayout>: at `row` and `column` (from 0), spanning `rowSpan` and `columnSpan` tracks. */
 export const Cell = /* @__PURE__ */ placedComponent<CellProps>("Cell", "a <GridLayout>");
@@ -255,12 +242,12 @@ export const GridLayout = /* @__PURE__ */ layoutComponent(
     if (cells.length === children.length)
       placed = cells.map((child) => {
         const place = optionsOf(child.props) as unknown as CellProps;
-        const [only, ...more] = vnodesOf(slotOf(child));
-        if (!only || more.length > 0)
+        const inner = vnodesOf(slotOf(child));
+        if (inner.length !== 1)
           throw new Error(
-            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${more.length + (only ? 1 : 0)}`,
+            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${inner.length}`,
           );
-        return toCell(given(place), nodeOf(only, drawn, "<Cell>"));
+        return toCell(given(place), nodeOf(inner[0]!, drawn, "<Cell>"));
       });
     else if (cells.length === 0) {
       // Filled row by row, `columns` across.

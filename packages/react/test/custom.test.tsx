@@ -6,6 +6,7 @@ import { type DataDrawContext, type Chart as HercegChart, type Table, table } fr
 import { act, StrictMode, Suspense, startTransition, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loaded, pointAt } from "../../herceg/test/browser/charts.ts";
 import { collectUntilGone } from "../../herceg/test/browser/helpers.ts";
 import { Chart, Custom, Line } from "../src/index.ts";
 
@@ -334,16 +335,9 @@ describe("<Custom>", () => {
       </Chart>
     );
     act(() => root.render(view("req")));
-    for (let loading = chart!.loading; loading; loading = chart!.loading) await loading;
-    const rect = chart!.root.getBoundingClientRect();
+    await loaded(chart!);
     await act(async () => {
-      chart!.root.dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: rect.left + chart!.toPixel(1, { axis: "x" })!,
-          clientY: rect.top + chart!.toPixel(3, { axis: "y" })!,
-        }),
-      );
+      pointAt(chart!, chart!.toPixel(1, { axis: "x" })!, chart!.toPixel(3, { axis: "y" })!);
       await frame();
     });
     const box = () =>

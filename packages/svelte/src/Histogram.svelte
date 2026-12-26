@@ -1,14 +1,10 @@
-<!-- Counts of exactly one number or time field, `x` or `y`, with shared bins. -->
+<!-- Counts of a number or time field, `x` or `y`, in shared bins; of both, a 2D histogram's cells. -->
 <script lang="ts" generics="S extends Schema">
   import { type HistogramOptions, histogram, type Schema } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithRows } from "./marks.js";
+  import { markAnchor, type WithRows } from "./marks.svelte.js";
 
-  let { data, ...options }: WithRows<HistogramOptions<S>, S> = $props();
-  const inPanel = panelled("Histogram");
-  const mark = $derived(
-    built(() => histogram(data, inPanel(plain(options)) as HistogramOptions<S>)),
-  );
-  const anchor = markAnchor("Histogram", () => mark);
+  const props: WithRows<HistogramOptions<S>, S> = $props();
+  const anchor = markAnchor("Histogram", histogram, () => props);
 </script>
 
 <template {@attach anchor}></template>

@@ -84,6 +84,9 @@ describe("layout components", () => {
     expect(await said("weights")).toMatch(
       /<Columns> weights: expected one per child, 1; received 2/,
     );
+    // Left out, weights are equal; null is none.
+    expect(await said("unweighted")).toBe("");
+    expect(await said("null weights")).toMatch(/null/);
     expect(await said("stray")).toMatch(/<Line> goes in a <Panel>, not directly in <Rows>/);
     expect(await said("conflict")).toMatch(/<Line> panel: "b" is not the panel it is in, "a"/);
     expect(await said("twice")).toMatch(

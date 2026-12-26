@@ -1,12 +1,10 @@
 <!-- Individual observations as short ticks at a plot edge. -->
 <script lang="ts" generics="S extends Schema">
   import { type RugOptions, rug, type Schema } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithRows } from "./marks.js";
+  import { markAnchor, type WithRows } from "./marks.svelte.js";
 
-  let { data, ...options }: WithRows<RugOptions<S>, S> = $props();
-  const inPanel = panelled("Rug");
-  const mark = $derived(built(() => rug(data, inPanel(plain(options)) as RugOptions<S>)));
-  const anchor = markAnchor("Rug", () => mark);
+  const props: WithRows<RugOptions<S>, S> = $props();
+  const anchor = markAnchor("Rug", rug, () => props);
 </script>
 
 <template {@attach anchor}></template>

@@ -1,8 +1,7 @@
 import { defineConfig } from "vitest/config";
 import { browserServer, browsersOneFileAtATime } from "../../scripts/browser/browsers.ts";
 import { commands } from "../../scripts/browser/commands.ts";
-
-const engine = (file: string) => new URL(`../herceg/src/${file}`, import.meta.url).pathname;
+import { engineSources } from "../../scripts/browser/engine.ts";
 
 export default defineConfig({
   // Prebundle every entry used by the tests, including the JSX transform.
@@ -10,20 +9,7 @@ export default defineConfig({
   optimizeDeps: {
     include: ["react", "react/jsx-runtime", "react-dom", "react-dom/client", "react-dom/server"],
   },
-  resolve: {
-    // Exact matches, so "herceg" does not also rewrite "herceg/grid".
-    alias: [
-      { find: /^herceg$/, replacement: engine("index.ts") },
-      { find: /^herceg\/grid$/, replacement: engine("grid.ts") },
-      { find: /^herceg\/grid\/remote$/, replacement: engine("grid-remote.ts") },
-      { find: /^herceg\/grid\/pivot$/, replacement: engine("grid-pivot.ts") },
-      { find: /^herceg\/grid\/memory$/, replacement: engine("grid-memory.ts") },
-      { find: /^herceg\/pivot$/, replacement: engine("pivot.ts") },
-      { find: /^herceg\/fields$/, replacement: engine("fields.ts") },
-      { find: /^herceg\/layout$/, replacement: engine("layout.ts") },
-      { find: /^herceg\/internal$/, replacement: engine("internal.ts") },
-    ],
-  },
+  resolve: { alias: engineSources },
   test: {
     include: ["test/**/*.test.tsx"],
     // The dashboard's tests drag with the mouse, which Firefox captures only once it has been over the page.

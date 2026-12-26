@@ -1,12 +1,10 @@
 <!-- Filled areas: to zero, stacked, or a band between two fields. -->
 <script lang="ts" generics="S extends Schema">
   import { type AreaOptions, area, type Schema } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithRows } from "./marks.js";
+  import { markAnchor, type WithRows } from "./marks.svelte.js";
 
-  let { data, ...options }: WithRows<AreaOptions<S>, S> = $props();
-  const inPanel = panelled("Area");
-  const mark = $derived(built(() => area(data, inPanel(plain(options)) as AreaOptions<S>)));
-  const anchor = markAnchor("Area", () => mark);
+  const props: WithRows<AreaOptions<S>, S> = $props();
+  const anchor = markAnchor("Area", area, () => props);
 </script>
 
 <template {@attach anchor}></template>

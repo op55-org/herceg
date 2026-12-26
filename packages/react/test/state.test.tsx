@@ -10,6 +10,7 @@ import {
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { loaded, spyUpdates } from "../../herceg/test/browser/charts.ts";
 import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import { brushOf } from "../../herceg/test/helpers/selections.ts";
@@ -72,12 +73,7 @@ it("writes the selection and the view it reports back, with no loop", () => {
   const views: ChartEvents["viewport"][] = [];
   chart!.on("select", (event) => events.push(event));
   chart!.on("viewport", (event) => views.push(event));
-  const updates: string[][] = [];
-  const update = chart!.update.bind(chart!);
-  chart!.update = (options) => {
-    updates.push(Object.keys(options));
-    return update(options);
-  };
+  const updates = spyUpdates(chart!);
   const before = renders;
   act(() => chart!.select([1, 2]));
   act(() => chart!.setViewport([0, 3]));
@@ -85,7 +81,7 @@ it("writes the selection and the view it reports back, with no loop", () => {
   expect(events.map(({ cause }) => cause)).toEqual(["api"]);
   expect(views).toHaveLength(1);
   expect(renders - before).toBe(2);
-  expect(updates).toEqual([["selection"], ["viewport"]]);
+  expect(updates.map((options) => Object.keys(options))).toEqual([["selection"], ["viewport"]]);
   // The application's own value applies, as an option.
   act(() => select(brush([0, 1])));
   expect(brushOf(chart!.selection)?.x).toEqual([0, 1]);
@@ -141,12 +137,7 @@ it("writes views of value axes of yAxes and brushes on one back, with no loop", 
   // The props' view and brush, each on its value axis by name.
   expect(chart!.getViewport().yAxes).toEqual({ orders: null, rate: [0.02, 0.03] });
   expect(brushOf(chart!.selection)).toMatchObject({ y: [40, 50], yScale: "orders" });
-  const updates: string[][] = [];
-  const update = chart!.update.bind(chart!);
-  chart!.update = (options) => {
-    updates.push(Object.keys(options));
-    return update(options);
-  };
+  const updates = spyUpdates(chart!);
   const views: ChartEvents["viewport"][] = [];
   const selections: ChartEvents["select"][] = [];
   chart!.on("viewport", (event) => views.push(event));
@@ -164,7 +155,7 @@ it("writes views of value axes of yAxes and brushes on one back, with no loop", 
   expect(selections.map(({ selection }) => brushOf(selection))).toMatchObject([
     { y: [36, 41], yScale: "orders" },
   ]);
-  expect(updates).toEqual([["viewport"], ["selection"]]);
+  expect(updates.map((options) => Object.keys(options))).toEqual([["viewport"], ["selection"]]);
   // The application's own, as options.
   act(() => setView({ yAxes: { rate: [0.025, 0.03] } }));
   act(() => setBrush({ kind: "brush", x: null, y: [38, 52], lasso: null, yScale: "orders" }));
@@ -191,14 +182,9 @@ it("takes views equal to the last as no change, whatever their value axes are na
   );
   act(() => root.render(view()));
   expect(chart!.getViewport().yAxes).toEqual({ markRows: [1, 2] });
-  let updates = 0;
-  const update = chart!.update.bind(chart!);
-  chart!.update = (options) => {
-    updates++;
-    return update(options);
-  };
+  const updates = spyUpdates(chart!);
   act(() => root.render(view()));
-  expect(updates).toBe(0);
+  expect(updates).toEqual([]);
 });
 
 it("hears pins, from a click's pin to the application's", async () => {
@@ -217,7 +203,7 @@ it("hears pins, from a click's pin to the application's", async () => {
       </Chart>,
     ),
   );
-  for (let loading = chart!.loading; loading; loading = chart!.loading) await loading;
+  await loaded(chart!);
   act(() => chart!.pin({ value: 2, axis: "x" }));
   act(() => chart!.render());
   expect(pins.map(({ at, cause }) => [at, cause])).toEqual([
@@ -246,7 +232,7 @@ contractTest(
       </Chart>
     );
     act(() => root.render(view()));
-    for (let loading = chart!.loading; loading; loading = chart!.loading) await loading;
+    await loaded(chart!);
     const key = '["flows",{"missing":"from"}]';
     act(() => clickItem(chart!, key));
     expect(selections).toEqual([{ kind: "items", items: [key] }]);

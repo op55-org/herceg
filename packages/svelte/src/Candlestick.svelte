@@ -1,14 +1,10 @@
 <!-- Open-high-low-close candles: `x`, `open`, `high`, `low`, `close`. -->
 <script lang="ts" generics="S extends Schema">
   import { type CandlestickOptions, candlestick, type Schema } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithRows } from "./marks.js";
+  import { markAnchor, type WithRows } from "./marks.svelte.js";
 
-  let { data, ...options }: WithRows<CandlestickOptions<S>, S> = $props();
-  const inPanel = panelled("Candlestick");
-  const mark = $derived(
-    built(() => candlestick(data, inPanel(plain(options)) as CandlestickOptions<S>)),
-  );
-  const anchor = markAnchor("Candlestick", () => mark);
+  const props: WithRows<CandlestickOptions<S>, S> = $props();
+  const anchor = markAnchor("Candlestick", candlestick, () => props);
 </script>
 
 <template {@attach anchor}></template>

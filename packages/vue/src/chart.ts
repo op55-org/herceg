@@ -13,7 +13,6 @@ import {
   type Chart as HercegChart,
   type Hydration,
   type Inspection,
-  type Panels,
   type RenderTooltip,
   showFailure,
   type ViewportState,
@@ -21,11 +20,8 @@ import {
 } from "herceg";
 import { chartError, chartProps, tablesOf, viewOf } from "herceg/internal";
 import {
-  Comment,
   defineComponent,
-  Fragment,
   h,
-  isVNode,
   mergeProps,
   onBeforeUnmount,
   onMounted,
@@ -35,12 +31,12 @@ import {
   type SlotsType,
   shallowRef,
   Teleport,
-  Text,
   toRaw,
   type VNode,
   watch,
 } from "vue";
-import { canonical, heldCustoms, markBuilder, plain } from "./marks.ts";
+import { canonical, heldCustoms, plain } from "./marks.ts";
+import { collect, type Parts } from "./parts.ts";
 
 /**
  * Options as props: the tooltip's content of your own is the `renderTooltip`
@@ -158,103 +154,6 @@ const emits = {
   /** `v-model:drill-root`: the trees' drill roots, as they change. */
   "update:drillRoot": (_: DrillState) => true,
 };
-
-/**
- * What a chart's slot adds to its options: marks, guides, and (from layout
- * components) its panels; and vnodes it renders (`<Anchor>`'s), with
- * `chart`, its chart once made.
- */
-export interface Parts {
-  marks: ChartMark[];
-  guides: GuideOptions[];
-  panels?: Panels | undefined;
-  rendered: VNode[];
-  chart: ShallowRef<HercegChart | null>;
-}
-
-/**
- * A component that adds to its chart's options as its vnode says (layout
- * and guide components); mark components add their mark.
- */
-export interface PartComponent {
-  displayName: string;
-  /**
-   * Adds what the vnode describes, as `placing` says inside a panel; `path`:
-   * the keys of its fragments and its own, or for those without, their
-   * places among their siblings (as `[place]`).
-   */
-  addTo: (vnode: VNode, parts: Parts, placing: Placing | undefined, path: unknown[]) => void;
-}
-
-/**
- * What a <Panel> or an <Inset> gives the components inside it (see
- * layout.ts): its panel's id, and their options in it, refused where a
- * `panel` of their own names another.
- */
-export interface Placing {
-  readonly panel: string;
-  props(type: unknown, props: object): object;
-}
-
-/**
- * Adds what `children` describe to `parts`, marks and guides as `placing`
- * says inside a panel, those of fragments (v-for, v-if) included; `path`:
- * the keys, or places among their siblings, of the fragments they are in.
- */
-export function collect(
-  children: unknown,
-  parts: Parts,
-  placing?: Placing,
-  path: unknown[] = [],
-): Parts {
-  if (Array.isArray(children)) {
-    for (let i = 0; i < children.length; i++) {
-      // A vnode's key, else its place (text and nested arrays have no key).
-      const child = children[i] as VNode | null;
-      collect(child, parts, placing, [...path, child?.key ?? [i]]);
-    }
-    return parts;
-  }
-  const vnode = children;
-  // Text and comments (such as a false v-if) are not marks.
-  if (!isVNode(vnode) || vnode.type === Comment || vnode.type === Text) return parts;
-  if (vnode.type === Fragment) return collect(vnode.children, parts, placing, path);
-  const component = vnode.type as Partial<PartComponent>;
-  if (typeof component.addTo === "function") {
-    component.addTo(vnode, parts, placing, path);
-    return parts;
-  }
-  const build = markBuilder(vnode.type);
-  if (!build)
-    throw new Error(
-      "<Chart> children must be mark components such as <Line> or <Rule>, not components wrapping them: pass marks built with herceg's functions as :marks",
-    );
-  parts.marks.push(build(placing ? placing.props(vnode.type, { ...vnode.props }) : vnode.props));
-  return parts;
-}
-
-/** Tokens of the symbols vnodes are keyed by, held weakly: a symbol let go is forgotten. */
-const symbols = /* @__PURE__ */ new WeakMap<symbol, number>();
-let tokens = 0;
-
-/**
- * A path of keys and places (see `collect`) as one key: JSON, so that keys
- * of each kind and places stay apart, with a symbol by its name in the
- * registry, or else by its token.
- */
-export function pathKey(path: unknown[]): string {
-  return JSON.stringify(path, (_, v: unknown) => {
-    if (typeof v !== "symbol") return v;
-    const name = Symbol.keyFor(v);
-    if (name !== undefined) return { for: name };
-    let token = symbols.get(v);
-    if (token === undefined) {
-      token = ++tokens;
-      symbols.set(v, token);
-    }
-    return { symbol: token };
-  });
-}
 
 /**
  * Same mark when the spec and the tables are unchanged, so caches survive
@@ -435,7 +334,7 @@ export const Chart = defineComponent({
   },
   emits,
   slots: Object as SlotsType<{
-    /** Mark components: <Line>, <Area>, <Bar>, <Point>, <Heatmap>, <Contour>, <ErrorBar>, <Candlestick>, <Waterfall>, <Histogram>, <Hexbin>, <Pie>, <BoxPlot>, <Boxen>, <Violin>, <Treemap>, <Sunburst>, <Gauge>, <Funnel>, <Radar>, <Sankey>, <Graph>, <GeoShape>, <GeoPoint>, <Point3D>, <Line3D>, <Surface>, <Rule>, <Region>, <Text>, <Custom>. */
+    /** Mark components such as <Line> and <Rule>, <Anchor>, guides (`@herceg/vue/guides`), and layout components (`@herceg/vue/layout`). */
     default?: () => VNode[];
     /**
      * The tooltip's content, in the chart's own box, which keeps its
@@ -487,7 +386,8 @@ export const Chart = defineComponent({
     function describe(anchors: VNode[], options: Record<string, unknown>): View {
       const marks = (props.marks ?? []).map((mark) => toRaw(mark));
       const rendered = slots.renderTooltip !== undefined;
-      const parts = collect(slots.default?.(), { marks, guides: [], rendered: anchors, chart });
+      const parts: Parts = { marks, guides: [], rendered: anchors, chart };
+      collect(slots.default?.(), parts);
       if (parts.panels) {
         if (options.panels)
           throw new Error(
@@ -532,30 +432,25 @@ export const Chart = defineComponent({
       emit("error", error);
     }
 
-    /**
-     * Listens for input of `type` while `listener()` gives a listener of it
-     * (`onHover`, `onClick`, `onContextMenu`); returns what starts or stops
-     * listening as the chart is made.
-     */
+    /** Listens for input of `type` while `listener()` gives a listener of it and there is a chart. */
     function listenWhile<K extends "hover" | "click" | "contextMenu">(
       type: K,
       listener: () => ChartListener<K> | undefined,
-    ): () => void {
+    ) {
       let stop: (() => void) | undefined;
-      const listen = () => {
-        const on = listener() !== undefined && chart.value !== undefined;
-        if (on === (stop !== undefined)) return;
-        stop?.();
-        stop = on ? chart.value!.on(type, (event) => listener()?.(event)) : undefined;
-      };
-      watch(() => listener() !== undefined, listen);
-      return listen;
+      watch(
+        () => (listener() ? chart.value : null),
+        (heard) => {
+          stop?.();
+          stop = heard?.on(type, (event) => listener()?.(event));
+        },
+        // Listening from when the chart is made, before anything changes it.
+        { flush: "sync" },
+      );
     }
-    const listenToInput = [
-      listenWhile("hover", () => props.onHover),
-      listenWhile("click", () => props.onClick),
-      listenWhile("contextMenu", () => props.onContextMenu),
-    ];
+    listenWhile("hover", () => props.onHover);
+    listenWhile("click", () => props.onClick);
+    listenWhile("contextMenu", () => props.onContextMenu);
 
     // Creates the chart, or brings it up to date with the last render.
     function sync() {
@@ -596,7 +491,6 @@ export const Chart = defineComponent({
         });
         created.on("render", (event) => emit("render", event));
         chart.value = created;
-        for (const listen of listenToInput) listen();
         applied = next;
         // The first frame was drawn as the chart was created, before it had
         // listeners; one still waiting (for code it loads) reports itself.
@@ -645,8 +539,12 @@ export const Chart = defineComponent({
     onMounted(sync);
     onUpdated(sync);
     onBeforeUnmount(() => {
-      chart.value?.destroy();
+      // Its input listeners stop first (`listenWhile`): a click listener that
+      // stops asks the chart for a frame (its cursor may change), which a
+      // destroyed one must not.
+      const made = chart.value;
       chart.value = null;
+      made?.destroy();
     });
 
     return {

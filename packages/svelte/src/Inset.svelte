@@ -7,23 +7,13 @@
 <script lang="ts">
   import type { InsetOptions, PanelDefinition } from "herceg/layout";
   import type { Snippet } from "svelte";
-  import { chartOf, providePanel } from "./marks.js";
-  import { layoutAnchor } from "./place.js";
+  import { panelAnchor } from "./place.svelte.js";
 
   let {
     children,
     ...props
   }: PanelDefinition & Omit<InsetOptions, "panel" | "insets"> & { children?: Snippet } = $props();
-  // Without an id, named by its place among the panels declared.
-  const generated = `panel-${chartOf("Inset").nextPanel()}`;
-  const id = $derived(props.id ?? generated);
-  providePanel({
-    get id() {
-      return id;
-    },
-    where: "<Inset>",
-  });
-  const anchor = layoutAnchor("Inset", () => ({ ...props, id }));
+  const anchor = panelAnchor("Inset", () => props);
 </script>
 
 <div {@attach anchor}>{@render children?.()}</div>

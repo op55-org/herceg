@@ -144,6 +144,15 @@ describe("layout components", () => {
       await refused(`<Columns :weights="[1, 2]"><Panel id="a">${line}</Panel></Columns>`),
     ).toMatch(/<Columns> weights: expected one per child, 1; received 2/);
     app?.unmount();
+    // Left out, weights are equal; null is none.
+    for (const tracks of ["Columns", "Rows"]) {
+      expect(await refused(`<${tracks}><Panel id="a">${line}</Panel></${tracks}>`)).toBe("");
+      app?.unmount();
+      expect(
+        await refused(`<${tracks} :weights="null"><Panel id="a">${line}</Panel></${tracks}>`),
+      ).toMatch(/null/);
+      app?.unmount();
+    }
     expect(await refused(`<Cell :row="0" :column="0" />`)).toMatch(/<Cell> goes in a <GridLayout>/);
     app?.unmount();
     expect(

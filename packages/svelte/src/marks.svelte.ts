@@ -53,23 +53,16 @@ export type CustomCalls = Pick<CustomDataOptions<Schema>, "draw" | "pointText">;
  * component gives now (`latest`, reading its props), which chart.ts
  * installs once the chart takes the update.
  */
-export interface HeldCustom {
+interface HeldCustom {
   readonly calls: CustomCalls;
   readonly latest: () => CustomCalls;
 }
 
-const held = /* @__PURE__ */ new WeakMap<ChartMark, HeldCustom>();
-
-/** What `mark` calls, if a <Custom> component made it. */
-export const heldCustom = (mark: ChartMark): HeldCustom | undefined => held.get(mark);
-
-/** Records what a <Custom> component's `mark` calls. */
-export const holdCustom = (mark: ChartMark, custom: HeldCustom): void => {
-  held.set(mark, custom);
-};
+/** What the marks <Custom> components made call. */
+export const heldCustoms = /* @__PURE__ */ new WeakMap<ChartMark, HeldCustom>();
 
 /** What a mark component's props were refused for, which its <Chart> shows (or throws). */
-export interface Refused {
+interface Refused {
   readonly refused: unknown;
 }
 
@@ -87,7 +80,7 @@ export function built<T extends object = ChartMark>(make: () => T): T | Refused 
 }
 
 /** A mounted mark component as <Chart> sees it. */
-export interface MarkEntry {
+interface MarkEntry {
   /** The component's anchor element, in template order among the others. */
   readonly node: Element;
   /** The component's current mark, or what refused it; reading it tracks the component's props. */
@@ -95,7 +88,7 @@ export interface MarkEntry {
 }
 
 /** A mounted guide component (<Legend>) as <Chart> sees it. */
-export interface GuideEntry {
+interface GuideEntry {
   readonly node: Element;
   readonly guide: GuideOptions | Refused;
 }
@@ -103,7 +96,7 @@ export interface GuideEntry {
 /**
  * A mounted layout component as <Chart> sees it: its element holds those of
  * the components inside it, and `place` makes the chart's panels of the
- * layout its components make (place.ts, loaded only with layout components).
+ * layout its components make (place.svelte.ts, loaded only with layout components).
  */
 export interface LayoutEntry {
   readonly node: Element;
@@ -116,7 +109,7 @@ export interface LayoutEntry {
 
 export type Entry = MarkEntry | GuideEntry | LayoutEntry;
 
-export interface MarkList {
+interface MarkList {
   add(entry: Entry): void;
   remove(entry: Entry): void;
   /** The next panel's place among those declared, for an id when it gives none ("panel-3"). */
@@ -154,21 +147,50 @@ export function partAnchor(name: string, part: (node: Element) => Entry): Attach
   };
 }
 
-/** Adds the calling mark component to its <Chart> while its anchor is mounted (see `partAnchor`). */
-export function markAnchor(name: string, mark: () => ChartMark | Refused): Attachment {
+/**
+ * Adds the calling mark component to its <Chart> while its anchor is
+ * mounted (see `partAnchor`): the mark `make`, a mark's function, makes of
+ * its `props`, its `data` and its options.
+ */
+export function markAnchor<D, O>(
+  name: string,
+  make: (data: D, options: O) => ChartMark,
+  props: () => O & { data: D },
+): Attachment {
+  const inPanel = panelled(name);
+  const mark = $derived(
+    built(() => {
+      const { data, ...options } = props();
+      return make(data, inPanel(plain(options)) as O);
+    }),
+  );
   return partAnchor(name, (node) => ({
     node,
     get mark() {
-      return mark();
+      return mark;
     },
   }));
+}
+
+/** `markAnchor` for an annotation's function: over its `data`, or without it of constants. */
+export function annotationAnchor(
+  name: string,
+  make: { (options: never): ChartMark; (data: never, options: never): ChartMark },
+  props: () => { data?: unknown },
+): Attachment {
+  return markAnchor(
+    name,
+    (data: unknown, options: object) =>
+      data ? make(data as never, options as never) : make(options as never),
+    props as () => { data: unknown },
+  );
 }
 
 /**
  * The panel components inside a <Panel> or an <Inset> draw in (reading `id`
  * tracks its props); inside another layout component, none, as `where` says.
  */
-export interface PanelScope {
+interface PanelScope {
   readonly id: string | undefined;
   readonly where: string;
 }

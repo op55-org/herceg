@@ -2,7 +2,7 @@
 // <Chart> reads them among its children and adds them to its `guides`.
 
 import { type LegendGuideOptions, legend } from "herceg";
-import type { PartElement } from "./chart.tsx";
+import { type PartElement, partElement } from "./parts.ts";
 
 export type LegendProps = Omit<LegendGuideOptions, "type">;
 
@@ -18,11 +18,9 @@ export type LegendProps = Omit<LegendGuideOptions, "type">;
  * </Panel>
  * ```
  */
-export const Legend: PartElement<LegendProps> = /* @__PURE__ */ (() => {
-  const element = (() => null) as unknown as PartElement<LegendProps>;
-  element.displayName = "Legend";
-  element.addTo = (props, parts, placing) => {
-    parts.guides.push(legend((placing?.props(element, props) ?? props) as LegendProps));
-  };
-  return element;
-})();
+export const Legend: PartElement<LegendProps> = /* @__PURE__ */ partElement(
+  "Legend",
+  (props, parts, placing) => {
+    parts.guides.push(legend(placing?.props(Legend, props) ?? props));
+  },
+);

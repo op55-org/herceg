@@ -4,6 +4,8 @@
 
 import { describe } from "vitest";
 import { type Component, createApp, h, shallowRef } from "vue";
+import marks from "../../../test/contracts/marks.json";
+import { host } from "../../herceg/test/browser/contracts/integration.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   chartOptions,
@@ -12,55 +14,14 @@ import {
   sameDrawing,
   specChart,
 } from "../../herceg/test/helpers/surfaces.ts";
-import {
-  Area,
-  Bar,
-  Boxen,
-  BoxPlot,
-  Chart,
-  GeoPoint,
-  Heatmap,
-  Histogram,
-  Line,
-  Point,
-  Point3D,
-  Radar,
-  Region,
-  Rule,
-  Sankey,
-  Sunburst,
-  Text,
-  Treemap,
-  Violin,
-} from "../src/index.ts";
+import * as components from "../src/index.ts";
 
-/** Vue's mark components, by the mark type of the spec. */
-const COMPONENTS: Record<string, Component> = {
-  area: Area,
-  bar: Bar,
-  boxen: Boxen,
-  boxplot: BoxPlot,
-  geopoint: GeoPoint,
-  heatmap: Heatmap,
-  histogram: Histogram,
-  line: Line,
-  point: Point,
-  point3d: Point3D,
-  radar: Radar,
-  region: Region,
-  rule: Rule,
-  sankey: Sankey,
-  sunburst: Sunburst,
-  text: Text,
-  treemap: Treemap,
-  violin: Violin,
-};
+const { Chart } = components;
 
-function host(): HTMLDivElement {
-  const element = document.createElement("div");
-  element.style.width = "600px";
-  document.body.append(element);
-  return element;
+/** The component of a mark type of the spec, as the matrix names it. */
+function componentOf(type: string) {
+  const name = (marks.rows as Record<string, { inventory: { vue: string } }>)[type]!.inventory.vue;
+  return (components as unknown as Record<string, Component>)[name]!;
 }
 
 describe("Vue spells the spec's options", () => {
@@ -74,7 +35,7 @@ describe("Vue spells the spec's options", () => {
         const app = createApp({
           render: () =>
             h(Chart, { ref: view, height: 240, ...chartOptions(spec) }, () =>
-              spec.marks.map(({ type, ...options }) => h(COMPONENTS[type]!, { data, ...options })),
+              spec.marks.map(({ type, ...options }) => h(componentOf(type), { data, ...options })),
             ),
         });
         app.mount(mine);

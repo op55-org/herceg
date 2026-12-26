@@ -13,10 +13,11 @@ import {
   type Slots,
   shallowRef,
   Teleport,
+  type VNode,
   watchEffect,
 } from "vue";
-import { type PartComponent, pathKey } from "./chart.ts";
 import { optionsOf } from "./marks.ts";
+import { type Parts, type Placing, pathKey } from "./parts.ts";
 
 export type AnchorProps = AnchorOptions;
 
@@ -38,28 +39,28 @@ export type AnchorProps = AnchorOptions;
  * </Chart>
  * ```
  */
-export const Anchor = /* @__PURE__ */ (() => {
-  const component = (() => {
+export const Anchor: (props: AnchorProps) => null = /* @__PURE__ */ Object.assign(
+  () => {
     throw new Error("<Anchor> must be in the slot of a <Chart>");
-  }) as unknown as PartComponent;
-  component.displayName = "Anchor";
-  component.addTo = (vnode, parts, placing, path) => {
-    const options = optionsOf(vnode.props) as unknown as AnchorOptions;
-    parts.rendered.push(
-      h(
+  },
+  {
+    displayName: "Anchor",
+    addTo(vnode: VNode, parts: Parts, placing: Placing | undefined, path: unknown[]) {
+      const options = optionsOf(vnode.props) as unknown as AnchorOptions;
+      const held = h(
         Held,
         {
           // Keyed by its panel and its place in the panel's slot, so that keys alike meet nowhere.
           key: pathKey([placing?.panel, path]),
           chart: parts.chart,
-          options: (placing?.props(component, options) ?? options) as AnchorOptions,
+          options: placing?.props(Anchor, options) ?? options,
         },
         vnode.children as Slots,
-      ),
-    );
-  };
-  return component as unknown as (props: AnchorProps) => null;
-})();
+      );
+      parts.rendered.push(held);
+    },
+  },
+);
 
 /** Options as JSON to compare, a Date as its time: the same place, where a date's text is a category. */
 function json(options: AnchorOptions): string {

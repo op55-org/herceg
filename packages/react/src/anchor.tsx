@@ -5,7 +5,7 @@
 import { type Anchor as Anchored, type AnchorOptions, anchor, type Chart } from "herceg";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { PartElement } from "./chart.tsx";
+import type { PartElement, Parts, Placing } from "./parts.ts";
 
 export interface AnchorProps extends AnchorOptions {
   /** What the chart holds there, rendered by React (with the application's context) into the anchored element. */
@@ -31,23 +31,24 @@ export interface AnchorProps extends AnchorOptions {
  * </Chart>
  * ```
  */
-export const Anchor: PartElement<AnchorProps> = /* @__PURE__ */ (() => {
-  const element = (() => {
+export const Anchor: PartElement<AnchorProps> = /* @__PURE__ */ Object.assign(
+  (): null => {
     throw new Error("<Anchor> must be among the children of a <Chart>");
-  }) as unknown as PartElement<AnchorProps>;
-  element.displayName = "Anchor";
-  element.addTo = (props, parts, placing, key) => {
-    // Keyed by its panel and its place, so that those of panels and fragments do not meet.
-    parts.rendered.push(
-      <Held
-        key={JSON.stringify([placing?.panel, key])}
-        chart={parts.chart}
-        {...((placing?.props(element, props) ?? props) as AnchorProps)}
-      />,
-    );
-  };
-  return element;
-})();
+  },
+  {
+    displayName: "Anchor",
+    addTo(props: AnchorProps, parts: Parts, placing: Placing | undefined, key: string) {
+      // Keyed by its panel and its place, so that those of panels and fragments do not meet.
+      parts.rendered.push(
+        <Held
+          key={JSON.stringify([placing?.panel, key])}
+          chart={parts.chart}
+          {...(placing?.props(Anchor, props) ?? props)}
+        />,
+      );
+    },
+  },
+);
 
 /** Options as JSON to compare, a Date as its time: the same place, where a date's text is a category. */
 function json(options: AnchorOptions): string {

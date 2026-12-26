@@ -6,20 +6,10 @@
 <script lang="ts">
   import type { PanelDefinition } from "herceg/layout";
   import type { Snippet } from "svelte";
-  import { chartOf, providePanel } from "./marks.js";
-  import { layoutAnchor } from "./place.js";
+  import { panelAnchor } from "./place.svelte.js";
 
   let { children, ...props }: PanelDefinition & { children?: Snippet } = $props();
-  // Without an id, named by its place among the panels declared.
-  const generated = `panel-${chartOf("Panel").nextPanel()}`;
-  const id = $derived(props.id ?? generated);
-  providePanel({
-    get id() {
-      return id;
-    },
-    where: "<Panel>",
-  });
-  const anchor = layoutAnchor("Panel", () => ({ ...props, id }));
+  const anchor = panelAnchor("Panel", () => props);
 </script>
 
 <div {@attach anchor}>{@render children?.()}</div>

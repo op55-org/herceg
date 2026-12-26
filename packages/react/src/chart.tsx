@@ -8,24 +8,18 @@ import {
   type ChartUpdate,
   type CustomMark,
   createChart,
-  type GuideOptions,
   type Chart as HercegChart,
   type Hydration,
   type Inspection,
-  type Panels,
   type RenderTooltip,
   showFailure,
 } from "herceg";
 import { chartError, chartProps, tablesOf, viewOf } from "herceg/internal";
 import {
   type AriaAttributes,
-  Children,
   type CSSProperties,
   type DOMAttributes,
-  Fragment,
   type HTMLAttributes,
-  isValidElement,
-  type ReactElement,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -36,7 +30,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { canonical, heldCustoms, markBuilder } from "./marks.tsx";
+import { canonical, heldCustoms } from "./marks.tsx";
+import { collect, type Parts } from "./parts.ts";
 
 /**
  * Attributes of the chart's element beside its options: `id`, `role`,
@@ -74,7 +69,7 @@ export interface ChartProps
   renderTooltip?: ((inspection: Inspection) => ReactNode) | undefined;
   /** Marks built with herceg's functions; mark elements among `children` are added after them. */
   marks?: readonly ChartMark[];
-  /** Mark elements: <Line>, <Area>, <Bar>, <Point>, <Heatmap>, <Contour>, <ErrorBar>, <Candlestick>, <Waterfall>, <Histogram>, <Hexbin>, <Pie>, <BoxPlot>, <Boxen>, <Violin>, <Treemap>, <Sunburst>, <Gauge>, <Funnel>, <Radar>, <Sankey>, <Graph>, <GeoShape>, <GeoPoint>, <Point3D>, <Line3D>, <Surface>, <Rule>, <Region>, <Text>, <Custom>. */
+  /** Mark elements such as <Line> and <Rule>, <Anchor>, guides (`@herceg/react/guides`), and layout elements (`@herceg/react/layout`). */
   children?: ReactNode;
   className?: string;
   /** Style of the container. Without a `height` prop or style height, the chart is 320 px tall. */
@@ -156,105 +151,55 @@ export interface ChartProps
   onError?: ((error: ChartError) => void) | undefined;
 }
 
+type Handlers = { [K in keyof ChartEvents]?: ChartListener<K> | undefined };
+
+// What outlives a render is made here, not in the hook that uses it: a
+// closure made there would keep all its render's handlers, and what they
+// reach, alive as long as itself.
+
+/** Calls the handler `latest` has for `type`, if any. */
+const relay =
+  <K extends keyof ChartEvents>(latest: RefObject<Handlers>, type: K): ChartListener<K> =>
+  (event) =>
+    latest.current[type]?.(event);
+
+/** Drops the handlers, which an event being told would still reach, and ends every subscription. */
+const ending = (latest: RefObject<Handlers>, stops: Map<keyof ChartEvents, () => void>) => () => {
+  latest.current = {};
+  for (const stop of stops.values()) stop();
+  stops.clear();
+};
+
 /**
- * Subscribes to a chart event while `handler` is given. The handler of the
- * last committed render is called, so passing a new function each render
- * does not resubscribe, and renders React discards never take effect.
+ * Subscribes to each chart event while `handlers` has its handler. The
+ * handler of the last committed render (`current`) is called, so passing a
+ * new function each render does not resubscribe, and renders React discards
+ * never take effect.
  */
-function useChartEvent<K extends keyof ChartEvents>(
+function useChartEvents(
   chart: RefObject<HercegChart | null>,
-  type: K,
-  handler: ChartListener<K> | undefined,
-): RefObject<ChartListener<K> | undefined> {
-  const latest = useRef(handler);
-  // The chart listened to, and what stops it: subscribed in the commit a
-  // handler comes, or a chart is made (once refused marks are fixed).
-  const subscribed = useRef<{ chart: HercegChart; stop: () => void } | null>(null);
+  handlers: Handlers,
+): RefObject<Handlers> {
+  const latest = useRef(handlers);
+  // What stops each event listened to: subscribed in the commit a handler
+  // comes, or the chart is made (once refused marks are fixed).
+  const [stops] = useState(() => new Map<keyof ChartEvents, () => void>());
   useLayoutEffect(() => {
-    latest.current = handler;
-    const current = handler === undefined ? null : chart.current;
-    if (subscribed.current?.chart === current) return;
-    subscribed.current?.stop();
-    subscribed.current = current && {
-      chart: current,
-      stop: current.on(type, (event) => latest.current?.(event)),
+    latest.current = handlers;
+    const current = chart.current;
+    if (!current) return;
+    const listen = <K extends keyof ChartEvents>(type: K) => {
+      if (handlers[type] === undefined) {
+        stops.get(type)?.();
+        stops.delete(type);
+      } else if (!stops.has(type)) stops.set(type, current.on(type, relay(latest, type)));
     };
+    for (const type of Object.keys(handlers) as (keyof ChartEvents)[]) listen(type);
   });
-  useLayoutEffect(
-    () => () => {
-      subscribed.current?.stop();
-      subscribed.current = null;
-    },
-    [],
-  );
+  // A destroyed chart lets go of its listeners, but what stops another of the
+  // same event, which the application may keep, would still reach the handlers.
+  useLayoutEffect(() => ending(latest, stops), [stops]);
   return latest;
-}
-
-/**
- * What a chart's children add to its options: marks, guides, and (from
- * layout elements) its panels; and elements it renders (`<Anchor>`'s), with
- * `chart`, its chart once made.
- */
-export interface Parts {
-  marks: ChartMark[];
-  guides: GuideOptions[];
-  panels?: Panels | undefined;
-  rendered: ReactElement[];
-  chart: RefObject<HercegChart | null>;
-}
-
-/**
- * What a <Panel> or an <Inset> gives the elements inside it (see
- * layout.tsx): its panel's id, and their props in it, refused where a
- * `panel` of their own names another.
- */
-export interface Placing {
-  readonly panel: string;
-  props(type: unknown, props: object): object;
-}
-
-/**
- * An element that adds to its chart's options as it says (layout and guide
- * elements); mark elements add their mark.
- */
-export interface PartElement<P> {
-  (props: P): null;
-  displayName: string;
-  /**
-   * Adds what the element's props describe, as `placing` says inside a
-   * panel; `key` is its key after its fragments' keys, for what it renders.
-   */
-  addTo: (props: P, parts: Parts, placing: Placing | undefined, key: string) => void;
-}
-
-/**
- * Adds what `children` describe to `parts`, marks and guides as `placing`
- * says inside a panel; `scope`: the keys of the fragments they are in, each
- * ending in ":" (which `Children.toArray`'s keys never have before a ".").
- */
-export function collect(children: ReactNode, parts: Parts, placing?: Placing, scope = ""): Parts {
-  for (const child of Children.toArray(children)) {
-    if (!isValidElement(child)) continue;
-    const props = child.props as { children?: ReactNode };
-    if (child.type === Fragment) {
-      collect(props.children, parts, placing, `${scope}${child.key}:`);
-      continue;
-    }
-    const element = child.type as Partial<PartElement<unknown>>;
-    if (typeof element.addTo === "function") {
-      element.addTo(child.props, parts, placing, scope + child.key);
-      continue;
-    }
-    const build = markBuilder(child.type);
-    if (!build)
-      throw new Error(
-        "<Chart> children must be mark elements such as <Line> or <Rule>, not components wrapping them: call a function that returns marks, or pass marks={...}",
-      );
-    parts.marks.push(
-      build(placing ? placing.props(child.type, child.props as object) : child.props),
-    );
-  }
-  return parts;
 }
 
 /**
@@ -418,7 +363,7 @@ function useTooltip(
       return host;
     };
   }, [rendered, version]);
-  return { shows, option, version };
+  return { shows, option };
 }
 
 interface Applied {
@@ -536,7 +481,7 @@ export function Chart({
   if (thrown) throw thrown;
   const failing = useFailures(onError, props.errorMode, setThrown);
   // Mark elements refused (an unknown field) leave the chart as it was, saying why.
-  let marks: ChartMark[] = applied.current?.marks.slice() ?? [];
+  let marks = applied.current?.marks ?? [];
   let refused: ChartError | undefined;
   let made: Partial<Pick<Options, "panels" | "guides">> = {};
   const parts: Parts = { marks: [], guides: [], rendered: [], chart };
@@ -557,14 +502,21 @@ export function Chart({
     refused = chartError(error, "validate");
   }
   const tooltip = useTooltip(renderTooltip, marks, () => applied.current?.marks ?? []);
-  const shown: Options = { ...props, ...made, onError: failing.report };
-  const options: Options = tooltip.option ? { ...shown, renderTooltip: tooltip.option } : shown;
+  const options: Options = {
+    ...props,
+    ...made,
+    onError: failing.report,
+    ...(tooltip.option && { renderTooltip: tooltip.option }),
+  };
   // The tooltip's renderer is new when its version is: canonical JSON
   // compares functions by identity.
   const optionsKey = settingsKey(options);
 
-  // The chart is created once its marks are; later prop changes go through update().
-  const create = () => {
+  // The chart is created once its marks are built, at mount or once they are
+  // fixed, before the ref and handlers below follow it (and parents' layout
+  // effects see it); later prop changes go through update().
+  useLayoutEffect(() => {
+    if (refused || chart.current) return;
     // Options given as undefined take their defaults, as if left out.
     const given = Object.entries(options).filter(([, value]) => value !== undefined);
     const config = {
@@ -579,35 +531,33 @@ export function Chart({
     hydrated.current = true;
     chart.current = created;
     applied.current = { marks, options, key: optionsKey };
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: created on mount, destroyed on unmount
-  useLayoutEffect(() => {
-    if (!refused) create();
-    return () => {
+  });
+
+  const handlers = useChartEvents(chart, {
+    viewport: onViewport,
+    edge: onEdge,
+    select: onSelect,
+    hover: onHover,
+    click: onClick,
+    contextMenu: onContextMenu,
+    rowSelection: onRowSelection,
+    camera: onCamera,
+    drill: onDrill,
+    itemMove: onItemMove,
+    pin: onPin,
+    visibility: onVisibility,
+    render: onRender,
+  });
+  // After the handlers' own cleanup: a click listener that stops asks the
+  // chart for a frame (its cursor may change), which a destroyed one must not.
+  useLayoutEffect(
+    () => () => {
       chart.current?.destroy();
       chart.current = null;
       applied.current = null;
-    };
-  }, []);
-  // Marks refused at mount, fixed: the chart is made now, before the ref and
-  // handlers below follow it (and parents' layout effects see it).
-  useLayoutEffect(() => {
-    if (!refused && !chart.current) create();
-  });
-
-  useChartEvent(chart, "viewport", onViewport);
-  useChartEvent(chart, "edge", onEdge);
-  useChartEvent(chart, "select", onSelect);
-  useChartEvent(chart, "hover", onHover);
-  useChartEvent(chart, "click", onClick);
-  useChartEvent(chart, "contextMenu", onContextMenu);
-  useChartEvent(chart, "rowSelection", onRowSelection);
-  useChartEvent(chart, "camera", onCamera);
-  useChartEvent(chart, "drill", onDrill);
-  useChartEvent(chart, "itemMove", onItemMove);
-  useChartEvent(chart, "pin", onPin);
-  useChartEvent(chart, "visibility", onVisibility);
-  const render = useChartEvent(chart, "render", onRender);
+    },
+    [],
+  );
 
   // Each commit: the chart may be made in this one's layout effects, above.
   useImperativeHandle<HercegChart | null, HercegChart | null>(ref, () => chart.current);
@@ -622,7 +572,7 @@ export function Chart({
     if (!created || told.current === created) return;
     told.current = created;
     const revision = created.drawnRevision;
-    if (revision !== undefined) render.current?.({ revision });
+    if (revision !== undefined) handlers.current.render?.({ revision });
   });
 
   // A layout effect, so parents' layout effects and refs see the new props;
@@ -631,7 +581,8 @@ export function Chart({
     failing.show(refused, chart.current, container.current!, props);
     if (refused) return;
     const last = applied.current;
-    if (!chart.current || !last) return;
+    // Made in this commit, the chart has what it rendered already.
+    if (!chart.current || !last || last.options === options) return;
     // Unchanged marks keep their identity, so their caches survive.
     const next = marks.map((mark, i) => {
       const previous = last.marks[i];
@@ -647,8 +598,10 @@ export function Chart({
     const sameMarks =
       next.length === last.marks.length && next.every((mark, i) => mark === last.marks[i]);
     // State options changing alone change the chart's state alone.
-    const states = STATES.filter((key) => canonical(options[key]) !== canonical(last.options[key]));
     if (sameMarks && optionsKey === last.key) {
+      const states = STATES.filter(
+        (key) => canonical(options[key]) !== canonical(last.options[key]),
+      );
       applied.current = { ...last, options };
       if (states.length > 0)
         chart.current.update(Object.fromEntries(states.map((key) => [key, options[key]])));

@@ -1,12 +1,10 @@
 <!-- Violins: a category field on `x` or `y`, the values on the other, and optionally `series`. -->
 <script lang="ts" generics="S extends Schema">
   import { type Schema, type ViolinOptions, violin } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithRows } from "./marks.js";
+  import { markAnchor, type WithRows } from "./marks.svelte.js";
 
-  let { data, ...options }: WithRows<ViolinOptions<S>, S> = $props();
-  const inPanel = panelled("Violin");
-  const mark = $derived(built(() => violin(data, inPanel(plain(options)) as ViolinOptions<S>)));
-  const anchor = markAnchor("Violin", () => mark);
+  const props: WithRows<ViolinOptions<S>, S> = $props();
+  const anchor = markAnchor("Violin", violin, () => props);
 </script>
 
 <template {@attach anchor}></template>

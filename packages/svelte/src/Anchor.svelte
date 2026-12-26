@@ -10,7 +10,7 @@
 <script lang="ts">
   import { type Anchor as Anchored, type AnchorOptions, anchor, type Chart } from "herceg";
   import { type Snippet, untrack } from "svelte";
-  import { chartOf, panelled, plain } from "./marks.js";
+  import { chartOf, panelled, plain } from "./marks.svelte.js";
 
   let { children, ...options }: AnchorOptions & { children?: Snippet } = $props();
   const list = chartOf("Anchor");

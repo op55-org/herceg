@@ -2,13 +2,19 @@
 // the row's mark component in a <Chart> draws what the chart of its spec
 // draws, reports the datum under the pointer and a refused option through
 // its onhover and onerror props, takes a new prop without a new chart, and
-// leaves nothing when unmounted.
+// leaves nothing when unmounted. And what every adapter's charts do as they
+// are rendered again.
 
 import type { Chart as HercegChart } from "herceg";
 import { flushSync, mount, unmount } from "svelte";
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Inspection } from "../../herceg/src/model/inspect.ts";
 import { ChartError } from "../../herceg/src/spec/errors.ts";
+import {
+  type ChartView,
+  type RenderCharts,
+  UPDATES,
+} from "../../herceg/test/browser/contracts/adapters.ts";
 import {
   firstPoint,
   host,
@@ -20,6 +26,7 @@ import { press } from "../../herceg/test/browser/contracts/pointer.ts";
 import { cellsOf } from "../../herceg/test/contracts/matrix.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import { sameDrawing } from "../../herceg/test/helpers/surfaces.ts";
+import Charts from "./Charts.svelte";
 import Matrix from "./Matrix.svelte";
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -92,6 +99,30 @@ describe("integration.svelte", () => {
         drawn.destroy();
         mine.remove();
         theirs.remove();
+      }
+    });
+});
+
+describe("charts rendered again", () => {
+  for (const [what, run] of Object.entries(UPDATES))
+    it(what, async () => {
+      const mine = host();
+      const props = $state({
+        views: [] as readonly ChartView[],
+        charts: {} as Record<string, HercegChart | null>,
+      });
+      const mounted = mount(Charts, { target: mine, props });
+      const render: RenderCharts = async (views) => {
+        props.views = views;
+        flushSync();
+        return views.map(({ key }) => props.charts[key]!);
+      };
+      try {
+        await run(render);
+      } finally {
+        unmount(mounted);
+        flushSync();
+        mine.remove();
       }
     });
 });

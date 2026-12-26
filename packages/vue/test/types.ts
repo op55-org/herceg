@@ -4,20 +4,15 @@
 // its `$props`, so these lines check what templates check.
 import { type Chart as HercegChart, table, time } from "herceg";
 import {
-  Bar,
-  Boxen,
   BoxPlot,
   type Chart,
   Custom,
   Dendrogram,
-  ErrorBar,
   Histogram,
   Line,
   Point,
-  Rug,
   Rule,
   Text,
-  Violin,
 } from "../src/index.ts";
 
 declare const timestamps: Float64Array;
@@ -52,10 +47,6 @@ Rule({ data: unwrap(deploys), x: "nowhere" });
 // @ts-expect-error with data, text is a field of it, also next to constant positions
 Rule({ data: unwrap(deploys), x: 5, label: { field: "missing" } });
 Text({ x: Date.now(), y: 100, label: { text: "now", style: { align: "end" } } });
-// A mark's label is placed by its baseline.
-Text({ x: Date.now(), y: 100, label: { text: "now", style: { verticalAlign: "baseline" } } });
-// @ts-expect-error "alphabetic" is no alignment
-Text({ x: Date.now(), y: 100, label: { text: "now", style: { verticalAlign: "alphabetic" } } });
 // @ts-expect-error constant text needs a label
 Text({ x: 1, y: 2 });
 // @ts-expect-error text from data needs a label
@@ -92,6 +83,26 @@ export const chart: HercegChart | null = instance.chart;
 // @ts-expect-error the render function is internal
 instance.renderChart;
 
+// A component's fields are those of its own `data`, however its options are
+// made: of forms that exclude each other, or read from the table.
+Histogram({ data: metrics, x: "time", bins: 20, series: "service", stack: true });
+Histogram({ data: metrics, x: "time", y: "p50", bins: { x: 20, y: 10 } });
+// @ts-expect-error binned fields are fields of the data
+Histogram({ data: metrics, x: "missing" });
+// @ts-expect-error dodge and stack exclude each other
+Histogram({ data: metrics, x: "time", dodge: true, stack: true });
+// @ts-expect-error data is required
+Histogram({ x: "time" });
+const linkage = table({ first: [0], second: [1], height: [2], label: ["a"] });
+const tree = { second: "second", height: "height", leaves: ["a", "b"] } as const;
+Dendrogram({ data: linkage, first: "first", ...tree });
+// @ts-expect-error child ids are fields of the data
+Dendrogram({ data: linkage, first: "missing", ...tree });
+// @ts-expect-error child ids are number fields
+Dendrogram({ data: linkage, first: "label", ...tree });
+// @ts-expect-error data is required
+Dendrogram({ first: "first", ...tree });
+
 const boxData = table({
   group: ["a"],
   low: [0],
@@ -99,134 +110,8 @@ const boxData = table({
   median: [2],
   q3: [3],
   high: [4],
-  count: [20],
 });
 const boxFields = { low: "low", q1: "q1", median: "median", q3: "q3", high: "high" } as const;
 BoxPlot({ data: boxData, x: "group", ...boxFields });
-BoxPlot({ data: boxData, y: "group", ...boxFields, count: "count", notch: true });
-BoxPlot({ data: boxData, x: "group", y: "median", whiskers: "range", notch: true });
-BoxPlot({ data: boxData, x: "group", y: "median", whiskers: 2 });
 // @ts-expect-error raw and precomputed forms exclude each other
 BoxPlot({ data: boxData, x: "group", y: "median", ...boxFields });
-// @ts-expect-error precomputed whisker ends forbid whiskers
-BoxPlot({ data: boxData, x: "group", ...boxFields, whiskers: "range" });
-// @ts-expect-error precomputed notches need count
-BoxPlot({ data: boxData, x: "group", ...boxFields, notch: true });
-// @ts-expect-error statistic fields must be numeric
-BoxPlot({ data: boxData, x: "group", ...boxFields, low: "group" });
-
-const tips = table({ day: ["thu"], sex: ["f"], tip: [1], low: [0], high: [2] });
-Point({ data: tips, x: "day", y: "tip", series: "sex", dodge: true, jitter: { width: 0.4 } });
-ErrorBar({ data: tips, x: "day", y1: "low", y2: "high", series: "sex", dodge: true });
-Line({ data: tips, x: "day", y: "tip", color: "sex" });
-Line({ data: tips, x: "day", y: "tip", color: "sex", series: false });
-// @ts-expect-error jitter takes a width
-Point({ data: tips, x: "day", y: "tip", jitter: { seed: 2 } });
-
-Histogram({
-  data: metrics,
-  y: "p50",
-  bins: [0, 1, 2] as const,
-  normalize: "probability",
-  commonNorm: true,
-  cumulative: true,
-  dodge: true,
-});
-
-Histogram({ data: metrics, x: "time", axis: "right", stack: true, cumulative: true });
-
-// With x and y both, a 2D histogram's cells.
-Histogram({ data: metrics, x: "time", y: "p50", bins: { x: 20, y: 10 } });
-
-// @ts-expect-error 2D histograms take no stacks
-Histogram({ data: metrics, x: "time", y: "p50", stack: true });
-
-// @ts-expect-error binned axis required
-Histogram({ data: metrics, bins: 10 });
-
-// @ts-expect-error binned fields are numeric or time
-Histogram({ data: metrics, y: "service" });
-
-// @ts-expect-error horizontal histograms cannot use the right axis
-Histogram({ data: metrics, y: "p50", axis: "right" });
-
-// @ts-expect-error dodge and stack exclude each other
-Histogram({ data: metrics, x: "time", dodge: true, stack: true });
-const linkage = table({ first: [0], second: [1], height: [2], label: ["a"], timestamp: time([0]) });
-const treeProps = {
-  data: linkage,
-  first: "first",
-  second: "second",
-  height: "height",
-  leaves: ["a", "b"],
-} as const;
-Dendrogram({ ...treeProps, side: "right", facet: "repeat", panel: "tree" });
-// @ts-expect-error fields must exist
-Dendrogram({ ...treeProps, first: "missing" });
-// @ts-expect-error child ids are number fields
-Dendrogram({ ...treeProps, first: "label" });
-// @ts-expect-error heights cannot be time fields
-Dendrogram({ ...treeProps, height: "timestamp" });
-// @ts-expect-error leaves are string category labels
-Dendrogram({ ...treeProps, leaves: [1, 2] });
-// @ts-expect-error data is required
-Dendrogram({ first: "first", second: "second", height: "height", leaves: [] });
-Rug({ data: metrics, x: "time", side: "top", series: "service" });
-Rug({ data: metrics, y: "p50", side: "right" });
-// @ts-expect-error exactly one observed axis
-Rug({ data: metrics, x: "time", y: "p50" });
-// @ts-expect-error an observed axis is required
-Rug({ data: metrics });
-// @ts-expect-error rugs observe numeric or time fields
-Rug({ data: metrics, x: "service" });
-// @ts-expect-error x ticks stand at bottom or top
-Rug({ data: metrics, x: "time", side: "left" });
-// @ts-expect-error y rugs cannot use the right value axis
-Rug({ data: metrics, y: "p50", axis: "right" });
-
-Boxen({ data: metrics, x: "service", y: "p50", series: "service", depth: "trustworthy" });
-Boxen({ data: metrics, x: "p50", y: "service", depth: 4, widthMethod: "area", outliers: false });
-// @ts-expect-error widthMethod takes the supported rules
-Boxen({ data: metrics, x: "service", y: "p50", widthMethod: "square" });
-// @ts-expect-error boxen takes no whiskers
-Boxen({ data: metrics, x: "service", y: "p50", whiskers: "tukey" });
-
-Violin({
-  data: metrics,
-  x: "service",
-  y: "p50",
-  series: "service",
-  split: true,
-  inner: "quartiles",
-});
-Violin({ data: metrics, x: "p50", y: "service", inner: "none" });
-// @ts-expect-error inner takes only the supported interiors
-Violin({ data: metrics, x: "service", y: "p50", inner: "points" });
-// @ts-expect-error split is boolean
-Violin({ data: metrics, x: "service", y: "p50", split: "true" });
-// @ts-expect-error a series field is categorical
-Violin({ data: metrics, x: "service", y: "p50", series: "p50", split: true });
-
-// Bars stand on any y with orient "y"; text and rules follow a layout mark's items.
-const ranked = table({ brand: ["IBM", "Apple"], value: [53, 40], rank: [1, 0] });
-Bar({ data: ranked, x: "value", y: "rank", orient: "y" });
-// @ts-expect-error bars along y measure numbers along x
-Bar({ data: ranked, x: "brand", y: "rank", orient: "y" });
-// Bars' labels stand their offset from their bar's edge; centered ones take none.
-Bar({ data: ranked, x: "value", y: "brand", labels: { place: { outside: false, offset: 6 } } });
-Bar({
-  data: ranked,
-  x: "value",
-  y: "brand",
-  // @ts-expect-error a centered label stands at its bar's middle
-  labels: { place: { attachment: "center", offset: 6 } },
-});
-// Legends take a room on their side, as axes do.
-export const roomed: ChartProps = { legend: { place: { side: "top" }, room: { min: 40 } } };
-Text({
-  data: ranked,
-  from: { mark: "cells", item: [{ field: "brand" }], at: "top-left" },
-  label: { field: "brand" },
-});
-// @ts-expect-error items' names are category fields
-Rule({ data: ranked, x: { item: { mark: "cells", item: [{ field: "value" }] } } });

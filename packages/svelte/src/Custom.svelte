@@ -19,11 +19,11 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
     built,
     type CustomCalls,
     type CustomProps,
-    holdCustom,
-    markAnchor,
+    heldCustoms,
     panelled,
+    partAnchor,
     plain,
-  } from "./marks.js";
+  } from "./marks.svelte.js";
 
   let { data, draw, ...options }: CustomProps<T> = $props();
   const inPanel = panelled("Custom");
@@ -50,16 +50,19 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
       const made = data
         ? custom(data as unknown as Table, own)
         : custom(own as unknown as CustomOptions);
-      holdCustom(made, { calls, latest });
+      heldCustoms.set(made, { calls, latest });
       kept = { key, mark: made };
       return made;
     }),
   );
   // The chart reads `draw` and `pointText` with the mark, so that a new one updates it.
-  const anchor = markAnchor("Custom", () => {
-    latest();
-    return mark;
-  });
+  const anchor = partAnchor("Custom", (node) => ({
+    node,
+    get mark() {
+      latest();
+      return mark;
+    },
+  }));
 </script>
 
 <template {@attach anchor}></template>

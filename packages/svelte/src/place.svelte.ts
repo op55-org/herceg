@@ -19,13 +19,10 @@ import {
   rows as toRows,
 } from "herceg/layout";
 import type { Attachment } from "svelte/attachments";
-import { type LayoutEntry, partAnchor, plain } from "./marks.js";
+import { chartOf, type LayoutEntry, partAnchor, plain, providePanel } from "./marks.svelte.js";
 
 /** Adds the calling layout component to its <Chart> while its element is mounted. */
-export function layoutAnchor(
-  kind: LayoutEntry["kind"],
-  props: () => Record<string, unknown>,
-): Attachment {
+function entryAnchor(kind: LayoutEntry["kind"], props: () => object): Attachment {
   return partAnchor(kind, (node) => ({
     node,
     kind,
@@ -34,6 +31,31 @@ export function layoutAnchor(
     },
     place,
   }));
+}
+
+/** `entryAnchor` for a component that holds panels: those inside it draw in none of its own. */
+export function layoutAnchor(
+  kind: Exclude<LayoutEntry["kind"], "Panel" | "Inset">,
+  props: () => object,
+): Attachment {
+  providePanel({ id: undefined, where: `<${kind}>` });
+  return entryAnchor(kind, props);
+}
+
+/**
+ * `entryAnchor` for a <Panel> or an <Inset>, which the components inside it
+ * draw in: without an id, it is named by its place among the panels declared.
+ */
+export function panelAnchor(kind: "Panel" | "Inset", props: () => PanelDefinition): Attachment {
+  const generated = `panel-${chartOf(kind).nextPanel()}`;
+  const id = $derived(props().id ?? generated);
+  providePanel({
+    get id() {
+      return id;
+    },
+    where: `<${kind}>`,
+  });
+  return entryAnchor(kind, () => ({ ...props(), id }));
 }
 
 /** `options` without the settings left out (undefined), for options that may be absent but not undefined. */
@@ -45,16 +67,6 @@ function given<T extends object>(options: T): { [K in keyof T]: Exclude<T[K], un
 
 function count(tracks: Tracks): number {
   return typeof tracks === "number" ? tracks : tracks.length;
-}
-
-/** Tracks of `children.length` weights 1, or `weights`, which must give one per child. */
-function tracksFor(tag: string, weights: Tracks | undefined, children: readonly unknown[]): Tracks {
-  if (children.length === 0) throw new Error(`${tag}: expected children; received none`);
-  if (weights !== undefined && count(weights) !== children.length)
-    throw new Error(
-      `${tag} weights: expected one per child, ${children.length}; received ${count(weights)}`,
-    );
-  return weights ?? children.length;
 }
 
 /**
@@ -101,8 +113,15 @@ function place(entries: readonly LayoutEntry[], prop: Panels | undefined): Panel
     if (kind === "Columns" || kind === "Rows") {
       const { weights, id, gap } = props as { weights?: Tracks; id?: string; gap?: number };
       const nodes = inner.map(nodeOf);
+      if (nodes.length === 0) throw new Error(`<${kind}>: expected children; received none`);
+      // A track per child, of equal weights unless given.
+      const tracks = weights === undefined ? nodes.length : weights;
+      if (count(tracks) !== nodes.length)
+        throw new Error(
+          `<${kind}> weights: expected one per child, ${nodes.length}; received ${count(tracks)}`,
+        );
       const make = kind === "Columns" ? toColumns : toRows;
-      return make(tracksFor(`<${kind}>`, weights, nodes), nodes, given({ id, gap }));
+      return make(tracks, nodes, given({ id, gap }));
     }
     if (kind === "GridLayout") return gridOf(props, inner);
     if (kind === "Panel") {
@@ -148,10 +167,10 @@ function place(entries: readonly LayoutEntry[], prop: Panels | undefined): Panel
     let placed: LayoutCellOptions[];
     if (cells.length === inner.length)
       placed = cells.map((child) => {
-        const [only, ...more] = children.get(child)!;
-        if (!only || more.length > 0)
+        const nodes = children.get(child)!;
+        if (nodes.length !== 1)
           throw new Error(
-            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${more.length + (only ? 1 : 0)}`,
+            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${nodes.length}`,
           );
         const { row, column, rowSpan, columnSpan } = child.props as {
           row: number;
@@ -159,7 +178,7 @@ function place(entries: readonly LayoutEntry[], prop: Panels | undefined): Panel
           rowSpan?: number;
           columnSpan?: number;
         };
-        return toCell(given({ row, column, rowSpan, columnSpan }), nodeOf(only));
+        return toCell(given({ row, column, rowSpan, columnSpan }), nodeOf(nodes[0]!));
       });
     else if (cells.length === 0) {
       // Filled row by row, `columns` across.

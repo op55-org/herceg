@@ -340,8 +340,8 @@ function callArguments(source, open) {
 
 /** Vue's modules whose components read bare attributes, and the functions that make them. */
 const VUE_COMPONENTS = {
-  "packages/vue/src/marks.ts": ["markComponent"],
-  "packages/vue/src/layout.ts": ["layoutComponent", "placedComponent"],
+  "packages/vue/src/marks.ts": ["markComponent", "annotationComponent"],
+  "packages/vue/src/layout.ts": ["layoutComponent", "placedComponent", "tracksComponent"],
 };
 
 /**

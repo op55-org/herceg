@@ -9,14 +9,9 @@ import {
   createChart,
   custom,
   type DataDrawContext,
-  type DrawContext,
-  facet,
-  fromMatrix,
-  geometry,
   type Chart as HercegChart,
   type Inspection,
   line,
-  panels,
   RowSet,
   rangeNavigator,
   rowSelection,
@@ -28,10 +23,10 @@ import {
   timeBreaks,
   type ViewportState,
 } from "herceg";
+import { alignGroup } from "herceg/layout";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type App,
-  computed,
   createApp,
   defineComponent,
   nextTick,
@@ -45,41 +40,24 @@ import {
 } from "vue";
 import { prepareFonts } from "../../herceg/src/fonts.ts";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
+import { loaded, pointAt, spyUpdates } from "../../herceg/test/browser/charts.ts";
 import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   Area,
   Bar,
-  BoxPlot,
-  Candlestick,
   Chart,
-  Contour,
   Custom,
-  Dendrogram,
-  ErrorBar,
-  Funnel,
-  Gauge,
   GeoPoint,
-  GeoShape,
   Graph,
-  Heatmap,
-  Hexbin,
-  Histogram,
   Line,
   Line3D,
-  Pie,
-  Point,
   Point3D,
-  Radar,
   Region,
   Rule,
   Sankey,
-  Segment,
-  Sunburst,
   Surface,
-  Text,
   Treemap,
-  Violin,
 } from "../src/index.ts";
 
 // Read the chart's applied configuration through the export seam, without
@@ -104,40 +82,37 @@ afterEach(() => {
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const metrics = table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1] });
+const daily = table({ t: time([0, 1, 2].map((day) => day * 86_400_000)), v: [1, 2, 3] });
 const paths = () => host.querySelectorAll("svg path:is([clip-path], [clip-path] *)");
+
+/** Points at `x` on the x axis, at the plot's middle, and draws. */
+async function hover(chart: HercegChart, x: number): Promise<void> {
+  const { plot } = chart.getPanels()[0]!;
+  pointAt(chart, chart.toPixel(x, { axis: "x" })!, plot.y + plot.height / 2);
+  chart.render();
+  await nextTick();
+}
+
+/** The tooltip box shown. */
+const box = () =>
+  [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
+    (div) => div.style.display === "block",
+  );
 const components = {
-  Contour,
-  Graph,
-  Sunburst,
-  Treemap,
-  Violin,
-  Chart,
-  BoxPlot,
-  Candlestick,
-  ErrorBar,
-  Point,
-  Dendrogram,
-  Line,
   Area,
   Bar,
+  Chart,
   Custom,
-  Pie,
-  Gauge,
-  Funnel,
-  Radar,
-  GeoShape,
-  Heatmap,
-  Hexbin,
-  Histogram,
   GeoPoint,
+  Graph,
+  Line,
   Line3D,
   Point3D,
-  Surface,
   Region,
   Rule,
   Sankey,
-  Segment,
-  Text,
+  Surface,
+  Treemap,
 };
 
 /** Mounts a template; `setup` returns what it reads. */
@@ -151,17 +126,6 @@ function mount(template: string, setup: () => object = () => ({})): App {
 function chartRef() {
   const view = shallowRef<InstanceType<typeof Chart> | null>(null);
   return { view, chart: () => view.value!.chart! };
-}
-
-/** Counts `chart.update` calls and records the marks each passed. */
-function spyUpdates(chart: HercegChart): (readonly unknown[])[] {
-  const seen: (readonly unknown[])[] = [];
-  const update = chart.update.bind(chart);
-  chart.update = (options) => {
-    seen.push(options.marks ?? []);
-    return update(options);
-  };
-  return seen;
 }
 
 describe("<Chart>", () => {
@@ -228,20 +192,6 @@ describe("<Chart>", () => {
     expect(chart().toSVG()).toContain('stroke="#1565c0"');
   });
 
-  for (const stack of ["fill", "center", "wiggle"] as const) {
-    it(`passes ${stack} and inside-out area options through Vue`, () => {
-      const { view, chart } = chartRef();
-      mount(
-        `<Chart ref="view" renderer="svg"><Area :data="metrics" x="t" :y="['a', 'b']" :stack="{ offset: stack, order: 'inside-out' }" /></Chart>`,
-        () => ({ metrics, view, stack }),
-      );
-      expect(chart().toSVG()).toContain('fill-opacity="0.85"');
-      const before = chart().toSVG();
-      chart().setVisibility(chart().getLegend()[0]!.key, false);
-      chart().render();
-      expect(chart().toSVG()).not.toBe(before);
-    });
-  }
   it("passes encodings, markers, conditions, and label objects through Vue", async () => {
     const { view, chart } = chartRef();
     const sites = table({ t: [0, 1, 0, 1], v: [1, 2, -1, 3], site: ["a", "a", "b", "b"] });
@@ -259,33 +209,6 @@ describe("<Chart>", () => {
     const svg = chart().toSVG();
     expect(svg).toContain('stroke="#00ab41"');
     expect(svg).toContain(">Goal<");
-  });
-
-  it("accepts fill bar options through Vue", () => {
-    mount(
-      `<Chart renderer="svg"><Bar :data="metrics" x="t" :y="['a', 'b']" stack="fill" :labels="{ format: { style: 'percent' } }" /></Chart>`,
-      () => ({ metrics }),
-    );
-    expect(host.textContent).toContain("20%");
-  });
-  it("draws dendrogram components with summary-only reading", () => {
-    const linkage = table({ first: [0], second: [1], height: [2] });
-    mount(
-      `<Chart renderer="svg"><Dendrogram :data="linkage" first="first" second="second" height="height" :leaves="['a', 'b']" stroke="#ff0000" label="Clustering" /></Chart>`,
-      () => ({ linkage }),
-    );
-    expect(host.querySelectorAll('path[stroke="#ff0000"]')).toHaveLength(1);
-    expect(host.textContent).toContain("Clustering: 2 leaves, 1 merge. Merge heights 2 to 2.");
-  });
-
-  it("draws segment components as one outline per row, read as ranges", () => {
-    const forecasts = table({ id: ["F-1", "F-2"], start: [10, 80], end: [40, 30] });
-    mount(
-      `<Chart renderer="svg"><Segment :data="forecasts" :x="['start', 'end']" y="id" color="#ff0000" :width="{ from: 4, to: 1 }" :caps="{ from: 'dot', to: 'arrow' }" /></Chart>`,
-      () => ({ forecasts }),
-    );
-    expect(host.querySelectorAll('[data-kind="shapes"] path[fill="#ff0000"]')).toHaveLength(2);
-    expect(host.textContent).toContain("start – end: 2 segments in 2 categories, x from 10 to 80");
   });
 
   it("renders marks from its slot, one path per series", () => {
@@ -407,75 +330,6 @@ describe("<Chart>", () => {
     expect(String(errors[0])).toMatch(/not components wrapping them: pass marks/);
   });
 
-  it("renders a pie from its component, a path of arcs per slice", () => {
-    const shares = table({ k: ["a", "b", "c"], v: [3, 2, 1] });
-    mount(
-      `<Chart title="Shares">
-        <Pie :data="shares" category="k" value="v" :innerRadius="0.5" />
-      </Chart>`,
-      () => ({ shares }),
-    );
-    const slices = [...paths()].filter((path) => /A/.test(path.getAttribute("d") ?? ""));
-    expect(slices).toHaveLength(3);
-  });
-
-  it("draws a map's regions and points from their components, with its projection", async () => {
-    const square = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
-    const regions = table({
-      name: ["Ada", "Bel"],
-      gdp: [1, 2],
-      shape: geometry({
-        coordinates: Float64Array.from([...square(0), ...square(10)]),
-        ringOffsets: Int32Array.from([0, 4, 8]),
-        polygonOffsets: Int32Array.from([0, 1, 2]),
-        geometryOffsets: Int32Array.from([0, 1, 2]),
-      }),
-    });
-    const places = table({ lon: [5], lat: [5] });
-    const projection = ref<"mercator" | "equirectangular">("mercator");
-    mount(
-      `<Chart :projection="projection" locale="en-US">
-        <GeoShape :data="regions" labelField="name" color="gdp" />
-        <GeoPoint :data="places" longitude="lon" latitude="lat" />
-      </Chart>`,
-      () => ({ regions, places, projection }),
-    );
-    const filled = () =>
-      [...paths()].filter((path) => path.getAttribute("fill-rule") === "evenodd");
-    expect(filled()).toHaveLength(2);
-    const before = filled()[0]!.getAttribute("d");
-    projection.value = "equirectangular";
-    await nextTick();
-    await frame();
-    expect(filled()[0]!.getAttribute("d")).not.toBe(before);
-  });
-
-  for (const errorMode of ["inline", "throw"] as const)
-    it(`keeps the point when the credit cannot fit in ${errorMode} mode`, async () => {
-      const places = table({ lon: [2], lat: [49] });
-      const basemap = {
-        tiles: "/tiles/{z}/{x}/{y}.png",
-        attribution: { text: "Local map credit" },
-      };
-      const errors: ChartError[] = [];
-      const hear = (error: ChartError) => errors.push(error);
-      mount(
-        `<Chart :width="120" :height="30" renderer="svg" :error-mode="errorMode" :basemap="basemap" @error="hear">
-           <GeoPoint :data="places" longitude="lon" latitude="lat" />
-         </Chart>`,
-        () => ({ places, basemap, hear, errorMode }),
-      );
-      await expect.poll(() => errors.length).toBe(1);
-      await frame();
-      expect(errors[0]).toMatchObject({
-        code: "layout-failed",
-        path: "basemap.attribution",
-        fatal: false,
-      });
-      expect(host.querySelectorAll("circle")).toHaveLength(1);
-      expect(host.querySelector('[role="alert"]')).toBeNull();
-    });
-
   contractTest(
     "basemap.vue",
     async () => {
@@ -507,161 +361,6 @@ describe("<Chart>", () => {
     },
     "adds a street map under a map, and removes it",
   );
-
-  it("renders gauges and funnels from their components", () => {
-    const readings = table({ cpu: [12, 73] });
-    mount(`<Chart><Gauge :data="readings" value="cpu" :max="80" /></Chart>`, () => ({ readings }));
-    expect(host.textContent).toContain("73");
-    expect(host.textContent).toContain("80");
-    app!.unmount();
-    const stages = table({ stage: ["Visit", "Buy"], users: [2000, 300] });
-    mount(
-      `<Chart locale="en-US"><Funnel :data="stages" category="stage" value="users" /></Chart>`,
-      () => ({ stages }),
-    );
-    expect(host.textContent).toContain("Visit");
-    expect(host.textContent).toContain("2,000 · 100%");
-  });
-
-  it("reads a bare labels attribute on <Pie> as true", () => {
-    const shares = table({ k: ["a", "b"], v: [3, 2] });
-    const labelsWith = (attribute: string) => {
-      mount(`<Chart><Pie :data="shares" category="k" value="v" ${attribute} /></Chart>`, () => ({
-        shares,
-      }));
-      const text = host.querySelector("svg")!.textContent ?? "";
-      app!.unmount();
-      app = undefined;
-      return text.includes("a") && text.includes("b");
-    };
-    expect(labelsWith("labels")).toBe(true);
-    expect(labelsWith(':labels="true"')).toBe(true);
-    expect(labelsWith(':labels="false"')).toBe(false);
-  });
-
-  it("reads a bare notch attribute on <BoxPlot> as true, for raw and precomputed boxes", () => {
-    const raw = table({
-      g: ["a", "a", "a", "a", "a", "b", "b", "b", "b"],
-      v: [1, 2, 3, 4, 9, 2, 3, 5, 6],
-    });
-    const stats = table({ g: ["a"], lo: [1], q1: [2], med: [3], q3: [4], hi: [6], n: [20] });
-    const drawn = (markup: string, data: object) => {
-      mount(`<Chart renderer="svg">${markup}</Chart>`, () => data);
-      // The shapes drawn, without the ids each chart's markup has of its own.
-      const shapes = [...host.querySelectorAll("svg path")].map((path) => path.getAttribute("d"));
-      app!.unmount();
-      app = undefined;
-      return shapes.join("|");
-    };
-    const rawBox = (attribute: string) =>
-      drawn(`<BoxPlot :data="raw" x="g" y="v" ${attribute} />`, { raw });
-    expect(rawBox("notch")).toBe(rawBox(':notch="true"'));
-    expect(rawBox("notch")).not.toBe(rawBox(""));
-    const statsBox = (attribute: string) =>
-      drawn(
-        `<BoxPlot :data="stats" x="g" low="lo" q1="q1" median="med" q3="q3" high="hi" count="n" ${attribute} />`,
-        { stats },
-      );
-    expect(statsBox("notch")).toBe(statsBox(':notch="true"'));
-    expect(statsBox("notch")).not.toBe(statsBox(""));
-  });
-
-  it("reads bare dodge attributes on <Point> and <ErrorBar> as true", () => {
-    const stats = table({
-      day: ["thu", "thu"],
-      sex: ["f", "m"],
-      mean: [2, 3],
-      lo: [1, 2],
-      hi: [3, 4],
-    });
-    const drawn = (attribute: string) => {
-      mount(
-        `<Chart renderer="svg">
-          <Point :data="stats" x="day" y="mean" series="sex" ${attribute} />
-          <ErrorBar :data="stats" x="day" y1="lo" y2="hi" series="sex" ${attribute} />
-        </Chart>`,
-        () => ({ stats }),
-      );
-      const shapes = [...host.querySelectorAll("svg path, svg circle")].map((node) =>
-        [node.getAttribute("d"), node.getAttribute("cx")].join(),
-      );
-      app!.unmount();
-      app = undefined;
-      return shapes.join("|");
-    };
-    expect(drawn("dodge")).toBe(drawn(':dodge="true"'));
-    expect(drawn("dodge")).not.toBe(drawn(""));
-  });
-
-  it("reads bare split as true and forwards violin interiors", () => {
-    const samples = table({
-      g: ["a", "a", "a", "a"],
-      s: ["first", "first", "second", "second"],
-      v: [1, 3, 2, 4],
-    });
-    const drawn = (attribute: string) => {
-      const { view, chart } = chartRef();
-      mount(
-        `<Chart ref="view" renderer="svg"><Violin :data="samples" x="g" y="v" series="s" inner="quartiles" ${attribute} /></Chart>`,
-        () => ({ samples, view }),
-      );
-      expect(optionsOf(chart()).marks[0]!.spec).toMatchObject({
-        inner: "quartiles",
-        ...(attribute ? { split: true } : {}),
-      });
-      const shapes = [...host.querySelectorAll('svg [data-kind="area"]')].map((path) =>
-        path.getAttribute("d"),
-      );
-      expect(host.querySelectorAll('svg [stroke-dasharray="4 3"]')).toHaveLength(2);
-      app!.unmount();
-      app = undefined;
-      return shapes;
-    };
-    expect(drawn("split")).toEqual(drawn(':split="true"'));
-    expect(drawn("split")).not.toEqual(drawn(""));
-  });
-
-  it("renders a radar from its component, and reads a bare points attribute as true", () => {
-    const players = table({ name: ["Ana", "Bo"], speed: [8, 5], power: [6, 9], range: [4, 7] });
-    const dots = (attribute: string) => {
-      mount(
-        `<Chart>
-          <Radar :data="players" :fields="['speed', 'power', 'range']" series="name" color="#111111" ${attribute} />
-        </Chart>`,
-        () => ({ players }),
-      );
-      expect(host.textContent).toContain("power");
-      const fills = [...paths()].filter((path) => path.getAttribute("fill-opacity") === "0.15");
-      expect(fills).toHaveLength(2);
-      expect(fills.map((path) => path.getAttribute("fill"))).toEqual(["#111111", "#111111"]);
-      // Dots are circles of two arcs each.
-      const count = [...paths()].filter((path) => /a3 3/.test(path.getAttribute("d") ?? "")).length;
-      app!.unmount();
-      app = undefined;
-      return count;
-    };
-    expect(dots("points")).toBe(2);
-    expect(dots(':points="false"')).toBe(0);
-  });
-
-  it("draws contours of a matrix and 2D histograms from their components", () => {
-    const field = fromMatrix(
-      { x: [0, 1, 2], y: [0, 1, 2], z: [0, 1, 0, 1, 3, 1, 0, 1, 0] },
-      { x: "x", y: "y" },
-    );
-    const pairs = table({ a: [0, 1, 1, 2], b: [0, 1, 1, 2] });
-    mount(
-      `<Chart locale="en-US">
-        <Contour :data="field" x="x" y="y" color="z" :thresholds="[0.5, 2]" variant="bands" />
-        <Histogram :data="pairs" x="a" y="b" :bins="2" />
-        <Hexbin :data="pairs" x="a" y="b" :bins="2" label="Hexagons" :inspect="true" pick />
-      </Chart>`,
-      () => ({ field, pairs }),
-    );
-    expect(host.textContent).toContain("z 0.5 – 2: 1 region");
-    expect(host.textContent).toContain("Count: 4 values in 2 cells");
-    expect(host.textContent).toContain("Hexagons: 4 rows in 3 hexagons");
-  });
 
   it("draws 3D marks from their components, with camera props and events", async () => {
     const grid = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [1, 2, 3, 4] });
@@ -700,32 +399,10 @@ describe("<Chart>", () => {
       </Chart>`,
       () => ({ data, view, onPin }),
     );
-    for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+    await loaded(chart());
     chart().pin({ value: 1, axis: "x" });
     chart().render();
     expect(pins).toMatchObject([{ value: 1, axis: "x" }]);
-  });
-
-  it("emits the camera panel from compositional 3D marks", async () => {
-    const data = table({ x: [0, 1], y: [1, 0], z: [0, 1] });
-    const events: (readonly string[] | undefined)[] = [];
-    const { view, chart } = chartRef();
-    mount(
-      `<Chart ref="view" :panels="layout" @camera="onCamera">
-      <Point3D :data="data" x="x" y="y" z="z" panel="a" />
-      <Line3D :data="data" x="x" y="y" z="z" panel="b" />
-    </Chart>`,
-      () => ({
-        data,
-        view,
-        layout: panels([{ id: "a" }, { id: "b" }]),
-        onCamera: (event: { panels?: readonly string[] }) => events.push(event.panels),
-      }),
-    );
-    chart().setCamera({ azimuth: 40 }, { panel: "b" });
-    await frame();
-    expect(events).toEqual([["b"]]);
-    expect(chart().getCamera({ panel: "a" })!.azimuth).toBe(-60);
   });
 
   it("emits drilling into a tree and moving a network's nodes", () => {
@@ -756,90 +433,23 @@ describe("<Chart>", () => {
     expect(moves).toEqual([{ x: 1, y: 2 }]);
   });
 
-  it("takes a tree's bare flags as true and its other options as given", () => {
-    const sales = table({ region: ["N", "N", "S"], country: ["a", "b", "c"], v: [1, 2, 3] });
-    const rings = chartRef();
-    mount(
-      `<Chart ref="view">
-        <Sunburst :data="sales" :path="['region', 'country']" value="v" breadcrumbs center
-          :levels="1" :inner-radius="0.3" :gap="{ angular: 1, radial: 2 }" />
-      </Chart>`,
-      () => ({ sales, view: rings.view }),
-    );
-    const [mark] = optionsOf(rings.chart()).marks as unknown as { spec: Record<string, unknown> }[];
-    expect(mark!.spec).toMatchObject({
-      breadcrumbs: true,
-      center: true,
-      levels: 1,
-      innerRadius: 0.3,
-    });
-    // Breadcrumbs at the root, where by default a chart that cannot drill shows none.
-    expect(host.textContent).toContain("All");
-  });
-
-  it("builds annotations from constants or from their own data", () => {
-    const events = table({ at: [1, 2], name: ["deploy", "rollback"] });
-    mount(
-      `<Chart>
-        <Region :x1="0.5" :x2="1.5" />
-        <Line :data="metrics" x="t" y="a" />
-        <Rule :data="events" x="at" :label="{ field: 'name' }" />
-        <Text :x="3" :y="4" label="peak" />
-      </Chart>`,
-      () => ({ metrics, events }),
-    );
-    // The region and the line; rules and text are drawn as guides.
-    expect(paths()).toHaveLength(2);
-    expect(host.textContent).toContain("deploy");
-    expect(host.textContent).toContain("rollback");
-    expect(host.textContent).toContain("peak");
-  });
-
   it("reads kebab-case names and bare boolean attributes as a template writes them", () => {
+    // Which options are flags, scripts/contracts/api.mjs checks against each component's props.
     const { view, chart } = chartRef();
     mount(
       `<Chart ref="view" legend>
-        <Area :data="metrics" x="t" :y="['a', 'b']" stack :fill-opacity="0.5" />
+        <Area :data="metrics" x="t" :y="['a', 'b']" stack :markers="false" :fill-opacity="0.5" />
         <Bar :data="metrics" x="t" y="a" />
+        <Rule :y="2" label="limit" contribute-domain />
       </Chart>`,
       () => ({ metrics, view }),
     );
-    const [area, bar] = optionsOf(chart()).marks;
+    const [area, bar, rule] = optionsOf(chart()).marks;
     expect(area!.spec).toMatchObject({ stack: true, fillOpacity: 0.5 });
+    expect(area!.spec).not.toMatchObject({ markers: true });
     expect(bar!.spec).not.toHaveProperty("stack");
+    expect(rule!.spec).toMatchObject({ contributeDomain: true });
     expect(optionsOf(chart()).legend).toBe(true);
-  });
-
-  it("reads bare directed and wireframe attributes as true", () => {
-    const talks = table({ from: ["a", "b"], to: ["b", "c"] });
-    const network = chartRef();
-    mount(
-      `<Chart ref="view"><Graph :data="talks" source="from" target="to" directed /></Chart>`,
-      () => ({ talks, view: network.view }),
-    );
-    expect(optionsOf(network.chart()).marks[0]!.spec).toMatchObject({ directed: true });
-    app?.unmount();
-    const grid = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [1, 2, 3, 4] });
-    const plot = chartRef();
-    mount(`<Chart ref="view"><Surface :data="grid" x="x" y="y" z="z" wireframe /></Chart>`, () => ({
-      grid,
-      view: plot.view,
-    }));
-    expect(optionsOf(plot.chart()).marks[0]!.spec).toMatchObject({ wireframe: true });
-  });
-
-  it("stacks areas by a series field, with the gaps a template names", () => {
-    const { view, chart } = chartRef();
-    const hosts = table({ t: [0, 1, 0], cpu: [1, 2, 3], host: ["a", "a", "b"] });
-    mount(
-      `<Chart ref="view">
-        <Area :data="hosts" x="t" y="cpu" series="host" :stack="{ gaps: 'interpolate' }" />
-      </Chart>`,
-      () => ({ hosts, view }),
-    );
-    const [area] = optionsOf(chart()).marks;
-    expect(area!.spec).toMatchObject({ series: "host", stack: { gaps: "interpolate" } });
-    expect(paths()).toHaveLength(2);
   });
 
   it("keeps marks from v-for and v-if in template order", async () => {
@@ -879,29 +489,6 @@ describe("<Chart>", () => {
     expect(paths()).toHaveLength(2);
   });
 
-  it("calls the latest draw of a custom mark, which a computed returns with new values", async () => {
-    const labels = () =>
-      [...host.querySelectorAll('[data-kind="shapes"] text')].map((t) => t.textContent);
-    const label = ref("first");
-    // Read outside `draw`, so a change re-renders the chart.
-    const draw = computed(() => {
-      const current = label.value;
-      return ({ text, x, y }: DrawContext) => text(x(1), y(2), current);
-    });
-    mount(
-      `<Chart>
-        <Line :data="metrics" x="t" y="a" />
-        <Custom :draw="draw" />
-      </Chart>`,
-      () => ({ metrics, draw }),
-    );
-    expect(labels()).toEqual(["first"]);
-    label.value = "second";
-    await nextTick();
-    await frame();
-    expect(labels()).toEqual(["second"]);
-  });
-
   it("passes series options to custom marks, which then have legend entries and tooltips", async () => {
     const { view, chart } = chartRef();
     const drawn: string[][] = [];
@@ -927,37 +514,6 @@ describe("<Chart>", () => {
     buttons[0]!.click();
     chart().render();
     expect(drawn.at(-1)).toEqual(["b"]);
-  });
-
-  it("passes channels to custom marks and regions, read through the chart's scales", async () => {
-    const { view, chart } = chartRef();
-    const spans = table({ a: [0, 2], b: [1, 3], w: [0, 1], kind: ["x", "y"] });
-    const widths: (number | undefined)[] = [];
-    const scales = {
-      widths: { type: "linear", range: [1, 5] },
-      kinds: { type: "ordinal", domain: ["x", "y"], map: { x: "#ff0000", y: "#0000ff" } },
-    };
-    const draw = ({ series, item, path, encoded }: DataDrawContext<Schema>) => {
-      widths.length = 0;
-      for (let row = 0; row < spans.length; row++) {
-        widths.push(encoded("strokeWidth", row));
-        item(series[0]!, row, () => path("M0 0L10 10", { stroke: "#000000" }));
-      }
-    };
-    mount(
-      `<Chart ref="view" renderer="svg" :scales="scales">
-        <Region :data="spans" x1="a" x2="b" :encode="{ fill: { field: 'kind', scale: 'kinds' } }" />
-        <Custom :data="spans" :x="['a', 'b']" y="w" :encode="{ strokeWidth: { field: 'w', scale: 'widths' } }" :draw="draw" />
-      </Chart>`,
-      () => ({ spans, view, draw, scales }),
-    );
-    // Channels are read by code the chart loads first.
-    await chart().loading;
-    expect(widths).toEqual([1, 5]);
-    const fills = [...host.querySelectorAll('[data-kind="rect"]')].map((shape) =>
-      shape.getAttribute("fill"),
-    );
-    expect(fills).toEqual(["#ff0000", "#0000ff"]);
   });
 
   it("keeps custom marks given as marks only while they are the same object", async () => {
@@ -1027,6 +583,26 @@ describe("<Chart>", () => {
     }
   });
 
+  it("takes a listener of input given while there is no chart, its marks refused", async () => {
+    const { view, chart } = chartRef();
+    const field = ref("missing");
+    const heard: unknown[] = [];
+    const handler = shallowRef<((event: unknown) => void) | undefined>();
+    mount(
+      `<Chart ref="view" @hover="handler"><Line :data="metrics" x="t" :y="field" /></Chart>`,
+      () => ({ metrics, view, field, handler }),
+    );
+    expect(view.value!.chart).toBeNull();
+    handler.value = (event) => heard.push(event);
+    await nextTick();
+    field.value = "a";
+    await nextTick();
+    chart().showCursor({ x: 1 });
+    await chart().loading;
+    await frame();
+    expect(heard).toMatchObject([{ cause: "api" }]);
+  });
+
   it("draws what @hover changes in the chart's data in the frame of the move", async () => {
     const data = table({ t: [0, 1, 2, 3], v: [1, 3, 2, 4] });
     const { view, chart } = chartRef();
@@ -1041,16 +617,9 @@ describe("<Chart>", () => {
       },
     }));
     await nextTick();
-    for (let loading = chart().loading; loading; loading = chart().loading) await loading;
-    const rect = chart().root.getBoundingClientRect();
+    await loaded(chart());
     const { plot } = chart().getPanels()[0]!;
-    chart().root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + plot.x + plot.width / 2,
-        clientY: rect.top + plot.y + plot.height / 2,
-      }),
-    );
+    pointAt(chart(), plot.x + plot.width / 2, plot.y + plot.height / 2);
     await frame();
     expect(changed).toBeDefined();
     expect(chart().drawnRevision).toBe(changed);
@@ -1156,24 +725,6 @@ describe("<Chart>", () => {
     expect(figure.getAttribute("aria-label")).toBe("Two");
   });
 
-  it("does not update the chart when a re-render changes nothing", async () => {
-    const { view, chart } = chartRef();
-    const tick = ref(1);
-    // The parent re-renders; the chart gets a new but equal axis object.
-    mount(
-      `<p>{{ tick }}</p>
-      <Chart ref="view" :y="{ title: 'ms', ticks: tick > 0 ? 5 : 4 }">
-        <Line :data="metrics" x="t" y="a" />
-      </Chart>`,
-      () => ({ metrics, view, tick }),
-    );
-    const updates = spyUpdates(chart());
-    tick.value = 2;
-    await nextTick();
-    expect(host.querySelector("p")!.textContent).toBe("2");
-    expect(updates).toHaveLength(0);
-  });
-
   it("updates the chart when its fonts change, and only then", async () => {
     const { view, chart } = chartRef();
     const data = new Uint8Array(
@@ -1225,96 +776,29 @@ describe("<Chart>", () => {
     expect(seen).toEqual([rows]);
   });
 
-  it("draws OHLC bars from a static variant, and keeps equal breaks without updating", async () => {
-    const day = 86_400_000;
-    const prices = table({
-      t: time([0, 1, 4].map((d) => Date.UTC(2025, 9, 9) + d * day)),
-      o: [10, 12, 9],
-      h: [13, 12.5, 9.5],
-      l: [9, 8, 8.5],
-      c: [12, 9, 9],
-    });
+  it("takes equal options, made again or with their keys in another order, as no change", async () => {
     const { view, chart } = chartRef();
-    const breaks = shallowRef(timeBreaks([{ weekdays: ["sat", "sun"] }]));
-    mount(
-      `<Chart ref="view" time-zone="UTC" :x="{ breaks }">
-        <Candlestick :data="prices" x="t" open="o" high="h" low="l" close="c" variant="ohlc" />
-      </Chart>`,
-      () => ({ prices, view, breaks }),
-    );
-    expect(optionsOf(chart()).marks[0]!.spec).toMatchObject({ variant: "ohlc" });
-    expect(host.querySelector("svg rect:is([clip-path], [clip-path] *)")).toBeNull();
-    const updates = spyUpdates(chart());
-    // New breaks with the same rules are the same option; other rules are not.
-    breaks.value = timeBreaks([{ weekdays: ["sat", "sun"] }]);
-    await nextTick();
-    expect(updates).toHaveLength(0);
-    breaks.value = timeBreaks([{ weekdays: ["sun"] }]);
-    await nextTick();
-    expect(updates).toHaveLength(1);
-  });
-
-  it("draws a navigator, keeps an equal one without updating, and removes it", async () => {
-    const { view, chart } = chartRef();
-    const navigator = shallowRef<ReturnType<typeof rangeNavigator> | undefined>(rangeNavigator());
-    mount(
-      `<Chart ref="view" :navigator="navigator">
-        <Line :data="metrics" x="t" y="a" />
-      </Chart>`,
-      () => ({ metrics, view, navigator }),
-    );
-    await chart().loading;
-    expect(host.querySelectorAll('[aria-label="Range navigator"] [role="slider"]')).toHaveLength(3);
-    const updates = spyUpdates(chart());
-    navigator.value = rangeNavigator();
-    await nextTick();
-    expect(updates).toHaveLength(0);
-    navigator.value = undefined;
-    await nextTick();
-    expect(updates).toHaveLength(1);
-    expect(host.querySelector('[aria-label="Range navigator"]')).toBeNull();
-  });
-
-  it("draws a panel per facet value and keeps equal facets without updating", async () => {
-    const sales = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], region: ["N", "N", "S", "S"] });
-    const { view, chart } = chartRef();
-    const by = shallowRef(facet("region"));
-    mount(`<Chart ref="view" :facet="by"><Line :data="sales" x="t" y="v" /></Chart>`, () => ({
-      sales,
+    const options = (days: ("sat" | "sun")[], reversed: boolean) => {
+      const breaks = timeBreaks([{ weekdays: days }]);
+      return {
+        x: reversed ? { breaks, title: "Day" } : { title: "Day", breaks },
+        navigator: rangeNavigator(),
+        align: alignGroup("vue"),
+      };
+    };
+    const given = shallowRef(options(["sat", "sun"], false));
+    mount(`<Chart ref="view" v-bind="given"><Line :data="daily" x="t" y="v" /></Chart>`, () => ({
+      daily,
       view,
-      by,
+      given,
     }));
-    expect(
-      chart()
-        .getPanels()
-        .map((p) => p.key),
-    ).toEqual(["N", "S"]);
     const updates = spyUpdates(chart());
-    // A new facet object for the same field is the same option.
-    by.value = facet("region");
+    given.value = options(["sat", "sun"], true);
     await nextTick();
     expect(updates).toHaveLength(0);
-  });
-
-  it("passes how panels share scales to the chart", async () => {
-    const sales = table({ t: [0, 1, 10, 11], v: [1, 2, 3, 4], region: ["N", "N", "S", "S"] });
-    const { view, chart } = chartRef();
-    const x = shallowRef<{ scope?: "panel" }>({ scope: "panel" });
-    mount(
-      `<Chart ref="view" :facet="by" :x="x"><Line :data="sales" x="t" y="v" /></Chart>`,
-      () => ({ sales, view, by: facet("region"), x }),
-    );
-    const groups = () =>
-      new Set(
-        chart()
-          .getPanels()
-          .map((p) => p.x!.instance),
-      ).size;
-    expect(groups()).toBe(2);
-    x.value = {};
+    given.value = options(["sun"], true);
     await nextTick();
-    chart().render();
-    expect(groups()).toBe(1);
+    expect(updates).toHaveLength(1);
   });
 
   it("keeps unchanged marks when a sibling mark changes", async () => {
@@ -1334,8 +818,9 @@ describe("<Chart>", () => {
     await nextTick();
     expect(seen).toHaveLength(2);
     // The line mark is the same object in both updates; only the rule changed.
-    expect(seen[1]![0]).toBe(seen[0]![0]);
-    expect(seen[1]![1]).not.toBe(seen[0]![1]);
+    const [first, second] = seen;
+    expect(second!.marks![0]).toBe(first!.marks![0]);
+    expect(second!.marks![1]).not.toBe(first!.marks![1]);
   });
 
   it("sizes its container from width and height, and passes attributes through", () => {
@@ -1380,37 +865,6 @@ describe("<Chart>", () => {
     title.value = "Second";
     await nextTick();
     expect(seen).toEqual(["First", "Second"]);
-  });
-
-  it("orders a category axis' bands by its domain, and by a new one", async () => {
-    const sales = table({ region: ["North", "South", "East"], v: [1, 2, 3] });
-    const { view, chart } = chartRef();
-    const x = shallowRef({ domain: ["East", "Central"] });
-    mount(`<Chart ref="view" :x="x"><Bar :data="sales" x="region" y="v" /></Chart>`, () => ({
-      sales,
-      view,
-      x,
-    }));
-    const categories = () => chart().getPanels()[0]!.x!.categories;
-    expect(categories()).toEqual(["East", "Central", "North", "South"]);
-    x.value = { domain: ["South", "North", "East"] };
-    await nextTick();
-    chart().render();
-    expect(categories()).toEqual(["South", "North", "East"]);
-  });
-
-  it("treats options written in another key order as unchanged", async () => {
-    const { view, chart } = chartRef();
-    const axis = shallowRef({ title: "X", grid: true });
-    mount(`<Chart ref="view" :x="axis"><Line :data="metrics" x="t" y="a" /></Chart>`, () => ({
-      metrics,
-      view,
-      axis,
-    }));
-    const updates = spyUpdates(chart());
-    axis.value = { grid: true, title: "X" };
-    await nextTick();
-    expect(updates).toHaveLength(0);
   });
 
   it("streams table changes without re-rendering Vue", async () => {
@@ -1473,32 +927,15 @@ describe("<Chart>", () => {
     );
     const chart = view.value!.chart!;
     await chart.loading;
-    const hover = async (x: number) => {
-      const rect = chart.root.getBoundingClientRect();
-      const { plot } = chart.getPanels()[0]!;
-      chart.root.dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: rect.left + chart.toPixel(x, { axis: "x" })!,
-          clientY: rect.top + plot.y + plot.height / 2,
-        }),
-      );
-      chart.render();
-      await nextTick();
-    };
-    const box = () =>
-      [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-        (div) => div.style.display === "block",
-      );
-    await hover(1);
+    await hover(chart, 1);
     expect(box()!.textContent!.trim()).toBe("2 ms");
     expect(box()!.querySelector("b")).not.toBeNull();
-    await hover(2);
+    await hover(chart, 2);
     expect(box()!.textContent!.trim()).toBe("3 ms");
     // Without the slot, the built-in content shows the fields.
     shows.value = false;
     await nextTick();
-    await hover(3);
+    await hover(chart, 3);
     expect([...box()!.children].map((row) => row.textContent)).toEqual(["3", "a4", "b1"]);
   });
 
@@ -1525,21 +962,7 @@ describe("<Chart>", () => {
     );
     const chart = view.value!.chart!;
     await chart.loading;
-    const rect = chart.root.getBoundingClientRect();
-    const { plot } = chart.getPanels()[0]!;
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + chart.toPixel(90, { axis: "x" })!,
-        clientY: rect.top + plot.y + plot.height / 2,
-      }),
-    );
-    chart.render();
-    await nextTick();
-    const box = () =>
-      [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-        (div) => div.style.display === "block",
-      );
+    await hover(chart, 90);
     expect(box()!.textContent!.trim()).toBe("row 90");
     // A filter replaces the table with a shorter one: row 90 is no row of it.
     data.value = short;
@@ -1574,21 +997,7 @@ describe("<Chart>", () => {
     );
     const chart = view.value!.chart!;
     await chart.loading;
-    const rect = chart.root.getBoundingClientRect();
-    const { plot } = chart.getPanels()[0]!;
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + chart.toPixel(2, { axis: "x" })!,
-        clientY: rect.top + plot.y + plot.height / 2,
-      }),
-    );
-    chart.render();
-    await nextTick();
-    const box = () =>
-      [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-        (div) => div.style.display === "block",
-      );
+    await hover(chart, 2);
     expect(box()!.textContent!.trim()).toBe("a");
     // Another mark over the same table: the inspection names mark a, which is gone.
     named.length = 0;
@@ -1624,15 +1033,8 @@ describe("<Chart> with clickable items", () => {
     /** The cursor over the line's observation at t = 2, the pointer resting there. */
     const cursor = async () => {
       await nextTick();
-      const rect = chart().root.getBoundingClientRect();
-      chart().root.dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: rect.left + chart().toPixel(2, { axis: "x" })!,
-          clientY: rect.top + chart().toPixel(3, { axis: "y" })!,
-        }),
-      );
-      for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+      pointAt(chart(), chart().toPixel(2, { axis: "x" })!, chart().toPixel(3, { axis: "y" })!);
+      await loaded(chart());
       await frame();
       await frame();
       return chart().root.style.cursor;
@@ -1704,107 +1106,6 @@ describe("<Chart> that cannot draw", () => {
   });
 });
 
-it("casts bare dodge and swarm flags of lines, areas, and points", async () => {
-  const data = table({
-    day: ["thu", "fri", "thu", "fri"],
-    v: [1, 2, 3, 4],
-    g: ["a", "a", "b", "b"],
-  });
-  const { view, chart } = chartRef();
-  mount(
-    `<Chart ref="view"><Line :data="data" x="day" y="v" series="g" dodge /><Area :data="data" x="day" y="v" series="g" dodge /><Point :data="data" x="day" y="v" swarm /></Chart>`,
-    () => ({ data, view }),
-  );
-  await nextTick();
-  expect(optionsOf(chart()).marks.map((m) => m.spec)).toMatchObject([
-    { dodge: true },
-    { dodge: true },
-    { swarm: true },
-  ]);
-});
-
-it("forwards bars' bare dodge and dodge groups on number positions", async () => {
-  const data = table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] });
-  const { view, chart } = chartRef();
-  mount(
-    `<Chart ref="view" renderer="svg"><Bar :data="data" x="t" y="a" dodge /><Bar :data="data" x="t" y="b" axis="right" :dodge="{ group: 'b' }" /></Chart>`,
-    () => ({ data, view }),
-  );
-  await nextTick();
-  expect(optionsOf(chart()).marks.map((m) => m.spec)).toMatchObject([
-    { dodge: true },
-    { dodge: { group: "b" } },
-  ]);
-  const svg = chart().toSVG();
-  const left = (fill: string) =>
-    Number(svg.match(new RegExp(`<path d="M([\\d.]+) [^"]*"[^>]*fill="${fill}"`))?.[1]);
-  expect(left("#ec6a2c")).toBeGreaterThan(left("#3266d6"));
-});
-
-it("casts bare banded flags of heatmaps", async () => {
-  const data = table({ x: [0, 1], y: [0, 1], v: [1, 2] });
-  const { view, chart } = chartRef();
-  mount(
-    `<Chart ref="view"><Heatmap :data="data" x="x" y="y" color="v" x-banded y-banded /></Chart>`,
-    () => ({ data, view }),
-  );
-  await nextTick();
-  await chart().loading;
-  expect(optionsOf(chart()).marks[0]!.spec).toMatchObject({ xBanded: true, yBanded: true });
-});
-
-it("casts bare legend flags of annotations", async () => {
-  const data = table({ x: [0, 1], v: [1, 2] });
-  const { view, chart } = chartRef();
-  mount(
-    `<Chart ref="view"><Line :data="data" x="x" y="v" /><Rule :y="1" label="limit" legend /><Region :x1="0" :x2="1" label="window" legend /><Text :x="0" :y="1" label="note" legend /></Chart>`,
-    () => ({ data, view }),
-  );
-  await nextTick();
-  await chart().loading;
-  expect(optionsOf(chart()).marks.map((m) => m.spec.legend)).toEqual([undefined, true, true, true]);
-});
-
-it("casts bare histogram boolean flags and keeps their values in the mark spec", async () => {
-  const data = table({ v: [1, 1, 3], g: ["a", "b", "b"] });
-  const { view, chart } = chartRef();
-  mount(
-    `<Chart ref="view"><Histogram :data="data" y="v" :bins="[0, 2, 4]" series="g" normalize="probability" commonNorm cumulative dodge /></Chart>`,
-    () => ({ data, view }),
-  );
-  await nextTick();
-  expect(chart().toSVG()).toContain("<path");
-  expect(optionsOf(chart()).marks[0]!.spec).toMatchObject({
-    y: "v",
-    commonNorm: true,
-    cumulative: true,
-    dodge: true,
-  });
-});
-
-it.each([
-  ["-", ""],
-  ["--", "7.4 3.2"],
-  [":", "2 3.3"],
-  ["-.", "12.8 3.2 2 3.2"],
-] as const)("passes dash %s through Vue marks", (dash, expected) => {
-  mount(
-    `<Chart renderer="svg">
-    <Line :data="metrics" x="t" y="a" :strokeWidth="2" :dash="dash" />
-    <Rule :y="2" :strokeWidth="2" :dash="dash" />
-    <Custom :draw="draw" />
-  </Chart>`,
-    () => ({
-      metrics,
-      dash,
-      draw: ({ path }: DrawContext) => path("M0 0L10 10", { stroke: "red", strokeWidth: 2, dash }),
-    }),
-  );
-  const strokes = host.querySelectorAll('[stroke-dasharray]:not([stroke-dasharray=""])');
-  expect(strokes).toHaveLength(expected ? 3 : 0);
-  for (const stroke of strokes) expect(stroke.getAttribute("stroke-dasharray")).toBe(expected);
-});
-
 describe("<Chart> with value axes of yAxes", () => {
   const months = table({
     month: ["Jan", "Feb", "Mar", "Apr"],
@@ -1852,13 +1153,11 @@ describe("<Chart> with value axes of yAxes", () => {
     await nextTick();
     const made = chart();
     // Charts with yAxes draw their axes with the guide compiler, loaded first.
-    for (let loading = made.loading; loading; loading = made.loading) await loading;
-    const calls: [string[] | undefined, number | undefined][] = [];
-    const update = made.update.bind(made);
-    made.update = (options) => {
-      calls.push([options.yAxes?.map(({ name }) => name), options.marks?.length]);
-      return update(options);
-    };
+    await loaded(made);
+    const updates = spyUpdates(made);
+    /** Each update's value axes and number of marks. */
+    const applied = () =>
+      updates.map(({ yAxes, marks }) => [yAxes?.map(({ name }) => name), marks?.length]);
     // Both on the right, outward in the order declared; the rate's domain its own.
     expect(titleAt("Orders")).toBeLessThan(titleAt("Conversion rate"));
     expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["orders", "rate"]);
@@ -1872,14 +1171,13 @@ describe("<Chart> with value axes of yAxes", () => {
     made.render();
     expect(chart()).toBe(made);
     expect(titleAt("Conversion rate")).toBeLessThan(titleAt("Orders"));
-    expect(calls).toEqual([[["rate", "orders"], 3]]);
+    expect(applied()).toEqual([[["rate", "orders"], 3]]);
     // The orders axis and its line go in one update, which the chart takes.
     axes.value = [rate];
     withOrders.value = false;
     await nextTick();
     made.render();
-    expect(calls).toHaveLength(2);
-    expect(calls[1]).toEqual([["rate"], 2]);
+    expect(applied().slice(1)).toEqual([[["rate"], 2]]);
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["rate"]);
     expect(made.getPanels()[0]!.yAxes!.rate!.domain).toEqual([low, high]);
@@ -1951,7 +1249,7 @@ describe("v-model state", () => {
       }),
     );
     await nextTick();
-    for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+    await loaded(chart());
     // The models' view and brush, each on its value axis by name.
     expect(chart().getViewport().yAxes).toEqual({ orders: null, rate: [0.02, 0.03] });
     expect(chart().selection).toMatchObject({ y: [40, 50], yScale: "orders" });
@@ -2013,7 +1311,7 @@ describe("v-model state", () => {
         () => ({ ...missingEnds(), view, selection }),
       );
       await nextTick();
-      for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+      await loaded(chart());
       const key = '["flows",{"missing":"from"}]';
       clickItem(chart(), key);
       await nextTick();

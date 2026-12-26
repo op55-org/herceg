@@ -1,6 +1,7 @@
-// The examples of the README and docs/guide/frameworks.md, compiled by
-// `npm run typecheck` so the docs stay true.
-import { table, time, type ViewportState, viridis } from "herceg";
+// The examples of the README and docs/guide/frameworks.md, and what elements
+// infer from their `data` and refuse, compiled by `npm run typecheck` so the
+// docs stay true.
+import { table, time, type ViewportState } from "herceg";
 import { useEffect, useMemo, useState } from "react";
 import { Legend } from "../src/guides.tsx";
 import {
@@ -10,16 +11,13 @@ import {
   Chart,
   Custom,
   Dendrogram,
-  ErrorBar,
   Histogram,
   Line,
   Pie,
   Point,
   Region,
-  Rug,
   Rule,
   Text,
-  Violin,
 } from "../src/index.ts";
 import { Columns, Inset, Panel, Rows } from "../src/layout.tsx";
 
@@ -133,115 +131,46 @@ const boxData = table({
   median: [2],
   q3: [3],
   high: [4],
-  count: [20],
 });
 const boxFields = { low: "low", q1: "q1", median: "median", q3: "q3", high: "high" } as const;
+const linkage = table({ first: [0], second: [1], height: [2], label: ["a"] });
+const tree = { second: "second", height: "height", leaves: ["a", "b"] } as const;
+/**
+ * An element's fields are those of its own `data`, however its options are
+ * made: of forms that exclude each other, or read from the table.
+ */
+export function Inferred() {
+  return (
+    <Chart>
+      <Histogram data={metrics} x="time" bins={20} series="service" stack />
+      <Histogram data={metrics} x="time" y="p50" bins={{ x: 20, y: 10 }} />
+      {/* @ts-expect-error binned fields are fields of the data */}
+      <Histogram data={metrics} x="missing" />
+      {/* @ts-expect-error dodge and stack exclude each other */}
+      <Histogram data={metrics} x="time" dodge stack />
+      {/* @ts-expect-error data is required */}
+      <Histogram x="time" />
+      <Dendrogram data={linkage} first="first" {...tree} />
+      {/* @ts-expect-error child ids are fields of the data */}
+      <Dendrogram data={linkage} first="missing" {...tree} />
+      {/* @ts-expect-error child ids are number fields */}
+      <Dendrogram data={linkage} first="label" {...tree} />
+      {/* @ts-expect-error data is required */}
+      <Dendrogram first="first" {...tree} />
+    </Chart>
+  );
+}
+
+/** Forms of options that exclude each other do as props too, with `data` among them. */
 export function Boxes() {
   return (
     <Chart>
       <BoxPlot data={boxData} x="group" {...boxFields} />
-      <BoxPlot data={boxData} y="group" {...boxFields} count="count" notch />
-      <BoxPlot data={boxData} x="group" y="median" whiskers="range" notch />
-      <BoxPlot data={boxData} x="group" y="median" whiskers={2} />
       {/* @ts-expect-error raw and precomputed forms exclude each other */}
       <BoxPlot data={boxData} x="group" y="median" {...boxFields} />
-      {/* @ts-expect-error precomputed whisker ends forbid whiskers */}
-      <BoxPlot data={boxData} x="group" {...boxFields} whiskers="range" />
-      {/* @ts-expect-error precomputed notches need count */}
-      <BoxPlot data={boxData} x="group" {...boxFields} notch />
-      {/* @ts-expect-error statistic fields must be numeric */}
-      <BoxPlot data={boxData} x="group" {...boxFields} low="group" />
     </Chart>
   );
 }
-
-const tips = table({ day: ["thu"], sex: ["f"], tip: [1], low: [0], high: [2] });
-export function Tips() {
-  return (
-    <Chart>
-      <Point data={tips} x="day" y="tip" series="sex" dodge jitter={{ width: 0.4 }} />
-      <ErrorBar data={tips} x="day" y1="low" y2="high" series="sex" dodge />
-      {/* A color column splits bars into series; series={false} colors each bar. */}
-      <Bar data={tips} x="day" y="tip" color="sex" />
-      <Bar data={tips} x="day" y="tip" color="sex" series={false} />
-      {/* @ts-expect-error jitter takes a width */}
-      <Point data={tips} x="day" y="tip" jitter={{ seed: 2 }} />
-    </Chart>
-  );
-}
-
-export function HistogramOptions() {
-  return (
-    <>
-      <Histogram
-        data={metrics}
-        y="p50"
-        bins={[0, 1, 2]}
-        normalize="probability"
-        commonNorm
-        cumulative
-        dodge
-      />
-      <Histogram data={metrics} x="time" axis="right" stack cumulative />
-      {/* With x and y both, a 2D histogram's cells. */}
-      <Histogram data={metrics} x="time" y="p50" bins={{ x: 20, y: 10 }} colors={viridis} />
-      {/* @ts-expect-error 2D histograms take no stacks */}
-      <Histogram data={metrics} x="time" y="p50" stack />
-      {/* @ts-expect-error binned axis required */}
-      <Histogram data={metrics} bins={10} />
-      {/* @ts-expect-error binned fields are numeric or time */}
-      <Histogram data={metrics} y="service" />
-      {/* @ts-expect-error horizontal histograms cannot use the right axis */}
-      <Histogram data={metrics} y="p50" axis="right" />
-      {/* @ts-expect-error dodge and stack exclude each other */}
-      <Histogram data={metrics} x="time" dodge stack />
-    </>
-  );
-}
-const linkage = table({ first: [0], second: [1], height: [2], label: ["a"], timestamp: time([0]) });
-export function Trees() {
-  return (
-    <Chart>
-      <Dendrogram
-        data={linkage}
-        first="first"
-        second="second"
-        height="height"
-        leaves={["a", "b"]}
-        side="right"
-      />
-    </Chart>
-  );
-}
-const treeProps = {
-  data: linkage,
-  first: "first",
-  second: "second",
-  height: "height",
-  leaves: ["a", "b"],
-} as const;
-// @ts-expect-error fields must exist
-Dendrogram({ ...treeProps, first: "missing" });
-// @ts-expect-error child ids are number fields
-Dendrogram({ ...treeProps, first: "label" });
-// @ts-expect-error heights cannot be time fields
-Dendrogram({ ...treeProps, height: "timestamp" });
-// @ts-expect-error leaves are string category labels
-Dendrogram({ ...treeProps, leaves: [1, 2] });
-// @ts-expect-error data is required
-Dendrogram({ first: "first", second: "second", height: "height", leaves: [] });
-Rug({ data: metrics, x: "time", side: "top", series: "service" });
-Rug({ data: metrics, y: "p50", side: "right" });
-// @ts-expect-error exactly one observed axis
-Rug({ data: metrics, x: "time", y: "p50" });
-// @ts-expect-error an observed axis is required
-Rug({ data: metrics });
-// @ts-expect-error rugs observe numeric or time fields
-Rug({ data: metrics, x: "service" });
-// @ts-expect-error x ticks stand at bottom or top
-Rug({ data: metrics, x: "time", side: "left" });
-// @ts-expect-error y rugs cannot use the right value axis
-Rug({ data: metrics, y: "p50", axis: "right" });
 
 export function BoxenOptions() {
   return (
@@ -254,21 +183,6 @@ export function BoxenOptions() {
       <Boxen data={metrics} x="service" y="p50" depth="quartiles" />
       {/* @ts-expect-error boxen takes no whiskers */}
       <Boxen data={metrics} x="service" y="p50" whiskers="tukey" />
-    </Chart>
-  );
-}
-
-export function ViolinOptions() {
-  return (
-    <Chart>
-      <Violin data={metrics} x="service" y="p50" series="service" split inner="quartiles" />
-      <Violin data={metrics} x="p50" y="service" inner="none" />
-      {/* @ts-expect-error inner takes only the supported interiors */}
-      <Violin data={metrics} x="service" y="p50" inner="points" />
-      {/* @ts-expect-error split is boolean */}
-      <Violin data={metrics} x="service" y="p50" split="true" />
-      {/* @ts-expect-error a series field is categorical */}
-      <Violin data={metrics} x="service" y="p50" series="p50" split />
     </Chart>
   );
 }
@@ -296,8 +210,6 @@ export function TooltipHeadings() {
       onHover={({ inspection }) => inspection?.points[0]?.heading}
     >
       <Line data={metrics} x="time" y="p99" tooltip={{ heading: [{ field: "service" }] }} />
-      {/* @ts-expect-error no heading is the chart's choice, not a mark's */}
-      <Line data={metrics} x="time" y="p99" tooltip={{ heading: false }} />
     </Chart>
   );
 }

@@ -19,7 +19,17 @@
     heard,
   }: {
     data: Data;
-    shape: "readme" | "grid" | "inset" | "weights" | "stray" | "conflict" | "nested" | "twice";
+    shape:
+      | "readme"
+      | "grid"
+      | "inset"
+      | "weights"
+      | "unweighted"
+      | "null weights"
+      | "stray"
+      | "conflict"
+      | "nested"
+      | "twice";
     chart?: HercegChart | null;
     heard?: (error: ChartError) => void;
   } = $props();
@@ -67,6 +77,14 @@
     </Rows>
   {:else if shape === "weights"}
     <Columns weights={[1, 2]}>
+      <Panel id="a"><Line {data} x="time" y="p99" /></Panel>
+    </Columns>
+  {:else if shape === "unweighted"}
+    <Columns>
+      <Rows><Panel id="a"><Line {data} x="time" y="p99" /></Panel></Rows>
+    </Columns>
+  {:else if shape === "null weights"}
+    <Columns weights={null as never}>
       <Panel id="a"><Line {data} x="time" y="p99" /></Panel>
     </Columns>
   {:else if shape === "stray"}

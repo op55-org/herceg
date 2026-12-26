@@ -2,8 +2,8 @@ import { type Chart as HercegChart, panels, table } from "herceg";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Legend } from "../src/guides.tsx";
-import { Bar, Chart, Line, Pie, Rule } from "../src/index.ts";
+import { Legend, type LegendProps } from "../src/guides.tsx";
+import { Bar, Chart, Line, Pie, Point, Rule } from "../src/index.ts";
 import { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.tsx";
 
 declare global {
@@ -193,10 +193,49 @@ describe("layout elements", () => {
     expect(chart.getHiddenKeys({ panel: "errors" })).toEqual([]);
   });
 
+  it("take what <Legend> leaves out, and drop it while the chart is too low for its share", async () => {
+    const sites = table({
+      x: [0, 1, 0, 1],
+      y: [1, 2, 3, 4],
+      n: [1, 2, 3, 4],
+      s: ["A", "A", "B", "B"],
+    });
+    const ref: { current: HercegChart | null } = { current: null };
+    const draw = (height: number, left: Pick<LegendProps, "exclude"> = {}) =>
+      act(async () =>
+        root.render(
+          <Chart
+            ref={ref}
+            width={300}
+            height={height}
+            animation={false}
+            renderer="svg"
+            legend={false}
+          >
+            <Point id="dots" data={sites} x="x" y="y" size="n" series="s" />
+            <Legend columns={1} maxShare={0.3} {...left} />
+          </Chart>,
+        ),
+      );
+    const names = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
+    const titles = () => [...host.querySelectorAll("svg text")].map((text) => text.textContent);
+    await draw(600);
+    await expect.poll(names).toEqual(["A", "B"]);
+    await expect.poll(titles).toContain("n");
+    const sizes = { exclude: [{ mark: "dots", channel: "size" }] } as const;
+    await draw(600, sizes);
+    await expect.poll(titles).not.toContain("n");
+    expect(names()).toEqual(["A", "B"]);
+    await draw(80, sizes);
+    await expect.poll(names).toEqual([]);
+    await draw(600, sizes);
+    await expect.poll(names).toEqual(["A", "B"]);
+  });
+
   it("keep an equal layout without updating the chart", () => {
     const ref: { current: HercegChart | null } = { current: null };
-    const view = (tick: number) => (
-      <Chart ref={ref} title={`Latency${"".repeat(tick)}`}>
+    const view = () => (
+      <Chart ref={ref}>
         <Columns>
           <Panel id="a">
             <Line data={data} x="time" y="p99" />
@@ -207,7 +246,7 @@ describe("layout elements", () => {
         </Columns>
       </Chart>
     );
-    act(() => root.render(view(0)));
+    act(() => root.render(view()));
     const chart = ref.current!;
     let updates = 0;
     const update = chart.update.bind(chart);
@@ -215,7 +254,7 @@ describe("layout elements", () => {
       updates++;
       return update(options);
     };
-    act(() => root.render(view(1)));
+    act(() => root.render(view()));
     expect(updates).toBe(0);
   });
 
@@ -242,6 +281,23 @@ describe("layout elements", () => {
         </Columns>,
       ),
     ).toMatch(/<Columns> weights: expected one per child, 1; received 3/);
+    // Left out, weights are equal; null is none.
+    for (const Tracks of [Columns, Rows]) {
+      expect(
+        refused(
+          <Tracks>
+            <Panel id="a">{line}</Panel>
+          </Tracks>,
+        ),
+      ).toBe("");
+      expect(
+        refused(
+          <Tracks weights={null as never}>
+            <Panel id="a">{line}</Panel>
+          </Tracks>,
+        ),
+      ).toMatch(/null/);
+    }
     expect(refused(<Cell row={0} column={0} />)).toMatch(/<Cell> goes in a <GridLayout>/);
     expect(refused(<Inset id="x" />)).toMatch(/<Inset> goes in a <Panel>/);
     expect(

@@ -38,15 +38,8 @@ import {
   panel as toPanel,
   rows as toRows,
 } from "herceg/layout";
-import {
-  Children,
-  cloneElement,
-  Fragment,
-  isValidElement,
-  type ReactElement,
-  type ReactNode,
-} from "react";
-import { collect, type PartElement, type Parts, type Placing } from "./chart.tsx";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
+import { collect, eachElement, type PartElement, type Placing, partElement } from "./parts.ts";
 
 export interface ColumnsProps extends GridLayoutSettings {
   /** The columns' widths, left to right: weights, `{ weight, min }`, or `{ px }`; equal by default. */
@@ -124,21 +117,13 @@ function placing(panel: string): Placing {
   };
 }
 
-/**
- * The elements among `children`, those in fragments included, keyed after
- * their fragments' keys (`scope`), so that what they render keeps its
- * identity as fragments come and go (see `collect`).
- */
-function elementsOf(children: ReactNode, scope = ""): ReactElement[] {
-  return Children.toArray(children).flatMap((child) => {
-    if (!isValidElement(child)) return [];
-    if (child.type === Fragment)
-      return elementsOf(
-        (child.props as { children?: ReactNode }).children,
-        `${scope}${child.key}:`,
-      );
-    return [scope ? cloneElement(child, { key: scope + child.key }) : child];
+/** The elements among `children`, those in fragments included, keyed as `eachElement` says. */
+function elementsOf(children: ReactNode): ReactElement[] {
+  const elements: ReactElement[] = [];
+  eachElement(children, (child, key) => {
+    elements.push(key === child.key ? child : cloneElement(child, { key }));
   });
+  return elements;
 }
 
 /** `options` without the settings left out (undefined), for options that may be absent but not undefined. */
@@ -167,69 +152,55 @@ function nodeOf(child: ReactElement, drawn: Drawn[], parent: string): LayoutOpti
  * panels of the layout it is the root of, and adds the marks and legends
  * drawn in them.
  */
-function layoutElement<P>(
-  name: string,
-  node: (props: P, drawn: Drawn[]) => LayoutOptions,
-): LayoutElement<P> {
-  const tag = `<${name}>`;
-  const element = (() => null) as unknown as LayoutElement<P>;
-  element.displayName = name;
-  element.nodeOf = node;
-  element.addTo = (props: P, parts: Parts, inside: Placing | undefined) => {
+function layoutElement<P>(name: string, nodeOf: LayoutElement<P>["nodeOf"]): LayoutElement<P> {
+  const element = partElement<P>(name, (props, parts, inside) => {
     if (inside)
       throw new Error(
-        `${tag} goes in a <Chart> or another layout element, not in panel "${inside.panel}": put it beside the <Panel>`,
+        `<${name}> goes in a <Chart> or another layout element, not in panel "${inside.panel}": put it beside the <Panel>`,
       );
     if (parts.panels)
       throw new Error(
-        `<Chart>: one layout element places its panels, and ${tag} is a second; put it inside the first`,
+        `<Chart>: one layout element places its panels, and <${name}> is a second; put it inside the first`,
       );
     const drawn: Drawn[] = [];
-    const normal = normalizeLayout([], node(props, drawn));
+    const normal = normalizeLayout([], nodeOf(props, drawn));
     parts.panels = panels(normal.list, normal.layout);
     for (const { definition, children } of drawn)
       collect(children, parts, placing(normal.idOf(definition)));
-  };
-  return element;
+  });
+  return Object.assign(element, { nodeOf });
 }
 
 /** An element that goes only where its parent element reads it, and is refused elsewhere. */
 function placedElement<P>(name: string, where: string): PartElement<P> {
-  const element = (() => null) as unknown as PartElement<P>;
-  element.displayName = name;
-  element.addTo = () => {
+  return partElement(name, () => {
     throw new Error(`<${name}> goes in ${where}`);
-  };
-  return element;
+  });
 }
 
-/** Tracks of `children.length` weights 1, or `weights`, which must give one per child. */
-function tracksFor(tag: string, weights: Tracks | undefined, children: readonly unknown[]): Tracks {
-  if (children.length === 0) throw new Error(`${tag}: expected children; received none`);
-  if (weights !== undefined && count(weights) !== children.length)
-    throw new Error(
-      `${tag} weights: expected one per child, ${children.length}; received ${count(weights)}`,
-    );
-  return weights ?? children.length;
+/** <Columns> or <Rows>: a track per child, as long as `weights` say (which must give one each). */
+function tracksElement<P extends ColumnsProps | RowsProps>(
+  name: string,
+  make: typeof toColumns,
+): LayoutElement<P> {
+  const tag = `<${name}>`;
+  return layoutElement(name, ({ weights, children, id, gap }, drawn) => {
+    const nodes = elementsOf(children).map((child) => nodeOf(child, drawn, tag));
+    if (nodes.length === 0) throw new Error(`${tag}: expected children; received none`);
+    const tracks = weights === undefined ? nodes.length : weights;
+    if (count(tracks) !== nodes.length)
+      throw new Error(
+        `${tag} weights: expected one per child, ${nodes.length}; received ${count(tracks)}`,
+      );
+    return make(tracks, nodes, given({ id, gap }));
+  });
 }
 
 /** Cells side by side, as wide as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <GridLayout> each. */
-export const Columns = /* @__PURE__ */ layoutElement(
-  "Columns",
-  ({ weights, children, id, gap }: ColumnsProps, drawn) => {
-    const nodes = elementsOf(children).map((child) => nodeOf(child, drawn, "<Columns>"));
-    return toColumns(tracksFor("<Columns>", weights, nodes), nodes, given({ id, gap }));
-  },
-);
+export const Columns = /* @__PURE__ */ tracksElement<ColumnsProps>("Columns", toColumns);
 
 /** Cells from the top down, as tall as `weights` say (equal by default): a <Panel>, <Columns>, <Rows>, or <GridLayout> each. */
-export const Rows = /* @__PURE__ */ layoutElement(
-  "Rows",
-  ({ weights, children, id, gap }: RowsProps, drawn) => {
-    const nodes = elementsOf(children).map((child) => nodeOf(child, drawn, "<Rows>"));
-    return toRows(tracksFor("<Rows>", weights, nodes), nodes, given({ id, gap }));
-  },
-);
+export const Rows = /* @__PURE__ */ tracksElement<RowsProps>("Rows", toRows);
 
 /** A cell of a <GridLayout>: at `row` and `column` (from 0), spanning `rowSpan` and `columnSpan` tracks. */
 export const Cell = /* @__PURE__ */ placedElement<CellProps>("Cell", "a <GridLayout>");
@@ -247,12 +218,12 @@ export const GridLayout = /* @__PURE__ */ layoutElement(
     if (cells.length === elements.length)
       placed = cells.map((child) => {
         const { children: content, ...place } = child.props as CellProps;
-        const [only, ...more] = elementsOf(content);
-        if (!only || more.length > 0)
+        const inner = elementsOf(content);
+        if (inner.length !== 1)
           throw new Error(
-            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${more.length + (only ? 1 : 0)}`,
+            `<Cell>: expected one <Panel>, <Columns>, <Rows>, or <GridLayout>; received ${inner.length}`,
           );
-        return toCell(given(place), nodeOf(only, drawn, "<Cell>"));
+        return toCell(given(place), nodeOf(inner[0]!, drawn, "<Cell>"));
       });
     else if (cells.length === 0) {
       // Filled row by row, `columns` across.

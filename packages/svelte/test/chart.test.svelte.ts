@@ -3,14 +3,9 @@ import {
   type ChartEvents,
   type ChartSelection,
   custom,
-  type DrawContext,
-  facet,
-  fromMatrix,
   geometry,
-  geopoint,
   type Chart as HercegChart,
   line,
-  panels,
   RowSet,
   rangeNavigator,
   rowSelection,
@@ -21,25 +16,18 @@ import {
   timeBreaks,
   type ViewportState,
 } from "herceg";
+import { alignGroup } from "herceg/layout";
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
+import { loaded, pointAt, spyUpdates } from "../../herceg/test/browser/charts.ts";
 import { clickItem, missingEnds } from "../../herceg/test/browser/helpers.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
-import { Chart } from "../src/index.ts";
-import Annotations from "./Annotations.svelte";
-import Bands from "./Bands.svelte";
 import Bound from "./Bound.svelte";
-import Channels from "./Channels.svelte";
-import Dendrograms from "./Dendrograms.svelte";
-import Displays from "./Displays.svelte";
+import Charts from "./Charts.svelte";
 import Encodings from "./Encodings.svelte";
 import Faulty from "./Faulty.svelte";
-import Fields from "./Fields.svelte";
 import Flows from "./Flows.svelte";
-import Formats from "./Formats.svelte";
-import Gauges from "./Gauges.svelte";
-import Hosted from "./Hosted.svelte";
 import Lines from "./Lines.svelte";
 import Lollipops from "./Lollipops.svelte";
 import Maps from "./Maps.svelte";
@@ -47,15 +35,8 @@ import MarkTips from "./MarkTips.svelte";
 import Measures from "./Measures.svelte";
 import Nodes from "./Nodes.svelte";
 import Parent from "./Parent.svelte";
-import Pies from "./Pies.svelte";
-import Pins from "./Pins.svelte";
-import Prices from "./Prices.svelte";
-import Radars from "./Radars.svelte";
 import RowTips from "./RowTips.svelte";
-import Segments from "./Segments.svelte";
-import Shared from "./Shared.svelte";
 import Solids from "./Solids.svelte";
-import Stacks from "./Stacks.svelte";
 import Stray from "./Stray.svelte";
 import Thrown from "./Thrown.svelte";
 import Tips from "./Tips.svelte";
@@ -88,6 +69,20 @@ const brushed = (selection: ChartSelection | null) =>
 const metrics = table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1] });
 const paths = () => host.querySelectorAll("svg path:is([clip-path], [clip-path] *)");
 
+/** Points at `x` on the x axis, at the plot's middle, and draws. */
+function hover(chart: HercegChart, x: number): void {
+  const { plot } = chart.getPanels()[0]!;
+  pointAt(chart, chart.toPixel(x, { axis: "x" })!, plot.y + plot.height / 2);
+  chart.render();
+  flushSync();
+}
+
+/** The tooltip box shown. */
+const box = () =>
+  [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
+    (div) => div.style.display === "block",
+  );
+
 /** Mounts a component and runs its effects; changing `props` later updates it. */
 function render<P extends Record<string, unknown>>(component: Component<P>, props: P): void {
   mounted = mount(component, { target: host, props });
@@ -103,17 +98,6 @@ function lines(initial: Partial<LinesProps> = {}): LinesProps & { chart: HercegC
   return props as LinesProps & { chart: HercegChart };
 }
 
-/** Counts `chart.update` calls and records the marks each passed. */
-function spyUpdates(chart: HercegChart): (readonly unknown[])[] {
-  const seen: (readonly unknown[])[] = [];
-  const update = chart.update.bind(chart);
-  chart.update = (options) => {
-    seen.push(options.marks ?? []);
-    return update(options);
-  };
-  return seen;
-}
-
 const order = (chart: HercegChart) =>
   optionsOf(chart).marks.map((mark) => {
     const spec = mark.spec as { type: string; y?: unknown };
@@ -121,35 +105,48 @@ const order = (chart: HercegChart) =>
   });
 
 describe("<Chart>", () => {
-  for (const stack of ["fill", "center", "wiggle"] as const) {
-    it(`passes ${stack} and inside-out area options through Svelte`, () => {
-      const props = $state({ data: metrics, stack, chart: null as HercegChart | null });
-      render(Stacks, props);
-      expect(props.chart!.toSVG()).toContain('fill-opacity="0.85"');
-      expect(optionsOf(props.chart!).marks[0]!.spec).toMatchObject({
-        stack: { offset: stack, order: "inside-out" },
-      });
-      const before = props.chart!.toSVG();
-      props.chart!.setVisibility(props.chart!.getLegend()[0]!.key, false);
-      props.chart!.render();
-      expect(props.chart!.toSVG()).not.toBe(before);
+  it("takes a new tick format function as a change, and the same one as none", async () => {
+    const stars = (value: number) => `${value}*`;
+    const props = lines({ options: { y: { format: stars } } });
+    await props.chart.loading;
+    expect(host.textContent).toContain("4*");
+    const updates = spyUpdates(props.chart);
+    props.options = { y: { format: stars } };
+    flushSync();
+    expect(updates).toHaveLength(0);
+    props.options = { y: { format: (value: number) => `${value}!` } };
+    flushSync();
+    await frame();
+    expect(updates).toHaveLength(1);
+    expect(host.textContent).toContain("4!");
+  });
+
+  it("takes field displays, comparing the tables their rules match by identity", async () => {
+    // Two unnamed tables write the same JSON: only the one the line draws matches.
+    const drawn = table({ t: [0, 1], v: [1, 2] });
+    const other = table({ t: [0, 1], v: [1, 2] });
+    const named = (matched: typeof drawn) => ({
+      renderer: "svg",
+      fields: [{ match: { table: matched, field: "v" }, label: "Volume" }],
     });
-  }
+    const marks = [line(drawn, { x: "t", y: "v" })];
+    const props = lines({ fields: [], marks, options: named(drawn) });
+    await props.chart.loading;
+    expect(props.chart.toSVG()).toContain("Volume: 2 points");
+    props.options = named(other);
+    flushSync();
+    await frame();
+    expect(props.chart.toSVG()).not.toContain("Volume");
+  });
+
   it("shows the pointer over clickable items while onclick listens, as handlers and options change", async () => {
     const props = lines({ options: { interaction: { clickable: true } } });
     const chart = () => props.chart;
     /** The cursor over the line's observation at t = 2, the pointer resting there. */
     const cursor = async () => {
       flushSync();
-      const rect = chart().root.getBoundingClientRect();
-      chart().root.dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: rect.left + chart().toPixel(2, { axis: "x" })!,
-          clientY: rect.top + chart().toPixel(3, { axis: "y" })!,
-        }),
-      );
-      for (let loading = chart().loading; loading; loading = chart().loading) await loading;
+      pointAt(chart(), chart().toPixel(2, { axis: "x" })!, chart().toPixel(3, { axis: "y" })!);
+      await loaded(chart());
       await frame();
       await frame();
       return chart().root.style.cursor;
@@ -182,16 +179,9 @@ describe("<Chart>", () => {
       },
     });
     const { chart } = props;
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    const rect = chart.root.getBoundingClientRect();
+    await loaded(chart);
     const { plot } = chart.getPanels()[0]!;
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + plot.x + plot.width / 2,
-        clientY: rect.top + plot.y + plot.height / 2,
-      }),
-    );
+    pointAt(chart, plot.x + plot.width / 2, plot.y + plot.height / 2);
     await frame();
     expect(changed).toBeDefined();
     expect(chart.drawnRevision).toBe(changed);
@@ -206,183 +196,12 @@ describe("<Chart>", () => {
     expect(svg).toContain(">Goal<");
   });
 
-  it("passes channels to custom marks and regions, read through the chart's scales", async () => {
-    let widths: (number | undefined)[] = [];
-    const props = $state({
-      chart: null as HercegChart | null,
-      widths: (read: (number | undefined)[]) => {
-        widths = read;
-      },
-    });
-    render(Channels, props);
-    // Channels are read by code the chart loads first.
-    await props.chart!.loading;
-    expect(widths).toEqual([1, 5]);
-    const fills = [...host.querySelectorAll('[data-kind="rect"]')].map((shape) =>
-      shape.getAttribute("fill"),
-    );
-    expect(fills).toEqual(["#ff0000", "#0000ff"]);
-  });
-
-  it("draws dendrogram components and updates reactive leaf labels", async () => {
-    const props = $state({ leaves: ["a", "b"] });
-    render(Dendrograms, props);
-    expect(host.querySelectorAll('path[stroke="#ff0000"]')).toHaveLength(1);
-    expect(host.textContent).toContain("Clustering: 2 leaves, 1 merge. Merge heights 2 to 2.");
-    props.leaves[0] = "renamed";
-    flushSync();
-    await frame();
-    expect(host.textContent).toContain("renamed");
-    expect(host.querySelectorAll('path[stroke="#ff0000"]')).toHaveLength(1);
-  });
-
-  it("draws segment components as one outline per row, read as ranges", async () => {
-    const props = $state({ end: 40 });
-    render(Segments, props);
-    expect(host.querySelectorAll('[data-kind="shapes"] path[fill="#ff0000"]')).toHaveLength(2);
-    expect(host.textContent).toContain("start – end: 2 segments in 2 categories, x from 10 to 80");
-    // The table written in place: the chart draws it again, its text alternative after.
-    props.end = 90;
-    flushSync();
-    await expect.poll(() => host.textContent, { timeout: 5000 }).toContain("x from 10 to 90");
-  });
-
-  it("orders a category axis' bands by its domain, and by a new one", () => {
-    const props = $state({
-      data: table({ region: ["North", "South", "East"], v: [1, 2, 3] }),
-      order: ["East", "Central"],
-      chart: null as HercegChart | null,
-    });
-    render(Bands, props);
-    const categories = () => props.chart!.getPanels()[0]!.x!.categories;
-    expect(categories()).toEqual(["East", "Central", "North", "South"]);
-    props.order = ["South", "North", "East"];
-    flushSync();
-    props.chart!.render();
-    expect(categories()).toEqual(["South", "North", "East"]);
-  });
-
-  it("stands bar marks on number positions side by side where they ask", () => {
-    const props = $state({
-      data: table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] }),
-      chart: null as HercegChart | null,
-    });
-    render(Shared, props);
-    expect(optionsOf(props.chart!).marks.map((m) => m.spec)).toMatchObject([
-      { dodge: true },
-      { dodge: { group: "b" } },
-    ]);
-    const svg = props.chart!.toSVG();
-    const left = (fill: string) =>
-      Number(svg.match(new RegExp(`<path d="M([\\d.]+) [^"]*"[^>]*fill="${fill}"`))?.[1]);
-    expect(left("#ec6a2c")).toBeGreaterThan(left("#3266d6"));
-  });
-
-  it("draws OHLC bars, and keeps equal breaks without updating", () => {
-    const day = 86_400_000;
-    const data = table({
-      t: time([0, 1, 4].map((d) => Date.UTC(2025, 9, 9) + d * day)),
-      o: [10, 12, 9],
-      h: [13, 12.5, 9.5],
-      l: [9, 8, 8.5],
-      c: [12, 9, 9],
-    });
-    const props = $state({
-      data,
-      breaks: timeBreaks([{ weekdays: ["sat", "sun"] }]),
-      chart: null as HercegChart | null,
-    });
-    render(Prices, props);
-    const chart = props.chart!;
-    expect(host.querySelector("svg rect:is([clip-path], [clip-path] *)")).toBeNull();
-    const [thu, fri, mon] = [0, 1, 4].map(
-      (d) => chart.toPixel(Date.UTC(2025, 9, 9) + d * day, { axis: "x" })!,
-    );
-    expect(mon! - fri!).toBeCloseTo(fri! - thu!, 6);
-    const updates = spyUpdates(chart);
-    // New breaks with the same rules are the same option; other rules are not.
-    props.breaks = timeBreaks([{ weekdays: ["sat", "sun"] }]);
-    flushSync();
-    expect(updates).toHaveLength(0);
-    props.breaks = timeBreaks([{ weekdays: ["sun"] }]);
-    flushSync();
-    expect(updates).toHaveLength(1);
-  });
-
-  it("draws a navigator, keeps an equal one without updating, and removes it", async () => {
-    const props = lines({ options: { navigator: rangeNavigator() } });
-    await props.chart.loading;
-    expect(host.querySelectorAll('[aria-label="Range navigator"] [role="slider"]')).toHaveLength(3);
-    const updates = spyUpdates(props.chart);
-    props.options = { navigator: rangeNavigator() };
-    flushSync();
-    expect(updates).toHaveLength(0);
-    props.options = {};
-    flushSync();
-    expect(updates).toHaveLength(1);
-    expect(host.querySelector('[aria-label="Range navigator"]')).toBeNull();
-  });
-
   it("renders marks from its children, one path per series", () => {
     lines({ fields: ["a", "b"], limit: 2, options: { title: "Load" } });
     expect(paths()).toHaveLength(2);
     expect(host.querySelector('[role="figure"]')!.getAttribute("aria-label")).toBe("Load");
     expect(host.textContent).toContain("limit");
   });
-
-  it("renders a pie from its component, a path of arcs per slice", () => {
-    render(Pies, { data: table({ k: ["a", "b", "c"], v: [3, 2, 1] }) });
-    const slices = [...paths()].filter((path) => /A/.test(path.getAttribute("d") ?? ""));
-    expect(slices).toHaveLength(3);
-  });
-
-  it("draws a map's regions and points from their components, with its projection", () => {
-    const square = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
-    const regions = table({
-      name: ["Ada", "Bel"],
-      gdp: [1, 2],
-      shape: geometry({
-        coordinates: Float64Array.from([...square(0), ...square(10)]),
-        ringOffsets: Int32Array.from([0, 4, 8]),
-        polygonOffsets: Int32Array.from([0, 1, 2]),
-        geometryOffsets: Int32Array.from([0, 1, 2]),
-      }),
-    });
-    render(Maps, { regions, places: table({ lon: [5], lat: [5] }) });
-    const filled = [...paths()].filter((path) => path.getAttribute("fill-rule") === "evenodd");
-    expect(filled).toHaveLength(2);
-    // The point, ringed in the background color.
-    expect(host.querySelectorAll('svg g[clip-path] g[stroke-width="1"] circle')).toHaveLength(1);
-  });
-
-  for (const errorMode of ["inline", "throw"] as const)
-    it(`keeps the point when the credit cannot fit in ${errorMode} mode`, async () => {
-      const places = table({ lon: [2], lat: [49] });
-      const basemap = {
-        tiles: "/tiles/{z}/{x}/{y}.png",
-        attribution: { text: "Local map credit" },
-      };
-      const errors: ChartError[] = [];
-      const hear = (error: ChartError) => errors.push(error);
-      render(Chart, {
-        width: 120,
-        height: 30,
-        renderer: "svg" as const,
-        errorMode,
-        basemap,
-        onerror: hear,
-        marks: [geopoint(places, { longitude: "lon", latitude: "lat" })],
-      });
-      await expect.poll(() => errors.length).toBe(1);
-      await frame();
-      expect(errors[0]).toMatchObject({
-        code: "layout-failed",
-        path: "basemap.attribution",
-        fatal: false,
-      });
-      expect(host.querySelectorAll("circle")).toHaveLength(1);
-      expect(host.querySelector('[role="alert"]')).toBeNull();
-    });
 
   contractTest(
     "basemap.svelte",
@@ -424,16 +243,6 @@ describe("<Chart>", () => {
     "adds a street map under a map, and removes it",
   );
 
-  it("draws contours of a matrix and 2D histograms from their components", () => {
-    const field = fromMatrix(
-      { x: [0, 1, 2], y: [0, 1, 2], z: [0, 1, 0, 1, 3, 1, 0, 1, 0] },
-      { x: "x", y: "y" },
-    );
-    render(Fields, { field, pairs: table({ a: [0, 1, 1, 2], b: [0, 1, 1, 2] }) });
-    expect(host.textContent).toContain("z 0.5 – 2: 1 region");
-    expect(host.textContent).toContain("Count: 4 values in 2 cells");
-  });
-
   it("draws 3D marks from their components, with camera props and events", async () => {
     const cameras: number[] = [];
     const props = $state({
@@ -454,25 +263,6 @@ describe("<Chart>", () => {
     expect(props.chart!.getCamera()).toMatchObject({ azimuth: 40, elevation: 25 });
   });
 
-  it("reports the camera panel from compositional 3D marks", async () => {
-    const events: (readonly string[] | undefined)[] = [];
-    const data = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 1, 2, 3] });
-    const props = $state({
-      grid: data,
-      points: data,
-      azimuth: 10,
-      layout: panels([{ id: "a" }, { id: "b" }]),
-      chart: null as HercegChart | null,
-      oncamera: (event: { camera: { azimuth: number }; panels?: readonly string[] }) =>
-        events.push(event.panels),
-    });
-    render(Solids, props);
-    props.chart!.setCamera({ azimuth: 40 }, { panel: "b" });
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect(events).toEqual([["b"]]);
-    expect(props.chart!.getCamera({ panel: "a" })!.azimuth).toBe(10);
-  });
-
   it("calls ondrill", () => {
     const drills: (string | null)[] = [];
     const tree = $state({
@@ -487,14 +277,9 @@ describe("<Chart>", () => {
 
   it("calls onpin", async () => {
     const pins: unknown[] = [];
-    const props = $state({
-      data: table({ t: [0, 1, 2], a: [1, 3, 2] }),
-      chart: null as HercegChart | null,
-      onpin: ({ at }: { at: unknown }) => pins.push(at),
-    });
-    render(Pins, props);
-    const chart = props.chart!;
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    const onpin = ({ at }: { at: unknown }) => pins.push(at);
+    const { chart } = lines({ options: { tooltip: { pin: "click" }, onpin } });
+    await loaded(chart);
     chart.pin({ value: 1, axis: "x" });
     chart.render();
     expect(pins).toMatchObject([{ value: 1, axis: "x" }]);
@@ -510,35 +295,6 @@ describe("<Chart>", () => {
     render(Nodes, network);
     network.chart!.setItemPosition('[0,"a"]', { x: 1, y: 2 });
     expect(moves).toEqual([{ x: 1, y: 2 }]);
-  });
-
-  it("passes a radar's constant paint to its polygon and swatch", () => {
-    render(Radars, {});
-    const fills = [...paths()].filter((path) => path.getAttribute("fill-opacity") === "0.15");
-    expect(fills.map((path) => path.getAttribute("fill"))).toEqual(["#111111"]);
-    expect(host.querySelector<HTMLElement>("button span")?.style.backgroundColor).toBe(
-      "rgb(17, 17, 17)",
-    );
-  });
-
-  it("renders gauges and funnels from their components", () => {
-    render(Gauges, {
-      readings: table({ cpu: [12, 73] }),
-      stages: table({ stage: ["Visit", "Buy"], users: [2000, 300] }),
-    });
-    expect(host.textContent).toContain("73");
-    expect(host.textContent).toContain("80");
-    expect(host.textContent).toContain("2,000 · 100%");
-  });
-
-  it("builds annotations from constants or from their own data", () => {
-    const events = table({ at: [1, 2], name: ["deploy", "rollback"] });
-    render(Annotations, { data: metrics, events });
-    // The region and the line; rules and text are drawn as guides.
-    expect(paths()).toHaveLength(2);
-    expect(host.textContent).toContain("deploy");
-    expect(host.textContent).toContain("rollback");
-    expect(host.textContent).toContain("peak");
   });
 
   it("keeps marks from blocks and components of its own in template order", () => {
@@ -577,19 +333,29 @@ describe("<Chart>", () => {
     expect(host.textContent).toContain("After");
   });
 
-  it("calls the latest draw of a custom mark, which sees new values", async () => {
-    const labels = () =>
-      [...host.querySelectorAll('[data-kind="shapes"] text')].map((t) => t.textContent);
-    const writing =
-      (label: string) =>
-      ({ text, x, y }: DrawContext) =>
-        text(x(1), y(2), label);
-    const props = lines({ draw: writing("first") });
-    expect(labels()).toEqual(["first"]);
-    props.draw = writing("second");
+  it("follows an option of a mark changed in place, deep in what it was given", async () => {
+    const clusters = {
+      data: table({ first: [0], second: [1], height: [2] }),
+      first: "first",
+      second: "second",
+      height: "height",
+      leaves: ["a", "b"],
+    };
+    const marks = [["Dendrogram", clusters] as const];
+    const props = $state({
+      views: [{ key: "tree", options: { renderer: "svg" }, marks }],
+      charts: {} as Record<string, HercegChart | null>,
+    });
+    render(Charts, props);
+    const { tree } = props.charts;
+    const names = () => [...host.querySelectorAll("svg text")].map((text) => text.textContent);
+    expect(names()).toEqual(expect.arrayContaining(["a", "b"]));
+    props.views[0]!.marks[0]![1].leaves[0] = "renamed";
     flushSync();
     await frame();
-    expect(labels()).toEqual(["second"]);
+    expect(props.charts.tree).toBe(tree);
+    expect(names()).toEqual(expect.arrayContaining(["renamed", "b"]));
+    expect(names()).not.toContain("a");
   });
 
   it("passes series options to custom marks, which then have legend entries and tooltips", () => {
@@ -707,14 +473,6 @@ describe("<Chart>", () => {
     expect(figure.getAttribute("aria-label")).toBe("Two");
   });
 
-  it("does not update the chart when a change leaves its props equal", () => {
-    const props = lines({ options: { y: { title: "ms" } } });
-    const updates = spyUpdates(props.chart);
-    props.options = { y: { title: "ms" } };
-    flushSync();
-    expect(updates).toHaveLength(0);
-  });
-
   it("binds a row selection, kept while its store and channel are", () => {
     const store = selectionStore(metrics);
     const seen: unknown[] = [];
@@ -731,18 +489,28 @@ describe("<Chart>", () => {
     expect(seen).toEqual([rows]);
   });
 
-  it("draws a panel per facet value and keeps equal facets without updating", () => {
-    const sales = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], region: ["N", "N", "S", "S"] });
+  it("takes equal options, made again or with their keys in another order, as no change", () => {
+    const options = (days: ("sat" | "sun")[], reversed: boolean) => {
+      const breaks = timeBreaks([{ weekdays: days }]);
+      return {
+        x: reversed ? { breaks, title: "Day" } : { title: "Day", breaks },
+        navigator: rangeNavigator(),
+        align: alignGroup("svelte"),
+      };
+    };
+    const daily = table({ t: time([0, 1, 2].map((day) => day * 86_400_000)), v: [1, 2, 3] });
     const props = lines({
       fields: [],
-      marks: [line(sales, { x: "t", y: "v" })],
-      options: { facet: facet("region") },
+      marks: [line(daily, { x: "t", y: "v" })],
+      options: options(["sat", "sun"], false),
     });
-    expect(props.chart.getPanels().map((p) => p.key)).toEqual(["N", "S"]);
     const updates = spyUpdates(props.chart);
-    props.options = { facet: facet("region") };
+    props.options = options(["sat", "sun"], true);
     flushSync();
     expect(updates).toHaveLength(0);
+    props.options = options(["sun"], true);
+    flushSync();
+    expect(updates).toHaveLength(1);
   });
 
   it("keeps unchanged marks when a sibling mark changes", () => {
@@ -754,8 +522,9 @@ describe("<Chart>", () => {
     flushSync();
     expect(seen).toHaveLength(2);
     // The line mark is the same object in both updates; only the rule changed.
-    expect(seen[1]![0]).toBe(seen[0]![0]);
-    expect(seen[1]![1]).not.toBe(seen[0]![1]);
+    const [first, second] = seen;
+    expect(second!.marks![0]).toBe(first!.marks![0]);
+    expect(second!.marks![1]).not.toBe(first!.marks![1]);
   });
 
   it("sizes its container from width and height, with class and style", () => {
@@ -788,14 +557,6 @@ describe("<Chart>", () => {
     props.title = "Second";
     flushSync();
     expect(seen).toEqual(["First", "Second"]);
-  });
-
-  it("treats options written in another key order as unchanged", () => {
-    const props = lines({ options: { x: { title: "X", grid: true } } });
-    const updates = spyUpdates(props.chart);
-    props.options = { x: { grid: true, title: "X" } };
-    flushSync();
-    expect(updates).toHaveLength(0);
   });
 
   it("streams table changes without Svelte", async () => {
@@ -845,19 +606,15 @@ describe("<Chart>", () => {
 
   it("refuses props that are no chart options, undefined ones too, naming the option meant", () => {
     const errors: string[] = [];
-    const props = $state({
-      data: metrics,
-      extra: { y2: undefined } as Record<string, unknown>,
-      heard: (error: Error) => errors.push(error.message),
-    });
-    render(Hosted, props);
+    const onerror = (error: Error) => errors.push(error.message);
+    const props = lines({ options: { y2: undefined, onerror } });
     expect(errors).toEqual(['y2: no such chart option; did you mean "yRight"?']);
-    props.extra = { lang: "fr" };
+    props.options = { lang: "fr", onerror };
     flushSync();
     expect(errors.at(-1)).toBe(
       "lang: no such chart option; remove it, or set attributes of the chart's element with hostAttrs",
     );
-    props.extra = {};
+    props.options = { onerror };
     flushSync();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(paths()).toHaveLength(1);
@@ -865,14 +622,10 @@ describe("<Chart>", () => {
 
   it("reports what options hold that the chart does not take", async () => {
     const errors: string[] = [];
-    const props = $state({
-      data: metrics,
-      extra: { padding: { lft: 10 } } as Record<string, unknown>,
-      heard: (error: Error) => errors.push(error.message),
-    });
-    render(Hosted, props);
+    const onerror = (error: Error) => errors.push(error.message);
+    const props = lines({ options: { padding: { lft: 10 }, onerror } });
     await expect.poll(() => errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
-    props.extra = { padding: { left: 10 } };
+    props.options = { padding: { left: 10 }, onerror };
     flushSync();
     await expect.poll(() => host.querySelector('[role="alert"]')).toBeNull();
     expect(paths()).toHaveLength(1);
@@ -880,9 +633,8 @@ describe("<Chart>", () => {
 
   it("gives host attributes and hostAttrs to the chart's element", () => {
     const clicks: string[] = [];
-    render(Hosted, {
-      data: metrics,
-      extra: {
+    lines({
+      options: {
         class: "sales",
         style: "border: 1px solid",
         id: "sales-chart",
@@ -963,76 +715,24 @@ describe("<Chart>", () => {
   });
 });
 
-describe("<Chart> options that hold tables", () => {
-  it("compare the tables field displays' rules match by identity", async () => {
-    // Two unnamed tables write the same JSON: only the one the line draws matches.
-    const drawn = table({ t: [0, 1], v: [1, 2] });
-    const other = table({ t: [0, 1], v: [1, 2] });
-    const props = $state({ data: drawn, matched: drawn, chart: null as HercegChart | null });
-    render(Displays, props);
-    await props.chart!.loading;
-    expect(props.chart!.toSVG()).toContain("Volume: 2 points");
-    props.matched = other;
-    flushSync();
-    await frame();
-    expect(props.chart!.toSVG()).not.toContain("Volume");
-  });
-});
-
-describe("<Chart> options that are functions", () => {
-  it("take a new tick format function as a change, and the same one as none", async () => {
-    const stars = (value: number) => `${value}*`;
-    const props = $state({ data: metrics, format: stars, chart: null as HercegChart | null });
-    render(Formats, props);
-    await props.chart!.loading;
-    expect(host.textContent).toContain("4*");
-    const updates = spyUpdates(props.chart!);
-    props.format = stars;
-    flushSync();
-    expect(updates).toHaveLength(0);
-    props.format = (value: number) => `${value}!`;
-    flushSync();
-    await frame();
-    expect(updates).toHaveLength(1);
-    expect(host.textContent).toContain("4!");
-  });
-});
-
 describe("<Chart renderTooltip>", () => {
   it("renders the snippet in the chart's tooltip box", async () => {
     const props = $state({ data: metrics, own: true, chart: null as HercegChart | null });
     render(Tips, props);
     const chart = props.chart!;
     await chart.loading;
-    const hover = (x: number) => {
-      const rect = chart.root.getBoundingClientRect();
-      const { plot } = chart.getPanels()[0]!;
-      chart.root.dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: rect.left + chart.toPixel(x, { axis: "x" })!,
-          clientY: rect.top + plot.y + plot.height / 2,
-        }),
-      );
-      chart.render();
-      flushSync();
-    };
-    const box = () =>
-      [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-        (div) => div.style.display === "block",
-      );
-    hover(1);
+    hover(chart, 1);
     expect(box()!.textContent!.trim()).toBe("2 ms");
     expect(box()!.querySelector("b")).not.toBeNull();
-    hover(2);
+    hover(chart, 2);
     expect(box()!.textContent!.trim()).toBe("3 ms");
     // Without the snippet, the built-in content shows the fields.
     props.own = false;
     flushSync();
-    hover(3);
+    hover(chart, 3);
     expect([...box()!.children].map((row) => row.textContent)).toEqual(["3", "a4", "b1"]);
     // Given again, it shows nothing outside the tooltip, then what the tooltip is at.
-    hover(2);
+    hover(chart, 2);
     chart.root.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }));
     chart.render();
     props.own = false;
@@ -1040,7 +740,7 @@ describe("<Chart renderTooltip>", () => {
     props.own = true;
     flushSync();
     expect(host.querySelector("b")).toBeNull();
-    hover(2);
+    hover(chart, 2);
     expect(box()!.textContent!.trim()).toBe("3 ms");
   });
 
@@ -1055,21 +755,7 @@ describe("<Chart renderTooltip>", () => {
     render(RowTips, props);
     const chart = props.chart!;
     await chart.loading;
-    const rect = chart.root.getBoundingClientRect();
-    const { plot } = chart.getPanels()[0]!;
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + chart.toPixel(90, { axis: "x" })!,
-        clientY: rect.top + plot.y + plot.height / 2,
-      }),
-    );
-    chart.render();
-    flushSync();
-    const box = () =>
-      [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-        (div) => div.style.display === "block",
-      );
+    hover(chart, 90);
     expect(box()!.textContent!.trim()).toBe("row 90");
     // A filter replaces the table with a shorter one: row 90 is no row of it.
     props.data = short;
@@ -1097,21 +783,7 @@ describe("<Chart renderTooltip>", () => {
     render(MarkTips, props);
     const chart = props.chart!;
     await chart.loading;
-    const rect = chart.root.getBoundingClientRect();
-    const { plot } = chart.getPanels()[0]!;
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: rect.left + chart.toPixel(2, { axis: "x" })!,
-        clientY: rect.top + plot.y + plot.height / 2,
-      }),
-    );
-    chart.render();
-    flushSync();
-    const box = () =>
-      [...host.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-        (div) => div.style.display === "block",
-      );
+    hover(chart, 2);
     expect(box()!.textContent!.trim()).toBe("a");
     // Another mark over the same table: the inspection names mark a, which is gone.
     named.length = 0;
@@ -1122,24 +794,6 @@ describe("<Chart renderTooltip>", () => {
     expect(named).not.toContain("a");
     expect(box()!.textContent!.trim()).toBe("b");
   });
-});
-
-it.each([
-  ["-", ""],
-  ["--", "7.4 3.2"],
-  [":", "2 3.3"],
-  ["-.", "12.8 3.2 2 3.2"],
-] as const)("passes dash %s through Svelte marks", (dash, expected) => {
-  lines({
-    dash,
-    strokeWidth: 2,
-    limit: 2,
-    options: { renderer: "svg" },
-    draw: ({ path }) => path("M0 0L10 10", { stroke: "red", strokeWidth: 2, dash }),
-  });
-  const strokes = host.querySelectorAll('[stroke-dasharray]:not([stroke-dasharray=""])');
-  expect(strokes).toHaveLength(expected ? 3 : 0);
-  for (const stroke of strokes) expect(stroke.getAttribute("stroke-dasharray")).toBe(expected);
 });
 
 describe("<Chart> with value axes of yAxes", () => {
@@ -1178,13 +832,11 @@ describe("<Chart> with value axes of yAxes", () => {
     render(Measures, props);
     const made = props.chart!;
     // Charts with yAxes draw their axes with the guide compiler, loaded first.
-    for (let loading = made.loading; loading; loading = made.loading) await loading;
-    const calls: [string[] | undefined, number | undefined][] = [];
-    const update = made.update.bind(made);
-    made.update = (options) => {
-      calls.push([options.yAxes?.map(({ name }) => name), options.marks?.length]);
-      return update(options);
-    };
+    await loaded(made);
+    const updates = spyUpdates(made);
+    /** Each update's value axes and number of marks. */
+    const applied = () =>
+      updates.map(({ yAxes, marks }) => [yAxes?.map(({ name }) => name), marks?.length]);
     // Both on the right, outward in the order declared; the rate's domain its own.
     expect(titleAt("Orders")).toBeLessThan(titleAt("Conversion rate"));
     expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["orders", "rate"]);
@@ -1198,15 +850,13 @@ describe("<Chart> with value axes of yAxes", () => {
     made.render();
     expect(props.chart).toBe(made);
     expect(titleAt("Conversion rate")).toBeLessThan(titleAt("Orders"));
-    expect(calls).toHaveLength(1);
-    expect(calls[0]![0]).toEqual(["rate", "orders"]);
+    expect(applied()).toEqual([[["rate", "orders"], 3]]);
     // The orders axis and its line go in one update, which the chart takes.
     props.axes = [rate];
     props.orders = false;
     flushSync();
     made.render();
-    expect(calls).toHaveLength(2);
-    expect(calls[1]).toEqual([["rate"], 2]);
+    expect(applied().slice(1)).toEqual([[["rate"], 2]]);
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(Object.keys(made.getPanels()[0]!.yAxes!)).toEqual(["rate"]);
     expect(made.getPanels()[0]!.yAxes!.rate!.domain).toEqual([low, high]);
@@ -1251,7 +901,7 @@ describe("<Chart> with value axes of yAxes", () => {
     });
     render(Measures, props);
     const chart = props.chart!;
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    await loaded(chart);
     // The bound view and brush, each on its value axis by name.
     expect(chart.getViewport().yAxes).toEqual({ orders: null, rate: [0.02, 0.03] });
     expect(chart.selection).toMatchObject({ y: [40, 50], yScale: "orders" });
@@ -1319,7 +969,7 @@ describe("bound state", () => {
       });
       render(Flows, props);
       const chart = props.chart!;
-      for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+      await loaded(chart);
       const key = '["flows",{"missing":"from"}]';
       clickItem(chart, key);
       flushSync();

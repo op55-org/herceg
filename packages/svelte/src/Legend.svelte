@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { type LegendGuideOptions, legend } from "herceg";
-  import { built, panelled, partAnchor, plain } from "./marks.js";
+  import { built, panelled, partAnchor, plain } from "./marks.svelte.js";
 
   let options: Omit<LegendGuideOptions, "type"> = $props();
   const inPanel = panelled("Legend");

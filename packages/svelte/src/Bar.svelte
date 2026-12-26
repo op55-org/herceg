@@ -1,12 +1,10 @@
 <!-- Bars: vertical, or horizontal when `y` is a category. -->
 <script lang="ts" generics="S extends Schema">
   import { type BarOptions, bar, type Schema } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithRows } from "./marks.js";
+  import { markAnchor, type WithRows } from "./marks.svelte.js";
 
-  let { data, ...options }: WithRows<BarOptions<S>, S> = $props();
-  const inPanel = panelled("Bar");
-  const mark = $derived(built(() => bar(data, inPanel(plain(options)) as BarOptions<S>)));
-  const anchor = markAnchor("Bar", () => mark);
+  const props: WithRows<BarOptions<S>, S> = $props();
+  const anchor = markAnchor("Bar", bar, () => props);
 </script>
 
 <template {@attach anchor}></template>

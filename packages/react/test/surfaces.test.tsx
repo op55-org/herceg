@@ -3,9 +3,11 @@
 // them, draws what a chart made from its spec draws.
 
 import type { Chart as HercegChart } from "herceg";
-import { act } from "react";
+import { act, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { describe } from "vitest";
+import marks from "../../../test/contracts/marks.json";
+import { host } from "../../herceg/test/browser/contracts/integration.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   chartOptions,
@@ -14,60 +16,20 @@ import {
   sameDrawing,
   specChart,
 } from "../../herceg/test/helpers/surfaces.ts";
-import {
-  Area,
-  Bar,
-  Boxen,
-  BoxPlot,
-  Chart,
-  GeoPoint,
-  Heatmap,
-  Histogram,
-  Line,
-  Point,
-  Point3D,
-  Radar,
-  Region,
-  Rule,
-  Sankey,
-  Sunburst,
-  Text,
-  Treemap,
-  Violin,
-} from "../src/index.ts";
+import * as components from "../src/index.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-/** React's mark elements, by the mark type of the spec. */
-const ELEMENTS: Record<string, (props: Record<string, unknown>) => null> = {
-  area: Area as never,
-  bar: Bar as never,
-  boxen: Boxen as never,
-  boxplot: BoxPlot as never,
-  geopoint: GeoPoint as never,
-  heatmap: Heatmap as never,
-  histogram: Histogram as never,
-  line: Line as never,
-  point: Point as never,
-  point3d: Point3D as never,
-  radar: Radar as never,
-  region: Region as never,
-  rule: Rule as never,
-  sankey: Sankey as never,
-  sunburst: Sunburst as never,
-  text: Text as never,
-  treemap: Treemap as never,
-  violin: Violin as never,
-};
+const { Chart } = components;
 
-function host(): HTMLDivElement {
-  const element = document.createElement("div");
-  element.style.width = "600px";
-  document.body.append(element);
-  return element;
+/** The element of a mark type of the spec, as the matrix names it. */
+function elementOf(type: string) {
+  const name = (marks.rows as Record<string, { inventory: { react: string } }>)[type]!.inventory
+    .react;
+  return (components as unknown as Record<string, ComponentType<Record<string, unknown>>>)[name]!;
 }
 
 describe("React spells the spec's options", () => {
@@ -83,7 +45,7 @@ describe("React spells the spec's options", () => {
           root.render(
             <Chart ref={ref} height={240} {...(chartOptions(spec) as object)}>
               {spec.marks.map(({ type, ...options }, i) => {
-                const Mark = ELEMENTS[type]!;
+                const Mark = elementOf(type);
                 // biome-ignore lint/suspicious/noArrayIndexKey: the case's marks are fixed
                 return <Mark key={i} data={data} {...options} />;
               })}

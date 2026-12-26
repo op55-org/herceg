@@ -1,24 +1,10 @@
 <!-- Shaded x or y ranges, constant or one per row of `data`. -->
 <script lang="ts" generics="T = undefined">
-  import {
-    type RegionDataOptions,
-    type RegionOptions,
-    region,
-    type Schema,
-    type Table,
-  } from "herceg";
-  import { built, markAnchor, panelled, plain, type RegionProps } from "./marks.js";
+  import { region } from "herceg";
+  import { annotationAnchor, type RegionProps } from "./marks.svelte.js";
 
-  let { data, ...options }: RegionProps<T> = $props();
-  const inPanel = panelled("Region");
-  const mark = $derived(
-    built(() =>
-      data
-        ? region(data as unknown as Table, inPanel(plain(options)) as RegionDataOptions<Schema>)
-        : region(inPanel(plain(options)) as RegionOptions),
-    ),
-  );
-  const anchor = markAnchor("Region", () => mark);
+  const props: RegionProps<T> = $props();
+  const anchor = annotationAnchor("Region", region, () => props);
 </script>
 
 <template {@attach anchor}></template>

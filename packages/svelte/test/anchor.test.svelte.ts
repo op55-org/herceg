@@ -1,6 +1,7 @@
 import { type Chart as HercegChart, table } from "herceg";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { loaded } from "../../herceg/test/browser/charts.ts";
 import Anchors from "./Anchors.svelte";
 
 let host: HTMLDivElement;
@@ -37,7 +38,7 @@ async function anchors(initial: Omit<Props, "data">) {
 
 /** Waits for what the chart loads and the frames after it, an anchor measured on another side than it showed on among them. */
 async function settle(chart: HercegChart) {
-  for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+  await loaded(chart);
   await frame();
   await frame();
   await frame();
@@ -76,17 +77,14 @@ describe("<Anchor>", () => {
   it("moves when a coordinate changes kind: a Date after its text", async () => {
     const when = new Date(1);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const props = await anchors({ shape: "point", x: when.toISOString() });
-      const shown = () => host.querySelector("button")!.getBoundingClientRect().width > 0;
-      expect(shown()).toBe(false);
-      props.x = when;
-      flushSync();
-      await settle(props.chart);
-      expect(shown()).toBe(true);
-    } finally {
-      errors.mockRestore();
-    }
+    onTestFinished(() => errors.mockRestore());
+    const props = await anchors({ shape: "point", x: when.toISOString() });
+    const shown = () => host.querySelector("button")!.getBoundingClientRect().width > 0;
+    expect(shown()).toBe(false);
+    props.x = when;
+    flushSync();
+    await settle(props.chart);
+    expect(shown()).toBe(true);
   });
 
   it("renders its children, with the application's context, where the chart holds them", async () => {

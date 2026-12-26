@@ -1,12 +1,10 @@
 <!-- A treemap of a tree given by `path` fields, or `node` and `parent`; it has its chart, each facet panel, or its `panel` to itself. -->
 <script lang="ts" generics="S extends Schema">
   import { type Schema, type TreemapOptions, treemap } from "herceg";
-  import { built, markAnchor, panelled, plain, type WithData } from "./marks.js";
+  import { markAnchor, type WithData } from "./marks.svelte.js";
 
-  let { data, ...options }: WithData<TreemapOptions<S>, S> = $props();
-  const inPanel = panelled("Treemap");
-  const mark = $derived(built(() => treemap(data, inPanel(plain(options)) as TreemapOptions<S>)));
-  const anchor = markAnchor("Treemap", () => mark);
+  const props: WithData<TreemapOptions<S>, S> = $props();
+  const anchor = markAnchor("Treemap", treemap, () => props);
 </script>
 
 <template {@attach anchor}></template>

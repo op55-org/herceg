@@ -5,6 +5,7 @@
 import type { Chart as HercegChart } from "herceg";
 import { flushSync, mount, unmount } from "svelte";
 import { describe } from "vitest";
+import { host } from "../../herceg/test/browser/contracts/integration.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import {
   chartOptions,
@@ -14,13 +15,6 @@ import {
   specChart,
 } from "../../herceg/test/helpers/surfaces.ts";
 import Surfaces from "./Surfaces.svelte";
-
-function host(): HTMLDivElement {
-  const element = document.createElement("div");
-  element.style.width = "600px";
-  document.body.append(element);
-  return element;
-}
 
 describe("Svelte spells the spec's options", () => {
   for (const { contract, name, spec } of drawnCases())

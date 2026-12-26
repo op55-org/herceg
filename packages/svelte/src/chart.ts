@@ -13,7 +13,7 @@ import {
 import { tablesOf, viewOf } from "herceg/internal";
 import type { Snippet } from "svelte";
 import type { AriaAttributes, ClassValue, DOMAttributes, HTMLAttributes } from "svelte/elements";
-import { heldCustom } from "./marks.js";
+import { heldCustoms } from "./marks.svelte.js";
 
 /** The element's listeners (`onfocus`), of Svelte's DOM attributes. */
 type Listeners = {
@@ -55,7 +55,7 @@ export interface ChartProps
   renderTooltip?: Snippet<[Inspection]> | undefined;
   /** Marks built with herceg's functions; mark components among the children are added after them. */
   marks?: readonly ChartMark[] | undefined;
-  /** Mark components: <Line>, <Area>, <Bar>, <Point>, <Heatmap>, <Contour>, <ErrorBar>, <Candlestick>, <Waterfall>, <Histogram>, <Hexbin>, <Pie>, <BoxPlot>, <Boxen>, <Violin>, <Treemap>, <Sunburst>, <Gauge>, <Funnel>, <Radar>, <Sankey>, <Graph>, <GeoShape>, <GeoPoint>, <Point3D>, <Line3D>, <Surface>, <Rule>, <Region>, <Text>, <Custom>. */
+  /** Mark components such as <Line> and <Rule>, <Anchor>, guides (`@herceg/svelte/guides`), and layout components (`@herceg/svelte/layout`). */
   children?: Snippet | undefined;
   class?: ClassValue | undefined;
   /** Style of the container. Without a `height` prop or style height, the chart is 320 px tall. */
@@ -193,7 +193,7 @@ export function sameMark(a: ChartMark, b: ChartMark): boolean {
  * component gives now, drawing it again if they changed.
  */
 export function install(mark: ChartMark): void {
-  const held = heldCustom(mark);
+  const held = heldCustoms.get(mark);
   if (!held) return;
   const latest = held.latest();
   const { calls } = held;

@@ -14,10 +14,11 @@ import {
   ref,
 } from "vue";
 import { renderToString } from "vue/server-renderer";
+import { loaded } from "../../herceg/test/browser/charts.ts";
 import { collectGarbage } from "../../herceg/test/browser/helpers.ts";
-import { pathKey } from "../src/chart.ts";
 import { Anchor, Chart, Line } from "../src/index.ts";
 import { Columns, Panel } from "../src/layout.ts";
+import { pathKey } from "../src/parts.ts";
 
 let host: HTMLDivElement;
 let app: App | undefined;
@@ -65,7 +66,7 @@ async function mount(template: string, setup: () => object = () => ({})) {
 
 /** Waits for what the chart loads and the frames after it, an anchor measured on another side than it showed on among them. */
 async function settle(chart: HercegChart) {
-  for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+  await loaded(chart);
   await frame();
   await frame();
   await frame();
@@ -98,6 +99,26 @@ function bottomOf(chart: HercegChart, element: Element) {
   const root = chart.root.getBoundingClientRect();
   const box = element.getBoundingClientRect();
   return { x: box.left - root.left + box.width / 2, y: box.bottom - root.top };
+}
+
+/**
+ * That the last anchor's element, reading `text`, stays as `drop` takes the
+ * one before it away, with no warning of Vue's.
+ */
+async function keepsLast(draw: () => Promise<HercegChart>, drop: () => void, text: string) {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  const shown = () => [...host.querySelectorAll("i")];
+  const chart = await draw();
+  expect(shown()).toHaveLength(2);
+  const last = shown()[1];
+  drop();
+  await nextTick();
+  await settle(chart);
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]).toBe(last);
+  expect(last!.textContent).toBe(text);
+  expect(warn).not.toHaveBeenCalled();
 }
 
 describe("<Anchor>", () => {
@@ -197,9 +218,8 @@ describe("<Anchor>", () => {
     ["left out, in a panel", "", true],
   ])("keeps each anchor's element through keyed fragments, its key %s", async (_, key, inPanel) => {
     const groups = ref(["a", "b"]);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const chart = await mount(
+    const draw = () =>
+      mount(
         `<Chart ref="chart">${inPanel ? '<Panel id="p">' : ""}
           <template v-for="group in groups" :key="group">
             <Line :data="metrics" x="t" y="a" />
@@ -208,16 +228,7 @@ describe("<Anchor>", () => {
         ${inPanel ? "</Panel>" : ""}</Chart>`,
         () => ({ groups }),
       );
-      const b = [...host.querySelectorAll("i")].find((i) => i.textContent === "b");
-      groups.value = ["b"];
-      await nextTick();
-      await settle(chart);
-      expect([...host.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["b"]);
-      expect(host.querySelector("i")).toBe(b);
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
-    }
+    await keepsLast(draw, () => (groups.value = ["b"]), "b");
   });
 
   const held = (key: string | number | symbol | undefined, text: string) =>
@@ -240,8 +251,7 @@ describe("<Anchor>", () => {
   ])("keeps each anchor's element where %s read as another's key", async (_, anchors, inPanel) => {
     const shown = ref(true);
     const chart = ref<{ chart: HercegChart | null } | null>(null);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
+    const draw = async () => {
       app = createApp(
         defineComponent({
           setup: () => () =>
@@ -256,16 +266,9 @@ describe("<Anchor>", () => {
       );
       app.mount(host);
       await settle(chart.value!.chart!);
-      const kept = [...host.querySelectorAll("i")].find((i) => i.textContent === "kept");
-      shown.value = false;
-      await nextTick();
-      await settle(chart.value!.chart!);
-      expect([...host.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["kept"]);
-      expect(host.querySelector("i")).toBe(kept);
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
-    }
+      return chart.value!.chart!;
+    };
+    await keepsLast(draw, () => (shown.value = false), "kept");
   });
 
   it("keys paths apart by kind, symbols by name or token, and lets go of symbols it keyed", async () => {

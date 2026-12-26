@@ -3,6 +3,7 @@ import { act, createContext, Fragment, StrictMode, useContext, useState } from "
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { loaded } from "../../herceg/test/browser/charts.ts";
 import { Anchor, Bar, Chart, Line } from "../src/index.ts";
 import { Columns, Panel } from "../src/layout.tsx";
 
@@ -32,7 +33,7 @@ const metrics = table({ t: [0, 1, 2, 3], a: [1, 4, 2, 3] });
 /** Waits for what the chart loads and the frames after it, an anchor measured on another side than it showed on among them. */
 async function settle(chart: HercegChart) {
   await act(async () => {
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+    await loaded(chart);
     await frame();
     await frame();
     await frame();
@@ -66,6 +67,26 @@ function bottomOf(chart: HercegChart, element: Element) {
   const root = chart.root.getBoundingClientRect();
   const box = element.getBoundingClientRect();
   return { x: box.left - root.left + box.width / 2, y: box.bottom - root.top };
+}
+
+/**
+ * That the last anchor's element, reading `text`, stays as `draw(false)`
+ * takes the one before it away, with no warning of React's.
+ */
+async function keepsLast(chart: () => HercegChart, draw: (all: boolean) => void, text: string) {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  const shown = () => [...host.querySelectorAll("i")];
+  draw(true);
+  await settle(chart());
+  expect(shown()).toHaveLength(2);
+  const last = shown()[1];
+  draw(false);
+  await settle(chart());
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]).toBe(last);
+  expect(last!.textContent).toBe(text);
+  expect(errors).not.toHaveBeenCalled();
 }
 
 describe("<Anchor>", () => {
@@ -284,19 +305,11 @@ describe("<Anchor>", () => {
           </Chart>,
         ),
       );
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      draw(["a", "b"]);
-      await settle(ref.current!);
-      const b = [...host.querySelectorAll("i")].find((i) => i.textContent === "b");
-      draw(["b"]);
-      await settle(ref.current!);
-      expect([...host.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["b"]);
-      expect(host.querySelector("i")).toBe(b);
-      expect(errors).not.toHaveBeenCalled();
-    } finally {
-      errors.mockRestore();
-    }
+    await keepsLast(
+      () => ref.current!,
+      (all) => draw(all ? ["a", "b"] : ["b"]),
+      "b",
+    );
   });
 
   it.each([
@@ -327,19 +340,7 @@ describe("<Anchor>", () => {
             </Chart>,
           ),
         );
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        draw(true);
-        await settle(ref.current!);
-        const kept = [...host.querySelectorAll("i")].find((i) => i.textContent === "kept");
-        draw(false);
-        await settle(ref.current!);
-        expect([...host.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["kept"]);
-        expect(host.querySelector("i")).toBe(kept);
-        expect(errors).not.toHaveBeenCalled();
-      } finally {
-        errors.mockRestore();
-      }
+      await keepsLast(() => ref.current!, draw, "kept");
     },
   );
 
@@ -369,19 +370,7 @@ describe("<Anchor>", () => {
           </Chart>,
         ),
       );
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      draw(true);
-      await settle(ref.current!);
-      const kept = [...host.querySelectorAll("i")].find((i) => i.textContent === "kept");
-      draw(false);
-      await settle(ref.current!);
-      expect([...host.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["kept"]);
-      expect(host.querySelector("i")).toBe(kept);
-      expect(errors).not.toHaveBeenCalled();
-    } finally {
-      errors.mockRestore();
-    }
+    await keepsLast(() => ref.current!, draw, "kept");
   });
 
   it("moves when a coordinate changes kind: a Date after its text", async () => {

@@ -2,12 +2,18 @@
 // the row's mark component in a <Chart> draws what the chart of its spec
 // draws, reports the datum under the pointer and a refused option through
 // its hover and error events, takes a new prop without a new chart, and
-// leaves nothing when unmounted.
+// leaves nothing when unmounted. And what every adapter's charts do as they
+// are rendered again.
 
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import { type Component, createApp, h, nextTick, shallowRef } from "vue";
 import type { Inspection } from "../../herceg/src/model/inspect.ts";
 import { ChartError } from "../../herceg/src/spec/errors.ts";
+import {
+  type ChartView,
+  type RenderCharts,
+  UPDATES,
+} from "../../herceg/test/browser/contracts/adapters.ts";
 import {
   firstPoint,
   host,
@@ -22,13 +28,14 @@ import { sameDrawing } from "../../herceg/test/helpers/surfaces.ts";
 import * as components from "../src/index.ts";
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const elements = components as unknown as Record<string, Component>;
 
 describe("integration.vue", () => {
   for (const cell of cellsOf("integration.vue"))
     contractTest(`${cell.row}.integration.vue`, async () => {
       if (cell.state !== "works") throw new Error(`integration.vue is never ${cell.state}`);
       const { element, props, reference, reading } = integrationOf(cell.row, "vue");
-      const Mark = (components as unknown as Record<string, Component>)[element]!;
+      const Mark = elements[element]!;
       const view = shallowRef<InstanceType<typeof components.Chart> | null>(null);
       const given = shallowRef<{ chart: object; mark: object }>({ chart: {}, mark: {} });
       const hovers: (Inspection | undefined)[] = [];
@@ -82,6 +89,45 @@ describe("integration.vue", () => {
         drawn.destroy();
         mine.remove();
         theirs.remove();
+      }
+    });
+});
+
+describe("charts rendered again", () => {
+  for (const [what, run] of Object.entries(UPDATES))
+    it(what, async () => {
+      const mine = host();
+      const given = shallowRef<readonly ChartView[]>([]);
+      const mounted = new Map<string, InstanceType<typeof components.Chart>>();
+      const app = createApp({
+        render: () =>
+          given.value.map(({ key, options, onClick, onCamera, marks }) =>
+            h(
+              components.Chart as Component,
+              {
+                key,
+                ref: (chart: unknown) => {
+                  if (chart) mounted.set(key, chart as InstanceType<typeof components.Chart>);
+                },
+                ...options,
+                onClick,
+                onCamera,
+              },
+              () => marks.map(([element, props]) => h(elements[element]!, props)),
+            ),
+          ),
+      });
+      app.mount(mine);
+      const render: RenderCharts = async (views) => {
+        given.value = views;
+        await nextTick();
+        return views.map(({ key }) => mounted.get(key)!.chart!);
+      };
+      try {
+        await run(render);
+      } finally {
+        app.unmount();
+        mine.remove();
       }
     });
 });

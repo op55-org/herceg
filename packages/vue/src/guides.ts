@@ -2,8 +2,8 @@
 // <Chart> reads them from its slot and adds them to its `guides`.
 
 import { type LegendGuideOptions, legend } from "herceg";
-import type { PartComponent } from "./chart.ts";
 import { builtFrom } from "./marks.ts";
+import { partComponent } from "./parts.ts";
 
 export type LegendProps = Omit<LegendGuideOptions, "type">;
 
@@ -19,14 +19,12 @@ export type LegendProps = Omit<LegendGuideOptions, "type">;
  * </Panel>
  * ```
  */
-export const Legend = /* @__PURE__ */ (() => {
-  const component = (() => null) as unknown as PartComponent;
-  component.displayName = "Legend";
-  component.addTo = (vnode, parts, placing) => {
-    const made = builtFrom(vnode.props, [], (options) =>
-      legend((placing?.props(component, options) ?? options) as LegendProps),
+export const Legend: (props: LegendProps) => null = /* @__PURE__ */ partComponent(
+  "Legend",
+  (vnode, parts, placing) => {
+    const guide = builtFrom(vnode.props, [], (options) =>
+      legend((placing?.props(Legend, options) ?? options) as LegendProps),
     );
-    parts.guides.push(made);
-  };
-  return component as unknown as (props: LegendProps) => null;
-})();
+    parts.guides.push(guide);
+  },
+);
