@@ -87,12 +87,31 @@ function planeAxis<T extends ScaleInstance>(axis: T): T {
   return axis;
 }
 
+/** A place in the chart, in pixels from its top left corner. */
+export interface Pixel {
+  x: number;
+  y: number;
+}
+
+/** How far apart two fingers are, and the point between them. */
+export interface Fingers {
+  distance: number;
+  middle: Pixel;
+}
+
+/** Zooms the view a pinch started from as its fingers, now at `to`, moved since. */
+export type PinchStep = (to: Fingers) => void;
+
 /** Optional navigation attached to layout items by an interactive runtime. */
 export interface Controls {
   /** Follows the chart's options, as its model has them now. */
   update(): void;
   /** Ends a gesture changing state `name` (a state option's), which an option changes instead. */
   end?(name: string): void;
+  /** Ends a drag, whose finger a pinch takes over. */
+  endDrag?(): void;
+  /** Starts a pinch of panel `panel`'s plane as it is now, by fingers at `from`, if these controls have it. */
+  pinch?(panel: string, from: Fingers): PinchStep | undefined;
   draw(scene: Scene): void;
   readonly busy: boolean;
   dispose(): void;
@@ -760,6 +779,20 @@ export class ItemViews {
     for (const { controls } of this.#controls.values()) controls?.end?.(name);
   }
 
+  /** Ends the controls' drags, whatever they move. */
+  endDrags(): void {
+    for (const { controls } of this.#controls.values()) controls?.endDrag?.();
+  }
+
+  /** Starts a pinch of a map's or a network's plane (see `Controls.pinch`). */
+  pinch(panel: string, from: Fingers): PinchStep | undefined {
+    for (const { controls } of this.#controls.values()) {
+      const step = controls?.pinch?.(panel, from);
+      if (step) return step;
+    }
+    return undefined;
+  }
+
   /** Pending while controls load, and while a network's layout has work left. */
   get controlsLoading(): Promise<void> | undefined {
     const pending = [...this.#controls.values()].flatMap(({ loading }) => loading ?? []);
@@ -800,6 +833,9 @@ export class ItemViews {
     });
     this.#settled = { promise, resolve };
   }
+
+  /** Whether two fingers pinch the chart, in any panel: controls begin no drag then. */
+  pinching = false;
 
   /** Whether controls are in a gesture (a drag turning, panning, or moving): no tooltip shows. */
   get busy(): boolean {

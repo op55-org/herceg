@@ -85,6 +85,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   keyboard-accessible menu in narrow charts. Tooltips can show a
   row's name alone. Declare [clickable items](docs/guide/interaction.md#what-a-click-does)
   to give pointer and keyboard users a cue when a click listener acts.
+  Over a map, a network, or axes that zoom, [one finger can scroll the
+  page](docs/guide/interaction.md#swipes-over-maps-and-networks) while two
+  zoom and pan the chart.
 - **Accessibility.** [Keyboard reading](docs/guide/accessibility.md)
   including cell navigation by row and column, high-contrast themes,
   reduced motion, described figures and grids, and tagged PDF.

@@ -1,6 +1,6 @@
 // Gesture bindings in the browser: the presets' page-friendly defaults,
-// bindings of a chart's own, cancellation, pinches, keys, and fingers left
-// to the page over maps and networks.
+// bindings of a chart's own, cancellation, pinches, keys, and fingers over
+// maps and networks, one left to the page and two the chart's.
 
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
 import {
   type Chart,
+  type ChartOptions,
   createChart,
   forgetInteraction,
   loadInteraction,
@@ -630,6 +631,23 @@ describe("a finger on a map or a network", () => {
     }
   }
 
+  /**
+   * Checks that the view drawn is `by` times closer than `before`, what was
+   * at pixel `from` of the chart now at `to`.
+   */
+  function expectPinched(before: Drawn, by: number, from: Pixel, to = from, panel?: string): void {
+    const now = drawn(panel);
+    expect(now.zoom / before.zoom).toBeCloseTo(by, 3);
+    for (const [i, axis] of (["x", "y"] as const).entries()) {
+      const at = ({ domain, range }: Drawn["x"], pixel: number) =>
+        domain[0]! + ((pixel - range[0]!) * (domain[1]! - domain[0]!)) / (range[1]! - range[0]!);
+      const [a, b] = now[axis].domain;
+      const [start, end] = now[axis].range;
+      const off = at(now[axis], to[i]!) - at(before[axis], from[i]!);
+      expect((off * (end! - start!)) / (b! - a!), `pixels off along ${axis}`).toBeCloseTo(0, 1);
+    }
+  }
+
   /** The points of the lasso selected; none while nothing is, or something else. */
   const lasso = () => (chart.selection?.kind === "brush" && chart.selection.lasso) || [];
 
@@ -698,6 +716,7 @@ describe("a finger on a map or a network", () => {
   // scrolling; cancelling pointer events does not.
   describe("by touch-action and made-up events", () => {
     const ALL = ["pan-x", "pan-y", "pinch-zoom"];
+    const SCROLLS = ["pan-x", "pan-y"];
 
     /** The page's gestures that the `touch-action` of every one of `elements` allows. */
     const allowed = (elements: readonly Element[]) =>
@@ -753,16 +772,20 @@ describe("a finger on a map or a network", () => {
       ]);
     }
 
-    /** Two fingers spread apart about a pixel. */
-    function pinch([x, y]: Pixel) {
-      const pair = (type: string, by: number): FingerEvent[] => [
-        [type, 11, [x - by, y]],
-        [type, 12, [x + by, y]],
-      ];
+    /** Two fingers about a pixel, spread four times as far apart as their middle moves by (dx, dy). */
+    function pinch([x, y]: Pixel, [dx, dy]: Pixel = [0, 0], spread = 4) {
+      const pair = (type: string, step: number): FingerEvent[] => {
+        const by = 20 * (1 + (step / 3) * (spread - 1));
+        const at = [x + (dx * step) / 3, y + (dy * step) / 3] as const;
+        return [
+          [type, 11, [at[0] - by, at[1]]],
+          [type, 12, [at[0] + by, at[1]]],
+        ];
+      };
       return answered([
-        ...pair("pointerdown", 20),
-        ...[40, 60, 80].flatMap((by) => pair("pointermove", by)),
-        ...pair("pointerup", 80),
+        ...pair("pointerdown", 0),
+        ...[1, 2, 3].flatMap((step) => pair("pointermove", step)),
+        ...pair("pointerup", 3),
       ]);
     }
 
@@ -773,17 +796,55 @@ describe("a finger on a map or a network", () => {
       pointer(chart, "pointerup", x + dx, y + dy);
     }
 
-    it.each(cases)("lets the page pan and zoom over a %s with %s", (plane, way) =>
+    it.each(cases)("lets the page pan, not zoom, over a %s with %s", (plane, way) =>
       throughout(plane, PAST[way], (at, where, attached) => {
-        expect(left(at), where).toEqual(attached ? ALL : ["pan-y"]);
+        expect(left(at), where).toEqual(attached ? SCROLLS : ["pan-y"]);
       }),
     );
+
+    it.each(planes)("leaves pinches over a %s to the page with a binding", async (plane) => {
+      const { zoom, bindings } = BOUND;
+      const pinches = { gesture: { type: "pinch" }, action: { type: "pageScroll" } } as const;
+      await mount(plane, { zoom, bindings: [...bindings, pinches] });
+      expect(left([200, 150])).toEqual(ALL);
+      expect(pinch([200, 150])).toEqual(UNTOUCHED);
+      expect(chart.getViewport()).toEqual(FITTED);
+      // Or with nothing that zooms.
+      chart.update({ interaction: { pan: true, bindings } });
+      await loaded();
+      expect(left([200, 150])).toEqual(ALL);
+      expect(pinch([200, 150])).toEqual(UNTOUCHED);
+      expect(chart.getViewport()).toEqual(FITTED);
+    });
+
+    it.each(cases)("zooms and pans a %s with two fingers, with %s", async (plane, way) => {
+      await mount(plane, PAST[way]);
+      const causes: string[] = [];
+      chart.on("viewport", ({ cause }) => causes.push(cause));
+      const fitted = drawn();
+      expect(pinch([140, 120])).toEqual(UNTOUCHED);
+      expectPinched(fitted, 4, [140, 120]);
+      expect(new Set(causes)).toEqual(new Set(["pointer"]));
+      // Together, they pan.
+      const zoomed = drawn();
+      expect(pinch([200, 150], [-60, 30], 1)).toEqual(UNTOUCHED);
+      expectPanned(zoomed, [-60, 30]);
+      // Both at once: what was between them follows them.
+      const panned = drawn();
+      expect(pinch([200, 150], [40, -20], 0.5)).toEqual(UNTOUCHED);
+      expectPinched(panned, 0.5, [200, 150], [240, 130]);
+      // Back to the whole, and no farther.
+      pinch([200, 150], [0, 0], 0.1);
+      expect(drawn().zoom).toBeCloseTo(1, 6);
+      // In to the most it zooms.
+      for (let i = 0; i < 6; i++) pinch([200, 150]);
+      expect(drawn().zoom).toBeCloseTo(256, 3);
+    });
 
     it.each(cases)("does nothing with a finger's events over a %s with %s", async (plane, way) => {
       await throughout(plane, PAST[way], (at, where) => {
         expect(drag(at), where).toEqual(UNTOUCHED);
       });
-      expect(pinch([200, 150])).toEqual(UNTOUCHED);
       expect(chart.getViewport()).toEqual(FITTED);
       // A mouse still pans, unless nothing does.
       const before = drawn();
@@ -803,12 +864,559 @@ describe("a finger on a map or a network", () => {
       }
     });
 
+    it.each(planes)("does nothing with a pinch of a %s begun before it listens", async (plane) => {
+      const module = await import("../../src/dom/interaction.ts");
+      let attach = () => {};
+      const arrival = new Promise<typeof module>((resolve) => (attach = () => resolve(module)));
+      forgetInteraction(() => arrival);
+      chart = createChart(host, { interaction: BOUND, marks: [PLANES[plane].mark()] });
+      await expect.poll(() => modelOf(chart).inspectItem(PLANES[plane].item)).not.toBeUndefined();
+      const spread = (type: string, by: number): FingerEvent[] => [
+        [type, 11, [200 - by, 150]],
+        [type, 12, [200 + by, 150]],
+      ];
+      answered([...spread("pointerdown", 20), ...spread("pointermove", 40)]);
+      attach();
+      await loaded();
+      answered([...spread("pointermove", 80), ...spread("pointerup", 80)]);
+      expect(chart.getViewport()).toEqual(FITTED);
+      const fitted = drawn();
+      pinch([200, 150]);
+      expectPinched(fitted, 4, [200, 150]);
+    });
+
+    // iOS Safari scrolls the page with two fingers where one may.
+    it("keeps the page from scrolling with the fingers of a pinch, and no other", async () => {
+      const cancelled = () => {
+        const event = new Event("touchmove", { bubbles: true, cancelable: true });
+        hit([200, 150]).dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const one: FingerEvent[] = [["pointerdown", 11, [180, 150]]];
+      const two: FingerEvent[] = [["pointerdown", 12, [220, 150]]];
+      const lift: FingerEvent[] = [
+        ["pointerup", 11, [180, 150]],
+        ["pointerup", 12, [220, 150]],
+      ];
+      const during = () => {
+        const moves = [];
+        for (const events of [one, two, lift]) {
+          answered(events);
+          moves.push(cancelled());
+        }
+        return moves;
+      };
+      await mount("map", BOUND);
+      expect(during()).toEqual([false, true, false]);
+      chart.update({ marks: [line(data(), { x: "t", y: "v" })], interaction: { zoom: "x" } });
+      await loaded();
+      expect(during()).toEqual([false, true, false]);
+      chart.update({ interaction: { pan: "x" } });
+      await loaded();
+      expect(during()).toEqual([false, false, false]);
+    });
+
+    it("listens to touches' moves only while it shares them, and not once destroyed", async () => {
+      const listening = new Map<EventTarget, Set<unknown>>();
+      const at = (target: EventTarget) => {
+        if (!listening.has(target)) listening.set(target, new Set());
+        return listening.get(target)!;
+      };
+      const { addEventListener, removeEventListener } = EventTarget.prototype;
+      const adds = vi.spyOn(EventTarget.prototype, "addEventListener").mockImplementation(function (
+        this: EventTarget,
+        ...args: Parameters<typeof addEventListener>
+      ) {
+        if (args[0] === "touchmove") at(this).add(args[1]);
+        return addEventListener.apply(this, args);
+      });
+      const removes = vi
+        .spyOn(EventTarget.prototype, "removeEventListener")
+        .mockImplementation(function (
+          this: EventTarget,
+          ...args: Parameters<typeof removeEventListener>
+        ) {
+          if (args[0] === "touchmove") at(this).delete(args[1]);
+          return removeEventListener.apply(this, args);
+        });
+      try {
+        await mount("map", BOUND);
+        const { root } = chart;
+        expect(at(root).size).toBe(1);
+        chart.update({ interaction: { zoom: true } });
+        expect(at(root).size, "taking every touch").toBe(0);
+        chart.update({ interaction: BOUND });
+        expect(at(root).size).toBe(1);
+        chart.update({ interaction: { pan: true, bindings: BOUND.bindings } });
+        expect(at(root).size, "zooming nothing").toBe(0);
+        chart.update({ interaction: BOUND });
+        expect(at(root).size).toBe(1);
+        chart.destroy();
+        expect(at(root).size, "destroyed").toBe(0);
+      } finally {
+        adds.mockRestore();
+        removes.mockRestore();
+      }
+    });
+
+    /** Fingers 40 pixels apart that both move right by 20, one after the other. */
+    const ORDERS = {
+      "the left one first": [
+        ["pointermove", 11, [200, 150]],
+        ["pointermove", 12, [240, 150]],
+      ],
+      "the right one first": [
+        ["pointermove", 12, [240, 150]],
+        ["pointermove", 11, [200, 150]],
+      ],
+    } as const satisfies Record<string, readonly FingerEvent[]>;
+    const DOWN: FingerEvent[] = [
+      ["pointerdown", 11, [180, 150]],
+      ["pointerdown", 12, [220, 150]],
+    ];
+    const orders = Object.keys(ORDERS) as (keyof typeof ORDERS)[];
+
+    it.each(planes.flatMap((plane) => orders.map((order) => [plane, order] as const)))(
+      "only pans a %s at either end of its zoom, %s",
+      async (plane, order) => {
+        await mount(plane, BOUND);
+        const lift: FingerEvent[] = [
+          ["pointerup", 11, [200, 150]],
+          ["pointerup", 12, [240, 150]],
+        ];
+        const fitted = drawn();
+        // Frames between its moves change nothing.
+        const [one, other] = ORDERS[order];
+        answered([...DOWN, one]);
+        chart.render();
+        answered([other, ...lift]);
+        expect(drawn().zoom).toBeCloseTo(1, 6);
+        expectPanned(fitted, [20, 0]);
+        for (let i = 0; i < 6; i++) pinch([200, 150]);
+        const closest = drawn();
+        expect(closest.zoom).toBeCloseTo(256, 3);
+        answered([...DOWN, ...ORDERS[order], ...lift]);
+        expect(drawn().zoom).toBeCloseTo(256, 3);
+        expectPanned(closest, [20, 0]);
+      },
+    );
+
+    it.each(orders)("keeps an axis at its extent as fingers move together, %s", async (order) => {
+      chart = createChart(host, {
+        interaction: { zoom: "x", limits: { x: { extent: [0, 100] } } },
+        x: { domain: [0, 100] },
+        marks: [line(data(), { x: "t", y: "v" })],
+      });
+      await loaded();
+      const [one, other] = ORDERS[order];
+      answered([...DOWN, one]);
+      chart.render();
+      answered([other]);
+      expect(span(chart)).toBeCloseTo(100, 6);
+      // Squeezed past the extent and spread back, it shows what it did.
+      answered([
+        ["pointermove", 11, [215, 150]],
+        ["pointermove", 11, [160, 150]],
+      ]);
+      expect(span(chart)).toBeCloseTo(50, 6);
+      answered([
+        ["pointerup", 11, [160, 150]],
+        ["pointerup", 12, [240, 150]],
+      ]);
+    });
+
+    it.each(
+      planes.flatMap((plane) =>
+        (["pointerup", "pointercancel"] as const).flatMap((end) => [
+          [plane, end, "with the binding", BOUND] as const,
+          [plane, end, "without it", { zoom: true }] as const,
+        ]),
+      ),
+    )(
+      "goes on with a pinch of a %s past a third finger's %s, %s",
+      async (plane, end, _, interaction) => {
+        await mount(plane, interaction);
+        const clicks: unknown[] = [];
+        chart.on("click", (event) => clicks.push(event));
+        const fitted = drawn();
+        answered([...DOWN, ["pointerdown", 13, [100, 80]], ["pointermove", 13, [130, 110]]]);
+        expect(chart.getViewport()).toEqual(FITTED);
+        answered([
+          [end, 13, [130, 110]],
+          ["pointermove", 11, [160, 150]],
+          ["pointermove", 12, [240, 150]],
+        ]);
+        expectPinched(fitted, 2, [200, 150]);
+        // Once one of the pair leaves, the next finger makes a pair with the other.
+        const pinched = drawn();
+        answered([
+          ["pointerup", 11, [160, 150]],
+          ["pointerdown", 14, [200, 150]],
+          ["pointermove", 14, [160, 150]],
+        ]);
+        expectPinched(pinched, 2, [220, 150], [200, 150]);
+        answered([
+          ["pointerup", 14, [160, 150]],
+          ["pointerup", 12, [240, 150]],
+        ]);
+        expect(clicks).toEqual([]);
+      },
+    );
+
+    it.each(planes)(
+      "ends a pinch of a %s once a binding leaves pinches to the page",
+      async (plane) => {
+        await mount(plane, BOUND);
+        answered([...DOWN, ["pointermove", 12, [260, 150]]]);
+        const pinched = chart.getViewport();
+        expect(pinched).not.toEqual(FITTED);
+        const pinches = { gesture: { type: "pinch" }, action: { type: "pageScroll" } } as const;
+        chart.update({ interaction: { ...BOUND, bindings: [...BOUND.bindings, pinches] } });
+        await loaded();
+        answered([
+          ["pointermove", 12, [300, 150]],
+          ["pointermove", 11, [120, 150]],
+          ["pointerup", 11, [120, 150]],
+          ["pointerup", 12, [300, 150]],
+        ]);
+        expect(chart.getViewport()).toEqual(pinched);
+      },
+    );
+
+    /** Both fingers `dx` pixels right of where they landed, 40 pixels apart, and lifted. */
+    const along = (dx: number): FingerEvent[] =>
+      (["pointermove", "pointerup"] as const).flatMap((type): FingerEvent[] => [
+        [type, 11, [180 + dx, 150]],
+        [type, 12, [220 + dx, 150]],
+      ]);
+    const axes = async (options: Partial<ChartOptions> = {}) => {
+      chart = createChart(host, {
+        interaction: { ...BOUND, zoom: "x" },
+        marks: [line(data(), { x: "t", y: "v" })],
+        ...options,
+      });
+      await loaded();
+    };
+
+    it("goes on from the range a linked chart set during a pinch", async () => {
+      const interaction = { ...BOUND, zoom: "x", sync: { viewport: "pinched" } } as const;
+      await axes({ interaction });
+      const beside = document.createElement("div");
+      beside.style.cssText = "width:400px;height:200px";
+      host.after(beside);
+      const linked = createChart(beside, {
+        interaction,
+        marks: [line(data(), { x: "t", y: "v" })],
+      });
+      try {
+        answered([...DOWN, ["pointermove", 12, [260, 150]]]);
+        expect(span(chart)).toBeCloseTo(span(linked), 6);
+        linked.setViewport([1000, 1100]);
+        chart.render();
+        answered([
+          ["pointermove", 11, [181, 150]],
+          ["pointermove", 12, [261, 150]],
+        ]);
+        const { width } = chart.getPanels()[0]!.plot;
+        for (const { x } of [chart.getViewport(), linked.getViewport()]) {
+          expect(x![0]).toBeCloseTo(1000 - 100 / width, 1);
+          expect(x![1]).toBeCloseTo(1100 - 100 / width, 1);
+        }
+      } finally {
+        linked.destroy();
+        beside.remove();
+      }
+    });
+
+    it.each(
+      planes.flatMap((plane) =>
+        (["setViewport", "a viewport option"] as const).map((by) => [plane, by] as const),
+      ),
+    )("goes on from the view of a %s that %s set during a pinch", async (plane, by) => {
+      await mount(plane, BOUND);
+      const { x, y } = drawn();
+      const quarter = ({ domain: [a, b] }: Drawn["x"]) => {
+        const [lo, hi] = [Math.min(a!, b!), Math.max(a!, b!)];
+        return [lo, lo + (hi - lo) / 4] as const;
+      };
+      answered([...DOWN, ["pointermove", 12, [260, 150]], ["pointermove", 12, [220, 150]]]);
+      const viewport = { x: quarter(x), y: quarter(y) };
+      if (by === "setViewport") chart.setViewport(viewport);
+      else chart.update({ viewport });
+      const given = drawn();
+      expect(given.zoom).toBeGreaterThan(2);
+      answered(along(12));
+      expectPanned(given, [12, 0]);
+    });
+
+    it("follows the fingers at the scale of a plot resized during a pinch", async () => {
+      await axes({ x: { domain: [0, 100] } });
+      answered(DOWN);
+      host.style.width = "300px";
+      chart.render();
+      answered(along(20));
+      const { width } = chart.getPanels()[0]!.plot;
+      expect(width).toBeLessThan(300);
+      const [lo, hi] = chart.getViewport().x!;
+      expect(lo).toBeCloseTo((-20 * 100) / width, 3);
+      expect(hi - lo).toBeCloseTo(100, 6);
+    });
+
+    it.each(planes)("follows the fingers in a %s resized during a pinch", async (plane) => {
+      await mount(plane, BOUND);
+      answered([...DOWN, ["pointermove", 12, [300, 150]], ["pointermove", 12, [220, 150]]]);
+      host.style.cssText += "width:300px;height:220px";
+      const resized = drawn();
+      answered(along(20));
+      expectPanned(resized, [20, 0]);
+    });
+
+    it.each(["drawn", "not drawn yet"])(
+      "pans the range data appended during a pinch widened, %s",
+      async (when) => {
+        const points = data();
+        await axes({ marks: [line(points, { x: "t", y: "v" })] });
+        answered(DOWN);
+        points.append({ t: [400], v: [0] });
+        if (when === "drawn") chart.render();
+        answered(along(20));
+        const [lo, hi] = chart.getViewport().x!;
+        expect(hi - lo).toBeGreaterThan(399);
+        expect(hi).toBeLessThan(400);
+      },
+    );
+
+    it("keeps where it began while a network's layout goes on", async () => {
+      const count = 3000;
+      const from = Array.from({ length: count }, (_, i) => `n${i}`);
+      const to = from.map((_, i) => `n${(i * 7 + 1) % count}`);
+      chart = createChart(host, {
+        interaction: BOUND,
+        marks: [graph(table({ from, to }), { source: "from", target: "to" })],
+      });
+      await expect.poll(() => chart.root.querySelector("[role=toolbar]")).not.toBeNull();
+      const { items } = modelOf(chart);
+      answered([...DOWN, ["pointermove", 11, [200, 150]]]);
+      const held = chart.getViewport().x!;
+      const nodes = () => modelOf(chart).inspectItem('[0,"n0"]')!.points[0]!.px;
+      const node = nodes();
+      for (let i = 0; i < 3; i++) await frame();
+      chart.render();
+      expect(nodes(), "nodes moved").not.toBe(node);
+      expect(items!.pending, "still laying out").toBe(true);
+      answered([["pointermove", 12, [240, 150]]]);
+      const [lo, hi] = chart.getViewport().x!;
+      expect(hi - lo).toBeCloseTo(held[1] - held[0], 6);
+    });
+
+    it.each(["a binding", "a viewport option", "setViewport"])(
+      "respects %s a listener of the brush it cancels gives",
+      async (change) => {
+        await axes({ interaction: { zoom: "x", brush: "y" }, x: { domain: [0, 100] } });
+        const phases: (string | undefined)[] = [];
+        chart.on("select", ({ phase }) => {
+          phases.push(phase);
+          if (phase !== "cancel") return;
+          if (change === "setViewport") chart.setViewport([20, 40]);
+          else if (change === "a viewport option") chart.update({ viewport: { x: [20, 40] } });
+          else
+            chart.update({
+              interaction: {
+                zoom: "x",
+                brush: "y",
+                bindings: [{ gesture: { type: "pinch" }, action: { type: "pageScroll" } }],
+              },
+            });
+        });
+        answered([
+          ["pointerdown", 11, [180, 100]],
+          ["pointermove", 11, [180, 130]],
+          ["pointermove", 11, [180, 150]],
+          ["pointerdown", 12, [220, 150]],
+        ]);
+        expect(phases.at(-1)).toBe("cancel");
+        const heard = phases.length;
+        expect(chart.getViewport().x).toEqual(change === "a binding" ? null : [20, 40]);
+        answered(along(12));
+        const { width } = chart.getPanels()[0]!.plot;
+        if (change === "a binding") expect(chart.getViewport().x).toBeNull();
+        else expect(chart.getViewport().x![0]).toBeCloseTo(20 - (12 * 20) / width, 3);
+        // Nor does the second finger begin a brush of its own.
+        expect(phases).toHaveLength(heard);
+      },
+    );
+
+    describe("between a subplot of axes and", () => {
+      const BESIDE = {
+        "a map": { mark: () => map({ panel: "beside" }), item: "[0,0]" },
+        "a network's node": { mark: () => network({ panel: "beside" }), item: '[0,"Bo"]' },
+        "a 3D chart": {
+          mark: () =>
+            point3d(table({ x: [0, 1], y: [1, 0], z: [0, 1] }), {
+              x: "x",
+              y: "y",
+              z: "z",
+              panel: "beside",
+            }),
+          item: undefined,
+        },
+      };
+
+      it.each(
+        (Object.keys(BESIDE) as (keyof typeof BESIDE)[]).flatMap((name) =>
+          (["first", "second"] as const).map((when) => [name, when] as const),
+        ),
+      )("%s, whose finger lands %s, zooms the axes alone", async (name, when) => {
+        const { mark, item } = BESIDE[name];
+        chart = createChart(host, {
+          interaction: { zoom: true, drag: name === "a network's node" },
+          panels: panels([{ id: "beside" }, { id: "axes" }]),
+          marks: [mark(), line(data(), { x: "t", y: "v", panel: "axes" })],
+        });
+        await loaded();
+        const moves: unknown[] = [];
+        chart.on("itemMove", (event) => moves.push(event));
+        const [beside, axes] = ["beside", "axes"].map(
+          (id) => chart.getPanels().find(({ key }) => key === id)!.plot,
+        );
+        const inside: Pixel = item
+          ? pixelOf(item, "beside")
+          : [beside!.x + beside!.width / 2, beside!.y + beside!.height / 2];
+        // Far enough into the axes that the middle is over them.
+        const far = (at: Pixel): Pixel => [at[0], 2 * (axes!.y + 5) - at[1]];
+        const shown = () =>
+          JSON.stringify([
+            name === "a 3D chart"
+              ? chart.getCamera({ panel: "beside" })
+              : chart.getViewport({ panel: "beside" }),
+            name === "a network's node" && pixelOf(item!, "beside"),
+          ]);
+        const [finger, other] = [11, 12];
+        const at: Pixel = [inside[0] + 12, inside[1]];
+        if (when === "first")
+          answered([
+            ["pointerdown", finger, inside],
+            ["pointermove", finger, at],
+            ["pointerdown", other, far(at)],
+          ]);
+        else
+          answered([
+            ["pointerdown", other, far(at)],
+            ["pointerdown", finger, at],
+          ]);
+        const landed = shown();
+        const before = chart.getViewport({ panel: "axes" });
+        answered([
+          ["pointermove", finger, [at[0] + 30, at[1]]],
+          ["pointermove", finger, [at[0] + 60, at[1]]],
+          ["pointermove", other, [far(at)[0] - 60, far(at)[1]]],
+        ]);
+        expect(chart.getViewport({ panel: "axes" })).not.toEqual(before);
+        expect(shown()).toBe(landed);
+        answered([
+          ["pointerup", finger, [at[0] + 60, at[1]]],
+          ["pointerup", other, [far(at)[0] - 60, far(at)[1]]],
+        ]);
+        expect(shown()).toBe(landed);
+        expect(moves).toEqual([]);
+        // Dragging it works again.
+        answered([
+          ["pointerdown", finger, inside],
+          ["pointermove", finger, at],
+          ["pointerup", finger, at],
+        ]);
+        expect(shown()).not.toBe(landed);
+      });
+    });
+
+    it.each(planes)("ends a finger's pan of a %s where a second one lands", async (plane) => {
+      await mount(plane, { zoom: true });
+      const fitted = drawn();
+      answered([
+        ["pointerdown", 11, [140, 150]],
+        ["pointermove", 11, [180, 150]],
+        ["pointerdown", 12, [220, 150]],
+      ]);
+      expectPanned(fitted, [40, 0]);
+      const panned = drawn();
+      answered([
+        ["pointermove", 11, [160, 150]],
+        ["pointermove", 12, [240, 150]],
+        ["pointerup", 11, [160, 150]],
+        // The finger left moves nothing.
+        ["pointermove", 12, [300, 200]],
+        ["pointerup", 12, [300, 200]],
+      ]);
+      expectPinched(panned, 2, [200, 150]);
+      // The next finger pans again.
+      const zoomed = drawn();
+      expect(drag(BACKGROUND)).toEqual(TAKEN);
+      expectPanned(zoomed, UP.at(-1)!);
+    });
+
+    it.each(planes)("shows no tooltip while a %s is pinched", async (plane) => {
+      await mount(plane, BOUND);
+      const read: (string | undefined)[] = [];
+      chart.on("hover", ({ inspection }) =>
+        read.push((inspection as ItemInspection | undefined)?.key),
+      );
+      const { item } = PLANES[plane];
+      const [x, y] = pixelOf(item);
+      answered([
+        ["pointerdown", 11, [x, y]],
+        ["pointermove", 11, [x + 1, y]],
+      ]);
+      await frame();
+      expect(read.at(-1)).toBe(item);
+      answered([
+        ["pointerdown", 12, [x + 61, y]],
+        ["pointermove", 11, [x, y]],
+      ]);
+      await frame();
+      expect(read.at(-1)).toBeUndefined();
+      expect(chart.getViewport().x).not.toBeNull();
+    });
+
+    it("puts a node back, and drops a lasso, where a second finger lands", async () => {
+      await mount("network", { zoom: true, drag: true });
+      const moves: unknown[] = [];
+      chart.on("itemMove", (event) => moves.push(event));
+      const [x, y] = pixelOf(PLANES.network.item);
+      const fitted = drawn();
+      const spread = (down: Pixel): FingerEvent[] => [
+        ["pointerdown", 12, [down[0] + 40, down[1]]],
+        ["pointermove", 12, [down[0] + 80, down[1]]],
+        ["pointerup", 12, [down[0] + 80, down[1]]],
+        ["pointerup", 11, down],
+      ];
+      answered([
+        ["pointerdown", 11, [x, y]],
+        ["pointermove", 11, [x + 20, y]],
+        ...spread([x + 20, y]),
+      ]);
+      expect(drawn().zoom / fitted.zoom).toBeCloseTo(2, 3);
+      expect(moves).toEqual([]);
+      expect(chart.getItemPositions()).toEqual({});
+
+      chart.destroy();
+      await mount("map", { zoom: true, brush: "lasso" });
+      const at: Pixel = [120, 200];
+      const along = loop(60).map(([dx, dy]): Pixel => [at[0] + dx, at[1] + dy]);
+      answered([
+        ["pointerdown", 11, at],
+        ...along.map((to): FingerEvent => ["pointermove", 11, to]),
+        ...spread(along.at(-1)!),
+      ]);
+      expect(drawn().zoom).toBeCloseTo(2, 3);
+      expect(chart.selection).toBeNull();
+    });
+
     it("leaves nodes a mouse moves to the page with the binding, not with pan: false", async () => {
       await mount("network", { ...BOUND, drag: true });
       const moves: unknown[] = [];
       chart.on("itemMove", (event) => moves.push(event));
       const { item } = PLANES.network;
-      expect(left(pixelOf(item))).toEqual(ALL);
+      expect(left(pixelOf(item))).toEqual(SCROLLS);
       expect(drag(pixelOf(item))).toEqual(UNTOUCHED);
       expect(moves).toEqual([]);
       mouse(pixelOf(item), [[20, 20]]);
@@ -831,7 +1439,7 @@ describe("a finger on a map or a network", () => {
 
       chart.update({ interaction: { ...BOUND, brush: "lasso" } });
       await loaded();
-      expect(left(pixelOf(PLANES.map.item))).toEqual(ALL);
+      expect(left(pixelOf(PLANES.map.item))).toEqual(SCROLLS);
       expect(drag(at, loop(60))).toEqual(UNTOUCHED);
       expect(chart.selection).toEqual(lassoed);
       expect(chart.getViewport()).toEqual(FITTED);
@@ -859,10 +1467,41 @@ describe("a finger on a map or a network", () => {
 
       await mountBoth(BOUND, BOUND);
       for (const at of [onMap(), onNetwork()]) {
-        expect(left(at)).toEqual(ALL);
+        expect(left(at)).toEqual(SCROLLS);
         expect(drag(at)).toEqual(UNTOUCHED);
       }
       for (const panel of ["map", "network"]) expect(chart.getViewport({ panel })).toEqual(FITTED);
+
+      // Two fingers zoom the subplot between them, by its own settings.
+      const fitted = drawn("network");
+      pinch(onNetwork());
+      expect(drawn("network").zoom / fitted.zoom).toBeCloseTo(4, 3);
+      expect(chart.getViewport({ panel: "map" })).toEqual(FITTED);
+      const pinches = { gesture: { type: "pinch" }, action: { type: "pageScroll" } } as const;
+      await mountBoth({ zoom: true, bindings: [...BOUND.bindings, pinches] }, BOUND);
+      pinch(onMap());
+      expect(chart.getViewport({ panel: "map" })).toEqual(FITTED);
+    });
+
+    it("leaves a finger to the page and pinches x, over axes with the binding", async () => {
+      chart = createChart(host, {
+        interaction: { ...BOUND, zoom: "x" },
+        x: { domain: [0, 100] },
+        marks: [line(data(), { x: "t", y: "v" })],
+      });
+      await loaded();
+      const [x, y] = middle(chart);
+      expect(left([x, y])).toEqual(SCROLLS);
+      expect(drag([x, y], [[-60, 0]])).toEqual(UNTOUCHED);
+      expect(chart.getViewport()).toEqual(FITTED);
+      pinch([x, y]);
+      expect(span(chart)).toBeCloseTo(25, 3);
+      const [lo, hi] = chart.getViewport().x!;
+      expect((lo + hi) / 2).toBeCloseTo(50, 3);
+      pinch([x, y], [40, 0], 1);
+      expect(span(chart)).toBeCloseTo(25, 3);
+      const { plot } = chart.getPanels()[0]!;
+      expect(chart.getViewport().x![0]).toBeCloseTo(lo - (40 * 25) / plot.width, 3);
     });
   });
 
@@ -928,19 +1567,34 @@ describe("a finger on a map or a network", () => {
       return took;
     }
 
-    /** Two fingers spread apart about a pixel; whether the page zoomed, or the chart had them. */
-    async function pinch([x, y]: Pixel): Promise<"page" | "chart"> {
+    /**
+     * Two fingers about a pixel, spread five times as far apart as their
+     * middle moves by (dx, dy); whether the page zoomed, or the chart had them.
+     */
+    async function pinch(
+      [x, y]: Pixel,
+      [dx, dy]: Pixel = [0, 0],
+      spread = 5,
+    ): Promise<"page" | "chart"> {
       const page = window.top!.visualViewport!;
+      const start = window.scrollY;
       expect(page.scale).toBe(1);
       try {
         const took = await gesture(
-          [20, 40, 60, 80, 100].map((by) => [
-            [x - by, y],
-            [x + by, y],
-          ]),
+          [0, 1, 2, 3, 4].map((step) => {
+            const by = 20 * (1 + (step / 4) * (spread - 1));
+            const at = [x + (dx * step) / 4, y + (dy * step) / 4] as const;
+            return [
+              [at[0] - by, at[1]],
+              [at[0] + by, at[1]],
+            ];
+          }),
         );
         if (took === "page") await expect.poll(() => page.scale).toBeGreaterThan(1.2);
-        else expect(page.scale).toBe(1);
+        else {
+          expect(page.scale).toBe(1);
+          expect(window.scrollY).toBe(start);
+        }
         return took;
       } finally {
         await cdp().send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
@@ -967,10 +1621,43 @@ describe("a finger on a map or a network", () => {
       ),
     );
 
-    it.each(cases)("zooms the page with a pinch over a %s with %s", async (plane, way) => {
+    it.each(cases)("zooms and pans a %s with two fingers, with %s", async (plane, way) => {
       await mount(plane, PAST[way]);
+      const fitted = drawn();
+      expect(await pinch([140, 120])).toBe("chart");
+      expectPinched(fitted, 5, [140, 120]);
+      const zoomed = drawn();
+      expect(await pinch([200, 180], [20, -100], 1)).toBe("chart");
+      expectPanned(zoomed, [20, -100]);
+      // One still scrolls the page.
+      const panned = chart.getViewport();
+      expect(await drag(BACKGROUND)).toBe("page");
+      expect(chart.getViewport()).toEqual(panned);
+    });
+
+    it.each(planes)("zooms the page over a %s whose pinches are the page's", async (plane) => {
+      const pinches = { gesture: { type: "pinch" }, action: { type: "pageScroll" } } as const;
+      await mount(plane, { zoom: true, bindings: [...BOUND.bindings, pinches] });
       expect(await pinch([200, 150])).toBe("page");
       expect(chart.getViewport()).toEqual(FITTED);
+    });
+
+    it("zooms and pans an axis with two fingers, and scrolls the page with one", async () => {
+      chart = createChart(host, {
+        interaction: { ...BOUND, zoom: "x" },
+        x: { domain: [0, 100] },
+        marks: [line(data(), { x: "t", y: "v" })],
+      });
+      await loaded();
+      const at = middle(chart);
+      expect(await drag(at)).toBe("page");
+      expect(chart.getViewport()).toEqual(FITTED);
+      expect(await pinch(at)).toBe("chart");
+      expect(span(chart)).toBeCloseTo(20, 1);
+      const [lo] = chart.getViewport().x!;
+      expect(await pinch(at, [40, 0], 1)).toBe("chart");
+      expect(span(chart)).toBeCloseTo(20, 1);
+      expect(chart.getViewport().x![0]).toBeLessThan(lo);
     });
 
     it.each(planes)("leaves the page where it is over a %s that only zooms", async (plane) => {
@@ -979,7 +1666,43 @@ describe("a finger on a map or a network", () => {
       const before = drawn();
       expect(await drag(at)).toBe("chart");
       expectPanned(before, UP.at(-1)!);
+      const panned = drawn();
       expect(await pinch([200, 150])).toBe("chart");
+      expectPinched(panned, 5, [200, 150]);
+    });
+
+    it.each(planes)("pinches a %s a finger was panning, past the chart's edges", async (plane) => {
+      await mount(plane, { zoom: true });
+      const { root } = chart;
+      const origin = pageOrigin(root);
+      const at = (...pixels: Pixel[]) =>
+        pixels.map(([x, y]): Pixel => [origin.x + x, origin.y + y]);
+      const ended: string[] = [];
+      for (const type of ["pointerup", "pointercancel"] as const)
+        root.addEventListener(type, () => ended.push(type));
+      const [x, y] = pixelOf(PLANES[plane].item);
+      const fitted = drawn();
+      await fingers("touchStart", at([x, y]));
+      await fingers("touchMove", at([x + 20, y]));
+      await fingers("touchMove", at([x + 40, y]));
+      await expect.poll(() => chart.getViewport().x).not.toBeNull();
+      await frame();
+      expectPanned(fitted, [40, 0]);
+      const panned = drawn();
+      // The second lands 60 pixels below; the first goes on past the chart's top.
+      const second: Pixel = [x + 40, y + 60];
+      expect(hit(second).closest("button")).toBeNull();
+      await fingers("touchStart", at([x + 40, y], second));
+      for (const up of [60, 120, 180, 240])
+        await fingers("touchMove", at([x + 40, y - up], second));
+      expect(y - 240, "past the top").toBeLessThan(0);
+      await fingers("touchEnd");
+      await expect.poll(() => ended).toEqual(["pointerup", "pointerup"]);
+      expectPinched(panned, 5, [x + 40, y + 30], [x + 40, y - 90]);
+      // And one finger pans again.
+      const zoomed = drawn();
+      expect(await drag(BACKGROUND)).toBe("chart");
+      expectPanned(zoomed, UP.at(-1)!);
     });
 
     it.each(cases)("shows the buttons of a %s with %s at a tap", async (plane, way) => {

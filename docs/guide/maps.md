@@ -326,14 +326,14 @@ hg.Chart(countries, zoom=True, brush="lasso",
 ```
 
 - **Gestures.** `interaction.zoom` (`true` or `"xy"`): the wheel with Ctrl
-  or ⌘ (trackpad pinch) zooms at the pointer, a drag pans, double-click or
-  0 shows the whole map, Shift+arrows pan, plus and minus zoom, and a
-  toolbar does all of it. `pan: true` pans without zooming. Zoom runs from
-  the opening fit (the whole world for the lower limit of a street map)
-  to 256 times the opening scale.
+  or ⌘ (trackpad pinch) zooms at the pointer, a pinch between the fingers,
+  a drag pans, double-click or 0 shows the whole map, Shift+arrows pan,
+  plus and minus zoom, and a toolbar does all of it. `pan: true` pans
+  without zooming. Zoom runs from the opening fit (the whole world for the
+  lower limit of a street map) to 256 times the opening scale.
 - **On phones**, a finger dragged over the map pans it, or draws a lasso
   where the chart has one, as above, and the page stays where it is. To
-  scroll the page instead, and zoom with the buttons, see
+  scroll the page with one finger, and zoom and pan the map with two, see
   [Swipes over maps and networks](interaction.md#swipes-over-maps-and-networks).
 - **The view** is the chart's viewport: x and y ranges of the projection's
   plane (Earth radii, x east, y north). A box shows whole, centered; a

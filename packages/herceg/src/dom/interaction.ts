@@ -26,6 +26,7 @@ import {
   readsRows,
 } from "../model/clickable.ts";
 import type { AxisInspection } from "../model/inspect.ts";
+import type { Fingers, ItemPanel, PinchStep } from "../model/item-views.ts";
 import type { ItemResolver } from "../model/items.ts";
 import {
   cursorAxis,
@@ -383,11 +384,25 @@ interface Press {
 /** What a panel showed along each axis, as a press or a frame saw it. */
 type View = Viewport;
 
-/** A two-finger pinch: the fingers' distance and middle when last moved, and the panel and axes it zooms. */
+/** A finger on the chart: its pointer, and where it is. */
+type Touch = [pointer: number, at: { x: number; y: number }];
+
+/**
+ * A two-finger pinch. Every move is read against where it started, so that
+ * zoom a limit held back is not counted once the fingers return. Where
+ * anything else changed the view or the plot since its last move, it starts
+ * anew, from what is shown and where its fingers last were.
+ */
 interface Pinch {
-  distance: number;
-  middle: { x: number; y: number };
-  panel: DrawnPanel;
+  /** The pointers of its fingers; others beside them do nothing. */
+  fingers: readonly number[];
+  /** Zooms from where it started; none before its first move, or while its panel is gone. */
+  step?: PinchStep | undefined;
+  /** Where its fingers were at its last move, and what that left shown (see `#pinchable`). */
+  last: Fingers;
+  left?: string;
+  /** The panel it zooms along its axes, or whose map or network it zooms in its plane. */
+  panel: DrawnPanel | ItemPanel;
   /** The zoom its binding does. */
   action: Binding["action"] & { type: "zoom" };
 }
@@ -992,7 +1007,7 @@ export class Interaction {
    * The bindings of `panel`: a subplot's own settings' (`PanelSpec.interaction`),
    * else the chart's.
    */
-  #bindingsIn(panel: DrawnPanel | undefined): Bindings {
+  #bindingsIn(panel: { key: string } | undefined): Bindings {
     return (panel && this.#own.get(panel.key)) ?? this.#bindings;
   }
 
@@ -1600,9 +1615,11 @@ export class Interaction {
       );
     const press = this.#press;
     if (press?.action && !bound(press.panel, press.action)) this.#cancelPress();
+    // A pinch ends unless it would begin alike now.
     const pinch = this.#pinch;
-    if (pinch && !bound(pinch.panel, pinch.action)) this.#pinch = null;
-    host.root.style.touchAction = this.#touchPolicy();
+    if (pinch && JSON.stringify(this.#pinchIn(pinch.panel)) !== JSON.stringify(pinch.action))
+      this.#setPinch(null);
+    this.#shareTouches();
     this.#draggable = options.marks.some((mark) => (mark.spec as { drag?: boolean }).drag);
     if (!this.#draggable) this.#ruleCursor = "";
     // A rule being dragged that the options no longer have goes back; one
@@ -1718,6 +1735,7 @@ export class Interaction {
     this.#due = [];
     this.#captured = this.#heard = this.#on = null;
     for (const stop of this.#cleanup) stop();
+    this.#host.root.removeEventListener("touchmove", this.#holdPinch);
   }
 
   /**
@@ -2266,8 +2284,7 @@ export class Interaction {
       this.#framed.clear();
       for (const panel of host.model.panels()) this.#framed.set(panel.key, this.#view(panel));
       // What touches do depends on the panels drawn, which the first scene brings.
-      const touch = this.#touchPolicy();
-      if (host.root.style.touchAction !== touch) host.root.style.touchAction = touch;
+      this.#shareTouches();
     }
     if (frame || this.#edgesDue) {
       this.#edgesDue = false;
@@ -2608,6 +2625,25 @@ export class Interaction {
     host.shareCursor(value, panel);
   }
 
+  /** Leaves the browser the touches the chart does not take. */
+  #shareTouches(): void {
+    const { root } = this.#host;
+    const policy = this.#touchPolicy();
+    if (root.style.touchAction !== policy) root.style.touchAction = policy;
+    // Where one finger may scroll the page, iOS Safari scrolls it with two
+    // as well, though the chart takes pinches, unless their moves are
+    // cancelled. Other charts go without: a page waits for such a listener
+    // before it scrolls.
+    if (/^pan(?!.*pinch)/.test(policy))
+      root.addEventListener("touchmove", this.#holdPinch, { passive: false });
+    else root.removeEventListener("touchmove", this.#holdPinch);
+  }
+
+  /** Keeps a pinch of the chart's from the page. */
+  readonly #holdPinch = (event: Event): void => {
+    if (this.#pinch) event.preventDefault();
+  };
+
   /**
    * What touches the chart leaves to the browser: the axis its touch drags
    * do not move along, and pinches, where no binding takes them.
@@ -2643,8 +2679,8 @@ export class Interaction {
               : action?.type === "moveItem"
                 ? "xy"
                 : "";
-      // Pinches zoom along axes. Charts that drag both ways (maps, networks)
-      // take them too, doing nothing, unless a binding leaves them to the page.
+      // Pinches zoom along axes and in planes. Charts that drag both ways take
+      // them even where nothing zooms, unless a binding leaves them to the page.
       const type = bindings.match("pinch", UNMODIFIED)?.action.type;
       if (pinch !== "zoom") pinch = type ?? pinch;
     }
@@ -2652,7 +2688,7 @@ export class Interaction {
     for (const { spec } of this.#host.options().marks)
       if ((spec as { drag?: boolean }).drag)
         along += (spec as { x?: unknown }).x !== undefined ? "x" : "y";
-    const pinches = axes && pinch === "zoom";
+    const pinches = (axes || plane) && pinch === "zoom";
     const [x, y] = [along.includes("x"), along.includes("y")];
     return x && y
       ? pinch === "pageScroll"
@@ -2730,8 +2766,8 @@ export class Interaction {
   #inspection(): Inspection | undefined {
     const { model } = this.#host;
     if (!this.#host.scene()) return undefined;
-    // A chart being turned, panned, or dragged shows no tooltip.
-    if (model.items?.busy) return undefined;
+    // A chart being turned, panned, pinched, or dragged shows no tooltip.
+    if (model.items?.busy || (this.#pinch && !("xGroup" in this.#pinch.panel))) return undefined;
     // The model applies the chart's inspection; with `inspection: false`, the pointer reads nothing.
     if (this.#pointer)
       return this.#host.options().inspection === false
@@ -3040,7 +3076,7 @@ export class Interaction {
       if (this.#touches.has(event.pointerId)) {
         this.#touches.set(event.pointerId, { x, y });
         if (this.#pinch) {
-          this.#pinched();
+          if (this.#pinch.fingers.includes(event.pointerId)) this.#pinched(this.#pinch);
           return;
         }
       }
@@ -3099,6 +3135,8 @@ export class Interaction {
     });
     on("pointerleave", (event) => {
       if (event.pointerType === "touch" && !this.#fingers.delete(event.pointerId)) return;
+      // A finger that leaves lifted, or lost its capture: its release may go unheard.
+      this.#lift(event.pointerId);
       leave();
       // A captured drag leaves only when released; any other press ends
       // here. A rule's goes on where it holds the pointer (a leave played
@@ -3173,8 +3211,10 @@ export class Interaction {
       if (event.pointerType === "touch") {
         this.#fingers.add(event.pointerId);
         this.#touches.set(event.pointerId, { x, y });
-        if (this.#touches.size === 2 && this.#startPinch(event)) return;
+        if (!this.#pinch && this.#touches.size > 1 && this.#startPinch()) return;
       }
+      // Beside a pinch, nothing else is pressed.
+      if (this.#pinch) return;
       // Presses on what layout marks draw are clicks, not drags.
       if (host.model.layout || this.#onItems(x, y)) {
         // A second pointer down makes neither a click (a pinch, say).
@@ -3241,11 +3281,7 @@ export class Interaction {
       if (this.#stray(event)) return;
       // Released over an anchor, a press clicks nothing of the chart's.
       const off = this.#inAnchor(event.target);
-      this.#touches.delete(event.pointerId);
-      if (this.#pinch) {
-        this.#pinch = null;
-        return;
-      }
+      if (this.#lift(event.pointerId)) return;
       const tap = this.#tap;
       // A rule's drag ends with its own pointer's release, whatever another's tap waits for.
       if (tap && this.#press?.rule?.pointer !== event.pointerId) {
@@ -3323,8 +3359,7 @@ export class Interaction {
     // pan keeps where it got, a brush goes. A tap ends only with its own pointer.
     const cancel = (event: PointerEvent) => {
       if (this.#stray(event)) return;
-      this.#touches.delete(event.pointerId);
-      this.#pinch = null;
+      this.#lift(event.pointerId);
       if (!this.#besideRule(event)) this.#cancelPress();
       if (this.#tap?.pointer === event.pointerId) this.#tap = null;
     };
@@ -3626,43 +3661,78 @@ export class Interaction {
     );
   }
 
-  /** Starts a pinch with a second touch, if a binding zooms with pinches. */
-  #startPinch(event: PointerEvent): boolean {
-    const [a, b] = [...this.#touches.values()];
-    const panel = this.#panelAt((a!.x + b!.x) / 2, (a!.y + b!.y) / 2);
-    const action = panel && this.#bindingsIn(panel).match("pinch", event, OWN)?.action;
-    if (action?.type !== "zoom" || !panel) return false;
-    this.#cancelPress();
-    this.#pinch = {
-      distance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
-      middle: { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 },
-      panel,
-      action,
-    };
-    return true;
+  /** What a pinch in `panel` does, by the chart's bindings. */
+  #pinchIn(panel: { key: string }): Binding["action"] | undefined {
+    return this.#bindingsIn(panel).match("pinch", UNMODIFIED)?.action;
   }
 
   /**
-   * Zooms by how much a pinch's fingers moved apart or together, and moves
-   * what was between them to where they are now.
+   * Starts a pinch of the last two touches, if a binding zooms with pinches
+   * the panel between them, along its axes or in its map's or network's
+   * plane; whether it did. Drags end, in whichever panel a finger began one,
+   * and what hears of it may end the pinch already.
    */
-  #pinched() {
-    const pinch = this.#pinch!;
-    const [a, b] = [...this.#touches.values()];
-    const distance = Math.hypot(a!.x - b!.x, a!.y - b!.y);
-    const middle = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
-    if (!(distance > 0 && pinch.distance > 0)) return;
-    const panel = this.#find(pinch.panel);
-    if (!panel) return;
-    this.#zoomAt(
-      this.#shown(panel),
-      pinch.middle,
-      pinch.distance / distance,
-      pinch.action.axes,
-      middle,
+  #startPinch(): boolean {
+    const [[first, a], [second, b]] = [...this.#touches].slice(-2) as [Touch, Touch];
+    const last = between(a, b);
+    const { x, y } = last.middle;
+    const panel = this.#panelAt(x, y) ?? this.#planeAt(x, y);
+    const action = panel && this.#pinchIn(panel);
+    if (action?.type !== "zoom" || !panel) return false;
+    this.#tap = null;
+    this.#setPinch({ fingers: [first, second], last, panel, action });
+    this.#cancelPress();
+    this.#host.model.items?.endDrags();
+    return true;
+  }
+
+  /** Zooms by how much farther apart than they started a pinch's fingers are, what was between them following. */
+  #pinched(pinch: Pinch): void {
+    const [a, b] = pinch.fingers.map((finger) => this.#touches.get(finger)!);
+    if (this.#pinchable(pinch) !== pinch.left) {
+      pinch.step = this.#pinchStep(pinch);
+      // Reading what is shown may draw, and what hears of that end the pinch.
+      if (this.#pinch !== pinch) return;
+    }
+    pinch.last = between(a!, b!);
+    pinch.step?.(pinch.last);
+    pinch.left = this.#pinchable(pinch);
+  }
+
+  /** The plot of a pinch's panel now, if it is still there, and the view set in it, as text. */
+  #pinchable({ panel }: Pinch): string {
+    const { model } = this.#host;
+    const now = model.allPanels().find(({ key }) => key === panel.key);
+    return JSON.stringify([
+      now?.plot,
+      "xGroup" in panel ? this.#view(panel) : now?.items && model.items!.view(panel.key),
+    ]);
+  }
+
+  /** What zooms a pinch's panel from what it shows now and where the fingers last were. */
+  #pinchStep({ panel, action, last: from }: Pinch): PinchStep | undefined {
+    if (!("xGroup" in panel)) return this.#host.model.items?.pinch(panel.key, from);
+    const drawn = this.#find(panel);
+    const shown = drawn && this.#shown(drawn);
+    return (
+      shown &&
+      (({ distance, middle }) =>
+        this.#zoomAt(shown, from.middle, from.distance / distance, action.axes, middle))
     );
-    pinch.distance = distance;
-    pinch.middle = middle;
+  }
+
+  /** Forgets a pointer that left the chart, ending the pinch it was a finger of; whether one was on. */
+  #lift(pointer: number): boolean {
+    const pinch = this.#pinch;
+    this.#touches.delete(pointer);
+    if (pinch?.fingers.includes(pointer)) this.#setPinch(null);
+    return !!pinch;
+  }
+
+  #setPinch(pinch: Pinch | null): void {
+    this.#pinch = pinch;
+    const { items } = this.#host.model;
+    if (items) items.pinching = !!pinch;
   }
 
   /**
@@ -3800,6 +3870,14 @@ export class Interaction {
     return model
       .allPanels()
       .some((p) => p.items && holds(p.plot, x, y) && !model.coveredAt(p.key, x, y));
+  }
+
+  /** The panel whose map or network holds a point of the chart, unless an inset covers it there. */
+  #planeAt(x: number, y: number): ItemPanel | undefined {
+    const { model } = this.#host;
+    return model.items?.panels.find(
+      (p) => p.result.plane && holds(p.plot, x, y) && !model.coveredAt(p.key, x, y),
+    );
   }
 
   /**
@@ -4807,6 +4885,14 @@ type Heard = [scene: Scene, pointer: object | null, keyboard: object | null];
  */
 function hoverKey({ pointer, target, inspection }: InputEvent): string {
   return pointer || target || inspection ? JSON.stringify([pointer, target, inspection]) : "";
+}
+
+/** Two fingers' distance, at least a pixel, and middle. */
+function between(a: Touch[1], b: Touch[1]): Fingers {
+  return {
+    distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+  };
 }
 
 function holds(plot: PlotRect, x: number, y: number): boolean {

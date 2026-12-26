@@ -151,9 +151,9 @@ describe("maps", () => {
   // Real fingers need Chrome's DevTools protocol: Playwright makes only taps
   // in Firefox and WebKit.
   it.skipIf(server.browser !== "chromium")(
-    "keeps a map's first-touch pan and scale while ignoring a second touch",
+    "keeps a map's first-touch pan while ignoring a second touch, where nothing zooms",
     async () => {
-      const chart = await map();
+      const chart = await map({ interaction: { pan: true } });
       const views = heard(chart, "viewport");
       const at = origin(chart);
       const first = { id: 1, x: at.x + 100, y: at.y + 100 };
@@ -1469,9 +1469,9 @@ describe("networks", () => {
   // Real fingers need Chrome's DevTools protocol: Playwright makes only taps
   // in Firefox and WebKit.
   it.skipIf(server.browser !== "chromium").each(["node", "pan"] as const)(
-    "gives the first touch ownership from an unmoved %s press",
+    "gives the first touch ownership from an unmoved %s press, where nothing zooms",
     async (owner) => {
-      const chart = await network({ interaction: { zoom: true, drag: true } });
+      const chart = await network({ interaction: { pan: true, drag: true } });
       const moves = heard(chart, "itemMove");
       const views = heard(chart, "viewport");
       const at = origin(chart);

@@ -314,7 +314,20 @@ pageScroll).
   refuse the same.
 - **Touch policy.** `touch-action` on the root follows the bindings: the
   axis a touch drag moves along is the chart's, the other the page's, and
-  pinches the page's unless a binding zooms with them.
+  pinches the page's unless a binding zooms with them. iOS Safari scrolls
+  the page with two fingers wherever `touch-action` lets one, so in charts
+  that pinch and leave a finger's drags to the page, a `touchmove` listener
+  cancels the moves of a pinch. Pages wait for such listeners before they
+  scroll, so other charts have none.
+- **Pinches** are the controller's in every chart. It follows two fingers,
+  until either leaves, and zooms the panel that was between them: along its
+  axes, or a map's or network's plane through its controls
+  (`Controls.pinch`). Each move is read against the view and the distance
+  the pinch began with, so zoom a limit held back does not count once the
+  fingers return. Where a move finds another view or plot than the last one
+  left (a linked chart, `setViewport`, a resize), the pinch starts again
+  from what is shown and where its fingers last were. Drags in any panel end as it begins, and none begin
+  beside it (`ItemViews.endDrags`, `pinching`).
 - **Pixels, not values.** Pans and zooms work in pixel space through the
   scales, so they behave the same on log and broken time axes. Wheel
   steps, pinch moves, and keys between frames add up without drawing, each

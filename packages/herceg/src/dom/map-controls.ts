@@ -15,7 +15,7 @@
 
 import type { LayoutResult, PlaneView } from "../marks/layout-mark.ts";
 import type { Binding } from "../model/bindings.ts";
-import type { ItemPanel } from "../model/item-views.ts";
+import type { Fingers, ItemPanel, PinchStep, Pixel } from "../model/item-views.ts";
 import type { ChangeCause } from "../model/model.ts";
 import type { Rect, Scene } from "../scene/scene.ts";
 import type { BrushSelection } from "../spec/state.ts";
@@ -165,12 +165,17 @@ export class Controls implements ChartControls {
     return toolbar;
   }
 
-  /** Ends a press: a pan stays where it got to, a lasso being drawn goes. */
-  #cancel(): void {
+  /**
+   * Ends a press: a pan stays where it got to, a lasso being drawn goes. A
+   * press a pinch takes over stays `captured`, as its fingers may go past
+   * the chart's edges.
+   */
+  #cancel(captured = false): void {
     const { pointer } = this.#press!;
     this.#press = null;
     this.#pointer.release(pointer);
-    if (this.#root.hasPointerCapture?.(pointer)) this.#root.releasePointerCapture(pointer);
+    if (!captured && this.#root.hasPointerCapture?.(pointer))
+      this.#root.releasePointerCapture(pointer);
     this.#brush?.cancel();
     this.#drawLasso();
   }
@@ -198,6 +203,21 @@ export class Controls implements ChartControls {
         (typeof brush === "object" ? brush.shape : brush) === "lasso" ||
         !!bindings?.some(({ action }) => action.type === "brush"),
     };
+  }
+
+  endDrag(): void {
+    if (this.#press) this.#cancel(true);
+  }
+
+  pinch(panel: string, { distance: began, middle: at }: Fingers): PinchStep | undefined {
+    const view = this.#view(panel);
+    return (
+      view &&
+      (({ distance, middle }) => {
+        this.#cause = "pointer";
+        this.#zoomBy(panel, distance / began, at, false, middle, view);
+      })
+    );
   }
 
   /** A lasso ends with the selection given instead, a pan with the viewport. */
@@ -363,28 +383,41 @@ export class Controls implements ChartControls {
     this.#host.model.items?.setView({ x, y }, panel, this.#cause);
   }
 
-  /** Zooms panel `panel` by `by` around a pixel (the room's middle by default), within the zoom's range. */
-  #zoomBy(panel: string, by: number, at?: { x: number; y: number }, announce = true): void {
-    const view = this.#view(panel);
+  /**
+   * Zooms panel `panel` by `by` around a pixel (the room's middle by
+   * default), which `to` (a pinch's middle, moved) shows next, within the
+   * zoom's range: from the view asked for so far, or the one a pinch began with.
+   */
+  #zoomBy(
+    panel: string,
+    by: number,
+    at?: Pixel,
+    announce = true,
+    to = at,
+    view = this.#view(panel),
+  ): void {
     if (!view) return;
     const { zoom, plane } = view;
     const next = Math.min(
       Math.max(zoom, MAX_ZOOM),
       Math.max(Math.min(zoom, plane.minZoom ?? 1), zoom * by),
     );
-    if (next === zoom) return;
-    const factor = zoom / next;
-    const [left, right] = plane.x.range;
-    const [bottom, top] = plane.y.range;
-    const [x0, x1] = view.x;
-    const [y0, y1] = view.y;
-    // The point under the pixel stays there.
-    const cx = x0 + (((at?.x ?? (left + right) / 2) - left) / (right - left)) * (x1 - x0);
-    const cy = y0 + (((at?.y ?? (top + bottom) / 2) - bottom) / (top - bottom)) * (y1 - y0);
+    if (next === zoom && to === at) return;
+    // A range zoomed: what it has at pixel `from` is at pixel `goal` next.
+    const zoomed = (
+      [a, b]: readonly [number, number],
+      [start, end]: readonly [number, number],
+      from = (start + end) / 2,
+      goal = from,
+    ) => {
+      const span = ((b - a) * zoom) / next;
+      const first = a + ((from - start) * (b - a) - (goal - start) * span) / (end - start);
+      return [first, first + span] as const;
+    };
     this.#show(
       panel,
-      [cx - (cx - x0) * factor, cx + (x1 - cx) * factor],
-      [cy - (cy - y0) * factor, cy + (y1 - cy) * factor],
+      zoomed(view.x, plane.x.range, at?.x, to?.x),
+      zoomed(view.y, plane.y.range, at?.y, to?.y),
     );
     if (announce) this.#say(`Zoom ${Math.round(next * 10) / 10} times the whole ${this.#family}.`);
   }
@@ -499,7 +532,7 @@ export class Controls implements ChartControls {
       if (!view) return;
       const action = this.dragAction(event, panel!);
       if (action?.type !== "brush" && action?.type !== "pan") return;
-      if (!this.#pointer.acquire(event.pointerId)) return;
+      if (this.#host.model.items?.pinching || !this.#pointer.acquire(event.pointerId)) return;
       event.preventDefault();
       root.focus({ preventScroll: true });
       const mode = action.type === "brush" ? "lasso" : "pan";

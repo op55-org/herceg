@@ -12,6 +12,7 @@
 // also work on a network's layout between frames (see `layout-frames.ts`).
 
 import type { NodeMoves } from "../marks/graph.ts";
+import type { Fingers, PinchStep } from "../model/item-views.ts";
 import type { ChangeCause } from "../model/model.ts";
 import type { Scene } from "../scene/scene.ts";
 import { type Controls as ChartControls, type ControlsHost, PointerOwnership } from "./controls.ts";
@@ -80,6 +81,15 @@ export class Controls implements ChartControls {
 
   get busy(): boolean {
     return this.#navigation.busy || (this.#press?.moved ?? false);
+  }
+
+  endDrag(): void {
+    this.#cancel();
+    this.#navigation.endDrag();
+  }
+
+  pinch(panel: string, from: Fingers): PinchStep | undefined {
+    return this.#navigation.pinch(panel, from);
   }
 
   update(): void {
@@ -200,7 +210,7 @@ export class Controls implements ChartControls {
       const key = inspection?.axis === "item" ? inspection.key : undefined;
       const from = key !== undefined && moves?.movable(key) ? moves.pixelOf(key) : undefined;
       if (!from || !moves) return;
-      if (!this.#pointer.acquire(event.pointerId)) return;
+      if (this.#host.model.items?.pinching || !this.#pointer.acquire(event.pointerId)) return;
       event.preventDefault();
       root.focus({ preventScroll: true });
       this.#press = { pointer: event.pointerId, panel, key: key!, x, y, from, moved: false };

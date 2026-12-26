@@ -468,13 +468,13 @@ hg.Chart(talks, zoom=True, drag=True).graph("from", "to", directed=True, link_la
 | Option | Does |
 | --- | --- |
 | `interaction.pan: true` | Pans by dragging. |
-| `interaction.zoom: true` (or `"xy"`) | Map gestures: wheel with Ctrl or ⌘ (trackpad pinch) at the pointer, drag to pan, double-click or 0 to reset, Shift+arrows, plus and minus, and a toolbar. The viewport is in layout units, y down; node sizes stay in pixels. |
+| `interaction.zoom: true` (or `"xy"`) | Map gestures: wheel with Ctrl or ⌘ (trackpad pinch) at the pointer, pinch between the fingers, drag to pan, double-click or 0 to reset, Shift+arrows, plus and minus, and a toolbar. The viewport is in layout units, y down; node sizes stay in pixels. |
 | `interaction.drag: true` | Dragging moves a node; in a force layout, nearby nodes settle around it once dropped (about 0.3 s). Escape puts it back. Shift+arrows moves the node read (Alt+Shift+arrows with zoom on); 0 or the toolbar puts every node back. |
 | `interaction.brush: "lasso"` | Selects nodes at their centers through a `rowSelection` bound to the nodes table. With zoom, Shift-drag pans. |
 
 - With any of these, a finger dragged over the network does what a mouse
-  does, and the page stays where it is. To scroll the page instead, and
-  zoom with the buttons, see
+  does, and the page stays where it is. To scroll the page with one
+  finger, and zoom and pan the network with two, see
   [Swipes over maps and networks](interaction.md#swipes-over-maps-and-networks).
 - Moves are kept in layout units, so they follow resizes and zoom, and last
   while their node remains. `getItemPositions` and `itemMove` report only

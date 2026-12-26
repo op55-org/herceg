@@ -77,6 +77,10 @@ export class Controls implements ChartControls {
     return this.#press?.moved ?? false;
   }
 
+  endDrag(): void {
+    this.#press = null;
+  }
+
   /** Follows the chart's options: whether dragging turns a panel's camera, and the wheel zooms it. */
   update(): void {
     const press = this.#press;
@@ -200,7 +204,7 @@ export class Controls implements ChartControls {
       const action = this.#host
         .bindings(panel)
         .match("drag", event, ({ type }) => type === "orbit" || type === "pageScroll")?.action;
-      if (action?.type !== "orbit") return;
+      if (action?.type !== "orbit" || this.#host.model.items?.pinching) return;
       event.preventDefault();
       root.focus({ preventScroll: true });
       this.#press = {

@@ -28,7 +28,7 @@ options) says what input does. Its presets cover the common cases:
 | Option | Values | Does |
 | --- | --- | --- |
 | `pan` | `true` (x), `"x"`, `"y"`, `"xy"`, `false` | Dragging pans; the horizontal wheel (or Shift with the wheel) pans x; double-click resets. Category axes do not pan. |
-| `zoom` | `true` (x), `"x"`, `"y"`, `"xy"` | The wheel with Ctrl or ⌘, a pinch, and `+`/`-` zoom; `0` and double-click reset; dragging pans unless `pan: false`. Maps and networks zoom both ways (with the wheel and keys), 3D charts magnify, treemaps and sunbursts drill into nodes. |
+| `zoom` | `true` (x), `"x"`, `"y"`, `"xy"` | The wheel with Ctrl or ⌘, a pinch, and `+`/`-` zoom; `0` and double-click reset; dragging pans unless `pan: false`. Maps and networks zoom both ways, 3D charts magnify (with the wheel and keys), treemaps and sunbursts drill into nodes. |
 | `brush` | `"x"`, `"y"`, `"xy"`, `"lasso"`, or `{ shape, edit?, clear? }` | Dragging selects a range, rectangle, or freehand region (`select` events); a click clears. Where `zoom` covers its axes, it zooms instead (a lasso still selects), and Shift-drag pans. Its settings ([Selections](#selections)) let it be moved and resized. |
 | `select` | `"items"`, `"series"`, `false` | A click or Enter selects the item, or its series ([Selections](#selections)). |
 | `bindings` | `[{ gesture, action }]` | Gestures of your own ([below](#bindings)). |
@@ -54,8 +54,9 @@ hg.Chart(df, pan="x", brush="x")
 scrolls the page wherever the pointer is; a chart takes the wheel only with
 Ctrl or ⌘ held (which trackpads send for a pinch) or sideways. Touch swipes
 along an axis the chart does not pan or brush scroll the page; pinches zoom the page
-unless the chart zooms. Maps and networks whose drags pan, lasso, or move
-nodes take every touch, unless [a binding leaves drags to the
+unless the chart zooms, and then two fingers moved together pan it along
+the axes it zooms. Maps and networks whose drags pan, lasso, or move
+nodes take every touch, unless [a binding leaves one finger to the
 page](#swipes-over-maps-and-networks).
 
 - Escape during a drag ends it: a brush goes back to the selection before
@@ -149,7 +150,8 @@ chart whose brushes select rows.
 
 A map or a network with `zoom: true` pans when dragged, so on a phone a
 finger that lands on it moves the view and not the page. A binding leaves
-drags by touch to the page, and the toolbar's buttons still zoom:
+drags by touch to the page. One finger then scrolls the page, and two zoom
+and pan the chart:
 
 ```ts
 createChart(element, {
@@ -168,19 +170,27 @@ hg.Chart(links, zoom=True, bindings=[
 ```
 
 - Swipes over the plot, its nodes and regions included, scroll the page in
-  any direction, and pinches there zoom it. Before the interaction
-  controller attaches (it loads right after the first frame), swipes only
-  scroll up and down.
+  any direction.
+- A pinch zooms the chart about the point between the fingers, and two
+  fingers moved together pan it. To leave pinches to the page too, add
+  `{ gesture: { type: "pinch" }, action: { type: "pageScroll" } }` (Python
+  `hg.Binding(hg.PinchGesture(), hg.PageScrollAction())`).
+- Before the interaction controller attaches (it loads right after the
+  first frame), swipes only scroll up and down, and a pinch does nothing.
 - A tap on the chart shows the buttons, which zoom, pan, and show the
   whole view.
 - A mouse still pans the view. Where the chart has them, it still draws a
   lasso (`brush: "lasso"`) and moves nodes (`drag: true`).
 - `pan: false` (Python `pan=False`) in place of the binding works too, and
-  a mouse no longer pans either. In a chart with a lasso or `drag: true`,
-  use the binding: their drags take swipes whatever `pan` says.
-- A chart of subplots takes touches or leaves them as a whole. It leaves
-  them only where every subplot does, and the chart's own `interaction`,
-  which counts even where every subplot has settings in its place.
+  a mouse no longer pans either; two fingers still do. In a chart with a
+  lasso or `drag: true`, use the binding: their drags take swipes whatever
+  `pan` says.
+- A chart of subplots leaves touches to the page, or takes them, as a
+  whole. It leaves them only where every subplot does, and the chart's own
+  `interaction`, which counts even where every subplot has settings in its
+  place. A pinch it takes zooms the subplot between the fingers.
+- The binding does the same in a chart with axes: one finger scrolls the
+  page, and two zoom and pan the axes `zoom` names.
 
 ## View limits
 
