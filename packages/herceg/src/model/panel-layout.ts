@@ -269,6 +269,27 @@ export function yReachOf(v: VerticalPlacing, i: number, automatic = false): numb
   return most;
 }
 
+/** Whether `error` says that what the chart must draw does not fit its size. */
+export function layoutFailed(error: unknown): boolean {
+  return error instanceof ChartError && error.code === "layout-failed";
+}
+
+/**
+ * `place`, but where rows have no space for y labels of several lines, as
+ * tall as a line each needs: labels then reach over the rows beside.
+ */
+export function linesGiving(place: PanelPlacement["vertical"]): PanelPlacement["vertical"] {
+  return (v) => {
+    const { guided } = v;
+    try {
+      return place(v);
+    } catch (error) {
+      if (!guided || !layoutFailed(error)) throw error;
+      return place({ ...v, guided: { ...guided, reach: guided.line } });
+    }
+  };
+}
+
 /**
  * How far a label in `paint` reaches up or down past its middle: half its
  * box, or its text, and what is painted past that, its box's outline or a
@@ -406,6 +427,8 @@ export interface Margins {
   left: number;
   right: number;
   columnGap: number;
+  /** What the guides' axes took of them (`CompiledAxes.beside`). */
+  level?: number | undefined;
 }
 
 /**
@@ -458,10 +481,15 @@ export interface VerticalPlacing {
   /**
    * Where the guides list axes, what they say of each panel's labels:
    * whether it writes x labels anywhere (below, above, or inside), and how
-   * far its y labels reach (see `CompiledAxes.across`, `leastOf`).
+   * far its y labels reach, and would of a line each (see
+   * `CompiledAxes.across`, `leastOf`).
    */
   readonly guided:
-    | { readonly labels: readonly boolean[]; readonly reach: readonly number[] }
+    | {
+        readonly labels: readonly boolean[];
+        readonly reach: readonly number[];
+        readonly line: readonly number[];
+      }
     | undefined;
   readonly navigator: Navigator | undefined;
   readonly keep: Keep;
@@ -502,6 +530,8 @@ export interface VerticalPlacement {
 /** What y labels on one side of the plots take. */
 export interface YLabelRoom {
   readonly labeled: readonly boolean[];
+  /** Panel `i`'s labels as the model writes them; none where it has nothing to label. */
+  labelsOf(i: number): readonly string[];
   /** Each panel's room for its labels (0 for those without), and the most of them. */
   readonly reach: readonly number[];
   readonly room: number;

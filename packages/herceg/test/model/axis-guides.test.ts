@@ -11,7 +11,7 @@ import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { GUIDE_KIT } from "../../src/model/guides.ts";
+import { GUIDE_KIT, type GuideCompiler } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderSvg } from "../../src/render/svg.ts";
@@ -1620,6 +1620,1277 @@ describe("x axis room", () => {
     const between = ({ panels: [a, b] }: Scene) => b!.plot.x - (a!.plot.x + a!.plot.width);
     expect(between(chart({ room: 30 }, 90))).toBe(between(chart({ room: 30 }, 30)));
     expect(between(chart(undefined, 90))).toBe(between(chart(undefined)));
+  });
+});
+
+describe("category names along y", () => {
+  const long = (k: number) => `A product with a long name, number ${k + 1}`;
+  /** Horizontal bars, one for each of `names`, in charts 390 px wide. */
+  const bars = (names: readonly string[]) => [
+    bar(table({ name: [...names], v: names.map((_, k) => k + 1) }), { x: "v", y: "name" }),
+  ];
+  const whole = Array.from({ length: 6 }, (_, k) => long(k));
+  const six = bars(whole);
+  const SHARE = Math.round(390 * 0.3);
+  const chart = (config: Partial<ChartConfig>, width = 390) =>
+    build({ marks: six, ...config }, width, 260).scene;
+  const plotOf = (scene: Scene) => scene.panels[0]!.plot;
+  /** Each name written on a side, and the box it is drawn in. */
+  const namesOn = (scene: Scene, side: "left" | "right", panel = 0) =>
+    scene.panels[panel]!.axes.find((a) => a.side === side)!.labelBoxes!.map(({ text, box }) => ({
+      text,
+      left: box.x,
+      right: box.x + box.width,
+    }));
+  const automatic = chart({});
+  const drawn = sideOf(automatic, "left")!.ticks.map(({ label }) => label);
+
+  it("are shortened on a listed axis as on the automatic one, whatever overlap says", () => {
+    expect(drawn).toHaveLength(6);
+    for (const label of drawn) expect(label).toMatch(/^A product.*…$/);
+    for (const labels of [{ overlap: "show" }, { overlap: "hide" }, { gap: 8 }] as const) {
+      const scene = chart({ guides: [axis({ scale: "y", labels })] });
+      const names = namesOn(scene, "left");
+      expect(names.map(({ text }) => text)).toEqual(drawn);
+      expect(plotOf(scene)).toEqual(plotOf(automatic));
+      for (const { left } of names) expect(left).toBeGreaterThanOrEqual(0);
+      // Their boxes name the category whole, for what listens to them.
+      expect(sideOf(scene, "left")!.labelBoxes!.map(({ category }) => category)).toEqual(whole);
+      const right = chart({ guides: [axis({ scale: "y", place: { side: "right" }, labels })] });
+      expect(namesOn(right, "right").map(({ text }) => text)).toEqual(drawn);
+      for (const { right: end } of namesOn(right, "right")) expect(end).toBeLessThanOrEqual(390);
+    }
+  });
+
+  it("are read whole at the pointer", () => {
+    const { model, scene } = build(
+      { marks: six, guides: [axis({ scale: "y", labels: { overlap: "show" } })] },
+      390,
+      260,
+    );
+    const { position } = sideOf(scene, "left")!.ticks[0]!;
+    expect(model.inspect(plotOf(scene).x + 5, position)!.label).toBe(long(0));
+  });
+
+  it("are shortened in their own font on the right", () => {
+    const fontSize = 20;
+    const scene = chart({
+      guides: [axis({ scale: "y", place: { side: "right" }, style: { tickLabel: { fontSize } } })],
+    });
+    for (const { text, left, right } of namesOn(scene, "right")) {
+      expect(text).toMatch(/…$/);
+      expect(right - left).toBeLessThanOrEqual(SHARE + 0.5);
+      expect(right).toBeLessThanOrEqual(390);
+    }
+  });
+
+  it("are no longer in smaller print there than in the model's, for panels to have space", () => {
+    const small = axis({
+      scale: "y",
+      place: { side: "right" },
+      style: { tickLabel: { fontSize: 8 } },
+    });
+    expect(namesOn(chart({ guides: [small] }), "right").map(({ text }) => text)).toEqual(drawn);
+    const names = whole.slice(0, 4);
+    const rows = table({
+      name: [...names, ...names],
+      region: Array.from({ length: 8 }, (_, k) => (k < 4 ? "a" : "b")),
+      v: [1, 2, 3, 4, 1, 2, 3, 4],
+    });
+    const facets = {
+      marks: [bar(rows, { x: "v", y: "name" })],
+      facet: facet("region", { columns: 2 }),
+    };
+    const subplots = {
+      marks: ["a", "b"].map((panel) => bar(rows, { x: "v", y: "name", panel })),
+      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
+    };
+    for (const plots of [facets, subplots])
+      expect(chart({ ...plots, x: { show: false }, guides: [small] }, 130).panels).toHaveLength(2);
+  });
+
+  it("have the room the widest written needs, though the automatic axis leaves it out", () => {
+    // Bars 9 px apart: the automatic axis writes every third name, all short.
+    const crowded = bars(Array.from({ length: 24 }, (_, k) => (k % 3 === 1 ? long(k) : `n${k}`)));
+    const scene = chart({
+      marks: crowded,
+      guides: [axis({ scale: "y", labels: { overlap: "show" } })],
+    });
+    expect(plotOf(chart({ marks: crowded })).x).toBeLessThan(60);
+    const names = namesOn(scene, "left");
+    expect(names).toHaveLength(24);
+    const least = Math.min(...names.map(({ left }) => left));
+    expect(least).toBeGreaterThanOrEqual(0);
+    expect(least).toBeLessThan(12);
+  });
+
+  it("stand in a fixed room, the plot at its edge", () => {
+    for (const labels of [undefined, { overlap: "show" }, { overlap: "hide" }] as const)
+      for (const room of [60, SHARE, 200]) {
+        const listed = { scale: "y", room, ...(labels && { labels }) } as const;
+        const scene = chart({ guides: [axis(listed)] });
+        const { x } = plotOf(scene);
+        // Past the chart's own 8 px.
+        expect(x).toBe(8 + room);
+        for (const { text, left, right } of namesOn(scene, "left")) {
+          expect(text).toMatch(/^A prod.*…$/);
+          expect(left).toBeGreaterThanOrEqual(x - room - 0.5);
+          expect(right).toBeLessThan(x);
+        }
+        const moved = chart({ guides: [axis({ ...listed, place: { side: "right" } })] });
+        const plot = plotOf(moved);
+        for (const { left, right } of namesOn(moved, "right")) {
+          expect(left).toBeGreaterThan(plot.x + plot.width);
+          expect(right).toBeLessThanOrEqual(plot.x + plot.width + room + 0.5);
+          expect(right).toBeLessThanOrEqual(390);
+        }
+      }
+  });
+
+  it("take a room's most in place of a share of the chart's width, and no more than they need", () => {
+    const widest = Math.max(...whole.map((name) => estimateText(name, "12px sans-serif")));
+    expect(widest).toBeGreaterThan(SHARE);
+    const wide = chart({ y: { room: { max: 300 } } });
+    expect(namesOn(wide, "left").map(({ text }) => text)).toEqual(whole);
+    expect(plotOf(wide).x).toBe(8 + Math.ceil(widest) + 8);
+    // A least alone gives names what the axis takes anyway, else their share.
+    const narrow = chart({ y: { room: { min: 60 } } });
+    expect(namesOn(narrow, "left").map(({ text }) => text)).toEqual(drawn);
+    expect(plotOf(narrow)).toEqual(plotOf(automatic));
+    const least = chart({ y: { room: { min: 180 } } });
+    expect(plotOf(least).x).toBe(8 + 180);
+    for (const { text, left, right } of namesOn(least, "left")) {
+      expect(text).toMatch(/^A product with a long .*…$/);
+      expect(left).toBeGreaterThanOrEqual(8);
+      expect(right - left).toBeGreaterThan(SHARE);
+    }
+  });
+
+  it("are shortened line by line to a least room, as to a fixed one", () => {
+    const lines = bars(whole.map((name, k) => `${name}\ncode ${k + 1}`));
+    const at = (room: number | { min: number }, width = 390) => {
+      const scene = chart({ marks: lines, y: { room } }, width);
+      return { x: plotOf(scene).x, names: namesOn(scene, "left") };
+    };
+    // Where the room holds more than the share of the width, and just as much.
+    for (const [room, width] of [
+      [180, 390],
+      [180, 572],
+      [SHARE + 8, 390],
+    ] as const) {
+      const least = at({ min: room }, width);
+      expect(least).toEqual(at(room, width));
+      expect(least.x).toBe(8 + room);
+      for (const { text } of least.names) expect(text).toMatch(/^A product.*…\ncode \d$/);
+    }
+    for (const [room, width] of [
+      [180, 571],
+      [180, 620],
+      [SHARE + 9, 390],
+    ] as const)
+      for (const { text } of at({ min: room }, width).names) expect(text).toMatch(/\ncode \d$/);
+  });
+
+  /** The names of the y axes drawn in `scene`, each side's, and that they and the plots stand inside the chart. */
+  const inside = (scene: Scene, width: number, least = 48) =>
+    scene.panels.flatMap(({ plot, axes }) =>
+      axes
+        .filter(({ side }) => side === "left" || side === "right")
+        .map(({ side, labelBoxes }) => {
+          for (const { box } of labelBoxes!) {
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+            if (side === "left") expect(box.x + box.width).toBeLessThan(plot.x);
+            else expect(box.x).toBeGreaterThan(plot.x + plot.width);
+          }
+          expect(plot.width).toBeGreaterThanOrEqual(least);
+          expect(plot.x + plot.width).toBeLessThanOrEqual(width);
+          return labelBoxes!.map(({ text }) => text);
+        }),
+    );
+
+  it.each([
+    ["the left", {}],
+    ["the right", { guides: [axis({ scale: "y", place: { side: "right" } })] }],
+    [
+      "both sides",
+      {
+        guides: ["left", "right"].map((side) =>
+          axis({ scale: "y", place: { side } as { side: "left" | "right" } }),
+        ),
+      },
+    ],
+  ])(
+    "on %s keep their share where a room's most would crowd the plot, and are whole in a wider chart",
+    (_, config) => {
+      const { model } = build(
+        { marks: six, y: { title: "Product", room: { max: 240 } }, ...config },
+        220,
+        260,
+      );
+      const at = (width: number) => {
+        model.setSize(width, 260, 1);
+        const scene = model.scene(estimateText);
+        // Two sides' names and a title leave 31 px of 220, whatever the room.
+        return { plot: plotOf(scene), sides: inside(scene, width, width === 220 ? 31 : 48) };
+      };
+      const narrow = at(220);
+      for (const names of narrow.sides) for (const text of names) expect(text).toMatch(/^A.*…$/);
+      // As wide as with the share alone.
+      const alone = build({ marks: six, y: { title: "Product" }, ...config }, 220, 260).scene;
+      expect(narrow.plot).toEqual(plotOf(alone));
+      for (const names of at(720).sides) expect(names).toEqual(whole);
+      expect(at(220)).toEqual(narrow);
+    },
+  );
+
+  it("keep to it while a change of view plays, and grow again where a resize ends it", () => {
+    const { model, scene } = build({ marks: six, y: { room: { max: 240 } } }, 220, 260);
+    const still = inside(scene, 220);
+    model.setTransitionDomains(new Map([["x", { range: [0, 3] }]]));
+    const playing = model.scene(estimateText);
+    expect(inside(playing, 220)).toEqual(still);
+    expect(plotOf(playing)).toEqual(plotOf(scene));
+    // Another size ends it, as charts on the page do before they draw at one.
+    model.setTransitionDomains(null);
+    model.setSize(720, 260, 1);
+    const wide = model.scene(estimateText);
+    expect(inside(wide, 720)[0]![0]).toBe(long(0));
+    model.setTransitionDomains(new Map([["x", { range: [0, 3] }]]));
+    for (let frame = 0; frame < 2; frame++) {
+      const moving = model.scene(estimateText);
+      expect(inside(moving, 720)[0]![0]).toBe(long(0));
+      expect(plotOf(moving)).toEqual(plotOf(wide));
+    }
+    model.setTransitionDomains(null);
+    model.setSize(220, 260, 1);
+    expect(inside(model.scene(estimateText), 220)).toEqual(still);
+  });
+
+  it("use a crowded chart's least room whole, and a fixed room at any width", () => {
+    const { scene } = build({ marks: six, y: { room: { min: 100, max: 240 } } }, 220, 260);
+    expect(plotOf(scene).x).toBe(8 + 100);
+    for (const names of inside(scene, 220))
+      for (const name of names) expect(name).toMatch(/^A product with.*…$/);
+    expect(plotOf(build({ marks: six, y: { room: 150 } }, 220, 260).scene).x).toBe(8 + 150);
+  });
+
+  it("give way to the plot before value axes do", () => {
+    const rates = table({ v: [1, 6], rate: [0, 90_000] });
+    const { scene } = build(
+      {
+        marks: [...six, line(rates, { x: "v", y: "rate", axis: "rate" })],
+        y: { room: { max: 240 } },
+        yAxes: [{ name: "rate", place: { side: "right" } }],
+      },
+      300,
+      260,
+    );
+    expect(axesOf(scene).map(({ scale }) => scale)).toContain("rate");
+    for (const { text, left } of namesOn(scene, "left")) {
+      expect(text).toMatch(/^A.*…$/);
+      expect(left).toBeGreaterThanOrEqual(8);
+    }
+    expect(plotOf(scene).width).toBeGreaterThanOrEqual(48);
+  });
+
+  /** Every panel's plot, and what each of its axes writes. */
+  const read = (scene: Scene) =>
+    scene.panels.map(({ plot, axes }) => ({
+      plot,
+      axes: Object.fromEntries(
+        axes.map(({ scale, side, labelBoxes, ticks }) => [
+          `${scale} ${side}`,
+          labelBoxes?.map(({ text }) => text) ?? ticks.map(({ label }) => label),
+        ]),
+      ),
+    }));
+  /**
+   * What a chart `width` px wide shows first and after each of `updates`,
+   * having checked that both scenes after one are a new chart's of its rows.
+   */
+  const followed = (config: ChartConfig, width: number, updates: readonly (() => void)[]) => {
+    const { model, scene } = build(config, width, 260);
+    return [
+      read(scene),
+      ...updates.map((update) => {
+        update();
+        const anew = read(build(config, width, 260).scene);
+        for (let redraw = 0; redraw < 2; redraw++)
+          expect(read(model.scene(estimateText))).toEqual(anew);
+        return anew;
+      }),
+    ];
+  };
+  /** Names between a share of 300 px and one of `whole`. */
+  const middling = (k: number) => `A product number ${k + 1}`;
+  const short = /^A product.*…$/;
+
+  it("shorten where new rows crowd the plot, value axes kept, and grow as they leave it room", () => {
+    const rates = table({ v: [1, 6], rate: [0, 2] });
+    const upTo = (most: number) => () => rates.reset({ v: [1, 6], rate: [0, most] });
+    const scenes = followed(
+      {
+        marks: [...six, line(rates, { x: "v", y: "rate", axis: "right" })],
+        legend: false,
+        y: { room: { max: 240 } },
+      },
+      350,
+      [upTo(90_000), upTo(2)],
+    );
+    const [before, crowded, after] = scenes.map(([panel]) => panel!);
+    expect(before!.axes["y left"]).toEqual(whole);
+    for (const name of crowded!.axes["y left"]!) expect(name).toMatch(short);
+    expect(crowded!.axes["yRight right"]).toContain("20,000");
+    expect(after).toEqual(before);
+  });
+
+  it("do so where a longer end label along x crowds the plot, and stay whole where new ones fit", () => {
+    const rows = table({ name: [...whole], v: [1, 2, 3, 4, 5, 6] });
+    const to = (last: number, name = long) => {
+      const names = Array.from({ length: 6 }, (_, k) => name(k));
+      return () => rows.reset({ name: names, v: [1, 2, 3, 4, 5, last] });
+    };
+    const scenes = followed(
+      { marks: [bar(rows, { x: "v", y: "name" })], y: { room: { max: 240 } } },
+      300,
+      [to(100), to(6), to(100, middling), to(6)],
+    );
+    const [before, crowded, after, fitting, last] = scenes.map(([panel]) => panel!);
+    expect(before!.axes["y left"]).toEqual(whole);
+    for (const name of crowded!.axes["y left"]!) expect(name).toMatch(short);
+    expect(crowded!.plot.width).toBeGreaterThan(before!.plot.width + 100);
+    expect(fitting!.axes["y left"]).toEqual(Array.from({ length: 6 }, (_, k) => middling(k)));
+    for (const again of [after, last]) expect(again).toEqual(before);
+  });
+
+  it.each([
+    ["facets", 650, whole],
+    ["subplots", 670, whole],
+    // Shortened from the start, where names that fit replace them.
+    ["subplots", 560, undefined],
+  ] as const)("do so between the columns of %s %d px wide", (kind, width, first) => {
+    const data = (most: number, name = long) => ({
+      name: Array.from({ length: 8 }, (_, k) => name(k >> 1)),
+      region: Array.from({ length: 8 }, (_, k) => "ab"[k % 2]!),
+      v: [1, 2, 3, 4, 5, 6, 7, 8],
+      rate: [0, 1, 0, 1, 2, 2, 1, most],
+    });
+    const rows = table(data(2));
+    const marks = (panel?: string) => [
+      bar(rows, { x: "v", y: "name", ...(panel && { panel }) }),
+      line(rows, {
+        x: "v",
+        y: "rate",
+        axis: kind === "facets" ? "rate" : "right",
+        ...(panel && { panel }),
+      }),
+    ];
+    const scenes = followed(
+      {
+        legend: false,
+        y: { room: { max: 240 }, ...(kind === "facets" && { repeat: "all" }) },
+        ...(kind === "facets"
+          ? {
+              marks: marks(),
+              facet: facet("region", { columns: 2, header: false }),
+              yAxes: [{ name: "rate", place: { side: "right" } }],
+            }
+          : {
+              marks: ["a", "b"].flatMap((panel) => marks(panel)),
+              panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
+            }),
+      },
+      width,
+      [data(90_000), data(90_000, middling), data(2)].map((next) => () => rows.reset(next)),
+    );
+    const names = scenes.map((panels) => panels.map(({ axes }) => axes["y left"]!));
+    for (const written of first ? [names[1]!] : [names[0]!, names[1]!])
+      for (const name of written.flat()) expect(name).toMatch(short);
+    if (first) for (const written of names[0]!) expect(written).toEqual(first.slice(0, 4));
+    for (const written of names[2]!) expect(written).toEqual([0, 1, 2, 3].map(middling));
+    expect(scenes[3]).toEqual(scenes[0]);
+    // No value axis gives way to names that could shorten, or fit whole.
+    const axes = scenes.map((panels) => panels.map((panel) => Object.keys(panel.axes)));
+    for (const drawn of first ? axes : [axes[2]!]) expect(drawn).toEqual(axes[0]);
+  });
+
+  it("fit in the first scene that has room for them", () => {
+    // Whole names of either length are wider than their share, so the margin
+    // the longer ones leave is what would crowd the shorter ones' plot.
+    const rows = table({ name: [...whole], v: [1, 2, 3, 4, 5, 6] });
+    const names = Array.from({ length: 6 }, (_, k) => middling(k));
+    const [, fitting] = followed(
+      { marks: [bar(rows, { x: "v", y: "name" })], y: { room: { max: 240 } } },
+      300,
+      [() => rows.reset({ name: names, v: [1, 2, 3, 4, 5, 100] })],
+    );
+    expect(fitting![0]!.axes["y left"]).toEqual(names);
+  });
+
+  it("fit in subplots as they shorten no more, beside their value axes", () => {
+    const data = (name: (k: number) => string, most: number) => ({
+      name: Array.from({ length: 4 }, (_, k) => name(k)),
+      v: [1, 2, 3, 4],
+      rate: [0, 1, 2, most],
+    });
+    const rows = table(data(long, 2));
+    const [before, fitting] = followed(
+      {
+        marks: ["a", "b"].flatMap((panel) => [
+          bar(rows, { x: "v", y: "name", panel }),
+          line(rows, { x: "v", y: "rate", axis: "right", panel }),
+        ]),
+        panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
+        legend: false,
+        y: { room: { max: 240 } },
+      },
+      560,
+      [() => rows.reset(data(middling, 90_000))],
+    );
+    for (const { axes } of before!) for (const name of axes["y left"]!) expect(name).toMatch(short);
+    for (const { axes } of fitting!) {
+      expect(axes["y left"]).toEqual([0, 1, 2, 3].map(middling));
+      expect(axes["yRight right"]).toContain("80,000");
+    }
+  });
+
+  it("take their room with them as a facet's panel goes", () => {
+    const regions = (keys: string) => ({
+      name: [...keys].flatMap((key) =>
+        Array.from({ length: 4 }, (_, k) => (key === "c" ? long(k) : `Item ${k}`)),
+      ),
+      region: [...keys].flatMap((key) => Array.from({ length: 4 }, () => key)),
+      v: [...keys].flatMap(() => [1, 2, 3, 4]),
+    });
+    const rows = table(regions("ab"));
+    const [before, three, after] = followed(
+      {
+        marks: [bar(rows, { x: "v", y: "name" })],
+        facet: facet("region", { columns: 2, header: false, gap: 0 }),
+        x: { show: false },
+        legend: false,
+        y: { repeat: "all", room: { max: 240 } },
+      },
+      390,
+      ["abc", "ab"].map((keys) => () => rows.reset(regions(keys))),
+    );
+    expect(three).toHaveLength(3);
+    expect(after).toEqual(before);
+    expect(after![0]!.plot.width).toBeGreaterThan(three![0]!.plot.width + 50);
+  });
+
+  /** The plot's sides in a chart's first scene and after each of `appends`, and what its axes say. */
+  const streamed = (config: ChartConfig, width: number, appends: readonly (() => void)[]) => {
+    const { model, scene } = build({ legend: false, ...config }, width, 260);
+    const shown = (of: Scene) => {
+      const [{ plot, axes }] = read(of) as [ReturnType<typeof read>[number]];
+      return { sides: [plot.x, plot.x + plot.width], names: axes["y left"], axes };
+    };
+    return [
+      shown(scene),
+      ...appends.map((append) => {
+        append();
+        return shown(model.scene(estimateText));
+      }),
+    ];
+  };
+
+  it.each([
+    [240, 390, 51],
+    // Narrower than their share.
+    [40, 390, 48],
+    // With no room for a plot of 48 px beside the widest, and nothing to give way.
+    [240, 100, 51],
+  ])(
+    "keep the widest margin as short ones pass in a stream, in a room of up to %d px of %d",
+    (max, width, x) => {
+      const rows = table({ name: ["a", "b"], v: [1, 2] }, { maxRows: 2 });
+      const passing = ["WIDE", "a", "b", "WIDE", "a", "b"];
+      const [first, ...later] = streamed(
+        { marks: [bar(rows, { x: "v", y: "name" })], x: { show: false }, y: { room: { max } } },
+        width,
+        passing.map((name) => () => rows.append({ name: [name], v: [1] })),
+      );
+      expect(first!.sides).toEqual([24, width - 12]);
+      for (const { sides } of later) expect(sides).toEqual([x, width - 12]);
+    },
+  );
+
+  it.each([
+    ["short", ["a", "b"], 390],
+    ["whole", whole, 390],
+    ["shortened", whole, 300],
+  ] as const)("keep the margins a value axis streams in beside %s names", (_, name, width) => {
+    const bars = table({ name: [...name], v: name.map((_, k) => k + 1) });
+    const rates = table({ v: [1, 6], rate: [0, 200] }, { maxRows: 2 });
+    const [first, ...later] = streamed(
+      {
+        marks: [
+          bar(bars, { x: "v", y: "name" }),
+          line(rates, { x: "v", y: "rate", axis: "right" }),
+        ],
+        y: { room: { max: 240 } },
+      },
+      width,
+      [90_000, 200, 90_000, 200].map((n) => () => rates.append({ v: [1, 6], rate: [0, n] })),
+    );
+    expect(later[0]!.sides[1]).toBeLessThan(first!.sides[1]!);
+    for (const { sides, names } of later) {
+      expect(sides).toEqual(later[0]!.sides);
+      expect(names).toEqual(first!.names);
+    }
+  });
+
+  it.each([
+    [390, 240],
+    // Shortened, to their share.
+    [220, 80],
+  ])(
+    "hold their room in a stream of long ones and short, and give it back with its table's rows, in %d px",
+    (width, x) => {
+      const rows = table({ name: ["a", "b"], v: [1, 2] }, { maxRows: 2 });
+      const passing = [long(0), "b", long(1), "b", "WIDE"];
+      const scenes = streamed(
+        {
+          marks: [bar(rows, { x: "v", y: "name" })],
+          x: { show: false },
+          y: { room: { max: 240 } },
+        },
+        width,
+        [
+          ...passing.map((name) => () => rows.append({ name: ["a", name], v: [1, 2] })),
+          () => rows.reset({ name: ["a", "b"], v: [1, 2] }),
+        ],
+      );
+      expect(scenes.map(({ sides }) => sides[0])).toEqual([24, x, x, x, x, x, 24]);
+    },
+  );
+
+  it.each([
+    // What the right axis' labels take would leave the plot 26 px beside the room held.
+    ["beside a value axis", { axis: "right" }, 330],
+    ["with nothing to give way", undefined, 300],
+  ] as const)("give their room back where it would crowd a plot, %s", (_, rate, width) => {
+    const rows = table({ name: ["a", "b"], v: [1, 2], rate: [0, 2] }, { maxRows: 2 });
+    const next = (name: string, most: number) => () =>
+      rows.append({ name: ["a", name], v: [1, rate ? 2 : most], rate: [0, most] });
+    const scenes = streamed(
+      {
+        marks: [
+          bar(rows, { x: "v", y: "name" }),
+          ...(rate ? [line(rows, { x: "v", y: "rate", ...rate })] : []),
+        ],
+        y: { room: { max: 240 } },
+      },
+      width,
+      [next(long(0), 2), next("b", 2), next("b", 90_000), next("b", 2)],
+    );
+    expect(scenes.map(({ sides }) => sides[0])).toEqual([24, 240, 240, 24, 24]);
+    if (rate) for (const { axes } of scenes) expect(axes).toHaveProperty("yRight right");
+  });
+
+  it("have no value axis give way to margins kept from rows gone by", () => {
+    const rows = table({ name: ["a", "b"], v: [1, 2], rate: [0, 90_000] }, { maxRows: 2 });
+    const next = (names: readonly string[]) => () =>
+      rows.append({ name: [...names], v: [1, 2], rate: [0, 2] });
+    // On the model's own axes, and on listed ones.
+    for (const room of [undefined, { max: 240 }]) {
+      rows.reset({ name: ["a", "b"], v: [1, 2], rate: [0, 90_000] });
+      const [first, , last] = streamed(
+        {
+          marks: [
+            bar(rows, { x: "v", y: "name" }),
+            line(rows, { x: "v", y: "rate", axis: "right" }),
+          ],
+          x: { show: false },
+          ...(room && { y: { room } }),
+        },
+        150,
+        [next(["a", "b"]), next(["Longer", "Longer 2"])],
+      );
+      for (const { axes } of [first!, last!]) expect(axes).toHaveProperty("yRight right");
+    }
+  });
+
+  it("leave margins grown as the view moves, and shorten in none it leaves room", () => {
+    const rows = table({ name: [...whole], v: [1, 2, 3, 4, 5, 6], rate: [0, 1, 2, 3, 4, 90_000] });
+    const { model, scene } = build(
+      {
+        marks: [bar(rows, { x: "v", y: "name" }), line(rows, { x: "v", y: "rate", axis: "right" })],
+        legend: false,
+        y: { room: { max: 240 } },
+      },
+      390,
+      260,
+    );
+    const names = (of: Scene) => namesOn(of, "left").map(({ text }) => text);
+    const end = (of: Scene) => plotOf(of).x + plotOf(of).width;
+    expect(names(scene)).toEqual(whole);
+    const zoom = (x: [number, number] | null) => {
+      model.applyViews(model.viewChanges({ x }));
+      return model.scene(estimateText);
+    };
+    const near = zoom([0, 4]);
+    expect(names(near)).toEqual(whole);
+    expect(end(near)).toBe(end(scene));
+  });
+
+  it("take none of the room inside the plot, and are whole where overlap is given", () => {
+    const written = (labels: { overlap?: "show" }, room?: number) => {
+      const guide = { scale: "y", labels: { inside: true, ...labels }, ...(room && { room }) };
+      const scene = chart({ guides: [axis(guide as Parameters<typeof axis>[0])] });
+      return { x: plotOf(scene).x, names: namesOn(scene, "left").map(({ text }) => text) };
+    };
+    expect(written({})).toEqual({ x: 8, names: drawn });
+    expect(written({}, 60)).toEqual({ x: 68, names: drawn });
+    expect(written({ overlap: "show" })).toEqual({ x: 8, names: whole });
+    expect(written({ overlap: "show" }, 60)).toEqual({ x: 68, names: whole });
+  });
+
+  /** Four bars in each of two plots side by side, their names ending with `end`. */
+  const twoPlots = (kind: "facets" | "subplots", end = ""): ChartConfig => {
+    const rows = table({
+      name: Array.from({ length: 8 }, (_, k) => `${long(k % 4)}${end}`),
+      region: Array.from({ length: 8 }, (_, k) => (k < 4 ? "north" : "south")),
+      v: [4, 3, 2, 1, 5, 6, 7, 8],
+    });
+    return kind === "facets"
+      ? {
+          marks: [bar(rows, { x: "v", y: "name" })],
+          facet: facet("region", { columns: 2, header: false }),
+          y: { repeat: "all" },
+        }
+      : {
+          marks: ["a", "b"].map((panel) => bar(rows, { x: "v", y: "name", panel })),
+          panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
+        };
+  };
+  /** The left margin, the gap between two plots, and what of it the second's names leave free. */
+  const between = (config: ChartConfig) => {
+    const { scene } = build(config, 800, 260);
+    const [first, second] = scene.panels.map(({ plot }) => plot);
+    const end = first!.x + first!.width;
+    const names = scene.panels[1]!.axes.find(({ side }) => side === "left")!.labelBoxes!;
+    return {
+      margin: first!.x - 8,
+      gap: second!.x - end,
+      free: Math.min(...names.map(({ box }) => box.x)) - end,
+    };
+  };
+
+  it.each(["facets", "subplots"] as const)(
+    "have between the columns of %s the room they have in the margin",
+    (kind) => {
+      for (const room of [100, 230, 300]) {
+        const { margin, gap, free } = between({
+          ...twoPlots(kind),
+          guides: [axis({ scale: "y", room, labels: { overlap: "show" } })],
+        });
+        expect(margin).toBe(room);
+        // With 8 to 16 px of whitespace past it.
+        expect(gap).toBeGreaterThanOrEqual(room + 8);
+        expect(gap).toBeLessThanOrEqual(room + 16);
+        expect(free).toBeGreaterThanOrEqual(8);
+      }
+      // Names wider than the share of the chart's width push the columns apart.
+      const { margin, gap, free } = between({
+        ...twoPlots(kind, ", in every color"),
+        guides: [axis({ scale: "y", room: { max: 400 } })],
+      });
+      expect(margin).toBeGreaterThan(800 * 0.3 + 40);
+      expect(gap).toBeGreaterThan(margin);
+      expect(free).toBeGreaterThanOrEqual(8);
+    },
+  );
+
+  it("keep their share where a room's most would crowd two plots side by side", () => {
+    const y = { repeat: "all", room: { max: 240 } } as const;
+    const { scene } = build({ ...twoPlots("facets"), y }, 390, 260);
+    for (const names of inside(scene, 390)) for (const name of names) expect(name).toMatch(/…$/);
+    const alone = build({ ...twoPlots("facets"), y: { repeat: "all" } }, 390, 260).scene;
+    expect(scene.panels.map(({ plot }) => plot)).toEqual(alone.panels.map(({ plot }) => plot));
+  });
+
+  /** A chart laid out by a compiler that fails after 20 placements, where one has no end. */
+  const bounded = (config: ChartConfig, width: number) => {
+    let placements = 0;
+    const counting: GuideCompiler = {
+      compile: (of) => {
+        const compiled = guides.compile(of);
+        const axes = compiled.axes!;
+        const { beside } = axes;
+        const counted: typeof beside = (...args) => {
+          if (++placements > 20) throw new Error("still placing the plots");
+          return beside.call(axes, ...args);
+        };
+        Object.assign(axes, { beside: counted });
+        return compiled;
+      },
+    };
+    const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config }, undefined, [
+      counting,
+    ]);
+    model.setSize(width, 260, 1);
+    return model.scene(estimateText);
+  };
+
+  it.each([
+    [40, 60],
+    // A share of 48 px, and 8 px between names and the plot: the names are 47 px at most.
+    [55, 45],
+    [56, 45],
+    [57, 45],
+    [240, 45],
+  ])("give way once in a plot too narrow at a room's most of %d px", (max, width) => {
+    const scene = bounded({ marks: six, y: { room: { max } } }, 120);
+    expect(plotOf(scene).width).toBe(width);
+    for (const { text } of namesOn(scene, "left")) expect(text).toMatch(/^A pr.*…$/);
+  });
+
+  it.each([
+    ["", 146, [55, 56, 57], 48],
+    [" and titles", 200, [67, 68, 69], 53],
+  ] as const)(
+    "take of a room what they are written in, beside a value axis%s",
+    (titled, width, rooms, plot) => {
+      const rates = table({ v: [1, 6], rate: [0, 2] });
+      for (const max of rooms) {
+        const { model, scene } = build(
+          {
+            marks: [...six, line(rates, { x: "v", y: "rate", axis: "right" })],
+            legend: false,
+            y: { room: { max }, ...(titled && { title: "Product" }) },
+            ...(titled && { yRight: { title: "Rate" } }),
+          },
+          width,
+          260,
+        );
+        expect(sideOf(scene, "right")).toBeDefined();
+        expect(plotOf(scene).width).toBe(plot);
+        expect(model.omissionText(true)).toEqual([]);
+      }
+    },
+  );
+
+  it.each([
+    ["a halo", { halo: { color: "#fff", width: 4 } }, 147],
+    [
+      "an outlined box",
+      { background: { fill: "#eee", stroke: "#000", strokeWidth: 4 }, padding: 2 },
+      151,
+    ],
+  ] as const)("shorten before a value axis goes, in %s too", (_, tickLabel, width) => {
+    const rates = table({ v: [1, 6], rate: [0, 2] });
+    const { scene } = build(
+      {
+        marks: [...bars(["Running", "b"]), line(rates, { x: "v", y: "rate", axis: "right" })],
+        legend: false,
+        y: { room: { max: 240 }, style: { tickLabel } },
+      },
+      width,
+      260,
+    );
+    expect(sideOf(scene, "right")).toBeDefined();
+    expect(namesOn(scene, "left").map(({ text }) => text)).toContain("Runni…");
+    expect(plotOf(scene).width).toBe(54);
+  });
+
+  it("give way once in facets no width of theirs gives room", () => {
+    const facets = (max: number, width: number) =>
+      bounded(
+        {
+          marks: [
+            bar(
+              table({
+                name: [...whole, ...whole, ...whole],
+                region: Array.from({ length: 18 }, (_, k) => "abc"[Math.floor(k / 6)]!),
+                v: Array.from({ length: 18 }, (_, k) => k + 1),
+              }),
+              { x: "v", y: "name" },
+            ),
+          ],
+          facet: facet("region", { columns: 3, header: false, gap: 0 }),
+          x: { show: false },
+          legend: false,
+          y: { repeat: "all", room: { max } },
+        },
+        width,
+      );
+    const widths = (scene: Scene) => scene.panels.map(({ plot }) => plot.width);
+    expect(widths(facets(100, 390))).toEqual([18, 18, 18]);
+    // At a room's most of their share of 180 px and the 8 beside it, and past it.
+    for (const max of [188, 189]) expect(widths(facets(max, 600))).toEqual([9, 9, 9]);
+    // Narrower still, the panels fit no way they are written.
+    for (const max of [60, 100]) expect(() => facets(max, 200)).toThrow("do not fit a 200×260");
+  });
+
+  it.each([
+    [665, 56],
+    // Shortened where they would crowd the plots, before the value axis gives way.
+    [520, 58.5],
+  ])("have every value axis beside two plots that fit them in %d px", (width, plotWidth) => {
+    const names = whole.slice(0, 4);
+    const rows = table({
+      name: [...names, ...names],
+      region: Array.from({ length: 8 }, (_, k) => (k < 4 ? "north" : "south")),
+      v: [4, 3, 2, 1, 5, 6, 7, 8],
+      rate: [10, 20, 30, 40, 10, 20, 30, 40],
+    });
+    const { model, scene } = build(
+      {
+        marks: [bar(rows, { x: "v", y: "name" }), line(rows, { x: "v", y: "rate", axis: "rate" })],
+        facet: facet("region", { columns: 2, header: false, gap: 0 }),
+        x: { show: false },
+        legend: false,
+        y: { repeat: "all", title: "Product", room: { max: 240 } },
+        yAxes: [{ name: "rate", place: { side: "right" } }],
+      },
+      width,
+      260,
+    );
+    for (const written of inside(scene, width).slice(0, 2))
+      if (width > 600) expect(written).toEqual(names);
+      else for (const name of written) expect(name).toMatch(/^A product.*…$/);
+    expect(scene.panels.map(({ plot }) => plot.width)).toEqual([plotWidth, plotWidth]);
+    expect(scene.panels[1]!.axes.map(({ scale }) => scale)).toContain("rate");
+    expect(model.omissionText(true)).toEqual([]);
+  });
+
+  it("grow in the first of two plots though they would not fit between them", () => {
+    const rows = table({
+      name: [...whole.slice(0, 4), "a", "b", "c", "d"],
+      region: Array.from({ length: 8 }, (_, k) => (k < 4 ? "north" : "south")),
+      v: [1, 2, 3, 4, 1, 2, 3, 4],
+    });
+    const scene = chart({
+      marks: [bar(rows, { x: "v", y: "name" })],
+      facet: facet("region", { columns: 2, header: false, gap: 0 }),
+      x: { show: false },
+      legend: false,
+      y: { scope: "panel", repeat: "all", room: { max: 240 } },
+    });
+    const [first, second] = read(scene);
+    expect(first!.axes["y left"]).toEqual(whole.slice(0, 4));
+    expect([first, second].map((panel) => [panel!.plot.x, panel!.plot.width])).toEqual([
+      [240, 57],
+      [240 + 57 + 24, 57],
+    ]);
+  });
+
+  /** Bars of `names` in each of `count` facets, in `columns` with nothing around them but their y axis. */
+  const facetsOf = (names: readonly string[], count: number, columns = count): ChartConfig => ({
+    marks: [
+      bar(
+        table({
+          name: Array.from({ length: count }, () => names).flat(),
+          region: Array.from({ length: count }, (_, k) => names.map(() => "abcdef"[k]!)).flat(),
+          v: Array.from({ length: count }, () => names.map((_, k) => k + 1)).flat(),
+        }),
+        { x: "v", y: "name" },
+      ),
+    ],
+    facet: facet("region", { columns, header: false }),
+    x: { show: false },
+    legend: false,
+  });
+  /** Each plot, and what of the gap before the second one its labels take. */
+  const gapsOf = (config: ChartConfig, width: number) => {
+    const { model, scene } = build(config, width, 260);
+    const [first, second] = scene.panels;
+    const end = first!.plot.x + first!.plot.width;
+    return {
+      model,
+      scene,
+      plots: scene.panels.map(({ plot }) => [plot.x, plot.width]),
+      free: Math.min(...namesOn(scene, "left", 1).map(({ left }) => left)) - end,
+      gap: second!.plot.x - end,
+      names: namesOn(scene, "left", 1).map(({ text }) => text),
+    };
+  };
+
+  it("take between facets only what they need of a room that leaves the plots no space", () => {
+    const short = ["a", "b", "c", "d"];
+    const y = { repeat: "all", room: 90 } as const;
+    // Panels that would be refused, for the room's sake or their x labels'.
+    for (const [width, x] of [
+      [160, { show: false }],
+      [240, undefined],
+    ] as const) {
+      const { plots, free, names } = gapsOf({ ...facetsOf(short, 2), x, y }, width);
+      expect(plots[0]![0]).toBe(98);
+      expect(plots[0]![1]).toBeGreaterThan(10);
+      expect(names).toEqual(short);
+      expect(free).toBeGreaterThanOrEqual(8);
+    }
+    // Long ones keep to their share of the width there, and off the plot before them.
+    const long = gapsOf({ ...facetsOf(whole, 2), y: { repeat: "all", room: 160 } }, 390);
+    expect(long.plots).toEqual([
+      [168, 39],
+      [339, 39],
+    ]);
+    expect(long.free).toBeGreaterThanOrEqual(8);
+    // The names of every panel alike, the outer ones too.
+    expect(namesOn(long.scene, "left", 0).map(({ text }) => text)).toEqual(long.names);
+    // Where there is space for it, the room is whole.
+    expect(gapsOf({ ...facetsOf(short, 2), y }, 390).gap).toBe(98);
+  });
+
+  it("take no value axis' place for the least room between facets", () => {
+    const rows = table({ v: [1, 2, 1, 2], n: [1, 2, 3, 4], region: ["p", "p", "q", "q"] });
+    const { model, plots } = gapsOf(
+      {
+        ...facetsOf([], 2),
+        marks: [line(rows, { x: "v", y: "n" })],
+        y: { repeat: "all", room: { min: 120 } },
+      },
+      330,
+    );
+    expect(plots.map(([, width]) => width)).toEqual([77.5, 77.5]);
+    expect(model.omissionText(true)).toEqual([]);
+  });
+
+  it.each([
+    ["left", 170, 178],
+    ["right", 174, 182],
+  ] as const)(
+    "leave the whitespace beside a facet's plots where it would cost the axis on the %s",
+    (side, close, spaced) => {
+      const rows = table({ v: [1, 2, 1, 2], n: [1, 2, 3, 4], region: ["p", "p", "q", "q"] });
+      const at = (width: number) => {
+        const { model, scene } = build(
+          {
+            ...facetsOf([], 2),
+            marks: [line(rows, { x: "v", y: "n" })],
+            y: { repeat: "all", place: { side } },
+          },
+          width,
+          260,
+        );
+        const [first, second] = scene.panels.map(({ plot }) => plot);
+        return {
+          widths: [first!.width, second!.width],
+          gap: second!.x - first!.x - first!.width,
+          out: model.omissionText(true),
+        };
+      };
+      expect(at(close)).toEqual({ widths: [48, 48], gap: 27, out: [] });
+      expect(at(spaced)).toEqual({ widths: [48, 48], gap: 35, out: [] });
+      expect(at(close - 1).out).toHaveLength(1);
+    },
+  );
+
+  it("refuse no facets, whatever their font, ticks and lines ask past a plain axis' room", () => {
+    const names = [0, 1, 2, 3].map(middling);
+    const tall = axis({
+      scale: "y",
+      repeat: "all",
+      room: 160,
+      tick: { length: 12 },
+      style: { tickLabel: { fontSize: 20 } },
+    });
+    const { plots } = gapsOf({ ...facetsOf(names, 3), y: { repeat: "all" }, guides: [tall] }, 510);
+    for (const [, width] of plots) expect(width).toBeGreaterThan(1);
+    // Three rows too short for labels of two lines.
+    const lines = names.map((name) => `${name}\ncode`);
+    const rows = build({ ...facetsOf(lines, 6, 2), y: { room: { max: 80 } } }, 300, 160).scene;
+    expect(rows.panels).toHaveLength(6);
+    for (const { plot } of rows.panels) expect(plot.y + plot.height).toBeLessThanOrEqual(160);
+  });
+
+  it.each([
+    [212, 12],
+    [206, 0],
+  ])("are cut whole where all their lines leave subplots no space, %d px wide", (width, gap) => {
+    const names = [0, 1, 2, 3].map((k) => `${middling(k)}\ncode ${k}`);
+    const rows = table({ name: names, v: [1, 2, 3, 4] });
+    const { scene } = build(
+      {
+        marks: ["a", "b"].map((panel) => bar(rows, { x: "v", y: "name", panel })),
+        panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2, gap })),
+        x: { show: false },
+        guides: [
+          axis({
+            scale: "y",
+            title: "Product",
+            room: { max: 240 },
+            style: { tickLabel: { fontSize: 20 } },
+          }),
+        ],
+      },
+      width,
+      260,
+    );
+    const { x, width: size } = scene.panels[0]!.plot;
+    for (const { text, left } of namesOn(scene, "left", 1)) {
+      expect(text).toBe("A pr…");
+      expect(left).toBeGreaterThanOrEqual(x + size);
+    }
+  });
+
+  it("are refused rather than drawn over each other in the gap two subplots face across", () => {
+    const rows = table({ name: ["WWWWWWii", "b"], v: [1, 2] });
+    const facing = (width: number) =>
+      build(
+        {
+          marks: ["a", "b"].map((panel) => bar(rows, { x: "v", y: "name", panel })),
+          panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2, gap: 40 })),
+          x: { show: false },
+          guides: (["left", "right"] as const).map((side) =>
+            axis({ scale: "y", place: { side }, repeat: "all", room: 90 }),
+          ),
+        },
+        width,
+        260,
+      ).scene;
+    expect(() => facing(420)).toThrow("needs at least");
+    const scene = facing(440);
+    const end = Math.max(...namesOn(scene, "right", 0).map(({ right }) => right));
+    expect(end).toBeLessThanOrEqual(Math.min(...namesOn(scene, "left", 1).map(({ left }) => left)));
+  });
+
+  it("place facets again for want of space alone, never over another error", () => {
+    let calls = 0;
+    const failing: GuideCompiler = {
+      compile: (config) => {
+        const out = guideCompiler(GUIDE_KIT).compile(config);
+        const { axes } = out;
+        if (axes)
+          Object.assign(axes, {
+            ends: () => {
+              if (calls++ === 0) throw new TypeError("a label that cannot be read");
+              return undefined;
+            },
+          });
+        return out;
+      },
+    };
+    const config = { ...facetsOf(["a", "b"], 2), x: {}, y: { repeat: "all", room: 40 } } as const;
+    const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config }, undefined, [
+      failing,
+    ]);
+    model.setSize(390, 260, 1);
+    expect(() => model.scene(estimateText)).toThrow("a label that cannot be read");
+    expect(calls).toBe(1);
+  });
+
+  it("hold the gap a room gave way in as short ones pass in a stream", () => {
+    const rows = table(
+      { name: ["a", "a", "b", "b"], region: ["p", "q", "p", "q"], v: [1, 1, 2, 2] },
+      { maxRows: 4 },
+    );
+    const { model } = build(
+      {
+        ...facetsOf([], 2),
+        marks: [bar(rows, { x: "v", y: "name" })],
+        y: { repeat: "all", room: 90 },
+      },
+      200,
+      260,
+    );
+    const gaps = ["WIDE", "a", "b", "WIDE", "a", "b"].map((name) => {
+      rows.append({ name: [name, name], region: ["p", "q"], v: [1, 1] });
+      const [first, second] = model.scene(estimateText).panels.map(({ plot }) => plot);
+      return second!.x - first!.x - first!.width;
+    });
+    expect(gaps[0]).toBeLessThan(90);
+    expect(gaps).toEqual(gaps.map(() => gaps[0]));
+  });
+
+  it("take a gap between facets' columns only where a panel writes them beside another", () => {
+    const rows = table({
+      name: ["a", "b", "a", "b", "a", "b"],
+      region: ["p", "p", "q", "q", "r", "r"],
+      v: [1, 2, 3, 4, 5, 6],
+      rate: [10, 20, 30, 40, 10, 20],
+    });
+    /** The gap between two columns of three facets, none given beyond what labels take. */
+    const gapWith = (
+      guide: Partial<Parameters<typeof axis>[0]>,
+      repeat: "all" | "outer" = "all",
+      rate = false,
+    ) => {
+      const { scene } = build(
+        {
+          marks: [
+            bar(rows, { x: "v", y: "name" }),
+            ...(rate ? [line(rows, { x: "v", y: "rate", axis: "right" })] : []),
+          ],
+          legend: false,
+          facet: facet("region", { columns: 2, header: false, gap: 0 }),
+          x: { show: false },
+          y: { repeat },
+          guides: [axis({ scale: "y", repeat, ...guide } as Parameters<typeof axis>[0])],
+        },
+        500,
+        260,
+      );
+      const [first, second] = scene.panels.map(({ plot }) => plot);
+      return second!.x - (first!.x + first!.width);
+    };
+    for (const guide of [{ labels: false }, { labels: { inside: true } }, { room: 0 }] as const)
+      expect(gapWith(guide)).toBe(0);
+    expect(gapWith({ room: 60 })).toBe(68);
+    // On the right, the last row's one panel has no neighbor there.
+    const place = { side: "right" } as const;
+    expect(gapWith({ place, room: 140 }, "outer")).toBe(0);
+    expect(gapWith({ place, room: 140 })).toBeGreaterThanOrEqual(140);
+    // A value axis past the names of the outer panels takes none between them.
+    for (const guide of [{ labels: false }, { labels: { inside: true } }, { room: 0 }] as const)
+      expect(gapWith({ place, ...guide }, "all", true)).toBe(0);
+    expect(gapWith({ place, room: 60 }, "all", true)).toBe(gapWith({ place, room: 60 }));
+  });
+
+  it.each([
+    ["", undefined],
+    [" over a titled x axis", { title: "Value" }],
+    [" under a titled x axis", { title: "Value", place: { side: "top" } }],
+  ] as const)("keep a title standing past them out of the next panel%s", (_, x) => {
+    const rows = table({
+      name: ["aa", "bb", "another region", "second region"],
+      region: ["p", "p", "q", "q"],
+      v: [1, 2, 3, 4],
+      rate: [10, 20, 30, 40],
+    });
+    const { scene } = build(
+      {
+        marks: [bar(rows, { x: "v", y: "name" }), line(rows, { x: "v", y: "rate", axis: "right" })],
+        facet: facet("region", { columns: 2, header: false, gap: 0 }),
+        legend: false,
+        x: x ?? { show: false },
+        y: { scope: "panel", place: { side: "right" }, repeat: "all" },
+        yRight: { repeat: "all", title: "Rate" },
+      },
+      700,
+      260,
+    );
+    const [first, second] = scene.panels;
+    const { title, labelBoxes, paints } = first!.axes.find(({ scale }) => scale === "yRight")!;
+    const boxes = [...labelBoxes!, ...sideOf(scene, "right")!.labelBoxes!].map(({ box }) => box);
+    // Turned a quarter, it takes its height across, past every label.
+    const half = paints.title.lineHeight / 2;
+    expect(title!.text).toBe("Rate");
+    expect(title!.x - half).toBeGreaterThan(Math.max(...boxes.map((box) => box.x + box.width)));
+    expect(title!.x + half).toBeLessThanOrEqual(second!.plot.x);
+    // The gap holds no more than them, past the whitespace labels along x keep.
+    expect(second!.plot.x - (title!.x + half)).toBeLessThanOrEqual(x ? 8 : 0.5);
+  });
+
+  /** How far apart consecutive names' boxes are down a side; under 0 where they meet. */
+  const clear = (scene: Scene, side: "left" | "right") => {
+    const boxes = sideOf(scene, side)!.labelBoxes!.map(({ box }) => box);
+    return Math.min(...boxes.slice(1).map((box, k) => box.y - boxes[k]!.y - boxes[k]!.height));
+  };
+
+  it.each(["left", "right"] as const)(
+    "on the %s stand apart, their lines and font counted",
+    (side) => {
+      const lines = bars(
+        Array.from({ length: 10 }, (_, k) => `A product with a very long name\ncode ${k + 1}`),
+      );
+      const guide = { scale: "y", place: { side } } as const;
+      const fixed = chart({ marks: lines, guides: [axis({ ...guide, room: 117 })] });
+      expect(namesOn(fixed, side)[1]!.text).toMatch(/^A product.*…\ncode 3$/);
+      expect(namesOn(fixed, side)).toHaveLength(5);
+      expect(clear(fixed, side)).toBeGreaterThan(0);
+      // Every one of them where asked for, meeting or not.
+      const every = chart({
+        marks: lines,
+        guides: [axis({ ...guide, room: 117, labels: { overlap: "show" } })],
+      });
+      expect(namesOn(every, side)).toHaveLength(10);
+      expect(clear(every, side)).toBeLessThan(0);
+      // In an axis' own larger font, on the right as on the left.
+      const large = chart({
+        marks: bars(Array.from({ length: 10 }, (_, k) => `n${k}`)),
+        guides: [axis({ ...guide, labels: { gap: 8 }, style: { tickLabel: { fontSize: 24 } } })],
+      });
+      expect(namesOn(large, side)).toHaveLength(5);
+      expect(clear(large, side)).toBeGreaterThan(0);
+    },
+  );
+
+  it("are all written where they stand apart, one of two lines among them", () => {
+    const some = Array.from({ length: 7 }, (_, k) => (k === 3 ? "n3\nm3" : `n${k}`));
+    const every = Array.from({ length: 7 }, (_, k) => `n${k}\nm${k}`);
+    for (const names of [some, every])
+      for (const guides of [[], [axis({ scale: "y", labels: { gap: 8 } })]]) {
+        const scene = chart({ marks: bars(names), guides });
+        expect(sideOf(scene, "left")!.ticks.map(({ label }) => label)).toEqual(names);
+      }
+    // In a larger font of the axis' own, too.
+    const ten = Array.from({ length: 10 }, (_, k) => `n${k}`);
+    const large = chart({
+      marks: bars(ten),
+      guides: [
+        axis({ scale: "y", place: { side: "right" }, style: { tickLabel: { fontSize: 14 } } }),
+      ],
+    });
+    expect(namesOn(large, "right").map(({ text }) => text)).toEqual(ten);
+    expect(clear(large, "right")).toBeGreaterThan(0);
+  });
+
+  it.each(["left", "right"] as const)("on the %s meet none past a blank one", (side) => {
+    const lines = ["\nb\nc\nd", "\nb\nc\nd"].map((more, k) => long(k) + more);
+    const config = { marks: bars([lines[0]!, "", lines[1]!]) };
+    const guide = { scale: "y", place: { side }, room: 117 } as const;
+    const written = (labels?: { overlap: "hide" | "show" }) => {
+      const guides = [axis({ ...guide, ...(labels && { labels }) })];
+      return build({ ...config, guides }, 390, 120).scene;
+    };
+    expect(namesOn(written(), side)).toHaveLength(1);
+    expect(namesOn(written(), side)).toEqual(namesOn(written({ overlap: "hide" }), side));
+    expect(namesOn(written({ overlap: "show" }), side)).toHaveLength(2);
+  });
+
+  it("are kept beside a blank one, which takes no lines", () => {
+    const names = ["a\nb\nc", "", "c", "d", "e", "f", "g"];
+    for (const guides of [[], [axis({ scale: "y", labels: { gap: 8 } })]]) {
+      const { scene } = build({ marks: bars(names), guides }, 390, 240);
+      expect(sideOf(scene, "left")!.ticks.map(({ label }) => label)).toEqual(names);
+    }
+  });
+
+  it("of two lines stand apart on the automatic axis too", () => {
+    const lines = bars(Array.from({ length: 10 }, (_, k) => `n${k}\nm${k}`));
+    const labels = sideOf(chart({ marks: lines }), "left")!.ticks.map(({ label }) => label);
+    expect(labels).toEqual(["n0\nm0", "n2\nm2", "n4\nm4", "n6\nm6", "n8\nm8"]);
+    expect(labels).toEqual(
+      namesOn(
+        chart({ marks: lines, guides: [axis({ scale: "y", labels: { gap: 8 } })] }),
+        "left",
+      ).map(({ text }) => text),
+    );
+    // So do those of one line in boxes taller than their bars are apart.
+    const padding = { top: 6, bottom: 6, left: 4, right: 4 };
+    const boxed = chart({
+      marks: bars(Array.from({ length: 8 }, (_, k) => `n${k}`)),
+      y: { style: { tickLabel: { background: { fill: "#eee" }, padding } } },
+    });
+    expect(sideOf(boxed, "left")!.ticks.map(({ label }) => label)).toEqual([
+      "n0",
+      "n2",
+      "n4",
+      "n6",
+    ]);
+  });
+});
+
+describe("a y axis' fixed room", () => {
+  it("is kept before there is data, so the plot stays where it is when rows come", () => {
+    const rows = table({ x: [0], v: [0] });
+    rows.reset({ x: [], v: [] });
+    for (const place of [undefined, { side: "right" }] as const) {
+      const guides = [axis({ scale: "y", room: 60, ...(place && { place }) })];
+      const marks = [line(rows, { x: "x", y: "v" })];
+      const { model, scene } = build({ marks, x: { show: false }, guides });
+      const empty = scene.panels[0]!.plot;
+      rows.append({ x: [0, 1], v: [10, 2000] });
+      const filled = model.scene(estimateText).panels[0]!.plot;
+      expect(filled.x).toBe(empty.x);
+      expect(filled.width).toBe(empty.width);
+      rows.reset({ x: [], v: [] });
+    }
   });
 });
 

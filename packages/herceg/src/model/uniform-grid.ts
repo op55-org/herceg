@@ -6,11 +6,15 @@
 // (model/panels.ts); this loads with facets.
 
 import { aligned } from "../layout/place.ts";
+import { LEAST_PLOT } from "./guides.ts";
 import { EDGE, GAP } from "./legend.ts";
 import {
   columnGap,
+  type HorizontalPlacement,
+  layoutFailed,
   leastHeight,
   leastOf,
+  linesGiving,
   type PanelGrid,
   type PanelPlacement,
   rowGap,
@@ -21,8 +25,73 @@ import {
 /** Pixels between the last column's right y labels and a grid's row headers beside it. */
 export const HEADER_GAP = 4;
 
-/** The placement of `count` panels in `grid`, refusing panels too small with `remedy` saying what to do. */
+/**
+ * The placement of `count` panels in `grid`, refusing panels too small with
+ * `remedy` saying what to do.
+ *
+ * What the guides say of their axes' labels, past what the model would keep
+ * for its own, refuses no panels. The whitespace between labels and the
+ * plots beside them goes first, where that leaves every plot `LEAST_PLOT`
+ * wide. Where labels have no space otherwise, and nothing beside them gives
+ * way, rows and columns stand as close as they would without, and labels
+ * that take more reach over the panels beside.
+ */
 export function uniformPlacement(grid: PanelGrid, count: number, remedy: string): PanelPlacement {
+  const { columns } = grid;
+  const placement = placementIn(grid, count, remedy);
+  return {
+    ...placement,
+    vertical: linesGiving(placement.vertical),
+    horizontal(h) {
+      const { beside, sides, kept } = h;
+      if (!beside || h.keep === "frozen") return placement.horizontal(h);
+      const { between, space } = beside;
+      const place = (left: number, right: number, across = kept) =>
+        placement.horizontal({
+          ...h,
+          beside: { ...beside, between: [left, right] },
+          kept: across,
+        });
+      const spaced = () => place(between[0] + space[0], between[1] + space[1]);
+      let refused: unknown;
+      const attempt = (placing: () => HorizontalPlacement) => {
+        try {
+          return placing();
+        } catch (error) {
+          if (!layoutFailed(error)) throw error;
+          refused = error;
+          return undefined;
+        }
+      };
+      const narrowest = ({ ws }: HorizontalPlacement) => Math.min(...ws);
+      const placed = attempt(spaced);
+      // How much wider the narrowest plot should be, which the whitespace may make up.
+      const short = placed ? LEAST_PLOT - narrowest(placed) : 0;
+      const whitespace = space[0] + space[1];
+      if (placed && (short <= 0 || short > whitespace)) return placed;
+      const close = whitespace ? attempt(() => place(...between)) : undefined;
+      if (close && (!placed || narrowest(close) >= LEAST_PLOT)) return close;
+      if (placed) return spaced();
+      if (beside.gives) throw refused;
+      // The model's own labels, and axes elsewhere as wide as in the margins.
+      const near = (after: boolean) => {
+        const side = sides[after ? 1 : 0];
+        const drawn = (after ? beside.after : beside.before).some(
+          (axis, i) => axis && i % columns !== (after ? columns - 1 : 0),
+        );
+        return (
+          (side.own ? columnGap(side.labeled, after, columns, side.room, 0) : 0) +
+          (drawn ? beside[after ? "right" : "left"] : 0)
+        );
+      };
+      const closer = [near(false), near(true)] as const;
+      // The gap kept may be a wider one.
+      return attempt(() => place(...closer)) ?? place(...closer, { ...kept, columnGap: 0 });
+    },
+  };
+}
+
+function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlacement {
   const { columns, rows, header, columnHeader, rowHeader } = grid;
   const rowOf = (i: number) => Math.floor(i / columns);
   // What placing the panels found, for their titles.
@@ -156,14 +225,15 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
           Math.ceil(Math.max(left, floors[0])),
           Math.ceil(Math.max(right, floors[1])),
         ];
-      // Between columns: the right labels and titles of the panels before,
-      // and the left ones of those after, when panels label their own.
+      // Between columns: the right labels of the panels before, and the left
+      // ones of those after, when panels label their own, or what the
+      // guides' axes take there in their place and beside them.
       const room = (side: typeof leftSide, after: boolean) =>
-        side.own ? columnGap(side.labeled, after, columns, side.room, 0) : 0;
-      // Axes the guides list on the right of panels before the last of a
-      // row, and stacks of value axes on the left of those after the first.
-      const inner = beside?.after.some((drawn, i) => drawn && i % columns !== columns - 1);
-      const innerLeft = beside?.before?.some((drawn, i) => drawn && i % columns !== 0);
+        beside
+          ? beside.between[after ? 1 : 0]
+          : side.own
+            ? columnGap(side.labeled, after, columns, side.room, 0)
+            : 0;
       // Marks' labels outside the plots right of panels before the last of
       // a row, and left of those after the first, beyond their y labels.
       const marks = [0, 0];
@@ -175,8 +245,6 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
       const labelRoom =
         room(leftSide, false) +
         room(rightSide, true) +
-        (inner ? beside!.right : 0) +
-        (innerLeft ? beside!.left : 0) +
         marks.reduce((sum, size) => sum + (size && size + GAP), 0);
       // A gap given replaces the whitespace beyond the labels' room.
       const given = grid.gap?.column;

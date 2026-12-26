@@ -446,6 +446,38 @@ def test_axis_room_lines_plots_up_and_shortens_labels():
         assert str(error.value) == f"AxisOptions room: {expected}; received {received}"
 
 
+def test_long_category_names_on_a_listed_y_axis_stay_inside_the_chart():
+    names = [f"A product with a long name, number {k + 1}" for k in range(6)]
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def drawn(**axis: object) -> tuple[float, list[tuple[float, str]]]:
+        """The plot's left edge, and where each name ends and what is written of it."""
+        guides = [hg.axis("y", **axis)] if axis else None
+        chart = hg.Chart(
+            {"name": names, "v": [12, 9, 7, 5, 4, 2]}, width=390, height=260, guides=guides
+        ).bar(x="v", y="name")
+        root = ET.fromstring(chart.to_svg())
+        rect = root.find(f".//{ns}clipPath/{ns}rect")
+        assert rect is not None
+        texts = [(float(t.attrib["x"]), t.text or "") for t in root.iter(f"{ns}text")]
+        return float(rect.attrib["x"]), [one for one in texts if one[1].startswith("A ")]
+
+    automatic = drawn()
+    assert len(automatic[1]) == 6
+    assert all(text.endswith("…") for _, text in automatic[1])
+    every = hg.TickLabels(overlap="show")
+    assert drawn(labels=every) == automatic
+    for labels in ({}, {"labels": every}):
+        # The room, past the chart's own 8 px, ends at the plot.
+        plot, shown = drawn(room=117, **labels)
+        assert plot == 8 + 117
+        assert all(text.endswith("…") and at == plot - 8 for at, text in shown)
+        # A room with a most takes the place of the names' share of the width.
+        plot, shown = drawn(room=(None, 300), **labels)
+        assert [text for _, text in shown] == names
+        assert plot < 8 + 300
+
+
 @pytest.mark.contract("legend.room.python")
 def test_legend_room_lines_plots_up_and_is_refused_inside():
     data = {"t": [0, 1, 0, 1], "v": [1.0, 2.0, 3.0, 4.0], "s": ["a", "a", "b", "b"]}

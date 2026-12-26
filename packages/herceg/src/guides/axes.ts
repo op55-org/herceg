@@ -11,6 +11,7 @@
 
 import { anchorBlock } from "../layout/block.ts";
 import type { MeasureText } from "../layout/text.ts";
+import type { Mark } from "../marks/mark.ts";
 import type { AxisPlan, LabelsMeet } from "../model/axis.ts";
 import type { AxesState, CompiledAxes, GuideKit, OwnScales } from "../model/guides.ts";
 import type { ChartConfig, DrawnAxes } from "../model/model.ts";
@@ -112,6 +113,17 @@ export interface ListedAxis {
   room: Bounds | undefined;
   /** In subplots: each panel's own room, by its place in the layout, over `room` (see `roomIn`). */
   rooms?: readonly (Bounds | undefined)[] | undefined;
+  /**
+   * For axes along y, what category names give way so that the plots keep
+   * enough of the chart, as the last scene laid it out (see
+   * `CompiledAxes.beside`): at 1 they grow to no room's most, but keep to
+   * their share of its width, or to a wider room's least; at 2 they are
+   * written as the model writes them, cut to their share alone, last lines
+   * first, and the room between a facet's columns is no wider than they are.
+   */
+  crowded?: 0 | 1 | 2;
+  /** Whether any did grow past that share as they were last placed (see `placedLayers`). */
+  grows?: boolean;
   /** For the axis of a value axis of `yAxes`: its place in the list, which orders it outward on its side. */
   named?: number | undefined;
   /** Titles by scale name for axes of `yAxes`, and y and yRight moved off their sides, that give none, filled as the chart's series are known. */
@@ -470,14 +482,25 @@ function roomIn(axis: ListedAxis, i: number): Bounds | undefined {
   return axis.rooms?.[i] ?? axis.room;
 }
 
-/** `axis` without its rooms, its labels as they are. */
-function unroomed(axis: ListedAxis): ListedAxis {
-  return axis.room || axis.rooms ? { ...axis, room: undefined, rooms: undefined } : axis;
-}
-
 /** `size` held within `room`'s bounds. */
 export function within(size: number, room: Bounds | undefined): number {
   return room ? Math.min(Math.max(size, room.min), room.max) : size;
+}
+
+/** What a y axis' labels outside the plot, in `label`, take of its room besides their text: from the line, and as painted. */
+function aroundText(
+  kit: GuideKit,
+  layers: readonly Layer[],
+  labels: TickLabelsSpec,
+  label: TextPaint,
+  gap: number,
+): number {
+  const { background, padding } = label;
+  const [, right, , left] = background ? padding : [0, 0, 0, 0];
+  // Past the box's far side: half its outline, or the halo beyond its padding.
+  const outline = background?.stroke ? (background.strokeWidth ?? 1) / 2 : 0;
+  const halo = (kit.textHalo(label, "")?.width ?? 0) / 2 - Math.min(left, right);
+  return firstRow(labels, gap, layers) + left + right + Math.max(0, outline, halo);
 }
 
 /**
@@ -498,20 +521,23 @@ function roomFit(
   const { room } = axis;
   // Rows of labels along x are left out whole instead (see `rowsKept`).
   if (!room || labels.inside || axis.across) return undefined;
-  const { css, background, padding } = label;
-  const [, right, , left] = background ? padding : [0, 0, 0, 0];
-  // Past the box's far side: half its outline, or the halo beyond its padding.
-  const outline = background?.stroke ? (background.strokeWidth ?? 1) / 2 : 0;
-  const halo = (kit.textHalo(label, "")?.width ?? 0) / 2 - Math.min(left, right);
-  const width =
-    room.max - firstRow(labels, gap, axis.layers) - left - right - Math.max(0, outline, halo);
-  return (text) => {
-    const lines = text.split("\n").map((line) => {
-      const shown = kit.fitText(line, width, measure, css);
-      return measure(shown, css) <= width ? shown : "";
-    });
-    return lines.some((line) => line) ? lines.join("\n") : "";
-  };
+  const width = room.max - aroundText(kit, axis.layers, labels, label, gap);
+  return (text) => fitLines(kit, text, width, measure, label.css);
+}
+
+/** `text` shortened to `width` pixels in font `css` as a room shortens labels (see `roomFit`). */
+function fitLines(
+  kit: GuideKit,
+  text: string,
+  width: number,
+  measure: MeasureText,
+  css: string,
+): string {
+  const lines = text.split("\n").map((line) => {
+    const shown = kit.fitText(line, width, measure, css);
+    return measure(shown, css) <= width ? shown : "";
+  });
+  return lines.some((line) => line) ? lines.join("\n") : "";
 }
 
 /**
@@ -676,6 +702,8 @@ interface Slot {
   offset: number;
   readonly labels: number;
   readonly title: number;
+  /** How much of the room for its labels they leave empty, as a room's least does. */
+  readonly spare: number;
 }
 
 /** How far a stack of `slots` reaches out from the plot. */
@@ -689,6 +717,7 @@ export function compiledAxes(
   kit: GuideKit,
   listed: readonly ListedAxis[],
   lined: ReadonlySet<string>,
+  marks: ChartConfig["marks"],
 ): CompiledAxes {
   const elsewhere = listed.filter((axis) => !axis.home && axis.show);
   // The axes along y in their order outward from a plot's side: y's,
@@ -708,50 +737,52 @@ export function compiledAxes(
     listed.some(({ named }) => named !== undefined) ||
     (listed.some(({ scale, home, side }) => scale === "y" && !home && side === "right") &&
       listed.some(({ scale, home }) => scale === "yRight" && home));
+  // The value axes of `yAxes`, in the order they give way where the plots
+  // would be too narrow.
+  const giving = vertical.filter(({ named }) => named !== undefined).reverse();
   // The value axes of `yAxes` too wide for the chart, which the last
   // scene laid out without (see `beside`).
   const yielded = new Set<string>();
-  /**
-   * What a changed axis along y on its scale's default side takes in panel
-   * `i` for its ticks and labels outside the plot (as they are before a
-   * room shortens them, within its bounds), and the room the model keeps
-   * for its labels: as wide as the major layer's.
-   */
-  const homeRoom = (state: AxesState, axis: ListedAxis, i: number) => {
-    const whole = placedLayers(kit, unroomed(axis), state, i, state.plan(axis.scale, i, 0));
-    return {
-      takes: within(outsideBreadth(kit, whole, state.measure), roomIn(axis, i)),
-      keeps:
-        Math.ceil(widest(kit, [whole[0]!], state.measure)) + kit.tickLabelGap(whole[0]!.label.size),
-    };
+  /** Has category names give way as far as `crowded` says, to be measured anew. */
+  const crowd = (crowded: 0 | 1 | 2) => {
+    for (const axis of vertical) {
+      axis.crowded = crowded;
+      axis.grows = false;
+    }
+  };
+  // What gives way next where the plots are still too narrow, as `beside` last found.
+  let next: (() => void) | undefined;
+  // What margins hold of what names and rooms took (see `CompiledAxes.beside`),
+  // and when the rows of the marks' tables were last replaced as a whole.
+  let level = 0;
+  let replaced = "";
+  /** Has margins hold nothing of names gone by. */
+  const release = () => {
+    level = 0;
   };
   /**
    * The axes along y panel `i` draws on `side`, inner first, measured:
-   * those on their scale's default side as the model keeps room for them
-   * (`AxesState.rooms`), the others as their labels and titles take; their
-   * offsets are set by `stack`.
+   * those on their scale's default side the guides leave as they are as the
+   * model keeps room for them (`AxesState.rooms`), the others as their
+   * labels and titles take; their offsets are set by `stack`.
    */
   const measured = (state: AxesState, i: number, side: "left" | "right"): Slot[] => {
     const slots: Slot[] = [];
     for (const axis of vertical) {
-      if (axis.side !== side) continue;
-      if (axis.home) {
-        const room = state.rooms?.[side === "left" ? 0 : 1];
-        if (!room?.labeled[i]) continue;
-        const title = state.cells && !room.titled.includes(i) ? 0 : room.title;
-        const { takes, keeps } =
-          axis === changed(axis.scale) ? homeRoom(state, axis, i) : { takes: 0, keeps: 0 };
-        slots.push({ axis, offset: 0, labels: room.reach[i]! + (takes - keeps), title });
-        continue;
-      }
+      const room = axis.home && state.rooms![side === "left" ? 0 : 1];
       // Hidden axes elsewhere take no slot, as they draw nothing (see `elsewhere`).
-      if (!axis.show || !drawsIn(axis, state, i)) continue;
-      const plan = state.plan(axis.scale, i, 0);
-      const labels = within(
-        outsideBreadth(kit, placedLayers(kit, unroomed(axis), state, i, plan), state.measure),
-        roomIn(axis, i),
-      );
-      slots.push({ axis, offset: 0, labels, title: titleDepth(kit, axis, state, i) });
+      const draws = room ? room.labeled[i] : axis.show && drawsIn(axis, state, i);
+      if (axis.side !== side || !draws) continue;
+      const [labels, spare] =
+        room && axis !== changed(axis.scale)
+          ? [room.reach[i]!, 0]
+          : labelsBreadth(kit, axis, state, i);
+      const title = !room
+        ? titleDepth(kit, axis, state, i)
+        : state.cells && !room.titled.includes(i)
+          ? 0
+          : room.title;
+      slots.push({ axis, offset: 0, labels, title, spare });
     }
     return slots;
   };
@@ -770,91 +801,6 @@ export function compiledAxes(
     left: stack(measured(state, i, "left")),
     right: stack(measured(state, i, "right")),
   });
-  /**
-   * `beside` for charts stacking axes along y: what each panel's stacks
-   * take beyond the room the model keeps for y's and yRight's labels and
-   * titles. Where the plots would be narrower than `LEAST_PLOT`, the value
-   * axes of `yAxes` give way (their scales stay), the last listed first,
-   * until they fit or none is left: estimated first from the stacks, then
-   * one more each time the placement's `narrowest` plot, x's end labels
-   * kept, is still too narrow.
-   */
-  const stackedBeside = (
-    state: AxesState,
-    narrowest?: number,
-    held?: readonly string[],
-  ): ReturnType<CompiledAxes["beside"]> => {
-    const panels = state.drawsY.map((_, i) => i);
-    const sides = panels.map((i) => [measured(state, i, "left"), measured(state, i, "right")]);
-    const { width, head, columns } = state;
-    const giving = vertical.filter(({ named }) => named !== undefined).reverse();
-    const next = () =>
-      giving.find(
-        (axis) =>
-          !yielded.has(axis.scale) &&
-          sides.some((both) =>
-            both[axis.side === "left" ? 0 : 1]!.some((slot) => slot.axis === axis),
-          ),
-      );
-    if (narrowest !== undefined) {
-      const axis = narrowest < kit.LEAST_PLOT && next();
-      if (!axis) return undefined;
-      yielded.add(axis.scale);
-    } else if (held) {
-      // The last placement may have been rejected by an alignment group.
-      yielded.clear();
-      for (const name of held) yielded.add(name);
-    } else {
-      yielded.clear();
-      for (;;) {
-        // Each column's widest stacks on either side, which its plots stand between.
-        const most = Array.from({ length: columns }, () => [0, 0]);
-        sides.forEach((both, i) => {
-          both.forEach((slots, s) => {
-            const column = most[i % columns]!;
-            column[s] = Math.max(column[s]!, reachOf(stack(slots)));
-          });
-        });
-        const kept =
-          width -
-          head.left -
-          head.right -
-          (head.auto("left") ? kit.EDGE : 0) -
-          (head.auto("right") ? kit.EDGE : 0) -
-          most.reduce((sum, [left, right]) => sum + left! + right!, 0);
-        const axis = (kept - (columns - 1) * 16) / columns < kit.LEAST_PLOT && next();
-        if (!axis) break;
-        yielded.add(axis.scale);
-      }
-    }
-    // What the model keeps beside panel `i` on side `s`: y's labels and title on the left, yRight's on the right.
-    const counted = (s: number, i: number) => {
-      const room = state.rooms?.[s];
-      if (!room?.labeled[i]) return 0;
-      return room.reach[i]! + (state.cells && !room.titled.includes(i) ? 0 : room.title);
-    };
-    const reach = [0, 0];
-    const own: number[][] = [[], []];
-    const drawn: boolean[][] = [[], []];
-    sides.forEach((both, i) => {
-      both.forEach((slots, s) => {
-        const kept = stack(slots);
-        const reached = reachOf(kept);
-        reach[s] = Math.max(reach[s]!, reached);
-        own[s]![i] = reached - counted(s, i);
-        drawn[s]![i] = kept.some(({ axis }) => !axis.home);
-      });
-    });
-    const [left, right] = state.rooms ?? [];
-    return {
-      left: reach[0]! - (left ? left.room + (left.room && left.title) : 0),
-      right: reach[1]! - (right ? right.room + right.title : 0),
-      lefts: own[0]!,
-      rights: own[1]!,
-      before: drawn[0]!,
-      after: drawn[1]!,
-    };
-  };
   // A plain axis is the model's until its scale's labels are written in
   // lines (`lined`), which the model lays out on one; then it is laid out
   // here, as listed axes are, for the rest of the configuration's life.
@@ -976,7 +922,7 @@ export function compiledAxes(
             kit,
             slot ? movedOut(guide, slot) : guide,
             axis,
-            placedLayers(kit, axis, state, index, plan, cuts?.get(axis), edges),
+            placedLayers(kit, axis, state, index, plan, { cut: cuts?.get(axis), edges }),
             state,
             index,
             plan?.scale.categories,
@@ -989,7 +935,7 @@ export function compiledAxes(
         beyond(
           kit,
           axis,
-          placedLayers(kit, axis, state, index, plan, cuts?.get(axis), edges),
+          placedLayers(kit, axis, state, index, plan, { cut: cuts?.get(axis), edges }),
           state,
           index,
           plot,
@@ -1026,8 +972,8 @@ export function compiledAxes(
       reserved = { top: above.each, bottom: below.each };
       const size = `${state.width}x${state.height}`;
       if (reaching.size !== size) reaching = { size, reach: [] };
-      const reach = over.map((_, i) => {
-        let most = reaching.reach[i] ?? 0;
+      const line = over.map((_, i) => {
+        let most = 0;
         const of = (label: TextPaint, align?: Align) => {
           most = Math.max(most, blockReach(kit, label, "", align));
         };
@@ -1044,6 +990,7 @@ export function compiledAxes(
         for (const axis of elsewhere) if (!axis.across && drawsIn(axis, state, i)) layers(axis);
         return most;
       });
+      const reach = line.map((most, i) => Math.max(most, reaching.reach[i] ?? 0));
       reached = reach;
       return {
         top: above.most,
@@ -1053,6 +1000,7 @@ export function compiledAxes(
         over,
         labels,
         reach,
+        line,
       };
     },
     labelsMeet(scale, panels, state, plotAt) {
@@ -1090,7 +1038,6 @@ export function compiledAxes(
           restyle(kit, styles.read, base, layer.style?.tickLabel, `${layer.path}.style.tickLabel`),
         );
     },
-    stacked,
     omitted() {
       if (yielded.size === 0) return [];
       const names = vertical.flatMap(({ scale, named }) =>
@@ -1104,7 +1051,23 @@ export function compiledAxes(
           axis.scale === "y" && state.drawsY.some((_, i) => value(i) && drawsIn(axis, state, i)),
       );
     },
-    beside(state, narrowest, held) {
+    // What each panel's axes along y take beyond the room the model keeps for
+    // y's and yRight's labels and titles, stacked where there are several.
+    beside(state, held, fresh) {
+      const { columns } = state;
+      if (fresh) {
+        crowd(0);
+        // Rows appended leave the room of names gone by, as streams may bring
+        // more like them; a table's rows replaced take it with them.
+        const last = replaced;
+        replaced = String(marks.map((mark) => (mark as Mark).table?.replacedVersion));
+        if (replaced !== last) release();
+      }
+      if (held) {
+        // The last placement may have been rejected by an alignment group.
+        yielded.clear();
+        for (const name of held) yielded.add(name);
+      } else next!();
       // Axes on the right stand beside each row's last panel; a value axis
       // of `yAxes` stands beside the panels the model says label it.
       for (const axis of elsewhere)
@@ -1112,55 +1075,89 @@ export function compiledAxes(
           axis.side === "right" &&
           axis.named === undefined &&
           !state.cells &&
-          state.columns > 1 &&
+          columns > 1 &&
           !axis.rows &&
           axis.repeat !== "all"
         )
           throw new Error(
             `${axis.path}.place.side: a y axis on the right stands beside each row's last panel, so the panels of a row must share ${axis.scale}; give ${axis.scale} scope "row" or "chart", ${builtIn(axis.scale) ? 'repeat "all" for one beside every panel, or keep the axis on the left' : 'or repeat "all" for one beside every panel'}`,
           );
-      if (stacked) return stackedBeside(state, narrowest, held);
-      if (narrowest !== undefined) return undefined;
-      let left = 0;
-      let right = 0;
-      // What each panel's axes take beyond the room the model keeps for its
-      // labels: within a room of their own, or as far as its labels reach.
-      const own = { y: [] as number[], right: [] as number[] };
-      for (const scale of ["y", "yRight"] as const) {
-        const home = changed(scale);
-        if (!home || !state.labeled[scale].includes(true)) continue;
-        // What it takes over the room the model keeps for its labels.
-        const rooms = state.labeled[scale].flatMap((shows, i) =>
-          shows ? [{ i, roomed: !!roomIn(home, i), ...homeRoom(state, home, i) }] : [],
-        );
-        for (const { i, takes, keeps } of rooms)
-          own[scale === "y" ? "y" : "right"][i] = takes - keeps;
-        const shared = unroomedOf(rooms);
-        const extra =
-          mostOf(shared.map(({ takes }) => takes)) - mostOf(shared.map(({ keeps }) => keeps));
-        if (scale === "y") left = extra;
-        else right = extra;
-      }
-      const after = state.drawsY.map(() => false);
-      for (const axis of elsewhere) {
-        if (axis.side !== "right") continue;
-        const rooms: { roomed: boolean; takes: number }[] = [];
-        state.drawsY.forEach((_, i) => {
-          if (!drawsIn(axis, state, i)) return;
-          after[i] = true;
-          const takes = breadth(kit, axis, state, i);
-          const roomed = !!roomIn(axis, i);
-          rooms.push({ roomed, takes });
-          own.right[i] = roomed ? takes : Math.max(own.right[i] ?? 0, takes);
+      const sides = state.drawsY.map((_, i) => [
+        measured(state, i, "left"),
+        measured(state, i, "right"),
+      ]);
+      const crowded = vertical[0]?.crowded ?? 0;
+      // What the model keeps beside panel `i` on side `s`: y's labels and title on the left, yRight's on the right.
+      const counted = (s: number, i: number) => {
+        const room = state.rooms![s]!;
+        if (!room.labeled[i]) return 0;
+        return room.reach[i]! + (state.cells && !room.titled.includes(i) ? 0 : room.title);
+      };
+      const reach = [0, 0];
+      const own: number[][] = [[], []];
+      const drawn: boolean[][] = [[], []];
+      // The most a panel beside another takes of the gap between them, and
+      // the whitespace past that.
+      const between: [number, number] = [0, 0];
+      const space: [number, number] = [0, 0];
+      // Whether names may be cut as the model cuts them: in subplots, or
+      // where an axis there has a room with a least, which may ask more
+      // than its labels need.
+      let roomy = !!state.cells;
+      sides.forEach((both, i) => {
+        both.forEach((all, s) => {
+          const kept = stack(all);
+          const last = kept.at(-1);
+          // Past y's labels moved to the right, whitespace as the default axes keep.
+          const past =
+            !last || last.axis.home || last.axis.named !== undefined
+              ? 0
+              : pastLabels(last.axis, last.labels);
+          const reached = reachOf(kept) + (stacked ? 0 : past);
+          reach[s] = Math.max(reach[s]!, reached);
+          own[s]![i] = reached - counted(s, i);
+          drawn[s]![i] = kept.some(({ axis }) => !axis.home);
+          if (!last || (s ? lastInRow(state, i) : i % columns === 0)) return;
+          // The title of one on its scale's default side is at the chart's
+          // edge, but beside its labels in the panel that draws it where it
+          // moves out past others (`movedOut`).
+          const moved = kept.length > 1 && state.rooms![s]!.titled.includes(i);
+          const beyond = last.axis.home && !moved ? 0 : last.title;
+          roomy ||= !!roomIn(last.axis, i)?.min;
+          // Labels alone may do without the rest of their room.
+          const takes = last.offset + last.labels + (beyond || (crowded > 1 ? -last.spare : 0));
+          between[s] = Math.max(between[s]!, takes);
+          // Labels on the left stand off the plot before them.
+          space[s] = Math.max(space[s]!, !s && takes > 0 && kept[0]!.axis.home ? 8 : past);
         });
-        right = Math.max(right, mostOf(unroomedOf(rooms).map(({ takes }) => takes)));
-      }
+      });
+      const [y, yRight] = state.rooms!;
+      const slots = sides.flat(2);
+      const yields = giving.find(
+        (axis) => !yielded.has(axis.scale) && slots.some((slot) => slot.axis === axis),
+      );
+      const grown = vertical.some(({ grows }) => grows);
+      level = grown ? 2 : crowded ? 1 : level;
+      next = grown
+        ? () => crowd(1)
+        : crowded < 2 && roomy
+          ? () => crowd(2)
+          : yields
+            ? () => yielded.add(yields.scale)
+            : level > 1
+              ? release
+              : undefined;
       return {
-        left,
-        right,
-        lefts: state.drawsY.map((_, i) => own.y[i] ?? left),
-        rights: state.drawsY.map((_, i) => own.right[i] ?? right),
-        after,
+        left: reach[0]! - (y.room + (y.room && y.title)),
+        right: reach[1]! - (yRight.room + yRight.title),
+        between,
+        space,
+        lefts: own[0]!,
+        rights: own[1]!,
+        before: drawn[0]!,
+        after: drawn[1]!,
+        level,
+        gives: !!next,
       };
     },
     ends(plan, state, i) {
@@ -1341,12 +1338,6 @@ function settled(
   return { most: none(mostOf(each)), each: each.map((depth, i) => none(own[i] ? depth : free)) };
 }
 
-/** Of panels' rooms, those of panels without a room of their own, or all where every panel has one. */
-function unroomedOf<T extends { roomed: boolean }>(rooms: readonly T[]): readonly T[] {
-  const free = rooms.filter(({ roomed }) => !roomed);
-  return free.length > 0 ? free : rooms;
-}
-
 /** The most of `values`, less than any where there are none. */
 function mostOf(values: readonly number[]): number {
   return Math.max(Number.NEGATIVE_INFINITY, ...values);
@@ -1474,7 +1465,9 @@ function provisional(state: AxesState, axis: ListedAxis, i: number): AxisPlan | 
  * `ends` are "hide" left out where they cross them along x, or along y the
  * span they are kept inside, at their ticks, as painted. They are left out
  * once rooms, overlaps, and priorities have placed every label, so that
- * `ends` changes none of those.
+ * `ends` changes none of those. `cut` is the first row of labels to leave
+ * out whatever fits; `whole` leaves labels as they are before the axis'
+ * room shortens them.
  */
 function placedLayers(
   kit: GuideKit,
@@ -1482,8 +1475,7 @@ function placedLayers(
   state: AxesState,
   i: number,
   plan: AxisPlan | undefined,
-  cut?: number,
-  edges?: Span,
+  { cut, edges, whole }: { cut?: number | undefined; edges?: Span; whole?: boolean } = {},
 ): Placed[] {
   const { styles } = state;
   const base = {
@@ -1500,10 +1492,15 @@ function placedLayers(
   // A panel's own room, and below the plots, the gap the model draws labels at.
   const room = roomIn(axis, i);
   const gap = axis.home && axis.across ? state.xGap(i) : undefined;
-  const roomed = room === axis.room && cut === undefined ? axis : { ...axis, room, cut };
+  // Names in smaller print than the model's are no longer than in its own.
+  const share =
+    plan?.most &&
+    plan.most * Math.min(1, base.label.size / styles.axisText("tickLabel", axis.scale, i).size);
+  const names = share ? namesFit(kit, axis, room, base.label, share) : undefined;
+  const grows = names?.grows;
   const placed = layered(
     kit,
-    roomed,
+    { ...axis, room: whole ? undefined : room, cut, names: grows ? undefined : names },
     base,
     styles.read,
     state.measure,
@@ -1512,6 +1509,10 @@ function placedLayers(
     gap,
     state.width,
   );
+  if (grows)
+    axis.grows ||= placed[0]!.ticks.some(
+      ({ label }) => state.measure(label, placed[0]!.label.css) > names!.most,
+    );
   // Along y, labels stay in the span they are kept inside.
   const [lo, hi] = edges && axis.across ? edges : span;
   for (const p of placed)
@@ -1532,6 +1533,70 @@ function placedLayers(
       });
     }
   return placed;
+}
+
+/** How category names are shortened: to `most` pixels, whole or line by line as a room shortens labels (`fitLines`). */
+interface NamesFit {
+  readonly most: number;
+  readonly lines: boolean;
+  /** Whether they are whole instead, as the room lets them grow past `most`. */
+  readonly grows?: boolean;
+}
+
+/**
+ * How category names along y are shortened in `room`, their text in
+ * `label`: to a `share` of the chart's width, which spares the plot, or
+ * all of a wider room the axis takes anyway (its least), unless they give
+ * way there (`ListedAxis.crowded`). Where they may grow past that to the
+ * room's most, they are only as short as it makes them (`grows`); inside the
+ * plot, where they take no room, they are whole with an overlap policy given.
+ */
+function namesFit(
+  kit: GuideKit,
+  axis: ListedAxis,
+  room: Bounds | undefined,
+  label: TextPaint,
+  share: number,
+): NamesFit | undefined {
+  const { labels } = axis.layers[0]!;
+  const spared = { most: share, lines: false };
+  if (!labels) return spared;
+  if (labels.inside) return labels.overlap ? undefined : spared;
+  if (!room) return spared;
+  const around = aroundText(kit, axis.layers, labels, label, kit.tickLabelGap(label.size));
+  const last = axis.crowded! > 1;
+  const most = last ? share : Math.max(share, room.min - around);
+  const grows = !axis.crowded && room.max < Infinity && room.max - around > most;
+  return { most, lines: !last, grows };
+}
+
+/** Names as `namesOf` shortened them, by plan: a scene asks for each several times. */
+const shortened = new WeakMap<AxisPlan, { of: string; names: string[] }>();
+
+/** The name of each of `plan`'s bands in font `css`, shortened as `fit` says. */
+function namesOf(
+  kit: GuideKit,
+  plan: AxisPlan,
+  fit: NamesFit | undefined,
+  css: string,
+  measure: MeasureText,
+): (band: number) => string {
+  const texts = plan.texts!;
+  if (!fit) return (band) => texts[band]!;
+  const { most, lines } = fit;
+  const of = `${css} ${most} ${lines}`;
+  let kept = shortened.get(plan);
+  if (kept?.of !== of) {
+    kept = { of, names: [] };
+    shortened.set(plan, kept);
+  }
+  const { names } = kept;
+  return (band) => {
+    names[band] ??= lines
+      ? fitLines(kit, texts[band]!, most, measure, css)
+      : kit.fitText(texts[band]!, most, measure, css);
+    return names[band];
+  };
 }
 
 /** `ticks` with their `at`-th label, written whole, written as `lead` (`AxisPlan.lead`). */
@@ -1596,6 +1661,8 @@ export function layered(
     room?: Bounds | undefined;
     /** The first row of labels outside the plot to leave out, whatever fits. */
     cut?: number | undefined;
+    /** How category names are shortened before its room shortens them, for an axis along y. */
+    names?: NamesFit | undefined;
   },
   base: { label: TextPaint; tick: StrokePaint },
   read: Read,
@@ -1626,9 +1693,16 @@ export function layered(
     // The first label written whole, as the others are written, and its tick.
     let lead: string | undefined;
     let leadAt = -1;
+    const labels = layer.labels;
+    // Shortened to a y axis' room first: what is left out hides and
+    // reaches nothing.
+    const fit = labels ? roomFit(kit, axis, labels, label, gap, measure) : undefined;
+    // A category axis' own layer labels its categories, on any side: names
+    // along y at the bands that keep them apart where they are drawn, and
+    // turned or kept-apart ones chosen among all.
+    const categories = !!plan && !plan.context && layer.id === "major";
+    const names = categories && plan.texts;
     if (plan) {
-      // A category axis' own layer labels its categories, on any side.
-      const categories = !plan.context && layer.id === "major";
       const own =
         layer.planned || categories
           ? plan
@@ -1643,22 +1717,42 @@ export function layered(
                 width,
               }),
             );
-      const labels = layer.labels;
-      // Turned or kept-apart labels of a category axis choose among all its categories.
-      const all =
-        categories && labels && (labels.rotation !== undefined || labels.overlap !== undefined);
-      ticks = all
-        ? (plan.scale.categories ?? []).map((name, k) => ({
-            position: plan.scale.map(k),
-            value: k,
-            label: plan.texts?.[k] ?? name ?? "–",
-          }))
-        : own.ticks.map((t, k) => ({
-            position: own.scale.map(t),
-            value: t,
-            label: own.labels[k] ?? "",
-          }));
-      if (!all && own.lead !== undefined) {
+      if (names) {
+        const written = namesOf(kit, plan, axis.names, label.css, measure);
+        const all = labels && (labels.rotation !== undefined || labels.overlap !== undefined);
+        const meet =
+          all || axis.across
+            ? undefined
+            : meetsAs(kit, axis, layer, label, measure, { at: 0, within });
+        // Each is written once, to find whether it meets another and as it is drawn.
+        const tried: AxisTick[] = [];
+        for (let every = all ? 1 : (plan.every ?? 1), met = true; met; every++) {
+          ticks = [];
+          met = false;
+          // The last name written: blank ones draw nothing to meet.
+          let last: AxisTick | undefined;
+          for (let band = 0; band < names.length; band += every) {
+            const name = written(band);
+            const tick = tried[band] ?? {
+              position: plan.scale.map(band),
+              value: band,
+              label: fit ? fit(name) : name,
+            };
+            tried[band] = tick;
+            ticks.push(tick);
+            if (tick.label) {
+              met ||= !!last && !!meet?.(last, tick);
+              last = tick;
+            }
+          }
+        }
+      } else
+        ticks = own.ticks.map((value, k) => ({
+          position: own.scale.map(value),
+          value,
+          label: own.labels[k] ?? "",
+        }));
+      if (own.lead !== undefined) {
         lead = own.lead;
         leadAt = ticks.findIndex((t) => t.label);
       }
@@ -1668,17 +1762,14 @@ export function layered(
     let lane: number[] = [];
     let labelAt: number[] | undefined;
     let align: Align | undefined;
-    const labels = layer.labels;
     if (labels) {
-      // Shortened to a y axis' room first: what is left out hides and
-      // reaches nothing. A first label written whole that it would shorten
-      // is written as the others are.
-      const fit = roomFit(kit, axis, labels, label, gap, measure);
+      // A first label written whole that a room would shorten is written as
+      // the others are.
       if (fit && lead !== undefined) {
         const whole = ticks[leadAt]!.label;
         if (fit(whole) !== whole) [ticks, lead] = [unled(ticks, leadAt, lead), undefined];
       }
-      if (fit) ticks = ticks.map((t) => ({ ...t, label: fit(t.label) }));
+      if (fit && !names) ticks = ticks.map((t) => ({ ...t, label: fit(t.label) }));
       // Flat labels stand at their ticks as their style aligns them: inside
       // the plot centered by default, outside it where the style says.
       const aligned = (axis.across ? label.align : label.verticalAlign) !== undefined;
@@ -1692,18 +1783,19 @@ export function layered(
           past(kit, label, turn) <=
         room + 0.5;
       const fits = room < Number.POSITIVE_INFINITY ? holds(ticks) : undefined;
-      let turned = angleOf(labels, ticks, label, measure, run, flat, fits);
+      let turned = angleOf(kit, labels, ticks, label, measure, run, flat, fits);
       // A first label written whole whose row the room cannot hold is
       // written as the others are, where the row then fits.
       if (fits && lead !== undefined && !fits(turned.angle)) {
         const plain = unled(ticks, leadAt, lead);
-        const again = angleOf(labels, plain, label, measure, run, flat, holds(plain));
+        const again = angleOf(kit, labels, plain, label, measure, run, flat, holds(plain));
         if (holds(plain)(again.angle)) [ticks, turned, lead] = [plain, again, undefined];
       }
       angle = turned.angle;
       if (!angle) align = flat;
-      // Labels the room keeps from turning further are kept apart as "hide" keeps them.
-      const overlap = turned.thin && !labels.overlap ? "hide" : (labels.overlap ?? "show");
+      // Labels the room keeps from turning further are kept apart as "hide"
+      // keeps them.
+      const overlap = labels.overlap ?? (turned.thin ? "hide" : "show");
       if (overlap === "wrap")
         ticks = wrapped(kit, ticks, label, measure, fits && linesWithin(kit, label, depth));
       // Labels along y stay inside the chart (an inset's box), where the
@@ -1713,7 +1805,7 @@ export function layered(
         const [lo, hi] = within;
         labelAt = ticks.map(({ position, label: text }) => {
           if (!text) return position;
-          const { height } = boxOf(text, label, measure);
+          const height = kit.textHeight(label, text);
           if (height > hi - lo + 0.5) {
             // Labels left out where they cross the span's ends stay at their ticks.
             if (labels.ends === "hide") return position;
@@ -1724,13 +1816,13 @@ export function layered(
               message: `${layer.path}: a label ${Math.ceil(height)} px tall does not fit the ${Math.floor(hi - lo)} px down it stays inside; make the chart or inset taller, or its labels smaller or of fewer lines`,
             });
           }
-          return alongWithin(position, text, label, measure, align, within);
+          return alongWithin(position, height, align, within);
         });
       }
       if (overlap === "hide" || overlap === "stagger") {
         const drawnAt = labelAt;
         const shown = drawnAt ? ticks.map((t, k) => ({ ...t, position: drawnAt[k]! })) : ticks;
-        const result = kept(shown, label, measure, angle, lanes, run, align);
+        const result = kept(kit, shown, label, measure, angle, lanes, run, align);
         ticks = ticks.map((t, k) => ({ ...t, label: result.ticks[k]!.label }));
         lane = result.lane;
       }
@@ -2022,19 +2114,16 @@ function boxOf(
 
 /**
  * Where a label along y with its tick at `position` is drawn: its block,
- * aligned at the tick as `align` says, moved inside `[lo, hi]` where it
+ * `height` tall, aligned at the tick as `align` says, moved inside `[lo, hi]` where it
  * would cross either end; at its tick where it is taller than the span
  * (which `layered` refuses, or `ends: "hide"` leaves out).
  */
 function alongWithin(
   position: number,
-  label: string,
-  paint: TextPaint,
-  measure: MeasureText,
+  height: number,
   align: Align | undefined,
   [lo, hi]: readonly [number, number],
 ): number {
-  const { height } = boxOf(label, paint, measure);
   if (height > hi - lo + 0.5) return position;
   // From the tick to its block's middle.
   const middle = align === "start" ? height / 2 : align === "end" ? -height / 2 : 0;
@@ -2108,6 +2197,7 @@ export function turned(
  * apart as "hide" keeps them (`thin`).
  */
 function angleOf(
+  kit: GuideKit,
   labels: TickLabelsSpec,
   ticks: readonly AxisTick[],
   paint: TextPaint,
@@ -2131,6 +2221,7 @@ function angleOf(
     let fits = true;
     for (let k = 1; k < shown.length && fits; k++)
       fits = !overlaps(
+        kit,
         shown[k - 1]!,
         shown[k]!,
         paint,
@@ -2150,6 +2241,7 @@ function angleOf(
  * lines one above the other.
  */
 function overlaps(
+  kit: GuideKit,
   first: AxisTick,
   second: AxisTick,
   paint: TextPaint,
@@ -2161,18 +2253,22 @@ function overlaps(
   if (!first.label || !second.label) return false;
   // In pixel order, `a` before `b`, as reversed axes have them otherwise.
   const [a, b] = first.position <= second.position ? [first, second] : [second, first];
+  const d = b.position - a.position;
+  // One above the other, blocks meet within half of each one's height, or
+  // aligned at their ticks, all of the one's that reaches toward the other.
+  if (run === "along") {
+    const [above, below] = [kit.textHeight(paint, a.label), kit.textHeight(paint, b.label)];
+    return d < (align === "start" ? above : align === "end" ? below : (above + below) / 2);
+  }
   // Blocks aligned at their ticks meet where their extents do.
   if (align) {
     const [, end] = extent(a, paint, angle, run, measure, align);
     const [start] = extent(b, paint, angle, run, measure, align);
-    return start < end + (run === "along" ? 0 : PAD);
+    return start < end + PAD;
   }
-  const d = b.position - a.position;
   // Labels in boxes take their padding too.
   const { width: wa, height: tall } = boxOf(a.label, paint, measure);
   const wb = boxOf(b.label, paint, measure);
-  // One above the other, blocks meet within half of each one's height.
-  if (run === "along") return d < (tall + wb.height) / 2;
   const { anchor, cos, sin } = turned(angle, run === "above");
   // As drawn, turned blocks of more lines stand farther off the line, their
   // middles half their height off it (see `drawn`); flat ones, which hang
@@ -2228,7 +2324,8 @@ export function meetsAs(
             const [from, to] = painted(kit, t, paint, angle, run, measure, flat);
             if (from < within[0] - 0.5 || to > within[1] + 0.5) return t;
           }
-          return { ...t, position: alongWithin(t.position, t.label, paint, measure, flat, within) };
+          const height = kit.textHeight(paint, t.label);
+          return { ...t, position: alongWithin(t.position, height, flat, within) };
         })
       : !angle && !flat && labels.row > 0 && width !== undefined
         ? (t: AxisTick): AxisTick => ({
@@ -2237,7 +2334,7 @@ export function meetsAs(
           })
         : undefined;
   const drawnAt = (t: AxisTick) => (moved ? moved({ ...t, position: t.position + place!.at }) : t);
-  return (a, b) => overlaps(drawnAt(a), drawnAt(b), paint, shaped, angle, run, flat);
+  return (a, b) => overlaps(kit, drawnAt(a), drawnAt(b), paint, shaped, angle, run, flat);
 }
 
 /**
@@ -2246,6 +2343,7 @@ export function meetsAs(
  * taken in turn, no longer overlap; and the lane of each tick's label.
  */
 function kept(
+  kit: GuideKit,
   ticks: AxisTick[],
   paint: TextPaint,
   measure: MeasureText,
@@ -2259,7 +2357,7 @@ function kept(
     const shown = labelled.filter((_, k) => k % every === 0);
     let fits = true;
     for (let k = lanes; k < shown.length && fits; k++)
-      fits = !overlaps(shown[k - lanes]!, shown[k]!, paint, measure, angle, run, align);
+      fits = !overlaps(kit, shown[k - lanes]!, shown[k]!, paint, measure, angle, run, align);
     if (fits) {
       let n = 0;
       const lane: number[] = [];
@@ -2451,14 +2549,38 @@ export function widest(kit: GuideKit, layers: readonly Placed[], measure: Measur
   return most;
 }
 
+/**
+ * Pixels a y axis' tick marks and labels outside the plot take beside panel
+ * `i`, within its room there: the labels as they are, before the room
+ * shortens them; and how much of that they leave empty. On the scale's
+ * default side the major layer writes none where the model has none to write
+ * (no data; see `rebuild`).
+ */
+function labelsBreadth(
+  kit: GuideKit,
+  axis: ListedAxis,
+  state: AxesState,
+  i: number,
+): [takes: number, spare: number] {
+  const plan = state.plan(axis.scale, i, 0);
+  const layers = placedLayers(kit, axis, state, i, plan, { whole: true });
+  if (axis.home && !state.rooms![axis.side === "left" ? 0 : 1].labelsOf(i).length)
+    layers[0]!.ticks = [];
+  const room = roomIn(axis, i);
+  const needs = outsideBreadth(kit, layers, state.measure);
+  const takes = within(needs, room);
+  return [takes, Math.max(0, takes - needs)];
+}
+
 /** Pixels a y axis on the right takes beside its plot: ticks, labels outside it, and title. */
 function breadth(kit: GuideKit, axis: ListedAxis, state: AxesState, i: number): number {
-  // Its labels as they are, before the room shortens them.
-  const layers = placedLayers(kit, unroomed(axis), state, i, state.plan(axis.scale, i, 0));
-  const reach = outward(axis.layers);
-  const beside = within(outsideBreadth(kit, layers, state.measure), roomIn(axis, i));
-  // Room past the labels, as the default axes keep.
-  return beside + (beside > reach ? GAP + 2 : 0) + titleDepth(kit, axis, state, i);
+  const [beside] = labelsBreadth(kit, axis, state, i);
+  return beside + pastLabels(axis, beside) + titleDepth(kit, axis, state, i);
+}
+
+/** Room past what labels take on a y axis on the right, as the default axes keep; none where it writes none. */
+function pastLabels(axis: ListedAxis, takes: number): number {
+  return takes > outward(axis.layers) ? GAP + 2 : 0;
 }
 
 /** Panel `i`'s default axis `guide` drawn as the listed axis `axis` asks, its layers placed. */

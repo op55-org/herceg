@@ -386,7 +386,7 @@ export interface CompiledAxes {
    * above their plot; which write x labels, below, above, or inside their
    * plot; and how far each panel's y labels reach past their end ticks
    * (half a label's box, or text), of the panels `state.labeled` says may
-   * show y labels and of axes on the right.
+   * show y labels and of axes on the right, and would, a `line` each.
    */
   across(state: AxesState): {
     top: number;
@@ -396,6 +396,7 @@ export interface CompiledAxes {
     over: readonly boolean[];
     labels: readonly boolean[];
     reach: readonly number[];
+    line: readonly number[];
   };
   /**
    * Where panel `i`'s x labels over `plan`, below and above it, every
@@ -404,38 +405,45 @@ export interface CompiledAxes {
    */
   ends(plan: AxisPlan, state: AxesState, i: number): [number, number] | undefined;
   /**
-   * Whether axes stack along y on a side (axes of `yAxes`, or y's moved
-   * beside yRight's): only then do they read the room the model keeps for
-   * y's and yRight's labels (`AxesState.rooms`).
-   */
-  readonly stacked: boolean;
-  /**
    * Pixels they take beside the plots, beyond the default y axes', once y
    * is planned: the most for every panel (margins), and each panel's own
    * (`lefts`, `rights`: within its room where it has one, else as its
-   * labels reach; the most where it labels none); and which panels draw
-   * an axis on the right of their plot (and with stacks of value axes,
-   * which on the left: `before`).
+   * labels reach); which panels draw an axis other than the default one
+   * on the left or the right of their plot (`before`, `after`); and what
+   * the axes on either side of a facet's plots take `between` its columns,
+   * the default ones too, with the whitespace (`space`) their labels keep
+   * past that off the plots beside them.
    *
-   * Given the `narrowest` plot a placement with the last of these left,
-   * where it is narrower than they keep, the same with one more value axis
-   * of `yAxes` given way, undefined where none is to give. A view in
-   * motion or a caption being laid out keeps the omissions in `held`.
+   * The value axes of `yAxes` in `held` are left out. Without it, where a
+   * placement with the last of these left a plot narrower than they keep
+   * and something `gives` way, one does: category names that a room's most
+   * let grow past their share of the chart's width keep to it; then in
+   * subplots, and facets with a least room between columns, names are cut as
+   * the model cuts them, and the room between columns is what its labels
+   * need; then, one at a time, those value axes, the last listed first.
+   * Names and rooms are whole again from a `fresh` start.
+   *
+   * `level` says what they take: 2 where any name grew past its share, 1
+   * where names or rooms gave way, else the last scene's while rows are only
+   * appended, or 0. Margins across kept from a scene of a higher one are
+   * given back.
    */
   beside(
     state: AxesState,
-    narrowest?: number,
     held?: readonly string[],
-  ):
-    | {
-        left: number;
-        right: number;
-        lefts: readonly number[];
-        rights: readonly number[];
-        before?: readonly boolean[];
-        after: readonly boolean[];
-      }
-    | undefined;
+    fresh?: boolean,
+  ): {
+    left: number;
+    right: number;
+    between: readonly [left: number, right: number];
+    space: readonly [left: number, right: number];
+    lefts: readonly number[];
+    rights: readonly number[];
+    before: readonly boolean[];
+    after: readonly boolean[];
+    level: number;
+    gives: boolean;
+  };
   /** The value axes of `yAxes` the last scene's width left out, by name in its order (see `beside`). */
   omitted(): string[];
   /** Whether y is drawn on the right, even with no automatic axis on the left. */
@@ -546,8 +554,8 @@ export interface AxesState {
   readonly named?: readonly { axis: string; labeled: readonly boolean[] }[] | undefined;
   /**
    * Once y is planned, the room the model keeps beside the plots for the
-   * left and right y labels and titles, which the guides' axes stack
-   * beyond; given where they stack (`CompiledAxes.stacked`).
+   * left and right y labels and titles, which the guides' axes take the
+   * place of on their scales' default sides, and stack beyond.
    */
   readonly rooms?: readonly [YLabelRoom, YLabelRoom] | undefined;
   /** Which panels draw marks along the left y axis, shown or not. */

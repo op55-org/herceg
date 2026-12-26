@@ -8,6 +8,7 @@ import { orderedTable } from "../../src/data/ordered.ts";
 import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
+import { axis } from "../../src/guides/options.ts";
 import { columns, panel, rows } from "../../src/layout.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -25,7 +26,7 @@ import { itemAt, keyedItem } from "../../src/model/keyboard.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { modelOf } from "./helpers.ts";
-import { frame, heard, host, key, mount } from "./interaction/helpers.ts";
+import { frame, heard, host, key, mount, pointer } from "./interaction/helpers.ts";
 
 /** What the chart announced last. */
 const said = (chart: Chart) => chart.root.querySelector("[aria-live]")!.textContent;
@@ -1692,5 +1693,46 @@ describe("the keyboard tooltip", () => {
     const py = leader.toPixel(20, { axis: "y" })!;
     expect(Math.abs(tooltipMiddle(leader) - py)).toBeLessThan(2);
     expect(Math.abs(tooltipMiddle(follower) - plotMiddle(follower))).toBeLessThan(2);
+  });
+});
+
+describe("category names shortened on their axis", () => {
+  it("are read, shown, and reported whole, where two are drawn alike", async () => {
+    const names = ["north", "south"].map((end) => `A region with a very long name, ${end}`);
+    const chart = await mount(
+      {
+        marks: [bar(table({ name: names, v: [1, 2] }), { x: "v", y: "name" })],
+        guides: [axis({ scale: "y", labels: { overlap: "show" } })],
+      },
+      host(390, 260),
+    );
+    const drawn = [...chart.root.querySelectorAll("svg text")].filter((text) =>
+      text.textContent?.startsWith("A region"),
+    );
+    const [first, second] = drawn.map((text) => text.textContent!);
+    expect(drawn).toHaveLength(2);
+    expect(first).toMatch(/…$/);
+    expect(second).toBe(first);
+
+    chart.root.focus();
+    for (const [k, name] of names.entries()) {
+      expect(await press(chart, "ArrowRight")).toContain(name);
+      expect(tooltipOf(chart)!.textContent).toContain(name);
+      expect(tooltipOf(chart)!.textContent).not.toContain(names[1 - k]);
+    }
+
+    const [clicks, hovers] = [heard(chart, "click"), heard(chart, "hover")];
+    const root = chart.root.getBoundingClientRect();
+    const boxes = drawn.map((text) => text.getBoundingClientRect());
+    for (const [k, name] of names.entries()) {
+      const box = boxes[k]!;
+      const at = [box.x - root.x + box.width / 2, box.y - root.y + box.height / 2] as const;
+      const target = { kind: "axisLabel", scale: "y", category: name, text: first };
+      pointer(chart, "pointermove", ...at);
+      await expect.poll(() => hovers.at(-1)?.target).toMatchObject(target);
+      pointer(chart, "pointerdown", ...at);
+      pointer(chart, "pointerup", ...at);
+      expect(clicks.at(-1)?.target).toMatchObject(target);
+    }
   });
 });

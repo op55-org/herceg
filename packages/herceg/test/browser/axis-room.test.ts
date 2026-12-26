@@ -88,6 +88,87 @@ describe("the guide compiler", () => {
   });
 });
 
+describe("long category names along y", () => {
+  const names = Array.from({ length: 6 }, (_, k) => `A product with a long name, number ${k + 1}`);
+  const rows = table({ name: names, v: [12, 9, 7, 5, 4, 2] });
+
+  /** How many colors a PNG's pixels have down its column `x`. */
+  const colorsAt = async (png: Blob, x: number) => {
+    const bitmap = await createImageBitmap(png);
+    const canvas = new OffscreenCanvas(1, bitmap.height);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, -x, 0);
+    const pixels = new Uint32Array(context.getImageData(0, 0, 1, bitmap.height).data.buffer);
+    return new Set(pixels).size;
+  };
+
+  for (const renderer of ["svg", "canvas"] as const)
+    for (const side of ["left", "right"] as const)
+      it(`stay inside the chart from its first frame on the ${side}, drawn with ${renderer}`, async () => {
+        const scenes: Scene[] = [];
+        const render = SvgLayer.prototype.render;
+        vi.spyOn(SvgLayer.prototype, "render").mockImplementation(function (
+          this: SvgLayer,
+          ...args
+        ) {
+          scenes.push(args[0]);
+          return render.apply(this, args);
+        });
+        for (const room of [undefined, 117, 200]) {
+          scenes.length = 0;
+          const options: ChartOptions = {
+            renderer,
+            animation: false,
+            marks: [bar(rows, { x: "v", y: "name" })],
+            guides: [
+              axis({
+                scale: "y",
+                place: { side },
+                labels: { overlap: "show" },
+                ...(room && { room }),
+              }),
+            ],
+          };
+          const chart = await mount(options, 390, 260);
+          await frame();
+          await frame();
+          // No later frame moves the plot.
+          const plots = scenes.map(({ panels }) => panels[0]!.plot);
+          expect(plots.length).toBeGreaterThan(0);
+          for (const plot of plots) expect(plot).toEqual(plots[0]);
+          const plot = plots[0]!;
+          if (room) {
+            const beside = side === "left" ? plot.x : 390 - plot.x - plot.width;
+            // Past the chart's own padding, and on the right the gap past the labels.
+            expect(beside - room).toBeGreaterThanOrEqual(8);
+            expect(beside - room).toBeLessThanOrEqual(16);
+          }
+          const box = chart.root.getBoundingClientRect();
+          const written = [...chart.root.querySelectorAll("svg text")].filter((text) =>
+            text.textContent?.startsWith("A p"),
+          );
+          expect(written).toHaveLength(6);
+          for (const text of written) {
+            expect(text.textContent).toMatch(/…$/);
+            const { left, right } = text.getBoundingClientRect();
+            expect(left - box.left).toBeGreaterThanOrEqual(
+              side === "left" ? 0 : plot.x + plot.width,
+            );
+            expect(right - box.left).toBeLessThanOrEqual(side === "left" ? plot.x : 390);
+          }
+          // Static SVG, measured as the page measures, draws the live chart.
+          const svg = (text: string) => text.replace(/herceg-(svg-)?\d+-(export-)?/g, "");
+          const sized = { ...options, width: 390, height: 260 };
+          expect(svg(renderToSVG(sized, { measureText: measurer(document) }))).toBe(
+            svg(chart.toSVG()),
+          );
+          // Images: no name crosses the edge of the chart.
+          for (const png of [await chart.toPNG(), await renderToImage(sized)])
+            expect(await colorsAt(png, side === "left" ? 2 : 387)).toBe(1);
+        }
+      });
+});
+
 describe("short forms' place and room", () => {
   it("put a horizon chart's twenty strips under an axis on top in 30 px, a pixel apart", async () => {
     // B4: one chart of twenty 25 px strips and their time axis above them.

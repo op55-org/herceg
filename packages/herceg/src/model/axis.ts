@@ -9,7 +9,7 @@ import {
 } from "../format/format.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { AxisOptions } from "../guides/options.ts";
-import { type MeasureText, shapedMeasure, textHeight, textWidth } from "../layout/text.ts";
+import { fitText, type MeasureText, shapedMeasure, textHeight, textWidth } from "../layout/text.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { AxisBands } from "../marks/mark.ts";
 import {
@@ -64,6 +64,13 @@ export interface AxisPlan {
    * band.
    */
   texts?: readonly string[] | undefined;
+  /**
+   * The fewest bands its labels are apart, for a line each (labels of
+   * several lines may stand further apart), and the most pixels those of a
+   * y band axis take, a share of the chart's width.
+   */
+  every?: number | undefined;
+  most?: number | undefined;
   /**
    * Where its first label is written whole (a time axis' year and day),
    * that label as the others are written (`TickPlan.lead`), which axes
@@ -613,18 +620,39 @@ export function wholeCount(count: number, pixels: number): number {
  * (its scale's categories stay their labels). Labels are thinned to every
  * k-th band so neighbors do not overlap: `size` is the room the largest
  * label takes along the axis (for horizontal labels their width, for
- * vertical ones a line height).
+ * vertical ones a line height). Vertical ones, written in `paint`, are
+ * shortened to `most` pixels as `measure` measures them, and thinned
+ * further where those of several lines, or in tall boxes, would meet.
  */
 export function planBandAxis(
   bands: AxisBands,
   range: readonly [number, number],
   padding: number,
   size: number,
+  paint?: TextPaint,
+  most?: number,
+  measure?: MeasureText,
 ): AxisPlan {
-  const categories = bands.labels;
-  const scale = new BandScale(categories, range, padding);
-  const every = Math.max(1, Math.ceil((size + 6) / Math.max(1e-9, Math.abs(scale.step))));
-  const ticks: number[] = [];
-  for (let i = 0; i < categories.length; i += every) ticks.push(i);
-  return { scale, ticks, labels: ticks.map((i) => bands.texts[i]!), texts: bands.texts };
+  const { labels, texts } = bands;
+  const scale = new BandScale(labels, range, padding);
+  const step = Math.max(1e-9, Math.abs(scale.step));
+  const every = Math.max(1, Math.ceil((size + 6) / step));
+  // Each is written once, to find whether it meets another and as it is drawn.
+  const names: string[] = [];
+  for (let apart = every; ; apart++) {
+    const ticks: number[] = [];
+    let meet = false;
+    // Where the last one written ends: blank ones draw nothing to meet.
+    let end = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < labels.length; i += apart) {
+      ticks.push(i);
+      names[i] ??= paint ? fitText(texts[i]!, most!, measure!, paint.css) : texts[i]!;
+      if (paint && names[i]) {
+        const half = textHeight(paint, names[i]) / 2;
+        meet ||= i * step - half < end;
+        end = i * step + half;
+      }
+    }
+    if (!meet) return { scale, ticks, labels: ticks.map((i) => names[i]!), texts, every, most };
+  }
 }

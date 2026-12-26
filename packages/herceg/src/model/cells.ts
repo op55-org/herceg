@@ -17,6 +17,7 @@ import { EDGE, GAP } from "./legend.ts";
 import {
   type Keep,
   leastOf,
+  linesGiving,
   type PanelGrid,
   type PanelPlacement,
   yReachOf,
@@ -141,7 +142,7 @@ export class Cells {
     return {
       labels,
 
-      vertical: (v) => {
+      vertical: linesGiving((v) => {
         // A new width can shorten or remove a strip. Do not reject an
         // inset against the old one before measuring its parent again.
         if (v.keep === "reset" && !v.refittingInsets) this.#strips.clear();
@@ -221,7 +222,7 @@ export class Cells {
             v.keep !== "frozen" && m > floors[s]! + 0.5 ? m : (s ? under : v.top) + this.#own[s]!,
           );
         return { ys, hs, top: drawn[0]!, strip, needs };
-      },
+      }),
 
       horizontal: (h) => {
         const { head } = h;
@@ -237,7 +238,7 @@ export class Cells {
           layout.order,
           (_, i) =>
             (left.labeled[i] ? left.reach[i]! + title(left, i) : 0) +
-            (left.labeled[i] || h.beside?.before?.[i] ? (h.beside?.lefts[i] ?? 0) : 0),
+            (left.labeled[i] || h.beside?.before[i] ? (h.beside?.lefts[i] ?? 0) : 0),
         );
         after = Float64Array.from(
           layout.order,

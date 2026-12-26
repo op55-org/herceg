@@ -1595,9 +1595,11 @@ def axis(scale: str, **options: Any) -> AxisGuide:
     says where panels sharing its scale draw it (``"outer"`` or ``"all"``, as
     ``hg.AxisOptions``); ``room`` holds its ticks and labels in that many
     pixels beside the plot, or ``(least, most)``, None for no bound: a y axis shortens labels
-    wider than it with an ellipsis, and an x axis leaves out rows of labels
-    that do not fit, the farthest from the plot first (unset, it is the
-    ``room`` of ``x=``, ``y=``, or ``y_right=``)::
+    wider than it with an ellipsis (category names may take all of it in
+    place of 30% of the chart's width, and a most only where it leaves the
+    plots 48 pixels), and an x axis leaves out rows of labels that do not
+    fit, the farthest from the plot first (unset, it is the ``room`` of
+    ``x=``, ``y=``, or ``y_right=``)::
 
         hg.axis("x", layers=[hg.TickLayer(id="day", ticks=hg.Ticks(every="day"),
                                           labels=hg.TickLabels(row=1))])

@@ -475,7 +475,7 @@
         },
         "room": {
           "title": "Room",
-          "description": "Pixels the axis' tick marks and labels take beside the plot, its title apart: a fixed room, so that the plots of charts and panels line up, or bounds on the room its labels need. A y axis' labels wider than it are shortened with an ellipsis; an x axis' rows of labels that do not fit are left out whole, from the plot outward. Unset, the short form's.",
+          "description": "Pixels the axis' tick marks and labels take beside the plot, its title apart: a fixed room, so that the plots of charts and panels line up, or bounds on the room its labels need. A y axis' labels wider than it are shortened with an ellipsis; category names may take all of it in place of 30% of the chart's width, and a most only where it leaves the plots 48 px. An x axis' rows of labels that do not fit are left out whole, from the plot outward. Unset, the short form's.",
           "$ref": "#/$defs/Room"
         },
         "style": { "title": "Style", "$ref": "#/$defs/AxisStyles" }

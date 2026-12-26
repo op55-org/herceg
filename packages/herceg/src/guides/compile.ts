@@ -425,7 +425,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     // Before any are listed or written in lines, the model's axes are all there are.
     get axes() {
       if (listed.listed || lined.size > 0 || read.yAxes)
-        axes ??= compiledAxes(kit, listed.axes, lined);
+        axes ??= compiledAxes(kit, listed.axes, lined, config.marks);
       return axes;
     },
     identify: (base, styles) => {

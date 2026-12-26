@@ -88,8 +88,10 @@ edge. `model.#furniture` makes the title's and legends' requests
   their own.
 - Axis room, tick planning, and widening margins for labels at the plot's
   ends are monotonic passes bounded by a quarter of the chart's width.
-  Margins grow freely but shrink only on resizes and option changes, so
-  streaming data does not move the plot back and forth.
+  Margins grow freely, so streaming data does not move the plot back and
+  forth. They shrink on resizes and option changes, and for axes the guides
+  list, in the cases **Kept margins** names under
+  [The guide compiler](#the-guide-compiler).
 - An x end label crossing the chart's edge (`model.ts`'s margin rule)
   widens its side; the guide compiler reports listed axes' end labels as
   painted (`ends`, `painted`: turned, with outline and halo). The rule's
@@ -286,10 +288,50 @@ the model's `lacks` adds state only the compiler's legends read
   format's `"\n"`): the compiled axes keep a plain axis on each scale's
   default side, which takes over from the model's automatic one for the
   rest of the configuration, and the model lays that scene out again. A
-  `room` is per panel (a panel's own, or the chart's): a y axis shortens
+  y axis' breadth takes the place of the room the model keeps for that
+  scale's labels (`AxesState.rooms`) in the margins, beside each panel, and
+  `between` a facet's columns, where only axes facing another panel count.
+  A `room` is per panel (a panel's own, or the chart's): a y axis shortens
   labels to it; an x axis keeps rows from the plot outward while their
-  depth, with the gap the axis draws, fits, tries only rotations that
-  fit, and cuts wrapped lines, so the plot's edge is exact.
+  depth, with the gap the axis draws, fits, tries only rotations that fit,
+  and cuts wrapped lines, so the plot's edge is exact.
+- **Category names along y** are written from the bands' texts, shortened
+  to a share of the chart's width (`AxisPlan.most`) or to a wider room. They
+  thin from the interval a line each needs (`AxisPlan.every`), one band more
+  at a time, until no two neighbors' blocks meet: centered on their bands
+  (`planBandAxis`), or for a listed axis, in its own font where it draws
+  them. On an axis moved to the other side, in smaller print than the
+  model's, the share is smaller too, so that names are no longer than the
+  model would write them.
+- **What gives way across.** The panels are placed with every axis and all
+  the room its labels may take. Between a facet's columns, the whitespace
+  labels keep off the plots beside them (`space`) goes first, where that
+  leaves every plot 48 px (`uniformPlacement`). While a plot is narrower, or
+  the panels have no space, `beside` has one thing more give way at a time
+  (`gives`): names grown to a room's most keep to their share, or the
+  room's least where that is more (`ListedAxis.crowded` 1); in subplots, and
+  facets with a least room beside another panel, names are written as the
+  model writes them, cut whole to their share alone (2), and the room
+  between a facet's columns shrinks to what its labels need; then value
+  axes. An axis writes its names alike in every panel, so the outer ones
+  shorten too. Subplots then need no more than the model's own axes would.
+  What the guides ask past that refuses no facets: where nothing gives way
+  any more, `uniformPlacement` sets columns as close as the model's labels
+  let them, and rows too short for labels of several lines are as tall as a
+  line each needs (`linesGiving`); labels then reach over the panel beside.
+- **Kept margins.** Margins across and column gaps only grow from scene to
+  scene, so plots hold still while data streams, whatever names pass. They
+  start anew, at what the scene needs, in three cases: where keeping them
+  would shorten a name or drop a value axis; where names grown past their
+  share are gone, and the room they took leaves a plot under 48 px; and
+  where a table's rows are replaced as a whole (`Table.replacedVersion`) and
+  names take less than they did, past their share, given way, or neither
+  (`level`). Room that names shortened to their share leave behind is held,
+  however narrow the plot. What gives way is a new chart's choice for the
+  same rows. An omission caption is the exception: while it is
+  drawn, the axes it says are left out stay out until the chart is laid out
+  anew (at another size, or in another theme), whatever rows it is given, as
+  the room its going gives back must not bring them and it back in turn.
 - **Colorbars** (`guides/colorbars.ts`) draw a mark's ramp or a contour's
   bands, with ticks planned as an axis' along the bar.
 - **Field displays** (`fields`, [Field displays](../guide/fields.md)) reach
@@ -555,15 +597,13 @@ whose `y` is their scale.
 - **Stacking.** The compiler stacks each side's axes outward in the order
   y, yRight, then `yAxes` as declared, 6 px apart, and gives the model the
   room beyond what it counts for y and yRight, per panel (`beside`).
-  Where the plot would be narrower than 48 px, declared axes give way
-  from the last declared. Without horizontal alignment floors, the stacks
-  alone give a first estimate. Then axes give way one at a time while the
-  placement, x's end labels kept, leaves a plot too
-  narrow or the panels' cells cannot hold them (`beside(state,
-  narrowest)`; a placement again in one scene starts from what earlier
-  scenes kept, and a change of view playing keeps the axes it started
-  with). The model reports them (`omittedAxes()`) in its description,
-  caption, and exports' reports.
+  The panels are placed with every axis, then declared axes give way one
+  at a time from the last declared while that placement, x's end labels
+  kept, leaves a plot narrower than 48 px or the panels' cells cannot hold
+  them (`beside(state)`). Placing again in one scene starts from what
+  earlier scenes kept, and a change of view playing keeps the axes it
+  started with. The model reports them (`omittedAxes()`) in its
+  description, caption, and exports' reports.
 - **Identity.** In a chart with `yAxes`, the compiler finds the series
   each value scale draws (`identify`): an axis of one series takes its
   name as the default title and its color as the lowest-precedence ink of

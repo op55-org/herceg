@@ -495,9 +495,11 @@ class AxisOptions:
     ``hg.Place(side="right")`` for y. ``room`` holds the axis' ticks and
     labels in that many pixels beside the plots, or ``(least, most)``, None
     for no bound (``(40, None)``): a y
-    axis shortens labels wider than it with an ellipsis, and an x axis
-    leaves out rows of labels that do not fit, the farthest from the plot
-    first. A panel's own room holds its axis; unset, it is the chart's::
+    axis shortens labels wider than it with an ellipsis (category names may
+    take all of it in place of 30% of the chart's width, and a most only
+    where it leaves the plots 48 pixels), and an x axis leaves out rows of
+    labels that do not fit, the farthest from the plot first. A panel's own
+    room holds its axis; unset, it is the chart's::
 
         hg.Chart(sales, x=hg.AxisOptions(place=hg.Place(side="top"), room=28))
     """

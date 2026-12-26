@@ -672,7 +672,20 @@ hg.AxisOptions(format=compact, tooltip_format={})  # tooltips "48,210.457"
 
 What does not fit a room is left out, never drawn past it:
 
-- **y axes** shorten labels wider than the room with an ellipsis.
+- **y axes** shorten labels wider than the room with an ellipsis. Category
+  names may take all of a room, in place of the 30% of the chart's width
+  they are [shortened to otherwise](#tick-labels). `room: 240` is a demand:
+  the axis takes 240 px at any width. `room: { max: 240 }` is a ceiling:
+  long names get up to 240 px and short ones what they need, and where that
+  would leave the plots less than 48 px wide, counting both sides, titles,
+  and every column of panels, names go back to the 30%, or the room's `min`
+  where that is more. So names shortened in a narrow chart are whole in a
+  wide one. `room: { min: 180 }` alone is a floor: the axis takes 180 px or
+  more, and names get the wider of the 30% and what those 180 px hold.
+  Between a facet's columns, a room that would leave the plots less than
+  48 px gives way: labels there take what they need, names up to the 30%,
+  written alike in every panel. Names of several lines may lose their last
+  ones there, and in subplots as narrow.
 - **x axes** keep their rows of labels (`labels.row`) from the plot
   outward and leave out whole the first row that does not fit and those
   beyond it, with every layer and lane in it; their tick marks stay.
@@ -714,10 +727,25 @@ beside each row's last panel needs rows that share y.
 | `ends` | What the first and last labels do where they would cross the chart's edge: `"room"` (default) widens the margin for them, `"hide"` leaves them out with their tick marks ([Labels at the chart's edge](#labels-at-the-charts-edge)). Axes and their layers; not on colorbars. |
 
 Flat labels stand at their ticks as `style.tickLabel` aligns them (`align`
-on x, `verticalAlign` on y). Category labels longer than 30% of the
-chart's width are shortened with an ellipsis. A format's `"\n"` writes a
-label in lines, laid out as one block in every `overlap` mode
-([lines](#titles-and-padding)).
+on x, `verticalAlign` on y). A format's `"\n"` writes a label in lines, laid
+out as one block in every `overlap` mode ([lines](#titles-and-padding)).
+
+Category names beside a y axis wider than 30% of the chart's width (48 px at
+least) are shortened with an ellipsis, in every `overlap` mode; tooltips and
+the keyboard still read them whole. Smaller print on an axis moved to the
+right writes no longer names than the default size would. Give the axis a
+[`room`](#axes) to choose the width yourself. Where names, with all their
+lines, would meet the next ones, only every second is written, or every
+third, and so on; `overlap: "show"` writes them all, meeting or not:
+
+```ts
+axis({ scale: "y", room: { max: 160 }, labels: { overlap: "show" } })
+// Python: hg.axis("y", room=(None, 160), labels=hg.TickLabels(overlap="show"))
+// Spec:   { "type": "axis", "scale": "y", "room": { "max": 160 }, "labels": { "overlap": "show" } }
+```
+
+Names inside the plot (`inside`) take no room: `overlap` writes them whole,
+and without it they are shortened as those beside it are.
 
 ### Labels at the chart's edge
 

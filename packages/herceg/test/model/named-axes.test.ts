@@ -17,7 +17,7 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type AxesState, GUIDE_KIT, type GuideCompiler } from "../../src/model/guides.ts";
+import { GUIDE_KIT, type GuideCompiler } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -940,51 +940,48 @@ describe("named value axes", () => {
     expect(withEmpty.scene.panels[0]!.plot).toEqual(two.scene.panels[0]!.plot);
   });
 
-  it("leave guides that stack nothing without the rooms stacks read, and captions without omitted axes", () => {
-    // What the guides are asked: each `beside`'s rooms, and how often the
-    // omitted axes are read (the caption asks for their text).
-    const seen = { rooms: [] as AxesState["rooms"][], omitted: 0 };
+  it("take the margins the default axes do, and are read for omissions only where some may be", () => {
+    // How often the omitted axes are read (the caption asks for their text).
+    let read = 0;
     const recording: GuideCompiler = {
       compile: (config) => {
         const compiled = guides.compile(config);
         const axes = compiled.axes!;
-        const { beside, omitted } = axes;
+        const { omitted } = axes;
         Object.assign(axes, {
-          beside: (state: AxesState, narrowest?: number, held?: readonly string[]) => {
-            seen.rooms.push(state.rooms);
-            return beside.call(axes, state, narrowest, held);
-          },
           omitted: () => {
-            seen.omitted++;
+            read++;
             return omitted.call(axes);
           },
         });
         return compiled;
       },
     };
-    const scene = (config: ChartConfig, width = 640) => {
-      seen.rooms = [];
-      seen.omitted = 0;
+    const drawn = (config: ChartConfig, width = 640, compiler = recording) => {
+      read = 0;
       const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config }, undefined, [
-        recording,
+        compiler,
       ]);
       model.setSize(width, 320, 1);
-      model.scene(estimateText);
-      return model;
+      return { model, scene: model.scene(estimateText) };
     };
     // One axis, its guide listed, with an omission caption.
-    const one = scene({
-      marks: [line(months, { x: "month", y: "revenue" })],
+    const marks = [line(months, { x: "month", y: "revenue" })];
+    const one = drawn({
+      marks,
       guides: [axisGuide({ scale: "y", ticks: 3 })],
       omissionCaption: true,
     });
-    expect(one.omissionText(true)).toEqual([]);
-    expect(seen).toEqual({ rooms: [undefined], omitted: 0 });
-    // Stacked axes read them, and a chart too narrow for one says so.
-    const narrow = scene(novi({ omissionCaption: true }), 220);
-    expect(seen.rooms.length).toBeGreaterThan(0);
-    expect(seen.rooms.every((rooms) => rooms?.length === 2)).toBe(true);
-    expect(narrow.omissionText(true)).toContain('Value axis "rate" omitted for width.');
+    expect(read).toBe(0);
+    expect(one.model.omissionText(true)).toEqual([]);
+    const plain = drawn({ marks, y: { ticks: 3 }, omissionCaption: true }, 640, guides);
+    expect(one.scene.panels[0]!.plot).toEqual(plain.scene.panels[0]!.plot);
+    // A chart too narrow for its stack leaves the outer axis out, its room too, and says so.
+    const narrow = drawn(novi({ omissionCaption: true }), 220);
+    expect(axisOf(narrow.scene, "rate")).toBeUndefined();
+    const [, end] = spans(axisOf(narrow.scene, "yRight")!).title!;
+    expect(220 - end!).toBeLessThan(8);
+    expect(narrow.model.omissionText(true)).toContain('Value axis "rate" omitted for width.');
   });
 
   it("give each subplot's axis its own settings", () => {
