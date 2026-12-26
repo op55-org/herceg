@@ -12,6 +12,12 @@ release may change.
 
 ## Unreleased
 
+- **Pictures of thousands of bars.** SVG and PDF exports, and the mounted
+  SVG renderer, draw bars, histogram bins, and waterfall steps and
+  connectors at their own places and thickness where bars are thinner than
+  half a pixel, as a canvas does, where rounding moved them or left them
+  with no height. Other charts' files are unchanged. See
+  [export](docs/guide/export.md).
 - **Canvases without a context.** A chart whose canvas the browser gives no
   2D context, or whose context is lost, reports a `"render-failed"` error to
   `onError`, `"error"` listeners, or the console, once until a frame paints

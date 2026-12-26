@@ -1,6 +1,6 @@
-import type { Drawing, RectGeometry, SvgElement } from "../scene/scene.ts";
+import type { Drawing, RectGeometry, SegmentGeometry, SvgElement } from "../scene/scene.ts";
 import type { Side } from "../spec/place.ts";
-import { KAPPA, markupOf, type PathSink, SvgPath } from "./markup.ts";
+import { KAPPA, markupOf, n, type PathSink, SvgPath } from "./markup.ts";
 
 /**
  * Adds a geometry's rectangles to `sink`. Rectangles with a rounded end
@@ -104,9 +104,81 @@ export const BOTTOM = 2;
 export const LEFT = 3;
 export const RIGHT = 4;
 
-/** All rectangles of a series as one path. */
-export function rectPath(mark: RectGeometry): string {
-  const svg = new SvgPath();
+/** The decimals x and y are written with; undefined for the usual ones. */
+export type Decimals = readonly [x?: number | undefined, y?: number | undefined];
+
+/**
+ * The decimals of x and of y that keep bars at their places where the
+ * thinnest is less than half a pixel thick, which a tenth of a pixel would
+ * move, thin, or leave with nothing: as many, along the axis of their
+ * positions, as err by less than 5% of its thickness, up to 6 (bars under
+ * a hundred-thousandth of a pixel are not kept). Lines joining bars take
+ * those of the bars.
+ */
+export function thinDecimals(mark: RectGeometry | SegmentGeometry): Decimals {
+  const { along } = mark;
+  if (!along) return [];
+  let thinnest = Infinity;
+  if (mark.kind === "segments") thinnest = mark.thickness!;
+  else
+    for (let i = along === "x" ? 2 : 3; i < mark.count * 4; i += 4) {
+      const size = mark.rects[i]!;
+      if (size > 0 && size < thinnest) thinnest = size;
+    }
+  if (!(thinnest > 0 && thinnest < 0.5)) return [];
+  const decimals = Math.min(6, 2 + Math.floor(-Math.log10(thinnest)));
+  return along === "x" ? [decimals] : [undefined, decimals];
+}
+
+/** Writes numbers with `decimals`, or to tenths. */
+function writer(decimals: number | undefined): (value: number) => string {
+  if (!decimals) return n;
+  const scale = 10 ** decimals;
+  return (value) => String(Math.round(value * scale) / scale);
+}
+
+/** Path data of thin bars, x and y each with its own decimals. */
+class ThinPath extends SvgPath {
+  readonly #x: (value: number) => string;
+  readonly #y: (value: number) => string;
+
+  constructor(x: number | undefined, y: number | undefined) {
+    super();
+    this.#x = writer(x);
+    this.#y = writer(y);
+  }
+  override moveTo(x: number, y: number): void {
+    this.d += `M${this.#x(x)} ${this.#y(y)}`;
+  }
+  override lineTo(x: number, y: number): void {
+    this.d += `L${this.#x(x)} ${this.#y(y)}`;
+  }
+  override rect(x: number, y: number, width: number, height: number): void {
+    // Back by the width as written: rounded apart, the two could differ.
+    const w = this.#x(width);
+    this.d += `M${this.#x(x)} ${this.#y(y)}h${w}v${this.#y(height)}h${w === "0" ? w : `-${w}`}Z`;
+  }
+}
+
+/** The path bars, the sides of their outline, or lines joining them are written into. */
+export function pathOf([x, y]: Decimals): SvgPath {
+  return x || y ? new ThinPath(x, y) : new SvgPath();
+}
+
+/** The sides of each rectangle its outline draws, as one path; of some of a geometry's, with its `decimals`. */
+export function sidesPath(
+  mark: RectGeometry,
+  sides: number | Uint8ClampedArray,
+  decimals = thinDecimals(mark),
+): string {
+  const svg = pathOf(decimals);
+  traceSides(svg, mark, sides);
+  return svg.d;
+}
+
+/** All rectangles of a series as one path; some of a geometry's, with its `decimals`. */
+export function rectPath(mark: RectGeometry, decimals = thinDecimals(mark)): string {
+  const svg = pathOf(decimals);
   traceRects(svg, mark);
   return svg.d;
 }
@@ -122,11 +194,7 @@ function rectElements(mark: RectGeometry): SvgElement[] {
   // An outline of some sides is a path of its own over the fill.
   const { sides } = edge;
   let outline = fill;
-  if (sides !== undefined) {
-    const path = new SvgPath();
-    traceSides(path, mark, sides);
-    outline = { d: path.d, fill: "none" };
-  }
+  if (sides !== undefined) outline = { d: sidesPath(mark, sides), fill: "none" };
   outline.stroke = edge.stroke;
   outline["stroke-width"] = String(edge.width);
   if (edge.opacity !== 1) outline["stroke-opacity"] = String(edge.opacity);

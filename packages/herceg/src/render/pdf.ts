@@ -11,12 +11,13 @@
 
 import { arcSweep, sectorsByColor, traceArcs } from "../draw/arc.ts";
 import { traceArea, traceAreaOutline } from "../draw/area.ts";
+import { traceSegments } from "../draw/connectors.ts";
 import { type FaceSink, faceRuns, traceFace, traceOutline } from "../draw/faces.ts";
 import { hasIsolated, traceLine } from "../draw/line.ts";
 import { KAPPA, type PathSink } from "../draw/markup.ts";
 import { placeCloud } from "../draw/point.ts";
 import { tracePolygon } from "../draw/polygons.ts";
-import { traceRects, traceSides } from "../draw/rect.ts";
+import { thinDecimals, traceRects, traceSides } from "../draw/rect.ts";
 import { ruleLabel } from "../draw/rule.ts";
 import { MIDDLE_TO_BASELINE, shapeLines } from "../draw/shapes.ts";
 import { tracePath } from "../draw/svg-path.ts";
@@ -56,9 +57,21 @@ class PathBuilder {
   #y = Number.NaN;
   #startX = Number.NaN;
   #startY = Number.NaN;
+  /** Decimals of x and of y, more along the axis of bars too thin for two (`thinDecimals`). */
+  readonly #dx: number;
+  readonly #dy: number;
+
+  constructor(dx = 2, dy = 2) {
+    this.#dx = dx;
+    this.#dy = dy;
+  }
+
+  #at(x: number, y: number): string {
+    return `${num(x, this.#dx)} ${num(y, this.#dy)}`;
+  }
 
   moveTo(x: number, y: number): void {
-    this.#move = `${num(x)} ${num(y)} m\n`;
+    this.#move = `${this.#at(x, y)} m\n`;
     this.#x = this.#startX = x;
     this.#y = this.#startY = y;
   }
@@ -69,13 +82,13 @@ class PathBuilder {
   }
 
   lineTo(x: number, y: number): void {
-    this.#segment(`${num(x)} ${num(y)} l\n`);
+    this.#segment(`${this.#at(x, y)} l\n`);
     this.#x = x;
     this.#y = y;
   }
 
   bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void {
-    this.#segment(`${num(x1)} ${num(y1)} ${num(x2)} ${num(y2)} ${num(x)} ${num(y)} c\n`);
+    this.#segment(`${this.#at(x1, y1)} ${this.#at(x2, y2)} ${this.#at(x, y)} c\n`);
     this.#x = x;
     this.#y = y;
   }
@@ -90,7 +103,7 @@ class PathBuilder {
 
   rect(x: number, y: number, width: number, height: number): void {
     this.#move = "";
-    this.operators += `${num(x)} ${num(y)} ${num(width)} ${num(height)} re\n`;
+    this.operators += `${this.#at(x, y)} ${this.#at(width, height)} re\n`;
     this.#x = this.#startX = x;
     this.#y = this.#startY = y;
   }
@@ -546,7 +559,9 @@ function paintMark(
   theme: Theme,
   font: TextStyle["font"],
 ): void {
-  const path = new PathBuilder();
+  // Thin bars and the lines joining them at their places (draw/rect.ts).
+  const decimals = mark.kind === "rect" || mark.kind === "segments" ? thinDecimals(mark) : [];
+  const path = new PathBuilder(...decimals);
   switch (mark.kind) {
     case "line":
       traceLine(path, mark.path);
@@ -602,7 +617,7 @@ function paintMark(
         ...(sides === undefined && stroke),
       });
       if (sides !== undefined) {
-        const outline = new PathBuilder();
+        const outline = new PathBuilder(...decimals);
         traceSides(outline, mark, sides);
         paint(page, outline, stroke!);
       }
@@ -610,11 +625,7 @@ function paintMark(
     }
     case "segments": {
       if (mark.strokeWidth === 0) return;
-      const c = mark.coords;
-      for (let i = 0; i < mark.count; i++) {
-        path.moveTo(c[i * 4]!, c[i * 4 + 1]!);
-        path.lineTo(c[i * 4 + 2]!, c[i * 4 + 3]!);
-      }
+      traceSegments(path, mark);
       paint(page, path, {
         stroke: mark.stroke,
         strokeWidth: mark.strokeWidth,

@@ -75,6 +75,14 @@ data and series keys stay intact.
   not drawn. Larger ones are an image (in PDF, a compressed one). The
   number is a choice of the renderers, not part of the
   [spec's promise](../compatibility.md#specs), and may change.
+- SVG writes positions to a tenth of a pixel, and PDF to a hundredth. Bars,
+  histogram bins, and waterfall steps and connectors are written with more
+  decimals along the axis of their positions where bars are thinner than
+  half a pixel, as thousands of categories give, so each keeps its place and
+  thickness: 5,000 bars take about 160 KB of SVG, 50,000 about 1.7 MB.
+  Lines and areas over sorted x are drawn from the points a canvas draws:
+  [a few points](large-data.md#lines-and-areas-level-of-detail) per
+  device-pixel column per continuous run, before steps are added.
 - PNG and WebP stay transparent where the chart is unless given a
   `background`; JPEG is drawn on `background`, else the chart's
   background, else white.

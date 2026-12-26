@@ -14,7 +14,7 @@
 import { traceAreaRun } from "../draw/area.ts";
 import { dotAt, hasIsolated, traceRun } from "../draw/line.ts";
 import { dashAttribute, escapeXml, n, SvgPath } from "../draw/markup.ts";
-import { rectPath, traceSides } from "../draw/rect.ts";
+import { type Decimals, rectPath, sidesPath, thinDecimals } from "../draw/rect.ts";
 import { SYMBOLS, symbolPath } from "../draw/symbols.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import type { DrawnMark, DrawnRow } from "../marks/drawn.ts";
@@ -199,6 +199,7 @@ function runsOf(
       const half = (edgeOf(rects)?.width ?? 0) / 2;
       // A fill of no opacity paints nothing, and takes no pointer, as on screen.
       if (rects.fillOpacity === 0 && !half) break;
+      const decimals = thinDecimals(rects);
       for (let i = 0; i < rects.count; i++) {
         const [x, y, w, h] = rects.rects.subarray(i * 4, i * 4 + 4);
         const box: Box = [
@@ -207,7 +208,7 @@ function runsOf(
           Math.max(x!, x! + w!) + half,
           Math.max(y!, y! + h!) + half,
         ];
-        add(i, box, () => barPieces(rects, i, rects.fillOpacity === 0));
+        add(i, box, () => barPieces(rects, i, decimals, rects.fillOpacity === 0));
       }
       break;
     }
@@ -400,8 +401,15 @@ function binRuns(
 /**
  * Bar `i`'s pieces as painted: its fill (its rounded end too, none if
  * `hollow`), and the outline around it, or only on the sides it strokes.
+ * Written with the `decimals` of all its geometry's bars (`thinDecimals`),
+ * which its own thickness alone may not ask for.
  */
-export function barPieces(mark: RectGeometry, i: number, hollow = false): Piece[] {
+export function barPieces(
+  mark: RectGeometry,
+  i: number,
+  decimals: Decimals,
+  hollow = false,
+): Piece[] {
   const one = <A extends { subarray(start: number, end: number): A }>(array: A) =>
     array.subarray(i, i + 1);
   const { rounded } = mark;
@@ -413,16 +421,15 @@ export function barPieces(mark: RectGeometry, i: number, hollow = false): Piece[
     count: 1,
     rounded: rounded && { ...rounded, ends: one(rounded.ends) },
   };
-  const fill = rectPath(bar);
+  const fill = rectPath(bar, decimals);
   // Hollow (filled with no opacity), only its outline takes the pointer.
   const only = hollow ? ({ hollow } as const) : {};
   if (!edge) return hollow ? [] : [{ d: fill, stroke: "" }];
   // Dashed as drawn (draw/rect.ts), so the pointer passes through its gaps.
   const stroke = outline(edge.width) + dashAttribute(edge.dash);
   if (sides === undefined) return [{ d: fill, stroke, ...only }];
-  const stroked = new SvgPath();
-  traceSides(stroked, bar, typeof sides === "number" ? sides : one(sides));
-  const line: Piece = { d: stroked.d, stroke, ...only };
+  const d = sidesPath(bar, typeof sides === "number" ? sides : one(sides), decimals);
+  const line: Piece = { d, stroke, ...only };
   return hollow ? [line] : [{ d: fill, stroke: "" }, line];
 }
 

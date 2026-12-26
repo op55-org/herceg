@@ -460,6 +460,13 @@ export interface SegmentGeometry extends Geometry {
   opacity?: number | undefined;
   coords: Float32Array;
   count: number;
+  /**
+   * For lines joining bars: the axis of the bars' positions and how thick
+   * the bars are, so that both are written as finely (`thinDecimals`,
+   * draw/rect.ts).
+   */
+  along?: "x" | "y" | undefined;
+  thickness?: number | undefined;
 }
 
 /** Rectangles of one series, such as bars: x, y, width, height per rectangle. */
@@ -482,6 +489,12 @@ export interface RectGeometry extends Geometry {
   };
   rects: Float32Array;
   count: number;
+  /**
+   * For bars: the axis of their positions, along which SVG and PDF write
+   * ones too thin for their usual decimals with more (`thinDecimals`,
+   * draw/rect.ts).
+   */
+  along?: "x" | "y" | undefined;
   /**
    * Bars' rounded value ends: a radius, and per rectangle which end is
    * rounded (draw/rect.ts: NONE, TOP, BOTTOM, LEFT, RIGHT).

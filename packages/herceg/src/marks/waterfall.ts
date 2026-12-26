@@ -11,10 +11,10 @@ import { bisect } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumberField, PositionField, Schema, Table } from "../data/table.ts";
+import { connectorDrawing } from "../draw/connectors.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { textDrawing } from "../draw/labels.ts";
 import { rectDrawing } from "../draw/rect.ts";
-import { segmentDrawing } from "../draw/segments.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { numberFormatter } from "../format/format.ts";
 import { estimateText } from "../layout/text.ts";
@@ -771,6 +771,7 @@ export class WaterfallMark extends RowsMark<WaterfallSpec> implements Mark<Froze
         fillOpacity: 1,
         rects: rects[paint]!,
         count: counts[paint]!,
+        along: this.horizontal ? "y" : "x",
         rows: drawn[paint],
       };
       if (names)
@@ -836,12 +837,14 @@ export class WaterfallMark extends RowsMark<WaterfallSpec> implements Mark<Froze
     }
     return {
       kind: "segments",
-      draw: segmentDrawing,
+      draw: connectorDrawing,
       key: `${s.key}|connectors`,
       stroke: frame.theme.muted,
       strokeWidth: 1,
       coords,
       count,
+      along: this.horizontal ? "y" : "x",
+      thickness: slot.width,
     };
   }
 

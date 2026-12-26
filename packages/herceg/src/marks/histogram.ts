@@ -597,6 +597,7 @@ export class HistogramMark
         fillOpacity: opacity,
         rects,
         count,
+        along: this.#horizontal ? "y" : "x",
         ...(bars && { bars }),
         ...(this.spec.outline && {
           edge: { stroke: s.color, width: 1, opacity: 1, dash: undefined },

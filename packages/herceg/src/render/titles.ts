@@ -13,6 +13,7 @@
 // this module.
 
 import { escapeXml, n } from "../draw/markup.ts";
+import { type Decimals, thinDecimals } from "../draw/rect.ts";
 import { namedValue } from "../format/named-value.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { CandlestickMark } from "../marks/candlestick.ts";
@@ -231,10 +232,11 @@ export function titlesOf(
     );
     for (const [items, owner] of titled) {
       const positionOf = positions.get(owner)!;
+      const decimals: Decimals = items.kind === "rect" ? thinDecimals(items) : [];
       let out = "";
       for (const i of items.kind === "point" ? paintOrder(items) : range(items.count)) {
         const pieces: Piece[] =
-          items.kind === "point" ? glyphPieces(items, i) : barPieces(items, i);
+          items.kind === "point" ? glyphPieces(items, i) : barPieces(items, i, decimals);
         out += targetMarkup(
           pieces,
           titleOf(titleAt(owner, positionOf.get(items.rows![i]!)!), headed),

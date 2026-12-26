@@ -1072,6 +1072,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
           fillOpacity: look ? fillOpacityOf(look) : opacity,
           rects: rects[part]!,
           count: counts[part]!,
+          along: horizontal ? "y" : "x",
           rounded: rounding && !square[part] ? { radius, ends: rounding[part]! } : undefined,
           bars: names && { horizontal, names, keyed: this.#keyed(along), span: span! },
           rows: drawnRows[part],

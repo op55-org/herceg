@@ -26,6 +26,7 @@ import {
   type Tween,
   ValueAnimation,
 } from "../../src/dom/value-transition.ts";
+import { rectPath } from "../../src/draw/rect.ts";
 import { OUTER_CUT, type RingGeometry } from "../../src/draw/rings.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis } from "../../src/guides/options.ts";
@@ -182,6 +183,21 @@ describe("bars changing values", () => {
     const grown = height! + (after[0]![3]! - height!) * 0.875;
     expect(n![3]).toBeCloseTo(grown, 3);
     expect(n![1]! + n![3]!).toBeCloseTo(before[0]![1]! + height!, 3);
+  });
+
+  it("write bars growing from thinner than a tenth of a pixel as thick as each frame has them", () => {
+    const data = table({ region: ["N", "S"], sales: [10, 20] });
+    const config = (px: number) => ({
+      animation: VALUES,
+      marks: [bar(data, { x: "region", y: "sales", width: { px } })],
+    });
+    const model = chart(config(0.02));
+    const { tween } = change(model, () => model.update(config(0.5)));
+    const middle = bars(frameAt(tween!, 100))[0]!;
+    const [, width] = /h([\d.]+)v/.exec(rectPath(middle))!;
+    expect(middle.rects[2]).toBeGreaterThan(0.4);
+    expect(middle.rects[2]).toBeLessThan(0.49);
+    expect(Math.abs(Number(width) - middle.rects[2]!)).toBeLessThan(0.006);
   });
 
   it("match bars by category, not by row", () => {
