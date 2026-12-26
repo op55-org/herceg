@@ -1,6 +1,6 @@
 import { crc32, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { base64, encodePng } from "../../src/render/png.ts";
+import { encodePng } from "../../src/render/png.ts";
 import { SequentialScale } from "../../src/scale/color.ts";
 
 describe("encodePng", () => {
@@ -37,11 +37,6 @@ describe("encodePng", () => {
     const idat = png.indexOf(0x49, 33); // locate "IDAT"
     expect(idat).toBeGreaterThan(0);
     expect(png.length).toBeGreaterThan(pixels.length);
-  });
-
-  it("base64-encodes like the platform", () => {
-    const bytes = new Uint8Array([0, 1, 2, 250, 251, 252, 253]);
-    expect(base64(bytes)).toBe(Buffer.from(bytes).toString("base64"));
   });
 });
 

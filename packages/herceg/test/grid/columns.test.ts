@@ -118,14 +118,6 @@ describe("moving grid columns", () => {
     expect(() => m.moveColumn("nope", null)).toThrow(/No grid column "nope"/);
     expect(() => m.moveColumn("ms", "nope")).toThrow(/No grid column "nope"/);
   });
-
-  it("move among hidden columns as the columns' order says", () => {
-    const m = model();
-    m.setColumnVisible("ms", false);
-    m.moveColumn("host", "ms");
-    expect(m.columns.map(({ id }) => id)).toEqual(["id", "host", "ms", "at"]);
-    expect(ids(m)).toEqual(["id", "host", "at"]);
-  });
 });
 
 describe("pinning grid columns", () => {

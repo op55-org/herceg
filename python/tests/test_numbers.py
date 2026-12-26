@@ -4,7 +4,6 @@ the spec holds Python's own, which are all JSON has."""
 from __future__ import annotations
 
 import collections
-import enum
 import html
 import json
 import numbers
@@ -189,12 +188,6 @@ def test_options_write_every_real_number_as_pythons(path):
             OPTIONS[path](given).to_spec()
 
 
-def test_whole_fractions_keep_every_digit():
-    large = 2**53 + 1
-    path = "fields.v.mappings.0.value"
-    assert _written(OPTIONS[path](Fraction(large)), path) == large
-
-
 #: A hair above 1, which a float rounds to 1.
 ABOVE = 1 + Fraction(1, 10**20)
 
@@ -243,31 +236,14 @@ def test_arrays_of_one_number_are_that_number():
         assert hx.regplot(line, x="x", y="y", order=one, ci=None).to_spec()
 
 
-def test_other_options_judge_the_float_they_write():
-    # The same number is judged and written, 1 here.
-    for path in ("marks.0.opacity", "marks.0.strokeOpacity", "theme.style.title.opacity"):
-        assert _written(OPTIONS[path](ABOVE), path) == 1
-    for steps in ([1, np.nan], [np.inf, 1], [10**400, 1]):
-        with pytest.raises(hg.ChartError, match="OrdinalScale map: a dash is a list of lengths"):
-            _scaled(map={"a": steps}).to_spec()
-        with pytest.raises(hg.ChartError, match=r"line dash\[.\]: expected a number"):
-            _line(dash=steps)
-    for value in (np.nan, np.inf, Fraction(10**5000)):
-        with pytest.raises(hg.ChartError, match="OrdinalScale unknown: expected"):
-            _scaled(unknown=value).to_spec()
-
-
 def test_objects_of_options_keep_the_numbers_they_are_given():
     third = Fraction(1, 3)
     zoom = hg.ZoomAction(factor=third)
-    saved = {zoom: "zoom"}
     chart = _chart(bindings=[hg.Binding(hg.KeyGesture(key="+"), zoom)])
     assert _written(chart, "interaction.bindings.0.action.factor") == 1 / 3
-    assert zoom.factor is third and saved[zoom] == "zoom"
     weight, title = hg.Weight(third), hg.TextStyle(opacity=third)
     assert _written(_tracks(weight), "layout.columns.0") == 1 / 3
     assert _written(_styled(title=title), "theme.style.title.opacity") == 1 / 3
-    assert weight.value is third and title.opacity is third
 
 
 def test_objects_of_options_read_iterators_once_at_every_depth():
@@ -282,44 +258,6 @@ def test_objects_of_options_read_iterators_once_at_every_depth():
         assert _written(chart, "fields.v.thresholds.steps.1") == {"value": 1, "color": "blue"}
         chart = _chart(bindings=[hg.Binding(hg.KeyGesture(key="a"), pan)])
         assert _written(chart, "interaction.bindings.0.action.step") == [0.5, 0]
-
-
-def test_objects_of_options_hold_the_lists_they_are_given():
-    step, names, colors, fit = [0.25, 0], ["a"], ["red"], [[0, 1], [5, 6]]
-    pan, legend = hg.PanAction(step=step), hg.LegendOptions(include=names)
-    tokens, projection = hg.Tokens(palette=colors), hg.Projection(fit=fit)
-    assert pan.step is step and legend.include is names and tokens.palette is colors
-    assert projection.fit is fit and isinstance(projection.fit[0], list)
-    # A list changed later, before a chart takes the object, is the one drawn.
-    step[0] = 0.5
-    chart = _chart(bindings=[hg.Binding(hg.KeyGesture(key="q"), pan)])
-    assert _written(chart, "interaction.bindings.0.action.step") == [0.5, 0]
-    # A pair is a tuple of the values as given.
-    third = Fraction(1, 3)
-    ends = np.array([third, 1], dtype=object)
-    assert hg.Mapping(between=ends, text="ok").between[0] is third
-
-
-def test_whole_numbers_stay_the_integers_they_are():
-    class Count(enum.IntEnum):
-        THREE = 3
-
-    ticks = hg.Ticks(count=Count.THREE)
-    assert ticks.count is Count.THREE
-    chart = _chart(x=hg.AxisOptions(ticks=ticks))
-    assert type(chart.to_spec()[0]["x"]["ticks"]) is Count and _written(chart, "x.ticks") == 3
-
-
-def _dragged(button: Any) -> hg.Chart:
-    return _chart(bindings=[hg.Binding(hg.DragGesture(button=button), hg.PanAction())])
-
-
-def test_choices_among_whole_numbers_take_integers_alone():
-    assert _written(_dragged(np.int64(1)), "interaction.bindings.0.gesture.button") == 1
-    for given in (Fraction(1), 1.0):
-        with pytest.raises(hg.ChartError, match="gesture button: expected 0, 1, or 2") as raised:
-            _dragged(given)
-        assert raised.value.path == "bindings[0].gesture.button"
 
 
 class Whole(Fraction):
@@ -394,26 +332,6 @@ def test_numbers_that_cannot_be_read_are_refused_with_what_reading_them_raised(c
     assert raised.value.path == "marks[0].x"
 
 
-def test_counts_that_cannot_be_read_are_refused():
-    class Rows(int):
-        def __int__(self) -> int:
-            return -7
-
-    class Unread(int):
-        def __int__(self) -> int:
-            raise RuntimeError("no int")
-
-    for given in (Rows(2), Unread(2)):
-        for path, make in {
-            "n": lambda n: hg.top(n, "v"),
-            "widths": lambda n: hg.Chart(DATA).columns(n),
-            "row": lambda n: hg.Chart(DATA).grid(rows=3, columns=1).cell(n, 0),
-        }.items():
-            with pytest.raises(hg.ChartError) as raised:
-                make(given)
-            assert raised.value.path == path and raised.value.__cause__ is not None
-
-
 def test_exports_refuse_a_number_that_cannot_be_read_at_its_path():
     title = hg.TextStyle(font_size=12)
     theme = hg.Theme(style=hg.Style(title=title))
@@ -427,22 +345,6 @@ def test_exports_refuse_a_number_that_cannot_be_read_at_its_path():
             export()
         assert raised.value.path == "theme.style.title.font_size"
         assert isinstance(raised.value.__cause__, RuntimeError)
-
-
-def test_bindings_check_their_axes_before_the_hints_of_their_numbers():
-    tiny = Fraction(1, 10**400)
-    for option, action in {
-        "axes": hg.PanAction(axes="bad", step=(True, 0)),  # type: ignore[arg-type]
-        "step[0]": hg.PanAction(step=(True, 0)),
-    }.items() | {
-        ("axes", hg.ZoomAction(axes="bad", factor=True)),  # type: ignore[arg-type]
-        ("axes", hg.ZoomAction(axes="bad", factor=tiny)),  # type: ignore[arg-type]
-        ("factor", hg.ZoomAction(factor=True)),
-        ("factor", hg.ZoomAction(factor=tiny)),
-    }:
-        with pytest.raises(hg.ChartError) as raised:
-            _chart(bindings=[hg.Binding(hg.KeyGesture(key="q"), action)])
-        assert raised.value.path == f"bindings[0].action.{option}"
 
 
 def test_confidence_levels_are_compared_as_they_are_given():

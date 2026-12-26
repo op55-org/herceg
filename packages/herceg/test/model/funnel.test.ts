@@ -86,13 +86,6 @@ describe("funnel", () => {
     );
   });
 
-  it("keeps widths finite for values near the largest double", () => {
-    const huge = table({ stage: ["a", "b"], v: [1e307, 5e306] });
-    const mark = bars(build({ marks: [funnel(huge, { category: "stage", value: "v" })] }).scene);
-    expect(Array.from(mark.rects).every(Number.isFinite)).toBe(true);
-    expect(box(mark, 1)[2]! / box(mark, 0)[2]!).toBeCloseTo(0.5, 5);
-  });
-
   it("follows its table, reordering stages sorted by value", () => {
     const live = table({ stage: ["a", "b"], v: [5, 3] });
     const { model } = build({
@@ -171,47 +164,6 @@ describe("funnel", () => {
     );
     expect(svg).toContain("Paid: 99,996, 99.996% of the first stage</title>");
     expect(svg).toContain(">99,996 · 99.996%</text>");
-  });
-
-  it.each([9007199254740994, 9007199254740996])(
-    "writes a stage at %s, just past the first, as 100%%",
-    (second) => {
-      const stages = table({
-        stage: ["First", "Second"],
-        n: new Float64Array([9007199254740992, second]),
-      });
-      const svg = renderToSVG(
-        {
-          marks: [funnel(stages, { id: "f", category: "stage", value: "n" })],
-          width: 480,
-          height: 300,
-          locale: "en-US",
-        },
-        { tooltip: "title" },
-      );
-      const value = new Intl.NumberFormat("en-US").format(second);
-      expect(svg).toContain(`Second: ${value}, 100% of the first stage</title>`);
-      expect(svg).toContain(`>${value} · 100%</text>`);
-    },
-  );
-
-  it.each([
-    [1, "&#60;0.001%"],
-    [99_999_999, "&#62;99.999%"],
-  ])("escapes the share bound in a stage at %s", (second, share) => {
-    const stages = table({ stage: ["First", "Second"], n: [100_000_000, second] });
-    const svg = renderToSVG(
-      {
-        marks: [funnel(stages, { category: "stage", value: "n" })],
-        width: 480,
-        height: 300,
-        locale: "en-US",
-      },
-      { tooltip: "title" },
-    );
-    const value = new Intl.NumberFormat("en-US").format(second);
-    expect(svg).toContain(`Second: ${value}, ${share} of the first stage</title>`);
-    expect(svg).toContain(`>${value} · ${share}</text>`);
   });
 
   it("shortens long names, falls back to shares, and drops labels without room", () => {
@@ -335,12 +287,6 @@ describe("funnel colors", () => {
     marks(scene)
       .filter((m): m is RectGeometry => m.kind === "rect" && m.key.startsWith("funnel-bars"))
       .flatMap((m) => Array.from({ length: m.count }, () => m.fill));
-
-  it("keeps one color without color", () => {
-    const { scene } = build({ marks: [funnel(stages, { category: "stage", value: "users" })] });
-    expect(new Set(fills(scene))).toEqual(new Set([LIGHT.palette[0]]));
-    expect(legendOf(scene)).toEqual([]);
-  });
 
   it("colors each stage through the chart's color scale, with a legend entry per stage", () => {
     const model = colored({

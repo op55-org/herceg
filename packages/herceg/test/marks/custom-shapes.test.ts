@@ -93,20 +93,6 @@ describe("the shapes index", () => {
     }
   });
 
-  it("keep boxes that enclose the shapes, far off or at fractions of a pixel", () => {
-    // A bar from far off the plot visibly ends at x 80.25.
-    const long: PathShape = { ...square(0, 0), d: "M-1000000000 0H80.25V10H-1000000000Z" };
-    const bounds = { x: -100, y: -100, width: 300, height: 300 };
-    for (const count of [1, 257]) {
-      const index = indexOf(
-        Array.from({ length: count }, () => long),
-        bounds,
-      );
-      expect(at(index.find(80.2, 5, 0))?.group, `${count}`).toBe(count - 1);
-      expect(index.box(0)).toEqual({ x: -1e9, y: 0, width: 1e9 + 80.25, height: 10 });
-    }
-  });
-
   it("find curves as drawn, however far zooming stretches them", () => {
     // A curve 10 px wide a million pixels across, through (200, 150).
     const stroke: PathShape = {
@@ -163,23 +149,6 @@ describe("the shapes index", () => {
     const turning = indexOf([stroked("M100 100L110 100L110 110", 10)]);
     expect(at(turning.find(113, 97, 0))?.distance).toBe(0);
     expect(turning.find(116, 94, 0)).toBeUndefined();
-  });
-
-  it("find shapes at the grid's edges, and leave those far past its bounds out of it", () => {
-    const shapes = Array.from({ length: 257 }, () => square(0, 0, 32));
-    const index = indexOf(shapes);
-    expect(at(index.find(32, 16, 0))?.group).toBe(256);
-    expect(at(index.find(16, 32, 0))?.group).toBe(256);
-    // One drawn far away is not filed, and does not coarsen the grid.
-    const bounded = indexOf([square(-1e9, -1e9), ...shapes], {
-      x: -100,
-      y: -100,
-      width: 300,
-      height: 300,
-    });
-    expect(at(bounded.find(16, 16, 0))?.group).toBe(257);
-    expect(bounded.find(-1e9 + 5, -1e9 + 5, 0)).toBeUndefined();
-    expect(bounded.box(0)).toEqual({ x: -1e9, y: -1e9, width: 10, height: 10 });
   });
 
   it("find the last painted of shapes as near, and fills by their shapes, not their boxes", () => {

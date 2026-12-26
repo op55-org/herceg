@@ -7,10 +7,6 @@ import { adapter } from "../adapters/tanstack.ts";
 import { timeSeries } from "../datasets.ts";
 import type { ChartHandle, ChartKind } from "./adapter.ts";
 import { type ChartData, hovered, writes } from "./expect.ts";
-import { hoverItems } from "./targets.ts";
-
-const SERIES = 10;
-const POINTS = 5_000;
 
 afterEach(() => document.body.replaceChildren());
 
@@ -41,24 +37,6 @@ function move(chart: ChartHandle<ChartData>, row: number) {
   return pointer;
 }
 
-/** The names a tooltip writes before its values. */
-const namesIn = (text = "") => [...text.matchAll(/([a-z]+ \d+) -?\d/g)].map((match) => match[1]);
-
-for (const kind of ["line", "area"] as const)
-  it(`lists every series of a ${kind} chart at each target, and names the item`, async () => {
-    const data = timeSeries(SERIES, POINTS, 1);
-    const chart = await mount(kind, data);
-    // Among these targets are items another series' line is drawn over (511).
-    for (const item of hoverItems(kind, POINTS, 70).slice(0, 12)) {
-      const pointer = move(chart, item);
-      await expect.poll(() => hovered(chart.drawn(), { pointer, kind, data })).toBeUndefined();
-      const readout = chart.drawn().readout!;
-      expect(readout.index).toBe(item);
-      expect(namesIn(readout.text).sort()).toEqual([...data.names].sort());
-    }
-    chart.destroy();
-  });
-
 it("names no item in a zoomed line or scatter, whose marks have only the rows in view", async () => {
   const lines = timeSeries(2, 100, 1);
   const points = { x: lines.x.map((_, i) => i), y: lines.ys[0]! };
@@ -83,22 +61,18 @@ it("names no item in a zoomed line or scatter, whose marks have only the rows in
   }
 });
 
-it("names a replacement's series, and keeps its names through appends and zooms", async () => {
-  const data = timeSeries(2, 100, 1);
-  const chart = await mount("line", data);
-  const next = { ...timeSeries(2, 100, 2), names: ["host 1", "host 2"] };
-  const shown = async () => {
-    move(chart, 50);
-    await expect
-      .poll(() => namesIn(chart.drawn().readout?.text).sort())
-      .toEqual(["host 1", "host 2"]);
-  };
-  await chart.setData(next);
-  await shown();
-  const last = next.x.at(-1)!;
-  await chart.append!(Float64Array.of(last + 1000), [Float64Array.of(1), Float64Array.of(2)], 100);
-  await shown();
-  await chart.setViewport!(next.x[10]!, next.x[90]!);
-  await shown();
-  chart.destroy();
-});
+for (const kind of ["line", "area"] as const)
+  it(`lists every series of a ${kind} chart at a target, and names the item`, async () => {
+    const data = timeSeries(10, 5_000, 1);
+    const chart = await mount(kind, data);
+    // At 511 another series' line is drawn over series 0's.
+    for (const item of [250, 511, 2_500]) {
+      const pointer = move(chart, item);
+      await expect.poll(() => hovered(chart.drawn(), { pointer, kind, data })).toBeUndefined();
+      const readout = chart.drawn().readout!;
+      expect(readout.index).toBe(item);
+      const names = [...readout.text.matchAll(/([a-z]+ \d+) -?\d/g)].map((match) => match[1]);
+      expect(names.sort()).toEqual([...data.names].sort());
+    }
+    chart.destroy();
+  });

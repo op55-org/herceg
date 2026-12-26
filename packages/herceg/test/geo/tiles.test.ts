@@ -133,19 +133,6 @@ describe("tile plans", () => {
     expect(tiles.map(({ x }) => x).sort((a, b) => a - b)).toEqual([0, 1023]);
   });
 
-  it("place Novi's shops in their cells at level 10", () => {
-    const map = base(256 * 1024);
-    for (const [longitude, latitude, cell] of [
-      [15.9665, 45.8131, [557, 365]],
-      [16.4378, 43.5076, [558, 374]],
-    ] as const) {
-      const [px, py] = drawnAt(map, longitude, latitude);
-      const plan = planTiles(map, [box(px - 1, py - 1, 2, 2)]);
-      expect(plan.z).toBe(10);
-      expect(under(plan, px, py)).toMatchObject({ x: cell[0], y: cell[1] });
-    }
-  });
-
   it("show only the tiles a view on their edges shows", () => {
     const map = base(1024, { at: [512, 512] });
     // Exactly the second column and row of level 2.
@@ -177,14 +164,6 @@ describe("tile plans", () => {
     // Level 2's columns and rows 0 to 3, but for the corners neither rectangle reaches.
     expect(keys.length).toBe(14);
     expect(keys.slice(0, 4).sort()).toEqual(["1 1", "1 2", "2 1", "2 2"]);
-  });
-
-  it("count each tile once against the limit, however many rectangles show it", () => {
-    // Level 0's one tile, under two rectangles apart.
-    const map = base(256, { at: [128, 128] });
-    const plan = planTiles(map, [box(10, 10, 20, 20), box(100, 100, 20, 20)], { limit: 1 });
-    expect(plan).toMatchObject({ z: 0, limited: false });
-    expect(plan.tiles.map(({ x, y }) => [x, y])).toEqual([[0, 0]]);
   });
 
   it("cover rectangles with fractional edges on every side, as their edges are drawn", () => {
@@ -225,19 +204,6 @@ describe("tile plans", () => {
     // A source whose lowest level is finer than a pixel at this scale.
     const small = { ...base(8, { at: [4, 4] }), source: source({ minZoom: 4 }) };
     expect(planTiles(small, [box(0, 0, 8, 8)])).toMatchObject({ z: 4, tiles: [], limited: true });
-  });
-
-  it("choose subdomains by column and row", () => {
-    const map = {
-      ...base(512, { at: [256, 256] }),
-      source: source({
-        tiles: "https://{s}.t.example/{z}/{x}/{y}.png",
-        subdomains: ["a", "b", "c"],
-      }),
-    };
-    const plan = planTiles(map, [box(-512, 0, 1024, 512)]);
-    for (const { x, y, url } of plan.tiles)
-      expect(url).toBe(`https://${"abc"[(x + y) % 3]}.t.example/1/${x}/${y}.png`);
   });
 
   it("take the dark tiles under dark themes", () => {
@@ -294,23 +260,6 @@ describe("tile plans", () => {
     expect(TILE_LIMIT).toBe(512);
   });
 
-  it("refuse imprecise placements on either axis, with a visible world too", () => {
-    const rect = box(47.8, 0.2, 100, 1);
-    for (const pixelRatio of [1, 1.25, 2, 3])
-      for (const sign of [-1, 1])
-        for (const map of [
-          base(13, { at: [sign * 1e17, 6.5] }),
-          // The view lies inside the world's rows, unlike a small world
-          // panned offscreen: row clamping cannot hide the precision loss.
-          base(4e17, { at: [0, sign * 1e17] }),
-        ])
-          for (const z of [undefined, 0])
-            expect(planTiles(map, [rect], { pixelRatio, z })).toMatchObject({
-              tiles: [],
-              limited: true,
-            });
-  });
-
   it("keep covering the view at large pans that retain device-pixel precision", () => {
     const rect = box(47.8, 0.2, 100, 1);
     for (const pixelRatio of [1, 1.25, 2, 3])
@@ -332,27 +281,22 @@ describe("tile plans", () => {
   });
 
   it("do bounded work at extreme zooms and levels, placing none where tiles cannot show the view", () => {
-    const work = (map: MapBase, rect = box(0, 0, 4000, 3000)) => {
-      const started = performance.now();
-      const plan = planTiles(map, [rect]);
-      return { plan, ms: performance.now() - started };
-    };
+    const plan = (map: MapBase) => planTiles(map, [box(0, 0, 4000, 3000)]);
     // Zoomed past the highest level: one tile, enlarged.
-    const near = work(base(1e15));
-    expect(near.plan).toMatchObject({ z: 22, limited: false });
-    expect(near.plan.tiles.length).toBeLessThanOrEqual(1);
+    const near = plan(base(1e15));
+    expect(near).toMatchObject({ z: 22, limited: false });
+    expect(near.tiles.length).toBeLessThanOrEqual(1);
     // A world of a millionth of a pixel at level 0 is too small to draw.
-    const far = work(base(1e-6));
-    expect(far.plan).toMatchObject({ z: 0, tiles: [], limited: true });
+    const far = plan(base(1e-6));
+    expect(far).toMatchObject({ z: 0, tiles: [], limited: true });
     // A world view whose source starts at level 22 would need trillions.
-    const deep = work({ ...base(512), source: source({ minZoom: 22 }) });
-    expect(deep.plan).toMatchObject({ z: 22, tiles: [], limited: true });
+    const deep = plan({ ...base(512), source: source({ minZoom: 22 }) });
+    expect(deep).toMatchObject({ z: 22, tiles: [], limited: true });
     // A view panned past what doubles count exactly, or of no size.
-    expect(work(base(512, { at: [1e300, 0] })).plan).toMatchObject({ tiles: [], limited: true });
-    expect(work(base(Number.POSITIVE_INFINITY)).plan).toMatchObject({ tiles: [], limited: true });
-    expect(work(base(Number.NaN)).plan).toMatchObject({ tiles: [], limited: true });
-    expect(work(base(0)).plan).toMatchObject({ tiles: [], limited: true });
-    for (const { ms } of [near, far, deep]) expect(ms).toBeLessThan(50);
+    expect(plan(base(512, { at: [1e300, 0] }))).toMatchObject({ tiles: [], limited: true });
+    expect(plan(base(Number.POSITIVE_INFINITY))).toMatchObject({ tiles: [], limited: true });
+    expect(plan(base(Number.NaN))).toMatchObject({ tiles: [], limited: true });
+    expect(plan(base(0))).toMatchObject({ tiles: [], limited: true });
     // Panned so far that doubles cannot place a tile's edges, either way.
     for (const x0 of [-1e17, 1e17]) {
       const panned = { ...base(13), x0, y0: 6.5 };

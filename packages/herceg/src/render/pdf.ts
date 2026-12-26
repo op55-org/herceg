@@ -495,7 +495,7 @@ function paintPoints(page: PdfPage, mark: PointGeometry): void {
  * wider than a CSS pixel to about two per CSS pixel confines that blur to
  * cell edges. The image stays within MAX_IMAGE_PIXELS (or the cell count).
  */
-export function cellRepeat(
+function cellRepeat(
   width: number,
   height: number,
   columns: number,

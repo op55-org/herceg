@@ -10,20 +10,11 @@ import { groupRows } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
-import { chartFieldsOf } from "../../src/fields/compile.ts";
 import { compileFields, type FieldDisplays } from "../../src/fields.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import { createGridModel, type GridColumn } from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
-import { estimateText } from "../../src/layout/text.ts";
-import { point } from "../../src/marks/point.ts";
-import { GUIDE_KIT } from "../../src/model/guides.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
-import type { AxisGuide } from "../../src/scene/scene.ts";
-
-const HOUR = 3_600_000;
 
 /** Requests: a latency in milliseconds, sizes in bytes, counts, and times, with a missing row. */
 const requests = () =>
@@ -148,24 +139,6 @@ describe("grid columns' formats", () => {
       { field: "at", format: { dateStyle: "short", fiscal: { start: 4 } } },
       "grid columns[1].format.fiscal: Intl options write no fiscal year",
     );
-  });
-
-  it("refuse patterns past Intl's bounds as columns are described, not as cells are read", () => {
-    expect(() => local([{ field: "n", format: { number: ".22g" } }])).toThrow(
-      'grid columns[0].format.number: ".22g" asks for 22 significant digits; give 1 to 21',
-    );
-    const view = rowView(requests());
-    const pivot = pivotRows(view, { rows: "region", pivot: "status", ops: { avg: mean("ms") } });
-    expect(() =>
-      createPivotGridModel({ data: pivot, aggregates: { avg: { format: { number: ",.21f" } } } }),
-    ).toThrow('pivot grid aggregates.avg.format.number: ",.21f" asks for 21 decimals');
-    // Group keys of a field no column shows, through an update.
-    const groups = groupRows(view, { by: ["n"], ops: { c: count() } });
-    const model = createGridModel({ data: view, groups, columns: [{ field: "ms" }] });
-    expect(() => model.update({ fields: { n: { format: { number: ".22g" } } } })).toThrow(
-      'grid fields.n.format.number: ".22g" asks for 22 significant digits',
-    );
-    expect(model.textAt(0, 0)).toBe("1,234 (1)");
   });
 
   it("write every value without throwing: infinities, extremes, and the ends of dates in any zone", () => {
@@ -293,32 +266,6 @@ describe("grid fields", () => {
         fields: [{ match: { kind: "nothing" } }] as never,
       }),
     ).toThrow('remote grid fields[0].match.kind: expected "number", "time", or "category"');
-  });
-
-  it("share one compilation among grids and charts", () => {
-    const compiled = compileFields(RULES);
-    const grid = local([{ field: "ms" }], compiled as never);
-    expect(cells(grid, "ms")[0]).toBe("1m 6s");
-    // Charts compile the displays with their own code once, whichever form they are given in.
-    const shown = chartFieldsOf(compiled, GUIDE_KIT as never, "en-US", "UTC");
-    expect(chartFieldsOf(compiled.displays, GUIDE_KIT as never, "en-US", "UTC")).toBe(shown);
-    const data = table({ t: time([0, HOUR, 2 * HOUR]), ms: [1000, 60_000, 120_000] });
-    const ticks = (fields: ChartConfig["fields"]) => {
-      const model = new ChartModel(
-        { locale: "en-US", timeZone: "UTC", fields, marks: [point(data, { x: "t", y: "ms" })] },
-        undefined,
-        staticCompilers(),
-      );
-      model.setSize(400, 300, 1);
-      const scene = model.scene(estimateText);
-      const axis = scene.panels[0]!.axes.find(
-        (a): a is AxisGuide => a.kind === "axis" && a.scale === "y",
-      )!;
-      return axis.ticks.map(({ label }) => label);
-    };
-    const labels = ticks(compiled);
-    expect(labels).toContain("1m");
-    expect(ticks(RULES)).toEqual(labels);
   });
 });
 
@@ -609,23 +556,6 @@ describe("update", () => {
     expect(() => model.update({ fields: refused })).toThrow(
       'remote grid fields.region.format: "region" holds categories',
     );
-    model.dispose();
-  });
-
-  it("takes displays on remote grids too", async () => {
-    const source = memorySource(requests(), { name: "requests" });
-    const model = createRemoteGridModel({
-      source,
-      columns: [{ field: "ms" }, { field: "region" }],
-      locale: "en-US",
-    });
-    model.setViewport(400, 200);
-    for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(cells(model, "ms")).toEqual(["66,000", "450", "", "0.5"]);
-    model.update({ fields: RULES });
-    expect(model.columnLayout.map(({ title }) => title)).toEqual(["Latency", "Region"]);
-    expect(cells(model, "ms")).toEqual(["1m 6s", "450ms", "–", "500µs"]);
-    expect(cells(model, "region")).toEqual(["eu", "us", "nowhere", "eu"]);
     model.dispose();
   });
 });

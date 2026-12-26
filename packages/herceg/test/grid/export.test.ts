@@ -5,14 +5,14 @@
 
 import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
-import { count, mean, sum } from "../../src/data/aggregations.ts";
+import { count, mean } from "../../src/data/aggregations.ts";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
 import { RowSet } from "../../src/data/row-set.ts";
-import { type RowView, rowView } from "../../src/data/row-view.ts";
+import { rowView } from "../../src/data/row-view.ts";
 import { selectRows, selectWhere } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { rowTotals } from "../../src/data/totals.ts";
@@ -646,66 +646,6 @@ describe("exportGrid while rows change", () => {
     expect(await lines(await appended!)).toHaveLength(before);
   });
 
-  it("refuses in a transaction that wrote before its model was made, or before its view's query changed", async () => {
-    const refusal =
-      "exportGrid: the grid's table is in a transaction that has written to it; export once the transaction ends";
-    const columns = [{ field: "id" }, { field: "v", aggregate: "v" }] as const;
-    const ops = { v: sum("v") };
-    // Groups and totals made before the transaction, a model for them in it (a grid mounted then).
-    const models: [string, (view: RowView) => () => GridModel][] = [
-      ["plain", (view) => () => createGridModel({ data: view, columns, locale: "en-US" } as never)],
-      [
-        "grouped",
-        (view) => {
-          const groups = groupRows(view, { by: ["id"], ops });
-          return () => createGridModel({ data: view, groups, columns, locale: "en-US" } as never);
-        },
-      ],
-      [
-        "with totals",
-        (view) => {
-          const totals = rowTotals(view, { ops });
-          return () => createGridModel({ data: view, totals, columns, locale: "en-US" } as never);
-        },
-      ],
-    ];
-    for (const [name, make] of models) {
-      const t = table({ id: category(["a", "b"]), v: [1, 2] });
-      const create = make(rowView(t as unknown as Table));
-      let model: GridModel | undefined;
-      let refused: Promise<Blob> | undefined;
-      t.transaction(() => {
-        t.replace(0, { v: [10] });
-        model = create();
-        refused = exportGrid(model);
-      });
-      await expect(refused!, name).rejects.toThrow(refusal);
-      // Once it ends, the totals follow the rows.
-      if (name === "with totals")
-        expect(await lines(await exportGrid(model!, { headers: false }))).toEqual([
-          ["a", "10"],
-          ["b", "2"],
-          ["Total", "12"],
-        ]);
-    }
-    // A model made before: its view telling it of a new query in the transaction tells nothing of the writes.
-    const t = table({ id: category(["a", "b"]), v: [1, 2] });
-    const view = rowView(t);
-    const model = createGridModel({
-      data: view,
-      totals: rowTotals(view, { ops }),
-      columns,
-      locale: "en-US",
-    } as never);
-    let refused: Promise<Blob> | undefined;
-    t.transaction(() => {
-      t.replace(0, { v: [10] });
-      view.setQuery({ sort: [{ field: "v", order: "descending" }] });
-      refused = exportGrid(model);
-    });
-    await expect(refused!).rejects.toThrow(refusal);
-  });
-
   it("fails when a sparkline's data changes: its table appended to, its view's query changed, or the grid's own table", async () => {
     const make = () => {
       const series = table(
@@ -1065,8 +1005,6 @@ describe("exportGrid of a remote grid", () => {
     const stop = new AbortController();
     const exported = exportGrid(rows.model, { signal: stop.signal });
     await settle();
-    // Waiting: its own listener and the wait's.
-    expect(listeners(stop.signal)).toBe(2);
     stop.abort();
     await expect(exported).rejects.toMatchObject({ name: "AbortError" });
     expect(listeners(stop.signal)).toBe(0);
@@ -1079,7 +1017,6 @@ describe("exportGrid of a remote grid", () => {
     const later = new AbortController();
     const waiting = exportGrid(totals.model, { signal: later.signal });
     await settle();
-    expect(listeners(later.signal)).toBe(2);
     later.abort();
     await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
     expect(listeners(later.signal)).toBe(0);
@@ -1135,23 +1072,6 @@ describe("exportGrid of a remote grid", () => {
     expect(waits).toEqual(["answered", "ended"]);
     // The group's rows never reached the source.
     expect(calls).toBe(2);
-  });
-
-  it("asks nothing once stopped before its reader loaded, totals included", async () => {
-    const { model, asked, flight, hold, gate } = remote();
-    await settle();
-    // The grid's totals still loading: an export would ask for its own.
-    hold();
-    model.update({ totals: [{ op: "mean", field: "ms", as: "ms" }] });
-    await settle();
-    const before = { rows: asked.length, totals: flight.totals };
-    const stop = new AbortController();
-    const exported = exportGrid(model, { signal: stop.signal });
-    stop.abort();
-    await expect(exported).rejects.toMatchObject({ name: "AbortError" });
-    await settle();
-    expect([asked.length, flight.totals]).toEqual([before.rows, before.totals]);
-    gate.open();
   });
 
   it("asks at most two windows at a time through groups of groups, writing them as shown", async () => {

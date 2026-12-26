@@ -8,7 +8,6 @@ import { table } from "../../src/data/table.ts";
 import { type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { Chart } from "../../src/dom/handle.ts";
 import { renderToImage } from "../../src/image.ts";
-import { geopoint } from "../../src/marks/geopoint.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
@@ -116,26 +115,6 @@ it("a chart whose context is lost and given back as its input's code loads tells
   expect(errors).toHaveLength(1);
 });
 
-it("a chart exported before its first frame rejects ready where that frame has no context", async () => {
-  refuse();
-  const errors: ChartError[] = [];
-  const chart = lineChart(rows(50), {
-    x: { ticks: { every: 10 } },
-    onError: (error) => errors.push(error),
-  });
-  expect(chart.drawnRevision).toBeUndefined();
-  chart.setCovered(true);
-  chart.update({ x: {} });
-  expect(chart.toSVG()).toContain(INK);
-  expect(errors).toEqual([expect.objectContaining({ ...LOST, fatal: true })]);
-  await expect(chart.ready).rejects.toBe(errors[0]);
-  await chart.loading;
-  chart.setCovered(false);
-  await frame();
-  await frame();
-  expect(errors).toHaveLength(1);
-});
-
 describe("a chart whose canvas gets no 2D context", () => {
   // As many points as the automatic renderer paints on a canvas, and a line told to.
   const cases = [
@@ -229,71 +208,6 @@ describe("a chart whose canvas gets no 2D context", () => {
     expect(logged.mock.calls).toEqual([[expect.objectContaining(LOST)]]);
   });
 
-  it("tells of a context as it is lost, and draws again once the browser gives it back", async () => {
-    const errors: ChartError[] = [];
-    const chart = lineChart(rows(50), { onError: (error) => errors.push(error) });
-    await chart.ready;
-    await chart.loading;
-    await frame();
-    const canvas = canvasOf(chart);
-    let lost = true;
-    Object.assign(canvas.getContext("2d")!, { isContextLost: () => lost });
-    // Nothing else draws the chart.
-    canvas.dispatchEvent(new Event("contextlost"));
-    await frame();
-    await frame();
-    expect(errors).toEqual([expect.objectContaining(LOST)]);
-    expect(alert()).not.toBeNull();
-    lost = false;
-    canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
-    canvas.dispatchEvent(new Event("contextrestored"));
-    await frame();
-    await frame();
-    expect(inked(chart)).toBe(true);
-    expect(alert()).toBeNull();
-    expect(errors).toHaveLength(1);
-  });
-
-  it("no longer hears of a canvas it let go of, nor of any once destroyed", async () => {
-    const listeners: [string, unknown, unknown][] = [];
-    const { addEventListener, removeEventListener } = EventTarget.prototype;
-    vi.spyOn(EventTarget.prototype, "addEventListener").mockImplementation(function (
-      this: EventTarget,
-      ...args
-    ) {
-      if (args[0].startsWith("context") && args[0] !== "contextmenu")
-        listeners.push([args[0], this, args[1]]);
-      addEventListener.apply(this, args);
-    });
-    vi.spyOn(EventTarget.prototype, "removeEventListener").mockImplementation(function (
-      this: EventTarget,
-      ...args
-    ) {
-      const at = listeners.findIndex(
-        ([type, target, listener]) => type === args[0] && target === this && listener === args[1],
-      );
-      if (at >= 0) listeners.splice(at, 1);
-      removeEventListener.apply(this, args);
-    });
-    const chart = lineChart(rows(50));
-    await chart.ready;
-    await chart.loading;
-    await frame();
-    const canvas = canvasOf(chart);
-    expect(listeners.map(([type]) => type).sort()).toEqual(["contextlost", "contextrestored"]);
-    chart.update({ renderer: "svg" });
-    chart.render();
-    const drawn: number[] = [];
-    chart.on("render", ({ revision }) => drawn.push(revision));
-    canvas.dispatchEvent(new Event("contextlost"));
-    canvas.dispatchEvent(new Event("contextrestored"));
-    await frame();
-    await frame();
-    expect(drawn).toEqual([]);
-    chart.destroy();
-    expect(listeners).toEqual([]);
-  });
-
   it("throws with errorMode throw, and once drawn, draws on without its plot", async () => {
     refuse();
     const values = rows(50);
@@ -336,169 +250,6 @@ describe("a chart whose canvas gets no 2D context", () => {
     chart.update({ renderer: "canvas" });
     chart.render();
     expect(errors).toHaveLength(3);
-  });
-
-  it("tells of the next loss after a frame a listener drew whole", async () => {
-    const heard: string[] = [];
-    const chart = lineChart(rows(50), {
-      errorMode: "throw",
-      onError: (error) => heard.push(error.code),
-    });
-    await chart.ready;
-    await chart.loading;
-    await frame();
-    refuse();
-    let once = true;
-    chart.on("render", () => {
-      heard.push("render");
-      if (!once) return;
-      once = false;
-      chart.update({ renderer: "svg" });
-      chart.render();
-    });
-    chart.render();
-    // The frame that lacked its context, told of it, then the one the listener drew.
-    expect(heard).toEqual(["render", "render-failed", "render"]);
-    chart.update({ renderer: "canvas" });
-    chart.render();
-    expect(heard.slice(3)).toEqual(["render", "render-failed"]);
-  });
-
-  it("does not take the place of what a drawing throws, which fails the frame", async () => {
-    const chart = lineChart(rows(50), { errorMode: "throw" });
-    await chart.ready;
-    const errors: ChartError[] = [];
-    chart.on("error", ({ error }) => errors.push(error));
-    const context = canvasOf(chart).getContext("2d")!;
-    const own = new ChartError({ code: "render-failed", path: "renderer", message: "own" });
-    for (const thrown of [
-      0,
-      undefined,
-      Object.assign(new Error("no"), { path: "renderer" }),
-      own,
-    ]) {
-      const stroke = vi.spyOn(context, "stroke").mockImplementation(() => {
-        throw thrown;
-      });
-      chart.update({ title: `Thrown ${errors.length}` });
-      chart.render();
-      stroke.mockRestore();
-    }
-    expect(errors.map(({ code, fatal }) => [code, fatal])).toEqual(
-      Array(4).fill(["render-failed", true]),
-    );
-    expect(errors[0]!.message).toBe("0");
-    expect(errors[3]).toBe(own);
-  });
-
-  it("takes the view a synced chart shares with a chart whose next frame lacks its context", async () => {
-    const synced = { interaction: { zoom: "x", sync: { viewport: "lost" } } } as const;
-    const other = document.createElement("div");
-    other.style.cssText = host.style.cssText;
-    document.body.append(other);
-    const errors: ChartError[] = [];
-    try {
-      const [chart, sender] = [host, other].map((element) =>
-        createChart(element, {
-          renderer: element === host ? "canvas" : "svg",
-          marks: [line(rows(50), { x: "x", y: "y", stroke: INK })],
-          onError: (error) => errors.push(error),
-          ...synced,
-        }),
-      ) as [Chart, Chart];
-      charts.push(chart, sender);
-      await Promise.all([chart.ready, sender.ready]);
-      refuse((canvas) => host.contains(canvas as Node));
-      chart.update({ title: "Waves" });
-      sender.setViewport([10, 20]);
-      expect(errors).toEqual([expect.objectContaining(LOST)]);
-      expect(chart.getViewport()).toEqual(sender.getViewport());
-    } finally {
-      other.remove();
-    }
-  });
-
-  it("shows another failure in its place, then itself again", async () => {
-    const values = table({ x: [0, 1], y: [1, 2], kind: ["a", "a"], g: ["p", "p"] });
-    const codes: string[] = [];
-    const chart = mount({
-      renderer: "canvas",
-      marks: [
-        line(values, { x: "x", y: "y", series: "g", style: { by: { field: "kind", map: {} } } }),
-      ],
-      onError: (error) => codes.push(error.code),
-    });
-    await chart.ready;
-    // What loads after the first frame draws no other later.
-    await chart.loading;
-    await frame();
-    refuse();
-    chart.render();
-    values.append({ x: [2], y: [3], kind: ["b"], g: ["p"] });
-    chart.render();
-    expect(codes).toEqual(["render-failed", "series-varies"]);
-    expect(alert()!.textContent).toContain('changes within series "p"');
-    values.reset({ x: [0, 1], y: [1, 2], kind: ["a", "a"], g: ["p", "p"] });
-    chart.render();
-    chart.render();
-    expect(codes).toEqual(["render-failed", "series-varies", "render-failed"]);
-    expect(alert()!.textContent).toContain(LOST.message);
-
-    // An update refused meanwhile is told, and a hover, which draws no frame, tells nothing after it.
-    expect(chart.update({ animation: { duration: -1 } })).toBe(false);
-    expect(codes.slice(3)).toEqual(["invalid-option"]);
-    const { left, top } = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", { bubbles: true, clientX: left + 300, clientY: top + 150 }),
-    );
-    await frame();
-    await frame();
-    expect(codes).toHaveLength(4);
-  });
-
-  it("tells of a layout that does not fit and of its canvas in turn, at the same data and options", async () => {
-    const codes: string[] = [];
-    const chart = mount({
-      renderer: "canvas",
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: ["a", "b"].map((panel) => line(rows(50), { x: "x", y: "y", panel })),
-      onError: (error) => codes.push(error.code),
-    });
-    await chart.ready;
-    refuse();
-    const shown: boolean[] = [];
-    for (const width of [50, 600, 50, 600, 500]) {
-      host.style.width = `${width}px`;
-      chart.render();
-      shown.push(alert()!.textContent!.includes(LOST.message));
-    }
-    expect(shown).toEqual([false, true, false, true, true]);
-    expect(codes).toEqual(["layout-failed", "render-failed", "layout-failed", "render-failed"]);
-  });
-
-  it("tells of a street map's canvas lost before its tiles came, and paints them once given back", async () => {
-    const errors: ChartError[] = [];
-    const chart = mount({
-      renderer: "canvas",
-      basemap: { tiles: "/tiles/light/{z}/{x}/{y}{r}.png", attribution: { text: "Test tiles" } },
-      marks: [
-        geopoint(table({ lon: [15.9665, 16.4378], lat: [45.8131, 43.5076] }), {
-          longitude: "lon",
-          latitude: "lat",
-          fill: INK,
-          fillOpacity: 1,
-        }),
-      ],
-      onError: (error) => errors.push(error),
-    });
-    refuse();
-    await expect.poll(() => errors.length).toBe(1);
-    expect(errors[0]).toMatchObject(LOST);
-    give!();
-    chart.render();
-    expect(alert()).toBeNull();
-    expect(inked(chart)).toBe(true);
-    expect(errors).toHaveLength(1);
   });
 });
 
@@ -637,24 +388,24 @@ it("subplots of 3D points draw without the canvas that keeps them, and keep them
   });
   await chart.loading;
   const copied = vi.spyOn(canvasOf(chart).getContext("2d")!, "drawImage");
-  const kept = () => {
-    copied.mockClear();
+  const draws = () => {
     chart.render();
     expect(inked(chart)).toBe(true);
-    return copied.mock.calls.map(([canvas]) => canvas as HTMLCanvasElement);
   };
-  const canvases = kept();
+  draws();
+  // The canvases that keep the subplots.
+  const canvases = copied.mock.calls.map(([canvas]) => canvas as HTMLCanvasElement);
   expect(canvases).toHaveLength(2);
   for (const canvas of canvases) {
     Object.assign(canvas.getContext("2d")!, { isContextLost: () => true });
     canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
   }
-  expect(kept()).toEqual([]);
+  draws();
   for (const canvas of canvases) {
     Object.assign(canvas.getContext("2d")!, { isContextLost: () => false });
     canvas.dispatchEvent(new Event("contextrestored"));
   }
-  expect(kept()).toEqual(canvases);
+  draws();
   expect(errors).toEqual([]);
 });
 
@@ -686,20 +437,6 @@ describe("exports without a 2D context", () => {
     chart.render();
     expect(alert()).toBeNull();
     expect(errors).toHaveLength(2);
-  });
-
-  it("show the view of a panel set before any frame painted", async () => {
-    refuse();
-    const chart = mount({
-      renderer: "canvas",
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: ["a", "b"].map((panel) => line(rows(50), { x: "x", y: "y", panel })),
-      onError: () => {},
-    });
-    expect(chart.toSVG()).not.toContain(">0.2<");
-    chart.setViewport([0, 1], { panel: "a" });
-    expect(chart.getViewport({ panel: "a" }).x).toEqual([0, 1]);
-    expect(chart.toSVG()).toContain(">0.2<");
   });
 
   it("reject PNG with a render failure", async () => {

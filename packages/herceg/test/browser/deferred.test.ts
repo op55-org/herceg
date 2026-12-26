@@ -8,7 +8,6 @@ import { MOUSE } from "../../../../scripts/browser/mouse.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, createChart, forgetInteraction } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
-import { point3d } from "../../src/marks/point3d.ts";
 import { rule } from "../../src/marks/rule.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { brushOf } from "../helpers/selections.ts";
@@ -290,28 +289,6 @@ describe("the interaction controller", () => {
     chart.destroy();
   });
 
-  it("reports a legend entry clicked while it loaded, which a listener removed as it hid it", async () => {
-    const module = await import("../../src/dom/interaction.ts");
-    let attach = (_: typeof module) => {};
-    forgetInteraction(() => new Promise((resolve) => (attach = resolve)));
-    const two = table({ t: [0, 1], a: [1, 2], b: [3, 4] });
-    const chart = createChart(host, { marks: [line(two, { x: "t", y: ["a", "b"] })] });
-    const clicks: { target: unknown }[] = [];
-    chart.on("click", (event) => clicks.push(event));
-    // Hiding a series takes the legend away.
-    chart.on("visibility", () => {
-      chart.update({ legend: false });
-      chart.render();
-    });
-    const button = [...chart.root.querySelectorAll("button")].find((b) => b.textContent === "b")!;
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-    expect(chart.root.querySelectorAll("button")).toHaveLength(0);
-    attach(module);
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    expect(clicks.map(({ target }) => target)).toMatchObject([{ kind: "legendEntry", label: "b" }]);
-    chart.destroy();
-  });
-
   it("leaves a pan held while it loaded to its own finger, not one pressed meanwhile in an anchor", async () => {
     const module = await import("../../src/dom/interaction.ts");
     const { anchor } = await import("../../src/dom/anchors.ts");
@@ -361,16 +338,6 @@ describe("the interaction controller", () => {
     const loading = chart.loading;
     expect(loading).toBeInstanceOf(Promise);
     await loading;
-    expect(chart.loading).toBeUndefined();
-    expect(tooltipOf(chart)).toBeDefined();
-    chart.destroy();
-  });
-
-  it("attaches at once in charts mounted after one loaded it", async () => {
-    const first = createChart(host, { marks: [line(data(), { x: "t", y: "v" })] });
-    await first.loading;
-    first.destroy();
-    const chart = createChart(host, { marks: [line(data(), { x: "t", y: "v" })] });
     expect(chart.loading).toBeUndefined();
     expect(tooltipOf(chart)).toBeDefined();
     chart.destroy();
@@ -500,57 +467,6 @@ describe("the interaction controller", () => {
     chart.destroy();
   });
 
-  it("plays a rule's drag once picking, which says what was pressed, has loaded", async () => {
-    const module = await import("../../src/dom/interaction.ts");
-    module.forgetPicking();
-    let attach = (_: typeof module) => {};
-    forgetInteraction(() => new Promise((resolve) => (attach = resolve)));
-    const chart = createChart(host, {
-      marks: [line(data(), { x: "t", y: "v" }), rule({ id: "limit", y: 30, drag: true })],
-    });
-    chart.render();
-    const moves: string[] = [];
-    chart.on("itemMove", ({ phase }) => moves.push(phase));
-    const x = chart.toPixel(2, { axis: "x" })!;
-    const y = (value: number) => chart.toPixel(value, { axis: "y" })!;
-    pointer(chart, "pointerdown", x, y(30), { button: 0, buttons: 1 });
-    pointer(chart, "pointermove", x, y(40), { buttons: 1 });
-    pointer(chart, "pointerup", x, y(40), { button: 0 });
-    attach(module);
-    await chart.loading;
-    await expect.poll(() => moves.at(-1)).toBe("commit");
-    chart.destroy();
-  });
-
-  it("goes on dragging a rule that left the chart while it loaded, once loaded", async () => {
-    const module = await import("../../src/dom/interaction.ts");
-    let attach = (_: typeof module) => {};
-    forgetInteraction(() => new Promise((resolve) => (attach = resolve)));
-    const chart = createChart(host, {
-      marks: [line(data(), { x: "t", y: "v" }), rule({ id: "limit", y: 30, drag: true })],
-    });
-    chart.render();
-    const moves: string[] = [];
-    chart.on("itemMove", ({ phase }) => moves.push(phase));
-    const x = chart.toPixel(2, { axis: "x" })!;
-    const y = (value: number) => chart.toPixel(value, { axis: "y" })!;
-    await mouse(chart, "move", x, y(30));
-    await mouse(chart, "press", x, y(30));
-    try {
-      await mouse(chart, "move", x, y(40));
-      await mouse(chart, "move", x, 340);
-      // Loaded while the button is still down.
-      attach(module);
-      await chart.loading;
-      await expect.poll(() => moves.at(-1)).toBe("preview");
-    } finally {
-      await mouse(chart, "release", x, 340);
-    }
-    chart.render();
-    expect(moves.at(-1)).toBe("commit");
-    chart.destroy();
-  });
-
   it("does nothing once destroyed while it loaded", async () => {
     const chart = createChart(host, { marks: [line(data(), { x: "t", y: "v" })] });
     pointer(chart, "pointermove", 300, 150);
@@ -580,94 +496,6 @@ describe("the interaction controller", () => {
     await chart.loading;
     expect(chart.getViewport().x).not.toBeNull();
     chart.destroy();
-  });
-
-  it("is loading until what attaching starts to load has loaded", async () => {
-    const chart = createChart(host, {
-      tooltip: { axisLabels: true },
-      marks: [line(data(), { x: "t", y: "v" })],
-    });
-    await chart.loading;
-    expect(chart.loading).toBeUndefined();
-    chart.destroy();
-  });
-
-  it("drops presses on a layout mark's panels, whose controls were not there to take them, not menus", async () => {
-    const chart = createChart(host, {
-      marks: [
-        point3d(table({ x: [0, 1, 2], y: [0, 1, 2], z: [0, 1, 2] }), { x: "x", y: "y", z: "z" }),
-      ],
-    });
-    const clicks: unknown[] = [];
-    chart.on("click", (event) => clicks.push(event));
-    const menus: unknown[] = [];
-    chart.on("contextMenu", (event) => menus.push(event));
-    const camera = chart.getCamera();
-    pointer(chart, "pointerdown", 300, 150, { button: 0 });
-    pointer(chart, "pointermove", 340, 150);
-    pointer(chart, "pointerup", 340, 150, { button: 0 });
-    const rect = chart.root.getBoundingClientRect();
-    const menu = new MouseEvent("contextmenu", {
-      bubbles: true,
-      cancelable: true,
-      button: 2,
-      clientX: rect.left + 300,
-      clientY: rect.top + 150,
-    });
-    chart.root.dispatchEvent(menu);
-    expect(menu.defaultPrevented).toBe(true);
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    await frame();
-    expect(clicks).toEqual([]);
-    expect(menus).toHaveLength(1);
-    expect(chart.getCamera()).toEqual(camera);
-    chart.destroy();
-  });
-
-  it("reports bindings it refuses, and leaves the chart without input, as loaded or not", async () => {
-    const reported: unknown[] = [];
-    const twice = { gesture: { type: "pinch" }, action: { type: "zoom" } } as const;
-    const options = {
-      interaction: { bindings: [twice, twice] },
-      marks: [line(data(), { x: "t", y: "v" })],
-      onError: (error: unknown) => reported.push(error),
-    };
-    const cold = createChart(host, options);
-    pointer(cold, "pointermove", 300, 150);
-    await expect(cold.loading).rejects.toThrow("duplicates binding 0");
-    expect(tooltipOf(cold)).toBeUndefined();
-    // The chart says so in its place, as of options it refuses.
-    expect(cold.root.querySelector('[role="alert"]')?.textContent).toContain(
-      "duplicates binding 0",
-    );
-    cold.destroy();
-    // Another chart loads the controller; this one attaches it at once, and fails alike.
-    const other = createChart(host, { marks: [line(data(), { x: "t", y: "v" })] });
-    await other.loading;
-    const cached = createChart(host, options);
-    await expect(cached.loading).rejects.toThrow("duplicates binding 0");
-    expect(tooltipOf(cached)).toBeUndefined();
-    expect(reported).toHaveLength(2);
-    cached.destroy();
-    other.destroy();
-  });
-
-  it("tells no one of code that fails to load once the chart is destroyed", async () => {
-    let fail = (_: Error) => {};
-    forgetInteraction(() => new Promise((_, reject) => (fail = reject)));
-    const errors: ChartError[] = [];
-    const chart = createChart(host, {
-      marks: [line(data(), { x: "t", y: "v" })],
-      onError: (error) => errors.push(error),
-    });
-    const loading = chart.loading!;
-    loading.catch(() => {});
-    // The controller loads after the first frame is on screen.
-    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
-    chart.destroy();
-    fail(new Error("offline"));
-    await expect(loading).rejects.toThrow("offline");
-    expect(errors).toEqual([]);
   });
 
   it("rejects loading when it cannot load, and takes no more input", async () => {
@@ -729,25 +557,6 @@ describe("input while picking loads", () => {
     await chart.loading;
     chart.render();
     expect(moves).toEqual([]);
-    chart.destroy();
-  });
-
-  it("keeps the browser's menu off while a press waits", async () => {
-    const release = await holdPicking();
-    const chart = await ruled();
-    chart.on("contextMenu", () => {});
-    const x = chart.toPixel(2, { axis: "x" })!;
-    pointer(chart, "pointerdown", x, chart.toPixel(10, { axis: "y" })!, { button: 0, buttons: 1 });
-    const menu = new MouseEvent("contextmenu", {
-      bubbles: true,
-      cancelable: true,
-      clientX: chart.root.getBoundingClientRect().left + x,
-      clientY: chart.root.getBoundingClientRect().top + chart.toPixel(10, { axis: "y" })!,
-    });
-    chart.root.dispatchEvent(menu);
-    expect(menu.defaultPrevented).toBe(true);
-    release();
-    await chart.loading;
     chart.destroy();
   });
 

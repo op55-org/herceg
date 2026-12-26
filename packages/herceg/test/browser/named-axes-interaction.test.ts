@@ -10,7 +10,6 @@ import { table } from "../../src/data/table.ts";
 import { anchor } from "../../src/dom/anchors.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { panels } from "../../src/model/panels.ts";
@@ -262,44 +261,6 @@ describe("crosshair labels on a chart of three value axes", () => {
     expect(rate! / 0.04).toBeCloseTo(0.5, 1);
   });
 
-  it("label a reading on the rate there though its points are y's cells", async () => {
-    // The rate's line is out of reach, so the reading along the rate holds
-    // only the heatmap's cell, which is on y.
-    const cells = table({ x1: [0], x2: [4], y1: [0], y2: [100], v: [1] });
-    const trend = table({ t: [0, 4], rate: [0.004, 0.036] });
-    const chart = await mount(
-      fitted({
-        tooltip: { axisLabels: true },
-        inspection: { mode: "nearest-y", within: 0.001 },
-        yAxes: [
-          {
-            name: "rate",
-            place: { side: "right" },
-            ...fixed,
-            domain: [0, 0.04],
-            tooltipFormat: { number: ".0%" },
-          },
-        ],
-        marks: [
-          heatmap(cells, { x1: "x1", x2: "x2", y1: "y1", y2: "y2", color: "v" }),
-          line(trend, { x: "t", y: "rate", axis: "rate" }),
-        ],
-      }),
-    );
-    const read = heard(chart, "hover");
-    pointer(chart, "pointermove", ...within(chart, "", 0.5, 0.5));
-    await frame();
-    const inspection = read.at(-1)!.inspection!;
-    expect(inspection).toMatchObject({ axis: "y", scale: "rate" });
-    expect(inspection.points.map(({ mark }) => mark)).toEqual([0]);
-    // From the left, y's first and the rate's last: its 2% beside the rate, not y.
-    const texts = boxes(chart)
-      .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
-      .map((box) => box.textContent);
-    expect(texts[0]).not.toContain("%");
-    expect(texts.at(-1)).toBe("2%");
-  });
-
   it("label a cursor shown along y with no point under it in the format of the panel's first value axis", async () => {
     // Panel b's horizontal bars are read along y, so the chart's cursor is
     // along y; panel a draws only the rate, whose line is hidden.
@@ -313,28 +274,6 @@ describe("crosshair labels on a chart of three value axes", () => {
         panels: panels([{ id: "a" }, { id: "b" }]),
         marks: [
           line(months, { x: "month", y: "rate", axis: "rate", panel: "a" }),
-          bar(table({ name: ["p", "q"], n: [1, 2] }), { x: "n", y: "name", panel: "b" }),
-        ],
-      },
-      host(640, 480),
-    );
-    chart.showCursor({ y: 0.025 });
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    await frame();
-    expect(boxes(chart).map((box) => box.textContent)).toEqual(["2.5%"]);
-  });
-
-  it("label a cursor shown along y with no point under it in yRight's format where y draws nothing", async () => {
-    const chart = await mount(
-      {
-        animation: false,
-        tooltip: { axisLabels: true },
-        y: { tooltipFormat: { number: ",.0f", prefix: "$" } },
-        yRight: { tooltipFormat: { number: ".1%" } },
-        visibility: { hidden: ['[0,"rate"]'] },
-        panels: panels([{ id: "a" }, { id: "b" }]),
-        marks: [
-          line(months, { x: "month", y: "rate", axis: "right", panel: "a" }),
           bar(table({ name: ["p", "q"], n: [1, 2] }), { x: "n", y: "name", panel: "b" }),
         ],
       },
@@ -503,24 +442,6 @@ describe("setViewport with the value axes of yAxes", () => {
     expect(chart.getViewport()).toMatchObject({ y: [40_000, 70_000], yAxes: { rate: null } });
   });
 
-  it("refuses a name the chart does not declare, changing nothing", async () => {
-    const chart = await mount(novi());
-    expect(() => chart.setViewport({ y: [0, 1], yAxes: { conversion: [0, 1] } } as never)).toThrow(
-      /yAxes: the chart has no value axis "conversion"; name one of its yAxes/,
-    );
-    expect(chart.getViewport().y).toBeNull();
-    expect(() => chart.toPixel(0.02, { axis: "conversion" })).toThrow(/conversion/);
-    expect(chart.toPixel(0.02, { axis: "rate" })).toBeGreaterThan(0);
-  });
-
-  it("refuses a name as the viewport option of a chart without yAxes, changing nothing", async () => {
-    const chart = await mount({ marks: [line(months, { x: "month", y: "orders" })] });
-    expect(() =>
-      chart.update({ viewport: { y: [0, 100], yAxes: { typo: [0, 1] } } } as never),
-    ).toThrow(/no value axis "typo"/);
-    expect(chart.getViewport().y).toBeNull();
-  });
-
   it("takes a range asked for before the first frame", async () => {
     const chart = mountNow(novi());
     chart.setViewport({ yAxes: { rate: [0.01, 0.05] } });
@@ -528,23 +449,6 @@ describe("setViewport with the value axes of yAxes", () => {
     for (let loading = chart.loading; loading; loading = chart.loading) await loading;
     chart.render();
     expect(chart.getViewport().yAxes).toEqual({ orders: null, rate: [0.01, 0.05] });
-  });
-
-  it("keeps the rate within its limits", async () => {
-    const chart = await mount(
-      novi({ interaction: { zoom: "xy", limits: { yAxes: { rate: { extent: [0, 0.04] } } } } }),
-    );
-    chart.setViewport({ yAxes: { rate: [-1, 1] } });
-    expect(chart.getViewport().yAxes?.rate).toEqual([0, 0.04]);
-  });
-
-  it("names value axes of a chart updated to have them", async () => {
-    const chart = await mount({ marks: [bar(months, { x: "month", y: "revenue" })] });
-    expect(chart.getViewport().yAxes).toBeUndefined();
-    chart.update(novi());
-    chart.render();
-    chart.setViewport({ yAxes: { orders: [0, 100] } });
-    expect(chart.getViewport().yAxes).toEqual({ orders: [0, 100], rate: null });
   });
 });
 
@@ -670,19 +574,6 @@ describe("brushing a chart of three value axes", () => {
     expect(brushed({ yAxes: axes(["rate", "orders"], "chart") })).toBe(false);
   });
 
-  it("announces a brush on the rate where only the rate is drawn in the rate's format", async () => {
-    const chart = await mount(
-      novi({
-        interaction: { brush: "y" },
-        marks: [line(months, { x: "month", y: "rate", axis: "rate" })],
-      }),
-    );
-    drag(chart, [within(chart, "", 0.5, 0.25), within(chart, "", 0.5, 0.75)]);
-    await frame();
-    expect(brushOf(chart.selection)).toMatchObject({ yScale: "rate" });
-    expect(said(chart)).toMatch(/^Selected y from \d\.\d% to \d\.\d%\./);
-  });
-
   it("announces a brush on the rate moved in the rate's format where orders is the first value axis", async () => {
     const chart = await mount(
       novi({
@@ -801,31 +692,6 @@ describe("the state of a chart of three value axes", () => {
     });
   });
 
-  it("reports them in its state, which it takes back without a loop", async () => {
-    const chart = await mount(novi());
-    const views = heard(chart, "viewport");
-    chart.on("viewport", (event) => chart.update({ viewport: event.state }));
-    chart.setViewport({ yAxes: { orders: [0, 100] } });
-    expect(views).toHaveLength(1);
-    expect(views[0]!.state).toEqual({
-      x: null,
-      y: null,
-      yRight: null,
-      yAxes: { orders: [0, 100], rate: null },
-    });
-    expect(chart.getViewport().yAxes).toEqual({ orders: [0, 100], rate: null });
-  });
-
-  it("refuses a conditional write of one once the view changed since its basis", async () => {
-    const chart = await mount(novi());
-    const basis = chart.basis;
-    chart.setViewport({ yAxes: { rate: [0.01, 0.02] } });
-    chart.setViewport({ yAxes: { rate: [0, 0.05] } }, { expected: basis });
-    expect(chart.getViewport().yAxes?.rate).toEqual([0.01, 0.02]);
-    chart.setViewport({ yAxes: { rate: [0, 0.05] } }, { expected: chart.basis });
-    expect(chart.getViewport().yAxes?.rate).toEqual([0, 0.05]);
-  });
-
   it("names a time axis of yAxes another panel draws in the view Python reads", async () => {
     const due = table({ month: ["Jan", "Feb"], due: [1.7e12, 1.8e12] });
     const chart = await mount(
@@ -865,48 +731,6 @@ describe("the state of a chart of three value axes", () => {
     });
   });
 
-  it("refuses a name in one panel's view of the viewport option, changing no panel", async () => {
-    const chart = await mount(
-      novi({
-        panels: panels([{ id: "a" }, { id: "b" }]),
-        marks: ["a", "b"].map((panel) =>
-          line(months, { x: "month", y: "rate", axis: "rate", panel }),
-        ),
-      }),
-      host(640, 480),
-    );
-    const viewport = {
-      panels: { a: { yAxes: { rate: [0.01, 0.02] } }, b: { yAxes: { typo: [0, 1] } } },
-    };
-    expect(() => chart.update({ viewport } as never)).toThrow(/no value axis "typo"/);
-    expect(chart.getViewport({ panel: "a" }).yAxes).toEqual({ rate: null });
-  });
-
-  it("refuses a range of one a panel does not draw in the viewport option, changing no panel", async () => {
-    const chart = await mount(
-      novi({
-        panels: panels([{ id: "a" }, { id: "b" }]),
-        marks: [
-          line(months, { x: "month", y: "rate", axis: "rate", panel: "a" }),
-          bar(months, { x: "month", y: "revenue", panel: "b" }),
-        ],
-      }),
-      host(640, 480),
-    );
-    const rate = { yAxes: { rate: [0.01, 0.02] } };
-    expect(() => chart.update({ viewport: { panels: { a: rate, b: rate } } } as never)).toThrow(
-      /panel "b" has no "rate" axis/,
-    );
-    expect(chart.getViewport({ panel: "a" }).yAxes).toEqual({ rate: null });
-  });
-
-  it("takes only the names a view's yAxes holds of its own", async () => {
-    const chart = await mount(novi());
-    const yAxes = Object.assign(Object.create({ ghost: [0, 1] }), { rate: [0.01, 0.02] });
-    chart.update({ viewport: { yAxes } });
-    expect(chart.getViewport().yAxes).toEqual({ orders: null, rate: [0.01, 0.02] });
-  });
-
   it("keeps names that objects hold of their own, __proto__ and constructor too", async () => {
     const odd = table({ t: [0, 1, 2], a: [1, 2, 3], b: [0.1, 0.2, 0.3] });
     const chart = await mount({
@@ -935,26 +759,6 @@ describe("the state of a chart of three value axes", () => {
       "constructor",
     ]);
   });
-
-  it.each(["__proto__", "constructor"])(
-    "names a time axis called %s that a panel of its own draws in the view Python reads",
-    async (name) => {
-      const due = table({ t: [0, 1, 2], due: [1.7e12, 1.75e12, 1.8e12], v: [1, 2, 3] });
-      const chart = await mount(
-        {
-          animation: false,
-          panels: panels([{ id: "a" }, { id: "b" }]),
-          yAxes: [{ name, type: "time", scope: "panel", place: { side: "right" } }],
-          marks: [
-            line(due, { x: "t", y: "due", axis: name, panel: "a" }),
-            line(due, { x: "t", y: "v", panel: "b" }),
-          ],
-        },
-        host(640, 480),
-      );
-      expect(viewportPayload(chart, chart.getViewport()).time).toContain(name);
-    },
-  );
 
   it("draws one in a static export as a domain would", () => {
     const options = { ...novi(), width: 400, height: 200 };

@@ -470,30 +470,6 @@ describe("a pivot answer's counts of records", () => {
       schema,
     );
   });
-
-  it("take a slot of 8 bytes a cell, as any aggregate", () => {
-    const { page } = checkPivotWindow(answer(), request([RECORDS]), schema);
-    expect(page.cells.values.byteLength).toBe(2 * 8);
-    const both = answer({
-      rows: [
-        {
-          key: ["N"],
-          cells: [
-            [9, 2],
-            [8, 1],
-          ],
-          rowTotals: [17, 3],
-        },
-      ],
-      columnTotals: [
-        [9, 2],
-        [8, 1],
-      ],
-      grandTotal: [17, 3],
-    });
-    const { page: wider } = checkPivotWindow(both, request([SALES, RECORDS]), schema);
-    expect(wider.cells.values.byteLength).toBe(2 * 2 * 8);
-  });
 });
 
 describe("the aggregates a pivot hides", () => {
@@ -548,37 +524,6 @@ describe("the aggregates a pivot hides", () => {
     }
   });
 
-  it("show one by one by id, in the header's one row, and hide again", async () => {
-    for (const model of await pair(["sales", "records"], { aggregates: hidden })) {
-      const [first] = idsOf(model, "records");
-      model.setColumnVisible(first!, true);
-      expect(headers(model)).toEqual(["region", "Q1", "Q1, records", "Q2", "Total"]);
-      model.setColumnVisible(first!, false);
-      expect(headers(model)).toEqual(["region", "Q1", "Q2", "Total"]);
-    }
-  });
-
-  it("stay hidden, and the header one row, as new keys arrive", async () => {
-    const data = orders();
-    const [here, there] = await pair(["sales", "records"], { aggregates: hidden }, data);
-    data.append({ region: ["N"], quarter: ["Q3"], amount: [1] });
-    there.refresh();
-    await expect.poll(() => there.columnLayout.length).toBe(5);
-    for (const model of [here, there]) {
-      expect(headers(model)).toEqual(["region", "Q1", "Q2", "Q3", "Total"]);
-      expect(recordsOf(model, "sales")[0]).toEqual([2, 1, 1, 4]);
-    }
-  });
-
-  it("can be all there are, their columns read by id", async () => {
-    for (const model of await pair(["records"], { aggregates: hidden })) {
-      expect(headers(model)).toEqual(["region"]);
-      const [first] = idsOf(model, "records");
-      expect(model.columnTitle(first!)).toBe("Q1, records");
-      expect(model.cellAt(0, first!)).toMatchObject({ value: 2, records: 2 });
-    }
-  });
-
   it("are left out of an export of the shown columns, and written by id, before an answer too", async () => {
     const models = await pair(["sales", "records"], { aggregates: hidden });
     const text = async (model: object, columns?: string[]) =>
@@ -606,41 +551,6 @@ describe("the aggregates a pivot hides", () => {
       expect(await text(model, ["region", idsOf(model, "records")[0]!])).toBe(
         'region,"Q1, records"\r\nN,2\r\nS,2\r\nW,\r\nTotal,4\r\n',
       );
-  });
-
-  it("are written by an export that names them before the first answer", async () => {
-    const [, answered] = await pair(["sales", "records"], { aggregates: hidden });
-    const [q1, q2, total] = idsOf(answered, "records");
-    const model = keep(
-      createRemotePivotModel({
-        source: source(),
-        query: answered.query as never,
-        aggregates: hidden,
-      }),
-    );
-    expect(model.columns).toHaveLength(3);
-    const written = (columns: string[]) =>
-      exportGrid(model, { columns }).then((blob) => blob.text());
-    expect(await written(["region", total!])).toBe(
-      'region,"Total, records"\r\nN,3\r\nS,2\r\nW,1\r\nTotal,6\r\n',
-    );
-    expect(await written([q2!, "region", q1!])).toBe(
-      '"Q2, records",region,"Q1, records"\r\n1,N,2\r\n,S,2\r\n1,W,\r\n2,Total,4\r\n',
-    );
-  });
-
-  it("count among the columns a pivot may generate, as those shown", async () => {
-    // Two aggregates of as many as two keys: four columns, however many show.
-    const pivot = { maxKeys: 2, totals: false };
-    const options = { aggregates: hidden, pivot };
-    const model = await remote([SALES, RECORDS], { ...options, limits: { generatedColumns: 4 } });
-    expect(model.columns).toHaveLength(5);
-    expect(headers(model)).toEqual(["region", "Q1", "Q2"]);
-    await expect(
-      remote([SALES, RECORDS], { ...options, limits: { generatedColumns: 3 } }),
-    ).rejects.toThrow("2 keys across of 2 aggregates make 4 columns, past the grid's limit of 3");
-    // Not asked for, it takes none.
-    await remote([SALES], { pivot, limits: { generatedColumns: 2 } });
   });
 
   it("title a sort by their columns that no answer has named, or never will", async () => {

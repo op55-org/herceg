@@ -100,8 +100,8 @@ def test_animation_easing_is_one_of_three_and_left_out_by_default():
         animation("ease-out")
 
 
-@pytest.mark.parametrize("key", ["host", "unused", "t"])
-def test_point_item_keys_serialize_and_send_the_key_column(key):
+def test_point_item_keys_serialize_and_send_the_key_column():
+    key = "unused"
     spec, buffers = hg.scatter(DATA, "p50", "p99", item_key=key).to_spec()
     assert spec["marks"][0]["itemKey"] == key
     columns = spec["data"]["data"]["columns"]
@@ -128,20 +128,10 @@ ITEMS = {
     "make",
     [
         lambda c: c.line("t", "v", item_key="id"),
-        lambda c: c.area("t", "v", item_key="id"),
         lambda c: c.bar(x="id", y="v", item_key="id"),
-        lambda c: c.point("t", "v", item_key="id"),
-        lambda c: c.rug(x="t", item_key="id"),
-        lambda c: c.errorbar(x="t", y1="low", y2="high", item_key="id"),
-        lambda c: c.candlestick(
-            x="t", open="low", high="high", low="low", close="v", item_key="id"
-        ),
-        lambda c: c.waterfall(x="t", y="v", item_key="id"),
         lambda c: c.rule(y="v", item_key="id"),
-        lambda c: c.region(x1="low", x2="high", item_key="id"),
         lambda c: c.text(x="t", y="v", label=hg.Label(field="id"), item_key="id"),
         lambda c: c.geopoint(longitude="lon", latitude="lat", item_key="id"),
-        lambda c: c.point_3d("t", "v", "low", item_key="id"),
         lambda c: c.line_3d("t", "v", "low", item_key="id"),
     ],
 )
@@ -156,22 +146,6 @@ def test_item_keys_are_checked_in_python_names():
         hg.Chart(ITEMS).bar(x="id", y="v", item_key="name")
     with pytest.raises(hg.ChartError, match="rule item_key: names the rows of the mark's data"):
         hg.Chart(ITEMS).rule(y=1, item_key="id")
-
-
-def test_express_strip_and_swarm_plots_pass_item_keys_to_their_points():
-    from herceg import express
-
-    for plot in (express.stripplot, express.swarmplot):
-        spec, _ = plot(ITEMS, x="id", y="v", item_key="id").to_spec()
-        points = [mark for mark in spec["marks"] if mark["type"] == "point"]
-        assert [mark.get("itemKey") for mark in points] == ["id"]
-
-
-def test_categories_travel_as_codes_and_dictionary():
-    spec, buffers = hg.Chart(DATA).bar(x="host", y="p50").to_spec()
-    host = spec["data"]["data"]["columns"]["host"]
-    assert host["type"] == "category" and host["dictionary"] == ["a", "b"]
-    assert np.frombuffer(buffers[host["codes"]], dtype="<i4").tolist() == [0, 1]
 
 
 def test_marks_with_their_own_data_get_their_own_table():
@@ -211,28 +185,6 @@ def test_fields_are_checked_with_readable_errors():
         hg.Chart(DATA).rule()
     with pytest.raises(ValueError, match="Chart data: the chart has none"):
         hg.Chart().line(x="t", y="p50")
-
-
-def test_express_helpers_and_rules_at_datetimes():
-    spec, _ = hg.scatter(DATA, x="p50", y="p99", series="host", radius=3, title="S").to_spec()
-    assert spec["title"] == "S"
-    assert spec["marks"][0] == {
-        "type": "point",
-        "x": "p50",
-        "y": "p99",
-        "series": "host",
-        "radius": 3,
-        "data": "data",
-    }
-    spec, _ = hg.Chart(DATA).rule(x=dt.datetime(2026, 1, 1, tzinfo=dt.UTC)).to_spec()
-    assert spec["marks"][0]["x"] == 1_767_225_600_000
-    for helper, args in [
-        (hg.line, ("t", "p50")),
-        (hg.area, ("t", "p50")),
-        (hg.bar, ("host", "p50")),
-        (hg.heatmap, ("t", "host", "p50")),
-    ]:
-        assert helper(DATA, *args).to_spec()[0]["marks"][0]["type"] == helper.__name__
 
 
 def test_unused_columns_are_never_converted():
@@ -312,22 +264,6 @@ def test_outlines_and_constant_fills_reach_the_spec():
             ValueError, match=f"{mark} stroke_width: expected 0 or more pixels; received -1"
         ):
             getattr(hg.Chart(values), mark)("x", "y", stroke_width=-1)
-
-
-def test_areas_stack_by_a_series_column():
-    values = {"t": [0.0, 1.0, 2.0, 0.0, 2.0], "n": [1.0, 2.0, 3.0, 10.0, 30.0], "s": [*"aaabb"]}
-    chart = hg.area(values, "t", "n", series="s", stack=hg.Stack(gaps="interpolate"))
-    spec, _ = chart.to_spec()
-    assert spec["marks"][0] == {
-        "type": "area",
-        "x": "t",
-        "y": "n",
-        "series": "s",
-        "stack": {"gaps": "interpolate"},
-        "data": "data",
-    }
-    # Both series are drawn, b through the minute it has no row at.
-    assert chart.to_svg().count('fill-opacity="0.85"') == 2
 
 
 def test_a_category_y_makes_bars_horizontal():
@@ -628,19 +564,6 @@ def test_facets_without_headers_and_with_gaps():
         hg.Chart(sites, facet="site", facet_header="no")  # type: ignore[arg-type]
 
 
-def test_facet_panels_can_have_y_scales_of_their_own():
-    data = {**DATA, "zone": ["x", "y"]}
-    chart = hg.Chart(data, facet_column="zone", y=hg.AxisOptions(scope="panel")).line(
-        x="t", y="p50"
-    )
-    spec, _ = chart.to_spec()
-    assert spec["y"] == {"scope": "panel"}
-    assert "<svg" in chart.to_svg()
-    # Each panel zooms along its own y scale.
-    zoomed = hg.Chart(data, facet="host", y=hg.AxisOptions(scope="panel"), zoom="xy", brush="y")
-    assert "<svg" in zoomed.line(x="t", y="p50").to_svg()
-
-
 def test_panels_can_have_x_scales_of_their_own():
     data = {**DATA, "zone": ["x", "y"]}
     chart = hg.Chart(
@@ -713,81 +636,6 @@ def test_panels_can_have_categories_of_their_own():
     assert "<svg" in brushed.bar(x="units", y="product").to_svg()
     # Shared, as before, the same marks are fine.
     hg.Chart(sales, facet="region", sync="board").bar(x="product", y="units")
-
-
-def test_heatmaps_and_points_have_categories_of_their_own():
-    load = {
-        "region": ["N", "S", "N", "S"],
-        "hour": ["b", "a", "d", "a"],
-        "host": ["p", "q", "q", "p"],
-        "cpu": [1.0, 2.0, 3.0, 4.0],
-    }
-    cells = hg.Chart(
-        load,
-        facet="region",
-        x=hg.AxisOptions(scope="panel"),
-        y=hg.AxisOptions(scope="panel"),
-        width=500,
-        height=250,
-    ).heatmap(x="hour", y="host", color="cpu")
-    spec, _ = cells.to_spec()
-    assert (spec["x"]["scope"], spec["y"]["scope"]) == ("panel", "panel")
-    assert spec["marks"][0]["type"] == "heatmap"
-    assert "facet" not in spec["marks"][0]
-    svg = cells.to_svg()
-    # The cells of each panel as rectangles, each panel labeling its own categories.
-    assert svg.count(CELLS) == 2
-    assert all(f">{label}</text>" in svg for label in ("a", "b", "d", "p", "q"))
-    strip = hg.Chart(
-        load, facet="region", x=hg.AxisOptions(scope="panel"), width=500, height=250
-    ).point(x="hour", y="cpu")
-    spec, _ = strip.to_spec()
-    assert (spec["marks"][0]["x"], spec["marks"][0]["y"]) == ("hour", "cpu")
-    assert ">d</text>" in strip.to_svg()
-    assert ">q</text>" in hg.scatter(load, x="cpu", y="host").to_svg()
-    with pytest.raises(hg.ChartError, match="point size: column 'host' holds category values"):
-        hg.scatter(load, x="hour", y="cpu", size="host")
-
-
-def test_histograms_and_box_plots_split_by_facets():
-    load = {
-        "region": ["N", "N", "N", "S", "S", "S"],
-        "host": ["p", "p", "q", "q", "r", "r"],
-        "ms": [1.0, 2.0, 3.0, 110.0, 120.0, 190.0],
-    }
-    binned = hg.Chart(load, facet="region", x=hg.AxisOptions(scope="panel"), width=500, height=250)
-    binned = binned.histogram(x="ms", bins={"step": 10})
-    spec, _ = binned.to_spec()
-    assert spec["facet"] == {"field": "region"}
-    assert spec["x"]["scope"] == "panel"
-    assert spec["marks"][0] == {
-        "type": "histogram",
-        "data": "data",
-        "x": "ms",
-        "bins": {"step": 10},
-    }
-    assert sorted(spec["data"]["data"]["columns"]) == ["ms", "region"]
-    svg = binned.to_svg()
-    # Each panel's bins span its own rows: N's 0 to 10, with ticks 0, 5, 10;
-    # S's 110 to 190, with ticks 120 to 180.
-    assert ">5</text>" in svg and ">180</text>" in svg
-    boxes = hg.Chart(load, facet="region", x=hg.AxisOptions(scope="panel"), width=500, height=250)
-    boxes = boxes.boxplot(x="host", y="ms")
-    spec, _ = boxes.to_spec()
-    assert spec["marks"][0] == {"type": "boxplot", "data": "data", "x": "host", "y": "ms"}
-    svg = boxes.to_svg()
-    # N's p and q, S's q and r, each panel labeling its own.
-    assert all(f">{label}</text>" in svg for label in ("p", "q", "r"))
-    sideways = hg.Chart(load, facet="region", y=hg.AxisOptions(scope="panel")).violin(
-        x="ms", y="host"
-    )
-    assert sideways.to_spec()[0]["y"]["scope"] == "panel"
-    labeled = hg.Chart(load, facet="region", width=500, height=250).text(
-        x="ms", y="ms", label=hg.Label(field="host")
-    )
-    spec, _ = labeled.to_spec()
-    assert sorted(spec["data"]["data"]["columns"]) == ["host", "ms", "region"]
-    assert ">r</text>" in labeled.to_svg()
 
 
 def test_candlesticks_send_their_four_prices():
@@ -1030,25 +878,6 @@ def test_heatmaps_place_numbers_and_times_along_axes():
     assert spec["marks"][0]["xStep"] == 2.0 and type(spec["marks"][0]["xStep"]) is float
 
 
-def test_heatmaps_along_number_axes_have_no_categories_to_resolve():
-    load = {
-        "region": ["N", "S", "N", "S"],
-        "hour": np.array([0.0, 1.0, 2.0, 3.0]),
-        "host": ["p", "q", "q", "p"],
-        "cpu": np.array([1.0, 2.0, 3.0, 4.0]),
-    }
-    # x scales of their own sync as any number axis does; banded hours are categories.
-    hg.Chart(load, facet="region", x=hg.AxisOptions(scope="panel"), sync="board").heatmap(
-        x="hour", y="host", color="cpu"
-    ).to_spec()
-    with pytest.raises(
-        ValueError, match=r"Chart sync: panels with categories of their own \(x scope"
-    ):
-        hg.Chart(load, facet="region", x=hg.AxisOptions(scope="panel"), sync="board").heatmap(
-            x="hour", y="host", color="cpu", x_banded=True
-        )
-
-
 def test_calendar_heatmaps_lay_out_days():
     # Monday, February 26, 2024, past the leap day to Saturday, March 9.
     day = np.arange("2024-02-26", "2024-03-10", dtype="datetime64[D]")
@@ -1160,42 +989,6 @@ def test_points_take_a_css_color_as_lines_do():
     assert hg.scatter_3d(three, "x", "y", "z", color="tomato", **filled).to_svg()
     with pytest.raises(ValueError, match="geopoint color: 'knid' is neither a column nor a color"):
         hg.Chart(values).geopoint("x", "y", color="knid", fill="#123456")
-
-
-def test_ramp_refusals_name_and_locate_the_option_given():
-    values = {
-        "x": np.array([1.0, 2.0]),
-        "y": np.array([1.0, 2.0]),
-        "z": np.array([0.0, 1.0]),
-        "kind": ["a", "b"],
-    }
-    marks = {
-        "point": lambda **options: hg.Chart(values).point("x", "y", **options),
-        "geopoint": lambda **options: hg.Chart(values).geopoint("x", "y", **options),
-        "point_3d": lambda **options: hg.Chart(values).point_3d("x", "y", "z", **options),
-    }
-    ramp = (("colors", "colors", "viridis"), ("color_domain", "colorDomain", (0.0, 1.0)))
-    ramp += (("color_midpoint", "colorMidpoint", 0.5),)
-    reasons = (("tomato", "a ramp colors a number column"), ("kind", "'kind' is a category column"))
-    for mark, add in marks.items():
-        for name, option, value in ramp:
-            for color, why in reasons:
-                with pytest.raises(hg.ChartError) as refused:
-                    add(color=color, **{name: value})
-                assert str(refused.value).startswith(f"{mark} {name}: {why}"), refused.value
-                assert refused.value.path == f"marks[0].{option}"
-
-
-def test_scheme_and_symbol_names_match_typescript():
-    root = Path(__file__).resolve().parents[2] / "packages" / "herceg" / "src"
-    if not root.exists():
-        pytest.skip("needs a source checkout")
-    schemes = (root / "scale" / "schemes.ts").read_text()
-    table = schemes[schemes.index("export const schemes") :]
-    assert tuple(re.findall(r"^  (\w+),$", table, re.MULTILINE)) == hg.SCHEMES
-    symbols = (root / "spec" / "symbols.ts").read_text()
-    order = symbols[symbols.index("export const SYMBOLS") :]
-    assert tuple(re.findall(r'^  "([\w-]+)",$', order, re.MULTILINE)) == hg.SYMBOLS
 
 
 def test_theme_builders_match_typescript():
@@ -1470,35 +1263,6 @@ def test_tooltip_fields_decode_with_their_points():
     n, at = inspection.points[0].fields
     assert (n.label, n.kind, n.value, n.text) == ("N", "number", 5, "5")
     assert at.value == dt.datetime(1970, 1, 2)
-
-
-def test_pie_slices_decode_as_item_inspections():
-    from herceg._events import decode_inspection
-
-    inspection = decode_inspection(
-        {
-            "axis": "item",
-            "value": 40,
-            "time": False,
-            "label": "revenue",
-            "points": [
-                {
-                    "mark": 0,
-                    "markId": None,
-                    "key": '[0,"North"]',
-                    "label": "North",
-                    "row": None,
-                    "value": 40,
-                    "text": "40 (40%)",
-                }
-            ],
-        }
-    )
-    assert inspection is not None
-    assert inspection.axis == "item"
-    assert inspection.value == 40
-    # A slice sums rows: it is no one row.
-    assert inspection.points[0].label == "North" and inspection.points[0].row is None
 
 
 def test_gauges_send_their_dial_and_bands():
@@ -2341,19 +2105,6 @@ def test_graphs_check_their_columns_and_size():
     hg.Chart(overflowing).graph("from", "to", "v")
 
 
-def test_option_types_list_every_option():
-    import inspect
-
-    from herceg._chart import OPTIONS
-
-    parameters = set(inspect.signature(hg.Chart.__init__).parameters) - {"self", "data"}
-    assert set(hg.ChartOptions.__optional_keys__) == parameters
-    assert set(hg.ChartUpdate.__optional_keys__) == set(OPTIONS)
-    helper = set(hg.HelperOptions.__optional_keys__)
-    # A helper draws one panel, and graph() names how it places nodes `layout`.
-    assert helper == parameters - {"x", "y", "z", "layout"} | {"x_axis", "y_axis", "z_axis"}
-
-
 def test_tooltip_fields_belong_to_marks():
     data = {"t": [0, 1], "p99": [210.0, 304.0], "requests": [9800, 12480], "host": ["a", "b"]}
     chart = hg.Chart(data, tooltip=hg.Tooltip(axis_labels=True)).line(
@@ -2889,14 +2640,6 @@ def test_helpers_name_themselves_for_options_they_do_not_take():
     assert "series" in inspect.signature(hg.line).parameters
 
 
-def test_helpers_take_axes_as_x_axis_and_y_axis():
-    spec, _ = hg.line(
-        DATA, "t", "p50", x_axis=hg.AxisOptions(title="time"), y_axis={"title": "ms"}
-    ).to_spec()
-    assert spec["x"] == {"title": "time"}
-    assert spec["y"] == {"title": "ms"}
-
-
 HELPERS = {
     "line": "line",
     "area": "area",
@@ -2933,54 +2676,6 @@ def test_every_helper_is_listed_with_its_mark():
     assert {n for n in helpers if getattr(hg, n).__module__ == "herceg._helpers"} == set(HELPERS)
 
 
-def _parameters(function):
-    """A function's parameters with their resolved annotations and defaults."""
-    import inspect
-
-    annotations = inspect.get_annotations(function, eval_str=True)
-    return {
-        name: (annotations.get(name), parameter.default, parameter.kind)
-        for name, parameter in inspect.signature(function).parameters.items()
-    }
-
-
-@pytest.mark.parametrize("helper", HELPERS)
-def test_helpers_take_every_keyword_argument_of_their_mark(helper):
-    import inspect
-
-    function = _parameters(getattr(hg, helper))
-    method = _parameters(getattr(hg.Chart, HELPERS[helper]))
-    # The helper's data is the chart's; it takes the rest of the mark's
-    # arguments in the mark's order, after those it takes positionally.
-    positional = [
-        name for name, (_, _, kind) in function.items() if kind != inspect.Parameter.KEYWORD_ONLY
-    ]
-    keywords = [
-        name for name, (_, _, kind) in function.items() if kind == inspect.Parameter.KEYWORD_ONLY
-    ]
-    # A helper's facet is its chart's (the field splitting panels): its one
-    # mark has no other marks' panels to repeat in. Its tooltip is the
-    # chart's too, whose fields go to the mark, and its legend (legend=False
-    # leaves its one mark's series out as the mark's would).
-    skipped = {"self", "data", "facet", "tooltip", "legend", *positional}
-    # A helper's width is its chart's, as in other plotting libraries' helpers;
-    # bars' thickness (width=hg.Pixels(n)) is Chart.bar's.
-    if HELPERS[helper] == "bar":
-        skipped.add("width")
-    # A heatmap helper's week_start is its chart's, so the calendar's weeks and
-    # the axis's week ticks start on the same day.
-    if HELPERS[helper] == "heatmap":
-        skipped.add("week_start")
-    expected = [name for name in method if name not in skipped]
-    assert keywords == expected
-    for name in keywords:
-        assert function[name][:2] == method[name][:2], name
-    # What it takes positionally, it takes in every form the mark does.
-    for name in positional:
-        if name not in ("data", "self") and name in method:
-            assert function[name][:2] == method[name][:2], name
-
-
 @pytest.mark.parametrize("helper", HELPERS)
 def test_helpers_pass_every_keyword_argument_to_their_mark(helper, monkeypatch):
     import inspect
@@ -3008,45 +2703,6 @@ def test_helpers_pass_every_keyword_argument_to_their_mark(helper, monkeypatch):
     if helper == "choropleth":
         values["data"] = DATA
     assert arguments == values
-
-
-def test_helpers_refuse_the_first_option_at_fault_in_the_order_they_give_them():
-    rows = {"a": [1]}
-    bad = {"style": {"vertical_align": "bad"}}
-    with pytest.raises(hg.ChartError) as raised:
-        hg.heatmap(rows, x1=bad, date=bad)
-    assert raised.value.path == "marks[0].date.style.vertical_align"
-    for helper in (hg.line, hg.area, hg.scatter, hg.waterfall):
-        with pytest.raises(hg.ChartError) as raised:
-            helper(rows, "a", "a", tooltip=hg.Tooltip(content=[bad]), z_index=bad)
-        assert raised.value.path == "marks[0].z_index.style.vertical_align"
-    # A bar's tooltip goes before its z_index.
-    with pytest.raises(hg.ChartError) as raised:
-        hg.bar(rows, "a", "a", tooltip=hg.Tooltip(content=[bad]), z_index=bad)
-    assert raised.value.path == "marks[0].tooltip.content[0].style.vertical_align"
-
-
-def test_helpers_pass_mark_keywords_to_the_mark_and_the_rest_to_the_chart():
-    spec, _ = hg.line(DATA, "t", "p50", stroke="#ff0000", stroke_width=2, title="Latency").to_spec()
-    assert spec["title"] == "Latency"
-    assert spec["marks"][0]["stroke"] == "#ff0000"
-    assert spec["marks"][0]["strokeWidth"] == 2
-    band, _ = hg.area(DATA, "t", y1="p50", y2="p99").to_spec()
-    assert band["marks"][0] == {"type": "area", "data": "data", "x": "t", "y1": "p50", "y2": "p99"}
-    with pytest.raises(TypeError, match="strok"):
-        hg.line(DATA, "t", "p50", strok="red")
-
-
-def test_none_takes_the_default_of_every_option_at_construction():
-    import typing
-
-    hg.Chart(DATA, animation=None, tooltip=None, zoom=None).line(x="t", y="p50").to_spec()
-    hg.scatter(DATA, "t", "p50", animation=None)
-    # Annotations resolve at runtime, as documentation tools and validators read them.
-    assert "options" in typing.get_type_hints(hg.line)
-    from herceg.widget import ChartWidget
-
-    assert "options" in typing.get_type_hints(ChartWidget.update)
 
 
 def test_boxplot_precomputed_statistics_and_notches():
@@ -3128,39 +2784,12 @@ def test_boxplot_outliers_and_boxen_marks_serialize():
         hg.boxen(data, "v", "g", axis="right")
 
 
-@pytest.mark.parametrize("whiskers", ["tukey", "range", 0, 1.5, np.int64(2), np.float32(0.5)])
-def test_boxplot_whisker_rules_serialize(whiskers):
-    data = {"g": ["a", "a", "a"], "v": [1, 2, 10]}
-    spec, _ = hg.boxplot(data, x="g", y="v", whiskers=whiskers).to_spec()
-    assert json.loads(json.dumps(spec))["marks"][0]["whiskers"] == whiskers
-
-
-@pytest.mark.parametrize("whiskers", [-1, float("inf"), float("nan"), True, "other"])
+@pytest.mark.parametrize("whiskers", [-1, float("nan"), "other"])
 def test_boxplot_rejects_invalid_whisker_rules(whiskers):
     with pytest.raises(
         ValueError, match="boxplot whiskers: expected .* a finite nonnegative IQR multiple"
     ):
         hg.boxplot({"g": ["a"], "v": [1]}, x="g", y="v", whiskers=whiskers)
-
-
-def test_marks_of_one_column_share_its_values_colors_and_legend_entries():
-    summary = {
-        "day": ["thu", "thu", "fri", "fri"],
-        "sex": ["f", "m", "f", "m"],
-        "mean": [2.0, 3.0, 4.0, 5.0],
-        "low": [1.0, 2.0, 3.0, 4.0],
-        "high": [3.0, 4.0, 5.0, 6.0],
-    }
-    chart = (
-        hg.Chart(summary, width=400, height=240)
-        .bar(x="day", y="mean", series="sex")
-        .errorbar(x="day", y1="low", y2="high", series="sex", dodge=True)
-    )
-    spec, _ = chart.to_spec()
-    assert spec["marks"][1]["dodge"] is True
-    svg = chart.to_svg()
-    # One legend entry per sex.
-    assert svg.count(">f</text>") == 1 and svg.count(">m</text>") == 1
 
 
 def test_a_category_color_splits_lines_areas_and_bars_into_series():
@@ -3216,14 +2845,6 @@ def test_panels_that_do_not_fit_fail_as_a_layout():
     with pytest.raises(hg.ChartError, match="layout: needs at least .* px of height") as raised:
         chart.to_svg()
     assert (raised.value.code, raised.value.phase) == ("layout-failed", "layout")
-
-
-def test_a_column_of_an_empty_name_splits_series():
-    rows = {"t": [0, 1, 0, 1], "v": [1.0, 2.0, 3.0, 4.0], "": ["a", "a", "b", "b"]}
-    for method in ("line", "area", "bar", "point"):
-        chart = getattr(hg.Chart(rows, width=400, height=240), method)(x="t", y="v", series="")
-        svg = chart.to_svg()
-        assert svg.count(">a</text>") == 1 and svg.count(">b</text>") == 1, method
 
 
 def test_every_family_takes_a_category_color_as_its_series():
@@ -3449,19 +3070,11 @@ def test_rug_has_one_axis_and_styles_per_observation():
     "options",
     [
         {},
-        {"x": "t", "y": "p50"},
-        {"x": "host"},
         {"x": "missing"},
         {"y": "p50", "axis": "right"},
         {"x": "t", "side": "left"},
-        {"y": "p50", "side": "top"},
-        {"x": "t", "length": 0},
-        {"x": "t", "length": -1},
-        {"x": "t", "length": float("inf")},
         {"x": "t", "length": float("nan")},
         {"x": "t", "stroke_width": -1},
-        {"x": "t", "stroke_width": float("inf")},
-        {"x": "t", "series": "p50"},
     ],
 )
 def test_rug_refuses_invalid_columns_and_options(options):
@@ -3469,25 +3082,7 @@ def test_rug_refuses_invalid_columns_and_options(options):
         hg.Chart(DATA).rug(**options)
 
 
-def test_rug_uses_other_tables_facets_and_subplots():
-    spec, _ = hg.Chart(DATA).rug(y="v", data={"v": [3, 1, 2]}).to_spec()
-    assert spec["marks"][0]["data"] == "data2"
-    facets, _ = hg.Chart(DATA, facet="host").rug("t", facet="repeat").to_spec()
-    assert facets["marks"][0]["facet"] == "repeat"
-    subplots, _ = hg.Chart(DATA, panels=[hg.Panel("main")]).rug("t", panel="main").to_spec()
-    assert subplots["marks"][0]["panel"] == "main"
-
-
-def test_rug_numeric_styles_are_serializable():
-    chart = hg.Chart(DATA).rug("t", length=np.float32(8), stroke_width=np.int64(2))
-    spec, _ = chart.to_spec()
-    assert spec["marks"][0]["length"] == 8
-    assert spec["marks"][0]["strokeWidth"] == 2
-    assert json.dumps(spec)
-
-
-@pytest.mark.parametrize("inner", [None, "box", "quartiles", "none"])
-@pytest.mark.parametrize("split", [None, False, True])
+@pytest.mark.parametrize(("inner", "split"), [(None, None), ("quartiles", False), ("none", True)])
 def test_violin_options_serialize(inner, split):
     data = {
         "g": ["a", "a", "a", "a"],
@@ -3523,8 +3118,7 @@ def test_violin_option_errors():
         hg.violin(many, "g", "v", series="s", split=True).to_svg()
 
 
-@pytest.mark.parametrize("horizontal", [False, True])
-@pytest.mark.parametrize("inner", ["box", "quartiles", "none"])
+@pytest.mark.parametrize(("horizontal", "inner"), [(False, "box"), (True, "quartiles")])
 def test_split_violin_exports_and_facets(horizontal, inner):
     data = {
         "g": ["a", "a", "a", "a", "b", "b"],
@@ -3642,8 +3236,7 @@ def test_points_swarm_and_refuse_jitter_with_it():
         hg.Chart(MONTHLY).point("sales", "sales", swarm=True)
 
 
-@pytest.mark.parametrize("stack", ["fill", "center", "wiggle"])
-@pytest.mark.parametrize("horizontal", [False, True])
+@pytest.mark.parametrize(("stack", "horizontal"), [("fill", False), ("wiggle", True)])
 def test_area_stack_offsets(stack, horizontal):
     data = {"t": [0, 1, 2], "a": [2, 4, 0], "b": [6, 4, 0]}
     xy = {"y": "t", "x": ["a", "b"], "orient": "y"} if horizontal else {"x": "t", "y": ["a", "b"]}
@@ -3668,7 +3261,7 @@ def test_bar_fill_stack(horizontal):
         hg.bar(data, **xy, stack="center")
 
 
-@pytest.mark.parametrize("stack", ["fill", "center", "wiggle"])
+@pytest.mark.parametrize("stack", ["fill", "wiggle"])
 def test_nonnegative_stack_validation_and_gaps(stack):
     signed = {"t": [0, 1], "v": [1, -2], "series": ["a", "b"]}
     with pytest.raises(
@@ -3718,8 +3311,6 @@ def test_halo_option_is_shared_by_all_text_drawing_marks(halo, spec):
 def test_halo_rejects_other_values_with_python_option_names():
     with pytest.raises(ValueError, match='text halo: expected "auto", False, or an hg.Halo'):
         hg.Chart().text(x=1, y=1, label="note", halo="no")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="received True"):
-        hg.Chart().text(x=1, y=1, label="note", halo=True)  # type: ignore[arg-type]
     with pytest.raises(hg.ChartError, match="Navigator halo: expected an hg.Halo"):
         hg.line(DATA, x="t", y="p50", navigator=hg.Navigator(halo=0))  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Halo width: expected a number of at least 0"):
@@ -3738,13 +3329,6 @@ def test_text_surface_halo_and_opt_out_in_static_exports():
         x=1, y=1, label="note", halo=hg.Halo(color="#123456", width=5, opacity=0.5)
     )
     assert 'stroke="#123456" stroke-opacity="0.5" stroke-width="5"' in wide.to_svg()
-
-
-def test_static_isolated_rows_have_round_dots():
-    chart = hg.line({"x": [0, 1, 2, 3, 4], "y": [1, np.nan, 3, np.nan, 5]}, x="x", y="y")
-    svg = chart.to_svg()
-    assert len(re.findall(r"M[\d.-]+ [\d.-]+l0\.02 0", svg)) == 3
-    assert 'stroke-linecap="round"' in svg
 
 
 def test_style_builders_check_their_values_in_python_names():

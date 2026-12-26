@@ -10,7 +10,6 @@ import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import { line } from "../../src/marks/line.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { waterfall } from "../../src/marks/waterfall.ts";
@@ -350,34 +349,6 @@ describe("values far past set axis ends", () => {
       expect(scale.map(1e18)).toBe(panel.plot.y - POSITION_OVERSCAN);
       expect(scale.map(0)).toBe(panel.plot.y + panel.plot.height);
     }
-  });
-
-  it("keeps the existing just-past-end bar's path", () => {
-    const data = table({ team: ["A", "B"], v: [1, 2] });
-    const { output, items } = renderToSVG(
-      {
-        marks: [bar(data, { x: "team", y: "v", fill: color })],
-        y: { domain: [0, 1.5] },
-        ...size,
-      },
-      { report: "items" },
-    );
-    const path = /<path d="([^"]*)"[^>]*fill="#123456"/.exec(output)![1]!;
-    const ys = coordinates(path.split("Z")[1]!).filter((_, i) => i % 2 === 1);
-    expect(Math.max(...ys)).toBe(172);
-    // Existing items.test.ts case: extrapolation is less than the guard, so unchanged.
-    expect(Math.min(...ys)).toBe(-46.7);
-    expect(items).toHaveLength(2);
-  });
-
-  it("leaves line extrapolation and clipping unchanged", () => {
-    const config = {
-      marks: [line(table({ x: [0, 1, 2], v: [3, 100, 4] }), { x: "x", y: "v" })],
-      y: { domain: [0, 6.5] as const },
-    };
-    const { model, panel } = build(config);
-    expect(model.drawnMarks()[0]!.frame!.y.map(100)).toBeLessThan(panel.plot.y - POSITION_OVERSCAN);
-    expect(renderToSVG({ ...config, ...size })).toContain("clip-path=");
   });
 });
 

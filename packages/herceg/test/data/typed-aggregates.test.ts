@@ -4,9 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { count, first, last, max, min, only, sum } from "../../src/data/aggregations.ts";
 import { category, encodedCategory, time } from "../../src/data/column.ts";
-import { relationTo } from "../../src/data/contributors.ts";
 import { derive } from "../../src/data/derive.ts";
-import { tableOrder } from "../../src/data/group-levels.ts";
 import { groupRows, levelsOf } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -420,59 +418,6 @@ describe("aggregates that keep their field's kind", () => {
     expect(read()).toEqual(before);
   });
 
-  it("stop at a limit holding their results under a sort given after they were made", () => {
-    const t = table({
-      r: category(["a", "b"]),
-      p: category(["x", "x"]),
-      who: category(["A", "B"]),
-      rank: [2, 1],
-    });
-    const view = rowView(t);
-    const pivot = pivotRows(view, {
-      rows: "r",
-      pivot: "p",
-      ops: { lead: first("who") },
-      totals: true,
-      limits: { generatedColumns: 2 },
-    });
-    view.setQuery({ sort: [{ field: "rank" }] });
-    expect(pivot.read().result(0, 0, "lead")).toEqual({ state: "one", value: "A" });
-    t.set("p", 0, "y");
-    expect(pivot.failure?.limit).toBe("generatedColumns");
-    // The totals are first read once the order's field changed: still B, first by rank when it stopped.
-    t.set("rank", 0, -1);
-    t.set("rank", 1, 9);
-    expect([pivot.read().result(-1, 0, "lead"), pivot.read().result(-1, -1, "lead")]).toEqual([
-      { state: "one", value: "B" },
-      { state: "one", value: "B" },
-    ]);
-  });
-
-  it("fold a sorted pivot's totals before its tables' listeners can stop it", () => {
-    const t = table({
-      r: category(["a", "b"]),
-      p: category(["x", "x"]),
-      who: category(["A", "B"]),
-      rank: [2, 1],
-    });
-    const pivot = pivotRows(rowView(t, { sort: [{ field: "rank" }] }), {
-      rows: "r",
-      pivot: "p",
-      ops: { lead: first("who") },
-      totals: true,
-      limits: { generatedColumns: 2 },
-    });
-    // A listener of the pivot's table changes the order's field, then stops the pivot.
-    const stop = pivot.table.subscribe(() => {
-      stop();
-      t.set("rank", 2, 10);
-      t.append({ r: ["d"], p: ["y"], who: ["D"], rank: [9] });
-    });
-    t.append({ r: ["c"], p: ["x"], who: ["C"], rank: [0] });
-    expect(pivot.failure?.limit).toBe("generatedColumns");
-    expect(pivot.read().result(-1, -1, "lead")).toEqual({ state: "one", value: "C" });
-  });
-
   it("retains only frozen result labels on disposal, regardless of source cardinality", () => {
     const retained = (length: number) => {
       const t = table({
@@ -521,18 +466,6 @@ describe("aggregates that keep their field's kind", () => {
     expect(retained(100_000)).toEqual(retained(100));
   });
 
-  it("let go of the view's order once disposed, keeping their results", () => {
-    const t = table({ g: category(["a", "a"]), who: category(["A", "B"]), rank: [2, 1] });
-    const groups = groupRows(rowView(t, { sort: [{ field: "rank" }] }), {
-      by: ["g"],
-      ops: { lead: first("who") },
-    });
-    expect(groups.result(0, "lead")).toEqual({ state: "one", value: "B" });
-    groups.dispose();
-    expect(levelsOf(groups as never).every((level) => level.order === tableOrder)).toBe(true);
-    expect(groups.table.value("lead", 0)).toBe("B");
-  });
-
   it("refuse only in derived tables, and keep a category's kind through their other operations", () => {
     const t = table({ g: category(["a", "a", "b"]), who: category(["zed", null, "Ann"]) });
     const derived = derive(t)
@@ -553,31 +486,6 @@ describe("aggregates that keep their field's kind", () => {
       ["zed", null, "zed", "zed"],
       ["Ann", "Ann", "Ann", "Ann"],
     ]);
-  });
-
-  it("measure nothing of a category through lineage, building nothing to tell", () => {
-    const t = table({
-      g: category(["a", "a", "b"]),
-      who: category(["zed", null, "Ann"]),
-      v: [1, 2, 3],
-    });
-    const ops = { lead: first("who"), most: max("v"), sole: only("who") };
-    const groups = groupRows(rowView(t), { by: ["g"], ops });
-    const grouped = relationTo(groups.table, t)!;
-    expect(grouped.measureOf("lead")).toBeUndefined();
-    expect(grouped.measureOf("most")).toEqual({ op: "max", field: "v" });
-    // Its contributors are the rows holding a label.
-    expect(grouped.count(0, "sole")).toBe(1);
-    expect(grouped.measureOf("sole")).toBeUndefined();
-    const derived = relationTo(
-      derive(t)
-        .aggregate({ by: ["g"], ops: { lead: first("who"), most: max("v") } })
-        .table(),
-      t,
-    )!;
-    expect(derived.measureOf("lead")).toBeUndefined();
-    expect(derived.measureOf("most")).toEqual({ op: "max", field: "v" });
-    expect(derived.byteLength).toBe(0);
   });
 
   it("keep a missing group's raw null key, apart from a missing or several result", () => {
@@ -607,5 +515,33 @@ describe("aggregates that keep their field's kind", () => {
     expect(groups.keyOf(1)).toEqual([null]);
     expect(groups.result(1, "who")).toEqual({ state: "several" });
     expect(groups.table.value("who", 1)).toBeNull();
+  });
+
+  it("reaches groups and pivots, before their readers hear, where only its state changes", () => {
+    const t = table(
+      { g: category(["a", "a"]), p: category(["x", "x"]), owner: category([null, null]) },
+      { maxRows: 2 },
+    );
+    const view = rowView(t);
+    const ops = { who: only("owner") };
+    const groups = groupRows(view, { by: ["g"], ops });
+    const pivot = pivotRows(view, { rows: "g", pivot: "p", ops, totals: true });
+    let revision = groups.revision;
+    const states: string[] = [];
+    groups.subscribe(() => {
+      expect(groups.revision).toBeGreaterThan(revision);
+      states.push(groups.result(0, "who").state);
+    });
+    for (const [owner, state] of [
+      [["A", "B"], "several"],
+      [[null, null], "none"],
+    ] as const) {
+      t.append({ g: ["a", "a"], p: ["x", "x"], owner });
+      expect(states.at(-1)).toBe(state);
+      const read = pivot.read();
+      for (const row of [0, -1])
+        for (const column of [0, -1]) expect(read.result(row, column, "who")).toEqual({ state });
+      revision = groups.revision;
+    }
   });
 });

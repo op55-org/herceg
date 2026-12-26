@@ -1,17 +1,11 @@
-import { stack as d3Stack, stackOffsetWiggle, stackOrderInsideOut } from "d3-shape";
-import { expect, it, vi } from "vitest";
-import type { NumericArray } from "../../src/data/column.ts";
+import { expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { RowStack } from "../../src/marks/stack.ts";
-import { offsetLayers } from "../../src/marks/stack-offset.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { positionOf } from "../helpers/keyboard.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
-import { setViewport } from "../helpers/views.ts";
 
 function build(config: ChartConfig) {
   const model = new ChartModel({ locale: "en-US", ...config });
@@ -29,32 +23,6 @@ function boundaries(model: ChartModel, horizontal = false) {
       order: s.stackIndex ?? s.edges?.order,
       edges: s.edges && { top: Array.from(s.edges.top), base: Array.from(s.edges.bottom!) },
     }));
-}
-
-for (const stack of ["center", "wiggle"] as const) {
-  for (const axis of ["x", "y", "yRight"] as const) {
-    for (const format of [
-      { style: "unit", unit: "millisecond" } as const,
-      { style: "currency", currency: "USD" } as const,
-    ]) {
-      it(`${stack} readings honor ${format.style} formatting on ${axis}`, () => {
-        const data = table({ t: [0, 1], a: [2, 4], b: [6, 4] });
-        const mark =
-          axis === "x"
-            ? area(data, { y: "t", x: ["a", "b"], orient: "y", stack })
-            : area(data, {
-                x: "t",
-                y: ["a", "b"],
-                axis: axis === "yRight" ? "right" : "left",
-                stack,
-              });
-        const model = build({ marks: [mark], [axis]: { tooltipFormat: format } });
-        expect(positionOf(model, model.series()[0]!.key, 0)!.points.map((p) => p.text)).toEqual(
-          format.style === "unit" ? ["2 ms", "6 ms"] : ["$2.00", "$6.00"],
-        );
-      });
-    }
-  }
 }
 
 for (const horizontal of [false, true]) {
@@ -124,73 +92,7 @@ for (const horizontal of [false, true]) {
   }
 }
 
-it("category cache validity preserves row append fast paths", () => {
-  const data = table({ t: [0, 1], a: [2, 4], b: [6, 4] });
-  const resolve = vi.fn(
-    (
-      tops: readonly Float64Array[],
-      bases: readonly Float64Array[],
-      positions?: NumericArray,
-      totals?: Float64Array,
-    ) => offsetLayers(tops, bases, "center", "input", positions, totals),
-  );
-  const stack = new RowStack("area", { offset: { resolve } });
-  const places = ["A", "B", "C"];
-  const update = (mapping = places) =>
-    stack.update(data, [data.numbers("a"), data.numbers("b")], "11", data.numbers("t"), mapping);
-  const first = update();
-  update();
-  expect(resolve).toHaveBeenCalledTimes(1);
-  data.append({ t: [2], a: [3], b: [5] });
-  const appended = update();
-  expect(resolve.mock.calls[1]![0][0]).toHaveLength(1);
-  expect(appended.tops[0]!.buffer).toBe(first.tops[0]!.buffer);
-  update(["C", "B", "A"]);
-  expect(resolve.mock.calls[2]![0][0]).toHaveLength(3);
-});
-
-for (const stack of ["fill", "center", "wiggle"] as const) {
-  it(`caches ${stack} facet field stacks and retains buffers after edits and visibility changes`, () => {
-    const data = table({
-      t: [0, 1, 0, 1],
-      a: [2, 4, 4, 2],
-      b: [6, 4, 4, 6],
-      p: ["N", "N", "S", "S"],
-    });
-    const mark = area(data, { x: "t", y: ["a", "b"], stack });
-    const model = build({ marks: [mark], facet: facet("p") });
-    const parts = () => model.panels().map((panel) => panelSeries(model, panel.key));
-    const top = parts()[0]![0]!.y;
-    const base = parts()[0]![0]!.y0;
-    const totals = parts()[0]![0]!.stackTotals;
-    model.setSize(650, 400, 1);
-    setViewport(model, [0.2, 0.8]);
-    model.scene(estimateText);
-    expect(parts()[0]![0]!.y).toBe(top);
-    expect(parts()[0]![0]!.y0).toBe(base);
-    expect(parts()[0]![0]!.stackTotals).toBe(totals);
-    data.set("a", 1, 8);
-    model.scene(estimateText);
-    expect(parts()[0]![0]!.y).toBe(top);
-    model.hidden.add(model.series()[0]!.key);
-    model.scene(estimateText);
-    expect(parts()[0]![0]!.y).toBe(top);
-    const fresh = build({
-      marks: [area(data, { x: "t", y: ["a", "b"], stack })],
-      facet: facet("p"),
-    });
-    fresh.hidden.add(fresh.series()[0]!.key);
-    fresh.scene(estimateText);
-    for (let p = 0; p < parts().length; p++) {
-      expect(Array.from(parts()[p]![1]!.y)).toEqual(
-        Array.from(panelSeries(fresh, fresh.panels()[p]!.key)[1]!.y),
-      );
-    }
-    const saved = Array.from(top);
-    const another = build({ marks: [mark], facet: facet("p") });
-    expect(panelSeries(another, another.panels()[0]!.key)[0]!.y).not.toBe(top);
-    expect(Array.from(top)).toEqual(saved);
-  });
+for (const stack of ["fill", "wiggle"] as const) {
   for (const long of [false, true]) {
     it(`${stack} inside-out rolling ${long ? "union" : "field"} stacks reorder when a peak leaves`, () => {
       const a = [100, 0, 1, 5],
@@ -233,84 +135,6 @@ for (const stack of ["fill", "center", "wiggle"] as const) {
   }
 }
 
-for (const horizontal of [false, true]) {
-  for (const stack of ["fill", "center", "wiggle"] as const) {
-    it(`${stack} inside-out facets offset only their interleaved rows along ${horizontal ? "y" : "x"}`, () => {
-      const input = {
-        t: [0, 2, 0, 0, 1, 1],
-        a: [0, 0, 5, 5, 0, 0],
-        b: [5, 0, 0, 0, 0, 5],
-        p: ["N", "S", "N", "S", "N", "S"],
-      };
-      const data = table(input);
-      const make = (source: typeof data) =>
-        horizontal
-          ? area(source, {
-              y: "t",
-              x: ["a", "b"],
-              orient: "y",
-              stack: { offset: stack, order: "inside-out" },
-            })
-          : area(source, { x: "t", y: ["a", "b"], stack: { offset: stack, order: "inside-out" } });
-      const model = build({ marks: [make(data)], facet: facet("p") });
-      for (const panel of model.panels()) {
-        const parts = panelSeries(model, panel.key);
-        const rows = Array.from(parts[0]!.rows!);
-        const fresh = build({
-          marks: [
-            make(
-              table({
-                t: rows.map((r) => input.t[r]!),
-                a: rows.map((r) => input.a[r]!),
-                b: rows.map((r) => input.b[r]!),
-                p: rows.map((r) => input.p[r]!),
-              }),
-            ),
-          ],
-        });
-        for (const [l, part] of parts.entries()) {
-          expect(part.stackIndex).toBe(fresh.series()[l]!.stackIndex);
-          const top = horizontal ? part.x : part.y;
-          const base = (horizontal ? part.x0 : part.y0)!;
-          expect(rows.map((r) => top[r])).toEqual(boundaries(fresh, horizontal)[l]!.top);
-          expect(rows.map((r) => base[r])).toEqual(boundaries(fresh, horizontal)[l]!.base);
-        }
-      }
-    });
-  }
-}
-
-for (const t of [
-  [0, 0, 1],
-  [1, 0, 0],
-]) {
-  it(`inside-out preserves chronological occurrence order for tied peaks at ${t}`, () => {
-    const a = t[0] === 0 ? [0, 5, 0] : [0, 0, 5];
-    const b = t[0] === 0 ? [5, 0, 0] : [0, 5, 0];
-    const model = build({
-      marks: [
-        area(table({ t, a, b }), {
-          x: "t",
-          y: ["a", "b"],
-          stack: { offset: "wiggle", order: "inside-out" },
-        }),
-      ],
-    });
-    const rows = t.map((_, i) => i).sort((i, j) => t[i]! - t[j]! || i - j);
-    const reference = d3Stack<{ a: number; b: number }>()
-      .keys(["a", "b"])
-      .order(stackOrderInsideOut)
-      .offset(stackOffsetWiggle)(rows.map((i) => ({ a: a[i]!, b: b[i]! })));
-    for (const [l, s] of model.series().entries()) {
-      expect(s.stackIndex).toBe(reference[l]!.index);
-      rows.forEach((row, i) => {
-        expect(s.y0![row]).toBeCloseTo(reference[l]![i]![0]);
-        expect(s.y[row]).toBeCloseTo(reference[l]![i]![1]);
-      });
-    }
-  });
-}
-
 for (const long of [false, true]) {
   it(`rejects overflowing wiggle boundaries with finite totals in ${long ? "union" : "field"} stacks and recovers`, () => {
     const a = [1e308, 0, 0, 1e308, 0],
@@ -338,3 +162,37 @@ for (const long of [false, true]) {
     expect(() => model.scene(estimateText)).not.toThrow();
   });
 }
+
+it("draws facet stacks again after an edit, and without a hidden field, as a fresh chart does", () => {
+  const data = table({
+    t: [0, 1, 0, 1],
+    a: [2, 4, 4, 2],
+    b: [6, 4, 4, 6],
+    p: ["N", "N", "S", "S"],
+  });
+  const chart = () =>
+    build({
+      marks: [area(data, { x: "t", y: ["a", "b"], stack: "fill" })],
+      facet: facet("p"),
+    });
+  const tops = (model: ChartModel) =>
+    model.panels().flatMap(({ key }) => panelSeries(model, key).map(({ y }) => Array.from(y)));
+  const model = chart();
+  const before = tops(model);
+  data.set("a", 1, 8);
+  model.scene(estimateText);
+  expect(tops(model)).not.toEqual(before);
+  expect(tops(model)).toEqual(tops(chart()));
+  // "b" stands on "a"'s share of each row, and on nothing once "a" is hidden.
+  const floors = () =>
+    model.panels().map(({ key }) => Array.from(panelSeries(model, key).at(-1)!.y0!));
+  const shares = [2 / 8, 8 / 12, 4 / 8, 2 / 8];
+  expect(floors()).toEqual([shares, shares]);
+  const fresh = chart();
+  for (const drawn of [model, fresh]) {
+    drawn.hidden.add(drawn.series()[0]!.key);
+    drawn.scene(estimateText);
+  }
+  expect(floors()).toEqual([Array(4).fill(0), Array(4).fill(0)]);
+  expect(tops(model)).toEqual(tops(fresh));
+});

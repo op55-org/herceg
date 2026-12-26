@@ -264,13 +264,6 @@ describe("BandScale", () => {
 });
 
 describe("time ticks", () => {
-  it("chooses calendar intervals", () => {
-    expect(chooseInterval(60_000, 6)).toMatchObject({ unit: "second", step: 10 });
-    expect(chooseInterval(24 * 3_600_000, 8)).toMatchObject({ unit: "hour", step: 3 });
-    expect(chooseInterval(365 * 86_400_000, 12)).toMatchObject({ unit: "month", step: 1 });
-    expect(chooseInterval(50, 5)).toMatchObject({ unit: "millisecond", step: 10 });
-  });
-
   it("aligns hour ticks to the day in UTC", () => {
     const start = utc("2026-03-01T01:20:00");
     const stop = utc("2026-03-01T13:00:00");

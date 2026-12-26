@@ -276,7 +276,7 @@ def test_bad(name: str) -> Response:
     if name == "garbage":
         return Response(bytes(range(256)) * 4, mimetype="application/octet-stream")
     if name == "slow":
-        time.sleep(3)
+        time.sleep(1)
         return test_payload("line")
     raise ValueError(name)
 

@@ -3,18 +3,16 @@
 // and the description read, panel by panel.
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
-import { point } from "../../src/marks/point.ts";
 import { radar } from "../../src/marks/radar.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
-import { TreeData } from "../../src/marks/tree-data.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
@@ -23,7 +21,6 @@ import { panels } from "../../src/model/panels.ts";
 import type { Rect, SegmentGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
-import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 
 const build = building(600, 400);
 
@@ -180,26 +177,6 @@ describe("a layout mark in a subplot", () => {
     ),
   });
 
-  it("keeps every mark's place among the chart's as its identity, the pie first or not", () => {
-    for (const first of ["pie", "line"]) {
-      const marks =
-        first === "pie"
-          ? [shares({ panel: "share" }), line(sales, { x: "week", y: "revenue", panel: "trend" })]
-          : [line(sales, { x: "week", y: "revenue", panel: "trend" }), shares({ panel: "share" })];
-      const { model } = build(subplots(marks));
-      const pieAt = first === "pie" ? 0 : 1;
-      const [slice] = items(model, "share");
-      expect(JSON.parse(slice!.key)[0]).toBe(pieAt);
-      expect(model.inspectItem(slice!.key, "share")!.points[0]!.mark).toBe(pieAt);
-      const [series] = stopsOf(model, "trend");
-      expect(JSON.parse(series!.key)[0]).toBe(1 - pieAt);
-      expect(positionOf(model, series!.key, 0, "trend")!.points[0]!.mark).toBe(1 - pieAt);
-      // The legend follows the marks' order.
-      const labels = model.legendEntries().map(({ label }) => label);
-      expect(labels.indexOf("revenue") < labels.indexOf("a")).toBe(first === "line");
-    }
-  });
-
   it("draws without axes while the line's panel keeps its own, the pie below it or beside it", () => {
     const marks = [
       line(sales, { x: "week", y: "revenue", panel: "trend" }),
@@ -245,53 +222,6 @@ describe("a layout mark in a subplot", () => {
     }
   });
 
-  it("leaves the pie's panel out of the room y labels take", () => {
-    const marks = [
-      line(sales, { x: "week", y: "revenue", panel: "trend" }),
-      shares({ panel: "share" }),
-    ];
-    const plain = build({
-      marks,
-      panels: panels([{ id: "trend" }, { id: "share" }], grid({ columns: 2 })),
-    });
-    // The chart's y format, which only the pie's panel would take, labels nothing.
-    const wide = build({
-      marks,
-      panels: panels(
-        [{ id: "trend", y: { format: { maximumFractionDigits: 0 } } }, { id: "share" }],
-        grid({ columns: 2 }),
-      ),
-      y: { format: { minimumFractionDigits: 20 } },
-    });
-    expect(wide.scene.panels[0]!.plot).toEqual(plain.scene.panels[0]!.plot);
-    // Nor does a y title only the pie's panel would take.
-    const untitled = build({
-      marks,
-      panels: panels([{ id: "trend", y: { title: "" } }, { id: "share" }], grid({ columns: 2 })),
-      y: { title: "Revenue" },
-    });
-    expect(untitled.scene.panels[0]!.plot).toEqual(plain.scene.panels[0]!.plot);
-  });
-
-  it("leaves a scale's room for glyphs to the panels with axes, in weighted grids", () => {
-    const dots = point(sales, { x: "week", y: "revenue", radius: 12, panel: "trend" });
-    for (const across of [true, false]) {
-      const { model } = build({
-        marks: [dots, shares({ panel: "share" })],
-        panels: panels(
-          [{ id: "trend" }, { id: "share" }],
-          across ? grid({ columns: [10, 1] }) : grid({ rows: [10, 1] }),
-        ),
-        y: { scope: "chart" },
-      });
-      const [trend] = model.panels();
-      const { plot, x, y } = trend!;
-      // The dots reach about their radius past their values, not a narrow panel's share.
-      if (across) expect(x.map(0) - plot.x).toBeLessThan(30);
-      else expect(plot.y + plot.height - y.map(10)).toBeLessThan(30);
-    }
-  });
-
   it("is named in the description, beside the line's series", () => {
     const { model } = build(
       subplots([
@@ -318,28 +248,6 @@ describe("other layout marks in facet panels", () => {
       expect(model.layoutSummary("South")).toContain("2 leaves in 2 groups totaling 40");
       expect(model.layoutSummary("South")).toContain("Largest: b 75%, a 25%");
     }
-  });
-
-  it("trees keep only the part their panel's rows give a value", () => {
-    const leaves = table({
-      region: Array.from({ length: 100 }, (_, i) => `r${i % 4}`),
-      leaf: Array.from({ length: 100 }, (_, i) => `leaf ${i}`),
-      value: Array.from({ length: 100 }, (_, i) => 1 + (i % 3)),
-    });
-    const data = new TreeData(
-      leaves as unknown as Table,
-      { path: ["leaf"], value: "value" },
-      "treemap",
-    );
-    const rows = Uint32Array.from({ length: 25 }, (_, k) => k * 4);
-    const part = data.view(rows);
-    expect(data.view().tree.size).toBe(101);
-    expect(part.tree.size).toBe(26);
-    expect(part.tops).toHaveLength(25);
-    // A node's key is the same in the part as in the whole tree.
-    const whole = data.view();
-    expect(data.keyOf("t", part, 1)).toBe(data.keyOf("t", whole, 1));
-    expect(data.view(rows)).toBe(part);
   });
 
   it("gauges show the last finite value of their panel's rows", () => {

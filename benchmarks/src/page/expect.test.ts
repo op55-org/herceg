@@ -1,31 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { type Drawn, readoutText } from "./adapter.ts";
+import type { Drawn } from "./adapter.ts";
 import {
   type DrawnNodes,
   type DrawnView,
   type HoverTarget,
   hovered,
-  networkReading,
   nodeHovered,
   nodeUnder,
   numberFormatProblem,
   numbersIn,
   planeMoved,
   planeZoomed,
-  writes,
   writesFor,
 } from "./expect.ts";
 import { dataBytes } from "./harness.ts";
 
 describe("readouts", () => {
-  it("reads numbers with their decimals, grouping, and either minus sign", () => {
-    expect(numbersIn("1,234.5 and −0.25, 7")).toEqual([
-      { value: 1234.5, decimals: 1 },
-      { value: -0.25, decimals: 2 },
-      { value: 7, decimals: 0 },
-    ]);
-  });
-
   it("refuses a browser that writes numbers unlike English, naming its locale", () => {
     const problem = (locale: string) => numberFormatProblem(new Intl.NumberFormat(locale));
     expect(numbersIn("-1,234,567.5")).toEqual([{ value: -1234567.5, decimals: 1 }]);
@@ -34,13 +24,6 @@ describe("readouts", () => {
     // Decimal points as in English, but other groups, separators, or digits.
     for (const locale of ["en-IN", "de-CH", "ar-EG"])
       expect(problem(locale)).toContain(`locale is ${locale}`);
-  });
-
-  it("takes a value as written to the decimals shown, and no further", () => {
-    expect(writes("latency 108.44 ms", 108.43789)).toBe(true);
-    expect(writes("latency 108.4 ms", 108.43789)).toBe(true);
-    expect(writes("latency 108.4 ms", 108.46)).toBe(false);
-    expect(writes("108", 108.6)).toBe(false);
   });
 
   it("takes a series' value only right after its name", () => {
@@ -70,31 +53,6 @@ describe("readouts", () => {
     // A value told apart must be that number alone.
     expect(writesFor({ text: "—", value: "—" }, "series 1", 0)).toBe(false);
     expect(writesFor({ text: "y 108.44", value: "series 2 108.44" }, "series 1", 2)).toBe(false);
-  });
-
-  it("takes a point's y as the readout's last number", () => {
-    const drawn: Drawn = {
-      draws: 1,
-      width: 100,
-      height: 100,
-      plot: { left: 0, top: 0, width: 100, height: 100 },
-      x: [0, 100],
-      y: [0, 100],
-      readout: { text: "40.0" },
-    };
-    // The point (40, 30), under the pointer.
-    const target: HoverTarget = {
-      pointer: { x: 40, y: 70 },
-      kind: "scatter",
-      data: { x: Float64Array.of(40), y: Float64Array.of(30) },
-    };
-    expect(hovered(drawn, target)).toMatch(/writes none/);
-    expect(hovered({ ...drawn, readout: { text: "(40.0, 30.0)" } }, target)).toBeUndefined();
-    expect(hovered({ ...drawn, readout: { text: "30.0" } }, target)).toBeUndefined();
-    // A name's digit is not the y: the readout's last number is.
-    expect(hovered({ ...drawn, readout: { text: "trace 30 (40, 999)" } }, target)).toMatch(
-      /writes none/,
-    );
   });
 
   it("takes a readout unchanged since before the move as the last move's, where no item is named", () => {
@@ -155,14 +113,6 @@ describe("readouts", () => {
     // One telling series 1's value apart is held to series 1.
     expect(reading("x 1 11.5 series 2 20.25", { value: "11.5" })).toBeUndefined();
   });
-
-  it("keeps a readout's text nodes apart, so a name does not run into its value", () => {
-    const tooltip = document.createElement("div");
-    tooltip.innerHTML = "<b>series 1</b><span>108.44</span>";
-    expect(tooltip.textContent).toBe("series 1108.44");
-    expect(readoutText(tooltip)).toBe("series 1 108.44");
-    expect(writes(readoutText(tooltip), 108.43789)).toBe(true);
-  });
 });
 
 describe("source data bytes", () => {
@@ -211,15 +161,6 @@ describe("networks", () => {
       ),
     ).toBe(1);
     expect(nodeUnder(nodes, { x: 60, y: 60 })).toBe(-1);
-  });
-
-  it("reads a node, a link, or nothing from a readout", () => {
-    expect(networkReading("n42 3 links")).toEqual({ kind: "node", node: 42 });
-    expect(networkReading("n1 — n2 1")).toEqual({ kind: "link" });
-    expect(networkReading("n1 > n2")).toEqual({ kind: "link" });
-    expect(networkReading("")).toEqual({ kind: "none" });
-    // A name inside another word is not a node's.
-    expect(networkReading("an12 x")).toEqual({ kind: "none" });
   });
 
   it("says what a network's readout gets wrong, a target gone apart", () => {

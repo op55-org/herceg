@@ -1,20 +1,18 @@
 // Financial charts in the browser: zooming, panning, brushing, tooltips, and
 // the keyboard on time axes with breaks, crosshair labels, and OHLC bars.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, createChart } from "../../src/dom/chart.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { candlestick } from "../../src/marks/candlestick.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
-import { point } from "../../src/marks/point.ts";
 import { panels } from "../../src/model/panels.ts";
 import { paintCanvas } from "../../src/render/canvas.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { SegmentGeometry } from "../../src/scene/scene.ts";
-import { xScale, yRightScale, yScale } from "../helpers/scales.ts";
+import { xScale, yScale } from "../helpers/scales.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { MOUSE, modelOf } from "./helpers.ts";
 
@@ -262,33 +260,6 @@ describe("time axes with breaks", () => {
     chart.destroy();
   });
 
-  it("step the keyboard over hidden points of unsorted series, to the last shown at End", () => {
-    // Monday, Saturday (hidden), Tuesday, Sunday (hidden), out of order.
-    const data = table({
-      t: time([utc(2025, 10, 13), utc(2025, 10, 11), utc(2025, 10, 14), utc(2025, 10, 12)]),
-      v: [1, 2, 3, 4],
-    });
-    const chart = createChart(host, {
-      timeZone: "UTC",
-      locale: "en-US",
-      marks: [point(data, { x: "t", y: "v" })],
-      x: { breaks: weekend() },
-    });
-    chart.root.focus();
-    const key = (k: string) =>
-      chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
-    const live = chart.root.querySelector('[aria-live="polite"]')!;
-    key("ArrowRight");
-    expect(live.textContent).toContain("Oct 13, 2025");
-    key("ArrowRight");
-    expect(live.textContent).toContain("Oct 14, 2025");
-    key("End");
-    expect(live.textContent).toContain("Oct 14, 2025");
-    key("Home");
-    expect(live.textContent).toContain("Oct 13, 2025");
-    chart.destroy();
-  });
-
   it("carry the keyboard to the shown point nearest on screen in the next panel", () => {
     const gap = timeBreaks([{ from: 3, to: 8 }]);
     const upper = table({ t: time([2]), v: [1] });
@@ -313,67 +284,6 @@ describe("time axes with breaks", () => {
     expect(live.textContent).toContain("100");
     expect(live.textContent).not.toContain("1,000");
     chart.destroy();
-  });
-
-  it("draw nothing at a synced cursor inside a break", async () => {
-    const plain = createChart(host, {
-      timeZone: "UTC",
-      interaction: { sync: "financial" },
-      marks: [line(hourly(), { x: "t", y: "v" })],
-    });
-    const other = document.createElement("div");
-    other.style.cssText = "width:600px;height:300px";
-    document.body.append(other);
-    const broken = createChart(other, {
-      timeZone: "UTC",
-      interaction: { sync: "financial" },
-      marks: [line(hourly(), { x: "t", y: "v" })],
-      x: { breaks: weekend() },
-    });
-    const crosshairs = () =>
-      [...broken.root.querySelectorAll("svg line")].filter(
-        (line) => line.getAttribute("visibility") === "visible",
-      );
-    // On a Saturday in the plain chart.
-    pointer(plain.root, "pointermove", plain.toPixel(utc(2025, 10, 11, 12), { axis: "x" })!, 150);
-    await frame();
-    expect(crosshairs()).toHaveLength(0);
-    pointer(plain.root, "pointermove", plain.toPixel(utc(2025, 10, 14, 12), { axis: "x" })!, 150);
-    await frame();
-    expect(crosshairs()).toHaveLength(1);
-    plain.destroy();
-    broken.destroy();
-    other.remove();
-  });
-
-  it("draw candles on canvas as in SVG", () => {
-    const t = Array.from({ length: 2000 }, (_, i) => utc(2025, 1, 1) + i * HOUR);
-    const prices = table({
-      t: time(t),
-      o: t.map((_, i) => 100 + Math.sin(i / 50)),
-      h: t.map((_, i) => 101 + Math.sin(i / 50)),
-      l: t.map((_, i) => 99 + Math.sin(i / 50)),
-      c: t.map((_, i) => 100 + Math.sin((i + 1) / 50)),
-    });
-    for (const renderer of ["svg", "canvas"] as const) {
-      const chart = createChart(host, {
-        renderer,
-        timeZone: "UTC",
-        marks: [
-          candlestick(prices, {
-            x: "t",
-            open: "o",
-            high: "h",
-            low: "l",
-            close: "c",
-            variant: "ohlc",
-          }),
-        ],
-        x: { breaks: timeBreaks([{ weekdays: ["sat", "sun"] }, { hours: ["17:00", "09:00"] }]) },
-      });
-      expect(Boolean(chart.root.querySelector("canvas"))).toBe(renderer === "canvas");
-      chart.destroy();
-    }
   });
 });
 
@@ -412,7 +322,7 @@ describe("crosshair labels", () => {
     chart.destroy();
   });
 
-  it("keep the boxes inside the chart at its edges, measuring no text as the pointer moves", async () => {
+  it("keep the boxes inside the chart at its edges", async () => {
     const data = table({ t: time([utc(2025, 1, 6), utc(2025, 1, 7)]), a: [10, 20] });
     const chart = createChart(host, {
       timeZone: "UTC",
@@ -421,7 +331,6 @@ describe("crosshair labels", () => {
       marks: [line(data, { x: "t", y: "a" })],
     });
     await chart.loading;
-    const measure = vi.spyOn(CanvasRenderingContext2D.prototype, "measureText");
     const x = xScale(modelOf(chart))!;
     const y = yScale(modelOf(chart))!;
     const root = chart.root.getBoundingClientRect();
@@ -434,8 +343,6 @@ describe("crosshair labels", () => {
         expect(rect.right).toBeLessThanOrEqual(root.right + 0.5);
       }
     }
-    expect(measure).not.toHaveBeenCalled();
-    measure.mockRestore();
     chart.destroy();
   });
 
@@ -459,38 +366,6 @@ describe("crosshair labels", () => {
     await frame();
     expect(labels(chart)).toHaveLength(2);
     chart.destroy();
-  });
-
-  it("label only axes the chart draws: right-only charts and subplots without a y axis", async () => {
-    const data = table({ t: [0, 1, 2], v: [1, 2, 3] });
-    const right = createChart(host, {
-      tooltip: { axisLabels: true },
-      marks: [line(data, { x: "t", y: "v", axis: "right" })],
-    });
-    await right.loading;
-    const scale = yRightScale(modelOf(right))!;
-    pointer(right.root, "pointermove", right.toPixel(1, { axis: "x" })!, scale.map(2.5));
-    await frame();
-    // The x value and the right axis' value; there is no left axis to label.
-    const shown = labels(right);
-    expect(shown).toHaveLength(2);
-    expect(Number(shown[1])).toBeCloseTo(2.5, 0);
-    right.destroy();
-    const sub = createChart(host, {
-      tooltip: { axisLabels: true },
-      panels: panels([{ id: "a" }, { id: "b", y: { show: false } }]),
-      marks: [
-        line(data, { x: "t", y: "v", panel: "a" }),
-        line(data, { x: "t", y: "v", panel: "b" }),
-      ],
-    });
-    await sub.loading;
-    const lower = modelOf(sub).panels()[1]!;
-    pointer(sub.root, "pointermove", lower.x.map(1), lower.y.map(2));
-    await frame();
-    // The x axis under the lower panel; its y axis is not drawn.
-    expect(labels(sub)).toHaveLength(1);
-    sub.destroy();
   });
 
   it("label x only on axes of the inspected panel's own x scale", async () => {

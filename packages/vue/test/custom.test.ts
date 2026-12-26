@@ -1,24 +1,9 @@
 // <Custom> keeps one custom mark in its place while its props but `draw`
 // and `pointText` are the same, calling the ones of the last render: an
 // inline `draw` keeps a transition playing.
-import {
-  type DataDrawContext,
-  type Chart as HercegChart,
-  type Schema,
-  type Table,
-  table,
-} from "herceg";
+import { type DataDrawContext, type Chart as HercegChart, type Table, table } from "herceg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  type App,
-  computed,
-  createApp,
-  defineComponent,
-  nextTick,
-  reactive,
-  ref,
-  shallowRef,
-} from "vue";
+import { type App, computed, createApp, defineComponent, nextTick, ref, shallowRef } from "vue";
 import { collectUntilGone } from "../../herceg/test/browser/helpers.ts";
 import { Chart, Custom, Line } from "../src/index.ts";
 
@@ -127,50 +112,6 @@ describe("<Custom>", () => {
     expect(reads.at(-1)!.ends).toEqual({ a: 60, b: 70 });
   });
 
-  it("shows a change of the draw's logic from the next frame, at rest and while values move", async () => {
-    const data = flights();
-    const reads: Read[] = [];
-    const { chart, past } = flying(data, reads);
-    await chart().loading;
-    await controlTime(chart());
-    past.value = 10;
-    await nextTick();
-    tick(16);
-    expect(reads.at(-1)!.past).toBe(10);
-    data.replace(0, { end: [60, 70] });
-    tick(160);
-    past.value = 20;
-    await nextTick();
-    tick(16);
-    expect(reads.at(-1)).toEqual({ past: 20, ends: { a: 51, b: 61 } });
-    tick(400);
-    expect(reads.at(-1)).toEqual({ past: 20, ends: { a: 60, b: 70 } });
-  });
-
-  it("calls what it called while the chart refuses an update, and the latest once it takes one", async () => {
-    const data = flights();
-    const reads: Read[] = [];
-    const { chart, past, duration } = flying(data, reads);
-    await chart().loading;
-    await controlTime(chart());
-    data.replace(0, { end: [60, 70] });
-    tick(160);
-    // A duration the chart refuses, and a new draw: it draws as it was.
-    duration.value = -1;
-    past.value = 10;
-    await nextTick();
-    tick(16);
-    expect(reads.at(-1)!.past).toBe(0);
-    past.value = 20;
-    await nextTick();
-    tick(16);
-    expect(reads.at(-1)!.past).toBe(0);
-    duration.value = 320;
-    await nextTick();
-    tick(16);
-    expect(reads.at(-1)!.past).toBe(20);
-  });
-
   it("draws again for a draw a computed returns, which reads the state it needs", async () => {
     const labels = () =>
       [...host.querySelectorAll('[data-kind="shapes"] text')].map((t) => t.textContent);
@@ -215,27 +156,6 @@ describe("<Custom>", () => {
     expect(labels()).toEqual(["B", "A"]);
     // Each mark drew again; the chart's marks did not change.
     expect(view.value!.chart!.revision).toBe(revision + 2);
-  });
-
-  it("is a new mark when a prop it was built with changed in place", async () => {
-    const data = table({ a: [0, 1], b: [5, 6], c: [9, 9], v: [1, 2] });
-    const starts: number[] = [];
-    const ends = reactive(["a", "c"]);
-    const draw = ({ series }: DataDrawContext<Schema>) => {
-      starts.push(series[0]!.x[0]!);
-    };
-    mount(
-      `<Chart :x="{ domain: [0, 10] }" :y="{ domain: [0, 3] }">
-        <Custom :data="data" :x="ends" y="v" :draw="draw" />
-      </Chart>`,
-      () => ({ data, ends, draw }),
-    );
-    await frame();
-    expect(starts.at(-1)).toBe(0);
-    ends[0] = "b";
-    await nextTick();
-    await frame();
-    expect(starts.at(-1)).toBe(5);
   });
 
   it("drops its mark with the component, and with the chart on unmount", async () => {

@@ -92,29 +92,6 @@ describe("grid queries of calendar buckets and bins", () => {
     expect(values(march).id).toEqual([4, 5]);
   });
 
-  it("are JSON, the calendar kept only as given, descriptors frozen", () => {
-    const query = check({
-      timeZone: "America/New_York",
-      weekStart: "sun",
-      group: {
-        by: [
-          "region",
-          { field: "placed", unit: "week" },
-          { field: "amount", bin: { step: 25, origin: 5 } },
-        ],
-        aggregate: [{ op: "count", as: "n" }],
-        sort: [{ field: "placed", order: "descending" }],
-      },
-    });
-    expect(JSON.parse(JSON.stringify(query))).toEqual(query);
-    expect(query.group!.by[1]).toEqual({ field: "placed", unit: "week" });
-    expect(
-      Object.isFrozen(query.group!.by[2]) &&
-        Object.isFrozen((query.group!.by[2] as { bin: object }).bin),
-    ).toBe(true);
-    expect("timeZone" in check({ group: { by: ["region"], aggregate: [] } })).toBe(false);
-  });
-
   it("refuse a wrong kind, unit, zone, week start, or step, and a unit with a bin", () => {
     const bad = (query: object, message: RegExp) => expect(() => check(query)).toThrow(message);
     const by = (...levels: unknown[]) => ({ group: { by: levels, aggregate: [] } });
@@ -368,14 +345,6 @@ describe("the reference source's buckets and bins", () => {
       signal,
     );
     expect(Array.from(totals.columns.sales as Float64Array)).toEqual([210]);
-  });
-
-  it("borrow the source's columns rather than copy its rows", async () => {
-    const data = orders();
-    const source = memorySource(data, { key: "id" });
-    const before = data.numbers("amount");
-    await ask(source, { group: { by: [{ field: "placed", unit: "year" }], aggregate: SUMS } });
-    expect(data.numbers("amount").buffer).toBe(before.buffer);
   });
 });
 

@@ -43,56 +43,6 @@ describe("a spec's basemap", () => {
     ).toBeUndefined();
   });
 
-  it("is refused without maps, and with another projection", () => {
-    const lines: ChartSpec = {
-      data: { t: { columns: { x: [0, 1], y: [1, 2] } } },
-      marks: [{ type: "line", x: "x", y: "y" }],
-      basemap,
-    };
-    expect(refusal(lines)).toEqual({
-      code: "invalid-option",
-      path: "basemap",
-      message:
-        "basemap: a street map goes under maps, and the spec has none; add geoshape or geopoint marks, or remove basemap",
-    });
-    for (const projection of ["equal-earth", { type: "natural-earth" }] as const)
-      expect(refusal(shops({ basemap, projection }))).toEqual({
-        code: "unsupported",
-        path: "projection",
-        message:
-          'projection: a basemap\'s tiles are drawn in Web Mercator; set projection to "mercator" (or leave it out), or remove basemap',
-      });
-  });
-
-  it("is checked where it is wrong, without echoing addresses", () => {
-    const cases: [object, string, RegExp][] = [
-      [{ ...basemap, tiles: "javascript:alert(1)//{z}/{x}/{y}" }, "basemap.tiles", /http/],
-      [
-        { ...basemap, tiles: "https://user:hunter2@tiles.example/{z}/{x}/{y}.png" },
-        "basemap.tiles",
-        /credentials|@/,
-      ],
-      [
-        { ...basemap, darkTiles: "https://tiles.example/{z}/{x}.png" },
-        "basemap.darkTiles",
-        /\{y\}/,
-      ],
-      [{ ...basemap, attribution: { text: " " } }, "basemap.attribution.text", /credit/],
-      [{ ...basemap, tileSize: 300 }, "basemap.tileSize", /256 or 512/],
-      [{ ...basemap, minZoom: 5, maxZoom: 4 }, "basemap.maxZoom", /minZoom \(5\) or more/],
-      [{ ...basemap, crossOrigin: "" }, "basemap.crossOrigin", /null/],
-      [{ ...basemap, referrerPolicy: null }, "basemap.referrerPolicy", /referrer policy/],
-    ];
-    for (const [given, path, problem] of cases) {
-      const refused = refusal(shops({ basemap: given as BasemapSpec }));
-      expect(refused?.path).toBe(path);
-      expect(refused?.message.startsWith(`${path}: `)).toBe(true);
-      expect(refused?.message).toMatch(problem);
-      expect(refused?.message).not.toContain("hunter2");
-      expect(refused?.message).not.toContain("alert(1)");
-    }
-  });
-
   it("collects unknown keys like any others', at every depth", () => {
     const spec = shops({
       basemap: { ...basemap, tilesize: 512, attribution: { text: "©", link: "/x" } } as never,

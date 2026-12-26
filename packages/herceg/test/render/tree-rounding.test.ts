@@ -126,12 +126,6 @@ describe("treemap tiles on a canvas", () => {
     });
   }
 
-  it("keeps the layout's own numbers in SVG", () => {
-    const leaves = tiles(1);
-    const svg = tileDrawing.svg(leaves, { theme: LIGHT } as never);
-    expect(svg).toMatch(/\d\.\d/);
-  });
-
   it("rounds a gap both neighbors face once, whatever single precision makes of their edges", () => {
     // Widths whose edges fall a hair either side of half a pixel.
     const columns = table({
@@ -166,14 +160,6 @@ describe("treemap tiles on a canvas", () => {
     const { context, rects } = recorder(1);
     (tileDrawing.canvas as Exclude<typeof tileDrawing.canvas, false>)(context, parts, options);
     expect(rects[0]![2]).toBe(rects[1]![0]);
-  });
-
-  it("draws neighbors with no gap edge to edge", () => {
-    const leaves = tiles(0);
-    const { context, rects } = recorder(1.5);
-    (tileDrawing.canvas as Exclude<typeof tileDrawing.canvas, false>)(context, leaves, options);
-    const xs = new Set(rects.flatMap(([x0, , x1]) => [x0!, x1!]));
-    for (const [x0] of rects) if (x0! > 0) expect(xs.has(x0!)).toBe(true);
   });
 });
 

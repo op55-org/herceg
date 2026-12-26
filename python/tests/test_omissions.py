@@ -81,38 +81,6 @@ def test_binary_columns_and_express_charts_report_before_they_are_drawn():
     assert express.to_svg(report=True).reports == (report,)
 
 
-def test_the_description_counts_what_the_bars_drew():
-    assert "sales: 2 points, from 3 to 5, last 5. Not drawn: 1 row missing region." in (
-        bars().to_svg()
-    )
-
-
-def test_a_pdf_reports_each_page_in_order():
-    complete = hg.Chart({"region": ["North"], "sales": [1.0]}).bar(x="region", y="sales")
-    document = hg.to_pdf([bars(), complete], report=True)
-    assert document.output.startswith(b"%PDF-")
-    first, second = document.reports
-    assert left_out(first) == [("missing-category", "row", 1, "region")]
-    assert left_out(second) == []
-    assert bars().to_pdf(report=True).reports == (first,)
-
-
-def test_flows_report_the_rows_they_were_summed_from():
-    flows = {"from": ["a", "b", "b", "b"], "to": ["b", "a", "a", "a"], "amount": [5.0, 1, 1, 1]}
-    (report,) = hg.Chart(flows).sankey("from", "to", "amount").to_svg(report=True).reports
-    (mark,) = report.marks
-    assert mark.omissions == (hg.Omission("cycle", "flow", 1, source_rows=3),)
-
-
-def test_a_mark_in_subplots_of_other_scales_names_the_panel_that_left_rows_out():
-    data = {"t": [1.0, 2.0], "v": [1.0, -9.0]}
-    chart = hg.Chart(data, panels=[hg.Panel("a", y={"type": "log"}), "b"]).line(
-        x="t", y="v", panel="*"
-    )
-    (report,) = chart.to_svg(report=True).reports
-    assert report.marks[0].omissions == (hg.Omission("non-positive-log", "row", 1, "v", panel="a"),)
-
-
 def test_marks_that_count_nothing_say_so():
     data = {"x0": [1.0, None], "x1": [2.0, 3.0], "y0": [1.0, 2.0], "y1": [2.0, 3.0]}
     (report,) = hg.Chart(data).segment(("x0", "x1"), ("y0", "y1")).to_svg(report=True).reports

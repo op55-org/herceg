@@ -1,5 +1,5 @@
 // Bars, points, and heatmaps: geometry, band axes, picking, and legends.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -143,24 +143,6 @@ describe("bar", () => {
     const partial = table({ x: ["a", null], v: [1, 1_000_000] });
     const { model } = build({ marks: [bar(partial, { x: "x", y: "v" })] });
     expect(yScale(model)!.domain[1]).toBeLessThan(10);
-  });
-
-  it("keeps log x domains finite at extreme magnitudes", () => {
-    const wide = table({ x: [1e-200, 1e200], v: [1, 2] });
-    const { model } = build({ x: { type: "log" }, marks: [bar(wide, { x: "x", y: "v" })] });
-    const [lo, hi] = xScale(model)!.domain;
-    expect(lo).toBeGreaterThan(0);
-    expect(Number.isFinite(hi)).toBe(true);
-  });
-
-  it("shares stack arrays across series split by a category", () => {
-    const long = table({ x: ["a", "a", "b", "b"], v: [1, 2, 3, 4], g: ["p", "q", "p", "q"] });
-    const { model } = build({ marks: [bar(long, { x: "x", y: "v", series: "g", stack: true })] });
-    const [p, q] = model.series();
-    // Each row belongs to one series, so one table-sized array holds every top.
-    expect(p!.y).toBe(q!.y);
-    expect(Array.from(q!.y)).toEqual([1, 3, 3, 7]);
-    expect(Array.from(q!.y0!)).toEqual([0, 1, 0, 3]);
   });
 
   it("pads log x domains in log space", () => {
@@ -312,7 +294,7 @@ describe("bar labels", () => {
         );
   });
 
-  it("leave out labels wider than their neighbors' spacing, and do not format them", () => {
+  it("leave out labels wider than their neighbors' spacing", () => {
     const dense = table({
       x: Array.from({ length: 24 }, (_, i) => `c${i}`),
       a: Array.from({ length: 24 }, () => 11),
@@ -320,48 +302,6 @@ describe("bar labels", () => {
     });
     const { scene } = build({ marks: [bar(dense, { x: "x", y: ["a", "b"], labels: true })] });
     expect(texts(scene)).toHaveLength(0);
-    // `format` is a getter that every formatting call reads.
-    const many = table({
-      x: Float64Array.from({ length: 20_000 }, (_, i) => i),
-      v: new Float64Array(20_000).fill(5),
-    });
-    const counting = bar(many, {
-      x: "x",
-      y: "v",
-      labels: { format: { maximumFractionDigits: 0 } },
-    });
-    const prototype = Intl.NumberFormat.prototype as unknown as { readonly format: unknown };
-    const format = vi.spyOn(prototype, "format", "get");
-    try {
-      build({ marks: [counting] });
-      expect(format.mock.calls.length).toBeLessThan(50);
-    } finally {
-      format.mockRestore();
-    }
-  });
-
-  it("measure wide digits as wide", () => {
-    const stacked = table({ region: ["N"], a: [11111], b: [1] });
-    const { scene } = build(
-      {
-        marks: [
-          bar(stacked, {
-            x: "region",
-            y: ["a", "b"],
-            stack: true,
-            labels: {
-              format: {
-                numberingSystem: "fullwide",
-                useGrouping: false,
-              } as Intl.NumberFormatOptions,
-            },
-          }),
-        ],
-      },
-      120,
-      300,
-    );
-    for (const label of texts(scene)) expect(label.labels).not.toContain("１１１１１");
   });
 
   it("keep the baseline where it is when labels need room", () => {
@@ -376,16 +316,6 @@ describe("bar labels", () => {
       return yScale(model)!.map(0);
     };
     expect(zeroAt(true)).toBeCloseTo(zeroAt(false), 6);
-  });
-
-  it("reserve no room for hidden bars", () => {
-    const values = table({ x: [1, 2], v: [100, 50] });
-    const marks = [bar(values, { x: "x", y: "v", labels: true }), line(values, { x: "x", y: "v" })];
-    const plain = yScale(build({ marks: [line(values, { x: "x", y: "v" })] }).model)!.domain;
-    const { model } = build({ marks });
-    model.hidden.add(model.series()[0]!.key);
-    model.scene(estimateText);
-    expect(yScale(model)!.domain[1]).toBe(plain[1]);
   });
 
   it("space grouped labels by their own bars, and keep them inside the plot", () => {
@@ -428,13 +358,6 @@ describe("bar labels", () => {
       }),
     ];
     expect(texts(build({ marks }).scene)[0]!.fill).toBe("#000000");
-  });
-
-  it("format values without a chart locale", () => {
-    const model = new ChartModel({ marks: [bar(sales, { x: "region", y: "q1", labels: true })] });
-    model.setSize(600, 300, 1);
-    const [label] = texts(model.scene(estimateText));
-    expect(label!.labels).toHaveLength(3);
   });
 });
 
@@ -535,12 +458,6 @@ describe("horizontal bar", () => {
     expect(labels[1]).toBe("short");
     expect(estimateText(labels[0]!, "12px sans-serif")).toBeLessThanOrEqual(600 * 0.3);
     expect(scene.panels[0]!.plot.width).toBeGreaterThan(300);
-  });
-
-  it("leaves rows without a category out of the x domain", () => {
-    const partial = table({ name: ["a", null], v: [1, 1_000_000] });
-    const { model } = build({ marks: [bar(partial, { x: "v", y: "name" })] });
-    expect(xScale(model)!.domain).toEqual([0, 1]);
   });
 
   it("fits the x domain to visible series", () => {

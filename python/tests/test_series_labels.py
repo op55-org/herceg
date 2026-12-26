@@ -222,19 +222,6 @@ def test_labels_stand_where_the_line_meets_the_views_edge():
     assert following.to_spec()[0]["marks"][1]["from"] == {"mark": "v", "at": "view-start"}
 
 
-def test_labels_name_the_places_they_take():
-    places = '"first", "last", "visible-start", "visible-end", "view-start", or "view-end"'
-    received = '; received "view-middle"'
-    with pytest.raises(
-        hg.ChartError, match=re.escape(f"SeriesLabels at: expected {places}{received}")
-    ):
-        hg.SeriesLabels(at="view-middle")  # type: ignore[arg-type]
-    with pytest.raises(
-        hg.ChartError, match=re.escape(f"MarkAnchor at: expected {places}{received}")
-    ):
-        hg.MarkAnchor(mark="v", at="view-middle")  # type: ignore[arg-type]
-
-
 def _plot_right(chart: hg.Chart) -> float:
     """Where the chart's plot ends along x, as its SVG clips it."""
     import xml.etree.ElementTree as ET

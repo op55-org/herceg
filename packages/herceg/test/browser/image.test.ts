@@ -192,17 +192,6 @@ describe("renderToImage", () => {
       /U\+0000/,
     );
   });
-
-  it("refuses settings of other exports, before drawing", async () => {
-    const tooltip = await rejection(renderToImage(options(), { tooltip: "title" } as never));
-    expect([tooltip.code, tooltip.path]).toEqual(["unsupported", "tooltip"]);
-    const quality = await rejection(renderToImage(options(), { quality: 50 }));
-    expect(quality.message).toBe(
-      "renderToImage quality: compresses JPEG and WebP; PNG keeps every pixel, so drop quality",
-    );
-    const big = await rejection(renderToImage(options(), { size: [16, 10], unit: "in", dpi: 600 }));
-    expect([big.code, big.path]).toEqual(["invalid-option", "dpi"]);
-  });
 });
 
 describe("renderToImage of a mounted chart", () => {

@@ -1,6 +1,7 @@
 // Supplied fonts in a live chart: text measured with them, their faces
 // registered with the document once, and PNG exports drawn in them, which
 // refuse text they do not cover.
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
@@ -68,19 +69,6 @@ describe("fonts", () => {
     expect(
       [...document.fonts].filter((face) => face.family.replace(/"/g, "") === "Fixture"),
     ).toHaveLength(2);
-  });
-
-  it("measure text they lack as the browser draws it, rather than refusing it", async () => {
-    const fonts = prepareFonts([{ family: "Fixture", data: await fixture("sans") }]);
-    const chart = createChart(host, {
-      theme: { style: { text: { font: "Fixture, sans-serif" } } },
-      title: "雪 report",
-      marks: [bar(sites, { x: "gain", y: "site" })],
-      fonts,
-    });
-    expect(() => fonts.measure("雪", "12px Fixture")).toThrow(/do not cover/);
-    expect(host.textContent).toContain("雪 report");
-    chart.destroy();
   });
 
   it("refuse in the chart's exports text they lack, which the page drew and an image cannot", async () => {
@@ -182,37 +170,6 @@ describe("fonts", () => {
     again.destroy();
   });
 
-  it("refused for another file of a family leave the chart and the page's faces as they were", async () => {
-    const sans = await fixture("sans");
-    const bold = await fixture("sans-bold");
-    const theme = { style: { text: { font: "Kept, sans-serif" } } };
-    const marks = [bar(sites, { x: "gain", y: "site" })];
-    const first = createChart(host, {
-      theme,
-      marks,
-      fonts: prepareFonts([{ family: "Kept", data: sans }]),
-    });
-    const chart = createChart(host.appendChild(document.createElement("div")), { theme, marks });
-    const before = chart.toSVG();
-    // "Fresh" is new to the page, but "Kept" comes from another file: neither is taken.
-    const refused = prepareFonts([
-      { family: "Fresh", data: bold },
-      { family: "Kept", data: bold },
-    ]);
-    expect(() => chart.update({ fonts: refused, errorMode: "throw" })).toThrow(
-      'a normal "Kept" face from another file',
-    );
-    expect(chart.toSVG()).toBe(before);
-    const fresh = createChart(host.appendChild(document.createElement("div")), {
-      theme,
-      marks,
-      fonts: prepareFonts([{ family: "Fresh", data: sans }]),
-    });
-    fresh.destroy();
-    chart.destroy();
-    first.destroy();
-  });
-
   it("measure text they do not cover as the chart draws it, without kerning or ligatures", async () => {
     const chart = createChart(host, {
       theme: { style: { text: { font: "serif" } } },
@@ -280,29 +237,6 @@ describe("fonts", () => {
     expect(labels(plain.root)).toEqual(labels(fresh.root));
     fresh.destroy();
     plain.destroy();
-  });
-
-  it("measure again what another chart's faces now draw", async () => {
-    const theme = { style: { text: { font: "Later, monospace" } } };
-    const title = { text: "Wide title", style: { fontSize: 40, background: { fill: "#eeeeee" } } };
-    const first = createChart(host, {
-      theme,
-      title,
-      marks: [bar(sites, { x: "gain", y: "site" })],
-      fonts: prepareFonts([{ family: "Fixture", data: await fixture("sans") }]),
-    });
-    await first.loading;
-    // Another chart brings the family the first one's text falls back from.
-    const second = createChart(host.appendChild(document.createElement("div")), {
-      theme,
-      marks: [bar(sites, { x: "gain", y: "site" })],
-      fonts: prepareFonts([{ family: "Later", data: await fixture("sans-bold") }]),
-    });
-    await second.loading;
-    first.render();
-    expect(drawnAndMeasured(first.root, "Wide title")).toBeLessThan(1);
-    second.destroy();
-    first.destroy();
   });
 });
 

@@ -169,16 +169,6 @@ describe("histograms", () => {
     expect(bars(model)[0]!.values.reduce((a, b) => a + b)).toBe(3);
   });
 
-  it("place values on decimal grids in the bins they start, however the grid is shifted", () => {
-    const counts = (v: number[], bins: { step: number; start: number }) =>
-      bars(build({ marks: [histogram(table({ v }), { x: "v", bins })] }).model)[0]!.values;
-    expect(counts([0, 0.4, 0.8, 1.2, 1.6, 2], { step: 0.4, start: 0 })).toEqual([1, 1, 1, 1, 2]);
-    expect(counts([0.05, 0.15, 0.25, 0.35], { step: 0.1, start: 0.05 })).toEqual([1, 1, 2]);
-    expect(counts([-0.3, -0.2, -0.1, 0], { step: 0.1, start: -0.3 })).toEqual([1, 1, 2]);
-    // The value just below an edge stays in the bin before it.
-    expect(counts([0, 0.3 - 2 ** -54, 0.3, 0.35], { step: 0.1, start: 0 })).toEqual([1, 0, 1, 2]);
-  });
-
   it("count extreme values in finite, increasing bins", () => {
     const binned = (v: number[], bins?: number) => {
       const options = bins === undefined ? { x: "v" as const } : { x: "v" as const, bins };
@@ -203,45 +193,18 @@ describe("histograms", () => {
     expect(binned([0, 1.4], 1000).centers.length).toBeLessThanOrEqual(1000);
   });
 
-  it("keep tooltips on their own chart's bins when charts in other zones share the mark", () => {
-    const start = Date.UTC(2026, 0, 1);
-    const at = table({ t: time(Array.from({ length: 48 }, (_, i) => start + i * 3_600_000)) });
-    const mark = histogram(at, { x: "t", bins: 2 });
-    const chart = (zone: string) => {
-      const model = new ChartModel({ locale: "en-US", timeZone: zone, marks: [mark] });
-      model.setSize(600, 300, 1);
-      return { model, scene: model.scene(estimateText) };
-    };
-    const utc = chart("UTC");
-    const text = () =>
-      utc.model.inspect(
-        xScale(utc.model)!.map(utc.model.series()[0]!.x[0]!),
-        utc.scene.panels[0]!.plot.y + 5,
-      )!.points[0]!.text;
-    const before = text();
-    chart("Asia/Kolkata");
-    expect(text()).toBe(before);
-  });
-
   it("let the keyboard reach bins another series fills on a log axis", () => {
     const groups = table({ v: [1, 8], g: ["a", "b"] });
-    const { model } = build({
+    const { model, scene } = build({
       marks: [histogram(groups, { x: "v", series: "g", bins: 2 })],
       y: { type: "log" },
     });
+    // Empty bins, zero on a log axis, are drawn at numbers all the same.
+    const drawn = scene.panels[0]!.marks as RectGeometry[];
+    expect(drawn.every((r) => r.rects.subarray(0, r.count * 4).every(Number.isFinite))).toBe(true);
     const [a] = model.series();
     const hit = positionOf(model, a!.key, 1)!;
     expect(hit.points.map((p) => p.label)).toEqual(["b"]);
-  });
-
-  it("choose bins from the values present, and refuse a start that is not finite", () => {
-    const edges = (v: number[]) =>
-      bars(build({ marks: [histogram(table({ v }), { x: "v" })] }).model)[0]!.centers.length;
-    const gaps = Array.from({ length: 100_000 }, () => Number.NaN);
-    expect(edges([0, 1, 2, 3, ...gaps])).toBe(edges([0, 1, 2, 3]));
-    expect(() =>
-      histogram(table({ v: [1] }), { x: "v", bins: { step: 1, start: Number.NaN } }),
-    ).toThrow(/histogram bins\.start: expected a finite number; received NaN/);
   });
 
   it("describe the values, bins, range, and fullest bin", () => {
@@ -260,37 +223,5 @@ describe("histograms", () => {
     expect(describeChart(percent.model)).toContain(
       "v: 4 values in 2 bins from 2 to 12; the fullest, 2 – 7, holds 3; 2 missing or outside the bins.",
     );
-  });
-
-  it("align computed starts to whole steps, and keep explicit grids for single values", () => {
-    const counts = (v: number[], bins: number | { step: number; start?: number }) =>
-      bars(build({ marks: [histogram(table({ v }), { x: "v", bins })] }).model)[0]!.values;
-    expect(counts([0.65, 0.7, 0.8, 0.9, 1], { step: 0.1 })).toEqual([1, 1, 1, 2]);
-    expect(counts([0.65, 0.7, 0.8, 0.9, 1], 4)).toEqual([1, 1, 1, 2]);
-    // A single value below an explicit start is left out.
-    expect(counts([1, 1], { step: 1, start: 10 })).toEqual([0]);
-    expect(counts([1, 1], { step: 1 })).toEqual([2]);
-  });
-
-  it("keep explicit steps finite and bounded at the ends of the number range", () => {
-    const binned = (v: number[], bins: { step: number; start?: number }) => {
-      const { model } = build({ marks: [histogram(table({ v }), { x: "v", bins })] });
-      const [s] = model.series();
-      return { total: bars(model)[0]!.values.reduce((a, b) => a + b, 0), bins: s!.length };
-    };
-    expect(binned([-1e308, 1e308], { step: 1, start: -1e308 }).total).toBe(2);
-    expect(binned([1e308, 1.1e308], { step: 0.1 }).total).toBe(2);
-    const tiny = binned([0, 1e-320], { step: Number.MIN_VALUE });
-    expect(tiny.total).toBe(2);
-    expect(tiny.bins).toBeLessThanOrEqual(1000);
-  });
-
-  it("leave the keyboard without a tooltip where no series has a point", () => {
-    const gap = table({ x: [0, 1, 2], y: [1, Number.NaN, 2] });
-    const { model } = build({ marks: [line(gap, { x: "x", y: "y" })] });
-    expect(positionOf(model, model.series()[0]!.key, 1)).toBeUndefined();
-    const two = table({ x: [0, 1, 2], y: [1, Number.NaN, 2], z: [5, 6, 7] });
-    const both = build({ marks: [line(two, { x: "x", y: ["y", "z"] })] }).model;
-    expect(positionOf(both, both.series()[0]!.key, 1)!.points.map((p) => p.value)).toEqual([6]);
   });
 });

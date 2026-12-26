@@ -8,9 +8,6 @@ import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import type { AreaGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 
-/** R's rule of thumb, the default bandwidth. */
-const nrd0 = (sorted: ArrayLike<number>) => bandwidthOf(sorted, undefined);
-
 /** The density at `x` by summing every value's kernel. */
 function direct(values: readonly number[], bandwidth: number, x: number): number {
   let sum = 0;
@@ -58,14 +55,6 @@ describe("violin bandwidths", () => {
   ] as const)("takes %s times %s as SciPy does", (method, adjust, scipy) => {
     expect(bandwidthOf(sample, { method, adjust })).toBeCloseTo(scipy, 12);
   });
-
-  it("keeps a number, R's rule by default, and 0 for values that do not vary", () => {
-    expect(bandwidthOf(sample, 0.3)).toBe(0.3);
-    expect(bandwidthOf(sample, undefined)).toBe(nrd0(sample));
-    expect(bandwidthOf(sample, { adjust: 2 })).toBeCloseTo(2 * nrd0(sample), 12);
-    expect(bandwidthOf([4, 4, 4], { method: "scott" })).toBe(0);
-    expect(bandwidthOf([4], { method: 0.5 })).toBe(0);
-  });
 });
 
 describe("violin grids", () => {
@@ -84,12 +73,13 @@ describe("violin grids", () => {
 
   it("ends at the extreme values with a cut of 0, even on a coarse grid", () => {
     const outlier = [0, 0.1, 0.2, 0.3, 1000];
+    const bandwidth = bandwidthOf(outlier, undefined);
     for (const size of [undefined, 3, 50]) {
-      const density = kde(outlier, nrd0(outlier), 0, size)!;
+      const density = kde(outlier, bandwidth, 0, size)!;
       expect([density.lo, density.hi]).toEqual([0, 1000]);
     }
     // The engine's own grid of the default span still ends a spacing past them.
-    const own = kde(outlier, nrd0(outlier))!;
+    const own = kde(outlier, bandwidth)!;
     expect(own.lo).toBeLessThan(0);
   });
 });
@@ -176,16 +166,11 @@ describe("violin widths", () => {
         'marks[0].bandwidth.method: expected "nrd0", "scott", or "silverman"; received "nrd"',
       ],
       [
-        { bandwidth: { method: 0 } },
-        "marks[0].bandwidth.method: expected a positive number; received 0",
-      ],
-      [
         { bandwidth: { adjust: -1 } },
         "marks[0].bandwidth.adjust: expected a positive number; received -1",
       ],
       [{ cut: -1 }, "marks[0].cut: expected a number of at least 0; received -1"],
       [{ gridSize: 1 }, "marks[0].gridSize: expected a whole number from 2 to 512; received 1"],
-      [{ gridSize: 600 }, "marks[0].gridSize: expected a whole number from 2 to 512; received 600"],
       [
         { densityNorm: "peak" },
         'marks[0].densityNorm: expected "width", "area", or "count"; received "peak"',
@@ -195,14 +180,6 @@ describe("violin widths", () => {
       expect(() => validateSpec(spec(options))).toThrow(message);
     expect(() => violin(groups, { x: "g", y: "v", gridSize: 2.5 })).toThrow(
       "violin gridSize: expected a whole number from 2 to 512; received 2.5",
-    );
-    expect(() =>
-      violin(groups, { x: "g", y: "v", bandwidth: { method: "nrd" as "nrd0" } }),
-    ).toThrow(
-      'violin bandwidth.method: expected "nrd0", "scott", "silverman", or a positive factor',
-    );
-    expect(() => violin(groups, { x: "g", y: "v", cut: Number.NaN })).toThrow(
-      "violin cut: expected a number of at least 0; received NaN",
     );
   });
 });

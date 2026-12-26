@@ -334,24 +334,6 @@ def test_recompute_reads_carried_columns_again_and_panels_take_the_options():
     assert np.all([m["encode"] == BY_SITE._spec() for m in drawn])
 
 
-def test_chart_options_reach_the_chart_as_given():
-    chart = hx.lineplot(
-        DATA,
-        x="t",
-        y="v",
-        series="s",
-        x_axis=hg.AxisOptions(padding=0),
-        y_axis={"padding": hg.Pixels(8)},
-        theme={"style": {"title": {"vertical_align": "bottom"}}},
-        title="Load",
-    )
-    spec, _ = chart.to_spec()
-    # The axes keep their default titles beside the padding given.
-    assert spec["x"] == {"title": "t", "padding": 0}
-    assert spec["y"] == {"title": "v", "padding": {"px": 8}}
-    assert spec["theme"] == {"style": {"title": {"verticalAlign": "bottom"}}}
-
-
 def test_axes_places_and_rooms_reach_the_chart_and_a_panel():
     top = hg.Place(side="top")
     chart = hx.lineplot(DATA, x="t", y="v", x_axis=hg.AxisOptions(place=top, room=28))

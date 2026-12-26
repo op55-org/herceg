@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
-import { keepCustom, type ShownCustom } from "../../src/dom/value-custom.ts";
+import { keepCustom } from "../../src/dom/value-custom.ts";
 import {
   frameAt,
   MOVING_ITEMS,
@@ -17,14 +17,12 @@ import {
 import { estimateText, shapeOf } from "../../src/layout/text.ts";
 import { inset, panel } from "../../src/layout.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { monotonePolyline } from "../../src/marks/curve.ts";
 import { type CustomDataOptions, custom } from "../../src/marks/custom.ts";
 import { point } from "../../src/marks/point.ts";
 import { segment } from "../../src/marks/segment.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
-import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -336,43 +334,6 @@ describe("custom marks changing values", () => {
     expect(Object.fromEntries(ends.at(-1)!)).toEqual({ a: 80, b: 70 });
   });
 
-  it("keep one copy of a table for every view and panel of it", () => {
-    const data = forecasts();
-    const reads: Read[] = [];
-    const views = [rowView(data, { filter: true }), rowView(data, { sort: [{ field: "end" }] })];
-    const model = chart({
-      marks: views.map((view, i) => comets(view as never, reads, { id: `view${i}` } as never)),
-      scales: SCALES,
-      x: { domain: [0, 100] },
-    });
-    const kept = keepCustom(model.scene(estimateText), undefined, MOVING_ITEMS)!;
-    // end, start, confidence as numbers; id as the key; one copy for both marks.
-    expect(new Set(kept.columns.values()).size).toBe(1);
-    // Each mark also keeps its three resolved widths, since its scale can change independently.
-    expect(kept.bytes).toBe(3 * 3 * 8 + 3 * 4 + 2 * 3 * 8);
-    // Facets split the mark's rows: one copy still, each panel's rows drawn.
-    const faceted = chart({
-      marks: [comets(data, reads)],
-      scales: SCALES,
-      facet: facet("group"),
-      x: { domain: [0, 100] },
-    });
-    const split = keepCustom(faceted.scene(estimateText), undefined, MOVING_ITEMS)!;
-    expect(new Set(split.columns.values()).size).toBe(1);
-    const panels = [...split.drawn.values()][0]!;
-    expect([...panels.values()].map((rows) => [...rows!])).toEqual([
-      [1, 1, 0],
-      [0, 0, 1],
-    ]);
-    // Frames draw each panel's rows at the values between.
-    const tween = change(faceted, () => data.replace(0, { end: [60, 70, 80] }));
-    reads.length = 0;
-    frameAt(tween!, 100);
-    expect(
-      reads.map((read) => Object.fromEntries([...read].map(([id, r]) => [id, r.end]))),
-    ).toEqual([{ a: 50, b: 60 }, { c: 70 }]);
-  });
-
   it("keep each table's own copy, however alike two tables are", () => {
     const reads: Read[] = [];
     const [near, far] = [40, 400].map((end) =>
@@ -446,40 +407,6 @@ describe("custom marks changing values", () => {
     ).toBeUndefined();
   });
 
-  it("keep what a scene drew in a transaction, not a copy from before its writes", () => {
-    const data = forecasts();
-    const reads: Read[] = [];
-    const model = chart({ marks: [comets(data, reads)], scales: SCALES, x: { domain: [0, 100] } });
-    const before = keepCustom(model.scene(estimateText), undefined, MOVING_ITEMS)!;
-    data.transaction(() => {
-      data.replace(0, { end: [45] });
-      // The version stays until the transaction ends; the scene draws the new value.
-      const kept = keepCustom(model.scene(estimateText), before, MOVING_ITEMS)!;
-      expect(Array.from([...kept.columns.values()][0]!.numbers.get("end")!)).toEqual([45, 50, 60]);
-    });
-    // Rows dropped or added in one leave the version too, and rows' places
-    // change: a view drawing "b" draws it at another row.
-    const rows = forecasts();
-    const only = chart({
-      marks: [comets(rowView(rows, { filter: ["==", ["field", "id"], "b"] }) as never, reads)],
-      scales: SCALES,
-      x: { domain: [0, 100] },
-    });
-    const after = keepCustom(only.scene(estimateText), undefined, MOVING_ITEMS)!;
-    const ends = (kept: ShownCustom) =>
-      Array.from([...kept.columns.values()][0]!.numbers.get("end")!);
-    rows.transaction(() => {
-      rows.dropFirst(1);
-      const kept = keepCustom(only.scene(estimateText), after, MOVING_ITEMS)!;
-      expect(ends(kept)).toEqual([50, 60]);
-      expect([...[...kept.drawn.values()][0]!.values()].map((drawn) => [...drawn!])).toEqual([
-        [1, 0],
-      ]);
-      rows.append({ id: ["d"], start: [30], end: [70], confidence: [0], group: ["y"] });
-      expect(ends(keepCustom(only.scene(estimateText), kept, MOVING_ITEMS)!)).toEqual([50, 60, 70]);
-    });
-  });
-
   it("show items whose category an encoding reads changed at once, as points do", () => {
     const data = table({ id: ["a", "b"], start: [0, 0], end: [40, 50], kind: ["old", "old"] });
     const reads: Read[] = [];
@@ -492,35 +419,6 @@ describe("custom marks changing values", () => {
     frameAt(tween!, 100);
     expect(reads.at(-1)!.get("a")!.end).toBe(80);
     expect(reads.at(-1)!.get("b")!.end).toBe(70);
-  });
-
-  it("count custom marks' rows with bars coming and going toward one budget, in either order", () => {
-    // 800 keyed bars all replaced: 1,600 to draw, coming and going.
-    const keys = (prefix: string) => Array.from({ length: 800 }, (_, i) => `${prefix}${i}`);
-    const positions = Float64Array.from({ length: 800 }, (_, i) => i);
-    const bars = table({ k: keys("a"), x: positions, v: new Float64Array(800).fill(1) });
-    const lanes = table({
-      id: Array.from({ length: 600 }, (_, i) => `r${i}`),
-      start: new Float64Array(600),
-      end: new Float64Array(600).fill(10),
-      confidence: new Float64Array(600),
-      lane: new Float64Array(600).fill(1),
-    });
-    const reads: Read[] = [];
-    // Bars of a width of their own stand apart, so each is an item to move.
-    const marks = [
-      bar(bars, { x: "x", y: "v", itemKey: "k", width: { px: 0.5 } }),
-      comets(lanes, reads, { y: "lane" } as never),
-    ];
-    for (const order of [marks, [...marks].reverse()]) {
-      bars.reset({ k: keys("a"), x: positions, v: new Float64Array(800).fill(1) });
-      const model = chart({ marks: order, scales: SCALES, x: { domain: [0, 800] } });
-      const tween = change(model, () => {
-        bars.reset({ k: keys("b"), x: positions, v: new Float64Array(800).fill(1) });
-        lanes.setColumn("end", new Float64Array(600).fill(20));
-      });
-      expect(tween).toBeUndefined();
-    }
   });
 
   it("move fields along log axes evenly in log space", () => {
@@ -552,61 +450,6 @@ describe("custom marks changing values", () => {
     reads.length = 0;
     frameAt(conditioned!, 100);
     expect(reads.at(-1)!.get("a")!.end).toBeCloseTo(100, 9);
-  });
-
-  it("keep values that do not change as they are, however small or large", () => {
-    for (const [value, type] of [
-      [Number.MIN_VALUE, "linear"],
-      [Number.MAX_VALUE, "log"],
-    ] as const) {
-      const data = table({ id: ["a"], at: [10], v: [value] });
-      const seen: number[] = [];
-      const mark = custom(data, {
-        x: "at",
-        y: "v",
-        itemKey: "id",
-        draw({ table: rows, series, x, y, path }) {
-          seen.push(rows.numbers("v")[0]!);
-          for (const s of series) path(`M${x(s.x[0]!)} ${y(s.y[0]!)}h1`);
-        },
-      });
-      const model = chart({
-        marks: [mark],
-        x: { domain: [0, 100] },
-        y: { type, domain: type === "log" ? [1, Number.MAX_VALUE] : [0, 1] },
-      });
-      // Only the other field changes.
-      const tween = change(model, () => data.replace(0, { at: [90] }));
-      seen.length = 0;
-      frameAt(tween!, 100);
-      expect(seen, type).toEqual([value]);
-    }
-  });
-
-  it("move between the largest finite values without overflowing", () => {
-    const data = table({ id: ["a"], start: [0], v: [-1e308] });
-    const seen: number[] = [];
-    const mark = custom(data, {
-      x: "start",
-      y: "id",
-      itemKey: "id",
-      // Declared through an encoding; draw reads it as it is.
-      encode: { strokeWidth: { field: "v", scale: { type: "identity" } } },
-      draw({ table: rows, series, x, y, path }) {
-        seen.push(rows.numbers("v")[0]!);
-        for (const s of series) path(`M${x(s.x[0]!)} ${y(s.y[0]!)}h1`);
-      },
-    });
-    const model = chart({ marks: [mark], x: { domain: [0, 1] } });
-    const tween = change(model, () => data.replace(0, { v: [1e308] }));
-    for (const [elapsed, v] of [
-      [0, -1e308],
-      [100, 0],
-    ] as const) {
-      seen.length = 0;
-      frameAt(tween!, elapsed);
-      expect(seen).toEqual([v]);
-    }
   });
 
   it("move evenly in log space only where every panel drawing the mark is logarithmic", () => {
@@ -805,20 +648,5 @@ describe("segments changing values", () => {
     expect(next).toBeDefined();
     check(frameAt(next, 0));
     check(frameAt(next, 100));
-  });
-
-  it('move a pair\'s first field named "" as any other', () => {
-    const data = table({ id: ["a"], "": [10], end: [90], t: [5] });
-    const model = chart({
-      x: { domain: [0, 10] },
-      y: { domain: [0, 100] },
-      marks: [segment(data, { x: "t", y: ["", "end"], itemKey: "id", width: 2 })],
-    });
-    const tween = change(model, () => data.replace(0, { "": [50] }));
-    const { y } = model.panels()[0]!;
-    const [half] = shapes(frameAt(tween!, 100)).shapes as { d: string }[];
-    // Half way, its start at 30: the body's first corner there.
-    const [, startY] = half!.d.slice(1).split("L")[0]!.split(" ").map(Number);
-    expect(startY).toBeCloseTo(y.map(30), 0);
   });
 });

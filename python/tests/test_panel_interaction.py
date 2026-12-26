@@ -1,11 +1,9 @@
 """Maps, networks, and trees in facets and subplots: what charts take, and the
 interaction state live charts keep per subplot."""
 
-import math
 from datetime import datetime
 
 import pytest
-from malformed import Converting
 
 import herceg as hg
 from herceg._events import decode_selection, encode_selection
@@ -81,30 +79,6 @@ def test_maps_and_networks_fill_subplots_of_their_own():
         hg.Chart(SALES, panels=["a"]).pie("region", panel="a").geopoint(
             "lon", "lat", data=CITIES, panel="a"
         )
-
-
-def test_panels_without_axes_refuse_scoping_scales():
-    message = "Chart x scope: every panel draws a geopoint or another mark without axes"
-    with pytest.raises(ValueError, match=message):
-        hg.Chart(CITIES, panels=["a"], x=hg.AxisOptions(scope="panel")).geopoint(
-            "lon", "lat", panel="a"
-        ).to_spec()
-    with pytest.raises(ValueError, match="Chart y scope: every panel draws a geoshape"):
-        hg.Chart(CITIES, facet="year", y=hg.AxisOptions(scope="panel")).geoshape(
-            data=SQUARE, facet="repeat"
-        ).geopoint("lon", "lat").to_spec()
-    # Shared, as the panels' scales would be, they take.
-    shared = hg.Chart(CITIES, panels=["a"], x=hg.AxisOptions(scope="chart")).geopoint(
-        "lon", "lat", panel="a"
-    )
-    assert shared.to_spec()[0]["x"] == {"scope": "chart"}
-    # Beside panels with axes, those scales are scoped.
-    beside = (
-        hg.Chart(CITIES, panels=["line", "map"], y=hg.AxisOptions(scope="panel"))
-        .line("lon", "lat", panel="line")
-        .geopoint("lon", "lat", panel="map")
-    )
-    assert beside.to_spec()[0]["y"] == {"scope": "panel"}
 
 
 def test_trees_in_facets_drill_and_select_rows():
@@ -190,6 +164,14 @@ def test_widgets_keep_each_subplot_trees_root():
     }
 
 
+def test_facet_panels_share_one_root():
+    widget = hg.Chart(SALES, facet="year", zoom=True).treemap(["region"], "revenue").widget()
+    browser = Browser(widget)
+    widget.drill_root = ('[0,"Asia"]',)
+    assert browser.messages[-1]["type"] == "drill" and "panel" not in browser.messages[-1]
+    assert widget.panel_drill_roots == {}
+
+
 def plane_views(panel, x, y):
     """The views a browser reports of a chart whose subplots are maps or networks."""
     view = {"x": x, "y": y, "yRight": None, "time": []}
@@ -233,23 +215,6 @@ def test_widgets_keep_each_subplot_networks_moves_and_views():
     assert widget.panel_item_positions == {"a": {'[0,"a"]': (1.0, 2.0)}, "b": {}}
     widget.replace({"source": ["b"], "target": ["c"]}, data=None)
     assert widget.panel_item_positions == {"a": {}, "b": {}}
-
-
-def test_moves_are_refused_by_the_coordinates_sent():
-    alone = hg.graph(LINKS, "source", "target", drag=True).widget()
-    split = hg.Chart(LINKS, panels=["a"], drag=True).graph("source", "target", panel="a").widget()
-    browsers = [Browser(alone), Browser(split)]
-    unread = Converting(math.nan)
-    for x in (unread, Converting(RuntimeError()), math.nan, 10**400, True):
-        moved = {'[0,"b"]': (0, 0), '[0,"a"]': (x, 2)}
-        with pytest.raises(hg.ChartError, match="widget.item_positions: expected") as raised:
-            alone.item_positions = moved
-        assert raised.value.path == "item_positions"
-        with pytest.raises(hg.ChartError, match="expected") as raised:
-            split.panel_item_positions = {"a": moved}
-        assert raised.value.path == "panel_item_positions"
-    assert alone.item_positions == {} and split.panel_item_positions == {"a": {}}
-    assert [browser.messages for browser in browsers] == [[], []]
 
 
 def test_widgets_keep_moves_of_networks_whose_data_did_not_change():
@@ -330,30 +295,6 @@ def test_widgets_of_map_subplots_alone_set_each_view():
         widget.set_viewport((0.0, 1.0), panel="c")
     widget.set_viewport((0.0, 1.0), panel="a")
     assert browser.messages[-1]["panel"] == "a"
-
-
-def test_widgets_set_a_facet_map_view_in_its_plane_units():
-    widget = hg.Chart(CITIES, facet="year", zoom=True).geopoint("lon", "lat").widget()
-    browser = Browser(widget)
-    with pytest.raises(ValueError, match="widget.set_viewport y_right: a map or network has no"):
-        widget.set_viewport(hg.Viewport(x=(0.0, 1.0), y_right=(0.0, 1.0)))
-    with pytest.raises(ValueError, match="widget.set_viewport x: expected finite numbers"):
-        widget.set_viewport((datetime(2024, 1, 1), 1.0))
-    widget.set_viewport(hg.Viewport(x=(0.0, 1.0), y=(2.0, 3.0)))
-    assert browser.messages[-1]["viewport"] == {
-        "x": [0.0, 1.0],
-        "y": [2.0, 3.0],
-        "yRight": None,
-        "time": [],
-    }
-
-
-def test_widgets_share_one_state_across_facet_panels():
-    widget = hg.Chart(SALES, facet="year", zoom=True).treemap(["region"], "revenue").widget()
-    browser = Browser(widget)
-    widget.drill_root = ('[0,"Asia"]',)
-    assert browser.messages[-1]["type"] == "drill" and "panel" not in browser.messages[-1]
-    assert widget.panel_drill_roots == {}
 
 
 def test_streamlit_state_holds_each_subplot_state():
@@ -468,32 +409,3 @@ def test_live_views_refuse_reports_from_before_their_scales_changed():
         }
     )
     assert widget.panel_viewports == {}
-
-
-def test_live_facet_panels_take_x_scales_of_their_own():
-    data = LATENCY | {"g": ["a", "a", "b", "b"]}
-    for facet in ({"facet": "g"}, {"facet_row": "g"}):
-        chart = hg.Chart(data, **facet, x=hg.AxisOptions(scope="panel"), zoom="xy", brush="y")
-        widget = chart.line(x="t", y="p99").widget()
-        widget.update(x=hg.AxisOptions(scope="row"))
-        widget.set_viewport(y=(100.0, 200.0), panel="a")
-
-
-def test_streamlit_state_holds_each_panels_view():
-    hst = pytest.importorskip("herceg.streamlit")
-    assert hst.chart(two_panels(), on_select="rerun", on_viewport="rerun") == hst.ChartState()
-    # As the component reports it: no x scale every panel shares, so no chart-wide x view.
-    state = hst._state(
-        {
-            "viewport": {
-                **view(None),
-                "panels": {"latency": view([0, 1]), "errors": view([2, 3])},
-            }
-        },
-        item_epoch=None,
-    )
-    assert state.viewport == hg.Viewport()
-    assert state.panel_viewports == {
-        "latency": hg.Viewport(x=(0.0, 1.0)),
-        "errors": hg.Viewport(x=(2.0, 3.0)),
-    }

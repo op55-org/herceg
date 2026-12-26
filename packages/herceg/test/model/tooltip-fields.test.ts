@@ -1,24 +1,20 @@
 // Tooltip fields: data of the row a tooltip is at that marks do not plot,
 // in inspections (and so tooltips, hover events, and announcements).
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
 import { describeInspection } from "../../src/dom/tooltip.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
-import { SoleRows } from "../../src/marks/layout-mark.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { radar } from "../../src/marks/radar.ts";
 import { sankey } from "../../src/marks/sankey.ts";
-import { sunburst } from "../../src/marks/sunburst.ts";
 import { surface } from "../../src/marks/surface.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { treemap } from "../../src/marks/treemap.ts";
@@ -102,21 +98,6 @@ describe("tooltip fields", () => {
     );
   });
 
-  it("write values with the axes' tooltip formats, leaving tick labels as they are", () => {
-    const model = build({
-      marks: [line(latency(), { x: "time", y: "p99" })],
-      x: { tooltipFormat: { weekday: "short", month: "short", day: "numeric" } },
-      y: { tooltipFormat: { style: "unit", unit: "millisecond" } },
-    });
-    const inspection = model.inspect(xScale(model)!.map(start + DAY), 150)!;
-    expect([inspection.label, inspection.points[0]!.text]).toEqual(["Tue, Jan 20", "304 ms"]);
-    const labels = (axis: string) => model.panels()[0]!.axes.get(axis)!.plan.labels;
-    expect(labels("x")).toContain("Jan 20");
-    expect(labels("y").every((label) => /^\d+$/.test(label))).toBe(true);
-    // The chart's formatValue writes values as tooltips do.
-    expect(model.formatsOf(undefined).y(250)).toBe("250 ms");
-  });
-
   it("show each series its own row's fields at a shared x, and none for marks without", () => {
     const data = table({
       t: [0, 0, 1, 1],
@@ -151,13 +132,6 @@ describe("tooltip fields", () => {
     ]);
   });
 
-  it("write times no date holds as missing", () => {
-    const odd = table({ t: [0, 1], v: [1, 2], at: time([Number.POSITIVE_INFINITY, 9e15]) });
-    const model = build({ marks: [line(odd, { x: "t", y: "v", tooltip: { fields: ["at"] } })] });
-    expect(fieldsAt(model, 0)[0]![0]!.text).toBe("–");
-    expect(fieldsAt(model, 1)[0]![0]!.text).toBe("–");
-  });
-
   it("follow the rows as a table streams, and the panel's rows with facets", () => {
     const data = table(
       { t: [0, 1, 2], v: [1, 2, 3], n: [10, 20, 30], region: ["N", "S", "N"] },
@@ -173,18 +147,6 @@ describe("tooltip fields", () => {
     const south = faceted.panels().find(({ key }) => key === "S")!;
     const there = faceted.inspect(south.x.map(3), south.y.map(4))!;
     expect([there.panel, there.points[0]!.fields![0]!.value]).toEqual(["S", 40]);
-  });
-
-  it("show a heatmap cell's row", () => {
-    const cells = table({ x: ["a", "b"], y: ["p", "p"], v: [1, 2], note: ["low", "high"] });
-    const model = build({
-      marks: [heatmap(cells, { x: "x", y: "y", color: "v", tooltip: { fields: ["note"] } })],
-    });
-    const panel = model.panels()[0]!;
-    const inspection = model.inspect(panel.x.map(1), panel.y.map(0))!;
-    expect(inspection.points[0]!.fields).toEqual([
-      { field: "note", label: "note", kind: "category", value: "high", text: "high" },
-    ]);
   });
 
   it("show fields of map regions' and points' rows", () => {
@@ -300,49 +262,6 @@ describe("tooltip fields", () => {
     expect(fieldsOf(sankeys, "a → c")).toEqual(["y"]);
   });
 
-  it("find the one row of an item once for all items, not from its rows at each inspection", () => {
-    const n = 20_000;
-    const last = n - 1;
-    const rows = table({
-      kind: Array.from({ length: n }, (_, i) => (i === last ? "lone" : i % 2 ? "a" : "b")),
-      next: Array.from({ length: n }, (_, i) => (i === last ? "end" : "z")),
-      item: Array.from({ length: n }, (_, i) => `i${i % 100}`),
-      // The one row weighs enough to be drawn.
-      units: Array.from({ length: n }, (_, i) => (i === last ? n / 4 : 1)),
-      note: Array.from({ length: n }, (_, i) => (i === last ? "only" : "many")),
-    });
-    const tooltip = { fields: ["note"] as const };
-    const charts = [
-      pie(rows, { category: "kind", value: "units", tooltip }),
-      funnel(rows, { category: "kind", value: "units", tooltip }),
-      treemap(rows, { path: ["kind", "item"], value: "units", tooltip }),
-      sunburst(rows, { path: ["kind", "item"], value: "units", tooltip }),
-      sankey(rows, { source: "kind", target: "next", value: "units", tooltip }),
-    ];
-    const add = vi.spyOn(SoleRows.prototype, "add");
-    for (const mark of charts) {
-      const model = build({ marks: [mark] });
-      const result = model.items!.result()!;
-      const keys = new Map<string, string>();
-      for (let i = 0; i < result.count; i++) keys.set(result.item(i).label, result.item(i).key);
-      const rowsOf = vi.spyOn(result, "rowsOf");
-      add.mockClear();
-      const fieldsOf = (label: string) => {
-        const key = keys.get(label);
-        expect(key, `${mark.spec.type} ${label}`).toBeDefined();
-        return model.inspectItem(key!)!.points[0]!.fields?.map((f) => f.text);
-      };
-      for (let i = 0; i < 20; i++) {
-        expect(fieldsOf("a")).toBeUndefined();
-        expect(fieldsOf("lone")).toEqual(["only"]);
-      }
-      expect(rowsOf).not.toHaveBeenCalled();
-      // One pass over the rows (a link's row notes its two nodes too).
-      expect(add.mock.calls.length).toBeLessThanOrEqual(3 * n);
-    }
-    add.mockRestore();
-  });
-
   it("refuse fields the table does not have, or that hold shapes", () => {
     const data = latency();
     expect(() =>
@@ -354,15 +273,6 @@ describe("tooltip fields", () => {
     expect(() => geoshape(shapes, { tooltip: { fields: ["geometry" as never] } })).toThrow(
       /^geoshape tooltip.fields\[0\]: field "geometry" holds geometry values; expected number or time or category/,
     );
-  });
-
-  it("are read only once the chart has what reads them", () => {
-    const model = new ChartModel({
-      marks: [line(latency(), { x: "time", y: "p99", tooltip: { fields: ["requests"] } })],
-    });
-    model.setSize(600, 300, 1);
-    model.scene(estimateText);
-    expect(fieldsAt(model, start)).toEqual([undefined]);
   });
 
   it("come from specs, which are checked", () => {

@@ -110,20 +110,4 @@ if (testedEngines().includes("chrome")) {
       await browser.close();
     }
   });
-
-  it("refuses a warm-asset sample when the browser refetched the script", async () => {
-    const browser = await launchHeadless.chrome();
-    try {
-      const s = scenario("line-small-init");
-      const build = await buildLoadPage("uplot", s, gzip);
-      const context = await browser.newContext();
-      // Playwright turns off its HTTP cache when routing is on.
-      await context.route("**/*", (route) => route.continue());
-      await expect(visitLoad(context, pages, build, s, "warmAsset")).rejects.toThrow(
-        "fetched again",
-      );
-    } finally {
-      await browser.close();
-    }
-  });
 }

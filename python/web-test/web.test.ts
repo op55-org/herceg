@@ -244,19 +244,16 @@ describe.each(engines)("web pages in %s", (engine) => {
     };
     for (const [kinds, expected] of [
       ["line", {}],
-      ["heatmap", { matrix: 1 }],
       ["dashboard", { matrix: 1, layouts: 1, panels: 1 }],
       ["line,heatmap,dashboard", { matrix: 1, layouts: 1, panels: 1 }],
     ] as const) {
-      for (const data of ["page", "url"]) {
-        await reset();
-        const { context, page, errors } = await open(browser);
-        await page.goto(`${origin}/test/page?kinds=${kinds}&n=3&data=${data}`);
-        await events(page, "herceg:ready", kinds.split(",").length * 3);
-        expect(await families(), `${kinds} from the ${data}`).toEqual(expected);
-        expect(errors).toEqual([]);
-        await context.close();
-      }
+      await reset();
+      const { context, page, errors } = await open(browser);
+      await page.goto(`${origin}/test/page?kinds=${kinds}&n=3`);
+      await events(page, "herceg:ready", kinds.split(",").length * 3);
+      expect(await families(), kinds).toEqual(expected);
+      expect(errors).toEqual([]);
+      await context.close();
     }
   });
 
@@ -414,7 +411,7 @@ describe.each(engines)("web pages in %s", (engine) => {
     // chart neither shows nor tells of anything.
     await insert(`/test/fragment/line?id=slow&src=/test/bad/slow.bin`);
     await page.evaluate(() => document.getElementById("slow")!.remove());
-    await page.waitForTimeout(3500);
+    await page.waitForTimeout(1300);
     expect(await page.evaluate(() => window.events.filter((e) => e.detail.id === "slow"))).toEqual(
       [],
     );

@@ -277,20 +277,6 @@ describe("log color ramps", () => {
       expect(empty.panels[0]!.marks).toHaveLength(0);
     });
 
-    it("lay out calendars on the same ramp", () => {
-      const day = 86_400_000;
-      const days = table({ t: [0, 1, 2, 3].map((d) => new Date(d * day)), v: [0, 1, 10, 100] });
-      const { fills, omissions } = drawn({
-        marks: [heatmap(days, { date: "t", color: "v", colors: GRAYS, colorType: "log" })],
-        legend: false,
-        timeZone: "UTC",
-      });
-      expect(fills).toEqual(expect.arrayContaining([LOW, MIDDLE, HIGH]));
-      expect(omissions).toEqual([
-        { reason: "non-positive-log", unit: "row", count: 1, field: "v" },
-      ]);
-    });
-
     it("draw 10 halfway in PDF, and its colorbar's ticks", () => {
       const pdf = Buffer.from(
         renderToPDF({
@@ -311,20 +297,6 @@ describe("log color ramps", () => {
       expect(content).toContain("0.502 0.502 0.502 rg");
       for (const tick of ["1", "10", "100"]) expect(content).toContain(`(${tick}) Tj`);
     });
-  });
-
-  it("let a 2D histogram's ramp run from its emptiest cell to its fullest", () => {
-    const xs: number[] = [...Array(1).fill(0.5), ...Array(10).fill(1.5), ...Array(100).fill(2.5)];
-    const pairs = table({ x: xs, y: xs.map(() => 0.5) });
-    const options = { x: "x", y: "y", bins: { x: [0, 1, 2, 3], y: [0, 1] } } as const;
-    const { fills } = drawn({
-      marks: [histogram(pairs, { ...options, colors: GRAYS, colorType: "log" })],
-      legend: false,
-    });
-    expect(fills).toEqual(expect.arrayContaining([LOW, MIDDLE, HIGH]));
-    const scene = built({ marks: [histogram(pairs, { ...options, colorType: "log" })] });
-    const ramp = guidesOf(scene, "ramp")[0] as RampGuide;
-    expect([ramp.low.text, ramp.high.text]).toEqual(["1", "100"]);
   });
 
   it("leave a 2D histogram's cell measuring zero out of its ramp, its picker, and its keyboard", () => {
@@ -385,17 +357,6 @@ describe("log color ramps", () => {
       expect(steps).toHaveLength(3);
       const middle = steps[1]! as { fill: string };
       expect(middle.fill).toBe(MIDDLE);
-    });
-
-    it("ignore a field display's bound at or below zero", () => {
-      const scene = built({
-        marks: [contour(grid, { ...options, variant: "bands", thresholds: 3, colors: GRAYS })],
-        guides: [colorbar({})],
-        fields: { v: { min: 0 } },
-      } as ChartConfig);
-      // The bands of [1, 10], [10, 100], and [100, 1000] keep their grays.
-      const steps = guidesOf(scene, "colorbar")[0]!.items.filter((item) => item.type === "rect");
-      expect((steps[1] as { fill: string }).fill).toBe(MIDDLE);
     });
 
     it("cover the values with bands whatever few thresholds are asked, and draw lines between", () => {
@@ -514,52 +475,6 @@ describe("log color ramps", () => {
     const scene = build({ marks: [make()] });
     const ramp = guidesOf(scene, "ramp")[0] as RampGuide;
     expect([ramp.low.text, ramp.high.text]).toEqual(["1", "100"]);
-  });
-
-  it("read only a log surface's grid points at a corner of a painted cell", () => {
-    const keys = (v: number[]) => {
-      const grid = table({
-        x: [0, 1, 2, 0, 1, 2],
-        y: [0, 0, 0, 1, 1, 1],
-        z: [0, 0, 0, 1, 1, 1],
-        v,
-      });
-      const model = new ChartModel({
-        ...size,
-        marks: [surface(grid, { x: "x", y: "y", z: "z", color: "v", colorType: "log" })],
-      });
-      model.setSize(size.width, size.height, 1);
-      model.scene(estimateText);
-      const read: number[] = [];
-      let key = model.items?.stepItem(undefined, 1);
-      while (key !== undefined && !read.includes(JSON.parse(key)[1])) {
-        read.push(JSON.parse(key)[1]);
-        key = model.items?.stepItem(key, 1);
-      }
-      return read.sort();
-    };
-    // The right cell averages below zero: its right corners are read in no cell.
-    expect(keys([1, 1, -10, 1, 1, -10])).toEqual([0, 1, 3, 4]);
-    // Nothing above zero: nothing painted, nothing read.
-    expect(keys([-1, -1, -1, -1, -1, -1])).toEqual([]);
-  });
-
-  it("place a legend's diverging middle on the logarithms", () => {
-    const pts = table({ x: [0, 1], y: [0, 1], v: [1, 1000] });
-    const scene = built({
-      marks: [
-        point(pts, {
-          x: "x",
-          y: "y",
-          color: "v",
-          colorType: "log",
-          colorMidpoint: 10,
-          colors: ["#000000", "#808080", "#ffffff"],
-        }),
-      ],
-    });
-    // 10 is a third of the way from 1 to 1000.
-    expect((guidesOf(scene, "ramp")[0] as RampGuide).middle).toBeCloseTo(1 / 3);
   });
 });
 

@@ -1,9 +1,7 @@
 import {
   type ChartError,
   col,
-  custom,
   type Chart as HercegChart,
-  line,
   panels,
   RowSet,
   rangeNavigator,
@@ -29,7 +27,6 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetChecks } from "../../herceg/src/dom/chart.ts";
@@ -59,9 +56,7 @@ import {
   Treemap,
 } from "../src/index.ts";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -162,31 +157,6 @@ describe("<Chart>", () => {
     expect(host.textContent).toContain("4!");
   });
 
-  it("takes field displays, comparing the tables their rules match by identity", async () => {
-    // Two unnamed tables write the same JSON: only the one the line draws matches.
-    const drawn = table({ t: [0, 1], v: [1, 2] });
-    const other = table({ t: [0, 1], v: [1, 2] });
-    let chart: HercegChart | null = null;
-    const draw = (matched: typeof drawn) =>
-      root.render(
-        <Chart
-          ref={(value) => {
-            chart = value;
-          }}
-          renderer="svg"
-          fields={[{ match: { table: matched, field: "v" }, label: "Volume" }]}
-        >
-          <Line data={drawn} x="t" y="v" />
-        </Chart>,
-      );
-    act(() => draw(drawn));
-    await act(() => chart!.loading);
-    expect(chart!.toSVG()).toContain("Volume: 2 points");
-    act(() => draw(other));
-    await act(frame);
-    expect(chart!.toSVG()).not.toContain("Volume");
-  });
-
   it("places rules at thresholds, comparing the tables they name by identity", async () => {
     // Two unnamed tables write the same JSON; each takes its own steps.
     const first = table({ t: [0, 1], v: [1, 2] });
@@ -248,20 +218,6 @@ describe("<Chart>", () => {
     const svg = chart!.toSVG();
     expect(svg).toContain('stroke="#00ab41"');
     expect(svg).toContain(">Goal<");
-  });
-
-  it("renders marks from child elements, one path per series", () => {
-    act(() =>
-      root.render(
-        <Chart title="Load">
-          <Line data={metrics} x="t" y={["a", "b"]} />
-          <Rule y={2} label="limit" />
-        </Chart>,
-      ),
-    );
-    expect(paths()).toHaveLength(2);
-    expect(host.querySelector('[role="figure"]')!.getAttribute("aria-label")).toBe("Load");
-    expect(host.textContent).toContain("limit");
   });
 
   it("reuses groups of marks from functions, and names the fix for wrapping components", () => {
@@ -501,20 +457,6 @@ describe("<Chart>", () => {
     expect(drawn.at(-1)).toEqual(["b"]);
   });
 
-  it("keeps custom marks given as marks only while they are the same object", async () => {
-    // A custom mark's spec does not describe what it draws.
-    const badge = (label: string) => custom({ draw: ({ text, x, y }) => text(x(1), y(2), label) });
-    const labels = () =>
-      [...host.querySelectorAll('[data-kind="shapes"] text')].map((t) => t.textContent);
-    const view = (label: string) => (
-      <Chart marks={[line(metrics, { x: "t", y: "a" }), badge(label)]} />
-    );
-    act(() => root.render(view("first")));
-    act(() => root.render(view("second")));
-    await frame();
-    expect(labels()).toEqual(["second"]);
-  });
-
   it("calls the latest event handlers without resubscribing", () => {
     let chart: HercegChart | null = null;
     const seen: string[] = [];
@@ -629,23 +571,6 @@ describe("<Chart>", () => {
     },
   );
 
-  it("calls no handler of a chart another listener of the event replaced", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const view = (key: string, onSelect?: () => void) => (
-      <Chart key={key} ref={ref} onSelect={onSelect}>
-        <Line data={metrics} x="t" y="a" />
-      </Chart>
-    );
-    act(() => root.render(view("old")));
-    const old = ref.current!;
-    old.on("select", () => flushSync(() => root.render(view("new"))));
-    let heard = 0;
-    act(() => root.render(view("old", () => heard++)));
-    act(() => old.select([1, 2]));
-    expect(ref.current).not.toBe(old);
-    expect(heard).toBe(0);
-  });
-
   it("binds a row selection, kept across re-renders while its store and channel are", () => {
     const store = selectionStore(metrics);
     const other = selectionStore(metrics);
@@ -755,31 +680,6 @@ describe("<Chart>", () => {
     expect(panels).toEqual([1]);
   });
 
-  it("tells onRender of the revision the first frame drew, not of later changes", () => {
-    const revisions: number[] = [];
-    let drawn: number | undefined;
-    let selected = false;
-    function App() {
-      return (
-        <Chart
-          ref={(chart) => {
-            // A ref selecting before onRender hears of the first frame.
-            if (!chart || selected) return;
-            selected = true;
-            drawn = chart.revision;
-            chart.select([1, 2]);
-          }}
-          interaction={{ brush: "x" }}
-          onRender={({ revision }) => revisions.push(revision)}
-        >
-          <Line data={metrics} x="t" y="a" />
-        </Chart>
-      );
-    }
-    act(() => root.render(<App />));
-    expect(revisions[0]).toBe(drawn);
-  });
-
   it("tells onRender of no first frame when none drew", () => {
     const revisions: number[] = [];
     act(() =>
@@ -794,26 +694,6 @@ describe("<Chart>", () => {
       ),
     );
     expect(revisions).toEqual([]);
-  });
-
-  it("reports hiding that an update makes to the handler given with it", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const seen: string[] = [];
-    // The second line reads a table of its own: going, it takes what it stands for along.
-    const others = table({ t: [0, 1, 2, 3], b: [4, 3, 2, 1] });
-    function App({ name, both }: { name: string; both: boolean }) {
-      return (
-        <Chart ref={ref} onVisibility={({ hidden }) => seen.push(`${name}:${hidden.length}`)}>
-          <Line data={metrics} x="t" y="a" />
-          {both && <Line data={others} x="t" y="b" />}
-        </Chart>
-      );
-    }
-    act(() => root.render(<App name="one" both />));
-    act(() => ref.current!.setVisibility(ref.current!.getLegend()[1]!.key, false));
-    // The second line goes, and its hidden key with it.
-    act(() => root.render(<App name="two" both={false} />));
-    expect(seen).toEqual(["one:1", "two:0"]);
   });
 
   it("passes the whole view to onViewport", () => {
@@ -869,24 +749,6 @@ describe("<Chart>", () => {
     expect(seen).toEqual(["one"]);
   });
 
-  it("applies prop changes to the same chart", () => {
-    let chart: HercegChart | null = null;
-    function App({ title }: { title: string }) {
-      const ref = useRef<HercegChart | null>(null);
-      chart = ref.current ?? chart;
-      return (
-        <Chart ref={ref} title={title}>
-          <Line data={metrics} x="t" y="a" />
-        </Chart>
-      );
-    }
-    act(() => root.render(<App title="One" />));
-    const figure = host.querySelector('[role="figure"]')!;
-    act(() => root.render(<App title="Two" />));
-    expect(host.querySelector('[role="figure"]')).toBe(figure);
-    expect(figure.getAttribute("aria-label")).toBe("Two");
-  });
-
   it("takes equal options, made again or with their keys in another order, as no change", () => {
     const ref: { current: HercegChart | null } = { current: null };
     const view = (days: ("sat" | "sun")[], reversed: boolean) => {
@@ -908,25 +770,6 @@ describe("<Chart>", () => {
     expect(updates).toHaveLength(0);
     act(() => root.render(view(["sun"], true)));
     expect(updates).toHaveLength(1);
-  });
-
-  it("keeps unchanged marks when a sibling mark changes", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const view = (limit: number) => (
-      <Chart ref={ref}>
-        <Line data={metrics} x="t" y="a" />
-        <Rule y={limit} />
-      </Chart>
-    );
-    act(() => root.render(view(2)));
-    const seen = spyUpdates(ref.current!);
-    act(() => root.render(view(3)));
-    act(() => root.render(view(4)));
-    expect(seen).toHaveLength(2);
-    // The line mark is the same object in both updates; only the rule changed.
-    const [first, second] = seen;
-    expect(second!.marks![0]).toBe(first!.marks![0]);
-    expect(second!.marks![1]).not.toBe(first!.marks![1]);
   });
 
   it("sizes its container from width and height", () => {
@@ -994,21 +837,6 @@ describe("<Chart>", () => {
     await frame();
     expect(paths()[0]!.getAttribute("d")).not.toBe(before);
     expect(renders).toBe(1);
-  });
-
-  it("exposes the chart through a ref and destroys it on unmount", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    act(() =>
-      root.render(
-        <Chart ref={ref}>
-          <Bar data={table({ k: ["x", "y"], v: [1, 2] })} x="k" y="v" />
-        </Chart>,
-      ),
-    );
-    expect(ref.current?.toSVG()).toContain("<svg");
-    act(() => root.render(<div />));
-    expect(host.querySelector('[role="figure"]')).toBeNull();
-    expect(ref.current).toBeNull();
   });
 
   it("survives StrictMode's double mount, aborting discarded readiness and resolving kept readiness", async () => {

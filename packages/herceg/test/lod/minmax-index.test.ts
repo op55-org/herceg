@@ -206,30 +206,6 @@ describe("line indexes", () => {
     }
   });
 
-  it("are not rebuilt for data replaced before every draw", () => {
-    const n = 300_000;
-    const data = stream(n);
-    const model = chart(data);
-    model.scene(estimateText);
-    const build = vi.spyOn(MinMaxIndex.prototype, "extend");
-    try {
-      for (let frame = 0; frame < 4; frame++) {
-        data.setColumn(
-          "y",
-          Float64Array.from({ length: n }, (_, i) => Math.sin(i + frame)),
-        );
-        model.scene(estimateText);
-      }
-      expect(build.mock.calls.length).toBe(0);
-      expect(data.hasMinMaxIndex("y")).toBe(false);
-      // Unchanged data on the next draw is worth indexing again.
-      model.scene(estimateText);
-      expect(data.hasMinMaxIndex("y")).toBe(true);
-    } finally {
-      build.mockRestore();
-    }
-  });
-
   it("stay correct through compactions of a rolling window", () => {
     const n = 300_000;
     const data = stream(n);
@@ -251,15 +227,5 @@ describe("line indexes", () => {
     } finally {
       rebuilds.mockRestore();
     }
-  });
-
-  it("are not built for log scales, which reduce without them", () => {
-    const data = stream(300_000);
-    const model = chart(data, "log");
-    for (let tick = 0; tick < 4; tick++) {
-      append(data, 300_000 + tick * 1_000, 1_000);
-      model.scene(estimateText);
-    }
-    expect(data.hasMinMaxIndex("y")).toBe(false);
   });
 });

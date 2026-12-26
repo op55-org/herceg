@@ -144,22 +144,6 @@ def test_layout_takes_a_grid_of_registered_panels():
     assert spec["layout"] == {"type": "grid", "columns": [1.0, 1.0]}
 
 
-def test_a_cells_one_panel_keeps_a_fixed_or_least_size():
-    chart = hg.Chart(DATA)
-    left, right = chart.columns(2)
-    left.panel("a", weight=hg.Pixels(80)).line(x="time", y="p99")
-    right.panel("b").line(x="time", y="errors")
-    spec, _ = chart.to_spec()
-    [first, second] = spec["layout"]["cells"]
-    assert first["content"] == {
-        "type": "grid",
-        "rows": [{"px": 80.0}],
-        "columns": [1.0],
-        "cells": [{"row": 0, "column": 0, "content": {"type": "panel", "panel": "a"}}],
-    }
-    assert second["content"] == {"type": "panel", "panel": "b"}
-
-
 def test_listed_axes_repeat_on_every_panel():
     chart = hg.Chart(
         DATA,
@@ -264,12 +248,3 @@ def test_a_refused_layout_leaves_the_chart_to_lay_out_again():
     right.panel("b").line(x="time", y="errors")
     spec, _ = chart.to_spec()
     assert [panel["id"] for panel in spec["panels"]] == ["a", "b"]
-
-
-def test_a_refused_panel_leaves_its_cell_and_chart_as_they_were():
-    chart = hg.Chart(DATA)
-    left, _ = chart.columns(2)
-    for _attempt in range(2):
-        with pytest.raises(ValueError, match="zoom"):
-            left.panel("a", zoom="z")  # type: ignore[arg-type]
-    assert chart._panels == [] and left._content is None

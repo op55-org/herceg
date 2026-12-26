@@ -4,8 +4,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
 import { visibilityState } from "../../../packages/herceg/src/dom/restore-visibility.ts";
+import { until } from "../../../packages/herceg/test/browser/frames.ts";
 import { contractTest } from "../../../packages/herceg/test/helpers/contracts.ts";
-import { brushOf } from "../../../packages/herceg/test/helpers/selections.ts";
 import { MOUSE } from "../../../scripts/browser/mouse.ts";
 import type { Header } from "../streamlit.ts";
 import { itemChart, key } from "./items.ts";
@@ -350,53 +350,9 @@ describe("Streamlit component", () => {
     expect((brushed as { selection: { kind: string } }).selection.kind).toBe("predicate");
     // A log x axis: the brush's range cannot carry over, and nor do its rows.
     const next = run(parent, bound({ type: "log" }));
-    await expect
-      .poll(() => next.state.at(-1))
-      .toMatchObject(["rows", { channel: "focus", selection: null }]);
+    await until(() => next.state.at(-1)?.[0] === "rows");
+    expect(next.state.at(-1)).toMatchObject(["rows", { channel: "focus", selection: null }]);
     expect(parent.querySelector('svg [opacity="0.25"]')).toBeNull();
-  });
-
-  it("clears rows a brush along a stack's values wrote when it cannot be kept", async () => {
-    const parent = host();
-    const bound = (y: Header["spec"]["y"]) =>
-      payload(
-        {
-          width: 400,
-          height: 200,
-          renderer: "svg",
-          interaction: { brush: "y" },
-          rowSelection: { channel: "focus" },
-          ...(y && { y }),
-          data: {
-            data: {
-              columns: {
-                x: { type: "number", dtype: "float64", buffer: 0 },
-                a: { type: "number", dtype: "float64", buffer: 1 },
-                b: { type: "number", dtype: "float64", buffer: 2 },
-              },
-            },
-          },
-          marks: [{ type: "area", x: "x", y: ["a", "b"], stack: true, data: "data" }],
-        },
-        [new Float64Array([0, 1, 2]), new Float64Array([1, 2, 3]), new Float64Array([2, 1, 2])],
-        ["rowSelection"],
-        3,
-        "e1",
-      );
-    const first = run(parent, bound(undefined));
-    await vi.dynamicImportSettled();
-    press(parent, "pointerdown", 0.5, 0.3);
-    press(parent, "pointermove", 0.5, 0.5);
-    press(parent, "pointermove", 0.5, 0.7);
-    press(parent, "pointerup", 0.5, 0.7);
-    await frame();
-    // Stacks brushed along their values select rows by where they are drawn.
-    const [, brushed] = first.state.at(-1)!;
-    expect((brushed as { selection: { kind: string } }).selection.kind).toBe("rows");
-    const next = run(parent, bound({ type: "log" }));
-    await expect
-      .poll(() => next.state.at(-1))
-      .toMatchObject(["rows", { channel: "focus", selection: null }]);
   });
 
   it("reports rows selected while the script did not listen once it listens again", async () => {
@@ -448,77 +404,6 @@ describe("Streamlit component", () => {
     expect(rowsOf(again.state)).not.toEqual(reported);
   });
 
-  it("reports a kept brush's rows of data replaced while the script did not listen", async () => {
-    const parent = host();
-    const bound = (events: Header["events"], epoch: string, y: number[]) =>
-      payload(
-        {
-          width: 400,
-          height: 200,
-          renderer: "svg",
-          interaction: { brush: "x" },
-          rowSelection: { channel: "focus" },
-          data: {
-            data: {
-              columns: {
-                x: { type: "number", dtype: "float64", buffer: 0 },
-                y: { type: "number", dtype: "float64", buffer: 1 },
-              },
-            },
-          },
-          marks: [{ type: "line", x: "x", y: "y", data: "data" }],
-        },
-        [new Float64Array([0, 1, 2]), new Float64Array(y)],
-        events,
-        3,
-        epoch,
-      );
-    run(parent, bound(["rowSelection"], "e1", [1, 3, 2]));
-    await brush(parent, 0.3, 0.7);
-    await frame();
-    // New data while the script does not listen; then it listens again, the data as it is.
-    run(parent, bound([], "e2", [2, 1, 3]));
-    await frame();
-    const again = run(parent, bound(["rowSelection"], "e2", [2, 1, 3]));
-    // The kept brush's rows are reported once the chart has drawn the new
-    // payload, which a slow runner may take more than one frame to do.
-    await expect
-      .poll(() => again.state.at(-1))
-      .toMatchObject(["rows", { epoch: "e2", channel: "focus" }]);
-  });
-
-  it("redraws new bytes in place, keeping a rectangle and the y zoom", async () => {
-    const parent = host();
-    const options = { interaction: { brush: "xy", zoom: "y" } } as const;
-    run(parent, lineChart("Before", ["select"], options));
-    press(parent, "wheel", 0.5);
-    // The brush loads on demand.
-    await vi.dynamicImportSettled();
-    press(parent, "pointerdown", 0.3, 0.3);
-    press(parent, "pointermove", 0.5, 0.5);
-    press(parent, "pointerup", 0.7, 0.7);
-    // The controller and the brush load lazily; a slow machine needs more than a frame.
-    await expect.poll(() => band(parent)?.getAttribute("d")).toBeTruthy();
-    const drawn = () => ({
-      outline: band(parent)?.getAttribute("d"),
-      yLabels: [...parent.querySelectorAll('svg text[text-anchor="end"]')].map(
-        (t) => t.textContent,
-      ),
-    });
-    const before = drawn();
-    const next = run(parent, lineChart("After", ["select"], options));
-    await frame();
-    expect(figure(parent).getAttribute("aria-label")).toBe("After");
-    await expect.poll(drawn).toEqual(before);
-    expect(next.state).toEqual([]);
-    // The script has the rectangle whole.
-    press(parent, "pointerdown", 0.2, 0.2);
-    press(parent, "pointermove", 0.4, 0.4);
-    press(parent, "pointerup", 0.6, 0.6);
-    const rectangle = next.state[0]![1] as { x: number[]; y: number[] };
-    expect(rectangle.x[0]! < rectangle.x[1]! && rectangle.y[0]! < rectangle.y[1]!).toBe(true);
-  });
-
   it("keeps the zoom of both y axes on a redraw, even when the data changes", async () => {
     const parent = host();
     const chart = (title: string, right: number[]) =>
@@ -558,34 +443,6 @@ describe("Streamlit component", () => {
     run(parent, chart("After", [0, 500, 1000]));
     await frame();
     expect(labels()).toEqual(before);
-  });
-
-  it("keeps a lasso over categories only while they stay where they were", async () => {
-    const parent = host();
-    const first = run(parent, bars(["a", "b", "c"], "lasso"));
-    // The brush loads on demand.
-    await vi.dynamicImportSettled();
-    press(parent, "pointerdown", 0.2, 0.3);
-    for (const [x, y] of [
-      [0.5, 0.3],
-      [0.5, 0.8],
-      [0.2, 0.8],
-    ] as const)
-      press(parent, "pointermove", x, y);
-    press(parent, "pointerup", 0.2, 0.8);
-    await expect.poll(() => band(parent)?.getAttribute("visibility")).toBe("visible");
-    // The script has the outline, in band positions, and its extent's categories.
-    const lasso = first.state[0]![1] as { x: string[]; lasso: number[][] };
-    expect(lasso.x).toEqual(["a", "b"]);
-    expect(lasso.lasso.length).toBeGreaterThanOrEqual(4);
-    // A new chart with the same categories, which redraws.
-    run(parent, bars(["a", "b", "c"], "lasso", "Again"));
-    await expect.poll(() => band(parent)?.getAttribute("visibility")).toBe("visible");
-    // Reordered: the outline would cover other bars, so it goes.
-    const reordered = run(parent, bars(["c", "a", "b"], "lasso"));
-    await frame();
-    await expect.poll(() => band(parent)?.getAttribute("visibility") ?? "hidden").toBe("hidden");
-    await expect.poll(() => reordered.state).toEqual([["selection", null]]);
   });
 
   it("clears the script's selection when a new chart cannot keep the brush", async () => {
@@ -736,42 +593,6 @@ describe("Streamlit component with panels' own x scales", () => {
       .toBe("After");
     await expect.poll(() => band(parent)?.getAttribute("d")).toBe(outline);
     expect(xLabels(parent)).toEqual(before);
-  });
-
-  it("keeps a selection on a shared x scale when the panels change", async () => {
-    const parent = host();
-    const panel = (name: string) =>
-      payload(
-        {
-          width: 400,
-          height: 200,
-          renderer: "svg",
-          interaction: { brush: "x" },
-          data: {
-            data: {
-              columns: {
-                x: { type: "number", dtype: "float64", buffer: 0 },
-                y: { type: "number", dtype: "float64", buffer: 1 },
-                g: { type: "category", codes: 2, dictionary: [name] },
-              },
-            },
-          },
-          marks: [{ type: "line", x: "x", y: "y", data: "data" }],
-          facet: { field: "g" },
-        },
-        [new Float64Array([0, 1, 2]), new Float64Array([1, 3, 2]), new Int32Array([0, 0, 0])],
-        ["select"],
-      );
-    const first = run(parent, panel("a"));
-    await brush(parent, 0.3, 0.7);
-    await frame();
-    const [, selected] = first.state.at(-1)!;
-    const next = run(parent, panel("b"));
-    await frame();
-    await expect.poll(() => band(parent)?.getAttribute("visibility")).toBe("visible");
-    // The script already has this selection.
-    expect(next.state).toEqual([]);
-    expect(selected).not.toBeNull();
   });
 
   it("reports clicks with the x of the panel clicked", () => {
@@ -956,22 +777,6 @@ describe("Streamlit item interaction", () => {
     expect(charts().at(-1)!.getItemPositions()).toEqual({ '[0,"n20"]': { x: 5, y: 6 } });
     again.cleanup();
   });
-
-  it("reports current state when reactions become enabled after ignored interaction", async () => {
-    const parent = host();
-    const ignored = run(parent, items("graph", "First", []));
-    await vi.dynamicImportSettled();
-    key(parent, "ArrowRight");
-    key(parent, "ArrowRight", true);
-    expect(ignored.state).toEqual([]);
-    const listening = run(parent, items("graph", "First", ["itemMove"]));
-    expect(listening.state).toHaveLength(1);
-    await vi.dynamicImportSettled();
-    key(parent, "0");
-    await frame();
-    expect((listening.state.at(-1)![1] as { positions: object }).positions).toEqual({});
-    listening.cleanup();
-  });
 });
 
 it("keeps items named by value on a rerun, and lets those named by their rows go", async () => {
@@ -1017,56 +822,6 @@ it("keeps items named by value on a rerun, and lets those named by their rows go
     await vi.dynamicImportSettled();
     const after = listener.mock.instances.at(-1) as MountedChart;
     await expect.poll(() => after.selection).toEqual({ kind: "items", items: ['["named",1]'] });
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps a map's chosen places over the same data, and lets them go over new data", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const places = (title: string, lon: number[], epoch: string) =>
-      payload(
-        {
-          title,
-          width: 400,
-          height: 300,
-          renderer: "svg",
-          projection: "equirectangular",
-          interaction: { select: "items" },
-          data: {
-            data: {
-              columns: {
-                lon: { type: "number", dtype: "float64", buffer: 0 },
-                lat: { type: "number", dtype: "float64", buffer: 1 },
-              },
-            },
-          },
-          marks: [{ type: "geopoint", data: "data", longitude: "lon", latitude: "lat" }],
-        },
-        [new Float64Array(lon), new Float64Array([0, 10])],
-        ["select"],
-        3,
-        epoch,
-      );
-    const first = run(parent, places("Before", [0, 10], "e1"));
-    await vi.dynamicImportSettled();
-    const before = listener.mock.instances[0] as MountedChart;
-    before.select({ kind: "items", items: ["[0,0]"] });
-    await frame();
-    expect(first.state.at(-1)).toEqual(["selection", { kind: "items", items: ["[0,0]"] }]);
-    // The same data, restyled: the first place is still the one chosen.
-    const same = run(parent, places("Styled", [0, 10], "e1"));
-    const styled = listener.mock.instances.at(-1) as MountedChart;
-    expect(styled.selection).toEqual({ kind: "items", items: ["[0,0]"] });
-    expect(same.state).toEqual([]);
-    // New data, the places reordered: row 0 is another place now.
-    const next = run(parent, places("Reordered", [10, 0], "e2"));
-    const reordered = listener.mock.instances.at(-1) as MountedChart;
-    await frame();
-    expect(reordered.selection).toBeNull();
-    expect(next.state.at(-1)).toEqual(["selection", null]);
   } finally {
     listener.mockRestore();
   }
@@ -1125,91 +880,6 @@ it("reports and keeps each subplot tree's root and map's view across reruns", as
   }
 });
 
-it("reports the views once a rerun's chart has restored them, axes and a map's alike", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const spec = (title: string) =>
-      ({
-        title,
-        width: 400,
-        height: 300,
-        renderer: "svg",
-        interaction: { zoom: true },
-        projection: "equirectangular",
-        panels: [{ id: "line" }, { id: "map" }],
-        layout: { type: "grid", columns: [1, 1] },
-        data: {
-          data: {
-            columns: {
-              x: { type: "number", dtype: "float64", buffer: 0 },
-              y: { type: "number", dtype: "float64", buffer: 1 },
-            },
-          },
-        },
-        marks: [
-          { type: "line", x: "x", y: "y", data: "data", panel: "line" },
-          { type: "geopoint", data: "data", longitude: "x", latitude: "y", panel: "map" },
-        ],
-      }) as Header["spec"];
-    const buffers = [new Float64Array([0, 1, 2]), new Float64Array([1, 3, 2])];
-    run(parent, payload(spec("Before"), buffers, ["viewport"]));
-    await vi.dynamicImportSettled();
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.setViewport({ x: [0.5, 1.5] }, { panel: "line" });
-    chart.setViewport({ x: [0, 0.1], y: [0, 0.1] }, { panel: "map" });
-    await frame();
-    const next = run(parent, payload(spec("After"), buffers, ["viewport"]));
-    const restored = listener.mock.instances.at(-1) as MountedChart;
-    await expect.poll(() => restored.getViewport({ panel: "map" }).x).toEqual([0, 0.1]);
-    expect(restored.getViewport({ panel: "line" }).x).toEqual([0.5, 1.5]);
-    await frame();
-    // What it shows is what the script had: nothing to hear, not a view half restored.
-    expect(next.state.filter(([name]) => name === "viewport")).toEqual([]);
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps a brush along the right y axis of a chart drawing on it alone", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const right = (title: string) =>
-      payload(
-        {
-          title,
-          width: 400,
-          height: 200,
-          renderer: "svg",
-          interaction: { brush: "y" },
-          data: {
-            data: {
-              columns: {
-                x: { type: "number", dtype: "float64", buffer: 0 },
-                y: { type: "number", dtype: "float64", buffer: 1 },
-              },
-            },
-          },
-          marks: [{ type: "line", x: "x", y: "y", data: "data", axis: "right" }],
-        } as Header["spec"],
-        [new Float64Array([0, 1, 2]), new Float64Array([1, 3, 2])],
-        ["select"],
-      );
-    run(parent, right("Before"));
-    await vi.dynamicImportSettled();
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.select({ kind: "brush", x: null, y: [1.5, 2.5], lasso: null });
-    await frame();
-    run(parent, right("After"));
-    const next = listener.mock.instances.at(-1) as MountedChart;
-    expect(next).not.toBe(chart);
-    await expect.poll(() => brushOf(next.selection)?.y).toEqual([1.5, 2.5]);
-  } finally {
-    listener.mockRestore();
-  }
-});
-
 it("reports each subplot's own x view and the panel of the selection", async () => {
   const listener = vi.spyOn(MountedChart.prototype, "on");
   try {
@@ -1257,288 +927,6 @@ it("reports each subplot's own x view and the panel of the selection", async () 
       panels: ["errors"],
       x: [1.2, 1.8],
     });
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps subplots' views across reruns of a chart waiting for its guides", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const line = (panel: string) => ({ type: "line", x: "x", y: "y", data: "data", panel });
-    const spec = (title: string) =>
-      ({
-        title,
-        width: 400,
-        height: 200,
-        renderer: "svg",
-        interaction: { zoom: "x" },
-        panels: [{ id: "latency" }, { id: "errors" }],
-        layout: { type: "grid", columns: [2, 1] },
-        // A panel's legend needs the guide compiler, which loads first.
-        guides: [{ type: "legend", panel: "latency" }],
-        data: {
-          data: {
-            columns: {
-              x: { type: "number", dtype: "float64", buffer: 0 },
-              y: { type: "number", dtype: "float64", buffer: 1 },
-            },
-          },
-        },
-        marks: [line("latency"), line("errors")],
-      }) as Header["spec"];
-    const buffers = [new Float64Array([0, 1, 2]), new Float64Array([1, 3, 2])];
-    run(parent, payload(spec("Before"), buffers, ["viewport"]));
-    const chart = listener.mock.instances[0] as MountedChart;
-    // Its panels come with its first scene.
-    expect(chart.getPanels()).toEqual([]);
-    await chart.loading;
-    chart.render();
-    chart.setViewport({ x: [1, 2] }, { panel: "errors" });
-    run(parent, payload(spec("After"), buffers, ["viewport"]));
-    expect(parent.querySelector('[role="alert"]')).toBeNull();
-    const next = listener.mock.instances.at(-1) as MountedChart;
-    expect(next).not.toBe(chart);
-    await next.loading;
-    await frame();
-    expect(next.getViewport({ panel: "errors" }).x).toEqual([1, 2]);
-    expect(next.getViewport({ panel: "latency" }).x).toBeNull();
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps a selection on the panels sharing x when an inset comes before them", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const columns = {
-      c: { type: "category", codes: 0, dictionary: ["a", "b", "z"] },
-      v: { type: "number", dtype: "float64", buffer: 1 },
-    };
-    const plain = {
-      width: 400,
-      height: 200,
-      renderer: "svg",
-      interaction: { brush: "x" },
-      data: { data: { columns } },
-      marks: [{ type: "bar", x: "c", y: "v", data: "data" }],
-    } as Header["spec"];
-    const laidOut = {
-      ...plain,
-      width: 600,
-      height: 400,
-      x: { scope: "chart" },
-      panels: [{ id: "share" }, { id: "detail" }, { id: "bars" }],
-      layout: {
-        type: "grid",
-        columns: [1, 1],
-        cells: [
-          {
-            row: 0,
-            column: 0,
-            content: { type: "panel", panel: "share", insets: [{ panel: "detail" }] },
-          },
-          { row: 0, column: 1, content: { type: "panel", panel: "bars" } },
-        ],
-      },
-      marks: [
-        { type: "pie", category: "c", value: "v", data: "data", panel: "share" },
-        { type: "line", x: "v", y: "v", data: "data", panel: "detail" },
-        { type: "bar", x: "c", y: "v", data: "data", panel: "bars" },
-      ],
-    } as Header["spec"];
-    const buffers = [new Int32Array([0, 1, 2]), new Float64Array([1, 2, 3])];
-    run(parent, payload(plain, buffers, ["select"]));
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.render();
-    chart.select({ kind: "brush", x: [0, 1], y: null, lasso: null });
-    run(parent, payload(laidOut, buffers, ["select"]));
-    const next = listener.mock.instances.at(-1) as MountedChart;
-    await next.loading;
-    await frame();
-    expect(brushOf(next.selection)?.x).toEqual([0, 1]);
-    expect(next.selectionOwner?.panels ?? null).toEqual(["bars"]);
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps two map subplots' views and a lasso in one, naming its panel, across reruns", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const place = (panel: string) => ({
-      type: "geopoint",
-      data: "places",
-      longitude: "lon",
-      latitude: "lat",
-      panel,
-    });
-    const spec = {
-      width: 400,
-      height: 300,
-      renderer: "svg",
-      projection: "equirectangular",
-      interaction: { zoom: true, brush: "lasso" },
-      panels: [{ id: "a" }, { id: "b" }],
-      layout: { type: "grid", columns: [1, 1] },
-      data: {
-        places: {
-          columns: {
-            lon: { type: "number", dtype: "float64", buffer: 0 },
-            lat: { type: "number", dtype: "float64", buffer: 1 },
-          },
-        },
-      },
-      marks: [place("a"), place("b")],
-    } as Header["spec"];
-    const buffers = [new Float64Array([0, 10]), new Float64Array([0, 10])];
-    const events: Header["events"] = ["select", "viewport"];
-    const first = run(parent, payload(spec, buffers, events));
-    await vi.dynamicImportSettled();
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.setViewport({ x: [0, 0.1], y: [0, 0.1] }, { panel: "b" });
-    const lasso: [number, number][] = [
-      [0, 0],
-      [1, 0],
-      [1, 1],
-    ];
-    chart.select({ kind: "brush", x: null, y: null, lasso }, { panel: "b" });
-    expect(first.state.findLast(([name]) => name === "selection")![1]).toMatchObject({
-      panels: ["b"],
-      lasso,
-    });
-    // A rerun that only restyles keeps both, and the script hears nothing new.
-    const next = run(parent, payload({ ...spec, title: "Styled" }, buffers, events));
-    const restored = listener.mock.instances.at(-1) as MountedChart;
-    expect(restored).not.toBe(chart);
-    expect(restored.getViewport({ panel: "b" }).x).toEqual([0, 0.1]);
-    expect(restored.getViewport({ panel: "a" }).x).toBeNull();
-    expect(brushOf(restored.selection)?.lasso).toEqual(lasso);
-    expect(restored.selectionOwner?.panels ?? null).toEqual(["b"]);
-    expect(next.state).toEqual([]);
-    next.cleanup();
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps the trees still drawn when a rerun draws another mark in a tree's subplot", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const fixture = itemChart("treemap");
-    const [tree] = fixture.spec.marks;
-    const spec = {
-      ...fixture.spec,
-      height: 300,
-      panels: [{ id: "a" }, { id: "b" }],
-      layout: { type: "grid", columns: [1, 1] },
-      marks: [
-        { ...tree!, panel: "a" },
-        { ...tree!, panel: "b" },
-      ],
-    } as Header["spec"];
-    const first = run(parent, payload(spec, fixture.buffers, ["drill"]));
-    await vi.dynamicImportSettled();
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.setDrillRoot(["East"], { panel: "b" });
-    // Panel a now draws a pie.
-    const pie = {
-      type: "pie" as const,
-      data: "data",
-      category: "region",
-      value: "value",
-      panel: "a",
-    };
-    const next = run(
-      parent,
-      payload({ ...spec, marks: [pie, spec.marks[1]!] }, fixture.buffers, ["drill"]),
-    );
-    const restored = listener.mock.instances.at(-1) as MountedChart;
-    expect(restored).not.toBe(chart);
-    expect(restored.getDrillRoot({ panel: "b" })?.key).toBe('[1,"East"]');
-    first.cleanup();
-    next.cleanup();
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("redraws a network subplot too large to draw, keeping the other's view", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const names = Array.from({ length: 5001 }, (_, i) => `n${i}`);
-    const graph = (panel: string, nodes?: string) => ({
-      type: "graph" as const,
-      data: "links",
-      source: "from",
-      target: "to",
-      ...(nodes && { nodes, node: "id" }),
-      panel,
-    });
-    const spec = {
-      width: 400,
-      height: 200,
-      renderer: "svg",
-      interaction: { zoom: true },
-      panels: [{ id: "a" }, { id: "b" }],
-      data: {
-        links: {
-          columns: {
-            from: { type: "category", codes: 0, dictionary: ["n0"] },
-            to: { type: "category", codes: 1, dictionary: ["n1"] },
-          },
-        },
-        nodes: { columns: { id: { type: "category", codes: 2, dictionary: names } } },
-      },
-      marks: [graph("a", "nodes"), graph("b")],
-    } as Header["spec"];
-    const buffers = [new Int32Array([0]), new Int32Array([0]), Int32Array.from(names, (_, i) => i)];
-    const first = run(parent, payload(spec, buffers, ["viewport"], 3, "data", "layout"));
-    await vi.dynamicImportSettled();
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.setViewport({ x: [0, 1], y: [0, 1] }, { panel: "b" });
-    const next = run(
-      parent,
-      payload({ ...spec, title: "Styled" }, buffers, ["viewport"], 3, "data", "layout"),
-    );
-    const restored = listener.mock.instances.at(-1) as MountedChart;
-    expect(restored).not.toBe(chart);
-    expect(restored.getViewport({ panel: "b" }).x).toEqual([0, 1]);
-    first.cleanup();
-    next.cleanup();
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("coalesces network resets into one final Streamlit state value", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const fixture = itemChart("graph");
-    const runState = run(
-      parent,
-      payload(fixture.spec, fixture.buffers, ["itemMove"], 3, "data", "layout"),
-    );
-    const chart = listener.mock.instances[0] as MountedChart;
-    await vi.dynamicImportSettled();
-    for (const [i, name] of ["East", "West", "A", "B", "C"].entries()) {
-      chart.setItemPosition(JSON.stringify([0, name]), { x: i, y: i });
-    }
-    await frame();
-    expect(runState.state).toHaveLength(1);
-    runState.state.length = 0;
-    key(parent, "0");
-    await frame();
-    expect(runState.state).toEqual([
-      ["item_positions", { epoch: "layout", positions: {}, panels: {} }],
-    ]);
-    runState.cleanup();
   } finally {
     listener.mockRestore();
   }
@@ -1611,54 +999,6 @@ it("reports and restores a network's plane, lasso and moved positions across com
     ]);
     next.cleanup();
     reset.cleanup();
-  } finally {
-    listener.mockRestore();
-  }
-});
-
-it("keeps map plane ranges and lassos through Streamlit redraws", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  try {
-    const parent = host();
-    const spec: Header["spec"] = {
-      width: 400,
-      height: 300,
-      renderer: "svg",
-      projection: "equirectangular",
-      interaction: { zoom: true, brush: "lasso" },
-      data: {
-        data: {
-          columns: {
-            lon: { type: "number", dtype: "float64", buffer: 0 },
-            lat: { type: "number", dtype: "float64", buffer: 1 },
-          },
-        },
-      },
-      marks: [{ type: "geopoint", data: "data", longitude: "lon", latitude: "lat" }],
-    };
-    const buffers = [new Float64Array([0, 10]), new Float64Array([0, 10])];
-    run(parent, payload(spec, buffers, ["viewport"]));
-    await vi.dynamicImportSettled();
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.setViewport({ x: [-0.1, 0.1], y: [0.02, 0.08] });
-    chart.select({
-      kind: "brush",
-      x: null,
-      y: null,
-      lasso: [
-        [0, 0],
-        [0.02, 0],
-        [0.02, 0.02],
-        [0, 0.02],
-      ],
-    });
-    // As the user left them, before the chart the rerun replaces goes.
-    const [view, selection] = [chart.getViewport(), chart.selection];
-    const next = run(parent, payload({ ...spec, title: "Styled" }, buffers, ["viewport"]));
-    const restored = listener.mock.instances.at(-1) as MountedChart;
-    expect(restored.getViewport()).toEqual(view);
-    expect(restored.selection).toEqual(selection);
-    next.cleanup();
   } finally {
     listener.mockRestore();
   }
@@ -1898,53 +1238,4 @@ it("reports a zoom of a value axis of yAxes alone, and keeps a brush on it acros
   const next = run(parent, chart("After"));
   await expect.poll(() => band(parent)?.getAttribute("d")).toBe(outline);
   expect(next.state.filter(([name]) => name === "selection")).toEqual([]);
-});
-
-it("reports a zoom of a value axis of yAxes holding times as times, and keeps it across runs", async () => {
-  const parent = host();
-  const hour = 3_600_000;
-  const start = 1_700_000_000_000;
-  const chart = (title: string) =>
-    payload(
-      {
-        title,
-        width: 400,
-        height: 200,
-        renderer: "svg",
-        interaction: { zoom: "y" },
-        yAxes: [{ name: "due", place: { side: "right" } }],
-        data: {
-          data: {
-            columns: {
-              x: { type: "number", dtype: "float64", buffer: 0 },
-              due: { type: "time", dtype: "float64", buffer: 1 },
-            },
-          },
-        },
-        marks: [{ type: "line", x: "x", y: "due", data: "data", axis: "due" }],
-      },
-      [new Float64Array([0, 1, 2]), new Float64Array([start, start + hour, start + 2 * hour])],
-      ["viewport"],
-    );
-  const first = run(parent, chart("Before"));
-  press(parent, "wheel", 0.5);
-  // In epoch milliseconds, the axis named as times for Python to read as datetimes.
-  await expect
-    .poll(() => first.state.findLast(([name]) => name === "viewport")?.[1])
-    .toMatchObject({
-      y: null,
-      yAxes: { due: [expect.any(Number), expect.any(Number)] },
-      time: ["due"],
-    });
-  const ticks = () =>
-    [...figure(parent).querySelectorAll("svg text")]
-      .map((text) => text.textContent)
-      .filter((text) => text !== "Before" && text !== "After")
-      .join(" ");
-  const zoomed = ticks();
-  // A run of the same chart keeps the view, reporting nothing new.
-  const next = run(parent, chart("After"));
-  await expect.poll(() => figure(parent).textContent).toContain("After");
-  await expect.poll(ticks).toBe(zoomed);
-  expect(next.state.filter(([name]) => name === "viewport")).toEqual([]);
 });

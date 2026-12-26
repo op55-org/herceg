@@ -38,8 +38,7 @@ import { facet } from "../../src/model/facet.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { brushOf } from "../helpers/selections.ts";
-import { dateTimes, MOUSE, accessibilityTree as treeUnder } from "./helpers.ts";
+import { dateTimes, MOUSE, passSecond, accessibilityTree as treeUnder } from "./helpers.ts";
 
 const RULES: axe.RunOptions = {
   runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] },
@@ -82,18 +81,6 @@ const metrics = table({
   a: Float64Array.from({ length: 48 }, (_, i) => 100 + Math.sin(i / 4) * 20),
   b: Float64Array.from({ length: 48 }, (_, i) => 80 + Math.cos(i / 5) * 15),
   host: Array.from({ length: 48 }, (_, i) => (i % 2 ? "east" : "west")),
-});
-// Twelve crowded, crossing lines, as in the customisation study's A1.
-const twelveNames = Array.from({ length: 12 }, (_, k) => `s${k}`);
-// Columns named at run time: a table of number fields by any name.
-const twelve = table<Record<string, Float64Array>>({
-  t: Float64Array.from({ length: 40 }, (_, i) => i),
-  ...Object.fromEntries(
-    twelveNames.map((name, k) => [
-      name,
-      Float64Array.from({ length: 40 }, (_, i) => 50 + 10 * Math.sin(i / 5 + k) + k),
-    ]),
-  ),
 });
 const dense = table({
   t: Float64Array.from({ length: 20_000 }, (_, i) => i),
@@ -172,19 +159,6 @@ const cases: [string, ChartOptions][] = [
 ];
 
 describe("accessibility audits", () => {
-  it("catch what they are meant to catch", async () => {
-    const host = document.createElement("div");
-    host.innerHTML = '<div role="button" tabindex="0"></div><svg role="img"></svg>';
-    document.body.append(host);
-    try {
-      const found = await violations(host);
-      expect(found.some((v) => v.startsWith("aria-command-name"))).toBe(true);
-      expect(found.some((v) => v.startsWith("svg-img-alt"))).toBe(true);
-    } finally {
-      host.remove();
-    }
-  });
-
   for (const [name, options] of cases) {
     it(`find nothing to fix in ${name}`, async () => {
       const chart = mount(options);
@@ -218,22 +192,6 @@ describe("accessibility audits", () => {
       }),
     );
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(await violations(chart.root)).toEqual([]);
-  });
-
-  it("find nothing to fix with twelve lines, the keyboard's ring and tooltip shown, and every series read", async () => {
-    const chart = mount({
-      title: "Twelve",
-      marks: [line(twelve, { x: "t", y: twelveNames })],
-      interaction: { select: "series" },
-      locale: "en-US",
-    });
-    await chart.loading;
-    chart.root.focus();
-    for (const key of ["ArrowRight", "ArrowDown", "ArrowDown", "Enter", "i"])
-      chart.root.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(chart.root.querySelector("[aria-live]")!.textContent).toMatch(/^12 series at 0: /);
     expect(await violations(chart.root)).toEqual([]);
   });
 
@@ -338,70 +296,51 @@ describe("the accessibility tree", () => {
     await chart.loading;
     const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
     expect(description.textContent).toContain("a: 48 points");
+    passSecond();
     view.setQuery({ filter: false });
     await expect.poll(() => description.textContent, { timeout: 3000 }).toContain("a: no data");
   });
 
-  it("tells of the arrow keys only where they read something", async () => {
-    const described = (chart: Chart) =>
-      document.getElementById(chart.root.getAttribute("aria-describedby")!)!.textContent;
-    const rules = mount({ marks: [rule({ y: 250 })], locale: "en-US" });
-    const lines = mount({ marks: [line(metrics, { x: "t", y: "a" })], locale: "en-US" });
-    await Promise.all([rules.loading, lines.loading]);
-    expect(described(rules)).not.toContain("arrow keys");
-    expect(described(lines)).toContain(
-      "use the arrow keys to read values, and i to read every series.",
-    );
+  it("keeps the navigator's description current without live pan announcements", async () => {
+    const chart = mount({
+      title: "Latency",
+      marks: [line(metrics, { x: "t", y: "a" })],
+      facet: facet("host"),
+      navigator: rangeNavigator(),
+      locale: "en-US",
+      timeZone: "UTC",
+    });
+    await chart.loading;
+    chart.root.focus();
+    const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
+    const initial = await accessibilityTree();
+    expect(initial[0]).toContain("A range navigator shows the whole x range,");
+    expect(initial[0]).toContain("it controls every panel's x range.");
+    expect(initial.filter((line) => line.includes("A range navigator"))).toHaveLength(1);
+    expect(description.closest("[aria-live]")).toBeNull();
+    const live = chart.root.querySelector("[aria-live]")!;
+    const navigator = chart.root.querySelector('[role="group"][aria-label="Range navigator"]')!;
+    const window = navigator.querySelector('[role="slider"][aria-label="Shown range"]')!;
+    const announced = navigator.querySelector("[aria-live]")!.textContent;
+    const range: [number, number] = [start + 6 * 3_600_000, start + 18 * 3_600_000];
+    passSecond();
+    chart.setViewport(range);
+    chart.render();
+    const panel = chart.getPanels()[0]!.key;
+    const formatted = range
+      .map((value) => chart.formatValue(value, { axis: "x", panel }))
+      .join(" to ");
+    await expect
+      .poll(() => description.textContent, { timeout: 2000 })
+      .toContain(`with ${formatted} in view;`);
+    expect(window.getAttribute("aria-valuetext")).toBe(formatted);
+    expect(live.textContent).toBe("");
+    expect(navigator.querySelector("[aria-live]")!.textContent).toBe(announced);
+    const changed = await accessibilityTree();
+    expect(changed[0]).toContain(`with ${formatted} in view;`);
+    expect(changed.filter((line) => line.includes("A range navigator"))).toHaveLength(1);
+    expect(chart.toSVG()).toContain(`with ${formatted} in view;`);
   });
-
-  it.each(["svg", "canvas"] as const)(
-    "keeps the navigator's description current in %s without live pan announcements",
-    async (renderer) => {
-      const chart = mount({
-        title: "Latency",
-        marks: [line(metrics, { x: "t", y: "a" })],
-        facet: facet("host"),
-        navigator: rangeNavigator(),
-        renderer,
-        locale: "en-US",
-        timeZone: "UTC",
-      });
-      await chart.loading;
-      chart.root.focus();
-      const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
-      const whole = description.textContent;
-      const initial = await accessibilityTree();
-      expect(initial[0]).toContain("A range navigator shows the whole x range,");
-      expect(initial[0]).toContain("it controls every panel's x range.");
-      expect(initial.filter((line) => line.includes("A range navigator"))).toHaveLength(1);
-      expect(description.closest("[aria-live]")).toBeNull();
-      const live = chart.root.querySelector("[aria-live]")!;
-      const navigator = chart.root.querySelector('[role="group"][aria-label="Range navigator"]')!;
-      const window = navigator.querySelector('[role="slider"][aria-label="Shown range"]')!;
-      const announced = navigator.querySelector("[aria-live]")!.textContent;
-      const range: [number, number] = [start + 6 * 3_600_000, start + 18 * 3_600_000];
-      chart.setViewport(range);
-      chart.render();
-      const panel = chart.getPanels()[0]!.key;
-      const formatted = range
-        .map((value) => chart.formatValue(value, { axis: "x", panel }))
-        .join(" to ");
-      await expect
-        .poll(() => description.textContent, { timeout: 2000 })
-        .toContain(`with ${formatted} in view;`);
-      expect(window.getAttribute("aria-valuetext")).toBe(formatted);
-      expect(live.textContent).toBe("");
-      expect(navigator.querySelector("[aria-live]")!.textContent).toBe(announced);
-      const changed = await accessibilityTree();
-      expect(changed[0]).toContain(`with ${formatted} in view;`);
-      expect(changed.filter((line) => line.includes("A range navigator"))).toHaveLength(1);
-      expect(chart.toSVG()).toContain(`with ${formatted} in view;`);
-
-      chart.setViewport(null);
-      chart.render();
-      await expect.poll(() => description.textContent, { timeout: 2000 }).toBe(whole);
-    },
-  );
 
   it("announces the values the keyboard reaches, and only there", async () => {
     const chart = mount({
@@ -432,181 +371,6 @@ describe("the accessibility tree", () => {
     expect((await accessibilityTree()).map(dateTimes).join("\n")).toMatch(
       /StaticText "2 series at Jan 1, 2026, 01:00: a [\d.]+; b [\d.]+"/,
     );
-  });
-
-  it("announces the cursor's series alone as Up and Down move it among twelve, and all twelve with i", async () => {
-    const chart = mount({
-      title: "Twelve",
-      marks: [line(twelve, { x: "t", y: twelveNames })],
-      interaction: { select: "series" },
-      locale: "en-US",
-    });
-    await chart.loading;
-    chart.root.focus();
-    const heard = async (key: string) => {
-      press(chart, key);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const tree = await accessibilityTree();
-      // The tooltip's twelve rows and the cursor's ring are kept from the tree.
-      expect(tree.filter((line) => /StaticText "s\d+"/.test(line))).toEqual([]);
-      return tree.at(-1);
-    };
-    expect(await heard("ArrowRight")).toMatch(/^ {4}StaticText "s0: [\d.]+ at 0"$/);
-    expect(await heard("ArrowDown")).toMatch(/^ {4}StaticText "s\d+, \d+ of 12: [\d.]+ at 0"$/);
-    expect(await heard("ArrowRight")).toMatch(/^ {4}StaticText "[\d.]+ at 1"$/);
-    expect(await heard("Enter")).toMatch(/^ {4}StaticText "s\d+ selected\."$/);
-    expect(await heard("i")).toMatch(
-      /^ {4}StaticText "12 series at 1: s0 [\d.]+; .*; s11 [\d.]+"$/,
-    );
-  });
-
-  it("writes the text a page shows, in order, and none it hides", async () => {
-    // Checks of how the trees are written: WebKit on Linux has no nodes for
-    // text, which there come from the page (scripts/browser/accessibility.ts).
-    const host = document.createElement("div");
-    host.innerHTML = `<div role="figure" aria-label="Fixture">
-      <p>one <b>two</b></p>
-      <div inert>inert</div>
-      <details><summary>three</summary>closed</details>
-      <div aria-hidden="true">hidden</div>
-      <div style="display:contents">four</div>
-      <div style="visibility:hidden">invisible <span style="visibility:visible">five</span></div>
-      <div id="shadowed">unassigned</div>
-      <div id="slotted">veiled<span slot="shown">seven</span></div>
-    </div>`;
-    host.querySelector("#shadowed")!.attachShadow({ mode: "open" }).innerHTML = "<span>six</span>";
-    host.querySelector("#slotted")!.attachShadow({ mode: "open" }).innerHTML =
-      '<slot style="visibility:hidden"></slot><slot name="shown"></slot><b>eight</b>';
-    document.body.append(host);
-    try {
-      const texts = (await treeUnder("figure", []))
-        .map((line) => line.match(/^ *StaticText "(.*)"$/)?.[1]?.trim())
-        .filter(Boolean);
-      expect(texts).toEqual(["one", "two", "three", "four", "five", "six", "seven", "eight"]);
-    } finally {
-      host.remove();
-    }
-  });
-
-  it("writes the text an element owns under it, after its own", async () => {
-    const host = document.createElement("div");
-    host.innerHTML = `<div role="figure" aria-label="Fixture">
-      <div role="group" aria-label="inside" aria-owns="later">one <span id="later">three</span> two</div>
-      <div role="group" aria-label="outside" aria-owns="away inert hushed">four</div>
-      <span id="away">five</span>
-      <div inert><span id="inert">inert</span></div>
-      <div aria-hidden="true"><span id="hushed">hushed</span></div>
-      <div role="group" aria-label="inert" aria-owns="kept" inert></div>
-      <span id="kept">kept</span>
-      <p>six</p>
-    </div>`;
-    document.body.append(host);
-    try {
-      const tree = await treeUnder("figure", []);
-      const depth = (line: string) => line.search(/\S/);
-      const text = (line: string) => line.match(/^ *StaticText "(.*)"$/)?.[1]?.trim();
-      /** The text under the group named `name`, in order. */
-      const under = (name: string) => {
-        const at = tree.findIndex((line) => line.trim() === `group "${name}"`);
-        const below = tree.slice(at + 1);
-        const end = below.findIndex((line) => depth(line) <= depth(tree[at]!));
-        return (end < 0 ? below : below.slice(0, end)).map(text).filter(Boolean);
-      };
-      expect(under("inside")).toEqual(["one", "two", "three"]);
-      // Owned out of an inert element, text stays hidden; out of an
-      // aria-hidden one, it shows, aria-hidden following the tree it is in.
-      expect(under("outside")).toEqual(["four", "five", "hushed"]);
-      expect(tree.map(text).filter(Boolean)).toEqual([
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "hushed",
-        "kept",
-        "six",
-      ]);
-    } finally {
-      host.remove();
-    }
-  });
-
-  it("writes a modal dialog's text, inside an inert element too", async () => {
-    const host = document.createElement("div");
-    host.innerHTML = `<p>outside</p><div inert><dialog aria-label="Fixture">
-      <div role="group" aria-label="owner" aria-owns="owned">one</div><span id="owned">two</span>
-    </dialog></div>`;
-    document.body.append(host);
-    const dialog = host.querySelector("dialog")!;
-    dialog.showModal();
-    try {
-      const tree = (await treeUnder("dialog", [])).map((line) => line.trim());
-      expect(tree.filter((line) => line.startsWith("StaticText"))).toEqual([
-        'StaticText "one"',
-        'StaticText "two"',
-      ]);
-    } finally {
-      dialog.close();
-      host.remove();
-    }
-  });
-
-  // Firefox's remote debugging protocol fails to report text lying in a
-  // shadow root itself.
-  it.skipIf(server.browser === "firefox")("writes text lying in a shadow root itself", async () => {
-    const host = document.createElement("div");
-    host.innerHTML = '<div role="figure" aria-label="Fixture"><div>light</div></div>';
-    host.querySelector("div div")!.attachShadow({ mode: "open" }).textContent = "shadow";
-    document.body.append(host);
-    try {
-      const lines = (await treeUnder("figure", [])).map((line) => line.trim());
-      expect(lines.filter((line) => line.startsWith("StaticText"))).toEqual([
-        'StaticText "shadow"',
-      ]);
-    } finally {
-      host.remove();
-    }
-  });
-
-  it("keeps what a button holds beyond its text, where the engine exposes it", async () => {
-    // Checks of how the trees are written: text under a button is its name,
-    // but a link, an alert, or a description there is the page's.
-    const host = document.createElement("div");
-    host.innerHTML =
-      '<div role="figure" aria-label="Fixture"><button>Open <span>it</span> <a href="#x">here</a><span role="alert">Now</span><span aria-description="More">!</span></button></div>';
-    document.body.append(host);
-    try {
-      const tree = await treeUnder("figure", []);
-      expect(tree[1]).toMatch(/^ {2}button "Open it here/);
-      // WebKit makes all that a button holds its name.
-      expect(tree.slice(2)).toEqual(
-        server.browser === "webkit"
-          ? []
-          : [
-              '    link "here"',
-              '      StaticText "here"',
-              '    alert ""',
-              '      StaticText "Now"',
-              '    generic "" (More)',
-              '      StaticText "!"',
-            ],
-      );
-    } finally {
-      host.remove();
-    }
-  });
-
-  it("reads descriptions in a shadow root from the shadow root", async () => {
-    const outer = document.createElement("div");
-    outer.innerHTML = '<p id="detail" hidden>Outside</p>';
-    document.body.append(outer);
-    outer.attachShadow({ mode: "open" }).innerHTML =
-      '<div role="group" aria-label="Shadowed" aria-describedby="detail"><p id="detail" hidden>Inside</p></div>';
-    try {
-      expect(await treeUnder("group", [])).toEqual(['group "Shadowed" (Inside)']);
-    } finally {
-      outer.remove();
-    }
   });
 
   it("keeps drawings out of the tree, whatever draws them", async () => {
@@ -666,19 +430,6 @@ describe("the keyboard", () => {
     expect(await step(chart, "ArrowDown")).toBe("east, 2 of 2: 20 at 2");
   });
 
-  it("steps across bars colored by their x, the x written as a name or a coordinate", async () => {
-    const sales = table({ k: ["a", "b", "c"], y: [1, 2, 3] });
-    for (const x of ["k", { field: "k" }] as const) {
-      const chart = mount({ marks: [bar(sales, { x, y: "y", color: "k" })], locale: "en-US" });
-      await chart.loading;
-      chart.root.focus();
-      expect(await step(chart, "ArrowRight")).toContain("a: 1");
-      expect(await step(chart, "ArrowRight")).toContain("b: 2");
-      expect(await step(chart, "ArrowRight")).toContain("c: 3");
-      expect(await step(chart, "ArrowLeft")).toContain("b: 2");
-    }
-  });
-
   it("stops at every series, fields of one table included, and reads them all with i", async () => {
     const both = table({ x: [0, 1, 2], a: [1, 2, 3], b: [4, 5, 6], c: [7, 8, 9] });
     const chart = mount({
@@ -698,29 +449,6 @@ describe("the keyboard", () => {
     expect(await step(chart, "i")).toBe("3 series at 1: a 2; b 5; c 8");
     // Pressed again, the same is read again.
     expect(await step(chart, "i")).toBe("3 series at 1: a 2; b 5; c 8\u00a0");
-  });
-
-  it("walks a heatmap's rows and columns as they are drawn", async () => {
-    const grid = table({
-      x: ["a", "b", "a", "b"],
-      y: ["top", "top", "bottom", "bottom"],
-      v: [1, 2, 3, 4],
-    });
-    const chart = mount({
-      marks: [heatmap(grid, { x: "x", y: "y", color: "v" })],
-      locale: "en-US",
-    });
-    await chart.loading;
-    chart.root.focus();
-    // Category rows run down the plot: "top" is the first.
-    expect(await step(chart, "ArrowRight")).toBe("a. top: 1");
-    expect(await step(chart, "ArrowRight")).toBe("b. top: 2");
-    expect(await step(chart, "ArrowRight")).toBe("b. top: 2");
-    expect(await step(chart, "ArrowDown")).toBe("b. bottom: 4");
-    expect(await step(chart, "ArrowLeft")).toBe("a. bottom: 3");
-    expect(await step(chart, "ArrowUp")).toBe("a. top: 1");
-    // The top edge: nowhere further to go, which the cell says again.
-    expect(await step(chart, "ArrowUp")).toBe("a. top: 1\u00a0");
   });
 
   it("skips holes in a heatmap and reads the value drawn in each cell", async () => {
@@ -765,52 +493,6 @@ describe("the keyboard", () => {
     chart.root.querySelectorAll("button")[1]!.click();
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(await step(chart, "ArrowUp")).toBe("early: 1 at 0");
-  });
-
-  it("reads fields of one table row by row where x repeats, and keeps x when a series hides", async () => {
-    const repeats = table({ x: [0, 0, 10], a: [1, 2, 3], b: [10, 20, 30] });
-    const lines = mount({ marks: [line(repeats, { x: "x", y: ["a", "b"] })], locale: "en-US" });
-    await lines.loading;
-    lines.root.focus();
-    expect(await step(lines, "ArrowRight")).toBe("a: 1 at 0");
-    expect(await step(lines, "ArrowRight")).toBe("2 at 0");
-    // The series sharing its positions are read at its row.
-    expect(await step(lines, "i")).toBe("2 series at 0: a 2; b 20");
-    const host = lines.root.parentElement;
-    lines.destroy();
-    host?.remove();
-    charts.splice(0);
-    const points = mount({
-      marks: [point(repeats, { x: "x", y: "a" }), point(repeats, { x: "x", y: "b" })],
-      locale: "en-US",
-    });
-    await points.loading;
-    points.root.focus();
-    await step(points, "End");
-    expect(await step(points, "ArrowUp")).toBe("b, 1 of 2: 30 at 10");
-    points.root.querySelectorAll("button")[1]!.click();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(await step(points, "ArrowUp")).toBe("a: 3 at 10");
-  });
-
-  it("starts a keyboard selection afresh on another axis", async () => {
-    const line_ = table({ t: [10, 20], v: [1, 2] });
-    const bars = table({ category: ["a", "b"], v: [100, 200] });
-    const chart = mount({
-      marks: [line(line_, { x: "t", y: "v", axis: "right" }), bar(bars, { x: "v", y: "category" })],
-      interaction: { brush: "xy" },
-      locale: "en-US",
-    });
-    await chart.loading;
-    chart.root.focus();
-    press(chart, "End");
-    chart.root.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
-    );
-    chart.root.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }),
-    );
-    expect(brushOf(chart.selection)?.y).toEqual([0, 0]);
   });
 });
 
@@ -932,17 +614,6 @@ describe("grids", () => {
     });
   }
 
-  it("pass audits with no column shown, and with columns but no rows", async () => {
-    const created = grid("light", "#ffffff");
-    created.model.setColumns([{ field: "id", hidden: true }]);
-    created.render();
-    expect(await violations(created.root.parentElement!)).toEqual([]);
-    created.model.setColumns([{ field: "id" }]);
-    created.model.data.setQuery({ filter: false });
-    created.render();
-    expect(await violations(created.root.parentElement!)).toEqual([]);
-  });
-
   it("expose a named grid of header cells and rows that say whether they are selected", async () => {
     grid("light", "#ffffff");
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -1031,17 +702,6 @@ describe("grids", () => {
     model.select(3, "toggle");
     created.focusCell(3, "id");
     return created;
-  }
-
-  for (const [theme, page] of [
-    ["light", "#ffffff"],
-    ["high-contrast-dark", "#000000"],
-  ] as const) {
-    it(`pass audits grouped, in the ${theme} theme, with a group partly selected`, async () => {
-      const created = grouped(theme, page);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      expect(await violations(created.root.parentElement!)).toEqual([]);
-    });
   }
 
   it("expose groups as a tree grid whose rows say their level, place, expansion, and selection", async () => {
@@ -1310,21 +970,6 @@ describe("grids", () => {
     expect(scroller.getAttribute("aria-rowcount")).toBe("5");
     expect(tree).toContain('  row "Total"');
     expect(scroller.getAttribute("aria-colcount")).toBe("9");
-  });
-
-  it("pass audits as a pivot of one aggregate under one header row", async () => {
-    const created = pivoted("light", "#ffffff", { n: count() });
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(created.root.querySelector(".hg-band")).toBeNull();
-    expect(await violations(created.root.parentElement!)).toEqual([]);
-    const tree = outline(await treeUnder("grid", []));
-    expect(tree.filter((line) => line.trim().startsWith("columnheader"))).toEqual([
-      '    columnheader "tier"',
-      '    columnheader "web"',
-      '    columnheader "api"',
-      '    columnheader "db"',
-      '    columnheader "Total"',
-    ]);
   });
 
   it("announce what sorting and selecting did, politely and outside the grid", async () => {

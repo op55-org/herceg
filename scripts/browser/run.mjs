@@ -15,8 +15,8 @@ import { chosenEngines } from "../contracts/suites.mjs";
 // Each suite's name and command.
 const suites = [
   ["herceg", "npm run test:browser -w herceg"],
-  // Vitest opens every project's browser as it starts, and keeps it open: in
-  // the run above, a second Firefox or WebKit took the first's mouse on Linux.
+  // Pages whose primary pointer is a finger, in browsers of their own: a run
+  // apart, as it proves contracts of its own (scripts/contracts/suites.mjs).
   ["herceg by touch", "npm run test:touch -w herceg"],
   ["@herceg/react", "npm run test:browser -w @herceg/react"],
   ["@herceg/vue", "npm run test:browser -w @herceg/vue"],

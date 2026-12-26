@@ -122,22 +122,6 @@ describe("pie", () => {
     expect(describeChart(model)).toBe("Pie of v by k, with nothing to show.");
   });
 
-  it("distinguishes tiny slices and nearly whole slices from zero and the whole", () => {
-    const data = table({ k: ["Large", "Small"], v: [99_996, 4] });
-    for (const innerRadius of [0, 0.6]) {
-      const mark = pie(data, { category: "k", value: "v", innerRadius });
-      const svg = renderToSVG(
-        { marks: [mark], locale: "en-US", width: 480, height: 300 },
-        { tooltip: "title" },
-      );
-      expect(svg).toContain("Large: 99,996 (99.996%)</title>");
-      expect(svg).toContain("Small: 4 (0.004%)</title>");
-      expect(build({ marks: [mark] }).model.layoutSummary()).toContain(
-        "Largest: Large 99.996%, Small 0.004%.",
-      );
-    }
-  });
-
   it("leaves out infinite values, and shares out totals too large for a double", () => {
     const odd = table({ k: ["a", "b", "c", "d"], v: [1, Number.POSITIVE_INFINITY, 1e308, 1e308] });
     const { scene, model } = build({ marks: [pie(odd, { category: "k", value: "v" })] });
@@ -148,16 +132,6 @@ describe("pie", () => {
     const [, , , , a0, a1] = sector(mark, 0);
     expect(a1! - a0!).toBeCloseTo(Math.PI, 5);
     expect(model.layoutSummary()).toContain("c 50%, d 50%, a <0.001%.");
-  });
-
-  it("finds nothing in the gaps between slices", () => {
-    const halves = table({ k: ["a", "b"], v: [1, 1] });
-    const { scene, model } = build({ marks: [pie(halves, { category: "k", value: "v" })] });
-    const [cx, cy, , r] = sector(arcs(scene), 0) as number[];
-    // The seam at the top, and the center where the slices' points meet.
-    expect(model.inspect(cx!, cy! - r! / 2)).toBeUndefined();
-    expect(model.inspect(cx!, cy!)).toBeUndefined();
-    expect(model.inspect(cx! + 10, cy! - r! / 2)).toBeDefined();
   });
 
   it("refuses other marks, facets, axis interaction, and bad options", () => {

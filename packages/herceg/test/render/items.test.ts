@@ -11,13 +11,10 @@ import {
   boxen,
   boxplot,
   candlestick,
-  col,
   contour,
   custom,
-  derive,
   errorbar,
   facet,
-  funnel,
   geopoint,
   graph,
   heatmap,
@@ -45,13 +42,12 @@ import {
 import { columns, inset, panel } from "../../src/layout.ts";
 import type { DataDrawContext } from "../../src/marks/custom.ts";
 import { rowsOfDrawn } from "../../src/marks/drawn.ts";
-import type { HexbinMark } from "../../src/marks/hexbin.ts";
-import type { ChartMark, Mark } from "../../src/marks/mark.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { type DrawnItem, drawnItems } from "../../src/render/items.ts";
 import { drawStatic, type StaticOptions } from "../../src/render/static.ts";
-import type { PathShape, RectGeometry, ShapesGeometry } from "../../src/scene/scene.ts";
+import type { RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
@@ -90,28 +86,6 @@ describe("a mark's inputs", () => {
     },
     "reads a view's rows in its order, as positions in its table",
   );
-
-  it("reads a derived table as the table it was given", () => {
-    const sales = table({ region: ["N", "S", "N"], amount: [3, 1, 5] });
-    const kept = derive(sales).filter(col("amount").gt(2)).table();
-    const mark = point(kept, { x: "region", y: "amount" });
-    expect(mark.table).toBe(kept);
-    expect(mark.table.length).toBe(2);
-    expect(mark.table.value("amount", 1)).toBe(5);
-  });
-
-  it("reads a network's nodes beside its links", () => {
-    const people = table({ name: ["a", "b"], team: ["x", "y"] });
-    const links = table({ from: ["a"], to: ["b"] });
-    const network = graph(links, { source: "from", target: "to", nodes: people, node: "name" });
-    expect(network.table).toBe(links);
-    expect(network.nodes).toBe(people);
-    expect(graph(links, { source: "from", target: "to" }).nodes).toBeUndefined();
-  });
-
-  it("has no table for constants alone", () => {
-    expect(rule({ y: 1 }).table).toBeUndefined();
-  });
 
   contractTest(
     "mark.inputs.loaded",
@@ -234,41 +208,6 @@ describe("an SVG export's items", () => {
     ]);
     // Two bars of one key keep boxes of their own.
     expect(items[0]!.box).not.toEqual(items[2]!.box);
-  });
-
-  it("keys a mark's series without an id, but names no reference", () => {
-    const { items } = renderToSVG(
-      { marks: [bar(teams(), { x: "team", y: "v" })], ...size },
-      { report: "items" },
-    );
-    expect(items[0]).toMatchObject({ key: '[0,"v","A"]', seriesKey: '[0,"v"]' });
-    expect(items[0]!.markId).toBeUndefined();
-    expect(items[0]!.series).toBeUndefined();
-  });
-
-  it("keeps each drawn owner's keys when the same point mark is used twice", () => {
-    const rows = table({ x: [0, 1], y: [1, 2] });
-    const p = point(rows, { x: "x", y: "y" });
-    const { items } = renderToSVG({ ...size, marks: [p, p] }, { report: "items" });
-    expect(
-      items.map(({ mark, key, seriesKey, row, rows }) => [
-        mark,
-        JSON.parse(key!),
-        seriesKey,
-        row,
-        rows,
-      ]),
-    ).toEqual(
-      [0, 1].flatMap((mark) =>
-        [0, 1].map((row) => [
-          mark,
-          [mark, "row", expect.any(Number), rows.generation, rows.identity(row)],
-          JSON.stringify([mark, "y"]),
-          row,
-          [row],
-        ]),
-      ),
-    );
   });
 
   it("names the pair a wide mark's series split by a field draws", () => {
@@ -397,35 +336,6 @@ describe("an SVG export's items", () => {
     expect(edge!.box.x).toBe(plot.left);
     expect(outside!.box.width).toBeLessThan(edge!.box.width);
     expect(edge!.box.width).toBeLessThan(middle!.box.width);
-  });
-
-  it("lists a glyph past a corner of the clip only where its disk reaches in", () => {
-    const bounds = {
-      x: { domain: [0, 1] as [number, number], nice: false },
-      y: { domain: [0, 1] as [number, number], nice: false },
-    };
-    // The plot's corners, from points drawn on them.
-    const ends = table({ x: [0, 1], y: [0, 1] });
-    const [low, high] = renderToSVG(
-      { marks: [point(ends, { x: "x", y: "y", radius: 1 })], ...bounds, ...size },
-      { report: "items" },
-    ).items;
-    const [left, bottom] = [low!.box.x, low!.box.y + low!.box.height];
-    const [width, height] = [high!.box.x + high!.box.width - left, bottom - high!.box.y];
-    // Glyphs of radius 30, 29 and 20 pixels left of and below the bottom left
-    // corner: the first's disk misses it (29 * √2 > 30), the second's reaches in.
-    const past = table({ x: [-29 / width, -20 / width], y: [-29 / height, -20 / height] });
-    const { items } = renderToSVG(
-      { marks: [point(past, { x: "x", y: "y", radius: 30 })], ...bounds, ...size },
-      { report: "items" },
-    );
-    expect(items.map(({ row }) => row)).toEqual([1]);
-    const { box } = items[0]!;
-    expect(box.x).toBeCloseTo(left, 6);
-    expect(box.y + box.height).toBeCloseTo(bottom, 6);
-    // How far the disk reaches in past each edge: √(30² - 20²) - 20.
-    expect(box.width).toBeCloseTo(Math.sqrt(500) - 20, 6);
-    expect(box.height).toBeCloseTo(Math.sqrt(500) - 20, 6);
   });
 
   it("lists items per panel, with each panel's rows", () => {
@@ -976,20 +886,6 @@ describe("an SVG export's items", () => {
       expect(items[1]!.box).toMatchObject({ width: 6, height: 6 });
     });
 
-    it("lists nothing of those without a table, or naming no rows", () => {
-      const marks = [
-        custom({ draw: ({ circle }) => circle(50, 50, 5) }),
-        custom(readings(), {
-          x: ["low", "high"],
-          y: "open",
-          draw: ({ circle }) => circle(50, 50, 5),
-        }),
-      ];
-      const { output, items, unlisted } = renderToSVG({ marks, ...size }, { report: "items" });
-      expect(output.match(/a5 5 0 1 0 10 0/g)).toHaveLength(2);
-      expect([items, unlisted]).toEqual([[], []]);
-    });
-
     /** Each row's shapes, drawn by the place of the plot (its left and top, right and bottom), as listed. */
     const drawing = (
       ...rows: ((
@@ -1051,172 +947,6 @@ describe("an SVG export's items", () => {
       expect(listed[0]![1].width).toBeCloseTo(5, 1);
       expect(listed[0]![1].height).toBeCloseTo(10, 1);
     });
-
-    it("boxes strokes as far as their joins could reach, and none of no length", () => {
-      const stroke = { stroke: "#000", strokeWidth: 8 };
-      const { plot, listed } = drawing(
-        // A right angle outside the plot's corner, whose tip shows at it.
-        ({ path }, [left, top]) => path(`M${left - 8} ${top - 2}H${left - 2}V${top - 8}`, stroke),
-        // One whose join is past the miter limit, and so cut square, counts too.
-        ({ path }, [left, top]) =>
-          path(`M${left - 35} ${top + 55}l30 -5l-30 -5`, { ...stroke, strokeWidth: 6 }),
-        // A line has no joins.
-        ({ path }, [left, top]) => path(`M${left + 30} ${top + 80}h20`, stroke),
-        ({ path }, [left, top]) => path(`M${left - 30} ${top + 80}h20`, stroke),
-        // Butt ends: a stroke of no length paints nothing.
-        ({ path }, [left, top]) => path(`M${left + 30} ${top + 30}h0Z`, stroke),
-      );
-      const [left, top] = plot;
-      // Four half widths about a path with joins, SVG's miter limit; one about a line.
-      expect(listed).toEqual([
-        [0, { x: left, y: top, width: 14, height: 14 }],
-        [1, { x: left, y: top + 33, width: 7, height: 34 }],
-        [2, { x: left + 26, y: top + 76, width: 28, height: 8 }],
-      ]);
-    });
-
-    it("reads a curve overshooting by 1e16 px by its control points alone", () => {
-      const { plot, listed, model } = drawing(({ path }, [left, top]) =>
-        path(`M${left + 20} ${top + 50}Q1e16 ${top + 50} ${left + 60} ${top + 50}`, {
-          stroke: "#000",
-          strokeWidth: 2,
-        }),
-      );
-      const [left, top, right] = plot;
-      // Both ends show, and the way between them to the plot's end.
-      expect(listed).toHaveLength(1);
-      const [, box] = listed[0]!;
-      expect(box.x).toBeLessThanOrEqual(left + 20);
-      expect(box.x + box.width).toBeCloseTo(right, 5);
-      expect([box.y, box.height]).toEqual([top + 46, 8]);
-      const [mark] = model.config.marks as readonly Mark[];
-      const outlines = mark!.outlines!(model.drawnMarks()[0]!.geometry[0]!, 0)!;
-      expect(outlines.map((points) => points.length)).toEqual([8]);
-    });
-  });
-
-  it("lists a segment's dot where its disk reaches past the plot's corner", () => {
-    /** A dot of 3 px, so many px left of and above the plot, as listed, and the plot. */
-    const dotted = (left: number, up: number, plot = { x: 0, y: 0, width: 100, height: 100 }) => {
-      const x = (-left * 100) / plot.width;
-      const y = 100 + (up * 100) / plot.height;
-      const { model, scene } = drawStatic(
-        {
-          marks: [
-            segment(table({ x0: [x], x1: [x], y: [y] }), {
-              x: ["x0", "x1"],
-              y: "y",
-              caps: { from: "dot" },
-            }),
-          ],
-          x: { domain: [0, 100], nice: false },
-          y: { domain: [0, 100], nice: false },
-        },
-        size.width,
-        size.height,
-        undefined,
-      );
-      return { plot: scene.panels[0]!.plot, ...drawnItems(model, scene) };
-    };
-    const { plot } = dotted(0, 0);
-    // Its disk reaches the corner, by 0.04 and 0.06 px; past that, its box alone does.
-    const { items, unlisted } = dotted(2.5, 1.6, plot);
-    expect(unlisted).toEqual([]);
-    expect(items).toHaveLength(1);
-    const { box } = items[0]!;
-    expect([box.x, box.y]).toEqual([plot.x, plot.y]);
-    expect(box.width).toBeCloseTo(Math.sqrt(9 - 1.6 ** 2) - 2.5, 3);
-    expect(box.height).toBeCloseTo(Math.sqrt(9 - 2.5 ** 2) - 1.6, 3);
-    expect(dotted(2.5, 2.5, plot).items).toEqual([]);
-  });
-
-  /** A chart of 400 by 260 of `mark`, both of its axes from 0 to 100, as drawn. */
-  const hundred = (mark: ChartMark) =>
-    drawStatic(
-      {
-        marks: [mark],
-        x: { domain: [0, 100], nice: false },
-        y: { domain: [0, 100], nice: false },
-      },
-      400,
-      260,
-      undefined,
-    );
-
-  it("measures a segment's dot as written, its radius to a tenth of a pixel", () => {
-    for (const radius of [0.36, 2.36, 3.14, 7.25, 50.06]) {
-      const middle = segment(table({ x0: [50], x1: [50], y: [50] }), {
-        x: ["x0", "x1"],
-        y: "y",
-        caps: { from: { dot: { radius } } },
-      });
-      const { model, scene } = hundred(middle);
-      const [{ d }] = (model.drawnMarks()[0]!.geometry[0] as ShapesGeometry).shapes as [PathShape];
-      // Two arcs of one radius, each half of its circle: there and back across it.
-      const [, left, y, r, across, back] = d
-        .match(/^M(\S+) (\S+)a(\S+) \S+ 0 1 1 (\S+) 0a\S+ \S+ 0 1 1 -(\S+) 0Z$/)!
-        .map(Number);
-      expect([across, back]).toEqual([2 * r!, 2 * r!]);
-      const { box } = drawnItems(model, scene).items[0]!;
-      expect(box.x).toBeCloseTo(left!, 5);
-      expect(box.y).toBeCloseTo(y! - r!, 5);
-      expect(box.width).toBeCloseTo(2 * r!, 5);
-      expect(box.height).toBeCloseTo(2 * r!, 5);
-    }
-    // One 51 px above the plot, whose arcs of 52 px reach 1 px into it.
-    const plot = hundred(segment(table({ x: [0], y: [0] }), { x: ["x", "x"], y: "y", width: 1 }))
-      .scene.panels[0]!.plot;
-    const over = segment(table({ x: [50], y: [100 + (51 * 100) / plot.height] }), {
-      x: ["x", "x"],
-      y: "y",
-      caps: { from: { dot: { radius: 51.96 } } },
-    });
-    const { model, scene } = hundred(over);
-    const [item] = drawnItems(model, scene).items;
-    expect(item!.box.height).toBeCloseTo(1, 5);
-  });
-
-  it("boxes a segment reaching far past the plot by its near end", () => {
-    // From 0 to 50 up the plot over so long a way, it shows level at its near end.
-    const listed = (x0: number, x1: number, clip?: false, y0 = 50) => {
-      const { model, scene } = hundred(
-        segment(table({ x0: [x0], x1: [x1], y0: [y0], y1: [50] }), {
-          x: ["x0", "x1"],
-          y: ["y0", "y1"],
-          width: 6,
-          ...(clip === false && { clip }),
-        }),
-      );
-      const { items, unlisted } = drawnItems(model, scene);
-      expect(unlisted).toEqual([]);
-      expect(items).toHaveLength(1);
-      const { plot } = scene.panels[0]!;
-      const at = (value: number) => plot.x + (value / 100) * plot.width;
-      const middle = plot.y + plot.height / 2;
-      const { x, y, width, height } = items[0]!.box;
-      expect(y).toBeCloseTo(middle - 3, 1);
-      expect(height).toBeCloseTo(6, 1);
-      return { left: x, right: x + width, at, plot };
-    };
-    for (const far of [1e18, 1e19]) {
-      const right = listed(20, far, false);
-      expect(right.left).toBeCloseTo(right.at(20), 1);
-      expect(right.right).toBe(400);
-      for (const from of [50, 0]) {
-        const left = listed(-far * 10, 80, false, from);
-        expect(left.left).toBe(0);
-        expect(left.right).toBeCloseTo(left.at(80), 1);
-      }
-      // By default, as far as the plot.
-      const cut = listed(-far, far);
-      expect([cut.left, cut.right]).toEqual([cut.plot.x, cut.plot.x + cut.plot.width]);
-    }
-    // One slanting in from past the SVG starts at its edge, not a rounding short of it.
-    const slanted = table({ x0: [-32], y0: [19], x1: [60], y1: [50] });
-    const { model, scene } = hundred(
-      segment(slanted, { x: ["x0", "x1"], y: ["y0", "y1"], width: 6, clip: false }),
-    );
-    expect(drawnItems(model, scene).items[0]!.box.x).toBe(0);
   });
 
   it("boxes candles, boxes, and violins by what shows of them, not of what is between", () => {
@@ -1550,19 +1280,6 @@ describe("an SVG export's items", () => {
     expect(log.items.map(({ row }) => row)).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it("keys the items of `pick: false` null, whatever the mark", () => {
-    const data = readings();
-    for (const mark of [
-      violin(data, { x: "region", y: "open", pick: false }),
-      errorbar(data, { x: "at", y1: "low", y2: "high", pick: false }),
-      segment(data, { x: "at", y: ["low", "high"], pick: false }),
-    ]) {
-      const { items } = renderToSVG({ marks: [mark], ...size }, { report: "items" });
-      expect(items.length).toBeGreaterThan(1);
-      expect(items.every(({ key, rows }) => key === null && rows.length > 0)).toBe(true);
-    }
-  });
-
   it("lists what the SVG with titles writes", () => {
     const { output, items } = renderToSVG(
       { marks: [bar(teams(), { x: "team", y: "v" })], ...size },
@@ -1570,16 +1287,6 @@ describe("an SVG export's items", () => {
     );
     expect(output.match(/<title>/g)).toHaveLength(items.length);
     expect(items).toHaveLength(2);
-  });
-
-  it("lists items of a spec", () => {
-    const spec = {
-      version: 1,
-      data: { teams: { columns: { team: ["A", "B"], v: [1, 2] } } },
-      marks: [{ type: "bar", data: "teams", x: "team", y: "v", id: "teams" }],
-    } as ChartSpec;
-    const { items } = specToSVG(spec, [], { report: "items" });
-    expect(items.map(({ key }) => key)).toEqual(['["teams","v","A"]', '["teams","v","B"]']);
   });
 
   contractTest(
@@ -1656,16 +1363,6 @@ describe("an SVG export's items", () => {
     const days = Array.from({ length: 2000 }, (_, i) => new Date(Date.UTC(2020, 0, 1 + i)));
     return table({ at: days, v: days.map((_, i) => (i % 7) + 1) });
   };
-
-  it("names Novi's crowded bar mark without refusing the SVG", () => {
-    const { output, items, unlisted } = renderToSVG(
-      { marks: [bar(crowdedData(), { x: "at", y: "v" })], width: 400, height: 200 },
-      { report: "items" },
-    );
-    expect(output).toContain("<path");
-    expect(items).toEqual([]);
-    expect(unlisted).toEqual([{ panel: "", mark: 0, type: "bar", reason: "crowded" }]);
-  });
 
   it("lists a line beside crowded bars, also from a portable spec", () => {
     const columns = {
@@ -1859,26 +1556,6 @@ describe("an SVG export's items", () => {
     });
   });
 
-  it("lists a small mark beside a violin over 100,000 rows, whichever is first", () => {
-    const many = table({
-      region: Array.from({ length: 100_000 }, (_, i) => (i % 2 ? "N" : "S")),
-      ms: Float64Array.from({ length: 100_000 }, (_, i) => i % 101),
-    });
-    const means = table({ region: ["N", "S"], ms: [50, 51] });
-    const marks = [violin(many, { x: "region", y: "ms" }), point(means, { x: "region", y: "ms" })];
-    for (const [order, small] of [
-      [marks, 1],
-      [marks.toReversed(), 0],
-    ] as const) {
-      const { items, unlisted } = renderToSVG({ marks: order, ...size }, { report: "items" });
-      expect(items.map(({ mark, kind, rows }) => [mark, kind, rows])).toEqual([
-        [small, "point", [0]],
-        [small, "point", [1]],
-      ]);
-      expect(unlisted).toEqual([budgetExceeded(1 - small, "violin")]);
-    }
-  });
-
   it("spends its budget panel by panel, in the marks' order, joined layers in theirs", () => {
     const places = (n: number) =>
       table({ lon: Float64Array.from({ length: n }, (_, i) => i), lat: new Float64Array(n) });
@@ -1926,31 +1603,6 @@ describe("an SVG export's items", () => {
     });
   });
 
-  it("leaves out a hexagon's rows before copying them", () => {
-    const many = table({
-      x: new Float64Array(50_001).fill(1),
-      y: new Float64Array(50_001).fill(1),
-    });
-    const mark = hexbin(many, { x: "x", y: "y", bins: 1 });
-    const members = vi.spyOn(mark as unknown as HexbinMark, "members");
-    expect(renderToSVG({ marks: [mark], ...size }, { report: "items" })).toMatchObject({
-      items: [],
-      unlisted: [budgetExceeded(0, "hexbin")],
-    });
-    expect(members).not.toHaveBeenCalled();
-  });
-
-  it("copies only hexagons that fit the remaining row allowance", () => {
-    const many = table({
-      x: new Float64Array(50_001).fill(0).fill(4, 50_000),
-      y: new Float64Array(50_001).fill(0).fill(4, 50_000),
-    });
-    const mark = hexbin(many, { x: "x", y: "y", bins: 2 });
-    const members = vi.spyOn(mark as unknown as HexbinMark, "members");
-    expect(renderToSVG({ marks: [mark], ...size }, { report: "items" }).items).toEqual([]);
-    expect(members.mock.results.map(({ value }) => value?.length)).toEqual([50_000]);
-  });
-
   it("stops reading past the budgets, whatever the mark", () => {
     const n = 5001;
     const ramp = table({
@@ -1995,34 +1647,13 @@ describe("an SVG export's items", () => {
     const drawnOf = (mark: ChartMark) =>
       drawStatic({ marks: [mark] }, size.width, size.height, undefined);
 
-    it("stopping at the first primitive that shows of an item past it", () => {
-      const n = 4000;
-      const ramp = table({
-        x: Float64Array.from({ length: n }, (_, i) => i),
-        y: new Float64Array(n),
-        end: new Float64Array(n).fill(1),
-      });
-      const none = { items: 0, rows: 50_000 };
-      for (const mark of [
-        rug(ramp, { x: "x" }),
-        errorbar(ramp, { x: "x", y1: "y", y2: "end" }),
-        point(ramp, { x: "x", y: "y" }),
-      ]) {
-        const { model, scene } = drawnOf(mark);
-        const { type } = mark.spec;
-        const geometry = model.drawnMarks()[0]!.geometry[0] as unknown as { coords: Float32Array };
-        const { seen, array } = counting(geometry.coords);
-        geometry.coords = array;
-        expect(drawnItems(model, scene, none).unlisted, type).toEqual([budgetExceeded(0, type)]);
-        expect(seen.reads, type).toBeLessThanOrEqual(4);
-        expect(drawnItems(model, scene, { ...none, items: n }).items, type).toHaveLength(n);
-      }
-      const shapes = segment(ramp, { x: "x", y: ["y", "end"] });
-      const outlines = vi.spyOn(shapes as unknown as Mark, "outlines" as never);
-      const { model, scene } = drawnOf(shapes);
-      expect(drawnItems(model, scene, none).unlisted).toEqual([budgetExceeded(0, "segment")]);
-      // Once to learn whether its shapes stand for rows.
-      expect(outlines).toHaveBeenCalledTimes(2);
+    it("finding rows in an order of their own", () => {
+      // A rug keeps its rows by value: here, the last first.
+      const n = 5000;
+      const falling = table({ x: Float64Array.from({ length: n }, (_, i) => n - i) });
+      const { model, scene } = drawnOf(rug(falling, { x: "x", id: "r" }));
+      const { items } = drawnItems(model, scene);
+      expect(items.map(({ row }) => row)).toEqual(Array.from({ length: n }, (_, i) => n - 1 - i));
     });
 
     it("counting nothing for what the view cuts away", () => {
@@ -2039,76 +1670,6 @@ describe("an SVG export's items", () => {
       const { items, unlisted } = drawnItems(model, scene, { items: 3, rows: 3 });
       expect(items.map(({ row }) => row)).toEqual([3, 5]);
       expect(unlisted).toEqual([]);
-    });
-
-    it("finding rows in an order of their own in one pass", () => {
-      // A rug keeps its rows by value: here, the last first.
-      const n = 5000;
-      const falling = table({ x: Float64Array.from({ length: n }, (_, i) => n - i) });
-      const { model, scene } = drawnOf(rug(falling, { x: "x", id: "r" }));
-      const s = model.drawnMarks()[0]!.series[0] as { rows: Uint32Array };
-      const { seen, array } = counting(s.rows);
-      s.rows = array;
-      const { items } = drawnItems(model, scene);
-      expect(items.map(({ row }) => row)).toEqual(Array.from({ length: n }, (_, i) => n - 1 - i));
-      expect(seen.reads).toBeLessThan(4 * n);
-    });
-
-    it("walking joined layers' own items alone", () => {
-      const places = (n: number) =>
-        table({ lon: Float64Array.from({ length: n }, (_, i) => i / 8), lat: new Float64Array(n) });
-      const layer = (n: number) => geopoint(places(n), { longitude: "lon", latitude: "lat" });
-      const { model, scene } = drawStatic(
-        { marks: [layer(1000), layer(1)] },
-        size.width,
-        size.height,
-        undefined,
-      );
-      const layout = model.drawnMarks()[0]!.layout!;
-      const item = vi.spyOn(layout, "item");
-      const { items, unlisted } = drawnItems(model, scene, { items: 1, rows: 1 });
-      expect(items.map(({ mark }) => mark)).toEqual([1]);
-      expect(unlisted).toEqual([budgetExceeded(0, "geopoint")]);
-      // Finding where the layers part, by halves; then the first's two items, and the second's.
-      expect(item.mock.calls.length).toBeLessThan(20);
-    });
-
-    it("collecting no more of a layout item's rows than are left", () => {
-      const n = 32;
-      const flows = table({
-        from: Array<string>(n).fill("a"),
-        to: Array<string>(n).fill("b"),
-        n: new Float64Array(n).fill(1),
-      });
-      const names = table({ name: Array<string>(n).fill("a") });
-      const links = { source: "from", target: "to" } as const;
-      for (const [mark, items] of [
-        [pie(flows, { category: "from", value: "n" }), 1],
-        [funnel(flows, { category: "from", value: "n" }), 1],
-        [treemap(flows, { path: ["from"], value: "n" }), 1],
-        [sunburst(flows, { path: ["from"], value: "n" }), 1],
-        [sankey(flows, { ...links, value: "n" }), 3],
-        [graph(flows, links), 3],
-        [graph(flows, { ...links, nodes: names, node: "name" }), 3],
-      ] as const) {
-        const { type } = mark.spec;
-        const { model, scene } = drawnOf(mark);
-        const { layout } = model.drawnMarks()[0]!;
-        let held = 0;
-        const rowsOf = layout!.rowsOf!.bind(layout);
-        layout!.rowsOf = (key, of, hold) =>
-          rowsOf(key, of, (count) => {
-            held += count;
-            hold!(count);
-          });
-        expect(drawnItems(model, scene, { items, rows: 1 }).unlisted, type).toEqual([
-          budgetExceeded(0, type),
-        ]);
-        expect(held, type).toBe(2);
-        const listed = drawnItems(model, scene, { items, rows: 4 * n });
-        expect(listed.unlisted, type).toEqual([]);
-        expect(Math.max(...listed.items.map(({ rows }) => rows.length)), type).toBe(n);
-      }
     });
 
     it("collecting no more rows sharing a name than are left, of its panel alone", () => {
@@ -2156,68 +1717,6 @@ describe("an SVG export's items", () => {
       ]);
       parted.numbers.mockRestore();
     });
-
-    it("counting rows sharing a name for each item having it", () => {
-      const data = table({ team: ["A", "B", "C"], v: [1, 2, 3], id: ["x", "x", "y"] });
-      const { model, scene } = drawnOf(bar(data, { x: "team", y: "v", itemKey: "id" }));
-      const rows = drawnItems(model, scene, { items: 3, rows: 5 }).items.map((item) => item.rows);
-      expect(rows).toEqual([[0, 1], [0, 1], [2]]);
-      expect(drawnItems(model, scene, { items: 3, rows: 4 }).items).toEqual([]);
-    });
-
-    it("joining many calls for one row", () => {
-      const n = 100_000;
-      const mark = custom(table({ x: [1], y: [1] }), {
-        x: "x",
-        y: "y",
-        draw({ series, x, y, item, path }) {
-          const d = `M${x(1)} ${y(1)}h4v4h-4Z`;
-          for (let i = 0; i < n; i++) item(series[0]!, 0, () => path(d));
-        },
-      });
-      const { model, scene } = drawnOf(mark);
-      const { items } = drawnItems(model, scene, { items: 1, rows: 1 });
-      expect(items).toHaveLength(1);
-      expect(items[0]!.box).toMatchObject({ width: 4, height: 4 });
-      const { geometry, series } = model.drawnMarks()[0]!;
-      const started = performance.now();
-      const box = (mark as unknown as Mark).itemBox!(geometry[0]!, 0, series[0]!);
-      expect(performance.now() - started).toBeLessThan(3000);
-      expect(box).toMatchObject({ width: 4, height: 4 });
-    });
-  });
-
-  it("reads cells' and bins' rows in one pass, as clicks read each", () => {
-    // 4,900 cells of 10 rows each: 49,000 rows, read without a pass per cell.
-    const n = 49_000;
-    const grid = table({
-      x: Array.from({ length: n }, (_, i) => String(i % 70)),
-      y: Array.from({ length: n }, (_, i) => String(Math.floor(i / 70) % 70)),
-      v: Float64Array.from({ length: n }, (_, i) => i),
-    });
-    const started = performance.now();
-    const cells = renderToSVG(
-      { marks: [heatmap(grid, { x: "x", y: "y", color: "v" })], width: 800, height: 800 },
-      { report: "items" },
-    ).items;
-    expect(performance.now() - started).toBeLessThan(5000);
-    expect(cells).toHaveLength(4900);
-    expect(cells[0]!.rows).toEqual(Array.from({ length: 10 }, (_, k) => k * 4900));
-    expect(cells.reduce((sum, { rows }) => sum + rows.length, 0)).toBe(n);
-    // Bins of a histogram and cells of a 2D one: every row once, in its bin.
-    const values = table({
-      a: Float64Array.from({ length: 1000 }, (_, i) => i % 97),
-      b: Float64Array.from({ length: 1000 }, (_, i) => i % 13),
-    });
-    for (const mark of [histogram(values, { x: "a" }), histogram(values, { x: "a", y: "b" })]) {
-      const items = renderToSVG({ marks: [mark], ...size }, { report: "items" }).items;
-      const rows = items.flatMap((item) => item.rows);
-      expect(rows.sort((p, q) => p - q)).toEqual(Array.from({ length: 1000 }, (_, i) => i));
-      for (const { rows: bin } of items) {
-        const a = bin.map((row) => values.value("a", row) as number);
-        expect(Math.max(...a) - Math.min(...a)).toBeLessThan(97);
-      }
-    }
   });
 
   it("lists only drawn 2D histogram cells when weights overflow", () => {

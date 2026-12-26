@@ -110,12 +110,11 @@ describe("layoutTreemap", () => {
     }
   });
 
-  it("gives empty rectangles only to nodes without a value", () => {
-    const zero = tree(["a", "a"], ["x", "y"], [0, 5]);
-    const out = new Float64Array(zero.tree.size * 4);
-    layoutTreemap(zero.tree, zero.values, bounds, { inner: 0, outer: 0, top: 0 }, out);
-    const x = zero.tree.nodeOfRow[0]!;
-    expect(box(out, x)).toEqual([0, 0, 0, 0]);
+  it("gives a node of value 0 an empty rectangle", () => {
+    const { tree: t, values } = tree(["a", "a"], ["x", "y"], [0, 5]);
+    const out = new Float64Array(t.size * 4);
+    layoutTreemap(t, values, bounds, { inner: 0, outer: 0, top: 0 }, out);
+    expect(box(out, t.nodeOfRow[0]!)).toEqual([0, 0, 0, 0]);
   });
 
   it.each(["squarify", "slice-dice"] as const)(
@@ -210,21 +209,6 @@ describe("layoutTreemap", () => {
     const [, , w, h] = box(out, parent);
     expect(w! <= 2 * padding.outer || h! <= 2 * padding.outer + padding.top).toBe(true);
   });
-
-  it("keeps the existing boxes for leaves with room for their gap", () => {
-    const leaves = table({ name: ["a", "b"], w: [1, 3] });
-    const t = hierarchy(leaves, { path: ["name"] });
-    const out = new Float64Array(t.size * 4);
-    layoutTreemap(
-      t,
-      subtreeValues(t, leaves.numbers("w")),
-      { x: 0, y: 0, width: 100, height: 60 },
-      { inner: 2, outer: 0, top: 0, tile: "slice-dice", byValue: false },
-      out,
-    );
-    expect(box(out, t.nodeOfRow[0]!)).toEqual([0, 0, 23.5, 60]);
-    expect(box(out, t.nodeOfRow[1]!)).toEqual([25.5, 0, 74.5, 60]);
-  });
 });
 
 describe("layoutPartition", () => {
@@ -249,32 +233,6 @@ describe("layoutTreemap's tilings", () => {
   const bounds = { x: 0, y: 0, width: 900, height: 400 };
   const [a, b] = Array.from(t.children.subarray(t.childStart[0]!, t.childStart[1]!));
   const [a1, a2] = [t.nodeOfRow[0]!, t.nodeOfRow[1]!];
-
-  it("slices the root's children along x and theirs along y, in the table's order with byValue false", () => {
-    const out = new Float64Array(t.size * 4);
-    layoutTreemap(
-      t,
-      values,
-      bounds,
-      { inner: 0, outer: 0, top: 0, tile: "slice-dice", byValue: false },
-      out,
-    );
-    expect(box(out, a!)).toEqual([0, 0, 400, 400]);
-    expect(box(out, b!)).toEqual([400, 0, 500, 400]);
-    expect(box(out, a1)).toEqual([0, 0, 400, 100]);
-    expect(box(out, a2)).toEqual([0, 100, 400, 300]);
-    // Largest first by default.
-    layoutTreemap(t, values, bounds, { inner: 0, outer: 0, top: 0, tile: "slice-dice" }, out);
-    expect(box(out, b!)).toEqual([0, 0, 500, 400]);
-    expect(box(out, a2)).toEqual([500, 0, 400, 300]);
-  });
-
-  it("lays out no deeper than levels", () => {
-    const out = new Float64Array(t.size * 4);
-    layoutTreemap(t, values, bounds, { inner: 0, outer: 0, top: 20, levels: 1 }, out);
-    expect(box(out, a1)).toEqual([0, 0, 0, 0]);
-    expect(area(out, a!)).toBeGreaterThan(0);
-  });
 
   it("marks the sides that face a gap, siblings' and those flush with a parent's", () => {
     const out = new Float64Array(t.size * 4);

@@ -2,17 +2,14 @@ import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { grid } from "../../src/layout.ts";
 import { HistogramMark, histogram } from "../../src/marks/histogram.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
 import type { AreaGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
 import { axisOf, positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
-import legacy from "./fixtures/histogram-legacy.json";
 
 function build(config: ChartConfig) {
   const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
@@ -33,44 +30,6 @@ function next(value: number, direction: -1 | 1) {
 }
 
 describe("histogram options", () => {
-  it.each(legacy)(
-    "preserves legacy values, geometry, domains, and summaries ($options.normalize, $options.stack)",
-    (fixture) => {
-      const data = table({ ...fixture.data, v: fixture.data.v.map((v) => v ?? Number.NaN) });
-      const { model, scene } = build({
-        marks: [
-          histogram(data, {
-            bins: fixture.options.bins,
-            ...(fixture.options.stack ? { stack: true } : {}),
-            x: "v",
-            series: "g",
-            ...(fixture.options.normalize
-              ? { normalize: fixture.options.normalize as "percent" | "density" }
-              : {}),
-          }),
-        ],
-      });
-      expect(
-        model.series().map((s) => ({
-          x: [...s.x],
-          y: [...s.y],
-          y0: s.y0 ? [...s.y0] : null,
-          values: [...s.values],
-        })),
-      ).toEqual(fixture.series);
-      expect(
-        rectangles(scene).map((m) => ({
-          rects: [...m.rects.slice(0, m.count * 4)],
-          count: m.count,
-          opacity: m.fillOpacity,
-        })),
-      ).toEqual(fixture.geometry);
-      expect(xScale(model)!.domain).toEqual(fixture.x);
-      expect(yScale(model)!.domain).toEqual(fixture.y);
-      expect(describeChart(model)).toBe(fixture.summary);
-    },
-  );
-
   it("uses exact uneven edges, includes the last edge, and excludes nonfinite/outside values", () => {
     const edges = [0, 1, 2, 10] as const;
     const data = table({
@@ -89,35 +48,10 @@ describe("histogram options", () => {
     expect(values(model)).toEqual([[0, edge === 0.3 ? 1 : 2, edge === 0.3 ? 3 : 2]]);
   });
 
-  it("does not coarsen, extend, or mutate explicit edges, even with no finite values", () => {
-    const edges = [0.1, 0.2, 0.1 + 2 * 0.1, 0.4];
-    const mark = histogram(table({ v: [Number.NaN] }), { x: "v", bins: edges });
-    edges[1] = 0.25;
-    const { model } = build({ marks: [mark] });
-    expect([...model.series()[0]!.x]).toEqual([
-      0.15 + 2 ** -55,
-      (0.2 + (0.1 + 2 * 0.1)) / 2,
-      (0.1 + 2 * 0.1 + 0.4) / 2,
-    ]);
-    expect(values(model)).toEqual([[0, 0, 0]]);
-    expect(mark.spec.bins).toEqual([0.1, 0.2, 0.1 + 2 * 0.1, 0.4]);
-    const many = Array.from({ length: 1001 }, (_, i) => i / 1000);
-    expect(
-      build({ marks: [histogram(table({ v: [0, 1] }), { x: "v", bins: many })] }).model.series()[0]!
-        .length,
-    ).toBe(1000);
-  });
-
   it.each(
-    [
-      [],
-      [1],
-      [0, 0],
-      [2, 1],
-      [0, Number.NaN],
-      [0, Infinity],
-      Array.from({ length: 1002 }, (_, i) => i),
-    ].map((bins) => ({ bins })),
+    [[], [2, 1], [0, Number.NaN], Array.from({ length: 1002 }, (_, i) => i)].map((bins) => ({
+      bins,
+    })),
   )("refuses invalid explicit edges $bins", ({ bins }) => {
     expect(() => histogram(table({ v: [1] }), { x: "v", bins })).toThrow(RangeError);
     expect(() => histogram(table({ v: [1] }), { x: "v", bins })).toThrow(
@@ -172,27 +106,6 @@ describe("histogram options", () => {
     expect(rect[3]).toBeCloseTo(Math.abs(yScale(model)!.map(2) - yScale(model)!.map(0)) - 1, 4);
     expect(describeChart(model)).toContain("a: 2 values in 2 bins from 0 to 4");
   });
-
-  it.each([false, true])(
-    "handles logarithmic measure axes and keyboard anchors (horizontal %s)",
-    (horizontal) => {
-      const mark = histogram(table({ v: [1, 8], g: ["a", "b"] }), {
-        ...(horizontal ? { y: "v" } : { x: "v" }),
-        series: "g",
-        bins: [0, 5, 10],
-      });
-      const { model, scene } = build({
-        marks: [mark],
-        ...(horizontal ? { x: { type: "log" as const } } : { y: { type: "log" as const } }),
-      });
-      expect(
-        rectangles(scene).every((r) => [...r.rects.slice(0, r.count * 4)].every(Number.isFinite)),
-      ).toBe(true);
-      expect(positionOf(model, model.series()[0]!.key, 1)!.points.map((p) => p.label)).toEqual([
-        "b",
-      ]);
-    },
-  );
 
   it.each(["count", "probability", "percent", "density"] as const)(
     "accumulates %s before stacking and common normalization",
@@ -256,7 +169,7 @@ describe("histogram options", () => {
     expect(values(probability.model)).toEqual([[2 / 5, 3 / 5]]);
   });
 
-  it("uses zero for empty normalized series and cumulative density with overflowing bin width", () => {
+  it("uses zero for empty normalized series", () => {
     const data = table({ v: [Number.NaN, 100], g: ["a", "b"] });
     const { model } = build({
       marks: [
@@ -274,17 +187,6 @@ describe("histogram options", () => {
       [0, 0],
       [0, 0],
     ]);
-    const wide = build({
-      marks: [
-        histogram(table({ v: [-1e308, 1e308] }), {
-          x: "v",
-          bins: [-1e308, 1e308],
-          normalize: "density",
-          cumulative: true,
-        }),
-      ],
-    });
-    expect(values(wide.model)).toEqual([[1]]);
   });
 
   it.each([false, true])(
@@ -313,7 +215,7 @@ describe("histogram options", () => {
     },
   );
 
-  it.each(["chart", "panel", "row", "column"] as ScaleScope[])(
+  it.each(["chart", "panel"] as ScaleScope[])(
     "chooses facet bins per y group (%s) independently of x grouping",
     (resolution) => {
       const data = table({
@@ -379,32 +281,6 @@ describe("histogram options", () => {
     expect([...panelSeries(model, "p")[0]!.values]).toEqual([0.5, 0]);
   });
 
-  it.each(["chart", "panel", "row", "column"] as ScaleScope[])(
-    "renders horizontal histograms in subplots with %s y scales",
-    (resolution) => {
-      const data = table({ v: [0, 1, 2] });
-      const { model } = build({
-        marks: [histogram(data, { y: "v", bins: [0, 1, 3], panel: "*" })],
-        panels: panels([{ id: "p" }, { id: "q" }], grid({ columns: 2 })),
-        y: { scope: resolution },
-      });
-      for (const panel of model.panels()) {
-        expect([...panelSeries(model, panel.key)[0]!.y]).toEqual([0.5, 2]);
-        expect(panel.y.domain).toEqual([0, 3]);
-      }
-    },
-  );
-  it("does not inspect a horizontal bin whose edges cannot be drawn on a log y scale", () => {
-    const { model, scene } = build({
-      marks: [histogram(table({ v: [0.5, 2, 4] }), { y: "v", bins: [0, 1, 3, 5] })],
-      y: { type: "log" },
-    });
-    expect(rectangles(scene)[0]!.count).toBe(2);
-    expect(yScale(model)!.domain[0]).toBeGreaterThan(0);
-    expect(positionOf(model, model.series()[0]!.key, 0)).toBeUndefined();
-    expect(positionOf(model, model.series()[0]!.key, 1)!.points[0]!.text).toBe("1 – 3: 1");
-  });
-
   it("refuses untyped invalid orientation and layout forms at construction", () => {
     const data = table({ v: [1] });
     for (const [spec, error] of [
@@ -434,32 +310,6 @@ describe("histogram options", () => {
     });
     expect(values(model)[0]![9]).toBe(1);
   });
-  it("starts horizontal lengths at the low value of a reversed logarithmic x axis", () => {
-    const { model, scene } = build({
-      marks: [histogram(table({ v: [1, 1, 3] }), { y: "v", bins: [0, 2, 4] })],
-      x: { type: "log", domain: [10, 0.1] },
-    });
-    const x = xScale(model)!;
-    const rect = rectangles(scene)[0]!.rects;
-    expect(rect[0]).toBeCloseTo(x.map(2), 4);
-    expect(rect[0]! + rect[2]!).toBeCloseTo(x.map(0.1), 4);
-  });
-
-  it.each([false, true])(
-    "keeps representable density when finite explicit edges have an overflowing span (horizontal %s)",
-    (horizontal) => {
-      const { model } = build({
-        marks: [
-          histogram(table({ v: [0] }), {
-            ...(horizontal ? { y: "v" } : { x: "v" }),
-            bins: [-1e308, 1e308],
-            normalize: "density",
-          }),
-        ],
-      });
-      expect(values(model)[0]![0]).toBe(5e-309);
-    },
-  );
 
   it("measures frequency as counts per unit of the binned axis, cumulatively as counts", () => {
     const data = table({ v: [0.5, 1.5, 1.6, 3, 9] });

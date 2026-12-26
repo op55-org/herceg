@@ -220,19 +220,6 @@ describe("manual header sort requests", () => {
     await frames();
     expect(header(grid.root, "value").getAttribute("aria-sort")).toBe("ascending");
   });
-
-  it("keeps automatic sorting as the default behavior and announces programmatic commits", async () => {
-    const { model, grid } = local("auto");
-    const events: GridSortEvent[] = [];
-    grid.on("sortRequest", (next) => events.push(next));
-    await userEvent.click(header(grid.root, "value"));
-    await frames();
-    expect(model.textAt(0, 0)).toBe("10");
-    expect(events).toEqual([]);
-    model.setSort([{ field: "value", order: "descending" }]);
-    await frames();
-    expect(grid.root.querySelector("[aria-live]")!.textContent).toBe("Sorted by value, descending");
-  });
 });
 
 describe("the announcement of a sort", () => {

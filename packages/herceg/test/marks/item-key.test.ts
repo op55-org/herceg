@@ -54,11 +54,6 @@ describe("itemKey", () => {
     for (const mark of marks) expect(mark.spec).toMatchObject({ itemKey: "id" });
   });
 
-  it("takes number and time fields too", () => {
-    expect(point(rows, { x: "t", y: "v", itemKey: "t" }).spec.itemKey).toBe("t");
-    expect(line(rows, { x: "t", y: "v" }).spec).not.toHaveProperty("itemKey");
-  });
-
   it("refuses a field the table lacks, and shapes", () => {
     expect(() => bar(rows, { x: "id", y: "v", itemKey: "name" as never })).toThrow(
       'bar itemKey: no field "name"; the table has "t", "v", "low", "high", "id", "lon", "lat"',

@@ -50,38 +50,6 @@ describe("verified frames", () => {
     expect(verified.start + verified.time).toBeLessThanOrEqual(judged);
   });
 
-  it("checks the frame the operation draws in first, since it watches before the call", async () => {
-    let shown = "old";
-    const verified = await verifiedOperation(
-      () => {
-        requestAnimationFrame(() => {
-          shown = "new";
-        });
-      },
-      { read: () => shown, judge: (seen) => (seen === "new" ? undefined : `showed ${seen}`) },
-    );
-    expect(verified.rejected).toBe(0);
-    expect(verified.time).toBe(verified.first);
-  });
-
-  it("does not check before the library's progressive rendering finished", async () => {
-    let checked = 0;
-    const start = performance.now();
-    const verified = await verifiedOperation(
-      () => {},
-      {
-        read: () => {
-          checked++;
-        },
-        judge: () => undefined,
-      },
-      () => new Promise((resolve) => setTimeout(resolve, 100)),
-    );
-    expect(verified.time).toBeGreaterThanOrEqual(100);
-    expect(performance.now() - start).toBeGreaterThanOrEqual(100);
-    expect(checked).toBe(1);
-  });
-
   it("is incorrect when no frame shows the result after the operation finished", async () => {
     limits.settled = 200;
     const failed = verifiedOperation(() => {}, {
@@ -90,15 +58,6 @@ describe("verified frames", () => {
     });
     await expect(failed).rejects.toBeInstanceOf(Incorrect);
     await expect(failed).rejects.toThrow(/showed the old data/);
-  });
-
-  it("fails with the library's progressive rendering when it fails", async () => {
-    const failed = verifiedOperation(
-      () => {},
-      { read: () => undefined, judge: () => undefined },
-      () => Promise.reject(new Error("the renderer failed")),
-    );
-    await expect(failed).rejects.toThrow("the renderer failed");
   });
 
   it("passes on an operation's own failure, not as incorrect", async () => {

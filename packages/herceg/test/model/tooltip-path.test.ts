@@ -5,11 +5,9 @@ import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import type { FieldDisplays } from "../../src/fields/rules.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import type { Mark } from "../../src/marks/mark.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { treemap } from "../../src/marks/treemap.ts";
-import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -117,31 +115,6 @@ describe("tooltip paths", () => {
     expect(written(model).get("util")?.content).toBe("util");
   });
 
-  it("writes the whole tree's middle as nothing, and keeps separators as given", () => {
-    const write = tooltipWriters("en-US", "UTC", GUIDE_KIT);
-    const mark = sunburst(classes(), {
-      path: LEVELS,
-      value: "size",
-      tooltip: { content: ["[", { path: true, separator: "" }, "]"] },
-    });
-    const at = (names: readonly string[]) =>
-      texts(
-        write(mark as unknown as Mark, undefined, { label: "", value: 0, text: "" }, names)
-          ?.content,
-      );
-    expect(at([])).toBe("[]");
-    expect(at(["vis", "data"])).toBe("[visdata]");
-    const arrows = sunburst(classes(), {
-      path: LEVELS,
-      value: "size",
-      tooltip: { content: [{ path: true, separator: " → ", style: { fontWeight: 600 } }] },
-    });
-    expect(
-      write(arrows as unknown as Mark, undefined, { label: "", value: 0, text: "" }, ["a", "b"])
-        ?.content,
-    ).toEqual([{ text: "a → b", style: { fontWeight: 600 } }]);
-  });
-
   it("writes each level as its field's display does", () => {
     const fields: FieldDisplays = {
       level1: { mappings: [{ value: "vis", text: "Visualization" }] },
@@ -195,6 +168,14 @@ describe("tooltip paths", () => {
 });
 
 describe("tooltip paths in specs", () => {
+  it("write as the types do", () => {
+    const { config } = loadSpec(
+      spec({ ...tree, tooltip: { content: [{ path: true, separator: "/" }] } }),
+    );
+    const items = written(build(config));
+    expect(items.get("x / q")?.content).toBe("x/q");
+  });
+
   const spec = (mark: object): ChartSpec =>
     ({
       data: { d: { columns: { a: ["x", "x", "y"], b: ["p", "q", "r"], v: [1, 2, 3] } } },
@@ -209,14 +190,6 @@ describe("tooltip paths in specs", () => {
     return undefined;
   };
   const tree = { type: "sunburst", path: ["a", "b"], value: "v" };
-
-  it("write as the types do", () => {
-    const { config } = loadSpec(
-      spec({ ...tree, tooltip: { content: [{ path: true, separator: "/" }] } }),
-    );
-    const items = written(build(config));
-    expect(items.get("x / q")?.content).toBe("x/q");
-  });
 
   it("are refused on other marks, and with a separator that is not text", () => {
     expect(refusal({ type: "line", x: "a", y: "v", tooltip: { content: [{ path: true }] } })).toBe(

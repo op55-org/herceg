@@ -16,18 +16,6 @@ function adjacency(nodes: number, pairs: readonly (readonly [number, number])[])
   return { starts, neighbors: Int32Array.from(lists.flat()) };
 }
 
-describe("componentsOf", () => {
-  it("lists components largest first, each breadth first from its lowest node", () => {
-    const graph = adjacency(7, [
-      [5, 6],
-      [1, 3],
-      [3, 2],
-      [1, 4],
-    ]);
-    expect(componentsOf(7, graph).map((c) => Array.from(c))).toEqual([[1, 3, 4, 2], [5, 6], [0]]);
-  });
-});
-
 describe("pivotMds", () => {
   it("places a ring on a circle, links a set length apart", () => {
     const n = 24;

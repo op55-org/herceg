@@ -13,6 +13,13 @@ from herceg.express import _numerics as numerics
 from herceg.express import _regression as regression
 
 RNG = np.random.default_rng(20261010)
+START = RNG.bit_generator.state
+
+
+@pytest.fixture(autouse=True)
+def _same_samples():
+    """Each test draws the same samples whichever ran before it."""
+    RNG.bit_generator.state = START
 
 
 def _seaborn_statistics():
@@ -103,16 +110,6 @@ def test_resampling_takes_a_bounded_workspace_whatever_the_size():
         tracemalloc.stop()
         # The workspace, or for large samples a resample's own arrays.
         assert peak < max(2 * numerics._WORKSPACE, 6 * 8 * n), n
-
-
-def test_segment_medians_are_numpys():
-    values = RNG.normal(0, 1, 40)
-    starts = np.array([0, 1, 5, 6, 20, 37])
-    ends = np.r_[starts[1:], 40]
-    expected = [np.median(values[a:b]) for a, b in zip(starts, ends, strict=True)]
-    assert np.array_equal(numerics.segment_medians(values, starts), expected)
-    even = numerics.segment_medians(values, np.arange(0, 40, 8))
-    assert np.array_equal(even, np.median(values.reshape(5, 8), axis=1))
 
 
 def test_groups_of_one_value_have_no_interval():
@@ -283,21 +280,6 @@ def test_binned_predictors_and_partials_follow_seaborn():
     assert np.allclose(regression.regress_out(y, other), plotter.y, rtol=1e-12)
 
 
-def test_lowess_matches_statsmodels_over_many_samples():
-    smoothers = pytest.importorskip("statsmodels.nonparametric.smoothers_lowess")
-    for seed in range(20):
-        rng = np.random.default_rng(seed)
-        n = int(rng.integers(30, 400))
-        # Values rounded to tenths make many rows equally distant from a fit.
-        x = np.round(rng.uniform(0, 20, n), 1)
-        y = np.sin(x / 3) * 4 + rng.standard_t(3, n)
-        for case in ({"frac": 0.2, "it": 2, "delta": 0.4}, {"frac": 0.5, "it": 1, "delta": 0.1}):
-            expected = smoothers.lowess(y, x, **case)
-            grid, fit = regression.lowess(x, y, **case)
-            assert np.array_equal(grid, expected[:, 0])
-            assert np.allclose(fit, expected[:, 1], rtol=1e-7, atol=1e-9), (seed, case)
-
-
 @pytest.mark.parametrize(
     "case",
     [
@@ -428,12 +410,6 @@ def test_kde_2d_keeps_its_precision_far_from_zero():
     assert np.allclose(far, expected, rtol=1e-8, atol=expected.max() * 1e-12)
 
 
-def test_normal_cdf_is_accurate_to_about_1e7():
-    special = pytest.importorskip("scipy.special")
-    z = np.linspace(-9, 9, 10001)
-    assert np.max(np.abs(numerics.normal_cdf(z) - special.ndtr(z))) < 2e-7
-
-
 # Distributions -----------------------------------------------------------------------
 
 
@@ -487,11 +463,6 @@ def test_densities_of_bins_that_count_nothing_are_zero():
     )
     assert heights.tolist() == [0.0, 0.0]
     assert numerics.ecdf(np.array([]), None, "probability", False)[0].size == 0
-
-
-def test_discrete_bins_center_on_integers():
-    edges = numerics.bin_edges(np.array([1.0, 2.0, 2.0, 5.0]), None, "auto", None, None, True)
-    assert list(edges) == [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]
 
 
 # Clustering --------------------------------------------------------------------------

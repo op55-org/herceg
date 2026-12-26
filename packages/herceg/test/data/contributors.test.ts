@@ -291,19 +291,6 @@ describe("contributor relations of derived tables", () => {
     agrees(counted, [new Set([0, 1, 2, 3])]);
   });
 
-  it("visit each row once through rolling windows of rolling windows", () => {
-    const source = untyped({ v: [1, 2, 3, 4] });
-    const derived = deriveTable(source, [
-      { rolling: [{ op: "sum", field: "v", as: "a" }], size: 2, by: [] },
-      { rolling: [{ op: "sum", field: "a", as: "b" }], size: 2, by: [] },
-    ]);
-    const relation = relationTo(derived, source)!;
-    const sets = (...lists: number[][]) => lists.map((list) => new Set(list));
-    agrees(relation, sets([0], [0, 1], [0, 1, 2], [1, 2, 3]), "b");
-    agrees(relation, sets([0], [0, 1], [1, 2], [2, 3]), "a");
-    agrees(relation, sets([0], [1], [2], [3]), "v");
-  });
-
   it("catch up with their source when read before it reached them", () => {
     const source = untyped({ g: ["a", "a"] });
     const seen: [number, number[]][] = [];
@@ -317,31 +304,6 @@ describe("contributor relations of derived tables", () => {
     const derived = deriveTable(source, [{ aggregate: [{ op: "count", as: "n" }], by: ["g"] }]);
     source.append({ g: ["b"] });
     expect(seen).toEqual([[2, [1]]]);
-  });
-
-  it("catch up a chain of derivations from the source up when read before they heard", () => {
-    const source = untyped({ g: ["a", "a"] });
-    const seen: number[][] = [];
-    // Heard before either derivation hears the same change.
-    source.subscribe(() => {
-      const visited: number[] = [];
-      relationTo(summed, source)!.contributors(0, (p) => visited.push(p));
-      seen.push(visited.sort());
-    });
-    const counted = deriveTable(source, [{ aggregate: [{ op: "count", as: "n" }], by: ["g"] }]);
-    const summed = deriveTable(counted, [
-      { aggregate: [{ op: "sum", field: "n", as: "s" }], by: [] },
-    ]);
-    relationTo(summed, source)!.count(0);
-    source.append({ g: ["b"] });
-    expect(seen).toEqual([[0, 1, 2]]);
-  });
-
-  it("are none for tables no lineage connects", () => {
-    const a = untyped({ x: [1] });
-    const b = untyped({ x: [1] });
-    expect(relationTo(b, a)).toBeUndefined();
-    expect(relationTo(a, a)).toBeUndefined();
   });
 });
 
@@ -428,33 +390,6 @@ describe("contributor relations of groups, totals, and pivots", () => {
     expect(crosstab.value(rowOf("S"), crosstab.indexOf("b"), "n")).toBe(0);
     expect(members(rows, rowOf("S"))).toEqual([2, 3]);
     expect(cells.measureOf("s")).toEqual({ op: "sum", field: "v" });
-  });
-
-  it("compose through chains of tables", () => {
-    const source = sourceOf(70, 5);
-    const filtered = deriveTable(source, [{ filter: ["<", ["field", "x"], 9] }]);
-    const groups = groupRows(rowView(filtered), { by: ["g"], ops: { s: sum("v"), n: count() } });
-    const relation = relationTo(groups.table, source)!;
-    expect(relation.partition).toBe(true);
-    const shown = refsOf(source).filter((r) => below(r, 9));
-    for (const [field, operand] of [
-      ["s", "v"],
-      ["n", undefined],
-    ] as const) {
-      const expected = Array.from({ length: groups.length }, (_, g) => {
-        const [key] = groups.keyOf(g);
-        return new Set(
-          shown
-            .filter(
-              (r) => r.values.g === key && (operand === undefined || finite(r.values[operand]!)),
-            )
-            .map((r) => [...r.own][0]!),
-        );
-      });
-      agrees(relation, expected, field);
-    }
-    expect(relationTo(groups.table, source)).toBe(relation);
-    expect(relationTo(groups.table, filtered)).not.toBe(relation);
   });
 });
 

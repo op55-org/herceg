@@ -105,22 +105,4 @@ describe("strokes at a plot's edges", () => {
     expect(alphaAbove({})).toBeGreaterThan(0);
     expect(alphaAbove({ y: { domain: [1, 3] } })).toBe(0);
   });
-
-  it("cut the live SVG layer's plot at the room the scene gives it", () => {
-    const layer = new SvgLayer(document, "edges");
-    host = document.createElement("div");
-    host.append(layer.svg);
-    document.body.append(host);
-    const scene = sceneOf({});
-    layer.render(scene, { marks: true });
-    const { plot, clip } = scene.panels[0]!;
-    expect(clip).toEqual({
-      x: plot.x - 3,
-      y: plot.y - 3,
-      width: plot.width + 6,
-      height: plot.height + 6,
-    });
-    const cut = layer.svg.querySelector("[clip-path]")!.getAttribute("clip-path")!;
-    expect(cut).toMatch(new RegExp(`^path\\("M${clip!.x} ${clip!.y}`));
-  });
 });

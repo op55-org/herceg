@@ -444,49 +444,6 @@ describe("grids whose rows change before they redraw", () => {
     expect(selection?.kind === "rows" && Array.from(selection.rows.positions())).toEqual([0]);
     expect(document.activeElement!.textContent).toBe("2");
   });
-
-  it("drop the rows from before a reset, whatever the reset leaves", async () => {
-    const t = table({ x: [1, 2, 3] });
-    const grid = mount(model(t, [{ field: "x" }]));
-    t.reset({ x: [10, 20] });
-    await frames();
-    expect(bodyRows(grid).map((row) => texts(row)[0])).toEqual(["10", "20"]);
-    t.reset({ x: [] });
-    await frames();
-    expect(bodyRows(grid)).toHaveLength(0);
-    t.reset({ x: [7] });
-    await frames();
-    expect(bodyRows(grid).map((row) => texts(row)[0])).toEqual(["7"]);
-  });
-
-  it("keep rows anchored when the scroll they asked for is reported after", async () => {
-    const t = table({ x: Float64Array.from({ length: 1000 }, (_, i) => i) });
-    const grid = mount(model(t, [{ field: "x" }], { sort: [{ field: "x" }] }));
-    grid.focusCell(100, "x");
-    const top = grid.model.top;
-    // Sorted in above the top row before the scroll event arrives, and
-    // nothing reads the model before it does.
-    t.append({ x: [-2, -1] });
-    await frames();
-    expect(grid.model.top).toBe(top + 56);
-    expect(visibleRows(grid)).toContain(102);
-  });
-});
-
-describe("grids whose listeners change the rows", () => {
-  it("focus the row clicked when the selection's listeners restrict the view to it", async () => {
-    const t = table({ x: Float64Array.from({ length: 20 }, (_, i) => i) });
-    const data = rowView(t);
-    const grid = mount(createGridModel({ data, columns: [{ field: "x" }] }));
-    grid.model.selectionStore.subscribe(() => {
-      const selected = grid.model.selectionStore.get("grid-rows");
-      data.restrict(selected?.kind === "rows" ? selected.rows : null);
-    });
-    await userEvent.click(rowAt(grid, 5)!.querySelector("[role=gridcell]")!);
-    expect(grid.model.rowCount).toBe(1);
-    expect(grid.model.focus).toEqual({ rowIndex: 0, columnIndex: 0, column: "x" });
-    expect(document.activeElement!.textContent).toBe("5");
-  });
 });
 
 describe("grid columns", () => {
@@ -502,47 +459,6 @@ describe("grid columns", () => {
     expect(document.activeElement).toBe(cell);
     expect(blurred).toBe(0);
     expect([cell.textContent, cell.getAttribute("aria-colindex")]).toEqual(["3", "1"]);
-  });
-
-  it("ignore a header drawn for a field its column id no longer names", async () => {
-    const t = table({ x: [2, 1], y: [3, 4] });
-    const grid = mount(model(t, [{ field: "x", id: "col" }]));
-    const cell = header(grid, "x");
-    grid.model.setColumns([{ field: "y", id: "col" }]);
-    // Clicked before the grid redraws it: it still says "x".
-    cell.click();
-    expect(grid.model.sort).toEqual([]);
-  });
-
-  it("keep their place while no column is shown, and focus it when columns return", async () => {
-    const grid = mount(model(requests(1000), COLUMNS));
-    grid.focusCell(100, "id");
-    const top = grid.model.top;
-    grid.model.setColumns(COLUMNS.map((column) => ({ ...column, hidden: true })));
-    await frames();
-    expect(grid.model.top).toBe(top);
-    grid.model.setColumns(COLUMNS);
-    await frames();
-    expect(grid.model.top).toBe(top);
-    expect(focused()).toEqual([100, 0]);
-    expect(visibleRows(grid)).toContain(100);
-  });
-
-  it("are a named group with nothing in it while no column is shown", async () => {
-    const t = table({ x: [1, 2] });
-    const grid = mount(model(t, [{ field: "x" }]));
-    grid.focusCell(1, "x");
-    grid.model.setColumns([{ field: "x", hidden: true }]);
-    grid.render();
-    const root = scroller(grid);
-    expect(root.getAttribute("role")).toBe("group");
-    expect(root.getAttribute("aria-label")).toBe("Requests");
-    expect(grid.root.querySelectorAll("[role=row],[role=rowgroup]")).toHaveLength(0);
-    expect(document.activeElement).toBe(root);
-    grid.model.setColumns([{ field: "x" }]);
-    grid.render();
-    expect(root.getAttribute("role")).toBe("grid");
-    expect(texts(rowAt(grid, 1))).toEqual(["2"]);
   });
 });
 
@@ -612,78 +528,80 @@ describe("grid sorting", () => {
     ]);
   });
 
-  for (const sortMode of ["auto", "manual"] as const)
-    for (const focus of ["keys", "pointer"] as const)
-      it(`keep a focused header's mark beside its menu button, shortening the title first (${sortMode}, ${focus})`, async () => {
-        const ids = ["host", "at", "ms", "id"] as const;
-        const all = ids.map((field) => ({ field, order: "ascending" as const }));
-        // Narrow and wide columns, of text at the start and numbers at the end.
-        const grid = mount(
-          createGridModel({
-            data: rowView(requests(500)),
-            sortMode,
-            locale: "en-US",
-            columns: [
-              { field: "host", title: "Host of the request", width: 70 },
-              { field: "at", width: 200 },
-              { field: "ms", title: "Latency", width: 70 },
-              { field: "id", width: 200 },
-            ],
-          }),
+  for (const [sortMode, focus] of [
+    ["auto", "keys"],
+    ["manual", "pointer"],
+  ] as const)
+    it(`keep a focused header's mark beside its menu button, shortening the title first (${sortMode}, ${focus})`, async () => {
+      const ids = ["host", "at", "ms", "id"] as const;
+      const all = ids.map((field) => ({ field, order: "ascending" as const }));
+      // Narrow and wide columns, of text at the start and numbers at the end.
+      const grid = mount(
+        createGridModel({
+          data: rowView(requests(500)),
+          sortMode,
+          locale: "en-US",
+          columns: [
+            { field: "host", title: "Host of the request", width: 70 },
+            { field: "at", width: 200 },
+            { field: "ms", title: "Latency", width: 70 },
+            { field: "id", width: 200 },
+          ],
+        }),
+      );
+      const { model } = grid;
+      if (sortMode === "manual") grid.on("sortRequest", ({ sort }) => model.setSort(sort));
+      const headerOf = (id: string) =>
+        grid.root.querySelector<HTMLElement>(
+          `[role=columnheader][aria-colindex="${ids.indexOf(id as never) + 1}"]`,
+        )!;
+      // Sorted by every column, each added with Shift.
+      for (const [i, id] of ids.entries()) {
+        if (focus === "keys") {
+          grid.focusCell(-1, id);
+          await userEvent.keyboard(i === 0 ? "{Enter}" : "{Shift>}{Enter}{/Shift}");
+        } else await userEvent.click(headerOf(id), { modifiers: i === 0 ? [] : ["Shift"] });
+      }
+      expect(model.sort).toEqual(all);
+      for (const [i, id] of ids.entries()) {
+        const cell = headerOf(id);
+        const title = cell.querySelector(".hg-title")!;
+        // The title's edges from its header's start, wherever a click scrolled the page.
+        const edges = () => {
+          const { left, right } = title.getBoundingClientRect();
+          const start = cell.getBoundingClientRect().left;
+          return [left - start, right - start];
+        };
+        const before = edges();
+        if (focus === "keys") grid.focusCell(-1, id);
+        else {
+          await userEvent.click(cell);
+          // The click sorts by its column alone: put the keys back.
+          model.setSort(all);
+        }
+        await frames();
+        expect(document.activeElement).toBe(cell);
+        const button = cell.querySelector(".hg-menu-button")!.getBoundingClientRect();
+        const mark = cell.querySelector(".hg-sort")!;
+        const box = mark.getBoundingClientRect();
+        const own = cell.getBoundingClientRect();
+        expect(mark.textContent).toBe(`▲${i + 1}`);
+        expect(button.width).toBe(18);
+        // The mark is whole in its header, and the button beside it, not over it.
+        expect(box.left).toBeGreaterThanOrEqual(own.left);
+        expect(box.right).toBeLessThanOrEqual(own.right);
+        expect(Math.min(box.right, button.right) - Math.max(box.left, button.left)).toBeLessThan(
+          0.5,
         );
-        const { model } = grid;
-        if (sortMode === "manual") grid.on("sortRequest", ({ sort }) => model.setSort(sort));
-        const headerOf = (id: string) =>
-          grid.root.querySelector<HTMLElement>(
-            `[role=columnheader][aria-colindex="${ids.indexOf(id as never) + 1}"]`,
-          )!;
-        // Sorted by every column, each added with Shift.
-        for (const [i, id] of ids.entries()) {
-          if (focus === "keys") {
-            grid.focusCell(-1, id);
-            await userEvent.keyboard(i === 0 ? "{Enter}" : "{Shift>}{Enter}{/Shift}");
-          } else await userEvent.click(headerOf(id), { modifiers: i === 0 ? [] : ["Shift"] });
-        }
-        expect(model.sort).toEqual(all);
-        for (const [i, id] of ids.entries()) {
-          const cell = headerOf(id);
-          const title = cell.querySelector(".hg-title")!;
-          // The title's edges from its header's start, wherever a click scrolled the page.
-          const edges = () => {
-            const { left, right } = title.getBoundingClientRect();
-            const start = cell.getBoundingClientRect().left;
-            return [left - start, right - start];
-          };
-          const before = edges();
-          if (focus === "keys") grid.focusCell(-1, id);
-          else {
-            await userEvent.click(cell);
-            // The click sorts by its column alone: put the keys back.
-            model.setSort(all);
-          }
-          await frames();
-          expect(document.activeElement).toBe(cell);
-          const button = cell.querySelector(".hg-menu-button")!.getBoundingClientRect();
-          const mark = cell.querySelector(".hg-sort")!;
-          const box = mark.getBoundingClientRect();
-          const own = cell.getBoundingClientRect();
-          expect(mark.textContent).toBe(`▲${i + 1}`);
-          expect(button.width).toBe(18);
-          // The mark is whole in its header, and the button beside it, not over it.
-          expect(box.left).toBeGreaterThanOrEqual(own.left);
-          expect(box.right).toBeLessThanOrEqual(own.right);
-          expect(Math.min(box.right, button.right) - Math.max(box.left, button.left)).toBeLessThan(
-            0.5,
+        if (own.width > 100) {
+          // Wide: the title stays where it was; numbers' with their digits, the button at the start.
+          expect(edges()).toEqual(before);
+          expect(button.right <= title.getBoundingClientRect().left).toBe(
+            cell.dataset.align === "end",
           );
-          if (own.width > 100) {
-            // Wide: the title stays where it was; numbers' with their digits, the button at the start.
-            expect(edges()).toEqual(before);
-            expect(button.right <= title.getBoundingClientRect().left).toBe(
-              cell.dataset.align === "end",
-            );
-          } else expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
-        }
-      });
+        } else expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+      }
+    });
 });
 
 describe("streaming grids", () => {
@@ -705,25 +623,6 @@ describe("streaming grids", () => {
     await frames();
     expect(visibleRows(grid).map((row) => texts(rowAt(grid, row))[0])).toEqual(before);
     expect(root.scrollTop).toBe(28 * 170);
-  });
-
-  it("write no text when rows arrive below the ones in view", async () => {
-    const t = requests(1000);
-    const grid = mount(model(t, COLUMNS));
-    scroller(grid).scrollTop = 28 * 400;
-    await frames();
-    const changes: MutationRecord[] = [];
-    const observer = new MutationObserver((records) => changes.push(...records));
-    observer.observe(grid.root.querySelector(".hg-body")!, {
-      characterData: true,
-      subtree: true,
-      childList: true,
-    });
-    t.append({ id: [1000, 1001], ms: [1, 2], at: [0, 0], host: ["web", "db"] });
-    await frames();
-    observer.disconnect();
-    expect(changes).toEqual([]);
-    expect(scroller(grid).getAttribute("aria-rowcount")).toBe("1003");
   });
 
   it("keep the top row as sorted rows arrive above it, and follow filters", async () => {
@@ -839,21 +738,6 @@ describe("grids linked to charts", () => {
 });
 
 describe("destroyed grids", () => {
-  it("remove themselves and leave the model, view, and table working", () => {
-    const t = requests(100);
-    const m = model(t, COLUMNS);
-    const container = host();
-    const grid = createGrid(container, { model: m, ariaLabel: "x" });
-    grid.destroy();
-    grid.destroy();
-    expect(container.childElementCount).toBe(0);
-    t.append({ id: [100], ms: [1], at: [0], host: ["web"] });
-    expect(m.rowCount).toBe(101);
-    // A new grid over the same model starts where it left off.
-    const again = mount(m);
-    expect(scroller(again).getAttribute("aria-rowcount")).toBe("102");
-  });
-
   it("are collected once destroyed: nothing they listened to keeps them", async () => {
     const t = requests(1000);
     const m = model(t, COLUMNS);

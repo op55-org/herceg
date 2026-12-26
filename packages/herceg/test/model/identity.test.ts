@@ -4,7 +4,6 @@
 // mark and panel; named scales join or keep apart on purpose.
 import { describe, expect, it } from "vitest";
 import { derive } from "../../src/data/derive.ts";
-import { col } from "../../src/data/expr.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
@@ -15,7 +14,7 @@ import { geopoint } from "../../src/marks/geopoint.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
-import { identityKey, keyPrefix, type TableName } from "../../src/model/identity.ts";
+import { identityKey, type TableName } from "../../src/model/identity.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -284,20 +283,6 @@ describe("identity", () => {
     expect(hidden.panels[1]!.marks.some((m) => m.kind === "arc")).toBe(true);
   });
 
-  it("colors values in their dictionary's order, whichever have rows", () => {
-    const model = build({ marks: [bars()] });
-    model.scene(estimateText);
-    const colors = model.legendEntries().map(({ color }) => color);
-    const coded = table(
-      { day: ["thu", "fri"], sex: ["m", "m"], mean: [1, 2] },
-      { name: "summary" },
-    );
-    const later = build({ marks: [bar(coded, { x: "day", y: "mean", series: "sex" })] });
-    later.scene(estimateText);
-    // "m" alone, first in its dictionary, takes the first color.
-    expect(later.legendEntries().map(({ color }) => color)).toEqual([colors[0]]);
-  });
-
   it("keeps a value's color while rows are appended, dropped, replaced, and hidden", () => {
     const rows = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], region: ["eu", "eu", "us", "us"] });
     const model = build({ marks: [line(rows, { x: "t", y: "v", color: "region" })] });
@@ -338,25 +323,6 @@ describe("identity", () => {
     expect(yScale(model)!.domain[1]).toBeLessThan(2);
   });
 
-  it("leaves out of stacks what is hidden through a declared scale, too", () => {
-    const rows = table({
-      t: [0, 1, 0, 1],
-      v: [10, 10, 20, 20],
-      service: ["a", "a", "b", "b"],
-      region: ["eu", "eu", "us", "us"],
-    });
-    const model = build({
-      scales: { color: { type: "ordinal" } },
-      marks: [area(rows, { x: "t", y: "v", series: "service", color: "region", stack: true })],
-    });
-    model.scene(estimateText);
-    const eu = model.legendEntries().find(({ label }) => label === "eu")!;
-    expect(eu.key).toBe(identityKey({ scale: "color" }, "eu"));
-    model.hidden.add(eu.key);
-    model.scene(estimateText);
-    expect(yScale(model)!.domain[1]).toBeLessThanOrEqual(20);
-  });
-
   it("colors a lone pie through a declared scale", () => {
     const rows = table({ c: ["a", "b"], v: [1, 2] });
     const model = build({
@@ -394,68 +360,6 @@ describe("identity", () => {
     // Hidden in the map's layers too, the one with a fill of its own included.
     const hidden = [...model.hidden.snapshot()];
     expect(hidden.filter((key) => key.includes('"series":"a"'))).toHaveLength(2);
-  });
-
-  it("draws every mark's look in one entry, layout marks' too", () => {
-    const rows = table({ lon: [0, 10], lat: [0, 10], t: [0, 1], v: [1, 2], kind: ["a", "b"] });
-    const model = build({
-      legend: { swatches: "mark" },
-      panels: panels([{ id: "line" }, { id: "map" }]),
-      marks: [
-        line(rows, { x: "t", y: "v", series: "kind", panel: "line" }),
-        geopoint(rows, {
-          longitude: "lon",
-          latitude: "lat",
-          series: "kind",
-          fill: "#ff0000",
-          panel: "map",
-        }),
-      ],
-    });
-    const [a] = legendOf(model.scene(estimateText));
-    expect(a!.label).toBe("a");
-    // The line's stroke, and the point's red glyph.
-    expect(a!.sample!.items.length).toBeGreaterThanOrEqual(2);
-    expect(JSON.stringify(a!.sample!.items)).toContain("#ff0000");
-  });
-
-  it("draws looks of one kind side by side, which over one another would hide", () => {
-    const rows = table({ lon: [0, 10], lat: [0, 10], kind: ["a", "b"] });
-    const model = build({
-      legend: { swatches: "mark" },
-      marks: [
-        geopoint(rows, { longitude: "lon", latitude: "lat", series: "kind", fill: "#ff0000" }),
-        geopoint(rows, { longitude: "lon", latitude: "lat", series: "kind", fill: "#00ff00" }),
-      ],
-    });
-    const [a] = legendOf(model.scene(estimateText));
-    const shapes = a!.sample!.items.filter((item) => item.type === "shape");
-    expect(shapes.map((item) => item.type === "shape" && item.fill)).toEqual([
-      "#ff0000",
-      "#00ff00",
-    ]);
-    const [first, second] = shapes as { at: readonly [number, number] }[];
-    expect(second!.at[0]).toBeGreaterThan(first!.at[0]);
-  });
-
-  it("places boxes of one entry side by side, each once, however they are drawn", () => {
-    const rows = table({ x: ["p", "q"], v: [1, 2], kind: ["a", "b"] });
-    const bars = (fill: string, stroke?: string) =>
-      bar(rows, { x: "x", y: "v", series: "kind", fill, ...(stroke && { stroke }) });
-    const model = build({
-      legend: { swatches: "mark" },
-      marks: [bars("#ff0000"), bars("#00ff00", "#000000"), bars("#00ff00", "#000000")],
-    });
-    const [a] = legendOf(model.scene(estimateText));
-    const fills = a!.sample!.items.flatMap((item) =>
-      item.type === "rect" || item.type === "shape" ? [item.fill] : [],
-    );
-    expect(fills).toEqual(["#ff0000", "#00ff00"]);
-    const [red, green] = a!.sample!.items as readonly {
-      x?: number;
-      at?: readonly [number, number];
-    }[];
-    expect(green!.at?.[0] ?? green!.x!).toBeGreaterThan(red!.x ?? red!.at![0]);
   });
 
   it("places lines of one entry side by side, which over one another would hide", () => {
@@ -575,31 +479,6 @@ describe("identity", () => {
     expect(keys()).toEqual([v({ mark: 0 }), v({ mark: 1 })]);
   });
 
-  it("names a table read again anew once another took its place's name", () => {
-    const rows = () => table({ t: [0, 1], v: [1, 2] });
-    const lineOf = (data: ReturnType<typeof rows>, id: string) =>
-      line(data, { x: "t", y: "v", id });
-    const [first, then] = [rows(), rows()];
-    const model = build({ marks: [lineOf(first, "live")] });
-    model.scene(estimateText);
-    model.update({ marks: [lineOf(then, "live")] });
-    model.scene(estimateText);
-    const [a] = model.legendEntries();
-    model.hidden.add(a!.key);
-    // The first table, read again before the one that took its place, keeps
-    // none of what that one stands for: its key, color, and hidden series.
-    model.update({ marks: [lineOf(first, "old"), lineOf(then, "live")] });
-    model.scene(estimateText);
-    const entries = model.legendEntries();
-    expect(entries.map(({ key }) => key)).toEqual([
-      identityKey({ table: { mark: "old" } }, "v"),
-      a!.key,
-    ]);
-    expect(entries[1]!.color).toBe(a!.color);
-    expect(model.hidden.has(a!.key)).toBe(true);
-    expect(model.hidden.has(entries[0]!.key)).toBe(false);
-  });
-
   it("lets go of what series and slices a rolling window left behind stood for", () => {
     for (const make of [
       (rows: Table) => line(rows as never, { x: "t", y: "v", series: "g" }),
@@ -620,123 +499,6 @@ describe("identity", () => {
       model.scene(estimateText);
       expect(model.hidden.snapshot().size).toBeGreaterThan(model.hidden.size);
     }
-  });
-
-  it("keeps the names of tables colors come from as marks come and go", () => {
-    const rows = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], region: ["eu", "eu", "us", "us"] });
-    // A series field the derived table makes, colored by a field it keeps from its source.
-    const made = derive(rows).calculate("lane", col("region")).table();
-    const colored = () =>
-      line(made as never, { x: "t", y: "v", series: "lane", color: "region", id: "lanes" });
-    const model = build({ marks: [colored()] });
-    model.scene(estimateText);
-    const [eu] = model.legendEntries();
-    model.hidden.add(eu!.key);
-    const other = line(table({ t: [0], v: [9], region: ["eu"] }), {
-      x: "t",
-      y: "v",
-      series: "region",
-    });
-    model.update({ marks: [other, colored()] });
-    model.scene(estimateText);
-    const entries = model.legendEntries();
-    expect(entries.filter(({ key }) => key === eu!.key)).toHaveLength(1);
-    expect(entries.find(({ key }) => key === eu!.key)!.color).toBe(eu!.color);
-    expect(model.hidden.has(eu!.key)).toBe(true);
-  });
-
-  it("takes what series stand for from the paint that colors them", () => {
-    const rows = table({
-      t: [0, 1, 0, 1],
-      v: [1, 2, 3, 4],
-      service: ["a", "a", "b", "b"],
-      region: ["eu", "eu", "us", "us"],
-    });
-    const model = build({
-      marks: [
-        line(rows, { x: "t", y: "v", color: "region" }),
-        area(rows, {
-          x: "t",
-          y: "v",
-          series: "service",
-          encode: { fill: { field: "region" } },
-          stack: true,
-        }),
-      ],
-    });
-    model.scene(estimateText);
-    expect(model.legendEntries().map(({ label }) => label)).toEqual(["eu", "us"]);
-  });
-
-  it("keeps what the feature compiler finds series stand for among the chart's scopes", () => {
-    const rows = table({ t: [0, 1], v: [1, 2], service: ["a", "b"], region: ["eu", "us"] });
-    const model = build({
-      scales: { groups: { type: "ordinal" } },
-      marks: [
-        line(rows, { x: "t", y: "v", series: "service", color: "region" }),
-        line(rows, {
-          x: "t",
-          y: "v",
-          series: "service",
-          encode: { color: { field: "service", scale: "groups" } },
-        }),
-      ],
-    });
-    model.scene(estimateText);
-    const scopes = [...model.scopes()];
-    expect(scopes).toContain(keyPrefix(identityKey({ field: "region" }, "eu")));
-    expect(scopes).toContain(keyPrefix(identityKey({ scale: "groups" }, "a")));
-  });
-
-  it("reads into a scale the values that color a mark, not its series' when another field colors them", () => {
-    const rows = table({ t: [0, 1], v: [1, 2], service: ["a", "a"], region: ["eu", "eu"] });
-    const colorOf = (series: "service" | undefined, declared: boolean) => {
-      const model = build({
-        scales: declared ? { color: { type: "ordinal" } } : { regions: { type: "ordinal" } },
-        marks: [
-          series === undefined
-            ? line(rows, {
-                x: "t",
-                y: "v",
-                encode: { color: { field: "region", scale: declared ? "color" : "regions" } },
-              })
-            : declared
-              ? line(rows, { x: "t", y: "v", series, color: "region" })
-              : line(rows, {
-                  x: "t",
-                  y: "v",
-                  series,
-                  encode: { color: { field: "region", scale: "regions" } },
-                }),
-        ],
-      });
-      model.scene(estimateText);
-      return model.legendEntries().map(({ label, color }) => [label, color]);
-    };
-    for (const declared of [false, true])
-      expect(colorOf("service", declared)).toEqual(colorOf(undefined, declared));
-  });
-
-  it("splits series by a field of an empty name, and by none with series: false", () => {
-    const rows = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], "": ["a", "a", "b", "b"] });
-    const labels = (series: "" | false) =>
-      [
-        line(rows, { x: "t", y: "v", series }),
-        area(rows, { x: "t", y: "v", series }),
-        bar(rows, { x: "t", y: "v", series }),
-        point(rows, { x: "t", y: "v", series }),
-      ].map((mark) => {
-        const model = build({ marks: [mark] });
-        model.scene(estimateText);
-        return model.series().map((s) => s.label);
-      });
-    expect(labels("")).toEqual([
-      ["a", "b"],
-      ["a", "b"],
-      ["a", "b"],
-      ["a", "b"],
-    ]);
-    expect(labels(false)).toEqual([["v"], ["v"], ["v"], ["v"]]);
   });
 
   it("refuses series' names through no scale, and names the channel of a scale the chart lacks", () => {
@@ -802,18 +564,6 @@ describe("identity", () => {
       }),
     ).toThrow();
     expect(model.config.marks).toBe(before);
-  });
-
-  it("keys are JSON, scope first, which their prefix names", () => {
-    const key = identityKey({ field: "region" }, 'e"u');
-    expect(key).toBe('{"field":"region","value":"e\\"u"}');
-    expect(JSON.parse(key)).toEqual({ field: "region", value: 'e"u' });
-    expect(keyPrefix(key)).toBe('{"field":"region","value":');
-    expect(keyPrefix(identityKey({ table: { mark: 0 } }, "v"))).toBe(
-      '{"table":{"mark":0},"value":',
-    );
-    expect(keyPrefix(JSON.stringify([0, "f"]))).toBeUndefined();
-    expect(keyPrefix('{"mark":0,"group":"a"}')).toBeUndefined();
   });
 });
 

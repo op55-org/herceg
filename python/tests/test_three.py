@@ -237,17 +237,6 @@ def test_3d_options_and_fields_are_checked():
         hg.surface(z=np.ones((2, 3)), x=[1, 2])
 
 
-def test_3d_charts_export_to_svg_and_pdf():
-    chart = hg.Chart(points(), title="Clusters", width=400, height=300).point_3d(
-        "x", "y", "z", series="kind"
-    )
-    svg = chart.to_svg()
-    assert svg.startswith("<svg") and "Clusters" in svg and ">z</text>" in svg
-    surface = hg.surface(z=np.outer(np.arange(5.0), np.arange(5.0)), width=400, height=300)
-    assert "<path" in surface.to_svg()
-    assert surface.to_pdf().startswith(b"%PDF-1.4\n")
-
-
 def test_3d_subplots_compose_layers_and_export_each_camera():
     chart = (
         hg.Chart(

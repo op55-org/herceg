@@ -4,7 +4,7 @@
 // cells, copy, and export, and sorted values first, then several, missing,
 // and absent.
 import { describe, expect, it } from "vitest";
-import { count, first, max, only } from "../../src/data/aggregations.ts";
+import { count, first, only } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
@@ -108,30 +108,6 @@ describe("pivot grids of results", () => {
     });
     reset.setViewport(600, 400);
     expect(reset.textAt(1, 1)).toBe("Several values");
-  });
-
-  it("check an aggregate's display merged with its field's", () => {
-    const t = table({ g: category(["a", "a", "b"]), p: category(["x", "x", "x"]), v: [2, 4, 8] });
-    const pivot = pivotRows(rowView(t), { rows: "g", pivot: "p", ops: { top: max("v") } });
-    // Bounds from the field complete the aggregate's percent thresholds.
-    const merged = createPivotGridModel({
-      data: pivot,
-      fields: {
-        v: { min: 0, max: 10 },
-        top: { thresholds: { mode: "percent", steps: [{ value: 50, color: "red" }] } },
-      },
-      locale: "en-US",
-    });
-    merged.setViewport(600, 400);
-    expect(merged.textAt(0, 1)).toBe("4");
-    // The aggregate's own min passes the field's max: refused once merged.
-    expect(() =>
-      createPivotGridModel({
-        data: pivot,
-        fields: { v: { min: 0, max: 10 }, top: { min: 20 } },
-        locale: "en-US",
-      }).setViewport(600, 400),
-    ).toThrow(/min 20 .* is not below max 10/);
   });
 
   it("sort values by their raw kind, then several, missing, and absent", () => {

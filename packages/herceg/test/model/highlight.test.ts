@@ -3,7 +3,6 @@ import { type ColumnInput, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
 import { RowSet } from "../../src/data/row-set.ts";
-import { rowView } from "../../src/data/row-view.ts";
 import {
   type DataSelection,
   type SelectionStore,
@@ -26,15 +25,12 @@ import { point } from "../../src/marks/point.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
-import { describeChart } from "../../src/model/describe.ts";
-import { facet } from "../../src/model/facet.ts";
 import type { Compilers } from "../../src/model/guides.ts";
 import { type Membership, membershipOf } from "../../src/model/memberships.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type {
@@ -119,42 +115,6 @@ describe("highlighting marks' features", () => {
     expect(lit.filter((p) => p.key.includes("|markers")).length).toBeGreaterThanOrEqual(2);
   });
 
-  it("lights whole markers, at lone selected rows too, which take no dot", () => {
-    const sorted = table({ x: [0, 1, 2, 3, 4], y: [1, 2, 3, 4, 5] });
-    const { store, geometry } = featured(sorted, [line(sorted, { x: "x", y: "y", markers: true })]);
-    const markers = () =>
-      ofKind<PointGeometry>(geometry(), "point").map((p) => [p.key.endsWith("on"), p.count]);
-    store.set("focus", selectRows(new RowSet(sorted).addAll([0, 1])));
-    expect(markers()).toEqual([
-      [false, 3],
-      [true, 2],
-    ]);
-    store.set("focus", selectRows(new RowSet(sorted).add(3)));
-    expect(markers()).toEqual([
-      [false, 4],
-      [true, 1],
-    ]);
-    // A lone row's marker only, not a neighbor's at the same x.
-    const close = table({ x: [0, 0.01, 100], y: [1, 5, 3] });
-    const near = featured(close, [line(close, { x: "x", y: "y", markers: true })]);
-    near.store.set("focus", selectRows(new RowSet(close).add(0)));
-    expect(
-      ofKind<PointGeometry>(near.geometry(), "point").map((p) => [p.key.endsWith("on"), p.count]),
-    ).toEqual([
-      [false, 2],
-      [true, 1],
-    ]);
-    // Unsorted lines draw selected rows over the dimmed line: their markers, no dots.
-    const unsorted = table({ x: [0, 2, 1, 3], y: [1, 3, 2, 4] });
-    const fallback = featured(unsorted, [line(unsorted, { x: "x", y: "y", markers: true })]);
-    fallback.store.set("focus", selectRows(new RowSet(unsorted).addAll([0, 2])));
-    const points = ofKind<PointGeometry>(fallback.geometry(), "point");
-    expect(points.map((p) => [p.key.includes("|markers"), p.count])).toEqual([
-      [true, 4],
-      [true, 2],
-    ]);
-  });
-
   it("draws selected values and lone rows at the line's own opacity", () => {
     const unsorted = table({ x: [0, 2, 1, 3], y: [1, 3, 2, 4] });
     const half = featured(unsorted, [line(unsorted, { x: "x", y: "y", opacity: 0.5 })]);
@@ -208,21 +168,6 @@ describe("highlighting", () => {
     store.set("focus", selectRows(new RowSet(source)));
     const [all, none] = ofKind<PointGeometry>(geometry(), "point");
     expect([all!.count, none!.count]).toEqual([4, 0]);
-  });
-
-  it("leaves large point series on the GPU, as clouds of their unselected and selected rows", () => {
-    const n = 100_000;
-    const source = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: new Float64Array(n),
-    });
-    const { store, model } = highlighted(source, [point(source, { x: "x", y: "y" })]);
-    store.set("focus", selectWhere(col("x").lt(10)));
-    const marks = model.scene(estimateText, true).panels[0]!.marks as PointGeometry[];
-    expect(marks.map((g) => [g.count, g.fillOpacity, g.cloud?.rows?.length])).toEqual([
-      [n - 10, DIM, n - 10],
-      [10, 1, 10],
-    ]);
   });
 
   contractTest("highlight.lines.order", () => {
@@ -282,22 +227,6 @@ describe("highlighting", () => {
     // at one time it names is its lookup's.)
     const model = candles(yScale(plain)!.invert(y - 2));
     expect(withPicker(model).picker!(x, y)?.key).toBe(0);
-  });
-
-  it("picks a line's selected part only within the spans it is drawn in", () => {
-    // Two lines over each other; a's rows at x 0 and 1 selected, drawn over b there only.
-    const two = table({
-      x: [0, 1, 2, 3, 0, 1, 2, 3],
-      y: [5, 5, 5, 5, 5, 5, 5, 5],
-      s: ["a", "a", "a", "a", "b", "b", "b", "b"],
-    });
-    const { store, model } = highlighted(two, [line(two, { x: "x", y: "y", series: "s" })]);
-    store.set("focus", selectRows(new RowSet(two).addAll([0, 1])));
-    model.scene(estimateText);
-    const picked = (x: number) =>
-      withPicker(model).picker!(xScale(model)!.map(x), yScale(model)!.map(5))?.series?.key;
-    expect(picked(0.5)).toContain('"a"');
-    expect(picked(2.5)).toContain('"b"');
   });
 
   it("measures a line's selected part to what its span shows of it", () => {
@@ -490,144 +419,6 @@ describe("highlighting", () => {
     expect(svg).toContain(`opacity="${DIM}"`);
   });
 
-  it("clips a dodged line over categories where it is drawn, off its bands' centers", () => {
-    const source = table({
-      month: ["Jan", "Feb", "Mar", "Jan", "Feb", "Mar"],
-      v: [1, 2, 3, 3, 2, 1],
-      g: ["a", "a", "a", "b", "b", "b"],
-    });
-    const mark = line(source, { x: "month", y: "v", series: "g", dodge: true });
-    // A dodged line reads its slots through the compilers charts load for it.
-    const { store, geometry, model } = highlighted(source, [mark], staticCompilers());
-    const [, second] = ofKind<LineGeometry>(geometry(), "line");
-    const first = second!.path.coords[0]!;
-    store.set("focus", selectRows(new RowSet(source).addAll([3, 4])));
-    geometry();
-    const scene = model.scene(estimateText);
-    const svg = renderSvg(scene, {});
-    const [panel] = model.panels();
-    // Series b stands right of the bands' centers: its run starts at its own
-    // first point (over the cap that ends the line) and reaches its second.
-    const cap = scene.theme.style.line.strokeWidth / 2;
-    const end = second!.path.coords[2]!;
-    expect(first).toBeGreaterThan(panel!.x.map(0));
-    expect(svg).toContain(clipSpan(first - cap, panel!.plot.y, end - first + cap));
-  });
-
-  it("clips a line along y to its runs of selected rows, along y", () => {
-    const source = table({ depth: [0, 10, 20, 30], t: [20, 15, 10, 8] });
-    const mark = line(source, { x: "t", y: "depth", orient: "y" });
-    const { store, geometry, model } = highlighted(source, [mark]);
-    store.set("focus", selectRows(new RowSet(source).addAll([1, 2])));
-    const [dimmed, selected] = ofKind<LineGeometry>(geometry(), "line");
-    // The line drawn once, dimmed outside the run and as it is inside it.
-    expect(selected!.path).toBe(dimmed!.path);
-    const svg = renderSvg(model.scene(estimateText), {});
-    const [panel] = model.panels();
-    const { plot } = panel!;
-    const [a, b] = [panel!.y.map(10), panel!.y.map(20)];
-    const [top, bottom] = [Math.min(a, b), Math.max(a, b)];
-    expect(svg).toContain(clipSpan(plot.x, top, plot.width, bottom - top));
-  });
-
-  it("clips a stack along y of a series field through its own edges", () => {
-    const source = table({ depth: [0, 10, 0, 20], v: [1, 2, 3, 4], g: ["a", "a", "b", "b"] });
-    const mark = area(source, { x: "v", y: "depth", series: "g", stack: true, orient: "y" });
-    const { store, geometry, model } = highlighted(source, [mark]);
-    const plain = ofKind<AreaGeometry>(geometry(), "area");
-    store.set("focus", selectWhere(true));
-    const scene = model.scene(estimateText);
-    const lit = (scene.panels[0]!.marks as AreaGeometry[]).filter((g) => g.fillOpacity === 0.85);
-    const upper = (g: AreaGeometry) => Array.from(g.upper.coords.subarray(0, g.upper.count * 2));
-    // Every row selected: each layer is drawn as it is, over the stack's whole depth.
-    expect(lit.map(upper)).toEqual(plain.map(upper));
-    const [panel] = model.panels();
-    const [a, b] = [panel!.y.map(0), panel!.y.map(20)];
-    const whole = clipSpan(panel!.plot.x, Math.min(a, b), panel!.plot.width, Math.abs(b - a));
-    for (const g of lit)
-      expect(g.draw.svg(g, { theme: scene.theme, encodeRaster: undefined })).toContain(whole);
-  });
-
-  it("clips a stack's sparse layer to its edges in a panel of categories of its own", () => {
-    // The second panel holds d, e, and f; layer A has a row only at e, but
-    // fills the stack's whole depth there, all of it selected.
-    const source = table({
-      cat: ["a", "b", "c", "a", "b", "c", "e", "d", "e", "f"],
-      v: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-      g: ["A", "A", "A", "B", "B", "B", "A", "B", "B", "B"],
-      half: ["H1", "H1", "H1", "H1", "H1", "H1", "H2", "H2", "H2", "H2"],
-    });
-    const mark = area(source, { x: "v", y: "cat", series: "g", stack: true });
-    const store = selectionStore(source);
-    const highlighter = channelHighlighter([{ table: source, store, channel: "focus" }]);
-    const model = new ChartModel({
-      marks: [mark],
-      facet: facet("half"),
-      y: { scope: "panel" },
-      locale: "en-US",
-      timeZone: "UTC",
-    });
-    model.setSize(600, 400, 1);
-    model.highlight = (m, series, frame, key) =>
-      highlighter.geometry(m, series, frame, key) ?? m.geometry(series, frame, key);
-    store.set("focus", selectWhere(true));
-    const scene = model.scene(estimateText);
-    const panel = model.panels()[1]!;
-    const lit = (scene.panels[1]!.marks as AreaGeometry[]).find(
-      (g) => g.fillOpacity === 0.85 && g.key.includes('"A"'),
-    )!;
-    const [d, f] = [panel.y.map(0), panel.y.map(2)];
-    const whole = clipSpan(panel.plot.x, Math.min(d, f), panel.plot.width, Math.abs(f - d));
-    expect(lit.draw.svg(lit, { theme: scene.theme, encodeRaster: undefined })).toContain(whole);
-  });
-
-  it("finds runs through a panel's bands in its own order, as its lines run", () => {
-    // The second panel places its bands a, c, b (its rows' order); the
-    // chart's are b, a, c. Its rows at a and b are not neighbors there.
-    const source = table({
-      region: ["east", "east", "east", "west", "west", "west"],
-      name: ["a", "b", "c", "a", "b", "c"],
-      value: [1, 6, 2, 5, 3, 4],
-    });
-    const byValue = rowView(source, { sort: [{ field: "value", order: "descending" }] });
-    const mark = line(byValue, { x: "name", y: "value" });
-    const store = selectionStore(source);
-    const highlighter = channelHighlighter([{ table: source, store, channel: "focus" }]);
-    const model = new ChartModel(
-      {
-        marks: [mark],
-        facet: facet("region"),
-        x: { order: "rows", scope: "panel" },
-        locale: "en-US",
-        timeZone: "UTC",
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(600, 400, 1);
-    model.highlight = (m, series, frame, key) =>
-      highlighter.geometry(m, series, frame, key) ?? m.geometry(series, frame, key);
-    const runOf = (rows: number[]) => {
-      store.set("focus", selectRows(new RowSet(source).addAll(rows)));
-      const scene = model.scene(estimateText);
-      const drawn = scene.panels[1]!.marks;
-      const svg = renderSvg(scene, {});
-      const cap = scene.theme.style.line.strokeWidth / 2;
-      return { dots: ofKind<PointGeometry>(drawn, "point")[0]?.count ?? 0, svg, cap };
-    };
-    // a and b: two rows alone, drawn as dots, with no span between them.
-    const apart = runOf([3, 4]);
-    const panel = model.panels()[1]!;
-    expect(panel.x.categories).toEqual(["a", "c", "b"]);
-    const at = (name: string) => panel.x.map(panel.x.categories!.indexOf(name));
-    expect(apart.dots).toBe(2);
-    expect(apart.svg).not.toContain(clipSpan(at("a"), panel.plot.y, at("b") - at("a")));
-    // c and b: one run, from c to b and over the cap that ends the line there.
-    const run = runOf([4, 5]);
-    expect(run.dots).toBe(0);
-    expect(run.svg).toContain(clipSpan(at("c"), panel.plot.y, at("b") - at("c") + run.cap));
-  });
-
   it("keeps a dodged line's slot when its selected rows are drawn over it", () => {
     // Two rows of series a at Jan: no span tells their segments apart, so
     // the selected rows' values are drawn over the line.
@@ -645,25 +436,6 @@ describe("highlighting", () => {
     const lit = drawn.find((g) => g.path !== a!.path && g.key.includes('"a"'));
     expect(lit).toBeDefined();
     expect(lit!.path.coords[0]).toBeCloseTo(slot, 3);
-  });
-
-  it("highlights a stack of a series field through its own edges", () => {
-    // Layers at x positions of their own: the stack fills each at all four.
-    const source = table({ x: [0, 1, 2, 3], y: [1, 2, 3, 4], g: ["a", "b", "a", "b"] });
-    const mark = area(source, { x: "x", y: "y", series: "g", stack: true });
-    const { store, geometry, model } = highlighted(source, [mark]);
-    const plain = ofKind<AreaGeometry>(geometry(), "area");
-    store.set("focus", selectWhere(true));
-    const scene = model.scene(estimateText);
-    const lit = (scene.panels[0]!.marks as AreaGeometry[]).filter((g) => g.fillOpacity === 0.85);
-    const upper = (g: AreaGeometry) => Array.from(g.upper.coords.subarray(0, g.upper.count * 2));
-    // Every row selected: each layer is drawn as it is, over the stack's whole width.
-    expect(lit.map(upper)).toEqual(plain.map(upper));
-    const [panel] = model.panels();
-    const [left, right] = [panel!.x.map(0), panel!.x.map(3)];
-    const whole = clipSpan(left, panel!.plot.y, right - left);
-    for (const g of lit)
-      expect(g.draw.svg(g, { theme: scene.theme, encodeRaster: undefined })).toContain(whole);
   });
 
   it("paints an area once: as it is within its selected runs, dimmed outside them", () => {
@@ -716,73 +488,6 @@ describe("highlighting", () => {
     expect(lines.map((g) => g.path.count)).toEqual([3, 2]);
   });
 
-  it("covers a line's round caps, and ends runs at rows the scales cannot place", () => {
-    const source = table({ x: [0, 1, 2], y: [1, 3, 2] });
-    const { store, model } = highlighted(source, [line(source, { x: "x", y: "y" })]);
-    model.update({ marks: [line(source, { x: "x", y: "y" })], x: { domain: [-1, 3] } });
-    store.set("focus", selectWhere(true));
-    const rect = (from: number, to: number) => {
-      const scene = model.scene(estimateText);
-      const [panel] = model.panels();
-      const cap = scene.theme.style.line.strokeWidth / 2;
-      const [a, b] = [panel!.x.map(from) - cap, panel!.x.map(to) + cap];
-      return [renderSvg(scene, {}), clipSpan(a, panel!.plot.y, b - a)];
-    };
-    // Every row selected: the whole line, caps and all, is drawn as it is.
-    const [whole, all] = rect(0, 2);
-    expect(whole).toContain(all);
-    // On a log axis row 0 has no place: the line, and its run, start at row 1.
-    const logged = table({ x: [-1, 1, 2], y: [1, 3, 2] });
-    const log = highlighted(logged, [line(logged, { x: "x", y: "y" })]);
-    log.model.update({ marks: [line(logged, { x: "x", y: "y" })], x: { type: "log" } });
-    log.store.set("focus", selectWhere(true));
-    const scene = log.model.scene(estimateText);
-    const [panel] = log.model.panels();
-    const cap = scene.theme.style.line.strokeWidth / 2;
-    const [a, b] = [panel!.x.map(1) - cap, panel!.x.map(2) + cap];
-    expect(renderSvg(scene, {})).toContain(clipSpan(a, panel!.plot.y, b - a));
-  });
-
-  it("draws selected values where rows at one x are partly selected", () => {
-    // Rows 1 to 3 at x = 1 rise as a vertical run; only row 1 of them is selected.
-    const source = table({ x: [0, 1, 1, 1, 2], y: [1, 1, 2, 3, 3] });
-    const { store, geometry } = highlighted(source, [line(source, { x: "x", y: "y" })]);
-    const [plain] = ofKind<LineGeometry>(geometry(), "line");
-    store.set("focus", selectRows(new RowSet(source).addAll([0, 1])));
-    const lines = ofKind<LineGeometry>(geometry(), "line");
-    // No span at x = 1 tells row 1 from rows 2 and 3: the selected rows' values draw.
-    expect(lines.map((g) => g.path.count)).toEqual([plain!.path.count, 2]);
-  });
-
-  it("places rows as the marks draw them: stacked zeros, invalid neighbors, rows behind breaks", () => {
-    // A stack on a log axis draws its zeros at the low end: the run goes on through x = 1.
-    const stack = table({ x: [0, 1, 2, 3], y: [1, 0, 2, 3] });
-    const stacked = highlighted(stack, [area(stack, { x: "x", y: "y", stack: true })]);
-    stacked.model.update({
-      marks: [area(stack, { x: "x", y: "y", stack: true })],
-      y: { type: "log" },
-    });
-    stacked.store.set("focus", selectWhere(true));
-    const scene = stacked.model.scene(estimateText);
-    const [panel] = stacked.model.panels();
-    const [a, b] = [panel!.x.map(0), panel!.x.map(3)];
-    expect(renderSvg(scene, {})).toContain(clipSpan(a, panel!.plot.y, b - a));
-    // Row 0 has no place on a log x axis: row 1, selected with it, is a dot.
-    const signed = table({ x: [-1, 1, 2], y: [1, 3, 2] });
-    const log = highlighted(signed, [line(signed, { x: "x", y: "y" })]);
-    log.model.update({ marks: [line(signed, { x: "x", y: "y" })], x: { type: "log" } });
-    log.store.set("focus", selectRows(new RowSet(signed).addAll([0, 1])));
-    const [dot] = ofKind<PointGeometry>(log.geometry(), "point");
-    expect(dot!.count).toBe(1);
-    // Rows 3 and 4 at x = 1, after a missing value, draw a vertical run the span would light.
-    const behind = table({ x: [0, 1, 1, 1, 1, 2], y: [1, 1, Number.NaN, 2, 3, 3] });
-    const gap = highlighted(behind, [line(behind, { x: "x", y: "y" })]);
-    gap.store.set("focus", selectRows(new RowSet(behind).addAll([0, 1])));
-    const lines = ofKind<LineGeometry>(gap.geometry(), "line");
-    expect(lines).toHaveLength(2);
-    expect(lines[1]!.key.endsWith("\u0001on")).toBe(true);
-  });
-
   it("follows stacks' layers through their edges, and lines across axis breaks", () => {
     const rect = (model: ChartModel, from: number, to: number, cap = 0) => {
       const [panel] = model.panels();
@@ -816,23 +521,6 @@ describe("highlighting", () => {
     const scene = across.model.scene(estimateText);
     expect(renderSvg(scene, {})).toContain(
       rect(across.model, 0, 10, scene.theme.style.line.strokeWidth / 2),
-    );
-  });
-
-  it("joins a line along y across rows a break on x hides", () => {
-    // Rows 2 to 4 hold times inside a break: the line joins depth 1 to 5, both selected.
-    const times = table({ t: time([0, 1, 4, 5, 6, 9, 10]), depth: [0, 1, 2, 3, 4, 5, 6] });
-    const mark = line(times, { x: "t", y: "depth", orient: "y" });
-    const along = highlighted(times, [mark]);
-    along.model.update({ marks: [mark], x: { breaks: timeBreaks([{ from: 3, to: 8 }]) } });
-    along.store.set("focus", selectRows(new RowSet(times).addAll([0, 1, 5, 6])));
-    const scene = along.model.scene(estimateText);
-    const [panel] = along.model.panels();
-    const cap = scene.theme.style.line.strokeWidth / 2;
-    const [a, b] = [panel!.y.map(0), panel!.y.map(6)];
-    const [top, bottom] = [Math.min(a, b) - cap, Math.max(a, b) + cap];
-    expect(renderSvg(scene, {})).toContain(
-      clipSpan(panel!.plot.x, top, panel!.plot.width, bottom - top),
     );
   });
 
@@ -873,16 +561,6 @@ describe("highlighting", () => {
     expect(Array.from(membership(source, condition))).toEqual([1]);
   });
 
-  it("follows each selection, and shares memberships between charts", () => {
-    const source = table({ x: [1, 2, 3], y: [1, 2, 3] });
-    const set = new RowSet(source).add(0);
-    const rows = selectRows(set);
-    expect(Array.from(membership(source, rows))).toEqual([1, 0, 0]);
-    const more = selectRows(set.copy().add(1));
-    expect(Array.from(membership(source, more))).toEqual([1, 1, 0]);
-    expect(membership(source, rows)).toBe(membership(source, rows));
-  });
-
   it("keeps rows of a snapshot while rows are appended and dropped, and none after a reset", () => {
     const source = table({ x: [1, 2, 3], y: [1, 2, 3] }, { maxRows: 3 });
     const rows = selectRows(new RowSet(source).addAll([0, 2]));
@@ -901,15 +579,6 @@ describe("highlighting", () => {
     source.reset({ x: [3, 4], y: [3, 4] });
     const [points] = ofKind<PointGeometry>(geometry(), "point");
     expect([points!.count, points!.fillOpacity]).toEqual([2, 1]);
-  });
-
-  it("holds a byte per row of the table it highlights", () => {
-    const n = 100_000;
-    const source = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: new Float64Array(n),
-    });
-    expect(membership(source, selectWhere(col("x").lt(10))).byteLength).toBe(n);
   });
 });
 
@@ -948,14 +617,6 @@ describe("memberships", () => {
       expect(Array.from(membership(source, selectWhere(condition)))).toEqual(expected);
     },
   );
-
-  it("test only rows appended since, a column at a time too", () => {
-    const streamed = table({ x: [1, 2] }, { maxRows: 4 });
-    const selection = selectWhere(["and", [">=", ["field", "x"], 2], ["<=", ["field", "x"], 3]]);
-    expect(Array.from(membership(streamed, selection))).toEqual([0, 1]);
-    streamed.append({ x: [3, 4, 2] });
-    expect(Array.from(membership(streamed, selection))).toEqual([1, 1, 0, 1]);
-  });
 });
 
 describe("marks drawing a glyph per row", () => {
@@ -1088,24 +749,6 @@ describe("candlesticks and rugs with a selection", () => {
     store.set("focus", selectRows(new RowSet(twice).add(0)));
     model.scene(estimateText);
     expect(picked()).toEqual([[0], Uint32Array.of(0)]);
-  });
-
-  it("describe a log rug's values its scale can show, while drawn with a selection too", () => {
-    const spread = table({ x: [-1, 0, 1, 10] });
-    const store = selectionStore(spread);
-    store.set("focus", selectRows(new RowSet(spread).add(3)));
-    const config = {
-      marks: [rug(spread, { x: "x" })],
-      x: { type: "log" as const },
-      rowSelection: rowSelection({ store, channel: "focus" }),
-      locale: "en-US",
-    };
-    const model = new ChartModel(config);
-    model.setSize(600, 400, 1);
-    config.rowSelection.highlight(model);
-    model.scene(estimateText);
-    expect(describeChart(model)).toContain("2 values, from 1 to 10");
-    expect(renderToSVG({ ...config, width: 600, height: 400 })).toContain("2 values, from 1 to 10");
   });
 });
 

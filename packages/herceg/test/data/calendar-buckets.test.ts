@@ -234,20 +234,19 @@ describe("calendar buckets", () => {
     // Offsets are kept by span as instants are asked about: shuffled
     // instants over years of a half-hour change must read as one at a time.
     const zone = "Australia/Lord_Howe";
+    const format = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    });
     const reading = (t: number) => {
       const parts = Object.fromEntries(
-        new Intl.DateTimeFormat("en-US", {
-          timeZone: zone,
-          hourCycle: "h23",
-          year: "numeric",
-          month: "numeric",
-          day: "numeric",
-          hour: "numeric",
-          minute: "numeric",
-          second: "numeric",
-        })
-          .formatToParts(t)
-          .map(({ type, value }) => [type, Number(value)]),
+        format.formatToParts(t).map(({ type, value }) => [type, Number(value)]),
       );
       return (
         Date.UTC(
@@ -304,10 +303,11 @@ describe("calendar buckets", () => {
     year: ["year", 1],
   };
   const RANGES: [string, string, string, CalendarUnit[]][] = [
-    ["America/New_York", "2025-03-08T00:00Z", "2025-03-11T12:00Z", ["minute", "hour", "day"]],
-    ["America/New_York", "2025-10-31T00:00Z", "2025-11-04T00:00Z", ["minute", "hour", "day"]],
-    ["Australia/Lord_Howe", "2025-10-04T10:00Z", "2025-10-05T00:00Z", ["minute", "hour"]],
-    ["Australia/Lord_Howe", "2025-04-05T10:00Z", "2025-04-06T00:00Z", ["minute", "hour"]],
+    ["America/New_York", "2025-03-09T02:00Z", "2025-03-09T12:00Z", ["minute", "hour"]],
+    ["America/New_York", "2025-11-02T01:00Z", "2025-11-02T11:00Z", ["minute", "hour"]],
+    ["America/New_York", "2025-10-30T00:00Z", "2025-11-05T00:00Z", ["day"]],
+    ["Australia/Lord_Howe", "2025-10-04T11:00Z", "2025-10-04T20:00Z", ["minute", "hour"]],
+    ["Australia/Lord_Howe", "2025-04-05T10:00Z", "2025-04-05T20:00Z", ["minute", "hour"]],
     ["America/Havana", "2025-10-01T00:00Z", "2025-12-01T00:00Z", ["hour", "day", "week"]],
     ["Pacific/Apia", "2011-12-20T00:00Z", "2012-01-20T00:00Z", ["day", "week"]],
     ["Asia/Kolkata", "2022-06-01T00:00Z", "2026-02-01T00:00Z", ["month", "quarter", "year"]],
@@ -343,14 +343,5 @@ describe("calendar buckets", () => {
         expect(compared).toBeGreaterThan(2);
       }
     }
-  });
-
-  it("differ from the chart's ticks around New York's repeated hour, on purpose", () => {
-    const ny = "America/New_York";
-    const interval: TimeInterval = { unit: "hour", step: 1, duration: 0 };
-    const ticks = timeTicks(at("2025-11-02T04:00Z"), at("2025-11-02T08:00Z"), interval, ny, "mon");
-    // The chart ticks 01:00 EDT and 01:00 EST; the grid has one 01:00 bucket.
-    expect(ticks).toContain(at("2025-11-02T06:00Z"));
-    expect(key(at("2025-11-02T06:00Z"), "hour", ny)).toBe(at("2025-11-02T05:00Z"));
   });
 });

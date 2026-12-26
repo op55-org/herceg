@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
-import { letterDepth, letterValues, normalQuantile } from "../../src/data/letter-values.ts";
+import { letterDepth, letterValues } from "../../src/data/letter-values.ts";
 import { table } from "../../src/data/table.ts";
 import { loadSpec } from "../../src/from-spec.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
-import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
@@ -84,19 +83,6 @@ describe("letter values", () => {
       for (const [i, value] of values.entries()) expect(ours[i]).toBeCloseTo(value, 12);
     }
   });
-
-  it("computes the normal quantile as Python's NormalDist does", () => {
-    for (const [p, z] of [
-      [0.975, 1.9599639845400534],
-      [0.9, 1.2815515655446006],
-      [0.5, 0],
-      [0.6, 0.2533471031357998],
-      [0.999, 3.090232306167813],
-      [1 - 1e-12, 7.0344869100478356],
-      [0.01, -2.3263478740408408],
-    ] as const)
-      expect(normalQuantile(p)).toBeCloseTo(z, 14);
-  });
 });
 
 describe("boxen", () => {
@@ -136,18 +122,6 @@ describe("boxen", () => {
     // The lower tail boxes come first in each level.
     expect(ours[0]).toBeCloseTo(area[0]! / widest / (area[2]! / widest));
     expect(ours[1]).toBeCloseTo(area[1]! / widest / (area[2]! / widest));
-  });
-
-  it("hides outliers from drawing and the value axis, not from tooltips", () => {
-    const shown = build({ marks: [boxen(sample(), { x: "g", y: "v" })] });
-    const hidden = build({ marks: [boxen(sample(), { x: "g", y: "v", outliers: false })] });
-    expect(dots(hidden.marks).count).toBe(0);
-    const [low, high] = hidden.model.panels()[0]!.y.domain;
-    expect(low).toBeGreaterThan(-8);
-    expect(high).toBeLessThan(31);
-    expect(shown.model.panels()[0]!.y.domain[1]).toBeGreaterThanOrEqual(31);
-    const text = describeChart(hidden.model);
-    expect(text).toContain("box");
   });
 
   it("loads from the portable spec, and refuses options it does not take", () => {

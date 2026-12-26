@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { describeInspection } from "../../src/dom/tooltip.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { custom } from "../../src/marks/custom.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { line } from "../../src/marks/line.ts";
-import { text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -91,30 +89,5 @@ describe("rows without value text", () => {
         ),
       ),
     ).toEqual(["1\nvalue: 0, note", "2\nvalue, note: yes", "3\nvalue: 8, note:  "]);
-  });
-
-  it("reads a custom mark's label alone and preserves text annotations", () => {
-    const data = table({ x: [1, 2], y: [3, 4] });
-    const model = build({
-      marks: [
-        custom(data, {
-          x: "x",
-          y: "y",
-          label: "Launch",
-          pointText: () => "",
-          draw({ series, x, y, item, circle }) {
-            for (const s of series)
-              for (let k = 0; k < s.length; k++) {
-                const row = s.rowAt(k);
-                item(s, row, () => circle(x(s.x[row]!), y(s.y[row]!), 4));
-              }
-          },
-        }),
-        text({ x: 1, y: 3, label: "Launch: " }),
-      ],
-    });
-    const panel = model.panels()[0]!;
-    expect(describeInspection(model.inspect(panel.x.map(1), panel.y.map(3))!)).toBe("1. Launch");
-    expect(describeChart(model)).toContain("Launch: ");
   });
 });

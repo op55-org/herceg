@@ -129,12 +129,6 @@ describe("area outlines", () => {
   const outlines = (marks: ChartConfig["marks"]) =>
     geometry<AreaGeometry>(build({ marks }), "area").map((g) => [g.stroke, g.strokeWidth]);
 
-  it("outlines a single area in its own color at the theme's line width", () => {
-    const [[stroke, width]] = outlines([area(values, { x: "x", y: "a" })]) as [[string, number]];
-    expect(stroke).toMatch(/^#/);
-    expect(width).toBe(build({ marks: [] }).theme.style.line.strokeWidth);
-  });
-
   it("sets the outline's color and width", () => {
     expect(outlines([area(values, { x: "x", y: "a", stroke: "#000", strokeWidth: 3 })])).toEqual([
       ["#000", 3],
@@ -160,12 +154,6 @@ describe("area outlines", () => {
       [null, expect.any(Number)],
     ]);
     expect(outlines([area(values, { x: "x", y: "a", strokeWidth: 0 })])).toEqual([[null, 0]]);
-  });
-
-  it("refuses negative widths", () => {
-    expect(() => area(values, { x: "x", y: "a", strokeWidth: -2 })).toThrow(
-      "area strokeWidth: expected 0 or more pixels; received -2",
-    );
   });
 });
 

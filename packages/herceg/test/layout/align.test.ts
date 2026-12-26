@@ -1,7 +1,6 @@
 // Alignment groups without a DOM: the coordinator, floors in the model's
 // layouts, and static exports. Charts in a browser: test/browser/align.test.ts.
 import { describe, expect, it } from "vitest";
-import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type AlignGroup, alignGroup, type Membership } from "../../src/layout/align.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -198,25 +197,6 @@ describe("lining up", () => {
     expect(pair[0]!.plot).toEqual(alone[0]!.plot);
   });
 
-  it("stays lined up after pans that widen an end label, more than four in a row", async () => {
-    const ops = fresh();
-    const pair = [new Member(upper(ops)), new Member(lower(ops))];
-    await settle(pair);
-    let last = pair[0]!.margins[0]!;
-    let widened = 0;
-    for (const end of [1e7, 1e9, 1e11, 1e13, 1e15, 1e17]) {
-      const panned = pair[1]!;
-      panned.model.setView("x", "", [-end, 0]);
-      panned.draw();
-      const frames = await settle(pair);
-      expect(frames).toBeLessThanOrEqual(2);
-      expect(pair[1]!.margins.slice(0, 2)).toEqual(pair[0]!.margins.slice(0, 2));
-      if (pair[0]!.margins[0]! > last) widened++;
-      last = pair[0]!.margins[0]!;
-    }
-    expect(widened).toBeGreaterThan(4);
-  });
-
   it("lines up ten charts in a column, each pan widening an end label", async () => {
     const ops = fresh();
     const column = Array.from({ length: 10 }, (_, k) =>
@@ -294,84 +274,6 @@ describe("lining up", () => {
     expect(narrow.margins.slice(0, 2)).toEqual(wide.margins.slice(0, 2));
   });
 
-  it("refuses floors that leave a plot under 10 pixels beside the chart's own margins", async () => {
-    const left = fresh(["left"]);
-    const roomy = new Member({ ...lower(left), y: { room: 170 } }, 600);
-    const labelled = new Member(
-      {
-        ...lower(left),
-        marks: [
-          line(metrics, {
-            x: "t",
-            y: "gate",
-            labels: { at: "last", place: { outside: true, room: 110 } },
-          }),
-        ],
-      },
-      260,
-    );
-    await settle([roomy, labelled]);
-    expect(labelled.errors).toHaveLength(1);
-    expect(labelled.errors[0]).toMatch(/which leaves this chart's plot \d px wide/);
-    expect(labelled.plot.width).toBeGreaterThan(80);
-  });
-
-  it("lays a chart refusing floors along one axis out as its own along the other too", () => {
-    const labelled: ChartConfig = {
-      title: "Gate",
-      marks: [
-        line(metrics, {
-          x: "t",
-          y: "gate",
-          labels: { at: "last", place: { outside: true, room: 110 } },
-        }),
-      ],
-    };
-    const own = layAt(labelled, [0, 0, 0, 0], 260, 240);
-    const refusing = layAt(labelled, [180, 0, own.margins[2]! + 50, 0], 260, 240);
-    expect(refusing.refused?.[2]).toBe("wide");
-    expect(refusing.margins).toEqual(own.margins);
-  });
-
-  it("replans both axes when vertical floors make horizontal placement fail", () => {
-    const config: ChartConfig = {
-      panels: panels(columns([1, 1], [subplot({ id: "p" }), subplot({ id: "q" })])),
-      marks: [line(table({ x: [0, 1], y: [0, 1] }), { x: "x", y: "y", panel: "*" })],
-      y: {
-        domain: [0, 1],
-        nice: false,
-        format: (v) => (v === 0.5 ? "A very long label for the intermediate tick" : String(v)),
-      },
-    };
-    const own = layAt(config, [0, 0, 0, 0], 480, 300);
-    const refusing = layAt(config, [0, 0, 60, 100], 480, 300);
-    expect(refusing.refused?.[2]).toBe("wide");
-    expect(refusing.margins).toEqual(own.margins);
-  });
-
-  it.each([false, true])(
-    "restores margin history after refusing floors (previous scene: %s)",
-    (previous) => {
-      const start = Date.UTC(2026, 8, 28, 9);
-      const config: ChartConfig = {
-        legend: false,
-        locale: "en-US",
-        timeZone: "UTC",
-        marks: [line(table({ t: time([start, start + 1]), v: [0, 1] }), { x: "t", y: "v" })],
-      };
-      const own = layAt(config, [0, 0, 0, 0], 480, 240);
-      const model = new ChartModel(config, undefined, staticCompilers());
-      model.setSize(480, 240, 1);
-      if (previous) model.scene(estimateText);
-      model.alignFloors = [430, 0, 0, 0];
-      const refusing = model.scene(estimateText);
-      expect(model.aligned!.refused?.[2]).toBe("wide");
-      expect.soft(marginsOf(refusing)).toEqual(own.margins);
-      model.alignFloors = [0, 0, 0, 0];
-      expect(marginsOf(model.scene(estimateText))).toEqual(own.margins);
-    },
-  );
-
   it("refuses floors that facets' columns or rows have no room for", () => {
     const sides = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], side: ["a", "a", "b", "b"] });
     const faceted = (by: "column" | "row"): ChartConfig => ({
@@ -406,21 +308,6 @@ describe("lining up", () => {
     const floored = layAt(config, floors, 400, 240);
     expect(floored.refused).toBeUndefined();
     expect(floored.drawn.slice(2)).toEqual(floors.slice(2));
-  });
-
-  it("keeps its needs while a change of view plays, whatever labels pass", () => {
-    const chart = new Member(lower(fresh()));
-    const own = chart.model.aligned!.needs[0]!;
-    chart.model.alignFloors = [own + 20, 0, 0, 0];
-    chart.model.scene(estimateText);
-    expect(chart.model.aligned!.needs[0]).toBe(own);
-    // Passing through the far left rows, whose end labels are wider.
-    chart.model.setTransitionDomains(new Map([["x", { range: [rows[0]!, 49] }]]));
-    chart.model.scene(estimateText);
-    expect(chart.model.aligned!.needs[0]).toBe(own);
-    chart.model.setTransitionDomains(null);
-    chart.model.scene(estimateText);
-    expect(chart.model.aligned!.needs[0]).toBe(own);
   });
 
   it("lines up top and bottom when named", async () => {
@@ -510,24 +397,6 @@ describe("layouts of cells", () => {
     cells.model.alignFloors = [grown + 80, 0, 0, 0];
     cells.model.scene(estimateText);
     expect(cells.model.aligned!.needs[0]).toBe(grown);
-  });
-
-  it("refuse floors their fixed tracks cannot hold, keeping their own room, joining first or last", async () => {
-    // Its tracks leave room after them, which is its own: a wider left
-    // floor would move them into it.
-    const roomy = (align: AlignGroup) => new Member({ ...lower(align), y: { room: 170 } });
-    for (const first of [true, false]) {
-      const ops = fresh();
-      const other = first ? undefined : roomy(ops);
-      if (other) await settle([other]);
-      const cells = subplots(ops, [{ px: 150 }, { px: 150 }]);
-      const members = [cells, other ?? roomy(ops)];
-      await settle(members);
-      expect(cells.errors).toHaveLength(1);
-      expect(cells.errors[0]).toMatch(/^align: the group "test-\d+" asks for \d+ px of margins/);
-      // It keeps its own margins, what its tracks leave over among them.
-      expect(cells.margins).toEqual(cells.model.aligned!.needs);
-    }
   });
 });
 

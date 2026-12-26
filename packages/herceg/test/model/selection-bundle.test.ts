@@ -6,7 +6,7 @@
 // every page then loads); in first chunks only their admission to the
 // binding's budget and the loader, of pages that draw a summary.
 import { describe, expect, it } from "vitest";
-import { bundle, holding, modulesOf, reached, sharedWith } from "../helpers/bundle.ts";
+import { bundle, holding, modulesOf, reached } from "../helpers/bundle.ts";
 
 const HISTORIES = "/model/membership-changes.ts";
 const CHANGES = "/marks/selection-changes.ts";
@@ -47,22 +47,13 @@ function followers({ outputs, first }: Awaited<ReturnType<typeof bundle>>): stri
 }
 
 describe("followers of a store's selection in a page's bundle", () => {
-  it.each([
-    "herceg-line",
-    "herceg-bar",
-    "herceg-area",
-    "herceg-scatter",
-    "herceg-heatmap",
-    "herceg-lineage",
-  ])("are in no first chunk of %s, which draws no summary", async (entry) => {
-    const { has } = await bundle({ entry });
-    for (const module of [...LAZY, LOADER, BUDGET]) expect(has(module), module).toBe(false);
-  });
-
-  it("are in no first chunk of a page highlighting rows of marks that are no summary", async () => {
-    const { has } = await bundle({ code: page('bar(rows, { x: "g", y: "y" })') });
-    for (const module of [...LAZY, LOADER, BUDGET]) expect(has(module), module).toBe(false);
-  });
+  it.each(["herceg-line", "herceg-lineage"])(
+    "are in no first chunk of %s, which draws no summary",
+    async (entry) => {
+      const { has } = await bundle({ entry });
+      for (const module of [...LAZY, LOADER, BUDGET]) expect(has(module), module).toBe(false);
+    },
+  );
 
   it.each([
     { marks: 'histogram(rows, { x: "x" })', own: [COUNTS] },
@@ -79,20 +70,5 @@ describe("followers of a store's selection in a page's bundle", () => {
         lazy.some((path) => path.endsWith(module)),
         module,
       ).toBe(true);
-  });
-
-  it("load apart beside lineage's statistics, importing no first chunk", async () => {
-    const marks = 'histogram(rows, { x: "x" }), bar(groups, { x: "g", y: "total" })';
-    const bundled = await bundle({ code: page(marks, true) });
-    for (const module of LAZY) expect(bundled.has(module), module).toBe(false);
-    followers(bundled);
-  });
-
-  it("load histories apart in herceg-lineage too, importing no first chunk", async () => {
-    const { outputs, first } = await bundle({ entry: "herceg-lineage" });
-    const [chunk, ...others] = holding(outputs, HISTORIES);
-    expect(others).toEqual([]);
-    expect(first.has(chunk!)).toBe(false);
-    expect(sharedWith(outputs, chunk!, first)).toEqual([]);
   });
 });

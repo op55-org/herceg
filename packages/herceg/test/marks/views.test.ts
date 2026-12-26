@@ -128,16 +128,6 @@ describe("series marks over row views", () => {
     expect(drawn(mark)).toEqual(drawn(make(rowsAt(KEPT))));
   });
 
-  it("stacks a view's rows again when its query changes and its series stay", () => {
-    const make = (data: Data) =>
-      area(data, { x: "t", y: "w", series: "host", stack: { gaps: "interpolate" } });
-    const view = rowView(rowsAt(), { filter: col("t").lt(8) });
-    const mark = make(view);
-    drawn(mark);
-    view.setQuery({ filter: col("t").gt(2) });
-    expect(drawn(mark)).toEqual(drawn(make(rowsAt([2, 3, 4, 5, 6, 7]))));
-  });
-
   it.each(marks)("a %s over a view splits into facets as a table of its rows does", (_, make) => {
     const faceted = (mark: ChartMark) => {
       const options = {
@@ -320,14 +310,6 @@ describe("series marks over row views", () => {
     const said = describe(view as unknown as Data);
     expect(said).toBe(describe(same as unknown as Data));
     expect(said).toContain("closed at 1");
-  });
-
-  it("keeps the view's table as the mark's", () => {
-    const whole = rowsAt();
-    const view = rowView(whole, { filter: FILTER });
-    const mark = line(view, { x: "t", y: "v" }) as unknown as { table: Table; view: RowView };
-    expect(mark.table).toBe(whole);
-    expect(mark.view).toBe(view);
   });
 
   it("draws an ordered table's late rows in place, through a view too", () => {

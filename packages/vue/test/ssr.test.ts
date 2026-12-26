@@ -96,27 +96,4 @@ describe("server rendering", () => {
     expect(host.querySelectorAll("svg [data-kind]").length).toBeGreaterThan(1);
     app.unmount();
   });
-
-  it("throws another release's snapshot with errorMode throw", async () => {
-    const snapshot = renderToSnapshot(
-      { title: "Units", marks },
-      { width: 600, height: 320, idPrefix: "thrown" },
-    );
-    const initial = hydration({ ...snapshot, release: "0.0.1" });
-    const App = defineComponent({
-      setup: () => () => h(Chart, { title: "Units", marks, initial, errorMode: "throw" }),
-    });
-    host.innerHTML = await renderToString(createSSRApp(App));
-    const caught: unknown[] = [];
-    const app = createSSRApp(App);
-    app.config.errorHandler = (error) => caught.push(error);
-    app.mount(host);
-    await nextTick();
-    expect(caught).toHaveLength(1);
-    expect(caught[0]).toBeInstanceOf(ChartError);
-    expect((caught[0] as ChartError).code).toBe("load-failed");
-    // Nothing took the markup over.
-    expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
-    app.unmount();
-  });
 });

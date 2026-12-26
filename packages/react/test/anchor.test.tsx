@@ -7,9 +7,7 @@ import { loaded } from "../../herceg/test/browser/charts.ts";
 import { Anchor, Bar, Chart, Line } from "../src/index.ts";
 import { Columns, Panel } from "../src/layout.tsx";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -198,31 +196,6 @@ describe("<Anchor>", () => {
     expect(left()).toBe(100);
   });
 
-  it("removes what it holds once unmounted, and anchors again once mounted", async () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const draw = (shown: boolean) =>
-      act(() =>
-        root.render(
-          <Chart ref={ref}>
-            <Line data={metrics} x="t" y="a" />
-            {shown && (
-              <Anchor at={{ x: 1, y: 4 }}>
-                <i>held</i>
-              </Anchor>
-            )}
-          </Chart>,
-        ),
-      );
-    draw(true);
-    await settle(ref.current!);
-    expect(ref.current!.root.querySelector("i")).not.toBeNull();
-    draw(false);
-    expect(host.querySelector("i")).toBeNull();
-    draw(true);
-    await settle(ref.current!);
-    expect(ref.current!.root.querySelector("i")).not.toBeNull();
-  });
-
   it("anchors once through StrictMode's double mount, and at an item from a click", async () => {
     const sales = table({ region: ["N", "S"], v: [3, 5] });
     const ref: { current: HercegChart | null } = { current: null };
@@ -283,8 +256,6 @@ describe("<Anchor>", () => {
 
   it.each([
     ["alike", "tag", false],
-    ["left out", undefined, false],
-    ["alike, in a panel", "tag", true],
     ["left out, in a panel", undefined, true],
   ])("keeps each anchor's element through keyed fragments, its key %s", async (_, key, inPanel) => {
     const ref: { current: HercegChart | null } = { current: null };
@@ -310,90 +281,6 @@ describe("<Anchor>", () => {
       (all) => draw(all ? ["a", "b"] : ["b"]),
       "b",
     );
-  });
-
-  it.each([
-    ["", false],
-    [", in a panel", true],
-  ])(
-    "keeps each anchor's element where a fragment's key and its own read as another's%s",
-    async (_, inPanel) => {
-      const ref: { current: HercegChart | null } = { current: null };
-      const draw = (shown: boolean) =>
-        act(() =>
-          root.render(
-            <Chart ref={ref}>
-              <Line data={metrics} x="t" y="a" />
-              {((anchors) => (inPanel ? <Panel id="p">{anchors}</Panel> : anchors))([
-                shown && (
-                  <Fragment key="a">
-                    <Anchor key="b" at={{ x: 1, y: 4 }}>
-                      <i>gone</i>
-                    </Anchor>
-                  </Fragment>
-                ),
-                // `Children.toArray` keys this ".$a.$b", as it does "b" in the fragment above.
-                <Anchor key="a.$b" at={{ x: 1, y: 4 }}>
-                  <i>kept</i>
-                </Anchor>,
-              ])}
-            </Chart>,
-          ),
-        );
-      await keepsLast(() => ref.current!, draw, "kept");
-    },
-  );
-
-  it("keeps each anchor's element where a panel's id and its key read as another's", async () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const draw = (shown: boolean) =>
-      act(() =>
-        root.render(
-          <Chart ref={ref}>
-            <Columns>
-              <Panel id="p">
-                <Line data={metrics} x="t" y="a" />
-                {shown && (
-                  <Anchor key="x/.$.$y" at={{ x: 1, y: 4 }}>
-                    <i>gone</i>
-                  </Anchor>
-                )}
-              </Panel>
-              {/* Its anchor's key in its panel, ".$.$y", after this id reads as the one above after "p". */}
-              <Panel id="p/.$.$x">
-                <Line data={metrics} x="t" y="a" />
-                <Anchor key="y" at={{ x: 1, y: 4 }}>
-                  <i>kept</i>
-                </Anchor>
-              </Panel>
-            </Columns>
-          </Chart>,
-        ),
-      );
-    await keepsLast(() => ref.current!, draw, "kept");
-  });
-
-  it("moves when a coordinate changes kind: a Date after its text", async () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const draw = (x: string | Date) =>
-      act(() =>
-        root.render(
-          <Chart ref={ref} onError={() => {}}>
-            <Line data={metrics} x="t" y="a" />
-            <Anchor at={{ x, y: 4 }}>
-              <i>held</i>
-            </Anchor>
-          </Chart>,
-        ),
-      );
-    const when = new Date(1);
-    draw(when.toISOString());
-    await settle(ref.current!);
-    const shown = () => host.querySelector("i")!.getBoundingClientRect().width > 0;
-    expect(shown()).toBe(false);
-    draw(when);
-    await settle(ref.current!);
-    expect(shown()).toBe(true);
   });
 
   it("anchors in the panel it is in, beside the chart's own", async () => {

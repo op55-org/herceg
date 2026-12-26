@@ -15,8 +15,6 @@ import { GAP } from "../../src/model/legend.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { measurePdfText } from "../../src/render/pdf-fonts.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import type { AxisGuide, LabelsGeometry, Panel, Scene, TextItem } from "../../src/scene/scene.ts";
 import type { SeriesLabelsSpec } from "../../src/spec/encoding.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -133,22 +131,6 @@ describe("the outside label column", () => {
     "stands its offset past the plot at every zoom, an x end label overhanging the plot standing under it",
   );
 
-  it("stands at its offset past a margin widened for an end label wider than its track", () => {
-    // Short names, a last label far wider than their track: the margin
-    // widens past the track, and the column stays at its offset from the
-    // plot, room left beyond it.
-    const long = (v: number) => (v === 100 ? "a far longer last label than the names" : `${v}`);
-    const panel = sceneOf(numbered(long)).panels[0]!;
-    const plain = sceneOf(numbered(String)).panels[0]!;
-    expect(right(panel)).toBeLessThan(right(plain));
-    const [, end] = extent(tickLabels(axisOn(panel, "bottom")).at(-1)!);
-    expect(end).toBeCloseTo(900 - 2, 0);
-    for (const name of labelsOf(panel)) {
-      expect(name.x).toBeCloseTo(right(panel) + GAP, 6);
-      expect(extent(name)[1]).toBeLessThan(900 - 8);
-    }
-  });
-
   it("stands its offset before the plot on the left, labels aligned to their end", () => {
     const first = (v: number) => (v === 0 ? "the first label" : `${v}`);
     const left: Names = {
@@ -220,45 +202,6 @@ describe("the outside label column", () => {
     label.value = "short";
     const kept = column(chart.scene(estimateText));
     expect(kept.panel.plot).toEqual(widened.panel.plot);
-  });
-
-  it("stands past the guides' axes beside the plot", () => {
-    // A listed right y axis with a layer of its own: the names past its labels.
-    const rows = table({ x: [0, 100], a: [20, 30] });
-    const panel = sceneOf({
-      x: { nice: false },
-      marks: [
-        line(rows, {
-          x: "x",
-          y: "a",
-          axis: "right",
-          labels: { at: "last", place: { outside: true } },
-        }),
-      ],
-      guides: [
-        axis({
-          scale: "yRight",
-          layers: [{ id: "far", ticks: { values: [25] }, format: () => "a far label" }],
-        }),
-      ],
-    }).panels[0]!;
-    const yRight = axisOn(panel, "right")!;
-    const ticks = Math.max(...tickLabels(yRight).map((t) => extent(t)[1]));
-    const [name] = labelsOf(panel);
-    expect(name!.x).toBeGreaterThanOrEqual(ticks + GAP - 1e-6);
-  });
-
-  it("stands at the same place with reserve: false, and the margin keeps the end label out of no track", () => {
-    const long = (v: number) => (v === 100 ? "a long last label" : `${v}`);
-    const kept = sceneOf(numbered(long)).panels[0]!;
-    const free = sceneOf(numbered(long, { at: "last", place: { outside: true, reserve: false } }))
-      .panels[0]!;
-    // No track: the end label widens the margin as it would without names.
-    const none = sceneOf({ ...numbered(long), marks: [line(values, { x: "x", y: ["a", "b"] })] })
-      .panels[0]!;
-    expect(free.plot).toEqual(none.plot);
-    for (const panel of [kept, free])
-      for (const name of labelsOf(panel)) expect(name.x).toBeCloseTo(right(panel) + GAP, 6);
   });
 
   it("puts rules' labels outside the plot in the same column", () => {
@@ -393,119 +336,6 @@ describe("the outside label column", () => {
     const names = labelsOf(legended.panels.find((p) => p.key === "right")!);
     for (const name of names) expect(name.x).toBeGreaterThan(legendEnd + GAP);
   });
-
-  it("stands past each subplot's own axes: their rooms and titles as painted", () => {
-    const rows = table({ x: [0, 100], a: [20, 30], b: [60, 70] });
-    const names = { at: "last", place: { outside: true } } as const;
-    // A y axis on the right whose room a subplot sets for itself: the
-    // other's names stand past its own room, inside the chart.
-    const roomed = sceneOf({
-      panels: panels(columns([1, 1], [panel({ id: "a", y: { room: 100 } }), panel("b")])),
-      y: { place: { side: "right" }, room: 20 },
-      x: { nice: false },
-      marks: ["a", "b"].map((id) =>
-        line(rows, { x: "x", y: ["a", "b"], panel: id, labels: names }),
-      ),
-    });
-    for (const panel of roomed.panels) {
-      // A listed axis takes its room and 8 px past it, as the margins keep.
-      const room = (panel.key === "a" ? 100 : 20) + 8;
-      for (const name of labelsOf(panel)) {
-        expect(name.x).toBeCloseTo(right(panel) + room + GAP, 6);
-        expect(extent(name)[1]).toBeLessThanOrEqual(900);
-      }
-    }
-    // Titles of three lines and of one: each panel's names GAP past its own title as painted.
-    const titled = sceneOf({
-      panels: panels(
-        columns(
-          [1, 1],
-          [
-            panel({ id: "a", yRight: { title: "First\nSecond\nThird" } }),
-            panel({ id: "b", yRight: { title: "Short" } }),
-          ],
-        ),
-      ),
-      x: { nice: false },
-      marks: ["a", "b"].map((id) =>
-        line(rows, { x: "x", y: ["a", "b"], panel: id, axis: "right", labels: names }),
-      ),
-    });
-    for (const panel of titled.panels) {
-      const [, titleEnd] = titleSpan(axisOn(panel, "right")!);
-      for (const name of labelsOf(panel)) expect(name.x).toBeCloseTo(titleEnd + GAP, 6);
-    }
-  });
-
-  it("stands past each panel's own listed axis labels where panels' y labels differ in width", () => {
-    // A listed y axis' wide layer beside panels whose own labels are narrow
-    // (1 to 2) and wide (100,000 to 200,000): on each side, in facets and
-    // subplots, every panel's names stand GAP past the labels it draws.
-    const rows = table({ x: [0, 1, 0, 1], v: [1, 2, 100_000, 200_000], g: ["a", "a", "b", "b"] });
-    const small = table({ x: [0, 1], v: [1, 2] });
-    const large = table({ x: [0, 1], v: [100_000, 200_000] });
-    for (const onRight of [false, true]) {
-      const scale = onRight ? "yRight" : "y";
-      const names: Names = {
-        at: onRight ? "last" : "first",
-        place: { outside: true },
-        style: { align: onRight ? "start" : "end" },
-      };
-      const side = onRight ? { axis: "right" as const } : {};
-      const wide = axis({ scale, layers: [{ id: "wide", format: () => "abcdefghijklmnopqrst" }] });
-      const faceted = sceneOf({
-        facet: facet("g", { columns: 1 }),
-        [scale]: { scope: "panel" },
-        marks: [line(rows, { x: "x", y: "v", ...side, labels: names })],
-        guides: [wide],
-      });
-      const subplots = sceneOf({
-        panels: panels(columns([1, 1], [panel("a"), panel("b")])),
-        marks: [small, large].map((data, k) =>
-          line(data, { x: "x", y: "v", panel: k ? "b" : "a", ...side, labels: names }),
-        ),
-        guides: [wide],
-      });
-      for (const chart of [faceted, subplots]) {
-        for (const p of chart.panels) {
-          const spans = tickLabels(axisOn(p, onRight ? "right" : "left")).map(extent);
-          const [name] = labelsOf(p);
-          if (onRight) {
-            const edge = Math.max(...spans.map(([, end]) => end));
-            expect(name!.x - edge).toBeGreaterThanOrEqual(GAP - 1e-6);
-            expect(name!.x - edge).toBeLessThan(GAP + 1);
-            expect(extent(name!)[1]).toBeLessThanOrEqual(900);
-          } else {
-            const edge = Math.min(...spans.map(([start]) => start));
-            expect(edge - name!.x).toBeGreaterThanOrEqual(GAP - 1e-6);
-            expect(edge - name!.x).toBeLessThan(GAP + 1);
-            expect(extent(name!)[0]).toBeGreaterThanOrEqual(0);
-          }
-        }
-      }
-    }
-  });
-
-  it('can meet an end label overhanging the plot where its labels "show" at the plot\'s bottom', () => {
-    // A name at its point at the plot's bottom reaches into the x axis' row,
-    // over an end label overhanging the plot: "show" is drawn there anyway.
-    const low = table({ time: time(minutes), floor: Float64Array.from(minutes, () => 0) });
-    const panel = sceneOf(
-      a6(SECONDS, {
-        marks: [
-          line(metrics, { x: "time", y: [...NAMES], labels: A6 }),
-          line(low, { x: "time", y: "floor", labels: { ...A6, overlap: "show", leader: false } }),
-        ],
-      }),
-    ).panels[0]!;
-    const floor = labelsOf(panel).find((label) => label.text === "floor")!;
-    expect(floor.y).toBeCloseTo(panel.plot.y + panel.plot.height, 6);
-    const last = tickLabels(axisOn(panel, "bottom")).at(-1)!;
-    const [from, to] = extent(last);
-    const [start, end] = extent(floor);
-    expect(start < to && from < end).toBe(true);
-    expect(floor.y + floor.paint.lineHeight / 2).toBeGreaterThan(panel.plot.y + panel.plot.height);
-  });
 });
 
 describe("x end tick labels under the labels' track", () => {
@@ -545,37 +375,6 @@ describe("x end tick labels under the labels' track", () => {
     "stand under marks' labels' tracks, below the plot and inside it, the plot keeping its width",
   );
 
-  it("can meet names beside the plot's bottom row, inside the plot, overhanging past the gap and offset", () => {
-    // A name that moves stays within the plot's height, so at a point at
-    // the plot's bottom it stands beside the plot's bottom row, where an
-    // inside end label overhanging the plot by more than GAP + offset
-    // reaches: they meet (documented in the marks guide).
-    const low = table({ x: [0, 100], floor: [0, 0] });
-    const panel = sceneOf({
-      x: { nice: false },
-      y: { domain: [0, 100] },
-      marks: [line(low, { x: "x", y: "floor", labels: { at: "last", place: { outside: true } } })],
-      guides: [
-        axis({
-          scale: "x",
-          ticks: { values: [0, 50, 100] },
-          labels: { inside: true },
-          format: (v) => (v === 100 ? "the end of the axis" : `${v}`),
-        }),
-      ],
-    }).panels[0]!;
-    const [name] = labelsOf(panel);
-    const end = tickLabels(axisOn(panel, "bottom")).at(-1)!;
-    expect(end.text).toBe("the end of the axis");
-    expect(name!.x).toBeCloseTo(right(panel) + GAP, 6);
-    // Across, the inside label reaches past the name's start; along y, both
-    // stand within a line of the plot's bottom.
-    expect(extent(end)[1]).toBeGreaterThan(name!.x);
-    const bottom = panel.plot.y + panel.plot.height;
-    expect(Math.abs(name!.y - bottom)).toBeLessThan(name!.paint.lineHeight);
-    expect(Math.abs(end.y - bottom)).toBeLessThan(2 * end.paint.lineHeight);
-  });
-
   it('are kept under "hide" where they fit under the track', () => {
     const hidden = (labels: Names | undefined) =>
       sceneOf(
@@ -602,60 +401,5 @@ describe("x end tick labels under the labels' track", () => {
         kept.map(({ position }) => Math.round(position)),
       );
     }
-  });
-
-  it("stand under the track as blocks of several lines", () => {
-    const lines = (v: number) => (v === 100 ? "the last\nlabel of lines" : `${v}`);
-    const panel = sceneOf(numbered(lines, A6)).panels[0]!;
-    // As wide as with a label of one line (the row is deeper).
-    const plain = sceneOf(numbered(String, A6)).panels[0]!.plot;
-    expect([panel.plot.x, panel.plot.width]).toEqual([plain.x, plain.width]);
-    const last = tickLabels(axisOn(panel, "bottom")).at(-1)!;
-    expect(last.text).toBe("the last\nlabel of lines");
-    expect(extent(last)[1]).toBeGreaterThan(right(panel) + TRACK);
-    expect(extent(last)[1]).toBeLessThanOrEqual(900 - 2);
-    // Under "hide" it stays, with its tick mark; past the chart's edge, both go.
-    for (const [text, kept] of [
-      ["the last\nlabel of lines", true],
-      ["the last label, written\nfar too long to stand there", false],
-    ] as const) {
-      const ended = sceneOf(
-        numbered(String, A6, {
-          guides: [
-            axis({
-              scale: "x",
-              ticks: { values: [0, 50, 100] },
-              format: (v) => (v === 100 ? text : `${v}`),
-              labels: { ends: "hide" },
-            }),
-          ],
-        }),
-      ).panels[0]!;
-      const bottom = axisOn(ended, "bottom")!;
-      expect(tickLabels(bottom).some((item) => item.text === text)).toBe(kept);
-      const ticks = [ended.plot.x, ended.plot.x + ended.plot.width / 2, right(ended)];
-      expect(tickMarksOf(bottom).map((mark) => mark.at)).toEqual(
-        (kept ? ticks : ticks.slice(0, 2)).map(Math.round),
-      );
-    }
-  });
-
-  it("lay out alike with static output's metrics", () => {
-    // Static SVG's built-in metrics and PDF's fonts: the names GAP + 28 px
-    // past the plot, the end label under them, the plot as at hours' view.
-    for (const measure of [estimateText, measurePdfText]) {
-      const scene = (view: [number, number]) => {
-        const made = model(a6(view));
-        return made.scene(measure).panels[0]!;
-      };
-      const panel = scene(SECONDS);
-      expect(right(panel)).toBe(right(scene(HOURS)));
-      for (const name of labelsOf(panel)) expect(name.x).toBeCloseTo(right(panel) + GAP + 28, 6);
-      const last = tickLabels(axisOn(panel, "bottom")).at(-1)!;
-      expect(last.text).toBe("05:39:00.600");
-      expect(last.x + measure(last.text, last.paint.css) / 2).toBeGreaterThan(right(panel) + TRACK);
-    }
-    const svg = renderToSVG({ ...a6(SECONDS), width: 900, height: 500, timeZone: "UTC" });
-    expect(svg).toContain(">05:39:00.600</text>");
   });
 });

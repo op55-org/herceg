@@ -58,10 +58,15 @@ function meets(p: DOMRect, q: DOMRect): boolean {
 }
 
 /** That all of the action focused shows in the menu, or as much from its top as the menu is tall. */
-function expectFocusInView(menu: Element) {
-  const [entry, box] = [document.activeElement!, menu].map((e) => e.getBoundingClientRect());
-  expect(entry!.top).toBeGreaterThanOrEqual(box!.top - 1);
-  expect(Math.min(entry!.bottom, entry!.top + box!.height)).toBeLessThanOrEqual(box!.bottom + 1);
+async function expectFocusInView(menu: Element): Promise<void> {
+  // WebKit may scroll to what takes the focus in a later task.
+  await expect
+    .poll(() => {
+      const [entry, box] = [document.activeElement!, menu].map((e) => e.getBoundingClientRect());
+      const bottom = Math.min(entry!.bottom, entry!.top + box!.height);
+      return entry!.top >= box!.top - 1 && bottom <= box!.bottom + 1;
+    })
+    .toBe(true);
 }
 
 /**
@@ -251,13 +256,13 @@ export function toolbarCases(size: number, glyph: number): void {
         // Down reaches every action, in the row's order, scrolling each into the menu.
         for (const name of names(chart.root)) {
           expect(active()).toBe(name);
-          expectFocusInView(menu);
+          await expectFocusInView(menu);
           await userEvent.keyboard("{ArrowDown}");
         }
         expect(active()).toBe("Zoom in");
         await userEvent.keyboard("{ArrowUp}");
         expect(active()).toBe("Show the whole map");
-        expect(menu.scrollTop).toBeGreaterThan(0);
+        await expect.poll(() => menu.scrollTop).toBeGreaterThan(0);
         await userEvent.keyboard("{ArrowDown}{Escape}");
         expect(document.activeElement).toBe(trigger);
         expect(trigger.getAttribute("aria-expanded")).toBe("false");
@@ -275,6 +280,39 @@ export function toolbarCases(size: number, glyph: number): void {
         next.remove();
       });
 
+    it("are left out where even one cannot fit, keeping the keys", async () => {
+      const chart = await mount({
+        width: 120,
+        height: 90,
+        marks: [shops],
+        interaction: { zoom: true },
+      });
+      const toolbar = toolbarOf(chart.root);
+      await userEvent.click(triggerOf(chart.root));
+      expect(active()).toBe("Zoom in");
+      chart.update({ height: size - 1 });
+      chart.render();
+      expect(getComputedStyle(toolbar).display).toBe("none");
+      expect(document.activeElement).toBe(chart.root);
+      await userEvent.keyboard("{+}");
+      await frame();
+      expect(chart.getViewport().x).not.toBeNull();
+      chart.update({ width: size - 1, height: 100 });
+      chart.render();
+      expect(getComputedStyle(toolbar).display).toBe("none");
+      chart.update({ width: size, height: size });
+      chart.render();
+      expectInside(toolbar, chart.root);
+    });
+  });
+}
+
+/** Proves where the toolbar of buttons `size` pixels wide goes, and its menu: alike at every size. */
+export function toolbarPlaces(size: number): void {
+  /** The width of the map's seven buttons in a row, 2 px apart. */
+  const row = 7 * (size + 2) - 2;
+
+  describe("where the toolbar goes", () => {
     it("collapse and expand on resize, keeping the row's actions, order and toggle state", async () => {
       const chart = await mount({
         width: 400,
@@ -333,7 +371,7 @@ export function toolbarCases(size: number, glyph: number): void {
       expect(overlap(menu, trigger)).toBe(false);
       expectInside(menu, chart.root);
       expect(active()).toBe("Show the whole map");
-      expectFocusInView(menu);
+      await expectFocusInView(menu);
       // Drawn again, it stays where it was scrolled to.
       menu.scrollTop = 30;
       chart.update({ title: "Shops" });
@@ -370,7 +408,7 @@ export function toolbarCases(size: number, glyph: number): void {
         // Every action shows whole above it, one after another.
         for (const name of names(chart.root)) {
           expect(active()).toBe(name);
-          expectFocusInView(menu);
+          await expectFocusInView(menu);
           await userEvent.keyboard("{ArrowDown}");
         }
       });
@@ -424,7 +462,7 @@ export function toolbarCases(size: number, glyph: number): void {
       expect(box.width).toBeGreaterThanOrEqual(size);
       await userEvent.keyboard("{End}");
       expect(active()).toBe("Action 6");
-      expectFocusInView(menu);
+      await expectFocusInView(menu);
       await userEvent.keyboard("{Escape}");
       expect(menu.hidden).toBe(true);
       expect(document.activeElement).toBe(triggerOf(root));
@@ -492,7 +530,7 @@ export function toolbarCases(size: number, glyph: number): void {
       triggerOf(chart.root).focus();
       await userEvent.keyboard("{Enter}{End}");
       expect(active()).toBe("Show the whole map");
-      expectFocusInView(menuOf(chart.root));
+      await expectFocusInView(menuOf(chart.root));
       expect(cross(boxIn(chart.root, menuOf(chart.root)), strip)).toBe(false);
       [strip, shown] = at(height);
       expect(shown).toBe(false);
@@ -594,31 +632,6 @@ export function toolbarCases(size: number, glyph: number): void {
       place(toolbar, [400, 400], { plot, credits: [plot] });
       expect(element.offsetWidth).toBe(0);
       toolbar.dispose();
-    });
-
-    it("are left out where even one cannot fit, keeping the keys", async () => {
-      const chart = await mount({
-        width: 120,
-        height: 90,
-        marks: [shops],
-        interaction: { zoom: true },
-      });
-      const toolbar = toolbarOf(chart.root);
-      await userEvent.click(triggerOf(chart.root));
-      expect(active()).toBe("Zoom in");
-      chart.update({ height: size - 1 });
-      chart.render();
-      expect(getComputedStyle(toolbar).display).toBe("none");
-      expect(document.activeElement).toBe(chart.root);
-      await userEvent.keyboard("{+}");
-      await frame();
-      expect(chart.getViewport().x).not.toBeNull();
-      chart.update({ width: size - 1, height: 100 });
-      chart.render();
-      expect(getComputedStyle(toolbar).display).toBe("none");
-      chart.update({ width: size, height: size });
-      chart.render();
-      expectInside(toolbar, chart.root);
     });
 
     it("collapse in a subplot narrower than their row, out of its neighbor", async () => {

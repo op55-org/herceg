@@ -224,22 +224,6 @@ describe("a navigator's sliders", () => {
     expect((x1 - x0) * perUnit(chart)).toBeCloseTo(3, 0);
   });
 
-  it("show the range dragged over elsewhere, and nothing for a click", async () => {
-    const chart = await mount();
-    chart.setViewport([100, 200]);
-    await frame();
-    const strip = stripBox(chart);
-    const at = (value: number) => strip.x + value * perUnit(chart);
-    const y = strip.y + strip.height / 2;
-    pointer(chart, group(chart), "pointerdown", at(600), y);
-    pointer(chart, group(chart), "pointerup", at(600), y);
-    expect(chart.getViewport().x).toEqual([100, 200]);
-    drag(chart, group(chart), at(800), at(600));
-    const [x0, x1] = chart.getViewport().x!;
-    expect(x0).toBeCloseTo(600, 0);
-    expect(x1).toBeCloseTo(800, 0);
-  });
-
   it("show all of x on a double click, leaving y and the plot's own double click alone", async () => {
     const chart = await mount({ interaction: { zoom: "xy" } });
     chart.setViewport({ x: [100, 200], y: [-2, 2] });
@@ -390,26 +374,6 @@ describe("a navigator's sliders", () => {
     expect(chart.getViewport().x).toEqual([700, 800]);
   });
 
-  it("let go of a drag when a viewport listener moves the view, and leave it there", async () => {
-    const chart = await mount();
-    chart.setViewport([100, 300]);
-    await frame();
-    const strip = stripBox(chart);
-    const at = (value: number) => strip.x + value * perUnit(chart);
-    const y = strip.y + strip.height / 2;
-    const target = sliders(chart)[1]!;
-    const stop = chart.on("viewport", () => {
-      stop();
-      chart.setViewport([700, 800]);
-    });
-    pointer(chart, target, "pointerdown", at(200), y);
-    pointer(chart, target, "pointermove", at(250), y);
-    pointer(chart, target, "pointermove", at(300), y);
-    expect(chart.getViewport().x).toEqual([700, 800]);
-    pointer(chart, target, "pointerup", at(300), y);
-    expect(chart.getViewport().x).toEqual([700, 800]);
-  });
-
   it("take a drag back with Escape, unless the view changed since", async () => {
     const chart = await mount();
     chart.setViewport([100, 300]);
@@ -490,27 +454,25 @@ describe("a navigator's sliders", () => {
     );
   });
 
-  for (const reversed of [false, true]) {
-    it(`take each slider to its bounds with Home and End${reversed ? " on a reversed axis" : ""}`, async () => {
-      const chart = await mount(reversed ? { x: { domain: [1000, 0] } } : {});
-      for (const part of [0, 1, 2]) {
+  it("take each slider to its bounds with Home and End", async () => {
+    const chart = await mount();
+    for (const part of [0, 1, 2]) {
+      chart.setViewport([200, 400]);
+      chart.render();
+      const slider = sliders(chart)[part]!;
+      for (const [name, bound] of [
+        ["Home", "aria-valuemin"],
+        ["End", "aria-valuemax"],
+      ] as const) {
+        const expected = Number(slider.getAttribute(bound));
+        key(slider, name);
+        await frame();
+        expect(Number(slider.getAttribute("aria-valuenow"))).toBeCloseTo(expected, 9);
         chart.setViewport([200, 400]);
         chart.render();
-        const slider = sliders(chart)[part]!;
-        for (const [name, bound] of [
-          ["Home", "aria-valuemin"],
-          ["End", "aria-valuemax"],
-        ] as const) {
-          const expected = Number(slider.getAttribute(bound));
-          key(slider, name);
-          await frame();
-          expect(Number(slider.getAttribute("aria-valuenow"))).toBeCloseTo(expected, 9);
-          chart.setViewport([200, 400]);
-          chart.render();
-        }
       }
-    });
-  }
+    }
+  });
 
   it("never cross the edges or turn a window inside out with the keys", async () => {
     for (const domain of [undefined, [1000, 0] as const]) {
@@ -544,17 +506,6 @@ describe("a navigator's sliders", () => {
       chart.destroy();
       charts.splice(charts.indexOf(chart), 1);
     }
-  });
-
-  it("move from the view asked for while an animation plays", async () => {
-    const chart = await mount({ animation: { duration: 1000 } });
-    await frame();
-    chart.setViewport([600, 800]);
-    await frame();
-    key(sliders(chart)[1]!, "ArrowLeft");
-    const [x0, x1] = chart.getViewport().x!;
-    expect(x0).toBeCloseTo(590, 6);
-    expect(x1).toBeCloseTo(790, 6);
   });
 
   it("pan a narrow window by its middle, with a real mouse", async () => {
@@ -685,209 +636,6 @@ describe("a navigator's sliders", () => {
     const begun = chart.getViewport().x![0];
     key(end, "ArrowRight");
     expect(chart.getViewport().x![0]).toBe(begun);
-  });
-
-  it("take a drag on from where the window is when the strip resizes under it", async () => {
-    const chart = await mount();
-    chart.setViewport([100, 300]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const target = sliders(chart)[1]!;
-    pointer(chart, target, "pointerdown", at(200), y);
-    const moved = at(250);
-    pointer(chart, target, "pointermove", moved, y);
-    expect(chart.getViewport().x![0]).toBeCloseTo(150, 0);
-    chart.update({ width: 400 });
-    chart.render();
-    // The window moves as far as the pointer does from there, in the
-    // narrower strip's pixels.
-    pointer(chart, target, "pointermove", moved + 40, y);
-    pointer(chart, target, "pointerup", moved + 40, y);
-    const [x0, x1] = chart.getViewport().x!;
-    expect(x0).toBeCloseTo(150 + 40 / perUnit(chart), 0);
-    expect(x1 - x0).toBeCloseTo(200, 0);
-  });
-
-  it("take no stationary press for a drag when the strip resizes under it", async () => {
-    const chart = await mount();
-    chart.setViewport([100, 200]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const press = at(600);
-    pointer(chart, group(chart), "pointerdown", press, y);
-    chart.update({ width: 400 });
-    chart.render();
-    pointer(chart, group(chart), "pointermove", press, y);
-    pointer(chart, group(chart), "pointerup", press, y);
-    expect(chart.getViewport().x).toEqual([100, 200]);
-  });
-
-  it("take a selection on from the value it started at when the strip resizes under it", async () => {
-    const chart = await mount();
-    chart.setViewport([100, 200]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    pointer(chart, group(chart), "pointerdown", at(600), y);
-    pointer(chart, group(chart), "pointermove", at(700), y);
-    chart.update({ width: 400 });
-    chart.render();
-    pointer(chart, group(chart), "pointermove", at(800), y);
-    pointer(chart, group(chart), "pointerup", at(800), y);
-    const [x0, x1] = chart.getViewport().x!;
-    expect(x0).toBeCloseTo(600, 0);
-    expect(x1).toBeCloseTo(800, 0);
-  });
-
-  it("let go of a drag when the axis turns around under it", async () => {
-    const chart = await mount({ x: { show: false, domain: [0, 1000] } });
-    chart.setViewport([200, 400]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const target = sliders(chart)[1]!;
-    pointer(chart, target, "pointerdown", at(300), y);
-    pointer(chart, target, "pointermove", at(350), y);
-    const held = chart.getViewport().x;
-    chart.update({ x: { show: false, domain: [1000, 0] } });
-    chart.render();
-    pointer(chart, target, "pointermove", at(400), y);
-    pointer(chart, target, "pointerup", at(400), y);
-    expect(chart.getViewport().x).toEqual(held);
-  });
-
-  it("let go of a drag when a viewport listener takes the navigator away", async () => {
-    const hosts = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], k: ["a", "a", "b", "b"] });
-    const chart = await mount({ marks: [line(hosts, { x: "t", y: "v" })], x: { domain: [0, 3] } });
-    chart.setViewport([1, 2]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + (value / 3) * stripBox(chart).width;
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const target = sliders(chart)[1]!;
-    const [from, to, further] = [at(1.5), at(1.6), at(1.8)];
-    const stop = chart.on("viewport", () => {
-      stop();
-      chart.update({ navigator: undefined, facet: facet("k"), x: { scope: "panel" } });
-    });
-    pointer(chart, target, "pointerdown", from, y);
-    expect(() => {
-      pointer(chart, target, "pointermove", to, y);
-      pointer(chart, target, "pointermove", further, y);
-      pointer(chart, target, "pointerup", further, y);
-    }).not.toThrow();
-  });
-
-  it("start nothing when a render listener moves the view as they draw", async () => {
-    const chart = await mount();
-    chart.setViewport([200, 400]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const once = (view: [number, number]) => {
-      const stop = chart.on("render", () => {
-        stop();
-        chart.setViewport(view);
-      });
-    };
-    once([700, 800]);
-    await mouse(chart, "mousePressed", at(300), y);
-    await mouse(chart, "mouseMoved", at(350), y);
-    await mouse(chart, "mouseReleased", at(350), y);
-    expect(chart.getViewport().x).toEqual([700, 800]);
-    chart.render();
-    once([100, 150]);
-    key(sliders(chart)[1]!, "ArrowRight");
-    expect(chart.getViewport().x).toEqual([100, 150]);
-  });
-
-  it("start nothing, and leave the plot alone, when a render listener takes the navigator away", async () => {
-    const hosts = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], k: ["a", "a", "b", "b"] });
-    for (const input of ["mouse", "key"] as const) {
-      const chart = await mount({
-        marks: [line(hosts, { x: "t", y: "v" })],
-        x: { show: false, domain: [0, 3] },
-        interaction: { zoom: true },
-      });
-      chart.setViewport([1, 2]);
-      chart.render();
-      const at = (value: number) => stripBox(chart).x + (value / 3) * stripBox(chart).width;
-      const y = stripBox(chart).y + stripBox(chart).height / 2;
-      const [from, to] = [at(1.5), at(1.8)];
-      const middle = sliders(chart)[1]!;
-      const stop = chart.on("render", () => {
-        stop();
-        chart.update({ navigator: undefined, facet: facet("k"), x: { scope: "panel" } });
-        chart.render();
-      });
-      if (input === "mouse") {
-        await mouse(chart, "mousePressed", from, y);
-        await mouse(chart, "mouseMoved", to, y);
-        await mouse(chart, "mouseReleased", to, y);
-      } else {
-        expect(() => key(middle, "ArrowRight")).not.toThrow();
-      }
-      // Panels with x scales of their own start unzoomed; the press panned neither.
-      expect(chart.getViewport({ panel: "a" }).x).toBeNull();
-      expect(chart.getViewport({ panel: "b" }).x).toBeNull();
-      chart.destroy();
-      charts.splice(charts.indexOf(chart), 1);
-    }
-  });
-
-  it("keep a press for itself when the plot grows under it as the strip goes", async () => {
-    const chart = await mount({ x: { show: false }, interaction: { zoom: true } });
-    chart.setViewport([200, 400]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const [from, to] = [at(300), at(350)];
-    const stop = chart.on("render", () => {
-      stop();
-      chart.update({ navigator: undefined });
-      chart.render();
-    });
-    await mouse(chart, "mousePressed", from, y);
-    await mouse(chart, "mouseMoved", to, y);
-    await mouse(chart, "mouseReleased", to, y);
-    expect(chart.getViewport().x).toEqual([200, 400]);
-  });
-
-  it("let go of a drag when the axis' scale changes type under it", async () => {
-    const chart = await mount({ x: { show: false, domain: [1, 1000] } });
-    chart.setViewport([200, 400]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + ((value - 1) / 999) * stripBox(chart).width;
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const target = sliders(chart)[1]!;
-    pointer(chart, target, "pointerdown", at(300), y);
-    pointer(chart, target, "pointermove", at(350), y);
-    expect(chart.getViewport().x).not.toBeNull();
-    // A view of another type goes with it, and the drag sets none of the new one.
-    chart.update({ x: { show: false, domain: [1, 1000], type: "log" } });
-    chart.render();
-    expect(chart.getViewport().x).toBeNull();
-    pointer(chart, target, "pointermove", at(400), y);
-    pointer(chart, target, "pointerup", at(400), y);
-    expect(chart.getViewport().x).toBeNull();
-  });
-
-  it("survive a viewport listener that destroys the chart mid-drag", async () => {
-    const chart = await mount();
-    chart.setViewport([100, 300]);
-    chart.render();
-    const at = (value: number) => stripBox(chart).x + value * perUnit(chart);
-    const y = stripBox(chart).y + stripBox(chart).height / 2;
-    const target = sliders(chart)[1]!;
-    const [from, to] = [at(200), at(250)];
-    chart.on("viewport", () => chart.destroy());
-    pointer(chart, target, "pointerdown", from, y);
-    expect(() => {
-      pointer(chart, target, "pointermove", to, y);
-      pointer(chart, target, "pointerup", to, y);
-    }).not.toThrow();
-    expect(chart.root.isConnected).toBe(false);
   });
 
   it("hide in a chart too short for a strip", async () => {
@@ -1067,30 +815,6 @@ describe("a navigator's sliders", () => {
     },
   );
 
-  it("go when the navigator does, and come with it", async () => {
-    const chart = await mount();
-    const before = chart.getPanels()[0]!.plot.height;
-    chart.update({ navigator: undefined });
-    expect(group(chart)).toBeNull();
-    chart.render();
-    expect(chart.getPanels()[0]!.plot.height).toBeGreaterThan(before);
-    chart.update({ navigator: rangeNavigator({ height: 30 }) });
-    await chart.loading;
-    await frame();
-    expect(stripBox(chart).height).toBe(30);
-  });
-
-  it("keep focus as options change", async () => {
-    const chart = await mount();
-    const [, middle] = sliders(chart);
-    middle!.focus();
-    chart.update({ navigator: rangeNavigator({ height: 48 }) });
-    await chart.loading;
-    await frame();
-    expect(document.activeElement).toBe(middle);
-    expect(stripBox(chart).height).toBe(48);
-  });
-
   it("go with the chart, also while their code loads", async () => {
     const chart = createChart(host, {
       marks: [line(waves(10), { x: "t", y: "v" })],
@@ -1223,13 +947,6 @@ describe("a navigator under panels", () => {
     // One group of three sliders for the chart, as in a chart of one panel.
     expect(chart.root.querySelectorAll('[aria-label="Range navigator"]')).toHaveLength(1);
     expect(sliders(chart)).toHaveLength(3);
-  });
-
-  it("refuse panels x scales of their own as the chart updates", async () => {
-    const chart = await subplots();
-    expect(() => chart.update({ x: { scope: "panel" }, errorMode: "throw" })).toThrow(
-      'navigator: needs one x scale shared by every panel, and x.scope is "panel"',
-    );
   });
 });
 

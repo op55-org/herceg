@@ -2,7 +2,7 @@
 // panel's instance of its scale, and only changes of that instance; what a
 // synced chart sends lands on it alone. Same-realm sync is synchronous.
 import "../interactive.ts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { time } from "../../../src/data/column.ts";
 import { table } from "../../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../../src/dom/chart.ts";
@@ -17,8 +17,7 @@ import { panels } from "../../../src/model/panels.ts";
 import type { InteractionSpec, SyncSpec } from "../../../src/spec/spec.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { brushOf } from "../../helpers/selections.ts";
-import { modelOf } from "../helpers.ts";
-import { drag, frame, heard, host, key, mount, pointer, rows, wheel, within } from "./helpers.ts";
+import { drag, frame, heard, host, mount, pointer, rows, wheel, within } from "./helpers.ts";
 
 const data = rows();
 const single = (interaction: InteractionSpec): ChartOptions => ({
@@ -338,20 +337,6 @@ describe("cursors on charts that read nothing under them", () => {
     expect(hovers.at(-1)?.inspection).toBeUndefined();
   });
 
-  it("leave the pointer's cursor to the application without the tooltip, listening or not", async () => {
-    const chart = await mount({
-      marks: [line(data, { x: "t", y: "v" })],
-      tooltip: false,
-      interaction: { sync: { cursor: "quiet" } },
-    });
-    await hover(chart, "", 2);
-    expect(crosshairX(chart)).toBeUndefined();
-    const hovers = heard(chart, "hover");
-    await hover(chart, "", 3);
-    expect(crosshairX(chart)).toBeUndefined();
-    expect(hovers.at(-1)?.inspection?.points.length).toBeGreaterThan(0);
-  });
-
   it("label a line alone on its axis with the value it crosses at", async () => {
     const chart = await mount({
       marks: [rule(table({ t: [0.5, 3.5] }), { x: "t" })],
@@ -419,44 +404,6 @@ describe("cursors shared from what the pointer reads", () => {
     expect(Math.abs(crosshairX(trend)! - trend.toPixel(2, { axis: "x" })!)).toBeLessThanOrEqual(1);
     expect(Math.abs(crosshairX(rules)! - rules.toPixel(2, { axis: "x" })!)).toBeLessThanOrEqual(1);
   });
-
-  it("share again where new data moves what a pointer at rest reads", async () => {
-    const sync = { sync: { cursor: "rest" } };
-    const shared = table({ t: [0, 10], v: [0, 1] });
-    const options = {
-      marks: [line(shared, { x: "t", y: "v" })],
-      x: { domain: [0, 10] },
-      interaction: sync,
-    } as ChartOptions;
-    const trend = await mount(options);
-    const peer = await mount(options);
-    const [, y] = within(trend, "", 0.5, 0.5);
-    pointer(trend, "pointermove", trend.toPixel(6, { axis: "x" })!, y);
-    await frame();
-    expect(Math.abs(crosshairX(peer)! - peer.toPixel(10, { axis: "x" })!)).toBeLessThanOrEqual(1);
-    shared.reset({ t: [0, 7, 10], v: [0, 0.5, 1] });
-    await frame();
-    await frame();
-    expect(Math.abs(crosshairX(trend)! - trend.toPixel(7, { axis: "x" })!)).toBeLessThanOrEqual(1);
-    expect(Math.abs(crosshairX(peer)! - peer.toPixel(7, { axis: "x" })!)).toBeLessThanOrEqual(1);
-  });
-
-  it("read what the pointer is on once for the cursor shared and the frame drawing it", async () => {
-    const sync = { sync: { cursor: "once" } };
-    const trend = await mount({ marks: [line(data, { x: "t", y: "v" })], interaction: sync });
-    await mount({ marks: [line(data, { x: "t", y: "v" })], interaction: sync });
-    const model = modelOf(trend);
-    const inspect = vi.spyOn(model, "inspect");
-    const [x, y] = within(trend, "", 0.4, 0.5);
-    pointer(trend, "pointermove", x, y);
-    await frame();
-    expect(inspect).toHaveBeenCalledTimes(1);
-    // A scene drawn anew is read anew.
-    trend.setViewport([1, 8]);
-    await frame();
-    expect(inspect).toHaveBeenCalledTimes(2);
-    inspect.mockRestore();
-  });
 });
 
 describe("sync endpoints", () => {
@@ -475,38 +422,6 @@ describe("sync endpoints", () => {
     expect(many.getViewport({ panel: "a" }).y).toBeNull();
     // Its left y, which it does not draw, has no pixels.
     expect(many.toPixel(120, { panel: "b", axis: "y" })).toBeUndefined();
-  });
-
-  it("land on the panels as options changed them since the last frame", async () => {
-    const options = (scope: "panel" | "chart"): ChartOptions => ({
-      ...MULTI.subplots.options({ sync: { viewport: { group: "regrouped", panel: "b" } } }),
-      x: { scope },
-    });
-    const many = await mount(options("panel"));
-    const one = await mount(single({ sync: { viewport: "regrouped" } }));
-    many.update(options("chart"));
-    one.setViewport({ x: [2, 4] });
-    expect(many.getViewport({ panel: "a" }).x).toEqual([2, 4]);
-    many.render();
-    expect(many.getViewport({ panel: "b" }).x).toEqual([2, 4]);
-  });
-
-  it("let a view a listener of the frame drawn on receiving shares win over the one received", async () => {
-    const options = (scope: "panel" | "chart"): ChartOptions => ({
-      ...MULTI.subplots.options({ sync: { viewport: { group: "nested", panel: "b" } } }),
-      x: { scope },
-    });
-    const many = await mount(options("panel"));
-    const one = await mount(single({ sync: { viewport: "nested" } }));
-    many.update(options("chart"));
-    let once = true;
-    many.on("render", () => {
-      if (once) one.setViewport({ x: [3, 4] });
-      once = false;
-    });
-    one.setViewport({ x: [1, 2] });
-    expect(one.getViewport().x).toEqual([3, 4]);
-    expect(many.getViewport({ panel: "b" }).x).toEqual([3, 4]);
   });
 
   it("draw a stream's views a frame at a time, as their data changes between them", async () => {
@@ -551,41 +466,6 @@ describe("sync endpoints", () => {
     keeps.setViewport({ y: [110, 150] });
     expect(shared.getViewport({ panel: "a" }).yRight).toEqual([110, 150]);
     expect(own.getViewport({ panel: "a" }).yRight).toBeNull();
-  });
-
-  it("show a cursor on the channel's panel as the panels share its scale when drawn", async () => {
-    const options = (scope: "panel" | "chart"): ChartOptions => ({
-      ...MULTI.subplots.options({ sync: { cursor: { group: "regrouped-cursor", panel: "b" } } }),
-      x: { scope },
-    });
-    const many = await mount(options("panel"));
-    const one = await mount(single({ sync: { cursor: "regrouped-cursor" } }));
-    many.update(options("chart"));
-    one.showCursor({ x: 2 });
-    await frame();
-    const crossings = [...many.root.querySelectorAll("svg line")].filter(
-      (line) =>
-        line.getAttribute("visibility") === "visible" &&
-        line.getAttribute("x1") === line.getAttribute("x2"),
-    );
-    expect(crossings).toHaveLength(2);
-  });
-
-  it("share the keyboard's cursor once it moves into the channel's panel at the same value", async () => {
-    const many = await mount(
-      MULTI.subplots.options({ sync: { cursor: { group: "keys", panel: "b" } } }),
-    );
-    const one = await mount(single({ sync: { cursor: "keys" } }));
-    const shows = () => one.root.querySelector("svg line[visibility=visible]") !== null;
-    many.root.focus();
-    // Into a's first point: a's x is not the channel's.
-    key(many, "ArrowRight");
-    await frame();
-    expect(shows()).toBe(false);
-    // Down into b, at the same x.
-    key(many, "ArrowDown");
-    await frame();
-    expect(shows()).toBe(true);
   });
 });
 

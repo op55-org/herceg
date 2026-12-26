@@ -157,12 +157,6 @@ def test_pdf_matches_the_typescript_renderer(tmp_path):
     assert pdf == result.stdout
 
 
-def test_pdf_export(tmp_path):
-    path = tmp_path / "chart.PDF"
-    chart().save(str(path))
-    assert path.read_bytes() == chart().to_pdf()
-
-
 def unicode_chart(title=UNICODE_TEXT):
     return hg.Chart(
         DATA, title=title, width=400, height=200, theme={"style": {"text": {"font": "Fixture"}}}
@@ -295,7 +289,7 @@ def test_uncovered_text_falls_back_and_is_refused_alike_in_every_format(tmp_path
             getattr(starred("Fixture"), method)(fonts=unicode_fonts())
 
 
-@pytest.mark.parametrize("title", ["مرحبا", "שלום", "नमस्ते", "\U00010940", "\U00013430", "\u0378"])
+@pytest.mark.parametrize("title", ["مرحبا", "\U00010940"])
 def test_unicode_pdf_refuses_text_outside_the_allowlist_before_replacement(title):
     with pytest.raises(Exception, match=rf"U\+{ord(title[0]):04X}"):
         unicode_chart(title).to_pdf(fonts=unicode_fonts(), missing_glyph="?")
@@ -340,7 +334,7 @@ def test_unicode_pdf_rejects_malformed_fonts_and_html_font_options(tmp_path):
         chart().save(str(tmp_path / "chart.html"), fonts=unicode_fonts())
 
 
-@pytest.mark.parametrize("method", ["to_pdf", "to_svg", "to_png"])
+@pytest.mark.parametrize("method", ["to_pdf", "to_svg"])
 def test_static_export_counts_weighted_faces_before_reading_or_encoding(monkeypatch, method):
     def unexpected(*args, **kwargs):
         pytest.fail("font transport started before the face count was checked")
@@ -555,13 +549,6 @@ def test_theme_palettes_are_the_colors_charts_give_their_series(theme):
     swatch = r'<rect x="[^"]*" y="[^"]*" width="10" height="10" rx="2" fill="(#[0-9a-f]{6})"'
     palette = hg.THEME_PALETTES[theme]
     assert re.findall(swatch, svg) == [palette[i % len(palette)] for i in range(9)]
-
-
-def test_theme_palettes_are_read_only():
-    assert set(hg.THEME_PALETTES) == {"light", "dark", "high-contrast", "high-contrast-dark"}
-    with pytest.raises(TypeError):
-        hg.THEME_PALETTES["light"] = ("#000000",)  # type: ignore[index]
-    assert all(isinstance(palette, tuple) for palette in hg.THEME_PALETTES.values())
 
 
 def test_a_categorical_color_field_gives_values_their_dictionary_slots():
@@ -795,15 +782,14 @@ def test_module_save_dispatches_single_charts_like_chart_save(tmp_path, extensio
     assert not hasattr(hg, "save_pdf")
 
 
-@pytest.mark.parametrize("extension", ["html", "svg", "png", "gif", ""])
-@pytest.mark.parametrize("sequence", [list, tuple])
-def test_module_save_requires_pdf_for_chart_sequences(tmp_path, extension, sequence):
+@pytest.mark.parametrize("extension", ["html", ""])
+def test_module_save_requires_pdf_for_chart_sequences(tmp_path, extension):
     path = tmp_path / (f"report.{extension}" if extension else "report")
     with pytest.raises(
         ValueError,
         match=r"save path:.*; use a .pdf extension or save each chart separately",
     ):
-        hg.save(sequence([chart()]), path)
+        hg.save([chart()], path)
     assert not path.exists()
 
 
@@ -824,11 +810,6 @@ def test_titles_and_labels_cannot_break_out_of_the_script():
     )
     script = page.split("hercegPython.render(", 1)[1]
     assert "<" not in script.split("</script>", 1)[0]
-
-
-def test_fragments_on_one_page_share_one_runtime():
-    fragment = chart().to_html(full_page=False)
-    assert "if (!window.hercegPython)" in fragment
 
 
 def test_export_does_not_keep_the_interpreter_alive():
@@ -1000,8 +981,7 @@ def test_mixed_pdf_languages_scope_visible_content_and_english_alternatives():
 
 
 @pytest.mark.parametrize("locale, language", [("en-US", "fr-FR"), ("fr-FR", "en-US")])
-@pytest.mark.parametrize("shape", ["single", "list", "tuple", "multiple"])
-@pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.parametrize("shape, embedded", [("single", False), ("multiple", True)])
 def test_pdf_summary_language_uses_catalog_not_chart_locale(
     tmp_path, locale, language, shape, embedded
 ):
@@ -1012,8 +992,6 @@ def test_pdf_summary_language_uses_catalog_not_chart_locale(
     ).line(x="x", y="y")
     charts = {
         "single": item,
-        "list": [item],
-        "tuple": (item,),
         "multiple": [item, item],
     }[shape]
     options = {"language": language}

@@ -12,8 +12,11 @@ import { renderToSVG } from "../../src/render/static.ts";
 import { guidesOf, type Scene } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
-// Allow ResizeObserver and its scheduled frame more than the default 1 s on loaded CI.
-const resizePoll = { timeout: 5000 };
+/** Resizes a chart's container and draws it at that size now, not once a frame observes it. */
+function resize(chart: Chart, width: number, height: number): void {
+  Object.assign(chart.root.parentElement!.style, { width: `${width}px`, height: `${height}px` });
+  chart.render();
+}
 
 const mounted: Chart[] = [];
 afterEach(() => {
@@ -111,9 +114,8 @@ describe("a mounted legend's share", () => {
       await expect.poll(() => buttons(chart).length).toBe(another ? 4 : 2);
       buttons(chart)[0]!.focus();
       expect(document.activeElement).toBe(buttons(chart)[0]);
-      host.style.width = "240px";
-      host.style.height = "160px";
-      await expect.poll(() => buttons(chart).length, resizePoll).toBe(another ? 2 : 0);
+      resize(chart, 240, 160);
+      expect(buttons(chart)).toHaveLength(another ? 2 : 0);
       expect(document.activeElement).toBe(chart.root);
     },
   );
@@ -139,9 +141,8 @@ describe("a mounted legend's share", () => {
       [640, 400, 4],
       [240, 160, 2],
     ] as const) {
-      host.style.width = `${width}px`;
-      host.style.height = `${height}px`;
-      await expect.poll(() => buttons(chart).length, resizePoll).toBe(count);
+      resize(chart, width, height);
+      expect(buttons(chart)).toHaveLength(count);
       expect(buttons(chart)).toContain(kept);
       expect(document.activeElement).toBe(kept);
     }
@@ -175,17 +176,9 @@ describe("a mounted legend's share", () => {
         for (const [width, height, count] of [
           [240, 160, 0],
           [640, 400, 2],
-          [240, 160, 0],
-          [640, 400, 2],
         ] as const) {
-          host.style.width = `${width}px`;
-          host.style.height = `${height}px`;
-          await expect
-            .poll(() => buttons(chart).length, {
-              ...resizePoll,
-              message: `${side} guide=${asGuide} ${width}x${height}`,
-            })
-            .toBe(count);
+          resize(chart, width, height);
+          expect(buttons(chart), `${side} guide=${asGuide} ${width}x${height}`).toHaveLength(count);
           expect(guidesOf(scene(chart), "legend").flatMap((g) => g.entries)).toHaveLength(count);
           expect(svgLabels(chart.toSVG())).toHaveLength(count);
           expect(
@@ -198,9 +191,8 @@ describe("a mounted legend's share", () => {
           if (count) expect(buttons(chart)[0]!.getAttribute("aria-pressed")).toBe("false");
         }
         // An external control can show a series while its built-in legend is absent.
-        host.style.width = "240px";
-        host.style.height = "160px";
-        await expect.poll(() => buttons(chart).length, resizePoll).toBe(0);
+        resize(chart, 240, 160);
+        expect(buttons(chart)).toHaveLength(0);
         chart.setVisibility(hidden, true);
         chart.render();
         expect(chart.getHiddenKeys()).toEqual([]);

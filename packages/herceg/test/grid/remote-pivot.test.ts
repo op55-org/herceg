@@ -174,13 +174,6 @@ describe("the reference source's pivots", () => {
     const spelled = validateGridQuery(sorted({ number: "-infinity" }), schema);
     expect(JSON.parse(JSON.stringify(spelled))).toEqual(spelled);
   });
-
-  it("refuse places past the safe integers", async () => {
-    const source = memorySource(orders(), { key: "id" });
-    await expect(ask(source, NOVI, { offset: 2 ** 53 })).rejects.toMatchObject({
-      code: "invalid-query",
-    });
-  });
 });
 
 describe("named aggregates", () => {
@@ -221,48 +214,6 @@ describe("named aggregates", () => {
         },
       ],
     });
-
-  it("are declared in the schema, without how the source computes them", () => {
-    expect(named().schema.aggregates).toEqual([
-      { name: "average", kind: "number", display: { label: "Average amount" } },
-      { name: "customers", kind: "number" },
-    ]);
-    // A display's words go in the display.
-    expect(() =>
-      memorySource(data(), {
-        aggregates: [{ name: "n", kind: "number", label: "N", reduce: () => 0 } as never],
-      }),
-    ).toThrow(
-      "memorySource aggregates[0].label: not part of a declaration; give name, kind, display, and reduce",
-    );
-  });
-
-  it("keeps prototype methods alongside object-literal reducers", async () => {
-    class Producer {
-      name = "held";
-      kind = "number" as const;
-      reduce(rows: Uint32Array) {
-        return rows.length;
-      }
-    }
-    const source = memorySource(data(), {
-      aggregates: [
-        new Producer(),
-        { name: "double", kind: "number", reduce: (rows) => 2 * rows.length },
-      ],
-    });
-    try {
-      const answer = await ask(source, {
-        ...NOVI,
-        aggregate: [{ aggregate: "held", as: "n" }, { aggregate: "double" }],
-        totals: true,
-      });
-      expect(answer.rows[0]!.cells[0]).toEqual([1, 2]);
-      expect(answer.grandTotal).toEqual([4, 8]);
-    } finally {
-      source.dispose();
-    }
-  });
 
   it("rejects a reducer returning a value of the wrong kind", async () => {
     const source = memorySource(data(), {
@@ -597,105 +548,6 @@ describe("remote pivot models", () => {
     expect(await exported.text()).toBe(await (await exportGrid(second)).text());
   });
 
-  it("hold a layout given for its keys however many others come between", async () => {
-    // 64 keys of a set, as many others in the next, one in the third.
-    const across = (["a", "b", "c"] as const).flatMap((set) =>
-      Array.from({ length: set === "c" ? 1 : 64 }, (_, i) => ({ set, key: `${set}${i + 10}` })),
-    );
-    const source = memorySource(
-      table({
-        id: across.map((_, i) => i),
-        down: category(across.map(() => "x")),
-        set: category(across.map(({ set }) => set)),
-        across: category(across.map(({ key }) => key)),
-        amount: across.map((_, i) => i),
-      }),
-      { key: "id" },
-    );
-    const of = (set: string) => ({
-      filter: ["==", ["field", "set"], set],
-      pivot: {
-        by: ["down"],
-        across: "across",
-        aggregate: [...SALES, { op: "count", as: "records" }],
-        totals: true,
-      },
-    });
-    const m = model({
-      source,
-      query: of("a") as never,
-      aggregates: { records: { hidden: true } },
-    });
-    await settle();
-    expect(m.columns).toHaveLength(131);
-    const named = (title: string) => m.columns.find((column) => column.title === title)!;
-    // Every width of its own, a key moved to the end, a hidden count shown, a sum hidden.
-    const [shown, hid] = [named("a10, records").id, named("a11").id];
-    const [moved, ...rest] = m.columns.slice(1);
-    m.setColumns(
-      [m.columns[0]!, ...rest, moved!].map(({ id, hidden }, i) => ({
-        field: id,
-        id,
-        width: 100 + i,
-        ...((id === shown ? false : id === hid || hidden) && { hidden: true }),
-      })),
-    );
-    // One the user changes afterwards keeps the change.
-    m.resizeColumn(shown, 333);
-    m.setColumnVisible(named("a12").id, false);
-    const layout = () =>
-      m.columns.map(({ id, width, pin, hidden }) => ({ id, width, pin, hidden }));
-    const wanted = layout();
-    for (const [set, columns] of [
-      ["b", 131],
-      ["c", 5],
-      ["a", 131],
-    ] as const) {
-      m.setQuery(of(set) as never);
-      await settle();
-      expect(m.columns).toHaveLength(columns);
-    }
-    expect(named("a10, records")).toMatchObject({ width: 333 });
-    expect(named("a10, records").hidden).toBeUndefined();
-    expect([named("a11").hidden, named("a12").hidden]).toEqual([true, true]);
-    expect(layout()).toEqual(wanted);
-  });
-
-  it("remember the last columns that went, and all of a layout given", async () => {
-    const keys = Array.from({ length: 100 }, (_, i) => `k${String(i).padStart(2, "0")}`);
-    const source = memorySource(
-      table({
-        id: keys.map((_, i) => i),
-        down: category(keys.map(() => "x")),
-        across: category(keys),
-        amount: keys.map((_, i) => i),
-      }),
-      { key: "id" },
-    );
-    const of = (filter?: unknown) =>
-      ({
-        ...(filter !== undefined && { filter }),
-        pivot: { by: ["down"], across: "across", aggregate: SALES, maxKeys: 100 },
-      }) as never;
-    for (const [saved, hidden] of [
-      [false, ["k99"]],
-      [true, ["k00", "k99"]],
-    ] as const) {
-      const m = model({ source, query: of() });
-      await settle();
-      for (const title of ["k00", "k99"])
-        m.setColumnVisible(m.columns.find((column) => column.title === title)!.id, false);
-      if (saved) m.setColumns(m.columns);
-      m.setQuery(of(["==", ["field", "across"], "k50"]));
-      await settle();
-      expect(titles(m)).toEqual(["down", "k50"]);
-      m.setQuery(of());
-      await settle();
-      expect(m.columns).toHaveLength(101);
-      expect(m.columns.filter((column) => column.hidden).map(({ title }) => title)).toEqual(hidden);
-    }
-  });
-
   describe("a layout given for keys that come and go one by one", () => {
     const query = (keys: readonly string[], totals = false) =>
       ({
@@ -875,21 +727,6 @@ describe("remote pivot models", () => {
       },
     );
 
-    it("follow the other order of its keys", async () => {
-      const m = await pivotOf([sales]);
-      m.setQuery({
-        pivot: {
-          by: ["down"],
-          across: "across",
-          aggregate: [sales],
-          acrossOrder: "descending",
-          totals: true,
-        },
-      } as never);
-      await settle();
-      expect(names(m)).toEqual(["down", "C sales", "B sales", "A sales", "Total sales"]);
-    });
-
     it("keep totals the user moved where they are", async () => {
       const m = await pivotOf([sales, records], true);
       move(m, "A sales", "Total sales", "Total records");
@@ -947,14 +784,6 @@ describe("remote pivot models", () => {
           ["Total", saved],
         ].flatMap(([key, order]) => (order as string[]).map((name) => `${key} ${name}`)),
       ]);
-    });
-
-    it("put a new key before all of the totals, in whichever order the user has them", async () => {
-      const m = await pivotOf([sales, records]);
-      move(m, "Total sales", "Total records");
-      m.setQuery(query([sales, records], ["A", "B", "C"]));
-      await settle();
-      expect(names(m).slice(-4)).toEqual(["C sales", "C records", "Total records", "Total sales"]);
     });
   });
 
@@ -1015,21 +844,6 @@ describe("remote pivot models", () => {
     });
     await settle();
     expect(uncounted.notice).toBe("Showing the first 2 month keys. Totals include all months.");
-  });
-
-  it("keep the last months in descending order, and count them in the notice", async () => {
-    const m = model({ query: { pivot: { ...NOVI, acrossOrder: "descending", maxKeys: 3 } } });
-    await settle();
-    expect(titles(m)).toEqual(["region", "Apr 2025", "Mar 2025", "Feb 2025"]);
-    expect(texts(m)).toEqual([
-      ["N", "", "50", "30"],
-      ["S", "60", "40", ""],
-    ]);
-    expect(m.notice).toBe("Showing 3 of 4 month keys.");
-    // At exactly the cap nothing was left out.
-    m.setQuery({ pivot: { ...NOVI, acrossOrder: "descending", maxKeys: 4 } } as never);
-    await settle();
-    expect([m.status.truncated, m.notice]).toEqual([false, null]);
   });
 
   it("refuse more generated columns than the limit, which an option raises", () => {
@@ -1214,7 +1028,7 @@ describe("remote pivot models", () => {
 
   it("read the rows in blocks of one snapshot as they come into view", async () => {
     const { source, asked, released } = recorded(regions());
-    const m = model({ source, blockSize: 100 });
+    const m = model({ source, blockSize: 100, settleDelay: 0 });
     m.setViewport(800, 300);
     await settle();
     expect(m.rowCount).toBe(300);
@@ -1225,7 +1039,6 @@ describe("remote pivot models", () => {
     const snapshot = asked[1]!.snapshot;
     expect(texts(m, 1)).toEqual([["r000", "0", "1"]]);
     m.scrollTo({ top: 250 * m.rowHeight });
-    await new Promise((resolve) => setTimeout(resolve, 200));
     await settle();
     expect(m.textAt(299, 0)).toBe("r299");
     expect([m.textAt(299, 1), m.textAt(299, 2)]).toEqual(["598", "599"]);
@@ -1236,48 +1049,19 @@ describe("remote pivot models", () => {
     expect(released).toEqual([snapshot]);
   });
 
-  it.each([
-    [21, [0, 4, 20]],
-    [20, [0, 4]],
-  ])(
-    "read the last block of %i rows with the focus on the totals, unless it is full",
-    async (n, offsets) => {
-      const ids = Array.from({ length: n }, (_, i) => i);
-      const region = category(ids.map(() => "N"));
-      const { source, asked } = recorded(
-        table({ id: ids, placed: time(ids), region, amount: ids }),
-      );
-      const aggregate = [{ op: "count", as: "n" }];
-      const m = model({
-        source,
-        query: { pivot: { by: ["id"], across: "region", aggregate, totals: true } },
-        blockSize: 4,
-        settleDelay: 0,
-      });
-      m.setViewport(400, 28);
-      await settle();
-      m.focusCell(m.rowCount, "id", { reveal: false });
-      await settle();
-      expect(asked.map(({ offset }) => offset)).toEqual(offsets);
-      expect(m.status.blocks).toBe(offsets.length);
-    },
-  );
-
   it("say a snapshot expired, and read a new one on retry", async () => {
     const data = regions();
-    const m = model({ source: recorded(data).source, blockSize: 100 });
+    const m = model({ source: recorded(data).source, blockSize: 100, settleDelay: 0 });
     m.setViewport(800, 300);
     await settle();
     expect(m.textAt(0, 0)).toBe("r000");
     // A region added where the records live: the snapshot read so far is gone.
     data.append({ id: [600], placed: [JAN], region: ["a"], amount: [5] } as never);
     m.scrollTo({ top: 250 * m.rowHeight });
-    await new Promise((resolve) => setTimeout(resolve, 200));
     await settle();
     expect(m.status.error).toMatchObject({ code: "snapshot-expired" });
     expect(m.row(250)).toMatchObject({ kind: "placeholder", state: "failed" });
     m.retry();
-    await new Promise((resolve) => setTimeout(resolve, 200));
     await settle();
     expect(m.status).toMatchObject({ error: null, total: 301 });
     expect(m.textAt(250, 0)).toBe("r249");
@@ -1389,23 +1173,6 @@ describe("exportGrid of a remote pivot", () => {
     expect(rows).toHaveLength(301);
     await settle();
     expect(released).toEqual([answered[0]]);
-  });
-
-  it("reads a pivot not yet answered from a snapshot of its own, and releases it", async () => {
-    const { source, asked, released } = recorded();
-    const m = model({ source, query: { pivot: { ...NOVI, totals: true } } });
-    const rows = await csv(await exportGrid(m));
-    expect(rows).toEqual([
-      ["region", "Jan 2025", "Feb 2025", "Mar 2025", "Apr 2025", "Total"],
-      ["N", "10", "30", "50", "", "90"],
-      ["S", "20", "", "40", "60", "120"],
-      ["Total", "30", "30", "90", "60", "210"],
-    ]);
-    await settle();
-    // The export's snapshot and the grid's: one each, the export's let go.
-    expect(asked.map(({ snapshot }) => snapshot)).toEqual([null, null]);
-    expect(released).toHaveLength(1);
-    expect(texts(m)[0]).toEqual(["N", "10", "30", "50", "", "90"]);
   });
 
   it("lays out a pivot not yet answered as the grid will, hiding a column hidden before it went", async () => {

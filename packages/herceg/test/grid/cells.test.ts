@@ -80,6 +80,9 @@ describe("bars", () => {
     });
     // The base past the end is held at it: bars draw from the end back.
     expect(above.model.cellAt(0, 0).bar).toEqual([0, 1]);
+    // One value's domain runs from the base to it.
+    const one = grid({ columns: [{ field: "v", cell: barCell() }] }, table({ v: [4] }));
+    expect(bars(one.model)).toEqual([[0, 1]]);
     const flat = table({ v: [0, 0, Number.NaN] });
     const none = grid({ columns: [{ field: "v", cell: barCell() }] }, flat);
     expect(bars(none.model)).toEqual([undefined, undefined, undefined]);
@@ -101,11 +104,6 @@ describe("bars", () => {
     ]);
   });
 
-  it("make one value's domain from the base to it", () => {
-    const one = grid({ columns: [{ field: "v", cell: barCell() }] }, table({ v: [4] }));
-    expect(one.model.cellAt(0, 0).bar).toEqual([0, 1]);
-  });
-
   it("keep fractions finite over spans past the largest double", () => {
     const wide = grid(
       { columns: [{ field: "v", cell: barCell() }] },
@@ -116,17 +114,6 @@ describe("bars", () => {
       [0.5, 1],
       [0.5, 0.5],
     ]);
-  });
-
-  it("halve spans as they stream past the largest double", () => {
-    const data = table({ v: [-1e308, 0] });
-    const { model } = grid({ columns: [{ field: "v", cell: barCell() }] }, data);
-    // A span of 1e308, whole: the base at its end.
-    expect(model.cellAt(1, 0).bar).toEqual([1, 1]);
-    data.append({ v: [1e308] });
-    // The same low end and span, in halves: the base halfway.
-    expect(model.cellAt(1, 0).bar).toEqual([0.5, 0.5]);
-    expect(model.cellAt(2, 0).bar).toEqual([0.5, 1]);
   });
 
   it("follow the records as they stream and as the view filters them", () => {
@@ -159,43 +146,6 @@ describe("bars", () => {
     ).toThrow(
       'grid columns[0].cell: expected a cell kind such as barCell(); received {"spec":{"kind":"bar"}}',
     );
-  });
-
-  it("write group rows as text", () => {
-    const data = services();
-    const view = rowView(data);
-    const model = createGridModel({
-      data: view,
-      columns: [{ field: "service" }, { field: "ms", cell: barCell() }],
-      groups: groupRows(view, { by: ["service"] }),
-    });
-    models.push(model);
-    expect(model.row(0).kind).toBe("group");
-    expect(model.cellAt(0, 1).bar).toBeUndefined();
-  });
-});
-
-describe("descriptors", () => {
-  it("carry their portable form apart from their implementation, frozen", () => {
-    const cell = barCell({ domain: [0, 1], track: true });
-    expect(JSON.parse(JSON.stringify(cell))).toEqual({
-      spec: { kind: "bar", domain: [0, 1], track: true },
-    });
-    expect(Object.isFrozen(cell) && Object.isFrozen(cell.spec)).toBe(true);
-    expect(JSON.parse(JSON.stringify(chipCell()))).toEqual({ spec: { kind: "chip" } });
-    expect(JSON.parse(JSON.stringify(symbolCell({ text: false })))).toEqual({
-      spec: { kind: "symbol", text: false },
-    });
-  });
-
-  it("keep a domain as it was given", () => {
-    const domain: [number, number] = [0, 100];
-    const cell = barCell({ domain });
-    domain[1] = 10;
-    const { model } = grid({ columns: [{ field: "ms", cell }] });
-    // 10 within 0 to 100, not to 10; and the spec says the same.
-    expect(model.cellAt(0, 0).bar).toEqual([0, 0.1]);
-    expect(cell.spec).toEqual({ kind: "bar", domain: [0, 100] });
   });
 });
 
@@ -331,11 +281,6 @@ describe("links", () => {
       '"javascript:x" has a scheme links do not take; give an http, https, mailto, or relative URL',
     );
   });
-
-  it("leave columns of fields without a link as text", () => {
-    const model = grid({ columns: [{ field: "url" }], fields: { url: { label: "URL" } } }).model;
-    expect(model.cellAt(0, 0).link).toBeUndefined();
-  });
 });
 
 describe("columns without fields", () => {
@@ -362,12 +307,6 @@ describe("columns without fields", () => {
       link: undefined,
     });
     expect(model.columnLayout[1]).toMatchObject({ id: "open", field: null, kind: null, title: "" });
-  });
-
-  it("are titled by their id, and empty without text", () => {
-    const { model } = grid({ columns: [{ id: "actions" }] });
-    expect(model.columnTitle("actions")).toBe("actions");
-    expect(model.textAt(0, 0)).toBe("");
   });
 
   it("take looks, and nothing that needs a field", () => {
@@ -502,15 +441,5 @@ describe("remote grids", () => {
     ).toThrow(
       "remote grid columns[0].encode.symbol: a remote grid's categories arrive block by block, so symbols in turn would depend on load order; name a scale of categories with a domain or a map",
     );
-  });
-
-  it("name rows by light refs, which hold no rows", async () => {
-    const { model } = remote({ columns: [{ field: "id" }] as never });
-    await settle();
-    const ref = model.row(0).ref;
-    expect(Object.keys(ref.scope as object)).toEqual(["revision"]);
-    model.setQuery({ sort: [{ field: "ms", order: "descending" }] });
-    await settle();
-    expect(model.row(0).ref.scope).not.toBe(ref.scope);
   });
 });

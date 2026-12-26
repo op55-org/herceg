@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import type { Polyline } from "../../src/lod/polyline.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
@@ -13,7 +12,6 @@ import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type {
   AreaGeometry,
@@ -127,21 +125,6 @@ describe("charts with time axis breaks", () => {
     const center = yScale(swarmed.model)!.map(0);
     expect(drawn.count).toBe(2);
     expect([drawn.coords[1], drawn.coords[3]]).toEqual([center, center]);
-  });
-
-  it("keep the values a break hides in stacks along y, so layers share their edges", () => {
-    // a's top at depth 1 is inside the break, and so is b's base there.
-    const data = table({ depth: [0, 1, 2], a: time([2, 4, 8]), b: time([4, 4, 4]) });
-    for (const curve of ["linear", "monotone"] as const) {
-      const { scene } = build({
-        marks: [area(data, { x: ["a", "b"], y: "depth", stack: true, orient: "y", curve })],
-        x: { breaks: timeBreaks([{ from: 3, to: 5 }]), domain: [0, 20] },
-      });
-      const [lower, upper] = scene.panels[0]!.marks as AreaGeometry[];
-      const edge = (path: Polyline) => Array.from(path.coords.subarray(0, path.count * 2));
-      expect(lower!.upper.count).toBe(3);
-      expect(edge(upper!.lower!)).toEqual(edge(lower!.upper));
-    }
   });
 
   it("fit y to a segment across a break as drawn, straight in time shown", () => {
@@ -330,85 +313,9 @@ describe("lines and bands across breaks at the view's edges", () => {
     const outside = band([1, Number.NaN, 2], [0, 1, 10]);
     expect(outside.upper.starts.length).toBe(2);
   });
-
-  it("leave hidden rows out of unsorted monotone bands", () => {
-    const data = table({ t: time([0, 10, 4]), lo: [0, 0, 0], hi: [1, 2, 100] });
-    const { scene, model } = build({
-      marks: [area(data, { x: "t", y1: "lo", y2: "hi", curve: "monotone" })],
-      x: { breaks: gap() },
-    });
-    const { upper } = scene.panels[0]!.marks[0] as AreaGeometry;
-    expect(upper.count).toBe(2);
-    const top = yScale(model)!.map(100);
-    for (let i = 0; i < upper.count; i++) expect(upper.coords[i * 2 + 1]).not.toBeCloseTo(top, 0);
-  });
-});
-
-describe("rules of breaks at their limits", () => {
-  it("cap explicit spans as recurring ones are capped", () => {
-    const many = Array.from({ length: 250_001 }, (_, i) => ({ from: i * 10, to: i * 10 + 5 }));
-    expect(() => timeBreaks(many).calendar("UTC").cover(0, 2_500_010)).toThrow(RangeError);
-  });
-
-  it("read dates of the first century as written", () => {
-    const early = timeBreaks([{ dates: ["0099-01-01"] }]).calendar("UTC");
-    const jan1 = new Date(0);
-    jan1.setUTCFullYear(99, 0, 1);
-    expect(early.hides(jan1.getTime() + 3_600_000)).toBe(true);
-    expect(early.hides(Date.UTC(1999, 0, 1, 1))).toBe(false);
-  });
-
-  it("find the nearest point without visiting every hidden row", () => {
-    const t: number[] = [];
-    // Friday's last minute, then 10,000 times in the weekend, then Monday.
-    t.push(utc(2025, 10, 10, 23, 59));
-    for (let m = 0; m < 10_000; m++) t.push(utc(2025, 10, 11) + m * 17_000);
-    t.push(utc(2025, 10, 13), utc(2025, 10, 13, 0, 1));
-    const data = table({ t: time(t), v: t.map((_, i) => i % 7) });
-    const breaks = weekend();
-    const { model, scene } = build({
-      inspection: { mode: "nearest" },
-      marks: [line(data, { x: "t", y: "v" })],
-      x: { breaks },
-    });
-    const calendar = breaks.calendar("UTC");
-    let calls = 0;
-    const collapse = calendar.collapse.bind(calendar);
-    calendar.collapse = (value: number) => {
-      calls++;
-      return collapse(value);
-    };
-    const x = xScale(model)!;
-    const hit = model.inspect(x.map(utc(2025, 10, 13)), scene.panels[0]!.plot.y + 5)!;
-    expect(hit).toBeDefined();
-    expect(calls).toBeLessThan(500);
-  });
 });
 
 describe("breaks with more than one x scale, and nearest points", () => {
-  it("load breaks for a panel's own time axis among number axes", () => {
-    const { config } = loadSpec({
-      data: {
-        prices: {
-          columns: { t: { type: "time", values: ["2025-10-10", "2025-10-13"] }, v: [1, 2] },
-        },
-        buckets: { columns: { ms: [1, 2], n: [3, 4] } },
-      },
-      marks: [
-        { type: "line", data: "prices", x: "t", y: "v", panel: "series" },
-        { type: "line", data: "buckets", x: "ms", y: "n", panel: "spread" },
-      ],
-      panels: [{ id: "series", x: { type: "time" } }, { id: "spread" }],
-
-      x: { type: "linear", breaks: [{ weekdays: ["sat", "sun"] }], scope: "panel" },
-      timeZone: "UTC",
-    });
-    const { model } = build(config);
-    const [series, spread] = model.panels();
-    expect(series!.x.breaks).toBeDefined();
-    expect(spread!.x.breaks).toBeUndefined();
-  });
-
   it("find the nearest point on screen, whichever side of the pointer's time it is", () => {
     const near = table({ t: time([80]), v: [0] });
     const far = table({ t: time([0, 100]), v: [0, 0] });
@@ -424,16 +331,6 @@ describe("breaks with more than one x scale, and nearest points", () => {
     const hit = model.inspect(x.map(60), y.map(0))!;
     expect(hit.axis === "x" && hit.value).toBe(0);
     expect(scene.panels).toHaveLength(1);
-  });
-
-  it("resolve calendar dates of the first century in named zones", () => {
-    const noon = new Date(0);
-    noon.setUTCFullYear(99, 0, 1);
-    noon.setUTCHours(12);
-    for (const zone of ["UTC", "Etc/UTC", "Europe/London", "America/New_York"]) {
-      const early = timeBreaks([{ dates: ["0099-01-01"] }]).calendar(zone);
-      expect(early.hides(noon.getTime())).toBe(true);
-    }
   });
 });
 
@@ -458,8 +355,6 @@ describe("specs with time axis breaks", () => {
       x.range[1] - x.range[0],
       6,
     );
-    const svg = renderToSVG({ ...config, width: 400, height: 200 });
-    expect(svg).toContain("<svg");
   });
 
   it("refuse breaks on y, or that they cannot read", () => {

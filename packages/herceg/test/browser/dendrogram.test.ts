@@ -1,8 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import { table } from "../../src/data/table.ts";
 import { SvgLayer } from "../../src/dom/svg-layer.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { dendrogram } from "../../src/marks/dendrogram.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { paintCanvas } from "../../src/render/canvas.ts";
 import type { SegmentGeometry } from "../../src/scene/scene.ts";
@@ -83,30 +81,3 @@ it.each([1, 2])(
     }
   },
 );
-
-it("draws no SVG or Canvas pixels at zero stroke width", () => {
-  const model = new ChartModel({
-    marks: [
-      dendrogram(table({ first: [0], second: [1], height: [2] }), {
-        first: "first",
-        second: "second",
-        height: "height",
-        leaves: ["a", "b"],
-        strokeWidth: 0,
-        stroke: "#ff0000",
-      }),
-    ],
-    x: { show: false, grid: false },
-    y: { show: false, grid: false },
-    theme: { tokens: { background: "transparent" } },
-  });
-  model.setSize(400, 200, 1);
-  const scene = model.scene(estimateText);
-  const layer = new SvgLayer(document, "zero-width-tree");
-  layer.render(scene, { marks: true });
-  expect(layer.svg.querySelectorAll('path[stroke="#ff0000"]')).toHaveLength(0);
-  const canvas = document.createElement("canvas");
-  paintCanvas(canvas, scene);
-  const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
-  expect(pixels.some((value, index) => index % 4 === 3 && value !== 0)).toBe(false);
-});

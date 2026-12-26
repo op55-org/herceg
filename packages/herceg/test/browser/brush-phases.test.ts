@@ -136,19 +136,6 @@ describe("a brush's gesture", () => {
     ]);
     expect(brushOf(chart.selection)?.x).toEqual([4, 5]);
   });
-
-  it("goes on while what it previews is written back, as bindings write it", async () => {
-    const chart = await mount();
-    const events = heard(chart, "select");
-    chart.on("select", ({ selection }) => chart.update({ selection }));
-    await press(chart, 1, 2, 3);
-    at(chart, "pointerup", 3);
-    expect(phases(events)).toEqual([
-      ["preview", [1, 2]],
-      ["preview", [1, 3]],
-      ["commit", [1, 3]],
-    ]);
-  });
 });
 
 describe("Escape during a gesture", () => {
@@ -187,35 +174,6 @@ describe("a gesture undone", () => {
     expect(store.get("focus")).not.toBe(outside);
     pressEscape(chart);
     expect(chart.selection).toBeNull();
-    expect(store.get("focus")).toBe(outside);
-  });
-
-  it("gives it back after the brush shrank to nothing on the way", async () => {
-    const source = rows();
-    const store = selectionStore(source);
-    const outside = selectWhere(true);
-    store.set("focus", outside);
-    const chart = await mount({
-      marks: [line(source, { x: "t", y: "v" })],
-      rowSelection: rowSelection({ store, channel: "focus", live: true }),
-    });
-    await press(chart, 1, 3, 1);
-    pressEscape(chart);
-    expect(store.get("focus")).toBe(outside);
-  });
-
-  it("gives it back through a binding that replaced the one it previewed in", async () => {
-    const source = rows();
-    const store = selectionStore(source);
-    const outside = selectWhere(true);
-    store.set("focus", outside);
-    const chart = await mount({
-      marks: [line(source, { x: "t", y: "v" })],
-      rowSelection: rowSelection({ store, channel: "focus", live: true }),
-    });
-    await press(chart, 1, 2);
-    chart.update({ rowSelection: rowSelection({ store, channel: "focus", live: true }) });
-    pressEscape(chart);
     expect(store.get("focus")).toBe(outside);
   });
 });

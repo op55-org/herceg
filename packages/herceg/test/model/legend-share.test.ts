@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { colorbar, legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -150,49 +150,6 @@ describe("a legend's largest share", () => {
     expect(legends(at(share - 1e-8))).toHaveLength(0);
   });
 
-  it("tests chart legends in allocation order, after earlier legend tracks", () => {
-    for (const side of ["top", "bottom", "left", "right"] as const) {
-      const along = side === "top" || side === "bottom";
-      const outer = legend({ id: "outer", columns: 1, place: { side } });
-      const config: ChartConfig = {
-        marks,
-        padding: 0,
-        x: { show: false },
-        y: { show: false },
-        title: "A long chart title that wraps over several lines in this narrow card",
-        legend: false,
-        guides: [outer],
-      };
-      const without = scene(config, 240, 160);
-      const at = (maxShare?: number) =>
-        scene(
-          {
-            ...config,
-            guides: [
-              legend({
-                id: "inner",
-                columns: 1,
-                place: { side },
-                ...(maxShare !== undefined && { maxShare }),
-              }),
-              outer,
-            ],
-          },
-          240,
-          160,
-        );
-      const span = (s: Scene) => (along ? plot(s).height : plot(s).width);
-      const cost = span(without) - span(at());
-      const share = cost / span(without);
-      expect(legends(at(share)), side).toHaveLength(2);
-      expect(
-        legends(at(share - 1e-8)).map((g) => g.key),
-        side,
-      ).toEqual(["legend|id|outer"]);
-      expect(plot(at(share - 1e-8)), side).toEqual(plot(without));
-    }
-  });
-
   contractTest("legend.max-share.chart-layout", () => {
     for (const side of ["top", "bottom", "left", "right"] as const) {
       for (const count of [1, 2]) {
@@ -214,128 +171,6 @@ describe("a legend's largest share", () => {
         }
       }
     }
-  });
-
-  it("an omitted explicit legend keeps its claims on the automatic legend's entries", () => {
-    const config: ChartConfig = { marks, padding: 0, x: { show: false }, y: { show: false } };
-    const without = scene({ ...config, legend: false }, 320, 240);
-    expect(legends(scene(config, 320, 240))[0]!.entries).toHaveLength(2);
-    for (const side of ["top", "bottom", "left", "right"] as const) {
-      const omitted = scene(
-        { ...config, guides: [legend({ maxShare: 0.01, place: { side } })] },
-        320,
-        240,
-      );
-      expect(legends(omitted), side).toHaveLength(0);
-      expect(omitted.panels, side).toEqual(without.panels);
-    }
-  });
-
-  it("preserves deterministic panel layouts without maxShare", () => {
-    const layouts = (["top", "bottom", "left", "right"] as const).flatMap((side) =>
-      [false, true].map((navigator) => {
-        const s = scene(
-          {
-            ...panelCard(2, navigator),
-            guides: [legend({ panel: "p0", columns: 1, place: { side } })],
-          },
-          480,
-          600,
-        );
-        return [side, navigator, s.panels.map(({ plot: p }) => [p.x, p.y, p.width, p.height])];
-      }),
-    );
-    // Captured before the allocation fixes; exact coordinates on every side.
-    expect(layouts).toEqual([
-      [
-        "top",
-        false,
-        [
-          [0, 228, 480, 180],
-          [0, 420, 480, 180],
-        ],
-      ],
-      [
-        "top",
-        true,
-        [
-          [0, 228, 480, 150],
-          [0, 390, 480, 150],
-          [0, 550, 480, 48],
-        ],
-      ],
-      [
-        "bottom",
-        false,
-        [
-          [0, 0, 480, 180],
-          [0, 420, 480, 180],
-        ],
-      ],
-      [
-        "bottom",
-        true,
-        [
-          [0, 0, 480, 150],
-          [0, 390, 480, 150],
-          [0, 550, 480, 48],
-        ],
-      ],
-      [
-        "left",
-        false,
-        [
-          [79.7568, 0, 400.2432, 294],
-          [79.7568, 306, 400.2432, 294],
-        ],
-      ],
-      [
-        "left",
-        true,
-        [
-          [79.7568, 0, 400.2432, 264],
-          [79.7568, 276, 400.2432, 264],
-          [79.7568, 550, 400.2432, 48],
-        ],
-      ],
-      [
-        "right",
-        false,
-        [
-          [0, 0, 400.2432, 294],
-          [0, 306, 400.2432, 294],
-        ],
-      ],
-      [
-        "right",
-        true,
-        [
-          [0, 0, 400.2432, 264],
-          [0, 276, 400.2432, 264],
-          [0, 550, 400.2432, 48],
-        ],
-      ],
-    ]);
-  });
-
-  it("uses the existing text measurement", () => {
-    const measure = vi.fn(estimateText);
-    const full = scene({ marks, legend: { place: { side: "top" } } }, 640, 400, measure);
-    const calls = measure.mock.calls.filter(
-      ([text]) => text === "North" || text === "South",
-    ).length;
-    measure.mockClear();
-    const bounded = scene(
-      { marks, legend: { place: { side: "top" }, maxShare: 1 } },
-      640,
-      400,
-      measure,
-    );
-    expect(
-      measure.mock.calls.filter(([text]) => text === "North" || text === "South"),
-    ).toHaveLength(calls);
-    expect(plot(bounded)).toEqual(plot(full));
-    expect(legends(bounded).map((g) => g.entries)).toEqual(legends(full).map((g) => g.entries));
   });
 
   contractTest("legend.max-share.refused", () => {

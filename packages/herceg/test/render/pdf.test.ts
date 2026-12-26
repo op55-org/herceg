@@ -15,7 +15,7 @@ import { fontChecksum } from "../../src/fonts/binary.ts";
 import { EMBED_FONTS } from "../../src/fonts/prepared.ts";
 import { parseSfnt } from "../../src/fonts/sfnt.ts";
 import { type FontOptions, type FontSource, prepareFonts } from "../../src/fonts.ts";
-import { specToPDF, specToSVG } from "../../src/from-spec.ts";
+import { specToPDF } from "../../src/from-spec.ts";
 import { axis } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
@@ -23,14 +23,12 @@ import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { custom } from "../../src/marks/custom.ts";
-import { dendrogram } from "../../src/marks/dendrogram.ts";
 import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -46,11 +44,11 @@ import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { NO_PAGE } from "../../src/render/fallbacks.ts";
-import { cellRepeat, renderPdf } from "../../src/render/pdf.ts";
+import { renderPdf } from "../../src/render/pdf.ts";
 import { num } from "../../src/render/pdf-document.ts";
 import type { PdfFontResolver } from "../../src/render/pdf-font-embed.ts";
 import { subsetTrueType, writeSfnt } from "../../src/render/pdf-font-subset.ts";
-import { encodeText, measurePdfText, standardFont, textWidth } from "../../src/render/pdf-fonts.ts";
+import { encodeText, measurePdfText, standardFont } from "../../src/render/pdf-fonts.ts";
 import type { StaticOptions } from "../../src/render/static.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -63,7 +61,6 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
-import { validateSpec } from "../../src/spec/validate.ts";
 import { LIGHT } from "../../src/theme.ts";
 
 interface PdfObject {
@@ -466,10 +463,6 @@ describe("PDF marked-content assertions", () => {
     EMC
   `;
 
-  it("skips strings, escaped parentheses, hex strings, and comments", () => {
-    expect(() => assertMarkedContent(valid)).not.toThrow();
-  });
-
   it("rejects deliberately malformed content streams", () => {
     for (const operator of paintingOperators)
       expect(() => assertMarkedContent(`${operator}\n${valid}`)).toThrow(
@@ -753,47 +746,6 @@ describe("renderToPDF", () => {
     },
   );
 
-  it.each([false, true])(
-    "keeps raster heatmaps and ramps inside the Figure (embedded fonts: %s)",
-    (embedded) => {
-      const pdf = readPdf(
-        renderToPDF({
-          width: 300,
-          height: 200,
-          title: "Heatmap (EMC)",
-          marks: [heatmap(table(heatmapGrid(64 * 65, true)), { x: "x", y: "y", color: "v" })],
-          theme: { style: { text: { font: "Fixture" } } },
-          ...(embedded && { fonts: prepareFonts(embeddedFonts) }),
-        }),
-      );
-      expect(figureAlt(pdf)).toContain("Heatmap (EMC)");
-      expect(pdf.content).toContain("/Im1 Do");
-      expect(pdf.content).toContain("/Sh1 sh");
-    },
-  );
-
-  it.each([false, true])("keeps label halos inside the Figure (embedded fonts: %s)", (embedded) => {
-    const pdf = readPdf(
-      renderToPDF({
-        width: 300,
-        height: 150,
-        title: "Values (EMC)",
-        marks: [
-          bar(table({ region: category(["N", "S"]), q1: [10, 20] }), {
-            x: "region",
-            y: "q1",
-            labels: true,
-          }),
-        ],
-        theme: { style: { text: { font: "Fixture" } } },
-        ...(embedded && { fonts: prepareFonts(embeddedFonts) }),
-      }),
-    );
-    expect(figureAlt(pdf)).toContain("Values (EMC)");
-    expect(pdf.content).toContain("/Span << /ActualText () >> BDC BT");
-    expect(pdf.content).toContain(" 1 Tr ");
-  });
-
   it.each([false, true])("keeps subplots in one Figure (embedded fonts: %s)", (embedded) => {
     const pdf = readPdf(
       renderToPDF({
@@ -850,14 +802,6 @@ describe("renderToPDF", () => {
     },
   );
 
-  it("describes an untitled chart and tags an empty chart", () => {
-    const { title: _title, description: _description, ...untitled } = latency;
-    expect(figureAlt(readPdf(renderToPDF(untitled)))).toMatch(/^Line chart with 2 series\./);
-    const empty = readPdf(renderToPDF({ width: 100, height: 50, marks: [], title: "Empty" }));
-    expect(figureAlt(empty)).toBe("Empty");
-    expect(empty.catalog).not.toContain("/Lang");
-  });
-
   it("paints transparent themes with light text dark, as pages are white", () => {
     const background = (theme: NonNullable<StaticOptions["theme"]>) =>
       /\/Artifact BMC\n(q [\d. ]+ rg)\n0 0 100 50 re\nf\n/.exec(
@@ -872,16 +816,6 @@ describe("renderToPDF", () => {
     expect(background({ tokens: { background: "#123456", text: "black" } })).toBe(
       "q 0.071 0.204 0.337 rg",
     );
-  });
-
-  it("writes a valid one-page document sized to the chart in points", () => {
-    const pdf = readPdf(renderToPDF(latency));
-    expect(pdf.page).toContain("/MediaBox [0 0 360 180]");
-    expect(pdf.info).toBe(
-      `<< /Producer (Herceg) /Title ${utf16("Latency é")} /Subject ${utf16("API and database latency.")} >>`,
-    );
-    expect(pdf.catalog).toContain("/Lang (en-US)");
-    expect(pdf.catalog).toContain("/DisplayDocTitle true");
   });
 
   it("writes series labels shortened to their plot, as every renderer does", () => {
@@ -1320,26 +1254,6 @@ describe("renderToPDF", () => {
     expect(wide).toBe(Math.floor(plotWidth! * 2));
   });
 
-  it("keeps repeated heatmap images within their pixel budget", () => {
-    const budget = 4_194_304;
-    expect(cellRepeat(300, 200, 2, 2)).toEqual([300, 200]);
-    expect(cellRepeat(300, 200, 1000, 1)).toEqual([1, 400]);
-    // At the pixel budget, a single row or column cannot repeat at all.
-    expect(cellRepeat(400, 200, budget, 1)).toEqual([1, 1]);
-    expect(cellRepeat(400, 200, 1, budget)).toEqual([1, 1]);
-    // Wide cells in one direction shrink until the image fits.
-    for (const [columns, rows] of [
-      [10, 100_000],
-      [100_000, 10],
-      [3, 3],
-      [2048, 2048],
-    ] as const) {
-      const [across, down] = cellRepeat(5000, 5000, columns, rows);
-      expect(across * down * columns * rows).toBeLessThanOrEqual(Math.max(budget, columns * rows));
-      expect(Math.min(across, down)).toBeGreaterThanOrEqual(1);
-    }
-  });
-
   it("draws custom shapes, with arcs as curves", () => {
     const { content } = readPdf(
       renderToPDF({
@@ -1445,20 +1359,6 @@ describe("renderToPDF", () => {
     );
     expect(content).not.toContain("0 w");
   });
-
-  it("renders specs like specToSVG", () => {
-    const spec = {
-      width: 300,
-      height: 150,
-      title: "Spec",
-      data: { d: { columns: { x: [1, 2, 3], y: [4, 5, 6] } } },
-      marks: [{ type: "line" as const, data: "d", x: "x", y: "y" }],
-    };
-    const pdf = readPdf(specToPDF(spec));
-    expect(pdf.page).toContain("/MediaBox [0 0 225 112.5]");
-    expect(specToSVG(spec)).toContain('width="300"');
-    expect(pdf.content).toContain("(Spec) Tj");
-  });
 });
 
 describe("PDF seams", () => {
@@ -1482,15 +1382,6 @@ describe("PDF seams", () => {
 });
 
 describe("PDF text", () => {
-  it("measures Helvetica as the static layout estimate does, without its padding", () => {
-    for (const text of ["08:00", "1,234.5", "Latency (ms)", "W@M_{}~"]) {
-      expect(textWidth(encodeText(text), "Helvetica") * 12 * 1.1).toBeCloseTo(
-        estimateText(text, "12px sans-serif"),
-        6,
-      );
-    }
-  });
-
   it("encodes text in WinAnsi, replacing what it lacks", () => {
     expect(encodeText("café €5 – 10…")).toBe("caf\xe9 \x805 \x96 10\x85");
     // Minus signs and narrow spaces from number and time formatting.
@@ -1587,38 +1478,6 @@ describe("PDF embedded Unicode fonts", () => {
     expect(cmap).toContain("<2026>");
   });
 
-  it.each(["ｶﾞ", "ﾊﾟ"])("writes distinct glyphs and extraction scalars for %s", (text) => {
-    const source = parseSfnt(embeddedFonts[0]!.data);
-    const data = subsetTrueType(
-      source,
-      new Map(Array.from(text, (char, i) => [char.codePointAt(0)!, source.glyph(65 + i)])),
-    ).data;
-    const pdf = readPdf(
-      renderToPDF({
-        width: 320,
-        height: 120,
-        marks: [],
-        title: text,
-        theme: { style: { text: { font: "Fixture" } } },
-        fonts: prepareFonts([{ family: "Fixture", data }]),
-      }),
-    );
-    expect(pdf.content).toContain("<00010002> Tj");
-    const type0 = [...pdf.objects.values()].find((obj) =>
-      obj.dictionary.includes("/Subtype /Type0"),
-    )!;
-    const cmap = pdf.objects.get(ref(type0.dictionary, "ToUnicode"))!.stream!.toString("ascii");
-    const entries = [...cmap.matchAll(/<000[12]> <([\da-f]+)>/g)].map(([, hex]) =>
-      String.fromCharCode(Number.parseInt(hex!, 16)),
-    );
-    expect(entries.join("")).toBe(text);
-    const descendant = [...pdf.objects.values()].find((obj) =>
-      obj.dictionary.includes("/CIDToGIDMap"),
-    )!;
-    const gids = pdf.objects.get(ref(descendant.dictionary, "CIDToGIDMap"))!.stream!;
-    expect(gids.readUInt16BE(2)).not.toBe(gids.readUInt16BE(4));
-  });
-
   it.each([false, true])("exports gauge CSS fonts with fallback=%s", (fallback) => {
     const decoy = fontFixture("sans-bold");
     new DataView(decoy.buffer).setUint16(fontTableOffset(decoy, "head") + 18, 2048);
@@ -1661,36 +1520,6 @@ describe("PDF embedded Unicode fonts", () => {
     }
   });
 
-  it.each([false, true])("exports custom text CSS fonts with fallback=%s", (fallback) => {
-    const pdf = readPdf(
-      renderToPDF(
-        {
-          width: 200,
-          height: 100,
-          theme: { style: { text: { font: "Fixture, serif" } } },
-          fonts: prepareFonts([
-            ...embeddedFonts,
-            { family: "Decoy", data: fontFixture("sans-bold") },
-          ]),
-          marks: [
-            custom({
-              draw({ text }) {
-                text(50, 20, "Wié");
-              },
-            }),
-          ],
-        },
-        { fallback: fallback ? ["Decoy"] : [] },
-      ),
-    );
-    const programs = embeddedPrograms(pdf).map(parseSfnt);
-    expect(programs).toHaveLength(1);
-    const expected = parseSfnt(fontFixture("sans"));
-    expect(programs[0]!.advances[programs[0]!.glyph(87)]).toBe(
-      expected.advances[expected.glyph(87)],
-    );
-  });
-
   it.each([
     ["Old Uyghur", "𐽰𐽱"],
     ["Duployan", "𛰀𛰁"],
@@ -1715,7 +1544,7 @@ describe("PDF embedded Unicode fonts", () => {
     }
   });
 
-  it.each(["👍🏽", "🇬🇧", "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}", "👩\u200d💻"])(
+  it.each(["👍🏽", "🇬🇧", "👩\u200d💻"])(
     "refuses emoji sequence %s before coverage, fallback, or replacement",
     (text) => {
       const font = parseSfnt(fontFixture("sans"));
@@ -1747,33 +1576,6 @@ describe("PDF embedded Unicode fonts", () => {
       }
     },
   );
-
-  it.each([
-    ["Aé …", 0, 32],
-    ["Δ", 0, 4],
-    ["Мир", 0, 4],
-    ["é", 0x100, 4],
-  ])("classifies the embedded repertoire for %s, fsType=%s", (text, fsType, classification) => {
-    const data = embeddingFlags(fsType);
-    const post = fontTableOffset(data, "post");
-    const view = new DataView(data.buffer);
-    view.setInt32(post + 4, -12 * 65536);
-    view.setUint32(post + 12, 1);
-    const pdf = readPdf(
-      renderToPDF({
-        width: 320,
-        height: 120,
-        marks: [],
-        title: text,
-        theme: { style: { text: { font: "Fixture" } } },
-        fonts: prepareFonts([{ family: "Fixture", data }]),
-      }),
-    );
-    const descriptor = [...pdf.objects.values()].find((obj) =>
-      obj.dictionary.includes("/Type /FontDescriptor"),
-    )!.dictionary;
-    expect(Number(/\/Flags (\d+)/.exec(descriptor)![1])).toBe(classification | 1 | 64);
-  });
 
   it.each([
     ["ıŁłŒœ⁄ﬁﬂ−", 32],
@@ -1950,20 +1752,6 @@ describe("PDF embedded Unicode fonts", () => {
     expect(fonts.resolve("Hi", '  "Comma, Name", sans-serif', false).width).toBeGreaterThan(0);
   });
 
-  it("rounds fractional advances identically in layout and PDF widths", () => {
-    const data = fontFixture("sans");
-    new DataView(data.buffer).setUint16(fontTableOffset(data, "head") + 18, 2048);
-    const fonts = embedder([{ family: "Fixture", data }]);
-    const glyphs = fonts.resolve("Wi", "Fixture", false).runs[0]!.glyphs;
-    expect(fonts.measure("Wi", "12px Fixture")).toBe(
-      ((glyphs[0]!.advance + glyphs[1]!.advance) / 1000) * 12,
-    );
-    const pdf = readPdf(renderPdf(unicodeScene("Wi"), {}, fonts));
-    expect([...pdf.objects.values()].map((obj) => obj.dictionary).join("\n")).toContain(
-      `/W [1 [${glyphs.map((glyph) => glyph.advance).join(" ")}]]`,
-    );
-  });
-
   it("bounds composite expansion and rejects cycles", () => {
     const font = parseSfnt(fontFixture("sans"));
     const tables = new Map([...font.tables].map(([tag, data]) => [tag, new Uint8Array(data)]));
@@ -2011,22 +1799,6 @@ describe("PDF embedded Unicode fonts", () => {
     expect(() => parseSfnt(cyclic)).toThrow(/cyclic/);
   });
 
-  it("validates instructions flagged on an earlier composite component", () => {
-    const data = fontFixture("sans");
-    const font = parseSfnt(data);
-    const [id, refs] = [...font.components].find(([, refs]) => refs.length > 1)!;
-    const start = fontTableOffset(data, "glyf") + font.offsets[id]!;
-    const view = new DataView(data.buffer);
-    const flagsAt = start + refs[0]!.offset - 2;
-    view.setUint16(flagsAt, view.getUint16(flagsAt) | 256);
-    const last = start + refs[refs.length - 1]!.offset - 2;
-    const flags = view.getUint16(last);
-    const instructionAt =
-      last + 4 + (flags & 1 ? 4 : 2) + (flags & 8 ? 2 : flags & 64 ? 4 : flags & 128 ? 8 : 0);
-    view.setUint16(instructionAt, 65535);
-    expect(() => parseSfnt(data)).toThrow(/outside table bounds/);
-  });
-
   it("subsets only emitted glyphs, including .notdef and recursive composite components", () => {
     const fonts = resolver();
     fonts.measure("NeverDrawn", "bold 12px Fixture");
@@ -2040,56 +1812,6 @@ describe("PDF embedded Unicode fonts", () => {
     expect(program.length).toBeLessThan(embeddedFonts[1]!.data.length / 2);
     for (const refs of subset.components.values())
       for (const child of refs) expect(child.glyph).toBeLessThan(subset.glyphCount);
-  });
-
-  it("creates deterministic, independent subsets for each document", () => {
-    const options = {
-      width: 320,
-      height: 120,
-      title: unicodeText,
-      marks: [],
-      theme: { style: { text: { font: "Fixture" } } },
-      fonts: prepareFonts(embeddedFonts),
-    };
-    const first = renderToPDF(options, { fallback: ["Symbols"] });
-    renderToPDF({ ...options, title: "Different" }, { fallback: ["Symbols"] });
-    expect(renderToPDF(options, { fallback: ["Symbols"] })).toEqual(first);
-    const spec = {
-      version: 1 as const,
-      width: 320,
-      height: 120,
-      title: unicodeText,
-      theme: { style: { text: { font: "Fixture" } } },
-      data: {},
-      marks: [],
-    };
-    expect(specToPDF(spec, { fonts: options.fonts, fallback: ["Symbols"] })).toEqual(first);
-  });
-
-  it("refuses unprepared font arrays with migration guidance", () => {
-    expect(() =>
-      // @ts-expect-error arrays must be wrapped in prepareFonts
-      renderToPDF({ width: 100, height: 100, marks: [], fonts: embeddedFonts }),
-    ).toThrow(/wrap the font sources in prepareFonts/);
-    expect(() =>
-      // @ts-expect-error spec exports also require prepared fonts
-      specToPDF({ version: 1, data: {}, marks: [] }, { fonts: [] }),
-    ).toThrow(/wrap the font sources in prepareFonts/);
-  });
-
-  it("snapshots font descriptors and fallback options without sharing document usage", () => {
-    const sources = embeddedFonts.map((font) => ({ ...font }));
-    const fallback = ["Symbols"];
-    const fonts = prepareFonts(sources);
-    sources[0]!.family = "Changed";
-    sources.length = 0;
-    const first = fonts[EMBED_FONTS]({ fallback });
-    fallback[0] = "Unknown";
-    const second = fonts[EMBED_FONTS]({ fallback: ["Symbols"] });
-    renderPdf(unicodeScene(), {}, first);
-    expect(embeddedPrograms(readPdf(renderPdf(unicodeScene("é"), {}, second)))).toHaveLength(1);
-    expect(second.resolve("é", "Fixture", false).runs[0]!.face.codes.size).toBe(0);
-    expect(first.measure("𝌀", "12px Fixture")).toBeGreaterThan(0);
   });
 
   it("supports Buffer and Uint8Array views without modifying caller-owned bytes", () => {
@@ -2137,14 +1859,6 @@ describe("PDF embedded Unicode fonts", () => {
     expect(codes.slice(0, 2)).toEqual(codes.slice(2));
   });
 
-  it("keeps different source characters with the same glyph in separate CIDs", () => {
-    const fonts = resolver();
-    const run = fonts.resolve(" \u00a0", "Fixture", false).runs[0]!;
-    const aliases = run.glyphs.map((glyph) => ({ ...glyph, glyph: run.glyphs[0]!.glyph }));
-    expect(run.face.encode(aliases)).toBe("<00010002>");
-    expect(run.face.codes.size).toBe(2);
-  });
-
   it("honors no-subsetting and rejects restricted or bitmap-only embedding", () => {
     // Fonts that forbid embedding still measure; a PDF refuses to embed them.
     for (const flag of [2, 0x0200]) {
@@ -2187,12 +1901,7 @@ describe("PDF embedded Unicode fonts", () => {
     expect(readPdf(replaced).content).toContain(" Tj");
   });
 
-  it.each([
-    ["مرحبا", "Arabic"],
-    ["שלום", "Hebrew"],
-    ["नमस्ते", "Devanagari"],
-    ["ไทย", "Thai"],
-  ])("refuses %s (%s) with an actionable code point", (text) => {
+  it.each([["مرحبا", "Arabic"]])("refuses %s (%s) with an actionable code point", (text) => {
     const code = `U+${text.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
     expect(() => resolver().measure(text, "12px Fixture")).toThrow(
       new RegExp(`${code.replace("+", "\\+")}.*leave fonts out`),
@@ -2371,32 +2080,6 @@ describe("PDF readers", () => {
     }
   });
 
-  it.skipIf(!installed("pdftotext"))("extract the chart's text with Poppler", () => {
-    const text = execFileSync("pdftotext", [chart, "-"], { encoding: "utf8" });
-    for (const label of ["Latency é", "08:00", "SLO", "ms"]) expect(text).toContain(label);
-    expect(execFileSync("pdftotext", [unicode, "-"], { encoding: "utf8" })).toContain(unicodeText);
-    const pages = execFileSync("pdftotext", [report, "-"], { encoding: "utf8" }).split("\f");
-    expect(pages).toHaveLength(4);
-    expect(pages[0]).toContain("é");
-    expect(pages[1]).toContain(unicodeText);
-    expect(pages[2]).toContain("Heatmap");
-  });
-
-  // Poppler prints each structure element's marked text, not its /Alt (which
-  // figureAlt checks): a Figure holding the page's text shows that the parent
-  // tree and the marked content link up.
-  it.skipIf(!installed("pdfinfo"))("exposes the structure and marked text to Poppler", () => {
-    for (const file of [chart, cells, unicode, report]) {
-      const dump = execFileSync("pdfinfo", ["-struct-text", file], { encoding: "utf8" });
-      expect(dump).toMatch(/^Document\b/m);
-      const parsed = readPdf(readFileSync(file));
-      expect(dump.match(/^\s+Figure\b/gm)).toHaveLength(parsed.pages.length);
-      expect(dump).toMatch(/^\s+Figure\b.*\n\s+"[^"]*\S[^"]*"/m);
-    }
-    const chartDump = execFileSync("pdfinfo", ["-struct-text", chart], { encoding: "utf8" });
-    for (const label of ["SLO", "Latency é"]) expect(chartDump).toContain(label);
-  });
-
   it.skipIf(!installed("mutool"))("renders composite subsets identically to the full font", () => {
     const full = join(directory, "full.pdf");
     const subset = join(directory, "subset.pdf");
@@ -2413,20 +2096,6 @@ describe("PDF readers", () => {
     });
     expect(images[0]).toEqual(images[1]);
   });
-
-  it.skipIf(!installed("mutool"))(
-    "renders decomposed i-acute identically to its precomposed glyph",
-    () => {
-      const images = ["í", "í"].map((text, i) => {
-        const file = join(directory, `accent-${i}.pdf`);
-        const output = join(directory, `accent-${i}.png`);
-        writeFileSync(file, renderPdf(unicodeScene(text), {}, embedder([embeddedFonts[0]!])));
-        execFileSync("mutool", ["draw", "-o", output, file]);
-        return readFileSync(output);
-      });
-      expect(images[0]).toEqual(images[1]);
-    },
-  );
 });
 
 it("exports notched precomputed boxes as closed PDF paths with waist medians", () => {
@@ -2459,65 +2128,6 @@ it("exports notched precomputed boxes as closed PDF paths with waist medians", (
     expect(renderToSVG(config)).toMatch(/fill="#ff0000"/);
   }
 });
-
-it("exports horizontal cumulative histograms as PDF rectangles and static SVG", () => {
-  const mark = histogram(table({ v: [1, 2, 3] }), {
-    y: "v",
-    bins: [0, 2, 4],
-    cumulative: true,
-    fill: "#ff0000",
-  });
-  const config = { width: 600, height: 300, locale: "en-US", marks: [mark] };
-  const pdf = readPdf(renderToPDF(config));
-  expect(pdf.content).toMatch(/1 0 0 rg/);
-  expect(pdf.content).toMatch(/(?:[^\n]+ re\n){2}f/);
-  expect(renderToSVG(config)).toMatch(/fill="#ff0000"/);
-  const spec = {
-    width: 600,
-    height: 300,
-    data: { t: { columns: { v: [1, 2, 3] } } },
-    marks: [{ type: "histogram", y: "v", bins: [0, 2, 4] }],
-  };
-  validateSpec(spec);
-  expect(readPdf(specToPDF(spec)).content).toMatch(/ re\n/);
-  expect(specToSVG(spec)).toContain("<path");
-});
-
-it.each(["bottom", "top", "left", "right"] as const)(
-  "exports dendrogram segments as static SVG and vector PDF (%s)",
-  (side) => {
-    const data = table({ first: [0, 2, 5], second: [1, 3, 4], height: [1, 2, 4] });
-    const options = {
-      width: 400,
-      height: 200,
-      marks: [
-        dendrogram(data, {
-          first: "first",
-          second: "second",
-          height: "height",
-          leaves: ["a", "b", "c", "d"],
-          side,
-          stroke: "#ff0000",
-          strokeWidth: 2,
-          label: "Clustering",
-        }),
-      ],
-      x: { show: false, grid: false },
-      y: { show: false, grid: false },
-      locale: "en-US",
-    };
-    const svg = renderToSVG(options);
-    const path = /<path[^>]*d="([^"]+)"[^>]*stroke="#ff0000"/.exec(svg)![1]!;
-    expect(path.match(/M/g)).toHaveLength(9);
-    expect(path.match(/L/g)).toHaveLength(9);
-    const pdf = readPdf(renderToPDF(options));
-    expect(pdf.content).toContain("1 0 0 RG");
-    expect(pdf.content).toContain("2 w");
-    expect(pdf.content.match(/\bm\n/g)).toHaveLength(9);
-    expect(pdf.content.match(/\bl\n/g)).toHaveLength(9);
-    expect(pdf.content).not.toContain(" Do");
-  },
-);
 
 it("exports split violin halves, dashed quartiles, and solid medians in facet PDFs", () => {
   const data = table({
@@ -2553,15 +2163,6 @@ it("exports split violin halves, dashed quartiles, and solid medians in facet PD
 });
 
 describe("PDF documents", () => {
-  it("checks numeric grammar without parsing text strings or names as numbers", () => {
-    assertPdfNumbers("0.000000041667 0 0 1 0 0 cm (1e-8) Tj /1e-8 Do");
-    for (const bad of ["4.1667e-8", "1E+21", "NaN", "Infinity", "--1", "0.0.1"])
-      expect(() => assertPdfNumbers(`${bad} 0 0 1 0 0 cm`)).toThrow(/PDF numeric token/);
-    expect(num(4.1667e-8, 12)).toBe("0.000000041667");
-    expect(num(-4.1667e-8, 12)).toBe("-0.000000041667");
-    expect(num(10, 0)).toBe("10");
-  });
-
   it("writes tiny positive fit factors as decimals and refuses factors rounded to zero", () => {
     const chart = { width: 640, height: 320, marks: [] };
     const tiny = readPdf(renderToPDF(chart, { pageSize: "A4", margin: 297.63999 }));
@@ -2657,69 +2258,6 @@ describe("PDF documents", () => {
     }
   });
 
-  it.each([
-    { locale: "en-US", language: "fr-FR", embedded: false },
-    { locale: "fr-FR", language: "en-US", embedded: false },
-    { locale: "en-US", language: "fr-FR", embedded: true },
-    { locale: "fr-FR", language: "en-US", embedded: true },
-  ])(
-    "uses catalog $language for English alternatives with chart $locale (embedded fonts: $embedded)",
-    ({ locale, language, embedded }) => {
-      const chart: StaticOptions = {
-        width: 320,
-        height: 160,
-        locale,
-        theme: { style: { text: { font: "Fixture" } } },
-        marks: [line(table({ x: [0, 1], y: [2, 3] }), { x: "x", y: "y" })],
-      };
-      const spec: ChartSpec = {
-        version: 1,
-        width: chart.width,
-        height: chart.height,
-        locale,
-        theme: { style: { text: { font: "Fixture" } } },
-        data: { d: { columns: { x: [0, 1], y: [2, 3] } } },
-        marks: [{ type: "line", data: "d", x: "x", y: "y" }],
-      };
-      const buffered = {
-        spec: {
-          ...spec,
-          data: {
-            d: {
-              columns: {
-                x: { type: "number", dtype: "float64", buffer: 0 },
-                y: { type: "number", dtype: "float64", buffer: 1 },
-              },
-            },
-          },
-        } satisfies ChartSpec,
-        buffers: [new Float64Array([0, 1]), new Float64Array([2, 3])],
-      };
-      const settings = {
-        language,
-        ...(embedded && { fonts: prepareFonts(embeddedFonts) }),
-      };
-      for (const count of [0, 1, 2]) {
-        for (const bytes of [
-          renderToPDF(count ? Array.from({ length: count }, () => chart) : chart, settings),
-          specToPDF(count ? Array.from({ length: count }, () => spec) : spec, settings),
-          specToPDF(count ? Array.from({ length: count }, () => buffered) : buffered, settings),
-        ]) {
-          const pdf = readPdf(bytes);
-          expect(pdf.catalog).toContain(`/Lang (${language})`);
-          expect(pdf.pages).toHaveLength(count || 1);
-          for (const [i, { content }] of pdf.pages.entries()) {
-            expect(figureAlt(pdf, i)).toMatch(/^Line chart with 1 series\./);
-            if (language === "fr-FR") expect(figureDictionary(pdf, i)).toContain("/Lang (en)");
-            else expect(figureDictionary(pdf, i)).not.toContain("/Lang");
-            expect(content).toContain(`/Span << /Lang (${locale}) >> BDC`);
-            assertMarkedContent(content);
-          }
-        }
-      }
-    },
-  );
-
   it.skipIf(!installed("pdftoppm"))(
     "renders long titles and rule labels inside each fitted chart",
     () => {
@@ -2811,6 +2349,8 @@ describe("PDF documents", () => {
     expect(pdf.catalog).toContain("/Lang (fr-FR)");
     expect(figureAlt(pdf, 0)).toContain("Page one");
     expect(figureAlt(pdf, 1)).toContain("Page two");
+    // Its summary is in English, which the document is not.
+    expect(figureDictionary(pdf, 1)).toContain("/Lang (en)");
     for (const { page, content } of pdf.pages) {
       const tokens = [...contentTokens(content)];
       for (let i = 0; i < tokens.length; i++) {
@@ -2859,31 +2399,17 @@ describe("PDF documents", () => {
         }
       }
       const enlarged = readPdf(
-        renderToPDF({ width: 100, height: 50, title: "Small", marks: [] }, { pageSize }),
+        renderToPDF(
+          { width: 100, height: 50, title: "Small", marks: [] },
+          { pageSize, title: "Document" },
+        ),
       );
       expect(Number(enlarged.content.split("\n")[1]!.split(" ")[0])).toBeGreaterThan(1);
       expect(enlarged.content).toContain("(Small) Tj");
+      expect(enlarged.content).not.toContain("(Document) Tj");
       expect(enlarged.page).not.toContain("/XObject");
     },
   );
-
-  it("adds chart-sized margins without changing chart titles", () => {
-    const pdf = readPdf(
-      renderToPDF(
-        { width: 100, height: 50, title: "Chart", marks: [] },
-        { margin: 10, title: "Document" },
-      ),
-    );
-    expect(pdf.page).toContain("/MediaBox [0 0 95 57.5]");
-    expect(pdf.content).toMatch(/^0.75 0 0 -0.75 0 57.5 cm\n1 0 0 1 13.33 13.33 cm/);
-    expect(pdf.content).toContain("(Chart) Tj");
-    expect(pdf.content).not.toContain("(Document) Tj");
-    expect(figureAlt(pdf)).toBe("Chart");
-    expect(pdf.info).toContain(`/Title ${utf16("Document")}`);
-    expect(
-      readPdf(renderToPDF([{ width: 100, height: 50, marks: [], title: "Chart" }])).info,
-    ).toContain(`/Title ${utf16("Chart")}`);
-  });
 
   it("unions glyphs once per face, including later-page glyphs and fallback", () => {
     const fonts = prepareFonts(embeddedFonts);

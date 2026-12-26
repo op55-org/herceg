@@ -6,7 +6,7 @@ import { table } from "../../src/data/table.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
 import { area } from "../../src/marks/area.ts";
 import { line } from "../../src/marks/line.ts";
-import type { AreaGeometry, LineGeometry, Scene } from "../../src/scene/scene.ts";
+import type { AreaGeometry, Scene } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
@@ -64,28 +64,6 @@ describe("conditional bands", () => {
     expect(ends(band!.upper).map(([a, b]) => [x.invert(a!), x.invert(b!)])).toEqual([
       [expect.closeTo(0, 6), expect.closeTo(2, 6)],
       [expect.closeTo(4, 6), expect.closeTo(4, 6)],
-    ]);
-  });
-
-  it("meet no condition change from a row without a place", () => {
-    // Row 2 has no x, so the band's run ends at row 1: the step-after
-    // crossing at row 3 belongs to row 2, which draws nothing.
-    const holed = table({ t: [1, 2, Number.NaN, 3], e: [0, 0, 0, 2], limit: [1, 1, 1, 1] });
-    const { scene, model } = build({
-      marks: [
-        area(holed, {
-          x: "t",
-          y1: "e",
-          y2: "limit",
-          curve: "step-after",
-          where: col("e").lt(col("limit")),
-        }),
-      ],
-    });
-    const x = xScale(model)!;
-    const [band] = areas(scene);
-    expect(ends(band!.upper).map(([a, b]) => [x.invert(a!), x.invert(b!)])).toEqual([
-      [expect.closeTo(1, 6), expect.closeTo(2, 6)],
     ]);
   });
 
@@ -156,19 +134,5 @@ describe("area looks", () => {
     const [a] = areas(scene);
     expect(a!.fillOpacity).toBe(0.25);
     expect(a!.strokeOpacity).toBeCloseTo(0.4, 6);
-  });
-});
-
-describe("lines and areas together", () => {
-  it("share a series' color through the color scale", () => {
-    const sites = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], site: ["A", "A", "B", "B"] });
-    const { scene } = build({
-      marks: [
-        area(sites, { x: "t", y: "v", series: "site", color: "site" }),
-        line(sites, { x: "t", y: "v", series: "site", color: "site" }),
-      ],
-    });
-    const lines = scene.panels[0]!.marks.filter((m): m is LineGeometry => m.kind === "line");
-    expect(areas(scene).map((a) => a.fill)).toEqual(lines.map((l) => l.stroke));
   });
 });

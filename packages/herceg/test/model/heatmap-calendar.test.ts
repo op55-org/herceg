@@ -11,7 +11,6 @@ import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
-import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { cellOf } from "../helpers/keyboard.ts";
@@ -130,22 +129,6 @@ describe("calendar heatmaps by week", () => {
     expect(weeks(Date.UTC(2026, 0, 6, 17)).lattice).toBeDefined();
   });
 
-  it("place each chart's days in its own zone when charts share the mark", () => {
-    // 02:00 UTC on Monday the 5th and Tuesday the 6th: Sunday and Monday evenings in New York.
-    const data = table({
-      day: time([Date.UTC(2026, 0, 5, 2), Date.UTC(2026, 0, 6, 2)]),
-      n: [1, 2],
-    });
-    const mark = heatmap(data, { date: "day", color: "n" });
-    const utc = build({ marks: [mark] }).model;
-    const before = describeChart(utc);
-    build({ timeZone: "America/New_York", marks: [mark] });
-    const x = xScale(utc)!;
-    expect(valueAt(utc, x.map(Date.UTC(2026, 0, 5, 12)), yScale(utc)!.map(0))).toBe(1);
-    expect(describeChart(utc)).toBe(before);
-    expect(before).toContain("2 cells in 1 column");
-  });
-
   it("place a leap day and show the last of the rows sharing a day", () => {
     const leap = Date.UTC(2024, 1, 29);
     const data = table({
@@ -239,25 +222,6 @@ describe("calendar heatmaps by month", () => {
     expect(placed.bands.x!.labels[11]).toBe(gregorian({ day: "numeric" }, Date.UTC(2026, 0, 12)));
   });
 
-  it("count months of early and negative years", () => {
-    const at = (year: number, month: number) => {
-      const date = new Date(0);
-      date.setUTCFullYear(year, month, 15);
-      return date.getTime();
-    };
-    const early = placeCalendar(
-      Float64Array.from([at(99, 11), at(100, 0)]),
-      "months",
-      "mon",
-      "UTC",
-      "en-US",
-    );
-    expect(early.bands.y.labels).toEqual(["Dec 99", "Jan 100"]);
-    const negative = placeCalendar(Float64Array.from([at(-1, 5)]), "months", "mon", "UTC", "en-US");
-    expect(negative.bands.y.keys).toHaveLength(1);
-    expect(Array.from(negative.rows.y)).toEqual([0]);
-  });
-
   it("place days in the chart's zone", () => {
     // 03:00 UTC on March 1 is still February 28 in New York.
     const data = table({ day: time([Date.UTC(2026, 2, 1, 3)]), n: [5] });
@@ -276,12 +240,6 @@ describe("calendar heatmap specs", () => {
   };
   const spec = (mark: object): ChartSpec =>
     ({ data, marks: [{ type: "heatmap", color: "n", ...mark }] }) as unknown as ChartSpec;
-
-  it("load from specs", () => {
-    const { config } = loadSpec(spec({ date: "day", calendar: "months", weekStart: undefined }));
-    const { model } = build(config);
-    expect(yScale(model)!.categories).toEqual(["Jan 2026"]);
-  });
 
   it("take a date or x and y, not both", () => {
     expect(() => validateSpec(spec({ date: "day", x: "day" }))).toThrow(

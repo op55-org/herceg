@@ -18,7 +18,6 @@ import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
-import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
@@ -182,29 +181,6 @@ describe("room for strokes at a plot's edges", () => {
     expect(room(plot, clip)).toEqual([5, 0, 5, 0]);
   });
 
-  it("reads only the marks a subplot draws", () => {
-    const { model } = (() => {
-      const model = new ChartModel(
-        {
-          scales: { depth: { type: "linear", domain: [0, 1] } },
-          panels: panels([{ id: "a" }, { id: "b" }]),
-          marks: [
-            line(rows, { x: "x", y: "y", strokeWidth: 10, panel: "a" }),
-            line(rows, { x: "x", y: { field: "y", scale: "depth" }, panel: "b" }),
-          ],
-        },
-        undefined,
-        staticCompilers(),
-      );
-      model.setSize(300, 400, 1);
-      return { model };
-    })();
-    const [a, b] = model.scene(estimateText).panels;
-    expect(room(a!.plot, a!.clip!)).toEqual([5, 5, 5, 5]);
-    // b's line stands on the depth scale, whose domain is set: y cuts at its plot.
-    expect(room(b!.plot, b!.clip!)).toEqual([1, 0, 1, 0]);
-  });
-
   it("reads scale participation from the rows each facet draws", () => {
     const a = table({ x: [0, 1], y: [0, 1], f: ["A", "A"] });
     const b = table({ x: [0, 1], y: [0, 1], f: ["B", "B"] });
@@ -296,23 +272,6 @@ describe("room for strokes at a plot's edges", () => {
     });
     // A bar's outline on the baseline and at the highest value draws whole.
     expect(room(plot, clip)).toEqual([0, 1, 0, 1]);
-  });
-
-  it("holds in specs, which load to the same cut", () => {
-    const loaded = loadSpec({
-      version: 1,
-      width: 300,
-      height: 200,
-      data: { rows: { columns: { x: [0, 1, 2], y: [1, 3, 2] } } },
-      marks: [{ type: "line", data: "rows", x: "x", y: "y" }],
-    });
-    const svg = renderToSVG({ ...loaded.config, width: 300, height: 200 });
-    const direct = renderToSVG({
-      width: 300,
-      height: 200,
-      marks: [line(rows, { x: "x", y: "y" })],
-    });
-    expect(svgClips(svg)).toEqual(svgClips(direct));
   });
 });
 

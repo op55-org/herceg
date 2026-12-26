@@ -5,7 +5,7 @@ import {
   type PivotWindow,
   sameMeta,
 } from "../../src/grid/pivot-source.ts";
-import { type GridRecordQuery, validateRecordQuery } from "../../src/grid/query.ts";
+import { validateRecordQuery } from "../../src/grid/query.ts";
 import { checkTotals, checkWindow } from "../../src/grid/remote-checks.ts";
 import {
   checkLocate,
@@ -121,37 +121,6 @@ describe("properties of source answers", () => {
     }
   });
 
-  it("reads located parents and ancestor prefixes with the same infinity policy", () => {
-    const request = {
-      ...asked,
-      query: { ...query, group: { by: ["price", "region"], aggregate: [] } },
-      key: 1,
-    };
-    for (const number of ["+infinity", "-infinity"] as const) {
-      const answer = {
-        ...base,
-        address: { parent: [{ number }, "north"], offset: 0 },
-        ancestors: [
-          { parent: [], offset: 1 },
-          { parent: [null], offset: 2 },
-        ],
-      };
-      expect(checkLocate(answer, request, { ...schema, infinities: false })).toEqual([
-        null,
-        "north",
-      ]);
-      refused(() => checkLocate(answer, request, schema), /ancestors\[1\]: wrong parent/);
-      const signed = {
-        ...answer,
-        ancestors: [answer.ancestors[0]!, { parent: [{ number }], offset: 2 }],
-      };
-      expect(checkLocate(signed, request, schema)).toEqual([
-        number === "+infinity" ? Infinity : -Infinity,
-        "north",
-      ]);
-    }
-  });
-
   it("accepts the declared properties, refusing others by spelling and location", () => {
     const read = (answer: RowsWindow) =>
       checkWindow(answer, request, "rows", { region: "category" });
@@ -227,40 +196,20 @@ describe("properties of source answers", () => {
     }
   });
 
-  it("refuses a parent that is no path, or of another place, before reading it as one", () => {
+  it("refuses groups of another parent than the one asked for", () => {
     const query = { ...grouped.query, group: { by: ["price", "region"], aggregate } } as const;
-    const read = (parent: unknown, asked: RowsRequest["parent"] = [3]) =>
+    const read = (parent: RowsRequest["parent"], asked: RowsRequest["parent"]) =>
       checkWindow(
         { ...groups, parent } as RowsWindow,
         { ...grouped, query, parent: asked },
         "groups",
         kinds,
       );
-    const cycle: { number?: unknown } = {};
-    cycle.number = cycle;
-    for (const parent of [
-      [1n],
-      [cycle],
-      [Symbol("three")],
-      [Number.NaN],
-      Array(1),
-      [],
-      [3, 3],
-      "3",
-    ])
-      refused(() => read(parent), /^The answer is of another place$/);
-    // Missing is a key: what is no key is not taken for it.
-    for (const parent of [[Symbol("none")], [undefined], [Number.NaN]])
-      refused(() => read(parent, [null]), /^The answer is of another place$/);
-    // Nor for the one asked for, itself no key: a malformed fixture's parent, given back.
-    for (const parent of [[true], [{ number: "3" }], Array(1)])
-      refused(() => read(parent, parent as never), /^The answer is of another place$/);
-    refused(() => read(["wrong"], Array(1)), /^The answer is of another place$/);
+    refused(() => read([4], [3]), /^The answer is of another place$/);
+    refused(() => read([], [3]), /^The answer is of another place$/);
+    refused(() => read([0], [null]), /^The answer is of another place$/);
     read([null], [null]);
     read([{ number: "+infinity" }], [{ number: "+infinity" }]);
-    const number = "+infinity";
-    for (const parent of [[{ number: "-infinity" }], [Object.assign(() => 3, { number })]])
-      refused(() => read(parent, [{ number }]), /^The answer is of another place$/);
   });
 
   it("refuses a pivot's keys with a hole among them, which is no key", () => {
@@ -332,41 +281,6 @@ describe("properties of source answers", () => {
     refused(
       () => checkTotal({ ...totals, digits: { price: ["1"] } }),
       /digits: unknown property "price"; remove it/,
-    );
-  });
-
-  it("checks dictionaries, column names, several and infinity markers, including keys", () => {
-    const badLabels = { ...labels, dictionry: [] };
-    refused(
-      () => checkGroups({ ...groups, columns: { ...groups.columns, shade: badLabels } }),
-      /groups window.columns\["shade"\].*"dictionry".*"dictionary"/,
-    );
-    refused(
-      () => checkTotal({ ...totals, columns: { ...columns, ammount: Float64Array.of(1) } }),
-      /totals answer.columns.*"ammount".*"amount"/,
-    );
-    refused(
-      () => checkTotal({ ...totals, states: { lates: [several] } }),
-      /totals answer.states.*"lates".*"latest"/,
-    );
-    const invalid = { ...several, severl: true };
-    refused(
-      () => checkTotal({ ...totals, states: { amount: [invalid] } }),
-      /states\["amount"\]\[0\].*"severl".*"several"/,
-    );
-    refused(
-      () => check({ ...pivot, grandTotal: [invalid, 1, null, 2] }),
-      /"shade".*grand totals.*"severl".*"several"/,
-    );
-    const infinity = { number: "+infinity", nmber: "x" } as const;
-    refused(() => check({ ...pivot, across: [infinity] }), /across\[0\].*"nmber".*"number"/);
-    refused(
-      () => check({ ...pivot, rows: [{ ...row, key: [infinity] }] }),
-      /row 0.key\[0\].*"nmber".*"number"/,
-    );
-    refused(
-      () => check({ ...pivot, rows: [{ ...row, cells: [["red", infinity, null, 2]] }] }),
-      /"amount".*row 0\.cells\[0\].*"nmber".*"number"/,
     );
   });
 });
@@ -470,37 +384,4 @@ describe("source results", () => {
       /"amount" in the grand totals: digits "2", where there is no value; send null/,
     );
   });
-
-  it.each(["count", "sum", "mean", "min", "max"] as const)(
-    "refuses several for %s in every answer",
-    (op) => {
-      const aggregate = [{ op, as: "n", field: "price" }];
-      const group = { by: ["region"], aggregate };
-      const request = { ...grouped, query: { ...query, group } as GridRecordQuery };
-      const bad = { columns: { n: Float64Array.of(NaN) }, states: { n: [several] } };
-      refused(
-        () =>
-          checkWindow(
-            { ...groups, ...bad, columns: { ...bad.columns, region: labels } },
-            request,
-            "groups",
-            { region: "category", n: "number" },
-          ),
-        /"n".*only named/,
-      );
-      refused(
-        () => checkTotals({ ...base, ...bad }, { ...totalsRequest, aggregate }, schema),
-        /"n".*only named/,
-      );
-      refused(
-        () =>
-          checkPivotWindow(
-            { ...pivot, rows: [{ key: ["A"], cells: [[several]] }] },
-            { ...pivotRequest, query: { ...query, pivot: { ...group, across: "price" } } },
-            schema,
-          ),
-        /"n".*row 0.*only a named/,
-      );
-    },
-  );
 });

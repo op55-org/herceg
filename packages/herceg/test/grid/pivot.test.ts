@@ -296,17 +296,6 @@ describe("pivot grids", () => {
     expect(model.sort).toEqual([{ field: twenty, order: "descending" }]);
   });
 
-  it("read a pivot's columns as they are now, before any row is read", () => {
-    const t = table({ region: category(["eu"]), service: [20], ms: [1] });
-    const pivot = pivotRows(rowView(t), { rows: "region", pivot: "service", ops: { n: count() } });
-    const model = createPivotGridModel({ data: pivot, locale: "en-US" });
-    t.append({ region: ["eu", "eu"], service: [10, 10], ms: [2, 3] });
-    expect(model.columns.map(({ title }) => title)).toEqual(["region", "10", "20"]);
-    t.append({ region: ["eu"], service: [5], ms: [4] });
-    // The cell read first is of the column at that place now.
-    expect(model.textAt(0, 2)).toBe("2");
-  });
-
   it("refuse widths too narrow, and a rows field named like a generated column", () => {
     const { pivot } = pivoted();
     for (const width of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])

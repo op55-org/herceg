@@ -23,7 +23,6 @@ def test_a_navigator_travels_in_the_spec():
     for off in (False, None):
         spec, _ = hg.Chart(DATA, navigator=off).line("t", "v").to_spec()
         assert "navigator" not in spec
-    assert hg.Navigator() == hg.Navigator(height=None, marks=None)
     spec, _ = hg.Chart(DATA, navigator=hg.Navigator()).line("t", "v").to_spec()
     assert spec["navigator"] is True
 
@@ -76,19 +75,6 @@ def test_facets_and_panels_take_a_navigator():
         assert "facet" in spec
 
 
-def test_static_output_draws_one_strip_under_every_panel():
-    pytest.importorskip("py_mini_racer")
-    chart = (
-        hg.Chart(KEYED, width=500, height=360, panels=["price", "volume"], navigator=True)
-        .line("t", "v", panel="price")
-        .area("t", "v", panel="volume")
-    )
-    # Each panel's clipped data, and the strip's.
-    assert chart.to_svg().count("<clipPath ") == 3
-    facets = hg.line(KEYED, x="t", y="v", facet="k", width=500, height=360, navigator=True)
-    assert facets.to_svg().count("<clipPath ") == 3
-
-
 def test_static_output_draws_the_strip():
     pytest.importorskip("py_mini_racer")
     chart = hg.Chart(DATA, width=500, height=260, navigator=True).line("t", "v")
@@ -97,6 +83,9 @@ def test_static_output_draws_the_strip():
     assert svg.count("<clipPath ") == 2
     assert 'paint-order="stroke"' in svg
     assert chart.to_pdf()[:8] == b"%PDF-1.4"
+    # One strip under two panels.
+    facets = hg.line(KEYED, x="t", y="v", facet="k", width=500, height=360, navigator=True)
+    assert facets.to_svg().count("<clipPath ") == 3
     pytest.importorskip("resvg_py")
     assert chart.to_png()[:8] == b"\x89PNG\r\n\x1a\n"
 

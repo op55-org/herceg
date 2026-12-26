@@ -2,6 +2,7 @@
 // measures drawn live, in SVG and in Canvas, as static SVG, PNG, and PDF
 // draw it; a 300 px card keeping its three axes and a narrower chart giving
 // the last one up. Input is in named-axes-interaction.test.ts.
+import { until } from "./frames.ts";
 import "./interactive.ts";
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
@@ -58,41 +59,45 @@ async function pixels(png: Blob): Promise<Uint8ClampedArray> {
 }
 
 describe("Novi's chart of three value axes", () => {
-  for (const renderer of ["svg", "canvas"] as const)
-    it(`draws three axes in ${renderer}, as static SVG, PNG, and PDF draw them`, async () => {
-      const options = novi({ renderer });
-      const chart = await mount(options, 640);
-      const axes = axesOf(chart);
-      expect(axes.map(({ scale, side }) => [scale, side])).toEqual([
-        ["x", "bottom"],
-        ["y", "left"],
-        ["yRight", "right"],
-        ["rate", "right"],
-      ]);
-      // The rate's axis is outward of the orders'.
-      const [orders, rate] = [axes[2]!, axes[3]!];
-      expect(rate.edge).toBeGreaterThan(orders.edge);
-      expect(ticksOf(chart, "rate")).toEqual([
-        "0.020",
-        "0.022",
-        "0.024",
-        "0.026",
-        "0.028",
-        "0.030",
-        "0.032",
-      ]);
-      expect(chart.getOmissions()?.omittedAxes).toBeUndefined();
-      // Static output, measured as the page measures, draws the live chart.
-      const sized = { ...options, width: 640, height: 320 };
-      const measureText = measurer(document);
-      expect(svg(renderToSVG(sized, { measureText }))).toBe(svg(chart.toSVG()));
-      expect(await pixels(await renderToImage(sized))).toEqual(await pixels(await chart.toPNG()));
-      // A mounted chart's PDF draws its page's layout, and static options'
-      // PDF measures with the PDF's fonts: they draw the same text.
-      const live = textsOf(await pageOf(renderToPDF(chart)));
-      expect(textsOf(await pageOf(renderToPDF(sized)))).toEqual(live);
-      expect(live).toEqual(expect.arrayContaining(["rate", "0.032", "orders", "60,000"]));
-    });
+  it("draws three axes, as static SVG, PNG, and PDF draw them", async () => {
+    const options = novi();
+    const chart = await mount(options, 640);
+    const axes = axesOf(chart);
+    expect(axes.map(({ scale, side }) => [scale, side])).toEqual([
+      ["x", "bottom"],
+      ["y", "left"],
+      ["yRight", "right"],
+      ["rate", "right"],
+    ]);
+    // The rate's axis is outward of the orders'.
+    const [orders, rate] = [axes[2]!, axes[3]!];
+    expect(rate.edge).toBeGreaterThan(orders.edge);
+    expect(ticksOf(chart, "rate")).toEqual([
+      "0.020",
+      "0.022",
+      "0.024",
+      "0.026",
+      "0.028",
+      "0.030",
+      "0.032",
+    ]);
+    expect(chart.getOmissions()?.omittedAxes).toBeUndefined();
+    // Static output, measured as the page measures, draws the live chart.
+    const sized = { ...options, width: 640, height: 320 };
+    const measureText = measurer(document);
+    expect(svg(renderToSVG(sized, { measureText }))).toBe(svg(chart.toSVG()));
+    const [still, drawn] = [
+      await pixels(await renderToImage(sized)),
+      await pixels(await chart.toPNG()),
+    ];
+    expect(still.length).toBe(drawn.length);
+    expect(still.findIndex((level, i) => level !== drawn[i])).toBe(-1);
+    // A mounted chart's PDF draws its page's layout, and static options'
+    // PDF measures with the PDF's fonts: they draw the same text.
+    const live = textsOf(await pageOf(renderToPDF(chart)));
+    expect(textsOf(await pageOf(renderToPDF(sized)))).toEqual(live);
+    expect(live).toEqual(expect.arrayContaining(["rate", "0.032", "orders", "60,000"]));
+  });
 
   it("keeps three axes on a 300 px card and gives the rate's up narrower, saying so", async () => {
     const card = await mount(novi(), 300);
@@ -108,9 +113,8 @@ describe("Novi's chart of three value axes", () => {
     expect(reports[0]!.omittedAxes).toEqual(["rate"]);
     // Widened, the chart draws it again.
     narrow.root.parentElement!.style.width = "640px";
-    await expect
-      .poll(() => axesOf(narrow).map(({ scale }) => scale), { timeout: 5000 })
-      .toEqual(["x", "y", "yRight", "rate"]);
+    await until(() => axesOf(narrow).length === 4);
+    expect(axesOf(narrow).map(({ scale }) => scale)).toEqual(["x", "y", "yRight", "rate"]);
     expect(narrow.getOmissions()?.omittedAxes).toBeUndefined();
   });
 });

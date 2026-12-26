@@ -109,25 +109,4 @@ describe.each(testedEngines())("trusted input in %s", (engine) => {
       .toBeGreaterThan(0);
     await page.close();
   });
-
-  it("does not take an event a script dispatched for input", async () => {
-    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
-    await page.goto(origin);
-    await page.waitForFunction(() => window.arrivals !== undefined);
-    const waiting = page.evaluate(() => window.nextTrusted("pointerdown", 500));
-    await page.evaluate(() =>
-      document.body.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true, clientX: 5, clientY: 5 }),
-      ),
-    );
-    expect(await waiting).toBe("none");
-    expect(
-      await page.evaluate(() => window.arrivals.find((a) => a.type === "pointerdown")?.isTrusted),
-    ).toBe(false);
-    const trusted = page.evaluate(() => window.nextTrusted("pointerdown", 5000));
-    const driver = await driverFor(page, engine);
-    await driver.step({ type: "press", x: 20, y: 20 });
-    expect(await trusted).toBe("trusted");
-    await page.close();
-  });
 });

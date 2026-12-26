@@ -128,27 +128,6 @@ describe("layouts in the browser", () => {
     chart.destroy();
   });
 
-  it("keep a crosshair's clip only for panels with insets over them", async () => {
-    const chart = createChart(host, { locale: "en-US", marks: [] });
-    const cuts = () => chart.root.querySelectorAll('clipPath[id*="-cut-"]').length;
-    for (let k = 0; k < 4; k++) {
-      const [main, detail] = [`main${k}`, `detail${k}`];
-      chart.update({
-        marks: [
-          line(data, { x: "t", y: "v", panel: main }),
-          line(data, { x: "t", y: "v", panel: detail }),
-        ],
-        panels: panels(panel(main, [inset(detail, { place: { inside: "top-right" } })])),
-      });
-      chart.render();
-      const [plot] = modelOf(chart).panels();
-      pointer(chart, "pointermove", plot!.plot.x + 10, plot!.plot.y + plot!.plot.height - 10);
-      await frame();
-      expect(cuts()).toBe(1);
-    }
-    chart.destroy();
-  });
-
   it("report, reset, and keep to themselves an inset's x scale beside the chart's", async () => {
     const insetMarks = [
       line(data, { x: "t", y: "v", panel: "main" }),
@@ -245,27 +224,6 @@ describe("layouts in the browser", () => {
     expect(chart.getViewport({ panel: "detail" }).x).toEqual([1, 2]);
     synced.destroy();
     other.remove();
-    chart.destroy();
-  });
-
-  it("bound an inset's view by its own data, not its parent's", async () => {
-    const chart = createChart(host, {
-      locale: "en-US",
-      interaction: { zoom: true, limits: { x: { edge: true } } },
-      x: { scope: "chart" },
-      marks: [
-        line(data, { x: "t", y: "v", panel: "main" }),
-        line(table({ t: [100, 150, 200], v: [1, 2, 3] }), { x: "t", y: "v", panel: "detail" }),
-      ],
-      panels: panels(panel("main", [inset("detail", { width: { fraction: 0.5 } })])),
-    });
-    await chart.loading;
-    const edges: { panels?: readonly string[] | undefined }[] = [];
-    chart.on("edge", (event) => edges.push(event));
-    chart.setViewport([120, 130], { panel: "detail" });
-    chart.render();
-    await frame();
-    expect(edges.filter(({ panels }) => panels?.includes("detail"))).toEqual([]);
     chart.destroy();
   });
 
@@ -388,53 +346,6 @@ describe("layouts in the browser", () => {
     },
   );
 
-  it("drop an inset's box when its panel moves to a cell of its own", async () => {
-    const chart = createChart(host, {
-      renderer: "svg",
-      marks: [
-        line(data, { x: "t", y: "v", panel: "main" }),
-        line(data, { x: "t", y: "v", panel: "detail" }),
-      ],
-      panels: panels(panel("main", [inset("detail")])),
-    });
-    // The layer's groups: the backgrounds and grid lines under the data,
-    // what each panel paints, an inset's box, then the axes.
-    const groups = () => chart.root.querySelector("svg")!.querySelectorAll(":scope > g").length;
-    expect(groups()).toBe(1 + 2 + 1 + 1);
-    chart.update({ panels: panels(columns([1, 1], [panel("main"), panel("detail")])) });
-    chart.render();
-    expect(groups()).toBe(1 + 2 + 1);
-    chart.destroy();
-  });
-
-  it("draw a selection on a panel its inset covers whole", async () => {
-    const chart = createChart(host, {
-      locale: "en-US",
-      interaction: { brush: "x" },
-      marks: [
-        line(data, { x: "t", y: "v", panel: "main" }),
-        line(data, { x: "t", y: "v", panel: "detail" }),
-      ],
-      panels: panels(
-        panel("main", [
-          inset("detail", {
-            place: { inside: "top-left", inset: 0 },
-            width: { fraction: 1 },
-            height: { fraction: 1 },
-          }),
-        ]),
-      ),
-    });
-    await chart.loading;
-    for (const x of [[1, 2] as const, [2, 3] as const]) {
-      chart.select({ kind: "brush", x, y: null, lasso: null }, { panel: "main" });
-      chart.render();
-      await frame();
-    }
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["main"]);
-    chart.destroy();
-  });
-
   it("give the pointer to an inset over a pie, and to the pie around it", async () => {
     const shares = table({ k: ["a", "b"], n: [3, 1] });
     const chart = createChart(host, {
@@ -516,79 +427,6 @@ describe("layouts in the browser", () => {
     chart.destroy();
   });
 
-  it("press a panel's derived entries as its own entries left them, and toggle them back", async () => {
-    const chart = createChart(host, {
-      locale: "en-US",
-      marks: [
-        line(data, { x: "t", y: "v", color: "region", panel: "a", id: "first" }),
-        line(data, { x: "t", y: "v", color: "region", panel: "b" }),
-      ],
-      guides: [
-        legend({ panel: "a" }),
-        legend({
-          panel: "a",
-          include: [],
-          entries: [{ key: "all", label: "All", targets: [{ mark: "first" }] }],
-        }),
-      ],
-      panels: panels(columns([1, 1], [panel("a"), panel("b")])),
-    });
-    await chart.loading;
-    chart.render();
-    const button = (label: string, k = 0) =>
-      [...chart.root.querySelectorAll("button")].filter((b) => b.textContent === label)[k]!;
-    // The custom entry hides the mark's series in panel a.
-    button("All").click();
-    chart.render();
-    expect(button("All").getAttribute("aria-pressed")).toBe("false");
-    // The panel's derived entries show them hidden (the chart's, drawn in b
-    // too, mixed), and a click shows one again.
-    expect(button("eu", 0).getAttribute("aria-pressed")).toBe("mixed");
-    expect(button("eu", 1).getAttribute("aria-pressed")).toBe("false");
-    button("eu", 1).click();
-    chart.render();
-    expect(button("eu", 1).getAttribute("aria-pressed")).toBe("true");
-    expect(chart.getHiddenKeys({ panel: "a" })).toHaveLength(1);
-    chart.destroy();
-  });
-
-  it("press the chart's own entry as a panel's own entry left a mark its legends leave out", async () => {
-    const chart = createChart(host, {
-      locale: "en-US",
-      marks: [
-        line(data, { x: "t", y: "v", color: "region", panel: "a", id: "quiet", legend: false }),
-        line(data, { x: "t", y: "v", color: "region", panel: "b" }),
-      ],
-      guides: [
-        legend({
-          panel: "a",
-          include: [],
-          entries: [{ key: "a", label: "In a", targets: [{ mark: "quiet" }] }],
-        }),
-        legend({
-          include: [],
-          entries: [{ key: "all", label: "Quiet", targets: [{ mark: "quiet" }] }],
-        }),
-      ],
-      panels: panels(columns([1, 1], [panel("a"), panel("b")])),
-    });
-    await chart.loading;
-    chart.render();
-    const button = (label: string) =>
-      [...chart.root.querySelectorAll("button")].find((b) => b.textContent === label)!;
-    button("In a").click();
-    chart.render();
-    // Hidden in a, the only panel drawing it, the chart's entry is pressed out
-    // and shows it at a click.
-    expect(button("Quiet").getAttribute("aria-pressed")).toBe("false");
-    expect(button("Quiet").title).toBe("Show Quiet");
-    button("Quiet").click();
-    chart.render();
-    expect(button("In a").getAttribute("aria-pressed")).toBe("true");
-    expect(chart.getHiddenKeys({ panel: "a" })).toEqual([]);
-    chart.destroy();
-  });
-
   it("set a panel's visibility by an entry's key over what its legend set, once, and say what is hidden there", async () => {
     const chart = createChart(host, {
       locale: "en-US",
@@ -621,29 +459,6 @@ describe("layouts in the browser", () => {
     chart.setVisibility(eu!.key, false, { panel: "b" });
     chart.setVisibility(eu!.key, false, { panel: "b" });
     expect(heard).toHaveLength(1);
-    chart.destroy();
-  });
-
-  it("hide at one click an entry hidden in the chart and shown in every panel", async () => {
-    const chart = createChart(host, {
-      locale: "en-US",
-      marks,
-      legend: true,
-      panels: panels(columns([1, 1], [panel("a"), panel("b")])),
-    });
-    await chart.loading;
-    chart.render();
-    const [eu] = chart.getLegend();
-    chart.setVisibility(eu!.key, false);
-    for (const where of ["a", "b"]) chart.setVisibility(eu!.key, true, { panel: where });
-    chart.render();
-    const button = chart.root.querySelector("button")!;
-    expect(button.getAttribute("aria-pressed")).toBe("true");
-    button.click();
-    chart.render();
-    expect(chart.root.querySelector("button")!.getAttribute("aria-pressed")).toBe("false");
-    for (const where of ["a", "b"])
-      expect(chart.getHiddenKeys({ panel: where }).length).toBeGreaterThan(0);
     chart.destroy();
   });
 

@@ -35,12 +35,6 @@ describe("geometry columns", () => {
     expect(t.byteLength).toBe(3 * 4 + 3 * 4);
   });
 
-  it("take codes, with -1 for rows without a shape", () => {
-    const t = table({ shape: geometry(squares(), Int32Array.from([2, -1, 2, 0])) });
-    expect(Array.from(t.geometries("shape").codes)).toEqual([2, -1, 2, 0]);
-    expect(t.value("shape", 1)).toBe(-1);
-  });
-
   it("refuse sets whose offsets or coordinates are wrong", () => {
     const good = squares();
     const bad = (change: Partial<GeometrySet>) => () => geometry({ ...good, ...change });

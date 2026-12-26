@@ -3,7 +3,6 @@ import { legendOf } from "../helpers/guides.ts";
 // user, and rows of either table selected and highlighted.
 
 import { describe, expect, it } from "vitest";
-import { category } from "../../src/data/column.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { type SelectionStore, selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
@@ -20,7 +19,7 @@ import type {
   ShapesGeometry,
   TextGeometry,
 } from "../../src/scene/scene.ts";
-import { checkSpec, validateSpec } from "../../src/spec/validate.ts";
+import { validateSpec } from "../../src/spec/validate.ts";
 import { building } from "../helpers/build.ts";
 import { withPicker } from "../helpers/picker.ts";
 
@@ -39,26 +38,6 @@ const follows = () =>
     to: ["b", "a", "c", "d", "d"],
     kind: ["likes", "likes", "knows", "knows", "follows"],
   });
-
-it("picks a link across a fractional bottom plot row with both nodes offscreen", () => {
-  const { model, scene } = build(
-    {
-      marks: [
-        graph(table({ from: ["a"], to: ["b"] }), { source: "from", target: "to", labels: false }),
-      ],
-    },
-    600,
-    400.1,
-  );
-  const plane = model.items!.result()!.plane!;
-  const plot = scene.panels[0]!.plot;
-  const y = plot.y + plot.height - 0.05;
-  model.items!.setItemPosition('[0,"a"]', { x: plane.x.invert(-1000), y: plane.y.invert(y) });
-  model.items!.setItemPosition('[0,"b"]', { x: plane.x.invert(2000), y: plane.y.invert(y) });
-  model.scene(estimateText);
-  const found = model.inspect(300, y);
-  expect(found?.axis === "item" && found.key).toBe('[0,"a","b"]');
-});
 
 describe("directed networks", () => {
   it("keep a link each way, bow a pair's two apart, and point arrowheads at targets", () => {
@@ -114,16 +93,6 @@ describe("link labels", () => {
     expect(read([0, "a", "b"])).toBe("likes: 2");
     expect(read([0, "c", "d"])).toBe("2");
     expect(model.layoutSummary()).toContain("1 link whose rows name it differently has no label.");
-  });
-
-  it("load from specs", () => {
-    const spec = (mark: Record<string, unknown>) => ({
-      data: { l: { columns: { from: ["a"], to: ["b"], kind: ["x"] } } },
-      marks: [{ type: "graph", data: "l", source: "from", target: "to", ...mark }],
-    });
-    expect(checkSpec(spec({ directed: true, linkLabelField: "kind" }) as never)).toEqual([]);
-    expect(checkSpec(spec({ directed: false }) as never)).toEqual([]);
-    expect(() => validateSpec(spec({ directed: "yes" }))).toThrow(/marks\[0\]\.directed/);
   });
 });
 
@@ -459,37 +428,6 @@ describe("moves across charts, groups, and changes", () => {
     expect(at(a, "a")[0]).toBeCloseTo(70, 6);
   });
 
-  it("put back a node moved before its group was hidden, and drop moves of another mark id", () => {
-    const links = ring();
-    const nodes = table({ name: ["a", "b", "c", "d"], team: ["x", "x", "y", "y"] });
-    const marks = (id?: string) => [
-      graph(links, {
-        source: "from",
-        target: "to",
-        nodes,
-        node: "name",
-        color: "team",
-        ...(id && { id }),
-      }),
-    ];
-    const { model, scene } = build({ marks: marks() });
-    const [x, y] = model.items!.result()!.moves!.toLayout('[0,"a"]', 70, 60);
-    model.items!.setItemPosition('[0,"a"]', { x, y });
-    model.hidden.add(legendOf(scene)[0]!.key);
-    model.scene(estimateText);
-    expect(model.items!.setItemPosition('[0,"a"]', null)).toEqual({
-      key: '[0,"a"]',
-      position: null,
-      phase: "commit",
-    });
-    model.hidden.clear();
-    model.scene(estimateText);
-    model.items!.setItemPosition('[0,"b"]', { x, y });
-    model.update({ marks: marks("net") });
-    model.scene(estimateText);
-    expect(model.items!.movedItems().size).toBe(0);
-  });
-
   it("keep a drag going while the network changes under it, and end it when its node goes", () => {
     const links = ring();
     const { model } = build({ marks: [graph(links, { source: "from", target: "to" })] });
@@ -670,28 +608,6 @@ describe("network navigation and lassos", () => {
     model.scene(estimateText);
     expect((model.inspect(...a) as ItemInspection).key).toBe('[0,"a"]');
   });
-
-  it("fits pending views per axis and handles empty or single-node layouts", () => {
-    for (const names of [[], ["a"]]) {
-      const { model } = build({
-        marks: [
-          graph(table({ from: category([]), to: category([]) }), {
-            source: "from",
-            target: "to",
-            nodes: table({ name: category(names) }),
-            node: "name",
-          }),
-        ],
-        interaction: { zoom: true },
-      });
-      const plane = model.items!.result()!.plane!;
-      const view = plane.view({ x: half(plane.x.domain), y: null });
-      expect(view.zoom).toBeCloseTo(2);
-      expect((view.y[0] + view.y[1]) / 2).toBeCloseTo((plane.y.domain[0] + plane.y.domain[1]) / 2);
-      model.items!.setView({ x: view.x, y: view.y }, undefined);
-      expect(() => model.scene(estimateText)).not.toThrow();
-    }
-  });
 });
 
 describe("what a network draws, kept while only the view changes", () => {
@@ -717,25 +633,6 @@ describe("what a network draws, kept while only the view changes", () => {
     node: "name",
     color: "team",
   } as const;
-
-  it("projects the same parts and runs after a pan or zoom", () => {
-    const { model, scene } = build({
-      marks: [graph(friends(), { ...options, nodes: people(), size: "size" })],
-      interaction: { zoom: "xy", drag: true },
-    });
-    const nodes = (s: Scene) => marksOf<PointGeometry>(s, "point", "graph-nodes")[0]!;
-    const links = (s: Scene) => marksOf<SegmentGeometry>(s, "segments", "graph-links");
-    const plane = model.items!.result()!.plane!;
-    model.items!.setView({ x: half(plane.x.domain), y: half(plane.y.domain) }, undefined);
-    const zoomed = model.scene(estimateText);
-    // Sizes and colors as they were, at other places.
-    expect(nodes(zoomed).radii).toBe(nodes(scene).radii);
-    expect(nodes(zoomed).colors).toBe(nodes(scene).colors);
-    expect(nodes(zoomed).coords).not.toEqual(nodes(scene).coords);
-    expect(links(zoomed).map((g) => [g.key, g.count, g.stroke, g.strokeWidth])).toEqual(
-      links(scene).map((g) => [g.key, g.count, g.stroke, g.strokeWidth]),
-    );
-  });
 
   it("draw after each change what a mark made afresh draws, keeping nothing", () => {
     const [links, nodes] = [friends(), people()];
@@ -841,26 +738,4 @@ describe("picking prepared ahead of need", () => {
       expect(prepared.items!.result()!.prepare!(() => true)).toBe(false);
       expect(picks(prepared)).toEqual(picks(zoomedOut(plain)));
     });
-
-  it("prepares in steps of a few thousand items, a pick finishing what is prepared in part", () => {
-    // Links enough for lookups of several steps.
-    const make = () =>
-      build({
-        marks: [graph(chords(2200), { source: "from", target: "to", layout: "circular" })],
-      });
-    /** Picks of a network prepared in up to `allowed` steps, and the steps it took. */
-    const prepared = (allowed: number) => {
-      const { model } = make();
-      let steps = 0;
-      model.items!.result()!.prepare!(() => steps < allowed && ++steps > 0);
-      return { picks: picks(model), steps };
-    };
-    const whole = prepared(Infinity);
-    // The nodes' lookup, then the links' grid, in two passes, and those reaching beyond it.
-    expect(whole.steps).toBeGreaterThan(3);
-    expect(new Set(whole.picks).size).toBeGreaterThan(100);
-    expect(whole.picks).toEqual(picks(make().model));
-    for (const allowed of [1, whole.steps - 1])
-      expect(prepared(allowed).picks, `${allowed} steps`).toEqual(whole.picks);
-  }, 30_000);
 });

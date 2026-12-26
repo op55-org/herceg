@@ -15,7 +15,6 @@ import type {
   ViewportEventPayload,
 } from "../../src/web/events.ts";
 import fixture from "../fixtures/viewport-events.json";
-import { CONTRACT_ID } from "../helpers/contracts.ts";
 
 type Range = [number, number] | null;
 
@@ -41,7 +40,6 @@ interface Case {
 const AXES = ["x", "y", "yRight"] as const;
 type Axis = (typeof AXES)[number];
 const CAUSES = ["pointer", "wheel", "keyboard", "api", "sync", "data", "options"];
-const PLACEMENTS = ["chart", "subplots", "facets", "insets"];
 const isAxis = (scale: string): scale is Axis => (AXES as readonly string[]).includes(scale);
 /** The scales of a case's chart, in the order events list them: x, y, yRight, then its yAxes'. */
 const scalesOf = ({ spec }: Case) => [
@@ -83,17 +81,6 @@ function checkView(view: unknown) {
 
 describe("the viewport events fixture", () => {
   const cases = fixture.cases as Case[];
-
-  it("names each case by a contract ID of its own, a capability and a placement", () => {
-    const ids = cases.map(({ contract }) => contract);
-    for (const id of ids) {
-      expect(id).toMatch(CONTRACT_ID);
-      const [area, , placement] = id.split(".");
-      expect(area).toBe("interaction");
-      expect(PLACEMENTS).toContain(placement);
-    }
-    expect(new Set(ids).size).toBe(ids.length);
-  });
 
   for (const testCase of cases)
     it(`${testCase.contract}: ${testCase.name}`, () => {

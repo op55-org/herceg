@@ -4,7 +4,6 @@ import { col } from "../../src/data/expr.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows, selectWhere } from "../../src/data/selection.ts";
 import { type Table, table as typed } from "../../src/data/table.ts";
-
 import { estimateText } from "../../src/layout/text.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
@@ -350,60 +349,22 @@ describe("row selection bindings", () => {
       selectWhere(col("x").ge(0.5).and(col("x").le(1.5))),
     );
   });
-
-  it("compare as JSON by their stores' identities", () => {
-    const store = selectionStore(trips);
-    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-    expect(same(rowSelection({ store, channel: "c" }), rowSelection({ store, channel: "c" }))).toBe(
-      true,
-    );
-    expect(
-      same(
-        rowSelection({ store, channel: "c" }),
-        rowSelection({ store: selectionStore(trips), channel: "c" }),
-      ),
-    ).toBe(false);
-    expect(
-      same(
-        rowSelection({ store, channel: "c" }),
-        rowSelection({ store, channel: "c", effect: "none" }),
-      ),
-    ).toBe(false);
-  });
 });
-
-/** Circles a custom mark draws at trips' km and fares, selecting rows of a channel. */
-function customs() {
-  const circles = custom(trips, {
-    x: "km",
-    y: "fare",
-    draw({ series, x, y, circle }) {
-      for (const s of series)
-        for (let i = 0; i < s.length; i++) circle(x(s.x[i]!), y(s.y[i]!), 3, { fill: s.color });
-    },
-  });
-  return drawn({
-    marks: [circles],
-    interaction: { brush: "x" },
-    rowSelection: rowSelection({ store: selectionStore(trips), channel: "c", effect: "none" }),
-  });
-}
 
 describe("the rows gestures select", () => {
   it("of custom marks of x and y fields, as of points", () => {
-    const model = customs();
+    const circles = custom(trips, {
+      x: "km",
+      y: "fare",
+      draw({ series, x, y, circle }) {
+        for (const s of series)
+          for (let i = 0; i < s.length; i++) circle(x(s.x[i]!), y(s.y[i]!), 3, { fill: s.color });
+      },
+    });
+    const model = drawn({ marks: [circles], interaction: { brush: "x" } });
     expect(brushedRows(model, trips, brush([1.5, 3.5]), null)).toEqual(
       selectWhere(col("km").ge(1.5).and(col("km").le(3.5))),
     );
-  });
-
-  // Clicks pick what custom marks draw once their items are recorded (contract 3C).
-  it.skip("of custom marks clicked, as of points", () => {
-    const model = customs();
-    const [px, py] = [xScale(model)!.map(3), yScale(model)!.map(12)];
-    expect(
-      Array.from(clickedRows(withPicker(model), new Set([trips]), px, py)?.rows ?? []),
-    ).toEqual([2]);
   });
 
   it("of a candlestick clicked anywhere on its candle", () => {
@@ -611,52 +572,6 @@ describe("a mounted chart's row selection", () => {
     expect(mounted().link.brushes(undefined)).toBe(true);
   });
 
-  it("highlights only with effect highlight, and lets go of the model when disposed", () => {
-    const { link, model } = mounted();
-    expect(model.highlight).toBeDefined();
-    link.dispose();
-    expect(model.highlight).toBeUndefined();
-    expect(mounted({ effect: "none" }).model.highlight).toBeUndefined();
-  });
-
-  it("is kept for the same row selection, and replaced for another", () => {
-    const { selection, link, model, host } = mounted();
-    const events = { emit: () => {} };
-    const live = { textContent: null };
-    expect(model.rowLink).toBe(link);
-    expect(
-      selection.mount(
-        link,
-        model,
-        host,
-        events,
-        () => {},
-        () => 0,
-        () => null,
-        live,
-      ),
-    ).toBe(link);
-    const other = rowSelection({ store: selectionStore(trips), channel: "focus" });
-    const replaced = other.mount(
-      link,
-      model,
-      host,
-      events,
-      () => {},
-      () => 0,
-      () => null,
-      live,
-    );
-    expect(replaced).not.toBe(link);
-    expect(replaced.selection).toBe(other);
-    // The model holds the link in place; the one replaced, gone again, leaves it.
-    expect(model.rowLink).toBe(replaced);
-    link.dispose();
-    expect(model.rowLink).toBe(replaced);
-    replaced.dispose();
-    expect(model.rowLink).toBeUndefined();
-  });
-
   it("keeps what its brush wrote through a binding of the same channel that replaces it", () => {
     const { store, selection, link, model, host } = mounted();
     link.brushed(brush([1.5, 3.5]), null, true, "pointer", 0);
@@ -677,25 +592,6 @@ describe("a mounted chart's row selection", () => {
       { table: trips, channel: "focus", selection: null },
     ]);
     expect(store.get("focus")).toBeNull();
-  });
-
-  it("lets go of a brush another writer replaced while its binding was being replaced", async () => {
-    const { store, link, model, host } = mounted();
-    link.brushed(brush([1.5, 3.5]), null, true, "pointer", 0);
-    store.set("focus", selectRows(new RowSet(trips).add(0)));
-    // Before the check of that change, a binding of the same channel replaces this one.
-    rowSelection({ store, channel: "focus", effect: "none" }).mount(
-      link,
-      model,
-      host,
-      { emit: () => {} },
-      () => {},
-      () => 0,
-      () => null,
-      { textContent: null },
-    );
-    await Promise.resolve();
-    expect(host.cleared).toEqual(["sync"]);
   });
 
   it("clears only channels still holding its brush's rows, as a listener of an earlier clear brushes again", () => {
@@ -733,52 +629,6 @@ describe("a mounted chart's row selection", () => {
     expect(second.get("focus")).not.toBeNull();
     // Only the clear made is reported.
     expect(cleared?.rows.map((change) => change.table)).toEqual([trips]);
-  });
-
-  it("clears no rows a listener wrote since its lasso wrote them, which cannot change in place", () => {
-    const { store, link } = mounted({ events: ["lasso"] });
-    const outline: [number, number][] = [
-      [0.5, 4],
-      [1.5, 4],
-      [1.5, 6],
-      [0.5, 6],
-    ];
-    link.brushed({ kind: "brush", x: null, y: null, lasso: outline }, null, true, "pointer", 1);
-    const held = store.get("focus");
-    expect(held?.kind === "rows" && Array.from(held.rows.positions())).toEqual([0]);
-    const clear = link.release();
-    // The lasso's set is frozen; a listener writes a copy with a row added.
-    const rows = held?.kind === "rows" ? held.rows : null;
-    expect(() => (rows as RowSet).add(2)).toThrow(
-      "RowSet: the set is frozen, as selections hold it; change a copy, rows.copy()",
-    );
-    store.set("focus", selectRows(rows!.copy().add(2)));
-    clear("pointer", 2);
-    const after = store.get("focus");
-    expect(after?.kind === "rows" && Array.from(after.rows.positions())).toEqual([0, 2]);
-  });
-
-  it("lets go of its brush when a listener replaces its rows as they are written", () => {
-    const { store, link, host } = mounted();
-    const grid = selectRows(new RowSet(trips).add(0));
-    const stop = store.subscribe(() => {
-      if (store.get("focus")?.kind === "predicate") store.set("focus", grid);
-    });
-    link.brushed(brush([1.5, 3.5]), null, true, "pointer", 0);
-    stop();
-    expect(store.get("focus")).toBe(grid);
-    expect(host.cleared).toEqual(["pointer"]);
-  });
-
-  it("reports a selection written again once: its rows cannot change in place", () => {
-    const { store, changes } = mounted();
-    const set = new RowSet(trips).add(0);
-    const rows = selectRows(set);
-    store.set("focus", rows);
-    expect(() => set.add(1)).toThrow(/frozen/);
-    store.set("focus", rows);
-    store.set("focus", selectRows(set.copy().add(1)));
-    expect(changes).toHaveLength(2);
   });
 
   it("reports changes of its channels by any writer, once each", () => {

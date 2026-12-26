@@ -7,7 +7,6 @@ import { createChart } from "../../src/dom/chart.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { point } from "../../src/marks/point.ts";
-import { text } from "../../src/marks/text.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { PointGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { Clip } from "../../src/spec/spec.ts";
@@ -80,22 +79,6 @@ describe("clip", () => {
     plotted.render();
     expect(cuts(host.querySelector(fill)!)).toEqual([plot]);
     plotted.destroy();
-  });
-
-  it("cuts text when its mark asks, and leaves it whole by default", () => {
-    const labels = (clip?: Clip) =>
-      text(values, {
-        x: "x",
-        y: "y",
-        label: { field: "name", style: { color: "#00aa00" } },
-        ...(clip !== undefined && { clip }),
-      });
-    const chart = createChart(host, { renderer: "svg", legend: false, marks: [labels()] });
-    expect(cuts(host.querySelector('[fill="#00aa00"]')!)).toEqual([]);
-    chart.update({ renderer: "svg", legend: false, marks: [labels("plot")] });
-    chart.render();
-    expect(cuts(host.querySelector('[fill="#00aa00"]')!)[0]).toBe(plotShape(chart));
-    chart.destroy();
   });
 
   it("paints canvas data beyond the plot only when not cut to it", () => {

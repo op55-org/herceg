@@ -55,7 +55,7 @@ function chartEvents(root) {
  * Whether a path of spec options (`interaction.sync.cursor`, `marks[].drag`)
  * names an option of the spec's schema: of any form of each option on the way.
  */
-export function isSpecOption(schema, path) {
+function isSpecOption(schema, path) {
   const forms = (node) => {
     if (node.$ref) return forms(schema.$defs[decodeURIComponent(node.$ref.slice(8))]);
     // A union's shared options are its own; each form's, its forms'.

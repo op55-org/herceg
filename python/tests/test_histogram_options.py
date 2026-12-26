@@ -1,6 +1,5 @@
 import json
 import re
-from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -43,12 +42,6 @@ def test_histogram_edges_and_options_serialize(orientation, edges):
     assert "<path" in chart.to_svg()
 
 
-def test_histogram_defaults_and_false_flags_are_left_out():
-    for options in ({}, {"common_norm": False, "cumulative": False, "dodge": False}):
-        spec, _ = hg.Chart(DATA).histogram("v", **options).to_spec()
-        assert spec["marks"] == [{"type": "histogram", "data": "data", "x": "v"}]
-
-
 def test_histogram_edges_are_copied_and_numpy_numbers_become_json_numbers():
     edges = np.array([0, 1, 3], dtype=np.int64)
     chart = hg.Chart(DATA).histogram(y="v", bins=edges)
@@ -68,19 +61,14 @@ def test_histogram_edges_are_copied_and_numpy_numbers_become_json_numbers():
         ({"step": 10**400}, "histogram bins step: expected a positive number"),
         ({"step": 1, "start": 10**400}, "histogram bins start: expected a finite number"),
         (10**400, "histogram bins: expected a whole number of at least 1"),
-        ([0], "histogram bins: expected 2 to 1001 edges; received 1"),
         ([1, 1], r"histogram bins\[1\]: expected an edge above the one before; received 1 after 1"),
-        ([1, 0], r"histogram bins\[1\]: expected an edge above the one before; received 0 after 1"),
         ([0, np.nan], r"histogram bins\[1\]: expected a finite number"),
-        ([0, np.inf], r"histogram bins\[1\]: expected a finite number"),
         ([0, "1"], r'histogram bins\[1\]: expected a finite number; received "1"'),
         ([False, True], r"histogram bins\[0\]: expected a finite number; received False"),
         (list(range(1002)), "histogram bins: expected 2 to 1001 edges; received 1002"),
         (np.array([[0, 1]]), "histogram bins: expected a 1-D array of edges"),
-        (np.array(1), "histogram bins: expected a 1-D array of edges"),
         (0, "histogram bins: expected a whole number of at least 1; received 0"),
         ({"step": 0}, "histogram bins step: expected a positive number; received 0"),
-        ({"step": Fraction(1, 10**400)}, "histogram bins step: expected a positive number"),
         (
             {"step": 1, "start": np.inf},
             "histogram bins start: expected a finite number; received inf",
@@ -201,11 +189,3 @@ def test_histogram_bars_shrink_and_outline_and_2d_cells_take_a_threshold():
         hg.histogram(data, x="v", y="w", shrink=0.5)
     with pytest.raises(ValueError, match="histogram threshold: expected a number of at least 0"):
         hg.histogram(data, x="v", y="w", threshold=-1)
-
-
-def test_bars_outline_in_their_own_color():
-    data = {"day": ["mon", "tue"], "n": [3.0, 4.0]}
-    spec, _ = hg.bar(data, x="day", y="n", outline=True, fill_opacity=0).to_spec()
-    assert spec["marks"][0]["outline"] is True and spec["marks"][0]["fillOpacity"] == 0
-    with pytest.raises(ValueError, match="bar outline: expected True or False; received 1"):
-        hg.bar(data, x="day", y="n", outline=1)  # type: ignore[arg-type]

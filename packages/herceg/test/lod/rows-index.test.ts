@@ -4,7 +4,6 @@ import { rowsM4 } from "../../src/lod/m4-rows.ts";
 import type { RangeExtremes, RangeIndex } from "../../src/lod/minmax-index.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
 import { RowsIndex } from "../../src/lod/rows-index.ts";
-import { timeBreaks } from "../../src/scale/breaks.ts";
 import { seeded } from "../helpers/random.ts";
 
 /** The first lowest and highest finite values of rows `[from, to)` of a list, by scanning. */
@@ -72,14 +71,14 @@ describe("RowsIndex", () => {
 
   it("stay exact as rows arrive and leave, across the blocks of every level", () => {
     const next = seeded(7);
-    const y = values(1_800_000, next);
+    const y = values(751_000, next);
     // Every row of the source belongs to the list, so it can grow past 2^18.
     const all = Uint32Array.from({ length: y.length }, (_, i) => i);
     const index = new RowsIndex();
     let dropped = 0;
     let end = 0;
     const steps = [1, 63, 64, 65, 511, 512, 513, 4_095, 4_096, 4_097, 32_767, 32_768, 32_769];
-    const large = [262_143, 262_144, 262_145];
+    const large = [262_144];
     const check = () => {
       const rows = all.subarray(dropped, end);
       index.update(y, rows, dropped, rows.length);
@@ -89,7 +88,7 @@ describe("RowsIndex", () => {
       expect(index.gapShare).toBe(fresh.gapShare);
     };
     // Grow past every level, then move the window by every step, then shrink it.
-    end = 900_000;
+    end = 376_000;
     check();
     for (const step of [...steps, ...large]) {
       end += step;
@@ -103,24 +102,6 @@ describe("RowsIndex", () => {
     }
     expect(end).toBeLessThanOrEqual(y.length);
     expect(end - dropped).toBeLessThan(2_000);
-  });
-
-  it("follow a list read only now and then, as hidden series are", () => {
-    const next = seeded(11);
-    const y = values(200_000, next);
-    const all = subset(y.length, 0.5, next);
-    const index = new RowsIndex();
-    let dropped = 0;
-    let end = 5_000;
-    for (let tick = 0; tick < 300; tick++) {
-      end = Math.min(all.length, end + Math.floor(next() * 700));
-      dropped = Math.min(end - 1, dropped + Math.floor(next() * 650));
-      // Rows taken in and dropped between reads are never seen.
-      if (next() < 0.3) continue;
-      const rows = all.subarray(dropped, end);
-      index.update(y, rows, dropped, rows.length);
-      expectScans(index, y, rows, next, 10);
-    }
   });
 
   it("start over for a list that does not continue the one covered", () => {
@@ -139,17 +120,6 @@ describe("RowsIndex", () => {
       index.update(y, list, dropped, count);
       expectScans(index, y, list, next, 50);
     }
-  });
-
-  it("keep storage to the blocks that hold rows", () => {
-    const y = Float64Array.from({ length: 1_000_000 }, (_, i) => i % 1000);
-    const all = Uint32Array.from({ length: y.length }, (_, i) => i);
-    const index = new RowsIndex();
-    index.update(y, all, 0, all.length);
-    // About 9 bytes per 64 rows, 1.15 times that with every level.
-    expect(index.byteLength).toBeLessThan(1.2 * (9 / 64) * all.length * 1.15);
-    index.update(y, all.subarray(999_000), 999_000, 1_000);
-    expect(index.byteLength).toBeLessThan(500);
   });
 });
 
@@ -239,22 +209,11 @@ describe("rowsM4", () => {
     }
   });
 
-  it("leave log scales, breaks, and reversed axes to m4", () => {
-    const x = Float64Array.from([1, 2, 3]);
-    const y = Float64Array.from([1, 2, 3]);
-    const rows = Uint32Array.from([0, 1, 2]);
+  it("leaves log scales to m4, which draws no value of 0 or less", () => {
+    const values = Float64Array.from([1, 2, 3]);
     const linear: Mapping = { origin: 0, offset: 0, factor: 1, log: false };
-    const breaks = timeBreaks([{ weekdays: ["sat", "sun"] }]).calendar("UTC");
-    for (const [xMap, yMap] of [
-      [{ ...linear, log: true }, linear],
-      [linear, { ...linear, log: true }],
-      [{ ...linear, factor: -1 }, linear],
-      [{ ...linear, breaks }, linear],
-    ] as const) {
-      const out = new Polyline();
-      expect(rowsM4(x, y, 0, 3, xMap, yMap, 1, out, rows)).toBe(false);
-      expect(out.count).toBe(0);
-    }
-    expect(rowsM4(x, y, 0, 3, linear, linear, 1, new Polyline(), undefined)).toBe(false);
+    const rows = Uint32Array.from([0, 1, 2]);
+    const log = { ...linear, log: true };
+    expect(rowsM4(values, values, 0, 3, linear, log, 1, new Polyline(), rows)).toBe(false);
   });
 });

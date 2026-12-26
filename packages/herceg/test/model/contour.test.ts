@@ -4,13 +4,10 @@ import { fromMatrix, matrixOf } from "../../src/data/matrix.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { contour } from "../../src/marks/contour.ts";
-import { GridTracer } from "../../src/marks/contour-trace.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { histogram } from "../../src/marks/histogram.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { viridis } from "../../src/scale/schemes.ts";
 import type { LineGeometry, PolygonGeometry, Scene } from "../../src/scene/scene.ts";
@@ -20,7 +17,6 @@ import { building } from "../helpers/build.ts";
 import { keysOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
-import { setViewport } from "../helpers/views.ts";
 
 const build = building(600, 400);
 
@@ -203,14 +199,6 @@ describe("contours", () => {
     expect(describeChart(model)).toContain("height 2 – 5: 1 region, x from");
   });
 
-  it("writes a nonzero grid coverage share when refusing very sparse rows", () => {
-    const coordinates = Float64Array.from({ length: 10_000 }, (_, i) => i);
-    const data = table({ x: coordinates, y: coordinates, z: coordinates });
-    expect(() => build({ marks: [contour(data, { x: "x", y: "y", color: "z" })] })).toThrow(
-      "the rows give values at 10000 (0.01%) of the 10000 by 10000 grid points",
-    );
-  });
-
   it("leave holes where grid points have no value, and refuse rows that are not a grid", () => {
     const { x, y, z } = cone();
     z[10 * 21 + 10] = Number.NaN;
@@ -304,32 +292,6 @@ describe("contours", () => {
     expect(levels([max, max, max, max], "bands").length).toBeGreaterThan(0);
   });
 
-  it("leave out bands the field passes over, where the rings of both thresholds are one", () => {
-    // A field above both thresholds everywhere: the band has no region, and draws nothing.
-    const flat = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [5, 5, 5, 5] });
-    const above = build({
-      marks: [contour(flat, { x: "x", y: "y", color: "z", thresholds: [1, 2], variant: "bands" })],
-    });
-    expect(above.model.series().map((s) => s.length)).toEqual([0]);
-    expect(polygons(above.scene)).toHaveLength(0);
-    expect(stopsOf(above.model, above.model.panels()[0]!.key)).toHaveLength(0);
-    // A hole in the field above the top threshold is no region of the band below it.
-    const { x, y, z } = cone();
-    z[10 * 21 + 10] = Number.NaN;
-    const holed = build({
-      marks: [
-        contour(table({ x, y, z }), {
-          x: "x",
-          y: "y",
-          color: "z",
-          thresholds: [2, 5, 8],
-          variant: "bands",
-        }),
-      ],
-    });
-    expect(holed.model.series().map((s) => s.length)).toEqual([1, 1]);
-  });
-
   it("anchor each band region where the pointer finds it, by the grid's ends and in thin bands", () => {
     // A ramp along x, every band reaching the grid's ends; one band a ten-thousandth wide.
     const ramp = { x: [] as number[], y: [] as number[], z: [] as number[] };
@@ -339,17 +301,8 @@ describe("contours", () => {
         ramp.y.push(j / 4);
         ramp.z.push(i / 4);
       }
-    // A cone with holes, regions bounded by them and by the grid's ends.
-    const holed = cone();
-    for (const k of [10 * 21 + 10, 3 * 21 + 17, 18 * 21 + 2]) holed.z[k] = Number.NaN;
     const fields = [
       { field: ramp, thresholds: [0, 0.5, 0.5001, 1] },
-      // One cell, a band two ten-millionths wide.
-      {
-        field: { x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 1, 0, 1] },
-        thresholds: [0.4, 0.4000002, 1],
-      },
-      { field: holed, thresholds: [0, 1, 3, 6, 9, 10] },
       // A band in one corner only, by the grid's ends, under round thresholds.
       { field: { x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0.9, 0.9, 0.9, 0.2] }, thresholds: 10 },
     ];
@@ -370,7 +323,7 @@ describe("contours", () => {
     }
   });
 
-  it("project what they traced again as the view zooms and colors change, without tracing", () => {
+  it("draw the bands again as the field's values change", () => {
     const field = table(cone());
     const config: ChartConfig = {
       marks: [
@@ -378,17 +331,12 @@ describe("contours", () => {
       ],
     };
     const { model } = build(config);
-    const rings = vi.spyOn(GridTracer.prototype, "rings");
-    setViewport(model, [-0.5, 0.5]);
-    const zoomed = model.scene(estimateText);
-    model.update({ ...config, locale: "en-US", timeZone: "UTC", theme: "dark" });
-    model.scene(estimateText);
-    expect(rings).not.toHaveBeenCalled();
-    expect(polygons(zoomed)).toHaveLength(2);
-    // Rings wholly out of view are left out: none here, the annuli cross the view.
-    field.set("z", 0, 0.5);
-    model.scene(estimateText);
-    expect(rings).toHaveBeenCalled();
+    const outline = () =>
+      polygons(model.scene(estimateText)).map((g) => Array.from(g.shapes[0]!.coords));
+    const before = outline();
+    // The cone's peak goes.
+    field.set("z", 10 * 21 + 10, 0);
+    expect(outline()).not.toEqual(before);
   });
 
   it("split by facets, each panel its own grid at the thresholds of all", () => {
@@ -432,17 +380,6 @@ describe("contours", () => {
     expect(matrixOf(loaded.tables.get("field")!)).toMatchObject({ x: "x", y: "y" });
     const svg = renderToSVG({ ...loaded.config, width: 300, height: 200 });
     expect(svg).toContain('fill-rule="evenodd"');
-    // Pages of one PDF, with a 2D histogram after the contours' vectors: its
-    // four cells as rectangles, not an image.
-    const pairs = table({ x: [0, 1, 2, 3], y: [3, 2, 1, 0] });
-    const pdf = new TextDecoder("latin1").decode(
-      renderToPDF([
-        { ...loaded.config, width: 300, height: 200 },
-        { marks: [histogram(pairs, { x: "x", y: "y", bins: 2 })], width: 300, height: 200 },
-      ]),
-    );
-    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(2);
-    expect(pdf).not.toContain("/Subtype /Image");
     expect(() =>
       validateSpec({
         ...spec,

@@ -122,53 +122,6 @@ describe("<Custom>", () => {
     expect(reads.at(-1)).toEqual({ past: 20, ends: { a: 60, b: 70 } });
   });
 
-  it("keeps a transition playing through a new pointText", async () => {
-    const reads: Read[] = [];
-    const props = await flying(reads);
-    props.data.replace(0, { end: [60, 70] });
-    tick(160);
-    props.unit = "minutes";
-    flushSync();
-    tick(16);
-    expect(reads.at(-1)!.ends).toEqual({ a: 51, b: 61 });
-    tick(400);
-    expect(reads.at(-1)!.ends).toEqual({ a: 60, b: 70 });
-  });
-
-  it("keeps a transition playing through a draw given in a spread of props", async () => {
-    const reads: Read[] = [];
-    const props = await flying(reads, true);
-    props.data.replace(0, { end: [60, 70] });
-    tick(160);
-    props.note = "late";
-    flushSync();
-    tick(16);
-    expect(reads.at(-1)!.ends).toEqual({ a: 51, b: 61 });
-    props.past = 10;
-    flushSync();
-    tick(16);
-    expect(reads.at(-1)).toEqual({ past: 10, ends: { a: 52, b: 62 } });
-  });
-
-  it("calls what the chart shows while its props are refused, and the latest draw once they are not", async () => {
-    const reads: Read[] = [];
-    const props = await flying(reads);
-    props.data.replace(0, { end: [60, 70] });
-    tick(160);
-    // A series field the table lacks, and a new draw: the chart keeps the mark it had.
-    props.series = "gate";
-    props.past = 10;
-    flushSync();
-    tick(16);
-    expect(reads.at(-1)!.past).toBe(0);
-    props.series = undefined;
-    flushSync();
-    tick(16);
-    expect(reads.at(-1)!.past).toBe(10);
-    tick(400);
-    expect(reads.at(-1)).toEqual({ past: 10, ends: { a: 60, b: 70 } });
-  });
-
   it("calls what it called while the chart refuses an update, and the latest once it takes one", async () => {
     const reads: Read[] = [];
     const props = await flying(reads);

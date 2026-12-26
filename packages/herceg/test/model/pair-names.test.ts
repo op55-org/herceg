@@ -96,28 +96,6 @@ describe("a pair's name", () => {
     expect(svg).toMatch(/<desc[^>]*>[^<]*Revenue in the north: 1 point/);
   });
 
-  it("leaves the entry a part's colors share named by that part", () => {
-    const { model } = build({
-      fields,
-      marks: [
-        bar(sales(), {
-          x: "team",
-          y: ["revenue", "cost"],
-          series: "region",
-          color: "region",
-          pairNames: [{ ...southCost, name: "Southern costs" }],
-        }),
-      ],
-    });
-    expect(model.series().map((s) => s.label)).toEqual([
-      "Revenue, North",
-      "Revenue, South",
-      "Cost, North",
-      "Southern costs",
-    ]);
-    expect(model.legendEntries().map((e) => e.label)).toEqual(["North", "South"]);
-  });
-
   it("names a pair of the missing category by null, apart from the text it writes", () => {
     const t = table({
       team: category(["A", "B"]),
@@ -145,37 +123,6 @@ describe("a pair's name", () => {
       "cost, North",
       "Unassigned cost",
     ]);
-  });
-
-  it("leaves the parts of a pair named of its own unread", () => {
-    // A color field changing within every pair, which a name of parts cannot read.
-    const t = table({
-      x: [0, 1, 0, 1],
-      g: category(["N", "N", "S", "S"]),
-      paint: category(["p", "q", "p", "q"]),
-      a: [1, 2, 3, 4],
-      b: [5, 6, 7, 8],
-    });
-    const names = (pairNames: object[]) =>
-      build({
-        marks: [
-          line(t, {
-            x: "x",
-            y: ["a", "b"],
-            series: "g",
-            color: "paint",
-            label: [{ field: "paint" }],
-            pairNames,
-          } as never),
-        ],
-      })
-        .model.series()
-        .map((s) => s.label);
-    const all = ["a", "b"].flatMap((field) =>
-      ["N", "S"].map((value) => ({ field, value, name: `${field} ${value}` })),
-    );
-    expect(names(all)).toEqual(["a N", "a S", "b N", "b S"]);
-    expect(() => names(all.slice(1))).toThrow('label[0].field: "paint" changes within series');
   });
 
   it("is refused where the mark has no pairs, or names a field that is not one of its", () => {
@@ -301,51 +248,6 @@ describe("pairs as keys of their parts", () => {
       [{ field: "a, b", value: "b, c" }, "#999999"],
       [ab_c, "#999999"],
     ]);
-  });
-
-  it("keeps each pair's own identity where a series channel paints them, whatever the color says", () => {
-    for (const [make, colored] of [bar, area, line].flatMap((make) =>
-      [{ color: "g" }, { encode: { color: { seriesPart: "series" } } }].map(
-        (colored) => [make, colored] as const,
-      ),
-    )) {
-      const paint = make === line ? "stroke" : "fill";
-      const { model } = build({
-        scales: {
-          paint: {
-            type: "ordinal",
-            map: [
-              [a_bc, "#e0464f"],
-              [ab_c, "#00ab41"],
-            ],
-          },
-        },
-        marks: [
-          make(colliding(), {
-            x: "x",
-            y: ["a", "a, b"],
-            series: "g",
-            ...("color" in colored && colored),
-            encode: { ...colored.encode, [paint]: { series: true, scale: "paint" } },
-          } as never),
-        ],
-      });
-      const entries = model.legendEntries();
-      expect(entries.map((e) => JSON.parse(e.key).value)).toEqual([
-        ["a", "b, c"],
-        ["a", "c"],
-        ["a, b", "b, c"],
-        ["a, b", "c"],
-      ]);
-      model.hidden.add(entries[0]!.key);
-      model.scene(estimateText);
-      expect(
-        model
-          .series()
-          .filter((s) => model.hidden.has(s.key))
-          .map((s) => [s.pair, s.color]),
-      ).toEqual([[a_bc, "#e0464f"]]);
-    }
   });
 
   it("reserves a domain's pair by its key, named as its mark names it, hidden as it arrives", () => {

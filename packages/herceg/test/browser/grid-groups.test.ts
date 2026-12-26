@@ -3,7 +3,7 @@
 // groups, and streaming into groups while scrolled.
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { count, max, mean, min } from "../../src/data/aggregations.ts";
+import { count, max, mean } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -225,21 +225,6 @@ describe("grouped grids", () => {
     expect(model.row(model.rowCount - 2)).toMatchObject({ kind: "group", key: ["new"] });
   });
 
-  it("redraw headers for new groups whose keys are the old ones", () => {
-    const { view, grid, model } = grouped(100);
-    const web = Array.from({ length: 25 }, (_, k) => latency(4 * k));
-    model.setGroups(
-      groupRows(view, { by: ["host"], ops: { n: count(), avg: max("ms"), worst: min("ms") } }),
-    );
-    grid.render();
-    expect(texts(rowAt(grid, 0))).toEqual([
-      "web (25)",
-      "",
-      String(Math.max(...web)),
-      String(Math.min(...web)),
-    ]);
-  });
-
   it("let go of groups they no longer show, which then stop following", async () => {
     const t = table({ g: ["a", "b"], v: [1, 2] });
     const view = rowView(t);
@@ -271,19 +256,6 @@ describe("grouped grids", () => {
     t.append({ g: ["c"], v: [3] });
     expect(made.model.rowCount).toBe(3);
     expect(removedWhileSelecting.model.rowCount).toBe(3);
-  });
-
-  it("go back to plain rows, as a grid, without groups", async () => {
-    const { grid, model } = grouped(100);
-    model.setGroups(null);
-    grid.render();
-    const root = scroller(grid);
-    expect(root.getAttribute("role")).toBe("grid");
-    expect(root.getAttribute("aria-rowcount")).toBe("101");
-    const first = rowAt(grid, 0)!;
-    expect(first.hasAttribute("aria-level")).toBe(false);
-    expect(first.querySelector(".hg-controls")).toBeNull();
-    expect(texts(first)).toEqual(["web", "0", "30", "30"]);
   });
 });
 

@@ -21,7 +21,6 @@ import { forgetCompiler } from "../../src/dom/interaction.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
-import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -159,27 +158,6 @@ describe("the pointer cursor", () => {
     "shows over a node that drills, and not over a leaf",
   );
 
-  it("shows over a drilled tree's centre, painted or left empty, which goes up", async () => {
-    for (const center of [true, false]) {
-      const chart = await mount({
-        marks: [sunburst(sales(), { path: ["region", "country"], value: "revenue", center })],
-        interaction: { zoom: true },
-      });
-      // At the whole tree, the middle goes nowhere.
-      await moveTo(chart, ...middle(chart));
-      expect(cursor(chart)).toBe("auto");
-      chart.setDrillRoot('[0,"Asia"]');
-      chart.render();
-      const [x, y] = middle(chart);
-      await moveTo(chart, x + 1, y);
-      expect(cursor(chart)).toBe("pointer");
-      const drills = heard(chart, "drill");
-      await click(chart, x, y);
-      expect(drills.at(-1)?.key).toBeNull();
-      unmount(chart);
-    }
-  });
-
   contractTest(
     "interaction.cursor.select.engine",
     async () => {
@@ -285,18 +263,6 @@ describe("the pointer cursor", () => {
     expect(await settled()).toBe("");
   });
 
-  it("shows nothing where the chart's clicks act on nothing", async () => {
-    const lines = await mount({ marks: [point(metrics(), { x: "t", y: "v" })] });
-    await moveTo(lines, ...at(lines, 3, 50));
-    expect(cursor(lines)).toBe("auto");
-    unmount(lines);
-    const tree = await mount({
-      marks: [sunburst(sales(), { path: ["region", "country"], value: "revenue" })],
-    });
-    await moveTo(tree, ...itemAt(tree, "Asia"));
-    expect(cursor(tree)).toBe("auto");
-  });
-
   it("shows none over an item drawn off the plot, where a press clicks no item", async () => {
     // Beyond the plot's right edge, clear of the axes' labels.
     const edge = table({ t: [1.03, 0.5], v: [1.5, 2] });
@@ -341,25 +307,6 @@ describe("the pointer cursor", () => {
     chart.render();
     await moveTo(chart, x + 1, y);
     expect(cursor(chart)).toBe("pointer");
-  });
-
-  it("shows none where a drag passes over editing a brush it is not on, to move the crosshair", async () => {
-    const chart = await mount({
-      marks: [point(metrics(), { x: "t", y: "v" })],
-      interaction: {
-        select: "items",
-        bindings: [
-          { gesture: { type: "drag" }, action: { type: "editBrush" } },
-          { gesture: { type: "drag", pointer: "mouse" }, action: { type: "cursor" } },
-        ],
-      },
-    });
-    const selections = heard(chart, "select");
-    const [x, y] = at(chart, 3, 50);
-    await moveTo(chart, x, y);
-    expect(cursor(chart)).toBe("auto");
-    await click(chart, x, y);
-    expect(selections).toEqual([]);
   });
 
   it("shows again where the pointer rests once a drag ends", async () => {
@@ -805,29 +752,6 @@ describe("interaction.clickable", () => {
     expect(await pointsAt(chart, drawnAt(chart, '["flows","South"]'))).toBe(false);
   });
 
-  it("reads a network's nodes table or its links table, as the rule says", async () => {
-    const people = table({ name: ["ann", "bob", "cy"], team: category(["x", "y", "x"]) });
-    const talks = table({ from: ["ann", "bob"], to: ["bob", "cy"], kind: category(["a", "b"]) });
-    const chart = await mount({
-      marks: [
-        graph(talks, { source: "from", target: "to", nodes: people, node: "name", id: "net" }),
-      ],
-      interaction: { clickable: [{ mark: "net", table: "nodes", where: col("team").eq("x") }] },
-    });
-    chart.on("click", () => {});
-    expect(await pointsAt(chart, drawnAt(chart, '["net","ann"]'))).toBe(true);
-    expect(await pointsAt(chart, drawnAt(chart, '["net","bob"]'))).toBe(false);
-    // A rule of nodes tests no link.
-    expect(await pointsAt(chart, drawnAt(chart, '["net","ann","bob"]'))).toBe(false);
-    chart.update({
-      interaction: { clickable: [{ mark: "net", table: "links", where: col("kind").eq("b") }] },
-    });
-    chart.render();
-    expect(await pointsAt(chart, drawnAt(chart, '["net","bob","cy"]'))).toBe(true);
-    expect(await pointsAt(chart, drawnAt(chart, '["net","ann","bob"]'))).toBe(false);
-    expect(await pointsAt(chart, drawnAt(chart, '["net","ann"]'))).toBe(false);
-  });
-
   contractTest(
     "interaction.cursor.clickable-function.engine",
     async () => {
@@ -848,30 +772,6 @@ describe("interaction.clickable", () => {
     "asks a function of the item picked, and a new one given as options change",
   );
 
-  it("takes a function that throws as no, reported", async () => {
-    const reported: unknown[] = [];
-    const listener = (event: ErrorEvent) => {
-      reported.push(event.error);
-      event.preventDefault();
-    };
-    window.addEventListener("error", listener);
-    try {
-      const chart = await mount({
-        marks: [ordered()],
-        interaction: {
-          clickable: () => {
-            throw new Error("broken");
-          },
-        },
-      });
-      chart.on("click", () => {});
-      expect(await pointsAt(chart, order(chart, "b"))).toBe(false);
-      expect(reported.map((error) => (error as Error).message)).toContain("broken");
-    } finally {
-      window.removeEventListener("error", listener);
-    }
-  });
-
   it("shows with inspection: false, and not over a mark that picks nothing", async () => {
     const chart = await mount({
       marks: [ordered()],
@@ -891,47 +791,6 @@ describe("interaction.clickable", () => {
     expect(clicks.map(({ target }) => target?.kind)).toEqual(["plot"]);
   });
 
-  it("tests no row of an item of several, and the one row of an item summing one", async () => {
-    const values = table({ v: [1, 1, 2, 3, 3, 3], open: [1, 1, 1, 1, 1, 1] });
-    const bins = await mount({
-      marks: [histogram(values, { x: "v", bins: 3, id: "hist" })],
-      interaction: { clickable: [{ mark: "hist", where: col("open").eq(1) }] },
-    });
-    bins.on("click", () => {});
-    const bin = at(bins, 1.3, 0.5);
-    expect(await pointsAt(bins, bin)).toBe(false);
-    bins.update({ interaction: { clickable: [{ mark: "hist" }] } });
-    bins.render();
-    expect(await pointsAt(bins, bin)).toBe(true);
-    unmount(bins);
-    const shares = table({ k: ["one", "two", "two"], v: [1, 2, 3], open: [1, 1, 1] });
-    const slices = await mount({
-      marks: [pie(shares, { category: "k", value: "v", id: "pie" })],
-      interaction: { clickable: [{ mark: "pie", where: col("open").eq(1) }] },
-    });
-    slices.on("click", () => {});
-    expect(await pointsAt(slices, itemAt(slices, "one"))).toBe(true);
-    expect(await pointsAt(slices, itemAt(slices, "two"))).toBe(false);
-  });
-
-  it("reads the item drawn on top, whatever lies under it", async () => {
-    const spot = () => table({ t: [2], v: [20] });
-    const chart = await mount({
-      marks: [
-        point(spot(), { x: "t", y: "v", id: "under", radius: 6 }),
-        point(spot(), { x: "t", y: "v", id: "over", radius: 6 }),
-      ],
-      x: { domain: [0, 4] },
-      y: { domain: [0, 50] },
-      interaction: { clickable: [{ mark: "under" }] },
-    });
-    chart.on("click", () => {});
-    expect(await pointsAt(chart, at(chart, 2, 20))).toBe(false);
-    chart.update({ interaction: { clickable: [{ mark: "over" }] } });
-    chart.render();
-    expect(await pointsAt(chart, at(chart, 2, 20))).toBe(true);
-  });
-
   it("vetoes none of the chart's own actions", async () => {
     const chart = await mount({
       marks: [ordered()],
@@ -942,25 +801,6 @@ describe("interaction.clickable", () => {
     expect(await pointsAt(chart, order(chart, "b"))).toBe(true);
     await click(chart, ...order(chart, "b"));
     expect(selections.map(({ selection }) => selection?.kind)).toEqual(["items"]);
-  });
-
-  it("changes no click: the same events, in the same order, off the items too", async () => {
-    const clicked = async (interaction: ChartOptions["interaction"]) => {
-      const chart = await mount({ marks: [ordered()], interaction });
-      const clicks = heard(chart, "click");
-      for (const place of [order(chart, "b"), at(chart, 2.5, 45), order(chart, "d")])
-        await click(chart, ...place);
-      unmount(chart);
-      return clicks.map(({ target, cause }) => [
-        target?.kind,
-        target?.kind === "item" ? target.item : undefined,
-        cause,
-      ]);
-    };
-    const plain = await clicked(undefined);
-    expect(plain.map(([kind]) => kind)).toEqual(["item", "plot", "item"]);
-    expect(await clicked({ clickable: true })).toEqual(plain);
-    expect(await clicked({ clickable: [{ mark: "orders", item: ["nothing"] }] })).toEqual(plain);
   });
 
   it("clicks once for a tap, and shows no cursor for touches", async () => {

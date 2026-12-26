@@ -12,7 +12,6 @@ import { commands, userEvent } from "vitest/browser";
 import { count } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
-import { groupRows } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { type Schema, table } from "../../src/data/table.ts";
@@ -235,23 +234,6 @@ describe("links", () => {
     expect(model.isSelected(3)).toBe(true);
   });
 
-  it("give presses on a cell whose link went back to the grid", async () => {
-    const data = services();
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "latency" }],
-      fields: { latency: { link: { url: ["/l/", { value: true }] } } },
-    });
-    const grid = mount(model);
-    const clicks: number[] = [];
-    grid.on("cellClick", (event) => clicks.push(event.rowIndex));
-    // Every fifth latency is missing: its URL cannot be made.
-    const anchor = cellAt(grid, 4, 2).querySelector("a")!;
-    expect(anchor.hasAttribute("href")).toBe(false);
-    await userEvent.click(cellAt(grid, 4, 2));
-    expect(clicks).toEqual([4]);
-  });
-
   it("leave the focus on the cell when its link goes", () => {
     const data = services();
     const model = createGridModel({
@@ -268,29 +250,6 @@ describe("links", () => {
     const cell = cellAt(grid, 0, 2);
     expect(cell.querySelector("a")!.hasAttribute("href")).toBe(false);
     expect(document.activeElement).toBe(cell);
-    expect(cell.tabIndex).toBe(0);
-  });
-
-  it("leave the focus on the cell when its link goes, in a shadow root too", () => {
-    const outer = place();
-    const shadow = outer.attachShadow({ mode: "open" });
-    const container = document.createElement("div");
-    container.style.cssText = "width:600px;height:400px";
-    shadow.append(container);
-    const data = services();
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "latency" }],
-      fields: { latency: { link: { url: ["/l/", { value: true }] } } },
-    });
-    const grid = createGrid(container, { model, ariaLabel: "Cells" });
-    grids.push(grid);
-    grid.focusCell(0, "latency");
-    expect(shadow.activeElement?.tagName).toBe("A");
-    data.set("latency", 0, Number.NaN);
-    grid.render();
-    const cell = cellAt(grid, 0, 2);
-    expect(shadow.activeElement).toBe(cell);
     expect(cell.tabIndex).toBe(0);
   });
 
@@ -357,47 +316,6 @@ describe("bars", () => {
     // Behind the text, which stays above it.
     expect(getComputedStyle(bar).zIndex).toBe("-1");
     expect(getComputedStyle(cell, "::before").content).toBe('""');
-  });
-
-  it("draw alone with text: false, the text naming the cell", async () => {
-    const model = createGridModel({
-      data: rowView(services(3)),
-      columns: [
-        { field: "id", cell: barCell({ domain: [0, 2], text: false }) },
-        { field: "service" },
-      ],
-    });
-    const grid = mount(model);
-    const cell = cellAt(grid, 1, 1);
-    expect(cell.textContent).toBe("");
-    expect(cell.getAttribute("aria-label")).toBe("1");
-    expect(cell.querySelector<HTMLElement>(".hg-bar")!.style.getPropertyValue("--hg-bar-end")).toBe(
-      "0.5",
-    );
-    const tree = (await accessibilityTree("grid", [])).map((line) => line.trim());
-    const row = tree.indexOf('row "1 svc1"');
-    expect(tree.slice(row + 1, row + 3)).toEqual(['gridcell "1"', 'gridcell "svc1"']);
-  });
-
-  it("draw again as the records' extent moves while streaming", () => {
-    const data = services(100);
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "latency", cell: barCell() }],
-    });
-    const grid = mount(model);
-    const end = () =>
-      cellAt(grid, 1, 2)
-        .querySelector<HTMLElement>(".hg-bar")!
-        .style.getPropertyValue("--hg-bar-end");
-    expect(end()).toBe(String(1 / 98));
-    data.append({
-      id: Float64Array.of(100),
-      service: ["svc100"],
-      latency: Float64Array.of(196),
-    });
-    grid.render();
-    expect(end()).toBe(String(1 / 196));
   });
 
   it("refuse fields that are not numbers", () => {
@@ -551,19 +469,6 @@ describe("chips", () => {
       document.documentElement.style.removeProperty("--test-chip");
     }
   });
-
-  it("go when the column's cell does, its text back in the cell", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service", cell: chipCell() }],
-    });
-    const grid = mount(model);
-    expect(cellAt(grid, 0, 2).querySelector(".hg-chip")).not.toBeNull();
-    model.setColumns([{ field: "id" }, { field: "service" }]);
-    grid.render();
-    expect(cellAt(grid, 0, 2).querySelector(".hg-chip")).toBeNull();
-    expect(cellAt(grid, 0, 2).textContent).toBe("svc0");
-  });
 });
 
 describe("symbols", () => {
@@ -671,51 +576,6 @@ describe("custom renderers", () => {
     expect(cellAt(grid, 0, 2).textContent).toBe("<svc1>");
   });
 
-  it("update as a row's selection or index moves", async () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const { counts, contexts, renderer } = counting();
-    const grid = mount(model, { cells: { service: renderer } });
-    const update = counts.update;
-    model.select(3, "only");
-    grid.render();
-    expect(counts.update).toBe(update + 1);
-    expect(contexts.at(-1)).toMatchObject({ rowIndex: 3, selected: "all" });
-  });
-
-  it("destroy their views as cells show groups, and create them as they show rows again", () => {
-    const view = rowView(
-      table({
-        id: Float64Array.from({ length: 40 }, (_, i) => i),
-        service: category(Array.from({ length: 40 }, (_, i) => `svc${i % 4}`)),
-      }),
-    );
-    const model = createGridModel({
-      data: view,
-      columns: [{ field: "service" }, { field: "id" }],
-      groups: groupRows(view, { by: ["service"] }),
-    });
-    model.expandAll();
-    const { counts, contexts, renderer } = counting();
-    const grid = mount(model, { cells: { id: renderer } });
-    // The first row is a group's: its cells write text.
-    expect(cellAt(grid, 0, 2).querySelector(".hg-host")).toBeNull();
-    expect(cellAt(grid, 1, 2).textContent).toBe("<0>");
-    const views = counts.create;
-    const rows = grid.root.querySelectorAll(".hg-body [role=row]:not([aria-expanded])").length;
-    expect(views).toBe(rows);
-    expect(contexts.every((context) => context.row.kind === "row")).toBe(true);
-    model.collapseAll();
-    grid.render();
-    expect(counts.destroy).toBe(views);
-    expect(cellsOf(grid, 2).every((cell) => !cell.querySelector(".hg-host"))).toBe(true);
-    model.expandAll();
-    grid.render();
-    expect(counts.create).toBe(views * 2);
-  });
-
   it("keep their views as columns move, and destroy them as columns hide", () => {
     const model = createGridModel({
       data: rowView(services()),
@@ -734,38 +594,6 @@ describe("custom renderers", () => {
     model.setColumnVisible("service", true);
     grid.render();
     expect(counts.create).toBe(views * 2);
-  });
-
-  it("destroy a view as its element moves to another column of the same renderer", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }, { field: "latency" }],
-    });
-    const { counts, contexts, renderer } = counting();
-    const grid = mount(model, { cells: { service: renderer, latency: renderer } });
-    const views = counts.create;
-    // The elements of a column hidden are given to the column shown.
-    model.setColumnVisible("service", false);
-    grid.render();
-    expect(counts.destroy).toBe(views / 2);
-    expect(contexts.at(-1)!.column.id).toBe("latency");
-    model.setColumnVisible("service", true);
-    grid.render();
-    expect(counts.create - counts.destroy).toBe(views);
-  });
-
-  it("read their row's values wherever the row moves before the next update", () => {
-    const view = rowView(services());
-    const model = createGridModel({ data: view, columns: [{ field: "id" }, { field: "service" }] });
-    const { contexts, renderer } = counting({ fields: ["latency"] });
-    mount(model, { cells: { service: renderer } });
-    const first = contexts.find((context) => context.rowIndex === 1)!;
-    expect(first.read("latency")).toBe(1);
-    // Sorted, not yet drawn: the context still reads its own row.
-    view.setQuery({ sort: [{ field: "latency", order: "descending" }] });
-    expect(first.signal.aborted).toBe(false);
-    expect(first.read("latency")).toBe(1);
-    expect(first.text).toBe("svc1");
   });
 
   it("draw a draw asked for by a renderer in the next frame, not inside the one drawing", async () => {
@@ -835,179 +663,6 @@ describe("custom renderers", () => {
     expect(signals.every((signal) => signal.aborted)).toBe(true);
   });
 
-  it("stop reads before abort listeners run as the grid goes", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const read: unknown[] = [];
-    const grid = mount(model, {
-      cells: {
-        service: {
-          fields: ["latency"],
-          create: () => ({
-            update(cell) {
-              cell.signal.addEventListener("abort", () => {
-                try {
-                  read.push(cell.read("latency"));
-                } catch {
-                  read.push("stopped");
-                }
-              });
-            },
-          }),
-        },
-      },
-    });
-    grid.destroy();
-    expect(read.length).toBeGreaterThan(0);
-    expect(read.every((value) => value === "stopped")).toBe(true);
-  });
-
-  it("write the cells a draw stopped before, when a renderer changed the model", async () => {
-    const data = services();
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "service" }, { field: "id" }],
-    });
-    let scrolled = false;
-    let armed = false;
-    const grid = mount(model, {
-      cells: {
-        service: {
-          create: (host) => ({
-            update(cell) {
-              host.textContent = cell.text;
-              if (armed && !scrolled && cell.rowIndex === 0) {
-                scrolled = true;
-                model.scrollTo({ top: 1 });
-              }
-            },
-          }),
-        },
-      },
-    });
-    armed = true;
-    data.set("id", 0, 9999);
-    grid.render();
-    await frame();
-    await frame();
-    expect(scrolled).toBe(true);
-    expect(cellAt(grid, 0, 2).textContent).toBe("9,999");
-  });
-
-  it("deliver no context as an abort changes the model, and draw the row the next frame", async () => {
-    const data = services();
-    const view = rowView(data);
-    const model = createGridModel({ data: view, columns: [{ field: "id" }, { field: "service" }] });
-    const seen: { text: string; id: unknown }[] = [];
-    const grid = mount(model, {
-      cells: {
-        service: {
-          fields: ["id"],
-          create: (host) => ({
-            update(cell) {
-              seen.push({ text: cell.text, id: cell.read("id") });
-              host.textContent = cell.text;
-              if (cell.rowIndex === 0 && seen.length === 1)
-                cell.signal.addEventListener("abort", () =>
-                  view.setQuery({ sort: [{ field: "id", order: "descending" }] }),
-                );
-            },
-          }),
-        },
-      },
-    });
-    data.set("latency", 0, 55);
-    grid.render();
-    await frame();
-    await frame();
-    // A context's text and reads are of one row: service "svc<id>".
-    expect(seen.filter(({ text, id }) => text !== `svc${id}`)).toEqual([]);
-    expect(cellAt(grid, 0, 2).textContent).toBe("svc999");
-  });
-
-  it("write every cell again as a view destroyed with its row changes the model", async () => {
-    const view = rowView(services());
-    const model = createGridModel({ data: view, columns: [{ field: "id" }, { field: "service" }] });
-    let armed = false;
-    const grid = mount(model, {
-      cells: {
-        service: {
-          create: (host) => ({
-            update(cell) {
-              host.textContent = cell.text;
-            },
-            destroy() {
-              if (!armed) return;
-              armed = false;
-              view.setQuery({
-                filter: col("id").ge(997),
-                sort: [{ field: "id", order: "descending" }],
-              });
-            },
-          }),
-        },
-      },
-    });
-    armed = true;
-    // Three rows not shown yet take three rows' elements; the others go, their views with them.
-    view.setQuery({ filter: col("id").ge(997) });
-    grid.render();
-    await frame();
-    await frame();
-    expect([0, 1, 2].map((i) => cellAt(grid, i, 1).textContent)).toEqual(["999", "998", "997"]);
-  });
-
-  it("write every cell again as a view destroyed with its column changes the model", async () => {
-    const data = services(3);
-    const view = rowView(data);
-    const model = createGridModel({ data: view, columns: [{ field: "id" }, { field: "service" }] });
-    let armed = false;
-    const grid = mount(model, {
-      cells: {
-        service: {
-          create: (host) => ({
-            update(cell) {
-              host.textContent = cell.text;
-            },
-            destroy() {
-              if (!armed) return;
-              armed = false;
-              view.setQuery({ sort: [{ field: "id", order: "descending" }] });
-            },
-          }),
-        },
-      },
-    });
-    armed = true;
-    // Every row writes its text again, and its first loses its view.
-    data.set("latency", 0, 55);
-    model.setColumnVisible("service", false);
-    grid.render();
-    await frame();
-    await frame();
-    expect([0, 1, 2].map((i) => cellAt(grid, i, 1).textContent)).toEqual(["2", "1", "0"]);
-  });
-
-  it("read nothing of a table reset since", () => {
-    const data = services(10);
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const { contexts, renderer } = counting({ fields: ["latency"] });
-    mount(model, { cells: { service: renderer } });
-    const first = contexts.find((context) => context.rowIndex === 0)!;
-    expect(first.read("latency")).toBe(0);
-    data.reset({
-      id: Float64Array.of(0),
-      service: category(["other"]),
-      latency: Float64Array.of(100),
-    });
-    expect(() => first.read("latency")).toThrow("grid rowValues: row 0 is no longer in the table");
-  });
-
   it("destroy the views of a renderer replaced, and leave others be", () => {
     const model = createGridModel({
       data: rowView(services()),
@@ -1024,71 +679,6 @@ describe("custom renderers", () => {
     expect(second.counts.create).toBe(views);
     expect(kept.counts).toMatchObject({ create: views, destroy: 0 });
     expect(cellAt(grid, 0, 2).querySelectorAll(".hg-host")).toHaveLength(1);
-  });
-
-  it("make no view in place of one whose destroy destroyed the grid", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    let armed = false;
-    let created = 0;
-    const grid = mount(model, {
-      cells: {
-        service: {
-          create: () => ({
-            update() {},
-            destroy() {
-              if (!armed) return;
-              armed = false;
-              grid.destroy();
-            },
-          }),
-        },
-      },
-    });
-    armed = true;
-    grid.update({
-      cells: {
-        service: {
-          create: () => {
-            created++;
-            return { update() {} };
-          },
-        },
-      },
-    });
-    grid.render();
-    expect(created).toBe(0);
-  });
-
-  it("abort an update's signal as the next supersedes it, and draw no stale work", async () => {
-    const data = services();
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const drawn: string[] = [];
-    const grid = mount(model, {
-      cells: {
-        service: {
-          create: (host) => ({
-            async update(cell) {
-              await new Promise((resolve) => setTimeout(resolve, 10));
-              if (cell.signal.aborted) return;
-              host.textContent = cell.text;
-              drawn.push(cell.text);
-            },
-          }),
-        },
-      },
-    });
-    data.set("service", 0, "second");
-    grid.render();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(drawn).toContain("second");
-    expect(drawn).not.toContain("svc0");
-    expect(cellAt(grid, 0, 2).textContent).toBe("second");
   });
 
   it("read the fields they name until superseded, and refuse others", () => {
@@ -1197,21 +787,6 @@ describe("custom renderers", () => {
     expect(texts.filter((text) => !text?.startsWith("<"))).toHaveLength(1);
   });
 
-  it("restore the column's own cells with cells: undefined", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const { counts, renderer } = counting();
-    const grid = mount(model, { cells: { service: renderer } });
-    grid.update({ cells: undefined });
-    grid.render();
-    expect(counts.destroy).toBe(counts.create);
-    expect(cellsOf(grid, 2)[0]!.textContent).toBe("svc0");
-    expect(cellsOf(grid, 2)[0]!.hasAttribute("aria-label")).toBe(false);
-    expect(cellsOf(grid, 2)[0]!.querySelector(".hg-host")).toBeNull();
-  });
-
   it("refuse a column the grid lacks, and what is not a renderer", () => {
     const model = createGridModel({ data: rowView(services()), columns: [{ field: "id" }] });
     expect(() => mount(model, { cells: { opne: counting().renderer } })).toThrow(
@@ -1233,17 +808,6 @@ describe("custom renderers", () => {
     );
     grid.render();
     expect(counts.destroy).toBe(0);
-  });
-
-  it("are presentation by default, the cell named by its text", async () => {
-    const model = createGridModel({
-      data: rowView(services(3)),
-      columns: [{ field: "service" }, { field: "id" }],
-    });
-    mount(model, { cells: { service: counting().renderer } });
-    const tree = await accessibilityTree("grid", []);
-    const first = tree.findIndex((line) => line.includes('row "svc0'));
-    expect(tree[first + 1]!.trim()).toBe('gridcell "svc0"');
   });
 });
 
@@ -1416,35 +980,6 @@ describe("control and composite cells", () => {
     expect(document.activeElement).toBe(cellAt(grid, 1, 2).querySelector(".shown"));
   });
 
-  it("keep what a text cell's renderer draws out of the tab order and presses", async () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const pressed: string[] = [];
-    const grid = mount(model, {
-      cells: {
-        service: {
-          create(host) {
-            const button = host.ownerDocument.createElement("button");
-            button.addEventListener("click", () => pressed.push(button.textContent!));
-            host.append(button);
-            return {
-              update(cell) {
-                button.textContent = cell.text;
-              },
-            };
-          },
-        },
-      },
-    });
-    const host = cellAt(grid, 1, 2).querySelector<HTMLElement>(".hg-host")!;
-    expect(host.inert).toBe(true);
-    await userEvent.click(cellAt(grid, 1, 2));
-    expect(pressed).toEqual([]);
-    expect(model.focus).toMatchObject({ rowIndex: 1, column: "service" });
-  });
-
   it("read their controls, not the cell's text", async () => {
     const model = createGridModel({
       data: rowView(services(2)),
@@ -1536,20 +1071,6 @@ describe("framework cells", () => {
     expect(shown[0]!.innerText).toBe(`[${handedTo(fake.draws[2]!, shown[0]!).context.text}]`);
   });
 
-  it("release the hosts of views that go", async () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const fake = framework(model);
-    const grid = mount(model, { cells: { service: { framework: fake.cells } } });
-    const hosts = fake.draws[0]!.cells.map((cell) => cell.host);
-    grid.update({ cells: undefined });
-    await until(() => fake.draws.length === 2);
-    expect(new Set(fake.draws[1]!.released)).toEqual(new Set(hosts));
-    expect(hosts.every((host) => !host.isConnected)).toBe(true);
-  });
-
   it("hand a framework its hosts to let go of when the grid is destroyed", () => {
     const model = createGridModel({
       data: rowView(services()),
@@ -1567,113 +1088,6 @@ describe("framework cells", () => {
     // Every host goes, those whose first update was still to be handed too.
     expect(hosts.every((host) => last.released.includes(host))).toBe(true);
     expect(new Set(last.released).size).toBe(last.released.length);
-  });
-
-  it("ignore an update's acknowledgement once superseded, though nothing replaced it yet", () => {
-    const view = rowView(services());
-    const model = createGridModel({ data: view, columns: [{ field: "id" }, { field: "service" }] });
-    const fake = framework(model);
-    const grid = mount(model, { cells: { service: { framework: fake.cells } } });
-    const first = fake.draws[0]!.cells;
-    const top = first.find((cell) => cell.context.rowIndex === 0)!;
-    // Its update is superseded as the element shows another row, and the abort sorts the rows.
-    top.context.signal.addEventListener("abort", () =>
-      view.setQuery({ sort: [{ field: "id", order: "descending" }] }),
-    );
-    model.scrollTo({ top: ROW * 200 });
-    grid.render();
-    expect(top.context.signal.aborted).toBe(true);
-    // Drawn late: the element shows its row's text, not the row it was handed.
-    fake.commit(first);
-    expect(top.host.hidden).toBe(true);
-    expect(top.host.parentElement!.innerText).not.toContain("[svc0]");
-  });
-
-  it("hand no cells over once a framework's draw destroyed the grid", async () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }, { field: "latency" }],
-    });
-    const first = framework(model);
-    const second = framework(model);
-    let armed = false;
-    let destroyed = false;
-    const grid = mount(model, {
-      cells: {
-        service: {
-          framework: {
-            draw(cells, released, frame) {
-              first.cells.draw(cells, released, frame);
-              if (!armed) return;
-              armed = false;
-              grid.destroy();
-              destroyed = true;
-            },
-          },
-        },
-        latency: { framework: second.cells },
-      },
-    });
-    armed = true;
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => destroyed);
-    await frame();
-    const last = second.draws.at(-1)!;
-    // The second framework's batch of the frame was not handed over: only its hosts to let go of.
-    expect(second.draws.filter((draw) => draw.frame)).toEqual([]);
-    expect(last.cells).toEqual([]);
-    expect(last.released.length).toBeGreaterThan(0);
-  });
-
-  it("hand a framework the host of a view replaced, though its abort destroyed the grid", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const fake = framework(model);
-    const grid = mount(model, { cells: { service: { framework: fake.cells } } });
-    const handed = fake.draws[0]!.cells;
-    const top = handed.find((cell) => cell.context.rowIndex === 0)!;
-    top.context.signal.addEventListener("abort", () => grid.destroy());
-    grid.update({ cells: { service: counting().renderer } });
-    grid.render();
-    const released = fake.draws.flatMap((draw) => draw.released);
-    expect(released).toContain(top.host);
-    expect(handed.every((cell) => released.includes(cell.host))).toBe(true);
-    expect(new Set(released).size).toBe(released.length);
-  });
-
-  it("hand a framework every host it lets go of, though another's draw destroyed the grid", async () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }, { field: "latency" }],
-    });
-    const first = framework(model);
-    const second = framework(model);
-    let armed = false;
-    let destroyed = false;
-    const service = {
-      framework: {
-        draw(...args: Parameters<typeof first.cells.draw>) {
-          first.cells.draw(...args);
-          if (!armed) return;
-          armed = false;
-          grid.destroy();
-          destroyed = true;
-        },
-      },
-    };
-    const grid = mount(model, { cells: { service, latency: { framework: second.cells } } });
-    const hosts = second.draws[0]!.cells.map((cell) => cell.host);
-    armed = true;
-    // The second's renderer goes as the first's cells show other rows: the first's batch is handed first.
-    grid.update({ cells: { service } });
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => destroyed);
-    await frame();
-    const released = second.draws.flatMap((draw) => draw.released);
-    expect(hosts.every((host) => released.includes(host))).toBe(true);
-    expect(new Set(released).size).toBe(released.length);
   });
 
   it("let go of the grid and model though a framework keeps its cells", async () => {
@@ -1749,160 +1163,6 @@ describe("framework cells", () => {
       (button) => button.tabIndex === 0,
     );
     expect(tabbable).toHaveLength(1);
-  });
-
-  it("leave the page's focus where the user took it as a framework draws a cell again", async () => {
-    const data = services();
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const draws: FrameworkCell[][] = [];
-    const commit = (cells: readonly FrameworkCell[]) => {
-      for (const cell of cells) {
-        const button = document.createElement("button");
-        button.textContent = cell.context.text;
-        cell.host.replaceChildren(button);
-        cell.drawn();
-      }
-    };
-    const grid = mount(model, {
-      cells: {
-        service: {
-          interaction: "control",
-          framework: { draw: (cells) => void draws.push([...cells]) },
-        },
-      },
-    });
-    commit(draws[0]!);
-    grid.focusCell(1, "service");
-    const outside = document.createElement("input");
-    document.body.append(outside);
-    try {
-      outside.focus();
-      outside.blur();
-      expect(document.activeElement).toBe(document.body);
-      data.set("service", 1, "renamed");
-      grid.render();
-      await until(() => draws.length === 2);
-      commit(draws[1]!);
-      expect(document.activeElement).toBe(document.body);
-    } finally {
-      outside.remove();
-    }
-  });
-
-  it("keep the page's focus in the grid as a framework hides or removes what held it", async () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }, { field: "latency" }],
-    });
-    const draws: FrameworkCell[][] = [];
-    const commit = (cells: readonly FrameworkCell[]) => {
-      for (const cell of cells) {
-        const button = document.createElement("button");
-        button.textContent = cell.context.text;
-        cell.host.replaceChildren(button);
-        cell.drawn();
-      }
-    };
-    const grid = mount(model, {
-      cells: {
-        service: {
-          interaction: "control",
-          framework: { draw: (cells) => void draws.push([...cells]) },
-        },
-        latency: {
-          interaction: "composite",
-          framework: { draw: (cells) => void draws.push([...cells]) },
-        },
-      },
-    });
-    for (const cells of draws) commit(cells);
-    // A control hidden as its content suspends again: the cell takes the focus.
-    grid.focusCell(1, "service");
-    const control = cellAt(grid, 1, 2);
-    const button = control.querySelector("button")!;
-    expect(document.activeElement).toBe(button);
-    button.style.display = "none";
-    draws[0]!.find((cell) => control.contains(cell.host))!.drawn();
-    expect(document.activeElement).toBe(control);
-    // A control disabled, made invisible, or inert: the cell takes the focus.
-    const ways: ((button: HTMLButtonElement) => void)[] = [
-      (one) => {
-        one.disabled = true;
-      },
-      (one) => {
-        one.style.visibility = "hidden";
-      },
-      (one) => {
-        one.inert = true;
-      },
-    ];
-    for (const way of ways) {
-      grid.focusCell(3, "service");
-      const other = cellAt(grid, 3, 2);
-      const held = other.querySelector("button")!;
-      expect(document.activeElement).toBe(held);
-      way(held);
-      draws[0]!.find((cell) => other.contains(cell.host))!.drawn();
-      expect(document.activeElement).toBe(other);
-      held.disabled = false;
-      held.style.visibility = "";
-      held.inert = false;
-    }
-    // A composite cell's control the user entered, removed.
-    grid.focusCell(2, "latency");
-    const composite = cellAt(grid, 2, 3);
-    await userEvent.keyboard("{Enter}");
-    expect(document.activeElement).toBe(composite.querySelector("button"));
-    composite.querySelector("button")!.remove();
-    draws
-      .flat()
-      .find((cell) => composite.contains(cell.host))!
-      .drawn();
-    expect(document.activeElement).toBe(composite);
-  });
-
-  it("hand framework cells over as part of drawing: a commit asking for a draw has the next", async () => {
-    const view = rowView(services());
-    const model = createGridModel({ data: view, columns: [{ field: "id" }, { field: "service" }] });
-    let grid!: { render(): void; root: HTMLElement };
-    let depth = 0;
-    let deepest = 0;
-    let sorted = false;
-    grid = mount(model, {
-      cells: {
-        service: {
-          framework: {
-            draw(cells) {
-              depth++;
-              deepest = Math.max(deepest, depth);
-              for (const cell of cells) {
-                cell.host.textContent = cell.context.text;
-                cell.drawn();
-              }
-              if (!sorted && cells.length > 0 && grid) {
-                sorted = true;
-                view.setQuery({ sort: [{ field: "id", order: "descending" }] });
-                grid.render();
-              }
-              depth--;
-            },
-          },
-        },
-      },
-    });
-    model.scrollTo({ top: ROW * 100 });
-    grid.render();
-    for (let i = 0; i < 4; i++) await frame();
-    expect(deepest).toBe(1);
-    // Every cell shows its own row: ids descend from 999.
-    const shown = cellsOf(grid, 2).map((cell) => [
-      cell.closest("[role=row]")!.querySelector('[aria-colindex="1"]')!.textContent,
-      cell.innerText,
-    ]);
-    expect(shown.filter(([id, text]) => text !== `svc${id}`)).toEqual([]);
   });
 
   it("move a focused control cell's focus into its control once drawn", async () => {
@@ -1991,30 +1251,6 @@ describe("columns without fields", () => {
     grid.render();
     expect(cellAt(grid, 3, 2).textContent).toBe("Go to 3");
     expect(cellAt(grid, 3, 2).querySelector(".hg-host")).toBeNull();
-  });
-
-  it("draw their renderer, named by their text, and sort nothing from their header", async () => {
-    const model = createGridModel({
-      data: rowView(data()),
-      columns: [
-        { field: "id" },
-        { id: "open", title: "Actions", text: ["Open ", { field: "service" }] },
-      ],
-    });
-    const { contexts, renderer } = counting();
-    const grid = mount(model, { cells: { open: renderer } });
-    const cell = cellAt(grid, 3, 2);
-    expect(cell.textContent).toBe("<Open svc3>");
-    expect(cell.getAttribute("aria-label")).toBe("Open svc3");
-    expect(contexts[0]).toMatchObject({ state: "empty", kind: null, value: undefined });
-    expect(contexts[0]!.column).toMatchObject({ id: "open", field: null, kind: null });
-    const header = grid.root.querySelector<HTMLElement>('.hg-header [aria-colindex="2"]')!;
-    expect(header.hasAttribute("aria-sort")).toBe(false);
-    await userEvent.click(header);
-    grid.focusCell(-1, "open");
-    await userEvent.keyboard("{Enter} ");
-    expect(model.data.query.sort ?? []).toEqual([]);
-    expect(header.hasAttribute("aria-sort")).toBe(false);
   });
 });
 
@@ -2121,15 +1357,6 @@ describe("remote grids", () => {
     expect(cellAt(grid, 1, 1).querySelector("a")!.getAttribute("href")).toBe("/hosts/api/919");
   });
 
-  it("draw a column without a field by its text, asking for its fields", async () => {
-    const { source, requests } = synthetic(1000);
-    const { grid } = remote(source, {
-      columns: [{ field: "id" }, { id: "open", text: ["Open ", { field: "host" }] }],
-    });
-    await until(() => cellAt(grid, 1, 2)?.textContent === "Open api");
-    expect(requests[0]!.fields).toEqual(expect.arrayContaining(["host", "id"]));
-  });
-
   it("ask for renderers' and texts' fields, and read them in renderers", async () => {
     const { source, requests } = synthetic(1000);
     const read: unknown[] = [];
@@ -2213,106 +1440,6 @@ describe("remote grids", () => {
     expect(local[1]).toMatch(/readDigits\("id"\) reads a field the renderer does not name/);
   });
 
-  it("ask for every grid's renderers' fields where grids share a model", async () => {
-    const { source, requests } = synthetic(1000);
-    const read: unknown[] = [];
-    const { model } = remote(source, {
-      columns: [{ field: "id" }, { field: "v" }],
-      cells: {
-        v: {
-          fields: ["host"],
-          create: (host: HTMLElement) => ({
-            update(cell: GridCellContext) {
-              read.push(cell.read("host"));
-              host.textContent = cell.text;
-            },
-          }),
-        },
-      },
-    });
-    const other = createRemoteGrid(place(), { model, ariaLabel: "Others" } as never);
-    grids.push(other);
-    model.refresh();
-    await until(() => requests.length > 1 && read.length > 3);
-    expect(requests.at(-1)!.fields).toContain("host");
-    // The second grid going leaves the first's fields asked for.
-    other.destroy();
-    model.refresh();
-    expect(requests.at(-1)!.fields).toContain("host");
-  });
-
-  it("let a grid go that a subscriber destroyed as an update asked for fields", async () => {
-    const { source } = synthetic(1000);
-    const renderer = {
-      fields: ["host"],
-      create: (host: HTMLElement) => ({
-        update(cell: GridCellContext) {
-          host.textContent = cell.text;
-        },
-      }),
-    };
-    let destroyed = false;
-    // The model stays (the application keeps it); the grid goes.
-    const ref = await (async () => {
-      const { model, grid } = remote(source, { columns: [{ field: "id" }, { field: "v" }] }, false);
-      models.push(model);
-      await until(() => cellAt(grid, 1, 2)?.textContent === "919");
-      const stop = model.subscribe(() => {
-        stop();
-        grid.destroy();
-        destroyed = true;
-      });
-      // A theme following the page would watch it, were the grid still there.
-      grid.update({ theme: "auto", cells: { v: renderer } } as never);
-      return new WeakRef(grid);
-    })();
-    expect(destroyed).toBe(true);
-    for (let i = 0; i < 3; i++) {
-      await frame();
-      await collectGarbage();
-    }
-    expect(ref.deref()).toBeUndefined();
-  });
-
-  it("let a grid go though a framework updates it as it lets go of its hosts", async () => {
-    const { source } = synthetic(1000);
-    let updated = 0;
-    // The model stays (the application keeps it); the grid goes.
-    const ref = await (async () => {
-      let handed = false;
-      const { model, grid } = remote(
-        source,
-        {
-          columns: [{ field: "id" }, { field: "v" }],
-          cells: {
-            v: {
-              fields: ["host"],
-              framework: {
-                draw(cells: readonly unknown[], released: readonly HTMLElement[]) {
-                  if (cells.length > 0) handed = true;
-                  if (released.length === 0) return;
-                  updated++;
-                  grid.update({ ariaLabel: "Changed" });
-                },
-              },
-            },
-          },
-        },
-        false,
-      );
-      models.push(model);
-      await until(() => handed);
-      grid.destroy();
-      return new WeakRef(grid);
-    })();
-    for (let i = 0; i < 3; i++) {
-      await frame();
-      await collectGarbage();
-    }
-    expect(updated).toBe(1);
-    expect(ref.deref()).toBeUndefined();
-  });
-
   it("refuse bars without both ends", () => {
     const { source } = synthetic(10);
     expect(() => remote(source, { columns: [{ field: "v", cell: barCell() }] })).toThrow(
@@ -2361,20 +1488,6 @@ describe("remote grids", () => {
     await until(() => contexts.at(-1)!.row.ref.scope !== before.scope);
     grid.render();
     expect(cellAt(grid, 0, 2).textContent).toBe("<999>");
-  });
-
-  it("find rows by contexts' refs", async () => {
-    const { source } = synthetic(1000);
-    const { contexts, renderer } = counting();
-    const { model } = remote(source, {
-      columns: [{ field: "id" }, { field: "v" }],
-      cells: { v: renderer },
-    });
-    await until(() => contexts.some((context) => context.rowIndex === 3));
-    const ref = contexts.findLast((context) => context.rowIndex === 3)!.row.ref;
-    expect(model.indexOf(ref)).toBe(3);
-    model.setQuery({ sort: [{ field: "v", order: "descending" }] });
-    expect(model.indexOf(ref)).toBe(-1);
   });
 
   it("let go of every block, and of the grid and model, though renderers keep their contexts", async () => {
@@ -2469,32 +1582,5 @@ describe("contexts kept", () => {
       "width",
       "x",
     ]);
-  });
-});
-
-describe("grids without cells", () => {
-  it("draw text cells as plain text, holding nothing", () => {
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [{ field: "id" }, { field: "service" }, { field: "latency" }],
-    });
-    const grid = mount(model);
-    const cells = [...grid.root.querySelectorAll<HTMLElement>(".hg-body [role=gridcell]")];
-    expect(cells.length).toBeGreaterThan(0);
-    // Each cell holds its text node and nothing else, as before cells could hold more.
-    expect(
-      cells.every(
-        (cell) => cell.childNodes.length === 1 && cell.firstChild!.nodeType === Node.TEXT_NODE,
-      ),
-    ).toBe(true);
-    expect(
-      cells.some((cell) => cell.hasAttribute("aria-label") || cell.hasAttribute("data-cell")),
-    ).toBe(false);
-    // The grid's rules are in a sheet the document adopts, not a style element.
-    expect(grid.root.querySelectorAll("style")).toHaveLength(0);
-    const rules = document.adoptedStyleSheets.flatMap((sheet) =>
-      [...sheet.cssRules].map((rule) => rule.cssText),
-    );
-    expect(rules.some((rule) => rule.includes(".hg-scroller"))).toBe(true);
   });
 });

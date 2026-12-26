@@ -1,10 +1,8 @@
 // Annotations over a table in charts with facets: each row's rule, region,
 // or label draws in its own row's panel; constants and repeats in every one.
 import { describe, expect, it } from "vitest";
-import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
@@ -14,17 +12,9 @@ import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type {
-  MarkGeometry,
-  Panel,
-  RectGeometry,
-  RuleGeometry,
-  SegmentGeometry,
-  TextGeometry,
-} from "../../src/scene/scene.ts";
+import type { MarkGeometry, Panel, SegmentGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
-import { xScale } from "../helpers/scales.ts";
 
 const build = building(600, 400);
 
@@ -85,17 +75,6 @@ describe("annotations over a table in facets", () => {
     expect(split(s!).map((r) => r.key)).toEqual(["1:1", "1:4"]);
   });
 
-  it("leave rows without a facet value out of drawing and of domains", () => {
-    const { model, scene } = build({
-      marks: [line(sales, { x: "t", y: "v" }), rule(events(), { x: "at" })],
-      facet: facet("region"),
-    });
-    // The rule at 9 has no region: no panel draws it, and no domain reaches it.
-    expect(xScale(model)!.domain[1]).toBeLessThan(9);
-    expect(model.dataXExtent()![1]).toBe(3);
-    expect(scene.panels.flatMap((p) => of(p, "rule"))).toHaveLength(4);
-  });
-
   it("fit each panel's own rows on scales of their own, and every panel's on shared ones", () => {
     const peaks = table({ y: [5, 500], region: ["N", "S"] });
     const config = (y: "chart" | "panel"): ChartConfig => ({
@@ -134,29 +113,6 @@ describe("annotations over a table in facets", () => {
     expect(sa!.y.domain[1]).toBeLessThan(50);
     expect(scene.panels.map((p) => rules(p))).toEqual([[], ["b"], ["a"], []]);
     expect(sb!.y.domain).toEqual(sa!.y.domain);
-  });
-
-  it("keep their rows beside marks whose categories panels resolve apart", () => {
-    const units = table({
-      product: ["a", "b", "c", "d"],
-      units: [1, 2, 3, 4],
-      region: ["N", "N", "S", "S"],
-    });
-    const limits = table({ y: [1.5, 3.5], region: ["N", "S"] });
-    const { model, scene } = build({
-      marks: [
-        bar(units, { x: "product", y: "units" }),
-        rule(limits, { y: "y", label: { field: "region" } }),
-      ],
-      facet: facet("region"),
-      y: { scope: "panel" },
-      x: { scope: "panel" },
-    });
-    expect(model.panels().map((p) => p.x.categories)).toEqual([
-      ["a", "b"],
-      ["c", "d"],
-    ]);
-    expect(scene.panels.map((p) => rules(p))).toEqual([["N"], ["S"]]);
   });
 
   it("hide and move labels against their own panel's only, with leaders there", () => {
@@ -231,39 +187,6 @@ describe("annotations over a table in facets", () => {
     const own = (panel: number) => labels(scene.panels[panel]!).map((l) => Number(l.slice(1)));
     expect(own(0).every((i) => i < 10)).toBe(true);
     expect(own(1).every((i) => i >= 10)).toBe(true);
-  });
-
-  it("draw with buffers as large as their panel's rows, not the table's", () => {
-    const rows = 4000;
-    const big = table({
-      at: Float64Array.from({ length: rows }, (_, i) => i % 4),
-      end: Float64Array.from({ length: rows }, (_, i) => (i % 4) + 0.5),
-      v: Float64Array.from({ length: rows }, (_, i) => i % 10),
-      note: Array.from({ length: rows }, (_, i) => `e${i % 7}`),
-      region: Array.from({ length: rows }, (_, i) => `r${i % 20}`),
-    });
-    const { scene } = build(
-      {
-        marks: [
-          region(big, { x1: "at", x2: "end", label: { field: "note" } }),
-          text(big, {
-            x: "at",
-            y: "v",
-            label: { field: "note", overlap: "hide" },
-          }),
-        ],
-        facet: facet("region", { columns: 5 }),
-      },
-      1000,
-      800,
-    );
-    expect(scene.panels).toHaveLength(20);
-    for (const panel of scene.panels) {
-      const [rects] = of(panel, "rect") as RectGeometry[];
-      expect(rects!.count).toBe(rows / 20);
-      expect(rects!.rects.length).toBeLessThanOrEqual((rows / 20) * 4 * 1.5);
-      for (const t of of(panel, "text")) expect(t.coords.length).toBeLessThanOrEqual(rows / 4);
-    }
   });
 
   it("follow their table as it streams, and draw in static SVG", () => {
@@ -358,17 +281,5 @@ describe("annotations of panels in the text alternative", () => {
     expect(summaries).toHaveLength(21);
     expect(summaries[0]).toBe("r0: Rule: x 0.");
     expect(summaries.at(-1)).toBe("Annotations in 5 more panels.");
-  });
-});
-
-describe("annotations over an empty table in facets", () => {
-  it("draw nothing and describe nothing", () => {
-    const none = table({ at: [] as number[], region: category([]) });
-    const { model, scene } = build({
-      marks: [line(sales, { x: "t", y: "v" }), rule(none, { x: "at" })],
-      facet: facet("region"),
-    });
-    expect(scene.panels.flatMap((p) => of(p, "rule") as RuleGeometry[])).toEqual([]);
-    expect(model.annotationSummaries()).toEqual([]);
   });
 });

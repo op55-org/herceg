@@ -249,7 +249,7 @@ function boxesOf(
  * draws them, to a thousandth (a unit test holds them equal): written
  * here, so that anchors load no shapes.
  */
-export const GLYPHS: readonly (readonly [SymbolName, number, number, number, number])[] = [
+const GLYPHS: readonly (readonly [SymbolName, number, number, number, number])[] = [
   ["circle", -1, -1, 1, 1],
   ["square", -0.886, -0.886, 0.886, 0.886],
   ["triangle", -1.347, -1.555, 1.347, 0.778],

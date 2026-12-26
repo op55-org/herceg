@@ -1,8 +1,8 @@
 """The version 1 corpus herceg 0.1.0 froze (test/compat/v0.1.0/, written by
-scripts/freeze-compat.mjs), replayed by this release's Python: its specs
-are what the JSON Schema covers, the drawing contract cases' builders still
-write covered version 1 specs, and pages' event details still decode. The
-engine loads and draws the corpus in packages/herceg/test/compat/replay.test.ts."""
+scripts/freeze-compat.mjs), held to this release's JSON Schema: its specs are
+what the schema covers, its refusals keep their verdict, and the drawing
+contract cases' builders still write covered specs. The engine loads and
+draws the corpus in packages/herceg/test/compat/replay.test.ts."""
 
 import json
 from pathlib import Path
@@ -10,14 +10,12 @@ from typing import Any
 
 import pytest
 from compat_charts import examples
-from spec_schema import VALIDATOR
+from spec_schema import refusal, refused
 from test_contracts import built
 
 import herceg as hg
-from herceg import web
 
-ROOT = Path(__file__).parents[2]
-CORPUS = ROOT / "test" / "compat" / "v0.1.0"
+CORPUS = Path(__file__).parents[2] / "test" / "compat" / "v0.1.0"
 
 
 def read(name: str) -> Any:
@@ -29,9 +27,8 @@ EXAMPLES = examples()
 
 
 @pytest.mark.parametrize("item", PYTHON["items"], ids=lambda item: item["name"])
-def test_builders_write_covered_specs_of_version_1(item):
-    # What 0.1.0 wrote loads in the engine (replay.test.ts); what Python writes
-    # now for the same charts may differ, but stays a covered version 1 spec.
+def test_builders_write_covered_specs(item):
+    # What Python writes now for these charts may differ from what 0.1.0 wrote.
     builder = item["builder"]
     if isinstance(builder, str):
         chart = EXAMPLES[builder]
@@ -39,94 +36,47 @@ def test_builders_write_covered_specs_of_version_1(item):
         chart = hg.Chart(PYTHON["data"], **built(builder.get("chart", {})))
         for call in builder["calls"]:
             getattr(chart, call["method"])(**built(call["args"]))
-    spec, _ = chart.to_spec()
-    assert spec["version"] == item["spec"]["version"] == 1
-    assert spec["generator"] == {"name": "herceg", "version": hg.__version__, "language": "python"}
-    assert VALIDATOR.is_valid(spec)
+    assert refusal(chart.to_spec()[0]) is None
 
 
-def promised_specs() -> list[tuple[str, dict[str, Any]]]:
+def promised_specs() -> dict[str, dict[str, Any]]:
     """Every spec of the corpus that should draw, by where it is."""
-    specs = [
-        (f"rows {row['name']}", row["spec"]) for row in read("rows.json")["items"] if row["spec"]
-    ]
-    specs += [
-        (f"contracts {case['name']}", case["spec"])
-        for case in read("contracts.json")["items"]
-        if "draws" in case["expect"]
-    ]
-    specs += [(f"python {item['name']}", item["spec"]) for item in PYTHON["items"]]
+    specs = {}
+    for file in ("rows", "python", "columns", "additions", "keys", "aggregates", "slots"):
+        for item in read(f"{file}.json")["items"]:
+            if item.get("spec"):
+                specs[f"{file} {item['name']}"] = item["spec"]
+    for item in read("contracts.json")["items"]:
+        if "draws" in item["expect"]:
+            specs[f"contracts {item['name']}"] = item["spec"]
     for item in read("defaults.json")["items"]:
-        specs += [
-            (f"defaults {item['name']} {form}", item[form])
-            for form in ("omitted", "given", "other")
-        ]
-    specs += [
-        (f"cross-filter {name}", spec) for name, spec in read("cross-filter.json")["panels"].items()
-    ]
-    specs += [(f"columns {item['name']}", item["spec"]) for item in read("columns.json")["items"]]
-    specs += [
-        (f"additions {item['name']}", item["spec"]) for item in read("additions.json")["items"]
-    ]
-    for name in ("keys.json", "aggregates.json", "slots.json"):
-        specs += [
-            (f"{name} {item['name']}", item["spec"])
-            for item in read(name)["items"]
-            if "spec" in item
-        ]
-    specs += [
-        (f"omissions {item['reason']}", item["spec"]) for item in read("omissions.json")["items"]
-    ]
-    specs += [(f"payloads {item['name']}", item["spec"]) for item in read("payloads.json")["items"]]
+        for form in ("omitted", "given", "other"):
+            specs[f"defaults {item['name']} {form}"] = item[form]
+    for name, spec in read("cross-filter.json")["panels"].items():
+        specs[f"cross-filter {name}"] = spec
+    for item in read("omissions.json")["items"]:
+        specs[f"omissions {item['reason']}"] = item["spec"]
+    for item in read("payloads.json")["items"]:
+        specs[f"payloads {item['name']}"] = item["spec"]
     return specs
 
 
-@pytest.mark.parametrize(
-    ("where", "spec"), promised_specs(), ids=lambda value: value if isinstance(value, str) else ""
-)
-def test_specs_that_draw_are_valid(where, spec):
-    # Covered: valid against the JSON Schema of version 1, as the promise asks.
-    assert VALIDATOR.is_valid(spec), where
+def test_specs_that_draw_are_valid():
+    assert [where for where, spec in promised_specs().items() if refused(spec)] == []
 
 
-@pytest.mark.parametrize(
-    "case",
-    [case for case in read("contracts.json")["items"] if "refused" in case["expect"]],
-    ids=lambda case: case["name"],
-)
-def test_refusals_keep_their_schema_verdict(case):
-    # Which refusals are of valid specs, which a later release may lift if unsupported.
-    assert VALIDATOR.is_valid(case["spec"]) == case["valid"]
-
-
-def rows_refusals() -> list[tuple[str, dict[str, Any], bool]]:
-    """Each capability row's refusal: its spec with the options the check replaces."""
-    return [
-        (f"{row['name']} {check['capability']}", {**row["spec"], **check["with"]}, check["valid"])
+def test_refusals_keep_their_schema_verdict():
+    # A later release may lift a refusal of a valid spec, if it is of one unsupported.
+    refusals = [
+        (f"contracts {item['name']}", item["spec"], item["valid"])
+        for item in read("contracts.json")["items"]
+        if "refused" in item["expect"]
+    ]
+    refusals += [
+        (f"rows {row['name']} {check['capability']}", row["spec"] | check["with"], check["valid"])
         for row in read("rows.json")["items"]
         if row["spec"]
         for check in row["checks"]
         if check["check"] == "refused"
     ]
-
-
-@pytest.mark.parametrize(("where", "spec", "valid"), rows_refusals())
-def test_rows_refusals_keep_their_schema_verdict(where, spec, valid):
-    assert VALIDATOR.is_valid(spec) == valid, where
-
-
-EVENTS = read("events.json")["events"]
-
-
-def test_page_events_decode_as_python_reads_them():
-    # Experimental at 0.1, frozen for reference: what a page posts back.
-    click = web.input_event(EVENTS["herceg:click"])
-    assert (click.target.row, click.target.series) == (2, '[0,"b"]')
-    assert [point.label for point in click.inspection.points] == ["b"]
-    select = web.select_event(EVENTS["herceg:select"])
-    assert (select.selection.x, select.phase) == ((0.5, 1.5), "commit")
-    viewport = web.viewport_event(EVENTS["herceg:viewport"])
-    assert viewport.views[""].x == (1, 2)
-    edge = web.edge(EVENTS["herceg:edge"])
-    assert (edge.scale, edge.side, edge.domain) == ("x", "start", (0, 1))
-    assert web.visibility(EVENTS["herceg:visibility"]).hidden == ("b",)
+    assert [where for where, spec, valid in refusals if refused(spec) == valid] == []

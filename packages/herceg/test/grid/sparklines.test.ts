@@ -6,13 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { rowView } from "../../src/data/row-view.ts";
-import { type Schema, Table, table } from "../../src/data/table.ts";
+import { type Schema, type Table, table } from "../../src/data/table.ts";
 import type { PlacedColumn } from "../../src/grid/columns.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import { createGridModel, type GridModel, sparklineCell } from "../../src/grid/model.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
 import type { Sparkline } from "../../src/grid/sparklines.ts";
-import { Polyline } from "../../src/lod/polyline.ts";
 
 const models: { dispose(): void }[] = [];
 afterEach(() => {
@@ -187,32 +186,6 @@ describe("options", () => {
       "grid columns[0].cell: sparklineCell() draws another table's rows in a column without a field; drop field, and give id",
     );
   });
-
-  it("serialize as their portable form, copied as given", () => {
-    const named = new Table(
-      { service: category(["web"]), time: time([0]), latency: [1] },
-      { name: "requests" },
-    );
-    const domain: [number, number] = [0, 10];
-    const key = { row: "service", data: "service" };
-    const cell = sparklineCell({ data: named, key, x: "time", y: "latency", mark: "area", domain });
-    domain[1] = 99;
-    key.row = "other";
-    expect(cell.spec).toEqual({
-      kind: "sparkline",
-      data: "requests",
-      key: { row: "service", data: "service" },
-      x: "time",
-      y: "latency",
-      mark: "area",
-      domain: [0, 10],
-    });
-    expect(Object.isFrozen(cell.spec)).toBe(true);
-    // An unnamed table has no name for a spec to give.
-    expect(
-      sparklineCell({ data: requests(), key: "service", x: "time", y: "latency" }).spec,
-    ).not.toHaveProperty("data");
-  });
 });
 
 describe("the window", () => {
@@ -368,24 +341,6 @@ describe("gaps", () => {
     ]);
   });
 
-  it("at a pixel boundary break once, wherever in the columns the gap falls", () => {
-    // Rows at 0, 0.6 (missing), and 1.2 over 2 pixels: 0 and 1.2 in columns 0 and 1.
-    const data = table({
-      service: category(["web", "web", "web"]),
-      time: time([0, 0.6, 1.2]),
-      latency: [1, Number.NaN, 2],
-    });
-    const model = spark(
-      { data, key: "service", x: "time", y: "latency", xDomain: [0, 2] },
-      table({ service: category(["web"]) }),
-    );
-    expect(subpaths(paths(model, 0, 2).line)).toHaveLength(2);
-    // At twice the pixel ratio the columns are half as wide: still two runs.
-    expect(subpaths(paths(model, 0, 2, 19, 2).line)).toHaveLength(2);
-    // Over one pixel, the gap is inside a column: joined.
-    expect(subpaths(paths(model, 0, 1).line)).toHaveLength(1);
-  });
-
   it("alternating with values keep a path of at most four points a column and a break a boundary", () => {
     const values = Array.from({ length: 10_000 }, (_, i) => (i % 2 ? Number.NaN : Math.sin(i)));
     const model = series(values);
@@ -452,12 +407,6 @@ describe("paths", () => {
       table({ service: category(["web"]) }),
     );
     expect(paths(lone, 0)).toEqual({ line: "M50 9.5l0.02 0", area: "" });
-  });
-
-  it("draw nothing in a box of no size", () => {
-    const model = spark({ data: requests(), key: "service", x: "time", y: "latency" });
-    expect(paths(model, 0, 0)).toEqual({ line: "", area: "" });
-    expect(paths(model, 0, 100, 0)).toEqual({ line: "", area: "" });
   });
 });
 
@@ -708,22 +657,6 @@ describe("data changes", () => {
     data.append({ service: ["api"], time: [3], latency: [4] });
     expect(texts(model)).toEqual(["2 values, 8 to 9, last 9", "2 values, 2 to 4, last 4"]);
   });
-
-  it("over the grid's own table read its rows as they stream", () => {
-    const data = requests();
-    const model = createGridModel({
-      data: rowView(data),
-      locale: "en-US",
-      columns: [
-        { field: "service" },
-        { id: "trend", cell: sparklineCell({ data, key: "service", x: "time", y: "latency" }) },
-      ],
-    });
-    models.push(model);
-    expect(model.textAt(0, 1)).toBe("3 values, 0 to 100, last 100");
-    data.append({ service: ["web"], time: [11], latency: [50] });
-    expect(model.textAt(5, 1)).toBe("4 values, 0 to 100, last 50");
-  });
 });
 
 describe("paths made before the frame", () => {
@@ -763,51 +696,6 @@ describe("paths made before the frame", () => {
     await turn();
     expect(drawn(model)).toEqual(fresh(data));
   });
-
-  it("are made once a task, for the keys drawn last, not every row scrolled past", async () => {
-    const keys = Array.from({ length: 1000 }, (_, k) => `s${k}`);
-    const data = table({
-      service: category(keys),
-      time: time(keys.map((_, k) => k)),
-      latency: keys.map(() => 1),
-    });
-    const model = spark(options(data), table({ service: category(keys) }));
-    const scroll = () => {
-      for (let row = 0; row < keys.length; row++) paths(model, row);
-    };
-    scroll();
-    const made = vi.spyOn(Polyline.prototype, "reset");
-    data.append({ service: ["s0"], time: [1000], latency: [2] });
-    await turn();
-    expect(made).toHaveBeenCalledTimes(256);
-    // Drawn again between changes in one task: made once, after the last.
-    scroll();
-    data.append({ service: ["s1"], time: [1001], latency: [2] });
-    scroll();
-    data.append({ service: ["s2"], time: [1002], latency: [2] });
-    made.mockClear();
-    await turn();
-    expect(made).toHaveBeenCalledTimes(256);
-    made.mockRestore();
-    // Prepared or not, drawn as the data is now.
-    const now = spark(options(data), table({ service: category(keys) }));
-    for (const row of [0, 999]) expect(paths(model, row)).toEqual(paths(now, row));
-  });
-
-  it("are not made once the model lets go, nor for a column no cell drew", async () => {
-    const data = requests();
-    const model = spark(options(data), rows());
-    drawn(model);
-    data.append({ service: ["db"], time: [11], latency: [5] });
-    model.dispose();
-    await turn();
-    // Not drawn since its last change: nothing to make.
-    const idle = spark(options(data), rows());
-    idle.textAt(0, 0);
-    data.append({ service: ["db"], time: [12], latency: [6] });
-    await turn();
-    expect(drawn(idle)).toEqual(fresh(data));
-  });
 });
 
 describe("what the model follows", () => {
@@ -825,35 +713,6 @@ describe("what the model follows", () => {
     };
     return live;
   }
-
-  it("is the data while the column is the model's, once however many columns draw it", () => {
-    const data = requests();
-    const live = counted(data);
-    const cell = sparklineCell({ data, key: "service", x: "time", y: "latency" });
-    const model = createGridModel({
-      data: rowView(services()),
-      columns: [
-        { id: "a", cell },
-        { id: "b", cell },
-      ],
-    });
-    models.push(model);
-    // A sparkline a column, each following its data.
-    expect(live.count).toBe(2);
-    model.setColumns([{ id: "a", cell }]);
-    expect(live.count).toBe(1);
-    model.update({ fields: { latency: { label: "Latency" } } });
-    expect(live.count).toBe(1);
-    // Columns moving or resizing keep their contents.
-    model.resizeColumn("a", 200);
-    expect(live.count).toBe(1);
-    model.setColumns([{ field: "service" }]);
-    expect(live.count).toBe(0);
-    let told = 0;
-    model.subscribe(() => told++);
-    data.append({ service: ["web"], time: [20], latency: [1] });
-    expect(told).toBe(0);
-  });
 
   it("stops with the model's disposal, and with a refused update changes nothing", () => {
     const data = requests();

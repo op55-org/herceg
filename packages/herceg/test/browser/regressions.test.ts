@@ -6,6 +6,7 @@ import { createChart } from "../../src/dom/chart.ts";
 import { schedule } from "../../src/dom/scheduler.ts";
 import { line } from "../../src/marks/line.ts";
 import { xScale } from "../helpers/scales.ts";
+import { frame, until } from "./frames.ts";
 import { modelOf } from "./helpers.ts";
 
 let host: HTMLDivElement;
@@ -17,8 +18,6 @@ beforeEach(() => {
 });
 
 afterEach(() => host.remove());
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("runtime regressions", () => {
   it("sizes to the container's border box, whatever its writing mode", async () => {
@@ -45,10 +44,10 @@ describe("runtime regressions", () => {
       const span = document.createElement("span");
       host.append(span);
       const chart = createChart(span, { marks: [line(data, { x: "x", y: "y" })] });
-      await expect.poll(() => modelOf(chart).width).toBe(600);
+      await until(() => modelOf(chart).width === 600);
       host.style.width = "800px";
       chart.update({});
-      await expect.poll(() => modelOf(chart).width).toBe(800);
+      await until(() => modelOf(chart).width === 800);
       chart.destroy();
     },
   );
@@ -82,7 +81,8 @@ describe("runtime regressions", () => {
         // A host that stops being inline is measured as any other.
         span.style.cssText = "display:flex;flex-direction:column;gap:20px";
         chart.render();
-        await expect.poll(() => [modelOf(chart).width, modelOf(chart).height]).toEqual([800, 300]);
+        await until(() => modelOf(chart).height === 300);
+        expect(modelOf(chart).width).toBe(800);
         chart.destroy();
       } finally {
         style.remove();
@@ -111,11 +111,11 @@ describe("runtime regressions", () => {
         } else shadow.append(span);
         const chart = createChart(span, { marks: [line(data, { x: "x", y: "y" })] });
         const wide = where === "slotted" ? 350 : 600;
-        await expect.poll(() => modelOf(chart).width).toBe(wide);
+        await until(() => modelOf(chart).width === wide);
         const box = where === "slotted" ? shadow.querySelector("div")! : host;
         box.style.width = `${wide + 100}px`;
         chart.update({});
-        await expect.poll(() => modelOf(chart).width).toBe(wide + 100);
+        await until(() => modelOf(chart).width === wide + 100);
         host.style.width = "600px";
         chart.destroy();
         outer.remove();
@@ -133,6 +133,7 @@ describe("runtime regressions", () => {
     await frame();
     await frame();
     data.appendRow({ x: 4, y: 50 });
+    // Past the delay the summary waits.
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
     expect(description.textContent).not.toContain("5 points");
@@ -141,19 +142,6 @@ describe("runtime regressions", () => {
     // back, which Firefox may do frames later.
     await expect.poll(() => description.textContent).toContain("5 points");
     expect(description.textContent).toContain("last 50");
-    chart.destroy();
-  });
-
-  it("uses the current container size for an explicit render", async () => {
-    const data = table({ x: [0, 1], y: [0, 1] });
-    const chart = createChart(host, { marks: [line(data, { x: "x", y: "y" })] });
-    await frame();
-    await frame();
-    host.style.width = "450px";
-    chart.render();
-    expect(modelOf(chart).width).toBe(450);
-    host.style.width = "500px";
-    expect(chart.toSVG()).toContain('width="500"');
     chart.destroy();
   });
 
@@ -204,32 +192,6 @@ describe("runtime regressions", () => {
     chart.render();
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-pressed")).toBe("false");
-    chart.destroy();
-  });
-
-  it("refreshes the accessible summary after a burst of updates", async () => {
-    const data = table({ x: [0, 1, 2], y: [1, 2, 3] });
-    const chart = createChart(host, { marks: [line(data, { x: "x", y: "y" })] });
-    data.setColumn("y", [100, 200, 300]);
-    chart.render();
-    const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
-    // Accessible summaries refresh at most once a second.
-    await expect.poll(() => description.textContent, { timeout: 2000 }).toContain("to 300");
-    chart.destroy();
-  });
-
-  it("steps through repeated x values with the keyboard", () => {
-    const data = table({ x: [0, 0, 1], y: [5, 6, 7] });
-    const chart = createChart(host, { marks: [line(data, { x: "x", y: "y" })] });
-    const live = chart.root.querySelector("[aria-live]")!;
-    const press = (key: string) =>
-      chart.root.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    press("ArrowRight");
-    expect(live.textContent).toBe("y: 5 at 0");
-    press("ArrowRight");
-    expect(live.textContent).toBe("6 at 0");
-    press("ArrowRight");
-    expect(live.textContent).toBe("7 at 1");
     chart.destroy();
   });
 

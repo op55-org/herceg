@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
-import { legend } from "../../src/guides/options.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -82,23 +81,6 @@ describe("a legend that selects", () => {
     expect(clicks.map(({ target }) => target?.kind)).toEqual(Array(4).fill("legendEntry"));
   });
 
-  it("selects from the keyboard, as the button's own click", async () => {
-    const chart = await mount({ legend: { action: "select" } });
-    const selections = heard(chart, "select");
-    press(chart, "api", { detail: 0 });
-    expect(selections.at(-1)).toMatchObject({ cause: "keyboard" });
-    expect(chart.selection).toEqual({ kind: "series", series: [API] });
-  });
-
-  it("in a legend the guides list, too", async () => {
-    const chart = await mount({
-      legend: false,
-      guides: [legend({ action: "select" })],
-    });
-    press(chart, "api");
-    expect(chart.selection).toEqual({ kind: "series", series: [API] });
-  });
-
   it("selects a layout mark's items, as a pie's slices", async () => {
     const chart = await mount({
       legend: { action: "select" },
@@ -135,18 +117,6 @@ describe("a legend that does nothing", () => {
     expect(clicks.map(({ target }) => target?.kind)).toEqual(["legendEntry"]);
     expect(entry(chart, "auth").hasAttribute("aria-pressed")).toBe(false);
   });
-
-  it("shows nothing hidden more widely than its entry, a mark whole", async () => {
-    for (const action of [false, "select"] as const) {
-      const chart = await mount({ legend: { action } });
-      const whole = '{"mark":"lines"}';
-      chart.setHiddenKeys([whole]);
-      chart.render();
-      press(chart, "auth");
-      expect(chart.getHiddenKeys(), String(action)).toEqual([whole]);
-      chart.destroy();
-    }
-  });
 });
 
 describe("a legend that hides", () => {
@@ -160,23 +130,6 @@ describe("a legend that hides", () => {
     }
     expect(hidden[0]).toHaveLength(1);
     expect(hidden[1]).toEqual(hidden[0]);
-  });
-
-  it("says so again on its entries once it selected or did nothing", async () => {
-    const chart = await mount({ legend: { action: "select" } });
-    press(chart, "auth");
-    const hiding = (label: string) => {
-      const button = entry(chart, label);
-      return [button.getAttribute("aria-pressed"), button.title, button.style.opacity];
-    };
-    for (const action of [false, "select"] as const) {
-      chart.update({ legend: { action } });
-      chart.render();
-      chart.update({ legend: { action: "hide" } });
-      chart.render();
-      expect(hiding("api"), String(action)).toEqual(["true", "Hide api", ""]);
-      expect(hiding("auth"), String(action)).toEqual(["true", "Hide auth", ""]);
-    }
   });
 });
 

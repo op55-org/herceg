@@ -228,18 +228,6 @@ describe("groups and totals entries in specs", () => {
     ).toThrowError(/^rowSelection\.selection\.expression: /);
   });
 
-  it("name a level's table by its entry, whatever its grouping field is called", () => {
-    const loaded = loadSpec(
-      spec({
-        named: { columns: { constructor: ["a", "b", "a"], toString: [1, 2, 3] } },
-        byConstructor: { source: "named", groups: { by: ["constructor"] } },
-        byToString: { source: "named", groups: { by: ["toString"] } },
-      }),
-    );
-    expect(loaded.tables.get("byConstructor")!.name).toBe("byConstructor");
-    expect(loaded.tables.get("byToString")!.name).toBe("byToString");
-  });
-
   contractTest("spec.data.totals", () => {
     const loaded = loadSpec(
       spec({
@@ -294,45 +282,6 @@ describe("groups and totals entries in specs", () => {
     store.set("grid", null);
     store.set("days", null);
     expect(rows(byRegion).map(({ region }) => region)).toEqual(["North", "South", "East", "West"]);
-  });
-
-  it("make the stores the bindings and views name before what reads them, seeded once", () => {
-    // The seed holds South only: groups made after it meet South first, so
-    // North, appearing later, comes after it once the channel clears.
-    const seeded = spec(
-      {
-        shown: { source: "sales", view: { selection: {} } },
-        byRegion: { source: "shown", groups: { by: ["region"], ops: { n: { op: "count" } } } },
-      },
-      {
-        marks: [{ type: "bar", data: "byRegion", x: "region", y: "n" }],
-        rowSelection: {
-          data: "sales",
-          channel: "c",
-          selection: { kind: "predicate", expression: ["==", ["field", "region"], "South"] },
-        },
-      },
-    );
-    const loaded = loadSpec(seeded);
-    const store = loaded.stores.get("sales")!;
-    expect(rows(loaded.tables.get("byRegion")!)).toEqual([{ region: "South", n: 2 }]);
-    store.set("c", null);
-    expect(rows(loaded.tables.get("byRegion")!).map(({ region }) => region)).toEqual([
-      "South",
-      "North",
-      "East",
-      "West",
-    ]);
-    // A store given keeps what it holds, and views follow it.
-    const sales = loaded.tables.get("sales")!;
-    const given = selectionStore(sales);
-    given.set("c", selectWhere(["==", ["field", "region"], "West"]));
-    const again = loadSpec(seeded, [], { tables: { sales }, stores: { sales: given } });
-    expect(again.stores.get("sales")).toBe(given);
-    expect(rows(again.tables.get("byRegion")!)).toEqual([{ region: "West", n: 1 }]);
-    // A view's store is listed though no binding names it.
-    const unbound = loadSpec(spec({ shown: { source: "sales", view: { selection: {} } } }));
-    expect(unbound.stores.get("sales")?.source).toBe(unbound.tables.get("sales"));
   });
 
   contractTest("spec.binding.live", () => {

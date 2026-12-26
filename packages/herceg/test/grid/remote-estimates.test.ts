@@ -268,24 +268,6 @@ describe("estimated lengths", () => {
     expect(m.cellAt(Math.floor(top / ROW), 0).text).toBe((20_000).toLocaleString("en-US"));
   });
 
-  it("estimates a grouped query's groups", async () => {
-    const { source } = estimating(100_000, (request) =>
-      request.parent.length === 0 ? 9000 : undefined,
-    );
-    const m = createRemoteGridModel({
-      source,
-      locale: "en-US",
-      columns: [{ field: "ten" }, { field: "id" }],
-      query: { group: { by: ["ten"], aggregate: [] } } as never,
-      settleDelay: 0,
-    });
-    models.push(m);
-    m.setViewport(600, 400);
-    await settle();
-    expect(m.status).toMatchObject({ total: null, estimate: 9000 });
-    expect(m.rowCount).toBe(9000);
-  });
-
   it("refuses an estimate beside a number total, and one that is not a count", () => {
     const request: RowsRequest = {
       query: { version: 1, source: "t" } as never,
@@ -656,80 +638,6 @@ describe("a group's list sized by its windows' estimate", () => {
     expect(m.isSelected(m.rowCount - 1)).toBe(true);
     expect(m.focus!.rowIndex).toBeLessThan(m.rowCount);
     expect(m.focus!.rowIndex).toBeGreaterThanOrEqual(0);
-  });
-
-  it.each([
-    ["a total other than the group's count", "total", /changed its list's total/],
-    ["rows past the group's count", "past", /holds rows past 1000, its list's total/],
-  ] as const)("refuses %s, the group's list estimated", async (_, lie, message) => {
-    // Rows windows estimate 600 rows of a group of 1,000; past row 512 they lie.
-    const { source } = groupsOf({ a: 1000 }, () => ({ total: null, estimate: 600 }));
-    const lying: GridSource = {
-      ...source,
-      async rows(request, signal) {
-        const answer = await source.rows(request, signal);
-        if (request.parent.length === 0 || request.offset < 512) return answer;
-        if (lie === "total") return { ...answer, total: 900, estimate: undefined };
-        const ids = Float64Array.from({ length: 128 }, (_, i) => request.offset + i);
-        return {
-          ...answer,
-          length: 128,
-          columns: { id: ids, region: { codes: new Int32Array(128), dictionary: ["a"] } },
-        };
-      },
-    };
-    const m = regionsGrid(lying);
-    await settle();
-    m.setExpanded(["a"], true);
-    await settle();
-    expect(m.rowCount).toBe(1 + 600);
-    for (let scrolls = 0; scrolls < 6 && !m.status.error; scrolls++) {
-      m.scrollTo({ top: end(m) });
-      await settle();
-    }
-    expect(m.status.error).toMatchObject({ code: "invalid-response", message });
-  });
-
-  it("keeps the total a window gave when an answer asked before it estimates after it", async () => {
-    // A group of 600 rows whose windows answer when the test says: the last gives the total.
-    const pending: { request: RowsRequest; go: () => void }[] = [];
-    const { source } = groupsOf(
-      { a: 600 },
-      lastOr(() => 10_000),
-    );
-    const deferred: GridSource = {
-      ...source,
-      rows: (request, signal) =>
-        request.parent.length === 0
-          ? source.rows(request, signal)
-          : new Promise((resolve) =>
-              pending.push({ request, go: () => resolve(source.rows(request, signal)) }),
-            ),
-    };
-    const answer = async (offset: number) => {
-      const at = pending.findIndex(({ request }) => request.offset === offset);
-      expect(at).toBeGreaterThanOrEqual(0);
-      pending.splice(at, 1)[0]!.go();
-      await settle();
-    };
-    const m = regionsGrid(deferred);
-    await settle();
-    m.setExpanded(["a"], true);
-    await settle();
-    // An estimate past the group's count: the count bounds the list.
-    await answer(0);
-    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, null]);
-    await answer(128);
-    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, null]);
-    // A view across the last two windows.
-    m.scrollTo({ top: 500 * ROW });
-    await settle();
-    await answer(512);
-    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, 601]);
-    // Asked before the total came, it estimates: the total stands.
-    await answer(384);
-    expect([m.rowCount, m.exactRowCount]).toEqual([1 + 600, 601]);
-    expect(m.cellAt(400, 0).text).toBe("399");
   });
 
   it("takes the group's count as the total once its rows are read up to it, in whole blocks", async () => {

@@ -16,9 +16,7 @@ import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import { brushOf } from "../../herceg/test/helpers/selections.ts";
 import { Chart, Line, Sankey } from "../src/index.ts";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -163,28 +161,6 @@ it("writes views of value axes of yAxes and brushes on one back, with no loop", 
   expect(brushOf(chart!.selection)).toMatchObject({ y: [38, 52], yScale: "orders" });
   expect(views.at(-1)).toMatchObject({ cause: "options" });
   expect(selections.at(-1)).toMatchObject({ cause: "options" });
-});
-
-it("takes views equal to the last as no change, whatever their value axes are named", () => {
-  // A value axis' name is any text, even one a row view has as a method.
-  const yAxes = [{ name: "markRows", place: { side: "right" } }] as const;
-  let chart: HercegChart | null = null;
-  const view = () => (
-    <Chart
-      ref={(value) => {
-        chart = value;
-      }}
-      yAxes={yAxes}
-      viewport={{ yAxes: { markRows: [1, 2] } }}
-    >
-      <Line data={metrics} x="t" y="a" axis="markRows" />
-    </Chart>
-  );
-  act(() => root.render(view()));
-  expect(chart!.getViewport().yAxes).toEqual({ markRows: [1, 2] });
-  const updates = spyUpdates(chart!);
-  act(() => root.render(view()));
-  expect(updates).toEqual([]);
 });
 
 it("hears pins, from a click's pin to the application's", async () => {

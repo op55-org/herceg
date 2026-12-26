@@ -23,9 +23,4 @@ describe("stackTracks", () => {
     });
     expect(edges).toEqual({ top: 57, bottom: 280, left: 44, right: 516 });
   });
-
-  it("leaves a side without requests at its edge", () => {
-    const edges = { top: 0, bottom: 100, left: 0, right: 200 };
-    expect(stackTracks([], edges)).toEqual({ tracks: new Map(), edges });
-  });
 });

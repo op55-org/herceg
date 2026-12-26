@@ -25,11 +25,6 @@ describe("table()", () => {
     expect(t.value("c", 2)).toBe("a");
   });
 
-  it("marks numeric arrays as time with time()", () => {
-    const t = table({ t: time(new Float64Array([0, 1])) });
-    expect(t.kind("t")).toBe("time");
-  });
-
   it("reads ISO 8601 strings, Dates, and epoch milliseconds as times", () => {
     const t = table({
       t: time(["2026-01-21", "2026-01-21T09:30:00Z", new Date(1000), 2000, null]),
@@ -101,13 +96,6 @@ describe("append", () => {
     expect(t.rowOffset).toBe(95);
     // Capacity stays bounded by the window, not by the number of appends.
     expect(t.byteLength).toBeLessThanOrEqual(64 * 8);
-  });
-
-  it("keeps only the newest rows when a batch exceeds maxRows", () => {
-    const t = table({ x: [1, 2] }, { maxRows: 3 });
-    t.append({ x: [3, 4, 5, 6, 7] });
-    expect(Array.from(t.numbers("x"))).toEqual([5, 6, 7]);
-    expect(t.rowOffset).toBe(4);
   });
 
   it("requires every field with equal lengths", () => {
@@ -274,6 +262,18 @@ describe("sortedness and extents", () => {
     expect(table({ y: [Number.NaN] }).extent("y")).toBeUndefined();
     t.append({ y: [100] });
     expect(t.extent("y")).toEqual([-1, 100]);
+    // Rows that leave take their values with them.
+    t.dropFirst(3);
+    expect(t.extent("y")).toEqual([7, 100]);
+  });
+
+  it("computes extents of rows that come after none, or none finite", () => {
+    const t = table({ y: [Number.NaN, Number.NaN] });
+    expect(t.extent("y")).toBeUndefined();
+    t.append({ y: [2] });
+    expect(t.extent("y")).toEqual([2, 2]);
+    t.dropFirst(3);
+    expect(t.extent("y")).toBeUndefined();
   });
 });
 
@@ -336,15 +336,5 @@ describe("row identities", () => {
     expect(t.identity(0)).toBe(0);
     expect(t.positionOf(1, 0)).toBe(-1);
     expect(t.positionOf(1, 1)).toBe(1);
-  });
-
-  it("report no insertion from tables that only append", () => {
-    const t = table({ x: [1] });
-    const changes: TableChange[] = [];
-    t.subscribe((change) => changes.push(change));
-    t.append({ x: [2] });
-    t.set("x", 0, 3);
-    t.reset({ x: [] });
-    expect(changes.map((change) => change.inserted ?? null)).toEqual([null, null, null]);
   });
 });

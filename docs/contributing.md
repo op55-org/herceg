@@ -99,7 +99,7 @@ browser, and Python suites replay it
 ([Compatibility](compatibility.md#how-the-promise-is-tested)). It changes
 only on purpose: `node --experimental-strip-types
 scripts/freeze-compat.mjs --replace` writes it again (after `npm run
-build:python`, with Chrome installed), and refuses to run in CI.
+build:python`), and refuses to run in CI.
 
 Visual and behavior tests live beside the code they test. Leak tests
 collect garbage through each engine's protocol and fail when an
@@ -119,7 +119,8 @@ In Chrome the engine runs the `browser` project first, then the
 can delay animation frames in other tabs. Keep the files that exercise
 those paths in `gpuFiles` in `packages/herceg/vitest.config.ts`. Both
 projects contribute to one report. Firefox and WebKit run the same files
-in `browser`.
+in `browser`, but for `chromeFiles`: tests of what the engine computes before
+a browser draws, measures, or takes input, which Chrome alone runs.
 
 The files in `test/browser/touch/` run after the others, in a run of their
 own (`npm run test:touch -w herceg`; `npm run test:browser` covers both), in

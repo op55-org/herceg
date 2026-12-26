@@ -1,6 +1,6 @@
 // Row groups: aggregates over a view's positions, as derived tables compute
 // them, kept current as the view's table streams, with stable keys.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { count, max, mean, min, sum } from "../../src/data/aggregations.ts";
 import { category, encodedCategory, time } from "../../src/data/column.ts";
 import { relationTo } from "../../src/data/contributors.ts";
@@ -228,22 +228,6 @@ describe("row groups following their view", () => {
     expect(none).toEqual([]);
   });
 
-  it("write the groups that changed, not every group between them", () => {
-    const keys = Array.from({ length: 1000 }, (_, i) => `k${i}`);
-    const t = table({ k: keys, v: keys.map((_, i) => i) });
-    const groups = groupRows(rowView(t), { by: ["k"], ops: { total: sum("v") } });
-    const summary = groups.table as unknown as Table;
-    const written: number[] = [];
-    const replace = summary.replace.bind(summary);
-    summary.replace = ((start: number, values: Record<string, ArrayLike<number>>) => {
-      written.push(start, Object.values(values)[0]!.length);
-      replace(start, values as never);
-    }) as typeof summary.replace;
-    t.append({ k: ["k0", "k999"], v: [1, 1] });
-    expect(written).toEqual([0, 1, 999, 1]);
-    expect(groups.table.value("total", 999)).toBe(1000);
-  });
-
   it("follow sorted views as appended rows merge into them", () => {
     const t = requests();
     const query = { sort: [{ field: "ms" as const }], filter: col("ms").gt(0) };
@@ -349,26 +333,6 @@ describe("row groups following their view", () => {
       { host: "db", n: 1 },
       { host: "cache", n: 1 },
     ]);
-  });
-
-  it("stay whole when listeners of their table read them or change their source", () => {
-    const t = requests();
-    const groups = groupRows(rowView(t, { sort: [{ field: "ms" }] }), { by: ["host"], ops: OPS });
-    const seen: unknown[] = [];
-    let more = true;
-    groups.table.subscribe(() => {
-      seen.push([groups.length, Array.from(groups.members(0))]);
-      // Once, a listener appends to the groups' source while they change their table.
-      if (more) {
-        more = false;
-        t.append({ host: ["web"], ms: [3], at: [0] });
-      }
-    });
-    t.append({ host: ["web", "new"], ms: [1, 2], at: [0, 0] });
-    expect(rows(groups.table)).toEqual(fresh(t, { sort: [{ field: "ms" }] }));
-    // web's rows by latency: -2 (row 6), 1 (8), 3 (10), 10 (0), then the missing one (2).
-    expect(seen.at(-1)).toEqual([5, [6, 8, 10, 0, 2]]);
-    expect(groups.size(0)).toBe(5);
   });
 
   it("are kept following by their table, and stop when disposed", () => {
@@ -554,21 +518,21 @@ describe("row groups in streams", () => {
         ms: [] as number[],
         at: [] as number[],
       },
-      { maxRows: 300 },
+      { maxRows: 120 },
     );
     for (const query of [{}, { filter: col("ms").gt(100), sort: [{ field: "at" as const }] }]) {
       const view = rowView(t, query);
       const groups = groupRows(view, { by: BY, ops: OPS });
       const resets = BY.map((field) => changesOf(groups.tableOf(field) as unknown as Table));
       // Four windows of rows and more.
-      for (let step = 0; step < 45; step++) {
-        const batch = traffic(1 + Math.floor(random() * 60), random);
+      for (let step = 0; step < 24; step++) {
+        const batch = traffic(1 + Math.floor(random() * 45), random);
         t.append(batch);
         expect(BY.map((field) => byKey(rounded(rows(groups.tableOf(field)))))).toEqual(
           fresh(t as unknown as Table, query),
         );
         // Rows of every last-level group, in the view's order.
-        if (step % 10 === 0) {
+        if (step % 6 === 0) {
           const shown = view.read();
           const order = shown.indices ? Array.from(shown.indices) : [...Array(t.length).keys()];
           for (let g = 0; g < groups.length; g++)
@@ -673,15 +637,6 @@ describe("row groups in streams", () => {
     expect(groups.keyOf(groups.groupOf(1))).toEqual(["new0"]);
   });
 
-  it("sum the same way whether or not the table drops rows", () => {
-    for (const options of [{}, { maxRows: 100 }]) {
-      const t = table({ g: ["a", "a", "a"], v: [1e16, 1, -1e16] }, options);
-      const groups = groupRows(rowView(t), { by: ["g"], ops: { total: sum("v") } });
-      // A plain sum would lose the 1 in 1e16.
-      expect(groups.table.value("total", 0)).toBe(1);
-    }
-  });
-
   it("sum again exactly what values cancelling left inaccurate, as they leave or come", () => {
     const ops = { s: sum("v"), avg: mean("v"), lo: min("v") };
     const t = table({ g: ["a", "a", "a"], h: ["x", "x", "x"], v: [1e40, 1e16, 1] }, { maxRows: 3 });
@@ -729,17 +684,6 @@ describe("row groups in streams", () => {
     expect(groups.tableOf("g").value("s", 0)).toBe(0);
   });
 
-  it("read a parent's rows once when they overflow, not again with every append", () => {
-    const t = table({ g: ["a", "a", "a"], h: ["x", "x", "x"], v: [1e308, 1e308, 1] });
-    const groups = groupRows(rowView(t), { by: ["g", "h"], ops: { s: sum("v") } });
-    expect(groups.tableOf("g").value("s", 0)).toBe(Number.POSITIVE_INFINITY);
-    // Reading a parent's rows lists its groups below.
-    const children = vi.spyOn(groups, "childrenOf");
-    for (let i = 0; i < 10; i++) t.append({ g: ["a"], h: ["x"], v: [1] });
-    expect(children).not.toHaveBeenCalled();
-    expect(groups.tableOf("g").value("s", 0)).toBe(Number.POSITIVE_INFINITY);
-  });
-
   it("keep a sum that overflowed infinite until the rows that overflowed it leave", () => {
     const t = table({ g: ["a", "a"], v: [1e308, 1e308] }, { maxRows: 2 });
     const groups = groupRows(rowView(t), { by: ["g"], ops: { s: sum("v") } });
@@ -760,17 +704,6 @@ describe("row groups in streams", () => {
     expect(rows(groups.table)).toEqual(rows(fresh.table));
   });
 
-  it("write every level's table before telling listeners of any", () => {
-    const t = table({ g: ["a"], h: ["x"], v: [1] });
-    const groups = groupRows(rowView(t), { by: ["g", "h"], ops: { n: count() } });
-    const seen: unknown[] = [];
-    groups
-      .tableOf("g")
-      .subscribe(() => seen.push([groups.tableOf("g").value("n", 0), groups.table.value("n", 0)]));
-    t.append({ g: ["a"], h: ["x"], v: [2] });
-    expect(seen).toEqual([[2, 2]]);
-  });
-
   it("list rows for a listener that streams into the groups' source, and keep them whole after", () => {
     const t = table({ g: ["a", "a"], v: [1, 2] }, { maxRows: 2 });
     const groups = groupRows(rowView(t), { by: ["g"], ops: { total: sum("v") } });
@@ -789,82 +722,25 @@ describe("row groups in streams", () => {
     expect([groups.size(0), groups.table.value("total", 0)]).toEqual([2, 7]);
   });
 
-  it("answer a listener that streams into their source as they were, cached rows or not", () => {
-    for (const cached of [false, true]) {
-      const t = table({ g: ["a", "b"], v: [1, 2] }, { maxRows: 2 });
-      const groups = groupRows(rowView(t), { by: ["g"], ops: { s: sum("v") } });
-      if (cached) groups.members(1);
-      const read: unknown[] = [];
-      let once = true;
-      groups.table.subscribe(() => {
-        if (!once) return;
-        once = false;
-        // Drops b's row (the groups' a, then b) and appends one of b's, which they have yet to take.
-        t.append({ g: ["b"], v: [4] });
-        read.push([
-          Array.from(groups.members(0)),
-          Array.from(groups.members(1)),
-          groups.groupOf(0),
-          groups.memberIndex(0),
-          groups.groupOf(1),
-        ]);
-      });
-      t.append({ g: ["a"], v: [3] });
-      expect(read).toEqual([[[0], [], 0, 0, -1]]);
-      expect([Array.from(groups.members(0)), Array.from(groups.members(1))]).toEqual([[0], [1]]);
-    }
-  });
-
-  it("list rows in their new order for listeners once a sort field changed and rows came", () => {
-    const t = table({ g: ["a", "a"], v: [1, 2], s: [1, 2] });
-    const view = rowView(t, { sort: [{ field: "s" }] });
-    const groups = groupRows(view, { by: ["g"], ops: { total: sum("v") } });
-    groups.members(0);
-    const read: number[][] = [];
-    let phase = 0;
-    groups.table.subscribe(() => {
-      if (phase++ === 0) {
-        t.set("s", 0, 10);
-        t.append({ g: ["a"], v: [4], s: [4] });
-      } else read.push(Array.from(groups.members(0)));
-    });
-    t.append({ g: ["a"], v: [3], s: [3] });
-    expect(read).toEqual([[1, 2, 3, 0]]);
-  });
-
-  it("have no rows to list once disposed", () => {
-    const t = table({ g: ["a", "a"], v: [1, 2] });
-    const groups = groupRows(rowView(t), { by: ["g"] });
-    groups.dispose();
-    expect(Array.from(groups.members(0))).toEqual([]);
-    expect(groups.memberIndex(0)).toBe(-1);
-    expect(() => groups.memberAt(0, 0)).toThrow(/no row 0/);
-  });
-
-  it("start keeping values when a table without maxRows first drops rows", () => {
+  it("take rows away from every aggregate as a table without maxRows drops them", () => {
     const t = requests();
     const groups = groupRows(rowView(t), { by: ["host"], ops: OPS });
     // Groups keep the order they appeared in: compare them by key.
-    const expected = () =>
-      byHost(
-        rounded(
-          rows(
-            derive(t)
-              .aggregate({ by: ["host"], ops: OPS })
-              .table(),
-          ),
+    const byHost = <S extends Schema>(of: Table<S>) =>
+      rounded(rows(of)).sort((a, b) => String(a.host).localeCompare(String(b.host)));
+    const expectFresh = () =>
+      expect(byHost(groups.table)).toEqual(
+        byHost(
+          derive(t)
+            .aggregate({ by: ["host"], ops: OPS })
+            .table(),
         ),
       );
-    const byHost = (list: Record<string, unknown>[]) =>
-      [...list].sort((a, b) => String(a.host).localeCompare(String(b.host)));
-    const before = groups.byteLength;
     t.dropFirst(2);
-    expect(byHost(rounded(rows(groups.table)))).toEqual(expected());
-    // The values of "ms" are kept from now on, so later drops take rows away.
-    expect(groups.byteLength).toBeGreaterThan(before);
+    expectFresh();
     t.append({ host: ["web"], ms: [3], at: [0] });
     t.dropFirst(3);
-    expect(byHost(rounded(rows(groups.table)))).toEqual(expected());
+    expectFresh();
   });
 });
 

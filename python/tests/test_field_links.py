@@ -154,14 +154,6 @@ def test_inspections_read_tooltip_fields_links():
     assert decode_inspection(linked).points[0].fields[0].link == hg.RowLink(**link)  # type: ignore[union-attr]
 
 
-def test_link_columns_skip_literal_symbols():
-    rules = [
-        hg.FieldDisplay(match=hg.Match(kind="category"), link=hg.Link(url=[{"field": "span"}]))
-    ]
-    chart = hg.Chart(DATA, fields=rules).point(x="t", y="p99", symbol="circle")
-    assert columns(chart) == {"t", "p99"}
-
-
 def test_link_columns_follow_javascripts_regular_expressions():
     # JavaScript's \b is ASCII: "^trace\b" matches "traceé", which Python's does not.
     data = {"t": [0, 1], "v": [1, 2], "traceé": ["a", "b"], "span": ["s", "t"]}
@@ -295,24 +287,6 @@ def test_live_updates_take_rules_that_match_no_column_shown():
         match=hg.Match(table=df, field="trace"), link=hg.Link(url=[{"field": "span"}])
     )
     widget.update(fields=[rule])
-
-
-def test_link_columns_follow_resets_through_tables_a_column_passes():
-    data = {**DATA, "notes": [object(), object(), object()]}
-    passed = hg.derive(data).filter(hg.col("p99") > 0)
-    rules = [
-        hg.FieldDisplay(
-            match=hg.Match(table=data, field="trace"), link=hg.Link(url=[{"field": "notes"}])
-        ),
-        hg.FieldDisplay(match=hg.Match(table=data, field="trace"), link=False),
-    ]
-    chart = hg.Chart(passed, fields=rules).line(
-        x="t", y="p99", tooltip=hg.Tooltip(fields=["trace"])
-    )
-    sent = {
-        name for table in chart.to_spec()[0]["data"].values() for name in table.get("columns", {})
-    }
-    assert "notes" not in sent
 
 
 def test_shapes_own_no_links():

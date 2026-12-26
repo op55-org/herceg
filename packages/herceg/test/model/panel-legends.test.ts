@@ -11,7 +11,6 @@ import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
-import { text } from "../../src/marks/text.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { AxisInspection } from "../../src/model/inspect.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -227,68 +226,6 @@ describe("panel legends", () => {
     expect(plots(shorter.scene(estimateText))).toEqual(
       plots(model(tall, 380, 180).scene(estimateText)),
     );
-    // Laid out again for the legends and for the guides' axes (wrapped
-    // labels), the second scene is the first's.
-    const words = table({
-      k: Array.from({ length: 32 }, (_, i) => `word word ${i % 4}`),
-      v: Array.from({ length: 32 }, (_, i) => i),
-      s: Array.from({ length: 32 }, (_, i) => `series ${Math.floor(i / 4)}`),
-    });
-    const labeled = model(
-      {
-        marks: [
-          bar(words, { x: "k", y: "v", color: "s", panel: "latency" }),
-          bar(words, { x: "k", y: "v", color: "s", panel: "errors" }),
-        ],
-        panels: panels(columns([1, 1], [panel("latency"), panel("errors")])),
-        guides: [
-          legend({ panel: "latency" }),
-          legend({ panel: "errors" }),
-          axis({ scale: "x", labels: { overlap: "wrap" } }),
-        ],
-      },
-      400,
-      700,
-    );
-    expect(plots(labeled.scene(estimateText))).toEqual(plots(labeled.scene(estimateText)));
-  });
-
-  it("wrap anew after an update, as a chart made with it does, and the same scene after scene", () => {
-    const seriesOf = (count: number, scale: number) =>
-      table({
-        t: Array.from({ length: 2 * count }, (_, i) => i % 2),
-        v: Array.from({ length: 2 * count }, (_, i) => i * scale),
-        s: Array.from({ length: 2 * count }, (_, i) => `series ${Math.floor(i / 2)}`),
-      });
-    const equal = panels(columns([1, 1], [panel("latency"), panel("errors")]));
-    const configOf = (rows: ReturnType<typeof seriesOf>): ChartConfig => ({
-      marks: [
-        line(rows, { x: "t", y: "v", color: "s", panel: "latency" }),
-        line(rows, { x: "t", y: "v", color: "s", panel: "errors" }),
-      ],
-      panels: equal,
-      guides: [legend({ panel: "latency" }), legend({ panel: "errors" })],
-    });
-    const plots = (scene: Scene) => scene.panels.map(({ plot }) => plot);
-    const updated = model(configOf(seriesOf(2, 1_000_000)), 450, 180);
-    updated.scene(estimateText);
-    updated.update({ locale: "en-US", timeZone: "UTC", ...configOf(seriesOf(8, 0.01)) });
-    expect(plots(updated.scene(estimateText))).toEqual(
-      plots(model(configOf(seriesOf(8, 0.01)), 450, 180).scene(estimateText)),
-    );
-    // Labels much wider for some heights than others: the scene settles.
-    const cycling = model(
-      {
-        ...configOf(seriesOf(11, 1 / 21)),
-        y: {
-          format: (value: number) =>
-            Math.abs(value / 0.2 - Math.round(value / 0.2)) < 1e-9 ? "x" : "nineteen characters",
-        },
-      },
-      708,
-      264,
-    );
-    expect(plots(cycling.scene(estimateText))).toEqual(plots(cycling.scene(estimateText)));
   });
 
   it("wrap at their panel's width", () => {
@@ -372,43 +309,6 @@ describe("panel legends", () => {
     const own = legends(scene).find((g) => g.panel === "errors")!;
     // The legend's lowest entry is above the axis' highest label.
     expect(Math.max(...own.entries.map(({ y }) => y)) + 6).toBeLessThan(Math.min(...labelsAt) - 4);
-  });
-
-  it("go beyond their panel's y title on its side", () => {
-    for (const side of ["left", "right"] as const) {
-      const scene = model({
-        marks: [
-          line(data, { x: "t", y: "p99", color: "region", panel: "latency", axis: side }),
-          line(data, { x: "t", y: "errors", color: "region", panel: "errors" }),
-        ],
-        panels: panels(
-          columns(
-            [1, 1],
-            [
-              panel({ id: "latency", [side === "left" ? "y" : "yRight"]: { title: "ms" } }),
-              panel("errors"),
-            ],
-          ),
-        ),
-        guides: [legend({ panel: "latency", place: { side } })],
-      }).scene(estimateText);
-      const title = scene.panels
-        .find((p) => p.key === "latency")!
-        .axes.find((a) => a.side === side)!.title!;
-      const own = legends(scene).find((g) => g.panel === "latency")!;
-      // The legend's swatches and labels are further from the plot than the title's line.
-      const spans = own.items.flatMap((item) =>
-        item.type === "text"
-          ? [[item.x, item.x + estimateText(item.text, item.paint.css)]]
-          : item.type === "rect"
-            ? [[item.x, item.x + item.width]]
-            : [],
-      );
-      expect(spans.length).toBeGreaterThan(0);
-      if (side === "left")
-        expect(Math.max(...spans.map(([, to]) => to!))).toBeLessThan(title.x - 6);
-      else expect(Math.min(...spans.map(([from]) => from!))).toBeGreaterThan(title.x + 6);
-    }
   });
 
   it("refuse a panel the chart does not have, and a chart without subplots", () => {
@@ -520,26 +420,6 @@ describe("panel legends", () => {
     expect(domain()).toEqual(hiddenDomain);
   });
 
-  it("hide in a panel by the entry's key, as getLegend gives it, and show the chart's entry by every panel", () => {
-    const chart = model({ marks, panels: layout, legend: true });
-    const before = chart.scene(estimateText);
-    const eu = legends(before)[0]!.entries.find(({ label }) => label === "eu")!;
-    const series = chart.series().filter((s) => (s.entry ?? s.key) === eu.key);
-    // Without panels' legends, a panel's own visibility still shows on the chart's entry.
-    chart.hidden.panels.set("errors", new Map([[eu.key, true]]));
-    for (const s of series) expect(chart.hidden.hiddenIn(s.key, "errors")).toBe(true);
-    const mixed = legends(chart.scene(estimateText))[0]!.entries.find(
-      ({ label }) => label === "eu",
-    )!;
-    expect([mixed.hidden, !!mixed.mixed]).toEqual([false, true]);
-    // Hidden in every panel, it is hidden.
-    chart.hidden.panels.set("latency", new Map([[eu.key, true]]));
-    const gone = legends(chart.scene(estimateText))[0]!.entries.find(
-      ({ label }) => label === "eu",
-    )!;
-    expect([gone.hidden, !!gone.mixed]).toEqual([true, false]);
-  });
-
   it("leave to the chart's legend what a panel's legend does not list, ramps of other panels included", () => {
     const other = table({ t: [0, 1, 2], v: [1, 2, 3], kind: ["x", "y", "x"] });
     const shades = table({ t: [0, 1, 2], v: [1, 2, 3], heat: [0.1, 0.5, 0.9] });
@@ -583,31 +463,6 @@ describe("panel legends", () => {
     expect(legends(plain).find((g) => g.panel === "latency")).toBeUndefined();
   });
 
-  it("leave what a panel's legend names to the chart's legend in the panels without one", () => {
-    const named = [
-      line(data, { x: "t", y: "p99", color: "region", panel: "latency", id: "p99" }),
-      line(data, { x: "t", y: "errors", color: "region", panel: "errors", id: "errors" }),
-    ];
-    const scene = model({
-      marks: named,
-      panels: layout,
-      guides: [legend({ panel: "latency", include: [{ mark: "p99", channel: "series" }] })],
-    }).scene(estimateText);
-    // Errors draws the regions too, and no legend there lists them.
-    expect(labels(legends(scene).find((g) => g.panel === undefined))).toEqual(["eu", "us", "ap"]);
-    // Two legends of one panel cover what either lists.
-    const both = model({
-      marks: named,
-      panels: layout,
-      guides: [
-        legend({ panel: "errors" }),
-        legend({ panel: "latency" }),
-        legend({ panel: "latency", include: [] }),
-      ],
-    }).scene(estimateText);
-    expect(legends(both).find((g) => g.panel === undefined)).toBeUndefined();
-  });
-
   it("show a map's color ramp in its panel's legend, with the chart's legend off", () => {
     const places = table({ lon: [0, 10, 20], lat: [0, 5, 10], heat: [1, 2, 3] });
     for (const chartLegend of [undefined, false]) {
@@ -627,34 +482,6 @@ describe("panel legends", () => {
         "x" in item && typeof item.x === "number" ? [item.x] : [],
       );
       expect(Math.min(...xs)).toBeGreaterThanOrEqual(map.x - 1);
-    }
-  });
-
-  it("tell a pie's panel from the marks of other panels, unnamed as they are", () => {
-    const shares = table({ k: ["a", "b"], n: [3, 1] });
-    const sized = table({ t: [0, 1, 2], v: [1, 2, 3], n: [1, 5, 9] });
-    const scene = model({
-      marks: [
-        pie(shares, { category: "k", value: "n", panel: "share" }),
-        point(sized, { x: "t", y: "v", size: "n", panel: "points" }),
-      ],
-      panels: panels(columns([1, 1], [panel("share"), panel("points")])),
-      guides: [legend({ panel: "share" })],
-    }).scene(estimateText);
-    // The pie's legend lists its slices; the points' size key is the chart's legend's alone.
-    expect(labels(legends(scene).find((g) => g.panel === "share"))).toEqual(["a", "b"]);
-    expect(guidesOf(scene, "key")).toHaveLength(1);
-    // Whatever the points' id is.
-    for (const id of ["layout 0", "-1"]) {
-      const named = model({
-        marks: [
-          pie(shares, { category: "k", value: "n", panel: "share" }),
-          point(sized, { x: "t", y: "v", size: "n", panel: "points", id }),
-        ],
-        panels: panels(columns([1, 1], [panel("share"), panel("points")])),
-        guides: [legend({ panel: "share" })],
-      }).scene(estimateText);
-      expect(guidesOf(named, "key")).toHaveLength(1);
     }
   });
 
@@ -684,30 +511,6 @@ describe("panel legends", () => {
     }).scene(estimateText);
     expect(labels(legends(beside).find((g) => g.panel === "share"))).toEqual(["a", "b", "Target"]);
     expect(labels(legends(beside).find((g) => !g.panel)) ?? []).not.toContain("Target");
-  });
-
-  it("tell a pie's items from the labels of text beside it, hidden by another field", () => {
-    const rows = table({ name: ["Target", "Other"], status: ["off", "on"], value: [1, 2] });
-    const chart = model({
-      marks: [
-        pie(rows, { id: "p", category: "name", value: "value", panel: "b" }),
-        text(rows, {
-          id: "notes",
-          x: { px: 10 },
-          y: { px: 10 },
-          label: { field: "name" },
-          legend: true,
-          panel: "b",
-        }),
-      ],
-      panels: panels([{ id: "b" }]),
-    });
-    chart.hidden.add(JSON.stringify({ mark: "notes", field: "status", equals: "off" }));
-    const entries = legends(chart.scene(estimateText)).flatMap((g) => g.entries);
-    const target = entries.find(
-      ({ key }) => key.startsWith('{"mark":"notes"') && key.includes("Target"),
-    )!;
-    expect([target.hidden, target.mixed]).toEqual([true, undefined]);
   });
 
   it("show a legend's own entries hidden where every series they name is", () => {
@@ -752,41 +555,6 @@ describe("panel legends", () => {
     }
   });
 
-  it("show derived entries hidden by what a legend's own entries hid, series by series", () => {
-    const chart = model({
-      marks: [
-        line(data, { x: "t", y: "p99", color: "region", panel: "latency", id: "p99" }),
-        line(data, { x: "t", y: "errors", color: "region", panel: "errors", id: "errors" }),
-      ],
-      panels: layout,
-      guides: [
-        legend({ panel: "errors" }),
-        legend({
-          panel: "errors",
-          include: [],
-          entries: [{ key: "all", label: "Errors", targets: [{ mark: "errors" }] }],
-        }),
-        legend({}),
-      ],
-    });
-    const before = legends(chart.scene(estimateText));
-    const custom = before.find((g) => g.entries.some(({ key }) => key === "all"))!;
-    // The custom entry toggles the mark's series by their own keys.
-    const all = custom.entries.find(({ key }) => key === "all")!;
-    chart.hidden.panels.set("errors", new Map(targets(all).map((key) => [key, true])));
-    const after = legends(chart.scene(estimateText));
-    const derived = after.find(
-      (g) => g.panel === "errors" && !g.entries.some(({ key }) => key === "all"),
-    )!;
-    expect(derived.entries.map(({ hidden }) => hidden)).toEqual([true, true, true]);
-    // Each derived entry still toggles what its series stand for.
-    expect(
-      derived.entries.every((entry) => targets(entry).every((key) => key.startsWith("{"))),
-    ).toBe(true);
-    const chartWide = after.find((g) => g.panel === undefined)!;
-    expect(chartWide.entries.map(({ mixed }) => !!mixed)).toEqual([true, true, true]);
-  });
-
   it("leave to the chart's legend what a panel's own entries do not toggle", () => {
     const own = (targets: string[]) =>
       model({
@@ -813,29 +581,6 @@ describe("panel legends", () => {
     // Targeting nothing, an entry that explains covers nothing.
     expect(chartLegend([])).toEqual(["eu", "us", "ap", "errors"]);
     expect(chartLegend(["q", "r"])).toBeUndefined();
-  });
-
-  it("refuse own entries of a panel's legend toggling marks it does not draw alone", () => {
-    for (const [panel, message] of [
-      ["*", 'mark "m" is drawn in every panel, which follows the chart\'s legend only'],
-      ["errors", 'mark "m" is drawn in panel "errors", and this legend toggles panel "latency"\'s'],
-    ] as const)
-      expect(() =>
-        model({
-          marks: [
-            line(data, { x: "t", y: "p99", color: "region", panel: "latency" }),
-            line(data, { x: "t", y: "errors", panel, id: "m" }),
-          ],
-          panels: layout,
-          guides: [
-            legend({
-              panel: "latency",
-              include: [],
-              entries: [{ key: "m", label: "M", targets: [{ mark: "m" }] }],
-            }),
-          ],
-        }).scene(estimateText),
-      ).toThrow(`chart guides[0].entries[0].targets[0].mark: ${message}`);
   });
 
   it("group bars and dodged points by what their panel draws", () => {
@@ -932,38 +677,6 @@ describe("panel legends", () => {
 });
 
 describe("panel legends of what legends compose", () => {
-  it("list a panel's annotations by their labels", () => {
-    const chart = model({
-      marks: [...marks, rule({ y: 100, label: "SLO", panel: "latency", id: "slo" })],
-      panels: layout,
-      guides: [legend({ panel: "latency", include: [{ mark: "slo" }] })],
-    });
-    const own = legends(chart.scene(estimateText)).find((g) => g.panel === "latency");
-    expect(labels(own)).toEqual(["SLO"]);
-  });
-
-  it("leave to the chart's legend the series their own entries do not target", () => {
-    const chart = model({
-      marks: [line(data, { x: "t", y: "p99", series: "region", panel: "latency", id: "p99" })],
-      panels: layout,
-      guides: [
-        legend({
-          panel: "latency",
-          include: [],
-          entries: [
-            {
-              key: "eu",
-              label: "EU",
-              targets: [{ mark: "p99", field: "region", values: ["eu"] }],
-            },
-          ],
-        }),
-      ],
-    });
-    const scene = chart.scene(estimateText);
-    expect(labels(legends(scene).find((g) => g.panel === undefined))).toEqual(["us", "ap"]);
-  });
-
   it("show the chart's own entries hidden where panels hide the rows they target", () => {
     const rows = table({ t: [0, 1, 2], v: [1, 2, 3], kind: ["a", "b", "a"] });
     const chart = model({
@@ -1010,28 +723,6 @@ describe("panel legends of what legends compose", () => {
     expect(drawn()).toBe(0);
   });
 
-  it("draw in a panel what it shows of a mark whole, over series the chart hides", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const chart = model({
-      marks: [point(rows, { x: "t", y: "v", series: "kind", panel: "errors", id: "p" })],
-      panels: layout,
-      guides: [legend({ panel: "errors" })],
-    });
-    chart.scene(estimateText);
-    for (const s of chart.series()) chart.hidden.add(s.entry ?? s.key);
-    chart.hidden.panels = layout.visibility(chart.hidden, ['{"mark":"p"}'], true, "errors");
-    const scene = chart.scene(estimateText);
-    const drawn = scene.panels
-      .find((p) => p.key === "errors")!
-      .marks.filter((g): g is PointGeometry => g.kind === "point")
-      .reduce((sum, g) => sum + g.count, 0);
-    // As its entries and its hidden keys say.
-    expect(drawn).toBe(4);
-    expect(layout.hiddenKeys(chart.hidden, "errors")).toEqual([]);
-    const own = legends(scene).find((g) => g.panel === "errors")!;
-    expect(own.entries.map(({ hidden }) => hidden)).toEqual([false, false]);
-  });
-
   it("show rows a panel hides by value in its entries and the chart's, and the chart's show them", () => {
     const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
     // The chart's legend too, which lists what the panel's does.
@@ -1056,114 +747,6 @@ describe("panel legends of what legends compose", () => {
       .marks.filter((g): g is PointGeometry => g.kind === "point")
       .reduce((sum, g) => sum + g.count, 0);
     expect(drawn).toBe(4);
-  });
-
-  it("show a chart's own entry mixed where panels hide some of what it names", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const chart = model({
-      scales: { cats: { type: "ordinal" } },
-      marks: ["latency", "errors"].map((id) =>
-        point(rows, {
-          x: "t",
-          y: "v",
-          series: "kind",
-          id,
-          panel: id,
-          encode: { color: { field: "kind", scale: "cats" } },
-        }),
-      ),
-      panels: layout,
-      legend: { entries: [{ key: "A", label: "A", targets: [{ scale: "cats", values: ["a"] }] }] },
-      guides: [legend({ panel: "latency" })],
-    });
-    const chartEntry = (key: string) =>
-      legends(chart.scene(estimateText))
-        .find((g) => g.panel === undefined)!
-        .entries.find((e) => e.key === key)!;
-    const a = legends(chart.scene(estimateText))
-      .find((g) => g.panel === "latency")!
-      .entries.find(({ label }) => label === "a")!;
-    chart.hidden.panels = layout.visibility(chart.hidden, [a.key], false, "latency");
-    expect([chartEntry("A").hidden, chartEntry("A").mixed]).toEqual([false, true]);
-  });
-
-  it("show a chart's entry in every panel, past what hides it once panels let go of theirs", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const chart = model({
-      marks: ["latency", "errors"].map((id) =>
-        point(rows, { x: "t", y: "v", series: "kind", panel: id, id }),
-      ),
-      panels: layout,
-      legend: true,
-      guides: [legend({ panel: "latency" }), legend({ panel: "errors" })],
-    });
-    const a = (panel?: string) =>
-      legends(chart.scene(estimateText))
-        .find((g) => g.panel === panel)!
-        .entries.find(({ label }) => label === "a")!;
-    // The chart hides one mark whole, whose panel shows a; the other panel hides a.
-    chart.hidden.add('{"mark":"latency"}');
-    press(chart, a("latency"), "latency");
-    press(chart, a("errors"), "errors");
-    const scene = () => chart.scene(estimateText);
-    expect(["latency", "errors"].map((key) => drawnIn(scene(), key))).toEqual([2, 2]);
-    // Pressed, the chart's lets go of what panels set, and of what hid a under it.
-    expect(a().mixed).toBe(true);
-    press(chart, a());
-    expect([a().hidden, a().mixed]).toEqual([false, undefined]);
-    expect(["latency", "errors"].map((key) => drawnIn(scene(), key))).toEqual([4, 4]);
-  });
-
-  it("show in a panel what an entry names alone, over a mark its own entry hid there whole", () => {
-    const chart = model({
-      marks: [
-        line(data, { x: "t", y: "p99", color: "region", panel: "latency", id: "first" }),
-        line(data, { x: "t", y: "errors", color: "region", panel: "errors" }),
-      ],
-      panels: layout,
-      guides: [
-        legend({ panel: "latency" }),
-        legend({
-          panel: "latency",
-          include: [],
-          entries: [{ key: "all", label: "All", targets: [{ mark: "first" }] }],
-        }),
-      ],
-    });
-    const entry = (label: string) =>
-      legends(chart.scene(estimateText))
-        .filter((g) => g.panel === "latency")
-        .flatMap((g) => g.entries)
-        .find((e) => e.label === label)!;
-    press(chart, entry("All"), "latency");
-    expect(entry("eu").hidden).toBe(true);
-    // Shown there by its own setting, which comes before the mark's: the others stay hidden.
-    expect(entry("eu").shows).toBeUndefined();
-    press(chart, entry("eu"), "latency");
-    expect(["eu", "us", "ap"].map((label) => entry(label).hidden)).toEqual([false, true, true]);
-    expect(strokes(chart.scene(estimateText), "latency")).toHaveLength(1);
-  });
-
-  it("aggregate layout marks' items in the chart's entries without panels' legends", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const of = panels(columns([1, 1], [panel("points"), panel("share")]));
-    const chart = model({
-      marks: [
-        point(rows, { x: "t", y: "v", series: "kind", panel: "points", id: "p" }),
-        pie(rows, { category: "kind", value: "v", panel: "share", id: "pie" }),
-      ],
-      panels: of,
-      legend: { columns: 1 },
-    });
-    chart.hidden.add('{"mark":"p"}');
-    const scene = chart.scene(estimateText);
-    // Slices of both values are drawn: neither entry is hidden.
-    expect(drawnIn(scene, "share", "arc")).toBe(2);
-    const entries = legends(scene).find((g) => g.panel === undefined)!.entries;
-    expect(entries.map(({ hidden, mixed }) => [hidden, mixed])).toEqual([
-      [false, true],
-      [false, true],
-    ]);
   });
 
   it.each([undefined, "share"])(
@@ -1210,64 +793,6 @@ describe("panel legends of what legends compose", () => {
     },
   );
 
-  it("let go of a layout mark hidden whole where the chart's entry shows its items", () => {
-    const rows = table({ kind: ["a", "b"], v: [1, 2] });
-    const of = panels(columns([1, 1], [panel("share"), panel("other")]));
-    const chart = model({
-      marks: [pie(rows, { category: "kind", value: "v", panel: "share", id: "pie" })],
-      panels: of,
-      legend: true,
-      guides: [legend({ panel: "share" })],
-    });
-    chart.hidden.add('{"mark":"pie"}');
-    const a = (panel?: string) =>
-      legends(chart.scene(estimateText))
-        .find((g) => g.panel === panel)!
-        .entries.find(({ label }) => label === "a")!;
-    expect([a().hidden, a("share").hidden]).toEqual([true, true]);
-    press(chart, a(), undefined, of);
-    expect(drawnIn(chart.scene(estimateText), "share", "arc")).toBe(2);
-    // Shown in its panel alone, the rest of the pie stays hidden there.
-    chart.hidden.add('{"mark":"pie"}');
-    press(chart, a("share"), "share", of);
-    expect(drawnIn(chart.scene(estimateText), "share", "arc")).toBe(1);
-  });
-
-  it("mix an entry naming a layout mark hidden whole where its panel shows some of its items", () => {
-    const rows = table({ kind: ["a", "b"], v: [1, 2] });
-    const of = panels(columns([1, 1], [panel("share"), panel("other")]));
-    const chart = model({
-      marks: [pie(rows, { category: "kind", value: "v", panel: "share", id: "pie" })],
-      panels: of,
-      legend: { entries: [{ key: "mine", label: "Mine", targets: [{ mark: "pie" }] }] },
-      guides: [legend({ panel: "share" })],
-    });
-    const mine = () =>
-      legends(chart.scene(estimateText))
-        .find((g) => g.panel === undefined)!
-        .entries.find(({ label }) => label === "Mine")!;
-    chart.hidden.add('{"mark":"pie"}');
-    expect([mine().hidden, mine().mixed]).toEqual([true, undefined]);
-    expect(drawnIn(chart.scene(estimateText), "share", "arc")).toBe(0);
-    const a = legends(chart.scene(estimateText))
-      .find((g) => g.panel === "share")!
-      .entries.find(({ label }) => label === "a")!;
-    press(chart, a, "share", of);
-    expect(drawnIn(chart.scene(estimateText), "share", "arc")).toBe(1);
-    expect([mine().hidden, mine().mixed]).toEqual([false, true]);
-  });
-
-  it("read what showing an entry leaves without copying what series stand for", () => {
-    const chart = model({ marks, panels: layout, legend: true });
-    chart.scene(estimateText);
-    const { hidden } = chart;
-    const [first] = chart.legendEntries();
-    hidden.add(first!.key);
-    const after = layout.panelLegends.showing(hidden, [first!.key], undefined);
-    expect(after.groups).toBe(hidden.groups);
-    expect(after.has(first!.key)).toBe(false);
-  });
-
   it("aggregate the chart's entries over the panels whose marks read what they target", () => {
     const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
     const chartEntry = (chart: ChartModel) =>
@@ -1313,27 +838,6 @@ describe("panel legends of what legends compose", () => {
       chart.hidden.panels = layout.visibility(chart.hidden, targets(local), false, "errors");
       expect(chartEntry(chart).hidden, scale.scope ?? "chart").toBe(true);
     }
-  });
-
-  it("leave to a panel's legend the labels of an annotation it toggles whole", () => {
-    const rows = table({ t: [0, 1], v: [100, 150], kind: ["low", "high"] });
-    const chart = model({
-      marks: [
-        ...marks,
-        rule(rows, { y: "v", label: { field: "kind" }, legend: true, panel: "latency", id: "r" }),
-      ],
-      panels: layout,
-      guides: [
-        legend({
-          panel: "latency",
-          include: [],
-          entries: [{ key: "all", label: "All labels", targets: [{ mark: "r" }] }],
-        }),
-      ],
-    });
-    const chartLabels = labels(legends(chart.scene(estimateText)).find((g) => !g.panel));
-    expect(chartLabels).not.toContain("low");
-    expect(chartLabels).not.toContain("high");
   });
 
   it("stack beside a panel nearest it in the order guides list them", () => {

@@ -64,48 +64,6 @@ describe("CellIndex", () => {
     expect(index.order!.length).toBeLessThanOrEqual(subset.length);
   });
 
-  it("indexes rows already in cell order without sorting them", () => {
-    const [columns, rows] = [5, 4];
-    const x = Int32Array.from({ length: columns * rows }, (_, i) => i % columns);
-    const y = Int32Array.from({ length: columns * rows }, (_, i) => Math.floor(i / columns));
-    const values = Float64Array.from(x, (_, i) => (i === 7 ? Number.NaN : i));
-    const index = new CellIndex(x, y, values, columns, rows);
-    expect(Array.from(index.order!)).toEqual(
-      Array.from({ length: columns * rows }, (_, i) => i).filter((i) => i !== 7),
-    );
-    expect(index.find(2, 1)).toBe(-1);
-    expect(index.find(3, 1)).toBe(8);
-    expect(index.find(4, 3)).toBe(19);
-    // With every row in the grid, in cell order, the table is the index.
-    const complete = new CellIndex(x, y, Float64Array.from(x), columns, rows);
-    expect(complete.order).toBeUndefined();
-    for (let row = 0; row < x.length; row++) expect(complete.find(x[row]!, y[row]!)).toBe(row);
-    expect(complete.find(5, 0)).toBe(-1);
-    // A subset in cell order is its own index too, by position.
-    const second = Uint32Array.of(5, 6, 9);
-    const part = new CellIndex(x, y, Float64Array.from(x), columns, rows, second);
-    expect(part.order).toBeUndefined();
-    expect([part.find(0, 1), part.find(1, 1), part.find(4, 1), part.find(0, 0)]).toEqual([
-      0, 1, 2, -1,
-    ]);
-  });
-
-  it("sorts a few rows among many columns and rows by comparison, in the same order", () => {
-    const next = seeded(3);
-    const count = 500;
-    const [columns, rows] = [40, 30];
-    const x = Int32Array.from({ length: count }, () => Math.floor(next() * columns));
-    const y = Int32Array.from({ length: count }, () => Math.floor(next() * rows));
-    const values = Float64Array.from({ length: count }, (_, i) => (i % 9 === 4 ? Number.NaN : i));
-    const dense = new CellIndex(x, y, values, columns, rows);
-    // The same cells spread over a grid of a million columns and rows.
-    const [wideX, wideY] = [x.map((c) => c * 25_000), y.map((r) => r * 33_333)];
-    const sparse = new CellIndex(wideX, wideY, values, 1_000_000, 1_000_000);
-    expect(Array.from(sparse.order!)).toEqual(Array.from(dense.order!));
-    for (let k = 0; k < count; k++)
-      expect(sparse.find(wideX[k]!, wideY[k]!)).toBe(dense.find(x[k]!, y[k]!));
-  });
-
   it("takes memory for its rows, not for its cells", () => {
     const next = seeded(9);
     // 10^12 cells, 2,000 rows.

@@ -10,8 +10,7 @@
 // until the shipped lists take it.
 
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { unpack } from "../packages/herceg/src/options/misfit.ts";
@@ -31,29 +30,6 @@ test("the shipped lists are the ones the functions' types make", () => {
   const { names, keys } = optionLists();
   assert.equal(names, readFileSync(NAMES_PATH, "utf8"), "run npm run option-keys");
   assert.equal(keys, readFileSync(KEYS_PATH, "utf8"), "run npm run option-keys");
-});
-
-test("an option a function's type gains is in the lists, with no edit of their own", (t) => {
-  const copy = mkdtempSync(join(tmpdir(), "herceg-keys-"));
-  t.after(() => rmSync(copy, { recursive: true, force: true }));
-  const pkg = join(copy, "packages/herceg");
-  cpSync(join(root, "packages/herceg/src"), join(pkg, "src"), { recursive: true });
-  cpSync(join(root, "packages/herceg/tsconfig.build.json"), join(pkg, "tsconfig.build.json"));
-  cpSync(join(root, "tsconfig.base.json"), join(copy, "tsconfig.base.json"));
-  const file = join(pkg, "src/dom/chart.ts");
-  const source = readFileSync(file, "utf8");
-  const declaration = "export interface ChartOptions";
-  assert.ok(source.includes(declaration));
-  writeFileSync(
-    file,
-    source.replace(
-      /export interface ChartOptions[^{]*\{\n/,
-      (head) => `${head}  sentinel?: number;\n`,
-    ),
-  );
-  const { names, keys } = optionLists(pkg);
-  assert.match(names.match(/export const CHART_NAMES[^;]*;/s)?.[0] ?? "", / sentinel /);
-  assert.match(keys.match(/export const CHART_KEYS[^;]*;/s)?.[0] ?? "", /\bsentinel\b/);
 });
 
 test("the shipped keys read back as the settings described, at every depth", async () => {

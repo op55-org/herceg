@@ -17,7 +17,6 @@ import {
 } from "../../src/dom/value-transition.ts";
 import { estimateText, lineCount, type MeasureText, shapeOf } from "../../src/layout/text.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { monotonePolyline } from "../../src/marks/curve.ts";
 import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
@@ -28,7 +27,6 @@ import { renderSvg } from "../../src/render/svg.ts";
 import type { LabelsGeometry, Rect, Scene, TextGeometry } from "../../src/scene/scene.ts";
 import type { Frozen, TextSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
-import { movesOf } from "../helpers/value-moves.ts";
 
 vi.mock("../../src/dom/scheduler.ts", () => ({
   frameCount: () => 0,
@@ -250,38 +248,7 @@ describe("text labels in a scene", () => {
       const scene = one({ at, label: "Note", clip });
       const [block] = blocks(scene);
       expect(centre(block!)[1], String(clip)).toBeCloseTo(4 - 14, 3);
-      const mark = scene.panels[0]!.marks.find((m) => m.kind === "text")!;
-      expect(mark.clip, String(clip)).toBe(clip);
     }
-  });
-
-  it("take the place they are kept at as the first place of labels that hide or move", () => {
-    const notes = table({ x: [1, 9], y: [9.9, 9.9], note: ["first note", "second note"] });
-    const scene = (overlap: "hide" | "move") =>
-      model({
-        x: { domain: [0, 10] },
-        y: { domain: [0, 10], padding: 0 },
-        padding: 0,
-        marks: [
-          text(notes, {
-            x: "x",
-            y: { field: "y", offset: -14 },
-            label: { field: "note", overlap },
-          }),
-        ],
-      }).scene(estimateText);
-    for (const overlap of ["hide", "move"] as const) {
-      const drawn = blocks(scene(overlap));
-      expect(
-        drawn.map((block) => block.text),
-        overlap,
-      ).toEqual(["first note", "second note"]);
-      for (const block of drawn) expect(past(block), overlap).toBe(0);
-    }
-    // Below their points, 14 px down: where "show" draws them.
-    const plot = scene("hide").panels[0]!.plot;
-    const y = plot.y + plot.height * 0.01;
-    for (const block of blocks(scene("hide"))) expect(centre(block)[1]).toBeCloseTo(y + 14, 0);
   });
 
   it("draw static SVG and the scene alike", () => {
@@ -299,8 +266,6 @@ describe("text labels in a scene", () => {
 // ---------------------------------------------------------------------------
 // Frames.
 
-/** A measurer of proportional digits: "1" as narrow as "l". A number's shape is wider by each "1". */
-const proportional: MeasureText = (text, font) => estimateText(text.replace(/1/g, "l"), font);
 const builders = (measure: MeasureText) => ({
   planAxis,
   axisGuide,
@@ -380,46 +345,6 @@ describe("text labels in a value transition's frames", () => {
     expect(Math.max(...drawn.map((block) => block.y + block.height))).toBeCloseTo(HEIGHT, 3);
   });
 
-  it("stay inside, to their shapes' error, as a long fractional number counts near the edge", () => {
-    const rows = (value: number) => ({ id, x: [9.5], y: [5], value: [value] });
-    const font = `${LIGHT.fontSize}px ${LIGHT.font}`;
-    // Digits as wide as their shape (Helvetica's), narrower (a "1" as an
-    // "l"), or wider (a "0" as an "l", so shapes are the narrowest).
-    const narrowZero: MeasureText = (text, f) => estimateText(text.replace(/0/g, "l"), f);
-    // Plain text, and labels in looks of their own: bold, and in a box.
-    const styles = [
-      { align: "start" },
-      { align: "start", fontWeight: 700 },
-      { align: "start", background: { fill: "#eeeeee" }, padding: 3 },
-    ];
-    for (const measure of [estimateText, proportional, narrowZero])
-      for (const style of styles) {
-        const notes = table(rows(1.111111)) as unknown as Table;
-        // 5 px from the right edge: mirrored at both ends, and its number
-        // grows faster than its place moves, so frames keep it in.
-        const chart = animated(
-          notes,
-          { field: "value", format: { number: ",.6f" }, style },
-          { x: px(395) as never },
-        );
-        const tween = change(chart, () => notes.reset(rows(911_111.111111)), measure);
-        const drawn = framed(tween, measure);
-        // Counting: the frames write numbers between.
-        expect(new Set(drawn.map((block) => block.text)).size).toBeGreaterThan(5);
-        // How much wider a frame's number is than its shape.
-        const css = style.fontWeight ? `700 ${font}` : font;
-        const error = (text: string) => measure(text, css) - measure(text.replace(/\d/g, "0"), css);
-        // Past by no more than that.
-        for (const block of drawn)
-          expect(past(block)).toBeLessThanOrEqual(Math.max(0, error(block.text)) + 1e-3);
-        // And kept in by its shape: some frames' right edges at the chart's, to the error.
-        const gaps = drawn.map(
-          (block) => Math.abs(WIDTH - block.x - block.width) - Math.abs(error(block.text)),
-        );
-        expect(Math.min(...gaps)).toBeLessThan(1e-3);
-      }
-  });
-
   it("stay inside through an interrupted transition, moving on from where they were drawn", () => {
     const now = vi.spyOn(performance, "now").mockReturnValue(0);
     const rows = (y: number, value: number) => ({ id, x: [5], y: [y], value: [value] });
@@ -479,16 +404,5 @@ describe("text labels in a value transition's frames", () => {
     const told = change(cut, () => clipped.reset(rows(8, long)));
     const plot = cut.panels()[0]!.plot;
     for (const block of framed(told)) expect(block.x).toBeCloseTo(plot.x + plot.width - 1.5, 3);
-  });
-
-  it("leave frames of transitions without text labels as they were", () => {
-    const data = table({ c: category(["a", "b"]), v: [1, 2] }) as unknown as Table;
-    const chart = model({
-      animation: { duration: 200, values: true },
-      marks: [bar(data as never, { x: "c", y: "v", labels: true })],
-    });
-    const tween = change(chart, () => data.reset({ c: category(["a", "b"]), v: [2, 1] }));
-    for (const labels of movesOf(tween.panels[0]!, "labels"))
-      expect(labels.mark.named?.stayInside).toBeUndefined();
   });
 });

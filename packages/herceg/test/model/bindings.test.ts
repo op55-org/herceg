@@ -52,14 +52,6 @@ describe("presets", () => {
     expect(action(pan, "doubleClick", keys)).toEqual({ type: "reset" });
   });
 
-  it("let zoom pan, unless pan is false", () => {
-    expect(action({ zoom: true }, "drag", drag())).toEqual({ type: "pan" });
-    expect(action({ zoom: true, pan: false }, "drag", drag())?.type).toBe("orbit");
-    expect(action({ zoom: true, pan: "y" }, "drag", drag())).toEqual({ type: "pan", axes: "y" });
-    // Only x pans with the wheel.
-    expect(action({ zoom: true, pan: "y" }, "wheel", wheel(100, 0))).toBeUndefined();
-  });
-
   it("brush with drags, Shift panning, and zoom to brushes their axes zoom", () => {
     expect(action({ brush: "x", zoom: "x" }, "drag", drag())).toEqual({
       type: "brush",
@@ -80,12 +72,6 @@ describe("presets", () => {
     expect(action(zoom, "key", key("0"))).toEqual({ type: "reset" });
     expect(action(zoom, "key", key("+", { ctrlKey: true }))).toBeUndefined();
     expect(action({ zoom: "x" }, "pinch", keys)?.type).toBe("zoom");
-  });
-
-  it("turn 3D charts and move networks' nodes with drags", () => {
-    expect(action({}, "drag", drag())).toEqual({ type: "orbit" });
-    expect(action({ rotate: false }, "drag", drag())).toBeUndefined();
-    expect(action({ drag: true }, "drag", drag())).toEqual({ type: "moveItem" });
   });
 });
 

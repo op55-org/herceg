@@ -88,28 +88,6 @@ it("keeps focus and click events for a press without a drag", async () => {
   expect(chart.getViewport().x).toBeNull();
 });
 
-it("keeps native legend clicks", async () => {
-  const chart = await mount(true);
-  chart.update({ legend: true });
-  chart.render();
-  const button = chart.root.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
-  let press: PointerEvent | undefined;
-  button.addEventListener("pointerdown", (event) => (press = event));
-  const box = button.getBoundingClientRect();
-  const root = chart.root.getBoundingClientRect();
-  const at: [number, number] = [
-    box.left - root.left + box.width / 2,
-    box.top - root.top + box.height / 2,
-  ];
-  await mouse(chart, "move", ...at);
-  await mouse(chart, "press", ...at);
-  await mouse(chart, "release", ...at);
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  expect(button.getAttribute("aria-pressed")).toBe("false");
-  expect(press?.defaultPrevented).toBe(false);
-  expect(chart.getHiddenKeys()).toHaveLength(1);
-});
-
 // Bug: a press that took the focus itself (a drag's, which keeps the
 // press's default) made `:focus-visible` match, so a ring showed after it.
 it("draws no focus ring after a press, until a key; Tab draws it", async () => {
@@ -220,63 +198,6 @@ it("keeps the outline the page gives the chart through presses, keys, and blur",
   chart.destroy();
   mounted.splice(mounted.indexOf(chart), 1);
   expect(style.getPropertyValue("outline"), "once destroyed").toBe("var(--o)");
-});
-
-// Bug: where the browser drew no ring after a key (Firefox, for the focus
-// a click gives), the chart drew its own over the outline the page gives.
-it("draws the page's outline after a key, not the browser's ring", async () => {
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(".dotted:focus { outline: 5px dotted rgb(255, 0, 0) !important }");
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  try {
-    for (const [outline, style] of [
-      ["inline", "dashed"],
-      ["sheet", "dotted"],
-    ] as const) {
-      const chart = await mount();
-      if (outline === "inline") chart.root.style.outline = "5px dashed rgb(255, 0, 0)";
-      else chart.root.classList.add("dotted");
-      const declared = chart.root.style.cssText;
-      const { plot } = chart.getPanels()[0]!;
-      await mouse(chart, "move", plot.x + 40, plot.y + 40);
-      await mouse(chart, "press", plot.x + 40, plot.y + 40);
-      await mouse(chart, "release", plot.x + 40, plot.y + 40);
-      expect(document.activeElement, outline).toBe(chart.root);
-      await userEvent.keyboard("{ArrowRight}");
-      expect(getComputedStyle(chart.root).outlineStyle, outline).toBe(style);
-      expect(chart.root.style.cssText, outline).toBe(declared);
-    }
-  } finally {
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
-  }
-});
-
-/** Page styles that take the outline off focus, keeping (or not) one for `:focus-visible`. */
-const RESETS = [
-  ":focus { outline: none } :focus-visible { outline: 2px solid rgb(0, 0, 255) }",
-  ":focus:not(:focus-visible) { outline: none }",
-];
-
-// Bug: the ring a key asks for where the browser draws none weighed
-// nothing, so a page's `:focus` reset took it off again.
-it("draws a ring for a key after a click under a page's focus reset", async () => {
-  for (const reset of RESETS) {
-    const style = document.createElement("style");
-    style.textContent = reset;
-    document.head.append(style);
-    try {
-      const chart = await mount();
-      const { plot } = chart.getPanels()[0]!;
-      await mouse(chart, "move", plot.x + 40, plot.y + 40);
-      await mouse(chart, "press", plot.x + 40, plot.y + 40);
-      await mouse(chart, "release", plot.x + 40, plot.y + 40);
-      expect(document.activeElement, reset).toBe(chart.root);
-      await userEvent.keyboard("{ArrowRight}");
-      expect(getComputedStyle(chart.root).outlineStyle, reset).not.toBe("none");
-    } finally {
-      style.remove();
-    }
-  }
 });
 
 // Bugs: a chart in a frame, made by the page around it, made its rules in

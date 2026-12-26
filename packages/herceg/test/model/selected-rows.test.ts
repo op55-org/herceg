@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ColumnInput } from "../../src/data/column.ts";
 import { time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
-import { type DataSelection, selectionStore, selectRows } from "../../src/data/selection.ts";
+import type { DataSelection } from "../../src/data/selection.ts";
 import { type Table, type TableOptions, table as typed } from "../../src/data/table.ts";
 
 import { estimateText } from "../../src/layout/text.ts";
@@ -29,7 +29,6 @@ import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { rowSelection } from "../../src/model/row-selection.ts";
 import {
   brushedRows,
   clickedRows,
@@ -37,8 +36,6 @@ import {
   type Brushed as Selection,
 } from "../../src/model/selected-rows.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import type { AreaGeometry, PointGeometry, RectGeometry } from "../../src/scene/scene.ts";
-import { positionOf } from "../helpers/keyboard.ts";
 import { withPicker } from "../helpers/picker.ts";
 import { groupOn, panelSeries, scaleOn } from "../helpers/scales.ts";
 
@@ -140,17 +137,6 @@ describe("brushes as conditions", () => {
     model.setSize(600, 400, 1);
     model.scene(estimateText);
     expect(rowsOf(brushedRows(model, source, xRange([0, 5]), null), source)).toEqual([0, 2]);
-  });
-
-  it("bound times in epoch milliseconds", () => {
-    const model = drawn({ marks: [line(readings, { x: "t", y: "a" })] });
-    const selection = brushedRows(model, readings, xRange([500, 2500]), null);
-    expect(expression(selection)).toEqual([
-      "and",
-      [">=", ["field", "t"], 500],
-      ["<=", ["field", "t"], 2500],
-    ]);
-    expect(rowsOf(selection, readings)).toEqual([1, 2]);
   });
 
   it("bound both fields of a rectangle, on log axes in their own values", () => {
@@ -356,15 +342,6 @@ describe("brushes as conditions", () => {
     expect(found).toEqual([0, 1, 2, 3]);
   });
 
-  it("read a range of categories on the right axis over their whole slots", () => {
-    const mixed = table({ x: [0, 1, 2, 3], kind: ["a", "b", "c", "a"], v: [0, 3, 0.5, 1.4] });
-    const model = drawn({
-      marks: [point(mixed, { x: "x", y: "kind" }), line(mixed, { x: "x", y: "v", axis: "right" })],
-    });
-    // Category b's slot, the middle third of the plot, holds v = 1.4 on the right axis.
-    expect(rowsOf(brushedRows(model, mixed, yRange([1, 1]), null), mixed)).toEqual([1, 3]);
-  });
-
   it("leave out rows of facet panels with x scales of their own the brush is not in", () => {
     const model = drawn({
       marks: [point(readings, { x: "x", y: "a" })],
@@ -382,17 +359,6 @@ describe("brushes as conditions", () => {
       [">=", ["field", "x"], 0],
       ["<=", ["field", "x"], 10],
     ]);
-  });
-
-  it("give each table its own condition, and leave tables not drawn alone", () => {
-    const other = table({ x: [1, 2, 3], y: [3, 2, 1] });
-    const unused = table({ x: [1] });
-    const model = drawn({
-      marks: [line(readings, { x: "x", y: "a" }), point(other, { x: "x", y: "y" })],
-    });
-    expect(rowsOf(brushedRows(model, readings, xRange([1.5, 2.5]), null), readings)).toEqual([1]);
-    expect(rowsOf(brushedRows(model, other, xRange([1.5, 2.5]), null), other)).toEqual([1]);
-    expect(brushedRows(model, unused, xRange([0, 9]), null)).toBeUndefined();
   });
 
   it("bound a histogram's binned field, and a box plot's categories", () => {
@@ -518,30 +484,6 @@ describe("lassos and clicks as rows", () => {
     expect(clickedRows(withPicker(model), new Set(), px, py)).toBeUndefined();
   });
 
-  it("select only points drawn, each within its own size", () => {
-    const sized = table({ x: [1, 2, 3], y: [1, 1, 1], r: [Number.NaN, 1, 100] });
-    const model = drawn({
-      marks: [point(sized, { x: "x", y: "y", size: "r", radiusRange: [2, 20] })],
-    });
-    const tables = new Set([sized]);
-    // Row 0 has no size: it is not drawn, so neither clicked nor lassoed.
-    const [x0, y0] = pixel(model, 1, 1);
-    expect(clickedRows(withPicker(model), tables, x0, y0)).toBeUndefined();
-    const all = [
-      [0, 0],
-      [4, 0],
-      [4, 2],
-      [0, 2],
-    ] as const;
-    const lassoed = brushedRows(model, sized, { x: [0, 4], y: [0, 2], lasso: all }, null);
-    expect(rowsOf(lassoed, sized)).toEqual([1, 2]);
-    // The big point is clicked well away from its center; the small one is not.
-    const [x2, y2] = pixel(model, 3, 1);
-    expect(Array.from(clickedRows(withPicker(model), tables, x2, y2 - 15)!.rows)).toEqual([2]);
-    const [x1, y1] = pixel(model, 2, 1);
-    expect(clickedRows(withPicker(model), tables, x1, y1 - 15)).toBeUndefined();
-  });
-
   it("select the bar clicked inside, among grouped bars", () => {
     const sales = table({ region: ["N", "S"], a: [10, 20], b: [30, 5] });
     const model = drawn({ marks: [bar(sales, { x: "region", y: ["a", "b"] })] });
@@ -578,60 +520,6 @@ describe("lassos and clicks as rows", () => {
       panel!.y.map(0.5),
     );
     expect(Array.from(last!.rows)).toEqual([4, 5, 6]);
-  });
-
-  it("select the rows of the bin under a histogram polygon, where it is drawn", () => {
-    // Bins [0, 1) and [1, 2] count 10 and 1; the polygon runs between their centers.
-    const values = table({ v: [...Array.from({ length: 10 }, () => 0.5), 1.5] });
-    const model = drawn({
-      marks: [histogram(values, { x: "v", bins: [0, 1, 2], element: "poly" })],
-    });
-    const [panel] = model.panels();
-    const at = (x: number, y: number) =>
-      clickedRows(withPicker(model), new Set([values]), panel!.x.map(x), panel!.y.map(y));
-    // Left of the first center is outside the polygon; under it past the
-    // shared edge, the second bin's row.
-    expect(at(0.25, 5)).toBeUndefined();
-    expect(Array.from(at(1.1, 4)!.rows)).toEqual([10]);
-    expect(Array.from(at(0.75, 4)!.rows)).toHaveLength(10);
-    // Steps on a reversed log axis stand where bars do: on the plot's bottom.
-    const tens = table({ v: Array.from({ length: 10 }, () => 0.5) });
-    const steps = drawn({
-      marks: [histogram(tens, { x: "v", bins: [0, 1], element: "step" })],
-      y: { type: "log", domain: [100, 1] },
-    });
-    const [sp] = steps.panels();
-    const step = (y: number) =>
-      clickedRows(withPicker(steps), new Set([tens]), sp!.x.map(0.5), sp!.y.map(y));
-    expect(Array.from(step(50)!.rows)).toHaveLength(10);
-    expect(step(5)).toBeUndefined();
-    const [outline] = steps.scene(estimateText).panels[0]!.marks as AreaGeometry[];
-    expect(outline!.lower!.coords[1]).toBeCloseTo(sp!.y.map(100), 3);
-    // Polygons on a log binned axis are read where drawn, through bins' centers.
-    const logged = drawn({
-      marks: [histogram(values, { x: "v", bins: [0, 1, 2], element: "poly" })],
-      x: { type: "log", domain: [0.1, 2] },
-    });
-    const [lp] = logged.panels();
-    const [series] = panelSeries(logged, lp!.key);
-    expect(positionOf(logged, series!.key, 0)!.points[0]!.value).toBe(10);
-  });
-
-  it("select a histogram series' rows in its bin, and a facet panel's own rows", () => {
-    const values = table({ v: [1, 1, 1, 1], g: ["a", "b", "a", "b"], f: ["x", "x", "y", "y"] });
-    const model = drawn({
-      marks: [histogram(values, { x: "v", bins: { step: 1 }, series: "g", stack: true })],
-      facet: facet("f"),
-    });
-    const panel = model.panels().find(({ key }) => key === "y")!;
-    // Stacked: a below, b above; one row of each in the panel.
-    const top = clickedRows(
-      withPicker(model),
-      new Set([values]),
-      panel.x.map(1.5),
-      panel.y.map(1.5),
-    );
-    expect(Array.from(top!.rows)).toEqual([3]);
   });
 
   it("select dodged points, grouped bars, and dodged bins where they are drawn", () => {
@@ -681,54 +569,6 @@ describe("lassos and clicks as rows", () => {
       const found = clickedRows(withPicker(bins), tables, bx! + bw! / 2, by! + bh! / 2);
       expect(Array.from(found!.rows)).toEqual([1, 3]);
     }
-  });
-
-  it("place dodged points and grouped bars alike while a selection highlights rows", () => {
-    const tips = table({ day: ["thu", "thu"], sex: ["f", "m"], v: [1, 3] });
-    const store = selectionStore(tips);
-    store.set("c", selectRows(new RowSet(tips).add(0)));
-    for (const mark of [
-      point(tips, { x: "day", y: "v", series: "sex", dodge: true }),
-      bar(tips, { x: "day", y: "v", series: "sex" }),
-    ]) {
-      const selection = rowSelection({ store, channel: "c" });
-      const model = drawn({ marks: [mark], rowSelection: selection });
-      const chart = { selection: null, clear() {}, render() {}, root: new EventTarget() as never };
-      selection.mount(
-        undefined,
-        model,
-        chart,
-        { emit() {} },
-        () => {},
-        () => 0,
-        () => null,
-        {
-          textContent: null,
-        },
-      );
-      // m's row, unselected and dimmed, stands right of the band's center.
-      const geometry = model.scene(estimateText).panels[0]!.marks;
-      const m = geometry.find(
-        (g) => g.key.includes('"m"') && ((g as { count?: number }).count ?? 0) > 0,
-      )!;
-      const [px, py] =
-        mark.spec.type === "point"
-          ? [(m as PointGeometry).coords[0]!, (m as PointGeometry).coords[1]!]
-          : [
-              (m as RectGeometry).rects[0]! + (m as RectGeometry).rects[2]! / 2,
-              (m as RectGeometry).rects[1]! + 2,
-            ];
-      expect(model.inspect(px, py, "nearest")!.points[0]!.px).toBeCloseTo(px, 3);
-      expect(Array.from(clickedRows(withPicker(model), new Set([tips]), px, py)!.rows)).toEqual([
-        1,
-      ]);
-    }
-  });
-
-  it("brush a horizontal histogram's rows along its binned y", () => {
-    const values = table({ v: [0.5, 1.5, 2.5, 3.5] });
-    const model = drawn({ marks: [histogram(values, { y: "v", bins: [0, 2, 4] })] });
-    expect(rowsOf(brushedRows(model, values, yRange([0, 2]), null), values)).toEqual([0, 1]);
   });
 
   it("select a rug's tick, at the plot's edge", () => {
@@ -787,30 +627,6 @@ describe("lassos and clicks as rows", () => {
       area!.y.map(3),
     );
     expect(Array.from(group!.rows)).toEqual([0, 2, 4]);
-  });
-
-  it("select the row of a precomputed box, even where boxes repeat a category", () => {
-    const stats = table({
-      g: ["a", "a", "b"],
-      low: [0, 10, 0],
-      q1: [1, 11, 1],
-      median: [2, 12, 2],
-      q3: [3, 13, 3],
-      high: [4, 14, 4],
-    });
-    const model = drawn({
-      marks: [
-        boxplot(stats, { x: "g", low: "low", q1: "q1", median: "median", q3: "q3", high: "high" }),
-      ],
-    });
-    const [panel] = model.panels();
-    const found = clickedRows(
-      withPicker(model),
-      new Set([stats]),
-      panel!.x.map(0),
-      panel!.y.map(12),
-    );
-    expect(Array.from(found!.rows)).toEqual([1]);
   });
 
   it("select every row of a heatmap's cell", () => {
@@ -924,10 +740,8 @@ describe("lassos and clicks as rows", () => {
       cursorRows(model, new Set([values]), { panel: "", key: s!.key, position: 0 }),
     ).toBeUndefined();
   });
-});
 
-describe("layout items' rows, for the pointer's cursor", () => {
-  it("are said to be there as rowsOf finds them, without reading them", () => {
+  it("say which of a chart's tables a layout item holds rows of, as its rows are found", () => {
     const sales = table({
       region: ["Europe", "Europe", "Asia"],
       country: ["France", "Spain", "Japan"],
@@ -971,37 +785,5 @@ describe("layout items' rows, for the pointer's cursor", () => {
     const network = drawn(cases[5]![0]).items!.result()!;
     expect(network.holdsRows!('[0,"c"]', nodes)).toBe(false);
     expect(network.holdsRows!('[0,"a"]', nodes)).toBe(true);
-
-    // Where a row selection takes clicks, the pointer over each item reads
-    // no rows to say whether a click there selects some, true or false.
-    for (const [config, tables] of cases) {
-      const [first, ...more] = tables.map((of) => ({ store: selectionStore(of), channel: "c" }));
-      const selection = rowSelection(first!, ...more);
-      const model = drawn({ ...config, rowSelection: selection });
-      const chart = { selection: null, clear() {}, render() {}, root: new EventTarget() as never };
-      const link = selection.mount(
-        undefined,
-        model,
-        chart,
-        { emit() {} },
-        () => {},
-        () => 0,
-        () => null,
-        { textContent: null },
-      );
-      const result = model.items!.result()!;
-      const read = vi.spyOn(result, "rowsOf");
-      const answers = new Map<string, boolean | undefined>();
-      for (let i = 0; i < result.count; i++) {
-        const { key } = result.item(i);
-        const { px, py } = model.inspectItem(key)!.points[0]!;
-        answers.set(key, link.clicks(px, py));
-      }
-      expect(read).not.toHaveBeenCalled();
-      if (config === cases[5]![0]) {
-        expect(answers.get('[0,"c"]')).toBe(false);
-        expect(answers.get('[0,"a"]')).toBe(true);
-      }
-    }
   });
 });

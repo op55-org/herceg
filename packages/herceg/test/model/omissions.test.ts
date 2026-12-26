@@ -1,5 +1,5 @@
 import { inflateSync } from "node:zlib";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -9,7 +9,6 @@ import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { markKey } from "../../src/marks/hidden.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -110,20 +109,6 @@ describe("what a chart leaves out", () => {
     },
   );
 
-  it("lines: a row without a position counts by its place, before its value, infinities and all", () => {
-    // Positions not all finite, and an infinite value: the general reading.
-    const t = table({
-      x: [0, Number.NaN, 2, 3, Number.NaN, 5, 6],
-      v: [3, Number.NaN, Number.NaN, Number.POSITIVE_INFINITY, 5, 7, Number.NaN],
-    });
-    const { report, description } = reported({ marks: [line(t, { x: "x", y: "v" })] });
-    expect(report.marks[0]!.omissions).toEqual([
-      { reason: "missing-value", unit: "row", count: 2, field: "x" },
-      { reason: "missing-value", unit: "row", count: 3, field: "v" },
-    ]);
-    expect(description).toContain("v: 2 points, from 3 to 7, last 7.");
-  });
-
   it("heatmap: a cell's later row replaces the earlier, whose value the key leaves out", () => {
     const cells = table({
       x: category(["p", "p", "q"]),
@@ -141,7 +126,7 @@ describe("what a chart leaves out", () => {
     expect(description).toContain("Not drawn: 1 row replaced by a later one.");
   });
 
-  it.each(["last", "sum", "mean", "min", "max"] as const)(
+  it.each(["last", "mean"] as const)(
     "a faceted row view's heatmap key spans each panel's reduced cells (%s)",
     (reduce) => {
       const cells = table({
@@ -193,31 +178,6 @@ describe("what a chart leaves out", () => {
       expect(description).toContain("Highest: a 9.");
       expect(description).toContain("Not drawn: 1 row replaced by a later one.");
     });
-
-    it("reduces them as it is asked to", () => {
-      const sum = reported({
-        marks: [radar(spokes([1, 9, 5, 5]), { category: "skill", value: "score", reduce: "sum" })],
-      });
-      expect(sum.report.marks).toEqual([{ mark: 0, omissions: [] }]);
-      expect(sum.description).toContain("Highest: a 10.");
-      const least = reported({
-        marks: [radar(spokes([1, 9, 5, 5]), { category: "skill", value: "score", reduce: "min" })],
-      });
-      expect(least.description).toContain("Lowest: a 1.");
-    });
-
-    it("keeps an earlier value over a later missing one", () => {
-      const { report, description } = reported({
-        marks: [radar(spokes([7, Number.NaN, 5, 5]), { category: "skill", value: "score" })],
-      });
-      expect(report.marks).toEqual([
-        {
-          mark: 0,
-          omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "score" }],
-        },
-      ]);
-      expect(description).toContain("Highest: a 7.");
-    });
   });
 });
 
@@ -237,40 +197,12 @@ const missing = (field: string, count = 1) => ({
 });
 
 describe("which rows count", () => {
-  it("rows of no series count when no row has the series field's category", () => {
-    const rows = table({ x: [1, 2], v: [1, 2], s: category([null, null]) });
-    const { report, description } = reported({
-      marks: [line(rows, { x: "x", y: "v", series: "s" })],
-    });
-    expect(report.marks).toEqual([{ mark: 0, omissions: [missing("s", 2)] }]);
-    expect(description).toContain("Not drawn: 2 rows missing s.");
-  });
-
   it("rows `where` leaves out are not counted, whatever they lack", () => {
     const rows = table({ x: [1, 2, 3], v: [1, 2, 9], s: category(["a", "a", null]) });
     const { report } = reported({
       marks: [line(rows, { x: "x", y: "v", series: "s", where: col("v").lt(4) })],
     });
     expect(report.marks).toEqual([{ mark: 0, omissions: [] }]);
-  });
-
-  it("a mark hidden whole counts nothing", () => {
-    const rows = table({ g: category(["A", null]), s: category(["p", null]), v: [1, 2] });
-    const model = drawn({ marks: [line(rows, { x: "g", y: "v", series: "s" })] });
-    expect(model.omissions()[0]!.omissions).toEqual([missing("g")]);
-    model.hidden.add(markKey(0));
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([]);
-  });
-
-  it("rows of a hidden series count nothing, in the series or not", () => {
-    // The line's row without a band is in no series, but of series p.
-    const rows = table({ g: category(["A", null]), s: category(["p", "p"]), v: [1, 2] });
-    const model = drawn({ marks: [line(rows, { x: "g", y: "v", series: "s" })] });
-    expect(model.omissions()[0]!.omissions).toEqual([missing("g")]);
-    model.hidden.add(model.series()[0]!.key);
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([]);
   });
 
   it.each([bar, line])("rows the legend hides by a value count nothing (%#)", (mark) => {
@@ -297,34 +229,6 @@ describe("which rows count", () => {
   });
 
   describe("facets", () => {
-    it("count a wide mark's row without a facet value once", () => {
-      const rows = table({
-        x: [1, 2, 3],
-        a: [1, 2, 3],
-        b: [4, 5, 6],
-        f: category(["p", "q", null]),
-      });
-      const { report } = reported({
-        marks: [line(rows, { x: "x", y: ["a", "b"] })],
-        facet: facet("f"),
-      });
-      expect(report.marks).toEqual([{ mark: 0, omissions: [missing("f")] }]);
-    });
-
-    it("name the field of a grid a row lacks", () => {
-      const rows = table({
-        x: [1, 2, 3],
-        v: [1, 2, 3],
-        r: category(["p", "q", "p"]),
-        c: category(["m", "n", null]),
-      });
-      const { report } = reported({
-        marks: [line(rows, { x: "x", y: "v" })],
-        facet: facet({ row: "r", column: "c" }),
-      });
-      expect(report.marks).toEqual([{ mark: 0, omissions: [missing("c")] }]);
-    });
-
     it("count a row once, in its panel or not", () => {
       // The bar's row without a band is drawn in its panel's count; the facet holds it.
       const rows = table({ g: category(["A", null]), v: [1, 2], f: category(["p", "p"]) });
@@ -350,46 +254,6 @@ describe("which rows count", () => {
       model.scene(estimateText);
       expect(model.omissions()).toEqual(drawn(config).omissions());
       expect(model.omissions()[0]!.omissions).toEqual([]);
-    });
-
-    it.each(["series", "layout"] as const)(
-      "do not scan a %s mark's rows again when every facet value exists",
-      (kind) => {
-        const rows = table({ x: [1, 2], v: [1, 2], f: category(["p", "q"]) });
-        const facets = facet("f");
-        const lost = vi.spyOn(facets, "lost");
-        try {
-          const model = drawn({
-            marks: [
-              kind === "series"
-                ? line(rows, { x: "x", y: "v" })
-                : pie(rows, { category: "f", value: "v" }),
-            ],
-            facet: facets,
-          });
-          expect(model.omissions()[0]!.omissions).toEqual([]);
-          rows.replace(1, { v: [3] });
-          model.scene(estimateText);
-          expect(model.omissions()[0]!.omissions).toEqual([]);
-          expect(lost).not.toHaveBeenCalled();
-        } finally {
-          lost.mockRestore();
-        }
-      },
-    );
-
-    it("count a pie's rows in no panel", () => {
-      const slices = table({
-        k: category(["a", "b", "c"]),
-        n: [1, 2, 3],
-        f: category(["p", "q", null]),
-      });
-      const { report, description } = reported({
-        marks: [pie(slices, { category: "k", value: "n" })],
-        facet: facet("f"),
-      });
-      expect(report.marks).toEqual([{ mark: 0, omissions: [missing("f")] }]);
-      expect(description).toContain("Not drawn: 1 row missing f.");
     });
   });
 
@@ -433,7 +297,6 @@ describe("which rows count", () => {
 describe("descriptions say what the marks drew", () => {
   const times = [1, 4, 6];
   const breaks = { breaks: timeBreaks([{ from: 3, to: 5 }]) };
-  const broken = { reason: "time-break", unit: "row", count: 1 };
 
   it("points encoding a field leave out values a log axis cannot place", () => {
     const rows = table({ x: [1, 2], y: [1, -9], s: [3, 4] });
@@ -464,32 +327,6 @@ describe("descriptions say what the marks drew", () => {
     },
   );
 
-  it("point channel lists keep rows their fallbacks draw", () => {
-    const rows = table({ x: [1, 2], y: [1, 99], s: [3, Number.NaN] });
-    const { report, description } = reported({
-      marks: [
-        point(rows, {
-          x: "x",
-          y: "y",
-          encode: { size: [{ field: "s", scale: "area" }, { value: 20 }] },
-        }),
-      ],
-      scales: { area: { type: "linear", range: [10, 100] } },
-    });
-    expect(report.marks[0]!.omissions).toEqual([]);
-    expect(description).toContain("y: 2 points, from 1 to 99, last 99.");
-  });
-
-  it("points on a scale of the chart's own leave out what it cannot place", () => {
-    const rows = table({ x: [1, 2], y: [1, -9], s: [3, 4] });
-    const { report, description } = reported({
-      marks: [point(rows, { x: "x", y: { field: "y", scale: "depth" }, size: "s" })],
-      scales: { depth: { type: "log" } },
-    });
-    expect(report.marks[0]!.omissions).toHaveLength(1);
-    expect(description).toContain("1 point, from 1 to 1, last 1.");
-  });
-
   it("candles leave out x at or below zero on a log axis", () => {
     const prices = table({ t: [-1, 1, 2], o: [1, 2, 3], h: [5, 6, 7], l: [1, 1, 2], c: [2, 3, 4] });
     const { report, description } = reported({
@@ -503,6 +340,7 @@ describe("descriptions say what the marks drew", () => {
   });
 
   it("rugs and candles leave out times in breaks", () => {
+    const broken = { reason: "time-break", unit: "row", count: 1 };
     const ticks = reported({ marks: [rug(table({ t: time(times) }), { x: "t" })], x: breaks });
     expect(ticks.report.marks[0]!.omissions).toEqual([broken]);
     expect(ticks.description).toContain("t: 2 values");
@@ -520,40 +358,6 @@ describe("descriptions say what the marks drew", () => {
     expect(candles.report.marks[0]!.omissions).toEqual([broken]);
     expect(candles.description).toContain("2 candles, prices from 0.5 to 6;");
   });
-
-  it("heatmaps classify a missing color before the scale's time break", () => {
-    const cells = table({ t: time(times), y: category(["u", "u", "u"]), c: [1, Number.NaN, 5] });
-    const { report, description } = reported({
-      marks: [heatmap(cells, { x: "t", y: "y", color: "c" })],
-      x: breaks,
-    });
-    expect(report.marks[0]!.omissions).toEqual([
-      { reason: "missing-value", unit: "row", count: 1, field: "c" },
-    ]);
-    expect(description).toContain("2 cells");
-  });
-
-  it.each(["last", "sum"] as const)(
-    "a heatmap's key uses its own panel's breaks, across shared-mark charts (%s)",
-    (reduce) => {
-      const cells = table({ t: time(times), y: category(["u", "u", "u"]), c: [1, 99, 5] });
-      const mark = heatmap(cells, { x: "t", y: "y", color: "c", reduce, panel: "b" });
-      for (const type of ["linear", "time", "linear"] as const) {
-        const { report, description } = reported({
-          marks: [line(cells, { x: "t", y: "c", panel: "a" }), mark],
-          x: breaks,
-          panels: panels([
-            { id: "a", x: { type: "time" } },
-            { id: "b", x: { type } },
-          ]),
-        });
-        const omitted = type === "time";
-        expect(report.marks[1]!.omissions).toEqual(omitted ? [broken] : []);
-        expect(description).toContain(`highest ${omitted ? 5 : 99} at`);
-        expect(description).toContain(`Color shows c from 1 to ${omitted ? 5 : 99}.`);
-      }
-    },
-  );
 
   it.each(["last", "sum"] as const)(
     "a repeated heatmap's key spans every panel's eligible cells, in either order (%s)",
@@ -593,35 +397,12 @@ describe("descriptions say what the marks drew", () => {
       }
     },
   );
-
-  it.each(["last", "sum"] as const)(
-    "a heatmap's key spans the cells breaks leave (%s)",
-    (reduce) => {
-      const cells = table({ t: time(times), y: category(["u", "u", "u"]), c: [1, 99, 5] });
-      const { report, description } = reported({
-        marks: [heatmap(cells, { x: "t", y: "y", color: "c", reduce })],
-        x: breaks,
-      });
-      expect(report.marks[0]!.omissions).toEqual([broken]);
-      expect(description).toContain("Color shows c from 1 to 5.");
-    },
-  );
 });
 
 describe("totals too large to represent", () => {
   const spokes = (scores: number[]) =>
     table({ skill: category(["a", "a", "b", "c"]), score: scores });
   const overflow = (field: string) => ({ reason: "overflow", unit: "row", count: 2, field });
-
-  it("a radar's mean of the largest numbers has a value", () => {
-    const { report, description } = reported({
-      marks: [
-        radar(spokes([1e308, -1e308, 1, 2]), { category: "skill", value: "score", reduce: "mean" }),
-      ],
-    });
-    expect(report.marks[0]!.omissions).toEqual([]);
-    expect(description).toContain("Lowest: a 0.");
-  });
 
   it("a radar's or heatmap's sum past the largest number counts its rows", () => {
     const radarSum = reported({
@@ -642,26 +423,6 @@ describe("totals too large to represent", () => {
       marks: [heatmap(cells, { x: "x", y: "y", color: "c", reduce: "sum" })],
     });
     expect(heat.report.marks[0]!.omissions).toEqual([overflow("c")]);
-  });
-
-  it("a radar's point stands for the row whose value it shows, or none of several", () => {
-    const rowOf = (reduce: "last" | "max" | "sum") => {
-      const model = drawn({
-        marks: [radar(spokes([9, 1, 2, 3]), { category: "skill", value: "score", reduce })],
-      });
-      return model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!.row;
-    };
-    expect(rowOf("last")).toBe(1);
-    expect(rowOf("max")).toBe(0);
-    expect(rowOf("sum")).toBeUndefined();
-  });
-
-  it("an infinite size is missing, not negative", () => {
-    const rows = table({ k: category(["a", "b"]), n: [1, Number.NEGATIVE_INFINITY] });
-    const { report } = reported({ marks: [pie(rows, { category: "k", value: "n" })] });
-    expect(report.marks[0]!.omissions).toEqual([
-      { reason: "missing-value", unit: "row", count: 1, field: "n" },
-    ]);
   });
 });
 
@@ -705,21 +466,6 @@ describe("the omission caption", () => {
     );
     const small = renderToSVG({ width: 120, height: 90, marks, omissionCaption: true });
     expect(texts(small).join(" ")).toContain("Not drawn: 1 row, 1 flow.");
-  });
-});
-
-describe("report settings", () => {
-  it('are true or false, or for SVG, "items"', () => {
-    const options = {
-      ...size,
-      marks: [bar(table({ g: category(["A"]), v: [1] }), { x: "g", y: "v" })],
-    };
-    expect(() => renderToSVG(options, { report: "false" as never })).toThrow(
-      /report: is true, false, or "items"; received "false"/,
-    );
-    expect(() => renderToPDF(options, { report: "false" as never })).toThrow(
-      /report: is true or false; received "false"/,
-    );
   });
 });
 

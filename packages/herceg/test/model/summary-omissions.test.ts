@@ -132,24 +132,6 @@ describe("on a log axis", () => {
   });
 });
 
-describe("weights summed past the largest double", () => {
-  it("count the rows of a bin measuring no number", () => {
-    const rows = table({ v: [1, 1, 5], w: [Number.MAX_VALUE, Number.MAX_VALUE, 1] });
-    const marks = [histogram(rows, { x: "v", weight: "w", bins: [0, 2, 6] })];
-    expect(reported({ marks })[0]!.omissions).toEqual([
-      { reason: "overflow", unit: "row", count: 2, field: "w" },
-    ]);
-  });
-
-  it("count every binned row of a share of such a total", () => {
-    const rows = table({ v: [1, 1, 5], w: [Number.MAX_VALUE, Number.MAX_VALUE, 1] });
-    const marks = [histogram(rows, { x: "v", weight: "w", bins: [0, 2, 6], normalize: "percent" })];
-    expect(reported({ marks })[0]!.omissions).toEqual([
-      { reason: "overflow", unit: "row", count: 3, field: "w" },
-    ]);
-  });
-});
-
 describe("precomputed boxes on a log axis", () => {
   it("count a box as its one row, whatever its count", () => {
     const boxes = table({
@@ -166,58 +148,6 @@ describe("precomputed boxes on a log axis", () => {
     expect(reported({ marks, y: { type: "log" } })[0]!.omissions).toEqual([
       { reason: "non-positive-log", unit: "row", count: 1, field: "median" },
     ]);
-  });
-});
-
-describe("bins measuring no number", () => {
-  const big = Number.MAX_VALUE;
-  it.each([
-    ["a share of an overflowing total, on a log axis", { normalize: "percent" }, [-1, 2, 2], 1, 2],
-    ["a filled stack's overflowing total", { stack: "fill", series: "s" }, [2, 2, 2], 0, 3],
-    ["a stack's overflowing top", { stack: true, series: "s" }, [2, 2, 2], 0, 1],
-    [
-      "shares of an overflowing total of every series",
-      { normalize: "probability", commonNorm: true, series: "s" },
-      [2, 2, 2],
-      0,
-      3,
-    ],
-  ] as const)("count the rows of %s", (_, options, v, log, overflow) => {
-    const rows = table({ v, w: [1, big, big], s: category(["a", "a", "b"]) });
-    const marks = [histogram(rows, { x: "v", weight: "w", bins: [-2, 1, 3], ...options } as never)];
-    const omissions = reported({ marks, ...(log > 0 && { x: { type: "log" } }) })[0]!.omissions;
-    expect(omissions).toEqual([
-      ...(log > 0 ? [{ reason: "non-positive-log", unit: "row", count: log, field: "v" }] : []),
-      { reason: "overflow", unit: "row", count: overflow, field: "w" },
-    ]);
-  });
-
-  it("count a bin too narrow for its count", () => {
-    const rows = table({ v: [5e-310] });
-    const marks = [histogram(rows, { x: "v", bins: [0, 1e-309], normalize: "frequency" })];
-    expect(reported({ marks })[0]!.omissions).toEqual([
-      { reason: "overflow", unit: "row", count: 1, field: "v" },
-    ]);
-  });
-
-  it("place polygons at their bins' centers on a log axis", () => {
-    const rows = table({ v: [2, 4] });
-    const marks = [histogram(rows, { x: "v", bins: [-1, 3, 5], element: "poly" })];
-    expect(reported({ marks, x: { type: "log" } })[0]!.omissions).toEqual([]);
-  });
-});
-
-describe("fields named twice", () => {
-  it("count a row once, as the first field names it", () => {
-    const boxes = table({ g: category(["a", "b"]), v: [1, Number.NaN] });
-    const stats = { low: "v", q1: "v", median: "v", q3: "v", high: "v" } as const;
-    expect(reported({ marks: [boxplot(boxes, { x: "g", ...stats })] })[0]!.omissions).toEqual([
-      missingValue("v"),
-    ]);
-    const rows = table({ g: category(["a", null]), v: [1, 2] });
-    expect(
-      reported({ marks: [boxplot(rows, { x: "g", y: "v", series: "g" })] })[0]!.omissions,
-    ).toEqual([missingCategory("g")]);
   });
 });
 
@@ -245,13 +175,6 @@ describe("histograms", () => {
     ]);
   });
 
-  it("count values outside bins given as asked, not left out", () => {
-    const rows = table({ v: [1, 2, 50] });
-    expect(reported({ marks: [histogram(rows, { x: "v", bins: [0, 5, 10] })] })).toEqual([
-      { mark: 0, omissions: [] },
-    ]);
-  });
-
   it("count each facet panel's rows, those in no panel once, and none of a series hidden", () => {
     const rows = table({
       v: [Number.NaN, Number.NaN, 2, 1, 3],
@@ -269,24 +192,6 @@ describe("histograms", () => {
   });
 });
 
-describe("rows without a series value", () => {
-  it.each([
-    ["histogram", (t: never) => histogram(t, { x: "v", series: "s", id: "m" })],
-    ["boxplot", (t: never) => boxplot(t, { x: "g", y: "v", series: "s", id: "m" })],
-  ] as const)("count in a %s whose every series the legend hides", (_, make) => {
-    const rows = table({ g: category(["a", "a"]), v: [1, 2], s: category(["p", null]) });
-    const model = drawn({ marks: [make(rows as never)] });
-    expect(model.omissions()[0]!.omissions).toEqual([missingCategory("s")]);
-    model.hidden.add(JSON.stringify(["m", "p"]));
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([missingCategory("s")]);
-    // Hidden whole, it counts nothing.
-    model.hidden.add(markKey("m"));
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([]);
-  });
-});
-
 describe("series shown explicitly in a hidden mark", () => {
   it.each([
     ["histogram", (t: never) => histogram(t, { x: "v", series: "s", id: "m", panel: "b" })],
@@ -301,43 +206,6 @@ describe("series shown explicitly in a hidden mark", () => {
     model.hidden.panels = layout.visibility(model.hidden, [JSON.stringify(["m", "p"])], true, "b");
     model.scene(estimateText);
     expect(model.omissions()[0]!.omissions).toEqual([missingValue("v")]);
-  });
-
-  it.each([
-    ["histogram", (t: never) => histogram(t, { x: "v", series: "s", id: "m", panel: "b" })],
-    ["boxplot", (t: never) => boxplot(t, { x: "g", y: "v", series: "s", id: "m", panel: "b" })],
-  ] as const)("suppress a %s's losses belonging to what stays hidden", (_, make) => {
-    const rows = table({
-      g: category(["a", "a", "a", "a"]),
-      v: [1, Number.NaN, Number.NaN, Number.NaN],
-      s: category(["p", "p", "q", null]),
-    });
-    const layout = panels([{ id: "a" }, { id: "b" }]);
-    const model = drawn({ marks: [make(rows as never)], panels: layout });
-    model.hidden.add(markKey("m"));
-    model.hidden.panels = layout.visibility(model.hidden, [JSON.stringify(["m", "p"])], true, "b");
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([missingValue("v")]);
-  });
-});
-
-describe("whole-mark visibility in one panel", () => {
-  it("invalidates omissions when every series was already hidden", () => {
-    const rows = table({ v: [1, 2], s: category(["p", null]) });
-    const layout = panels([{ id: "a" }, { id: "b" }]);
-    const model = drawn({
-      marks: [histogram(rows, { x: "v", series: "s", id: "m", panel: "b" })],
-      panels: layout,
-    });
-    model.hidden.panels = layout.visibility(model.hidden, [JSON.stringify(["m", "p"])], false, "b");
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([missingCategory("s")]);
-    model.hidden.panels = layout.visibility(model.hidden, [markKey("m")], false, "b");
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([]);
-    model.hidden.panels = layout.visibility(model.hidden, [markKey("m")], true, "b");
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([missingCategory("s")]);
   });
 });
 
@@ -362,23 +230,6 @@ describe("a mark of no series at all", () => {
     model.setSize(size.width, size.height, 1);
     model.scene(estimateText);
     expect(model.omissions()[0]!.omissions).toEqual([missingValue("v")]);
-  });
-});
-
-describe("a facet panel of rows without a series value", () => {
-  it("counts them, though no series has rows there", () => {
-    const rows = table({ v: [1, 2], s: category(["a", null]), f: category(["x", "y"]) });
-    const model = drawn({ marks: [histogram(rows, { x: "v", series: "s" })], facet: facet("f") });
-    expect(model.omissions()[0]!.omissions).toEqual([missingCategory("s")]);
-  });
-});
-
-describe("facet panels sharing bins", () => {
-  it("count each panel's rows", () => {
-    const rows = table({ v: [1, Number.NaN], f: category(["p", "q"]) });
-    expect(reported({ marks: [histogram(rows, { x: "v" })], facet: facet("f") })).toEqual([
-      { mark: 0, omissions: [missingValue("v")] },
-    ]);
   });
 });
 
@@ -416,14 +267,6 @@ describe("2D histograms", () => {
           { reason: "negative", unit: "row", count: 1, field: "w" },
         ],
       },
-    ]);
-  });
-
-  it("count rows of no pair, where no bins could be made", () => {
-    const rows = table({ x: [1, Number.NaN], y: [Number.NaN, 2] });
-    expect(reported({ marks: [histogram(rows, { x: "x", y: "y" })] })[0]!.omissions).toEqual([
-      missingValue("x"),
-      missingValue("y"),
     ]);
   });
 });

@@ -1,4 +1,7 @@
-// Waiting for the browser's frames, shared by the grids' browser tests.
+// Waiting for the browser's frames, shared by the browser tests. A test that
+// gives a host another size waits here, not by polling on a timer: WebKit on
+// Linux makes no frame, and so tells no observer of the size, where reading
+// the layout has left it nothing to paint.
 
 /** The next animation frame. */
 export function frame(): Promise<void> {

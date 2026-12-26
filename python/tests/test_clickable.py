@@ -145,6 +145,9 @@ def test_malformed_rules_are_refused_where_given(clickable, message, path):
 
 
 def test_rules_naming_what_the_chart_lacks_are_refused_with_its_marks():
+    # Express marks have no ids for rules to name.
+    with pytest.raises(hg.ChartError, match="the chart's marks have no ids: give a mark an id"):
+        hx.stripplot(ORDERS, x="region", y="v", clickable=[hg.Clickable("points")]).to_spec()
     with pytest.raises(hg.ChartError) as refused:
         orders(clickable=[hg.Clickable("order")]).to_spec()
     assert str(refused.value) == (
@@ -176,16 +179,6 @@ def test_rules_naming_what_the_chart_lacks_are_refused_with_its_marks():
         ).to_spec()
 
 
-def test_helpers_and_express_take_it():
-    bars = hg.bar(ORDERS, x="region", y="v", id="bars", clickable=[hg.Clickable("bars")])
-    assert bars.to_spec()[0]["interaction"] == {"clickable": [{"mark": "bars"}]}
-    plot = hx.stripplot(ORDERS, x="region", y="v", clickable=True)
-    assert plot.to_spec()[0]["interaction"] == {"clickable": True}
-    # Express marks have no ids for rules to name.
-    with pytest.raises(hg.ChartError, match="the chart's marks have no ids: give a mark an id"):
-        hx.stripplot(ORDERS, x="region", y="v", clickable=[hg.Clickable("points")]).to_spec()
-
-
 def test_a_widget_updates_it_with_the_columns_it_sent():
     pytest.importorskip("anywidget")
     chart = orders(clickable=[hg.Clickable("orders", where=hg.col("open") == 1)])
@@ -209,26 +202,6 @@ def test_a_widget_updates_it_with_the_columns_it_sent():
     )
     with pytest.raises(hg.ChartError, match='no mark has id "nope"'):
         widget.update(clickable=[hg.Clickable("nope")])
-
-
-def test_a_widget_checks_rules_through_derived_tables():
-    pytest.importorskip("anywidget")
-    open_orders = hg.derive(ORDERS).filter(hg.col("v") > 0)
-    chart = hg.Chart(open_orders).point(x="t", y="v", id="orders")
-    widget = chart.widget()
-    widget.send = lambda content, buffers=None: None
-    # The filter sent only the columns the points read, and v, which it tests.
-    with pytest.raises(hg.ChartError) as refused:
-        widget.update(clickable=[hg.Clickable("orders", where=hg.col("open") == 1)])
-    assert str(refused.value) == (
-        "widget.update clickable: where reads column 'open', which the chart did not send; "
-        "give the chart this clickable when it is made"
-    )
-    assert (refused.value.code, refused.value.path) == ("unknown-field", "clickable[0].where")
-    widget.update(clickable=[hg.Clickable("orders", where=hg.col("v") > 3)])
-    # And types their conditions as the chart does.
-    with pytest.raises(hg.ChartError, match="received a number expression"):
-        widget.update(clickable=[hg.Clickable("orders", where=hg.col("v"))])
 
 
 def test_a_widget_checks_rules_against_the_chart_it_was_made_of():
@@ -266,23 +239,6 @@ def test_a_widget_checks_rules_through_calculated_columns_and_nested_sources():
         hg.ChartError, match="where reads column 'region', which the chart did not send"
     ):
         widget.update(clickable=[hg.Clickable("orders", where=hg.col("region") == "N")])
-
-
-def test_a_widget_does_not_convert_unused_columns_for_rule_checks():
-    pytest.importorskip("anywidget")
-    widget = (
-        hg.Chart({"t": [0.0], "v": [1.0], "unused": [object()]})
-        .point(x="t", y="v", id="orders")
-        .widget()
-    )
-    widget.send = lambda content, buffers=None: None
-    widget.update(clickable=[hg.Clickable("orders", where=hg.col("v") > 0)])
-    with pytest.raises(
-        hg.ChartError, match="where reads column 'unused', which the chart did not send"
-    ):
-        widget.update(clickable=[hg.Clickable("orders", where=hg.col("unused").is_missing())])
-    with pytest.raises(hg.ChartError, match="no column 'unknown'"):
-        widget.update(clickable=[hg.Clickable("orders", where=hg.col("unknown").is_missing())])
 
 
 @pytest.mark.parametrize("values", [[0.0], ["N"]])

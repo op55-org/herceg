@@ -16,7 +16,6 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import type {
   LabelsGeometry,
   Rect,
-  RectGeometry,
   Scene,
   SegmentGeometry,
   TextGeometry,
@@ -162,39 +161,6 @@ describe("annotation labels of an overlap group", () => {
     expect(leaders(plain)).toHaveLength(0);
   });
 
-  it("leave out a label that moves where no place of it fits its bounds", () => {
-    const drawn = (text: string) =>
-      labelBoxes(
-        build({ marks: [rule({ x: 0.5, label: { text, overlap: "move" } })] }, 200, 200),
-      ).map((label) => label.text);
-    // Wider than the plot, it has no place inside it.
-    expect(drawn("A".repeat(100))).toEqual([]);
-    expect(drawn("A")).toEqual(["A"]);
-  });
-
-  it("keep labels apart as painted, outlines too", () => {
-    const outlined = (text: string) =>
-      rule({
-        x: 5,
-        label: {
-          text,
-          overlap: "move",
-          overlapGroup: "events",
-          style: { background: { fill: "#eee", stroke: "#999", strokeWidth: 20 }, padding: 2 },
-        },
-      });
-    const boxes = labelBoxes(
-      build({ marks: [outlined("one"), outlined("two")], x: { domain: [0, 10] } }),
-    ).map(({ box }) => ({
-      x: box.x - 10,
-      y: box.y - 10,
-      width: box.width + 20,
-      height: box.height + 20,
-    }));
-    expect(boxes).toHaveLength(2);
-    expect(overlaps(boxes[0]!, boxes[1]!)).toBe(false);
-  });
-
   it("slide regions' labels along their side", () => {
     const rows = table({ a: [2, 2], b: [8, 8], name: ["Freeze", "Launch"] });
     const scene = build({
@@ -209,68 +175,6 @@ describe("annotation labels of an overlap group", () => {
     expect(text.coords[2]! - text.coords[0]!).toBeGreaterThan(
       estimateText("Freeze", `${scene.theme.fontSize}px ${scene.theme.font}`),
     );
-    // Four over a region narrower than two of them: those that fit along
-    // its top stay within it; the others are left out.
-    const narrow = table({ a: [4, 4, 4, 4], b: [5, 5, 5, 5], name: ["A", "B", "C", "D"] });
-    const crowded = build({
-      marks: [region(narrow, { x1: "a", x2: "b", label: { field: "name", overlap: "move" } })],
-      x: { domain: [0, 10] },
-      y: { domain: [0, 10] },
-    });
-    const fill = crowded.panels[0]!.marks.find((g) => g.kind === "rect") as RectGeometry;
-    const [left, width] = [fill.rects[0]!, fill.rects[2]!];
-    const font = `${crowded.theme.fontSize}px ${crowded.theme.font}`;
-    const placed = crowded.panels[0]!.marks.find((g): g is TextGeometry => g.kind === "text")!;
-    expect(placed.labels.length).toBeGreaterThan(0);
-    expect(placed.labels.length).toBeLessThan(4);
-    placed.labels.forEach((label, k) => {
-      const x = placed.coords[2 * k]!;
-      expect(x).toBeGreaterThanOrEqual(left - 1e-6);
-      expect(x + estimateText(label, font)).toBeLessThanOrEqual(left + width + 1e-6);
-    });
-  });
-
-  it("draw leaders from text moved more than 6 pixels, near its point or far", () => {
-    // Points 10 pixels apart: the second label moves below its point, its leader clear.
-    const rows = table({ x: [5, 5], y: [5, 4.5], name: ["alpha", "beta"] });
-    const scene = build({
-      marks: [
-        text(rows, { x: "x", y: "y", label: { field: "name", overlap: "move", leader: true } }),
-      ],
-      x: { domain: [0, 10] },
-      y: { domain: [0, 10] },
-    });
-    const leaders = scene.panels[0]!.marks.filter(
-      (g): g is SegmentGeometry => g.kind === "segments",
-    );
-    const drawn = scene.panels[0]!.marks.find((g): g is TextGeometry => g.kind === "text")!;
-    expect(drawn.labels).toEqual(["alpha", "beta"]);
-    expect(leaders.reduce((sum, g) => sum + g.count, 0)).toBe(1);
-  });
-
-  it("hold text of the group off rules' labels, and hide it where it would cover one", () => {
-    const marks = [
-      rule({ x: 5, label: { text: "Release", overlap: "show", overlapGroup: "notes" } }),
-      text({
-        x: 5.1,
-        y: { fraction: 1, offset: -6 },
-        label: { text: "Note", overlap: "hide", overlapGroup: "notes" },
-      }),
-    ];
-    const scene = build({ marks, x: { domain: [0, 10] }, y: { domain: [0, 10] } });
-    const drawn = scene.panels[0]!.marks.filter((g) => g.kind === "text") as TextGeometry[];
-    expect(drawn.flatMap((g) => g.labels)).toEqual([]);
-    // In a group of its own, it shows.
-    const apart = build({
-      marks: [
-        marks[0]!,
-        text({ x: 5.1, y: { fraction: 1, offset: -6 }, label: { text: "Note", overlap: "hide" } }),
-      ],
-      x: { domain: [0, 10] },
-      y: { domain: [0, 10] },
-    });
-    const shown = apart.panels[0]!.marks.filter((g) => g.kind === "text") as TextGeometry[];
-    expect(shown.flatMap((g) => g.labels)).toEqual(["Note"]);
   });
 
   it("keep annotation labels off series labels", () => {
@@ -286,17 +190,6 @@ describe("annotation labels of an overlap group", () => {
 });
 
 describe("series labels of a panel", () => {
-  it("keep apart across marks", () => {
-    const rows = table({ t: [0, 10], a: [5, 5], b: [5.05, 5.05] });
-    const marks = [
-      line(rows, { x: "t", y: "a", labels: { at: "last", place: { outside: true } } }),
-      line(rows, { x: "t", y: "b", labels: { at: "last", place: { outside: true } } }),
-    ];
-    const boxes = labelBoxes(build({ marks, y: { domain: [0, 10] } }));
-    expect(boxes).toHaveLength(2);
-    expect(overlaps(boxes[0]!.box, boxes[1]!.box)).toBe(false);
-  });
-
   it("follow text from a series as series labels do", () => {
     const rows = table({ t: [0, 10], a: [5, 5], b: [5.05, 5.05] });
     const marks = [
@@ -584,37 +477,6 @@ describe("bar labels", () => {
     expect(crossing(inside)).toBe(false);
     expect(inside).toHaveLength(2);
     expect(inside[1]!.y).toBeGreaterThan(plotTop + 4);
-  });
-
-  it("keep labels that hide apart as painted, box outlines too", () => {
-    // Three thin bars whose labels' boxes, with wide outlines, would meet.
-    const rows = table({ name: ["a", "b", "c"], value: [60, 61, 62] });
-    const scene = build(
-      {
-        marks: [
-          bar(rows, {
-            x: "value",
-            y: "name",
-            labels: {
-              overlap: "hide",
-              style: { background: { fill: "#eee", stroke: "#999", strokeWidth: 20 }, padding: 2 },
-            },
-          }),
-        ],
-        x: { domain: [0, 100] },
-      },
-      400,
-      120,
-    );
-    const painted = labelBoxes(scene).map(({ box }) => ({
-      x: box.x - 10,
-      y: box.y - 10,
-      width: box.width + 20,
-      height: box.height + 20,
-    }));
-    // The middle one, whose outline would meet both others', is left out.
-    expect(labelBoxes(scene).map(({ text }) => text)).toEqual(["60", "62"]);
-    expect(painted.some((a, i) => painted.some((b, j) => j > i && overlaps(a, b)))).toBe(false);
   });
 
   it("leave out labels that write nothing, which hide no others", () => {

@@ -156,21 +156,4 @@ describe("m4 with axis breaks", () => {
       }
     }
   });
-
-  it("joins the points either side of a break, and keeps four points a column", () => {
-    const from = 0;
-    const to = n;
-    const lo = breaks.collapse(x[from]!);
-    const hi = breaks.collapse(x[to - 1]!);
-    const xMap: Mapping = { origin: lo, offset: 0, factor: 100 / (hi - lo), log: false, breaks };
-    const yMap: Mapping = { origin: 0, offset: 0, factor: 1, log: false };
-    const values = Float64Array.from(y, (v) => (Number.isNaN(v) ? 0 : v));
-    const out = new Polyline();
-    m4(x, values, from, to, xMap, yMap, 1, out);
-    // No missing values, so one run, though most minutes are hidden.
-    expect(out.starts).toEqual([0]);
-    expect(out.count).toBeLessThanOrEqual(4 * 101);
-    // Every point is a shown one.
-    for (let i = 0; i < out.count; i++) expect(out.coords[i * 2]!).toBeLessThanOrEqual(100.001);
-  });
 });

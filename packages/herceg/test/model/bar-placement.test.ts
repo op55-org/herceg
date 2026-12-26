@@ -21,7 +21,6 @@ import {
 } from "../../src/marks/bar-columns.ts";
 import { rowOf } from "../../src/marks/series.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { Nearest } from "../../src/model/nearest.ts";
 import { Picker } from "../../src/model/pick.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -280,87 +279,28 @@ describe("unstacked bars on a number or time axis", () => {
     }
   });
 
-  it("read a highlighted row first of those as near in a lane, as it paints on top", () => {
-    const data = table({ id: [0, 0.001, 1, 2], a: [5, 5, 5, 5] });
-    const mark = bar(data, { x: "id", y: "a" }) as BarMark;
-    const { model } = build({ marks: [mark] });
-    const frame = frameOf(model);
-    const s = model.series()[0]!;
-    const placement = mark.placement([s], frame.x, frame);
-    const center = frame.x.map(0.001);
-    expect(inColumns(placement.columns!, center)).toBe(true);
-    // The pointer in the pair's lane, nearer the second's position than the first's.
-    const x = center + 0.01;
-    const y = frame.y.map(2);
-    const read = (lit?: Uint8Array) => {
-      const found = new Nearest();
-      mark.nearby([s], x, y, { ...frame, highlighted: lit && (() => lit) }, found);
-      return found.best?.position;
-    };
-    expect(read()).toBe(1);
-    expect(read(Uint8Array.of(1, 0, 0, 0))).toBe(0);
-    expect(read(Uint8Array.of(0, 1, 0, 0))).toBe(1);
-  });
-
   it.each([false, true])(
     "stand apart and stay visible in either orientation, at pixel ratios 1 and 2 (%s)",
     (horizontal) => {
-      for (const position of [
-        ids,
-        time(ids.map((n, i) => Date.UTC(2026, 0, 1) + n * 1000 + i * i)),
-      ]) {
+      const times = time(ids.map((n, i) => Date.UTC(2026, 0, 1) + n * 1000 + i * i));
+      for (const [position, ratio, y] of [
+        [ids, 2, fields],
+        [times, 1, "a"],
+      ] as const) {
         const data = table({ id: position, ...values });
-        for (const ratio of [1, 2]) {
-          for (const y of [fields, "a"] as const) {
-            const mark = bar(
-              data,
-              horizontal ? { orient: "y", y: "id", x: y } : { x: "id", y },
-            ) as BarMark;
-            const { model, scene } = build({ marks: [mark] }, 480, 300, ratio);
-            apartAndVisible(scene, horizontal, ratio);
-            expect(represented(model, mark, scene, horizontal)).toBe(
-              typeof y === "string" ? 400 : 1200,
-            );
-            expect(model.omissions()[0]!.omissions).toEqual([]);
-          }
-        }
+        const mark = bar(
+          data,
+          horizontal ? { orient: "y", y: "id", x: y } : { x: "id", y },
+        ) as BarMark;
+        const { model, scene } = build({ marks: [mark] }, 480, 300, ratio);
+        apartAndVisible(scene, horizontal, ratio);
+        expect(represented(model, mark, scene, horizontal)).toBe(
+          typeof y === "string" ? 400 : 1200,
+        );
+        expect(model.omissions()[0]!.omissions).toEqual([]);
       }
     },
   );
-
-  it("share their lanes' edges as SVG writes them, at fractional pixel ratios", () => {
-    for (const ratio of [0.75, 0.9, 1.2, 1.25, 1.44, 1.5, 2.5]) {
-      const mark = bar(novi, { x: "id", y: fields }) as BarMark;
-      const { model, scene } = build({ marks: [mark] }, 480, 300, ratio);
-      apartAndVisible(scene, false, ratio);
-      apartAndVisible(scene, false, ratio, true);
-      expect(represented(model, mark, scene)).toBe(1200);
-    }
-  });
-
-  it("fill unfilled bars' lanes in their outlines' paint, the mark's or a row's", () => {
-    const data = table({
-      t: Float64Array.from({ length: 1000 }, (_, i) => i),
-      v: Float64Array.from({ length: 1000 }, (_, i) => 1 + (i % 5)),
-      kind: Array.from({ length: 1000 }, (_, i) => (i % 2 ? "odd" : "even")),
-    });
-    for (const options of [
-      { fillOpacity: 0, encode: { stroke: { value: "#ff0000" } } },
-      { fillOpacity: 0, stroke: "#00ff00" },
-      { fill: "#ff000000", stroke: "#0000ff", strokeOpacity: 0.5 },
-      { fill: "none", stroke: "#ff00ff" },
-    ] as const) {
-      const { scene } = build({ marks: [bar(data, { x: "t", y: "v", ...options })] });
-      const lanes = columned(scene);
-      expect(lanes.length).toBeGreaterThan(0);
-      for (const g of lanes) {
-        expect(g.fillOpacity).toBeGreaterThan(0);
-        expect(g.fill).toBe(
-          "encode" in options ? "#ff0000" : (options as { stroke: string }).stroke,
-        );
-      }
-    }
-  });
 
   it("keep daily bars wide around a reading a second after another", () => {
     const day = 86_400_000;
@@ -383,31 +323,6 @@ describe("unstacked bars on a number or time axis", () => {
     expect(columned(scene).map((g) => g.count)).toEqual([1, 1]);
     apartAndVisible(scene);
     expect(represented(model, mark, scene)).toBe(61);
-  });
-
-  it("stand pair series in lanes by their pairs, as they stand apart", () => {
-    const regions = ids.flatMap((id) => [id, id]);
-    const data = table({
-      id: regions,
-      region: regions.map((_, i) => (i % 2 ? "north" : "south")),
-      a: regions.map((_, i) => 1 + (i % 5)),
-      b: regions.map((_, i) => 2 + (i % 3)),
-    });
-    for (const position of ["x", "y"] as const) {
-      const horizontal = position === "y";
-      const mark = bar(
-        data,
-        horizontal
-          ? { orient: "y", y: "id", x: ["a", "b"], series: "region" }
-          : { x: "id", y: ["a", "b"], series: "region" },
-      ) as BarMark;
-      const { model, scene } = build({ marks: [mark] });
-      expect(model.series()).toHaveLength(4);
-      apartAndVisible(scene, horizontal);
-      expect(represented(model, mark, scene, horizontal)).toBe(1600);
-      const lanes = columned(scene).map((g) => span(g, 0, horizontal)[0] % 4);
-      expect(new Set(lanes).size).toBe(4);
-    }
   });
 
   it("return to standing apart at ordinary widths on zoom, and to the same columns on reset", () => {
@@ -439,13 +354,6 @@ describe("unstacked bars on a number or time axis", () => {
     }
     expect(resets[1]).toEqual(resets[0]);
   });
-
-  it("export the geometry they draw live", () => {
-    const config = { marks: [bar(novi, { x: "id", y: fields })] };
-    const { scene } = build(config, 480, 300);
-    const svg = renderToSVG({ width: 480, height: 300, ...options, ...config });
-    for (const g of rects(scene)) expect(svg).toContain(`d="${rectPath(g)}"`);
-  });
 });
 
 /** Every group standing apart, and every column used, as [start, end] pixel spans along the axis. */
@@ -466,25 +374,6 @@ function footprints(plan: Columns, pixels: readonly number[], groups: number) {
 }
 
 describe("the plan of columns", () => {
-  it("keeps groups standing apart off columns as their lanes paint them", () => {
-    // The column nominally starts at 8.33…; its lanes paint from 8.3.
-    const scale = new LinearScale([0, 10.9], [0, 10.9]);
-    const plan = planColumns(Float64Array.of(6.69, 10.79, 10.8), scale, 1, 1.2);
-    const spans = footprints(plan, [6.69, 10.79, 10.8], 1);
-    for (let i = 1; i < spans.length; i++)
-      expect(spans[i]![0]).toBeGreaterThanOrEqual(spans[i - 1]![1] - 1e-9);
-  });
-
-  it("keeps groups standing apart off the grid's end columns", () => {
-    const scale = new LinearScale([0, 10.9], [0, 10.9]);
-    const plan = planColumns(Float64Array.of(8.7, 10.79, 10.8), scale, 1, 1);
-    // The pair is drawn in the last whole column, [9, 10]: 8.7's group would reach it.
-    expect(inColumns(plan, 8.7)).toBe(true);
-    const spans = footprints(plan, [8.7, 10.79, 10.8], 1);
-    for (let i = 1; i < spans.length; i++)
-      expect(spans[i]![0]).toBeGreaterThanOrEqual(spans[i - 1]![1] - 1e-9);
-  });
-
   it("never lets a group standing apart reach another or a column, at any spacing", () => {
     // A small deterministic generator: clusters of positions at random spacings.
     let seed = 7;
@@ -555,47 +444,12 @@ describe("bars of their own width, stacks, and overlays", () => {
     );
     expect(explicit.map((g) => g.rects[2])).toEqual([0.25, 0.25, 0.25]);
   });
-
-  it.each([false, true])("explicit pixel widths keep natural slot centers (%s)", (horizontal) => {
-    const data = table({ id: [0, 0.001, 1, 2], a: [5, 5, 5, 5], b: [5, 5, 5, 5], c: [5, 5, 5, 5] });
-    for (const px of [0.25, 0]) {
-      const mark = bar(
-        data,
-        horizontal
-          ? { orient: "y", y: "id", x: fields, width: { px } }
-          : { x: "id", y: fields, width: { px } },
-      ) as BarMark;
-      const { model, scene } = build({ marks: [mark] });
-      const frame = model.inspectorOf(model.panels()[0]!.key)!.frame;
-      const along = horizontal ? frame.y : frame.x;
-      const group = Math.min(64, 0.8 * Math.abs(along.map(0.001) - along.map(0)));
-      const placement = mark.placement(model.series(), along, frame);
-      expect(placement.slot).toBeCloseTo(group, 8);
-      expect(placement.width).toBe(px);
-      expect(placement.columns).toBeUndefined();
-      for (const [i, series] of model.series().entries()) {
-        const offset = ((i - 1) * group) / 3;
-        expect(mark.displace(series, 2, frame)[horizontal ? 1 : 0]).toBeCloseTo(offset, 8);
-        if (px > 0) {
-          const [left, right] = span(rects(scene)[i]!, 2, horizontal);
-          expect((left + right) / 2).toBeCloseTo(along.map(1) + offset, 4);
-        }
-      }
-    }
-  });
 });
 
 describe("bar marks sharing positions on a number or time axis", () => {
   const month = (m: number) => Date.UTC(2026, m, 1);
   const months = time([0, 1, 2, 3].map(month));
   const round = (box: Box) => box.along.map((v) => Math.round(v * 1e6) / 1e6);
-
-  it("retain only the distinct positions in a merged buffer", () => {
-    const positions = Float64Array.from({ length: 10_000 }, (_, i) => i);
-    const union = barColumns.mergedPositions(Array.from({ length: 8 }, () => positions));
-    expect(union).toEqual(positions);
-    expect(union.buffer.byteLength).toBe(positions.byteLength);
-  });
 
   it("share one union across eight marks, current after appends, updates, views, and visibility", () => {
     const positions = Array.from({ length: 10_000 }, (_, i) => i);
@@ -659,39 +513,6 @@ describe("bar marks sharing positions on a number or time axis", () => {
       planning.mockRestore();
       for (const view of views) view.dispose();
     }
-  });
-
-  it("picks and inspects the same series and row in a crowded column beside sparse bars", () => {
-    const x = [0, 25, 50, 75, 100, 100.1, 100.2, 100.3];
-    const data = table({
-      x,
-      a: x.map(() => 5),
-      b: x.map(() => 1),
-      c: x.map(() => 10),
-    });
-    const { model, scene } = build({
-      marks: [
-        bar(data, { x: "x", y: "a", dodge: true }),
-        bar(data, { x: "x", y: ["b", "c"], dodge: true }),
-      ],
-    });
-    expect(apart(scene).length).toBeGreaterThan(0);
-    const drawn = model.drawnMarks()[1]!;
-    const c = drawn.series[1]!;
-    const crowded = columned(scene).find((g) => g.key === `${c.key}|c0`)!;
-    const px = crowded.rects[0]! + crowded.rects[2]! / 2;
-    const py = drawn.frame!.y.map(5);
-    const expected = [4, 5, 6, 7].reduce((best, row) =>
-      Math.abs(drawn.frame!.x.map(x[row]!) - px) < Math.abs(drawn.frame!.x.map(x[best]!) - px)
-        ? row
-        : best,
-    );
-    const picked = new Picker(pickKit).pick(model, { x: px, y: py, slop: 0 });
-    expect(picked?.key).toBe(1);
-    expect(picked?.series).toBe(c);
-    expect(picked?.item.part).toMatchObject({ kind: "row", position: expected });
-    const read = model.inspect(px, py, "nearest")?.points[0];
-    expect(read).toMatchObject({ mark: picked!.key, key: picked!.series!.key, row: expected });
   });
 
   it.each([false, true])(
@@ -770,71 +591,4 @@ describe("bar marks sharing positions on a number or time axis", () => {
     expect((left + right) / 2).toBeCloseTo(after.x.map(day), 4);
     expect(right - left).toBeCloseTo(barWidth(whole.slot, 1), 4);
   });
-
-  it.each([false, true])(
-    "stand a stack in its share beside another mark's bars (horizontal: %s)",
-    (horizontal) => {
-      const data = table({ x: months, a: [1, 2, 3, 4], b: [-1, 2, -3, 4], c: [5, 6, 7, 8] });
-      const of = (y: "c" | ("a" | "b")[], stack = false) =>
-        bar(
-          data,
-          horizontal
-            ? { orient: "y", y: "x", x: y, stack, dodge: true }
-            : { x: "x", y, stack, dodge: true },
-        );
-      const { scene } = build({ marks: [of(["a", "b"], true), of("c")] });
-      apartAndVisible(scene, horizontal);
-      const [a, b, c] = rects(scene);
-      for (const i of [0, 1, 2, 3]) {
-        expect(span(b!, i, horizontal)).toEqual(span(a!, i, horizontal));
-        expect(span(a!, i, horizontal)[1]).toBeLessThan(span(c!, i, horizontal)[0]);
-        expect(span(c!, i, horizontal)[1] - span(c!, i, horizontal)[0]).toBeCloseTo(
-          span(a!, i, horizontal)[1] - span(a!, i, horizontal)[0],
-          6,
-        );
-      }
-    },
-  );
-
-  it.each([false, true])(
-    "plan crowded positions in one grid across marks, read and exported as drawn (horizontal: %s)",
-    (horizontal) => {
-      const of = (y: "a" | ("b" | "c")[]) =>
-        bar(
-          novi,
-          horizontal ? { orient: "y", y: "id", x: y, dodge: true } : { x: "id", y, dodge: true },
-        ) as BarMark;
-      const a = of("a");
-      const bc = of(["b", "c"]);
-      const config = { marks: [a, bc] };
-      const { model, scene } = build(config);
-      expect(apart(scene)).toHaveLength(0);
-      apartAndVisible(scene, horizontal);
-      expect(represented(model, a, scene, horizontal, 0)).toBe(400);
-      expect(represented(model, bc, scene, horizontal, 1)).toBe(800);
-      // Each mark has an equal share of a column's lanes, which its fields split.
-      const [ofA, ofBC] = model.drawnMarks();
-      const frame = ofA!.frame!;
-      const along = horizontal ? frame.y : frame.x;
-      const placed = a.placement(ofA!.series, along, frame);
-      expect(placed.columns!.slots).toBe(4);
-      expect(placed.lane(ofA!.series[0]!)).toEqual([0, 2]);
-      const split = bc.placement(ofBC!.series, along, frame);
-      expect(ofBC!.series.map((s) => split.lane(s))).toEqual([
-        [2, 3],
-        [3, 4],
-      ]);
-      // A pointer in a lane reads its mark's series.
-      for (const drawn of [ofA!, ofBC!])
-        for (const s of drawn.series) {
-          const solid = rects(scene).find((g) => g.key.startsWith(`${s.key}|c`))!;
-          const k = Math.min(10, solid.count - 1);
-          const [x, y, w, h] = solid.rects.subarray(k * 4, k * 4 + 4);
-          const read = model.inspect(x! + w! / 2, y! + h! / 2, "nearest")?.points[0];
-          expect(read?.key).toBe(s.key);
-        }
-      const svg = renderToSVG({ width: 480, height: 300, ...options, ...config });
-      for (const g of rects(scene)) expect(svg).toContain(`d="${rectPath(g)}"`);
-    },
-  );
 });

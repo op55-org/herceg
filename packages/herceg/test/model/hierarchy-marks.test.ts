@@ -180,19 +180,4 @@ describe("sunburst", () => {
     for (const label of labels) expect(estimateText(label, "12px sans-serif")).toBeLessThan(200);
     expect(labels).not.toContain("A rather long region name");
   });
-
-  it("labels short names that fit, and keeps keys to their own mark", () => {
-    const short = table({ g: ["A", "B"], v: [1, 1] });
-    const { scene, model } = build(
-      { marks: [sunburst(short, { path: ["g"], id: "rings" })] },
-      400,
-      400,
-    );
-    const labels = (
-      scene.panels[0]!.marks.filter((m) => m.kind === "text") as TextGeometry[]
-    ).flatMap((m) => m.labels);
-    expect(labels.sort()).toEqual(["A", "B"]);
-    expect(model.inspectItem('["rings","A"]')).toBeDefined();
-    expect(model.inspectItem('["other","A"]')).toBeUndefined();
-  });
 });

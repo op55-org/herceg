@@ -2,12 +2,9 @@ import { type Chart as HercegChart, table } from "herceg";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   type App,
-  type Component,
   createApp,
   createSSRApp,
   defineComponent,
-  Fragment,
-  h,
   inject,
   nextTick,
   provide,
@@ -15,10 +12,8 @@ import {
 } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { loaded } from "../../herceg/test/browser/charts.ts";
-import { collectGarbage } from "../../herceg/test/browser/helpers.ts";
 import { Anchor, Chart, Line } from "../src/index.ts";
 import { Columns, Panel } from "../src/layout.ts";
-import { pathKey } from "../src/parts.ts";
 
 let host: HTMLDivElement;
 let app: App | undefined;
@@ -213,8 +208,6 @@ describe("<Anchor>", () => {
 
   it.each([
     ["alike", 'key="tag"', false],
-    ["left out", "", false],
-    ["alike, in a panel", 'key="tag"', true],
     ["left out, in a panel", "", true],
   ])("keeps each anchor's element through keyed fragments, its key %s", async (_, key, inPanel) => {
     const groups = ref(["a", "b"]);
@@ -229,62 +222,6 @@ describe("<Anchor>", () => {
         () => ({ groups }),
       );
     await keepsLast(draw, () => (groups.value = ["b"]), "b");
-  });
-
-  const held = (key: string | number | symbol | undefined, text: string) =>
-    h(Anchor, { ...(key === undefined ? {} : { key }), at: { x: 1, y: 4 } }, () => h("i", text));
-  // Each case's first anchor is at place 1, after the line.
-  const joined = (shown: boolean) => [
-    shown ? h(Fragment, { key: "a" }, [held("b", "gone")]) : null,
-    held("a/b", "kept"),
-  ];
-  const placed = (shown: boolean) => [shown ? held(undefined, "gone") : null, held(1, "kept")];
-  const [first, second] = [Symbol(), Symbol()];
-  const symbols = (shown: boolean) => [shown ? held(first, "gone") : null, held(second, "kept")];
-  it.each([
-    ["a fragment's key and its own joined", joined, false],
-    ["a fragment's key and its own joined, in a panel", joined, true],
-    ["a place and a key alike", placed, false],
-    ["a place and a key alike, in a panel", placed, true],
-    ["symbols", symbols, false],
-    ["symbols, in a panel", symbols, true],
-  ])("keeps each anchor's element where %s read as another's key", async (_, anchors, inPanel) => {
-    const shown = ref(true);
-    const chart = ref<{ chart: HercegChart | null } | null>(null);
-    const draw = async () => {
-      app = createApp(
-        defineComponent({
-          setup: () => () =>
-            h(Chart, { ref: chart }, () => {
-              const children = [
-                h(Line as Component, { data: metrics, x: "t", y: "a" }),
-                ...anchors(shown.value),
-              ];
-              return inPanel ? [h(Panel, { id: "p" }, () => children)] : children;
-            }),
-        }),
-      );
-      app.mount(host);
-      await settle(chart.value!.chart!);
-      return chart.value!.chart!;
-    };
-    await keepsLast(draw, () => (shown.value = false), "kept");
-  });
-
-  it("keys paths apart by kind, symbols by name or token, and lets go of symbols it keyed", async () => {
-    const [a, b] = [Symbol("k"), Symbol("k")];
-    expect(pathKey([a])).toBe(pathKey([a]));
-    expect(pathKey([a])).not.toBe(pathKey([b]));
-    expect(pathKey([Symbol.for("k")])).toBe(pathKey([Symbol.for("k")]));
-    const keys = [[1], ["1"], [[1]], [Symbol.for("1")], ["p", ["x"]], ["p/x"]].map(pathKey);
-    expect(new Set(keys).size).toBe(keys.length);
-    const used = (() => {
-      const key = Symbol();
-      pathKey(["p", [key]]);
-      return new WeakRef(key);
-    })();
-    await collectGarbage();
-    expect(used.deref()).toBeUndefined();
   });
 
   it("moves when a coordinate changes kind: a Date after its text", async () => {

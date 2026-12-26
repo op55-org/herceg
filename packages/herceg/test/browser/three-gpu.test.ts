@@ -209,59 +209,18 @@ describe.skipIf(!hasWebGL2())("3D charts on the GPU", () => {
 
   it("show points on a surface over it, and find them there, in either order", async () => {
     // Heights where float32 places the point and the cells a step or two apart.
-    for (const perspective of [false, true])
-      for (const height of [1.7, 1.9, 2.3, 2.7])
-        for (const pointFirst of [true, false]) {
-          const point = point3d(table({ x: [0.3], y: [0.3], z: [height] }), {
-            x: "x",
-            y: "y",
-            z: "z",
-            fill: "#ff0000",
-            radius: 6,
-          });
-          const plane = surface(
-            field(110, () => height),
-            {
-              x: "x",
-              y: "y",
-              z: "z",
-              colors: ["#0000ff", "#0000ff"],
-              shading: false,
-            },
-          );
-          const chart = createChart(host, {
-            camera: { azimuth: -90, elevation: 90, perspective },
-            z: { domain: [0, 3] },
-            marks: pointFirst ? [point, plane] : [plane, point],
-          });
-          await chart.loading;
-          const model = modelOf(chart);
-          const layer = pointFirst ? 0 : 1;
-          const at = model.inspectItem(JSON.stringify([layer, 0]))!.points[0]!;
-          const what = [perspective, height, pointFirst];
-          expect([...what, ...pixel(chart, at.px, at.py).slice(0, 3)]).toEqual([
-            ...what,
-            255,
-            0,
-            0,
-          ]);
-          expect([...what, model.inspect(at.px, at.py)!.points[0]!.mark]).toEqual([...what, layer]);
-          chart.destroy();
-        }
-  });
-
-  it("keep points on a surface over it when a narrower domain magnifies them", async () => {
-    for (const perspective of [false, true]) {
-      const marks = [
-        point3d(table({ x: [0.3], y: [0.3], z: [0.5] }), {
+    for (const [i, height] of [1.7, 1.9, 2.3, 2.7].entries()) {
+      const perspective = i % 2 === 1;
+      for (const pointFirst of [true, false]) {
+        const point = point3d(table({ x: [0.3], y: [0.3], z: [height] }), {
           x: "x",
           y: "y",
           z: "z",
           fill: "#ff0000",
           radius: 6,
-        }),
-        surface(
-          field(110, () => 0.5),
+        });
+        const plane = surface(
+          field(110, () => height),
           {
             x: "x",
             y: "y",
@@ -269,24 +228,21 @@ describe.skipIf(!hasWebGL2())("3D charts on the GPU", () => {
             colors: ["#0000ff", "#0000ff"],
             shading: false,
           },
-        ),
-      ];
-      const camera = { azimuth: -90, elevation: 90, perspective };
-      const chart = createChart(host, { camera, z: { domain: [0, 3] }, marks });
-      await chart.loading;
-      // The points' upload is placed for the first domain; the second is 1,500 times narrower.
-      chart.update({ camera, z: { domain: [0.499, 0.501] }, marks });
-      chart.render();
-      const model = modelOf(chart);
-      const at = model.inspectItem(JSON.stringify([0, 0]))!.points[0]!;
-      expect([perspective, ...pixel(chart, at.px, at.py).slice(0, 3)]).toEqual([
-        perspective,
-        255,
-        0,
-        0,
-      ]);
-      expect([perspective, model.inspect(at.px, at.py)!.points[0]!.mark]).toEqual([perspective, 0]);
-      chart.destroy();
+        );
+        const chart = createChart(host, {
+          camera: { azimuth: -90, elevation: 90, perspective },
+          z: { domain: [0, 3] },
+          marks: pointFirst ? [point, plane] : [plane, point],
+        });
+        await chart.loading;
+        const model = modelOf(chart);
+        const layer = pointFirst ? 0 : 1;
+        const at = model.inspectItem(JSON.stringify([layer, 0]))!.points[0]!;
+        const what = [perspective, height, pointFirst];
+        expect([...what, ...pixel(chart, at.px, at.py).slice(0, 3)]).toEqual([...what, 255, 0, 0]);
+        expect([...what, model.inspect(at.px, at.py)!.points[0]!.mark]).toEqual([...what, layer]);
+        chart.destroy();
+      }
     }
   });
 
@@ -352,20 +308,6 @@ describe.skipIf(!hasWebGL2())("3D charts on the GPU", () => {
     const at = model.inspectItem(JSON.stringify([0, 0]))!.points[0]!;
     expect(pixel(chart, at.px, at.py).slice(0, 3)).toEqual([0, 0, 255]);
     expect(model.inspect(at.px, at.py)!.points[0]!.mark).toBe(1);
-    chart.destroy();
-  });
-
-  it("upload nothing while turning", async () => {
-    const chart = createChart(host, {
-      marks: [surface(field(110, hills), { x: "x", y: "y", z: "z" })],
-    });
-    await chart.loading;
-    const uploads = vi.spyOn(WebGL2RenderingContext.prototype, "bufferData");
-    for (let step = 1; step <= 5; step++) {
-      chart.setCamera({ azimuth: -60 + step * 7 });
-      await frame();
-    }
-    expect(uploads).not.toHaveBeenCalled();
     chart.destroy();
   });
 

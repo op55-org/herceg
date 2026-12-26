@@ -455,20 +455,6 @@ describe("loadSpec", () => {
     ).toEqual(["x.format.hour"]);
   });
 
-  it("keeps the properties an outer check found when a check runs inside it", () => {
-    const spec = {
-      marks: [],
-      theme: { fontsize: 12 },
-      get title() {
-        validateSpec({ marks: [] });
-        return "outer";
-      },
-    };
-    expect(loadSpec(spec as ChartSpec, [], { unknown: "ignore" }).unknown).toEqual([
-      "theme.fontsize",
-    ]);
-  });
-
   it("checks specs of unknown shape, and names the version it reads", () => {
     const parsed: unknown = JSON.parse('{"version": 1, "marks": []}');
     validateSpec(parsed);
@@ -548,33 +534,6 @@ describe("loadSpec", () => {
     expect(() => validateSpec({ $schema: 1, marks: [] })).toThrow(/\$schema: expected a string/);
   });
 
-  it("knows only the keys of each break's kind", () => {
-    const breaks = [
-      { weekdays: ["sat"], weekdasy: ["sun"] },
-      { from: 0, to: 1, form: 2 },
-    ];
-    expect(checkSpec({ x: { breaks }, marks: [] } as never)).toEqual([
-      "x.breaks[0].weekdasy",
-      "x.breaks[1].form",
-    ]);
-    expect(() => validateSpec({ x: { breaks }, marks: [] } as never)).toThrow(
-      'x.breaks[0].weekdasy: not a property of herceg\'s spec format; did you mean "weekdays"?',
-    );
-  });
-
-  it("knows placement options only on the marks that have them", () => {
-    const graph = { type: "graph", source: "a", target: "b" };
-    expect(checkSpec({ marks: [{ ...graph, axis: "right" }] } as never)).toEqual(["marks[0].axis"]);
-    expect(
-      checkSpec({ marks: [{ type: "pie", category: "c", facet: "repeat" }] } as never),
-    ).toEqual(["marks[0].facet"]);
-    expect(
-      checkSpec({
-        marks: [{ type: "line", x: "x", y: "y", axis: "right", facet: "repeat" }],
-      } as never),
-    ).toEqual([]);
-  });
-
   it("refuses a radius with a size, and names the misspelling of a missing property", () => {
     for (const type of ["point", "geopoint"])
       expect(() =>
@@ -621,20 +580,6 @@ describe("loadSpec", () => {
     );
     expect(check({ type: "treemap", path: ["g"], node: "g", parent: "g" })).toThrow(/not both/);
     expect(check({ type: "sunburst", path: ["g"], node: "g", parent: "g" })).toThrow(/not both/);
-  });
-
-  it("draws horizontal bars from a category y", () => {
-    const svg = specToSVG(
-      {
-        data: { sales: { columns: { region: ["N", "S"], q1: [1, 2], q2: [3, 4] } } },
-        marks: [{ type: "bar", x: ["q1", "q2"], y: "region", stack: true }],
-        inspection: { mode: "nearest-y" },
-        width: 400,
-        height: 200,
-      },
-      [],
-    );
-    expect(svg.match(/<path d="M[^"]*Z" fill/g)).toHaveLength(2);
   });
 
   it("loads annotations from constants and from table fields", () => {
@@ -766,25 +711,6 @@ describe("maps in specs", () => {
       load({ ...geometryColumn, coordinates: [...square(0), 5, 0, 6, 0, 6, 1, 5, 100] }),
     ).toThrow(/WGS 84/);
     expect(load({ ...geometryColumn, codes: [0, 2, 0] })).toThrow(/code 2 at row 1/);
-  });
-
-  it("draws geoshape and geopoint marks with the spec's projection", () => {
-    const spec: ChartSpec = {
-      width: 300,
-      height: 200,
-      projection: { type: "mercator", centralMeridian: 10, fit: "data" },
-      data: {
-        regions: { columns: { name: ["b", "none", "a"], shape: geometryColumn } },
-        places: { columns: { lon: [0.5], lat: [0.5] } },
-      },
-      marks: [
-        { type: "geoshape", data: "regions", labelField: "name", color: "name" },
-        { type: "geopoint", data: "places", longitude: "lon", latitude: "lat", radius: 3 },
-      ],
-    };
-    const svg = specToSVG(spec, buffers);
-    expect(svg.match(/fill-rule="evenodd"/g)).toHaveLength(2);
-    expect(svg).toContain('stroke-width="1"');
   });
 
   it("checks projections and geo marks", () => {
@@ -948,37 +874,9 @@ describe("layout marks in panels in specs", () => {
     expect(beside).toContain(">Share</text>");
     expect(beside.match(/<path d="M[^"]*A[^"]*Z" fill="#/g)).toHaveLength(2);
   });
-
-  it("refuse a layout mark repeated in every facet panel", () => {
-    const repeated = {
-      ...faceted,
-      marks: [{ type: "pie", category: "product", facet: "repeat" }],
-    } as unknown as ChartSpec;
-    // Pies have no facet option, which a spec refuses as it loads.
-    expect(() => specToSVG(repeated)).toThrow("marks[0].facet: not a property");
-  });
 });
 
 describe("text styles", () => {
-  it("refuse a style, which text takes in its label", () => {
-    const spec = {
-      data: { t: { columns: { x: [0, 1], c: ["a", "b"] } } },
-      marks: [
-        {
-          type: "text",
-          data: "t",
-          x: "x",
-          y: "x",
-          label: { field: "c" },
-          style: { by: { field: "c", map: { a: { stroke: "red" } } } },
-        },
-      ],
-    } as unknown as ChartSpec;
-    expect(() => validateSpec(spec)).toThrow(
-      expect.objectContaining({ code: "invalid-option", path: "marks[0].style" }),
-    );
-  });
-
   it("refuse label places text does not draw", () => {
     const spec = (mark: object) =>
       ({

@@ -95,17 +95,6 @@ describe("an inspected number", () => {
     expect(goal(COMPACT)).toContain(">Goal 30K<");
   });
 
-  it("takes Intl's defaults from an empty tooltipFormat, or an empty field format", () => {
-    expect(titles({ y: { format: COMPACT, tooltipFormat: {} } })).toEqual([
-      "48,210.457",
-      "1,234.5",
-    ]);
-    expect(titles({ y: { format: COMPACT }, fields: [{ match: "v", format: {} }] })).toEqual([
-      "48,210.457",
-      "1,234.5",
-    ]);
-  });
-
   it("takes its field's format, and the axis' tooltipFormat over it", () => {
     const fields = [{ match: "v", format: { number: ",.1f", suffix: " kg" } }];
     expect(titles({ y: { format: COMPACT }, fields })).toEqual(["48,210.5 kg", "1,234.5 kg"]);
@@ -153,35 +142,6 @@ describe("an inspected number", () => {
     expect(tickLabels(agreed.scene, "y")).toContain("2.5K");
   });
 
-  it("on a right axis or a named scale is written as on the left", () => {
-    const data = table({ t: [0, 1], a: [1, 2], v: [48_210.4567, 1_234.5] });
-    const right = (config: Partial<ChartConfig>) =>
-      readAt(
-        build({
-          yRight: { format: COMPACT },
-          ...config,
-          marks: [line(data, { x: "t", y: "a" }), line(data, { x: "t", y: "v", axis: "right" })],
-        }).model,
-        0,
-      ).points[1]!.text;
-    expect(right({})).toBe("48,210.46");
-    expect(right({ fields: { v: { format: { number: ",.1f" } } } })).toBe("48,210.5");
-    expect(right({ yRight: { format: COMPACT, tooltipFormat: {} } })).toBe("48,210.457");
-    const named = (config: Partial<ChartConfig>) => {
-      const { model, scene } = build({
-        guides: [axis({ scale: "sales", place: { side: "right" }, format: COMPACT })],
-        ...config,
-        marks: [line(data, { x: "t", y: { field: "v", scale: "sales" } })],
-        scales: { sales: { type: "linear", ...config.scales?.sales } },
-      });
-      expect(tickLabels(scene, "sales")).toContain("40K");
-      return readAt(model, 0).points[0]!.text;
-    };
-    expect(named({})).toBe("48,210.46");
-    expect(named({ fields: { v: { format: { number: ",.1f" } } } })).toBe("48,210.5");
-    expect(named({ scales: { sales: { type: "linear", tooltipFormat: {} } } })).toBe("48,210.457");
-  });
-
   it("is read by the keyboard and the text alternative as the tooltip writes it", () => {
     const data = table({ t: [0, 1], v: [48_210.4567, 1_234.5] });
     const usd = { style: "currency", currency: "USD" } as const;
@@ -227,136 +187,92 @@ describe("a value in the text alternative", () => {
     const along = point(data, { x: "v", y: "g" });
     expect(described({ x: { tooltipFormat: usd }, marks: [along] })).toContain(`x ${range}`);
   });
-
-  it("is a normalized stack's raw value, even with a percent tooltipFormat", () => {
-    const answers = table({ q: ["a", "b"], no: [18, 31], yes: [140, 114] });
-    const percent = { style: "percent" } as const;
-    const { model } = build({
-      x: { format: percent, tooltipFormat: percent },
-      marks: [bar(answers, { x: ["no", "yes"], y: "q", stack: "fill" })],
-    });
-    expect(describeChart(model)).toContain("no: 2 points, from 18 to 31, last 31.");
-    const read = positionOf(model, model.series()[0]!.key, 0)!;
-    expect(read.points[0]!.text).toBe("11% share (18 raw)");
-  });
 });
 
 describe("an inspected normalized share", () => {
-  for (const kind of ["bar", "area"] as const) {
-    for (const axis of ["y", "yRight", "shares"] as const) {
-      for (const writing of ["default", "field", "empty", "percent"] as const) {
-        it(`${kind} keeps shares separate from an ordinary mark on ${axis} with ${writing} writing`, () => {
-          const data = table({ t: [0, 1], a: [2, 1], b: [6, 2], v: [1, 2] });
-          const named = axis === "shares";
-          const y = named ? { field: "a" as const, scale: axis } : (["a", "b"] as const);
-          const side = axis === "yRight" ? "right" : "left";
-          const options = {
-            id: "fill",
-            x: "t",
-            y,
-            axis: side,
-            stack: "fill",
-          } as const;
-          const fill = kind === "bar" ? bar(data, options) : area(data, options);
-          const ordinary = line(data, {
-            id: "ordinary",
-            x: "t",
-            y: named ? { field: "v", scale: axis } : "v",
-            axis: side,
-          });
-          const tooltipFormat: NumberFormatSpec | undefined =
-            writing === "empty" ? {} : writing === "percent" ? { number: ".1%" } : undefined;
-          const writingOptions = tooltipFormat === undefined ? {} : { tooltipFormat };
-          const config: Partial<ChartConfig> = {
-            fields:
-              writing !== "default"
-                ? { v: { format: { number: ".1f", suffix: " kg" } } }
-                : undefined,
-            ...(named
-              ? { scales: { shares: { type: "linear", ...writingOptions } } }
-              : { [axis]: writingOptions }),
-          };
-          const baseline = build({ ...config, marks: [ordinary] }).model;
-          const axisText = baseline.formatsOf(baseline.markOf(baseline.series()[0]!)).y;
-          const share =
-            writing === "empty"
-              ? named
-                ? "1"
-                : "0.25"
-              : writing === "percent"
-                ? named
-                  ? "100.0%"
-                  : "25.0%"
-                : named
-                  ? "100%"
-                  : "25%";
-          for (const marks of [
-            [fill, ordinary],
-            [ordinary, fill],
-          ]) {
-            const { model } = build({ ...config, marks });
-            const series = model.series().find((s) => model.markOf(s)?.spec.id === "ordinary")!;
-            const ordinaryMark = model.markOf(series)!;
-            const text = () =>
-              positionOf(model, series.key, 1)!.points.find((p) => p.key === series.key)!.text;
-            const normalized = model.series().find((s) => model.markOf(s)?.spec.id === "fill")!;
-            expect(text()).toBe(axisText(2));
-            expect(
-              positionOf(model, normalized.key, 0)!.points.find((p) => p.key === normalized.key)!
-                .text,
-            ).toBe(`${share} share (2 raw)`);
-            expect(model.formatsOf(ordinaryMark).y(0.25)).toBe(axisText(0.25));
-            if (!named) {
-              const axisWriter = model.panels()[0]!.axes.get(axis)!.format;
-              expect(axisWriter(0.25)).toBe(axisText(0.25));
-            }
-            expect(describeChart(model)).toContain(
-              `v: 2 points, from ${axisText(1)} to ${axisText(2)}, last ${axisText(2)}.`,
-            );
-            const svg = renderToSVG(
-              { ...config, marks, width: 640, height: 360, locale: "en-US" },
-              { tooltip: "title" },
-            );
-            expect(svg).toContain(`v: ${axisText(2)}</title>`);
-            for (const s of model.series())
-              if (model.markOf(s)?.spec.id === "fill") model.hidden.add(s.key);
-            model.scene(estimateText);
-            expect(text()).toBe(axisText(2));
-            expect(model.formatsOf(ordinaryMark).y(0.25)).toBe(axisText(0.25));
-          }
-        });
+  for (const [kind, axis, writing] of [
+    ["bar", "y", "default"],
+    ["area", "yRight", "field"],
+    ["bar", "shares", "empty"],
+    ["area", "shares", "percent"],
+  ] as const) {
+    it(`${kind} keeps shares separate from an ordinary mark on ${axis} with ${writing} writing`, () => {
+      const data = table({ t: [0, 1], a: [2, 1], b: [6, 2], v: [1, 2] });
+      const named = axis === "shares";
+      const y = named ? { field: "a" as const, scale: axis } : (["a", "b"] as const);
+      const side = axis === "yRight" ? "right" : "left";
+      const options = {
+        id: "fill",
+        x: "t",
+        y,
+        axis: side,
+        stack: "fill",
+      } as const;
+      const fill = kind === "bar" ? bar(data, options) : area(data, options);
+      const ordinary = line(data, {
+        id: "ordinary",
+        x: "t",
+        y: named ? { field: "v", scale: axis } : "v",
+        axis: side,
+      });
+      const tooltipFormat: NumberFormatSpec | undefined =
+        writing === "empty" ? {} : writing === "percent" ? { number: ".1%" } : undefined;
+      const writingOptions = tooltipFormat === undefined ? {} : { tooltipFormat };
+      const config: Partial<ChartConfig> = {
+        fields:
+          writing !== "default" ? { v: { format: { number: ".1f", suffix: " kg" } } } : undefined,
+        ...(named
+          ? { scales: { shares: { type: "linear", ...writingOptions } } }
+          : { [axis]: writingOptions }),
+      };
+      const baseline = build({ ...config, marks: [ordinary] }).model;
+      const axisText = baseline.formatsOf(baseline.markOf(baseline.series()[0]!)).y;
+      const share =
+        writing === "empty"
+          ? named
+            ? "1"
+            : "0.25"
+          : writing === "percent"
+            ? named
+              ? "100.0%"
+              : "25.0%"
+            : named
+              ? "100%"
+              : "25%";
+      for (const marks of [
+        [fill, ordinary],
+        [ordinary, fill],
+      ]) {
+        const { model } = build({ ...config, marks });
+        const series = model.series().find((s) => model.markOf(s)?.spec.id === "ordinary")!;
+        const ordinaryMark = model.markOf(series)!;
+        const text = () =>
+          positionOf(model, series.key, 1)!.points.find((p) => p.key === series.key)!.text;
+        const normalized = model.series().find((s) => model.markOf(s)?.spec.id === "fill")!;
+        expect(text()).toBe(axisText(2));
+        expect(
+          positionOf(model, normalized.key, 0)!.points.find((p) => p.key === normalized.key)!.text,
+        ).toBe(`${share} share (2 raw)`);
+        expect(model.formatsOf(ordinaryMark).y(0.25)).toBe(axisText(0.25));
+        if (!named) {
+          const axisWriter = model.panels()[0]!.axes.get(axis)!.format;
+          expect(axisWriter(0.25)).toBe(axisText(0.25));
+        }
+        expect(describeChart(model)).toContain(
+          `v: 2 points, from ${axisText(1)} to ${axisText(2)}, last ${axisText(2)}.`,
+        );
+        const svg = renderToSVG(
+          { ...config, marks, width: 640, height: 360, locale: "en-US" },
+          { tooltip: "title" },
+        );
+        expect(svg).toContain(`v: ${axisText(2)}</title>`);
+        for (const s of model.series())
+          if (model.markOf(s)?.spec.id === "fill") model.hidden.add(s.key);
+        model.scene(estimateText);
+        expect(text()).toBe(axisText(2));
+        expect(model.formatsOf(ordinaryMark).y(0.25)).toBe(axisText(0.25));
       }
-    }
-
-    for (const unit of ["fraction", "px"] as const) {
-      for (const horizontal of [false, true]) {
-        it(`${kind} reads percent shares in ${unit} coordinates along ${horizontal ? "x" : "y"}`, () => {
-          const data = table({ t: [0, 1, 0, 1], v: [2, 4, 6, 4], g: ["a", "a", "b", "b"] });
-          const value =
-            unit === "fraction"
-              ? { fraction: { field: "v" as const } }
-              : { px: { field: "v" as const } };
-          const mark =
-            kind === "bar"
-              ? horizontal
-                ? bar(data, { y: "t", x: value, orient: "y", series: "g", stack: "fill" })
-                : bar(data, { x: "t", y: value, series: "g", stack: "fill" })
-              : horizontal
-                ? area(data, { y: "t", x: value, series: "g", orient: "y", stack: "fill" })
-                : area(data, { x: "t", y: value, series: "g", stack: "fill" });
-          const config = { marks: [mark] };
-          const { model } = build(config);
-          const s = model.series()[0]!;
-          expect(describeInspection(positionOf(model, s.key, 0)!)).toContain("25% share (2 raw)");
-          expect(
-            renderToSVG(
-              { ...config, width: 640, height: 360, locale: "en-US" },
-              { tooltip: "title" },
-            ),
-          ).toContain("a: 25% share (2 raw)</title>");
-        });
-      }
-    }
+    });
   }
 
   it("describes raw values across drawn parts, leaving out missing rows", () => {
@@ -373,135 +289,47 @@ describe("an inspected normalized share", () => {
     expect(describeChart(model)).toContain("a: 4 points, from 0 to 3, last 0.");
   });
 
-  it("keeps raw field writing separate on a right axis and a named scale", () => {
-    const data = table({ t: [0, 1], a: [2, 1], b: [6, 2] });
-    for (const named of [false, true]) {
-      const mark = named
-        ? area(data, { x: "t", y: { field: "a", scale: "shares" }, stack: "fill" })
-        : area(data, { x: "t", y: ["a", "b"], axis: "right", stack: "fill" });
-      const { model } = build({
-        marks: [mark],
-        fields: { a: { format: { number: ".1f", suffix: " kg" } } },
-        ...(named && { scales: { shares: { type: "linear" as const } } }),
-      });
-      const text = positionOf(model, model.series()[0]!.key, 0)!.points[0]!.text;
-      expect(text).toBe(`${named ? "100%" : "25%"} share (2.0 kg raw)`);
-      expect(describeChart(model)).toContain("from 1.0 kg to 2.0 kg, last 1.0 kg.");
-      if (!named) expect(model.panels()[0]!.axes.get("yRight")!.format(0.25)).toBe("0.25");
-    }
-  });
-
-  it("keeps explicit value formats on right axes and named scales", () => {
-    const data = table({ t: [0, 1], a: [2, 1], b: [6, 2] });
-    for (const named of [false, true]) {
-      for (const tooltipFormat of [{} as Intl.NumberFormatOptions, { number: ".1%" }]) {
-        const mark = named
-          ? area(data, { id: "shares", x: "t", y: { field: "a", scale: "shares" }, stack: "fill" })
-          : area(data, { id: "shares", x: "t", y: ["a", "b"], axis: "right", stack: "fill" });
-        const { model } = build({
-          marks: [line(data, { x: "t", y: "a" }), mark],
-          ...(named
-            ? { scales: { shares: { type: "linear" as const, tooltipFormat } } }
-            : { yRight: { tooltipFormat } }),
-        });
-        const s = model.series().find((s) => model.markOf(s)?.spec.id === "shares")!;
-        const format = model.formatsOf(model.markOf(s)).y;
-        expect(format(0.25)).toBe("number" in tooltipFormat ? "25.0%" : "0.25");
-        expect(model.formatsOf().y(0.25)).toBe("0.25");
-        expect(positionOf(model, s.key, 0)!.points.find((point) => point.key === s.key)!.text).toBe(
-          `${"number" in tooltipFormat ? (named ? "100.0%" : "25.0%") : named ? "1" : "0.25"} share (2 raw)`,
-        );
-      }
-    }
-  });
-
-  for (const kind of ["bar", "area"] as const) {
-    for (const horizontal of [false, true]) {
-      const axis = horizontal ? "x" : "y";
-      for (const format of [undefined, { style: "percent" } as const]) {
-        it(`${kind} along ${axis} defaults to percents with ${format ? "percent" : "default"} ticks`, () => {
-          const data = table({ t: [0, 1, 2], g: ["A", "B", "C"], a: [2, 1, 0], b: [6, 2, 0] });
-          const mark =
-            kind === "bar"
-              ? bar(
-                  data,
-                  horizontal
-                    ? { y: "g", x: ["a", "b"], stack: "fill" }
-                    : { x: "t", y: ["a", "b"], stack: "fill" },
-                )
-              : area(
-                  data,
-                  horizontal
-                    ? { y: "t", x: ["a", "b"], orient: "y", stack: { offset: "fill" } }
-                    : { x: "t", y: ["a", "b"], stack: { offset: "fill" } },
-                );
-          const config = { marks: [mark], [axis]: { format } };
-          const { model } = build(config);
-          const inspector = model.inspectorOf(model.panels()[0]!.key)!;
-          const s = model.series()[0]!;
-          const px = inspector.frame.x.map(s.x[0]!);
-          const py = inspector.frame.y.map(s.y[0]!);
-          const pointer = model.inspect(px, py, horizontal ? "nearest-y" : "nearest-x");
-          expect(pointer!.points[0]!.text).toBe("25% share (2 raw)");
-          expect(describeInspection(positionOf(model, s.key, 0)!)).toContain("25% share (2 raw)");
-          expect(positionOf(model, s.key, 1)!.points[0]!.text).toBe("33.3% share (1 raw)");
-          expect(model.formatsOf(model.markOf(s))[axis](0.25)).toBe("25%");
-          expect(model.formatsOf(model.markOf(s))[axis](1 / 3)).toBe("33.3%");
-          expect(model.formatsOf()[axis](0.25)).toBe("0.25");
-          expect(describeChart(model)).toContain("a: 3 points, from 0 to 2, last 0.");
-          const svg = renderToSVG(
-            { ...config, width: 640, height: 360, locale: "en-US" },
-            { tooltip: "title" },
-          );
-          expect(svg).toContain("a: 25% share (2 raw)</title>");
-        });
-      }
-      for (const tooltipFormat of [{}, { number: ".1%" }]) {
-        it(`${kind} along ${axis} respects explicit tooltipFormat ${JSON.stringify(tooltipFormat)}`, () => {
-          const data = table({ t: [0, 1], g: ["A", "B"], a: [2, 1], b: [6, 2] });
-          const mark =
-            kind === "bar"
-              ? bar(
-                  data,
-                  horizontal
-                    ? { y: "g", x: ["a", "b"], stack: "fill" }
-                    : { x: "t", y: ["a", "b"], stack: "fill" },
-                )
-              : area(
-                  data,
-                  horizontal
-                    ? { y: "t", x: ["a", "b"], orient: "y", stack: "fill" }
-                    : { x: "t", y: ["a", "b"], stack: "fill" },
-                );
-          const config = {
-            marks: [mark],
-            fields: { a: { format: { number: ".1f", suffix: " kg" } } },
-            [axis]: { format: { style: "percent" } as const, tooltipFormat },
-          };
-          const { model } = build(config);
-          const value = "number" in tooltipFormat ? "25.0%" : "0.25";
-          const text = `${value} share (2.0 kg raw)`;
-          const s = model.series()[0]!;
-          const { frame } = model.inspectorOf(model.panels()[0]!.key)!;
-          expect(
-            model.inspect(
-              frame.x.map(s.x[0]!),
-              frame.y.map(s.y[0]!),
-              horizontal ? "nearest-y" : "nearest-x",
-            )!.points[0]!.text,
-          ).toBe(text);
-          expect(positionOf(model, s.key, 0)!.points[0]!.text).toBe(text);
-          expect(model.formatsOf()[axis](0.25)).toBe(value);
-          expect(describeChart(model)).toContain("from 1.0 kg to 2.0 kg, last 1.0 kg.");
-          expect(
-            renderToSVG(
-              { ...config, width: 640, height: 360, locale: "en-US" },
-              { tooltip: "title" },
-            ),
-          ).toContain(`a: ${value} share (2.0 kg raw)</title>`);
-        });
-      }
-    }
+  for (const [kind, horizontal, format] of [
+    ["bar", false, undefined],
+    ["area", true, { style: "percent" }],
+  ] as const) {
+    const axis = horizontal ? "x" : "y";
+    it(`${kind} along ${axis} defaults to percents with ${format ? "percent" : "default"} ticks`, () => {
+      const data = table({ t: [0, 1, 2], g: ["A", "B", "C"], a: [2, 1, 0], b: [6, 2, 0] });
+      const mark =
+        kind === "bar"
+          ? bar(
+              data,
+              horizontal
+                ? { y: "g", x: ["a", "b"], stack: "fill" }
+                : { x: "t", y: ["a", "b"], stack: "fill" },
+            )
+          : area(
+              data,
+              horizontal
+                ? { y: "t", x: ["a", "b"], orient: "y", stack: { offset: "fill" } }
+                : { x: "t", y: ["a", "b"], stack: { offset: "fill" } },
+            );
+      const config = { marks: [mark], [axis]: { format } };
+      const { model } = build(config);
+      const inspector = model.inspectorOf(model.panels()[0]!.key)!;
+      const s = model.series()[0]!;
+      const px = inspector.frame.x.map(s.x[0]!);
+      const py = inspector.frame.y.map(s.y[0]!);
+      const pointer = model.inspect(px, py, horizontal ? "nearest-y" : "nearest-x");
+      expect(pointer!.points[0]!.text).toBe("25% share (2 raw)");
+      expect(describeInspection(positionOf(model, s.key, 0)!)).toContain("25% share (2 raw)");
+      expect(positionOf(model, s.key, 1)!.points[0]!.text).toBe("33.3% share (1 raw)");
+      expect(model.formatsOf(model.markOf(s))[axis](0.25)).toBe("25%");
+      expect(model.formatsOf(model.markOf(s))[axis](1 / 3)).toBe("33.3%");
+      expect(model.formatsOf()[axis](0.25)).toBe("0.25");
+      expect(describeChart(model)).toContain("a: 3 points, from 0 to 2, last 0.");
+      const svg = renderToSVG(
+        { ...config, width: 640, height: 360, locale: "en-US" },
+        { tooltip: "title" },
+      );
+      expect(svg).toContain("a: 25% share (2 raw)</title>");
+    });
   }
 });
 

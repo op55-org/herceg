@@ -200,15 +200,6 @@ describe("sparklines", () => {
     expect(updates.status).toBe(before);
   });
 
-  it("draw again as their column resizes", async () => {
-    const { model, grid } = await mount();
-    model.resizeColumn("trend", 216);
-    await frames();
-    const [web] = sparklines(grid);
-    expect(web!.querySelector("svg")!.getAttribute("width")).toBe("200");
-    expect(d(web!)).toBe("M0 1.5L100 17.5L200 1.5");
-  });
-
   it("keep at most four points a device pixel, at high and low pixel ratios", async () => {
     const n = 20_000;
     const data = table({

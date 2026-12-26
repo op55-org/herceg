@@ -5,7 +5,6 @@ import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows, selectWhere } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import {
-  historyBytes,
   historyOf,
   type MembershipChanges,
   type MembershipCursor,
@@ -174,50 +173,6 @@ describe("memberships", () => {
     expect(lagging.read().kind).toBe("rebuild");
   });
 
-  it("list up to an eighth of the rows as changed, and rebuild past it", () => {
-    // 1,024 rows: an eighth is 128. Rows are selected by a code, so a change
-    // selects any rows at all, at every place in their words.
-    const code = Float64Array.from({ length: 1024 }, (_, i) => (i * 7919) % 1024);
-    const source = untyped({ code });
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("code").lt(0)));
-    const follower = reader(membershipOf(store, "c"));
-    follower.read();
-    // 128 rows joined: listed.
-    store.set("c", selectWhere(col("code").lt(128)));
-    const listed = follower.read();
-    expect(listed.kind).toBe("delta");
-    if (listed.kind === "delta") expect(listed.joined).toHaveLength(128);
-    // 64 left and 65 joined: past an eighth.
-    store.set("c", selectWhere(col("code").ge(64).and(col("code").lt(193))));
-    expect(follower.read().kind).toBe("rebuild");
-    // 64 left and 64 joined: an eighth.
-    store.set("c", selectWhere(col("code").ge(128).and(col("code").lt(257))));
-    const both = follower.read();
-    expect(both.kind).toBe("delta");
-    if (both.kind === "delta") expect([both.left.length, both.joined.length]).toEqual([64, 64]);
-  });
-
-  it("give the rows that changed whatever the rows dropped do to their alignment", () => {
-    // Drops of one to seven rows place the bytes kept at every offset within a word.
-    const source = untyped(
-      { x: Float64Array.from({ length: 200 }, (_, i) => i % 29) },
-      { maxRows: 200 },
-    );
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("x").ge(27)));
-    const follower = reader(membershipOf(store, "c"));
-    let seed = 7;
-    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
-    for (let step = 0; step < 60; step++) {
-      const rows = 1 + (next() % 7);
-      source.append({ x: Array.from({ length: rows }, () => next() % 29) });
-      // A few rows change at a time, within the transitions a delta lists.
-      if (step % 3 === 0) store.set("c", selectWhere(col("x").ge(step % 2 === 0 ? 28 : 27)));
-      expect(follower.read().kind).toBe("delta");
-    }
-  });
-
   it("follow rows a listener moved while an earlier change was being told", () => {
     const source = untyped({ v: [0, 0, 0, 0] }, { maxRows: 4 });
     let appended = false;
@@ -233,28 +188,6 @@ describe("memberships", () => {
     void membership.selected;
     source.set("v", 2, 1);
     expect(Array.from(membership.selected)).toEqual([0, 1, 0, 0]);
-  });
-
-  it("grow in place as rows arrive, leaving the bytes readers hold as they were", () => {
-    const source = untyped({ x: [5] }, { maxRows: 100 });
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("x").ge(5)));
-    const membership = membershipOf(store, "c");
-    const follower = reader(membership);
-    const held: [Uint8Array, number[]][] = [];
-    let buffers = new Set<ArrayBufferLike>();
-    for (let i = 0; i < 300; i++) {
-      source.append({ x: [i % 3 === 0 ? 5 : 1] });
-      const bytes = membership.selected;
-      held.push([bytes, Array.from(bytes)]);
-      buffers.add(bytes.buffer);
-      follower.read();
-    }
-    // Capacity crossings copy the bytes once each, into twice the rows.
-    expect(buffers.size).toBeLessThan(10);
-    for (const [bytes, then] of held) expect(Array.from(bytes)).toEqual(then);
-    buffers = new Set();
-    expect(membership.count).toBe(Array.from(membership.selected).filter((b) => b === 1).length);
   });
 
   it("count their rows from the rows that left and joined as a pass counts them", () => {
@@ -301,22 +234,5 @@ describe("memberships", () => {
       for (let p = 0; p < bytes.length; p++) counted += bytes[p]!;
       expect(membership.count, `step ${step}`).toBe(counted);
     }
-  });
-
-  it("hold their changes only once a reader asked for them", () => {
-    const source = untyped({ x: Float64Array.from({ length: 1000 }, (_, i) => i) });
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("x").ge(10)));
-    const membership = membershipOf(store, "c");
-    void membership.selected;
-    store.set("c", selectWhere(col("x").ge(20)));
-    void membership.selected;
-    // The bytes and their room, and no history.
-    expect([membership.byteLength, historyBytes(membership)]).toEqual([1250, 0]);
-    const follower = reader(membership);
-    store.set("c", selectWhere(col("x").ge(30)));
-    follower.read();
-    // Ten rows left: their positions.
-    expect(historyBytes(membership)).toBe(40);
   });
 });

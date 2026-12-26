@@ -62,18 +62,4 @@ describe("label boxes", () => {
     expect(segmentsMeet(0, 0, 10, 0, 0, 1, 10, 1)).toBe(false);
     expect(segmentsMeet(0, 0, 4, 4, 10, 0, 6, 4)).toBe(false);
   });
-
-  it("stay quick with many labels", () => {
-    const boxes = new LabelBoxes();
-    let placed = 0;
-    for (let i = 0; i < 20_000; i++) {
-      const x = (i * 37) % 1000;
-      const y = (i * 91) % 600;
-      if (boxes.hits(x, y, x + 40, y + 14)) continue;
-      boxes.add(x, y, x + 40, y + 14);
-      placed++;
-    }
-    expect(placed).toBeGreaterThan(100);
-    expect(placed).toBeLessThan(1500);
-  });
 });

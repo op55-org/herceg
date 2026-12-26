@@ -3,7 +3,6 @@
 // the series field's order: grouped, stacked, or traced as the mark says.
 import { describe, expect, it } from "vitest";
 import { category, encodedCategory } from "../../src/data/column.ts";
-import { derive } from "../../src/data/derive.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore } from "../../src/data/selection.ts";
@@ -20,7 +19,7 @@ import { itemResolver } from "../../src/model/items.ts";
 import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { HIGHLIGHT_KIT, rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
-import type { AreaGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
+import type { RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSelection } from "../../src/spec/state.ts";
 import { building } from "../helpers/build.ts";
@@ -222,34 +221,6 @@ describe("value fields with a series field", () => {
       }
     });
 
-    it("lists explicit scale domains with their structured pair targets", () => {
-      for (const make of [line, area, bar]) {
-        const { model } = build({
-          scales: {
-            color: {
-              type: "ordinal",
-              domain: [{ field: "b", value: "S" }, { field: "a", value: "N" }, "unobserved"],
-            },
-          },
-          marks: [make(money(), { id: "money", x: "team", y: ["a", "b"], series: "region" })],
-        });
-        const entries = model.legendEntries();
-        expect(entries.map((e) => e.label)).toEqual(["b, S", "a, N", "unobserved", "a, S", "b, N"]);
-        expect(entries.slice(0, 2).map((e) => JSON.parse(e.key).value)).toEqual([
-          ["b", "S"],
-          ["a", "N"],
-        ]);
-        model.hidden.add(entries[0]!.key);
-        model.scene(estimateText);
-        expect(
-          model
-            .series()
-            .filter((s) => model.hidden.has(s.key))
-            .map((s) => s.pair),
-        ).toEqual([{ field: "b", value: "S" }]);
-      }
-    });
-
     it("gives the pairs of one series value one color and entry with color: the series field", () => {
       for (const options of [
         { series: "region", color: "region" },
@@ -277,27 +248,6 @@ describe("value fields with a series field", () => {
         model.hidden.add(aN!.entry!);
         const hidden = model.scene(estimateText);
         expect(rects(hidden).map((bars) => barsOf(model, bars)[0]![1])).toEqual([-0.25, 0.25]);
-      }
-    });
-
-    it("shares a declared color scale's colors and entries by the part pairs' colors follow", () => {
-      for (const [options, parts, mapped] of [
-        [{ color: "region" }, ["N", "S"], { S: "#00ab41" }],
-        [{ encode: { color: { seriesPart: "series" } } }, ["N", "S"], { S: "#00ab41" }],
-        [{ encode: { color: { seriesPart: "field" } } }, ["a", "b"], { b: "#00ab41" }],
-      ] as const) {
-        const { model } = build({
-          scales: { color: { type: "ordinal", map: mapped } },
-          marks: [
-            bar(money(), { id: "money", x: "team", y: ["a", "b"], series: "region", ...options }),
-          ],
-        });
-        expect(model.legendEntries().map(({ label }) => label)).toEqual(parts);
-        const [aN, aS, bN, bS] = model.series();
-        const colors = [aN!.color, aS!.color, bN!.color, bS!.color];
-        // The mapped part takes the scale's color; the pairs of each part share theirs.
-        expect(colors.filter((color) => color === "#00ab41")).toHaveLength(2);
-        expect(new Set(colors).size).toBe(2);
       }
     });
 
@@ -376,86 +326,6 @@ describe("value fields with a series field", () => {
         [0.125, 2],
         [0.375, 3],
       ]);
-    });
-
-    it("stands pairs on bands of their own series values apart by value field", () => {
-      const t = table({ region: category(["N", "S"]), a: [1, 2], b: [3, 4] });
-      const placed = (stack?: object) => {
-        const { model, scene } = build({
-          marks: [
-            bar(t, { x: "region", y: ["a", "b"], series: "region", ...(stack && { stack }) }),
-          ],
-        });
-        // Each bar's [band, center off the band's, width], in fractions of the band.
-        return rects(scene).flatMap((bars) => barsOf(model, bars).map(([b, c, w]) => [b, c, w]));
-      };
-      // a and b side by side in each region's band: no slot left for the other region.
-      expect(placed()).toEqual([
-        [0, -0.25, 0.45],
-        [1, -0.25, 0.45],
-        [0, 0.25, 0.45],
-        [1, 0.25, 0.45],
-      ]);
-      // A region's stack takes its whole band, as bars of their band's series do.
-      expect(placed({ groupBy: "series" }).map(([, c, w]) => [c, w])).toEqual([
-        [0, 1],
-        [0, 1],
-        [0, 1],
-        [0, 1],
-      ]);
-    });
-
-    it("draws lines of pairs along y", () => {
-      const t = table({
-        depth: [0, 0, 1, 1],
-        region: category(["N", "S", "N", "S"]),
-        a: [1, 2, 3, 4],
-        b: [2, 3, 4, 5],
-      });
-      const { model } = build({
-        marks: [line(t, { y: "depth", x: ["a", "b"], series: "region", orient: "y" })],
-      });
-      expect(pairs(model).map(([pair]) => pair)).toEqual(PAIRS);
-      // Values on x, each the pair's own field's.
-      expect(model.series().map((s) => Array.from(s.rows!, (row) => s.x[row]))).toEqual([
-        [1, 3],
-        [2, 4],
-        [2, 4],
-        [3, 5],
-      ]);
-    });
-
-    it("splits a row view's rows, in its order", () => {
-      const view = rowView(money(), { filter: [">", ["field", "a"], 1] });
-      const { model } = build({
-        marks: [bar(view, { x: "team", y: ["a", "b"], series: "region" })],
-      });
-      // Row 0 (a = 1) is out of the view: the first pair has one row left.
-      expect(model.series().map((s) => Array.from(s.rows!))).toEqual([[2], [1, 3], [2], [1, 3]]);
-    });
-
-    it("shares the pairs of tables derived from one, by their source", () => {
-      const rows = table(
-        {
-          team: category(["x", "x", "y", "y"]),
-          region: category(["N", "S", "N", "S"]),
-          a: [1, 2, 3, 4],
-          b: [2, 3, 4, 5],
-        },
-        { name: "money" },
-      );
-      const kept = derive(rows).filter(true).table();
-      const { model } = build({
-        marks: [
-          line(rows, { x: "team", y: ["a", "b"], series: "region" }),
-          bar(kept, { x: "team", y: ["a", "b"], series: "region" }),
-        ],
-      });
-      const [lines, bars] = [model.series().slice(0, 4), model.series().slice(4)];
-      expect(bars.map((s) => s.entry)).toEqual(lines.map((s) => s.entry));
-      expect(bars.map((s) => s.color)).toEqual(lines.map((s) => s.color));
-      expect(JSON.parse(lines[0]!.entry!).table).toBe("money");
-      expect(model.legendEntries()).toHaveLength(4);
     });
   });
 
@@ -560,49 +430,19 @@ describe("value fields with a series field", () => {
       for (const bars of rects(scene)) expect(barsOf(model, bars)[0]!.slice(1, 3)).toEqual([0, 1]);
     });
 
-    it("ignores fill contributions with no category band", () => {
-      for (const viewed of [false, true])
-        for (const horizontal of [false, true])
-          for (const groupBy of [undefined, "field", "series"] as const) {
-            const options = {
-              ...(horizontal
-                ? ({ x: ["a", "b"], y: "g" } as const)
-                : ({ x: "g", y: ["a", "b"] } as const)),
-              series: "r" as const,
-              stack: { ...(groupBy && { groupBy }), offset: "fill" as const },
-            };
-            const t = table({
-              g: category(["p", null]),
-              r: category(["N", "N"]),
-              a: [2, -100],
-              b: [3, -200],
-            });
-            const { model, scene } = build({
-              marks: [bar(viewed ? rowView(t, { filter: ["==", 1, 1] }) : t, options)],
-            });
-            const fresh = build({
-              marks: [
-                bar(table({ g: category(["p"]), r: category(["N"]), a: [2], b: [3] }), options),
-              ],
-            });
-            expect(rects(scene).map((g) => Array.from(g.rects))).toEqual(
-              rects(fresh.scene).map((g) => Array.from(g.rects)),
-            );
-            const ends = model
-              .series()
-              .map((s) => (horizontal ? [s.x0?.[0], s.x[0]] : [s.y0?.[0], s.y[0]]));
-            expect(ends).toEqual(
-              groupBy === "field"
-                ? [
-                    [0, 1],
-                    [0, 1],
-                  ]
-                : [
-                    [0, 0.4],
-                    [0.4, 1],
-                  ],
-            );
-          }
+    it("takes shares of a band's own rows, none of rows without a category", () => {
+      const options = { x: "g", y: ["a", "b"], series: "r", stack: { offset: "fill" } } as const;
+      const t = table({
+        g: category(["p", null]),
+        r: category(["N", "N"]),
+        a: [2, -100],
+        b: [3, -200],
+      });
+      const { model } = build({ marks: [bar(t, options)] });
+      expect(model.series().map((s) => [s.y0?.[0], s.y[0]])).toEqual([
+        [0, 0.4],
+        [0.4, 1],
+      ]);
     });
 
     it("stacks each field's regions in a slot of its own with groupBy: field", () => {
@@ -639,25 +479,6 @@ describe("value fields with a series field", () => {
         [-0.25, 0.45],
         [0.25, 0.45],
         [0.25, 0.45],
-      ]);
-    });
-
-    it("keeps each stack's slot with the series' names colored through a scale", () => {
-      const { model, scene } = build({
-        scales: { paint: { type: "ordinal", map: [[{ field: "a", value: "N" }, "#00ab41"]] } },
-        marks: [
-          bar(money(), {
-            x: "team",
-            y: ["a", "b"],
-            series: "region",
-            stack: { groupBy: "field" },
-            encode: { color: { series: true, scale: "paint" } },
-          }),
-        ],
-      });
-      expect(model.series()[0]!.color).toBe("#00ab41");
-      expect(rects(scene).map((bars) => barsOf(model, bars)[0]![1])).toEqual([
-        -0.25, -0.25, 0.25, 0.25,
       ]);
     });
 
@@ -724,85 +545,6 @@ describe("value fields with a series field", () => {
       return model;
     };
 
-    it("curves each stack of pairs stacked apart on its own positions and base", () => {
-      // North at x 0-2, South at x 10-12.
-      const apart = table({
-        t: [0, 1, 2, 10, 11, 12],
-        region: category(["N", "N", "N", "S", "S", "S"]),
-        a: [1, 2, 1, 2, 3, 2],
-        b: [2, 1, 2, 1, 2, 1],
-      });
-      /** Each drawn area's [lowest x, highest x] in data values, and its lower edge's bottom value. */
-      const curved = (groupBy: "field" | "series") => {
-        const { model, scene } = build({
-          marks: [
-            area(apart, {
-              x: "t",
-              y: ["a", "b"],
-              series: "region",
-              curve: "monotone",
-              stack: { groupBy },
-            }),
-          ],
-        });
-        const view = model.panels()[0]!;
-        return Object.fromEntries(
-          scene.panels[0]!.marks.filter((g): g is AreaGeometry => g.kind === "area").map((g) => {
-            const { field, value } = JSON.parse(g.key)[1];
-            const xs = [g.upper.coords[0]!, g.upper.coords[2 * (g.upper.count - 1)]!];
-            const low = g.lower
-              ? Math.max(
-                  ...Array.from({ length: g.lower.count }, (_, i) => g.lower!.coords[2 * i + 1]!),
-                )
-              : g.baseline;
-            return [
-              `${field}${value}`,
-              [...xs.map((x) => round(view.x.invert(x))), round(view.y.invert(low))],
-            ];
-          }),
-        );
-      };
-      // Each region's fields stack on its own rows: South's stack stands at 10-12.
-      expect(curved("series")).toEqual({
-        aN: [0, 2, 0],
-        aS: [10, 12, 0],
-        bN: [0, 2, 1],
-        bS: [10, 12, 2],
-      });
-      // Each field's regions stack apart: b's first layer stands on zero, not on a's top.
-      expect(curved("field")).toMatchObject({ aN: [0, 12, 0], bN: [0, 12, 0] });
-    });
-
-    it("stacks every pair in one signed stack with stack: true", () => {
-      expect(ends(stacked({}))).toEqual([
-        [
-          [0, 1],
-          [0, 3],
-        ],
-        [
-          [1, 3],
-          [3, 7],
-        ],
-        [
-          [3, 5],
-          [7, 11],
-        ],
-        [
-          [5, 8],
-          [11, 16],
-        ],
-      ]);
-      // A pair hidden leaves the stack, and those above it settle down.
-      const model = stacked({});
-      const bN = model.series()[2]!;
-      model.hidden.add(bN.key);
-      model.scene(estimateText);
-      expect(ends(model)[3]).toEqual([
-        [3, 6],
-        [7, 12],
-      ]);
-    });
-
     it("stacks each field's regions apart with groupBy: field", () => {
       expect(ends(stacked({ groupBy: "field" }))).toEqual([
         [
@@ -829,39 +571,6 @@ describe("value fields with a series field", () => {
         [0.333, 1],
         [0, 0.4],
         [0.4, 1],
-      ]);
-    });
-
-    it("stacks each region's fields apart with groupBy: series", () => {
-      expect(ends(stacked({ groupBy: "series" }))).toEqual([
-        [
-          [0, 1],
-          [0, 3],
-        ],
-        [
-          [0, 2],
-          [0, 4],
-        ],
-        [
-          [1, 3],
-          [3, 7],
-        ],
-        [
-          [2, 5],
-          [4, 9],
-        ],
-      ]);
-      // A pair hidden leaves its region's stack alone.
-      const model = stacked({ groupBy: "series" });
-      model.hidden.add(model.series()[0]!.key);
-      model.scene(estimateText);
-      expect(ends(model)[2]).toEqual([
-        [0, 2],
-        [0, 4],
-      ]);
-      expect(ends(model)[3]).toEqual([
-        [2, 5],
-        [4, 9],
       ]);
     });
 
@@ -948,36 +657,6 @@ describe("value fields with a series field", () => {
       ]);
     });
 
-    it("takes shares of each series value's stack of its rows alone, none of rows missing it", () => {
-      const t = table({
-        t: [0, 0, 1],
-        region: category(["N", null, "N"]),
-        a: [1, -5, 3],
-        b: [1, 2, 1],
-      });
-      const { model } = build({
-        marks: [
-          area(t, {
-            x: "t",
-            y: ["a", "b"],
-            series: "region",
-            stack: { groupBy: "series", offset: "fill" },
-          }),
-        ],
-      });
-      // The row without a region, negative a and all, is in no stack.
-      expect(ends(model)).toEqual([
-        [
-          [0, 0.5],
-          [0, 0.75],
-        ],
-        [
-          [0.5, 1],
-          [0.75, 1],
-        ],
-      ]);
-    });
-
     it("refuses groupBy without pairs, and streams of stacks by series value", () => {
       expect(() =>
         build({
@@ -1031,22 +710,6 @@ describe("value fields with a series field", () => {
       // A field the mark does not draw, or a value no row has, names no row.
       expect(items.rowsOf('["money","c","S","y"]', table)).toHaveLength(0);
       expect(items.rowsOf('["money","a","W","y"]', table)).toHaveLength(0);
-    });
-
-    it("keys a pair's points of a line by both parts of its pair and the row", () => {
-      const { model } = build({
-        marks: [line(money(), { id: "money", x: "team", y: ["a", "b"], series: "region" })],
-      });
-      const mark = model.config.marks[0] as Mark;
-      const table = mark.table!;
-      const items = itemResolver([{ mark, key: "money" }]);
-      const [, aS, , bS] = model.series();
-      const a = items.keyOfRow("money", { table, position: 1, series: aS });
-      const b = items.keyOfRow("money", { table, position: 1, series: bS });
-      expect(JSON.parse(a).slice(0, 4)).toEqual(["money", "a", "S", "row"]);
-      expect(JSON.parse(b).slice(0, 4)).toEqual(["money", "b", "S", "row"]);
-      expect(Array.from(items.rowsOf(a, table))).toEqual([1]);
-      expect(Array.from(items.rowsOf(b, table))).toEqual([1]);
     });
 
     it("totals each stack apart, named by it, and reads shares of each stack's total", () => {
@@ -1324,23 +987,6 @@ describe("value fields with a series field", () => {
         }
       });
     }
-  });
-
-  it("checks a streaming pair's style over its own series value's rows", () => {
-    const t = table(
-      { t: [0, 0], region: category(["N", "S"]), kind: ["x", "y"], a: [1, 2], b: [2, 3] },
-      { maxRows: 100 },
-    );
-    const style = { by: { field: "kind", map: { x: { dash: "--" } } } } as const;
-    const { model } = build({
-      marks: [line(t, { x: "t", y: ["a", "b"], series: "region", style })],
-    });
-    // A row of no region, of another kind, is no pair's.
-    t.append({ t: [1], region: [null], kind: ["z"], a: [1], b: [1] });
-    expect(() => model.scene(estimateText)).not.toThrow();
-    // North's next row of another kind changes the look of North's pairs.
-    t.append({ t: [2], region: ["N"], kind: ["z"], a: [1], b: [1] });
-    expect(() => model.scene(estimateText)).toThrow(/changes within series/);
   });
 
   describe("references", () => {

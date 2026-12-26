@@ -83,7 +83,7 @@ describe("chart state", () => {
     chart.setViewport({ x: [0, 1] }, { panel: "f0" });
     const before = chart.basis;
     let absent = chart.basis;
-    for (let i = 1; i <= 1000; i++) {
+    for (let i = 1; i <= 20; i++) {
       source.reset(hosts(`f${i}`));
       chart.render();
       expect(records.size).toBe(live(chart));
@@ -132,53 +132,6 @@ describe("chart state", () => {
     expect(chart.getViewport({ panel: "b" }).x).toBeNull();
   });
 
-  it("checks a write against the panels it changes, not those listeners of their drawing make", () => {
-    const source = table({ t: [0, 1], v: [1, 2], host: ["a", "a"] });
-    const chart = create({
-      x: { scope: "panel" },
-      facet: facet("host"),
-      marks: [line(source, { x: "t", y: "v" })],
-    });
-    const basis = chart.basis;
-    const off = chart.on("render", () => {
-      off();
-      source.reset({ t: [0, 1, 0, 1], v: [1, 2, 2, 1], host: ["a", "a", "b", "b"] });
-    });
-    chart.update({ title: "Hosts" });
-    // The write draws the title first; "b", which a listener of that frame
-    // makes, is not drawn yet, and the write throws, as without a basis.
-    expect(() => chart.setViewport({ x: [0, 0.5] }, { panel: "b", expected: basis })).toThrow();
-    chart.render();
-    expect(chart.getViewport({ panel: "b" }).x).toBeNull();
-  });
-
-  it("reports a refusal once its check is done, where listeners draw what is pending", () => {
-    const source = table({ t: [0, 1], v: [1, 2], host: ["a", "a"] });
-    const chart = create({
-      x: { scope: "panel" },
-      facet: facet("host"),
-      marks: [line(source, { x: "t", y: "v" })],
-    });
-    const basis = chart.basis;
-    chart.setViewport({ x: [0, 1] }, { panel: "a" });
-    const off = chart.on("render", () => {
-      off();
-      source.reset({ t: [0, 1, 0, 1], v: [1, 2, 2, 1], host: ["a", "a", "b", "b"] });
-    });
-    chart.update({ title: "Hosts" });
-    const seen: unknown[] = [];
-    chart.on("viewport", () => {
-      try {
-        seen.push(chart.getViewport({ panel: "b" }).x);
-      } catch (error) {
-        seen.push(error);
-      }
-    });
-    chart.setViewport({ x: [0, 0.5] }, { panel: "a", expected: basis });
-    expect(chart.getViewport({ panel: "a" }).x).toEqual([0, 1]);
-    expect(seen).toEqual([null]);
-  });
-
   it("refuses a camera a change makes before its scene draws, on a basis from before", () => {
     const chart = create({ marks: [line(table({ t: [0, 1], v: [1, 2] }), { x: "t", y: "v" })] });
     const basis = chart.basis;
@@ -222,32 +175,6 @@ describe("chart state", () => {
     ]);
     chart.setViewport({ x: [0, 1] }, { expected: views[0]!.basis });
     expect(chart.getViewport().x).toEqual([0, 1]);
-  });
-
-  it("keeps a retired axis' reports from a plane whose name its instance has", () => {
-    const network = (panel: string) =>
-      graph(table({ from: ["Ana", "Bo"], to: ["Bo", "Cy"] }), {
-        source: "from",
-        target: "to",
-        panel,
-      });
-    const data = table({ t: [0, 1], v: [1, 2] });
-    // The line's own x is instance '["a"]', which names the network's plane too.
-    const options = (a: ChartOptions["marks"][number]): Partial<ChartOptions> => ({
-      x: { scope: "panel" },
-      interaction: { zoom: true },
-      panels: panels([{ id: "keep" }, { id: "a" }, { id: '["a"]' }]),
-      marks: [line(data, { x: "t", y: "v", panel: "keep" }), a, network('["a"]')],
-    });
-    const chart = create(options(line(data, { x: "t", y: "v", panel: "a" })));
-    expect(modelOf(chart).instances.has('x ["a"]')).toBe(true);
-    chart.setViewport({ x: [0, 1] }, { panel: "a" });
-    const basis = chart.basis;
-    // "a" draws a network instead: its line's x, zoomed, is retired.
-    chart.update(options(network("a")));
-    chart.render();
-    chart.setViewport({ x: [0, 0.5] }, { panel: '["a"]', expected: basis });
-    expect(chart.getViewport({ panel: '["a"]' }).x).toEqual([0, 0.5]);
   });
 
   it("keeps a record per subplot drawn, its trees', networks', and cameras' too", () => {

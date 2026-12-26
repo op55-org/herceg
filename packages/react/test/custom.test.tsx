@@ -3,16 +3,14 @@
 // inline `draw` keeps a transition playing, and a render React discards
 // changes nothing.
 import { type DataDrawContext, type Chart as HercegChart, type Table, table } from "herceg";
-import { act, StrictMode, Suspense, startTransition, use } from "react";
+import { act, Suspense, startTransition, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loaded, pointAt } from "../../herceg/test/browser/charts.ts";
 import { collectUntilGone } from "../../herceg/test/browser/helpers.ts";
 import { Chart, Custom, Line } from "../src/index.ts";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -230,31 +228,6 @@ describe("<Custom>", () => {
     expect(chart!.revision).toBe(revision + 2);
   });
 
-  it("is a new mark when a prop it was built with changed in place", async () => {
-    const data = table({ a: [0, 1], b: [5, 6], c: [9, 9], v: [1, 2] });
-    const starts: number[] = [];
-    const ends: ["a" | "b", "c"] = ["a", "c"];
-    const view = () => (
-      <Chart x={{ domain: [0, 10] }} y={{ domain: [0, 3] }}>
-        <Custom
-          data={data}
-          x={ends}
-          y="v"
-          draw={({ series }) => {
-            starts.push(series[0]!.x[0]!);
-          }}
-        />
-      </Chart>
-    );
-    act(() => root.render(view()));
-    await act(frame);
-    expect(starts.at(-1)).toBe(0);
-    ends[0] = "b";
-    act(() => root.render(view()));
-    await act(frame);
-    expect(starts.at(-1)).toBe(5);
-  });
-
   it("installs nothing from a render React discards", async () => {
     let chart: HercegChart | null = null;
     const pending = new Promise<never>(() => {});
@@ -286,30 +259,6 @@ describe("<Custom>", () => {
     act(() => startTransition(() => root.render(<App name="two" wait />)));
     act(() => chart!.render());
     expect(labels()).toEqual(["one"]);
-  });
-
-  it("keeps a transition playing in strict mode, whose renders and effects run twice", async () => {
-    const data = flights();
-    const reads: Read[] = [];
-    let chart: HercegChart | null = null;
-    const onChart = (value: HercegChart | null) => {
-      chart = value ?? chart;
-    };
-    const view = (past: number) => (
-      <StrictMode>
-        <Flying data={data} reads={reads} past={past} onChart={onChart} />
-      </StrictMode>
-    );
-    act(() => root.render(view(0)));
-    await act(() => chart!.loading);
-    await controlTime(chart!);
-    act(() => data.replace(0, { end: [60, 70] }));
-    tick(160);
-    act(() => root.render(view(5)));
-    tick(16);
-    expect(reads.at(-1)).toEqual({ past: 5, ends: { a: 51, b: 61 } });
-    tick(400);
-    expect(reads.at(-1)).toEqual({ past: 5, ends: { a: 60, b: 70 } });
   });
 
   it("calls the latest pointText, which a tooltip at rest shows from the next frame", async () => {

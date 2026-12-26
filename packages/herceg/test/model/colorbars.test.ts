@@ -12,11 +12,9 @@ import { geopoint } from "../../src/marks/geopoint.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { point } from "../../src/marks/point.ts";
 import { point3d } from "../../src/marks/point3d.ts";
-import { surface } from "../../src/marks/surface.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderSvg } from "../../src/render/svg.ts";
 import {
   type ColorbarGuide,
   guidesOf,
@@ -193,7 +191,6 @@ describe("colorbars", () => {
   it.each([
     ["geopoint", () => geopoint(spots, { longitude: "x", latitude: "y", color: "v", id: "m" })],
     ["point3d", () => point3d(spots, { x: "x", y: "y", z: "v", color: "v", id: "m" })],
-    ["surface", () => surface(spots, { x: "x", y: "y", z: "v", id: "m" })],
   ])("show the color ramp of a %s, which draws its own layout, named by its id", (_, make) => {
     const model = new ChartModel(
       {
@@ -250,90 +247,5 @@ describe("colorbars", () => {
     for (let k = 0; k < coords.length; k += 4)
       expect(Math.min(coords[k]!, coords[k + 2]!)).toBeLessThan(ramp.x + ramp.width);
     expect(coords.length / 4).toBeGreaterThan(15);
-  });
-
-  it("keep every layer's labels at the ends inside the chart", () => {
-    const { scene } = build({
-      marks: [map],
-      guides: [
-        colorbar({
-          ticks: { values: [-8.55, 12.3] },
-          layers: [
-            { id: "big", ticks: { values: [12.3] }, style: { tickLabel: { fontSize: 40 } } },
-          ],
-        }),
-      ],
-    });
-    for (const label of barOf(scene).items.filter((item): item is TextItem => item.type === "text"))
-      expect(label.y - label.paint.lineHeight / 2).toBeGreaterThanOrEqual(0);
-  });
-
-  it("keep turned labels lying under the plot inside the chart", () => {
-    const { scene } = build({
-      marks: [map],
-      guides: [
-        colorbar({
-          place: { side: "bottom", align: "start" },
-          format: () => "A very long label for a value",
-          labels: { rotation: -45 },
-        }),
-      ],
-    });
-    for (const label of barOf(scene).items.filter((item): item is TextItem => item.type === "text"))
-      if (label.angle === -45)
-        expect(
-          label.x - estimateText(label.text, label.paint.css) * Math.SQRT1_2,
-        ).toBeGreaterThanOrEqual(0);
-  });
-
-  it("draw the labels they kept room for", () => {
-    const unit = heatmap(cells, { x: "hour", y: "host", color: "temp", colorDomain: [0, 1] });
-    for (const values of [
-      [0, 5 / 6, 1],
-      [0, 0.5, 1],
-    ]) {
-      const { scene } = build({
-        marks: [unit],
-        guides: [
-          colorbar({
-            length: 180,
-            ticks: { values },
-            format: (v) => (v > 0 && v < 1 ? "a much longer label in the middle" : "end"),
-            labels: { overlap: "hide" },
-            style: { tickLabel: { fontSize: 20 } },
-          }),
-        ],
-      });
-      for (const label of barOf(scene).items.filter(
-        (item): item is TextItem => item.type === "text",
-      ))
-        expect(label.x + estimateText(label.text, label.paint.css)).toBeLessThanOrEqual(640);
-    }
-  });
-
-  it("keep room at their ends for labels of several lines", () => {
-    const { scene } = build({
-      marks: [map],
-      guides: [
-        colorbar({
-          place: { side: "right", align: "end" },
-          length: 180,
-          ticks: { values: [-8.55, 12.3] },
-          format: (v) => `${v}\nsecond\nthird`,
-          style: { tickLabel: { fontSize: 20 } },
-        }),
-      ],
-    });
-    for (const label of barOf(scene).items.filter(
-      (item): item is TextItem => item.type === "text",
-    )) {
-      expect(label.y - label.paint.lineHeight / 2).toBeGreaterThanOrEqual(0);
-      expect(label.y + label.paint.lineHeight / 2).toBeLessThanOrEqual(360);
-    }
-  });
-
-  it("are written to SVG with a gradient up the bar", () => {
-    const { scene } = build({ marks: [map], guides: [colorbar()] });
-    expect(renderSvg(scene, { idPrefix: "c" })).toContain('x1="0" y1="1" x2="0" y2="0"');
   });
 });

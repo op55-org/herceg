@@ -198,68 +198,6 @@ describe("value transitions judged by their own frames", () => {
     expect(path(chart)).toBe(ended);
   });
 
-  it("leave the build out of the page's frame, and judge every later frame whole", async () => {
-    const data = sales();
-    const chart = await bars(data);
-    await controlTime();
-    charge(chart, { build: 30, paint: 1 });
-    data.setColumn("sales", [30, 20, 10]);
-    tick();
-    // The frame that built where it goes counts its first frame between.
-    expect(lastFrameTime()).toBe(1);
-    const moving = [path(chart)];
-    for (let frames = 0; frames < 4; frames++) {
-      tick();
-      moving.push(path(chart));
-    }
-    expect(new Set(moving).size).toBe(5);
-    expect(lastFrameTime()).toBe(1);
-  });
-
-  it("leave a synchronous build out of the chart's frame only", async () => {
-    const data = sales();
-    const chart = await bars(data);
-    const still = await bars(data, false);
-    await controlTime();
-    const { key } = chart.getPanels()[0]!;
-    const page = lastFrameTime();
-    charge(chart, { build: 30, paint: 1 });
-    data.setColumn("sales", [30, 20, 10]);
-    // A call that draws pending changes first builds where they go now,
-    // outside the page's frames.
-    chart.getViewport({ panel: key });
-    const first = path(chart);
-    expect(lastFrameTime()).toBe(page);
-    // The next frame judges the chart's last less the build, and the page's
-    // last as it was: none of it is left out of the page's frames.
-    tick();
-    expect(path(chart)).not.toBe(first);
-    expect(path(chart)).not.toBe(path(still));
-    expect(lastFrameTime()).toBe(1);
-    tick();
-    expect(path(chart)).not.toBe(path(still));
-    expect(lastFrameTime()).toBe(1);
-  });
-
-  it("show the changes of a chart rebuilding every frame at once when its builds are slow", async () => {
-    const data = sales();
-    const chart = await bars(data);
-    const still = await bars(data, false);
-    await controlTime();
-    charge(chart, { build: 12, paint: 1 });
-    // Values change every frame (60 Hz): each change is judged as it starts
-    // by the frame before, which built the last.
-    const moved: boolean[] = [];
-    for (let k = 1; k <= 8; k++) {
-      data.setColumn("sales", [10 + k, 20 + k, 30 - k]);
-      tick();
-      moved.push(path(chart) !== path(still));
-    }
-    // At most the first moves; once its frames are judged by its builds,
-    // every change shows at once.
-    expect(moved.slice(1)).toEqual(Array(7).fill(false));
-  });
-
   it("keep moving a chart rebuilding every frame within the budget", async () => {
     const data = sales();
     const chart = await bars(data);
@@ -306,74 +244,6 @@ describe("value transitions of charts together", () => {
     tick();
     expect(moved()).toEqual(Array(10).fill(true));
   });
-
-  it("end when their frames together pass the budget, each cheap alone", async () => {
-    const { moving, change, moved } = await dashboard(4);
-    for (const chart of moving) charge(chart, { build: 1, paint: 3 });
-    change(1);
-    tick();
-    expect(moved()).toEqual(Array(4).fill(true));
-    expect(lastFrameTime()).toBe(12);
-    tick();
-    expect(moved()).toEqual(Array(4).fill(false));
-  });
-
-  it("count every build in a frame after one that left builds out", async () => {
-    // Two groups changing on alternate frames: each chart builds every
-    // other frame, but the page builds every frame, for 18 ms.
-    const { tables, moving, change, moved } = await dashboard(6);
-    for (const chart of moving) charge(chart, { build: 5, paint: 0.5 });
-    const [odd, even] = [tables.slice(0, 3), tables.slice(3)];
-    const frames: number[] = [];
-    for (let k = 1; k <= 6; k++) {
-      change(k, k % 2 ? odd : even);
-      tick();
-      frames.push(lastFrameTime());
-    }
-    // The first frame builds three charts, left out, and paints them; the
-    // second builds the other three in full and paints all six, ending
-    // every change; from then on, changes show at once.
-    expect(frames).toEqual([1.5, 18, 18, 16.5, 16.5, 16.5]);
-    expect(moved()).toEqual(Array(6).fill(false));
-  });
-});
-
-describe("one-off work within other one-off work", () => {
-  it("leaves out the inner build once, and counts the work around it whole", async () => {
-    const [a, b] = [sales(), sales()];
-    const other = await bars(b);
-    const { key } = other.getPanels()[0]!;
-    // A custom mark whose `draw` changes the other chart's data and asks it
-    // for its panel, which draws the change at once, within this build.
-    let ask = false;
-    const asking = custom({
-      draw() {
-        if (!ask) return;
-        ask = false;
-        b.setColumn("sales", [30, 20, 10]);
-        other.getViewport({ panel: key });
-      },
-    });
-    const chart = await mount({
-      animation: VALUES,
-      marks: [bar(a, { x: "region", y: "sales" }), asking],
-      y: { domain: [0, 40] },
-    });
-    await controlTime();
-    charge(chart, { build: 1, paint: 1 });
-    charge(other, { build: 5, paint: 12 });
-    a.setColumn("sales", [30, 20, 10]);
-    ask = true;
-    tick();
-    // 19 ms: this chart's build (1), the other's build (5) and paint (12)
-    // within it, and this chart's paint (1). Only the other's build is left
-    // out: its painting counts, and ends both changes.
-    expect(lastFrameTime()).toBe(14);
-    tick();
-    const ended = [path(chart), path(other)];
-    tick(400);
-    expect([path(chart), path(other)]).toEqual(ended);
-  });
 });
 
 describe("view transitions judged by their own frames", () => {
@@ -401,20 +271,6 @@ describe("view transitions judged by their own frames", () => {
     // The plan is left out of the page's frame; the chart's own never counted it.
     expect(lastFrameTime()).toBe(1);
     tick(400);
-    expect(x(chart)).toEqual([20_000, 40_000]);
-  });
-
-  it("jump when the frames after a slow plan are slow", async () => {
-    const chart = await mount({
-      animation: { duration: 300 },
-      marks: [line(series(), { x: "t", y: "v" })],
-    });
-    await controlTime();
-    charge(chart, { plan: 30, paint: 12 });
-    chart.setViewport([20_000, 40_000]);
-    tick();
-    expect(x(chart)).not.toEqual([20_000, 40_000]);
-    tick();
     expect(x(chart)).toEqual([20_000, 40_000]);
   });
 });

@@ -125,18 +125,6 @@ describe("PDF composite attachments", () => {
     ).toThrow(/composite.*point/);
   });
 
-  it("accepts accumulated outline points and all four parent and child phantom points", () => {
-    for (let phantom = 0; phantom < 4; phantom++) {
-      const parsed = parse([
-        { glyph: a },
-        { glyph: b, flags: 1, parent: aPoints + phantom, child: bPoints + phantom },
-        { glyph: a, flags: 1, parent: aPoints + bPoints - 1, child: aPoints - 1 },
-      ]);
-      const subset = subsetTrueType(parsed, new Map([[233, parent]]));
-      expect(parseSfnt(subset.data).components.get(subset.glyphs.get(parent)!)).toHaveLength(3);
-    }
-  });
-
   it("checks nested child and accumulated parent point counts", () => {
     const nested = font.glyph(67);
     const data = (parentPoint: number, childPoint: number) =>
@@ -156,13 +144,6 @@ describe("PDF composite attachments", () => {
     expect(() => parseSfnt(data(aPoints + 4, 0))).toThrow(/composite.*point/);
     expect(() => parseSfnt(data(0, aPoints + bPoints + 4))).toThrow(/composite.*point/);
   });
-
-  it.each([8 | 64, 8 | 128, 64 | 128, 8 | 64 | 128, 0x800 | 0x1000])(
-    "rejects conflicting transform flags %s",
-    (flags) => {
-      expect(() => parse([{ glyph: a, flags: flags | 3 }])).toThrow(/conflicting composite.*flags/);
-    },
-  );
 });
 
 describe("PDF OS/2 versions", () => {

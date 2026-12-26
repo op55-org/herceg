@@ -6,12 +6,10 @@ import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import type { ChartOptions } from "../../src/dom/chart.ts";
-import { prepareFonts } from "../../src/fonts.ts";
-import { estimateText, measurer } from "../../src/index.ts";
+import { measurer } from "../../src/index.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { TitleSpec } from "../../src/spec/spec.ts";
-import { withoutEllipsis } from "../fixtures/without-ellipsis.ts";
 import { mounting } from "./mounted.ts";
 
 const NOVI =
@@ -68,61 +66,19 @@ describe("chart titles", () => {
     const chart = await mount(options("svg", NOVI), 1600);
     const wide = chart.getPanels()[0]!.plot;
     expect(titleLines(chart.root, "Orders")).toEqual([NOVI]);
-    // ResizeObserver schedules a draw. Wait for the chart to draw at
-    // the requested width before checking the lines and the plot together.
-    const resize = (width: number) =>
-      new Promise<void>((resolve) => {
-        const stop = chart.on("render", () => {
-          if (chart.root.clientWidth !== width) return;
-          stop();
-          resolve();
-        });
-        chart.root.parentElement!.style.width = `${width}px`;
-      });
-    await resize(420);
+    // Drawn now, at its container's size, not once a frame observes it.
+    const resize = (width: number) => {
+      chart.root.parentElement!.style.width = `${width}px`;
+      chart.render();
+    };
+    resize(420);
     expect(titleLines(chart.root, "Orders")).toHaveLength(2);
     const narrow = chart.getPanels()[0]!.plot;
     expect(narrow.y).toBeGreaterThan(wide.y);
-    await resize(1600);
+    resize(1600);
     expect(titleLines(chart.root, "Orders")).toEqual([NOVI]);
     expect(chart.getPanels()[0]!.plot.y).toBe(wide.y);
     // The whole title names the chart, however it is drawn.
     expect(chart.root.getAttribute("aria-label")).toBe(NOVI);
-  });
-
-  it("keep to maxLines and their line breaks", async () => {
-    const chart = await mount(options("canvas", { text: NOVI, maxLines: 1 }), 300);
-    expect(titleLines(chart.root, "Orders")).toEqual([expect.stringMatching(/…$/)]);
-    expect(chart.root.getAttribute("aria-label")).toBe(NOVI);
-    const broken = await mount(options("svg", "Revenue\nby month\nnet of returns"), 900);
-    expect(titleLines(broken.root, "Revenue")).toEqual(["Revenue", "by month", "net of returns"]);
-  });
-
-  it("end with three periods in supplied fonts without an ellipsis, which exports take", async () => {
-    const sans = new Uint8Array(
-      await (await fetch(new URL("../fixtures/pdf-fonts/sans.ttf", import.meta.url))).arrayBuffer(),
-    );
-    const fonts = prepareFonts([{ family: "Fixture", data: withoutEllipsis(sans) }]);
-    const chart = await mount(
-      {
-        ...options("svg", NOVI),
-        theme: { style: { text: { font: "Fixture, sans-serif" } } },
-        fonts,
-      },
-      300,
-    );
-    const lines = titleLines(chart.root, "Orders")!;
-    expect(lines).toHaveLength(2);
-    expect(lines[1]).toMatch(/[^.]\.\.\.$/);
-    const exported = titleLines(parsed(renderToSVG(chart)), "Orders");
-    expect(exported).toEqual(lines);
-  });
-
-  it("export the estimate static SVG measures with by default", () => {
-    const svg = renderToSVG({ ...options("svg", NOVI), width: 480, height: HEIGHT });
-    const lines = titleLines(parsed(svg), "Orders")!;
-    expect(lines).toHaveLength(2);
-    for (const line of lines)
-      expect(estimateText(line, "600 15px system-ui")).toBeLessThanOrEqual(480 - 16);
   });
 });

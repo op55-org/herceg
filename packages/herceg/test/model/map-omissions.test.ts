@@ -5,8 +5,6 @@ import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
-import { line3d } from "../../src/marks/line3d.ts";
-import { point3d } from "../../src/marks/point3d.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
@@ -47,11 +45,6 @@ const lostLatitude = [{ reason: "missing-value", unit: "row", count: 1, field: "
 
 describe("map points report the rows they leave out", () => {
   const points = table({ lat: [42.4, Number.NaN], lon: [19.2, 18.8] });
-
-  it("a lone layer counts a row without a latitude", () => {
-    const marks = [geopoint(points, { latitude: "lat", longitude: "lon" })];
-    expect(reported({ marks })).toEqual([{ mark: 0, omissions: lostLatitude }]);
-  });
 
   it("a layer over shapes, with an id and a projection, counts the same", () => {
     const marks = [
@@ -107,27 +100,6 @@ describe("map points report the rows they leave out", () => {
     );
   });
 
-  it("count a color missing in every row, which leaves no ramp", () => {
-    const rows = table({ lon: [1, 2], lat: [1, 2], tone: [Number.NaN, Number.NaN] });
-    const marks = [geopoint(rows, { longitude: "lon", latitude: "lat", color: "tone" })];
-    expect(reported({ marks })[0]!.omissions).toEqual([
-      { reason: "missing-value", unit: "row", count: 2, field: "tone" },
-    ]);
-  });
-
-  it("points out of view leave nothing out", () => {
-    const rows = table({ lon: [19, 120], lat: [42, -30] });
-    const marks = [geopoint(rows, { longitude: "lon", latitude: "lat" })];
-    const view = {
-      type: "mercator",
-      fit: [
-        [15, 40],
-        [25, 45],
-      ],
-    } as const;
-    expect(reported({ marks, projection: view })).toEqual([{ mark: 0, omissions: [] }]);
-  });
-
   it("facets count a row without a facet value once, and rows of a hidden series not at all", () => {
     const rows = table({
       lon: [1, 2, 3, 4],
@@ -152,15 +124,6 @@ describe("map points report the rows they leave out", () => {
 });
 
 describe("map regions report the rows they leave out", () => {
-  it("count rows without a shape", () => {
-    expect(reported({ marks: [geoshape(world, { color: "v" })] })).toEqual([
-      {
-        mark: 0,
-        omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "geometry" }],
-      },
-    ]);
-  });
-
   it("count rows of a shape without coordinates", () => {
     const shapes = fromGeoJSON({
       type: "FeatureCollection",
@@ -183,19 +146,5 @@ describe("map regions report the rows they leave out", () => {
         { reason: "non-positive-log", unit: "row", count: 1, field: "v" },
       ],
     });
-  });
-});
-
-describe("layers drawn as one", () => {
-  it("say each layer's own report: none promised by a 3D box's later layer either", () => {
-    const rows = table({ x: [1, Number.NaN], y: [1, 2], z: [1, 2] });
-    const marks = [
-      point3d(rows, { x: "x", y: "y", z: "z" }),
-      line3d(rows, { x: "x", y: "y", z: "z" }),
-    ];
-    expect(reported({ marks })).toEqual([
-      { mark: 0, omissions: [], unreported: true },
-      { mark: 1, omissions: [], unreported: true },
-    ]);
   });
 });

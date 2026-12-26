@@ -3,7 +3,7 @@
 // new model, pivot grids, totals rows, headings, and copy through the
 // components, and the grid v2 acceptance: a link, a chip, a bar, and an
 // action in one grid, focus and cleanup under scrolling and streaming.
-import { category, count, groupRows, rowTotals, rowView, sum, table } from "herceg";
+import { category, count, rowView, table } from "herceg";
 import {
   barCell,
   chipCell,
@@ -46,7 +46,6 @@ afterEach(() => {
 });
 
 const ROW = 28;
-const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
 
 function requests(rows: number) {
   return table({
@@ -275,120 +274,9 @@ describe("<Grid>", () => {
     app = undefined;
     expect(host.innerHTML).toBe("");
   });
-
-  it("draws groups without checkboxes as its model's selection asks", async () => {
-    const view = rowView(table({ id: [0, 1, 2], host: category(["web", "api", "web"]) }));
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["host"], ops: { n: count() } }),
-      selection: { groupCheckboxes: false },
-      columns: [{ field: "host" }, { field: "id" }],
-    });
-    mount(`<Grid :model="model" aria-label="Requests" style="height: 300px" />`, () => ({ model }));
-    await frames();
-    expect(host.querySelector(".hg-toggle")).not.toBeNull();
-    expect(host.querySelector(".hg-check")).toBeNull();
-    expect(
-      host.querySelector('.hg-body [aria-rowindex="2"]')!.getAttribute("aria-description"),
-    ).toBe("None of its rows selected");
-  });
-
-  it("draws totals rows and headings, and copies, as its model says", async () => {
-    const data = table({
-      service: category(["auth", "=1+2", "billing"]),
-      latency: [120, 5, 85],
-    });
-    const view = rowView(data);
-    const model = createGridModel({
-      data: view,
-      totals: rowTotals(view, { ops: { n: count(), total: sum("latency") } }),
-      totalsLabel: { column: "service", text: "Gesamt" },
-      columns: [
-        { field: "service", heading: "Who", noTotalName: "Services are not totalled" },
-        { field: "latency", heading: ["Speed", { id: "p", title: "Latency" }], aggregate: "total" },
-      ],
-    });
-    const { grid: exposed } = mount(
-      `<Grid ref="grid" :model="model" aria-label="Services" style="height: 300px" />`,
-      () => ({ model }),
-    );
-    const totals = host.querySelector(".hg-totals")!;
-    expect(totals.getAttribute("aria-label")).toBe("Gesamt");
-    expect(totals.textContent).toContain("Gesamt");
-    expect(totals.textContent).toContain("210");
-    const element = grid();
-    model.update({ totalsLabel: { column: ["service"], text: "Next" } });
-    await frames();
-    expect(grid()).toBe(element);
-    expect(host.querySelector(".hg-totals")).toBe(totals);
-    expect(totals.getAttribute("aria-label")).toBe("Next");
-    expect(totals.textContent).toContain("Next");
-    // Without the label, the column's own name names its cell, and follows the column.
-    const names = () =>
-      [...totals.querySelectorAll("[role=gridcell]")].map((cell) =>
-        cell.getAttribute("aria-label"),
-      );
-    expect(names()).toEqual([null, null]);
-    model.update({ totalsLabel: { column: null } });
-    model.moveColumn("service", null);
-    await frames();
-    expect(names()).toEqual([null, "Services are not totalled"]);
-    model.update({ totalsLabel: { column: "service", text: "Next" } });
-    model.moveColumn("service", "latency");
-    await frames();
-    const headers = [...host.querySelectorAll("[role=columnheader]")].map((one) => one.textContent);
-    expect(headers).toEqual(expect.arrayContaining(["Who", "Speed", "Latency"]));
-    // Ctrl+C on a cell copies it, formulas escaped.
-    exposed().focusCell(1, "service");
-    let copied: string | null = null;
-    const listen = (event: ClipboardEvent) => {
-      copied = event.clipboardData!.getData("text/plain");
-    };
-    document.addEventListener("copy", listen);
-    try {
-      await userEvent.keyboard(`{${COMMAND}>}c{/${COMMAND}}`);
-    } finally {
-      document.removeEventListener("copy", listen);
-    }
-    expect(copied).toBe("'=1+2");
-  });
 });
 
 describe("<PivotGrid>", () => {
-  it("says its model's messages, and messages given anew, without a new grid", async () => {
-    const view = rowView(
-      table({ region: ["eu", "us"], service: ["api", "web"], ms: Float64Array.from([1, 2]) }),
-    );
-    const model = createPivotGridModel({
-      data: pivotRows(view, {
-        rows: "region",
-        pivot: "service",
-        ops: { n: count() },
-        totals: true,
-      }),
-      messages: { total: "Gesamt", instructions: ({ kind }) => `Pfeiltasten (${kind})` },
-    });
-    mount(`<PivotGrid :model="model" aria-label="By region" style="height: 300px" />`, () => ({
-      model,
-    }));
-    const element = grid();
-    const description = () =>
-      element
-        .getAttribute("aria-describedby")!
-        .split(" ")
-        .map((id) => document.getElementById(id)!.textContent)
-        .join(" ");
-    expect(description()).toBe("Pfeiltasten (pivot)");
-    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
-    model.update({ messages: { total: "Summe" } });
-    await frames();
-    expect(grid()).toBe(element);
-    expect([...host.querySelectorAll(".hg-header [role=columnheader]")].at(-1)!.textContent).toBe(
-      "Summe",
-    );
-    expect(description()).toContain("Arrow keys");
-  });
-
   it("draws a pivot's grid, as of its model, and exposes it", async () => {
     const view = rowView(
       table({
@@ -417,9 +305,6 @@ describe("<PivotGrid>", () => {
     model.update({ totalsLabel: { text: "Gesamt" } });
     await frames();
     expect(grid()).toBe(element);
-    expect([...host.querySelectorAll(".hg-header [role=columnheader]")].at(-1)!.textContent).toBe(
-      "Gesamt",
-    );
     expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
   });
 });

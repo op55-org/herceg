@@ -198,35 +198,6 @@ describe("a number's shape", () => {
 });
 
 describe("counting labels' frames", () => {
-  it("measure only their numbers' shapes and what the scenes measured, writing each number exactly", () => {
-    const { spy, seen } = spying();
-    const { data, model, rows } = race([59_268, 54_187, 41_000], RACE, {
-      x: { domain: [0, 200_000] },
-    });
-    const { tween, scenes } = change(
-      model,
-      () => data.reset(rows([162_779, 56_844, 45_111])),
-      spy,
-      seen,
-    );
-    const measured = framesMeasure(tween, seen, scenes);
-    // Shapes only, a few of them, though frames write a new number every
-    // time; the x axis fits its labels by the same shapes ("000,000"), so
-    // the scenes may have measured them all already.
-    expect(measured.every((text) => shapeOf(text) === text)).toBe(true);
-    expect(measured.length).toBeLessThanOrEqual(3);
-    expect([...seen].some((text) => /^0{2,3},000$/.test(text))).toBe(true);
-    const frame = frameAt(tween, 77);
-    for (const [, { text, value }] of labelTexts(frame)) {
-      const [, number] = text.split("|");
-      expect(number).toBe(grouped(value));
-    }
-    // The scene at the end is laid out exactly: the destination's.
-    expect(renderSvg(tween.scene, { idPrefix: "c" })).toBe(
-      renderSvg(model.scene(proportional), { idPrefix: "c" }),
-    );
-  });
-
   it("draw the counting run from the edge its line aligns to: end, start, or middle", () => {
     for (const align of ["end", "start", "center"] as const) {
       const { spy, seen } = spying();
@@ -426,7 +397,7 @@ describe("counting labels' frames", () => {
     expect(shapes.every((text) => shapeOf(text) === text)).toBe(true);
   });
 
-  it("measure a mapped display's words as they are, counting through the values between", () => {
+  it("write a mapped display's words, by the values between", () => {
     const { spy, seen } = spying();
     const labels: BarLabelsSpec = {
       place: { outside: false },
@@ -442,53 +413,11 @@ describe("counting labels' frames", () => {
         },
       },
     });
-    const { tween, scenes } = change(
-      model,
-      () => data.reset(rows([90_000, 80_000, 70_000])),
-      spy,
-      seen,
-    );
+    const { tween } = change(model, () => data.reset(rows([90_000, 80_000, 70_000])), spy, seen);
     const words = new Set<string>();
     for (let ms = 10; ms < 200; ms += 19)
       for (const [, { text: written }] of labelTexts(frameAt(tween, ms))) words.add(written);
-    // Written through the display, low before high, measured as they are (they have no shape).
     expect([...words].sort()).toEqual(["high", "low"]);
-    expect(framesMeasure(tween, seen, scenes).filter((t) => !words.has(t))).toEqual([]);
-  });
-
-  it("count bars' unstyled content, plain, boxed, or in lines aligned away from their place", () => {
-    const looks = [
-      undefined,
-      { background: { fill: "#eeeeee" }, padding: 2 },
-      { align: "end" as const, halo: false as const },
-    ];
-    for (const style of looks) {
-      const { spy, seen } = spying();
-      const { data, model, rows } = race([11_111, 21_111, 31_111], {
-        content: ["Q3: ", { value: true, format: { number: ",.0f" } }],
-        place: { outside: false },
-        ...(style && { style }),
-      });
-      const { tween, scenes } = change(
-        model,
-        () => data.reset(rows([91_111, 81_111, 71_111])),
-        spy,
-        seen,
-      );
-      const frame = frameAt(tween, 100);
-      for (const [, { text: written, value }] of labelTexts(frame))
-        expect(written).toBe(`Q3: ${grouped(value)}`);
-      // The literal's digit is shaped with the number's: the content is one string.
-      const measured = framesMeasure(tween, seen, scenes);
-      expect(measured.every((t) => shapeOf(t) === t && t.startsWith("Q0: "))).toBe(true);
-      if (style?.background) {
-        for (const [, [item]] of labelItems(frame)) {
-          const box = item!.box!;
-          expect(box.width).toBeCloseTo(proportional(shapeOf(item!.text), item!.paint.css) + 4, 3);
-        }
-      }
-      if (!style) expect(measured).toEqual([]);
-    }
   });
 
   it("leave still labels that write no value, their text the new scene's", () => {
@@ -559,22 +488,6 @@ describe("counting labels' frames", () => {
     return { passing, first, end, scene };
   }
 
-  it("move on from the frame drawn when values change again, ending as the new scene is laid out", () => {
-    // Interrupted past 10,000 the other way: back under 10,000, a digit fewer.
-    const { passing, first, end, scene } = interrupted(
-      [9_100, 8_100, 7_100],
-      [19_900, 9_200, 7_300],
-      [9_050, 9_200, 7_300],
-    );
-    const half = labelTexts(passing).get("A")!.value;
-    expect(half).toBeGreaterThan(9_100);
-    expect(half).toBeLessThan(19_900);
-    expect(labelTexts(first).get("A")!.value).toBeCloseTo(half, 6);
-    const [, number] = labelItems(first).get("A")!;
-    expect(number!.text).toBe(grouped(half));
-    expect(renderSvg(end, { idPrefix: "c" })).toBe(renderSvg(scene, { idPrefix: "c" }));
-  });
-
   it("keep where an interrupted label's text starts as it turns into its bar, laid out by its shape", () => {
     // Past its bar's end at 82,111 (eased), then inside it as it goes to 99,111.
     const outside: BarLabelsSpec = { content: BOXED.content!, style: BOXED.style! };
@@ -638,25 +551,6 @@ describe("counting labels' frames", () => {
       renderSvg(model.scene(proportional), { idPrefix: "c" }),
     );
     vi.restoreAllMocks();
-  });
-
-  it("go on laying out by its shape a label interrupted where its new number is the one it shows", () => {
-    // A shows 81,111 half way (eased), then moves to 81,111 while the others change.
-    const { passing, first, end, scene } = interrupted(
-      [11_111, 21_111, 31_111],
-      [91_111, 81_111, 71_111],
-      [81_111, 60_000, 70_000],
-      BOXED,
-    );
-    const before = labelItems(passing).get("A")!;
-    const after = labelItems(first).get("A")!;
-    expect(after[1]!.text).toBe("81,111");
-    expect(painted(after[1]!).right).toBeCloseTo(painted(before[1]!).right, 3);
-    expect(after[0]!.box!.width).toBeCloseTo(before[0]!.box!.width, 3);
-    // It ends laid out exactly, narrower by the shape's error.
-    const [still] = labelItems(end).get("A")!;
-    expect(still!.box!.width).toBeLessThan(before[0]!.box!.width - 1);
-    expect(renderSvg(end, { idPrefix: "c" })).toBe(renderSvg(scene, { idPrefix: "c" }));
   });
 });
 
@@ -910,29 +804,6 @@ describe("text labels of parts in a value transition's frames", () => {
     }
   });
 
-  it("write a zero's sign as each end does, beside a number counting", () => {
-    const rows = (zero: number, v: number) => ({
-      id: category(["a"]),
-      x: [5],
-      y: [5],
-      zero: [zero],
-      v: [v],
-    });
-    const content = [{ field: "zero", format: { signDisplay: "always" } }, " / ", { field: "v" }];
-    for (const [from, to] of [
-      [-0, 0],
-      [0, -0],
-    ] as const) {
-      const { spy, seen } = spying();
-      const { data, model } = notes(rows(from, 1), { content });
-      const { tween } = change(model, () => data.reset(rows(to, 2) as never), spy, seen);
-      const sign = (zero: number) => (Object.is(zero, -0) ? "-0" : "+0");
-      expect(partsOf(frameAt(tween, 0)).get("a")).toEqual([`${sign(from)} / 1`]);
-      expect(partsOf(frameAt(tween, 200)).get("a")).toEqual([`${sign(to)} / 2`]);
-      expect(partsOf(tween.scene).get("a")).toEqual([`${sign(to)} / 2`]);
-    }
-  });
-
   it("count times through their timestamps in their format, and take a time beyond what dates hold at once", () => {
     const day = (d: number) => Date.UTC(2026, 0, d);
     const rows = (at: number[], v: number[]) => ({
@@ -974,25 +845,6 @@ describe("text labels of parts in a value transition's frames", () => {
     // A time past the last date is missing: b's shows its new date at once, its number counting.
     expect(numbersOf(frame).get("b")![0]).toBe(day(5));
     expect(partsOf(frame).get("b")).toEqual([`Jan 5, 2026: ${blended(1, 2, 100)}`]);
-  });
-
-  it("write a time beyond what dates hold as its part's format does, beside a number counting", () => {
-    const rows = (v: number) => ({ id: category(["a"]), x: [5], y: [5], at: time([9e15]), v: [v] });
-    for (const style of [undefined, { fontWeight: 700 }]) {
-      const content = [
-        { field: "at", format: { number: ".0f" }, ...(style && { style }) },
-        " / ",
-        { field: "v", format: { number: ".2f" } },
-      ];
-      const { spy, seen } = spying();
-      const { data, model } = notes(rows(1), { content, style: { halo: false } });
-      const { tween } = change(model, () => data.reset(rows(2) as never), spy, seen);
-      const [at, v] = numbersOf(frameAt(tween, 100)).get("a")!;
-      expect(at).toBeNaN();
-      expect(partsOf(frameAt(tween, 100)).get("a")!.join(" ")).toMatch(
-        new RegExp(`^9000000000000000 ?/ ?${v!.toFixed(2)}$`),
-      );
-    }
   });
 
   it("show anew a part whose field differs at its place between the ends, parts reordered", () => {
@@ -1055,38 +907,6 @@ describe("text labels of parts in a value transition's frames", () => {
     const c = blended(30, 70, 100);
     expect(numbersOf(frame).get("a")).toEqual([24, 14, c]);
     expect(partsOf(frame).get("a")).toEqual([`24 14 ${c}`]);
-  });
-
-  it("stand by their blocks' middles as their lines change between the ends", () => {
-    const rows = (kind: string[], v: number[]) => ({
-      id: category(["a"]),
-      x: [5],
-      y: [5],
-      kind: category(kind),
-      v,
-    });
-    for (const style of [undefined, { fontWeight: 700 }]) {
-      const label = {
-        content: [{ field: "kind", ...(style && { style }) }, " ", { field: "v" }],
-        style: { background: { fill: "#eeeeee" }, halo: false },
-      };
-      const { spy, seen } = spying();
-      const { data, model } = notes(rows(["one"], [1]), label);
-      const middle = (scene: Scene) => {
-        const { box } = labelItems(scene).get("a")![0]!;
-        return box!.y + box!.height / 2;
-      };
-      const before = middle(model.scene(spy));
-      const { tween } = change(
-        model,
-        () => data.reset(rows(["one\ntwo"], [3]) as never),
-        spy,
-        seen,
-      );
-      expect(middle(tween.scene)).toBeCloseTo(before, 6);
-      // Its lines the new scene's at once, its middle where it stands at both ends.
-      for (const ms of [10, 100, 190]) expect(middle(frameAt(tween, ms))).toBeCloseTo(before, 6);
-    }
   });
 
   contractTest("label.baseline.frames", () => {

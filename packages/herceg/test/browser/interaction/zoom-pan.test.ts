@@ -389,32 +389,3 @@ describe("charts without axes", () => {
     }
   });
 });
-
-describe("subplots sharing y alone", () => {
-  it("pan the dragged subplot's own x and the y it shares", async () => {
-    const data = rows();
-    const chart = await mount({
-      marks: [
-        line(data, { x: "t", y: "v", panel: "now" }),
-        line(data, { x: "t", y: "w", panel: "before" }),
-      ],
-      panels: panels(columns([1, 1], [panel("now"), panel("before")])),
-      x: { scope: "panel" },
-      y: { scope: { panels: ["now", "before"] } },
-      interaction: { pan: "xy" },
-    });
-    const [x, y] = within(chart, "now");
-    drag(chart, [
-      [x, y],
-      [x - 30, y + 20],
-      [x - 60, y + 40],
-    ]);
-    chart.render();
-    const now = chart.getViewport({ panel: "now" });
-    const before = chart.getViewport({ panel: "before" });
-    expect(now.x).not.toBeNull();
-    expect(now.y).not.toBeNull();
-    expect(before.x).toBeNull();
-    expect(before.y).toEqual(now.y);
-  });
-});

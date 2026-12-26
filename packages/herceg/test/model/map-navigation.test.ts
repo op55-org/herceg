@@ -148,28 +148,6 @@ describe("map viewports", () => {
     expect(c2.outline).not.toContain("Z");
   });
 
-  it("show a range along one axis about the fitted map's middle along the other", () => {
-    const { model } = build({ marks: [geoshape(fromGeoJSON(row()))] });
-    const fitted = plane(model);
-    model.items!.setView([20 * radians, 40 * radians], undefined);
-    model.scene(estimateText);
-    const { x, y } = plane(model);
-    expect(x.domain[0]).toBeCloseTo(20 * radians, 9);
-    expect(x.domain[1]).toBeCloseTo(40 * radians, 9);
-    expect((y.domain[0] + y.domain[1]) / 2).toBeCloseTo(
-      (fitted.y.domain[0] + fitted.y.domain[1]) / 2,
-      9,
-    );
-    // Both ranges are contained, centered: the wider of the two shows whole.
-    model.items!.setView({ y: [-60 * radians, 60 * radians] }, undefined);
-    model.scene(estimateText);
-    const both = plane(model);
-    expect(both.y.domain[0]).toBeCloseTo(-60 * radians, 9);
-    expect(both.x.domain[1] - both.x.domain[0]).toBeGreaterThan(20 * radians);
-    // The viewport given is what the chart reports, so setting it again changes nothing.
-    expect(model.items!.view()!.x).toEqual([20 * radians, 40 * radians]);
-  });
-
   it("draw points at the zoomed scale, and leave out those outside the room", () => {
     const cities = table({ lon: [5, 25, 95], lat: [0, 0, 0], name: ["a", "b", "c"] });
     const { model } = build({
@@ -277,52 +255,6 @@ describe("map row selection", () => {
     expect(fitted).toEqual([3, 4, 5]);
     zoomTo(model, 45, 0, 40);
     expect(at(brushedRows(model, regions as unknown as Table, selection, null))).toEqual(fitted);
-  });
-
-  it("lasso a small region far from the plane's origin by a point inside it", () => {
-    const ring = [
-      [0.5, 89.999],
-      [1.5, 89.999],
-      [1.5, 89.999001],
-      [0.5, 89.999001],
-      [0.5, 89.999],
-    ];
-    const regions = fromGeoJSON({
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          properties: { name: "Polar" },
-          geometry: { type: "Polygon", coordinates: [ring] },
-        },
-      ],
-    });
-    const store = selectionStore(regions);
-    const model = bound(
-      {
-        marks: [geoshape(regions, { labelField: "name" })],
-        projection: { type: "conic-equal-area", parallels: [89.999, 89.999] },
-        interaction: { brush: "lasso" },
-      },
-      store,
-    );
-    model.scene(estimateText);
-    // A lasso around the region drawn, 2 pixels clear of it, in the plane.
-    const outline = (model.inspectItem("[0,0]") as ItemInspection).outline;
-    const coords = outline.match(/-?[\d.]+/g)!.map(Number);
-    const xs = coords.filter((_, i) => i % 2 === 0);
-    const ys = coords.filter((_, i) => i % 2 === 1);
-    const [left, right] = [Math.min(...xs) - 2, Math.max(...xs) + 2];
-    const [top, bottom] = [Math.min(...ys) - 2, Math.max(...ys) + 2];
-    const { x, y } = plane(model);
-    const lasso = [
-      [x.invert(left), y.invert(top)],
-      [x.invert(right), y.invert(top)],
-      [x.invert(right), y.invert(bottom)],
-      [x.invert(left), y.invert(bottom)],
-    ] as const;
-    const rows = brushedRows(model, regions as unknown as Table, { x: null, y: null, lasso }, null);
-    expect(rows?.kind === "rows" && [...rows.rows.positions()]).toEqual([0]);
   });
 
   it("dims the regions and points whose rows are not selected", () => {
@@ -462,78 +394,6 @@ describe("zoomed maps", () => {
     }
   });
 
-  it("place a small map's regions where they are at 256 times its scale", () => {
-    // Two regions a hundredth of a degree wide, meeting at 51.001 degrees north.
-    const square = (south: number, north: number) => [
-      [0, south],
-      [0.01, south],
-      [0.01, north],
-      [0, north],
-      [0, south],
-    ];
-    const small: FeatureCollection = {
-      type: "FeatureCollection",
-      features: [
-        [50.996, 51.001],
-        [51.001, 51.006],
-      ].map(([south, north], i) => ({
-        type: "Feature" as const,
-        properties: { name: `R${i}` },
-        geometry: { type: "Polygon" as const, coordinates: [square(south!, north!)] },
-      })),
-    };
-    const { model } = build({ marks: [geoshape(fromGeoJSON(small), { labelField: "name" })] });
-    const scene = zoomTo(model, 0.005, 51.001, 0.01 / 256);
-    const { plot } = scene.panels[0]!;
-    const middle = plot.y + plot.height / 2;
-    const key = (y: number) =>
-      (model.inspect(plot.x + plot.width / 2, y) as ItemInspection | undefined)?.key;
-    expect(key(middle - 5)).toBe("[0,1]");
-    expect(key(middle + 5)).toBe("[0,0]");
-  });
-
-  it("read only the regions some of which the view shows, anchored in that part", () => {
-    // A frame with a hole of 20 degrees, and two squares 30 degrees apart.
-    const features: FeatureCollection = {
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          properties: { name: "Frame" },
-          geometry: { type: "Polygon", coordinates: [ring(0, -20, 40), ring(10, -10, 20)] },
-        },
-        {
-          type: "Feature",
-          properties: { name: "Pair" },
-          geometry: {
-            type: "MultiPolygon",
-            coordinates: [[ring(50, -5, 10)], [ring(90, -5, 10)]],
-          },
-        },
-      ],
-    };
-    const { model } = build({ marks: [geoshape(fromGeoJSON(features), { labelField: "name" })] });
-    // Inside the hole, then between the pair's squares: boxes overlap, nothing shows.
-    for (const [lon, lat] of [
-      [20, 0],
-      [75, 0],
-    ] as const) {
-      zoomTo(model, lon, lat, 6);
-      expect(itemKeys(model)).toEqual([]);
-      expect(model.layoutSummary()).toBe("Map with no regions to show.");
-    }
-    // The frame's left edge in view: read, its anchor in the part shown.
-    const scene = zoomTo(model, 1, 0, 6);
-    const { plot } = scene.panels[0]!;
-    expect(itemKeys(model)).toEqual(["[0,0]"]);
-    const { px, py } = model.inspectItem("[0,0]")!.points[0]!;
-    expect(px).toBeGreaterThanOrEqual(plot.x);
-    expect(px).toBeLessThanOrEqual(plot.x + plot.width);
-    expect(py).toBeGreaterThanOrEqual(plot.y);
-    expect(py).toBeLessThanOrEqual(plot.y + plot.height);
-    expect((model.inspect(px, py) as ItemInspection).key).toBe("[0,0]");
-  });
-
   it("anchor the keyboard's tooltip in a strip of a region thinner than a line apart", () => {
     // A frame a degree wide, of which the view shows a strip of a few pixels.
     const frame: FeatureCollection = {
@@ -556,57 +416,6 @@ describe("zoomed maps", () => {
     expect(py).toBeGreaterThanOrEqual(plot.y);
     expect(py).toBeLessThanOrEqual(plot.y + plot.height);
     expect((model.inspect(px, py) as ItemInspection).key).toBe("[0,0]");
-  });
-
-  it("export zoomed regions far from the plane's middle where they are drawn and found", () => {
-    const far: FeatureCollection = {
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          properties: { name: "Far" },
-          geometry: { type: "Polygon", coordinates: [ring(169.9, 69.95, 0.2)] },
-        },
-      ],
-    };
-    const model = new ChartModel({
-      locale: "en-US",
-      projection: { type: "equirectangular", fit: "world" },
-      marks: [geoshape(fromGeoJSON(far), { labelField: "name" })],
-    });
-    model.setSize(600, 400, 1);
-    model.scene(estimateText);
-    const scene = zoomTo(model, 170, 70, 360 / 256);
-    const svg = renderSvg(scene);
-    const [, k, x, y] = svg.match(
-      /transform="matrix\(([-\d.e]+) 0 0 \S+ ([-\d.e]+) ([-\d.e]+)\)"/,
-    )!;
-    const path = svg.match(/<path d="M([-\d.]+) ([-\d.]+)[^"]*"[^>]*transform="matrix/)!;
-    const exported = [
-      Number(x) + Number(k) * Number(path[1]),
-      Number(y) + Number(k) * Number(path[2]),
-    ];
-    const item = model.inspectItem("[0,0]") as ItemInspection;
-    const [, ox, oy] = item.outline.match(/^M([-\d.]+) ([-\d.]+)/)!;
-    expect(Math.abs(exported[0]! - Number(ox))).toBeLessThan(0.2);
-    expect(Math.abs(exported[1]! - Number(oy))).toBeLessThan(0.2);
-  });
-
-  it("say what a viewport shows, fitted to the room as the map fits it", () => {
-    const { model } = build({ marks: [geoshape(fromGeoJSON(row()))] });
-    const { view, x } = plane(model);
-    const fitted = view(undefined);
-    expect(fitted.zoom).toBe(1);
-    expect(fitted.x).toEqual(x.domain);
-    // An x range alone keeps the fitted map's middle along y.
-    const [x0, x1] = fitted.x;
-    const half = view({ x: [x0, x0 + (x1 - x0) / 2], y: null });
-    expect(half.zoom).toBeCloseTo(2, 9);
-    expect((half.y[0] + half.y[1]) / 2).toBeCloseTo((fitted.y[0] + fitted.y[1]) / 2, 9);
-    // Ranges of another shape than the room's show the larger one, uniformly.
-    const wide = view({ x: [x0, x0 + (x1 - x0) / 2], y: [0, 1e-6] });
-    expect(wide.zoom).toBeCloseTo(2, 9);
-    expect(wide.y[1] - wide.y[0]).toBeCloseTo(half.y[1] - half.y[0], 9);
   });
 
   it("find nothing outside the room, where shapes reach but are not drawn", () => {

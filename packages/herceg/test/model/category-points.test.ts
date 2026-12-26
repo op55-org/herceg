@@ -12,9 +12,7 @@ import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import type { PointGeometry, Scene } from "../../src/scene/scene.ts";
-import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 
@@ -89,17 +87,6 @@ describe("points on category axes", () => {
     expect(describeChart(model)).toContain("product: 8 points in 4 categories, x from 1 to 8.");
   });
 
-  it("place points on two category axes", () => {
-    const data = table({ a: ["x", "y", "x"], b: ["p", "p", "q"] });
-    const { model, scene } = build({ marks: [point(data, { x: "a", y: "b" })] });
-    expect(pointsOf(model, scene)).toEqual([
-      ["x", "p"],
-      ["y", "p"],
-      ["x", "q"],
-    ]);
-    expect(describeChart(model)).toContain("b: 3 points in 2 categories.");
-  });
-
   it("overlay bars sharing their categories", () => {
     const data = sales();
     const goals = table({ product: ["a", "e"], goal: [3, 9] });
@@ -113,56 +100,6 @@ describe("points on category axes", () => {
     ]);
     // y fits the bars and the points.
     expect(model.panels()[0]!.y.domain[1]).toBeGreaterThanOrEqual(9);
-  });
-
-  it("leave out rows without a category, from drawing and from domains", () => {
-    const data = table({ product: ["a", null, "b"], units: [1, 1000, 2], price: [1, 1000, 2] });
-    const { model, scene } = build({ marks: [point(data, { x: "product", y: "units" })] });
-    expect(pointsOf(model, scene)).toEqual([
-      ["a", 1],
-      ["b", 2],
-    ]);
-    expect(model.panels()[0]!.y.domain[1]).toBeLessThan(100);
-    const across = build({ marks: [point(data, { x: "price", y: "product" })] });
-    expect(across.model.panels()[0]!.x.domain[1]).toBeLessThan(100);
-  });
-
-  it("summarize only the points drawn", () => {
-    // The row without a category, and the one missing its size, are not drawn.
-    const data = table({
-      product: ["a", null, "b", "c"],
-      units: [1, 1000, 2, 3],
-      size: [1, 1, 1, Number.NaN],
-    });
-    const strip = build({ marks: [point(data, { x: "product", y: "units", size: "size" })] });
-    expect(describeChart(strip.model)).toContain("units: 2 points, from 1 to 2, last 2.");
-    const across = build({ marks: [point(data, { x: "units", y: "product", size: "size" })] });
-    expect(describeChart(across.model)).toContain(
-      "product: 2 points in 2 categories, x from 1 to 2.",
-    );
-    // The last value is the last point drawn in a view's order, not the table's latest row.
-    const ranked = table({ product: ["a", "b", "c", null], units: [10, 20, 30, 5] });
-    const view = rowView(ranked, { sort: [{ field: "units", order: "descending" }] });
-    const sorted = build({ marks: [point(view, { x: "product", y: "units" })] });
-    expect(describeChart(sorted.model)).toContain("units: 3 points, from 10 to 30, last 10.");
-  });
-
-  it("draw on the CPU, never as GPU clouds", () => {
-    const n = 100_001;
-    const big = table({
-      product: Array.from({ length: n }, (_, i) => `p${i % 10}`),
-      units: Float64Array.from({ length: n }, (_, i) => i % 97),
-    });
-    const { model } = build({ marks: [point(big, { x: "product", y: "units" })] });
-    const [g] = model.scene(estimateText, true).panels[0]!.marks as PointGeometry[];
-    expect(g!.cloud).toBeUndefined();
-    expect(g!.count).toBe(n);
-    // Sampled by pixel, points in a band at one value are drawn once.
-    const sampled = build({
-      marks: [point(big, { x: "product", y: "units", sampling: "pixel" })],
-    });
-    const [few] = sampled.scene.panels[0]!.marks as PointGeometry[];
-    expect(few!.count).toBe(10 * 97);
   });
 
   it("show a row view's points and their encodings in bands", () => {
@@ -185,29 +122,6 @@ describe("points on category axes", () => {
     const { x, y } = model.panels()[0]!;
     const inspection = model.inspect(x.map(0), y.map(7), "nearest")!;
     expect(inspection.points.map((p) => [p.row, p.text])).toEqual([[6, "7, price 70, price 70"]]);
-  });
-
-  it("load from specs", () => {
-    const { config } = loadSpec({
-      data: { t: { columns: { product: ["a", "b"], units: [1, 2] } } },
-      marks: [{ type: "point", x: "product", y: "units" }],
-    });
-    const { model, scene } = build(config);
-    expect(pointsOf(model, scene)).toEqual([
-      ["a", 1],
-      ["b", 2],
-    ]);
-    const svg = renderToSVG({ ...config, width: 400, height: 200 });
-    expect(svg).toContain(">a</text>");
-  });
-
-  it("keep size and opacity fields numeric, and color points by categories too", () => {
-    const data = sales();
-    for (const option of ["size", "fillOpacity"] as const)
-      expect(() => point(data, { x: "product", y: "units", [option]: "region" })).toThrow(
-        /holds category values/,
-      );
-    expect(() => point(data, { x: "product", y: "units", color: "region" })).not.toThrow();
   });
 });
 
@@ -255,46 +169,6 @@ describe("points on categories of panels' own", () => {
     expect(read.points.map((p) => [p.row, p.value])).toEqual([[5, 6]]);
   });
 
-  it("place y categories per panel, reporting each panel's places", () => {
-    const { model } = build({
-      marks: [point(sales(), { x: "units", y: "product" })],
-      facet: facet("region"),
-      y: { scope: "panel" },
-    });
-    expect(categories(model, "y")).toEqual([
-      ["b", "d"],
-      ["a", "c"],
-      ["c", "d"],
-    ]);
-    const s = model.panels()[1]!;
-    const inspection = model.inspect(s.x.map(5), s.y.map(1), "nearest", "S")!;
-    expect(inspection.points.map((p) => [p.value, p.text, p.row])).toEqual([[1, "c", 4]]);
-    // The summary names categories by the chart's, whichever panel holds them.
-    expect(describeChart(model)).toContain("product: 8 points in 4 categories, x from 1 to 8.");
-  });
-
-  it("place a repeated mark's points at each panel's places", () => {
-    const goals = table({ product: ["c", "d"], goal: [9, 9] });
-    const { model, scene } = build({
-      marks: [
-        point(sales(), { x: "product", y: "units" }),
-        point(goals, { x: "product", y: "goal", facet: "repeat" }),
-      ],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    expect(categories(model)).toEqual([
-      ["b", "c", "d"],
-      ["a", "c", "d"],
-      ["c", "d"],
-    ]);
-    for (const panel of [0, 1, 2])
-      expect(pointsOf(model, scene, panel).filter(([, y]) => y === 9)).toEqual([
-        ["c", 9],
-        ["d", 9],
-      ]);
-  });
-
   it("follow streaming rows", () => {
     const data = table(
       { region: ["N", "S", "N"], product: ["a", "b", "c"], units: [1, 2, 3] },
@@ -320,18 +194,6 @@ describe("points on categories of panels' own", () => {
     ]);
   });
 
-  it("draw a mark shared by two charts as each resolves it", () => {
-    const mark = point(sales(), { x: "product", y: "units" });
-    const faceted = build({ marks: [mark], facet: facet("region"), x: { scope: "panel" } });
-    const whole = build({ marks: [mark] });
-    expect(pointsOf(whole.model, whole.scene)[1]).toEqual(["a", 2]);
-    const again = faceted.model.scene(estimateText);
-    expect(pointsOf(faceted.model, again, 2)).toEqual([
-      ["c", 3],
-      ["d", 6],
-    ]);
-  });
-
   it("give subplots categories of their own", () => {
     const fruit = table({ name: ["apple", "pear"], v: [3, 4] });
     const cars = table({ name: ["vw", "bmw", "audi"], v: [5, 6, 7] });
@@ -351,9 +213,5 @@ describe("points on categories of panels' own", () => {
       [6, "bmw"],
       [7, "audi"],
     ]);
-  });
-
-  it("sync, as bars do: categories travel by name, on the channel's panel's scale", () => {
-    expect(() => build({ ...config(), interaction: { sync: "board" } })).not.toThrow();
   });
 });

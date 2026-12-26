@@ -3,7 +3,7 @@
 // frame, drawing what they draw once loaded. A first frame (a mount, an
 // export) never starts the load; the first frame drawing a changed
 // selection does, and frames after it follow the changes.
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { selectionStore, selectWhere } from "../../src/data/selection.ts";
@@ -62,7 +62,7 @@ it("count the selection by a pass until the followers load, then follow it", asy
   const followed = families.map(chart);
   // First frames of a held selection, as a mount or an export draws them.
   for (const model of followed) frame(model);
-  await new Promise((done) => setTimeout(done, 20));
+  await vi.dynamicImportSettled();
   expect(selectionFollowers()).toBeUndefined();
   /** Brushes to `at`, checking each chart against a new one, which counts by a pass. */
   const brush = (at: number) => {

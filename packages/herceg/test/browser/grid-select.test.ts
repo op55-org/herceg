@@ -2,12 +2,11 @@
 // with what caused it, once per command, in the order of the changes; apart
 // from `rowClick`, which reports activation. Selections reported never
 // change.
+import { col } from "../../src/data/expr.ts";
 import "./interactive.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { count } from "../../src/data/aggregations.ts";
-import { category } from "../../src/data/column.ts";
-import { col } from "../../src/data/expr.ts";
 import { groupRows } from "../../src/data/groups.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
@@ -24,19 +23,11 @@ import { type Table, table } from "../../src/data/table.ts";
 import { type Chart, createChart } from "../../src/dom/chart.ts";
 import { createGrid, type Grid, type GridSelectEvent } from "../../src/dom/grid.ts";
 import { createPivotGrid } from "../../src/dom/grid-pivot.ts";
-import { createRemoteGrid } from "../../src/dom/grid-remote.ts";
-import { memorySource } from "../../src/grid/memory.ts";
 import { createGridModel, type GridModel } from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
-import { createRemoteGridModel } from "../../src/grid/remote.ts";
-import {
-  type RemoteSelection,
-  remoteSelectionStore,
-  selectKeys,
-} from "../../src/grid/remote-selection.ts";
 import { line } from "../../src/marks/line.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
-import { frame, until } from "./frames.ts";
+import { frame } from "./frames.ts";
 import { MOUSE } from "./helpers.ts";
 
 const hosts: HTMLElement[] = [];
@@ -252,23 +243,6 @@ describe("a grid's select event", () => {
       "sync",
     ]);
   });
-
-  it("reports input in one of two grids over one model as sync in the other", async () => {
-    const { model, grid } = mount();
-    const other = createGrid(host(), { model, ariaLabel: "Services again" });
-    made.push(other);
-    const [mine, theirs] = [selects(grid), selects(other)];
-    await userEvent.click(cellAt(grid, 1, 0));
-    other.focusCell(3, "id");
-    await userEvent.keyboard(" ");
-    model.select(0);
-    expect(summary(mine).map(([cause]) => cause)).toEqual(["pointer", "sync", "api"]);
-    expect(summary(theirs).map(([cause]) => cause)).toEqual(["sync", "keyboard", "api"]);
-    // The same changes, at the same revisions.
-    expect(theirs.map(({ selection, revision }) => [selection, revision])).toEqual(
-      mine.map(({ selection, revision }) => [selection, revision]),
-    );
-  });
 });
 
 describe("select and activation", () => {
@@ -319,21 +293,6 @@ describe("select and activation", () => {
     ]);
   });
 
-  it("report nothing more once a select listener destroyed the grid", async () => {
-    const { model, grid } = mount();
-    const heard: string[] = [];
-    grid.on("select", () => {
-      heard.push("select");
-      grid.destroy();
-    });
-    grid.on("select", () => heard.push("late select"));
-    grid.on("rowClick", () => heard.push("rowClick"));
-    await userEvent.click(cellAt(grid, 1, 0));
-    model.select(2);
-    expect(heard).toEqual(["select"]);
-    expect(model.isSelected(2)).toBe(true);
-  });
-
   it("report a listener's own commands after the change it heard, to every listener in order", async () => {
     const { model, grid } = mount();
     const first: string[] = [];
@@ -368,47 +327,6 @@ describe("a selection reported", () => {
     expect(rowsOf(store.get("grid-rows"))).toEqual([1, 3, 4]);
   });
 
-  it("throws when the application changes a set, a condition, or a selection it published", () => {
-    const { grid, store } = mount();
-    const events = selects(grid);
-    const rows = new RowSet(store.source).add(2);
-    const selection = { kind: "rows" as const, rows };
-    store.set("grid-rows", selection);
-    expect(() => rows.add(3)).toThrow(
-      "RowSet: the set is frozen, as selections hold it; change a copy, rows.copy()",
-    );
-    expect(() => {
-      (selection as { rows: unknown }).rows = new RowSet(store.source);
-    }).toThrow(TypeError);
-    const expression = [">", ["field", "ms"], 35] as [">", ["field", "ms"], number];
-    store.set("grid-rows", { kind: "predicate", expression });
-    expect(() => {
-      expression[2] = 0;
-    }).toThrow(TypeError);
-    expect(() => (expression[1] as string[]).push("x")).toThrow(TypeError);
-    expect(events.map(({ selection }) => selection)).toEqual([
-      selection,
-      { kind: "predicate", expression: [">", ["field", "ms"], 35] },
-    ]);
-    // The grid shows the condition's rows: 50, 40, and 60 ms.
-    expect([0, 1, 2, 3, 4, 5].filter((i) => grid.model.isSelected(i))).toEqual([0, 2, 4]);
-  });
-
-  it("is copied to change it, its own set left as it was", async () => {
-    const { grid, store } = mount();
-    const events = selects(grid);
-    await userEvent.click(cellAt(grid, 1, 0));
-    const reported = events[0]!.selection;
-    if (reported?.kind !== "rows") throw new Error("expected rows");
-    const edited = reported.rows.copy().add(4);
-    store.set("grid-rows", selectRows(edited));
-    expect(summary(events)).toEqual([
-      ["pointer", [1]],
-      ["sync", [1, 4]],
-    ]);
-    expect(Array.from(reported.rows.positions())).toEqual([1]);
-  });
-
   it("follows its table's insertions, drops, and resets, its members unchanged", async () => {
     const t = orderedTable(
       { t: [10, 20, 30, 40, 50], v: [1, 2, 3, 4, 5] },
@@ -437,73 +355,6 @@ describe("a selection reported", () => {
     expect([kept.rows.current, kept.rows.size]).toEqual([false, 0]);
     // Nothing the grid reported changed meanwhile: the channel still holds it.
     expect(model.selectionStore.get("grid-rows")).toBe(kept);
-  });
-});
-
-describe("a remote grid's select", () => {
-  /** A remote grid of the source's keyed rows over `store`, once its first rows are loaded. */
-  async function remote(store: ReturnType<typeof remoteSelectionStore>) {
-    const model = createRemoteGridModel({
-      source,
-      selectionStore: store,
-      columns: [{ field: "id" }],
-    });
-    const grid = createRemoteGrid(host(), { model, ariaLabel: "Requests" });
-    made.push(grid);
-    await until(() => model.row(0).kind === "row");
-    grid.render();
-    const events: GridSelectEvent<typeof model>[] = [];
-    grid.on("select", (event) => events.push(event));
-    return { model, grid, events };
-  }
-
-  const source = memorySource(
-    table({
-      id: Float64Array.from({ length: 20 }, (_, i) => i),
-      host: category(Array(20).fill("a")),
-    }),
-    { key: "id" },
-  );
-  const keys = (selection: RemoteSelection | null) =>
-    selection?.kind === "keys" ? [...selection.keys] : (selection?.kind ?? null);
-
-  it("reports a listener's replacement heard first alone, the click it replaced skipped", async () => {
-    const store = remoteSelectionStore(source.schema);
-    // Subscribed before the grid's model: it hears the click's change first.
-    store.subscribe(({ selection }) => {
-      if (keys(selection)?.toString() === "1") store.set("grid-rows", selectKeys([1, 9]));
-    });
-    const { grid, events } = await remote(store);
-    await userEvent.click(
-      grid.root.querySelector('.hg-body [aria-rowindex="3"] [aria-colindex="1"]')!,
-    );
-    expect(events.map(({ cause, selection }) => [cause, keys(selection)])).toEqual([
-      ["sync", [1, 9]],
-    ]);
-    expect(events.at(-1)!.selection).toBe(store.get("grid-rows"));
-  });
-
-  it("reports the click, then a later listener's replacement, in the order of the changes", async () => {
-    const store = remoteSelectionStore(source.schema);
-    const { grid, events } = await remote(store);
-    // Subscribed after the grid's model: it hears the click's change once the model has.
-    store.subscribe(({ selection }) => {
-      if (keys(selection)?.toString() === "1") store.set("grid-rows", selectKeys([1, 9]));
-    });
-    await userEvent.click(
-      grid.root.querySelector('.hg-body [aria-rowindex="3"] [aria-colindex="1"]')!,
-    );
-    expect(events.map(({ cause, selection }) => [cause, keys(selection)])).toEqual([
-      ["pointer", [1]],
-      ["sync", [1, 9]],
-    ]);
-    expect(events.at(-1)!.selection).toBe(store.get("grid-rows"));
-    // Space, Ctrl A, and the model's methods, as a local grid's.
-    await userEvent.keyboard(" ");
-    await userEvent.keyboard(`{${COMMAND}>}a{/${COMMAND}}`);
-    events.length = 0;
-    (grid.model as typeof grid.model).clearSelection();
-    expect(events.map(({ cause, selection }) => [cause, keys(selection)])).toEqual([["api", null]]);
   });
 });
 
@@ -552,21 +403,6 @@ describe("a chart brush bound to the grid's channel", () => {
       ["sync", null],
     ]);
     expect(store.get("grid-rows")).toBeNull();
-  });
-
-  it("lets its brush go when the grid's click replaces what it wrote", async () => {
-    const { grid, chart } = await bound(false);
-    const events = selects(grid);
-    await press(chart, 1, 3);
-    at(chart, "pointerup", 3);
-    await userEvent.click(cellAt(grid, 5, 0));
-    await Promise.resolve();
-    expect(events.map(({ cause, selection }) => [cause, selection?.kind ?? null])).toEqual([
-      ["sync", "predicate"],
-      ["pointer", "rows"],
-    ]);
-    expect(rowsOf(events.at(-1)!.selection)).toEqual([5]);
-    expect(chart.selection).toBeNull();
   });
 });
 

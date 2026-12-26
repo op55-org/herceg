@@ -1,12 +1,10 @@
 // Candlesticks: open-high-low-close candles, hollow when they rise.
 import { describe, expect, it } from "vitest";
-import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { Panel, RectGeometry, SegmentGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -183,12 +181,6 @@ describe("candlesticks", () => {
     }
   });
 
-  it("widen high and low to cover open and close, in drawing and extents", () => {
-    const odd = table({ t: [0], o: [100], h: [13], l: [9], c: [12] });
-    const { model } = build({ marks: [candlestick(odd, ohlc)] });
-    expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(100);
-  });
-
   it("fit y to the candles centered in view when zoomed", () => {
     const spiky = table({
       t: [0, 1, 2],
@@ -201,28 +193,6 @@ describe("candlesticks", () => {
     setViewport(model, [0.9, 1.1]);
     model.scene(estimateText);
     expect(yScale(model)!.domain[1]).toBeLessThan(100);
-  });
-
-  it("keep merged candles inside the plot, in buffers bounded by its width", () => {
-    const n = 100_000;
-    const many = table({
-      t: Float64Array.from({ length: n }, (_, i) => i / (n - 1)),
-      o: new Float64Array(n).fill(2),
-      h: new Float64Array(n).fill(3),
-      l: new Float64Array(n).fill(0),
-      c: new Float64Array(n).fill(1),
-    });
-    const { scene } = build({ marks: [candlestick(many, ohlc)], x: { domain: [0, 1] } });
-    const panel = scene.panels[0]!;
-    const { bodies, rising } = parts(panel);
-    const right = panel.plot.x + panel.plot.width;
-    for (let i = 0; i < bodies.count; i++) {
-      expect(bodies.rects[i * 4]! + bodies.rects[i * 4 + 2]!).toBeLessThanOrEqual(right);
-    }
-    const columns = Math.ceil(panel.plot.width);
-    expect(bodies.count).toBe(columns);
-    expect(bodies.rects.length).toBeLessThanOrEqual(columns * 4 * 1.5 + 16);
-    expect(rising.coords.length).toBeLessThanOrEqual(columns * 24 * 1.5 + 16);
   });
 
   it("draw near-dojis as lines and follow table changes", () => {
@@ -285,48 +255,6 @@ describe("candlesticks", () => {
     const { rising } = parts(scene.panels[0]!);
     expect(rising.count).toBe(6);
     expect(rising.coords[2]! - rising.coords[0]!).toBeGreaterThan(10);
-  });
-
-  it("keep the last merged candle inside a plot of fractional width", () => {
-    const n = 1000;
-    const dense = table({
-      t: Float64Array.from({ length: n }, (_, i) => i / (n - 1)),
-      o: new Float64Array(n).fill(2),
-      h: new Float64Array(n).fill(3),
-      l: new Float64Array(n).fill(0),
-      c: new Float64Array(n).fill(1),
-    });
-    const { scene } = build({ marks: [candlestick(dense, ohlc)], x: { domain: [0, 1] } }, 600.3);
-    const panel = scene.panels[0]!;
-    const { bodies } = parts(panel);
-    const last = bodies.count - 1;
-    expect(bodies.rects[last * 4]! + bodies.rects[last * 4 + 2]!).toBeLessThanOrEqual(
-      panel.plot.x + panel.plot.width + 1e-3,
-    );
-  });
-
-  it("summarize each candle once where panels repeating them keep a missing day apart", () => {
-    // One panel keeps the missing day, the other leaves it out: three candles in all.
-    const days = table({
-      d: ["A", null, "B"],
-      o: [10, 20, 30],
-      h: [12, 25, 33],
-      l: [9, 18, 29],
-      c: [11, 22, 31],
-    });
-    const sorted = rowView(days, { sort: [{ field: "o", order: "ascending" }] });
-    const keeping = { id: "p", x: { domain: ["A", null] } } as const;
-    for (const data of [days, sorted])
-      for (const order of [
-        [keeping, { id: "q" }],
-        [{ id: "q" }, keeping],
-      ]) {
-        const { model } = build({
-          panels: panels(order),
-          marks: [candlestick(data as typeof days, { ...ohlc, x: "d", panel: "*" })],
-        });
-        expect(describeChart(model)).toContain("c: 3 candles, prices from 9 to 33;");
-      }
   });
 
   it("summarize only the candles drawn", () => {

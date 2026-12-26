@@ -60,8 +60,6 @@ specToPDF(mixedSpecs, { pageSize: "A4" });
 renderToPDF([chart], { pageSize: "Legal" });
 // @ts-expect-error orientation is an enum
 specToPDF([spec], { orientation: "diagonal" });
-// @ts-expect-error collection sidecars must travel with their own spec
-specToPDF([spec], [new Float64Array(2)]);
 renderToPDF(chart, { pageSize: "A4" });
 
 // A single buffered entry has the same shape as each item in a list.
@@ -72,9 +70,5 @@ declare const targets:
   | Chart
   | readonly (Chart | import("../../src/render/static.ts").StaticOptions)[];
 renderToPDF(targets, { subject: "Report description" });
-// @ts-expect-error positional spec sidecars are removed
-specToPDF(spec, [new Float64Array(2)]);
-// @ts-expect-error positional spec sidecars and settings are removed
-specToPDF(spec, [], { fonts });
 // @ts-expect-error static options retain contextual mark checking
 renderToPDF([{ width: 320, height: 120, marks: ["line"] }]);

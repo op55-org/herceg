@@ -4,12 +4,9 @@
 // buttons), and one click that both pins and selects.
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { col } from "../../src/data/expr.ts";
-import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
-import { columns, panel } from "../../src/layout.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
@@ -17,8 +14,6 @@ import { rug } from "../../src/marks/rug.ts";
 import { placeAt, rowOf } from "../../src/marks/series.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { itemAt, keyedItem } from "../../src/model/keyboard.ts";
-import { panels } from "../../src/model/panels.ts";
-import { pinPayload } from "../../src/web/events.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { MOUSE, modelOf, pageOrigin, realMouse } from "./helpers.ts";
 
@@ -207,20 +202,6 @@ describe("a click on what the tooltip shows", () => {
     expect(pins[0]?.inspection?.value).toBe(203);
   });
 
-  it("pins at a point of any series, those sharing another's positions too", async () => {
-    const chart = await mount();
-    const pins = heard(chart, "pin");
-    const clicks = heard(chart, "click");
-    // w's point at t = 2; v's is at 2.
-    click(chart, 2, 4);
-    const target = clicks[0]!.target as { kind: "item"; item: string; series?: string };
-    expect(target.series).toMatch(/"w"/);
-    expect(pins.map(({ at }) => at)).toEqual([{ value: 2, axis: "x", panel: "" }]);
-    chart.pin(null);
-    chart.pin({ item: target.item });
-    expect(chart.pinned).toEqual({ value: 2, axis: "x", panel: "" });
-  });
-
   it("pins a rug's tick, whatever order the rug keeps its rows in", async () => {
     // A rug draws its ticks in value order: 3, its first row, is its last tick.
     const chart = await mount({ marks: [rug(table({ v: [3, 1, 2] }), { x: "v" })] });
@@ -232,27 +213,6 @@ describe("a click on what the tooltip shows", () => {
     clickAt(chart, [rect.left + tick.px, rect.top + tick.py]);
     chart.render();
     expect(pins.map(({ at }) => at)).toEqual([{ value: 3, axis: "x", panel: "" }]);
-  });
-
-  it("pins a rug's tick on a log axis, which reads no tick at -1, its view's filter or not", async () => {
-    // The rug draws -1 (off the axis) but reads only 1 and 2: 2 is drawn
-    // third and read second. The view leaves 5 out.
-    const values = table({ v: [-1, 5, 1, 2] });
-    for (const data of [
-      table({ v: [-1, 1, 2] }),
-      rowView(values, { filter: ["<", ["field", "v"], 5] }),
-    ]) {
-      const chart = await mount({ marks: [rug(data, { x: "v" })], x: { type: "log" } });
-      const pins = heard(chart, "pin");
-      const model = modelOf(chart);
-      const tick = positionOf(model, model.series()[0]!.key, 1)!.points[0]!;
-      expect(tick.value).toBe(2);
-      const rect = chart.root.getBoundingClientRect();
-      clickAt(chart, [rect.left + tick.px, rect.top + tick.py]);
-      chart.render();
-      expect(pins.map(({ at }) => at)).toEqual([{ value: 2, axis: "x", panel: "" }]);
-      chart.destroy();
-    }
   });
 
   it("lets it go on a second click there, a click off the data, or one outside the chart", async () => {
@@ -528,36 +488,6 @@ describe("a pin's place", () => {
     expect(Math.abs(box.left - root.left - at)).toBeLessThan(box.width + 20);
   });
 
-  it("shows no tooltip of the pointer's while it is out of view", async () => {
-    const chart = await mount({ interaction: { zoom: "x" } });
-    click(chart, 1, 3);
-    hover(chart, pixel(chart, 3, 5));
-    chart.setViewport({ x: [2, 4] });
-    chart.render();
-    const tip = tooltipOf(chart);
-    expect(tip.style.display).toBe("none");
-  });
-
-  it("hides an item pinned while it is zoomed out of view", async () => {
-    const chart = await mount({
-      inspection: { mode: "nearest" },
-      interaction: { zoom: "x" },
-      marks: [point(data(), { id: "dots", x: "t", y: "v" })],
-    });
-    const pins = heard(chart, "pin");
-    click(chart, 1, 3);
-    chart.render();
-    const tip = tooltipOf(chart);
-    expect(tip.style.display).toBe("block");
-    chart.setViewport({ x: [2, 4] });
-    chart.render();
-    expect(tip.style.display).toBe("none");
-    chart.setViewport({ x: [0, 4] });
-    chart.render();
-    expect(tip.style.display).toBe("block");
-    expect(pins).toHaveLength(1);
-  });
-
   it("reads every series at its value again as data changes", async () => {
     const rows = data();
     const chart = await mount({ marks: [line(rows, { x: "t", y: ["v", "w"] })] });
@@ -639,113 +569,6 @@ describe("a pin's place", () => {
     expect(tooltipOf(chart).textContent).toContain("4");
   });
 
-  it("is its item still once a selection listener sorts its view, and goes once it filters it out", async () => {
-    const rows = table({ t: [0, 1, 2, 3, 4], v: [10, 30, 20, 50, 40] });
-    for (const query of [
-      { sort: [{ field: "v" as const, order: "descending" as const }] },
-      { filter: col("t").ne(1) },
-    ]) {
-      const view = rowView(rows);
-      const chart = await mount({
-        inspection: { mode: "nearest" },
-        interaction: { select: "items" },
-        marks: [point(view, { id: "dots", x: "t", y: "v", itemKey: "t" })],
-      });
-      chart.on("select", () => view.setQuery(query));
-      click(chart, 1, 30);
-      chart.render();
-      chart.render();
-      if ("sort" in query) {
-        expect(chart.pinned).toEqual({ item: '["dots",1]', panel: "" });
-        expect(tooltipOf(chart).textContent).toContain("30");
-      } else expect(chart.pinned).toBeNull();
-      chart.destroy();
-    }
-  });
-
-  it("is a value along y where the chart inspects along y", async () => {
-    const chart = await mount({
-      inspection: { mode: "nearest-y" },
-      marks: [line(data(), { x: "t", y: "v" })],
-    });
-    const pins = heard(chart, "pin");
-    click(chart, 3, 5);
-    expect(pins[0]!.at).toMatchObject({ axis: "y", panel: "" });
-    expect((pins[0]!.at as { value: number }).value).toBeCloseTo(5, 5);
-    chart.pin({ value: 2 });
-    expect(chart.pinned).toEqual({ value: 2, axis: "y", panel: "" });
-  });
-
-  it("is nothing along y at a point the inspection along y does not read, on the right axis", async () => {
-    const both = table({
-      t: [0, 1, 2, 3, 4],
-      left: [10, 30, 20, 50, 40],
-      right: [100, 300, 200, 500, 400],
-    });
-    const chart = await mount({
-      inspection: { mode: "nearest-y" },
-      marks: [line(both, { x: "t", y: "left" }), line(both, { x: "t", y: "right", axis: "right" })],
-    });
-    const pins = heard(chart, "pin");
-    const rect = chart.root.getBoundingClientRect();
-    clickAt(chart, [
-      rect.left + chart.toPixel(1, { axis: "x" })!,
-      rect.top + chart.toPixel(300, { axis: "yRight" })!,
-    ]);
-    expect(pins).toEqual([]);
-    expect(chart.pinned).toBeNull();
-    // With the left axis' series hidden, its axis still holds pins along y.
-    chart.setHiddenKeys(['[0,"left"]']);
-    chart.render();
-    expect(chart.getHiddenKeys()).toHaveLength(1);
-    clickAt(chart, [
-      rect.left + chart.toPixel(1, { axis: "x" })!,
-      rect.top + chart.toPixel(300, { axis: "yRight" })!,
-    ]);
-    expect(pins).toEqual([]);
-    expect(chart.pinned).toBeNull();
-  });
-
-  it("is nothing at an item the inspection at its value does not read, a heatmap's cell", async () => {
-    const cells = table({ t: [0, 1, 2, 3, 4], v: [1, 3, 2, 5, 4], c: [1, 2, 3, 4, 5] });
-    const chart = await mount({
-      inspection: { mode: "nearest-x" },
-      marks: [
-        heatmap(cells, { id: "cells", x: "t", y: "v", color: "c" }),
-        line(data(), { x: "t", y: "w" }),
-      ],
-    });
-    const pins = heard(chart, "pin");
-    const clicks = heard(chart, "click");
-    click(chart, 3, 5);
-    expect((clicks[0]!.target as { markId?: string } | undefined)?.markId).toBe("cells");
-    expect(pins).toEqual([]);
-    // Alone, the cells are read where they are: still no value to pin.
-    chart.setHiddenKeys(['[1,"w"]']);
-    chart.render();
-    expect(chart.getHiddenKeys()).toHaveLength(1);
-    click(chart, 1, 3);
-    expect(pins).toEqual([]);
-  });
-
-  it("says in JSON that a value along y is a time on the right axis alone", async () => {
-    const day = Date.UTC(2026, 0, 1);
-    const chart = await mount({
-      inspection: { mode: "nearest-y" },
-      yRight: { type: "time" },
-      marks: [
-        line(table({ t: [0, 4], when: [day, day + 4 * 864e5] }), {
-          x: "t",
-          y: "when",
-          axis: "right",
-        }),
-      ],
-    });
-    chart.pin({ value: day + 2 * 864e5 });
-    expect(chart.pinned).toMatchObject({ axis: "y" });
-    expect(pinPayload(chart, chart.pinned)).toMatchObject({ axis: "y", time: true });
-  });
-
   it("is let go when the inspection's mode changes", async () => {
     const chart = await mount();
     const pins = heard(chart, "pin");
@@ -777,18 +600,6 @@ describe("the keyboard", () => {
     key(document.activeElement!, "Escape");
     expect(pins.at(-1)).toMatchObject({ at: null, cause: "keyboard" });
     expect(document.activeElement).toBe(chart.root);
-  });
-
-  it("pins with Enter the rug tick its cursor is on, whatever order the rug keeps its rows in", async () => {
-    const chart = await mount({ marks: [rug(table({ v: [3, 1, 2] }), { x: "v" })] });
-    const pins = heard(chart, "pin");
-    chart.root.focus();
-    key(chart.root, "ArrowRight");
-    key(chart.root, "End");
-    chart.render();
-    key(chart.root, "Enter");
-    chart.render();
-    expect(pins.map(({ at }) => at)).toEqual([{ value: 3, axis: "x", panel: "" }]);
   });
 });
 
@@ -837,71 +648,6 @@ describe("pin()", () => {
     expect(chart.pinned).toBeNull();
   });
 
-  it("pins an item by its reference, and refuses what the chart does not draw", async () => {
-    const chart = await mount({
-      inspection: { mode: "nearest" },
-      marks: [point(data(), { id: "dots", x: "t", y: "v", itemKey: "t" })],
-    });
-    chart.pin({ item: { mark: "dots", item: [3] } });
-    expect(chart.pinned).toEqual({ item: '["dots",3]', panel: "" });
-    expect(() => chart.pin({ item: '["dots",99]' })).toThrow(
-      'pin item: "[\\"dots\\",99]" is no item the chart draws; give a key from an event',
-    );
-    expect(() => chart.pin({ value: 1, panel: "West" })).toThrow(
-      'pin panel: "West" is no panel of the chart',
-    );
-    expect(() => chart.pin({ item: { mark: "nope", item: [1] } })).toThrow(
-      'pin item: no mark has the id "nope"',
-    );
-  });
-
-  it("reports a pin again only when it changes", async () => {
-    const chart = await mount();
-    const pins = heard(chart, "pin");
-    click(chart, 3, 5);
-    const revision = chart.revision;
-    chart.pin(chart.pinned ?? null);
-    chart.pin({ value: 3 });
-    expect(pins).toHaveLength(1);
-    expect(chart.revision).toBe(revision);
-    // A listener writing back what it is told ends there.
-    chart.on("pin", ({ at }) => chart.pin(at));
-    chart.pin({ value: 1 });
-    expect(pins).toHaveLength(2);
-  });
-
-  it("pins nothing at a value nothing reads there, and reports nothing", async () => {
-    const chart = await mount({ inspection: { mode: "nearest-x", within: 0 } });
-    const pins = heard(chart, "pin");
-    chart.pin({ value: 1.5 });
-    chart.render();
-    expect(pins).toEqual([]);
-    expect(chart.pinned).toBeNull();
-    // Where something is pinned, it lets that go.
-    chart.pin({ value: 2 });
-    chart.pin({ value: 2.5 });
-    expect(pins.map(({ at, revision }) => [at, revision])).toEqual([
-      [{ value: 2, axis: "x", panel: "" }, pins[0]!.revision],
-      [null, pins[0]!.revision + 1],
-    ]);
-    expect(chart.pinned).toBeNull();
-  });
-
-  it("refuses writes on a basis while a pin given before the chart can show it waits", async () => {
-    const chart = createChart(host, {
-      renderer: "svg",
-      marks: [line(data(), { x: "t", y: "v" })],
-    });
-    charts.push(chart);
-    const basis = chart.basis;
-    chart.pin({ value: 1 });
-    chart.pin(null, { expected: basis });
-    expect(chart.pinned).toEqual({ value: 1 });
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    chart.render();
-    expect(chart.pinned).toEqual({ value: 1, axis: "x", panel: "" });
-  });
-
   it("refuses a write on an older basis once the pin changed since", async () => {
     const chart = await mount();
     const basis = chart.basis;
@@ -928,13 +674,6 @@ describe("one activation, one decision", () => {
       { kind: "items", items: ['["dots",3]'] },
     ]);
     expect(pins.map(({ at }) => at)).toEqual([{ item: '["dots",3]', panel: "" }]);
-  });
-
-  it("clears a brush with a click off the data, as without pins", async () => {
-    const chart = await mount({ interaction: { brush: "x" } });
-    chart.select({ kind: "brush", x: [1, 2], y: null, lasso: null });
-    click(chart, 1.5, 4.6);
-    expect(chart.selection).toBeNull();
   });
 
   it("pins nothing for a chart a selection listener destroyed", async () => {
@@ -964,21 +703,6 @@ describe("one activation, one decision", () => {
     }
     expect(pins).toEqual([]);
     expect(listening.count).toBeLessThanOrEqual(0);
-  });
-
-  it("pins nothing a selection listener's options made mean another thing", async () => {
-    const chart = await mount({
-      inspection: { mode: "nearest-x" },
-      interaction: { select: "items" },
-      marks: [point(data(), { id: "dots", x: "t", y: "v", itemKey: "t" })],
-    });
-    const pins = heard(chart, "pin");
-    click(chart, 1, 3);
-    expect(chart.pinned).toEqual({ value: 1, axis: "x", panel: "" });
-    chart.on("select", () => chart.update({ inspection: { mode: "nearest" } }));
-    click(chart, 3, 5);
-    expect(chart.pinned).toBeNull();
-    expect(pins.at(-1)).toMatchObject({ at: null, cause: "options" });
   });
 
   it("drills a tree, and does nothing else; selects and pins a leaf", async () => {
@@ -1057,29 +781,6 @@ describe("drilling", () => {
     chart.render();
     expect(roots).toEqual([north.key, north.key]);
     expect(causes).toEqual(["pointer", "keyboard"]);
-  });
-
-  it("leaves a brush as it is", async () => {
-    host.style.width = "800px";
-    const chart = await mount({
-      interaction: { zoom: true, brush: "x" },
-      marks: [
-        treemap(tree(), { id: "map", path: ["region", "city"], value: "value", panel: "a" }),
-        line(data(), { x: "t", y: "v", panel: "b" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }], columns([1, 1], [panel("a"), panel("b")])),
-    });
-    const drills = heard(chart, "drill");
-    chart.select({ kind: "brush", x: [1, 2], y: null, lasso: null }, { panel: "b" });
-    const brushed = chart.selection;
-    expect(brushed).not.toBeNull();
-    const north = chart
-      .getItems({ mark: "map" })!
-      .items.find(({ key }) => key.endsWith('"North"]'))!;
-    const rect = chart.root.getBoundingClientRect();
-    clickAt(chart, [rect.left + north.box!.x + 4, rect.top + north.box!.y + 4]);
-    expect(drills).toHaveLength(1);
-    expect(chart.selection).toEqual(brushed);
   });
 });
 

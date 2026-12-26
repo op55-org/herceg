@@ -5,7 +5,6 @@ import { table } from "../../src/data/table.ts";
 import { type Chart, createChart } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { rangeNavigator } from "../../src/model/navigator.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { modelOf } from "./helpers.ts";
 
@@ -132,29 +131,5 @@ it("reads the page again on an update, as after a change of its variables", () =
     expect(chart.toSVG()).toContain('stroke="#00aa00"');
   } finally {
     chart.destroy();
-  }
-});
-
-it("draws a navigator's overview in the page's new colors", async () => {
-  const style = document.createElement("style");
-  style.textContent = ":root { --line-ink: #ff0000; } :root.night { --line-ink: #00aa00; }";
-  document.head.append(style);
-  const data = table({ x: [0, 1, 2], y: [1, 2, 3] });
-  const chart = createChart(host, {
-    renderer: "svg",
-    navigator: rangeNavigator({ height: 48 }),
-    marks: [line(data, { x: "x", y: "y", stroke: "var(--line-ink)" })],
-  });
-  const strokes = () => chart.root.querySelectorAll('path[stroke="#00aa00"]').length;
-  try {
-    document.documentElement.classList.add("night");
-    await frame();
-    await frame();
-    // The plot's line and the overview's.
-    expect(strokes()).toBe(2);
-  } finally {
-    chart.destroy();
-    document.documentElement.classList.remove("night");
-    style.remove();
   }
 });

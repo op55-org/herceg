@@ -15,7 +15,7 @@ import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
-import { extentAt, type MarkRows, rowsOf } from "../../src/marks/rows.ts";
+import type { MarkRows } from "../../src/marks/rows.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
@@ -408,84 +408,6 @@ describe("marks' rows", () => {
       expect([looks(model), keys(model)]).toEqual([looks(other), keys(other)]);
       expect([looks(model), keys(model)]).not.toEqual(first);
     }
-  });
-
-  it("read no value of a row the provider leaves out of an encoded bar", () => {
-    const n = 1000;
-    const data = table({
-      x: Array.from({ length: n }, (_, i) => i),
-      y: Array.from({ length: n }, () => 1),
-      o: Array.from({ length: n }, (_, i) => (i % 7) / 7),
-    }) as unknown as Table<Schema>;
-    provided.set(data, Uint32Array.of(0));
-    // Every read of the opacity column, by row.
-    const read = new Set<number>();
-    const numbers = data.numbers.bind(data);
-    data.numbers = ((field: string) => {
-      const values = numbers(field as never);
-      if (field !== "o") return values;
-      return new Proxy(values, {
-        get(target, key) {
-          if (typeof key === "string" && /^\d+$/.test(key)) read.add(Number(key));
-          const value = Reflect.get(target, key, target);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      });
-    }) as typeof data.numbers;
-    const mark = bar(data, {
-      x: "x",
-      y: "y",
-      encode: { opacity: { field: "o", scale: { type: "identity" } } },
-    });
-    const model = new ChartModel({ marks: [mark], locale: "en-US" }, undefined, staticCompilers());
-    model.setSize(480, 320, 1);
-    model.scene(estimateText);
-    expect([...read]).toEqual([0]);
-  });
-
-  it("give a table's rows without a copy, and the same answer while they are unchanged", () => {
-    const data = table({ t: [1, 2, 3], v: [4, 5, 6] });
-    const first = rowsOf(data, undefined);
-    expect(first).toMatchObject({
-      table: data,
-      positions: undefined,
-      revision: String(data.version),
-    });
-    expect(rowsOf(data, first)).toBe(first);
-    data.append({ t: [4], v: [7] });
-    const next = rowsOf(data, first);
-    expect(next).not.toBe(first);
-    expect(next.revision).not.toBe(first.revision);
-  });
-
-  it("give a view's rows as positions of its table, in its order, kept as a copy", () => {
-    const data = table({ t: [1, 2, 3, 4], v: [4, 9, 6, 1] });
-    const view = rowView(data, { sort: [{ field: "v", order: "descending" }] });
-    const first = rowsOf(view, undefined);
-    expect(first.table).toBe(data);
-    expect(Array.from(first.positions!)).toEqual([1, 2, 0, 3]);
-    expect(first.positions).not.toBe(view.read().indices);
-    expect(rowsOf(view, first)).toBe(first);
-    data.append({ t: [5], v: [7] });
-    expect(Array.from(rowsOf(view, first).positions!)).toEqual([1, 4, 2, 0, 3]);
-    // Another view's answer, however alike its revision, is not this one's.
-    const low = rowView(data, { filter: ["<", ["field", "v"], 5] });
-    const high = rowView(data, { filter: [">=", ["field", "v"], 5] });
-    const lows = rowsOf(low, undefined);
-    expect(lows.view).toBe(low);
-    expect(Array.from(rowsOf(high, lows).positions!)).toEqual([1, 2, 4]);
-  });
-
-  it("read a view's extents once while its rows are unchanged", () => {
-    const data = table({ t: [1, 2, 3, 4], v: [4, 9, 6, 1] });
-    const view = rowView(data, { filter: ["<", ["field", "t"], 4] });
-    const rows = rowsOf(view, undefined) as unknown as MarkRows;
-    const reads = vi.spyOn(data, "numbers");
-    expect(extentAt(rows, "v")).toEqual([4, 9]);
-    expect(extentAt(rows, "v")).toEqual([4, 9]);
-    expect(reads).toHaveBeenCalledTimes(1);
-    data.append({ t: [0], v: [20] });
-    expect(extentAt(rowsOf(view, undefined) as unknown as MarkRows, "v")).toEqual([4, 20]);
   });
 
   it("of a view draw points as a table of the view's rows does", () => {

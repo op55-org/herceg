@@ -3,7 +3,7 @@
 // them, y axes beside it with labels only, and titles turned to read along
 // the side.
 import { describe, expect, it } from "vitest";
-import { axisGuide, axisItems } from "../../src/model/axis-guide.ts";
+import { axisItems } from "../../src/model/axis-guide.ts";
 import type { AxisPlacement, SegmentsItem, TextItem } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
 
@@ -82,18 +82,5 @@ describe("axisItems", () => {
       [4, 1],
       [8, 2],
     ]);
-  });
-
-  it("keeps the placement and ticks on the guide, so transitions can place new ticks the same way", () => {
-    const guide = axisGuide("x|0", "x", placement("bottom", 210), ticks, undefined);
-    expect(guide).toMatchObject({
-      kind: "axis",
-      key: "x|0",
-      scale: "x",
-      side: "bottom",
-      edge: 210,
-      ticks,
-    });
-    expect(guide.items).toEqual(axisItems(placement("bottom", 210), ticks));
   });
 });

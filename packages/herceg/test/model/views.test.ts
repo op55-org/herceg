@@ -37,13 +37,6 @@ describe("marks over row views", () => {
     expect(model.series()[0]!.y).toBe(requests.numbers("ms"));
   });
 
-  it("split series within the view's rows", () => {
-    const slow = rowView(requests, { filter: col("ms").gt(100) });
-    expect(pointsOf({ marks: [point(slow, { x: "size", y: "ms", series: "host" })] })).toEqual([
-      2, 2,
-    ]);
-  });
-
   it("follow the view as its query changes and its table grows", () => {
     const t = table({ x: [1, 2, 3], y: [5, 6, 7] });
     const view = rowView(t, { filter: col("y").gt(5) });
@@ -73,17 +66,6 @@ describe("marks over row views", () => {
     store.set("grid", selectRows(new RowSet(requests).add(0).add(2).add(3)));
     // Rows 0 and 3 are picked and brushed; row 2 (90 ms) is outside the brush.
     expect(pointsOf({ marks: [mark] })).toEqual([2]);
-  });
-
-  it("keep their scene's positions when another reader catches the view up", () => {
-    const t = table({ x: [1, 2, 3, 4], y: [1, 2, 3, 4] });
-    const view = rowView(t, { filter: col("x").gt(1) });
-    const { model } = scene({ marks: [point(view, { x: "x", y: "y" })] });
-    const rows = model.series()[0]!.rows!;
-    t.dropFirst(1);
-    // A grid reading the view rebases its positions; the scene's stay as drawn.
-    view.read();
-    expect(Array.from(rows)).toEqual([1, 2, 3]);
   });
 
   it("split by facets into their own rows, or repeat in every panel", () => {

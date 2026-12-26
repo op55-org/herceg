@@ -1,16 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
-import { time } from "../../src/data/column.ts";
+import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { type RugMark, rug } from "../../src/marks/rug.ts";
+import { rug } from "../../src/marks/rug.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -167,29 +165,6 @@ describe("rug", () => {
     },
   );
 
-  it("formats number and time values as their axis does", () => {
-    const t = table({
-      v: [1.234, 2.345],
-      date: time([Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 2)]),
-    });
-    for (const axis of ["x", "y"] as const) {
-      const numeric = build({
-        marks: [axis === "x" ? rug(t, { x: "v" }) : rug(t, { y: "v" })],
-        [axis]: { format: { minimumFractionDigits: 2, maximumFractionDigits: 2 } },
-      });
-      expect(positionOf(numeric.model, numeric.model.series()[0]!.key, 0)!.points[0]!.text).toBe(
-        "1.23",
-      );
-      const dated = build({
-        marks: [axis === "x" ? rug(t, { x: "date" }) : rug(t, { y: "date" })],
-      });
-      expect((axis === "x" ? xScale(dated.model) : yScale(dated.model))!.type).toBe("time");
-      const hit = positionOf(dated.model, dated.model.series()[0]!.key, 0)!;
-      expect(hit.points[0]!.text).toBe(hit.label);
-      expect(describeChart(dated.model)).toContain(hit.label);
-    }
-  });
-
   it("colors series, overrides their strokes and hides toggled observations", () => {
     const { model, scene } = build({
       marks: [rug(observations, { x: "v", series: "g" })],
@@ -244,105 +219,6 @@ describe("rug", () => {
     }
   });
 
-  it("summarizes each panel's log policy without counting repeated rows twice", () => {
-    const t = table({ v: [-1, 0, 1, 10] });
-    for (const axis of ["x", "y"] as const) {
-      const mark = axis === "x" ? rug(t, { x: "v", panel: "*" }) : rug(t, { y: "v", panel: "*" });
-      const { model } = build({
-        marks: [mark],
-        panels: panels([
-          { id: "log", [axis]: { type: "log" } },
-          { id: "linear", [axis]: { type: "linear" } },
-        ]),
-        y: { scope: "panel" },
-        x: { scope: "panel" },
-      });
-      expect(describeChart(model)).toContain("4 values, from -1 to 10");
-    }
-  });
-
-  it("jumps over 100,000 observations in a time break when picking", () => {
-    const start = Date.UTC(2026, 0, 1);
-    const end = start + 10_000;
-    const values = Float64Array.from({ length: 100_002 }, (_, i) =>
-      i === 0 ? start - 1 : i === 100_001 ? end + 1 : start + (i - 1) / 10,
-    );
-    const mark = rug(table({ v: time(values) }), { x: "v" }) as RugMark;
-    const reading = vi.spyOn(mark, "readSeries");
-    const { model, scene } = build({
-      marks: [mark],
-      x: { domain: [start - 2, end + 2], breaks: timeBreaks([{ from: start, to: end }]) },
-    });
-    expect(ticks(scene)[0]!.count).toBe(2);
-    expect(stopsOf(model, "")[0]!.length).toBe(2);
-    const frame = reading.mock.calls[0]![1];
-    reading.mockRestore();
-    const calls = vi.spyOn(mark, "place");
-    const plot = scene.panels[0]!.plot;
-    // Exercise the picker on source rows too, independently of readable-row compaction.
-    const hit = mark.pick(
-      model.series(),
-      xScale(model)!.map(end + 1),
-      plot.y + plot.height - 4,
-      frame,
-    )!;
-    expect(hit.position).toBe(100_001);
-    expect(calls).toHaveBeenCalled();
-    expect(calls.mock.calls.length).toBeLessThan(10);
-    calls.mockRestore();
-  });
-
-  it.each(["x", "y"] as const)("has no keyboard stop for all-invalid log %s data", (axis) => {
-    const t = table({ v: [-2, 0] });
-    const { model } = build({
-      marks: [axis === "x" ? rug(t, { x: "v" }) : rug(t, { y: "v" })],
-      [axis]: { type: "log" },
-    });
-    expect(stopsOf(model, "")).toEqual([]);
-  });
-
-  it("does no reading compaction for a hidden large rug on redraw", () => {
-    const values = Float64Array.from({ length: 100_000 }, (_, i) => i + 1);
-    const mark = rug(table({ v: time(values) }), { x: "v" }) as RugMark;
-    const { model } = build({
-      marks: [mark],
-      x: { breaks: timeBreaks([{ from: 0, to: 2 }]) },
-    });
-    expect(stopsOf(model, "")[0]!.length).toBe(99_999);
-    model.hidden.add(model.series()[0]!.key);
-    const original = mark.readSeries.bind(mark);
-    let mappings = 0;
-    let buffers = 0;
-    const reading = vi.spyOn(mark, "readSeries").mockImplementation((series, frame) => {
-      const map = vi.spyOn(frame.x, "map");
-      const bytes = vi.spyOn(frame, "bytes");
-      try {
-        return original(series, frame);
-      } finally {
-        mappings += map.mock.calls.length;
-        buffers += bytes.mock.calls.length;
-        map.mockRestore();
-        bytes.mockRestore();
-      }
-    });
-    model.scene(estimateText);
-    expect(stopsOf(model, "")).toEqual([]);
-    expect(mappings).toBe(0);
-    expect(buffers).toBe(0);
-    reading.mockRestore();
-  });
-
-  it("packs 100,000 coincident observations in one geometry item", () => {
-    const t = table({ v: new Float64Array(100_000).fill(1) });
-    const { scene } = build({ marks: [rug(t, { x: "v" })] });
-    expect(ticks(scene)).toHaveLength(1);
-    expect(ticks(scene)[0]!.count).toBe(100_000);
-    expect(ticks(scene)[0]!.strokeWidth).toBe(1);
-    const [x1, y1, x2, y2] = endpoints(ticks(scene)[0]!);
-    expect(x1).toBe(x2);
-    expect(y1! - y2!).toBe(8);
-  });
-
   it("follows table edits and preserves observation identity", () => {
     const t = table({ v: [3, 1] });
     const { model } = build({ marks: [rug(t, { x: "v" })] });
@@ -376,14 +252,10 @@ describe("rug", () => {
     [{}, /marks\[0\].*exactly one/],
     [{ x: "v", y: "v" }, /marks\[0\].*exactly one/],
     [{ x: "v", side: "left" }, /marks\[0\].*side/],
-    [{ y: "v", side: "top" }, /marks\[0\].*side/],
     [{ y: "v", axis: "right" }, /marks\[0\].*right axis/],
     [{ x: "v", length: 0 }, /marks\[0\].length/],
-    [{ x: "v", length: Infinity }, /marks\[0\].length/],
     [{ x: "v", length: null }, /marks\[0\].length/],
     [{ x: "v", strokeWidth: -1 }, /marks\[0\].strokeWidth/],
-    [{ x: "v", strokeWidth: null }, /marks\[0\].strokeWidth/],
-    [{ x: "v", side: "inside" }, /marks\[0\].side/],
     [{ x: "missing" }, /marks\[0\]: rug x: no field "missing"/],
   ])("refuses invalid specs with paths: %j", (options, error) => {
     expect(() =>

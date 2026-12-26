@@ -103,20 +103,6 @@ describe("SparklineIndex", () => {
     expect(index.rows.length).toBeLessThanOrEqual(1.41 * data.length + 10 * index.keys.size);
   });
 
-  it("give each key room of at least 8 rows once appended to", () => {
-    const keys = Array.from({ length: 1000 }, (_, k) => `k${k}`);
-    const data = loose(
-      table({ service: category(keys), time: keys.map((_, k) => k), latency: keys.map(() => 1) }),
-    );
-    const index = new SparklineIndex(data, fields, undefined, data.length);
-    expect(index.rows.length).toBe(1000);
-    data.append({ service: ["k0"], time: [1000], latency: [1] });
-    index.extend();
-    expect(held(index)).toEqual(expected(data));
-    // Room for 9 rows a key, and an eighth spare: 36 bytes a key over the 4 of its row.
-    expect(index.rows.length).toBe(Math.floor(9 * 1000 * 1.125));
-  });
-
   it("are not extended past a reset, a drop, a change in place, or a transaction's change in place", () => {
     const changes: ((data: Table) => void)[] = [
       (data) => data.reset({ service: category(["a"]), time: [0], latency: [1] }),

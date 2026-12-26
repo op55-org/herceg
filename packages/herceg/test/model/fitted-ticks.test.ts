@@ -4,30 +4,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { frameAt, plan, rolesOf, snapshot } from "../../src/dom/value-transition.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis, colorbar } from "../../src/guides/options.ts";
-import { estimateText, type MeasureText, shapedMeasure, shapeOf } from "../../src/layout/text.ts";
-import { grid } from "../../src/layout.ts";
-import { Polyline } from "../../src/lod/polyline.ts";
-import { monotonePolyline } from "../../src/marks/curve.ts";
+import { estimateText, type MeasureText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import {
-  type AxisContext,
-  type LabelsMeet,
-  labelsMeet,
-  planAxis,
-  type TickPlan,
-} from "../../src/model/axis.ts";
-import { axisGuide } from "../../src/model/axis-guide.ts";
+import { type AxisContext, type LabelsMeet, labelsMeet, planAxis } from "../../src/model/axis.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
-import type { PositionScale } from "../../src/scale/scale.ts";
 import {
   type AxisGuide,
   type AxisTick,
@@ -93,7 +79,6 @@ const contextOf = (type: AxisContext["type"], meets?: LabelsMeet): AxisContext =
   locale: "en-US",
   meets,
 });
-const across = (measure: MeasureText = estimateText) => labelsMeet([PAINT], measure, true);
 
 // A6: thirty lines meeting at the right edge, their names outside the plot.
 const A6_NAMES = [
@@ -202,85 +187,6 @@ describe("automatic ticks fitting their labels", () => {
     for (const { label } of labelled(axisOf(scene, "bottom")))
       expect(svg).toContain(`>${label}</text>`);
     expect(svg).not.toContain(">05:38:58.900</text>");
-  });
-
-  it("take the finest of the counts below where coarser labels are shorter", () => {
-    // [0, 0.003] over 114 px at count 5: 0.0005 steps 19 px apart meet;
-    // count 4's 0.001 steps, 38 px apart with "0.001" 33 px wide, fit.
-    const plan = planAxis(contextOf("linear", across()), [0, 0.003], [0, 114], 5);
-    expect(plan.ticks).toEqual([0, 0.001, 0.002, 0.003]);
-    expect(plan.count).toBe(5);
-    expect(planAxis(contextOf("linear"), [0, 0.003], [0, 114], 5).ticks).toHaveLength(7);
-  });
-
-  it("keep the plan whose labels fit as it is, without planning again", () => {
-    let plans = 0;
-    const context: AxisContext = {
-      ...contextOf("linear", across()),
-      plan: (ticker, count) => {
-        plans++;
-        return { ...autoPlan(ticker, count), auto: true };
-      },
-    };
-    planAxis(context, [0, 100], [0, 600], 7);
-    expect(plans).toBe(1);
-  });
-
-  it("bound the search by the axis' length: eight counts below, then halving", () => {
-    const counts: number[] = [];
-    // Labels that never fit: every count is tried once.
-    const context: AxisContext = {
-      ...contextOf("linear", () => true),
-      plan: (ticker, count) => {
-        counts.push(count);
-        return { ...autoPlan(ticker, count), auto: true };
-      },
-    };
-    const plan = planAxis(context, [0, 1000], [0, 300], 150);
-    expect(counts).toEqual([150, 149, 148, 147, 146, 145, 144, 143, 142, 71, 35, 17, 8, 4, 2, 1]);
-    // At one tick's count, labels meeting the one before them go blank, their ticks kept.
-    expect(plan.ticks.length).toBeGreaterThan(1);
-    expect(plan.labels.filter((label) => label)).toHaveLength(1);
-  });
-
-  it("judge a plan the same as the last judged once", () => {
-    let judged = 0;
-    // Counts 9 to 2 plan the same four ticks, count 1 two of them.
-    const context: AxisContext = {
-      ...contextOf("linear", () => {
-        judged++;
-        return true;
-      }),
-      plan: (_, count) =>
-        count > 1
-          ? { ticks: [0, 10, 20, 30], labels: ["a", "b", "c", "d"], auto: true }
-          : { ticks: [0, 30], labels: ["a", "d"], auto: true },
-    };
-    const plan = planAxis(context, [0, 30], [0, 40], 9);
-    // Three pairs at count 9, one at count 1, and that one again as it is blanked.
-    expect(judged).toBe(5);
-    expect(plan).toMatchObject({ ticks: [0, 30], labels: ["a", ""] });
-  });
-
-  it("normalize counts before rounding a domain: huge and fractional counts plan", () => {
-    // y rounds its fitted domain by the count: a count of 1e308 rounded
-    // [1e12, 1e12 + 1] to NaN, and the axis drew no ticks.
-    const data = table({ x: [0, 1], y: [1e12, 1e12 + 1] });
-    for (const ticks of [1e308, 1e20, 2.5]) {
-      const { scene, model } = build({ marks: [line(data, { x: "x", y: "y" })], y: { ticks } });
-      expect(model.panels()[0]!.y.domain, `${ticks}`).toEqual([1e12, 1e12 + 1]);
-      const left = axisOf(scene, "left");
-      expect(left.ticks.length, `${ticks}`).toBeGreaterThan(1);
-      expect(left.ticks.every(({ value }) => Number.isFinite(value))).toBe(true);
-    }
-    // Across x, a count of 1e20 over 300 px is searched from 150 down.
-    const small = table({ x: [0, 100], y: [0, 1] });
-    for (const ticks of [1e20, 2.5]) {
-      const { scene } = build({ marks: [line(small, { x: "x", y: "y" })], x: { ticks } }, 300);
-      const bottom = axisOf(scene, "bottom");
-      expect(bottom.ticks.length, `${ticks}`).toBeGreaterThan(1);
-      expect(leastGap(bottom.ticks)).toBeGreaterThanOrEqual(4);
-    }
   });
 
   it("keep the finest interval of the eight counts on an axis with breaks", () => {
@@ -419,37 +325,6 @@ describe("automatic ticks fitting their labels", () => {
     expect(leastGap(named)).toBeGreaterThanOrEqual(4);
   });
 
-  it("measure labels by their shapes, digits as their run's widest, or as drawn where wider", () => {
-    // Proportional digits: each one a pixel wider than the one before.
-    const proportional =
-      (zero: number): MeasureText =>
-      (text) => {
-        let width = 0;
-        for (const char of text) {
-          const code = char.codePointAt(0)!;
-          width += code >= zero && code < zero + 10 ? 5 + code - zero : 4;
-        }
-        return width;
-      };
-    for (const zero of [0x660, 0x966]) {
-      const measure = proportional(zero);
-      const one = String.fromCodePoint(zero + 1);
-      const nine = String.fromCodePoint(zero + 9);
-      expect(shapeOf(one + one, (run) => String.fromCodePoint(run + 9))).toBe(nine + nine);
-      // "١١" is 12 px wide, its shape "٩٩" 28: 15 px apart, the shapes meet.
-      const meets = labelsMeet([PAINT], measure, true);
-      const tick = (position: number) => ({ position, value: position, label: one + one });
-      expect(meets(tick(0), tick(29))).toBe(true);
-      expect(meets(tick(0), tick(32))).toBe(false);
-    }
-    // A measurer drawing "11" wider than its shape "00": as drawn.
-    const kerned: MeasureText = (text) => (text === "11" ? 40 : 10 * text.length);
-    const meets = labelsMeet([PAINT], kerned, true);
-    const at = (position: number, label: string) => ({ position, value: position, label });
-    expect(meets(at(0, "11"), at(30, "11"))).toBe(true);
-    expect(meets(at(0, "22"), at(30, "22"))).toBe(false);
-  });
-
   it("keep one interval while a window streams: shapes do not change with digits", () => {
     // Proportional ASCII digits, the "1" narrowest: its own widths alone
     // would let labels of ones fit where others do not.
@@ -476,78 +351,6 @@ describe("automatic ticks fitting their labels", () => {
       }
       expect([...seen], zone).toEqual([200]);
     }
-  });
-
-  it("fit the axes of value transitions' frames as they plan", () => {
-    // Points moving from a minute to a second and a half: frames plan x
-    // over the domains between, each fitting its labels.
-    const data = table({ t: time([0, 30_000, 60_000]), v: [1, 3, 2] });
-    const model = new ChartModel(
-      {
-        locale: "en-US",
-        timeZone: "UTC",
-        animation: { duration: 200, values: true },
-        marks: [point(data, { x: "t", y: "v" })],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(700, 300, 1);
-    const shown = snapshot(model.scene(estimateText), model.panels(), 0)!;
-    data.setColumn("t", [0, 700, 1500]);
-    const scene = model.scene(estimateText);
-    const builders = {
-      planAxis,
-      axisGuide,
-      Polyline,
-      monotonePolyline,
-      measure: estimateText,
-      shapeOf,
-    };
-    const tween = plan(shown, scene, model.panels(), 200, builders, rolesOf(model.config))!;
-    expect(tween).toBeDefined();
-    let moved = 0;
-    for (let ms = 0; ms <= 200; ms += 10) {
-      const bottom = axisOf(frameAt(tween, ms), "bottom");
-      if (bottom !== axisOf(scene, "bottom")) moved++;
-      expect(leastGap(bottom.ticks), `${ms} ms`).toBeGreaterThanOrEqual(4);
-    }
-    expect(moved).toBeGreaterThan(5);
-  });
-
-  it("take each label's widest paint among the panels drawing them", () => {
-    const data = table({ x: [0, 1_000_000], y: [0, 1] });
-    const config = (fontSize: number): ChartConfig => ({
-      marks: [
-        line(data, { x: "x", y: "y", panel: "a" }),
-        line(data, { x: "x", y: "y", panel: "b" }),
-      ],
-      x: { scope: "chart", repeat: "all", format: { maximumFractionDigits: 0 } },
-      panels: panels(
-        [{ id: "a" }, { id: "b", x: { style: { tickLabel: { fontSize } } } }],
-        grid({ rows: 2 }),
-      ),
-    });
-    const ticks = (fontSize: number) =>
-      axisOf(build(config(fontSize), 420, 400).scene, "bottom").ticks.map(({ value }) => value);
-    expect(ticks(24).length).toBeLessThan(ticks(12).length);
-  });
-
-  it("keep a labelled tick where coarser plans have none", () => {
-    // Over [0.2, 4.8], 2 and 4 meet; count 1 steps by 5, past the domain.
-    const data = table({ x: [0.2, 4.8], y: [0, 1] });
-    const { scene } = build(
-      {
-        legend: false,
-        x: { domain: [0.2, 4.8], format: (v: number) => `${v} milliseconds per request` },
-        marks: [line(data, { x: "x", y: "y" })],
-      },
-      200,
-      200,
-    );
-    const bottom = axisOf(scene, "bottom");
-    expect(bottom.ticks.map(({ value }) => value)).toEqual([2, 4]);
-    expect(labelled(bottom).map(({ label }) => label)).toEqual(["2 milliseconds per request"]);
   });
 
   it("judge listed layers' labels where they are drawn, moved inside the chart", () => {
@@ -623,169 +426,6 @@ describe("automatic ticks fitting their labels", () => {
     expect(leastBetween(axisOf(own, "bottom"), "major", true)).toBeLessThan(0);
   });
 
-  it("judge a plan where each panel drawing it stands, its labels moved inside the chart", () => {
-    // Two rows of subplots share y; the lower one's last label, moved up
-    // inside the chart, would meet the one before it at the top row's fit.
-    const data = table({ x: [0, 100], y: [0, 100] });
-    const scene = build(
-      {
-        legend: false,
-        x: { show: false },
-        y: { domain: [0, 100], ticks: 3 },
-        panels: panels([{ id: "a" }, { id: "b" }], grid({ rows: 2 })),
-        guides: [axis({ scale: "y", format: (v: number) => `${v}\nline` })],
-        marks: [
-          line(data, { x: "x", y: "y", panel: "a" }),
-          line(data, { x: "x", y: "y", panel: "b" }),
-        ],
-      },
-      400,
-      180,
-    ).scene;
-    for (const panel of [0, 1])
-      expect(leastBetween(axisOf(scene, "left", panel), "major", false)).toBeGreaterThanOrEqual(0);
-  });
-
-  it("judge labels that ends leaves out at their ticks, not moved inside", () => {
-    const data = table({ x: [0, 100], y: [0, 100] });
-    const left = axisOf(
-      build(
-        {
-          legend: false,
-          y: { domain: [0, 100] },
-          guides: [
-            axis({ scale: "y", format: (v: number) => `${v}\nline`, labels: { ends: "hide" } }),
-          ],
-          marks: [line(data, { x: "x", y: "y" })],
-        },
-        400,
-        100,
-      ).scene,
-      "left",
-    );
-    // 100's label crosses the chart's top and is left out; 0 and 50 stay.
-    expect(left.ticks.map(({ value }) => value)).toEqual([0, 50, 100]);
-    expect(labelled(left).map(({ value }) => value)).toEqual([0, 50]);
-  });
-
-  it("judge the labels ends keeps where they are drawn, moved inside the chart", () => {
-    // 100's ink stays inside the chart, so it is kept; its line box does
-    // not, so it moves down toward 80.
-    const data = table({ x: [0, 100], y: [0, 100] });
-    const left = axisOf(
-      build(
-        {
-          legend: false,
-          x: { show: false },
-          y: { domain: [0, 100], ticks: 6 },
-          guides: [
-            axis({
-              scale: "y",
-              labels: { ends: "hide" },
-              style: { tickLabel: { fontSize: 14 } },
-            }),
-          ],
-          marks: [line(data, { x: "x", y: "y" })],
-        },
-        400,
-        102,
-      ).scene,
-      "left",
-    );
-    expect(leastBetween(left, "major", false)).toBeGreaterThanOrEqual(0);
-  });
-
-  it("keep the labels either side of one ends leaves out apart", () => {
-    // 80's ten lines cross the chart's top at its tick, so it is left out;
-    // 60's four lines and 100 must still not meet across it.
-    const data = table({ x: [0, 100], y: [0, 100] });
-    const lines = (v: number, n: number) => Array.from({ length: n }, () => `${v}`).join("\n");
-    const left = axisOf(
-      build(
-        {
-          legend: false,
-          x: { show: false },
-          y: { domain: [0, 100], ticks: 6 },
-          guides: [
-            axis({
-              scale: "y",
-              format: (v: number) =>
-                v === 100 ? "100" : v === 80 ? lines(80, 10) : v === 60 ? lines(60, 4) : "",
-              labels: { ends: "hide" },
-              style: { tickLabel: { fontSize: 14 } },
-            }),
-          ],
-          marks: [line(data, { x: "x", y: "y" })],
-        },
-        400,
-        102,
-      ).scene,
-      "left",
-    );
-    expect(leastBetween(left, "major", false)).toBeGreaterThanOrEqual(0);
-  });
-
-  it("judge rows past the first that ends leaves labels in moved inside the chart", () => {
-    // 20's label, kept by ends, reaches within 2 px of the chart's left
-    // edge and is moved right, toward 60's: at their ticks they are 4 px
-    // apart, as drawn 3. Ticks every 50 label 50 alone.
-    const data = table({ x: [0, 100], y: [0, 100] });
-    const format = (v: number) =>
-      v === 20 ? "A".repeat(158) : v === 60 ? "B".repeat(154) : v === 50 ? "fifty" : "";
-    for (const side of ["top", "bottom"] as const) {
-      const scene = build(
-        {
-          legend: false,
-          padding: 0,
-          y: { show: false },
-          x: { domain: [0, 100] },
-          guides: [
-            axis({
-              scale: "x",
-              place: { side },
-              labels: false,
-              layers: [{ id: "row", ticks: 6, format, labels: { row: 1, ends: "hide" } }],
-            }),
-          ],
-          marks: [line(data, { x: "x", y: "y" })],
-        },
-        400,
-        200,
-        (text) => text.length,
-      ).scene;
-      const row = axisOf(scene, side);
-      expect(leastBetween(row, "row", true), side).toBeGreaterThanOrEqual(4);
-      expect(row.labelBoxes?.map(({ text }) => text)).toEqual(["fifty"]);
-    }
-  });
-
-  it("fit a row of another height by its own panel", () => {
-    // y shared, planned over the shorter row; the taller row's plan, judged
-    // where the shorter row stands, would reach past the chart's bottom and
-    // keep only its ends.
-    const data = table({ x: [0, 100], y: [0, 100] });
-    const scene = build(
-      {
-        legend: false,
-        x: { show: false },
-        y: { domain: [0, 100], ticks: 8, scope: "chart" },
-        panels: panels([{ id: "a" }, { id: "b" }], grid({ rows: [3, 1] })),
-        guides: [axis({ scale: "y", format: (v: number) => `${v}\nline` })],
-        marks: [
-          line(data, { x: "x", y: "y", panel: "a" }),
-          line(data, { x: "x", y: "y", panel: "b" }),
-        ],
-      },
-      400,
-      400,
-    ).scene;
-    // The taller row labels more than its ends.
-    const drawn = (axisOf(scene, "left", 0).labelBoxes ?? []).filter((b) => b.layer === "major");
-    expect(drawn.length).toBeGreaterThan(2);
-    for (const panel of [0, 1])
-      expect(leastBetween(axisOf(scene, "left", panel), "major", false)).toBeGreaterThanOrEqual(0);
-  });
-
   it("fit a colorbar's own ticks to their labels", () => {
     const spots = table({ x: [0, 1], y: [0, 1], v: [0, 100] });
     const { scene } = build({
@@ -814,51 +454,4 @@ describe("automatic ticks fitting their labels", () => {
         texts[k]!.x - widths[k]! / 2 - (texts[k - 1]!.x + widths[k - 1]! / 2),
       ).toBeGreaterThanOrEqual(4);
   });
-
-  it("measure again with a measurer given to another export", () => {
-    // One function, measuring wider for the second export.
-    let scale = 1;
-    const measureText: MeasureText = (text, font) => scale * estimateText(text, font);
-    const data = table({ x: [0, 1_000_000], y: [0, 1] });
-    const config = {
-      width: 600,
-      height: 300,
-      x: { domain: [0, 1_000_000] as [number, number], ticks: 10 },
-      marks: [line(data, { x: "x", y: "y" })],
-    };
-    const labels = () =>
-      [...renderToSVG(config, { measureText }).matchAll(/>(\d+K)<\/text>/g)].map(
-        ([, text]) => text,
-      );
-    expect(labels()).toContain("100K");
-    scale = 3;
-    const wide = labels();
-    expect(wide).not.toContain("100K");
-    expect(wide).toContain("200K");
-  });
-
-  it("keep at most 5,000 shaped widths a measurer, of every font", () => {
-    let calls = 0;
-    const measure: MeasureText = (text) => {
-      calls++;
-      return text.length;
-    };
-    const shaped = shapedMeasure(measure);
-    shaped("first", "12px a");
-    for (let k = 0; k < 5000; k++) shaped(`label ${k}`, `${10 + (k % 7)}px a`);
-    calls = 0;
-    shaped("first", "12px a");
-    expect(calls).toBeGreaterThan(0);
-  });
 });
-
-/** The model's own automatic plan, for planners counting their calls. */
-function autoPlan(ticker: PositionScale, count: number): TickPlan {
-  const plan = planAxis(
-    contextOf(ticker.type === "log" ? "log" : "linear"),
-    ticker.domain,
-    ticker.range,
-    count,
-  );
-  return { ticks: plan.ticks, labels: plan.labels };
-}

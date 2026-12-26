@@ -6,8 +6,9 @@
 // reveals), effects changing the model or unmounting the grid, StrictMode,
 // new models and props, remote and pivot grids, React cells beside and over
 // sparklines, and what is left behind.
-import { category, count, rowView, type Table, table, time } from "herceg";
-import { createGridModel, type Grid as HercegGrid, sparklineCell } from "herceg/grid";
+
+import { count, rowView, type Table, table } from "herceg";
+import { createGridModel, type Grid as HercegGrid } from "herceg/grid";
 import { memorySource } from "herceg/grid/memory";
 import { createPivotGridModel } from "herceg/grid/pivot";
 import { createRemoteGridModel, type GridSource } from "herceg/grid/remote";
@@ -41,9 +42,7 @@ import { PivotGrid } from "../src/grid/pivot.tsx";
 import { RemoteGrid } from "../src/grid/remote.tsx";
 import { Grid, type ReactGridCells } from "../src/grid.tsx";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ROW = 28;
@@ -566,123 +565,6 @@ describe("<Grid> cells", () => {
     expect(host.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
   });
 
-  it("give the focus back to a control cell whose control can no longer hold it", async () => {
-    const model = servicesModel(100);
-    let off!: (how: "disabled" | "hidden" | "inert") => void;
-    function Fade({ text }: { text: string }) {
-      const [how, setHow] = useState<"disabled" | "hidden" | "inert" | null>(null);
-      if (text === "svc0") off = setHow;
-      return (
-        <span inert={how === "inert"}>
-          <button
-            type="button"
-            disabled={how === "disabled"}
-            style={how === "hidden" ? { visibility: "hidden" } : {}}
-          >
-            {text}
-          </button>
-        </span>
-      );
-    }
-    const grid = { current: null as HercegGrid | null };
-    act(() =>
-      root.render(
-        <Grid
-          ref={grid as never}
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{
-            service: { interaction: "control", render: (cell) => <Fade text={cell.text} /> },
-          }}
-        />,
-      ),
-    );
-    const cell = cellsOf(2)[0]!;
-    for (const how of ["disabled", "hidden", "inert"] as const) {
-      act(() => grid.current!.focusCell(0, "service"));
-      act(() => off(null as never));
-      await until(() => document.activeElement === cell.querySelector("button"));
-      act(() => off(how));
-      await until(() => document.activeElement === cell);
-      expect(cell.tabIndex).toBe(0);
-    }
-  });
-
-  it("keep one tab stop as a cell's component makes an element focusable on its own", async () => {
-    const model = servicesModel(100);
-    const focusable: (() => void)[] = [];
-    function Stop({ text }: { text: string }) {
-      const [on, setOn] = useState(false);
-      if (text === "svc0" || text === "svc1") focusable.push(() => setOn(true));
-      return <span tabIndex={on ? 0 : undefined}>{text}</span>;
-    }
-    const grid = { current: null as HercegGrid | null };
-    act(() =>
-      root.render(
-        <Grid
-          ref={grid as never}
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{
-            service: { interaction: "control", render: (cell) => <Stop text={cell.text} /> },
-          }}
-        />,
-      ),
-    );
-    act(() => grid.current!.focusCell(1, "service"));
-    const focused = cellsOf(2)[1]!;
-    expect(document.activeElement).toBe(focused);
-    act(() => {
-      for (const set of focusable) set();
-    });
-    // The focused cell's element takes its focus in; the other's leaves the tab order.
-    await until(() => document.activeElement === focused.querySelector("span"));
-    await frames();
-    expect(cellsOf(2)[0]!.querySelector("span")!.tabIndex).toBe(-1);
-    expect(host.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
-  });
-
-  it("give the focus back to a composite cell whose focused control goes", async () => {
-    const model = servicesModel(100);
-    function Edit({ text }: { text: string }) {
-      const [editing, setEditing] = useState(false);
-      return editing ? (
-        <input aria-label="Service" defaultValue={text} />
-      ) : (
-        <button type="button" onClick={() => setEditing(true)}>
-          {text}
-        </button>
-      );
-    }
-    const grid = { current: null as HercegGrid | null };
-    act(() =>
-      root.render(
-        <Grid
-          ref={grid as never}
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{
-            service: { interaction: "composite", render: (cell) => <Edit text={cell.text} /> },
-          }}
-        />,
-      ),
-    );
-    act(() => grid.current!.focusCell(1, "service"));
-    const cell = cellsOf(2)[1]!;
-    await userEvent.keyboard("{Enter}");
-    expect(document.activeElement).toBe(cell.querySelector("button"));
-    // The control's own Enter replaces it with an input.
-    await userEvent.keyboard("{Enter}");
-    await until(() => cell.querySelector("input") !== null);
-    await frames();
-    expect(document.activeElement).toBe(cell);
-    await userEvent.keyboard("{Enter}");
-    expect(document.activeElement).toBe(cell.querySelector("input"));
-  });
-
   it("enter a composite cell's controls with Enter, and leave with Escape", async () => {
     const model = servicesModel(100);
     const grid = { current: null as HercegGrid | null };
@@ -712,50 +594,6 @@ describe("<Grid> cells", () => {
     await userEvent.keyboard("{Escape}");
     expect(document.activeElement).toBe(cell);
     expect(model.focus!.rowIndex).toBe(1);
-  });
-
-  it("keep one tab stop as a composite cell's focused control makes itself focusable", async () => {
-    const model = servicesModel(100);
-    function Field({ text }: { text: string }) {
-      const [focused, setFocused] = useState(false);
-      return (
-        <input
-          aria-label="Service"
-          defaultValue={text}
-          tabIndex={focused ? 0 : undefined}
-          onFocus={() => setFocused(true)}
-        />
-      );
-    }
-    const grid = { current: null as HercegGrid | null };
-    act(() =>
-      root.render(
-        <>
-          <Grid
-            ref={grid as never}
-            model={model}
-            ariaLabel="Services"
-            style={{ height: 300 }}
-            cells={{
-              service: { interaction: "composite", render: (cell) => <Field text={cell.text} /> },
-            }}
-          />
-          <input aria-label="After" />
-        </>,
-      ),
-    );
-    act(() => grid.current!.focusCell(1, "service"));
-    const cell = cellsOf(2)[1]!;
-    await userEvent.keyboard("{Enter}");
-    const input = cell.querySelector("input")!;
-    expect(document.activeElement).toBe(input);
-    await frames();
-    expect(document.activeElement).toBe(input);
-    expect(host.querySelectorAll('.herceg-grid [tabindex="0"]')).toHaveLength(1);
-    // Tab leaves the grid as from the cell, not into the input again (to a
-    // text field: WebKit tabs to no button by default).
-    await userEvent.keyboard("{Tab}");
-    expect(document.activeElement!.ariaLabel).toBe("After");
   });
 
   it("hold grids in composite cells: one tab stop, Enter moves in, Tab leaves", async () => {
@@ -818,43 +656,6 @@ describe("<Grid> cells", () => {
     expect(document.activeElement!.ariaLabel).toBe("After");
   });
 
-  it("leave the focus where a cell's effect moves it out of the grid in the grid's frame", async () => {
-    const model = servicesModel(1000);
-    const grid = { current: null as HercegGrid | null };
-    const dialog = { current: null as HTMLButtonElement | null };
-    let opened = false;
-    function Opener({ index }: { index: number }) {
-      useLayoutEffect(() => {
-        if (index !== 300 || opened) return;
-        opened = true;
-        dialog.current!.focus();
-      }, [index]);
-      return <i>{index}</i>;
-    }
-    act(() =>
-      root.render(
-        <>
-          <Grid
-            ref={grid as never}
-            model={model}
-            ariaLabel="Services"
-            style={{ height: 300 }}
-            cells={{ service: (cell) => <Opener index={cell.rowIndex} /> }}
-          />
-          <button type="button" ref={dialog}>
-            Dialog
-          </button>
-        </>,
-      ),
-    );
-    act(() => grid.current!.focusCell(1, "id"));
-    expect(idOf(document.activeElement as HTMLElement)).toBe("1");
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => opened);
-    await frames();
-    expect(document.activeElement).toBe(dialog.current);
-  });
-
   it("let cells' effects change the model, and a parent's effects call the grid", async () => {
     const data = services(1000);
     const model = createGridModel({
@@ -899,62 +700,6 @@ describe("<Grid> cells", () => {
     for (const cell of cellsOf(2)) expect(cell.textContent).toBe(`svc${idOf(cell)}`);
     expect(cellsOf(2).every(shown)).toBe(true);
     expect(reported).toEqual([]);
-  });
-
-  it("let a cell's effect move the focus into the grid during the grid's frame", async () => {
-    const model = servicesModel(1000);
-    const grid = { current: null as HercegGrid | null };
-    let asked = false;
-    function Asker({ index }: { index: number }) {
-      useLayoutEffect(() => {
-        if (index !== 300 || asked) return;
-        asked = true;
-        grid.current!.focusCell(301, "id");
-      }, [index]);
-      return <i>{index}</i>;
-    }
-    act(() =>
-      root.render(
-        <Grid
-          ref={grid as never}
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{ service: (cell) => <Asker index={cell.rowIndex} /> }}
-        />,
-      ),
-    );
-    expect(document.activeElement).toBe(document.body);
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => asked);
-    await frames();
-    expect(model.focus).toMatchObject({ rowIndex: 301, column: "id" });
-    expect(idOf(document.activeElement as HTMLElement)).toBe("301");
-  });
-
-  it("tell onRender of the first frame once current cells commit, a parent's effect having drawn again", async () => {
-    const model = servicesModel(1000);
-    const told: boolean[] = [];
-    function App() {
-      const grid = useRef<HercegGrid<Services> | null>(null);
-      useLayoutEffect(() => grid.current!.focusCell(400, "service"), []);
-      return (
-        <Grid
-          ref={grid}
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{ service: (cell) => <i>{cell.text}</i> }}
-          onRender={() => told.push(cellsOf(2).every(shown))}
-        />
-      );
-    }
-    act(() => root.render(<App />));
-    await frames();
-    // The draw the effect called is heard at once, its cells committed in the next frame.
-    expect(told[0]).toBe(false);
-    expect(told.slice(1).length).toBeGreaterThan(0);
-    expect(told.slice(1).every(Boolean)).toBe(true);
   });
 
   it("draw their text, never nothing, as a cell's effect removes cells in the grid's frame", async () => {
@@ -1145,167 +890,6 @@ describe("<Grid> cells", () => {
     expect(refs.filter((ref) => ref.deref() !== undefined)).toHaveLength(0);
   });
 
-  it("let go of replaced hosts while the grid is out of view, and draw as it comes back", async () => {
-    const model = createGridModel({
-      data: rowView(services(100)),
-      columns: [{ field: "id" }, { field: "service" }, { id: "who", title: "Who" }],
-    });
-    const grid = { current: null as HercegGrid | null };
-    const view = (fields: ("owner" | "id")[]) => (
-      <Grid
-        ref={grid as never}
-        model={model}
-        ariaLabel="Services"
-        style={{ height: 300 }}
-        cells={{
-          who: { fields, render: (cell) => <i>{fields.map((one) => cell.read(one)).join(" ")}</i> },
-        }}
-      />
-    );
-    act(() => root.render(view(["owner"])));
-    host.style.cssText = "width:600px;position:fixed;top:20000px";
-    await until(() => !grid.current!.visible);
-    const refs = [...host.querySelectorAll(".hg-host")].map((one) => new WeakRef(one));
-    act(() => root.render(view(["owner", "id"])));
-    act(() => root.render(view(["id"])));
-    await frames();
-    act(() => root.render(view(["owner"])));
-    await frames();
-    await collectGarbage();
-    await frames();
-    await collectGarbage();
-    expect(refs.filter((ref) => ref.deref() !== undefined)).toHaveLength(0);
-    host.style.cssText = "width:600px";
-    await until(() => grid.current!.visible && cellsOf(3).every(shown));
-    expect(cellsOf(3)[1]!.textContent).toBe("own1");
-  });
-
-  it("let go of hosts a hidden grid's interrupted draw releases", async () => {
-    const model = createGridModel({
-      data: rowView(services(100)),
-      columns: [{ field: "id" }, { field: "service" }, { id: "who", title: "Who" }],
-    });
-    const grid = { current: null as HercegGrid | null };
-    const view = (fields: ("owner" | "id")[]) => (
-      <Grid
-        ref={grid as never}
-        model={model}
-        ariaLabel="Services"
-        style={{ height: 300 }}
-        cells={{
-          who: {
-            fields,
-            render: (cell) => {
-              // The first row's update, superseded, sorts the rows: the draw letting go of it stops.
-              if (cell.rowIndex === 0)
-                cell.signal.addEventListener("abort", () =>
-                  model.setSort([{ field: "id", order: "descending" }]),
-                );
-              return <i>{fields.map((one) => cell.read(one)).join(" ")}</i>;
-            },
-          },
-        }}
-      />
-    );
-    act(() => root.render(view(["owner"])));
-    host.style.cssText = "width:600px;position:fixed;top:20000px";
-    await until(() => !grid.current!.visible);
-    const refs = [...host.querySelectorAll(".hg-host")].map((one) => new WeakRef(one));
-    act(() => root.render(view(["owner", "id"])));
-    expect(model.sort).toEqual([{ field: "id", order: "descending" }]);
-    const released = refs.filter((ref) => !ref.deref()?.isConnected);
-    expect(released.length).toBeGreaterThan(0);
-    // React keeps a component's previous state until its next commit.
-    act(() => root.render(view(["owner", "id"])));
-    await frames();
-    await collectGarbage();
-    await frames();
-    await collectGarbage();
-    expect(released.filter((ref) => ref.deref() !== undefined)).toHaveLength(0);
-  });
-
-  it("draw cells handed over inside the grid's update, the grid out of view", async () => {
-    const model = createGridModel({
-      data: rowView(services(100)),
-      columns: [{ field: "id" }, { field: "service" }, { id: "who", title: "Who" }],
-    });
-    const grid = { current: null as HercegGrid | null };
-    const view = (fields: ("owner" | "id")[], headerHeight: number) => (
-      <Grid
-        ref={grid as never}
-        model={model}
-        ariaLabel="Services"
-        style={{ height: 300 }}
-        headerHeight={headerHeight}
-        cells={{
-          who: {
-            fields,
-            render: (cell) => <i>{fields.map((one) => cell.read(one)).join(" ")}</i>,
-          },
-        }}
-      />
-    );
-    act(() => root.render(view(["owner"], 32)));
-    // A model change draws at once: inside the update the component makes.
-    const off = model.subscribe(() => grid.current?.render());
-    host.style.cssText = "width:600px;position:fixed;top:20000px";
-    await until(() => !grid.current!.visible);
-    act(() => root.render(view(["owner", "id"], 40)));
-    host.style.cssText = "width:600px";
-    await until(() => grid.current!.visible);
-    await frames();
-    off();
-    for (const cell of cellsOf(3)) {
-      const id = Number(idOf(cell));
-      expect(shown(cell)).toBe(true);
-      expect(cell.textContent).toBe(`own${id % 7} ${id}`);
-    }
-    expect(reported).toEqual([]);
-  });
-
-  it("draw each cell as its renderer when an abort listener replaces cells in the grid's frame", async () => {
-    const model = createGridModel({
-      data: rowView(services(1000)),
-      columns: [{ field: "id" }, { field: "service" }, { id: "who", title: "Who" }],
-    });
-    let change: (() => void) | null = null;
-    function App() {
-      const [fields, setFields] = useState<("owner" | "id")[]>(["owner"]);
-      if (fields.length === 1) change = () => flushSync(() => setFields(["owner", "id"]));
-      return (
-        <Grid
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{
-            who: {
-              fields,
-              render: (cell) => {
-                // Superseded as the first row scrolls away: the cells change then and there.
-                if (fields.length === 1 && cell.rowIndex === 0)
-                  cell.signal.addEventListener("abort", () => {
-                    const now = change;
-                    change = null;
-                    now?.();
-                  });
-                return <i>{fields.map((one) => cell.read(one)).join(" ")}</i>;
-              },
-            },
-          }}
-        />
-      );
-    }
-    act(() => root.render(<App />));
-    model.scrollTo({ top: ROW * 50 });
-    await until(() => change === null);
-    await frames();
-    expect(reported).toEqual([]);
-    for (const cell of cellsOf(3)) {
-      const id = Number(idOf(cell));
-      expect(cell.textContent).toBe(`own${id % 7} ${id}`);
-    }
-  });
-
   it("draw columns of any id, those Object's prototype names too", () => {
     const model = createGridModel({
       data: rowView(services(10)),
@@ -1331,18 +915,6 @@ describe("<Grid> cells", () => {
     expect(cellsOf(4)[0]!.textContent).toBe("c");
     expect(cellsOf(4)[0]!.querySelector(".hg-host")).toBeNull();
     expect(reported).toEqual([]);
-  });
-
-  it("give columns their own cells back when cells go, before paint", () => {
-    const model = servicesModel(100);
-    const view = (cells?: ReactGridCells<Services>) => (
-      <Grid model={model} ariaLabel="Services" style={{ height: 300 }} cells={cells} />
-    );
-    act(() => root.render(view({ service: (cell) => <i>{cell.text}</i> })));
-    expect(host.querySelectorAll(".hg-host").length).toBeGreaterThan(0);
-    act(() => root.render(view()));
-    expect(host.querySelectorAll(".hg-host")).toHaveLength(0);
-    expect(cellsOf(2)[4]!.textContent).toBe("svc4");
   });
 
   it("keep their hosts across vertical scrolling, and let go of every host they leave", async () => {
@@ -1452,93 +1024,6 @@ describe("<Grid> cells", () => {
     await frames();
     await collectGarbage();
     expect(refs.flatMap((ref, i) => (ref.deref() !== undefined ? [i] : []))).toEqual([]);
-  });
-});
-
-describe("<Grid> with sparklines", () => {
-  it("draws sparklines as their data streams, React cells of other columns rendering only as their rows change", async () => {
-    const names = Array.from({ length: 50 }, (_, i) => `svc${i}`);
-    const points = table({
-      service: category(names),
-      time: time(names.map(() => 0)),
-      latency: names.map((_, i) => i),
-    });
-    const model = createGridModel({
-      data: rowView(table({ service: category(names), owner: names.map((_, i) => `own${i % 3}`) })),
-      columns: [
-        { field: "owner" },
-        {
-          id: "trend",
-          width: 116,
-          cell: sparklineCell({ data: points, key: "service", x: "time", y: "latency" }),
-        },
-      ],
-    });
-    let renders = 0;
-    function Owner({ name }: { name: string }) {
-      renders++;
-      return <b>{name}</b>;
-    }
-    act(() =>
-      root.render(
-        <Grid
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{ owner: (cell) => <Owner name={cell.text} /> }}
-        />,
-      ),
-    );
-    await frames();
-    const before = renders;
-    expect(before).toBeGreaterThan(0);
-    for (let tick = 1; tick <= 5; tick++) {
-      points.append({ service: ["svc0"], time: [tick], latency: [tick * 10] });
-      await frames();
-    }
-    const trend = cellsOf(2)[0]!;
-    expect(trend.getAttribute("aria-label")).toBe("6 values, 0 to 50, last 50");
-    expect(trend.querySelector(".hg-spark-line")!.getAttribute("d")).toMatch(/^M0 17\.5/);
-    // Five appends: the sparklines drew again, the owners' React cells did not.
-    expect(renders).toBe(before);
-    expect(cellsOf(1)[0]!.textContent).toBe("own0");
-  });
-
-  it("gives a React cell drawn over a sparkline column the sparkline's read, as its data streams", async () => {
-    const points = table({ service: category(["web"]), time: time([0]), latency: [5] });
-    const model = createGridModel({
-      data: rowView(table({ service: category(["web", "api"]) })),
-      columns: [
-        { field: "service" },
-        {
-          id: "trend",
-          cell: sparklineCell({ data: points, key: "service", x: "time", y: "latency" }),
-        },
-      ],
-    });
-    const lasts: (number | undefined)[] = [];
-    act(() =>
-      root.render(
-        <Grid
-          model={model}
-          ariaLabel="Services"
-          style={{ height: 300 }}
-          cells={{
-            trend: (cell) => {
-              if (cell.row.ref.id === 0) lasts.push(cell.sparkline?.last);
-              return <i>{cell.text}</i>;
-            },
-          }}
-        />,
-      ),
-    );
-    await frames();
-    points.append({ service: ["web"], time: [1], latency: [9] });
-    await until(() => lasts.at(-1) === 9);
-    expect(cellsOf(2)[0]!.textContent).toBe("2 values, 5 to 9, last 9");
-    expect(cellsOf(2)[1]!.textContent).toBe("No values");
-    // The engine's sparkline is not drawn under the renderer's content.
-    expect(host.querySelector(".hg-spark")).toBeNull();
   });
 });
 

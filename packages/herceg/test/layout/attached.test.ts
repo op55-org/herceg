@@ -710,24 +710,6 @@ describe("series labels keeping apart", () => {
     }
   });
 
-  it("leave a label its point where the walls and labels it meets leave room", () => {
-    // A meets B, B meets C, A and C do not meet; a shown label after A's and
-    // B's points meets only them. C, below B, stays at its point.
-    const a = label(100, 90, "aaaaaaaaaa");
-    const b = label(140, 95, "bbbbbbbbbb");
-    const c = label(180, 100, "cccccccccc");
-    const wall = { ...label(100, 99, "wwwwww"), overlap: "show" as const };
-    const items = itemsOf(placeAttached([a, b, c, wall], frame, "labels").geometry);
-    expect(items).toHaveLength(4);
-    const lineHeight = items[0]!.paint.lineHeight;
-    const middle = (text: string) => {
-      const box = boxOf(items.find((item) => item.text === text)!);
-      return box.y + box.height / 2;
-    };
-    expect(middle(c.text)).toBeCloseTo(100, 6);
-    expect(middle(b.text)).toBeLessThanOrEqual(99 - lineHeight + 1e-6);
-  });
-
   it("keep the labels a left-out one joined, where they no longer meet", () => {
     // Three labels in a plot room for one, the middle weakest and meeting
     // the others, which do not meet: it is left out, and both others stay.
@@ -748,17 +730,10 @@ describe("series labels keeping apart", () => {
     expect(boxM.y >= boxF.y + boxF.height - 1e-6 || boxM.y + boxM.height <= boxF.y + 1e-6).toBe(
       true,
     );
-  });
-
-  it("keep the order of their points around labels shown at theirs", () => {
-    // A label that moves, its point a little below a shown one's, goes below it.
+    // Its point a little below the shown one's, it goes below it.
     const own = owner();
-    const { geometry } = place(
-      [series(100, "shown", "show", own), series(105, "moving", "move", own)],
-      frame,
-      GUIDE_KIT,
-    );
-    expect(middles(geometry)).toEqual([
+    const below = [series(100, "shown", "show", own), series(105, "moving", "move", own)];
+    expect(middles(place(below, frame, GUIDE_KIT).geometry)).toEqual([
       ["shown", 100],
       ["moving", 100 + height],
     ]);

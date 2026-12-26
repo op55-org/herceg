@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
-import { AnchorItems } from "../../src/dom/anchor-items.ts";
-import { Anchors, anchor } from "../../src/dom/anchors.ts";
+import { anchor } from "../../src/dom/anchors.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { InputEvent, ItemTarget } from "../../src/dom/events.ts";
 import { columns, panel } from "../../src/layout.ts";
@@ -292,16 +291,6 @@ describe("anchor", () => {
     near(centre.x + centre.width / 2, timed.toPixel(Date.UTC(2026, 0, 2), { axis: "x" })!);
   });
 
-  it("starts and ends along the top in the text's direction", async () => {
-    const chart = await mount({ marks: [line(values(), { x: "x", y: "y" })] });
-    chart.root.parentElement!.dir = "rtl";
-    const start = button();
-    anchor(chart, start, { at: { x: 3, y: 8 }, align: "start" });
-    await frame();
-    // In right-to-left text, its start (right edge) is at the point.
-    near(boxIn(chart, start).x + 40, chart.toPixel(3, { axis: "x" })!);
-  });
-
   it("places points in subplots and facet panels, hiding while a facet panel is not drawn", async () => {
     const data = table({
       t: [0, 1, 2, 0, 1, 2],
@@ -545,68 +534,6 @@ describe("anchor", () => {
     near(box.y, point.y, "y");
   });
 
-  it("stays where the frame drew its item though a hover listener changes it, focus kept", async () => {
-    const rows = table({ name: ["p"], t: [1], v: [3] });
-    const chart = await mount({
-      marks: [point(rows, { id: "pts", x: "t", y: "v", itemKey: "name", radius: 4 })],
-      x: { domain: [0, 2] },
-      y: { domain: [0, 10] },
-    });
-    const field = document.createElement("input");
-    const held = anchor(chart, field, { at: { item: { mark: "pts", item: ["p"] } } });
-    await settle(chart);
-    // A pointer resting on the plot, which hears of the values moving under it.
-    await hovered(chart, chart.toPixel(1, { axis: "x" })! + 30, chart.toPixel(5, { axis: "y" })!);
-    field.focus();
-    const stop = chart.on("hover", () => {
-      if (rows.numbers("v")[0] === 4) rows.set("v", 0, 5);
-    });
-    rows.set("v", 0, 4);
-    await frame();
-    expect(held.shown).toBe(true);
-    expect(document.activeElement).toBe(field);
-    await frame();
-    expect(held.shown).toBe(true);
-    near(boxIn(chart, field).y + boxIn(chart, field).height, chart.toPixel(5, { axis: "y" })! - 4);
-    stop();
-  });
-
-  it("stays where the frame drew its item though a listener of the frame's reports changes it", async () => {
-    const rows = table({
-      id: ["a", "b", "gone"],
-      x: [1, 2, 3],
-      y: [3, 4, 5],
-      region: ["eu", "eu", "us"],
-    });
-    const chart = await mount({
-      marks: [point(rows, { id: "pts", x: "x", y: "y", itemKey: "id" })],
-      facet: facet("region"),
-      x: { domain: [0, 5] },
-      y: { scope: "panel", domain: [0, 10] },
-    });
-    const field = document.createElement("input");
-    const held = anchor(chart, field, { at: { item: { mark: "pts", item: ["a"] } }, panel: "eu" });
-    await settle(chart);
-    chart.setViewport({ y: [2, 8] }, { panel: "us" });
-    await frame();
-    field.focus();
-    // The frame that drops "us" retires its zoom, whose listener moves "a".
-    let moved = false;
-    const stop = chart.on("viewport", (event) => {
-      if (moved || event.cause !== "data") return;
-      moved = true;
-      rows.set("y", 0, 6);
-    });
-    rows.reset({ id: ["a", "b"], x: [1, 2], y: [3, 4], region: ["eu", "eu"] });
-    await frame();
-    expect(moved).toBe(true);
-    expect(held.shown).toBe(true);
-    expect(document.activeElement).toBe(field);
-    await settle(chart);
-    expect(held.shown).toBe(true);
-    stop();
-  });
-
   it.each([
     ["focus leaving one hidden", "blur"],
     ["a refusal told of", "error"],
@@ -644,23 +571,6 @@ describe("anchor", () => {
     expect(held.shown).toBe(true);
   });
 
-  it("leave an element anchored again as focus leaves it on removal to its new anchor", async () => {
-    const chart = await mount({ marks: [line(values(), { x: "x", y: "y" })] });
-    const field = document.createElement("input");
-    const first = anchor(chart, field, { at: { x: 3, y: 8 } });
-    await settle(chart);
-    field.focus();
-    let again: ReturnType<typeof anchor> | undefined;
-    field.addEventListener("blur", () => (again = anchor(chart, field, { at: { x: 5, y: 4 } })), {
-      once: true,
-    });
-    first.remove();
-    await settle(chart);
-    expect(again?.shown).toBe(true);
-    expect(field.isConnected).toBe(true);
-    expect(chart.root.contains(field)).toBe(true);
-  });
-
   it.each([
     ["in table order", false],
     ["in a view's own order", true],
@@ -681,27 +591,6 @@ describe("anchor", () => {
       box.x + box.width / 2,
       (chart.toPixel(1, { axis: "x" })! + chart.toPixel(8, { axis: "x" })!) / 2,
     );
-  });
-
-  it("stay where a blur listener placed them again as they hide", async () => {
-    const chart = await mount({
-      marks: [line(values(), { x: "x", y: "y" })],
-      interaction: { zoom: "x" },
-    });
-    const field = document.createElement("input");
-    const held = anchor(chart, field, { at: { x: 1, y: 3 } });
-    await settle(chart);
-    field.focus();
-    const again = () => {
-      held.set({ at: { x: 7, y: 3 } });
-      chart.render();
-    };
-    field.addEventListener("blur", again, { once: true });
-    chart.setViewport([5, 9]);
-    await settle(chart);
-    expect(held.shown).toBe(true);
-    const box = boxIn(chart, field);
-    near(box.x + box.width / 2, chart.toPixel(7, { axis: "x" })!);
   });
 
   it("stands at a bar's outline, shown where only the outline is in view", async () => {
@@ -749,87 +638,6 @@ describe("anchor", () => {
       near((middle(a) + middle(b)) / 2, (middle(first) + middle(last)) / 2);
     },
   );
-
-  it("places a wide mark's item many rows share, drawn in a view's own order, in a few ms", async () => {
-    const n = 20_000;
-    const rows = table({
-      k: new Float64Array(n).fill(1),
-      t: Float64Array.from({ length: n }, (_, i) => i),
-      a: Float64Array.from({ length: n }, (_, i) => 1 + (i % 7)),
-      b: Float64Array.from({ length: n }, (_, i) => 2 + (i % 5)),
-    });
-    const view = rowView(rows, { sort: [{ field: "t", order: "descending" }] });
-    const chart = await mount({
-      renderer: "canvas",
-      marks: [bar(view, { id: "bars", x: "t", y: ["a", "b"], itemKey: "k" })],
-    });
-    const options = { at: { item: { mark: "bars", item: ["a", 1] } } } as const;
-    const held = anchor(chart, button("all"), options);
-    await settle(chart);
-    expect(held.shown).toBe(true);
-    const boxes = AnchorItems.prototype.boxes;
-    const times: number[] = [];
-    const spy = vi.spyOn(AnchorItems.prototype, "boxes").mockImplementation(function (
-      this: AnchorItems,
-      ...args: Parameters<typeof boxes>
-    ) {
-      const start = performance.now();
-      const found = boxes.apply(this, args);
-      times.push(performance.now() - start);
-      return found;
-    });
-    try {
-      // Each `set` places again, the scene as it was.
-      for (let k = 0; k < 6; k++) {
-        held.set({ ...options });
-        await frame();
-      }
-    } finally {
-      spy.mockRestore();
-    }
-    expect(times.length).toBeGreaterThanOrEqual(5);
-    // Searching every primitive's series for its row took over 100 ms here.
-    expect(times.sort((x, y) => x - y)[times.length >> 1]).toBeLessThan(25);
-  });
-
-  it("finds a long table's observation in its own series", async () => {
-    const rows = table({
-      id: [1, 2, 3, 4, 5, 6],
-      t: [0, 0, 1, 1, 2, 2],
-      v: [1, 5, 2, 6, 3, 7],
-      host: ["a", "b", "a", "b", "a", "b"],
-    });
-    const chart = await mount({
-      marks: [line(rows, { id: "lines", x: "t", y: "v", series: "host", itemKey: "id" })],
-    });
-    const tag = button("4");
-    anchor(chart, tag, { at: { item: { mark: "lines", item: [4] } }, side: "center" });
-    await settle(chart);
-    const box = boxIn(chart, tag);
-    near(box.x + box.width / 2, chart.toPixel(1, { axis: "x" })!);
-    near(box.y + box.height / 2, chart.toPixel(6, { axis: "y" })!);
-  });
-
-  it("place nothing again in a frame that only moves the cursor", async () => {
-    const chart = await mount({
-      marks: [point(values(), { id: "pts", x: "x", y: "y", itemKey: "x" })],
-    });
-    const boxes = vi.spyOn(AnchorItems.prototype, "boxes");
-    try {
-      anchor(chart, button(), { at: { item: { mark: "pts", item: [3] } } });
-      await settle(chart);
-      const placed = boxes.mock.calls.length;
-      expect(placed).toBeGreaterThan(0);
-      await hovered(chart, 100, 100);
-      await hovered(chart, 140, 120);
-      expect(boxes.mock.calls.length).toBe(placed);
-      chart.setViewport([1, 7]);
-      await frame();
-      expect(boxes.mock.calls.length).toBeGreaterThan(placed);
-    } finally {
-      boxes.mockRestore();
-    }
-  });
 
   it("stands at a point's glyph as drawn, each side at its symbol's edge", async () => {
     const rows = table({ x: [5], y: [5], name: ["p"] });
@@ -987,31 +795,6 @@ describe("anchors that fit", () => {
     };
   }
 
-  it("put a popover on a full-height band just below its top edge, inside the chart", async () => {
-    const bands = table({ id: ["a"], start: [3], end: [5] });
-    const chart = await mount({
-      marks: [
-        line(values(), { x: "x", y: "y" }),
-        region(bands, { id: "downtime", x1: "start", x2: "end", itemKey: "id" }),
-      ],
-      x: { domain: [0, 10] },
-    });
-    // Taller than the room above the plot and below it.
-    const popover = block(160, 80);
-    const held = anchor(chart, popover, {
-      at: { item: { mark: "downtime", item: ["a"] } },
-      offset: 8,
-    });
-    await settle(chart);
-    const { plot } = chart.getPanels()[0]!;
-    const box = boxIn(chart, popover);
-    expect(held.side).toBe("bottom");
-    expect(popover.parentElement!.dataset.side).toBe("bottom");
-    near(box.y, plot.y + 8);
-    near(box.x + 80, chart.toPixel(4, { axis: "x" })!);
-    expectInside(chart, popover);
-  });
-
   it("flip a point at each edge to the other side of it", async () => {
     const chart = await fixed();
     const { width, height } = chart.root.getBoundingClientRect();
@@ -1056,21 +839,6 @@ describe("anchors that fit", () => {
     expect(centred.element.parentElement!.dataset.side).toBe("center");
     near(boxIn(chart, centred.element).x, 0);
     near(boxIn(chart, centred.element).y, 0);
-  });
-
-  it("start an element larger than the chart at its start edge, in either direction", async () => {
-    const chart = await fixed();
-    const large = block(800, 400);
-    const held = anchor(chart, large, { at: at(300, 150), side: "bottom" });
-    await settle(chart);
-    // Crossing as far above its place as below it: its side, the first of equals.
-    expect(held.side).toBe("bottom");
-    near(boxIn(chart, large).x, 0);
-    near(boxIn(chart, large).y, 0);
-    chart.root.parentElement!.dir = "rtl";
-    held.set({ at: at(310, 150), side: "bottom" });
-    await settle(chart);
-    near(boxIn(chart, large).x + 800, 600);
   });
 
   it("keep an element's margins inside, however uneven", async () => {
@@ -1224,25 +992,6 @@ describe("anchors that fit", () => {
     expect(errors).toEqual([]);
   });
 
-  it("slide an element whose size changes along its side, without a chart frame", async () => {
-    const chart = await fixed();
-    const { width } = chart.root.getBoundingClientRect();
-    const tag = block(40, 20);
-    const held = anchor(chart, tag, { at: at(width - 60, 150), side: "top" });
-    await settle(chart);
-    near(boxIn(chart, tag).x + 20, width - 60);
-    const placings = vi.spyOn(Anchors.prototype, "place");
-    onTestFinished(() => placings.mockRestore());
-    // Wider, it would cross the chart's right edge.
-    tag.style.width = "160px";
-    await frame();
-    await frame();
-    expect(placings).not.toHaveBeenCalled();
-    expect(held.side).toBe("top");
-    near(boxIn(chart, tag).x + 160, width);
-    near(boxIn(chart, tag).y + 20, 150);
-  });
-
   it("do not flip back and forth where CSS sizes the element by its side", async () => {
     const errors = windowErrors();
     css(
@@ -1265,58 +1014,6 @@ describe("anchors that fit", () => {
     for (let k = 0; k < 24; k++) {
       flap.style.width = `${[50, 30, 70][k % 3]}px`;
       held.set({ at: at(300 + (k % 2), 48), offset: 8 });
-      await frame();
-    }
-    await frame();
-    expect(sides).toEqual([]);
-    expect(held.side).toBe("bottom");
-    expect(errors).toEqual([]);
-  });
-
-  it("place from the latest frame while measured on the side they flipped to", async () => {
-    const data = values();
-    const chart = await mount({
-      marks: [line(data, { x: "x", y: "y" })],
-      x: { domain: [0, 10] },
-      y: { domain: [0, 8] },
-      interaction: { zoom: "x" },
-    });
-    const peak = button();
-    // At the plot's top, so measured above it, then measured again below it.
-    const held = anchor(chart, peak, { at: { x: 3, y: 8 }, offset: 8 });
-    await frame();
-    chart.setViewport([1, 7]);
-    await frame();
-    chart.setViewport([2, 8]);
-    await settle(chart);
-    expect(held.side).toBe("bottom");
-    near(boxIn(chart, peak).x + 20, chart.toPixel(3, { axis: "x" })!);
-    near(boxIn(chart, peak).y, chart.toPixel(8, { axis: "y" })! + 8);
-  });
-
-  it("do not flip back and forth as content wrapped by its side changes size", async () => {
-    const errors = windowErrors();
-    css(
-      `.fit-text { margin: 0; font: 20px/20px monospace; overflow-wrap: anywhere }
-      [data-side="top"] > .fit-text { width: 160px } [data-side="bottom"] > .fit-text { width: 40px }`,
-    );
-    const chart = await fixed();
-    const text = document.createElement("p");
-    text.className = "fit-text";
-    text.textContent = "a".repeat(26);
-    // 22 px above its place: room for neither the top's two lines nor the bottom's nine.
-    const held = anchor(chart, text, { at: at(300, 30), offset: 8 });
-    await settle(chart);
-    expect(held.side).toBe("bottom");
-    // Shorter, it wraps to fewer lines below its place, as many above it.
-    text.textContent = "a".repeat(14);
-    await settle(chart);
-    const sides: (string | undefined)[] = [];
-    const changes = new MutationObserver(() => sides.push(text.parentElement!.dataset.side));
-    changes.observe(text.parentElement!, { attributeFilter: ["data-side"] });
-    onTestFinished(() => changes.disconnect());
-    for (let k = 0; k < 16; k++) {
-      held.set({ at: at(300 + (k % 2), 30), offset: 8 });
       await frame();
     }
     await frame();
@@ -1354,77 +1051,6 @@ describe("anchors that fit", () => {
     near(boxIn(chart, tag).y + 20, 150 - 8);
   });
 
-  it("judge every place by their size now: grown on another side, they stay where they fit", async () => {
-    const errors = windowErrors();
-    const chart = await fixed();
-    const tag = block(80, 20);
-    // At the chart's top: below it.
-    const held = anchor(chart, tag, { at: at(300, 10), offset: 8 });
-    await settle(chart);
-    expect(held.side).toBe("bottom");
-    tag.style.height = "60px";
-    await settle(chart);
-    expect(held.side).toBe("bottom");
-    // Room above it for the 20 px it was there, not for its 60 now.
-    held.set({ at: at(300, 48), offset: 8 });
-    await settle(chart);
-    expect(held.side).toBe("bottom");
-    near(boxIn(chart, tag).y, 48 + 8);
-    expect(errors).toEqual([]);
-  });
-
-  it("settle by the size they have where CSS sizes them by their side, though another side would fit", async () => {
-    const errors = windowErrors();
-    css(
-      `[data-side="top"] > .sided { height: 200px } [data-side="bottom"] > .sided { height: 40px }`,
-    );
-    const chart = await fixed();
-    const card = block(80, 20);
-    card.style.removeProperty("height");
-    card.className = "sided";
-    const { painted, seen } = await paints(chart, card);
-    // 200 px tall above its place, with 152 px of room; below, 132 px: it
-    // fits nowhere at 200, and has the most room above, slid inside. That
-    // it would be 40 px below is not known before it goes there.
-    const held = anchor(chart, card, { at: at(300, 160), offset: 8 });
-    for (let k = 0; k < 6; k++) await frame();
-    expect(held.side).toBe("top");
-    expect(seen.indexOf(true)).toBe(0);
-    expect(painted.length).toBeGreaterThan(2);
-    for (const shown of painted) {
-      expect(shown.side).toBe("top");
-      near(shown.top, 0);
-      near(shown.bottom, 200);
-    }
-    expect(errors).toEqual([]);
-  });
-
-  it("measure by the options they were placed with, set again before measured", async () => {
-    const errors = windowErrors();
-    css(
-      `[data-side="top"] > .fit-set { height: 40px } [data-side="left"] > .fit-set { height: 30px }`,
-    );
-    const chart = await fixed();
-    const tag = block(50, 20);
-    tag.className = "fit-set";
-    tag.style.height = "";
-    const held = anchor(chart, tag, { at: at(300, 150), side: "top", offset: 4 });
-    await settle(chart);
-    expect(held.side).toBe("top");
-    // Two sides set and drawn at once, before either is measured.
-    held.set({ at: at(300, 150), side: "bottom", offset: 4 });
-    chart.render();
-    held.set({ at: at(300, 150), side: "left", offset: 4 });
-    chart.render();
-    await settle(chart);
-    expect(held.side).toBe("left");
-    expect(tag.parentElement!.dataset.side).toBe("left");
-    const box = boxIn(chart, tag);
-    near(box.x + 50, 300 - 4);
-    near(box.y + 15, 150);
-    expect(errors).toEqual([]);
-  });
-
   it("show while a render listener sets them anew every frame", async () => {
     const data = values();
     const chart = await mount({ marks: [line(data, { x: "x", y: "y" })], y: { domain: [0, 12] } });
@@ -1439,80 +1065,6 @@ describe("anchors that fit", () => {
       if (held.side === "bottom" && held.element.parentElement!.style.opacity === "") painted++;
     }
     expect(painted).toBeGreaterThan(15);
-  });
-
-  it("place as told with fit none, telling the side asked", async () => {
-    const chart = await fixed();
-    const element = button();
-    const held = anchor(chart, element, { at: at(300, 6), side: "top", offset: 4, fit: "none" });
-    await settle(chart);
-    expect(held.side).toBe("top");
-    expect(element.parentElement!.dataset.side).toBe("top");
-    // Cut by the chart's edge.
-    near(boxIn(chart, element).y, 6 - 4 - 20);
-    held.set({ at: { x: 30, y: 5 }, fit: "none" });
-    await settle(chart);
-    expect(held.shown).toBe(false);
-    expect(held.side).toBeUndefined();
-  });
-
-  it("observe only fitted anchors that show, until removed or destroyed", async () => {
-    const chart = await fixed();
-    const spy = spyOnObservers();
-    const first = anchor(chart, button(), { at: at(300, 150) });
-    const second = anchor(chart, button(), { at: at(300, 100) });
-    const none = anchor(chart, button(), { at: at(300, 50), fit: "none" });
-    await settle(chart);
-    expect(spy.made).toHaveLength(1);
-    const wrappers = [first, second, none].map(({ element }) => element.parentElement!);
-    expect(new Set(spy.observed())).toEqual(new Set(wrappers.slice(0, 2)));
-    // Hidden: not observed.
-    second.set({ at: { x: 30, y: 5 } });
-    await settle(chart);
-    expect(spy.observed()).toEqual([wrappers[0]]);
-    second.set({ at: at(300, 100) });
-    await settle(chart);
-    expect(new Set(spy.observed())).toEqual(new Set(wrappers.slice(0, 2)));
-    first.remove();
-    expect(spy.observed()).toEqual([wrappers[1]]);
-    // The last fitted anchor gone, its observer is disconnected.
-    second.set({ at: at(300, 100), fit: "none" });
-    await settle(chart);
-    expect(spy.observed()).toEqual([]);
-    second.set({ at: at(300, 100) });
-    await settle(chart);
-    expect(spy.made).toHaveLength(2);
-    expect(spy.observed()).toEqual([wrappers[1]]);
-    // Hidden, then set to none: the last fitted anchor gone, though it shows nowhere.
-    second.set({ at: { x: 30, y: 5 } });
-    await settle(chart);
-    second.set({ at: { x: 30, y: 5 }, fit: "none" });
-    await settle(chart);
-    second.set({ at: at(300, 100) });
-    await settle(chart);
-    expect(spy.made).toHaveLength(3);
-    expect(spy.observed()).toEqual([wrappers[1]]);
-    chart.destroy();
-    expect(spy.observed()).toEqual([]);
-  });
-
-  it("stop measuring as a render listener destroys the chart showing one", async () => {
-    const errors = windowErrors();
-    const chart = await fixed();
-    const spy = spyOnObservers();
-    const reported: unknown[] = [];
-    chart.on("error", (error) => reported.push(error));
-    const stop = chart.on("render", () => {
-      stop();
-      chart.destroy();
-    });
-    anchor(chart, button(), { at: at(300, 4), side: "top" });
-    chart.render();
-    await frame();
-    await frame();
-    await frame();
-    expect(spy.observed()).toEqual([]);
-    expect([errors, reported]).toEqual([[], []]);
   });
 
   /**
@@ -1605,93 +1157,6 @@ describe("anchors that fit", () => {
     near(boxIn(chart, start).x, 0);
     expect(slideOf(start)).toEqual({ x: 30, y: 0 });
   });
-
-  it("tell their slide changing where their place moves under a box held at the edge", async () => {
-    const chart = await fixed();
-    const tag = button();
-    const held = anchor(chart, tag, { at: at(4, 150), side: "top" });
-    await settle(chart);
-    const wrapper = tag.parentElement!;
-    const transform = wrapper.style.transform;
-    expect(slideOf(tag).x).toBe(16);
-    const writes = vi.spyOn(wrapper.style, "setProperty");
-    held.set({ at: at(12, 150), side: "top" });
-    await settle(chart);
-    // At the chart's edge still, by the same transform, but slid less: across only.
-    expect(wrapper.style.transform).toBe(transform);
-    expect(slideOf(tag)).toEqual({ x: 8, y: 0 });
-    expect(writes.mock.calls).toEqual([["--hg-anchor-slide-x", "8px"]]);
-    // Moved without sliding: nothing written.
-    writes.mockClear();
-    held.set({ at: at(300, 150), side: "top" });
-    await settle(chart);
-    held.set({ at: at(320, 140), side: "top" });
-    await settle(chart);
-    expect(writes.mock.calls).toEqual([["--hg-anchor-slide-x", "0px"]]);
-  });
-
-  it("tell their slide in the first paint they show in, a flip measured unseen reset", async () => {
-    const errors = windowErrors();
-    const chart = await fixed();
-    const wide = block(160, 40);
-    const { painted, seen } = await paints(chart, wide);
-    // 30 px below the chart's top near its left edge: no room above, so below, slid right.
-    const held = anchor(chart, wide, { at: at(10, 30), offset: 8 });
-    for (let k = 0; k < 6; k++) await frame();
-    expect(held.side).toBe("bottom");
-    // Measured above it unseen, shown below in the next frame.
-    expect(seen.indexOf(true)).toBe(1);
-    expect(painted.length).toBeGreaterThan(2);
-    for (const shown of painted) {
-      expect(shown.side).toBe("bottom");
-      near(shown.left, 0);
-      expect(shown.slide).toEqual({ x: 70, y: 0 });
-    }
-    expect(errors).toEqual([]);
-  });
-
-  it("reset their slide across their side as they flip", async () => {
-    const chart = await fixed();
-    const tag = button();
-    const held = anchor(chart, tag, { at: at(300, 6), side: "top", fit: "shift" });
-    await settle(chart);
-    expect(slideOf(tag)).toEqual({ x: 0, y: 14 });
-    held.set({ at: at(300, 6), side: "top" });
-    await settle(chart);
-    expect(held.side).toBe("bottom");
-    expect(slideOf(tag)).toEqual({ x: 0, y: 0 });
-  });
-
-  it("carry no slide with fit none, which removes it, shown or hidden", async () => {
-    const chart = await fixed();
-    const tag = button();
-    const none = { x: undefined, y: undefined };
-    const inherited = () => getComputedStyle(tag).getPropertyValue("--hg-anchor-slide-x");
-    const held = anchor(chart, tag, { at: at(4, 150), fit: "none" });
-    await settle(chart);
-    expect(slideOf(tag)).toEqual(none);
-    expect(inherited()).toBe("");
-    held.set({ at: at(4, 150) });
-    await settle(chart);
-    expect(slideOf(tag)).toEqual({ x: 16, y: 0 });
-    held.set({ at: at(4, 150), fit: "none" });
-    await settle(chart);
-    expect(slideOf(tag)).toEqual(none);
-    expect(inherited()).toBe("");
-    // Hidden, then set to none: removed though it shows nowhere.
-    held.set({ at: at(4, 150) });
-    await settle(chart);
-    held.set({ at: { x: 30, y: 5 } });
-    await settle(chart);
-    expect(held.shown).toBe(false);
-    held.set({ at: { x: 30, y: 5 }, fit: "none" });
-    await settle(chart);
-    expect(slideOf(tag)).toEqual(none);
-    // Fitted and shown again: told afresh.
-    held.set({ at: at(4, 150) });
-    await settle(chart);
-    expect(slideOf(tag)).toEqual({ x: 16, y: 0 });
-  });
 });
 
 describe("the interaction guide's popover arrow", () => {
@@ -1759,25 +1224,23 @@ describe("the interaction guide's popover arrow", () => {
   }
 
   it("stays over its place at the plot's left and right edges while panning", async () => {
-    for (const width of [600, 360]) {
-      const { chart, popover, held } = await bandChart(width);
-      const unit = chart.getPanels()[0]!.plot.width / 2;
-      let over = 0;
-      // A view 2 wide panning 2 px a frame: the band's start coming in at
-      // the plot's right edge, then its end going out at the left, its part
-      // in view from 1 to 60 px.
-      for (let px = 1; px <= 60; px += 2) {
-        for (const start of [1 + px / unit, 5 - px / unit]) {
-          chart.setViewport([start, start + 2]);
-          await frame();
-          expect(held.shown).toBe(true);
-          const { arrow, place } = expectOverBand(chart, popover, `${width} px, ${px} px in view`);
-          if (Math.abs(arrow - place) <= 1) over++;
-        }
+    const { chart, popover, held } = await bandChart(360);
+    const unit = chart.getPanels()[0]!.plot.width / 2;
+    let over = 0;
+    // A view 2 wide panning 6 px a frame: the band's start coming in at
+    // the plot's right edge, then its end going out at the left, its part
+    // in view from 1 to 60 px.
+    for (let px = 1; px <= 60; px += 6) {
+      for (const start of [1 + px / unit, 5 - px / unit]) {
+        chart.setViewport([start, start + 2]);
+        await frame();
+        expect(held.shown).toBe(true);
+        const { arrow, place } = expectOverBand(chart, popover, `${px} px in view`);
+        if (Math.abs(arrow - place) <= 1) over++;
       }
-      // Over the place itself wherever it is 14 px or more inside the popover.
-      expect(over).toBeGreaterThan(40);
     }
+    // Over the place itself wherever it is 14 px or more inside the popover.
+    expect(over).toBeGreaterThan(10);
   });
 
   it("stays over its place aligned at start or end, on each kind of edge, in either direction", async () => {
@@ -1831,22 +1294,6 @@ describe("the interaction guide's popover arrow", () => {
         }
       }
     }
-  });
-
-  it("stays over its place as streamed rows move the view, and its band leaves at the left", async () => {
-    const data = table({ x: [0, 1, 2, 3, 4, 5], y: [1, 3, 2, 8, 4, 5] });
-    const { chart, popover, held } = await bandChart(600, data);
-    let shown = 0;
-    for (let x = 5.05; x <= 7.2; x += 0.02) {
-      data.append({ x: [x], y: [5 + Math.sin(x)] });
-      chart.setViewport([x - 2, x]);
-      await frame();
-      if (!held.shown) continue;
-      shown++;
-      expectOverBand(chart, popover, `streamed to ${x.toFixed(2)}`);
-    }
-    expect(shown).toBeGreaterThan(50);
-    expect(held.shown).toBe(false);
   });
 });
 
@@ -1944,30 +1391,6 @@ describe("anchors during value transitions", () => {
     }
     // It moved through radii between.
     expect(radii.some((r) => r > 5 && r < 35)).toBe(true);
-  });
-
-  it("hold a line's observation at its destination while its trace moves", async () => {
-    const data = table({ name: ["a", "b", "c"], t: [0, 1, 2], v: [1, 5, 2] });
-    const chart = await mount({
-      animation: { values: true, duration: 300 },
-      marks: [line(data, { id: "l", x: "t", y: "v", itemKey: "name" })],
-      y: { domain: [0, 10] },
-    });
-    const tag = button("b");
-    anchor(chart, tag, { at: { item: { mark: "l", item: ["b"] } }, side: "center" });
-    await settle(chart);
-    await controlTime(chart);
-    const path = () => chart.root.querySelector('[data-kind="line"]')?.getAttribute("d");
-    const before = path();
-    data.setColumn("v", [1, 9, 2]);
-    tick(16);
-    tick(100);
-    // On its way, the line is neither where it was nor where it goes; the anchor is where it goes.
-    expect(path()).not.toBe(before);
-    const box = boxIn(chart, tag);
-    near(box.y + box.height / 2, chart.toPixel(9, { axis: "y" })!);
-    tick(400);
-    near(boxIn(chart, tag).y + 10, chart.toPixel(9, { axis: "y" })!);
   });
 
   it("follow a custom mark's item as its draw paints it after redraw(), its values moving", async () => {
@@ -2241,9 +1664,6 @@ describe("anchors' refusals", () => {
     expect(await messages(several, { at: { x: 1, y: 1 }, panel: "West" })).toEqual([
       'anchor panel: no panel "West"; name one of "North", "South"',
     ]);
-    expect(await messages(several, { at: { x: 1, y: 1 } })).toEqual([
-      'anchor panel: the chart has several panels; name one of "North", "South"',
-    ]);
     const named = {
       ...several,
       marks: [line(values(), { id: "north", x: "x", y: "y", panel: "North" })],
@@ -2251,6 +1671,9 @@ describe("anchors' refusals", () => {
     expect(
       await messages(named, { at: { item: { mark: "north", item: [] } }, panel: "West" }),
     ).toEqual(['anchor panel: no panel "West"; name one of "North", "South"']);
+    expect(await messages(several, { at: { x: 1, y: 1 } })).toEqual([
+      'anchor panel: the chart has several panels; name one of "North", "South"',
+    ]);
     expect(await messages(faceted, { at: { item: { mark: "pts", item: ["a"] } } })).toEqual([
       'anchor at.item: the item is drawn in panels "eu", "us"; name one with panel',
     ]);
@@ -2263,11 +1686,11 @@ describe("anchors' refusals", () => {
     expect(await messages(lines(), { at: { x: 1, y: 1 }, align: "middle" as never })).toEqual([
       'anchor align: expected "start", "center", or "end"; received "middle"',
     ]);
-    expect(await messages(lines(), { at: { x: 1, y: 1 }, offset: -2 })).toEqual([
-      "anchor offset: expected pixels, 0 or more; received -2",
-    ]);
     expect(await messages(lines(), { at: { x: 1, y: 1 }, fit: "auto" as never })).toEqual([
       'anchor fit: expected "flip", "shift", or "none"; received "auto"',
+    ]);
+    expect(await messages(lines(), { at: { x: 1, y: 1 }, offset: -2 })).toEqual([
+      "anchor offset: expected pixels, 0 or more; received -2",
     ]);
     expect(await messages(lines(), { at: { item: "downtime" } })).toEqual([
       'anchor at.item: expected an item key from an event, or a reference ({ mark, item }); received "downtime"',

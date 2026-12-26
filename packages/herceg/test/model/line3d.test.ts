@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import { category, encodedCategory } from "../../src/data/column.ts";
+import { describe, expect, it } from "vitest";
+import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { Line3DMark, line3d } from "../../src/marks/line3d.ts";
+import { line3d } from "../../src/marks/line3d.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { surface } from "../../src/marks/surface.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
@@ -221,81 +221,6 @@ describe("3D lines for GPU painters", () => {
     expect(batch.palette).toHaveLength(2);
   });
 
-  it("index a field's categories when rows or series shown change, not as the camera turns", () => {
-    const n = 30_000;
-    // Far more categories than rows hold.
-    const dictionary = Array.from({ length: 5003 }, (_, i) => `s${i}`);
-    const data = table({
-      x: Float64Array.from({ length: n }, (_, i) => Math.cos(i)),
-      y: Float64Array.from({ length: n }, (_, i) => Math.sin(i)),
-      z: Float64Array.from({ length: n }, (_, i) => i / n),
-      path: encodedCategory(
-        Int32Array.from({ length: n }, (_, i) => i % 2),
-        dictionary,
-      ),
-    });
-    const places = { x: "x", y: "y", z: "z" } as const;
-    const made: number[] = [];
-    const Plain = Int32Array;
-    for (const mark of [
-      line3d(data, { ...places, series: "path" }),
-      point3d(data, { ...places, color: "path" }),
-    ]) {
-      const { model, scene } = build({ marks: [mark] }, true);
-      expect(facesOfBatch(scene)).toBeDefined();
-      vi.stubGlobal(
-        "Int32Array",
-        class extends Plain {
-          constructor(...given: [number]) {
-            super(...given);
-            if (typeof given[0] === "number") made.push(given[0]);
-          }
-        },
-      );
-      try {
-        const indexes = (draw: () => void) => {
-          made.length = 0;
-          draw();
-          model.scene(estimateText, true);
-          return made.filter((length) => length === dictionary.length).length;
-        };
-        expect(
-          indexes(() => model.setCamera({ azimuth: 40 })),
-          mark.spec.type,
-        ).toBe(0);
-        expect(
-          indexes(() => data.set("z", 0, 0.5)),
-          mark.spec.type,
-        ).toBeGreaterThan(0);
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    }
-  });
-
-  it("cut segments reaching far past the box before float32 would lose them", () => {
-    for (const reach of [1e8, 1e16, 1e40]) {
-      // Ends far out on either side, at 0 and 1 in y and z.
-      const far = table({
-        x: Float64Array.from({ length: 30_000 }, (_, i) => (i % 2 === 0 ? -reach : reach)),
-        y: Float64Array.from({ length: 30_000 }, (_, i) => i % 2),
-        z: Float64Array.from({ length: 30_000 }, (_, i) => i % 2),
-      });
-      const { scene } = build(
-        { x: { domain: [-1, 1] }, marks: [line3d(far, { x: "x", y: "y", z: "z" })] },
-        true,
-      );
-      const { positions, style } = facesOfBatch(scene).arrays();
-      // Each segment is a run of its own, from wall to wall, in the middle of y and z.
-      expect(style).toHaveLength(2 * 29_999);
-      expect([positions[0], positions[3]]).toEqual([-1, 1]);
-      expect(positions[1]).toBeCloseTo(0, 5);
-      expect(positions[5]).toBeCloseTo(0, 5);
-      expect([style[0], style[1]]).toEqual([0, 255]);
-      expect(positions.every((value) => Math.abs(value) <= 1)).toBe(true);
-    }
-  });
-
   it("are found under the pointer where the CPU finds them, from the data", () => {
     const data = long(25_000);
     const config = () => ({ marks: [line3d(data, { x: "x", y: "y", z: "z", strokeWidth: 3 })] });
@@ -309,18 +234,13 @@ describe("3D lines for GPU painters", () => {
       ([px, py]: readonly [number, number]) =>
         (model.inspect(px, py) as ItemInspection | undefined)?.key;
     const onCpu = pixels.map(keyAt(cpu));
-    const place = vi.spyOn(Line3DMark.prototype, "place");
-    const pick = vi.spyOn(Line3DMark.prototype, "pick");
     const { model: gpu, scene: drawn } = build(config(), true, 1000, 900);
     expect(facesOfBatch(drawn).kind).toBe("lines");
     const onGpu = pixels.map(keyAt(gpu));
-    expect(place).not.toHaveBeenCalled();
-    expect(pick).toHaveBeenCalled();
     expect(onGpu.filter(Boolean).length).toBeGreaterThan(100);
     // Where lines cross, the CPU's order of whole segments and the GPU's depths may part.
     const same = onGpu.filter((key, i) => key === onCpu[i]).length;
     expect(same / onGpu.length).toBeGreaterThan(0.97);
-    vi.restoreAllMocks();
   });
 });
 

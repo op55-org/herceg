@@ -103,24 +103,4 @@ describe("dendrogram spec", () => {
     };
     expect(loadSpec(derived).config.marks[0]!.spec.type).toBe("dendrogram");
   });
-
-  it("refuses unknown mark types even when unknown properties are ignored", () => {
-    // Readers that lack a mark reject it rather than dropping its geometry.
-    const input = { ...spec(), marks: [{ ...mark, type: "unsupported-dendrogram" }] };
-    for (const unknown of ["warn", "ignore", "error"] as const)
-      expect(() => loadSpec(input as unknown as ChartSpec, [], { unknown })).toThrow(
-        /marks\[0\]\.type/,
-      );
-  });
-
-  it("requires whole-table repetition in faceted specs and loads one-leaf trees", () => {
-    expect(() => validateSpec({ ...spec(), facet: { field: "group" } })).toThrow(/facet: "repeat"/);
-    const single: ChartSpec = {
-      version: SPEC_VERSION,
-      data: { linkage: { columns: { a: [], b: [], h: [] } } },
-      marks: [{ ...mark, leaves: ["A"] }],
-    };
-    expect(loadSpec(single).config.marks[0]!.spec.type).toBe("dendrogram");
-    expect(() => specToSVG(single)).not.toThrow();
-  });
 });

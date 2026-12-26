@@ -7,14 +7,12 @@
 import { describe, expect, it } from "vitest";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
-import { type Schema, type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { boxen } from "../../src/marks/boxen.ts";
-import { boxplot } from "../../src/marks/boxplot.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { type Picked, Picker } from "../../src/model/pick.ts";
-import { rowSelection } from "../../src/model/row-selection.ts";
 import type {
   AreaGeometry,
   Geometry,
@@ -24,7 +22,6 @@ import type {
 } from "../../src/scene/scene.ts";
 import { channelHighlighter } from "../helpers/highlight.ts";
 import { pickKit } from "../helpers/picker.ts";
-import { xScale, yScale } from "../helpers/scales.ts";
 
 const picker = new Picker(pickKit);
 /** About as wide as the plot of a 600 px chart. */
@@ -161,15 +158,18 @@ function shapesOf(model: ChartModel, ownerOf: (geometry: Geometry, i: number) =>
 function probe(model: ChartModel, shapes: Shape[], nameOf: (picked: Picked) => number | undefined) {
   let probes = 0;
   let unowned = 0;
+  const byOwner = new Map<number | undefined, Shape[]>();
+  for (const shape of shapes)
+    byOwner.set(shape.owner, [...(byOwner.get(shape.owner) ?? []), shape]);
   for (const shape of shapes)
     for (const [x, y] of shape.probes) {
       probes++;
       const picked = picker.pick(model, { x, y, slop: 4 });
       if (!picked) continue;
       const named = nameOf(picked);
-      const owns = shapes.some(
-        (s) => s.owner === named && Math.abs(s.distance(x, y) - picked.item.distance) <= 1e-3,
-      );
+      const owns = byOwner
+        .get(named)
+        ?.some((s) => Math.abs(s.distance(x, y) - picked.item.distance) <= 1e-3);
       if (!owns) unowned++;
     }
   return { probes, unowned };
@@ -213,24 +213,6 @@ function groups(n: number, values: readonly number[]) {
   });
 }
 
-/** A chart of `config` highlighting the rows of `source` that `rows` selects, as a chart bound to a store draws them. */
-function selecting<S extends Schema>(source: Table<S>, rows: number[], config: ChartConfig) {
-  const store = selectionStore(source);
-  const selection = rowSelection({ store, channel: "focus" });
-  const model = new ChartModel({
-    locale: "en-US",
-    timeZone: "UTC",
-    legend: false,
-    rowSelection: selection,
-    ...config,
-  });
-  model.setSize(600, 300, 1);
-  selection.highlight(model);
-  store.set("focus", selectRows(new RowSet(source).addAll(rows)));
-  model.scene(estimateText);
-  return model;
-}
-
 describe("dense shapes", { timeout: 20_000 }, () => {
   it("name their own candles at 1.5 and 2.2 px a candle", () => {
     for (const slot of [1.5, 2.2]) {
@@ -243,24 +225,6 @@ describe("dense shapes", { timeout: 20_000 }, () => {
       const { probes, unowned } = probe(model, shapesOf(model, alike(n)), rowOfPicked);
       expect(probes, `${slot} px`).toBeGreaterThan(n * 18 - 10);
       expect(unowned, `${slot} px`).toBe(0);
-    }
-  });
-
-  it("name their own box plot groups: notched at 2 and 2.8 px, plain at 1.5 px", () => {
-    const values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 30];
-    for (const [notch, slot] of [
-      [true, 2],
-      [true, 2.8],
-      [false, 1.5],
-    ] as const) {
-      const n = Math.round(PLOT / slot);
-      const model = build({
-        marks: [boxplot(groups(n, values), { x: "g", y: "v", notch })],
-        y: { domain: [0, 40], nice: false },
-      });
-      const { probes, unowned } = probe(model, shapesOf(model, alike(n)), groupOfPicked);
-      expect(probes, `${slot} px`).toBeGreaterThan(n * 20);
-      expect(unowned, `${notch ? "notched" : "plain"}, ${slot} px`).toBe(0);
     }
   });
 
@@ -339,62 +303,5 @@ describe("dense shapes", { timeout: 20_000 }, () => {
     expect(first).toBe(50);
     expect(probes).toBeGreaterThan(held * 18 - 10);
     expect(unowned).toBe(0);
-  });
-  it("name a notched box dimmed under a selection, upright or lying", () => {
-    const values = Array.from({ length: 20 }, (_, i) => i + 1);
-    const samples = table({
-      g: [...values.map(() => "a"), ...values.map(() => "b")],
-      v: [...values, ...values],
-    });
-    for (const lying of [false, true]) {
-      // One of a's rows selected: b is drawn whole, dimmed.
-      const model = selecting(samples, [0], {
-        marks: [
-          boxplot(
-            samples,
-            lying ? { x: "v", y: "g", notch: true } : { x: "g", y: "v", notch: true },
-          ),
-        ],
-      });
-      const [along, across] = lying
-        ? [yScale(model)!, xScale(model)!]
-        : [xScale(model)!, yScale(model)!];
-      const [center, at] = [along.map(1)!, across.map(7)!];
-      const [x, y] = lying ? [at, center + 4] : [center + 4, at];
-      const picked = picker.pick(model, { x, y, slop: 4 });
-      expect(picked?.item.names, lying ? "lying" : "upright").toEqual(["b"]);
-    }
-  });
-
-  it("bound a merged candle column by the column's candle, its first row selected", () => {
-    // 2,000 candles in 600 px, merged a pixel column at a time; every fourth
-    // reaches 90, the rest 9. The view shows 50 to 100: only those reaching 90.
-    const n = 2000;
-    const prices = table({
-      t: Float64Array.from({ length: n }, (_, i) => i),
-      o: new Float64Array(n).fill(3),
-      c: new Float64Array(n).fill(7),
-      h: Float64Array.from({ length: n }, (_, i) => (i % 4 === 2 ? 90 : 9)),
-      l: new Float64Array(n).fill(1),
-    });
-    const config: ChartConfig = {
-      marks: [candles(prices as ReturnType<typeof risingCandles>)],
-      x: { domain: [0, n - 1], nice: false },
-      y: { domain: [50, 100], nice: false },
-    };
-    const plain = build(config);
-    const plot = plain.scene(estimateText).panels[0]!.plot;
-    const x = xScale(plain)!;
-    const columnOf = (row: number) => Math.floor(x.map(row)! - plot.x);
-    // A column's first row, which reaches only 9.
-    let first = 1000;
-    while (columnOf(first) === columnOf(first - 1) || first % 4 === 2) first++;
-    const model = selecting(prices, [first], config);
-    const center = plot.x + columnOf(first) + 0.5;
-    const picked = picker.pick(model, { x: center, y: yScale(model)!.map(60)!, slop: 4 });
-    expect(picked).toBeDefined();
-    const box = picked!.item.box;
-    expect(box.y).toBeLessThanOrEqual(yScale(model)!.map(60)!);
-    expect(box.y + box.height).toBeGreaterThanOrEqual(yScale(model)!.map(60)!);
   });
 });

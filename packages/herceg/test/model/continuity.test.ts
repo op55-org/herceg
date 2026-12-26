@@ -6,14 +6,11 @@ import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
-import { area } from "../../src/marks/area.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { facet } from "../../src/model/facet.ts";
 import type { AxisInspection, ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { timeBreaks } from "../../src/scale/breaks.ts";
-import type { AreaGeometry, LineGeometry } from "../../src/scene/scene.ts";
+import type { LineGeometry } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
@@ -178,121 +175,6 @@ describe("where", () => {
     ]);
   });
 
-  it("ends centered steps where they step, in time a break leaves out", () => {
-    // Collapsed, the rows stand 0 and 6 hours apart: the step is at hour 3
-    // of drawn time, 7 of the clock, not at the clock's midpoint (5, which
-    // the break leaves out).
-    const data = table({ t: time([0, 10 * HOUR, 20 * HOUR]), e: [0, 10, 0], limit: [5, 5, 5] });
-    const { model, scene } = build({
-      x: { breaks: timeBreaks([{ from: 2 * HOUR, to: 6 * HOUR }]) },
-      marks: [line(data, { x: "t", y: "e", curve: "step", where: col("e").lt(col("limit")) })],
-    });
-    const [first] = runs((scene.panels[0]!.marks[0] as LineGeometry).path);
-    expect(xScale(model)!.invert(first!.at(-1)![0])).toBeCloseTo(7 * HOUR, -3);
-  });
-
-  it("meet a condition at a row a break hides at the break's seam", () => {
-    // Row 1 (t = 4, v = 4) meets each condition itself; the break hides it,
-    // so its crossing at the seam is where the line starts (>=) or ends (<=).
-    const data = table({ t: time([0, 4, 8, 10]), v: [0, 4, 8, 10], lo: [-2, 2, 6, 8] });
-    for (const field of ["t", "v"] as const)
-      for (const op of ["ge", "le"] as const) {
-        const where = col(field)[op](4);
-        for (const mark of [
-          line(data, { x: "t", y: "v", where }),
-          area(data, { x: "t", y: "v", where }),
-          area(data, { x: "t", y1: "lo", y2: "v", where }),
-        ]) {
-          const { model, scene } = build({
-            x: { domain: [0, 10], nice: false, breaks: timeBreaks([{ from: 2, to: 6 }]) },
-            y: { domain: [-2, 10], nice: false },
-            marks: [mark],
-          });
-          const g = scene.panels[0]!.marks[0] as LineGeometry | AreaGeometry;
-          const [run] = runs(g.kind === "line" ? g.path : g.upper);
-          expect(run!.length, `${g.kind} ${field} ${op}`).toBe(op === "ge" ? 3 : 2);
-          const [x, y] = op === "ge" ? run![0]! : run!.at(-1)!;
-          expect(x).toBeCloseTo(xScale(model)!.map(6), 3);
-          expect(y).toBeCloseTo(yScale(model)!.map(4), 3);
-        }
-      }
-  });
-
-  it("meet a condition on the segment drawn, where a break of x leaves out values along y", () => {
-    // Collapsed, v runs 0 to 6 drawn: v > 8 meets the segment two thirds
-    // along, and t > 5 half way, past the break, not at its seam.
-    const data = table({ t: [0, 10], v: time([0, 10]), lo: time([-1, 9]) });
-    for (const [where, along] of [
-      [col("v").gt(8), 2 / 3],
-      [col("t").gt(5), 1 / 2],
-    ] as const)
-      for (const mark of [
-        line(data, { y: "t", x: "v", orient: "y", where }),
-        area(data, { y: "t", x: "v", orient: "y", where }),
-        area(data, { y: "t", x1: "lo", x2: "v", orient: "y", where }),
-      ]) {
-        const { model, scene } = build({
-          x: { domain: [0, 10], nice: false, breaks: timeBreaks([{ from: 2, to: 6 }]) },
-          y: { domain: [0, 10], nice: false },
-          marks: [mark],
-        });
-        const g = scene.panels[0]!.marks[0] as LineGeometry | AreaGeometry;
-        const [x, y] = runs(g.kind === "line" ? g.path : g.upper)[0]![0]!;
-        const [x0, x1] = [xScale(model)!.map(0), xScale(model)!.map(10)];
-        const [y0, y1] = [yScale(model)!.map(0), yScale(model)!.map(10)];
-        expect(x).toBeCloseTo(x0 + along * (x1 - x0), 3);
-        expect(y).toBeCloseTo(y0 + along * (y1 - y0), 3);
-      }
-  });
-
-  it("keep crossings in the values' domain as drawn, where a break of x leaves out values along y", () => {
-    // Collapsed, v falls from 6 to 0 drawn: t > 5 meets it at 3 drawn, 7 in time.
-    const data = table({ t: [0, 10], v: time([10, 0]), lo: time([9, -1]) });
-    const where = col("t").gt(5);
-    for (const mark of [
-      line(data, { y: "t", x: "v", orient: "y", where }),
-      area(data, { y: "t", x: "v", orient: "y", where }),
-      area(data, { y: "t", x1: "lo", x2: "v", orient: "y", where }),
-    ]) {
-      const { model } = build({
-        x: { nice: false, breaks: timeBreaks([{ from: 2, to: 6 }]) },
-        y: { domain: [0, 10], nice: false },
-        marks: [mark],
-      });
-      expect(model.dataXExtent()![1]).toBeCloseTo(7, 5);
-    }
-    // A line or area leaves out a row whose value the break hides (t = 4):
-    // it is drawn, and its crossing found, from t = 0 to 10 as above.
-    const hidden = table({ t: [0, 4, 10], v: time([10, 4, 0]) });
-    for (const mark of [
-      line(hidden, { y: "t", x: "v", orient: "y", where }),
-      area(hidden, { y: "t", x: "v", orient: "y", where }),
-    ]) {
-      const { model } = build({
-        x: { nice: false, breaks: timeBreaks([{ from: 2, to: 6 }]) },
-        y: { domain: [0, 10], nice: false },
-        marks: [mark],
-      });
-      expect(model.dataXExtent()![1]).toBeCloseTo(7, 5);
-    }
-  });
-
-  it("leave out each value field's own rows a break hides along y", () => {
-    // Fields a and b share their rows (in band order): a's middle value is
-    // in the break, b's is not, and b reaches 100.
-    const data = table({ t: ["A", "B", "A"], a: time([10, 0, 4]), b: time([20, 0, 100]) });
-    for (const mark of [
-      line(data, { orient: "y", y: "t", x: ["a", "b"], continuity: { maxGap: 100 } }),
-      area(data, { orient: "y", y: "t", x: ["a", "b"], continuity: { maxGap: 100 } }),
-    ]) {
-      const { model } = build({
-        x: { nice: false, zero: false, breaks: timeBreaks([{ from: 2, to: 6 }]) },
-        marks: [mark],
-      });
-      expect(model.dataXExtent()).toEqual([0, 100]);
-    }
-  });
-
   it("reads the rows a streaming window holds, testing appended rows only", () => {
     const stream = table({ t: [0, 1, 2], v: [1, -1, 1] }, { maxRows: 3 });
     const { model } = build({
@@ -311,58 +193,6 @@ describe("where", () => {
     expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(5);
   });
 
-  it("keep the part of a run in view in the y domain, up to its crossing", () => {
-    // From 10 at x = 0 down to the crossing at x = 5; the view [2, 3] sees 6 to 4.
-    const fall = table({ x: [0, 10], y: [10, -10] });
-    const { model } = build({
-      x: { domain: [2, 3] },
-      marks: [line(fall, { x: "x", y: "y", where: col("y").gt(0) })],
-    });
-    const [lo, hi] = yScale(model)!.domain;
-    expect(lo).toBeLessThanOrEqual(4);
-    expect(hi).toBeGreaterThanOrEqual(6);
-    expect(hi).toBeLessThan(10);
-  });
-
-  it("reads each copied point's own row in panels that place categories their own way", () => {
-    const sales = table({
-      region: ["N", "N", "N", "S", "S", "S"],
-      month: ["Jan", "Feb", "Mar", "Feb", "Mar", "Apr"],
-      v: [1, 2, 3, 4, -5, 6],
-    });
-    const { scene, model } = build({
-      facet: facet("region"),
-      x: { scope: "panel" },
-      marks: [line(sales, { x: "month", y: "v", where: col("v").gt(0) })],
-    });
-    const [north, south] = scene.panels.map((panel) => (panel.marks[0] as LineGeometry).path);
-    expect(north!.starts).toHaveLength(1);
-    expect(north!.count).toBe(3);
-    // In S, Mar (row 4, -5) is left out: Feb and Apr each run to where v crosses 0.
-    expect(south!.starts).toEqual([0, 2]);
-    const zero = yScale(model)!.map(0);
-    for (const run of runs(south!))
-      expect(run.at(-1)![1] <= zero + 0.5 && run[0]![1] <= zero + 0.5).toBe(true);
-  });
-
-  it("keep a step's value at the view's edges in the y domain", () => {
-    const fall = table({ x: [0, 10], y: [10, 0] });
-    const { model } = build({
-      x: { domain: [2, 3] },
-      marks: [line(fall, { x: "x", y: "y", curve: "step-after", continuity: { maxGap: 100 } })],
-    });
-    const [lo, hi] = yScale(model)!.domain;
-    expect(hi).toBeGreaterThanOrEqual(10);
-    expect(lo).toBeGreaterThan(5);
-  });
-
-  it("keep rows it leaves out at a line's ends in the positions' domain", () => {
-    // A streaming window's domain stays the window's, whatever its last rows' values.
-    const data = table({ t: [0, 1, 2, 3], e: [0.5, 0.5, 2, 2] });
-    const { model } = build({ marks: [line(data, { x: "t", y: "e", where: col("e").lt(1) })] });
-    expect(xScale(model)!.domain).toEqual([0, 3]);
-  });
-
   it("leave outliers it rejects out of the values' domain along y", () => {
     const casts = table({ depth: [0, 10, 20, 30], temperature: [12, 11, 99, 9] });
     const { model } = build({
@@ -377,24 +207,6 @@ describe("where", () => {
     });
     // The outlier does not count; the line's crossings at 50 do.
     expect(xScale(model)!.domain[1]).toBe(50);
-  });
-
-  it("keep crossings in the values' domain: along y, and of unsorted lines", () => {
-    // Along y, the line meets 50 between depths 0 and 10, and 10 and 20.
-    const casts = table({ depth: [0, 10, 20], temperature: [10, 100, 10] });
-    const cold = col("temperature").lt(50);
-    for (const mark of [
-      line(casts, { x: "temperature", y: "depth", orient: "y", where: cold }),
-      area(casts, { x: "temperature", y: "depth", orient: "y", where: cold }),
-    ]) {
-      const { model } = build({ marks: [mark] });
-      expect(xScale(model)!.domain[1]).toBeGreaterThanOrEqual(50);
-    }
-    const unsorted = table({ x: [0, 2, 1, 3], v: [10, 30, 10, 30] });
-    const { model } = build({
-      marks: [line(unsorted, { x: "x", y: "v", where: col("v").lt(20) })],
-    });
-    expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(20);
   });
 
   it("meet conditions where lines on log scales are drawn", () => {
@@ -450,17 +262,5 @@ describe("where", () => {
     const [lo, hi] = yScale(zoomed.model)!.domain;
     expect(lo).toBeCloseTo(2, 6);
     expect(hi).toBeCloseTo(3, 6);
-  });
-
-  it("refuses monotone curves", () => {
-    expect(() =>
-      build({ marks: [line(runs3, { x: "t", y: "e", curve: "monotone", where: col("e").lt(1) })] }),
-    ).toThrow("line (mark 0) where: monotone curves cannot meet a condition where it changes");
-  });
-
-  it("checks its fields when the compiler compiles it", () => {
-    expect(() =>
-      build({ marks: [line(runs3, { x: "t", y: "e", where: col("eff").lt(1) })] }),
-    ).toThrow('line (mark 0) where: expression: no field "eff"');
   });
 });

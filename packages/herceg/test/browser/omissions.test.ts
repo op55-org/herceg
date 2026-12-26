@@ -16,7 +16,7 @@ import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { facet } from "../../src/model/facet.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { accessibilityTree } from "./helpers.ts";
+import { accessibilityTree, passSecond } from "./helpers.ts";
 
 checkOmissionParity();
 
@@ -114,6 +114,7 @@ describe("counts after changes equal a fresh chart's", () => {
     mirror.push(mirror[2]!.map((row, i): Row => (i === 5 ? [row[0], row[1], Number.NaN] : row)));
     mirror.push(mirror[3]!.map((row, i): Row => (i === 0 ? [row[0], row[1], 100] : row)));
     for (const [i, step] of steps.entries()) {
+      passSecond();
       step();
       await frame();
       const fresh = mount({ marks: [heatmap(cellsOf(mirror[i]!), options)], legend: false });
@@ -145,6 +146,7 @@ describe("counts after changes equal a fresh chart's", () => {
       [null, 0, 0, 7],
       ["north", 0, 0, Number.NaN],
     ];
+    passSecond();
     data.append({
       region: added.map((row) => row[0]),
       x: added.map((row) => row[1]),
@@ -163,11 +165,10 @@ describe("counts after changes equal a fresh chart's", () => {
   });
 });
 
-describe.each(["svg", "canvas"] as const)("the caption, drawn in %s", (renderer) => {
+describe("the caption", () => {
   it("says under the plot what was left out, read once, and goes when nothing is", async () => {
     const data = table({ g: category(["A", "B", null]), v: [1, 2, 9] });
     const chart = mount({
-      renderer,
       marks: [bar(data, { x: "g", y: "v" })],
       omissionCaption: true,
     });
@@ -179,6 +180,7 @@ describe.each(["svg", "canvas"] as const)("the caption, drawn in %s", (renderer)
     const tree = await accessibilityTree("figure", []);
     expect(tree.filter((line) => line.includes("Not drawn"))).toHaveLength(1);
 
+    passSecond();
     data.replace(2, { g: ["C"] });
     // The report reads the rows now; the caption as the description does, within a second.
     expect(chart.getOmissions()!.marks).toEqual([{ mark: 0, omissions: [] }]);
@@ -213,8 +215,9 @@ describe("exports of a mounted chart", () => {
     await expect
       .poll(() => drawnTexts(chart), { timeout: 3000 })
       .toContain("Not drawn: 2 rows missing g.");
+    passSecond();
     data.replace(2, { g: ["C"] });
-    // An export reads the rows now; the chart's caption still follows within a second.
+    // An export reads the rows now; the chart's caption still follows.
     expect(renderToSVG(chart)).toContain("Not drawn: 1 row missing g.");
     await expect
       .poll(() => drawnTexts(chart), { timeout: 3000 })

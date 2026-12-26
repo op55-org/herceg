@@ -1,4 +1,4 @@
-// Tick values observed at cf2d3ab8, frame by frame: glyph clearance is
+// Tick values frame by frame as a view changes: glyph clearance is
 // part of a playing domain, while explicit padding keeps its inner range.
 import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
@@ -42,57 +42,6 @@ function moving(model: ChartModel, temporal: boolean, y = true): [Transition, Dr
 }
 
 describe.each([false, true])("ordinary ticks, time axis: %s", (temporal) => {
-  it.each([false, true])("match cf2d3ab8 on every frame, padding: %s", (padded) => {
-    const ends = values(temporal, [0, 10]);
-    const column = temporal ? time(ends) : ends;
-    const axis = { nice: true, ticks: 3, ...(padded && { padding: { px: 20 } }) };
-    const model = new ChartModel(
-      {
-        locale: "en-US",
-        timeZone: "UTC",
-        legend: false,
-        x: axis,
-        y: axis,
-        marks: [point(table({ x: column, y: column }), { x: "x", y: "y", radius: 6 })],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(600, 300, 1);
-    model.scene(estimateText);
-    const [transition, to] = moving(model, temporal);
-    const expected = temporal
-      ? [
-          [0, 3, 6, 9, 12],
-          [0, 3, 6, 9],
-          [0, 3, 6, 9],
-          [0, 3, 6, 9],
-          [0, 3, 6],
-          padded ? [0, 2, 4, 6] : [0, 3, 6],
-          [0, 2, 4, 6],
-        ]
-      : [
-          [0, 5, 10],
-          padded ? [0, 2, 4, 6, 8] : [0, 5],
-          [0, 2, 4, 6, 8],
-          [0, 2, 4, 6, 8],
-          [0, 2, 4, 6],
-          [0, 2, 4, 6],
-          [0, 2, 4, 6],
-        ];
-    frames.forEach((elapsed, i) => {
-      model.setTransitionDomains(domainsAt(transition, to, elapsed));
-      const scene = model.scene(estimateText);
-      for (const side of ["bottom", "left"]) {
-        const ticks = scene.panels[0]!.axes.find((axis) => axis.side === side)!.ticks;
-        expect(
-          ticks.map((t) => t.value + 0),
-          `${side} at ${elapsed} ms`,
-        ).toEqual(values(temporal, expected[i]!));
-      }
-    });
-  });
-
   it.each([false, true])("keeps the navigator's re-planned ticks, padding: %s", async (padded) => {
     const ends = values(temporal, [0, 10]);
     const navigator = rangeNavigator();
@@ -152,6 +101,57 @@ describe.each([false, true])("ordinary ticks, time axis: %s", (temporal) => {
       );
     }
     controls.dispose();
+  });
+
+  it.each([false, true])("are planned anew on every frame, padding: %s", (padded) => {
+    const ends = values(temporal, [0, 10]);
+    const column = temporal ? time(ends) : ends;
+    const axis = { nice: true, ticks: 3, ...(padded && { padding: { px: 20 } }) };
+    const model = new ChartModel(
+      {
+        locale: "en-US",
+        timeZone: "UTC",
+        legend: false,
+        x: axis,
+        y: axis,
+        marks: [point(table({ x: column, y: column }), { x: "x", y: "y", radius: 6 })],
+      },
+      undefined,
+      staticCompilers(),
+    );
+    model.setSize(600, 300, 1);
+    model.scene(estimateText);
+    const [transition, to] = moving(model, temporal);
+    const expected = temporal
+      ? [
+          [0, 3, 6, 9, 12],
+          [0, 3, 6, 9],
+          [0, 3, 6, 9],
+          [0, 3, 6, 9],
+          [0, 3, 6],
+          padded ? [0, 2, 4, 6] : [0, 3, 6],
+          [0, 2, 4, 6],
+        ]
+      : [
+          [0, 5, 10],
+          padded ? [0, 2, 4, 6, 8] : [0, 5],
+          [0, 2, 4, 6, 8],
+          [0, 2, 4, 6, 8],
+          [0, 2, 4, 6],
+          [0, 2, 4, 6],
+          [0, 2, 4, 6],
+        ];
+    frames.forEach((elapsed, i) => {
+      model.setTransitionDomains(domainsAt(transition, to, elapsed));
+      const scene = model.scene(estimateText);
+      for (const side of ["bottom", "left"]) {
+        const ticks = scene.panels[0]!.axes.find((axis) => axis.side === side)!.ticks;
+        expect(
+          ticks.map((t) => t.value + 0),
+          `${side} at ${elapsed} ms`,
+        ).toEqual(values(temporal, expected[i]!));
+      }
+    });
   });
 });
 

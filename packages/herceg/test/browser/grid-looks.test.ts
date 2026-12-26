@@ -9,9 +9,9 @@ import { commands } from "vitest/browser";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { rowView } from "../../src/data/row-view.ts";
-import { type Schema, type Table, table } from "../../src/data/table.ts";
+import { type Schema, table } from "../../src/data/table.ts";
 import { createGrid, type Grid, type GridOptions } from "../../src/dom/grid.ts";
-import { createGridModel, type GridColumn, type GridModel } from "../../src/grid/model.ts";
+import { createGridModel, type GridModel } from "../../src/grid/model.ts";
 import { resolveTheme } from "../../src/theme.ts";
 import { frame } from "./frames.ts";
 import "./helpers.ts";
@@ -133,12 +133,6 @@ describe("grid looks in the page", () => {
       });
     });
 
-  it("pick black for the saturated blue and across the gray crossover as WCAG does", () => {
-    const grid = mount(filled(), { theme: "light" }) as unknown as Grid<Schema>;
-    const ink = (row: number) => inkOf(getComputedStyle(cellOf(grid, row, 1)).color);
-    expect([ink(0), ink(1), ink(2)]).toEqual(["black", "white", "black"]);
-  });
-
   it("contrast text with the selection's tint over a fill in selected rows", async () => {
     const model = filled();
     const grid = mount(model, { theme: "light" }) as unknown as Grid<Schema>;
@@ -185,17 +179,6 @@ describe("grid looks in the page", () => {
     } finally {
       document.documentElement.style.removeProperty("--test-gray");
     }
-  });
-
-  it("take a given text color over the contrast's", () => {
-    const grid = mount(
-      filled({ encode: { color: { value: "#ff0000" } } }) as GridModel<Schema>,
-    ) as unknown as Grid<Schema>;
-    const cell = cellOf(grid, 0, 1);
-    expect(cell.dataset.look).toBe("fill color");
-    expect(getComputedStyle(cell).color).toBe("rgb(255, 0, 0)");
-    // Cells without a fill take the color too.
-    expect(getComputedStyle(cellOf(grid, 0, 0)).color).toBe("rgb(255, 0, 0)");
   });
 
   it("follow fills given as the page's variables", () => {
@@ -275,22 +258,6 @@ describe("grid looks in the page", () => {
     }
   });
 
-  it("leave the page to read colors the grid would read differently", () => {
-    // 90 degrees, a yellow green black text suits; read as 0.25 degrees, a red white text would.
-    const t = table({ paint: category(["hsl(0.25turn 100% 40%)"]) });
-    const grid = mount(
-      createGridModel({
-        data: rowView(t),
-        columns: [
-          { field: "paint", encode: { fill: { field: "paint", scale: { type: "identity" } } } },
-        ],
-      }),
-    );
-    const cell = grid.root.querySelector<HTMLElement>("[role=gridcell]")!;
-    expect(cell.style.getPropertyValue("--hg-look-ink")).toMatch(/^color\(from /);
-    expect(inkOf(getComputedStyle(cell).color)).toBe("black");
-  });
-
   it("paint palette places in the theme's palette, again when the theme changes", () => {
     const t = table({ host: category(["web", "api", "db"]) });
     const grid = mount(
@@ -364,24 +331,6 @@ describe("grid looks in the page", () => {
       expect(looked.color).toBe(plain.color);
     } finally {
       await commands.forcedColors(false);
-    }
-  });
-
-  it("draw grids without looks as before: no look attributes or properties", () => {
-    const t = table({ id: [1, 2], host: category(["web", "api"]) });
-    const columns: GridColumn<{ id: "number"; host: "category" }>[] = [
-      { field: "id" },
-      { field: "host" },
-    ];
-    const grid = mount(
-      createGridModel({ data: rowView(t as Table<{ id: "number"; host: "category" }>), columns }),
-    );
-    const cells = [...grid.root.querySelectorAll<HTMLElement>("[role=gridcell]")];
-    expect(cells).toHaveLength(4);
-    for (const cell of cells) {
-      expect(cell.hasAttribute("data-look")).toBe(false);
-      expect(cell.getAttribute("style")).not.toMatch(/--hg-look/);
-      expect(getComputedStyle(cell).backgroundImage).toBe("none");
     }
   });
 

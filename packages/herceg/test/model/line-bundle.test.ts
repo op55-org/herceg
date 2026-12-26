@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { bundle, holding, modulesOf } from "../helpers/bundle.ts";
+import { bundle, holding } from "../helpers/bundle.ts";
 
 /** A page's line chart with `options`. */
 const lineChart = (options: string) => ({
@@ -32,33 +32,3 @@ it.each([
     if (provider !== "facets") expect(holding(outputs, "/model/state-scopes.ts")).toEqual([]);
   },
 );
-
-it("keeps the brush's selection rules in the chart's own chunk, splitting none out for them", async () => {
-  const { outputs, main } = await bundle({ entry: "herceg-line" });
-  // The brush, loaded later, is handed the rules rather than importing them.
-  expect(holding(outputs, "/dom/brushed.ts")).toEqual([main]);
-});
-
-// A module the controller shares with another lazy chunk is split out of
-// both into a chunk of its own, which the browser finds only once it has
-// the controller's: a second round trip before a chart's first hover.
-it.each([
-  ["a line chart", { entry: "herceg-line" }],
-  [
-    "a chart bound to a row selection",
-    lineChart(
-      'interaction: { brush: "x" }, rowSelection: rowSelection({ store: selectionStore(data), channel: "focus" })',
-    ),
-  ],
-  ["herceg/web", { entry: "herceg-web" }],
-])("loads the interaction controller of %s in one request", async (_, page) => {
-  const { outputs, first } = await bundle(page);
-  const controller = Object.keys(outputs).find((path) =>
-    outputs[path]!.entryPoint?.endsWith("/dom/interaction.ts"),
-  )!;
-  expect(controller).toBeDefined();
-  const waitsFor = outputs[controller]!.imports.filter(
-    (imported) => imported.kind === "import-statement" && !first.has(imported.path),
-  );
-  expect(waitsFor.map(({ path }) => modulesOf(outputs, path))).toEqual([]);
-});

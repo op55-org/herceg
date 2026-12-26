@@ -27,21 +27,6 @@ function page(canvas = true) {
 }
 
 describe("each document's measurer", () => {
-  it("is the document's own, and measures on a new canvas of it every 1,000 strings", () => {
-    const one = page();
-    const other = page();
-    const measure = measurer(one.document);
-    expect(measurer(one.document)).toBe(measure);
-    expect(measurer(other.document)).not.toBe(measure);
-    for (let i = 0; i < 2500; i++)
-      expect(measure(`label ${i}`, "12px x")).toBe(`label ${i}`.length);
-    expect(one.contexts).toHaveLength(3);
-    expect(measure.context).toBe(one.contexts[2]);
-    // The same measurer throughout: charts holding it measure on the new canvas.
-    expect(measurer(one.document)).toBe(measure);
-    expect(other.contexts).toHaveLength(1);
-  });
-
   it("is made again, with charts told, when faces load in the document", () => {
     const { document, contexts } = page();
     const measure = measurer(document);

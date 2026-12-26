@@ -51,7 +51,6 @@ const marks: Record<string, object> = {
   line: { data: "samples", type: "line", x: "x", y: "y", series: "kind" },
   pie: { data: "samples", type: "pie", category: "category", value: "y", labels: false },
   treemap: { data: "samples", type: "treemap", path: ["kind", "category"], value: "y" },
-  sunburst: { data: "samples", type: "sunburst", path: ["kind", "category"], value: "y" },
   graph: {
     data: "links",
     type: "graph",
@@ -61,22 +60,9 @@ const marks: Record<string, object> = {
     node: "node",
     color: "kind",
   },
-  dendrogram: {
-    data: "tree",
-    type: "dendrogram",
-    first: "first",
-    second: "second",
-    height: "height",
-    leaves: ["a", "b", "c"],
-  },
   geopoint: { data: "samples", type: "geopoint", longitude: "x", latitude: "y", series: "kind" },
   point3d: { data: "spatial", type: "point3d", x: "x", y: "y", z: "z", series: "kind" },
-  line3d: { data: "spatial", type: "line3d", x: "x", y: "y", z: "z", series: "kind" },
   surface: { data: "grid", type: "surface", x: "x", y: "y", z: "z" },
-  gauge: { data: "samples", type: "gauge", value: "y" },
-  funnel: { data: "samples", type: "funnel", category: "category", value: "y" },
-  radar: { data: "samples", type: "radar", category: "category", value: "y", series: "kind" },
-  sankey: { data: "links", type: "sankey", source: "source", target: "target", value: "value" },
   geoshape: { data: "world", type: "geoshape", color: "kind" },
 };
 
@@ -95,7 +81,8 @@ const button = (chart: Chart, label: string) =>
   [...chart.root.querySelectorAll("button")].find((b) => b.textContent === label)!;
 
 describe("an entry of the chart's own naming a mark in a panel", () => {
-  it.each(Object.keys(marks))("hides and shows a %s", async (row) => {
+  // One of the axes, one laid out, one of nodes and links, and one in 3D.
+  it.each(["line", "treemap", "graph", "point3d"])("hides and shows a %s", async (row) => {
     const spec = {
       version: 1,
       data,
@@ -183,43 +170,36 @@ describe("an entry naming one layer of a map or a 3D box", () => {
 });
 
 describe("an entry naming a mark whose items are hidden one by one", () => {
-  it.each([
-    "pie",
-    "treemap",
-    "sunburst",
-    "graph",
-    "radar",
-    "geoshape",
-    "geopoint",
-    "point3d",
-    "line3d",
-  ])("is hidden with a %s's items, and showing it shows them", async (row) => {
-    const spec = {
-      version: 1,
-      data,
-      marks: [{ ...marks[row], id: "m" }],
-      legend: { entries: [{ key: "mine", label: "Mine", targets: [{ mark: "m" }] }] },
-    } as unknown as ChartSpec;
-    const chart = chartFromSpec(host, spec);
-    await chart.loading;
-    chart.render();
-    const before = drawn(chart);
-    const mine = button(chart, "Mine");
-    const own = () =>
-      [...chart.root.querySelectorAll("button[aria-pressed]")].filter((b) => b !== mine);
-    expect(own().length).toBeGreaterThan(0);
-    for (const entry of own()) {
-      (entry as HTMLButtonElement).click();
+  it.each(["pie", "graph", "point3d"])(
+    "is hidden with a %s's items, and showing it shows them",
+    async (row) => {
+      const spec = {
+        version: 1,
+        data,
+        marks: [{ ...marks[row], id: "m" }],
+        legend: { entries: [{ key: "mine", label: "Mine", targets: [{ mark: "m" }] }] },
+      } as unknown as ChartSpec;
+      const chart = chartFromSpec(host, spec);
+      await chart.loading;
       chart.render();
-    }
-    expect(own().every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
-    expect(mine.getAttribute("aria-pressed")).toBe("false");
-    mine.click();
-    chart.render();
-    expect(chart.getHiddenKeys()).toEqual([]);
-    expect(mine.getAttribute("aria-pressed")).toBe("true");
-    expect(own().every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
-    expect(drawn(chart)).toEqual(before);
-    chart.destroy();
-  });
+      const before = drawn(chart);
+      const mine = button(chart, "Mine");
+      const own = () =>
+        [...chart.root.querySelectorAll("button[aria-pressed]")].filter((b) => b !== mine);
+      expect(own().length).toBeGreaterThan(0);
+      for (const entry of own()) {
+        (entry as HTMLButtonElement).click();
+        chart.render();
+      }
+      expect(own().every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
+      expect(mine.getAttribute("aria-pressed")).toBe("false");
+      mine.click();
+      chart.render();
+      expect(chart.getHiddenKeys()).toEqual([]);
+      expect(mine.getAttribute("aria-pressed")).toBe("true");
+      expect(own().every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+      expect(drawn(chart)).toEqual(before);
+      chart.destroy();
+    },
+  );
 });

@@ -319,34 +319,6 @@ def test_live_limits_must_keep_a_declared_value_axis():
         LiveChart(chart, {"y_axes": []})
 
 
-def test_a_widget_refuses_declarations_leaving_marks_on_no_axis_and_sends_nothing():
-    pytest.importorskip("anywidget")
-    from herceg._live import LiveChart
-
-    widget = three_axes().widget()
-    sent = []
-    widget.comm.send = lambda data=None, buffers=None, **_: sent.append(data)
-    declared = widget.get_state()["_chart"]["spec"]["yAxes"]
-    with pytest.raises(hg.ChartError, match=re.escape(DROPPED)):
-        widget.update(y_axes=[])
-    assert sent == []
-    assert widget.get_state()["_chart"]["spec"]["yAxes"] == declared
-    widget.update(y_axes=[hg.NamedYAxis("rate", side="left")])
-    assert [data["content"]["options"] for data in sent] == [
-        {"yAxes": [{"name": "rate", "place": {"side": "left"}}]}
-    ]
-    # The chart made again from new rows keeps those declarations: marks
-    # on another axis are refused, and nothing changes.
-    other = hg.Chart(MONTHS, y_axes=[hg.NamedYAxis("other", side="right")])
-    other.line(x="month", y="rate", axis="other")
-    with pytest.raises(hg.ChartError) as raised:
-        LiveChart(other, widget._live.overrides, widget._live.rules)
-    assert str(raised.value) == (
-        'widget.update y_axes: the line at marks[0] is on value axis "other", which these '
-        "y_axes do not declare; keep it in y_axes, or make a new chart"
-    )
-
-
 def test_views_and_limits_of_a_named_axis_are_options_by_name():
     chart = hg.Chart(
         MONTHS,

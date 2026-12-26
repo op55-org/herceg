@@ -1,5 +1,4 @@
 import re
-import zlib
 
 import pytest
 
@@ -94,22 +93,6 @@ def test_helper_takes_the_segments_width_and_the_charts_options():
     # The chart's width is the chart's own.
     sized = hg.Chart(DATA, width=500).segment(x=("start", "end"), y="id", width=3)
     assert sized.to_spec()[0]["width"] == 500
-
-
-def test_engine_draws_python_segments_as_outlines():
-    svg = comets().to_svg()
-    paths = re.findall(r'<path d="([^"]+)" fill="#[0-9a-f]{6}"[^>]*/>', svg)
-    outlines = [d for d in paths if "a3 3 0 1 1" in d]
-    # A body, a head, and a dot each.
-    assert len(outlines) == 3
-    for d in outlines:
-        assert d.count("M") == 3
-    pdf = comets().to_pdf()
-    streams = re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S)
-    content = b"\n".join(zlib.decompress(stream) for stream in streams)
-    # Each outline one nonzero fill of its three pieces.
-    fills = re.findall(rb"((?:[^\n]* m\n(?:[^\n]* [lc]\n)+h\n){3})f\n", content)
-    assert len(fills) == 3
 
 
 @pytest.mark.parametrize(

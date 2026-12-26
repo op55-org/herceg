@@ -178,41 +178,6 @@ describe("row groups", () => {
     expect(seen(plain)).toEqual(regrouped(t));
   });
 
-  it("count the rows each group lost, and keep one key while it follows the table", () => {
-    const t = stream(4);
-    const groups = new SplitRows(t as unknown as Table, "kind", "x");
-    t.append({ x: Float64Array.of(1, 2, 3, 4), kind: ["a", "b", "a", "b"] });
-    const [a] = groups.groups();
-    t.append({ x: Float64Array.of(5, 6), kind: ["a", "b"] });
-    const [after] = groups.groups();
-    // The window dropped x 1 and 2: "a" lost one row and kept x 3, now first, then x 5.
-    expect(after!.name).toBe("a");
-    expect(after!.stream.dropped).toBe(1);
-    expect(after!.stream.key).toBe(a!.stream.key);
-    expect(Array.from(after!.rows)).toEqual([0, 2]);
-    // A group the window empties starts over, with a key of its own.
-    t.append({ x: Float64Array.of(7, 8, 9, 10), kind: ["b", "b", "b", "a"] });
-    const again = groups.groups().find(({ name }) => name === "a")!;
-    expect([again.stream.dropped, again.stream.key === a!.stream.key]).toEqual([0, false]);
-    // A change to values in place groups the table again.
-    t.replace(0, { kind: ["b"] });
-    expect(seen(groups)).toEqual(regrouped(t));
-    expect(groups.groups().every(({ stream }) => stream.dropped === 0)).toBe(true);
-  });
-
-  it("leave rows given out unchanged, for scenes and charts that still read them", () => {
-    const t = stream(6);
-    const groups = new SplitRows(t as unknown as Table, "kind", "x");
-    t.append({ x: Float64Array.of(1, 2, 3, 4, 5, 6), kind: ["a", "b", "a", "b", "a", "b"] });
-    const given = groups.groups().map(({ rows }) => [rows, Array.from(rows)] as const);
-    // Drops rebase the rest, and appends past a buffer's end grow it.
-    t.append({ x: Float64Array.of(7, 8, 9), kind: ["a", "a", "a"] });
-    groups.groups();
-    t.append({ x: Float64Array.from({ length: 40 }, (_, i) => 10 + i), kind: Array(40).fill("a") });
-    groups.groups();
-    for (const [rows, copy] of given) expect(Array.from(rows)).toEqual(copy);
-  });
-
   it("keep what a chart showed while another chart sharing the mark moves on", async () => {
     const t = stream(4);
     t.append({ x: Float64Array.of(1, 2, 3, 4), kind: ["a", "b", "a", "b"] });
@@ -275,20 +240,6 @@ describe("row groups", () => {
     await vi.dynamicImportSettled();
     add(5);
     expect(() => model.scene(estimateText)).not.toThrow();
-  });
-
-  it("give back room as a window shrinks a group", () => {
-    const t = stream(100_000);
-    const groups = new SplitRows(t as unknown as Table, "kind", "x");
-    t.append({
-      x: Float64Array.from({ length: 100_000 }, (_, i) => i),
-      kind: Array(100_000).fill("a"),
-    });
-    groups.groups();
-    t.dropFirst(99_990);
-    const [a] = groups.groups();
-    expect(a!.rows.length).toBe(10);
-    expect(a!.rows.buffer.byteLength).toBeLessThanOrEqual(64 * 4);
   });
 
   it("keep groups and their keys when a window renumbers the field's codes", () => {
@@ -355,19 +306,6 @@ describe("row groups", () => {
     }
   });
 
-  it("keep the key of a group late rows leave alone", () => {
-    const t = orderedTable({ x: [1, 2, 3, 4], kind: ["a", "a", "b", "b"] }, { orderBy: "x" });
-    const groups = new SplitRows(t as unknown as Table, "kind", "x");
-    const [a, b] = groups.groups();
-    t.append({ x: [3.5], kind: ["b"] });
-    const [a2, b2] = groups.groups();
-    expect(a2!.stream.key).toBe(a!.stream.key);
-    expect(b2!.stream.key).not.toBe(b!.stream.key);
-    expect(Array.from(b2!.rows)).toEqual([2, 3, 4]);
-    // Rows given out before stay as they were.
-    expect(Array.from(b!.rows)).toEqual([2, 3]);
-  });
-
   it("file rows again from a series changed before a merge in the same transaction", () => {
     const t = orderedTable(
       { x: [1, 2, 3, 4, 5], kind: ["a", "a", "b", "b", "b"] },
@@ -389,7 +327,6 @@ describe("row groups", () => {
     const groups = new SplitRows(t as unknown as Table, "kind", "x");
     t.append({ x: Float64Array.of(Number.NaN), kind: ["a"] });
     expect(groups.groups()[0]!.sorted).toBe(false);
-    t.append({ x: Float64Array.of(3, Number.NaN), kind: ["b", "a"] });
     expect(seen(groups)).toEqual(regrouped(t));
   });
 

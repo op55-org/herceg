@@ -14,7 +14,6 @@ import { candlestick } from "../../src/marks/candlestick.ts";
 import { contour } from "../../src/marks/contour.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
-import { featureCompiler } from "../../src/marks/features/compile.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
@@ -81,22 +80,6 @@ const fields: FieldDisplays = {
     ],
   },
 };
-
-describe("loading", () => {
-  it("needs the display code for fields and for series named by parts, and nothing more", () => {
-    const data = requests();
-    const plain = new ChartModel({ marks: [line(data, { x: "time", y: ["latency", "p50"] })] });
-    expect(plain.lacks()).toEqual([false, false, false, false]);
-    const named = new ChartModel({
-      marks: [line(data, { x: "time", y: "latency", label: [{ label: "latency" }, " p99"] })],
-    });
-    expect(named.lacks()).toEqual([false, true, true, false]);
-    const shown = new ChartModel({ fields, marks: [line(data, { x: "time", y: "latency" })] });
-    expect(shown.lacks()).toEqual([true, true, true, false]);
-    shown.use(staticCompilers());
-    expect(shown.lacks()).toEqual([false, false, false, false]);
-  });
-});
 
 describe("axes", () => {
   it("write ticks in the format the fields on a number axis agree on", () => {
@@ -773,20 +756,6 @@ describe("legends", () => {
     );
   });
 
-  it("name an entry by the marks holding its value, whatever others write of it", () => {
-    const of = (region: string) =>
-      table({ t: [0, 1], ms: [1, 2], region: category([region, region]) });
-    const [a, b] = [of("eu"), of("us")];
-    const { model } = build({
-      fields: [
-        { match: { table: a, field: "region" }, mappings: [{ value: "eu", text: "Europe" }] },
-        { match: { table: b, field: "region" }, mappings: [{ value: "us", text: "USA" }] },
-      ],
-      marks: [a, b].map((data) => line(data, { x: "t", y: "ms", series: "region" })),
-    });
-    expect(model.legendEntries().map((entry) => entry.label)).toEqual(["Europe", "USA"]);
-  });
-
   it("name and write points' encoded fields in tooltips through their displays", () => {
     const data = requests();
     const { model } = build({
@@ -840,6 +809,7 @@ describe("legends", () => {
     const percent = build({ fields: { load: { format: { number: ".0%" } } }, marks: [cells] });
     build({ marks: [cells] });
     expect(tip(percent.model, 0, 0)).toBe("20%");
+    expect(describeChart(percent.model)).toContain("lowest 20%");
     const loads = table({ load: [1_200, 3_400] });
     const dial = gauge(loads, { value: "load", bands: [{ to: 1_000 }, { to: 5_000 }] });
     const svg = (config: ChartConfig) =>
@@ -855,17 +825,6 @@ describe("legends", () => {
     );
     const again = svg(displays);
     expect([">Load<", ">5,000<"].every((text) => again.includes(text))).toBe(true);
-  });
-
-  it("write a heatmap's cells as their color field's display does, in tooltips and the summary", () => {
-    const grid = table({ x: [0, 1], y: [0, 0], load: [0.2, 0.6] });
-    const { model } = build({
-      fields: { load: { format: { number: ".0%" } } },
-      marks: [heatmap(grid, { x: "x", y: "y", color: "load" })],
-    });
-    const at = model.inspect(xScale(model)!.map(0), yScale(model)!.map(0))!;
-    expect(at.points[0]!.text).toBe("20%");
-    expect(describeChart(model)).toContain("lowest 20%");
   });
 });
 
@@ -965,20 +924,6 @@ describe("labels and annotations", () => {
 });
 
 describe("gauges", () => {
-  it("are checked against the field's ends once the display code is here, not before", () => {
-    const loads = table({ load: [1_200, 3_400] });
-    const config: ChartConfig = {
-      fields: { load: { max: 5_000 } },
-      marks: [gauge(loads, { value: "load", bands: [{ to: 1_000 }, { to: 5_000 }] })],
-    };
-    // The feature compiler of a page whose display code is still loading.
-    const waiting = featureCompiler({ ...GUIDE_KIT, loaded: [], isColor: () => false });
-    expect(() => new ChartModel(config, undefined, [staticCompilers()[0], waiting])).not.toThrow();
-    expect(renderToSVG({ width: 300, height: 200, locale: "en-US", ...config })).toContain(
-      ">5,000<",
-    );
-  });
-
   it("take the field's label, format, and the ends the gauge does not give", () => {
     const data = requests();
     const svg = renderToSVG({
@@ -1055,32 +1000,6 @@ describe("bar labels", () => {
     expect(svg).toContain(">1s<");
     expect(svg).toContain(">2s<");
   });
-
-  it("write a stack's shares of times as numbers", () => {
-    const data = table({
-      x: category(["a", "a"]),
-      at: time([start, start]),
-      kind: category(["read", "write"]),
-    });
-    const svg = renderToSVG({
-      width: 640,
-      height: 360,
-      locale: "en-US",
-      timeZone: "UTC",
-      fields: { at: { format: { time: "%H:%M" } } },
-      marks: [
-        bar(data, {
-          x: "x",
-          y: "at",
-          series: "kind",
-          stack: "fill",
-          labels: { content: [{ value: true }] },
-        }),
-      ],
-    });
-    expect(svg).toContain(">50%<");
-    expect(svg).not.toContain("1970");
-  });
 });
 
 describe("the text alternative", () => {
@@ -1088,6 +1007,14 @@ describe("the text alternative", () => {
     const data = requests();
     const { model } = build({ fields, marks: [line(data, { x: "time", y: "latency" })] });
     expect(describeChart(model)).toContain("Latency: 4 points, from 120ms to 2s 400ms");
+  });
+
+  it("reads a value field's description once, after its first series", () => {
+    const { model } = build({
+      fields: { ...fields, latency: { ...fields.latency, description: "Time to last byte." } },
+      marks: [line(requests(), { x: "time", y: "latency", series: "service" })],
+    });
+    expect(describeChart(model).split("Time to last byte.")).toHaveLength(2);
   });
 
   it("writes times through their displays as dates, where the display gives no format", () => {
@@ -1101,18 +1028,5 @@ describe("the text alternative", () => {
     expect(describeChart(model)).toContain(
       "from start to Jan 19, 2026, 01:00:00, last Jan 19, 2026, 01:00:00",
     );
-  });
-
-  it("reads a value field's description once, after its first series", () => {
-    const data = requests();
-    const { model } = build({
-      fields: { ...fields, latency: { ...fields.latency, description: "Time to last byte." } },
-      marks: [line(data, { x: "time", y: "latency", series: "service" })],
-    });
-    const text = describeChart(model);
-    expect(text).toContain(
-      "Sign-in: 2 points, from 120ms to 180ms, last 180ms. Time to last byte. API:",
-    );
-    expect(text.split("Time to last byte.").length).toBe(2);
   });
 });

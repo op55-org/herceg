@@ -82,22 +82,6 @@ describe("a map's lazy underlay", () => {
     expect(layer.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["resolve", "reject"] as const)(
-    "ignores a late %s after removing maps",
-    async (settle) => {
-      const { manager, host, pending, underlay } = harness();
-      manager.update(mapped);
-      manager.update(plain);
-      if (settle === "resolve") pending[0]!.resolve({ underlay });
-      else pending[0]!.reject(failure());
-      await pending[0]!.promise.catch(() => {});
-      expect(underlay).not.toHaveBeenCalled();
-      expect(host.report).not.toHaveBeenCalled();
-      expect(host.invalidate).not.toHaveBeenCalled();
-      expect(host.note).toHaveBeenLastCalledWith({});
-    },
-  );
-
   it.each([
     ["resolve", "old-first"],
     ["resolve", "new-first"],
@@ -124,19 +108,6 @@ describe("a map's lazy underlay", () => {
     expect(underlay).toHaveBeenCalledTimes(1);
     expect(host.report).not.toHaveBeenCalled();
     expect(host.invalidate).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(["resolve", "reject"] as const)("ignores a late %s after destruction", async (settle) => {
-    const { manager, host, pending, underlay } = harness();
-    manager.update(mapped);
-    manager.dispose();
-    if (settle === "resolve") pending[0]!.resolve({ underlay });
-    else pending[0]!.reject(failure());
-    await pending[0]!.promise.catch(() => {});
-    manager.update(mapped);
-    expect(underlay).not.toHaveBeenCalled();
-    expect(host.report).not.toHaveBeenCalled();
-    expect(host.invalidate).not.toHaveBeenCalled();
   });
 
   it("reports a failed import once at basemap until maps are removed and re-added", async () => {

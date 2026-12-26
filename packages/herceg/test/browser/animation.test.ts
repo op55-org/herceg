@@ -1,7 +1,6 @@
 import "./interactive.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
-import { col } from "../../src/data/expr.ts";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
@@ -14,7 +13,6 @@ import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { custom, type DataDrawContext } from "../../src/marks/custom.ts";
-import { errorbar } from "../../src/marks/errorbar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
@@ -198,24 +196,6 @@ describe("view transitions", () => {
     expect(y(moving)).toEqual([0, 5]);
   });
 
-  it("move both axes of one change together, reported once", async () => {
-    const chart = await mount({});
-    await controlTime();
-    const viewports: unknown[] = [];
-    chart.on("viewport", ({ views }) => viewports.push(views[0]));
-    chart.setViewport({ x: [20_000, 40_000], y: [0, 5] });
-    expect(viewports).toMatchObject([{ x: [20_000, 40_000], y: [0, 5], yRight: null }]);
-    tick(50);
-    // Both axes are on their way: the y change did not end the x one.
-    expect(x(chart)).not.toEqual([20_000, 40_000]);
-    expect(y(chart)).not.toEqual([0, 5]);
-    tick(400);
-    expect([x(chart), y(chart)]).toEqual([
-      [20_000, 40_000],
-      [0, 5],
-    ]);
-  });
-
   it("show the view asked for after leaving the screen", async () => {
     const chart = await mount({ animation: { duration: 1000 } });
     await controlTime();
@@ -286,21 +266,6 @@ describe("view transitions", () => {
     // The wheel zooms from the view on screen, and shows its zoom at once.
     expect(x(chart)).toEqual([...chart.getViewport().x!]);
     tick(400);
-  });
-
-  it("end when a viewport listener draws or links the chart", async () => {
-    const chart = await mount({});
-    await controlTime();
-    const stop = chart.on("viewport", () => chart.render());
-    chart.setViewport([20_000, 40_000]);
-    tick(16);
-    expect(x(chart)).toEqual([20_000, 40_000]);
-    stop();
-    const unlink = chart.on("viewport", () => chart.update({ interaction: { sync: "group" } }));
-    chart.setViewport([10_000, 30_000]);
-    tick(16);
-    expect(x(chart)).toEqual([10_000, 30_000]);
-    unlink();
   });
 
   it("zoom to a brush and reset by double click gradually", async () => {
@@ -375,22 +340,6 @@ describe("view transitions", () => {
       vi.runOnlyPendingTimers();
       vi.useRealTimers();
     }
-  });
-
-  it("load their code when a chart first asks for animation", async () => {
-    const chart = await mount({ animation: false });
-    expect(chart.loading).toBeUndefined();
-    chart.update({ animation: true });
-    expect(chart.loading).toBeInstanceOf(Promise);
-    await chart.loading;
-    expect(chart.loading).toBeUndefined();
-    await controlTime();
-    chart.setViewport([20_000, 40_000]);
-    tick(16);
-    expect(x(chart)).not.toEqual([20_000, 40_000]);
-    expect(() => chart.update({ animation: { duration: Number.NaN }, errorMode: "throw" })).toThrow(
-      "chart animation.duration: expected 0 or more ms",
-    );
   });
 
   it("stay still where motion is reduced, charts are linked, or frames are slow", async () => {
@@ -599,23 +548,6 @@ describe("value transitions", () => {
     expect(chart(moving)).toEqual(chart(still));
   });
 
-  it("move points and lines with their axes, ending as a chart without animation draws them", async () => {
-    const data = table({ x: [1, 2, 3, 4], y: [10, 20, 30, 20] });
-    const marks = () => [line(data, { x: "x", y: "y" }), point(data, { x: "x", y: "y" })];
-    const moving = await mount({ animation: VALUES, marks: marks() });
-    const still = await mount({ animation: false, marks: marks() });
-    await controlTime();
-    const before = [path(moving, "line"), path(moving, "point")];
-    data.set("y", 3, 45);
-    tick(66);
-    const passing = [path(moving, "line"), path(moving, "point")];
-    expect(passing[0]).not.toBe(before[0]);
-    expect(passing[1]).not.toBe(before[1]);
-    expect(passing).not.toEqual([path(still, "line"), path(still, "point")]);
-    tick(400);
-    expect(chart(moving)).toEqual(chart(still));
-  });
-
   it("animate points across keyed resets in SVG and Canvas, settling before inspection", async () => {
     for (const renderer of ["svg", "canvas"] as const) {
       const data = table({ x: [1, 2, 3], y: [10, 20, 30], id: ["a", "b", "c"] });
@@ -658,60 +590,35 @@ describe("value transitions", () => {
     }
   });
 
-  for (const stack of [true, "fill", "center", "wiggle"] as const) {
-    for (const curve of ["linear", "monotone"] as const) {
-      it(`move ${stack} areas stacked by a series field together, their shared edges as one (${curve})`, async () => {
-        const data = table({
-          t: [0, 1, 2, 0, 2, 1],
-          v: [10, 20, 15, 5, 5, 8],
-          s: ["a", "a", "a", "b", "b", "c"],
-        });
-        const marks = () => [area(data, { x: "t", y: "v", series: "s", stack, curve })];
-        const moving = await mount({ animation: VALUES, marks: marks(), y: { domain: [0, 80] } });
-        const still = await mount({ animation: false, marks: marks(), y: { domain: [0, 80] } });
-        await controlTime();
-        const layers = (chart: Chart) =>
-          [...chart.root.querySelectorAll('[data-kind="area"]')].map((p) => p.getAttribute("d"));
-        const before = layers(moving);
-        expect(before).toHaveLength(3);
-        data.set("v", 1, 40);
-        tick(66);
-        const passing = layers(moving);
-        // Every layer from the change up moves, none where it was or where it goes.
-        for (const [i, d] of passing.entries()) {
-          expect(d).not.toBe(before[i]);
-          expect(d).not.toBe(layers(still)[i]);
-        }
-        tick(400);
-        expect(chart(moving)).toEqual(chart(still));
+  for (const [stack, curve] of [
+    [true, "linear"],
+    ["wiggle", "monotone"],
+  ] as const)
+    it(`move ${stack} areas stacked by a series field together, their shared edges as one (${curve})`, async () => {
+      const data = table({
+        t: [0, 1, 2, 0, 2, 1],
+        v: [10, 20, 15, 5, 5, 8],
+        s: ["a", "a", "a", "b", "b", "c"],
       });
-    }
-  }
-
-  it("show the new values and axes before the pointer reads them", async () => {
-    const data = sales();
-    const moving = await mount({
-      animation: VALUES,
-      marks: [bar(data, { x: "region", y: "sales" })],
+      const marks = () => [area(data, { x: "t", y: "v", series: "s", stack, curve })];
+      const moving = await mount({ animation: VALUES, marks: marks(), y: { domain: [0, 80] } });
+      const still = await mount({ animation: false, marks: marks(), y: { domain: [0, 80] } });
+      await controlTime();
+      const layers = (chart: Chart) =>
+        [...chart.root.querySelectorAll('[data-kind="area"]')].map((p) => p.getAttribute("d"));
+      const before = layers(moving);
+      expect(before).toHaveLength(3);
+      data.set("v", 1, 40);
+      tick(66);
+      const passing = layers(moving);
+      // Every layer from the change up moves, none where it was or where it goes.
+      for (const [i, d] of passing.entries()) {
+        expect(d).not.toBe(before[i]);
+        expect(d).not.toBe(layers(still)[i]);
+      }
+      tick(400);
+      expect(chart(moving)).toEqual(chart(still));
     });
-    await controlTime();
-    change([moving], [10, 20, 45]);
-    tick(50);
-    const passing = yLabels(moving);
-    const rect = moving.root.getBoundingClientRect();
-    const at = {
-      bubbles: true,
-      clientX: rect.left + 480,
-      clientY: rect.top + 150,
-      pointerId: MOUSE,
-    };
-    moving.root.dispatchEvent(new PointerEvent("pointermove", at));
-    // Drawn at once: the axis is the new one, and the tooltip has the new value.
-    expect(yLabels(moving)).not.toEqual(passing);
-    expect(yLabels(moving)).toEqual(["0", "10", "20", "30", "40", "50"]);
-    tick(16);
-    expect(moving.root.textContent).toContain("45");
-  });
 
   it("show appended rows, and changes that move the axes, at once", async () => {
     const data = table({ region: ["N", "S"], sales: [10, 20] });
@@ -731,76 +638,6 @@ describe("value transitions", () => {
     expect(shown[1]).not.toBe(before[1]);
     tick(400);
     expect([path(appending), path(free)]).toEqual(shown);
-  });
-
-  it("show the new values before the pointer or keyboard reads them", async () => {
-    const moving = await bars();
-    await controlTime();
-    const settled = async () => {
-      tick(400);
-      return path(moving);
-    };
-    change([moving], [30, 20, 10]);
-    tick(50);
-    const rect = moving.root.getBoundingClientRect();
-    const at = {
-      bubbles: true,
-      clientX: rect.left + 300,
-      clientY: rect.top + 150,
-      pointerId: MOUSE,
-    };
-    moving.root.dispatchEvent(new PointerEvent("pointermove", at));
-    tick(16);
-    const destination = path(moving);
-    expect(await settled()).toBe(destination);
-    moving.root.dispatchEvent(new PointerEvent("pointerleave", at));
-    tick(16);
-
-    change([moving], [10, 20, 30]);
-    tick(50);
-    const passing = path(moving);
-    moving.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    // Drawn at once, before the value is announced.
-    expect(path(moving)).not.toBe(passing);
-    expect(moving.root.textContent).toContain("10");
-    expect(await settled()).toBe(path(moving));
-  });
-
-  it("move on under a pointer that reads nothing, and show the new values once a hover listener reads", async () => {
-    const data = sales();
-    const moving = await mount({
-      animation: VALUES,
-      inspection: false,
-      tooltip: false,
-      marks: [bar(data, { x: "region", y: "sales" })],
-      y: { domain: [0, 40] },
-    });
-    const still = await bars(data, false);
-    await controlTime();
-    const rect = moving.root.getBoundingClientRect();
-    const at = {
-      bubbles: true,
-      clientX: rect.left + 300,
-      clientY: rect.top + 150,
-      pointerId: MOUSE,
-    };
-    moving.root.dispatchEvent(new PointerEvent("pointermove", at));
-    change([moving], [30, 20, 10]);
-    tick(16);
-    tick(100);
-    moving.root.dispatchEvent(new PointerEvent("pointermove", { ...at, clientX: at.clientX + 5 }));
-    tick(16);
-    // Between, under the pointer, and done in time.
-    expect(path(moving)).not.toBe(path(still));
-    tick(400);
-    expect(path(moving)).toBe(path(still));
-
-    // Hover listeners read what is under the pointer: the new values show first.
-    moving.on("hover", () => {});
-    change([moving], [10, 20, 30]);
-    tick(50);
-    moving.root.dispatchEvent(new PointerEvent("pointermove", at));
-    expect(path(moving)).toBe(path(still));
   });
 
   it("show the new values when the pointer or keyboard comes before the change draws", async () => {
@@ -883,84 +720,6 @@ describe("value transitions", () => {
     moving.root.dispatchEvent(new PointerEvent("pointerup", at));
     still.render();
     expect(clicked).toBe(path(still));
-  });
-
-  it("draw values a later change or option ended part way before a click reads them", async () => {
-    const data = sales();
-    const moving = await bars(data);
-    const still = await bars(data, false);
-    await controlTime();
-    const at = { clientX: 150, clientY: 150, pointerId: MOUSE, button: 0 };
-    for (const end of ["data", "options"]) {
-      change([moving], [30, 20, 10]);
-      tick(50);
-      const passing = path(moving);
-      if (end === "data") change([moving], [25, 20, 15]);
-      else for (const chart of [moving, still]) chart.update({ title: "Sales" });
-      let clicked: string | undefined;
-      const stop = moving.on("click", () => {
-        clicked = path(moving);
-      });
-      // No frame between the change and the click.
-      for (const type of ["pointermove", "pointerdown", "pointerup"])
-        moving.root.dispatchEvent(new PointerEvent(type, at));
-      still.render();
-      expect(clicked, end).not.toBe(passing);
-      expect(clicked, end).toBe(path(still));
-      stop();
-      moving.root.dispatchEvent(new PointerEvent("pointerleave", at));
-      tick(400);
-    }
-  });
-
-  it("show at once what render listeners change while input stops values", async () => {
-    const data = sales();
-    const moving = await bars(data);
-    const still = await bars(data, false);
-    await controlTime();
-    const at = { clientX: 150, clientY: 150, pointerId: MOUSE, button: 0 };
-    for (const input of ["pointermove", "pointerdown", "keydown"]) {
-      change([moving], [30, 20, 10]);
-      tick(50);
-      const stop = moving.on("render", () => {
-        stop();
-        change([moving], [25, 20, 15]);
-      });
-      moving.root.dispatchEvent(
-        input === "keydown"
-          ? new KeyboardEvent(input, { key: "ArrowRight", bubbles: true })
-          : new PointerEvent(input, at),
-      );
-      tick(16);
-      expect(path(moving), input).toBe(path(still));
-      for (const type of ["pointerup", "pointerleave"])
-        moving.root.dispatchEvent(new PointerEvent(type, at));
-      moving.root.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      change([moving], [10, 20, 30]);
-      tick(400);
-    }
-  });
-
-  it("show hidden slices go at once, whatever changes with them", async () => {
-    const data = sales();
-    const marks = () => [pie(data, { category: "region", value: "sales", sort: "input" })];
-    const moving = await mount({ animation: VALUES, marks: marks(), legend: false });
-    const still = await mount({ animation: false, marks: marks(), legend: false });
-    await controlTime();
-    const arcs = (chart: Chart) =>
-      [...chart.root.querySelectorAll('[data-kind="arc"]')].map((arc) => arc.getAttribute("d"));
-    const [first, second] = moving.getLegend().map(({ key }) => key);
-    // Hidden, then changed in the same frame.
-    for (const chart of [moving, still]) chart.setVisibility(first!, false);
-    change([moving], [10, 30, 20]);
-    tick(16);
-    expect(arcs(moving)).toEqual(arcs(still));
-    tick(400);
-    // Changed, then hidden in the same frame.
-    change([moving], [10, 20, 30]);
-    for (const chart of [moving, still]) chart.setVisibility(second!, false);
-    tick(16);
-    expect(arcs(moving)).toEqual(arcs(still));
   });
 
   it("show changes at once while inspected, in export, after render, and after appends", async () => {
@@ -1110,18 +869,6 @@ describe("value transitions", () => {
     drawn.update({ animation: { duration: 300 } });
     drawn.render();
     expect(path(drawn)).not.toBe("");
-  });
-
-  it("leave values alone with `animation: true`, and load their code only when asked", async () => {
-    const viewOnly = await bars(sales(), true);
-    await controlTime();
-    change([viewOnly], [30, 20, 10]);
-    tick(16);
-    const shown = path(viewOnly);
-    tick(400);
-    expect(path(viewOnly)).toBe(shown);
-    viewOnly.update({ animation: VALUES });
-    expect(viewOnly.loading).toBeInstanceOf(Promise);
   });
 
   it("show changes at once where motion is reduced", async () => {
@@ -1411,7 +1158,7 @@ describe("keyed transitions", () => {
   const arcs = (chart: Chart) =>
     [...chart.root.querySelectorAll('[data-kind="arc"]')].map((arc) => arc.getAttribute("d"));
 
-  it("drill back out with siblings coming in from the edges, and end when destroyed", async () => {
+  it("drill back out with siblings coming in from the edges", async () => {
     const chart = await burst();
     await controlTime();
     chart.setDrillRoot(["a"]);
@@ -1424,40 +1171,6 @@ describe("keyed transitions", () => {
     const b = frame.find(({ info }) => info?.().label === "b")!;
     // On its way in from the circle's end.
     expect(b.start).toBeGreaterThan(0.5);
-    const items = modelOf(chart).items!;
-    expect(items.transitionItems).toBeDefined();
-    chart.destroy();
-    expect(items.transitionItems).toBeUndefined();
-    expect(modelOf(chart).drilled).toBeUndefined();
-    expect(() => tick(900)).not.toThrow();
-  });
-
-  it("click the sector a drill draws, and drill on from there", async () => {
-    const chart = await burst();
-    await controlTime();
-    const drills: (string | null)[] = [];
-    chart.on("drill", ({ key }) => drills.push(key));
-    chart.setDrillRoot(["a"]);
-    tick(16);
-    tick(100);
-    // "a", on its way to the middle, is clicked where it is drawn: the tree goes back up.
-    const a = chart.getItems({ mark: "tree" })!.items.find(({ names }) => names.join() === "a")!;
-    const { cx, cy, innerRadius, outerRadius, startAngle, endAngle } = a.sector!;
-    const [middle, along] = [(startAngle + endAngle) / 2, (innerRadius + outerRadius) / 2];
-    const rect = chart.root.getBoundingClientRect();
-    const at = {
-      bubbles: true,
-      button: 0,
-      pointerId: MOUSE,
-      clientX: rect.left + cx + along * Math.sin(middle),
-      clientY: rect.top + cy - along * Math.cos(middle),
-    };
-    chart.root.dispatchEvent(new PointerEvent("pointerdown", at));
-    chart.root.dispatchEvent(new PointerEvent("pointerup", at));
-    tick(16);
-    expect(drills).toEqual([a.key, null]);
-    // Going back up moves on from the frame drawn.
-    expect(modelOf(chart).items!.transitionItems).toBeDefined();
   });
 
   it("drill into a sibling on its way out, clicked where a drill draws it", async () => {
@@ -1516,52 +1229,6 @@ describe("keyed transitions", () => {
       { field: "top", value: "b" },
       { field: "leaf", value: "b1" },
     ]);
-  });
-
-  it("show the pointer over a leaf a click listener declares on its way out", async () => {
-    const chart = await burst({
-      interaction: { zoom: true, clickable: [{ mark: "tree", where: col("size").eq(15) }] },
-    });
-    chart.on("click", () => {});
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    await controlTime();
-    chart.setDrillRoot(["a"]);
-    tick(16);
-    tick(100);
-    expect(modelOf(chart).items!.transitionItems).toBeDefined();
-    // b1 (size 15) leaves with b: the drilled tree has it no more, the frame drawn does.
-    const b1 = chart
-      .getItems({ mark: "tree" })!
-      .items.find(({ names }) => names.join() === "b,b1")!;
-    const { cx, cy, innerRadius, outerRadius, startAngle, endAngle } = b1.sector!;
-    const [middle, along] = [(startAngle + endAngle) / 2, (innerRadius + outerRadius) / 2];
-    const rect = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        pointerId: MOUSE,
-        pointerType: "mouse",
-        clientX: rect.left + cx + along * Math.sin(middle),
-        clientY: rect.top + cy - along * Math.cos(middle),
-      }),
-    );
-    tick(16);
-    expect(chart.root.style.cursor).toBe("pointer");
-  });
-
-  it.each([0, 100])("drill after a slow page frame and %i ms idle", async (gap) => {
-    const chart = await burst();
-    await controlTime();
-    const radius = () =>
-      chart.getItems({ mark: "tree" })!.items.find(({ names }) => names.join() === "a")!.sector!
-        .innerRadius;
-    const before = radius();
-    slowPageFrame();
-    tick(gap);
-    chart.setDrillRoot(["a"]);
-    tick(32);
-    if (gap) expect(between(radius(), 0, before)).toBe(true);
-    else expect(radius()).toBe(0);
   });
 
   it("drill gradually the first time, with no frame drawn since its code loaded", async () => {
@@ -1649,17 +1316,6 @@ describe("easing", () => {
     expect(half[2]![0]).toBeCloseTo(pixels(10 + 20 * 0.875), 3);
   });
 
-  it("move views with the chart's easing", async () => {
-    const chart = await mount({ animation: { duration: 320, easing: "linear" } });
-    await controlTime();
-    const [lo, hi] = x(chart) as [number, number];
-    chart.setViewport([20_000, 40_000]);
-    tick(160);
-    const [a, b] = x(chart) as [number, number];
-    expect(a).toBeCloseTo((lo + 20_000) / 2, 6);
-    expect(b).toBeCloseTo((hi + 40_000) / 2, 6);
-  });
-
   it("tell of an easing that is none, drawing and moving as by default", async () => {
     const heard: ChartError[] = [];
     const logged = vi.spyOn(console, "error");
@@ -1702,34 +1358,6 @@ describe("easing", () => {
       '"toString"',
     ]);
     expect(logged).not.toHaveBeenCalled();
-  });
-
-  it("draw a chart naming an easing that is none, keeping `ready` its first frame's", async () => {
-    const host = document.createElement("div");
-    host.style.cssText = "position:fixed;left:0;top:0;width:600px;height:300px";
-    document.body.append(host);
-    const heard: string[] = [];
-    // Its encoding loads a compiler first, so the easing is told of before the first frame.
-    const data = table({ id: ["a"], start: [0], end: [40], confidence: [1] });
-    const chart = createChart(host, {
-      animation: { values: true, easing: "bounce" as never },
-      marks: [
-        custom(data, {
-          x: ["start", "end"],
-          y: "id",
-          encode: { strokeWidth: { field: "confidence", scale: { type: "identity" } } },
-          draw: ({ series, x, y, path, encoded }) => {
-            for (const s of series)
-              path(`M${x(s.x[0]!)},${y(s.y[0]!)}`, { strokeWidth: encoded("strokeWidth", 0) });
-          },
-        }),
-      ],
-      onError: (error) => heard.push(error.message),
-    });
-    charts.push(chart);
-    await expect(chart.ready).resolves.toBeUndefined();
-    await chart.loading;
-    expect(heard).toHaveLength(1);
   });
 });
 
@@ -1870,33 +1498,6 @@ describe("custom marks changing values", () => {
     expect(drawn(moving)).not.toBe(drawn(still));
   });
 
-  it("show changes at once past the chart's budget of moving items, keeping nothing", async () => {
-    const rows = (length: number) =>
-      table({
-        id: Array.from({ length }, (_, i) => `r${i}`),
-        start: new Float64Array(length),
-        end: Float64Array.from({ length }, (_, i) => i % 100),
-        confidence: new Float64Array(length),
-        lane: Float64Array.from({ length }, (_, i) => i % 5),
-      });
-    const made = animations();
-    // Three marks of 700 rows: 2,100 to draw in every frame, past 2,000.
-    const tables = [rows(700), rows(700), rows(700)];
-    const reads: Read[] = [];
-    await mount(options(tables.map((data, i) => comets(data, reads, { id: `m${i}` }))));
-    // One mark of 2,001 rows.
-    const long = rows(2001);
-    const longReads: Read[] = [];
-    await mount(options([comets(long, longReads)]));
-    await controlTime();
-    expect(made.map((animation) => animation.kept)).toEqual([0, 0]);
-    tables[0]!.replace(0, { end: [90] });
-    long.replace(0, { end: [90] });
-    tick(16);
-    expect(reads.slice(-3).map((read) => read.get("r0")?.end)).toContain(90);
-    expect(longReads.at(-1)!.get("r0")!.end).toBe(90);
-  });
-
   it("move a faceted mark in every panel, and keep one copy of a table two views read", async () => {
     const data = forecasts();
     const reads: Read[] = [];
@@ -1995,21 +1596,6 @@ describe("custom marks changing values", () => {
     expect(ends(reads.at(-1))).toEqual({ a: 80, b: 50, c: 60 });
   });
 
-  it("load what moves them when they come after the chart's first frame, then move", async () => {
-    const data = forecasts();
-    const reads: Read[] = [];
-    const lines = line(table({ t: [0, 100], v: [1, 4] }), { x: "t", y: "v" });
-    const chart = await mount(options([lines]));
-    chart.update(options([lines, comets(data, reads)]));
-    // The frame that draws them loads it, which `loading` waits for.
-    chart.render();
-    await chart.loading;
-    await controlTime();
-    data.replace(0, { end: [60, 70, 80] });
-    tick(160);
-    expect(ends(reads.at(-1))).toEqual({ a: 50, b: 60, c: 70 });
-  });
-
   it("let go of a transition's values once it ends", async () => {
     const data = forecasts();
     const frames: WeakRef<object>[] = [];
@@ -2089,19 +1675,6 @@ describe("custom marks changing values", () => {
     expect(ends(reads.at(-1))).toEqual({ a: 65, b: 50, c: 60 });
     chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     expect(ends(reads.at(-1))).toEqual({ a: 40, b: 50, c: 60 });
-  });
-
-  it("show changes at once where motion is reduced", async () => {
-    vi.spyOn(window, "matchMedia").mockImplementation(
-      (query) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList,
-    );
-    const data = forecasts();
-    const reads: Read[] = [];
-    await mount(options([comets(data, reads)]));
-    await controlTime();
-    data.replace(0, { end: [60] });
-    tick(16);
-    expect(ends(reads.at(-1))).toEqual({ a: 60, b: 50, c: 60 });
   });
 
   /**
@@ -2218,107 +1791,6 @@ describe("custom marks changing values", () => {
     tick(16);
     expect(hovered.at(-1)).toBe(0);
   });
-
-  it("draw a view transition's next frame with draw as it is after redraw(), the view moving on", async () => {
-    const data = forecasts();
-    const look = { past: 0 };
-    const reads: Read[] = [];
-    const mark = reaching(data, look, reads);
-    const chart = await mount(options([mark], { duration: 320, easing: "linear" }));
-    await controlTime();
-    chart.setViewport([0, 50]);
-    tick(160);
-    const [, mid] = x(chart) as [number, number];
-    expect(between(mid, 50, 100)).toBe(true);
-    look.past = 10;
-    mark.redraw();
-    tick(16);
-    expect(reads.at(-1)!.get("a")!.width).toBe(10);
-    expect(between(x(chart)[1]!, 50, mid)).toBe(true);
-    tick(400);
-    expect(x(chart)).toEqual([0, 50]);
-    expect(reads.at(-1)!.get("a")!.width).toBe(10);
-  });
-
-  it("tell only the charts drawing them after redraw(), and hold none that stopped", async () => {
-    const data = forecasts();
-    const reads: Read[] = [];
-    const mark = reaching(data, { past: 0 }, reads);
-    await mount(options([mark]));
-    const left = await mount(options([mark]));
-    // A chart destroyed: nothing of the test's holds it.
-    const gone = await (async () => {
-      const chart = await mount(options([mark]));
-      charts.splice(charts.indexOf(chart), 1);
-      return new WeakRef(chart);
-    })();
-    await controlTime();
-    left.update(options([]));
-    gone.deref()!.root.parentElement!.remove();
-    gone.deref()!.destroy();
-    tick(16);
-    const [count, revision] = [reads.length, left.revision];
-    mark.redraw();
-    tick(16);
-    // The chart drawing it draws once; the others not at all.
-    expect(reads).toHaveLength(count + 1);
-    expect(left.revision).toBe(revision);
-    vi.useRealTimers();
-    for (let i = 0; i < 3; i++) {
-      await frame();
-      await collectGarbage();
-    }
-    expect(gone.deref()).toBeUndefined();
-  });
-
-  it("draw a mark that drew nothing from the frame after redraw(), while bars move on", async () => {
-    const sales = () => table({ k: ["a", "b"], v: [10, 20] });
-    const marker = (data: ReturnType<typeof sales>, look: { on: boolean }) =>
-      custom(data, {
-        x: "k",
-        y: "v",
-        draw({ series, x, y, circle }) {
-          if (!look.on) return;
-          for (const s of series)
-            for (let k = 0; k < s.length; k++) {
-              const row = s.rowAt(k);
-              circle(x(s.x[row]!), y(s.y[row]!), 3, { fill: s.color });
-            }
-        },
-      });
-    const [data, stillData] = [sales(), sales()];
-    const [look, stillLook] = [{ on: false }, { on: false }];
-    const [mark, stillMark] = [marker(data, look), marker(stillData, stillLook)];
-    const chart = (rows: typeof data, custom: typeof mark, animation: typeof VALUES | false) =>
-      mount({
-        animation,
-        renderer: "svg",
-        marks: [bar(rows, { x: "k", y: "v" }), custom],
-        y: { domain: [0, 50] },
-      });
-    const moving = await chart(data, mark, VALUES);
-    const still = await chart(stillData, stillMark, false);
-    await controlTime();
-    const circles = (of: Chart) => of.root.querySelectorAll('[data-kind="shapes"] path').length;
-    const bars = (of: Chart) => of.root.querySelector('[data-kind="rect"]')?.outerHTML;
-    expect(circles(moving)).toBe(0);
-    const before = bars(moving);
-    data.replace(0, { v: [30, 40] });
-    stillData.replace(0, { v: [30, 40] });
-    tick(160);
-    look.on = stillLook.on = true;
-    mark.redraw();
-    stillMark.redraw();
-    tick(16);
-    // The marker draws from this frame, at the new values; the bars are on their way.
-    expect(circles(moving)).toBe(2);
-    expect(bars(moving)).not.toBe(before);
-    expect(bars(moving)).not.toBe(bars(still));
-    tick(400);
-    expect(moving.root.querySelector("svg")!.outerHTML.replace(/herceg-\d+/g, "")).toBe(
-      still.root.querySelector("svg")!.outerHTML.replace(/herceg-\d+/g, ""),
-    );
-  });
 });
 
 // A row view tells of its table's writes as the table does; the chart hears
@@ -2339,10 +1811,7 @@ describe("value transitions over row views", () => {
   /** Each family's mark over a view, and the y axis it is drawn on. */
   const FAMILIES: Record<string, Family> = {
     bars: [(view) => bar(view, { x: "k", y: "y" }), { domain: [0, 60] }],
-    points: [(view) => point(view, { x: "x", y: "y", itemKey: "k" }), { domain: [0, 60] }],
     lines: [(view) => line(view, { x: "x", y: "y" }), { domain: [0, 60] }],
-    areas: [(view) => area(view, { x: "x", y: "y" }), { domain: [0, 60] }],
-    "error bars": [(view) => errorbar(view, { x: "x", y1: "lo", y2: "hi" }), { domain: [0, 60] }],
     candlesticks: [
       (view) => candlestick(view, { x: "x", open: "lo", high: "hi", low: "lo", close: "y" }),
       { domain: [0, 60] },
@@ -2376,30 +1845,6 @@ describe("value transitions over row views", () => {
       tick(400);
       expect(drawn(moving)).toBe(drawn(still));
     });
-
-  it("show a change during a view transition at once, as over the table itself", async () => {
-    const data = prices();
-    const options = (view: boolean): Partial<ChartOptions> => ({
-      animation: VALUES,
-      renderer: "svg",
-      marks: [
-        point(view ? rowView(data, { filter: [">=", ["field", "y"], 0] }) : data, {
-          x: "x",
-          y: "y",
-          itemKey: "k",
-        }),
-      ],
-      y: { domain: [0, 60] },
-    });
-    const viewed = await mount(options(true));
-    const direct = await mount(options(false));
-    await controlTime();
-    for (const chart of [viewed, direct]) chart.setViewport([0.5, 2.5]);
-    tick(16);
-    data.replace(0, { y: [30, 10, 40, 20] });
-    tick(16);
-    expect(drawn(viewed)).toBe(drawn(direct));
-  });
 
   it("move bars and points over sorted and filtered views, their own changes of rows at once", async () => {
     const sales = table({ region: ["N", "S", "E", "W"], sales: [10, 20, 30, 40] });

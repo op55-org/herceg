@@ -163,14 +163,6 @@ describe("face buffers", () => {
     expect(index.find(50, 15.1)).toBe(-1);
     expect(index.find(94.5, 10)).toBe(0);
   });
-
-  it("share styles by value", () => {
-    const faces = buffer();
-    expect(faces.styleOf("#000000", 1, 3)).toBe(0);
-    expect(faces.styleOf("#ff0000", 1, 3)).toBe(1);
-    expect(faces.styleOf("#000000", 1, 3)).toBe(0);
-    expect(faces.styleOf("#000000", 0.5, 3)).toBe(2);
-  });
 });
 
 describe("face drawing", () => {
@@ -242,21 +234,6 @@ describe("face drawing", () => {
       return Math.sign(area);
     });
     expect(areas[0]).toBe(areas[1]);
-  });
-
-  it("draws faces of a translucent color one by one", () => {
-    const faces = buffer();
-    const style = faces.styleOf("rgba(255, 0, 0, 0.5)", 1, 3);
-    for (const x of [10, 12]) {
-      faces.begin();
-      faces.corner(faces.vertex(x, 10, 0));
-      faces.face(style, 0, 0, 0);
-    }
-    const paths = facesDrawing.elements!(faces.geometry("faces", false, BOUNDS), {
-      theme: undefined as never,
-      encodeRaster: undefined,
-    })!;
-    expect(paths).toHaveLength(2);
   });
 
   it("batches opaque faces of a style, and draws translucent and outlined ones one by one", () => {

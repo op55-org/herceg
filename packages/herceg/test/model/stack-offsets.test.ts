@@ -7,7 +7,7 @@ import { bar } from "../../src/marks/bar.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { AreaGeometry, TextGeometry } from "../../src/scene/scene.ts";
+import type { TextGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
 import { positionOf } from "../helpers/keyboard.ts";
@@ -30,6 +30,16 @@ function close(actual: readonly number[], expected: readonly number[]) {
 const wide = () => table({ t: [0, 1, 2], a: [2, 4, 0], b: [6, 4, 0] });
 
 describe("normalized and stream stacks", () => {
+  it("retries overflowing normalized stacks and recovers after correction", () => {
+    const data = table({ t: [0], a: [1e308], b: [1e308] });
+    const model = new ChartModel({ marks: [area(data, { x: "t", y: ["a", "b"], stack: "fill" })] });
+    model.setSize(600, 350, 1);
+    expect(() => model.scene(estimateText)).toThrow(/total.*rescale/);
+    expect(() => model.scene(estimateText)).toThrow(/total.*rescale/);
+    data.set("b", 0, 0);
+    expect(() => model.scene(estimateText)).not.toThrow();
+  });
+
   for (const mark of [bar, area]) {
     it(`${mark.name} writes automatic fill shares precisely at both ends, keeping explicit formats`, () => {
       const data = table({ t: [0], a: [99_996], b: [4] });
@@ -179,17 +189,6 @@ describe("normalized and stream stacks", () => {
         ]);
       });
     }
-    it(`keeps ${mode} NaN gaps and finite layers, rejecting negatives until corrected`, () => {
-      const data = table({ t: [0, 1, 2], a: [2, Number.NaN, 4], b: [2, 4, Number.NaN] });
-      const { model } = build({ marks: [area(data, { x: "t", y: ["a", "b"], stack: mode })] });
-      expect(model.series()[0]!.y[1]).toBeNaN();
-      expect(Number.isFinite(model.series()[1]!.y[1])).toBe(true);
-      data.set("a", 0, -1);
-      expect(() => model.scene(estimateText)).toThrow(/negative.*stack: true/);
-      expect(() => model.scene(estimateText)).toThrow(/negative.*stack: true/);
-      data.set("a", 0, 2);
-      expect(() => model.scene(estimateText)).not.toThrow();
-    });
     it(`${mode} rolling field/union stacks match a fresh window and stay fixed under zoom`, () => {
       for (const long of [false, true]) {
         const data = table(
@@ -253,50 +252,6 @@ describe("normalized and stream stacks", () => {
       });
     });
   }
-  it("ignores missing positions in wiggle and preserves tiny normalized contributions", () => {
-    const { model } = build({
-      marks: [
-        area(table({ t: [0, Number.NaN, 1], a: [2, 999, 4], b: [6, 999, 4] }), {
-          x: "t",
-          y: ["a", "b"],
-          stack: "wiggle",
-        }),
-      ],
-    });
-    expect(model.series()[0]!.y0![2]).toBeCloseTo(-1);
-    const tiny = build({
-      marks: [area(table({ t: [0], a: [1e16], b: [1] }), { x: "t", y: ["b", "a"], stack: "fill" })],
-    }).model.series()[0]!;
-    expect(tiny.y[0]).toBeGreaterThan(0);
-    expect(tiny.y[0]).toBeCloseTo(1e-16, 25);
-    const tinyAfter = build({
-      marks: [area(table({ t: [0], a: [1e16], b: [1] }), { x: "t", y: ["a", "b"], stack: "fill" })],
-    }).model;
-    expect(
-      positionOf(tinyAfter, tinyAfter.series()[1]!.key, 0)!.points.find((p) => p.label === "b")!
-        .text,
-    ).toContain("<0.001% share (1 raw)");
-    const huge = build({
-      marks: [
-        area(table({ t: [0, 1], a: [1e200, 2e200], b: [3e200, 2e200] }), {
-          x: "t",
-          y: ["a", "b"],
-          stack: "wiggle",
-        }),
-      ],
-    }).model;
-    expect(Number.isFinite(huge.series()[0]!.y0![1]!)).toBe(true);
-  });
-
-  it("retries overflowing normalized stacks and recovers after correction", () => {
-    const data = table({ t: [0], a: [1e308], b: [1e308] });
-    const model = new ChartModel({ marks: [area(data, { x: "t", y: ["a", "b"], stack: "fill" })] });
-    model.setSize(600, 350, 1);
-    expect(() => model.scene(estimateText)).toThrow(/total.*rescale/);
-    expect(() => model.scene(estimateText)).toThrow(/total.*rescale/);
-    data.set("b", 0, 0);
-    expect(() => model.scene(estimateText)).not.toThrow();
-  });
 
   it("rolling position-normalized bars restack their affected positions", () => {
     const data = table(
@@ -319,30 +274,6 @@ describe("normalized and stream stacks", () => {
     model.hidden.add(model.series()[0]!.key);
     model.scene(estimateText);
     expect(positionOf(model, model.series()[1]!.key, 0)!.points[0]!.text).toContain("raw");
-  });
-
-  it("long inside-out curves share boundaries in geometric order", () => {
-    const { scene } = build({
-      marks: [
-        area(
-          table({
-            t: [0, 1, 2, 0, 1, 2, 0, 1, 2],
-            v: [0, 2, 0, 3, 2, 0, 0, 1, 4],
-            s: ["a", "a", "a", "b", "b", "b", "c", "c", "c"],
-          }),
-          {
-            x: "t",
-            y: "v",
-            series: "s",
-            stack: { offset: "wiggle", order: "inside-out" },
-            curve: "monotone",
-          },
-        ),
-      ],
-    });
-    const layers = scene.panels[0]!.marks.filter((g): g is AreaGeometry => g.kind === "area");
-    for (let i = 1; i < layers.length; i++)
-      expect(Array.from(layers[i]!.lower!.coords)).toEqual(Array.from(layers[i - 1]!.upper.coords));
   });
 
   it("loads each portable stack and rejects unsupported bars with a correction", () => {

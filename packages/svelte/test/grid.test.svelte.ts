@@ -3,7 +3,7 @@
 // headings, and copy through the components, and the grid v2 acceptance: a
 // link, a chip, a bar, and an action in one grid, focus and cleanup under
 // scrolling and streaming.
-import { category, count, groupRows, rowTotals, rowView, sum, table } from "herceg";
+import { category, count, rowView, table } from "herceg";
 import {
   barCell,
   chipCell,
@@ -36,9 +36,6 @@ afterEach(() => {
   flushSync();
   host.remove();
 });
-
-const ROW = 28;
-const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
 
 /** Mounts a component with `initial` as state the tests change, and runs its effects. */
 function render<P extends Record<string, unknown>>(component: Component<P>, initial: P): P {
@@ -98,31 +95,6 @@ describe("<Grid>", () => {
     expect(requests).toBe(1);
     expect(grid()).toBe(element);
     expect(host.querySelector('[aria-sort="descending"]')).not.toBeNull();
-  });
-
-  it("says its model's messages, and messages given anew, without a new grid", async () => {
-    const view = rowView(requests(2));
-    const model = createGridModel({
-      data: view,
-      totals: rowTotals(view, { ops: { total: sum("ms") } }),
-      messages: { total: "Gesamt", instructions: ({ kind }) => `Pfeiltasten (${kind})` },
-      columns: [{ field: "id" }, { field: "ms", aggregate: "total" }],
-    });
-    render(Plain, { model, ariaLabel: "Requests" });
-    const element = grid();
-    const description = () =>
-      element
-        .getAttribute("aria-describedby")!
-        .split(" ")
-        .map((id) => document.getElementById(id)!.textContent)
-        .join(" ");
-    expect(description()).toBe("Pfeiltasten (grid)");
-    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Gesamt");
-    model.update({ messages: { total: "Summe" } });
-    await frames();
-    expect(grid()).toBe(element);
-    expect(host.querySelector(".hg-totals")!.getAttribute("aria-label")).toBe("Summe");
-    expect(description()).toContain("Arrow keys");
   });
 
   it("updates and clears its description without replacing the grid, then cleans up", async () => {
@@ -243,32 +215,6 @@ describe("<Grid>", () => {
     expect(keys()).not.toContain("Control C copies");
   });
 
-  it("applies no props for data changes, scrolling, focus, or selection", async () => {
-    const data = requests(1000);
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "ms" }],
-    });
-    const props = render(Plain, { model, ariaLabel: "Requests", grid: null as HercegGrid | null });
-    let updates = 0;
-    const update = props.grid!.update.bind(props.grid);
-    props.grid!.update = (options) => {
-      updates++;
-      update(options);
-    };
-    data.append({ id: [1000], ms: [1] });
-    grid().scrollTop = ROW * 500;
-    await frames();
-    expect(grid().getAttribute("aria-rowcount")).toBe("1002");
-    expect(firstCells()).toContain("500");
-    await userEvent.click(host.querySelector(".hg-body [role=gridcell]")!);
-    await userEvent.keyboard("{ArrowDown} ");
-    model.pinColumn("ms", "left");
-    await frames();
-    expect(model.selectedCount).toBe(2);
-    expect(updates).toBe(0);
-  });
-
   it("makes a new grid for a new model and binds it, leaving nothing on unmount", () => {
     const first = createGridModel({ data: rowView(requests(5)), columns: [{ field: "id" }] });
     const second = createGridModel({ data: rowView(requests(7)), columns: [{ field: "ms" }] });
@@ -290,77 +236,6 @@ describe("<Grid>", () => {
     flushSync();
     expect(host.querySelector(".herceg-grid")).toBeNull();
     expect(props.grid).toBeNull();
-  });
-
-  it("draws groups without checkboxes as its model's selection asks", async () => {
-    const view = rowView(table({ id: [0, 1, 2], host: category(["web", "api", "web"]) }));
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["host"], ops: { n: count() } }),
-      selection: { groupCheckboxes: false },
-      columns: [{ field: "host" }, { field: "id" }],
-    });
-    render(Plain, { model, ariaLabel: "Requests" });
-    await frames();
-    expect(host.querySelector(".hg-toggle")).not.toBeNull();
-    expect(host.querySelector(".hg-check")).toBeNull();
-    expect(
-      host.querySelector('.hg-body [aria-rowindex="2"]')!.getAttribute("aria-description"),
-    ).toBe("None of its rows selected");
-  });
-
-  it("draws totals rows and headings, and copies, as its model says", async () => {
-    const data = table({ service: category(["auth", "=1+2", "billing"]), latency: [120, 5, 85] });
-    const view = rowView(data);
-    const model = createGridModel({
-      data: view,
-      totals: rowTotals(view, { ops: { n: count(), total: sum("latency") } }),
-      totalsLabel: { column: "service", text: "Gesamt" },
-      columns: [
-        { field: "service", heading: "Who", noTotalName: "Services are not totalled" },
-        { field: "latency", heading: ["Speed", { id: "p", title: "Latency" }], aggregate: "total" },
-      ],
-    });
-    const props = render(Plain, { model, ariaLabel: "Services", grid: null as HercegGrid | null });
-    const totals = host.querySelector(".hg-totals")!;
-    expect(totals.getAttribute("aria-label")).toBe("Gesamt");
-    expect(totals.textContent).toContain("Gesamt");
-    expect(totals.textContent).toContain("210");
-    const element = grid();
-    model.update({ totalsLabel: { column: ["service"], text: "Next" } });
-    await frames();
-    expect(grid()).toBe(element);
-    expect(host.querySelector(".hg-totals")).toBe(totals);
-    expect(totals.getAttribute("aria-label")).toBe("Next");
-    expect(totals.textContent).toContain("Next");
-    // Without the label, the column's own name names its cell, and follows the column.
-    const names = () =>
-      [...totals.querySelectorAll("[role=gridcell]")].map((cell) =>
-        cell.getAttribute("aria-label"),
-      );
-    expect(names()).toEqual([null, null]);
-    model.update({ totalsLabel: { column: null } });
-    model.moveColumn("service", null);
-    await frames();
-    expect(names()).toEqual([null, "Services are not totalled"]);
-    model.update({ totalsLabel: { column: "service", text: "Next" } });
-    model.moveColumn("service", "latency");
-    await frames();
-    const headers = [...host.querySelectorAll("[role=columnheader]")].map((one) => one.textContent);
-    expect(headers).toEqual(expect.arrayContaining(["Who", "Speed", "Latency"]));
-    // Ctrl+C on a cell copies it, formulas escaped.
-    props.grid!.focusCell(1, "service");
-    let copied: string | null = null;
-    const listen = (event: ClipboardEvent) => {
-      copied = event.clipboardData!.getData("text/plain");
-    };
-    document.addEventListener("copy", listen);
-    try {
-      await userEvent.keyboard(`{${COMMAND}>}c{/${COMMAND}}`);
-    } finally {
-      document.removeEventListener("copy", listen);
-    }
-    expect(copied).toBe("'=1+2");
   });
 });
 

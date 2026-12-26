@@ -8,7 +8,6 @@ import {
   hexCenter,
   hexGrid,
   hexLattice,
-  hexPlace,
 } from "../../src/marks/hexbin-grid.ts";
 import { hexBins, hexbinFormError } from "../../src/marks/hexbin-input.ts";
 
@@ -83,13 +82,6 @@ describe("hexagon grids", () => {
       [2, 1 - 1 / 3],
       [2, 1 + 1 / 3],
     ]);
-  });
-
-  it("place both lattices on one interleaved grid for the keyboard", () => {
-    expect(hexPlace(grid, hexCellOf(grid, 0, 0))).toEqual([0, 0]);
-    expect(hexPlace(grid, hexCellOf(grid, 1, 1))).toEqual([1, 1]);
-    expect(hexPlace(grid, hexCellOf(grid, 2, 2))).toEqual([2, 2]);
-    expect(hexPlace(grid, hexCellOf(grid, 4, 4))).toEqual([4, 4]);
   });
 
   it("refuse more than 32,768 candidate cells before allocating any", () => {

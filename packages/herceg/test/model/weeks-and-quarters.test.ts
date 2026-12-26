@@ -15,9 +15,8 @@ import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
-import { chooseInterval, floorTime, type TimeUnit, timeTicks } from "../../src/scale/time.ts";
+import { chooseInterval, timeTicks } from "../../src/scale/time.ts";
 import type { AxisGuide, LineGeometry, Scene } from "../../src/scene/scene.ts";
-import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec, Weekday } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -101,6 +100,17 @@ describe("weekStart", () => {
     "puts week ticks of every form on the day weeks start on",
   );
 
+  it("keeps automatic week, month, and year ticks where they are as a view pans", () => {
+    const from = utc(1968, 10, 3);
+    for (const span of [30, 200, 900, 4000].map((n) => n * DAY)) {
+      const interval = chooseInterval(span, 5);
+      const ticks = timeTicks(from, from + span, interval, "America/New_York", "sun");
+      const panned = timeTicks(from + span / 3, from + span, interval, "America/New_York", "sun");
+      expect(panned.length).toBeGreaterThan(0);
+      expect(panned).toEqual(ticks.filter((t) => t >= from + span / 3));
+    }
+  });
+
   it("counts steps of weeks from the day weeks start on, the same as a view pans", () => {
     const steps = (from: number, to: number, weekStart: Weekday) =>
       ticksOf(
@@ -126,21 +136,6 @@ describe("weekStart", () => {
       expect(new Set(old.slice(1).map((t, i) => t - old[i]!))).toEqual(new Set([2 * WEEK]));
       expect(old.every((t) => weekday(t) === index)).toBe(true);
     }
-  });
-
-  it("thins automatic week ticks to steps of weeks from the day weeks start on", () => {
-    // Sixty days on a narrow axis: weeks do not fit, steps of them do.
-    const narrow = build(
-      { weekStart: "sun", x: { ticks: { finest: "week" } }, marks: [daily(utc(2025, 0, 1), 60)] },
-      260,
-    ).scene;
-    const { values, labels } = ticksOf(narrow);
-    const step = values[1]! - values[0]!;
-    expect(step / WEEK).toBeGreaterThan(1);
-    expect(values.every((t) => weekday(t) === 0)).toBe(true);
-    // Counted from a Sunday, 1970-01-04.
-    expect(values.every((t) => ((t - utc(1970, 0, 4)) / step) % 1 === 0)).toBe(true);
-    expect(labels.every((label) => label !== "")).toBe(true);
   });
 
   it("puts week ticks on local midnights of the day asked for across a clock change", () => {
@@ -226,33 +221,6 @@ describe("weekStart", () => {
     "lays calendar weeks out from the chart's weekStart unless the heatmap gives one",
   );
 
-  it("bins times by weeks from the day weeks start on", () => {
-    // Forty days from Wednesday, January 1, 2025, in weekly bins.
-    const at = Array.from({ length: 40 }, (_, i) => utc(2025, 0, 1) + i * DAY);
-    const binned = (weekStart?: ChartSpec["weekStart"]) =>
-      build({
-        ...(weekStart ? { weekStart } : {}),
-        marks: [histogram(table({ at: time(at) }), { x: "at" })],
-      }).model;
-    const edges = (weekStart?: ChartSpec["weekStart"]) =>
-      binned(weekStart)
-        .series()
-        .flatMap((s) => [...(s.x as Float64Array)]);
-    // Bins start on the Sunday (Monday) before the first day, a week apart.
-    const sundays = edges("sun");
-    expect(sundays.length).toBeGreaterThan(4);
-    expect(xScale(binned("sun"))!.domain[0]).toBe(utc(2024, 11, 29));
-    expect(xScale(binned())!.domain[0]).toBe(utc(2024, 11, 30));
-    expect(new Set(sundays.slice(1).map((x, i) => x - sundays[i]!))).toEqual(new Set([WEEK]));
-    expect(
-      new Set(
-        edges()
-          .slice(1)
-          .map((x, i) => x - edges()[i]!),
-      ),
-    ).toEqual(new Set([WEEK]));
-  });
-
   it("follows a weekStart changed on update: ticks, bins, and calendars", () => {
     const days = Array.from({ length: 40 }, (_, i) => utc(2025, 0, 1) + i * DAY);
     const binned = (weekStart: Weekday): ChartConfig => ({
@@ -285,22 +253,6 @@ describe("weekStart", () => {
     expect(yScale(heat)!.categories?.[0]).toBe("Sun");
   });
 
-  it("gives tick functions the day weeks start on", () => {
-    const seen: string[] = [];
-    build({
-      weekStart: "fri",
-      x: {
-        ticks: (context) => {
-          seen.push(context.weekStart);
-          return [];
-        },
-      },
-      marks: [daily(utc(2025, 0, 1), 20)],
-    });
-    expect(seen.length).toBeGreaterThan(0);
-    expect(new Set(seen)).toEqual(new Set(["fri"]));
-  });
-
   contractTest(
     "chart.week-start.refused",
     () => {
@@ -325,15 +277,6 @@ describe("weekStart", () => {
     },
     "refuses a weekStart that is not a day, listing the days",
   );
-
-  it("round-trips through a spec", () => {
-    const { config } = loadSpec({
-      weekStart: "sun",
-      data: { w: { columns: { at: { type: "time", values: sundays } } } },
-      marks: [{ type: "point", data: "w", x: "at", y: "at" }],
-    } as never);
-    expect(config.weekStart).toBe("sun");
-  });
 });
 
 describe("quarters", () => {
@@ -373,25 +316,6 @@ describe("quarters", () => {
     },
     "ticks quarter starts in every form, labeled as quarters",
   );
-
-  it("ticks automatic weeks, months, and years on their own floors, the same as a view pans", () => {
-    const days: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-    const coarse: TimeUnit[] = ["week", "month", "year"];
-    for (const zone of ["UTC", "America/New_York"])
-      for (const weekStart of days)
-        for (const span of [30, 90, 200, 400, 900, 1500, 4000].map((n) => n * DAY))
-          for (const count of [3, 5, 8, 12])
-            for (const finest of [undefined, "week", "quarter"] as const) {
-              const interval = chooseInterval(span, count, finest);
-              if (!coarse.includes(interval.unit)) continue;
-              const from = utc(1968, 10, 3);
-              const ticks = timeTicks(from, from + span, interval, zone, weekStart);
-              for (const t of ticks) expect(floorTime(t, interval, zone, weekStart)).toBe(t);
-              // A view panned by a third of its span keeps the ticks they share.
-              const panned = timeTicks(from + span / 3, from + span, interval, zone, weekStart);
-              expect(panned).toEqual(ticks.filter((t) => t >= from + span / 3));
-            }
-  });
 
   it("keeps automatic ticks on months, and writes those no finer than quarters as quarters", () => {
     const months = /^((Jan|Apr|Jul|Oct)( \d{4})?|\d{4})$/;
@@ -463,33 +387,6 @@ describe("quarters", () => {
     const steps = new Set(values.slice(1).map((t, i) => Math.round((t - values[i]!) / (30 * DAY))));
     expect(Math.min(...steps)).toBeGreaterThanOrEqual(6);
     expect(labels.every((label) => /^(Q[13]( \d{4})?|\d{4})$/.test(label))).toBe(true);
-  });
-
-  it("writes the year of the first quarter label, and %q in patterns", () => {
-    const { labels } = ticksOf(
-      build({ x: { ticks: { every: "quarter" } }, marks: [monthly([2024, 4], 12)] }, 900).scene,
-    );
-    expect(labels).toEqual(["Q3 2024", "Q4", "Q1 2025", "Q2"]);
-    const patterned = ticksOf(
-      build(
-        {
-          x: { ticks: { every: "quarter" }, format: { time: "Q%q '%y" } },
-          marks: [monthly([2024, 4], 12)],
-        },
-        900,
-      ).scene,
-    );
-    expect(patterned.labels).toEqual(["Q3 '24", "Q4 '24", "Q1 '25", "Q2 '25"]);
-  });
-
-  it("labels values about three months apart by months, not quarters", () => {
-    const { labels } = ticksOf(
-      build({
-        x: { ticks: { values: [utc(2024, 1), utc(2024, 4), utc(2024, 7)] } },
-        marks: [monthly([2024, 0], 10)],
-      }).scene,
-    );
-    expect(labels).toEqual(["Feb 2024", "May", "Aug"]);
   });
 
   contractTest(

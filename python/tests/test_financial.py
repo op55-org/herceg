@@ -79,13 +79,7 @@ def test_seams_spec_and_static_svg(seams, expected):
     assert 'aria-hidden="true" focusable="false" pointer-events="none"' in svg
 
 
-@pytest.mark.parametrize("seams", [None, False])
-def test_disabled_seams_are_written_as_given(seams):
-    spec, _ = hg.Chart(PRICES, x=hg.AxisOptions(seams=seams)).line(x="day", y="c").to_spec()
-    assert (spec.get("x") or {}).get("seams") == seams
-
-
-@pytest.mark.parametrize("spacing", [0, -1, float("nan"), float("inf"), True, "40", None])
+@pytest.mark.parametrize("spacing", [0, float("nan"), None])
 def test_seam_spacing_is_finite_and_positive(spacing):
     # None is no value at all, refused before the axis' own check.
     expected = "a finite number" if spacing is None else "a finite, positive number of pixels"

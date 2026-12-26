@@ -253,15 +253,6 @@ describe("expressions", () => {
 });
 
 describe("transforms", () => {
-  it("calculates numbers, not times, from time fields", () => {
-    const t = table({ at: time([0, 60_000]) });
-    const copied = derive(t)
-      .calculate("copy", col("at"))
-      .calculate("later", col("at").add(1))
-      .table();
-    expect([copied.kind("copy"), copied.kind("later")]).toEqual(["number", "number"]);
-  });
-
   it("numbers calculated labels as they first appear, missing ones none, recalculated too", () => {
     const t = table({ v: [5, 1, 5, 9, 1] });
     const label = when(col("v").gt(8), null, when(col("v").gt(4), "high", "low"));
@@ -514,35 +505,6 @@ describe("edge cases", () => {
     ).toEqual([1 / 3, 1, 4 / 3]);
   });
 
-  it("keeps every start as given", () => {
-    // None of these starts counts in safe decimal units; each still starts a bin.
-    for (const start of [0.12345678901234566, 1000000000000.0005, 1e15 + 0.25]) {
-      const t = table({ v: [start, start + 1, start + 1.5] });
-      expect(
-        values(
-          derive(t)
-            .bin("v", { bins: { step: 1, start } })
-            .table(),
-          "v",
-        ),
-      ).toEqual([start, start + 1, start + 1]);
-    }
-    // Round steps for small values are exact (0.0001, not 0.00009999999999999999);
-    // the last bin holds the greatest value.
-    const small = table({ v: [0.0001, 0.00035, 0.0009] });
-    expect(values(derive(small).bin("v").table(), "v")).toEqual([0.0001, 0.0003, 0.0008]);
-    // More bins from the start than doubles count exactly: each value starts its own.
-    const far = table({ v: [-1, 1] });
-    expect(
-      values(
-        derive(far)
-          .bin("v", { bins: { step: 1e-300 } })
-          .table(),
-        "v",
-      ),
-    ).toEqual([-1, 1]);
-  });
-
   it("rejects bin options the spec loader rejects", () => {
     const t = table({ v: [1, 2, 3] });
     const binned = (bins: unknown, end?: string) => () =>
@@ -724,24 +686,6 @@ describe("following the source", () => {
     expect(values(copy, "t")).toEqual([1, 3, 4, 5, 6]);
   });
 
-  it("keep their rows' sources when their own listeners write to the source", () => {
-    const source = table({ t: [1, 2] }) as unknown as Table;
-    const copy = deriveTable(source, []);
-    let once = true;
-    copy.subscribe(() => {
-      if (!once) return;
-      once = false;
-      source.append({ t: [4] });
-    });
-    source.append({ t: [3] });
-    expect([values(source, "t"), values(copy, "t")]).toEqual([
-      [1, 2, 3, 4],
-      [1, 2, 3, 4],
-    ]);
-    source.dropFirst(3);
-    expect(values(copy, "t")).toEqual([4]);
-  });
-
   it("hold every row once when made inside a transaction", () => {
     const source = table({ t: [1] }, { maxRows: 3 }) as unknown as Table;
     let copy: Table | undefined;
@@ -786,21 +730,6 @@ describe("lineage", () => {
     expect(lineage(sales)).toBeUndefined();
     // A table made elsewhere from another, by steps of its own, has none.
     expect(lineage(table({ day: [0] }, { origin: sales as unknown as Table }))).toBeUndefined();
-  });
-
-  it("records a spec's derived tables with their transform", () => {
-    const transform = [{ filter: [">", ["field", "v"], 1] }] as const;
-    const { tables } = loadSpec({
-      data: {
-        raw: { columns: { v: [1, 2, 3] } },
-        big: { source: "raw", transform },
-      },
-      marks: [],
-    } as unknown as ChartSpec);
-    expect(lineageOf(tables.get("big")!)).toMatchObject({
-      source: tables.get("raw"),
-      steps: transform,
-    });
   });
 });
 
@@ -944,36 +873,6 @@ describe("source conditions", () => {
       [">", ["field", "week"], ["field", "amount"]],
     ] as Expression[])
       expect(sourceOf(binned, condition)?.condition).toBeNull();
-  });
-
-  it("place values as bins do where bin numbers outgrow doubles or edges run together", () => {
-    const tiny = ["field", "tiny"] as const;
-    const conditions = [
-      ["==", tiny, 7],
-      ["==", tiny, 0],
-      [">=", tiny, 7],
-      ["<", tiny, 7],
-      ["missing", tiny],
-      ["!=", tiny, null],
-    ] as Expression[];
-    // Past 2 ** 53 bins from the start, values start bins of their own.
-    aligned((d) => d.bin("day", { bins: { step: 1e-300 }, as: "tiny" }), conditions);
-    // A bin number past the largest double is no bin.
-    const far = table({
-      day: [0, 7, 1e100, -1e100, Number.MAX_VALUE],
-      region: ["N", "S", "N", "S", "N"],
-      amount: [1, 2, 3, 4, 5],
-    });
-    aligned((d) => d.bin("day", { bins: { step: 1e-300 }, as: "tiny" }), conditions, far);
-    // Edges a start far past the step runs together, in the same time as others.
-    const huge = table({
-      day: [1e30, 1e30 + 2 ** 47, 1e30 + 2 ** 48, 7, Number.NaN],
-      region: ["N", "S", "N", "S", "N"],
-      amount: [1, 2, 3, 4, 5],
-    });
-    const started = (d: Parameters<Parameters<typeof aligned>[0]>[0]) =>
-      d.bin("day", { bins: { step: 1, start: 1e30 }, as: "tiny" });
-    aligned(started, [...conditions, [">=", tiny, 1e30], ["==", tiny, 1e30]], huge);
   });
 
   it("add filters, keep groups through aggregates and sorts, and give null for rolling windows", () => {

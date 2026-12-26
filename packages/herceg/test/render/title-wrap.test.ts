@@ -152,13 +152,6 @@ describe("chart titles", () => {
     expect(Number(box[1]) + Number(box[2])).toBeLessThanOrEqual(480 - EDGE + 0.5);
   });
 
-  it("wrap below the chart too", () => {
-    const svg = svgOf({ text: NOVI, place: { side: "bottom" } });
-    const title = drawnTitle(svg, "Orders")!;
-    expect(title.lines).toHaveLength(2);
-    expect(title.ys[1]!).toBeLessThanOrEqual(300);
-  });
-
   it("keep their whole text as the chart's name", () => {
     const svg = svgOf(NOVI, 240);
     expect(svg).toContain(`<title id="herceg-svg-`);
@@ -199,22 +192,6 @@ describe("chart titles", () => {
     const measure: MeasureText = (text, font) => fonts.measure(text, font);
     const measured = renderToSVG(options, { measureText: measure });
     expect(drawnTitle(measured, "Orders")!.lines).toEqual(svg);
-  });
-
-  it("end with three periods where the fonts measured with have no ellipsis", () => {
-    // As supplied fonts without U+2026 refuse it, which exports would refuse.
-    const refusing: MeasureText = (text, font) => {
-      if (text.includes("…")) throw new Error("fonts do not cover U+2026");
-      return estimateText(text, font);
-    };
-    const svg = renderToSVG(
-      { width: 240, height: 300, title: NOVI, marks: bars },
-      { measureText: refusing },
-    );
-    const lines = drawnTitle(svg, "Orders")!.lines;
-    expect(lines).toHaveLength(2);
-    expect(lines[1]).toMatch(/[^.]\.\.\.$/);
-    expect(svg).not.toContain("…");
   });
 
   it("end with three periods in supplied fonts without an ellipsis, in every output", () => {

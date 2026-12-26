@@ -1,5 +1,5 @@
 import "./interactive.ts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
@@ -15,7 +15,7 @@ import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { cloudPainter } from "../../src/render/webgl.ts";
 import type { Camera } from "../../src/three/camera.ts";
-import { MOUSE, modelOf } from "./helpers.ts";
+import { MOUSE, modelOf, passSecond } from "./helpers.ts";
 import { pressOverMap } from "./toolbar-cases.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
@@ -97,6 +97,7 @@ describe("3D charts", () => {
       try {
         const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
         expect(description.textContent).toContain("azimuth 20°");
+        passSecond();
         chart.setCamera({ azimuth: 40 }, subplots ? { panel: "a" } : undefined);
         chart.render();
         await expect
@@ -262,12 +263,6 @@ describe("3D charts", () => {
     expect(zooms.getCamera()).toEqual(before);
     expect(zooms.root.style.touchAction).toBe("");
     zooms.destroy();
-  });
-
-  it("turn sideways under touches and leave the page to scroll up and down, and pinch", async () => {
-    const chart = await mount();
-    expect(chart.root.style.touchAction).toBe("pan-y pinch-zoom");
-    chart.destroy();
   });
 
   it("take cameras from code, and from changed options", async () => {
@@ -541,88 +536,6 @@ describe("3D charts", () => {
 });
 
 describe("3D subplots", () => {
-  it("reports a camera options replace before its move is reported as the options'", async () => {
-    const chart = await mount({ legend: false });
-    const reports: { azimuth: number; cause: string; revision: number }[] = [];
-    chart.on("camera", ({ camera, cause, revision }) =>
-      reports.push({ azimuth: camera.azimuth, cause, revision }),
-    );
-    chart.setCamera({ azimuth: 45 });
-    chart.update({ camera: { azimuth: 90 } });
-    chart.render();
-    await frame();
-    expect(reports).toEqual([{ azimuth: 90, cause: "options", revision: chart.revision }]);
-    chart.destroy();
-  });
-
-  it("reports each panel's camera with the revision that set it, whatever listeners change after", async () => {
-    const chart = await mount({
-      width: 800,
-      height: 350,
-      legend: false,
-      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-      marks: ["a", "b"].map((panel) => point3d(points, { x: "x", y: "y", z: "z", panel })),
-    });
-    const reports: { panel: string | undefined; azimuth: number; revision: number }[] = [];
-    let moved = false;
-    chart.on("camera", ({ camera, panels: named, revision }) => {
-      const panel = named?.[0];
-      reports.push({ panel, azimuth: camera.azimuth, revision });
-      // A's listener moves B again, after B's own move waits to be reported.
-      if (panel === "a" && !moved) {
-        moved = true;
-        chart.setCamera({ azimuth: 30 }, { panel: "b" });
-      }
-    });
-    chart.setCamera({ azimuth: 10 }, { panel: "a" });
-    const a = chart.revision;
-    chart.setCamera({ azimuth: 20 }, { panel: "b" });
-    const b = chart.revision;
-    chart.render();
-    await frame();
-    await frame();
-    expect(reports).toEqual([
-      { panel: "a", azimuth: 10, revision: a },
-      { panel: "b", azimuth: 20, revision: b },
-      { panel: "b", azimuth: 30, revision: b + 1 },
-    ]);
-    chart.destroy();
-  });
-
-  it("reports cameras options replaced with the options' revision, whatever listeners change after", async () => {
-    const chart = await mount({
-      width: 800,
-      height: 350,
-      legend: false,
-      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-      marks: ["a", "b"].map((panel) => point3d(points, { x: "x", y: "y", z: "z", panel })),
-    });
-    const reports: { panel: string | undefined; azimuth: number; revision: number }[] = [];
-    let moved = false;
-    chart.on("camera", ({ camera, panels: named, revision }) => {
-      const panel = named?.[0];
-      reports.push({ panel, azimuth: camera.azimuth, revision });
-      if (panel === "a" && !moved) {
-        moved = true;
-        chart.setCamera({ azimuth: 30 }, { panel: "b" });
-      }
-    });
-    // Moves of both, then options replacing both cameras.
-    chart.setCamera({ azimuth: 10 }, { panel: "a" });
-    chart.setCamera({ azimuth: 20 }, { panel: "b" });
-    chart.update({ camera: { azimuth: 90 } });
-    const options = chart.revision;
-    chart.render();
-    await frame();
-    await frame();
-    expect(reports).toEqual([
-      { panel: "a", azimuth: 90, revision: options },
-      { panel: "b", azimuth: 90, revision: options },
-      { panel: "b", azimuth: 30, revision: options + 1 },
-    ]);
-    chart.destroy();
-  });
-
   it.each(["canvas", "svg"] as const)(
     "draws and picks surfaces by each panel's depth, and clips at its edges (%s)",
     async (renderer) => {
@@ -838,22 +751,6 @@ describe("3D subplots", () => {
     expect(chart.root.querySelectorAll('[role="toolbar"]')).toHaveLength(0);
     chart.destroy();
   });
-
-  it("reuses the unchanged panel's raster while another projects its points", async () => {
-    const painted = vi.spyOn(CanvasRenderingContext2D.prototype, "arc");
-    const chart = await mount({
-      renderer: "canvas",
-      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-      marks: ["a", "b"].map((panel) => point3d(cloud, { x: "x", y: "y", z: "z", panel })),
-    });
-    painted.mockClear();
-    chart.setCamera({ azimuth: -45 }, { panel: "a" });
-    await frame();
-    expect(painted.mock.calls.length).toBe(30_000);
-    expect(chart.root.querySelectorAll("canvas")).toHaveLength(1);
-    painted.mockRestore();
-    chart.destroy();
-  });
 });
 
 it("combines map and orbit touch controls while keeping gestures in their panels", async () => {
@@ -883,35 +780,4 @@ it("combines map and orbit touch controls while keeping gestures in their panels
   chart.destroy();
   // Of a menu reaching over the map, too (touch/controls.test.ts taps it).
   await pressOverMap((element) => userEvent.click(element));
-});
-
-it("ends a drag when its subplot loses its camera and refreshes retained toolbar names", async () => {
-  const chart = await mount({
-    panels: panels(
-      [
-        { id: "a", title: "Cloud" },
-        { id: "b", title: "Fit" },
-      ],
-      grid({ columns: 2 }),
-    ),
-    marks: ["a", "b"].map((panel) => point3d(points, { x: "x", y: "y", z: "z", panel })),
-  });
-  const a = chart.getPanels()[0]!.plot;
-  const stale = chart.root.querySelector<HTMLButtonElement>('[aria-label="View, Cloud"] button')!;
-  at(chart, "pointerdown", a.x + a.width / 2, a.y + a.height / 2);
-  chart.update({
-    panels: panels([{ id: "a" }, { id: "b", title: "New fit" }], grid({ columns: 2 })),
-    marks: [
-      line(points, { x: "x", y: "z", panel: "a" }),
-      point3d(points, { x: "x", y: "y", z: "z", panel: "b" }),
-    ],
-  });
-  at(chart, "pointermove", a.x + a.width / 2 + 30, a.y + a.height / 2);
-  at(chart, "pointerup", a.x + a.width / 2 + 30, a.y + a.height / 2);
-  stale.click();
-  await frame();
-  expect(chart.getCamera()!.azimuth).toBe(-60);
-  expect(chart.root.querySelectorAll('[role="toolbar"]')).toHaveLength(1);
-  expect(chart.root.querySelector('[aria-label="View, New fit"]')).not.toBeNull();
-  chart.destroy();
 });

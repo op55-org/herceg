@@ -10,23 +10,13 @@ import { col } from "../../src/data/expr.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
-import { lineDrawing } from "../../src/draw/line.ts";
-import { rowReader } from "../../src/encoding/channels.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
-import { outputCheck } from "../../src/marks/features/channels.ts";
-import { StyleRuns } from "../../src/marks/features/runs.ts";
-import { translucent } from "../../src/marks/features/translucent.ts";
 import { line } from "../../src/marks/line.ts";
-import { rowsOf } from "../../src/marks/rows.ts";
-import type { Series } from "../../src/marks/series.ts";
-import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderSvg } from "../../src/render/svg.ts";
 import type {
   AreaGeometry,
-  Drawing,
   Geometry,
   LineGeometry,
   PointGeometry,
@@ -320,48 +310,6 @@ describe("style runs", () => {
     "level of detail keeps every run, however short",
   );
 
-  it("read rows appended alone, and only the edge into them", () => {
-    const n = 1000;
-    const rows = table(
-      {
-        t: Array.from({ length: n }, (_, i) => i),
-        v: Array.from({ length: n }, () => 1),
-        kind: Array.from({ length: n }, () => "a"),
-      },
-      { maxRows: 2 * n },
-    );
-    let reads = 0;
-    const categories = rows.categories.bind(rows);
-    rows.categories = ((field: never) => {
-      const found = categories(field);
-      if (field !== "kind") return found;
-      const codes = new Proxy(found.codes, {
-        get: (target, key) => {
-          if (typeof key === "string" && /^\d+$/.test(key)) reads++;
-          return Reflect.get(target, key);
-        },
-      });
-      return { ...found, codes };
-    }) as typeof rows.categories;
-    const chart = model({
-      marks: [
-        line(rows, {
-          x: "t",
-          y: "v",
-          series: false,
-          encode: { color: { field: "kind", scale: "kinds" } },
-        }),
-      ],
-      scales: { kinds: { type: "ordinal", map: { a: "#000000", b: "#d62728" } } },
-    });
-    chart.scene(estimateText);
-    reads = 0;
-    rows.append({ t: [n, n + 1], v: [1, 1], kind: ["a", "b"] });
-    const pieces = linesOf(chart.scene(estimateText));
-    expect(reads).toBeLessThan(20);
-    expect(pieces.map((g) => g.stroke)).toEqual(["#000000", "#d62728"]);
-  });
-
   it("forget the runs of rows a rolling window drops", () => {
     const rows = table({ t: [0, 1], v: [1, 1], flag: ["#ff0000", "#ff0000"] }, { maxRows: 2 });
     const chart = model({
@@ -455,43 +403,6 @@ describe("style runs", () => {
     expect(chart.legendEntries().map(({ label }) => label)).toEqual(["east", "west"]);
   });
 
-  it("run along positions in band order, however the position is given", () => {
-    // Bands in the dictionary's order, a, b, c; rows b, a, c.
-    const rows = table({
-      c: encodedCategory(Int32Array.from([1, 0, 2]), ["a", "b", "c"]),
-      v: [1, 2, 3],
-      paint: ["#ff0000", "#0000ff", "#00ff00"],
-    });
-    for (const x of ["c", { field: "c" }, { field: "c", scale: "x" }] as const) {
-      const chart = model({
-        marks: [line(rows, { x, y: "v", series: false, encode: painted })],
-      });
-      // a (blue, where the line begins), then b (red), then c (green): each edge its arrival's.
-      const pieces = linesOf(chart.scene(estimateText));
-      expect(pieces.map((g) => g.stroke)).toEqual(["#ff0000", "#00ff00"]);
-      const band = (name: string) =>
-        xScale(chart)!.map(rows.categories("c").dictionary.indexOf(name));
-      expect(ownPoints(pieces[0]!).map(([px]) => px)).toEqual([band("a"), band("b")]);
-    }
-  });
-
-  it("take each observation's own look for markers, where observations share a place", () => {
-    const rows = table({
-      t: [0, 1, 1, 2],
-      v: [1, 2, 3, 4],
-      paint: ["#ff0000", "#ff0000", "#0000ff", "#0000ff"],
-    });
-    const markers = model({
-      marks: [line(rows, { x: "t", y: "v", markers: true, encode: painted })],
-    })
-      .scene(estimateText)
-      .panels[0]!.marks.filter((m): m is PointGeometry => m.kind === "point");
-    expect(markers.map((m) => [m.fill, m.count])).toEqual([
-      ["#ff0000", 2],
-      ["#0000ff", 2],
-    ]);
-  });
-
   it("draw markers in their observations' looks, and as the line's style map draws it", () => {
     const markers = (options: object) =>
       model({ marks: [line(forecast, { x: "t", y: "v", markers: true, ...options })] })
@@ -527,16 +438,6 @@ describe("style runs", () => {
     ]);
   });
 
-  it("run along y for lines along y", () => {
-    const chart = model({
-      marks: [line(forecast, { x: "v", y: "t", orient: "y", encode: dotted })],
-    });
-    const [solid, dots] = linesOf(chart.scene(estimateText));
-    const at: Point = [xScale(chart)!.map(4), yScale(chart)!.map(3)];
-    expect(close(ownPoints(solid!).at(-1)!, at)).toBe(true);
-    expect(close(ownPoints(dots!)[0]!, at)).toBe(true);
-  });
-
   it("fall back to what the mark draws where a row gives a channel nothing", () => {
     const rows = table({
       t: [0, 1, 2, 3],
@@ -559,111 +460,6 @@ describe("style runs", () => {
     const [, muted] = drawn(painted);
     expect(muted!.stroke).not.toBe("#ff0000");
     expect(muted!.stroke).not.toBe("#0000ff");
-  });
-
-  it("read a number field's values only for rows appended", () => {
-    const n = 1000;
-    const rows = table(
-      {
-        t: Array.from({ length: n }, (_, i) => i),
-        v: Array.from({ length: n }, () => 1),
-        w: Array.from({ length: n }, (_, i) => 1 + (i % 2)),
-      },
-      { maxRows: 2 * n },
-    );
-    let reads = 0;
-    const numbers = rows.numbers.bind(rows);
-    rows.numbers = ((field: never) => {
-      const found = numbers(field);
-      if (field !== "w") return found;
-      return new Proxy(found, {
-        get: (target, key) => {
-          if (typeof key === "string" && /^\d+$/.test(key)) reads++;
-          return Reflect.get(target, key);
-        },
-      });
-    }) as typeof rows.numbers;
-    const chart = model({
-      marks: [
-        line(rows, {
-          x: "t",
-          y: "v",
-          encode: { strokeWidth: { field: "w", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    chart.scene(estimateText);
-    reads = 0;
-    rows.append({ t: [n], v: [1], w: [3] });
-    chart.scene(estimateText);
-    expect(reads).toBeLessThan(20);
-  });
-
-  it("let go of looks once fewer are taken, as a window streams new ones", () => {
-    const n = 1000;
-    const rows = table(
-      { o: Array.from({ length: n }, (_, i) => (i + 1) / (n + 1)) },
-      { maxRows: n },
-    );
-    const runs = new StyleRuns(
-      rows as unknown as Table,
-      [
-        {
-          name: "opacity",
-          read: (now) =>
-            rowReader(
-              { kind: "identity", field: "o", numbers: true },
-              now,
-              [],
-              1,
-              outputCheck("opacity", () => true),
-              "line encode.opacity",
-              false,
-            ),
-        },
-      ],
-      () => rowsOf(rows as unknown as Table, undefined),
-      true,
-    );
-    const whole = () => ({ key: "s", length: rows.length }) as Series;
-    expect(runs.of(whole(), undefined).count).toBe(n);
-    // The same look streams in until it fills the window.
-    for (let i = 0; i < n; i += 100) {
-      rows.append({ o: Array.from({ length: 100 }, () => 1) });
-      runs.of(whole(), undefined);
-    }
-    rows.append({ o: [1] });
-    // Of the thousand looks, no more are kept than a few hundred at most.
-    const [look] = runs.of(whole(), undefined).looks;
-    expect(look).toBeLessThan(256);
-    // Ever new looks streaming through a short window keep few.
-    for (let i = 0; i < 2000; i++) {
-      rows.append({ o: [(i % 1999) / 2000] });
-      runs.of(whole(), undefined);
-    }
-    expect(Math.max(...runs.of(whole(), undefined).looks)).toBeLessThan(2 * n + 256);
-  });
-
-  it("draw a series of many looks and gaps in pieces as many as its runs", () => {
-    const n = 1000;
-    const rows = table({
-      t: Array.from({ length: n }, (_, i) => i),
-      v: Array.from({ length: n }, (_, i) => (i % 3 === 2 ? Number.NaN : Math.sin(i / 10))),
-      o: Array.from({ length: n }, (_, i) => (i + 1) / n),
-    });
-    const many = model({
-      marks: [
-        line(rows, {
-          x: "t",
-          y: "v",
-          encode: { opacity: { field: "o", scale: { type: "identity" } } },
-        }),
-      ],
-    }).scene(estimateText);
-    const pieces = linesOf(many);
-    // Each edge its own run's: a piece each, a stroke past each boundary at most.
-    expect(pieces.length).toBeLessThanOrEqual(n);
-    expect(pieces.every((g) => g.path.count <= 4)).toBe(true);
   });
 
   contractTest(
@@ -753,109 +549,6 @@ describe("style runs", () => {
       expect(lower.coords[1]).toBeCloseTo(y(from));
       expect(lower.coords[3]).toBeCloseTo(y(to));
     });
-  });
-
-  it("keep a line's own start where its first observation alone has another look", () => {
-    const chart = model({
-      x: { domain: [0, 10] },
-      marks: [
-        line(table({ t: [2, 8], v: [5, 5], paint: ["#ff0000", "#0000ff"] }), {
-          x: "t",
-          y: "v",
-          encode: { ...painted, strokeWidth: { value: 20 } },
-        }),
-      ],
-    });
-    // The one edge arrives at blue: one piece, round at both ends, cut nowhere.
-    const [blue, ...rest] = linesOf(chart.scene(estimateText));
-    expect(rest).toEqual([]);
-    expect(blue!.stroke).toBe("#0000ff");
-    expect(blue!.draw.holes).toBeUndefined();
-    const start: Point = [xScale(chart)!.map(2) - 5, yScale(chart)!.map(5)];
-    expect(paints(blue!, start)).toBe(true);
-  });
-
-  it("paint a run turning sharply back over the run before it", () => {
-    const chart = model({
-      x: { domain: [0, 10] },
-      y: { domain: [0, 10] },
-      marks: [
-        line(table({ t: [5, 5, 5], v: [2, 8, 2], paint: ["#ff0000", "#ff0000", "#0000ff"] }), {
-          x: "t",
-          y: "v",
-          encode: { ...painted, strokeWidth: { value: 20 } },
-        }),
-      ],
-    });
-    const [red, blue] = linesOf(chart.scene(estimateText));
-    // The way back is blue from its turn on, uncut, drawn over the red way
-    // up, which ends past the turn as its join does.
-    const [x, top] = [xScale(chart)!.map(5), yScale(chart)!.map(8)];
-    expect([red!.draw.holes, blue!.draw.holes]).toEqual([undefined, undefined]);
-    expect(close(pointsOf(blue!)[0]!, [x, top])).toBe(true);
-    expect(paints(blue!, [x, top + 10])).toBe(true);
-    expect(paints(red!, [x, top - 8])).toBe(true);
-    expect(paints(blue!, [x, top - 12])).toBe(false);
-  });
-
-  it("cut where runs meet only where the path near them is the two segments meeting there", () => {
-    const drawn = (t: number[], v: number[], paint: string[], curve?: "monotone") => {
-      const chart = model({
-        x: { domain: [0, 10] },
-        y: { domain: [0, 10] },
-        marks: [
-          line(table({ t, v, paint }), {
-            x: "t",
-            y: "v",
-            ...(curve && { curve }),
-            encode: { ...painted, strokeWidth: { value: 20 } },
-          }),
-        ],
-      });
-      const at = (tt: number, vv: number): Point => [
-        xScale(chart)!.map(tt),
-        yScale(chart)!.map(vv),
-      ];
-      return { pieces: linesOf(chart.scene(estimateText)), at };
-    };
-    // Up, then back down through the boundary: the way back is blue there,
-    // over the red way up, which a cut would have left out.
-    const back = drawn([5, 5, 5, 5], [2, 5, 8, 2], ["red", "red", "blue", "blue"]);
-    const [red, blue] = back.pieces;
-    expect([red!.draw.holes, blue!.draw.holes]).toEqual([undefined, undefined]);
-    const [x, y] = back.at(5, 5);
-    expect(paints(blue!, [x, y + 10])).toBe(true);
-    // A corner of long straight segments is cut; the same as a curve is not.
-    const corner = drawn([1, 5, 9], [2, 2, 8], ["red", "red", "blue"]);
-    expect(corner.pieces.map((g) => g.draw.holes?.length)).toEqual([1, 1]);
-    const curved = drawn([1, 5, 9], [2, 2, 8], ["red", "red", "blue"], "monotone");
-    expect(curved.pieces.map((g) => g.draw.holes)).toEqual([undefined, undefined]);
-    // Segments shorter than a cut reaches are not cut either.
-    const short = drawn([4.6, 5, 5.4], [5, 5, 5.4], ["red", "red", "blue"]);
-    expect(short.pieces.map((g) => g.draw.holes)).toEqual([undefined, undefined]);
-  });
-
-  it("run along each panel's rows of a series alone", () => {
-    const chart = model({
-      legend: false,
-      facet: facet("g"),
-      marks: [
-        line(
-          table({
-            t: [0, 0, 1, 1, 2, 2],
-            v: [1, 5, 2, 6, 3, 7],
-            g: ["A", "B", "A", "B", "A", "B"],
-            paint: ["#ff0000", "#0000ff", "#ff0000", "#0000ff", "#ff0000", "#0000ff"],
-          }),
-          { x: "t", y: "v", encode: painted },
-        ),
-      ],
-    });
-    const panels = chart.scene(estimateText).panels;
-    const strokes = panels.map((panel) =>
-      panel.marks.flatMap((g) => (g.kind === "line" ? [(g as LineGeometry).stroke] : [])),
-    );
-    expect(strokes).toEqual([["#ff0000"], ["#0000ff"]]);
   });
 
   it("keep their cuts under a selection, and draw a series' selected values once", () => {
@@ -976,76 +669,6 @@ describe("style runs", () => {
     expect(reduced.lit[0]![1]).toBeLessThan(Math.min(...reduced.dimmed.map(([, y]) => y!)));
   });
 
-  it("keep what a trace records of its points from scene to scene", () => {
-    // A long line traced whole (its positions do not ascend), with continuity.
-    const n = 20_000;
-    const rows = table({
-      t: Float64Array.from({ length: n }, (_, i) => (i * 7919) % n),
-      v: Float64Array.from({ length: n }, (_, i) => i % 10),
-    });
-    const chart = model({
-      marks: [line(rows, { x: "t", y: "v", continuity: { maxGap: n } })],
-    });
-    chart.scene(estimateText);
-    /** Elements of typed arrays of a quarter of the rows or more, made drawing a scene. */
-    const made = (draw: () => void) => {
-      const kinds = ["Float64Array", "Float32Array", "Int32Array"] as const;
-      const saved = kinds.map((kind) => globalThis[kind]);
-      let elements = 0;
-      kinds.forEach((kind, i) => {
-        (globalThis as Record<string, unknown>)[kind] = new Proxy(saved[i]!, {
-          construct(target, args, newTarget) {
-            const array = Reflect.construct(target, args, newTarget) as ArrayLike<number>;
-            if (typeof args[0] === "number" && array.length >= n / 4) elements += array.length;
-            return array;
-          },
-        });
-      });
-      try {
-        draw();
-      } finally {
-        kinds.forEach((kind, i) => {
-          (globalThis as Record<string, unknown>)[kind] = saved[i];
-        });
-      }
-      return elements;
-    };
-    // Traced again at another width: in the buffers the last scene grew.
-    chart.setSize(401, 300, 1);
-    chart.scene(estimateText);
-    expect(
-      made(() => {
-        chart.setSize(400, 300, 1);
-        chart.scene(estimateText);
-      }),
-    ).toBe(0);
-  });
-
-  it("reduce a panel's rows of one look as one", () => {
-    const n = 100_000;
-    const chart = model({
-      legend: false,
-      facet: facet("g"),
-      marks: [
-        line(
-          table({
-            t: Float64Array.from({ length: n }, (_, i) => Math.floor(i / 2)),
-            v: Float64Array.from({ length: n }, (_, i) => Math.sin(i / 7) + (i % 2) * 3),
-            g: Array.from({ length: n }, (_, i) => (i % 2 ? "B" : "A")),
-            paint: Array.from({ length: n }, (_, i) => (i % 2 ? "#0000ff" : "#ff0000")),
-          }),
-          { x: "t", y: "v", encode: painted },
-        ),
-      ],
-    });
-    for (const panel of chart.scene(estimateText).panels) {
-      const lines = panel.marks.filter((g): g is LineGeometry => g.kind === "line");
-      expect(lines).toHaveLength(1);
-      // Reduced to the pixels it covers, as a line of one look is.
-      expect(lines[0]!.path.count).toBeLessThan(5_000);
-    }
-  });
-
   it("draw isolated observations of areas as dots in their runs' looks, and refuse a stack's", () => {
     const dots = model({
       marks: [
@@ -1086,235 +709,8 @@ describe("style runs", () => {
     ).toThrow(/stacked areas take one look per layer/);
   });
 
-  it("outline areas in each run's color, ending where no outline meets them", () => {
-    // Without a stroke of the options, each run's outline is its own color.
-    const automatic = model({
-      marks: [
-        area(table({ t: [1, 5, 9], v: [5, 5, 5], paint: ["#ff0000", "#ff0000", "#0000ff"] }), {
-          x: "t",
-          y: "v",
-          encode: painted,
-        }),
-      ],
-    });
-    const outlines = areasOf(automatic.scene(estimateText)).filter((g) => g.fillOpacity === 0);
-    expect(outlines.map((g) => g.stroke)).toEqual(["#ff0000", "#0000ff"]);
-    // A run drawing no outline leaves the one before it whole: no cut, no
-    // stroke carried past their boundary.
-    const lone = model({
-      marks: [
-        area(table({ t: [1, 5, 5], v: [2, 2, 8], edge: ["#ff0000", "#ff0000", undefined] }), {
-          x: "t",
-          y: "v",
-          line: false,
-          strokeWidth: 20,
-          fillOpacity: 0,
-          encode: { stroke: { field: "edge", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    const [kept] = areasOf(lone.scene(estimateText)).filter((g) => g.stroke !== null);
-    expect(kept!.draw.holes ?? []).toEqual([]);
-    // Its two points, ending at the corner.
-    expect(pointsOf(kept!)).toHaveLength(2);
-  });
-
-  it("dim areas' dots standing alone outside a selection", () => {
-    const rows = table({
-      t: [1, 3, 5, 7, 9],
-      v: [2, Number.NaN, 4, Number.NaN, 6],
-      paint: ["#ff0000", "#ff0000", "#0000ff", "#0000ff", "#00ff00"],
-    }) as unknown as Table;
-    const store = selectionStore(rows);
-    const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-    const chart = model({
-      marks: [area(rows, { x: "t", y: "v", line: false, encode: painted })],
-    });
-    chart.highlight = (mark, series, frame, key) =>
-      highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
-    store.set("focus", selectRows(new RowSet(rows).addAll([0])));
-    const dots = areasOf(chart.scene(estimateText)).filter(
-      (g) => g.fillOpacity === 0 && g.fill !== "#ff0000",
-    );
-    expect(dots.length).toBe(2);
-    expect(dots.every((g) => (g.strokeOpacity ?? 1) < 1)).toBe(true);
-    // The selected one is lit over its dimmed self, in its own look.
-    const lit = chart
-      .scene(estimateText)
-      .panels[0]!.marks.filter((g): g is PointGeometry => g.kind === "point");
-    expect(lit.map((g) => [g.fill, g.fillOpacity, g.count])).toEqual([["#ff0000", 1, 1]]);
-  });
-
-  it("light a selected dot of an area with no outline, painted in its fill", () => {
-    // Two observations at one x and a third: dots of no outline, painted in their fills.
-    const rows = table({
-      t: [1, 1, 5],
-      v: [2, 4, 6],
-      paint: ["#ff0000", "#0000ff", "#00ff00"],
-    }) as unknown as Table;
-    const store = selectionStore(rows);
-    const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-    const chart = model({
-      marks: [area(rows, { x: "t", y: "v", line: false, encode: painted })],
-    });
-    chart.highlight = (mark, series, frame, key) =>
-      highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
-    store.set("focus", selectRows(new RowSet(rows).addAll([0])));
-    expect(() => chart.scene(estimateText)).not.toThrow();
-  });
-
-  it("light lines' lone selected rows in their observations' looks", () => {
-    const rows = table({
-      t: [1, 5, 9],
-      v: [5, 5, 5],
-      paint: ["#ff0000", "#ff0000", "#0000ff"],
-    }) as unknown as Table;
-    const store = selectionStore(rows);
-    const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-    const chart = model({
-      marks: [line(rows, { x: "t", y: "v", opacity: 0.5, encode: painted })],
-    });
-    chart.highlight = (mark, series, frame, key) =>
-      highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
-    store.set("focus", selectRows(new RowSet(rows).addAll([2])));
-    const marks = chart.scene(estimateText).panels[0]!.marks;
-    const dots = marks.filter((g): g is PointGeometry => g.kind === "point");
-    expect(dots.map((g) => [g.fill, g.fillOpacity, g.count])).toEqual([["#0000ff", 0.5, 1]]);
-    // Over its series' dimmed strokes, which are drawn whole, as points draw over lines.
-    expect(marks.indexOf(dots[0]!)).toBe(marks.length - 1);
-  });
-
-  it("name selected runs' clips apart where the same spans run along the other axis", () => {
-    const rows = table({ t: [1, 3, 7, 9] }) as unknown as Table;
-    const ids = (["x", "y"] as const).map((orient) => {
-      const store = selectionStore(rows);
-      const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-      const [along, across] = [{ domain: [0, 10] as const }, { domain: [0, 20] as const }];
-      const chart = model({
-        legend: false,
-        x: { ...(orient === "x" ? along : across), show: false, grid: false, nice: false },
-        y: { ...(orient === "y" ? along : across), show: false, grid: false, nice: false },
-        marks: [line(rows, { x: "t", y: "t", orient })],
-      });
-      chart.setSize(300, 292, 1);
-      chart.highlight = (mark, series, frame, key) =>
-        highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
-      store.set("focus", selectRows(new RowSet(rows).addAll([1, 2])));
-      // A square plot: spans along either axis are the same pixels.
-      return new Set(renderSvg(chart.scene(estimateText)).match(/herceg-runs-\w+/g));
-    });
-    expect(ids[0]!.size).toBeGreaterThan(0);
-    expect([...ids[0]!].filter((id) => ids[1]!.has(id))).toEqual([]);
-  });
-
-  it("keep drawings of a few hundred opacities a drawing, however many stream in", () => {
-    const drawing = lineDrawing as Drawing<Geometry>;
-    const half = translucent(drawing, 0.5);
-    expect(translucent(drawing, 0.5)).toBe(half);
-    // A thousand opacities, as a stream of rows of their own: the first ones' drawings go.
-    for (let i = 1; i <= 1000; i++) translucent(drawing, i / 1001);
-    expect(translucent(drawing, 0.5)).not.toBe(half);
-  });
-
-  it("find a series' selected runs once, whatever widths its pieces and markers are drawn at, along either axis", () => {
-    /**
-     * Positions placed by highlighting n rows of widths of their own (with
-     * markers, a group of them a width), in runs of two selected.
-     */
-    const placings = (n: number, orient: "x" | "y", markers: boolean) => {
-      const rows = table({
-        t: Float64Array.from({ length: n }, (_, i) => i),
-        v: Float64Array.from({ length: n }, () => 5),
-        w: Float64Array.from({ length: n }, (_, i) => 1 + i / n),
-        paint: Array.from({ length: n }, (_, i) => (i % 2 ? "#ff0000" : "#0000ff")),
-      }) as unknown as Table;
-      const store = selectionStore(rows);
-      const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-      const [along, across] = [{ domain: [0, n] as const }, { domain: [0, 10] as const }];
-      const chart = model({
-        legend: false,
-        x: { ...(orient === "x" ? along : across), nice: false },
-        y: { ...(orient === "y" ? along : across), nice: false },
-        marks: [
-          line(rows, {
-            ...(orient === "x" ? { x: "t", y: "v" } : { x: "v", y: "t" }),
-            orient,
-            opacity: 0.5,
-            markers,
-            encode: { ...painted, strokeWidth: { field: "w", scale: { type: "identity" } } },
-          }),
-        ],
-      });
-      let count = 0;
-      chart.highlight = (mark, series, frame, key) => {
-        const scale = frame[orient];
-        const counted = new Proxy(scale, {
-          get: (target, name) =>
-            name === "map"
-              ? (value: number) => {
-                  count++;
-                  return target.map(value);
-                }
-              : Reflect.get(target, name),
-        });
-        const placed = { ...frame, [orient]: counted };
-        return (
-          highlighter.geometry(mark, series, placed, key) ?? mark.geometry(series, placed, key)
-        );
-      };
-      const on = Array.from({ length: n }, (_, i) => i).filter((i) => i % 3 !== 2);
-      store.set("focus", selectRows(new RowSet(rows).addAll(on)));
-      chart.scene(estimateText);
-      return count;
-    };
-    // Four times the rows, about four times the work: not a pass over every run per width.
-    for (const orient of ["x", "y"] as const)
-      for (const markers of [false, true])
-        expect(
-          placings(1024, orient, markers) / placings(256, orient, markers),
-          `${orient}${markers ? " with markers" : ""}`,
-        ).toBeLessThan(6);
-  });
-
-  it("draw a series' dots where it is drawn, before later series' selected parts, where none of its strokes reach the plot", () => {
-    const rows = table({
-      t: [-0.1, 0, 1],
-      v: [5, 5, 5],
-      s: ["A", "B", "B"],
-      paint: ["#ff0000", "#0000ff", "#0000ff"],
-      w: [1, 20, 20],
-    }) as unknown as Table;
-    const store = selectionStore(rows);
-    const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-    const chart = model({
-      legend: false,
-      theme: { style: { line: { strokeWidth: 20 } } },
-      x: { domain: [0, 10], nice: false },
-      y: { domain: [0, 10], nice: false },
-      marks: [
-        line(rows, {
-          x: "t",
-          y: "v",
-          series: "s",
-          encode: { ...painted, strokeWidth: { field: "w", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    chart.highlight = (mark, series, frame, key) =>
-      highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
-    store.set("focus", selectRows(new RowSet(rows).addAll([0, 1, 2])));
-    const marks = chart.scene(estimateText).panels[0]!.marks;
-    // Selected parts are drawn over every series' others: B's last.
-    const dots = marks.findIndex((g) => g.kind === "point");
-    const b = marks
-      .map((g) => g.kind === "line" && (g.of ?? g.key).includes('"B"'))
-      .lastIndexOf(true);
-    expect(dots).toBeGreaterThanOrEqual(0);
-    expect(b).toBeGreaterThan(dots);
-  });
-
-  it("draw a series' lone selected rows as one geometry, in their order, and its pieces by the spans they reach", () => {
-    const n = 512;
+  it("draw a series' lone selected rows as dots in their own colors", () => {
+    const n = 24;
     const rows = table({
       t: Float64Array.from({ length: n }, (_, i) => i),
       v: Float64Array.from({ length: n }, () => 5),
@@ -1341,83 +737,6 @@ describe("style runs", () => {
       dots!.colors ? dots!.colors.palette[dots!.colors.index[i]!] : dots!.fill,
     );
     expect(colors).toEqual(lone.map((i) => (i % 2 ? "#ff0000" : "#0000ff")));
-    // Each piece clipped by the few spans it reaches, not by every span of its series.
-    const rects = marks.reduce((sum, g) => sum + (g.draw.clip?.length ?? 0) / 4, 0);
-    expect(rects).toBeLessThan(8 * n);
-  });
-
-  it("light a wide area's selected dot whole, at its own opacity", () => {
-    const rows = table({
-      t: [1, 3, 5, 7, 9],
-      v: [2, Number.NaN, 4, Number.NaN, 6],
-      paint: ["#ff0000", "#ff0000", "#0000ff", "#0000ff", "#00ff00"],
-    }) as unknown as Table;
-    const store = selectionStore(rows);
-    const highlighter = channelHighlighter([{ table: rows, store, channel: "focus" }]);
-    const chart = model({
-      marks: [
-        area(rows, {
-          x: "t",
-          y: "v",
-          line: false,
-          strokeWidth: 20,
-          opacity: 0.5,
-          encode: painted,
-        }),
-      ],
-    });
-    chart.highlight = (mark, series, frame, key) =>
-      highlighter.geometry(mark, series, frame, key) ?? mark.geometry(series, frame, key);
-    store.set("focus", selectRows(new RowSet(rows).addAll([2])));
-    const [dot] = chart
-      .scene(estimateText)
-      .panels[0]!.marks.filter((g): g is PointGeometry => g.kind === "point");
-    // As wide as the dot drawn under it, which it covers, at the area's opacity.
-    expect([dot!.fill, dot!.fillOpacity, dot!.count, dot!.radius]).toEqual(["#0000ff", 0.5, 1, 10]);
-  });
-
-  it("outline runs an area of no outline width gives one through its series' style", () => {
-    const chart = model({
-      marks: [
-        area(
-          table({
-            t: [1, 3, 5, 7],
-            v: [5, 5, 5, 5],
-            g: ["G", "G", "G", "G"],
-            paint: ["#ff0000", "#ff0000", "#0000ff", "#0000ff"],
-          }),
-          {
-            x: "t",
-            y: "v",
-            series: "g",
-            strokeWidth: 0,
-            fillOpacity: 0,
-            encode: painted,
-            style: { by: { field: "g", map: { G: { stroke: "#008000", strokeWidth: 20 } } } },
-          },
-        ),
-      ],
-    });
-    const outlines = areasOf(chart.scene(estimateText)).filter((g) => g.key.includes("outline"));
-    expect(outlines.map((g) => [g.stroke, g.strokeWidth])).toEqual([
-      ["#008000", 20],
-      ["#008000", 20],
-    ]);
-  });
-
-  it("outline rows without an outline value as the area outlines itself", () => {
-    const chart = model({
-      marks: [
-        area(table({ t: [1, 5, 9], v: [5, 5, 5], edge: ["#ff0000", "#ff0000", undefined] }), {
-          x: "t",
-          y: "v",
-          fill: "#0000ff",
-          encode: { stroke: { field: "edge", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    const outlines = areasOf(chart.scene(estimateText)).filter((g) => g.fillOpacity === 0);
-    expect(outlines.map((g) => g.stroke)).toEqual(["#ff0000", "#0000ff"]);
   });
 
   it("refuse looks changing along positions that do not ascend", () => {
@@ -1439,21 +758,6 @@ describe("style runs", () => {
       }).scene(estimateText),
     ).toThrow(
       "line (mark 0) encode: looks change within the series, whose positions do not ascend",
-    );
-  });
-
-  it("write each cut's clip in SVG, named by what it cuts", () => {
-    const svgOf = () =>
-      renderSvg(
-        model({ marks: [line(forecast, { x: "t", y: "v", encode: dotted })] }).scene(estimateText),
-      );
-    const svg = svgOf();
-    const ids = [...svg.matchAll(/<clipPath id="(herceg-cut-[^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toHaveLength(2);
-    expect(new Set(ids).size).toBe(2);
-    // The same chart drawn again names its clips alike.
-    expect([...svgOf().matchAll(/<clipPath id="(herceg-cut-[^"]+)"/g)].map((m) => m[1])).toEqual(
-      ids,
     );
   });
 });

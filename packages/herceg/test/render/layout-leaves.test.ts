@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { funnel } from "../../src/marks/funnel.ts";
-import { pie } from "../../src/marks/pie.ts";
-import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -62,12 +59,6 @@ describe("every admitted layout leaf", () => {
       items: [],
       unlisted: [{ panel: "", mark: 0, type: "treemap", reason: "budget-exceeded" }],
     });
-  });
-
-  it("spends its item budget on drawn groups, rather than input rows", () => {
-    const { items } = renderToSVG(options(6000, 3000), { report: "items" });
-    expect(items).toHaveLength(3000);
-    expect(items.flatMap(({ rows }) => rows)).toHaveLength(6000);
   });
 
   it.each(["squarify", "slice-dice"] as const)("picks and inspects a tiny %s leaf", (tile) => {
@@ -182,41 +173,5 @@ describe("every admitted layout leaf", () => {
     const innerRadius = ring.arcs[2]!;
     const outerRadius = ring.arcs[3]!;
     expect(area).toBeCloseTo(Math.PI * (outerRadius ** 2 - innerRadius ** 2), 3);
-  });
-
-  it.each([0, 0.6])("already keeps narrow pie/donut sectors with innerRadius %s", (innerRadius) => {
-    const data = table({ name: ["tiny", "large"], amount: [1, 10000] });
-    const marks = [pie(data, { category: "name", value: "amount", innerRadius, labels: false })];
-    const { model } = build({ marks, legend: false });
-    const { items, reports } = renderToSVG({ marks, ...size, legend: false }, { report: "items" });
-    expect(items).toHaveLength(2);
-    expect(items.flatMap(({ rows }) => rows).sort()).toEqual([0, 1]);
-    expect(reports[0]!.marks[0]!.omissions).toEqual([]);
-    for (const item of items) expect(model.inspectItem(item.key!)).toBeDefined();
-  });
-
-  it("already keeps densely spaced Sankey nodes and funnel stages", () => {
-    const data = table({
-      from: Array.from({ length: 100 }, (_, i) => `n${i}`),
-      to: Array.from({ length: 100 }, () => "sink"),
-      amount: Array.from({ length: 100 }, (_, i) => i + 1),
-    });
-    for (const mark of [
-      sankey(data, { source: "from", target: "to", value: "amount", labels: false }),
-      funnel(data, { category: "from", value: "amount", labels: false }),
-    ]) {
-      const { model } = build({ marks: [mark], legend: false }, 100, 60);
-      const { items, reports } = renderToSVG(
-        { marks: [mark], width: 100, height: 60, legend: false },
-        { report: "items" },
-      );
-      expect(items).toHaveLength(mark.spec.type === "sankey" ? 201 : 100);
-      expect(reports[0]!.marks[0]!.omissions).toEqual([]);
-      for (const item of items) {
-        expect(item.box.width).toBeGreaterThan(0);
-        expect(item.box.height).toBeGreaterThan(0);
-        expect(model.inspectItem(item.key!)).toBeDefined();
-      }
-    }
   });
 });

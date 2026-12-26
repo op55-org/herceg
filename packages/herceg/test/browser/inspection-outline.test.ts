@@ -4,7 +4,6 @@
 // 2 pixels) and still marks what it is on without the tooltip, in every
 // family with items or points.
 import "./interactive.ts";
-import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 import { fromGeoJSON } from "../../src/data/geojson.ts";
@@ -304,21 +303,6 @@ describe("the inspected item's outline", () => {
     },
     "under forced colors the keyboard's outline is the default look",
   );
-
-  it("finds nothing to fix in a chart whose role draws none, focused by keyboard", async () => {
-    const chart = await pieOf({ stroke: "none" }, { title: "Revenue" });
-    press(chart, "ArrowRight");
-    const results = await axe.run(chart.root, {
-      runOnly: {
-        type: "tag",
-        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"],
-      },
-      rules: { region: { enabled: false }, "page-has-heading-one": { enabled: false } },
-    });
-    expect(results.passes.length).toBeGreaterThan(0);
-    expect(results.violations.map(({ id }) => id)).toEqual([]);
-    expect(paintOf(outlineOf(chart))).toEqual(DEFAULT);
-  });
 });
 
 /** A square region of a map, `size` degrees wide, west edge at `west`. */

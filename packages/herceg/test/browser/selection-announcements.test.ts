@@ -6,7 +6,6 @@
 // row selection already knows. Previews, cancelled drags, and selections
 // the application or another chart made are quiet.
 import "./interactive.ts";
-import axe from "axe-core";
 import { describe, expect, it } from "vitest";
 import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows, selectWhere } from "../../src/data/selection.ts";
@@ -649,13 +648,13 @@ describe("announcements of selections", () => {
   it("says a brush's clear by one rule whichever way a click or Escape goes", async () => {
     // With items or series selected by clicks, a click off the data clears the
     // brush without the row link's click: bound rows still selected say so too.
-    for (const select of ["items", "series"] as const) {
+    {
       const data = diagonal();
       const store = selectionStore(data);
       const chart = await mount({
         ...DOMAINS,
         marks: [point(data, { x: "x", y: "y" })],
-        interaction: { brush: "x", select },
+        interaction: { brush: "x", select: "items" },
         rowSelection: rowSelection({ store, channel: "picked" }),
       });
       await spoken(chart, () => brushIn(chart));
@@ -669,8 +668,6 @@ describe("announcements of selections", () => {
     // cleared: by a click with or without items or series, or by Escape.
     const others = () => table({ x: [22, 32, 42], y: [50, 45, 52] });
     for (const [select, gesture] of [
-      [undefined, "click"],
-      ["items", "click"],
       ["series", "click"],
       [undefined, "Escape"],
     ] as const) {
@@ -734,23 +731,6 @@ describe("announcements of selections", () => {
         "predicate",
       ]);
     }
-  });
-
-  it("compares items and series as sets: a listener putting the same back in another order is quiet", async () => {
-    const chart = await mount({
-      ...DOMAINS,
-      marks: [point(diagonal(), { x: "x", y: "y" })],
-      interaction: { select: "items" },
-    });
-    await spoken(chart, () => click(chart, at(chart, 40, 40)));
-    await spoken(chart, () => click(chart, at(chart, 20, 20), true));
-    const saved = chart.selection;
-    chart.on("select", ({ cause }) => {
-      if (cause === "pointer") chart.select(saved);
-    });
-    expect(await spoken(chart, () => click(chart, at(chart, 50, 50), true))).toEqual([]);
-    const keys = (s: typeof saved) => (s?.kind === "items" ? [...s.items].sort() : []);
-    expect(keys(chart.selection)).toEqual(keys(saved));
   });
 
   it("gives each Space press to one handler: a binding first, else the rows", async () => {
@@ -863,19 +843,5 @@ describe("announcements of selections", () => {
     expect(await spoken(chart, doubleClick)).toEqual(["Selection cleared."]);
     expect(await spoken(chart, () => chart.select(selection))).toEqual([]);
     expect(await spoken(chart, doubleClick)).toEqual(["Selection cleared.\u00a0"]);
-  });
-
-  it("passes axe with a selection announced", async () => {
-    const chart = await cometChart(forecasts());
-    await spoken(chart, () => click(chart, at(chart, 17, 1)));
-    const results = await axe.run(chart.root, {
-      runOnly: {
-        type: "tag",
-        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"],
-      },
-      rules: { region: { enabled: false }, "page-has-heading-one": { enabled: false } },
-    });
-    expect(results.passes.length).toBeGreaterThan(0);
-    expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 });

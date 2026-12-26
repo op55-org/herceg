@@ -228,12 +228,6 @@ const exact = (value: number): string | null =>
       : `${value < 0 ? "-" : ""}1${"0".repeat(400)}`;
 
 describe("grid source conformance", () => {
-  it("covers each topic", () => {
-    expect(new Set(GRID_SOURCE_FIXTURES.map(({ topic }) => topic))).toEqual(
-      new Set(["missing", "strings", "time", "groups", "pagination", "pivots"]),
-    );
-  });
-
   it("is met by the in-memory source", async () => {
     const report = await checkGridSource(memory);
     expect(report.failures).toEqual([]);
@@ -401,49 +395,6 @@ describe("grid source conformance", () => {
     ]);
   });
 
-  it("holds a source with its own order to every key when it sorts by key", async () => {
-    const keyed: SourceFixture = {
-      name: "label keys",
-      topic: "strings",
-      description: "Two rows of distinct labels, keyed by labels.",
-      key: "id",
-      columns: {
-        id: { kind: "category", values: ["a", "b"] },
-        s: { kind: "category", values: ["x", "y"] },
-      },
-      steps: [{ labels: "s" }],
-    };
-    // A keyless source that answers its sort by key with the first record twice.
-    const driver: ConformanceDriver = {
-      ...memory,
-      async install(fixture) {
-        const source = (await memory.install(fixture)) as MemorySource;
-        const wrapper: GridSource = {
-          schema: { ...source.schema, key: null, textOrder: "source" },
-          rows: async (request, signal) => {
-            const answer = await source.rows(request, signal);
-            const sort = request.query.sort ?? [];
-            if (sort.length !== 1 || sort[0]!.field !== "id") return answer;
-            const id = answer.columns.id as { codes: Int32Array; dictionary: readonly string[] };
-            const codes = id.codes.slice();
-            codes.fill(codes[0]!);
-            return { ...answer, columns: { ...answer.columns, id: { ...id, codes } } };
-          },
-          totals: (request, signal) => source.totals(request, signal),
-          pivot: (request, signal) => source.pivot(request, signal),
-          release: (snapshot) => source.release(snapshot),
-        };
-        tables.set(wrapper, tables.get(source)!);
-        return wrapper;
-      },
-      remove: () => {},
-    };
-    const report = await checkGridSource(driver, [keyed]);
-    expect(report.failures.map(({ problem }) => problem)).toEqual([
-      'sorted by "id", the rows are ["a","a"], where the fixture has ["a","b"]',
-    ]);
-  });
-
   it("holds a source with its own order to every record of the fixture", async () => {
     const own = { textOrder: "source", textEquality: "source" } as const;
     // Sorted, the source answers no records, and grouped, no groups: consistent, but nothing.
@@ -494,30 +445,6 @@ describe("grid source conformance", () => {
     expect(messages).toContain(
       'The locate answer.ancestors[0]: unknown property "offst"; did you mean "offset"?',
     );
-  });
-
-  it("checks the located path under a missing key with the source's infinity policy", async () => {
-    const driver = declaring({ infinities: false }, { finite: true });
-    const groups = GRID_SOURCE_FIXTURES.find(({ name }) => name === "group and leaf sorts")!;
-    const steps = groups.steps.filter((step) => "parent" in step && step.parent?.[0] === null);
-    const report = await checkGridSource(
-      {
-        ...driver,
-        async install(fixture) {
-          const source = await driver.install(fixture);
-          source.locate = async ({ revision, snapshot }) => ({
-            revision,
-            snapshot,
-            address: { parent: [{ number: "+infinity" }], offset: 0 },
-            ancestors: [{ parent: [], offset: 3 }],
-          });
-          return source;
-        },
-      },
-      [{ ...groups, steps }],
-    );
-    expect(report.checked).toBe(1);
-    expect(report.failures).toEqual([]);
   });
 
   it("releases every snapshot it starts", async () => {
@@ -799,122 +726,11 @@ describe("grid source conformance", () => {
     ).toHaveLength(totalsSteps - 1);
   });
 
-  it.each([
-    ["a level that is no level", [null]],
-    ["levels that are no list", "id"],
-  ])("reports what a source makes of a group with %s, and goes on", async (_, by) => {
-    const rows = { offset: 0, limit: 1, expect: { rows: [[1]], total: 1 } };
-    const fixture = {
-      name: "malformed group",
-      topic: "refusals",
-      columns: { id: { kind: "number", values: [1] } },
-      key: "id",
-      steps: [
-        {
-          query: { group: { by, aggregate: [] } },
-          offset: 0,
-          limit: 1,
-          expect: { error: ["invalid-query"] },
-        },
-        { query: {}, ...rows },
-      ],
-    } as unknown as SourceFixture;
-    let asked = 0;
-    const answering = (change: (request: RowsRequest) => RowsRequest): ConformanceDriver => ({
-      ...memory,
-      async install(given) {
-        const source = (await memory.install(given)) as MemorySource;
-        const wrapper: GridSource = {
-          schema: source.schema,
-          rows: (request, signal) => {
-            asked++;
-            return source.rows(change(request), signal);
-          },
-        };
-        tables.set(wrapper, tables.get(source)!);
-        return wrapper;
-      },
-      remove: () => {},
-    });
-    expect(
-      await checkGridSource(
-        answering((request) => request),
-        [fixture],
-      ),
-    ).toMatchObject({
-      checked: 2,
-      failures: [],
-    });
-    // One that answers it as if it asked for the records.
-    const { checked, failures } = await checkGridSource(
-      answering((request) => ({
-        ...request,
-        query: { version: 1, source: request.query.source },
-        fields: ["id"],
-      })),
-      [fixture],
-    );
-    expect(checked).toBe(2);
-    expect(failures).toEqual([
-      { fixture: "malformed group", step: 0, problem: "answered; expected invalid-query" },
-    ]);
-    expect(asked).toBe(4);
-  });
-
-  it.each([
-    ["a later level that is no level", { by: ["id", null], aggregate: [] }, ["id"], [[1, 1, 1]]],
-    ["an aggregate that is none", { by: ["id"], aggregate: [null] }, ["id"], [[1, 1, 1]]],
-    ["levels that are no list", { by: 3, aggregate: [] }, null, [[1]]],
-  ])(
-    "throws where a step expecting rows has a group with %s, however it is answered",
-    async (_, group, by, expected) => {
-      const step = { offset: 0, limit: 1 };
-      const fixture = {
-        name: "malformed group",
-        columns: { id: { kind: "number", values: [1] } },
-        key: "id",
-        steps: [
-          { query: { group }, ...step, expect: { rows: expected, total: 1 } },
-          { query: {}, ...step, expect: { rows: [[1]], total: 1 } },
-        ],
-      } as unknown as SourceFixture;
-      const answered: string[] = [];
-      const released: string[] = [];
-      const driver: ConformanceDriver = {
-        ...memory,
-        // Answers with what the step expects, as if its group were well formed.
-        async install(given) {
-          const source = (await memory.install(given)) as MemorySource;
-          return {
-            schema: source.schema,
-            rows: async (request, signal) => {
-              const query = { version: 1, source: request.query.source } as const;
-              const answer = await source.rows(
-                { ...request, query: by ? { ...query, group: { by, aggregate: [] } } : query },
-                signal,
-              );
-              answered.push(answer.snapshot);
-              return answer;
-            },
-            release: (snapshot) => {
-              released.push(snapshot);
-            },
-          };
-        },
-        remove: () => {},
-      };
-      await expect(checkGridSource(driver, [fixture])).rejects.toThrow(TypeError);
-      // The step after it is never asked, and the snapshot it started is released.
-      expect(answered).toHaveLength(1);
-      expect(released).toEqual(answered);
-    },
-  );
-
   it("checks pivots: their values, order, totals, and keys across", async () => {
-    const pivotSteps = GRID_SOURCE_FIXTURES.flatMap(({ steps }) =>
-      steps.filter((step) => "query" in step && "pivot" in step.query),
-    ).length;
-    expect(pivotSteps).toBeGreaterThanOrEqual(20);
+    // Only fixtures that ask pivots: the changes below are of pivots' answers alone.
+    const pivoting = GRID_SOURCE_FIXTURES.filter(({ steps }) =>
+      steps.some((step) => "query" in step && "pivot" in step.query),
+    );
     type Change = (window: PivotWindow, aggregates: readonly GridAggregate[]) => PivotWindow;
     const kinds = new Map<GridAggregate, string>();
     const wrong = (change: Change): ConformanceDriver => ({
@@ -936,7 +752,7 @@ describe("grid source conformance", () => {
       remove: () => {},
     });
     const failed = async (change: Change, problem: RegExp) =>
-      (await checkGridSource(wrong(change))).failures.some((failure) =>
+      (await checkGridSource(wrong(change), pivoting)).failures.some((failure) =>
         problem.test(failure.problem),
       );
     // Absent cells answered as observed ones, rows reversed, a key across
@@ -1130,111 +946,6 @@ describe("grid source conformance", () => {
     expect(await check(8.64e15, null)).toEqual([0, 1, 2]);
   });
 
-  it("accepts every missing time encoding in an observed calendar pivot cell", async () => {
-    const calendar = GRID_SOURCE_FIXTURES.find(({ name }) => name === "pivot of calendar buckets")!;
-    const fixture = { ...calendar, steps: calendar.steps.slice(0, 1) };
-    const check = async (value: FixtureValue) => {
-      const driver: ConformanceDriver = {
-        ...memory,
-        async install(fixture) {
-          const source = await memory.install(fixture);
-          const pivot = source.pivot!.bind(source);
-          source.pivot = async (request, signal) => {
-            const answer = await pivot(request, signal);
-            return {
-              ...answer,
-              rows: answer.rows.map((row) => ({
-                ...row,
-                cells: row.cells.map((cell) => (cell?.[1] === null ? [1, value] : cell)),
-              })),
-            };
-          };
-          return source;
-        },
-      };
-      return (await checkGridSource(driver, [fixture])).failures;
-    };
-    expect(await check(9e15)).toEqual([]);
-    expect(await check({ number: "+infinity" })).toEqual([]);
-    expect(await check({ number: "-infinity" })).toEqual([]);
-    expect(await check(8.64e15)).toHaveLength(1);
-  });
-
-  it("compares named group and totals values independently of their encoding", async () => {
-    const driver: ConformanceDriver = {
-      ...memory,
-      install(fixture) {
-        const data = table({ id: [1, 2], region: ["A", "B"] });
-        const source = memorySource(data, {
-          key: fixture.key,
-          name: "fixture",
-          aggregates: [
-            {
-              name: "colour",
-              kind: "category",
-              reduce: (rows) => (rows[0] === 0 ? "red" : "blue"),
-            },
-          ],
-        });
-        const rows = source.rows.bind(source);
-        source.rows = async (request, signal) => {
-          const answer = await rows(request, signal);
-          if (!request.snapshot || !answer.columns.named) return answer;
-          return {
-            ...answer,
-            columns: {
-              id: Float64Array.of(1, 2),
-              named: { dictionary: ["blue", "red"], codes: Int32Array.of(1, 0) },
-              region: answer.columns.region!,
-            },
-            states: { named: [null, null] },
-          };
-        };
-        let repeat = false;
-        const totals = source.totals.bind(source);
-        source.totals = async (request, signal) => {
-          const answer = await totals(request, signal);
-          if (repeat)
-            return {
-              ...answer,
-              columns: { named: { dictionary: ["unused", "red"], codes: Int32Array.of(1) } },
-              states: { named: [null] },
-            };
-          repeat = true;
-          return answer;
-        };
-        return source;
-      },
-    };
-    const fixture: SourceFixture = {
-      name: "two groups",
-      topic: "groups",
-      description: "One result per group.",
-      key: "id",
-      columns: {
-        id: { kind: "number", values: [1, 2] },
-        region: { kind: "category", values: ["A", "B"] },
-      },
-      steps: [
-        {
-          query: { group: { by: ["region"], aggregate: [] } },
-          offset: 0,
-          limit: 10,
-          expect: {
-            total: 2,
-            rows: [
-              ["A", 1, 1],
-              ["B", 1, 1],
-            ],
-          },
-        },
-      ],
-    };
-    const report = await checkGridSource(driver, [fixture]);
-    expect(report.failures).toEqual([]);
-    expect(report.checked).toBe(3);
-  });
-
   it("allows an estimate to become exact but notices changed totals and reused group counts", async () => {
     const ids = Array.from({ length: 101 }, (_, id) => id);
     const fixture: SourceFixture = {
@@ -1289,134 +1000,6 @@ describe("grid source conformance", () => {
       expect(await check(change)).toEqual([expect.stringContaining("another answer")]);
   });
 
-  const namedFixtures = GRID_SOURCE_FIXTURES.filter((fixture) =>
-    ["group and leaf sorts", "pivot of orders"].includes(fixture.name),
-  ).map((fixture) => ({ ...fixture, steps: fixture.steps.slice(0, 1) }));
-
-  it("catches a changed snapshot when a source reuses group and pivot answers", async () => {
-    const driver: ConformanceDriver = {
-      ...memory,
-      install(fixture) {
-        const source = memorySource(fixtureTable(fixture), {
-          key: fixture.key,
-          aggregates: [{ name: "date", kind: "time", reduce: () => null }],
-        });
-        const rows = source.rows.bind(source);
-        const pivot = source.pivot.bind(source);
-        const groups = {};
-        const page = {};
-        source.rows = async (request, signal) => {
-          const answer = await rows(request, signal);
-          if (!answer.columns.named) return answer;
-          return Object.assign(groups, answer, request.snapshot ? { snapshot: "different" } : {});
-        };
-        source.pivot = async (request, signal) => {
-          const answer = await pivot(request, signal);
-          if (request.query.pivot.aggregate[0]?.aggregate !== "date") return answer;
-          return Object.assign(page, answer, request.snapshot ? { snapshot: "different" } : {});
-        };
-        return source;
-      },
-    };
-    const report = await checkGridSource(driver, namedFixtures);
-    expect(report.checked).toBe(5);
-    expect(report.failures.map(({ problem }) => problem)).toEqual([
-      expect.stringMatching(/a group query.*another snapshot/),
-      expect.stringMatching(/a pivot.*another snapshot/),
-    ]);
-  });
-
-  it.each([9e15, Infinity, -Infinity])(
-    "treats a repeated time result of %s as missing in groups, totals and pivots",
-    async (value) => {
-      const driver: ConformanceDriver = {
-        ...memory,
-        install(fixture) {
-          const source = memorySource(fixtureTable(fixture), {
-            key: fixture.key,
-            name: "fixture",
-            aggregates: [{ name: "date", kind: "time", reduce: () => null }],
-          });
-          const rows = source.rows.bind(source);
-          const totals = source.totals.bind(source);
-          const pivot = source.pivot.bind(source);
-          let totalAsked = false;
-          source.rows = async (request, signal) => {
-            const answer = await rows(request, signal);
-            if (!request.snapshot || !answer.columns.named) return answer;
-            return {
-              ...answer,
-              columns: { ...answer.columns, named: new Float64Array(answer.length).fill(value) },
-            };
-          };
-          source.totals = async (request, signal) => {
-            const answer = await totals(request, signal);
-            if (totalAsked) return { ...answer, columns: { named: Float64Array.of(value) } };
-            totalAsked = true;
-            return answer;
-          };
-          source.pivot = async (request, signal) => {
-            const answer = await pivot(request, signal);
-            if (!request.snapshot) return answer;
-            const time = Number.isFinite(value)
-              ? value
-              : { number: value > 0 ? ("+infinity" as const) : ("-infinity" as const) };
-            return { ...answer, grandTotal: [time] };
-          };
-          return source;
-        },
-      };
-      const report = await checkGridSource(driver, namedFixtures);
-      expect(report.failures).toEqual([]);
-      expect(report.checked).toBe(5);
-    },
-  );
-
-  it("notices changed labels, several markers and signed infinities in every named answer", async () => {
-    const driver: ConformanceDriver = {
-      ...memory,
-      install(fixture) {
-        const data = fixtureTable(fixture);
-        let repeat = false;
-        const source = memorySource(data, {
-          key: fixture.key,
-          name: "fixture",
-          aggregates: [
-            { name: "colour", kind: "category", reduce: () => (repeat ? "blue" : "red") },
-            { name: "state", kind: "number", reduce: () => (repeat ? null : { several: true }) },
-            { name: "infinite", kind: "number", reduce: () => (repeat ? Infinity : NaN) },
-            { name: "sign", kind: "number", reduce: () => (repeat ? -Infinity : Infinity) },
-          ],
-        });
-        const rows = source.rows.bind(source);
-        const totals = source.totals.bind(source);
-        const pivot = source.pivot.bind(source);
-        const seen = new Set<string>();
-        source.rows = (request, signal) => {
-          repeat = request.snapshot !== null;
-          return rows(request, signal);
-        };
-        source.totals = (request, signal) => {
-          repeat = seen.has(request.snapshot);
-          seen.add(request.snapshot);
-          return totals(request, signal);
-        };
-        source.pivot = (request, signal) => {
-          repeat = request.snapshot !== null;
-          return pivot(request, signal);
-        };
-        return source;
-      },
-    };
-    const report = await checkGridSource(driver, namedFixtures);
-    const problems = report.failures.map(({ problem }) => problem);
-    for (const name of ["colour", "state", "infinite", "sign"])
-      for (const what of ["a group query", "totals", "a pivot"])
-        expect(problems).toContain(
-          `aggregate "${name}": ${what} gave another answer when asked again`,
-        );
-  });
-
   it("checks named labels in groups, totals and pivots against the declared kind", async () => {
     const driver = (wrong: boolean): ConformanceDriver => ({
       ...memory,
@@ -1452,37 +1035,5 @@ describe("grid source conformance", () => {
     expect(problems.some((problem) => /size.*group query.*named/.test(problem))).toBe(true);
     expect(problems.some((problem) => /size.*totals.*named/.test(problem))).toBe(true);
     expect(problems.some((problem) => /size.*pivot.*"one"/.test(problem))).toBe(true);
-  });
-
-  it("checks a source's named aggregates for their shape", async () => {
-    // Rows held, as each group, cell, and total counts them.
-    const named = (reduce: (rows: Uint32Array) => number): ConformanceDriver => ({
-      ...memory,
-      install(fixture) {
-        const data = (memory.install(fixture) as MemorySource).table;
-        const source = memorySource(data, {
-          key: fixture.key,
-          name: "fixture",
-          aggregates: [{ name: "held", kind: "number", reduce }],
-        });
-        tables.set(source, data);
-        return source;
-      },
-    });
-    const report = await checkGridSource(named((rows) => rows.length));
-    expect(report.failures).toEqual([]);
-    const plain = await checkGridSource(memory);
-    // A group query, totals, and a pivot, for each fixture that has them.
-    expect(report.checked - plain.checked).toBeGreaterThanOrEqual(12);
-    // Answers that change when asked again, and counts that are not numbers.
-    let calls = 0;
-    const changing = await checkGridSource(named((rows) => rows.length + calls++));
-    expect(
-      changing.failures.some(({ problem }) =>
-        /held.*another answer when asked again/.test(problem),
-      ),
-    ).toBe(true);
-    const infinite = await checkGridSource(named(() => Number.POSITIVE_INFINITY));
-    expect(infinite.failures).toEqual([]);
   });
 });

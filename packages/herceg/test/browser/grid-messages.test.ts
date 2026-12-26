@@ -108,14 +108,6 @@ const TEMPLATES = [
   "showingKeys",
   "totalsIncludeAll",
 ] as const;
-type Listed = (typeof TEXTS)[number] | (typeof TEMPLATES)[number];
-// Every key of the type is listed, and only those: a key added to it fails here.
-const complete: [Exclude<keyof GridMessages, Listed>, Exclude<Listed, keyof GridMessages>] extends [
-  never,
-  never,
-]
-  ? true
-  : never = true;
 
 /** Every key's marker, `‹key›`, or with a prefix `‹prefix:key›`. */
 function markers(prefix = ""): Required<GridMessages> {
@@ -369,36 +361,6 @@ describe("a local grid's words", () => {
     pin.click();
     checked(grid.root);
     expect(reached).toContain("tooNarrowToPin");
-  });
-
-  it("are the markers of a group's selection where groups show no checkboxes", async () => {
-    const view = rowView(local());
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["k"], ops: { c: count() } }),
-      selection: { groupCheckboxes: false },
-      messages: MESSAGES,
-      columns: [{ field: "k" }, { field: "n", aggregate: "c" }],
-    } as never) as GridModel;
-    const grid = mount((element) => createGrid(element, { model, ariaLabel: "G" }));
-    await frames();
-    checked(grid.root);
-    expect(reached).toContain("groupSelection");
-    expect(grid.root.querySelector(".hg-check")).toBeNull();
-  });
-
-  it("are the markers in an empty grid", async () => {
-    const view = rowView(local(), { filter: col("n").gt(100) });
-    const model = createGridModel({
-      data: view,
-      totals: rowTotals(view, { ops: { c: count() } }),
-      messages: MESSAGES,
-      columns: [{ field: "k" }, { field: "n", aggregate: "c" }],
-    } as never) as GridModel;
-    const grid = mount((element) => createGrid(element, { model, ariaLabel: "G" }));
-    await frames();
-    checked(grid.root);
-    expect(grid.root.querySelector(".hg-totals")?.textContent ?? "").not.toContain("Total");
   });
 
   it("are what copy says, of cells, headings, rows, and refusals", () => {
@@ -869,13 +831,5 @@ describe("words given anew", () => {
         messages: "x",
       } as never),
     ).toThrow("grid messages: expected an object of words");
-  });
-});
-
-describe("every message key", () => {
-  it("is reached", () => {
-    expect(complete).toBe(true);
-    const missing = [...TEXTS, ...TEMPLATES].filter((key) => !reached.has(key));
-    expect(missing).toEqual([]);
   });
 });

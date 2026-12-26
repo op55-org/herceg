@@ -216,18 +216,3 @@ def test_keys_from_events_read_as_references():
         hg.ChartError, match="Chart.reference_of key: expected a string; received 3"
     ):
         chart.reference_of("series", 3)  # type: ignore[call-overload]
-
-
-def test_widgets_read_keys_as_references_of_the_chart_they_show():
-    widget = hg.Chart(DATA, select="series").line(x="t", y="v", series="s", id="lines").widget()
-    assert widget.reference_of("series", '["lines","b"]') == hg.SeriesReference("lines", "b")
-    assert widget.reference_of("item", '["lines","row",0]') == hg.ItemReference("lines", ("row", 0))
-    assert widget.reference_of("series", '["bars","b"]') is None
-    with pytest.raises(
-        hg.ChartError, match='widget.reference_of kind: expected "series" or "item"'
-    ):
-        widget.reference_of("rows", '["lines","b"]')  # type: ignore[call-overload]
-    with pytest.raises(
-        hg.ChartError, match="widget.reference_of key: expected a string; received 3"
-    ):
-        widget.reference_of("series", 3)  # type: ignore[call-overload]

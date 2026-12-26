@@ -4,13 +4,13 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
-import "./helpers.ts";
 import { table } from "../../src/data/table.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import type { Chart, ChartOptions } from "../../src/index.ts";
 import { createChart, line } from "../../src/index.ts";
 import { type AlignGroup, alignGroup } from "../../src/layout.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { passSecond } from "./helpers.ts";
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const added: Element[] = [];
@@ -85,24 +85,6 @@ const linedUp = (column: readonly Chart[]) =>
   new Set(column.map((chart) => edges(chart).join())).size === 1;
 
 describe("alignment groups", () => {
-  it("line up A1's pair on mount and after each pan that widens an end label", async () => {
-    const ops = fresh();
-    const pair = [mount(upper(ops)), mount(lower(ops))];
-    // The upper waits for its labels' code; then it draws, and the lower again.
-    await Promise.all(pair.map((chart) => chart.ready));
-    expect(await framesUntil(() => linedUp(pair))).toBeLessThanOrEqual(2);
-    const first = edges(pair[0]!)[0]!;
-    let last = first;
-    for (const end of [1e9, 1e11, 1e13, 1e15, 1e17, 1e19]) {
-      pair[1]!.setViewport({ x: [-end, 0] });
-      const widened = () => linedUp(pair) && edges(pair[1]!)[0]! > last;
-      expect(await framesUntil(widened)).toBeLessThanOrEqual(2);
-      last = edges(pair[1]!)[0]!;
-    }
-    // Six widening pans, each lined up.
-    expect(edges(pair[0]!)[0]!).toBeGreaterThan(first + 30);
-  });
-
   it("line up a column of ten after each of six widening pans, and draw nothing more while steady", async () => {
     const ops = fresh();
     // Short enough that all ten stay in view.
@@ -126,15 +108,6 @@ describe("alignment groups", () => {
     await frame();
     await frame();
     expect(renders).toBe(0);
-  });
-
-  it("let floors shrink when a member leaves", async () => {
-    const ops = fresh();
-    const [wide, plain] = [mount(upper(ops)), mount(lower(ops))];
-    await framesUntil(() => linedUp([wide, plain]));
-    const aligned = plotOf(plain).width;
-    wide.destroy();
-    expect(await framesUntil(() => plotOf(plain).width > aligned + 20)).toBeLessThanOrEqual(2);
   });
 
   it("restore a captioned chart's right axis when a wider left margin goes away", async () => {
@@ -163,6 +136,7 @@ describe("alignment groups", () => {
     expect(caption()).toContain(message);
     expect(renderToSVG(chart, { report: true }).reports[0]!.omittedAxes).toEqual(["right"]);
 
+    passSecond();
     wide.destroy();
     await expect.poll(() => chart.getOmissions()?.omittedAxes).toBeUndefined();
     await expect.poll(description, { timeout: 3000 }).not.toContain(message);

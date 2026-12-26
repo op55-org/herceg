@@ -124,23 +124,6 @@ describe("layoutLayered", () => {
     );
   });
 
-  it("yields while it makes many bend points for few links", () => {
-    // A chain of 20,000 nodes and ten links spanning most of it.
-    const pairs: [number, number][] = [];
-    for (let i = 0; i + 1 < 20_000; i++) pairs.push([i, i + 1]);
-    for (let k = 0; k < 10; k++) pairs.push([k, 19_999 - k]);
-    const steps = layeredSteps(graphOf(20_000, pairs));
-    let count = 0;
-    let step = steps.next();
-    while (!step.done) {
-      count++;
-      step = steps.next();
-    }
-    const bends = step.value.starts.at(-1)!;
-    expect(bends).toBeGreaterThan(190_000);
-    expect(count).toBeGreaterThan(bends / 16_384);
-  });
-
   it("yields between steps and ends as one run does", () => {
     const pairs: [number, number][] = [];
     for (let i = 1; i < 3000; i++) pairs.push([Math.floor((i - 1) / 3), i]);

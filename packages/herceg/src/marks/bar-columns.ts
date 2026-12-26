@@ -308,7 +308,7 @@ export function sharedPositions(
 }
 
 /** The distinct values of ascending `arrays` of distinct values, ascending, in a compact buffer. */
-export function mergedPositions(arrays: readonly Float64Array[]): Float64Array {
+function mergedPositions(arrays: readonly Float64Array[]): Float64Array {
   const all = new Float64Array(arrays.reduce((n, a) => n + a.length, 0));
   let at = 0;
   for (const a of arrays) {

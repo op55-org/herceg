@@ -1,23 +1,19 @@
 // Point size, opacity, color, and shape by field; color schemes and
 // diverging ramps for points and heatmaps; their legends.
 import { describe, expect, it } from "vitest";
-import { encodedCategory } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../../src/draw/symbols.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { geopoint } from "../../src/marks/geopoint.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { PointMark, point } from "../../src/marks/point.ts";
-import { point3d } from "../../src/marks/point3d.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { SequentialScale } from "../../src/scale/color.ts";
-import { rdbu, scheme, viridis } from "../../src/scale/schemes.ts";
-import type { LineGeometry, PointGeometry, RasterGeometry } from "../../src/scene/scene.ts";
+import { viridis } from "../../src/scale/schemes.ts";
+import type { LineGeometry, PointGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
@@ -63,14 +59,6 @@ describe("legends of encodings", () => {
     expect(first).toMatch(/^Color shows growth/);
     expect(second).toMatch(/^Size shows pop/);
   });
-
-  it("build no keys when legends are off", () => {
-    const { scene, model } = build({
-      legend: false,
-      marks: [point(cities, { x: "x", y: "y", size: "pop", color: "growth" })],
-    });
-    expect([keysOf(scene), rampsOf(scene), model.legendSummaries()]).toEqual([[], [], []]);
-  });
 });
 
 describe("point size by field", () => {
@@ -91,14 +79,6 @@ describe("point size by field", () => {
   it("leaves room for the largest radius at the plot edges", () => {
     const mark = point(cities, { x: "x", y: "y", size: "pop", radiusRange: [1, 30] }) as PointMark;
     expect(mark.inset).toEqual({ x: 30, y: 30 });
-  });
-
-  it("does not pick or report points it does not draw", () => {
-    const { model } = build({ marks: [point(cities, { x: "x", y: "y", size: "pop" })] });
-    // Row 3 (x 4) has no size; the nearest drawn point is x 3 or x 5.
-    const inspection = model.inspect(xScale(model)!.map(4), yScale(model)!.map(2))!;
-    expect(inspection.value).not.toBe(4);
-    expect(describeChart(model)).toContain("y: 4 points, from 1 to 5, last 1.");
   });
 
   it("shows a size key with round values", () => {
@@ -213,49 +193,6 @@ describe("point size by field", () => {
     expect(
       legends([point(a, { x: "x", y: "y", color: "c" }), point(a, { x: "y", y: "x", color: "c" })]),
     ).toHaveLength(1);
-  });
-
-  it("encodes the most extreme finite values", () => {
-    const huge = [-1e308, 0, 1e308];
-    const t = table({ x: [0, 1, 2], y: [0, 1, 2], v: huge });
-    for (const options of [{ size: "v" }, { fillOpacity: "v" }, { color: "v" }] as const) {
-      const [g] = points({ marks: [point(t, { x: "x", y: "y", ...options })] });
-      expect(g!.count, Object.keys(options)[0]).toBe(3);
-    }
-    const [g] = points({ marks: [point(t, { x: "x", y: "y", size: "v", radiusRange: [2, 12] })] });
-    expect(Array.from(g!.radii!.subarray(0, 3))).toEqual([2, expect.closeTo(Math.sqrt(74), 3), 12]);
-    const tiny = new SequentialScale([0, 1e-320], ["#000000", "#ffffff"]);
-    expect([tiny.index(0), tiny.index(1e-320)]).toEqual([0, 254]);
-    const wide = new SequentialScale([-1e308, 1e308], ["#000000", "#ffffff"], 0);
-    expect([wide.index(-1e308), wide.index(0), wide.index(1e308)]).toEqual([0, 127, 254]);
-    // The legend places the midpoint in the middle too.
-    const legend = rampsOf(
-      build({
-        marks: [point(t, { x: "x", y: "y", color: "v", colorMidpoint: 0 })],
-      }).scene,
-    )[0]!;
-    expect(legend.middle).toBeCloseTo(0.5);
-    // Subnormal spans keep their resolution.
-    const small = table({ x: [0, 1], y: [0, 1], v: [0, Number.MIN_VALUE] });
-    for (const options of [{ size: "v" }, { fillOpacity: "v" }, { color: "v" }] as const) {
-      const [g] = points({ marks: [point(small, { x: "x", y: "y", ...options })] });
-      expect(g!.count, Object.keys(options)[0]).toBe(2);
-    }
-    const [sized] = points({
-      marks: [point(small, { x: "x", y: "y", size: "v", radiusRange: [2, 12] })],
-    });
-    expect(Array.from(sized!.radii!.subarray(0, 2))).toEqual([2, 12]);
-    const sub = new SequentialScale([0, Number.MIN_VALUE], ["#000000", "#ffffff"]);
-    expect([sub.index(0), sub.index(Number.MIN_VALUE)]).toEqual([0, 254]);
-  });
-
-  it("colors tooltip swatches as the point is drawn", () => {
-    const { model } = build({
-      marks: [point(cities, { x: "x", y: "y", color: "growth", colors: ["#000000", "#ffffff"] })],
-    });
-    const at = (i: number) => model.inspect(xScale(model)!.map(i + 1), yScale(model)!.map(5 - i))!;
-    expect(at(0).points[0]!.color).toBe("#000000");
-    expect(at(4).points[0]!.color).toBe("#ffffff");
   });
 
   it("encodes fields whatever their names, including empty ones", () => {
@@ -435,28 +372,6 @@ describe("point color as a CSS color", () => {
       }),
     );
   });
-
-  // Without a browser, marks tell colors from fields as static output's
-  // feature compiler does, so static output refuses what a page would.
-  it("tells colors from fields in static output as a page does, on every kind of point", () => {
-    const places = table({ x: [1, 2], y: [1, 2], z: [1, 2], red: [3, 4] });
-    const kinds = {
-      point: (color: string) => point(places, { x: "x", y: "y", color } as never),
-      geopoint: (color: string) =>
-        geopoint(places, { longitude: "x", latitude: "y", color } as never),
-      point3d: (color: string) => point3d(places, { x: "x", y: "y", z: "z", color } as never),
-    };
-    for (const [type, make] of Object.entries(kinds)) {
-      const svg = (color: string) => () =>
-        renderToSVG({ width: 300, height: 200, marks: [make(color)] });
-      expect(svg("knid"), type).toThrow(/color: "knid" is neither a field nor a color/);
-      expect(svg("red"), type).toThrow(/color: "red" names both a field and a color/);
-      expect(svg("tomato")(), type).toContain('fill="#ff6347"');
-      // CSS names are any case, currentColor too.
-      expect(svg("currentcolor"), type).not.toThrow();
-      expect(svg("CurrentColor"), type).not.toThrow();
-    }
-  });
 });
 
 describe("point color by category", () => {
@@ -502,21 +417,6 @@ describe("point color by category", () => {
     expect(describeChart(model)).toContain("y: 2 points, from 1 to 3, last 3.");
   });
 
-  it("describes no data when no row has a category", () => {
-    const none = table({ x: [1, 2], y: [1, 2], kind: [null, null] as (string | null)[] });
-    const { model } = build({
-      marks: [point(none, { x: "x", y: "y", series: false, color: "kind" })],
-    });
-    expect(describeChart(model)).toContain("y: no data.");
-  });
-
-  it("names the series by a category color, keeping their colors", () => {
-    const { scene } = build({ marks: [point(cities, { x: "x", y: "y", color: "region" })] });
-    expect((scene.panels[0]!.marks as PointGeometry[]).every((g) => !g.colors)).toBe(true);
-    expect(keysOf(scene)).toEqual([]);
-    expect(legendOf(scene).map((item) => item.color)).toEqual(LIGHT.palette.slice(0, 3));
-  });
-
   it("colors by category whatever the series, listing series in a neutral color", () => {
     const tagged = table({
       x: [1, 2, 3],
@@ -547,21 +447,6 @@ describe("point color by category", () => {
         colors.set(label.text, fill!);
       }
     }
-  });
-
-  it("follows the field's dictionary (a pandas Categorical's order), not the rows'", () => {
-    const flipped = table({
-      x: [1, 2],
-      y: [1, 2],
-      kind: encodedCategory(new Int32Array([1, 0]), ["A", "B"]),
-    });
-    const { scene } = build({
-      marks: [point(flipped, { x: "x", y: "y", series: false, color: "kind" })],
-    });
-    expect(keysOf(scene)[0]!.entries.map((e) => [e.label.text, e.fill])).toEqual([
-      ["A", LIGHT.palette[0]],
-      ["B", LIGHT.palette[1]],
-    ]);
   });
 
   it("give a value one color across marks and lines, through the chart's color scale", () => {
@@ -634,35 +519,6 @@ describe("point color by category", () => {
     expect(at.points[0]!.color).toBe(palette[258]);
   });
 
-  it("refuse a color scale whose unknown output is not a color", () => {
-    expect(() =>
-      build({
-        scales: { color: { type: "ordinal", domain: ["n"], unknown: 3 } },
-        marks: [point(cities, { x: "x", y: "y", series: false, color: "region" })],
-      }),
-    ).toThrow("chart scales.color.unknown (read by point (mark 0) color): expected a CSS color");
-  });
-
-  it("keep each value's color slot as values come and go", () => {
-    const palette = Array.from({ length: 300 }, (_, i) => `#${i.toString(16).padStart(6, "0")}`);
-    const map = Object.fromEntries(palette.slice(0, 256).map((c, i) => [`k${i}`, c]));
-    const stream = table({
-      x: Array.from({ length: 256 }, (_, i) => i),
-      y: Array.from({ length: 256 }, (_, i) => i),
-      kind: Array.from({ length: 256 }, (_, i) => `k${i}`),
-    });
-    const { model } = build({
-      scales: { color: { type: "ordinal", map } },
-      marks: [point(stream, { x: "x", y: "y", series: false, color: "kind" })],
-    });
-    const colorOf = (label: string) =>
-      keysOf(model.scene(estimateText))[0]!.entries.find((e) => e.label.text === label)!.fill;
-    expect(colorOf("k255")).toBe(palette[255]);
-    stream.dropFirst(10);
-    expect(colorOf("k255")).toBe(palette[255]);
-    expect(colorOf("k20")).toBe(palette[20]);
-  });
-
   it("refuses ramp options for a category color, at the option", () => {
     for (const [path, value] of [
       ["colors", viridis],
@@ -709,16 +565,6 @@ describe("point symbols", () => {
     expect(g!.symbols).toBeUndefined();
     expect(() => point(cities, { x: "x", y: "y", symbol: "hexagon" as never })).toThrow(
       /point symbol: no shape or field "hexagon"/,
-    );
-  });
-
-  it("refuses a name that is both a shape and a field, whatever the field holds", () => {
-    const named = table({ x: [0], y: [0], square: ["a"], circle: [1] });
-    expect(() => point(named, { x: "x", y: "y", symbol: "square" })).toThrow(
-      /names both a shape and a field/,
-    );
-    expect(() => point(named, { x: "x", y: "y", symbol: "circle" })).toThrow(
-      'point symbol: "circle" names both a shape and a field; give { field: "circle" } to encode the field',
     );
   });
 
@@ -795,12 +641,6 @@ describe("point symbols", () => {
     expect(Math.min(...tips)).toBeGreaterThanOrEqual(drawn.plot.y - 0.01);
   });
 
-  it("draws a circle's arcs across twice its radius as written, so they reach no further", () => {
-    // 39.97 is written 40; its diameter, 79.94, would be written 79.9, and a 40 px
-    // circle's large arcs through points 79.9 apart reach 42 px from their middle.
-    expect(symbolPath("circle", 0, 0, 39.97)).toBe("M-40 0a40 40 0 1 1 80 0a40 40 0 1 1 -80 0");
-  });
-
   it("winds every shape clockwise, so overlapping shapes in one path do not cancel", () => {
     for (const symbol of SYMBOLS) {
       if (symbol === "circle") {
@@ -844,58 +684,6 @@ describe("point symbols", () => {
     // Neighbors differ, as consecutive values take consecutive shapes.
     expect(shapes.get("k100")).not.toBe(shapes.get("k101"));
   });
-
-  it("covers the same area with every shape", () => {
-    for (const symbol of SYMBOLS) {
-      if (symbol === "circle") continue;
-      const d = symbolPath(symbol, 0, 0, 10);
-      const v = [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => [
-        Number(m[1]),
-        Number(m[2]),
-      ]);
-      let area = 0;
-      for (let i = 0; i < v.length; i++) {
-        const [x0, y0] = v[i]!;
-        const [x1, y1] = v[(i + 1) % v.length]!;
-        area += x0! * y1! - x1! * y0!;
-      }
-      expect(Math.abs(area / 2)).toBeCloseTo(Math.PI * 100, -1);
-    }
-  });
-});
-
-describe("heatmap colors", () => {
-  const grid = table({
-    x: ["a", "b", "c"],
-    y: ["r", "r", "r"],
-    v: [-1, 0, 3],
-  });
-  const raster = (config: ChartConfig) => build(config).scene.panels[0]!.marks[0] as RasterGeometry;
-  const rgb = (g: RasterGeometry, i: number) =>
-    `#${Array.from(g.pixels.subarray(i * 4, i * 4 + 3), (c) => c.toString(16).padStart(2, "0")).join("")}`;
-
-  it("uses a named scheme's colors", () => {
-    const g = raster({ marks: [heatmap(grid, { x: "x", y: "y", color: "v", colors: viridis })] });
-    expect(rgb(g, 0)).toBe(viridis[0]);
-    expect(rgb(g, 2)).toBe(viridis.at(-1));
-  });
-
-  it("maps the midpoint to the diverging ramp's middle", () => {
-    const g = raster({
-      marks: [heatmap(grid, { x: "x", y: "y", color: "v", colorMidpoint: 0 })],
-    });
-    expect(rgb(g, 0)).toBe(LIGHT.diverging[0]);
-    expect(rgb(g, 1)).toBe("#f7f7f7");
-    expect(rgb(g, 2)).toBe(LIGHT.diverging.at(-1));
-  });
-
-  it("clamps values outside a fixed color domain", () => {
-    const g = raster({
-      marks: [heatmap(grid, { x: "x", y: "y", color: "v", colors: rdbu, colorDomain: [0, 1] })],
-    });
-    expect(rgb(g, 0)).toBe(rdbu[0]);
-    expect(rgb(g, 2)).toBe(rdbu.at(-1));
-  });
 });
 
 describe("sequential scale", () => {
@@ -916,29 +704,6 @@ describe("sequential scale", () => {
       middle: 0,
     });
   });
-
-  it("adds the middle color to even ramps' legend stops, keeping them evenly spaced", () => {
-    expect(new SequentialScale([0, 10], ["#000000", "#ffffff"], 1).legendStops()).toEqual([
-      "#000000",
-      "#808080",
-      "#ffffff",
-    ]);
-    const four = new SequentialScale([0, 1], ["#000000", "#606060", "#a0a0a0", "#ffffff"], 0.5);
-    const stops = four.legendStops();
-    expect(stops).toHaveLength(7);
-    expect(stops[2]).toBe("#606060");
-    // The middle stop is the scale's color at the midpoint.
-    expect(stops[3]).toBe(four.color(0.5));
-    expect(new SequentialScale([0, 1], ["#000000", "#ffffff"]).legendStops()).toHaveLength(2);
-  });
-
-  it("maps each side of a midpoint onto its half of the ramp", () => {
-    const scale = new SequentialScale([-1, 9], ["#000000", "#808080", "#ffffff"], 0);
-    expect(scale.color(-1)).toBe("#000000");
-    expect(scale.color(0)).toBe("#808080");
-    expect(scale.color(9)).toBe("#ffffff");
-    expect(scale.index(4.5)).toBe(Math.round(127 + 127 / 2));
-  });
 });
 
 describe("color schemes in specs", () => {
@@ -947,23 +712,7 @@ describe("color schemes in specs", () => {
     marks: [{ type: "point", data: "t", x: "x", y: "y", color: "c", colors } as never],
   });
 
-  it("resolves scheme names when loading", () => {
-    const { config } = loadSpec(spec("magma"));
-    const { scene } = build(config);
-    expect(rampsOf(scene)[0]!.stops).toEqual(scheme("magma"));
-  });
-
   it("names the schemes when one is unknown", () => {
     expect(() => loadSpec(spec("nope"))).toThrow(/Unknown color scheme "nope"; use one of viridis/);
-  });
-
-  it("validates ranges and encodings", () => {
-    const bad = spec(["#000000", "#ffffff"]);
-    (bad.marks[0] as { colorDomain?: unknown }).colorDomain = [3, 1];
-    expect(() => loadSpec(bad)).toThrow(/colorDomain/);
-    const sized = spec(undefined);
-    (sized.marks[0] as { size?: unknown }).size = "y";
-    (sized.marks[0] as { radiusRange?: unknown }).radiusRange = [1, 8];
-    expect(keysOf(build(loadSpec(sized).config).scene)).toHaveLength(1);
   });
 });

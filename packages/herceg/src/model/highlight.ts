@@ -1638,7 +1638,7 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
 }
 
 /** Local copy of marks/mark.ts's predicate: keep lazy modules independent of its runtime. */
-export function isPair(source: unknown): source is { field: string; value: string | null } {
+function isPair(source: unknown): source is { field: string; value: string | null } {
   if (typeof source !== "object" || source === null || Array.isArray(source)) return false;
   const { field, value } = source as { field?: unknown; value?: unknown };
   return typeof field === "string" && (typeof value === "string" || value === null);

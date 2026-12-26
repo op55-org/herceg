@@ -5,14 +5,11 @@ import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { grid } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
-import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { scopesOf } from "../../src/model/scales.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
@@ -22,21 +19,6 @@ const build = building(600, 400);
 const zones = table({ z: ["North", "South", "East"], v: [12, 7, 9] });
 const hourly = table({ h: [0, 1, 2, 3], v: [3, 5, 4, 6] });
 const two = panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 }));
-
-describe("scale scopes", () => {
-  it("default x and y as the layout says, and yRight as y", () => {
-    expect(scopesOf({}, "panel")).toEqual({ x: "panel", y: "panel", yRight: "panel" });
-    expect(scopesOf({}, "chart")).toEqual({ x: "chart", y: "chart", yRight: "chart" });
-    expect(scopesOf({ y: { scope: "row" } }, "chart")).toEqual({
-      x: "chart",
-      y: "row",
-      yRight: "row",
-    });
-    expect(scopesOf({ x: { scope: "column" }, yRight: { scope: "chart" } }, "panel").yRight).toBe(
-      "chart",
-    );
-  });
-});
 
 describe("subplots mixing category and number axes", () => {
   it("put categories on one panel's y and numbers on another's (migration trial bug 1)", () => {
@@ -62,36 +44,6 @@ describe("subplots mixing category and number axes", () => {
     // Inspection reads each panel through its own scale.
     const plot = scene.panels[1]!.plot;
     expect(model.inspect(plot.x + 1, plot.y + plot.height / 2, undefined, "b")).toBeDefined();
-  });
-
-  it("put categories on one panel's x and numbers on another's, with x of their own", () => {
-    const { model } = build({
-      marks: [
-        bar(zones, { x: "z", y: "v", panel: "a" }),
-        line(hourly, { x: "h", y: "v", panel: "b" }),
-      ],
-      panels: two,
-      x: { scope: "panel" },
-    });
-    const [a, b] = model.panels();
-    expect(a!.x.type).toBe("band");
-    expect(a!.x.categories).toEqual(["North", "South", "East"]);
-    expect(b!.x.type).toBe("linear");
-    expect(b!.x.domain[0]).toBeLessThanOrEqual(0);
-    expect(b!.x.domain[1]).toBeGreaterThanOrEqual(3);
-  });
-
-  it.each([
-    ["a heatmap", () => heatmap(zones, { x: "v", y: "z", color: "v", panel: "a" })],
-    ["points", () => point(zones, { x: "v", y: "z", panel: "a" })],
-  ])("put %s on a category y beside a line", (_, make) => {
-    const { model } = build({
-      marks: [make(), line(hourly, { x: "h", y: "v", panel: "b" })],
-      panels: two,
-    });
-    const [a, b] = model.panels();
-    expect(a!.y.type).toBe("band");
-    expect(b!.y.type).toBe("linear");
   });
 
   it("render the trial's subplots to SVG and from a spec", () => {

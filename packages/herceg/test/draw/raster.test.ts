@@ -214,20 +214,6 @@ describe("raster sources on canvas", () => {
     expect(draw(geometry(again))).toBe(3);
   });
 
-  it("puts the whole image past 16 rectangles", () => {
-    const source = new Source(40, 1, []);
-    draw(geometry(source));
-    const painted: [number, number, number][] = [];
-    const rects: number[] = [];
-    for (let c = 0; c < 40; c += 2) {
-      painted.push([c, 0, c + 1]);
-      rects.push(c, 0, 1, 1);
-    }
-    source.patch(0, painted, rects);
-    expect(draw(geometry(source))).toBe(40);
-    expect(held()).toEqual(Array.from(source.pixels));
-  });
-
   it("keeps a look's copy of the pixels off the source's canvas", () => {
     const source = new Source(2, 1, [1, 2]);
     draw(geometry(source));

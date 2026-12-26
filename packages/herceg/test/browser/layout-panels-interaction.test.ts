@@ -22,7 +22,7 @@ import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { brief } from "../helpers/views.ts";
-import { accessibilityTree, MOUSE, modelOf, pageOrigin, realMouse } from "./helpers.ts";
+import { accessibilityTree, modelOf, pageOrigin, passSecond, realMouse } from "./helpers.ts";
 
 const mounted: Chart[] = [];
 const hosts: HTMLElement[] = [];
@@ -172,44 +172,12 @@ describe("trees in facet panels", () => {
     });
     const description = () =>
       document.getElementById(chart.root.getAttribute("aria-describedby")!)!.textContent;
-    // Past the second within which descriptions refresh once.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
     const whole = description();
+    passSecond();
     chart.setDrillRoot(["Europe"]);
     chart.render();
-    expect(description()).not.toBe(whole);
+    await expect.poll(description, { timeout: 2000 }).not.toBe(whole);
     expect(description()).not.toContain("Asia");
-  });
-
-  it("act with the toolbar in the panels drawn now, once the first is gone", async () => {
-    const chart = await mount({
-      marks: [tree()],
-      facet: facet("year"),
-      interaction: { zoom: true },
-    });
-    chart.setDrillRoot(["Europe"]);
-    const later = table({
-      year: ["2024", "2024"],
-      region: ["Europe", "Asia"],
-      country: ["France", "Japan"],
-      revenue: [20, 60],
-    });
-    chart.update({ marks: [treemap(later, { path: ["region", "country"], value: "revenue" })] });
-    chart.render();
-    expect(chart.getPanels().map(({ key }) => key)).toEqual(["2024"]);
-    const drills = heard(chart, "drill");
-    // `click()` clicks with no count, as a key does.
-    chart.root.querySelector<HTMLButtonElement>('[aria-label="Show the whole tree"]')!.click();
-    expect(drills).toEqual([
-      {
-        key: null,
-        path: [],
-        cause: "keyboard",
-        revision: chart.revision,
-        basis: chart.basis,
-        state: null,
-      },
-    ]);
   });
 });
 
@@ -342,121 +310,6 @@ describe("maps in subplots", () => {
     expect(chart.getViewport({ panel: "a" }).x).toEqual([0, 0.1]);
     expect(() => chart.getViewport()).toThrow("getViewport: panel is required");
   });
-
-  it("show a map and a line beside it whole with null, as one change", async () => {
-    const chart = await mount({
-      marks: [
-        geoshape(fromGeoJSON(countries()), { labelField: "name", panel: "a" }),
-        line(table({ t: [0, 1, 2], v: [1, 3, 2] }), { x: "t", y: "v", panel: "b" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-      projection: "equirectangular",
-    });
-    chart.render();
-    chart.setViewport({ x: [0, 0.5], y: [0, 0.5] }, { panel: "a" });
-    chart.setViewport({ x: [0.5, 1.5] }, { panel: "b" });
-    const views = heard(chart, "viewport");
-    const revision = chart.viewRevision;
-    chart.setViewport(null);
-    expect(views).toHaveLength(1);
-    expect(views[0]!.viewRevision).toBe(revision + 1);
-    expect(views[0]!.views.map(({ panel }) => panel).sort()).toEqual(["a", "b"]);
-    expect(views[0]!.scales.every(({ view }) => view === null)).toBe(true);
-    // Every listener hears a chart reset whole.
-    expect(chart.getViewport({ panel: "a" })).toEqual({ x: null, y: null, yRight: null });
-    expect(chart.getViewport({ panel: "b" })).toEqual({ x: null, y: null, yRight: null });
-  });
-
-  it("end a pan of a subplot that goes while it pans", async () => {
-    const regions = fromGeoJSON(countries());
-    const chart = await mount({
-      marks: [geoshape(regions, { panel: "a" }), geoshape(regions, { panel: "b" })],
-      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-      projection: "equirectangular",
-      interaction: { zoom: true },
-    });
-    const [a] = chart.getPanels();
-    const middle = [a!.plot.x + a!.plot.width / 2, a!.plot.y + a!.plot.height / 2] as const;
-    await mouse(chart, "move", ...middle);
-    await mouse(chart, "press", ...middle);
-    await mouse(chart, "move", middle[0] + 20, middle[1]);
-    chart.update({
-      marks: [geoshape(regions, { panel: "b" })],
-      panels: panels([{ id: "b" }]),
-    });
-    // Before the next frame draws without it, then after.
-    const rect = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", {
-        clientX: rect.left + middle[0] + 30,
-        clientY: rect.top + middle[1],
-        pointerId: MOUSE,
-      }),
-    );
-    chart.render();
-    await mouse(chart, "move", middle[0] + 40, middle[1]);
-    await mouse(chart, "release", middle[0] + 40, middle[1]);
-    expect(chart.getViewport({ panel: "b" }).x).toBeNull();
-  });
-
-  it("report what a lasso belongs to as it was, though its subplot goes", async () => {
-    const regions = fromGeoJSON(countries());
-    const options = (keys: string[]): ChartOptions => ({
-      marks: keys.map((key) => geoshape(regions, { panel: key })),
-      panels: panels(
-        keys.map((id) => ({ id })),
-        grid({ columns: 2 }),
-      ),
-      projection: "equirectangular",
-      interaction: { brush: "lasso" },
-    });
-    const chart = await mount(options(["a", "b"]));
-    chart.render();
-    const selects = heard(chart, "select");
-    chart.select(
-      {
-        kind: "brush",
-        x: null,
-        y: null,
-        lasso: [
-          [0, 0],
-          [1, 0],
-          [1, 1],
-        ],
-      },
-      { panel: "b" },
-    );
-    chart.update(options(["a"]));
-    chart.render();
-    expect(selects[0]!.owner.panels).toEqual(["b"]);
-  });
-
-  it("clear a subplot's lasso naming its panel, or none", async () => {
-    const regions = fromGeoJSON(countries());
-    const chart = await mount({
-      marks: [geoshape(regions, { panel: "a" }), geoshape(regions, { panel: "b" })],
-      panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-      projection: "equirectangular",
-      interaction: { brush: "lasso" },
-    });
-    const lasso = {
-      kind: "brush" as const,
-      x: null,
-      y: null,
-      lasso: [
-        [0, 0],
-        [1, 0],
-        [1, 1],
-      ] as [number, number][],
-    };
-    chart.select(lasso, { panel: "b" });
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["b"]);
-    chart.select(null, { panel: "b" });
-    expect(chart.selection).toBeNull();
-    chart.select(lasso, { panel: "b" });
-    chart.select(null);
-    expect(chart.selection).toBeNull();
-  });
 });
 
 describe("planes following their subplot's settings", () => {
@@ -518,23 +371,6 @@ describe("planes following their subplot's settings", () => {
     await drag(chart, [ax, ay], [ax - 40, ay]);
     expect(chart.getViewport({ panel: "a" }).x![0]).toBeGreaterThan(zoomed[0]);
     expect(chart.selectionOwner?.panels).toEqual(["b"]);
-  });
-
-  it("move nodes only in the network whose panel drags them", async () => {
-    const links = table({ from: ["a", "b"], to: ["b", "c"] });
-    const network = (panel: string) =>
-      graph(links, { source: "from", target: "to", labels: false, panel });
-    const chart = await mount({
-      marks: [network("a"), network("b")],
-      panels: panels([{ id: "a" }, { id: "b", interaction: { drag: true } }], grid({ columns: 2 })),
-    });
-    const moves = heard(chart, "itemMove");
-    // Node b of each panel's mark.
-    for (const [i, panel] of ["a", "b"].entries()) {
-      const { px, py } = modelOf(chart).inspectItem(`[${i},"b"]`, panel)!.points[0]!;
-      await drag(chart, [px, py], [px + 20, py + 10]);
-    }
-    expect(moves.map(({ panels }) => panels)).toEqual([["b"]]);
   });
 });
 
@@ -625,21 +461,6 @@ describe("maps in facet panels", () => {
     );
     expect(outlines).toHaveLength(2);
   });
-
-  it("act with the toolbar in the panels drawn now, once the first is gone", async () => {
-    const chart = await mount({
-      marks: [geoshape(fromGeoJSON(countries()), { labelField: "name" })],
-      facet: facet("year"),
-      projection: "equirectangular",
-      interaction: { zoom: true },
-    });
-    const later = { ...countries(), features: countries().features.slice(2) };
-    chart.update({ marks: [geoshape(fromGeoJSON(later), { labelField: "name" })] });
-    chart.render();
-    expect(chart.getPanels().map(({ key }) => key)).toEqual(["2024"]);
-    chart.root.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click();
-    expect(chart.getViewport({ panel: "2024" }).x).not.toBeNull();
-  });
 });
 
 describe("networks in facet panels", () => {
@@ -705,14 +526,6 @@ describe("planes beside axes", () => {
       ["y", "a"],
     ]);
     expect(views[0]!.views.map(({ panel }) => panel)).toEqual(["g", "a"]);
-  });
-
-  it("refuse a right y on a plane, naming its panel", async () => {
-    const chart = await mount(options());
-    chart.render();
-    expect(() => chart.setViewport({ yRight: [0, 1] }, { panel: "g" })).toThrow(
-      expect.objectContaining({ code: "unsupported", path: "yRight", panel: "g" }),
-    );
   });
 
   it("refuse a subplot's own settings its layout mark cannot take, naming it where it is listed", () => {

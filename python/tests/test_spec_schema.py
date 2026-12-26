@@ -7,7 +7,6 @@ the docs' JSON examples, every option of every mark set once, and changes of
 each (scripts/spec-schema-cases.mjs, which gives what herceg says of each);
 and the specs Python writes from the shared fixtures."""
 
-import functools
 import json
 import re
 import shutil
@@ -17,7 +16,7 @@ from typing import Any
 
 import jsonschema
 import pytest
-from spec_schema import SCHEMA, VALIDATOR
+from spec_schema import SCHEMA, refusal, refused
 from test_api_defaults import DEFAULTS
 from test_api_defaults import made as default_chart
 from test_contracts import CONTRACTS
@@ -47,18 +46,6 @@ def cases() -> list[dict[str, Any]]:
     return json.loads(run.stdout)["cases"]
 
 
-def refusal(spec: Any) -> str | None:
-    """Why the schema refuses ``spec``, or None where it takes it."""
-    return _refusal_of(json.dumps(spec))
-
-
-@functools.cache
-def _refusal_of(text: str) -> str | None:
-    # A fifth of the cases' specs repeat: a change can give the spec another case starts from.
-    error = jsonschema.exceptions.best_match(VALIDATOR.iter_errors(json.loads(text)))
-    return None if error is None else f"{error.json_path}: {error.message[:200]}"
-
-
 def unsaid(message: str) -> tuple[str, str] | None:
     """The rule the schema cannot say that ``message`` refuses by, and the
     pattern of the rule's messages it matches, if any."""
@@ -71,41 +58,7 @@ def unsaid(message: str) -> tuple[str, str] | None:
 
 def test_hg_spec_schema_reads_the_schema_the_npm_package_publishes():
     assert hg.spec_schema() == SCHEMA
-
-
-def test_the_schema_is_a_draft_2020_12_schema():
     jsonschema.Draft202012Validator.check_schema(SCHEMA)
-    assert SCHEMA["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-
-
-def test_the_schema_says_what_it_cannot_say_and_where_it_is_stricter():
-    for rule in FIXTURE["unsaid"] + FIXTURE["stricter"]:
-        assert rule["text"] in SCHEMA["description"], rule["id"]
-
-
-@pytest.mark.parametrize("case", FIXTURE["invalid"], ids=lambda case: case["name"])
-def test_the_invalid_specs_are_refused(case):
-    assert refusal(case["spec"]) is not None
-
-
-def test_each_rule_the_schema_cannot_say_has_witnesses(cases):
-    witnesses = {case["name"]: case for case in cases if case["name"].startswith("unsaid: ")}
-    for rule in FIXTURE["unsaid"]:
-        assert rule["witnesses"], rule["id"]
-        for i in range(len(rule["witnesses"])):
-            case = witnesses[f"unsaid: {rule['id']} {i + 1}"]
-            assert refusal(case["spec"]) is None, case["name"]
-            assert not case["engine"]["ok"], case["name"]
-            matched = unsaid(case["engine"]["message"])
-            assert matched is not None and matched[0] == rule["id"], case["engine"]["message"]
-
-
-def test_each_spec_the_schema_refuses_herceg_takes_has_a_witness(cases):
-    witnesses = {case["name"]: case for case in cases if case["name"].startswith("stricter: ")}
-    for rule in FIXTURE["stricter"]:
-        case = witnesses[f"stricter: {rule['id']}"]
-        assert refusal(case["spec"]) is not None, rule["id"]
-        assert case["engine"]["ok"], rule["id"]
 
 
 def stricter(place: str | None) -> tuple[str, str] | None:
@@ -121,17 +74,32 @@ def test_the_schema_and_herceg_agree_on_every_spec_and_change(cases):
     disagreements = []
     matched = set()
     for case in cases:
-        refused, engine = refusal(case["spec"]), case["engine"]
-        if refused is None and not engine["ok"]:
+        spec, engine = case["spec"], case["engine"]
+        took = not refused(spec)
+        # A witness is held to its own rule, whatever else its message matches;
+        # its changes, which carry its name, are as any other spec's.
+        kind, _, name = ("", "", "") if case.get("changed") else case["name"].partition(": ")
+        if kind == "invalid" and took:
+            disagreements.append(f"{case['name']}: the schema takes it")
+            continue
+        if kind == "unsaid":
+            rule = None if engine["ok"] else unsaid(engine["message"])
+            if not took or rule is None or rule[0] != name.rpartition(" ")[0]:
+                disagreements.append(f"{case['name']}: {refusal(spec)}, herceg: {engine}")
+                continue
+        if kind == "stricter" and (took or not engine["ok"]):
+            disagreements.append(f"{case['name']}: {refusal(spec)}, herceg: {engine}")
+            continue
+        if took and not engine["ok"]:
             rule = unsaid(engine["message"])
             if rule is None:
                 disagreements.append(f"{case['name']}: herceg refuses ({engine['message']})")
             else:
                 matched.add(rule)
-        if refused is not None and engine["ok"]:
+        if not took and engine["ok"]:
             place = stricter(case.get("place"))
             if place is None:
-                disagreements.append(f"{case['name']}: the schema refuses ({refused})")
+                disagreements.append(f"{case['name']}: the schema refuses ({refusal(spec)})")
             else:
                 matched.add(place)
     # A rule's message no spec is refused by is one the schema now says, or

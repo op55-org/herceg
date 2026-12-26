@@ -34,29 +34,6 @@ def names_above(chart: hg.Chart) -> hg.Chart:
     )
 
 
-def test_item_places_go_into_the_spec_as_the_engine_reads_them():
-    chart = names_above(cells()).rule(
-        data=MARKETS, x=hg.ItemCoordinate("cells", [hg.col("market")], at="start"), id="edges"
-    )
-    spec, _ = chart.to_spec()
-    names, edges = spec["marks"][1:]
-    assert names["from"] == {
-        "mark": "cells",
-        "item": [{"field": "market"}],
-        "at": "top-left",
-        "offset": {"x": 3.0, "y": -16.0},
-    }
-    assert edges["x"] == {"item": {"mark": "cells", "item": [{"field": "market"}]}, "at": "start"}
-    # One name is a list of one; offsets and constant names pass through.
-    one = hg.ItemCoordinate("cells", "Auburn, AL", at="end", offset=-2)
-    region = cells().region(x1=hg.ItemCoordinate("cells", "Auburn, AL"), x2=one)
-    assert region.to_spec()[0]["marks"][1]["x2"] == {
-        "item": {"mark": "cells", "item": ["Auburn, AL"]},
-        "at": "end",
-        "offset": -2.0,
-    }
-
-
 def test_names_above_columns_and_rules_at_their_edges_draw_in_static_svg():
     chart = names_above(cells()).rule(
         data=MARKETS, x=hg.ItemCoordinate("cells", [hg.col("market")]), stroke="black"

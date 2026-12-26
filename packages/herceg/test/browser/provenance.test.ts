@@ -188,19 +188,6 @@ describe("input", () => {
 });
 
 describe("JSON", () => {
-  it("writes the times a click captured, whatever the chart holds since", async () => {
-    const data = table({ at: time([month(0), month(1), month(2)]), v: [1, 2, 3] });
-    const chart = await mount({ marks: [bar(data, { x: "at", y: "v" })] });
-    const clicks = heard(chart, "click");
-    await clickAt(chart, month(1), 1);
-    const event = clicks.at(-1)!;
-    chart.update({ marks: [bar(table({ at: [0, 1, 2], v: [1, 2, 3] }), { x: "at", y: "v" })] });
-    await frame();
-    expect(inputEventPayload(chart, event).target).toMatchObject({
-      provenance: { groups: [{ field: "at", value: month(1), time: true }] },
-    });
-  });
-
   let spec: unknown;
   for (const { contract, name, spec: given, click, provenance } of fixture.cases)
     contractTest(

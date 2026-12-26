@@ -32,7 +32,7 @@ export type Origin = readonly [
 ];
 
 /** Of marks whose options are not checked at every depth yet, their making. */
-export const origins = /* @__PURE__ */ new WeakMap<object, Origin>();
+const origins = /* @__PURE__ */ new WeakMap<object, Origin>();
 
 /** The names options were written with, while an adapter makes a mark of them (see `spelledAs`). */
 let writtenNames: ReadonlyMap<string, string> | undefined;

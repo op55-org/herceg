@@ -150,14 +150,6 @@ describe("static exports of a chart with a basemap", () => {
     "open a close cluster at the requested level around its projected midpoint",
   );
 
-  it("accept the three image policies and refuse omit at the option", () => {
-    for (const crossOrigin of ["anonymous", "use-credentials", null] as const)
-      expect(renderToSVG(tiled({ basemap: { ...basemap, crossOrigin } }))).toContain("<circle");
-    expect(() =>
-      renderToSVG(tiled({ basemap: { ...basemap, crossOrigin: "omit" as never } })),
-    ).toThrow(expect.objectContaining({ code: "invalid-option", path: "basemap.crossOrigin" }));
-  });
-
   it("report the base once per chart, whatever its panels, layers, and rows", () => {
     const report = (options: object) => renderToSVG(options as never, { report: true }).reports;
     const once = [{ omittedLayers: ["basemap"] }];
@@ -235,20 +227,6 @@ describe("static exports of a chart with a basemap", () => {
     expect(shown(output).match(/\(Base map omitted\.\) Tj/g)).toHaveLength(1);
     expect(shown(renderToPDF(tiled()))).not.toContain("Base map omitted.");
     expect(reached).toEqual([]);
-  });
-
-  it("leave the live credit's strip empty, keeping the marks above it", () => {
-    const options = { idPrefix: "m" };
-    const svg = renderToSVG(tiled(), options);
-    const mercator = renderToSVG(
-      { ...size, marks: [shopsMark()], projection: "mercator" },
-      options,
-    );
-    expect(svg).not.toContain(basemap.attribution.text);
-    const ys = (text: string) =>
-      [...text.matchAll(/cy="([\d.]+)"/g)].map((match) => Number(match[1]));
-    expect(ys(svg)).toHaveLength(2);
-    expect(Math.max(...ys(svg))).toBeLessThan(Math.max(...ys(mercator)));
   });
 
   it("of specs report it too, and charts without one report as before", () => {

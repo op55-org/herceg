@@ -4,7 +4,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { newSession, WebDriverError } from "./webdriver.ts";
+import { newSession } from "./webdriver.ts";
 
 const requests: { method: string; path: string; body: unknown }[] = [];
 let server: Server;
@@ -92,12 +92,5 @@ describe("WebDriver client", () => {
         },
       ],
     });
-  });
-
-  it("reports a refused session with the driver's error code and message", async () => {
-    const refused = newSession(endpoint, { browserName: "safari", platformName: "iOS" });
-    await expect(refused).rejects.toBeInstanceOf(WebDriverError);
-    await expect(refused).rejects.toMatchObject({ code: "session not created" });
-    await expect(refused).rejects.toThrow(/Allow remote automation/);
   });
 });

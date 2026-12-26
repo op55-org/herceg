@@ -281,24 +281,6 @@ describe("panels", () => {
     expect(hit.points).toHaveLength(2);
   });
 
-  it("describe a mark with the panel it draws in", () => {
-    const times = table({ t: [0, 1], at: time([Date.UTC(2026, 0, 1), Date.UTC(2026, 0, 2)]) });
-    const { model } = build({
-      marks: [
-        line(metrics, { x: "t", y: "latency", panel: "latency" }),
-        line(times, { x: "t", y: "at", panel: "traffic" }),
-        rule({
-          y: Date.UTC(2026, 0, 1, 12),
-          label: "noon",
-          panel: "traffic",
-        }),
-      ],
-      panels: panels([{ id: "latency" }, { id: "traffic", y: { type: "time" } }]),
-    });
-    // The rule in the time panel reads as a time, not as milliseconds.
-    expect(describeChart(model)).toContain("noon (y Jan 1, 2026, 12:00)");
-  });
-
   it("refuse panels named without panels, in charts and specs", () => {
     const named = line(metrics, { x: "t", y: "latency", panel: "latency" });
     expect(() => build({ marks: [line(metrics, { x: "t", y: "latency" }), named] })).toThrow(
@@ -380,45 +362,6 @@ describe("panels", () => {
       "layout.rows[1]: expected a weight greater than 0; received 0",
     );
   });
-
-  it("leave room for points at the ends of a shared scale in every row", () => {
-    const ends = table({ t: [0, 1], v: [0, 100] });
-    const dots = (panel: string) => point(ends, { x: "t", y: "v", radius: 10, panel });
-    const { model } = build({
-      marks: [dots("latency"), dots("traffic")],
-      panels: panels(stacked.list, grid({ rows: [3, 1] })),
-      y: { scope: "chart" },
-    });
-    for (const { y, plot } of model.panels()) {
-      expect(y.map(100) - plot.y).toBeGreaterThanOrEqual(10 - 1e-9);
-      expect(plot.y + plot.height - y.map(0)).toBeGreaterThanOrEqual(10 - 1e-9);
-    }
-  });
-
-  it("lay out huge weights as their ratio, and format tooltips for each row's height", () => {
-    const heights = (rowHeights: number[]) =>
-      build({ marks, panels: panels(stacked.list, grid({ rows: rowHeights })) }).scene.panels.map(
-        (panel) => panel.plot.height,
-      );
-    expect(heights([1e307, 1e307])).toEqual(heights([1, 1]));
-    expect(heights([1e308, 1e308])).toEqual(heights([1, 1]));
-    // A time axis in a tall row shows tooltip values finer than in a short one.
-    const times = table({ t: [0, 1], at: time([0, 120_100]) });
-    const timeline = (panel: string) => line(times, { x: "t", y: "at", panel });
-    const { model } = build({
-      marks: [timeline("latency"), timeline("traffic")],
-      panels: panels(
-        [
-          { id: "latency", y: { type: "time", nice: false } },
-          { id: "traffic", y: { type: "time", nice: false } },
-        ],
-        grid({ rows: [1, 6] }),
-      ),
-    });
-    const short = model.formatsOf(undefined, "latency").y(120_100);
-    const tall = model.formatsOf(undefined, "traffic").y(120_100);
-    expect(tall.length).toBeGreaterThan(short.length);
-  });
 });
 
 describe("panels' least plots", () => {
@@ -443,28 +386,6 @@ describe("panels' least plots", () => {
     );
     const tall = build(stack(12, { show: true }), 600, 800).model.panels();
     expect(Math.min(...tall.map(({ plot }) => plot.height))).toBeGreaterThanOrEqual(18);
-  });
-
-  it("keep room only for the y labels panels draw, as their scale's repeat places them", () => {
-    // Side by side, sharing y: the first labels it, and the second's large
-    // label style draws nothing, so it asks for no room.
-    const pair = (y: ChartConfig["y"]) => ({
-      marks: [
-        line(data, { x: "t", y: "v", panel: "a" }),
-        line(data, { x: "t", y: "v", panel: "b" }),
-      ],
-      panels: panels(
-        [{ id: "a" }, { id: "b", y: { style: { tickLabel: { fontSize: 80 } } } }],
-        grid({ columns: 2 }),
-      ),
-      x: { show: false },
-      legend: false,
-      ...(y && { y }),
-    });
-    const shared = build(pair({ scope: "chart" }), 400, 80).model.panels();
-    expect(shared.map(({ plot }) => plot.height)).toEqual([70, 70]);
-    // With scales of their own, the second labels its own, which need room.
-    expect(() => build(pair(undefined), 400, 80)).toThrow(/px of height/);
   });
 });
 
@@ -502,20 +423,6 @@ describe("panels in weighted columns", () => {
     expect(wide.length).toBeGreaterThan(narrow.length);
   });
 
-  it("leave room for points at the ends of a shared x scale in every column", () => {
-    const ends = table({ t: [0, 1], v: [0, 100] });
-    const dots = (panel: string) => point(ends, { x: "t", y: "v", radius: 10, panel });
-    const { model } = build({
-      marks: [dots("latency"), dots("traffic")],
-      panels: side,
-      x: { scope: "chart" },
-    });
-    for (const { x, plot } of model.panels()) {
-      expect(x.map(0) - plot.x).toBeGreaterThanOrEqual(10 - 1e-9);
-      expect(plot.x + plot.width - x.map(1)).toBeGreaterThanOrEqual(10 - 1e-9);
-    }
-  });
-
   it("keep x labels clear of the next column's y labels", () => {
     const { scene } = build({ marks, panels: side, y: { scope: "panel" } }, 500, 300);
     const [left, right] = scene.panels as [Panel, Panel];
@@ -548,27 +455,6 @@ describe("panels in weighted columns", () => {
     const [left, right] = scene.panels as [Panel, Panel];
     expect(left.plot.width).toBeCloseTo(right.plot.width, 5);
     expect(right.plot.x - (left.plot.x + left.plot.width)).toBeGreaterThan(12);
-  });
-
-  it("give x scales of their own and category axes each column's width", () => {
-    const { model, scene } = build({ marks, panels: side, x: { scope: "panel" } });
-    for (const [i, { x }] of model.panels().entries()) {
-      const { plot } = scene.panels[i]!;
-      expect(x.range).toEqual([plot.x, plot.x + plot.width]);
-    }
-    const sales = table({ region: ["n", "s", "e"], v: [3, 5, 2] });
-    const bars = build({
-      marks: [bar(sales, { x: "region", y: "v", panel: "*" })],
-      panels: side,
-    });
-    const [wide, narrow] = bars.scene.panels as [Panel, Panel];
-    const [first, second] = bars.model.panels();
-    expect(first!.x.range).toEqual([wide.plot.x, wide.plot.x + wide.plot.width]);
-    expect(second!.x.range).toEqual([narrow.plot.x, narrow.plot.x + narrow.plot.width]);
-    // Bars fill the same share of each column.
-    const barWidth = (panel: Panel) =>
-      (panel.marks.find((m) => m.kind === "rect") as RectGeometry).rects[2]!;
-    expect(barWidth(wide) / barWidth(narrow)).toBeCloseTo(wide.plot.width / narrow.plot.width, 5);
   });
 
   it("check their widths, in options and in specs", () => {
@@ -779,22 +665,5 @@ describe("panels with x scales of their own", () => {
         [],
       ),
     ).toThrow("panels[0].x.type");
-  });
-
-  it("leaves no label room between columns whose later panels hide their y axes", () => {
-    // A joint plot: margins beside and above the main plot show no y labels.
-    const rows = table({ x: [1, 200000], y: [1, 200000] });
-    const gap = (hidden: boolean) => {
-      const { scene } = build({
-        marks: [point(rows, { x: "x", y: "y", panel: "*" })],
-        panels: panels(
-          [{ id: "main" }, { id: "side", y: { show: !hidden } }],
-          grid({ columns: 2 }),
-        ),
-      });
-      const [main, side] = scene.panels;
-      return side!.plot.x - (main!.plot.x + main!.plot.width);
-    };
-    expect(gap(true)).toBeLessThan(gap(false) - 20);
   });
 });

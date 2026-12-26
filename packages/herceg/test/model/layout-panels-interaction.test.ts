@@ -14,7 +14,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
-import { graph, MAX_NODES } from "../../src/marks/graph.ts";
+import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point3d } from "../../src/marks/point3d.ts";
@@ -28,7 +28,6 @@ import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows, cursorRows } from "../../src/model/selected-rows.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import type { TextGeometry } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { drillChanges } from "../helpers/drill-changes.ts";
 import { withPicker } from "../helpers/picker.ts";
@@ -103,45 +102,6 @@ describe("trees in facet panels", () => {
     ]);
     expect(model.items!.drillRoot("2023")!.key).toBe('[0,"Europe"]');
     expect(model.items!.drillRoot()!.key).toBe('[0,"Europe"]');
-  });
-
-  it("show the path in a panel with nothing under the root, rather than another node", () => {
-    const { model, scene } = build({ marks: [tree()], facet: facet("year"), ...zoom });
-    void scene;
-    model.items!.setDrillRoot(["Europe", "Spain"]);
-    const next = model.scene(estimateText);
-    expect(labels(model, "2023")).toEqual([]);
-    // Spain has rows in 2023 only, and still is the root of 2024's panel.
-    expect(model.items!.result("2024")!.drill!.key).toBe('[0,"Europe","Spain"]');
-    expect(model.layoutSummary("2024")).toMatch(/in Europe \/ Spain, with nothing to show/);
-    const path = next.panels[1]!.marks.filter(
-      (m): m is TextGeometry => m.kind === "text" && m.key.includes("path"),
-    );
-    expect(path.flatMap((m) => m.labels)).toEqual(expect.arrayContaining(["All", "Spain"]));
-    // A node opens where the panel has something under it.
-    const drill = model.items!.result("2024")!.drill!;
-    expect(drill.opens('[0,"Europe"]')).toBe(false);
-  });
-
-  it("open a node outside the view, as a drill's frames draw it, as each panel's rows have it", () => {
-    // Asia has nothing under it in 2023, and Japan in 2024.
-    const data = table({
-      year: ["2023", "2023", "2024", "2024"],
-      region: ["Europe", "Asia", "Europe", "Asia"],
-      country: ["France", null, "France", "Japan"],
-      revenue: [1, 2, 3, 4],
-    });
-    const { model } = build({
-      marks: [treemap(data, { path: ["region", "country"], value: "revenue" })],
-      facet: facet("year"),
-      ...zoom,
-    });
-    model.items!.setDrillRoot(["Europe"]);
-    model.scene(estimateText);
-    const asia = '[0,"Asia"]';
-    expect(model.items!.result("2023")!.drill!.opens(asia)).toBe(false);
-    expect(model.items!.result("2023")!.drill!.opensInTree(asia)).toBe(false);
-    expect(model.items!.result("2024")!.drill!.opensInTree(asia)).toBe(true);
   });
 
   it("give way to the nearest ancestor only when the whole tree loses the root", () => {
@@ -363,15 +323,6 @@ describe("maps in subplots", () => {
     }).model;
   };
 
-  it("join the layers naming a panel, their items naming their marks", () => {
-    const model = two();
-    expect(labels(model, "a")).toEqual(["C0", "C1", "C2", "C3"]);
-    expect(items(model, "b").map((item) => item.points[0]!.mark)).toEqual([2, 2, 2, 2, 3]);
-    // Keys of the two maps' regions differ by their marks' identities.
-    expect(items(model, "a")[0]!.key).toBe("[1,0]");
-    expect(items(model, "b")[0]!.key).toBe('["second",0]');
-  });
-
   it("read each layer's tooltip fields from its own rows", () => {
     const regions = fromGeoJSON(countries());
     const places = table({ lon: [5], lat: [0], rank: [7] });
@@ -424,26 +375,6 @@ describe("maps in subplots", () => {
     model.scene(estimateText);
     expect(model.items!.result("b")!.plane!.zoom).toBe(1);
   });
-
-  it("take a lasso beside panels with axes, and when every panel is a map", () => {
-    const regions = fromGeoJSON(countries());
-    const beside = build({
-      marks: [
-        line(table({ x: [0, 1], y: [0, 1] }), { x: "x", y: "y", panel: "a" }),
-        geoshape(regions, { panel: "b" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      interaction: { brush: "lasso" },
-    });
-    expect(beside.model.items!.select("b")!.panels).toEqual(["b"]);
-    const { model } = build({
-      marks: [geoshape(regions, { panel: "a" }), geoshape(regions, { panel: "b" })],
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      interaction: { brush: "lasso" },
-    });
-    expect(model.items!.select("b")!.panels).toEqual(["b"]);
-    expect(() => model.items!.select(undefined)).toThrow("select: panel is required");
-  });
 });
 
 // A ring a - b - c - a in 2023, and a - b twice with b - d in 2024.
@@ -481,35 +412,6 @@ describe("networks in facet panels", () => {
     expect(model.layoutSummary("2024")).toMatch(/^Network of 3 nodes and 2 links/);
   });
 
-  it("name each panel's links as its own rows run, as the panel drawn alone does", () => {
-    const runs = table({
-      group: ["N", "N", "S", "S"],
-      from: ["a", "b", "a", "c"],
-      to: ["b", "c", "c", "b"],
-    });
-    const { model } = build({
-      marks: [graph(runs, { source: "from", target: "to" })],
-      facet: facet("group"),
-    });
-    const linksIn = (panel: string) =>
-      items(model, panel)
-        .filter((item) => (JSON.parse(item.key) as unknown[]).length === 3)
-        .map((item) => [item.key, item.points[0]!.label]);
-    expect(linksIn("N")).toEqual(
-      expect.arrayContaining([
-        ['[0,"a","b"]', "a — b"],
-        ['[0,"b","c"]', "b — c"],
-      ]),
-    );
-    expect(linksIn("S")).toEqual(
-      expect.arrayContaining([
-        ['[0,"a","c"]', "a — c"],
-        ['[0,"c","b"]', "c — b"],
-      ]),
-    );
-    expect(model.inspectItem('[0,"c","b"]', "S")!.points[0]!.label).toBe("c — b");
-  });
-
   it("share moved nodes and the view, and select a link's rows in its panel", () => {
     const store = selectionStore(links);
     const model = bound({ marks: [network()], facet: facet("year") }, store);
@@ -524,28 +426,6 @@ describe("networks in facet panels", () => {
     expect(clickedRows(withPicker(model), tables, ab.px, ab.py)?.rows).toEqual(
       Uint32Array.of(3, 4),
     );
-  });
-
-  it("move a node only a later panel draws, there or without naming a panel", () => {
-    const { model } = build({ marks: [network()], facet: facet("year") });
-    const changes = heard(model);
-    expect(model.items!.setItemPosition('[0,"d"]', { x: 1, y: 2 }, "2024")).toEqual({
-      key: '[0,"d"]',
-      position: { x: 1, y: 2 },
-      phase: "commit",
-    });
-    expect(model.items!.setItemPosition('[0,"d"]', { x: 3, y: 4 })).toEqual({
-      key: '[0,"d"]',
-      position: { x: 3, y: 4 },
-      phase: "commit",
-    });
-    expect(() => model.items!.setItemPosition('[0,"d"]', { x: 5, y: 6 }, "2023")).toThrow(
-      /setItemPosition: no node .* in the network/,
-    );
-    model.items!.drag('[0,"d"]', [7, 8], "2024");
-    model.scene(estimateText);
-    expect(model.items!.positions("2023")).toEqual({ '[0,"d"]': { x: 3, y: 4 } });
-    expect(changes).toHaveLength(2);
   });
 });
 
@@ -570,27 +450,6 @@ describe("networks in subplots", () => {
     expect(model.items!.positions("a")).toEqual({});
     expect(model.items!.positions("b")).toEqual({ '[1,"a"]': { x: 1, y: 2 } });
     expect(changes).toHaveLength(1);
-  });
-});
-
-describe("networks too large to lay out in subplots", () => {
-  it("keep their view for when they are drawn", () => {
-    const growing = table({ from: ["n0"], to: ["hub"] });
-    const { model } = build({
-      marks: [
-        graph(growing, { source: "from", target: "to", panel: "a" }),
-        network({ panel: "b" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }]),
-    });
-    // Grown past what a network draws.
-    const names = Array.from({ length: MAX_NODES }, (_, i) => `n${i + 1}`);
-    growing.append({ from: names, to: names.map(() => "hub") });
-    model.scene(estimateText);
-    expect(model.items!.result("a")!.plane).toBeUndefined();
-    expect(model.items!.ownsView("a")).toBe(true);
-    model.items!.setView({ x: [0, 1], y: [2, 3] }, "a");
-    expect(model.items!.view("a")).toEqual({ x: [0, 1], y: [2, 3], yRight: null });
   });
 });
 

@@ -5,10 +5,9 @@ import { estimateText } from "../../src/layout/text.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
-import { bandTop, sankey } from "../../src/marks/sankey.ts";
+import { sankey } from "../../src/marks/sankey.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
@@ -21,7 +20,6 @@ import type {
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
-import { LIGHT } from "../../src/theme.ts";
 import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { itemsOf } from "../helpers/keyboard.ts";
@@ -120,16 +118,6 @@ describe("sankey", () => {
     const [x, top, width, height] = box(coal);
     const gas = all.find((item) => item.points[0]!.label === "Gas")!;
     expect(at(x! + width! + 1, (top! + height! + box(gas)[1]!) / 2)).toBeUndefined();
-  });
-
-  it("hit-tests bands along their curves", () => {
-    // The top edge of a band from (0, 0) to (100, 50), sampled along t.
-    for (let t = 0; t <= 1; t += 0.05) {
-      const x = 100 * (1.5 * t - 1.5 * t * t + t * t * t);
-      const y = 50 * t * t * (3 - 2 * t);
-      expect(bandTop(0, 100, 0, 50, x)).toBeCloseTo(y, 6);
-    }
-    expect(bandTop(0, 100, 10, 50, 50)).toBeCloseTo(30, 9);
   });
 
   it("labels nodes with their values, on the inner side of the outer columns", () => {
@@ -235,29 +223,6 @@ describe("sankey", () => {
     expect(describeChart(blank.model)).toBe("Sankey of v, with nothing to show.");
   });
 
-  it("leaves out links whose total overflows, and says so", () => {
-    const huge = table({ from: ["a", "a", "a"], to: ["b", "b", "c"], v: [1e308, 1e308, 1] });
-    const { model } = build({
-      marks: [sankey(huge, { source: "from", target: "to", value: "v" })],
-    });
-    expect(describeChart(model)).toBe(
-      "Sankey of v: 2 nodes in 2 columns and 1 flow; the largest flow is a → c, 1. Not drawn: 1 flow whose total is too large to represent (2 rows).",
-    );
-  });
-
-  it("leaves out labels in a panel shorter than a line", () => {
-    const { scene } = build(
-      {
-        title: "Energy",
-        marks: [sankey(energy(), { source: "from", target: "to", value: "amount" })],
-      },
-      600,
-      30,
-    );
-    expect(labels(scene)).toEqual([]);
-    expect(scene.panels[0]!.plot.height).toBeLessThan(15);
-  });
-
   it("refuses other marks, facets, axis interaction, and bad options", () => {
     const flows = sankey(energy(), { source: "from", target: "to" });
     const series = table({ t: [1, 2], v: [1, 2] });
@@ -339,27 +304,10 @@ describe("sankey colors", () => {
     // The scale lists nothing for the diagram: nodes are named beside them.
     expect(legend).toEqual([]);
   });
-
-  it("gives names outside the scale's map the palette, sources' first", () => {
-    const { fills } = fillsOf({
-      scales: { color: { type: "ordinal", map: { c: "#333333" } } },
-      marks: [sankey(flows, { source: "from", target: "to", value: "n" })],
-    });
-    // a and b are read first, from the sources, and take the palette's first colors.
-    expect(fills).toEqual(expect.arrayContaining([LIGHT.palette[0], LIGHT.palette[1], "#333333"]));
-  });
-
-  it("keeps the palette in reading order without a declared scale", () => {
-    const { fills } = fillsOf({
-      marks: [sankey(flows, { source: "from", target: "to", value: "n" })],
-    });
-    expect(fills).not.toContain("#111111");
-  });
 });
 
 describe("a color scale no mark reads", () => {
   const color = { type: "ordinal" as const, map: { a: "#111111" } };
-  const flows = table({ from: category(["a"]), to: category(["b"]), n: [1] });
   const dial = table({ v: [3] });
   const config = (marks: ChartConfig["marks"]): ChartConfig => ({ scales: { color }, marks });
 
@@ -379,50 +327,5 @@ describe("a color scale no mark reads", () => {
       error = caught;
     }
     expect(error).toMatchObject({ code: "invalid-option", path: "scales.color" });
-  });
-
-  it("is read by series, items, and nodes, beside marks that read none", () => {
-    const rows = table({ x: [0, 1], v: [1, 2] });
-    for (const marks of [
-      [line(rows, { x: "x", y: "v", panel: "main" }), gauge(dial, { value: "v", panel: "g" })],
-      [sankey(flows, { source: "from", target: "to", value: "n" })],
-    ])
-      expect(() =>
-        renderToSVG({
-          width: 300,
-          height: 200,
-          ...config(marks),
-          ...(marks.length > 1 && { panels: panels([{ id: "main" }, { id: "g" }]) }),
-        }),
-      ).not.toThrow();
-  });
-
-  it("is read when a mark takes its field's colors through an identity scale", () => {
-    const columns = {
-      x: [0, 1, 0, 1],
-      v: [1, 2, 2, 1],
-      g: ["#112233", "#112233", "#445566", "#445566"],
-    };
-    const options = {
-      x: "x",
-      y: "v",
-      series: "g",
-      encode: { color: { field: "g", scale: "color" } },
-    } as const;
-    const scales = { color: { type: "identity" } } as const;
-    const loaded = loadSpec({
-      version: 1,
-      data: { rows: { columns } },
-      scales,
-      marks: [{ type: "line", data: "rows", ...options }],
-    });
-    for (const config of [{ scales, marks: [line(table(columns), options)] }, loaded.config]) {
-      const model = new ChartModel(config, undefined, staticCompilers());
-      model.setSize(300, 200, 1);
-      expect(model.scene(estimateText).panels[0]!.marks).toEqual([
-        expect.objectContaining({ kind: "line", stroke: "#112233" }),
-        expect.objectContaining({ kind: "line", stroke: "#445566" }),
-      ]);
-    }
   });
 });

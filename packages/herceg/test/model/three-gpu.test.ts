@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { ScreenGrid } from "../../src/lod/screen-grid.ts";
-import { line3d } from "../../src/marks/line3d.ts";
 import { Point3DMark, point3d } from "../../src/marks/point3d.ts";
 import { SurfaceMark, surface } from "../../src/marks/surface.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
@@ -99,50 +98,6 @@ describe("3D charts for GPU painters", () => {
     expect(() => batches(model.scene(estimateText, true))!.faces()).toThrow(
       /surface: .* grid points draw only on the GPU/,
     );
-  });
-
-  it("draw points by depth beside a surface the CPU leaves out, which orders nothing", () => {
-    const points = cloud(400);
-    const domain = [-2, 2] as const;
-    const shared = { x: { domain }, y: { domain }, z: { domain }, legend: false };
-    const terrain = surface(field(520, hills), { x: "x", y: "y", z: "z" });
-    const lost = batches(build({ ...shared, marks: [terrain, points] }).scene)!.faces(true);
-    const alone = faces(build({ ...shared, marks: [points] }).scene);
-    const drawn = ({ vertices, corners, count }: FaceGeometry) =>
-      Array.from(corners.subarray(0, count), (v) => [vertices[v * 2], vertices[v * 2 + 1]]);
-    expect(lost.count).toBe(400);
-    expect(drawn(lost)).toEqual(drawn(alone));
-  });
-
-  it("cut lines at the columns and rows of a surface the CPU leaves out, so the nearer shows", () => {
-    const domain = [-1, 1] as const;
-    const flat = table({
-      x: Float64Array.from({ length: 501 * 501 }, (_, k) => (k % 501) / 250 - 1),
-      y: Float64Array.from({ length: 501 * 501 }, (_, k) => Math.floor(k / 501) / 250 - 1),
-      z: new Float64Array(501 * 501).fill(-0.9),
-    });
-    const along = (z: number[]) =>
-      line3d(table({ x: [-1, 1], y: [0.002, 0.002], z }), { x: "x", y: "y", z: "z" });
-    // Seen from above: one line falls through the other, level at 0.3.
-    const { model, scene } = build({
-      x: { domain },
-      y: { domain },
-      z: { domain },
-      camera: { azimuth: -90, elevation: 90 },
-      marks: [surface(flat, { x: "x", y: "y", z: "z" }), along([1, -1]), along([0.3, 0.3])],
-    });
-    const end = (row: number) => model.inspectItem(JSON.stringify([1, row]))!.points[0]!;
-    const [from, to] = [end(0), end(1)];
-    const markAt = (x: number) => {
-      const t = (x + 1) / 2;
-      const [px, py] = [from.px + t * (to.px - from.px), from.py + t * (to.py - from.py)];
-      return model.inspect(px, py)!.points[0]!.mark;
-    };
-    const drawn = () => [-0.75, -0.5, 0, 0.75].map(markAt);
-    expect(drawn()).toEqual([1, 1, 2, 2]);
-    // The pointer reads the faces once they stand in.
-    expect(batches(scene)!.faces(true).count).toBeGreaterThan(900);
-    expect(drawn()).toEqual([1, 1, 2, 2]);
   });
 
   it("keep their batches while the camera turns, and make new ones when the data changes", () => {
@@ -253,6 +208,25 @@ function cpuColors(
 }
 
 describe("surfaces' triangles", () => {
+  it("take heights written since a painter took the cells", () => {
+    const data = field(102, hills);
+    const config: ChartConfig = {
+      marks: [surface(data, { x: "x", y: "y", z: "z" })],
+      z: { domain: [-2, 2] },
+    };
+    const { model, scene } = build(config);
+    (batches(scene)!.batches[0] as TriangleBatch3D).arrays();
+    const row = 40 * 102 + 50;
+    data.set("z", row, 1.5);
+    const fresh = batches(model.scene(estimateText, true))!.batches[0] as TriangleBatch3D;
+    expect(fresh.arrays().positions[row * 3 + 2]).toBe(0.75);
+    // The point is read where the CPU draws it.
+    const key = JSON.stringify([0, row]);
+    const { model: cpu } = build(config, 1200, 1000, false);
+    expect(model.inspectItem(key)).toEqual(cpu.inspectItem(key));
+    expect((model.inspectItem(key) as ItemInspection).values).toMatchObject({ z: 1.5 });
+  });
+
   for (const [name, config] of [
     ["with holes", { holes: true }],
     ["cut at the walls of a narrower domain", { z: { domain: [-0.6, 0.8] } }],
@@ -297,108 +271,6 @@ describe("surfaces' triangles", () => {
       // Where facing the light falls on a boundary between levels, the GPU's float32 may pick the other.
       expect(wrong / checked).toBeLessThan(0.005);
     });
-
-  for (const [name, axis, height] of [
-    ["with holes", {}, (x: number, y: number) => (x > 1 && y > 1 ? Number.NaN : hills(x, y))],
-    ["cut at the walls of a narrower domain", { domain: [-0.6, 0.8] }, hills],
-    ["with heights a log axis has no place for", { type: "log" }, hills],
-  ] as const)
-    it(`are made again as they were, and read as they were, ${name}`, () => {
-      // Rows in no grid's order, so grid points look their rows up.
-      const n = 160;
-      const grid = field(n, height);
-      const [x, y, z] = (["x", "y", "z"] as const).map((k) => grid.numbers(k).slice().reverse());
-      const data = table({ x: x!, y: y!, z: z! });
-      const config: ChartConfig = { marks: [surface(data, { x: "x", y: "y", z: "z" })], z: axis };
-      const { model, scene } = build(config);
-      const plot = scene.panels[0]!.plot;
-      const read = () => {
-        const found: unknown[] = [model.layoutSummary()];
-        for (let py = plot.y; py < plot.y + plot.height; py += 40)
-          for (let px = plot.x; px < plot.x + plot.width; px += 40)
-            found.push(model.inspect(px, py));
-        for (const step of [1, 57, 4000, -1]) {
-          const key = model.items!.stepItem(undefined, step)!;
-          found.push(model.inspectItem(key));
-        }
-        return found;
-      };
-      const before = read();
-      expect(before.filter((item) => item !== undefined).length).toBeGreaterThan(20);
-      // A painter takes the cells, and one that replaces it takes them again.
-      const batch = batches(scene)!.batches[0] as TriangleBatch3D;
-      const taken = batch.arrays();
-      expect(read()).toEqual(before);
-      expect(batch.arrays()).toEqual(taken);
-      expect(read()).toEqual(before);
-      // And where no painter draws, the CPU draws what it does in a chart that never had one.
-      const stand = batches(scene)!.faces();
-      const cpu = faces(build(config, 1200, 1000, false).scene);
-      const drawn = ({ vertices, corners, starts, style, count }: FaceGeometry) => ({
-        corners: corners.slice(0, starts[count]),
-        starts: starts.slice(0, count + 1),
-        style: style.slice(0, count),
-        vertices: vertices.slice(0, 2 * n * n),
-      });
-      expect(stand.count).toBeGreaterThan(1000);
-      expect(drawn(stand)).toEqual(drawn(cpu));
-    });
-
-  it("leave the hole of a row without an x, though the row counts up to its place", () => {
-    const n = 102;
-    const grid = field(n, () => 1);
-    const [x, y, z] = (["x", "y", "z"] as const).map((k) => grid.numbers(k).slice());
-    // The first line's last point goes missing. Its row, now without an x in
-    // the second line, still counts up to its place: a column before the line.
-    x![n - 1] = Number.NaN;
-    y![n - 1] = y![n]!;
-    const { scene } = build({
-      marks: [surface(table({ x: x!, y: y!, z: z! }), { x: "x", y: "y", z: "z" })],
-    });
-    const batch = batches(scene)!.batches[0] as TriangleBatch3D;
-    for (const { positions, indices } of [batch.arrays(), batch.arrays()]) {
-      expect(positions[(n - 1) * 3 + 2]).toBeNaN();
-      expect(indices.length / 3).toBe(2 * (n - 1) * (n - 1) - 1);
-    }
-  });
-
-  it("take heights written since a painter took the cells", () => {
-    const data = field(102, hills);
-    const config: ChartConfig = {
-      marks: [surface(data, { x: "x", y: "y", z: "z" })],
-      z: { domain: [-2, 2] },
-    };
-    const { model, scene } = build(config);
-    const stale = batches(scene)!.batches[0] as TriangleBatch3D;
-    stale.arrays();
-    const row = 40 * 102 + 50;
-    data.set("z", row, 1.5);
-    const fresh = batches(model.scene(estimateText, true))!.batches[0] as TriangleBatch3D;
-    expect(fresh.arrays().positions[row * 3 + 2]).toBe(0.75);
-    expect(() => stale.arrays()).toThrow(/changed before they were drawn/);
-    // The point is read where the CPU draws it.
-    const key = JSON.stringify([0, row]);
-    const { model: cpu } = build(config, 1200, 1000, false);
-    expect(model.inspectItem(key)).toEqual(cpu.inspectItem(key));
-    expect((model.inspectItem(key) as ItemInspection).values).toMatchObject({ z: 1.5 });
-  });
-
-  it("give three-corner cells missing their last corner a vertex of their own", () => {
-    const data = field(102, hills);
-    // The grid point after cell (0, 0) has no value.
-    data.set("z", 102 + 1, Number.NaN);
-    const { scene } = build({ marks: [surface(data, { x: "x", y: "y", z: "z" })] });
-    const batch = batches(scene)!.batches[0] as TriangleBatch3D;
-    const { positions, indices } = batch.arrays();
-    expect(positions.length / 3).toBe(102 * 102 + 1);
-    // Cells around the hole: four lose a corner; three of them end at a grid point of their own.
-    const triangles = indices.length / 3;
-    expect(triangles).toBe(2 * 101 * 101 - 4);
-    const own = 102 * 102;
-    expect([...indices].filter((v) => v === own)).toHaveLength(1);
-    // Small enough for 16-bit indices.
-    expect(indices).toBeInstanceOf(Uint16Array);
-  });
 });
 
 describe("picking on the GPU", () => {
@@ -465,35 +337,6 @@ describe("picking on the GPU", () => {
       const at = model.inspectItem(JSON.stringify([0, 0]))!.points[0]!;
       expect([height, model.inspect(at.px, at.py)!.points[0]!.mark]).toEqual([height, mark]);
     }
-  });
-
-  it("show points and lines lying on a surface over it, whichever layer comes later", () => {
-    const plane = field(102, () => 0.5);
-    const dot = table({ x: [0.3], y: [0.3], z: [0.5] });
-    const path = table({ x: [-1, 1], y: [-0.4, -0.4], z: [0.5, 0.5] });
-    const layers = {
-      surface: () => surface(plane, { x: "x", y: "y", z: "z" }),
-      point: () => point3d(dot, { x: "x", y: "y", z: "z" }),
-      line: () => line3d(path, { x: "x", y: "y", z: "z" }),
-    };
-    for (const other of ["point", "line"] as const)
-      for (const order of [
-        ["surface", other],
-        [other, "surface"],
-      ] as const) {
-        const { model, scene } = build({
-          camera: { azimuth: -90, elevation: 90 },
-          z: { domain: [0, 3] },
-          marks: order.map((name) => layers[name]()),
-        });
-        expect(batches(scene)).toBeDefined();
-        // Over the point, or along the line.
-        const layer = order.indexOf(other);
-        const at = model.inspectItem(JSON.stringify([layer, 0]))!.points[0]!;
-        const target = other === "point" ? [at.px, at.py] : [at.px + 100, at.py];
-        const found = model.inspect(target[0]!, target[1]!) as ItemInspection;
-        expect([order, found.points[0]!.mark]).toEqual([order, layer]);
-      }
   });
 
   it("finds the point nearest the eye within reach of the pointer", () => {

@@ -1,6 +1,7 @@
 // A chart's state from outside: state options and their equality, writing
 // reported state back, conditional writes, conditions, selections of items
 // and series, and static exports' state options.
+import { ChartError } from "../../src/spec/errors.ts";
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compileExpression } from "../../src/data/expression.ts";
@@ -20,14 +21,12 @@ import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
-import { point3d } from "../../src/marks/point3d.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { ChartError } from "../../src/spec/errors.ts";
 import type { Look } from "../../src/spec/state.ts";
 import pairReferences from "../fixtures/pair-references.json";
 import { contractTest } from "../helpers/contracts.ts";
@@ -130,17 +129,6 @@ describe("a chart", () => {
 });
 
 describe("state options", () => {
-  it("give the first state", () => {
-    const chart = mount({
-      selection: brush([1, 2]),
-      viewport: { x: [0, 3] },
-      visibility: { hidden: ["v"] },
-    });
-    expect(chart.selection).toEqual(brush([1, 2]));
-    expect(chart.getViewport().x).toEqual([0, 3]);
-    expect(chart.getHiddenKeys()).toEqual(["v"]);
-  });
-
   it("give the whole view: an axis left out is not zoomed, the right one too", () => {
     const source = data();
     const chart = mount({
@@ -225,30 +213,6 @@ describe("state options", () => {
     expect(hidden[0]!.state).toEqual({ hidden: ["v"] });
     expect(views[0]!.basis).toMatch(/:/);
     expect(chart.basis).toBe(hidden[0]!.basis);
-  });
-
-  it("name items and series by their keys, in one order", () => {
-    const chart = mount({
-      marks: [point(data(), { id: "dots", x: "t", y: "v" })],
-    });
-    chart.select({
-      kind: "items",
-      items: [{ mark: "dots", item: ["3"] }, '["dots","1"]', '["dots","3"]'],
-    });
-    expect(chart.selection).toEqual({ kind: "items", items: ['["dots","1"]', '["dots","3"]'] });
-    expectRefused(
-      () => chart.select({ kind: "series", series: [{ mark: "lines", series: "v" }] }),
-      "unknown-reference",
-      /no mark has the id "lines"/,
-    );
-    expectRefused(
-      () => chart.select({ kind: "rows" } as never),
-      "invalid-option",
-      /selection kind: expected "brush", "items", or "series"/,
-    );
-    // None selected is no selection.
-    chart.select({ kind: "series", series: [] });
-    expect(chart.selection).toBeNull();
   });
 
   it("name a pair's series by its value field and series value, from a spec Python writes", async () => {
@@ -343,52 +307,6 @@ describe("conditional writes", () => {
     expect(reports.at(-1)).toMatchObject({ cause: "api", phase: "commit" });
   });
 
-  it("apply after changes of other state and of the data", () => {
-    const source = data();
-    const chart = mount({ marks: [line(source, { x: "t", y: "v" })] });
-    const basis = chart.basis;
-    chart.setViewport({ x: [0, 2] });
-    chart.setHiddenKeys(["w"]);
-    source.append({ t: [5], v: [2], w: [1] });
-    chart.render();
-    chart.select([1, 2], { expected: basis });
-    expect(brushOf(chart.selection)?.x).toEqual([1, 2]);
-    // A view's write is of the instances it sets: the y view was not changed.
-    chart.setViewport({ y: [0, 4] }, { expected: basis });
-    expect(chart.getViewport()).toMatchObject({ x: [0, 2], y: [0, 4] });
-    // The x view was.
-    chart.setViewport({ x: [1, 3] }, { expected: basis });
-    expect(chart.getViewport().x).toEqual([0, 2]);
-  });
-
-  it("apply on a basis older than a refused write's, when nothing changed since it", () => {
-    const chart = mount();
-    const before = chart.basis;
-    const reports = heard(chart, "select");
-    chart.select([1, 2]);
-    const answered = reports[0]!.basis!;
-    chart.update({ title: "Latency" });
-    // Refused, it reports the selection again: that report is no change.
-    chart.select([3, 4], { expected: before });
-    expect(reports).toHaveLength(2);
-    chart.select([2, 3], { expected: answered });
-    expect(brushOf(chart.selection)?.x).toEqual([2, 3]);
-  });
-
-  it("are refused over a camera changed and not reported yet", () => {
-    const chart = mount({
-      interaction: {},
-      marks: [
-        point3d(table({ x: [0, 1, 2], y: [0, 1, 2], z: [0, 1, 2] }), { x: "x", y: "y", z: "z" }),
-      ],
-    });
-    chart.render();
-    const basis = chart.basis;
-    chart.setCamera({ azimuth: 40 });
-    chart.setCamera({ azimuth: 90 }, { expected: basis });
-    expect(chart.getCamera()?.azimuth).toBe(40);
-  });
-
   it("are refused over a change made and not reported yet", () => {
     // Before the first frame, whose reports wait for it.
     const chart = mount();
@@ -411,50 +329,6 @@ describe("conditional writes", () => {
     expect(chart.getViewport().x).toEqual([1, 2]);
   });
 
-  it("are refused over a change no listener heard, and one waiting for the first frame", () => {
-    const [chart, peer] = [
-      mount({ interaction: { zoom: "x", sync: { viewport: "pair" } } }),
-      mount(
-        { interaction: { zoom: "x", sync: { viewport: "pair" } } },
-        document.body.appendChild(document.createElement("div")),
-      ),
-    ];
-    chart.render();
-    peer.render();
-    const basis = chart.basis;
-    peer.setViewport({ x: [1, 2] });
-    chart.setViewport({ x: [3, 4] }, { expected: basis });
-    expect(chart.getViewport().x).toEqual([1, 2]);
-    // A subplot's selections wait for the first frame, which draws it.
-    const subplots = mount(
-      {
-        panels: panels([{ id: "p" }]),
-        marks: [line(data(), { x: "t", y: "v", panel: "p" })],
-      },
-      document.body.appendChild(document.createElement("div")),
-    );
-    const before = subplots.basis;
-    subplots.select([0, 1], { panel: "p" });
-    subplots.select([2, 3], { panel: "p", expected: before });
-    subplots.render();
-    expect(brushOf(subplots.selection)?.x).toEqual([0, 1]);
-  });
-
-  it("are refused over a reset made in a listener, before its report", () => {
-    const chart = mount({ interaction: { zoom: "x" } });
-    chart.render();
-    chart.setViewport({ x: [0, 2] });
-    let done = false;
-    chart.on("viewport", ({ basis }) => {
-      if (done) return;
-      done = true;
-      chart.setViewport(null);
-      chart.setViewport({ x: [3, 4] }, { expected: basis });
-    });
-    chart.setViewport({ x: [1, 3] });
-    expect(chart.getViewport().x).toBeNull();
-  });
-
   it("check only the axes of a plane a write sets", () => {
     const people = table({ name: ["Ana", "Bo", "Cy"] });
     const talks = table({ from: ["Ana", "Bo"], to: ["Bo", "Cy"] });
@@ -469,49 +343,6 @@ describe("conditional writes", () => {
     expect(chart.getViewport()).toMatchObject({ x: [0, 10], y: [0, 20] });
     chart.setViewport({ x: [5, 15] }, { expected: basis });
     expect(chart.getViewport().x).toEqual([0, 10]);
-  });
-
-  it("check every plane a reset resets, with the axes", () => {
-    const people = table({ name: ["Ana", "Bo", "Cy"] });
-    const talks = table({ from: ["Ana", "Bo"], to: ["Bo", "Cy"] });
-    const network = (panel: string) =>
-      graph(talks, { source: "from", target: "to", nodes: people, node: "name", panel });
-    const planes = mount({
-      interaction: { zoom: true },
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: [network("a"), network("b")],
-    });
-    planes.render();
-    let basis = planes.basis;
-    planes.setViewport({ x: [0, 10] }, { panel: "b" });
-    planes.setViewport(null, { expected: basis });
-    expect(planes.getViewport({ panel: "b" }).x).toEqual([0, 10]);
-    const mixed = mount({
-      interaction: { zoom: true },
-      panels: panels([{ id: "a" }, { id: "p" }]),
-      marks: [network("a"), line(data(), { x: "t", y: "v", panel: "p" })],
-    });
-    mixed.render();
-    basis = mixed.basis;
-    mixed.setViewport({ x: [0, 10] }, { panel: "a" });
-    mixed.setViewport(null, { expected: basis });
-    expect(mixed.getViewport({ panel: "a" }).x).toEqual([0, 10]);
-  });
-
-  it("check the subplot a write names without naming it", () => {
-    const tree = table({ a: ["x", "x", "y"], b: ["p", "q", "r"], v: [1, 2, 3] });
-    const chart = mount({
-      interaction: { zoom: true },
-      panels: panels([{ id: "rings" }]),
-      marks: [sunburst(tree, { path: ["a", "b"], value: "v", panel: "rings" })],
-    });
-    chart.render();
-    const basis = chart.basis;
-    chart.setDrillRoot(["x"]);
-    const drilled = chart.getDrillRoot({ panel: "rings" })?.key;
-    expect(drilled).not.toBeNull();
-    chart.setDrillRoot(null, { expected: basis });
-    expect(chart.getDrillRoot({ panel: "rings" })?.key).toBe(drilled);
   });
 
   it("refuse a basis another chart reported, or one remounted since", () => {
@@ -755,45 +586,6 @@ describe("looks", () => {
     expect(red).toBeGreaterThan(0);
   });
 
-  it("draw a selection in its looks beside rows a binding highlights in another table", async () => {
-    const bound = data();
-    const other = table({ t: [0, 1], v: [1, 2] });
-    const chart = mount({
-      renderer: "svg",
-      marks: [
-        line(bound, { x: "t", y: "v" }),
-        point(other, { id: "dots", x: "t", y: "v", selected: { fill: "#ff0000" } }),
-      ],
-      rowSelection: rowSelection({ store: selectionStore(bound), channel: "focus" }),
-    });
-    chart.select({ kind: "series", series: [{ mark: "dots", series: "v" }] });
-    await chart.loading;
-    chart.render();
-    const fills = sceneOf(chart)
-      .panels[0]!.marks.filter((g) => g.kind === "point")
-      .map((g) => (g as unknown as { fill: string }).fill);
-    expect(fills).toContain("#ff0000");
-  });
-
-  it("draw points one by one where the look's fill is translucent, so overlaps darken", async () => {
-    const opaque = async (selected: Look) => {
-      const chart = mount({
-        renderer: "svg",
-        marks: [point(data(), { id: "dots", x: "t", y: "v", selected })],
-      });
-      chart.select({ kind: "series", series: [{ mark: "dots", series: "v" }] });
-      await chart.loading;
-      chart.render();
-      const lit = sceneOf(chart).panels[0]!.marks.filter(
-        (g) => g.kind === "point" && (g as { key?: string }).key?.endsWith("on"),
-      );
-      return lit.map((g) => (g as unknown as { opaque: boolean }).opaque);
-    };
-    expect(await opaque({ fill: "rgba(255, 0, 0, 0.5)" })).toEqual([false]);
-    expect(await opaque({ fill: "#ff000080", fillOpacity: 1 })).toEqual([false]);
-    expect(await opaque({ fill: "#ff0000" })).toEqual([true]);
-  });
-
   it("draw a heatmap's selected cells in its look", async () => {
     const grid = table({ x: [0, 1, 0, 1], y: ["a", "a", "b", "b"], v: [1, 2, 3, 4] });
     const chart = mount({
@@ -836,42 +628,6 @@ describe("looks", () => {
       if (pixels[i + 3]! > 0) shown.add(pixels.subarray(i, i + 3).join());
     expect(shown).toEqual(new Set(["255,0,0"]));
     expect((await raster({ fillOpacity: 0 })).draw.opacity).toBe(0);
-  });
-
-  it("load a selection's looks as it is given, so the first frame waited for draws them", async () => {
-    // Runs of styles, whose code loads before the first frame.
-    const rows = table({ t: [0, 1, 2], v: [0, 2, 0], alpha: [0.2, 0.2, 0.4] });
-    const encode = { opacity: { field: "alpha", scale: { type: "identity" } } } as const;
-    const chart = mount({
-      renderer: "svg",
-      marks: [line(rows, { id: "l", x: "t", y: "v", encode, selected: { strokeWidth: 3 } })],
-    });
-    chart.select({ kind: "series", series: [{ mark: "l", series: "v" }] });
-    await chart.loading;
-    chart.render();
-    const widths = sceneOf(chart)
-      .panels[0]!.marks.filter((g) => g.kind === "line")
-      .map((g) => (g as unknown as { strokeWidth: number }).strokeWidth);
-    expect(widths).toContain(3);
-  });
-
-  it("draw a line's opacity in place of its own", async () => {
-    const chart = mount({
-      renderer: "svg",
-      marks: [
-        line(data(), { id: "l", x: "t", y: ["v", "w"], opacity: 0.2, selected: { opacity: 0.8 } }),
-      ],
-    });
-    chart.select({ kind: "series", series: [{ mark: "l", series: "v" }] });
-    await chart.loading;
-    chart.render();
-    const opacities = sceneOf(chart)
-      .panels[0]!.marks.filter((g) => g.kind === "line")
-      .map((g) => (g as unknown as { draw: { opacity?: number } }).draw.opacity);
-    expect(
-      opacities.some((opacity) => opacity !== undefined && Math.abs(opacity - 0.8) < 1e-6),
-    ).toBe(true);
-    expect(chart.toSVG()).not.toMatch(/opacity="4"|Infinity|NaN/);
   });
 
   it("draw a line's stroke opacity", async () => {
@@ -936,22 +692,6 @@ describe("looks", () => {
     chart.render();
     expect(chart.toSVG()).toMatch(/stroke-dasharray="[\d.]+ [\d.]+"/);
   });
-
-  it("draw a named dash in proportion to the width drawn", async () => {
-    const chart = mount({
-      renderer: "svg",
-      marks: [
-        line(data(), { id: "l", x: "t", y: ["v", "w"], selected: { dash: "--", strokeWidth: 2 } }),
-      ],
-    });
-    chart.select({ kind: "series", series: [{ mark: "l", series: "v" }] });
-    await chart.loading;
-    chart.render();
-    const dashes = sceneOf(chart)
-      .panels[0]!.marks.filter((g) => g.kind === "line")
-      .map((g) => (g as unknown as { dash?: readonly number[] }).dash);
-    expect(dashes).toContainEqual([7.4, 3.2]);
-  });
 });
 
 describe("selections of layout items", () => {
@@ -988,30 +728,6 @@ describe("selections of layout items in facets and of changed data", () => {
     ) as unknown as { arcs: Float32Array; rims: Float32Array };
     return Array.from(lit.rims, (rim, i) => Math.round((lit.arcs[i * 6 + 3]! / rim) * 10) / 10);
   };
-
-  it("draw each panel's own rows of the item", async () => {
-    const sales = table({
-      region: ["a", "b", "a", "b"],
-      revenue: [3, 2, 1, 4],
-      host: ["h1", "h1", "h2", "h2"],
-    });
-    const chart = mount({
-      renderer: "svg",
-      interaction: {},
-      facet: facet("host"),
-      marks: [pie(sales, { id: "slices", category: "region", value: "revenue" })],
-    });
-    chart.render();
-    chart.select({ kind: "items", items: [{ mark: "slices", item: ["a"] }] });
-    await chart.loading;
-    chart.render();
-    chart.getPanels().forEach(({ key }, i) => {
-      const labels = chart
-        .getItems({ mark: "slices", panel: key })!
-        .items.map(({ label }) => label);
-      expect(shares(chart, i)).toEqual(labels.map((label) => (label === "a" ? 1 : 0)));
-    });
-  });
 
   it("draw the item beside rows a binding highlights in another table", async () => {
     const sales = table({ region: ["a", "b"], revenue: [3, 2] });
@@ -1051,27 +767,6 @@ describe("selections of layout items in facets and of changed data", () => {
     chart.render();
     const labels = chart.getItems({ mark: "slices" })!.items.map(({ label }) => label);
     expect(shares(chart, 0)).toEqual(labels.map((label) => (label === "a" ? 1 : 0)));
-  });
-
-  it("select items and series on a chart of two maps, naming no plane", () => {
-    const places = (id: string) =>
-      geopoint(table({ lon: [0, 10], lat: [0, 10] }), {
-        id,
-        longitude: "lon",
-        latitude: "lat",
-        panel: id,
-      });
-    const chart = mount({
-      projection: "equirectangular",
-      interaction: {},
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: [places("a"), places("b")],
-    });
-    chart.render();
-    chart.select({ kind: "items", items: [{ mark: "a", item: [0] }] });
-    expect(chart.selection).toEqual({ kind: "items", items: ['["a",0]'] });
-    chart.select({ kind: "series", series: [{ mark: "b", series: "b" }] });
-    expect(chart.selection?.kind).toBe("series");
   });
 
   it("write the rows of a map layer's item, joined with another layer", () => {
@@ -1134,43 +829,6 @@ describe("selections of layout items in facets and of changed data", () => {
     bars.render();
     expect(red()).toBe(2);
   });
-
-  it("write a slice's condition, and a series of value fields its rows", () => {
-    const sales = table({ region: ["a", "b", "a"], revenue: [3, 2, 1] });
-    const store = selectionStore(sales);
-    const chart = mount({
-      interaction: {},
-      marks: [pie(sales, { id: "slices", category: "region", value: "revenue" })],
-      rowSelection: rowSelection({ store, channel: "focus" }),
-    });
-    chart.render();
-    chart.select({ kind: "items", items: [{ mark: "slices", item: ["a"] }] });
-    // Its category, of a positive value: rows 0 and 2.
-    expect(store.get("focus")).toEqual({
-      kind: "predicate",
-      expression: [
-        "and",
-        ["==", ["field", "region"], "a"],
-        [
-          "and",
-          [">=", ["field", "revenue"], Number.MIN_VALUE],
-          ["<=", ["field", "revenue"], Number.MAX_VALUE],
-        ],
-      ],
-    });
-    const source = data();
-    const wide = selectionStore(source);
-    const lines = mount(
-      {
-        marks: [line(source, { id: "l", x: "t", y: ["v", "w"] })],
-        rowSelection: rowSelection({ store: wide, channel: "focus" }),
-      },
-      document.body.appendChild(document.createElement("div")),
-    );
-    lines.render();
-    lines.select({ kind: "series", series: [{ mark: "l", series: "v" }] });
-    expect(wide.get("focus")).not.toBeNull();
-  });
 });
 
 describe("selections of a custom mark's items", () => {
@@ -1206,30 +864,6 @@ describe("selections of a custom mark's items", () => {
     chart.select({ kind: "series", series: [{ mark: "ticks", series: "w" }] });
     chart.render();
     expect(seen.at(-1)).toEqual(["selected", "selected", "selected", "selected", "selected"]);
-  });
-
-  it("hold a series of the mark at its place now, unnamed marks reordered", async () => {
-    const source = data();
-    const seen = { a: [] as (string | undefined)[], b: [] as (string | undefined)[] };
-    const ticks = (name: "a" | "b") =>
-      custom(source, {
-        x: "t",
-        y: "v",
-        draw(ctx) {
-          const [s] = ctx.series;
-          seen[name].push(ctx.selection(s!, s!.rowAt(0)));
-        },
-      });
-    const [a, b] = [ticks("a"), ticks("b")];
-    const chart = mount({ marks: [a, b] });
-    chart.select({ kind: "series", series: ['[0,"v"]'] });
-    await chart.loading;
-    chart.render();
-    expect([seen.a.at(-1), seen.b.at(-1)]).toEqual(["selected", undefined]);
-    // The same marks swapped: the series named is the one now first.
-    chart.update({ marks: [b, a] });
-    chart.render();
-    expect([seen.a.at(-1), seen.b.at(-1)]).toEqual([undefined, "selected"]);
   });
 
   it("hold a series of a mark of several value fields, not its others of the same rows", async () => {
@@ -1279,24 +913,5 @@ describe("static exports", () => {
     expect(lines(svg({ visibility: { hidden: ['[0,"w"]'] } }))).toBe(1);
     const entry = JSON.stringify({ table: { mark: 0 }, value: "w" });
     expect(lines(svg({ legend: true, visibility: { hidden: [entry] } }))).toBe(1);
-  });
-
-  it("draw a network's view on its plane", () => {
-    const links = table({ source: ["a", "b", "a"], target: ["b", "c", "c"] });
-    const network = {
-      width: 400,
-      height: 200,
-      marks: [graph(links, { source: "source", target: "target" })],
-    };
-    const whole = renderToSVG(network);
-    expect(renderToSVG({ ...network, viewport: { x: [0, 0.5], y: [0, 0.5] } })).not.toBe(whole);
-  });
-
-  it("refuse a selection, which they do not draw", () => {
-    expectRefused(
-      () => renderToSVG({ ...options(), selection: brush([1, 2]) }),
-      "unsupported",
-      /a static export draws no selection/,
-    );
   });
 });

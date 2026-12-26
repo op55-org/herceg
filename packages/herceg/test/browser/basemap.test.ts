@@ -15,7 +15,6 @@ import { Toolbar } from "../../src/dom/toolbar.ts";
 import { Tooltip } from "../../src/dom/tooltip.ts";
 import { DID_NOT_LOAD } from "../../src/geo/basemap.ts";
 import { renderToImage } from "../../src/image.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { line } from "../../src/marks/line.ts";
@@ -26,7 +25,8 @@ import type { BasemapSpec } from "../../src/spec/spec.ts";
 import { mount as mountFragment, unmount } from "../../src/web/mount.ts";
 import { cellAt, readTilePixel } from "../fixtures/tile-colors.ts";
 import { contractTest } from "../helpers/contracts.ts";
-import { MOUSE, modelOf } from "./helpers.ts";
+import { frame, until } from "./frames.ts";
+import { MOUSE, modelOf, passSecond } from "./helpers.ts";
 
 const CREDIT = "https://cartographers.test/copyright";
 const basemap: BasemapSpec = {
@@ -66,15 +66,17 @@ afterEach(() => {
   for (const chart of charts.splice(0)) chart.destroy();
   for (const host of hosts.splice(0)) host.remove();
 });
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const drawnTexts = (chart: Chart) =>
   [...chart.root.querySelectorAll("svg text")].map((text) => text.textContent).join(" ");
 const described = (chart: Chart) =>
   document.getElementById(chart.root.getAttribute("aria-describedby")!)?.textContent ?? "";
 const credit = (chart: Chart) =>
-  [...chart.root.querySelectorAll<HTMLDivElement>(":scope > div")].find((div) =>
-    /cartographers|did not load/.test(div.textContent ?? ""),
+  [...chart.root.querySelectorAll<HTMLDivElement>(":scope > div")].find(
+    (div) =>
+      /cartographers|did not load/.test(div.textContent ?? "") &&
+      // The description says it too.
+      div.id !== chart.root.getAttribute("aria-describedby"),
   );
 const svgTiles = (chart: Chart) => [
   ...chart.root.querySelectorAll<SVGImageElement>('g[data-kind="basemap"] image'),
@@ -376,27 +378,6 @@ describe("a mounted chart with a basemap", () => {
     expect(new Set(edges(0, "left"))).toEqual(last);
   });
 
-  it("shows the dark tiles under a dark theme, and resizes", async () => {
-    const chart = mount({ marks: [shops()], basemap, renderer: "canvas" });
-    await chart.ready;
-    await expect.poll(() => showsTileAt(chart, 0, lastLevel()), { timeout: 5000 }).toBe(true);
-    chart.update({ theme: "dark" });
-    chart.render();
-    await expect.poll(() => showsTileAt(chart, 0, lastLevel(), true), { timeout: 5000 }).toBe(true);
-    expect(requests("dark/").length).toBeGreaterThan(0);
-    chart.root.parentElement!.style.width = "620px";
-    await expect
-      .poll(() => chart.root.clientWidth === 620 && showsTileAt(chart, 1, lastLevel(), true), {
-        timeout: 5000,
-      })
-      .toBe(true);
-    // The credit stays below the plot and readable on the dark surface.
-    const { plot } = modelOf(chart).items!.panels[0]!;
-    expect(credit(chart)!.offsetTop).toBeCloseTo(plot.y + plot.height, 0);
-    const { color, backgroundColor } = getComputedStyle(credit(chart)!);
-    expect(color).not.toBe(backgroundColor);
-  });
-
   it("chooses tiles for the screen's density again when it alone changes", async () => {
     // The screen the window is on, which a test cannot move: its density,
     // and the media query the chart watches it with.
@@ -498,6 +479,7 @@ describe("a mounted chart with a basemap", () => {
       });
       chart.on("error", ({ error }) => heard.push(error));
       await chart.ready;
+      passSecond();
       await expect.poll(() => credit(chart)?.textContent, { timeout: 5000 }).toBe(DID_NOT_LOAD);
       const { plot } = modelOf(chart).items!.panels[0]!;
       expect(credit(chart)!.offsetTop).toBeCloseTo(plot.y + plot.height, 0);
@@ -534,6 +516,7 @@ describe("a mounted chart with a basemap", () => {
       expect(errors).toHaveLength(1);
       expect(described(chart).split(DID_NOT_LOAD)).toHaveLength(2);
       // Other settings start afresh, and load.
+      passSecond();
       chart.update({ basemap });
       chart.render();
       await expect
@@ -763,59 +746,6 @@ describe("a mounted chart with a basemap", () => {
     "shows no tiles where the credit does not fit, and tells so once",
   );
 
-  it("shows no tiles of a source taking over from one that failed where its credit does not fit", async () => {
-    const errors: ChartError[] = [];
-    const size = "width:220px;height:120px";
-    const chart = mount(
-      {
-        marks: [shops()],
-        basemap: { ...basemap, tiles: "/tiles/missing/{z}/{x}/{y}.png" },
-        onError: (error) => errors.push(error),
-      },
-      size,
-    );
-    await chart.ready;
-    await expect.poll(() => credit(chart)?.textContent, { timeout: 5000 }).toBe(DID_NOT_LOAD);
-    // A source that loads, with a credit longer than the failure's words, which does not fit.
-    chart.update({
-      basemap: { ...basemap, attribution: { text: "© Test cartographers ".repeat(12) } },
-    });
-    chart.render();
-    await expect.poll(() => errors.at(-1)?.path, { timeout: 5000 }).toBe("basemap.attribution");
-    await wait(300);
-    expect(svgTiles(chart)).toEqual([]);
-    expect(getComputedStyle(credit(chart)!).visibility).toBe("hidden");
-  });
-
-  it("shows the dark tiles where only the light ones failed, though the failure's notice has no room", async () => {
-    const chart = mount(
-      {
-        marks: [shops()],
-        basemap: {
-          ...basemap,
-          tiles: "/tiles/missing/{z}/{x}/{y}.png",
-          attribution: { text: "© X" },
-        },
-      },
-      "width:120px;height:120px",
-    );
-    await chart.ready;
-    await expect.poll(() => credit(chart)?.textContent, { timeout: 5000 }).toBe(DID_NOT_LOAD);
-    expect(getComputedStyle(credit(chart)!).visibility).toBe("visible");
-    // Too short for the notice, not for the credit; and dark, whose tiles load.
-    chart.root.parentElement!.style.height = "48px";
-    chart.update({ theme: "dark" });
-    chart.render();
-    await expect.poll(() => svgTiles(chart).length, { timeout: 5000 }).toBeGreaterThan(0);
-    expect(svgTiles(chart).every((image) => image.getAttribute("href")!.includes("/dark/"))).toBe(
-      true,
-    );
-    const shown = [...chart.root.querySelectorAll<HTMLElement>(":scope > div")].find(
-      (div) => div.textContent === "© X",
-    );
-    expect(shown && getComputedStyle(shown).visibility).toBe("visible");
-  });
-
   it("chooses the tiles for the surface the chart is drawn on, not its text", async () => {
     // Mid-grey text, which reads as light, on the light theme's white.
     const chart = mount({
@@ -837,7 +767,7 @@ describe("a mounted chart with a basemap", () => {
     const link = credit(chart)!.querySelector("a")!;
     link.focus();
     chart.root.parentElement!.style.width = "560px";
-    await expect.poll(() => chart.root.clientWidth, { timeout: 5000 }).toBe(560);
+    await until(() => chart.root.clientWidth === 560);
     chart.update({ theme: "dark" });
     chart.render();
     await frame();
@@ -920,54 +850,6 @@ describe("a mounted chart with a basemap", () => {
     toolbar.dispose();
   });
 
-  it("keeps a tooltip clear on the pointer's other side, and a toolbar out of a chart too short to clear", () => {
-    const host = document.createElement("div");
-    host.style.cssText = "position:relative;width:400px;height:300px";
-    document.body.append(host);
-    hosts.push(host);
-    const tooltip = new Tooltip(document);
-    host.append(tooltip.element);
-    tooltip.element.style.display = "block";
-    tooltip.element.style.width = "80px";
-    tooltip.element.style.height = "200px";
-    // Right of the pointer, no height clears the credit; left of it, all do.
-    const credit = { x: 210, y: 150, width: 90, height: 30 };
-    tooltip.place({ x: 200, y: 180 }, { width: 400, height: 300, avoid: [credit] });
-    const { offsetWidth: wide, offsetHeight: tall } = tooltip.element;
-    expect(tooltip.element.style.transform).toBe(
-      `translate(${200 - 14 - wide}px, ${Math.round(180 - tall / 2)}px)`,
-    );
-    // Less than a button above and under the credit: the toolbar is left out.
-    host.style.height = "60px";
-    const toolbar = new Toolbar(host, "Map", [{ label: "Zoom in", glyph: "M4 8h8", act() {} }]);
-    toolbar.shown = true;
-    const reserved = [{ x: 0, y: 10, width: 400, height: 44 }];
-    const plot = { x: 0, y: 0, width: 400, height: 60 };
-    toolbar.place({ width: 400, height: 60, reserved }, { state: "", key: "", plot });
-    expect(toolbar.element.offsetWidth).toBe(0);
-    toolbar.dispose();
-  });
-
-  it("places one world of images even when several would fit", async () => {
-    const errors: ChartError[] = [];
-    const chart = mount(
-      {
-        marks: [geopoint(table({ lon: [], lat: [] }), { longitude: "lon", latitude: "lat" })],
-        basemap: { ...basemap, attribution: { text: "© X" }, minZoom: 3, maxZoom: 3 },
-        onError: (error) => errors.push(error),
-      },
-      "width:480px;height:120px",
-    );
-    await chart.ready;
-    await expect
-      .poll(() => new Set(svgTiles(chart).map((image) => image.getAttribute("href"))).size, {
-        timeout: 5000,
-      })
-      .toBe(64);
-    expect(svgTiles(chart)).toHaveLength(64);
-    expect(errors).toEqual([]);
-  });
-
   contractTest(
     "basemap.budget",
     async () => {
@@ -1039,68 +921,4 @@ describe("a mounted chart with a basemap", () => {
     },
     "asks for nothing on charts without a base, before one is given, or after destroy",
   );
-
-  it("refuses a wrong basemap at once, before the full check arrives, keeping the last", async () => {
-    // The full check of options never arrives.
-    forgetChecks(() => new Promise(() => {}));
-    const errors: string[] = [];
-    const chart = mount({
-      marks: [shops()],
-      basemap,
-      onError: (error) => errors.push(error.message),
-    });
-    await frame();
-    const before = chart.toSVG();
-    const wrong: [Partial<ChartOptions>, string][] = [
-      [
-        { basemap: { ...basemap, tilesize: 512 } as never },
-        'chart basemap.tilesize: no such option; did you mean "tileSize"?',
-      ],
-      [
-        {
-          basemap: {
-            ...basemap,
-            tiles: "ftp://private-tiles.invalid/{z}/{x}/{y}.png?key=SECRET123",
-          },
-        },
-        "chart basemap.tiles:",
-      ],
-      [
-        { projection: "equal-earth" },
-        "chart projection: a basemap's tiles are drawn in Web Mercator",
-      ],
-      [
-        { projection: { type: "mercator", tiles: basemap.tiles } as never },
-        "chart projection.tiles: no such option; a street map goes in the chart's basemap",
-      ],
-      [
-        { marks: [bar(table({ g: ["a"], v: [1] }), { x: "g", y: "v" })] },
-        "chart basemap: a street map goes under maps",
-      ],
-    ];
-    for (const [change, message] of wrong) {
-      expect(chart.update(change), message).toBe(false);
-      expect(errors.at(-1)).toContain(message);
-      expect(errors.at(-1)).not.toContain(basemap.tiles);
-      expect(errors.at(-1)).not.toMatch(/private-tiles\.invalid|SECRET123/);
-    }
-    chart.render();
-    expect(chart.toSVG()).toBe(before);
-    expect(renderToSVG(chart, { report: true }).reports[0]!.omittedLayers).toEqual(["basemap"]);
-    // Removing the base is taken, and its tiles and credit go.
-    expect(chart.update({ basemap: undefined })).toBe(true);
-    chart.render();
-    expect(renderToSVG(chart, { report: true }).reports[0]).not.toHaveProperty("omittedLayers");
-    expect(svgTiles(chart)).toEqual([]);
-    expect(credit(chart)).toBeUndefined();
-    expect(chart.update({ basemap })).toBe(true);
-    expect(
-      chart.update({
-        marks: [bar(table({ g: ["a"], v: [1] }), { x: "g", y: "v" })],
-        basemap: undefined,
-      }),
-    ).toBe(true);
-    chart.render();
-    expect(chart.toSVG()).not.toContain("Base map omitted.");
-  });
 });

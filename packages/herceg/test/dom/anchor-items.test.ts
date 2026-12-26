@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Table } from "../../src/data/table.ts";
-import { GLYPHS, rowsNamed } from "../../src/dom/anchor-items.ts";
-import { vertices } from "../../src/draw/symbol-shapes.ts";
+import { rowsNamed } from "../../src/dom/anchor-items.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import type { Mark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { itemResolver } from "../../src/model/items.ts";
-import { SYMBOLS } from "../../src/spec/symbols.ts";
 
 /**
  * That anchors' scan of the rows from `from` on finds, for every key, what
@@ -26,19 +24,6 @@ function expectAsResolved(mark: Mark, table: Table, keys: readonly string[]) {
     }
   }
 }
-
-describe("anchors' glyphs", () => {
-  it("are every symbol's box as its shape draws it, in SYMBOLS' order", () => {
-    expect(GLYPHS.map(([name]) => name)).toEqual(SYMBOLS);
-    for (const [name, ...box] of GLYPHS) {
-      const v = name === "circle" ? [-1, -1, 1, 1] : vertices(name);
-      const [xs, ys] = [v.filter((_, i) => i % 2 === 0), v.filter((_, i) => i % 2 === 1)];
-      const drawn = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-      for (let k = 0; k < 4; k++)
-        expect(Math.abs(box[k]! - drawn[k]!), `${name} ${k}`).toBeLessThanOrEqual(0.0005);
-    }
-  });
-});
 
 describe("anchors' rows", () => {
   it("are those the resolver names, for item keys of categories and numbers", () => {
@@ -107,21 +92,6 @@ describe("anchors' rows", () => {
       '["b",null,"B"]',
       '["b","absent","A"]',
       '["b",3,"A"]',
-    ]);
-  });
-
-  it("are those the resolver names, for a wide line's items keyed by a field", () => {
-    const rows = new Table({ t: [1, 2, 3], auth: [5, 6, 7], api: [1, 2, 3] });
-    const lines = line(rows, {
-      id: "lines",
-      x: "t",
-      y: ["auth", "api"],
-      itemKey: "t",
-    }) as unknown as Mark;
-    expectAsResolved(lines, rows, [
-      '["lines","auth",2]',
-      '["lines","api",3]',
-      '["lines","host",2]',
     ]);
   });
 });

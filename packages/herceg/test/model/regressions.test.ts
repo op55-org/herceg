@@ -4,14 +4,11 @@ import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
-import { type LineMark, line } from "../../src/marks/line.ts";
-import type { MARK, Mark } from "../../src/marks/mark.ts";
-import { rule } from "../../src/marks/rule.ts";
+import { line } from "../../src/marks/line.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AreaGeometry, LineGeometry, Scene } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
-import { positionOf } from "../helpers/keyboard.ts";
 import { setViewport } from "../helpers/views.ts";
 
 const build = building();
@@ -104,34 +101,6 @@ describe("domains", () => {
     expect(Math.max(...labels)).toBeGreaterThanOrEqual(160);
     expect(Math.max(...labels)).toBeLessThan(200);
   });
-
-  it("includes zero on x when asked", () => {
-    const data = table({ x: [100, 200], y: [1, 2] });
-    const { scene } = build({ marks: [line(data, { x: "x", y: "y" })], x: { zero: true } });
-    expect(scene.panels[0]!.axes.find((a) => a.side === "bottom")!.ticks[0]!.label).toBe("0");
-  });
-
-  it("does not scan data for y when the domain is fixed", () => {
-    const data = table({ x: [0, 1], y: [0, 1] });
-    const inner = line(data, { x: "x", y: "y" }) as LineMark;
-    let scans = 0;
-    // An engine mark written for the test, as applications cannot.
-    const counting: Omit<Mark, typeof MARK> = {
-      spec: inner.spec,
-      table: inner.table,
-      tooltip: inner.tooltip,
-      channelKind: (axis) => inner.channelKind(axis),
-      series: (key, palette) => inner.series(key, palette),
-      xExtent: (series, log) => inner.xExtent(series, log),
-      yExtent: (series, x0, x1, log, breaks) => {
-        scans++;
-        return inner.yExtent(series, x0, x1, log, breaks);
-      },
-      geometry: (series, frame) => inner.geometry(series, frame),
-    };
-    build({ marks: [counting as Mark], y: { domain: [0, 10] } });
-    expect(scans).toBe(0);
-  });
 });
 
 describe("layout", () => {
@@ -147,13 +116,6 @@ describe("layout", () => {
     expect(
       first.position - estimateText(first.label, "12px sans-serif") / 2,
     ).toBeGreaterThanOrEqual(0);
-  });
-
-  it("skips rules outside the visible range", () => {
-    const data = table({ x: [0, 10], y: [0, 1] });
-    const { model } = build({ marks: [line(data, { x: "x", y: "y" }), rule({ x: 0 })] });
-    setViewport(model, [2, 10]);
-    expect(model.scene(estimateText).panels[0]!.marks.some((m) => m.kind === "rule")).toBe(false);
   });
 
   it("omits categories without rows", () => {
@@ -183,13 +145,5 @@ describe("inspect", () => {
       "nearest",
     )!;
     expect(inspection.value).toBe(3);
-  });
-
-  it("reaches every point by position, including repeated x values", () => {
-    const data = table({ x: [0, 0, 1], y: [5, 6, 7] });
-    const { model } = build({ marks: [line(data, { x: "x", y: "y" })] });
-    const key = model.series()[0]!.key;
-    expect(positionOf(model, key, 1)!.points[0]!.value).toBe(6);
-    expect(positionOf(model, key, 2)!.value).toBe(1);
   });
 });

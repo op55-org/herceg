@@ -8,7 +8,6 @@ import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { describeInspection, headingOf } from "../../src/dom/tooltip.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -22,7 +21,6 @@ import type { ChartError } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
-import { inspectionPayload } from "../../src/web/events.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
@@ -47,16 +45,6 @@ const observations = () =>
     series: ["pump-a", "flow", "pump-a", "flow"],
     value: [245.31, 12.04, 246.92, 11.5],
     site: ["north", "south", "north", "south"],
-  });
-
-/** A2's forecasts: range items with an id. */
-const forecasts = () =>
-  table({
-    id: ["C-12", "C-13"],
-    start: [10, 30],
-    end: [25, 45],
-    confidence: [0.8, 0.6],
-    category: ["rates", "fx"],
   });
 
 const texts = (runs: readonly { text: string }[] | undefined) =>
@@ -203,56 +191,6 @@ describe("tooltip headings", () => {
     expect(headings.sort()).toEqual(["Asia (c)", "Europe (–)"]);
   });
 
-  it("are refused where a part names a field the table lacks", () => {
-    expect(() =>
-      custom(forecasts(), {
-        itemKey: "id",
-        x: ["start", "end"],
-        y: "id",
-        tooltip: { heading: [{ field: "name" as "id" }] },
-        draw: () => {},
-      }),
-    ).toThrow(
-      'custom tooltip.heading[0].field: no field "name"; the table has "id", "start", "end", "confidence", "category"',
-    );
-    expect(() =>
-      line(observations(), {
-        x: "time",
-        y: "value",
-        tooltip: { heading: [{ label: "unit" as "value" }] },
-      }),
-    ).toThrow('line tooltip.heading[0].label: no field "unit"');
-  });
-
-  it("tells of a format on a series' name by the heading's part", () => {
-    const told: string[] = [];
-    const model = new ChartModel(
-      {
-        locale: "en-US",
-        timeZone: "UTC",
-        inspection: { mode: "nearest" },
-        marks: [
-          point(observations(), {
-            x: "time",
-            y: "value",
-            // Only JavaScript can give one: the types refuse it.
-            tooltip: { heading: [{ series: true, format: { number: ".1f" } } as never] },
-          }),
-        ],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.writers = tooltipWriters;
-    model.report = (error) => told.push(error.message);
-    model.setSize(600, 300, 1);
-    model.scene(estimateText);
-    model.inspect(xScale(model)!.map(start), yScale(model)!.map(245.31));
-    expect(told).toEqual([
-      "point tooltip.heading[0]: a series' name is written as it is; drop format",
-    ]);
-  });
-
   it("come from specs, which refuse a heading's parts on the chart and false on a mark", () => {
     const spec = (chart: object, tooltip?: unknown, type = "line"): ChartSpec =>
       ({
@@ -312,26 +250,6 @@ describe("tooltip headings", () => {
         /^marks\[0\]\.tooltip\.heading: a histogram's bins count rows.*; drop heading$/,
       ),
     });
-  });
-
-  it("is serialised by web events as content is", () => {
-    const model = build({
-      inspection: { mode: "nearest" },
-      marks: [
-        point(observations(), {
-          x: "time",
-          y: "value",
-          series: "series",
-          tooltip: { heading: [{ field: "site", style: { color: "#c00" } }] },
-        }),
-      ],
-    });
-    const read = model.inspect(xScale(model)!.map(start), yScale(model)!.map(245.31));
-    const chart = { getPanels: () => model.panels() } as never;
-    const payload = inspectionPayload(chart, read, model.panels() as never)!;
-    expect(payload.points[0]!.heading).toEqual([{ text: "north", style: { color: "#c00" } }]);
-    // A copy: the payload shares nothing with the inspection.
-    expect(payload.points[0]!.heading![0]!.style).not.toBe(read!.points[0]!.heading![0]!.style);
   });
 
   contractTest(

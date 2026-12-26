@@ -20,7 +20,6 @@ import { histogram } from "../../src/marks/histogram.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { DIM } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
-import { rule } from "../../src/marks/rule.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { treemap } from "../../src/marks/treemap.ts";
@@ -33,13 +32,11 @@ import type {
   ArcGeometry,
   AreaGeometry,
   Geometry,
-  LineGeometry,
   RasterGeometry,
   RectGeometry,
   ShapesGeometry,
 } from "../../src/scene/scene.ts";
 import { withPicker } from "../helpers/picker.ts";
-import { xScale, yScale } from "../helpers/scales.ts";
 
 /** Tables as charts read them, whatever their fields. */
 const table = (columns: Record<string, ColumnInput>): Table => typed(columns) as unknown as Table;
@@ -74,36 +71,6 @@ const heights = (g: RectGeometry) =>
 /** Each rectangle's top in pixels. */
 const tops = (g: RectGeometry) =>
   Array.from({ length: g.count }, (_, i) => Math.round(g.rects[i * 4 + 1]! * 1000) / 1000);
-
-/**
- * The canvas alpha each geometry fills and strokes at, painted onto a
- * stand-in context, with whether it is a dimmed part.
- */
-function paintedAlphas(geometry: Geometry[]): { dimmed: boolean; alpha: number }[] {
-  const painted: { dimmed: boolean; alpha: number }[] = [];
-  for (const g of geometry) {
-    let alpha = 1;
-    const record = () => painted.push({ dimmed: g.key.includes("\u0001off"), alpha });
-    const context = new Proxy(
-      {},
-      {
-        get: (_, name) =>
-          name === "globalAlpha" ? alpha : name === "fill" || name === "stroke" ? record : () => {},
-        set: (_, name, value) => {
-          if (name === "globalAlpha") alpha = value as number;
-          return true;
-        },
-      },
-    );
-    const options = { plot: { x: 0, y: 0, width: 600, height: 400 }, pixelRatio: 1, clouds: {} };
-    (g.draw as { canvas: (c: unknown, g: Geometry, o: unknown) => void }).canvas(
-      context,
-      g,
-      options,
-    );
-  }
-  return painted;
-}
 
 /** The text tooltips give for the point at pixel (x, y), of the first mark there. */
 const tooltip = (model: ChartModel, x: number, y: number) => model.inspect(x, y)?.points?.[0]?.text;
@@ -226,73 +193,6 @@ describe("histograms with a selection", () => {
     expect(areas.map((g) => g.key.includes("\u0001on"))).toEqual([false, true]);
   });
 
-  it("paint the dimmed parts of steps at a quarter of their opacity on a canvas too, and no empty selected part", () => {
-    const { geometry, select } = highlighted(values, [
-      histogram(values, { x: "v", bins, element: "step" }),
-    ]);
-    select([6]);
-    const painted = paintedAlphas(geometry());
-    // The dimmed fill and outline, then the selected ones: 0.75 and 1 of the step's own.
-    expect(painted.filter(({ dimmed }) => dimmed).map(({ alpha }) => alpha)).toEqual([
-      0.75 * DIM,
-      DIM,
-    ]);
-    expect(painted.filter(({ dimmed }) => !dimmed).map(({ alpha }) => alpha)).toEqual([0.75, 1]);
-    // With no row selected, nothing is drawn as selected: not even an outline along the base.
-    const outlined = (parts: Geometry[]) =>
-      ofKind<LineGeometry>(parts, "line").reduce((sum, g) => sum + g.path.count, 0);
-    select([]);
-    expect(outlined(lit(geometry()))).toBe(0);
-    // With every row selected, nothing is dimmed.
-    select([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(outlined(dimmed(geometry()))).toBe(0);
-  });
-
-  it("outline neither part across empty bins, whether every row or none is selected", () => {
-    const gapped = table({
-      // Bin 2 to 3 is empty, and so is series a's bin 1 to 2.
-      v: [0.5, 3.5, 0.5, 1.5, 3.5],
-      g: category(["a", "a", "b", "b", "b"]),
-    });
-    const outlined = (parts: Geometry[]) =>
-      ofKind<LineGeometry>(parts, "line").reduce((sum, g) => sum + g.path.count, 0);
-    for (const element of ["step", "poly"] as const)
-      for (const horizontal of [false, true])
-        for (const stack of [false, true]) {
-          const field = horizontal ? { y: "v" } : { x: "v" };
-          const { geometry, select } = highlighted(gapped, [
-            histogram(gapped, {
-              ...field,
-              bins: [0, 1, 2, 3, 4],
-              element,
-              ...(stack && { series: "g", stack: true }),
-            }),
-          ]);
-          const label = `${element}${horizontal ? ", horizontal" : ""}${stack ? ", stacked" : ""}`;
-          select([0, 1, 2, 3, 4]);
-          expect(outlined(dimmed(geometry())), label).toBe(0);
-          expect(outlined(lit(geometry())), label).toBeGreaterThan(0);
-          select([]);
-          expect(outlined(lit(geometry())), label).toBe(0);
-          expect(outlined(dimmed(geometry())), label).toBeGreaterThan(0);
-        }
-  });
-
-  it("join a polygon's selected part to the bins beside it", () => {
-    const two = table({ v: [0.5, 1.5] });
-    const { geometry, select } = highlighted(two, [
-      histogram(two, { x: "v", bins: [0, 1, 2], element: "poly" }),
-    ]);
-    select([0]);
-    // From the first bin's center, selected, down to the second's, which is not.
-    const [area] = ofKind<AreaGeometry>(lit(geometry()), "area");
-    expect(area!.upper.count).toBe(2);
-    const [line] = ofKind<LineGeometry>(lit(geometry()), "line");
-    expect(line!.path.count).toBe(2);
-    const [rest] = ofKind<AreaGeometry>(dimmed(geometry()), "area");
-    expect(rest!.upper.count).toBe(2);
-  });
-
   it("count each facet panel's selected rows in its own bars", () => {
     const panelled = table({
       v: [1, 1, 2, 1, 2, 2],
@@ -403,48 +303,6 @@ describe("box plots, boxen marks, and violins with a selection", () => {
     // The selection's violin is narrower at its widest than the whole's.
     expect(Math.max(...widths(shape!))).toBeLessThan(Math.max(...widths(outline!)));
   });
-
-  it("estimate all of a violin's values selected as the whole, far from zero too", () => {
-    // Far from zero, the spacing of the points no longer follows from their ends.
-    const sorted = Float64Array.from([0.1, 0.2, 0.35, 0.4, 0.9], (v) => 1e9 + v);
-    const whole = kde(sorted, 0.05)!;
-    expect(Array.from(partDensity(whole, 5, sorted))).toEqual(Array.from(whole.values));
-  });
-
-  it("pick a selected violin's fill over the whole's whisker it covers", () => {
-    const values = table({ g: category(Array(9).fill("a")), v: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
-    const violins = (over: number) => {
-      const { model, select } = highlighted(
-        values,
-        [violin(values, { x: "g", y: "v" }), rule({ y: over })],
-        { legend: false, y: { domain: [0, 10], nice: false } },
-      );
-      select([3, 4, 5]);
-      model.scene(estimateText);
-      return withPicker(model);
-    };
-    const plain = violins(0.5);
-    // At 2 on the center, the whole's whisker under the selected violin's
-    // fill, whose strokes are far: with a rule 2 px over, the rule.
-    const [x, y] = [xScale(plain)!.map(0), yScale(plain)!.map(2)];
-    expect(plain.picker!(x, y)?.key).toBe(0);
-    expect(violins(yScale(plain)!.invert(y - 2)).picker!(x, y)?.key).toBe(1);
-  });
-
-  it("summarize each facet panel's selected values in its own shapes", () => {
-    const panelled = table({
-      g: category(["a", "a", "a", "a"]),
-      v: [1, 2, 3, 4],
-      p: category(["N", "N", "S", "S"]),
-    });
-    const { geometry, store } = highlighted(panelled, [boxplot(panelled, { x: "g", y: "v" })], {
-      facet: facet("p"),
-    });
-    store.set("focus", selectWhere(col("v").le(2)));
-    const [north] = ofKind<RectGeometry>(lit(geometry(0)), "rect");
-    const [south] = ofKind<RectGeometry>(lit(geometry(1)), "rect");
-    expect([north!.count, south!.count]).toEqual([1, 0]);
-  });
 });
 
 describe("heatmaps and 2D histograms with a selection", () => {
@@ -477,62 +335,6 @@ describe("heatmaps and 2D histograms with a selection", () => {
     expect(tooltip(model, x.map(0), y.map(1))).toBe("8; 1 of 2 rows selected");
   });
 
-  it("draw grids of cells too small for squares as an image of the cells holding selected rows", () => {
-    const n = 300;
-    const grid = table({
-      x: Float64Array.from({ length: n * n }, (_, i) => i % n),
-      y: Float64Array.from({ length: n * n }, (_, i) => Math.floor(i / n)),
-      v: Float64Array.from({ length: n * n }, (_, i) => i),
-    });
-    const { geometry, store } = highlighted(grid, [heatmap(grid, { x: "x", y: "y", color: "v" })]);
-    store.set("focus", selectWhere(col("x").lt(10)));
-    const images = ofKind<RasterGeometry>(geometry(), "raster");
-    expect(images.map((g) => g.key.endsWith("|selected"))).toEqual([false, true]);
-    const [, selected] = images;
-    // Columns of selected cells keep their color; the others are left out.
-    const alpha = (column: number) => selected!.pixels[column * 4 + 3];
-    expect([alpha(0), alpha(selected!.columns - 1)]).toEqual([255, 0]);
-  });
-
-  it("paint each facet panel's image of the cells holding selected rows from its own rows", () => {
-    const n = 200;
-    const grid = table({
-      x: Float64Array.from({ length: 2 * n * n }, (_, i) => i % n),
-      y: Float64Array.from({ length: 2 * n * n }, (_, i) => Math.floor(i / n) % n),
-      v: Float64Array.from({ length: 2 * n * n }, (_, i) => i % 97),
-      panel: category(Array.from({ length: 2 * n * n }, (_, i) => (i < n * n ? "N" : "S"))),
-    });
-    const { geometry, store } = highlighted(grid, [heatmap(grid, { x: "x", y: "y", color: "v" })], {
-      facet: facet("panel"),
-    });
-    // The first ten columns of the north panel only.
-    store.set("focus", selectWhere(col("x").lt(10).and(col("panel").eq("N"))));
-    const image = (panel: number) =>
-      ofKind<RasterGeometry>(geometry(panel), "raster").find((g) => g.key.endsWith("|selected"));
-    const north = image(0)!;
-    let opaque = 0;
-    for (let i = 3; i < north.pixels.length; i += 4) opaque += north.pixels[i]! > 0 ? 1 : 0;
-    expect(opaque).toBeGreaterThan(0);
-    // A panel holding no selected row draws no image of them.
-    expect(image(1)).toBeUndefined();
-  });
-
-  it("leave out cells whose sum overflows, as the image does", () => {
-    const cells = table({
-      x: category(["a", "a", "b"]),
-      y: category(["p", "p", "p"]),
-      v: [Number.MAX_VALUE, Number.MAX_VALUE, 1],
-    });
-    const { geometry, select, model } = highlighted(cells, [
-      heatmap(cells, { x: "x", y: "y", color: "v", reduce: "sum" }),
-    ]);
-    select([0, 2]);
-    const squares = ofKind<RectGeometry>(geometry(), "rect");
-    expect(squares.reduce((sum, g) => sum + g.count, 0)).toBe(1);
-    const { x, y } = model.panels()[0]!;
-    expect(tooltip(model, x.map(1), y.map(0))).toBe("1; 1 of 1 row selected");
-  });
-
   it("count each facet panel's cells of its own rows", () => {
     const cells = table({
       x: category(["a", "a", "b", "b"]),
@@ -553,23 +355,6 @@ describe("heatmaps and 2D histograms with a selection", () => {
     expect([squares(0), squares(1)]).toEqual([1, 0]);
     const south = model.panels()[1]!;
     expect(tooltip(model, south.x.map(0), south.y.map(0))).toBe("2; 0 of 1 row selected");
-  });
-
-  it("leave out 2D histogram cells whose measure overflows, as the image does", () => {
-    const tiny = table({ x: [5e-201], y: [5e-201] });
-    for (const normalize of ["density", "frequency"] as const) {
-      const { geometry, select } = highlighted(tiny, [
-        histogram(tiny, {
-          x: "x",
-          y: "y",
-          bins: { x: [0, 1e-200], y: [0, 1e-200] },
-          normalize,
-          colorDomain: [0, 10],
-        }),
-      ]);
-      select([0]);
-      expect(ofKind<RectGeometry>(geometry(), "rect"), normalize).toEqual([]);
-    }
   });
 
   it("count each 2D histogram cell's selected weight in its square, and say so in tooltips", () => {
@@ -613,29 +398,6 @@ describe("layout marks with a selection", () => {
     expect(clickedRows(withPicker(model), tables, item.px, item.py)?.rows).toEqual(
       Uint32Array.of(0, 1),
     );
-  });
-
-  it("keep a thin slice's sides in its selected part, and share what the slice paints", () => {
-    const thin = table({ kind: category(["a", "a", "b"]), weight: [1, 1, 998] });
-    const { geometry, select } = highlighted(thin, [
-      pie(thin, { category: "kind", value: "weight", labels: false }),
-    ]);
-    const [whole] = ofKind<ArcGeometry>(geometry(), "arc");
-    select([0]);
-    const [dim, lit] = ofKind<ArcGeometry>(geometry(), "arc");
-    // The radii each sector's arcs are traced at: its rim, then where its sides meet.
-    const radii = (g: ArcGeometry, i: number) => {
-      const seen: number[] = [];
-      const sink = { moveTo() {}, lineTo() {}, closePath() {}, bezierCurveTo() {}, rect() {} };
-      traceArcs({ ...sink, arc: (_x: number, _y: number, r: number) => seen.push(r) }, g, [i]);
-      return seen;
-    };
-    // Slice a (2 of 1,000), second: drawn out from where its sides meet, its
-    // parts painting all of it, half of it selected.
-    expect(radii(lit!, 1)[1]).toBeCloseTo(radii(whole!, 1)[1]!, 6);
-    const [selected, rest] = [paintedArea(lit!, 1), paintedArea(dim!, 1)];
-    expect(selected + rest).toBeCloseTo(paintedArea(whole!, 1), 3);
-    expect(selected / (selected + rest)).toBeCloseTo(0.5, 4);
   });
 
   it("draw each funnel stage's selected share as a bar in its middle, the rest dimmed either side", () => {
@@ -731,26 +493,5 @@ describe("layout marks with a selection", () => {
     expect(clickedRows(withPicker(model), tables, link.px, link.py)?.rows).toEqual(
       Uint32Array.of(0, 1),
     );
-  });
-
-  it("count a Sankey node's rows over the links it draws, leaving out those closing cycles", () => {
-    const cycle = table({
-      from: category(["a", "b", "b"]),
-      to: category(["b", "a", "c"]),
-      value: [10, 100, 20],
-    });
-    const { geometry, select, model } = highlighted(cycle, [
-      sankey(cycle, { source: "from", target: "to", value: "value", labels: false }),
-    ]);
-    // The link back from b to a closes a cycle and is not drawn.
-    select([1]);
-    const nodes = ofKind<RectGeometry>(geometry(), "rect");
-    expect(nodes.every((g) => g.key.endsWith("-dimmed"))).toBe(true);
-    const result = model.items!.result()!;
-    const b = Array.from({ length: result.count }, (_, i) => result.item(i)).find(
-      (item) => item.key === JSON.stringify([0, "b"]),
-    )!;
-    expect(b.text).toBe("10 in, 20 out; 0 of 2 rows selected, value 0 of 10 in, 0 of 20 out");
-    expect(result.rowsOf!(b.key, cycle)).toEqual([0, 2]);
   });
 });

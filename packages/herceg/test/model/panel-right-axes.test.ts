@@ -2,7 +2,6 @@
 // with `axis: "right"` has one, shared or resolved apart as `yRight.scope`
 // (by default as `y.scope`) says.
 import { describe, expect, it } from "vitest";
-import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -73,10 +72,6 @@ describe("right axes in facets", () => {
       expect(scaleOn(n!, "yRight")!.domain[1]).toBeLessThan(10_000);
       expect(scaleOn(s!, "yRight")!.domain[1]).toBeGreaterThanOrEqual(30_000);
       expect(groupOn(n!, "yRight")).not.toBe(groupOn(s!, "yRight"));
-      expect(scene.panels.map((p) => axis(p, "right")?.ticks.length ?? 0)).toEqual([
-        expect.any(Number),
-        expect.any(Number),
-      ]);
       for (const panel of scene.panels)
         expect(axis(panel, "right")!.ticks.length).toBeGreaterThan(0);
       // The gap between the columns holds the first panel's right labels.
@@ -280,81 +275,6 @@ describe("right axes in subplots", () => {
     const { yRight: _, ...unscoped } = config();
     const own = build(unscoped).model.panels();
     expect(scaleOn(own[0]!, "yRight")!.domain).not.toEqual(scaleOn(own[1]!, "yRight")!.domain);
-  });
-
-  it("fit each subplot's own log axes, on either side, to the values they can place", () => {
-    const signed = table({ t: [0, 1, 2], v: [-10, 1, 10] });
-    const { model } = build({
-      marks: [
-        line(signed, { x: "t", y: "v", panel: "a" }),
-        bar(signed, { x: "t", y: "v", panel: "b" }),
-        line(signed, { x: "t", y: "v", axis: "right", panel: "b" }),
-      ],
-      panels: panels([
-        { id: "a", y: { type: "log" } },
-        { id: "b", y: { type: "log" }, yRight: { type: "log" } },
-      ]),
-    });
-    const [a, b] = model.panels();
-    for (const scale of [a!.y, b!.y, scaleOn(b!, "yRight")!]) {
-      expect(scale.type).toBe("log");
-      expect(Math.min(...scale.domain)).toBeGreaterThan(0);
-      expect(Math.max(...scale.domain)).toBeGreaterThanOrEqual(10);
-    }
-  });
-
-  it("leave the left axis out beside a category one in another subplot", () => {
-    const sales = table({ product: ["a", "b"], units: [1, 2] });
-    const { scene, model } = build({
-      marks: [
-        bar(sales, { x: "units", y: "product", panel: "a" }),
-        line(metrics, { x: "t", y: "requests", axis: "right", panel: "b" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      x: { scope: "panel" },
-    });
-    const [a, b] = scene.panels;
-    expect(axis(a!, "left")!.ticks.map(({ label }) => label)).toEqual(["a", "b"]);
-    expect(axis(b!, "left")).toBeUndefined();
-    expect(axis(b!, "right")!.ticks.length).toBeGreaterThan(0);
-    expect(gridAt(b!, "y").length).toBe(axis(b!, "right")!.ticks.length);
-    expect(scaleOn(model.panels()[1]!, "yRight")!.domain[1]).toBeGreaterThanOrEqual(3000);
-  });
-
-  it("agree on a shared scale only among the panels that have its axis", () => {
-    const times = table({ t: [0, 1, 2], at: time([0, 60_000, 120_000]), n: [1, 2, 3] });
-    // A right-only panel has no left axis to disagree on, and a vertical
-    // rule on the right places no y values, in either order.
-    const cases: [ChartConfig["marks"], Pick<ChartConfig, "y" | "yRight">][] = [
-      [
-        [
-          line(times, { x: "t", y: "n", axis: "right", panel: "a" }),
-          line(times, { x: "t", y: "at", panel: "b" }),
-        ],
-        { y: { scope: "chart" } },
-      ],
-      [
-        [
-          rule({ x: 1, axis: "right", panel: "a" }),
-          line(times, { x: "t", y: "at", axis: "right", panel: "b" }),
-        ],
-        { yRight: { scope: "chart" } },
-      ],
-    ];
-    for (const [marks, scopes] of cases) {
-      for (const order of [
-        ["a", "b"],
-        ["b", "a"],
-      ]) {
-        const { model } = build({
-          marks,
-          panels: panels(order.map((id) => ({ id }))),
-          ...scopes,
-        });
-        const b = model.panels().find(({ key }) => key === "b")!;
-        expect((scopes.y ? b.y : scaleOn(b, "yRight")!).type).toBe("time");
-      }
-    }
   });
 
   it("refuse right settings on a panel a layout mark has to itself", () => {

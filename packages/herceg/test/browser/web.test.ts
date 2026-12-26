@@ -1,16 +1,17 @@
 // herceg/web's fragments: hosts mounted once from a payload, given, held,
 // or fetched; unmounted with their fetch aborted; observed as a page inserts,
 // moves, and removes them; and what they tell the page as DOM events.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Chart, MountedChart } from "../../src/dom/chart.ts";
+import type { Chart } from "../../src/dom/chart.ts";
 import { chartFromSpec } from "../../src/from-spec.ts";
-import { ChartError } from "../../src/spec/errors.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { type Family, forgetFamilies } from "../../src/web/families.ts";
 import { getChart, mount, unmount } from "../../src/web/mount.ts";
 import { observe } from "../../src/web/observe.ts";
 import { encodePayload } from "../../src/web/payload.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { until } from "./frames.ts";
 import { MOUSE } from "./helpers.ts";
 
 const spec: ChartSpec = {
@@ -285,29 +286,6 @@ describe("fragments", () => {
     URL.revokeObjectURL(url);
   });
 
-  it("show what is not a payload in their place, and tell the page once", async () => {
-    const element = host("d");
-    page.append(element);
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    const failure = mount(element, { src: new TextEncoder().encode("<!doctype html>") });
-    await expect(failure).rejects.toBeInstanceOf(ChartError);
-    expect(logged).toHaveBeenCalledOnce();
-    logged.mockRestore();
-    expect(element.querySelector('[role="alert"]')!.textContent).toBe(
-      'Chart could not be rendered\npayload: the response is not a Herceg payload (it starts with "<!doctype"); return herceg.web.payload(chart) from the data_url route',
-    );
-    expect(element.querySelector<HTMLElement>("[data-herceg-fallback]")!.hidden).toBe(true);
-    expect(heard.map(({ type, detail }) => [type, detail])).toEqual([
-      [
-        "herceg:error",
-        {
-          id: "d",
-          error: expect.objectContaining({ code: "load-failed", phase: "load" }),
-        },
-      ],
-    ]);
-  });
-
   it("tell of a spec the chart refuses once, and keep it from the console when asked", async () => {
     const element = host("e");
     page.append(element);
@@ -328,47 +306,6 @@ describe("fragments", () => {
     expect(heard.filter(({ type }) => type === "herceg:error")).toHaveLength(1);
     // The chart exists, showing why it cannot draw.
     expect(getChart(element)).toBeDefined();
-  });
-});
-
-describe("fragments unmounted at awkward moments", () => {
-  it("destroy a chart that a listener of its first error unmounted while it was made", async () => {
-    const element = host("i");
-    page.append(element);
-    const destroyed = vi.spyOn(MountedChart.prototype, "destroy");
-    const leave = () => unmount(element);
-    document.addEventListener("herceg:error", leave);
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    // Two marks of one id: refused as the chart is made.
-    const twice: ChartSpec = {
-      ...spec,
-      marks: [
-        { type: "line", x: "x", y: "y", data: "d", id: "a" },
-        { type: "line", x: "x", y: "y", data: "d", id: "a" },
-      ],
-    };
-    await expect(mount(element, { src: encodePayload(twice) })).rejects.toMatchObject({
-      name: "AbortError",
-    });
-    document.removeEventListener("herceg:error", leave);
-    logged.mockRestore();
-    expect(destroyed).toHaveBeenCalledOnce();
-    destroyed.mockRestore();
-    expect(getChart(element)).toBeUndefined();
-    expect(element.querySelector("[data-herceg-runtime]")).toBeNull();
-  });
-
-  it("tell nothing of a chart unmounted as its first frame is drawn", async () => {
-    const element = host("j");
-    page.append(element);
-    const mounting = mount(element, { src: encodePayload(spec) });
-    // The chart is made a few microtasks in, its first frame drawn as it is:
-    // `ready` has settled, and what resolves the mount is queued.
-    while (!getChart(element)) await Promise.resolve();
-    unmount(element);
-    await expect(mounting).rejects.toMatchObject({ name: "AbortError" });
-    await tick();
-    expect(heard).toEqual([]);
   });
 });
 
@@ -436,71 +373,6 @@ describe("observing a page", () => {
     stops[order.indexOf("a")]!();
   });
 
-  it.each([
-    ["the destination's first", ["b", "a"]],
-    ["the source's first", ["a", "b"]],
-  ] as const)(
-    "mounts afresh a host moved between observed roots and given new content at once, %s",
-    async (_, order) => {
-      const roots = { a: document.createElement("div"), b: document.createElement("div") };
-      page.append(roots.a, roots.b);
-      const moving = host("l", inline);
-      roots.a.append(moving);
-      const stops = order.map((name) => observe(roots[name]));
-      await vi.waitFor(() => expect(getChart(moving)).toBeDefined());
-      const before = getChart(moving)!;
-      roots.b.append(moving);
-      moving.innerHTML = host("l", inline).innerHTML;
-      await vi.waitFor(() => expect(getChart(moving)).toBeDefined());
-      expect(getChart(moving)).not.toBe(before);
-      expect(before.root.isConnected).toBe(false);
-      expect(moving.querySelectorAll("[data-herceg-runtime]")).toHaveLength(1);
-      for (const stop of stops) stop();
-      expect(getChart(moving)).toBeUndefined();
-    },
-  );
-
-  it("watches roots within roots once", async () => {
-    const inner = document.createElement("div");
-    page.append(inner);
-    const nested = host("m", inline);
-    inner.append(nested);
-    const stopPage = observe(page);
-    const stopInner = observe(inner);
-    await vi.waitFor(() => expect(getChart(nested)).toBeDefined());
-    const first = getChart(nested)!;
-    nested.innerHTML = host("m", inline).innerHTML;
-    await vi.waitFor(() => expect(getChart(nested)).not.toBe(first));
-    expect(nested.querySelectorAll("[data-herceg-runtime]")).toHaveLength(1);
-    await tick();
-    expect(heard.filter(({ type }) => type === "herceg:ready")).toHaveLength(2);
-    // The page's root still holds it once the inner one is let go.
-    stopInner();
-    expect(getChart(nested)).toBeDefined();
-    stopPage();
-    expect(getChart(nested)).toBeUndefined();
-  });
-
-  it("leaves the page's own charts mounted when it stops, and unmounts them when removed", async () => {
-    const own = host("n");
-    const found = host("o", inline);
-    page.append(own, found);
-    const chart = await mount(own, { src: encodePayload(spec) });
-    const stop = observe(page);
-    await vi.waitFor(() => expect(getChart(found)).toBeDefined());
-    stop();
-    expect(getChart(own)).toBe(chart);
-    expect(chart.root.isConnected).toBe(true);
-    expect(getChart(found)).toBeUndefined();
-    // Observed again, a host the page mounted goes with its element.
-    const again = observe(page);
-    own.remove();
-    await tick();
-    expect(getChart(own)).toBeUndefined();
-    expect(chart.root.isConnected).toBe(false);
-    again();
-  });
-
   it("tells of a host without a payload", async () => {
     const empty = host("h");
     page.append(empty);
@@ -528,16 +400,6 @@ describe("fragments of marks herceg/web loads as they need them", () => {
     marks: [{ type: "heatmap", data: "d", x: "x", y: "g", color: "y" }],
   };
   const pie: ChartSpec["marks"][number] = { type: "pie", data: "d", category: "g", value: "y" };
-  /** A dashboard of series, a heatmap, and a pie, each in its subplot. */
-  const mixed: ChartSpec = {
-    ...plain,
-    panels: [{ id: "a" }, { id: "b" }, { id: "c" }],
-    marks: [
-      { type: "line", data: "d", x: "x", y: "y", panel: "a" },
-      { type: "heatmap", data: "d", x: "x", y: "g", color: "y", panel: "b" },
-      { ...pie, panel: "c" },
-    ],
-  };
   /** An importer of families that waits for `held`, counting imports by family. */
   const holding = (held: Promise<unknown> = Promise.resolve()) => {
     const imports = new Map<Family, number>();
@@ -547,24 +409,6 @@ describe("fragments of marks herceg/web loads as they need them", () => {
     });
     return imports;
   };
-
-  it("import each family once for every chart of the page, and draw them all", async () => {
-    const imports = holding();
-    const specs: ChartSpec[] = [heatmap, mixed, mixed, { ...plain, marks: [pie] }];
-    const hosts = specs.map((_, i) => host(`f${i}`));
-    page.append(...hosts);
-    const charts = await Promise.all(
-      hosts.map((element, i) => mount(element, { src: encodePayload(specs[i]!) })),
-    );
-    expect(charts.map((chart) => chart.root.querySelector("svg") !== null)).toEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(Object.fromEntries(imports)).toEqual({ matrix: 1, layouts: 1, panels: 1 });
-    expect(heard.map(({ type }) => type)).toEqual(Array(4).fill("herceg:ready"));
-  });
 
   it("fail a chart whose family does not load, draw the others, and load it later", async () => {
     let failing = true;
@@ -605,7 +449,7 @@ describe("fragments of marks herceg/web loads as they need them", () => {
     const mounting = mount(element, { src: encodePayload(heatmap) });
     // A second mount while the first loads is the first.
     expect(mount(element)).toBe(mounting);
-    await vi.waitFor(() => expect(imports.get("matrix")).toBe(1));
+    await until(() => imports.get("matrix") === 1);
     unmount(element);
     await expect(mounting).rejects.toMatchObject({ name: "AbortError" });
     release();

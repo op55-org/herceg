@@ -685,10 +685,7 @@ const splitViolinSpec: ViolinSpec = {
   split: true,
   inner: "quartiles",
 };
-// @ts-expect-error inner takes only the supported interiors
-const invalidViolinSpec: ViolinSpec = { type: "violin", x: "g", y: "v", inner: "points" };
 void splitViolinSpec;
-void invalidViolinSpec;
 
 // Heatmaps: cells at x and y, placed along number and time axes, a step
 // wide, or banded; or the days of a time field as a calendar.

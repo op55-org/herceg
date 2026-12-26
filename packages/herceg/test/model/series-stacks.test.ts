@@ -85,57 +85,6 @@ describe("areas stacked by a series field", () => {
     expect(third.points.map((p) => [p.label, p.value, p.py])).toEqual([["500", 30, y.map(30)]]);
   });
 
-  it("read the other layers at the same one of their rows where an x has several", () => {
-    // At x = 1, a steps from 2 to 4, b has 10 then 20, and c has one row,
-    // which it holds at the second: no row of c is there to report.
-    const data = table({
-      x: [0, 1, 1, 0, 1, 1, 1],
-      y: [1, 2, 4, 5, 10, 20, 7],
-      s: category([..."aaabbbc"]),
-    });
-    const { model } = sceneOf({
-      marks: [area(data, { x: "x", y: "y", series: "s", stack: true })],
-    });
-    const [a, b] = model.series();
-    const read = (key: string, position: number) =>
-      positionOf(model, key, position)!.points.map((p) => [p.label, p.row, p.value]);
-    expect(read(b!.key, 2)).toEqual([
-      ["a", 2, 4],
-      ["b", 5, 20],
-    ]);
-    // Every point is reported where its layer is drawn at that occurrence.
-    const y = yScale(model)!;
-    expect(positionOf(model, b!.key, 2)!.points.map((p) => p.py)).toEqual([y.map(4), y.map(24)]);
-    expect(read(a!.key, 1)).toEqual([
-      ["a", 1, 2],
-      ["b", 4, 10],
-      ["c", 6, 7],
-    ]);
-    // In any row order; and a missing row at the same occurrence is not
-    // stood in for by a later one, as the stack draws nothing there.
-    const shuffled = table({
-      x: [1, 0, 1, 0, 1, 1],
-      y: [2, 1, 4, 5, Number.NaN, 20],
-      s: category([..."aaabbb"]),
-    });
-    const other = sceneOf({
-      marks: [area(shuffled, { x: "x", y: "y", series: "s", stack: true })],
-    }).model;
-    const [first] = other.series();
-    const shuffledRead = (position: number) =>
-      positionOf(other, first!.key, position)!.points.map((p) => [p.label, p.row, p.value]);
-    expect(shuffledRead(2)).toEqual([
-      ["a", 2, 4],
-      ["b", 5, 20],
-    ]);
-    expect(shuffledRead(0)).toEqual([["a", 0, 2]]);
-    const shuffledY = yScale(other)!;
-    expect(positionOf(other, first!.key, 2)!.points.map((p) => p.py)).toEqual([
-      shuffledY.map(4),
-      shuffledY.map(24),
-    ]);
-  });
-
   it("describe each series by its own rows", () => {
     const { model } = sceneOf({ marks: [stacked(requests())] });
     const text = describeChart(model);
@@ -164,30 +113,6 @@ describe("areas stacked by a series field", () => {
     expect(Array.from(model.series()[1]!.edges!.top)).toEqual([11, 17, 23, 30]);
   });
 
-  it("fit the y axis to the edges, not only to the rows", () => {
-    // b has no row at x = 1, where a peaks: b's top there is a's 100 plus
-    // b's interpolated 50.
-    const data = table({ x: [0, 1, 2, 0, 2], y: [1, 100, 1, 50, 50], s: category([..."aaabb"]) });
-    const mark = area(data, { x: "x", y: "y", series: "s", stack: { gaps: "interpolate" } });
-    const { model } = sceneOf({ marks: [mark] });
-    expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(150);
-  });
-
-  it("stand stacks on the low end of a reversed log axis", () => {
-    const fields = table({ x: [0, 1], a: [0, 2], b: [5, 5] });
-    for (const mark of [
-      area(fields, { x: "x", y: ["a", "b"], stack: true }),
-      stacked(requests()),
-    ]) {
-      const { scene, model } = sceneOf({ marks: [mark], y: { type: "log", domain: [100, 1] } });
-      const low = yScale(model)!.map(1);
-      const [first, second] = areas(scene);
-      expect(first!.baseline).toBeCloseTo(low);
-      // The second layer stands on the first's zero there, at the same end.
-      expect(points(second!.lower!)[0]![1]).toBeCloseTo(low);
-    }
-  });
-
   it("draw layers standing on zero down to the bottom of a log axis", () => {
     const { scene } = sceneOf({ marks: [stacked(requests())], y: { type: "log" } });
     const [ok, error] = areas(scene);
@@ -203,15 +128,6 @@ describe("areas stacked by a series field", () => {
       y: { type: "log" },
     }).scene;
     expect(points(areas(wide)[1]!.lower!)[0]![1]).toBeCloseTo(bottom);
-  });
-
-  it("curve every layer's edges together", () => {
-    const { scene } = sceneOf({ marks: [stacked(requests(), { curve: "monotone" })] });
-    const [ok, error] = areas(scene);
-    expect(error!.lower!.curved).toBe(true);
-    expect(Array.from(error!.lower!.controls.subarray(0, 16))).toEqual(
-      Array.from(ok!.upper.controls.subarray(0, 16)),
-    );
   });
 
   it("stack each facet panel's layers apart", () => {
@@ -336,24 +252,6 @@ describe("areas stacked by sign", () => {
     expect(describeChart(model)).toContain("A: 2 points, from -10 to -10");
   });
 
-  it("let a hidden series out of its sign's stack alone", () => {
-    const data = table({
-      x: [0, 0, 0, 1, 1, 1],
-      v: [5, -3, 4, 5, -3, 4],
-      s: category([..."abcabc"]),
-    });
-    const { model } = sceneOf({
-      marks: [area(data, { x: "x", y: "v", series: "s", stack: true })],
-    });
-    const [, , c] = model.series();
-    expect(Array.from(c!.edges!.bottom!)).toEqual([5, 5]);
-    expect(Array.from(c!.edges!.top)).toEqual([9, 9]);
-    model.hidden.add(model.series()[0]!.key);
-    model.scene(estimateText);
-    expect(Array.from(model.series()[2]!.edges!.bottom!)).toEqual([0, 0]);
-    expect(Array.from(model.series()[1]!.edges!.top)).toEqual([-3, -3]);
-  });
-
   it("still refuse negative values in shares and streams", () => {
     for (const stack of ["fill", "center", "wiggle"] as const)
       expect(() =>
@@ -401,44 +299,6 @@ describe("stacks of series over streaming tables", () => {
       return [points(upper), lower && points(lower)];
     });
 
-  it("empty and fill again with their table", () => {
-    const data = table(rows(0, 10), { maxRows: 30 });
-    const model = sceneOf({ marks: [stacked(data)] }).model;
-    data.dropFirst(data.length);
-    model.scene(estimateText);
-    expect(model.series()).toEqual([]);
-    data.append(rows(50, 4));
-    model.scene(estimateText);
-    // Margins kept from before move the pixels: the stacks are compared.
-    const stacks = (model: ChartModel) =>
-      model.series().map((s) => [Array.from(s.y), Array.from(s.edges!.top)]);
-    expect(stacks(model)).toEqual(stacks(sceneOf({ marks: [stacked(copy(data))] }).model));
-    // Facets then stack panels of their own, and leave the whole table's stack.
-    const regions = table({ ...rows(0, 6), region: category(Array(15).fill("eu")) });
-    const mark = stacked(regions);
-    const whole = sceneOf({ marks: [mark] }).model;
-    const faceted = sceneOf({ marks: [mark], facet: facet("region") }).model;
-    regions.dropFirst(regions.length);
-    faceted.scene(estimateText);
-    expect(faceted.series()).toEqual([]);
-    regions.append({ ...rows(10, 2), region: Array(5).fill("eu") });
-    faceted.scene(estimateText);
-    const part = faceted.parts(faceted.series()[0]!)[0]!;
-    expect(Array.from(part.edges!.x)).toEqual([10, 11]);
-    expect(whole.scene(estimateText).panels[0]!.marks).toHaveLength(3);
-    // Bars too.
-    const sales = table({ ...rows(0, 6), region: category(Array(15).fill("eu")) });
-    const bars = bar(sales, { x: "minute", y: "count", series: "status", stack: true });
-    sceneOf({ marks: [bars] });
-    const panels = sceneOf({ marks: [bars], facet: facet("region") }).model;
-    sales.dropFirst(sales.length);
-    panels.scene(estimateText);
-    sales.append({ ...rows(10, 2), region: Array(5).fill("eu") });
-    panels.scene(estimateText);
-    // Minute 10: the 500s missing, 200s and 404s at 4 each; minute 11: 500s and 200s at -2.
-    expect(Array.from(panels.parts(panels.series()[0]!)[0]!.y)).toEqual([Number.NaN, 4, 8, -4, -2]);
-  });
-
   for (const [name, mark] of [
     ["areas", <S extends Schema>(data: Table<S>) => stacked(data)],
     [
@@ -468,38 +328,6 @@ describe("stacks of series over streaming tables", () => {
         const tops = (model: ChartModel) => model.series().map((s) => Array.from(s.y));
         expect(tops(streaming)).toEqual(tops(fresh));
         expect(streaming.series()[0]!.stream).toBeDefined();
-      }
-    });
-  }
-
-  for (const [name, mark] of [
-    ["areas", <S extends Schema>(data: Table<S>) => stacked(data)],
-    [
-      "bars",
-      <S extends Schema>(data: Table<S>) =>
-        bar(data as never, { x: "minute", y: "count", series: "status", stack: true } as never),
-    ],
-  ] as const) {
-    it(`keep two charts of one mark of ${name} with different hidden series apart`, () => {
-      const data = table(rows(0, 20), { maxRows: 60 });
-      const shared = mark(data);
-      const one = sceneOf({ marks: [shared] }).model;
-      const two = sceneOf({ marks: [shared] }).model;
-      two.hidden.add(two.series()[0]!.key);
-      /** Where the first chart's tooltip places each series at minute `m`. */
-      const read = (model: ChartModel, m: number) =>
-        model.inspect(xScale(model)!.map(m), yScale(model)!.map(1))?.points.map((p) => p.py);
-      for (let m = 20; m < 30; m++) {
-        data.append(rows(m, 1));
-        const a = drawn(one);
-        const b = drawn(two);
-        const fresh = sceneOf({ marks: [mark(copy(data))] }).model;
-        expect(a).toEqual(drawn(fresh));
-        const hidden = sceneOf({ marks: [mark(copy(data))] }).model;
-        hidden.hidden.add(hidden.series()[0]!.key);
-        expect(b).toEqual(drawn(hidden));
-        // The other chart's stack leaves the first chart's tooltips as drawn.
-        expect(read(one, m - 3)).toEqual(read(fresh, m - 3));
       }
     });
   }

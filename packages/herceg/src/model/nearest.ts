@@ -22,7 +22,7 @@ export const TIE = 1e-3;
  * linear axis), and ties a pointer only within 1/20,000 of the distance
  * from a midpoint.
  */
-export const TIE_RATIO = 1e-4;
+const TIE_RATIO = 1e-4;
 
 /**
  * Of targets taken in paint order (marks, series in theirs, rows as

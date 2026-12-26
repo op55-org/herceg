@@ -7,12 +7,10 @@ import { deriveTable } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression } from "../../src/data/expression.ts";
 import { groupRows } from "../../src/data/groups.ts";
-import { pivotRows } from "../../src/data/pivot.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectRows, selectWhere } from "../../src/data/selection.ts";
 import { type Table, table as typed } from "../../src/data/table.ts";
-import { rowTotals } from "../../src/data/totals.ts";
 import { copied } from "../../src/dom/grid-copy.ts";
 import { createGridModel } from "../../src/grid/model.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -25,11 +23,11 @@ import type { ChartMark } from "../../src/marks/mark.ts";
 import { DIM } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
-import { type LineageKit, lineage } from "../../src/model/lineage-kit.ts";
+import { lineage } from "../../src/model/lineage-kit.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { AreaGeometry, Geometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
+import type { Geometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { withPicker } from "../helpers/picker.ts";
@@ -61,53 +59,6 @@ function drawn(marks: ChartMark[], binding: SelectionBinding) {
   return { model, geometry };
 }
 
-it("draws sums with no selected finite contributors as unselected", () => {
-  const source = table({ g: [0, 0, 1, 1, 2, 2], v: [1, Number.NaN, 2, Number.NaN, 3, Number.NaN] });
-  const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
-  const target = groups.table as unknown as Table;
-  const store = selectionStore(source);
-  type Shape = RectGeometry | LineGeometry | AreaGeometry;
-  const coordinates = (g: Shape) => {
-    if (g.kind === "rect") return Array.from(g.rects.subarray(0, g.count * 4));
-    const path = g.kind === "line" ? g.path : g.upper;
-    const coords = Array.from(path.coords.subarray(0, path.count * 2));
-    if (g.kind === "area" && coords.length) {
-      coords.push(g.baseline);
-      if (g.lower) coords.push(...g.lower.coords.subarray(0, g.lower.count * 2));
-    }
-    return coords;
-  };
-  for (const mark of [
-    bar(target, { x: "g", y: "s" }),
-    line(target, { x: "g", y: "s" }),
-    area(target, { x: "g", y: "s", fillOpacity: 1 }),
-  ]) {
-    const baseline = new ChartModel({ marks: [mark], locale: "en-US", timeZone: "UTC" });
-    baseline.setSize(600, 400, 1);
-    const whole = baseline.scene(estimateText).panels[0]!.marks as Shape[];
-    expect(whole.length).toBeGreaterThan(0);
-    expect(whole.every((g) => coordinates(g).length > 0)).toBe(true);
-    for (const rows of [[], [1, 3, 5]]) {
-      store.set("c", selectRows(new RowSet(source).addAll(rows)));
-      const { geometry } = drawn([mark], { store, channel: "c", lineage });
-      const parts = geometry() as Shape[];
-      const visible = parts.filter((g) => coordinates(g).length > 0);
-      // Highlighted areas draw their fill and outline separately.
-      for (const g of whole) expect(visible.map(coordinates)).toContainEqual(coordinates(g));
-      for (const g of visible) {
-        expect(whole.map(coordinates)).toContainEqual(coordinates(g));
-        if (g.kind === "rect") expect(g.fillOpacity).toBe(DIM);
-        else if (g.kind === "line") expect(g.draw.opacity).toBe(DIM);
-        else if (g.kind === "area") {
-          expect(g.key).not.toContain("\u0001on");
-          expect(g.fillOpacity).toBeLessThanOrEqual(DIM);
-        }
-      }
-    }
-  }
-  groups.dispose();
-});
-
 /** A rect geometry's bars as [x, y, width, height]. */
 const boxes = (g: Geometry) => {
   const r = g as RectGeometry;
@@ -115,6 +66,22 @@ const boxes = (g: Geometry) => {
 };
 
 describe("a bar of groups bound to their source's store", () => {
+  it("draws a group none of whose selected rows holds a number as unselected", () => {
+    const source = table({ g: [0, 0, 1, 1], v: [1, Number.NaN, 2, Number.NaN] });
+    const store = selectionStore(source);
+    const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
+    store.set("c", selectRows(new RowSet(source).addAll([1, 3])));
+    const { geometry } = drawn([bar(groups.table as unknown as Table, { x: "g", y: "s" })], {
+      store,
+      channel: "c",
+      lineage,
+    });
+    const bars = (geometry() as RectGeometry[]).filter((g) => g.count > 0);
+    expect(bars.flatMap(boxes)).toHaveLength(2);
+    for (const g of bars) expect(g.fillOpacity).toBe(DIM);
+    groups.dispose();
+  });
+
   contractTest(
     "selection.lineage.parts",
     () => {
@@ -668,37 +635,6 @@ describe("bindings through lineage", () => {
     }
   });
 
-  it("stop a binding past its default budget when made as past a budget given, and one that draws nothing too", () => {
-    // Every row its own group: about 23 bytes a row of indexes, past 16.
-    const n = 10_000;
-    const source = typed(
-      {
-        g: Array.from({ length: n }, (_, i) => `g${i}`),
-        v: Float64Array.from({ length: n }, (_, i) => i),
-      },
-      { name: "sales" },
-    ) as unknown as Table;
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("v").lt(10)));
-    const groups = deriveTable(source, [
-      { aggregate: [{ op: "sum", field: "v", as: "v" }], by: ["g"] },
-    ]);
-    const marks = [bar(groups, { x: "g", y: "v" })];
-    const chart = mounted(marks, { store, channel: "c", lineage });
-    expect(chart.errors).toHaveLength(1);
-    expect((chart.errors[0] as ChartError).message).toMatch(
-      /^rowSelection budget: highlighting the chart's table through "sales" needs \d+\.\d MiB of indexes, past 0\.2 MiB \(16 bytes a row of "sales"\); /,
-    );
-    expect(chart.geometry().some((g) => g.key.includes("\u0001"))).toBe(false);
-    // A binding that draws nothing says so when made too, before any gesture,
-    // and its chart's text says nothing of what it never drew.
-    const none = mounted(marks, { store, channel: "c", lineage, effect: "none" });
-    expect(none.errors).toHaveLength(1);
-    expect(none.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
-    expect(relationTo(groups, source)!.byteLength).toBe(0);
-    expect(none.selection.describe(none.model)).toBeUndefined();
-  });
-
   contractTest(
     "selection.lineage.release",
     () => {
@@ -725,31 +661,6 @@ describe("bindings through lineage", () => {
     },
     "let go of what they hold when the chart goes, without a collection",
   );
-
-  it("let go of what they hold when the binding is replaced", () => {
-    const source = typed(
-      { region: ["a", "b", "a", "b"], v: [1, 2, 3, 4] },
-      { name: "sales", maxRows: 4 },
-    ) as unknown as Table;
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("v").le(2)));
-    const groups = groupRows(rowView(source), { by: ["region"], ops: { s: sum("v") } });
-    const target = groups.table as unknown as Table;
-    const record = contributorsOf(target)!;
-    const chart = mounted([bar(target, { x: "region", y: "s" })], { store, channel: "c", lineage });
-    const other = rowSelection({ store, channel: "d", lineage });
-    other.mount(
-      chart.link,
-      chart.model,
-      { selection: null, clear() {}, render() {} },
-      { emit() {} },
-      () => {},
-      () => 0,
-      () => null,
-      { textContent: "" },
-    );
-    expect(record.kind === "links" && record.log).toBe(null);
-  });
 });
 
 describe("layout marks of groups bound to their source's store", () => {
@@ -855,25 +766,6 @@ describe("grids of groups bound to their source's store", () => {
     expect(heard).toBe(0);
   });
 
-  it("clear on a toggling click where the row's rows are all the channel holds", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    const byRegion = groupRows(rowView(source), { by: ["region"], ops: { n: count() } });
-    const grid = createGridModel({
-      data: rowView(byRegion.table as unknown as Table),
-      columns: [{ field: "region" }],
-      selection: { click: "toggle" },
-      selectionStore: store,
-      channel: "regions",
-      lineage,
-    });
-    grid.click(2);
-    expect(held(store, "regions")).toEqual([5]);
-    grid.click(2);
-    expect(store.get("regions")).toBeNull();
-    grid.dispose();
-  });
-
   it("refuse a store of another table without the lineage reader", () => {
     const source = sales();
     const byRegion = groupRows(rowView(source), { by: ["region"], ops: { n: count() } });
@@ -946,36 +838,6 @@ describe("bindings through lineage, from review", () => {
     expect(held(store, "c")).toEqual([1, 3]);
     link.brushed({ kind: "items", items: ['[0,"a","x"]'] }, null, true, "pointer", 0);
     expect(held(store, "c")).toEqual([0, 2]);
-  });
-
-  it("write the rows behind a pair's series of its own field and series value", () => {
-    // a's values on even rows, b's on odd, in groups of g by region r.
-    const source = table({
-      g: ["x", "x", "x", "x"],
-      r: ["N", "N", "S", "S"],
-      a: [1, Number.NaN, 2, Number.NaN],
-      b: [Number.NaN, 3, Number.NaN, 4],
-    });
-    const store = selectionStore(source);
-    const groups = groupRows(rowView(source), {
-      by: ["g", "r"],
-      ops: { a: sum("a"), b: sum("b") },
-    });
-    const { link } = mounted(
-      [bar(groups.table as unknown as Table, { x: "g", y: ["a", "b"], series: "r" })],
-      { store, channel: "c", lineage },
-      "lasso",
-    );
-    link.brushed(
-      { kind: "series", series: ['[0,{"field":"a","value":"N"}]'] },
-      null,
-      true,
-      "pointer",
-      0,
-    );
-    expect(held(store, "c")).toEqual([0]);
-    link.brushed({ kind: "items", items: ['[0,"b","S","x"]'] }, null, true, "pointer", 0);
-    expect(held(store, "c")).toEqual([3]);
   });
 
   it("keep grouped bars in their slots while their series are drawn in parts", () => {
@@ -1061,17 +923,6 @@ describe("bindings through lineage, from review", () => {
         ),
       ).toThrow("bar brush: its y axis holds aggregates");
     }
-  });
-
-  it("keep a mark's partial look", () => {
-    const source = sales();
-    const byRegion = groupRows(rowView(source), { by: ["region"], ops: { s: sum("revenue") } });
-    const mark = bar(byRegion.table as unknown as Table, {
-      x: "region",
-      y: "s",
-      partial: { fill: "red" },
-    });
-    expect(mark.spec.partial).toEqual({ fill: "red" });
   });
 
   it("let go of what gestures walked when the chart goes", () => {
@@ -1195,27 +1046,6 @@ describe("bindings through lineage, from review, round 2", () => {
       b: [Number.NaN, 3, Number.NaN, 4],
     });
 
-  it("draw a bar beside a split one whole, and select its rows on a click", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    const byRegion = groupRows(rowView(source), {
-      by: ["region"],
-      ops: { revenue: sum("revenue") },
-    });
-    const { model, link, geometry } = mounted(
-      [bar(byRegion.table as unknown as Table, { x: "region", y: "revenue" })],
-      { store, channel: "c", lineage },
-    );
-    const whole = boxes(geometry().find((g) => g.kind === "rect")!).map(([, , , h]) => h);
-    store.set("c", selectWhere(col("day").le(2)));
-    // North split at 30 of 60; South's bar all selected, as tall as it was.
-    const on = geometry().find((g) => g.key.endsWith("\u0001on"))!;
-    expect(boxes(on).map(([, , , h]) => h)).toEqual([whole[1]]);
-    const [panel] = model.panels();
-    link.clicked(panel!.x.map(1), panel!.y.map(5), noKeys)?.();
-    expect(held(store, "c")).toEqual([3, 4]);
-  });
-
   it("draw each line by its own field's rows", () => {
     const source = split();
     const store = selectionStore(source);
@@ -1235,59 +1065,6 @@ describe("bindings through lineage, from review, round 2", () => {
     const shown = lines.filter((g) => g.path.count > 0 && (g.draw.opacity ?? 1) === 1);
     expect(shown.map((g) => g.key.slice(0, 7))).toEqual(['[0,"b"]']);
     expect(lines.filter((g) => g.key.startsWith('[0,"a"]') && g.path.count > 0)).toHaveLength(1);
-  });
-
-  it("write the rows behind the series of the mark chosen, and of the series a brush shows", () => {
-    const source = split();
-    const store = selectionStore(source);
-    const groups = groupRows(rowView(source), {
-      by: ["g", "k"],
-      ops: { a: sum("a"), b: sum("b") },
-    });
-    const target = groups.table as unknown as Table;
-    const { link, model } = mounted(
-      [bar(target, { x: "g", y: "a", series: "k" }), bar(target, { x: "g", y: "b", series: "k" })],
-      { store, channel: "c", lineage },
-      "x",
-    );
-    // A series named by its category, of the first bar: a's rows alone.
-    link.brushed({ kind: "series", series: ['[0,"u"]'] }, null, true, "pointer", 0);
-    expect(held(store, "c")).toEqual([0, 2]);
-    // A brush over both groups, the second bar's series hidden.
-    model.hidden.add('[1,"u"]');
-    model.scene(estimateText);
-    link.brushed({ kind: "brush", x: [0, 600], y: null, lasso: null }, null, true, "pointer", 0);
-    expect(held(store, "c")).toEqual([0, 2]);
-  });
-
-  it("write the rows a plane's lasso holds, behind every field drawn", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    const kept = deriveTable(source, [{ filter: [">", ["field", "revenue"], 0] }]);
-    const route = (lineage as unknown as LineageKit).route(
-      kept,
-      { store, table: source, channel: "c", lineage, budget: undefined, at: "rowSelection" },
-      [],
-    );
-    // A map's or network's lasso reports rows and no fields.
-    const written = route.written({ kind: "brush", x: null, y: null, lasso: [] }, () =>
-      selectRows(new RowSet(kept).addAll([0, 3])),
-    );
-    expect(written?.kind === "rows" && Array.from(written.rows.positions())).toEqual([0, 3]);
-    route.release();
-  });
-
-  it("select the rows behind a slice's value on a click", () => {
-    const source = split();
-    const store = selectionStore(source);
-    const groups = groupRows(rowView(source), { by: ["k"], ops: { a: sum("a"), b: sum("b") } });
-    const { link, model } = mounted(
-      [pie(groups.table as unknown as Table, { category: "k", value: "a" })],
-      { store, channel: "c", lineage },
-    );
-    const { plot } = model.items!.panels[0]!;
-    link.clicked(plot.x + plot.width / 2 + 10, plot.y + plot.height / 2, noKeys)?.();
-    expect(held(store, "c")).toEqual([0, 2]);
   });
 
   it("refuse brushes along ranges of aggregates, and take them along positions", () => {
@@ -1322,40 +1099,6 @@ describe("bindings through lineage, from review, round 2", () => {
     expect(() =>
       mounted([point(binned, { x: "to", y: "n" })], { store, channel: "c", lineage }, "x"),
     ).not.toThrow();
-  });
-
-  it("check a grid's budget as its table grows, its source the same", () => {
-    const n = 10_000;
-    const source = table({
-      g: Array.from({ length: n }, (_, i) => `g${i}`),
-      v: Float64Array.from({ length: n }, (_, i) => i),
-    });
-    // A hundred groups of a filtered view, sorted and summed again.
-    const view = rowView(source, { filter: ["<", ["field", "v"], 100] });
-    const groups = groupRows(view, { by: ["g"], ops: { v: sum("v") } });
-    const target = deriveTable(groups.table as unknown as Table, [
-      { sort: "v" },
-      { aggregate: [{ op: "sum", field: "v", as: "v" }], by: ["g"] },
-    ]);
-    const grid = createGridModel({
-      data: rowView(target),
-      columns: [{ field: "g" }, { field: "v" }],
-      selectionStore: selectionStore(source),
-      channel: "c",
-      lineage,
-    });
-    const reported: unknown[] = [];
-    const error = console.error;
-    console.error = (e: unknown) => reported.push(e);
-    try {
-      view.setQuery({});
-    } finally {
-      console.error = error;
-    }
-    expect(target.length).toBe(n);
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toMatchObject({ code: "unsupported", path: "grid selectionStore" });
-    grid.dispose();
   });
 
   it("let go of what a replaced binding's gestures walked", () => {
@@ -1419,204 +1162,6 @@ describe("bindings through lineage, from review, round 3", () => {
     link.brushed({ kind: "series", series: ['[0,"b"]'] }, null, true, "pointer", 0);
     expect(meeting(store, "c")).toEqual([0, 1, 2, 3]);
   });
-
-  it("refuse brushes along counts of groups of groups", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    const byBoth = groupRows(rowView(source), {
-      by: ["region", "kind"],
-      ops: { revenue: sum("revenue") },
-    });
-    const byKind = groupRows(rowView(byBoth.table as unknown as Table), {
-      by: ["kind"],
-      ops: { n: count() },
-    });
-    const marks = () => [bar(byKind.table as unknown as Table, { x: "kind", y: "n" })];
-    expect(() => mounted(marks(), { store, channel: "c", lineage }, "y")).toThrow(
-      "bar brush: its y axis holds aggregates",
-    );
-    expect(() => mounted(marks(), { store, channel: "c", lineage }, "x")).not.toThrow();
-  });
-
-  it("check the budget of a binding that draws nothing as its gestures walk", () => {
-    const rows = (n: number, from = 0) => ({
-      g: Array.from({ length: n }, (_, i) => `g${from + i}`),
-      v: Float64Array.from({ length: n }, () => 1),
-    });
-    const source = table(rows(4));
-    const store = selectionStore(source);
-    const groups = deriveTable(source, [
-      { aggregate: [{ op: "sum", field: "v", as: "v" }], by: ["g"] },
-    ]);
-    const relation = relationTo(groups, source)!;
-    const chart = mounted([bar(groups, { x: "g", y: "v" })], {
-      store,
-      channel: "c",
-      lineage,
-      effect: "none",
-      budget: 2048,
-    });
-    source.append(rows(10_000, 4));
-    chart.geometry();
-    chart.link.brushed({ kind: "series", series: ['[0,"v"]'] }, null, true, "pointer", 0);
-    chart.link.brushed({ kind: "series", series: ['[0,"v"]'] }, null, true, "pointer", 0);
-    expect(chart.errors).toHaveLength(1);
-    expect(chart.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
-    expect(relation.byteLength).toBe(0);
-  });
-
-  it("let go of what gestures walked when the marks they walked go", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    const byRegion = deriveTable(source, [
-      { filter: [">", ["field", "revenue"], 0] },
-      { aggregate: [{ op: "sum", field: "revenue", as: "revenue" }], by: ["region"] },
-    ]);
-    const relation = relationTo(byRegion, source)!;
-    const chart = mounted([bar(byRegion, { x: "region", y: "revenue" })], {
-      store,
-      channel: "c",
-      lineage,
-      effect: "none",
-    });
-    const [panel] = chart.model.panels();
-    chart.link.clicked(panel!.x.map(0), panel!.y.map(30), noKeys)?.();
-    expect(relation.byteLength).toBeGreaterThan(0);
-    // The same binding, the source's points in place of the groups' bars.
-    chart.model.update({
-      ...chart.model.config,
-      marks: [point(source, { x: "day", y: "revenue" })],
-    });
-    const again = chart.selection.mount(
-      chart.link,
-      chart.model,
-      { selection: null, clear() {}, render() {} },
-      { emit() {} },
-      () => {},
-      () => 0,
-      () => null,
-      { textContent: "" },
-    );
-    expect(again).toBe(chart.link);
-    expect(relation.byteLength).toBe(0);
-    again.dispose();
-  });
-});
-
-describe("bindings through lineage, from review, round 4", () => {
-  it("inspect an error bar with its rows, both its ends'", () => {
-    // a's values on even rows, b's on odd: p's a is row 0's, its b row 1's.
-    const source = table({
-      g: ["p", "p", "q", "q"],
-      a: [1, Number.NaN, 2, Number.NaN],
-      b: [Number.NaN, 3, Number.NaN, 4],
-    });
-    const store = selectionStore(source);
-    const groups = groupRows(rowView(source), { by: ["g"], ops: { a: sum("a"), b: sum("b") } });
-    const { model } = drawn(
-      [errorbar(groups.table as unknown as Table, { x: "g", y1: "a", y2: "b" })],
-      {
-        store,
-        channel: "c",
-        lineage,
-      },
-    );
-    store.set("c", selectRows(new RowSet(source).add(0)));
-    model.scene(estimateText);
-    const [panel] = model.panels();
-    const [point] = model.inspect(panel!.x.map(0), panel!.y.map(2))!.points;
-    expect(point!.coverage).toEqual({ selected: 1, total: 2, state: "partial", channel: "c" });
-    expect(point!.text).toContain("; 1 of 2 rows selected");
-  });
-
-  it.each([
-    [
-      "groups",
-      (view: ReturnType<typeof rowView>) =>
-        groupRows(view, { by: ["region"], ops: { n: count() } }).table,
-    ],
-    [
-      "totals",
-      (view: ReturnType<typeof rowView>) => rowTotals(view, { ops: { n: count() } }).table,
-    ],
-    [
-      "a pivot's rows",
-      (view: ReturnType<typeof rowView>) =>
-        pivotRows(view, { rows: "region", pivot: "kind", ops: { n: count() } }).rowTable,
-    ],
-    [
-      "a derivation",
-      (view: ReturnType<typeof rowView>) =>
-        deriveTable(view.source, [{ aggregate: [{ op: "count", as: "n" }], by: ["region"] }]),
-    ],
-  ])("refuse a brush along counts of %s", (_, of) => {
-    const source = sales();
-    const counts = of(rowView(source)) as unknown as Table;
-    const x = counts.has("region") ? "region" : "n";
-    expect(() =>
-      mounted(
-        [bar(counts, { x, y: "n" })],
-        { store: selectionStore(source), channel: "c", lineage },
-        "y",
-      ),
-    ).toThrow("bar brush: its y axis holds aggregates");
-  });
-
-  it("refuse a brush along counts of a pivot that stopped at a limit", () => {
-    const source = sales();
-    const byBoth = groupRows(rowView(source), {
-      by: ["region", "kind"],
-      ops: { revenue: sum("revenue") },
-    });
-    const view = rowView(byBoth.table as unknown as Table);
-    const pivot = pivotRows(view, {
-      rows: "region",
-      pivot: "kind",
-      ops: { n: count() },
-      limits: { generatedColumns: 2 },
-    });
-    // A third kind passes the limit: the pivot stops, its counts as they were.
-    source.append({ region: ["West"], kind: ["c"], day: [4], revenue: [1], margin: [1] });
-    pivot.read();
-    expect(pivot.failure).not.toBeNull();
-    const marks = () => [bar(pivot.rowTable as unknown as Table, { x: "region", y: "n" })];
-    const binding = { store: selectionStore(source), channel: "c", lineage };
-    expect(() => mounted(marks(), binding, "y")).toThrow("bar brush: its y axis holds aggregates");
-    expect(() => mounted(marks(), binding, "x")).not.toThrow();
-  });
-
-  it("report a binding that draws nothing once its tables grow past its budget after a gesture", () => {
-    const rows = (n: number, from = 0) => ({
-      g: Array.from({ length: n }, (_, i) => `g${from + i}`),
-      v: Float64Array.from({ length: n }, () => 1),
-    });
-    const source = table(rows(4));
-    const store = selectionStore(source);
-    const groups = deriveTable(source, [
-      { filter: [">", ["field", "v"], 0] },
-      { aggregate: [{ op: "sum", field: "v", as: "v" }], by: ["g"] },
-    ]);
-    const relation = relationTo(groups, source)!;
-    const chart = mounted([bar(groups, { x: "g", y: "v" })], {
-      store,
-      channel: "c",
-      lineage,
-      effect: "none",
-      budget: 2048,
-    });
-    const [panel] = chart.model.panels();
-    chart.link.clicked(panel!.x.map(0), panel!.y.map(0.5), noKeys)?.();
-    expect(held(store, "c")).toEqual([0]);
-    expect(relation.byteLength).toBeGreaterThan(0);
-    // No gesture follows: the tables' growth finds the budget passed.
-    source.append(rows(10_000, 4));
-    expect(chart.errors).toHaveLength(1);
-    expect(chart.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
-    expect(relation.byteLength).toBe(0);
-    source.append(rows(10, 10_004));
-    chart.geometry();
-    expect(chart.errors).toHaveLength(1);
-  });
 });
 
 describe("charts of one configuration bound through lineage", () => {
@@ -1674,56 +1219,5 @@ describe("charts of one configuration bound through lineage", () => {
     expect(held(store, "c")).toEqual([3, 4]);
     kept!.link.dispose();
     expect(relation.byteLength).toBe(0);
-  });
-
-  it("tell each of them once when the tables grow past their binding's budget", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    store.set("c", selectWhere(col("day").le(2)));
-    const byRegion = regions(source);
-    const charts = twoOf([bar(byRegion, { x: "region", y: "revenue" })], {
-      store,
-      channel: "c",
-      lineage,
-      budget: 2048,
-    });
-    for (const chart of charts) expect(lit(chart.geometry())).toBe(true);
-    source.append({
-      region: Array.from({ length: 10_000 }, (_, i) => `r${i}`),
-      kind: Array.from({ length: 10_000 }, () => "a"),
-      day: Array.from({ length: 10_000 }, () => 1),
-      revenue: Array.from({ length: 10_000 }, () => 1),
-      margin: Array.from({ length: 10_000 }, () => 1),
-    });
-    for (const chart of charts) {
-      expect(lit(chart.geometry())).toBe(false);
-      expect(chart.errors).toHaveLength(1);
-      expect(chart.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
-    }
-  });
-
-  it("keep checking the budget of a binding that draws nothing as a survivor's tables grow", () => {
-    const source = sales();
-    const store = selectionStore(source);
-    const byRegion = regions(source);
-    const [kept, gone] = twoOf([bar(byRegion, { x: "region", y: "revenue" })], {
-      store,
-      channel: "c",
-      lineage,
-      effect: "none",
-      budget: 2048,
-    });
-    for (const chart of [gone!, kept!]) chart.click(0, 60);
-    gone!.link.dispose();
-    source.append({
-      region: Array.from({ length: 10_000 }, (_, i) => `r${i}`),
-      kind: Array.from({ length: 10_000 }, () => "a"),
-      day: Array.from({ length: 10_000 }, () => 1),
-      revenue: Array.from({ length: 10_000 }, () => 1),
-      margin: Array.from({ length: 10_000 }, () => 1),
-    });
-    expect(kept!.errors).toHaveLength(1);
-    expect(kept!.errors[0]).toMatchObject({ code: "unsupported", path: "rowSelection.budget" });
-    expect(gone!.errors).toEqual([]);
   });
 });

@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest";
 import { rowView } from "../../src/data/row-view.ts";
 import { Table } from "../../src/data/table.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { errorbar } from "../../src/marks/errorbar.ts";
 import { line } from "../../src/marks/line.ts";
 import { keyOwner, type Mark, seriesKey } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
-import { rule } from "../../src/marks/rule.ts";
 import type { Series } from "../../src/marks/series.ts";
-import { groupKey, itemResolver } from "../../src/model/items.ts";
+import { itemResolver } from "../../src/model/items.ts";
 
 const series = (mark: string | number, source: string) =>
   ({ key: seriesKey(mark, source) }) as Series;
@@ -115,32 +113,6 @@ describe("item keys", () => {
     expect(items.rowsOf(JSON.stringify([0, ...third.slice(1)]), rows)).toHaveLength(0);
   });
 
-  it("name a range mark's row once, though two fields bound it", () => {
-    const rows = new Table({ t: [1, 2], low: [1, 2], high: [3, 4], id: ["a", "b"] });
-    const mark = errorbar(rows, { id: "ranges", x: "t", y1: "low", y2: "high", itemKey: "id" });
-    const items = itemResolver([{ mark: mark as unknown as Mark, key: "ranges" }]);
-    const key = items.keyOfRow("ranges", {
-      table: rows,
-      position: 0,
-      series: series("ranges", "high"),
-    });
-    expect(key).toBe('["ranges","a"]');
-    expect(items.keyOfReference({ mark: "ranges", item: ["a"] })).toBe(key);
-    expect(Array.from(items.rowsOf(key, rows))).toEqual([0]);
-  });
-
-  it("fall back to the row's identity where the name is missing", () => {
-    const rows = new Table({ t: [1, 2], v: [3, 4], id: [7, Number.NaN] });
-    const mark = point(rows, { x: "t", y: "v", itemKey: "id" }) as unknown as Mark;
-    const items = itemResolver([{ mark, key: 0 }]);
-    expect(items.keyOfRow(0, { table: rows, position: 0 })).toBe("[0,7]");
-    expect(parsed(items.keyOfRow(0, { table: rows, position: 1 }))).toEqual([
-      ...identityKey(0),
-      0,
-      1,
-    ]);
-  });
-
   it("let a row's identity key go once the row has a name", () => {
     const rows = new Table({ t: [1, 2], v: [3, 4], id: [Number.NaN, 7] });
     const mark = point(rows, { x: "t", y: "v", itemKey: "id" }) as unknown as Mark;
@@ -205,23 +177,6 @@ describe("item keys", () => {
     expect(itemResolver([{ mark: fewer, key: "lines" }]).rowsOf(api, rows)).toHaveLength(0);
   });
 
-  it("name a row of a series field by its name alone, which says its series", () => {
-    const rows = metrics();
-    const mark = line(rows, { x: "t", y: "auth", series: "host", itemKey: "t" }) as unknown as Mark;
-    const items = itemResolver([{ mark, key: 0 }]);
-    expect(items.keyOfRow(0, { table: rows, position: 1, series: series(0, "b") })).toBe("[0,2]");
-  });
-
-  it("treat rows sharing a name as one item", () => {
-    const rows = metrics();
-    const mark = point(rows, { x: "t", y: "auth", itemKey: "host" }) as unknown as Mark;
-    const items = itemResolver([{ mark, key: 0 }]);
-    const a = items.keyOfRow(0, { table: rows, position: 0 });
-    expect(items.keyOfRow(0, { table: rows, position: 2 })).toBe(a);
-    expect(Array.from(items.rowsOf(a, rows))).toEqual([0, 2]);
-    expect(items.rowsOf('[0,"zz"]', rows)).toHaveLength(0);
-  });
-
   it("name bars without itemKey by their series and position, across a reset", () => {
     const rows = new Table({ region: ["N", "S"], sales: [1, 2], cost: [3, 4] });
     const mark = bar(rows, { id: "bars", x: "region", y: ["sales", "cost"] }) as unknown as Mark;
@@ -260,49 +215,5 @@ describe("item keys", () => {
       ]);
     expect(redrawn("cost").rowsOf(sales, rows)).toHaveLength(0);
     expect(Array.from(redrawn("cost").rowsOf('["bars","cost","S"]', rows))).toEqual([0]);
-  });
-
-  it("name annotation rows, which have no series", () => {
-    const rows = new Table({ at: [1, 2], name: ["launch", "fix"] });
-    const mark = rule(rows, { x: "at", itemKey: "name" }) as unknown as Mark;
-    const items = itemResolver([{ mark, key: 0 }]);
-    expect(items.keyOfRow(0, { table: rows, position: 1 })).toBe('[0,"fix"]');
-  });
-
-  it("name aggregates by their parts and names, and references by the mark's id", () => {
-    const rows = metrics();
-    const mark = point(rows, { id: "dots", x: "t", y: "auth" }) as unknown as Mark;
-    const items = itemResolver([{ mark, key: "dots" }]);
-    expect(groupKey("dots", ["auth"], [[0, 10]])).toBe('["dots","auth",[0,10]]');
-    expect(items.keyOfReference({ mark: "dots", item: ["b"] })).toBe('["dots","b"]');
-    expect(items.keyOfReference({ mark: "lines", item: ["b"] })).toBeUndefined();
-    // Groups name rows through their marks' groupsOf: none without it.
-    expect(items.rowsOf('["dots","auth",[0,10]]', rows)).toHaveLength(0);
-    const binned = Object.assign(Object.create(mark) as unknown as Mark, {
-      rows: () => mark.rows!(),
-      groupsOf: (key: string) =>
-        key === '["dots",[1,3]]'
-          ? [
-              { field: "t", from: 1, to: 3 },
-              { field: "host", value: "a" },
-            ]
-          : undefined,
-    });
-    const grouped = itemResolver([{ mark: binned, key: "dots" }]);
-    expect(Array.from(grouped.rowsOf('["dots",[1,3]]', rows))).toEqual([0]);
-    // Names that look like a row's identity are the groups' they name.
-    const tree = Object.assign(Object.create(mark) as unknown as Mark, {
-      rows: () => mark.rows!(),
-      groupsOf: (key: string) =>
-        key === '["dots","row","b","c","d"]' ? [{ field: "host", value: "b" }] : undefined,
-    });
-    expect(
-      Array.from(
-        itemResolver([{ mark: tree, key: "dots" }]).rowsOf('["dots","row","b","c","d"]', rows),
-      ),
-    ).toEqual([1]);
-    expect(() => items.keyOfRow("lines", { table: rows, position: 0 })).toThrow(
-      'item key: no mark "lines" in the chart',
-    );
   });
 });

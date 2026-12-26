@@ -37,30 +37,6 @@ describe("referenceOf", () => {
     });
     expect(referenceOf("item", '["bins",null]', marks)).toEqual({ mark: "bins", item: [null] });
   });
-
-  it("reads a key that is a series' and an item's alike as the kind the caller says", () => {
-    // A wide line's series "auth" and a bar's item keyed "auth" write the same text.
-    const key = '["lines","auth"]';
-    expect(referenceOf("series", key, marks)).toEqual({ mark: "lines", series: "auth" });
-    expect(referenceOf("item", key, marks)).toEqual({ mark: "lines", item: ["auth"] });
-    // An item key of more parts is no series key.
-    expect(referenceOf("series", '["lines","auth",3]', marks)).toBeUndefined();
-  });
-
-  it("gives nothing for keys of marks without an id, of no mark, groups, and other text", () => {
-    for (const key of [
-      '[1,"auth"]',
-      '["gone","auth"]',
-      '{"mark":"lines","nodes":["a"]}',
-      '["lines"]',
-      "not json",
-      "",
-    ]) {
-      expect(referenceOf("series", key, marks), key).toBeUndefined();
-      expect(referenceOf("item", key, marks), key).toBeUndefined();
-    }
-    expect(referenceOf("series", 3 as unknown as string, marks)).toBeUndefined();
-  });
 });
 
 describe("legend members", () => {

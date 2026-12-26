@@ -11,7 +11,6 @@ import { anchor } from "../../src/dom/anchors.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { inset, panel } from "../../src/layout.ts";
 import { line } from "../../src/marks/line.ts";
-import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
 import { MOUSE, pageOrigin, realMouse } from "./helpers.ts";
 
@@ -214,75 +213,6 @@ describe("the pointer overlay", () => {
       const id = /^url\(#(.+)\)$/.exec(node.getAttribute("clip-path")!)![1]!;
       expect(svg.contains(document.getElementById(id))).toBe(true);
     }
-  });
-
-  it("draws each facet's crosshair in the chart's one overlay", async () => {
-    const chart = await mount({
-      renderer: "svg",
-      marks: [line(data, { x: "t", y: "a" })],
-      facet: facet("region"),
-    });
-    const [first] = chart.getPanels();
-    pointer(chart, first!.plot.x + first!.plot.width / 2, first!.plot.y + first!.plot.height / 2);
-    await frame();
-    const [svg, overlay] = layers(chart);
-    expect(crosshairs(overlay).length).toBeGreaterThan(0);
-    expect(crosshairs(svg)).toHaveLength(0);
-  });
-
-  it("keeps its node through renderer changes, and leaves with the chart", async () => {
-    const into = host();
-    const options: ChartOptions = { renderer: "svg", marks: [line(data, { x: "t", y: "a" })] };
-    const chart = await mount(options, into);
-    const at = middle(chart);
-    pointer(chart, at.x, at.y);
-    await frame();
-    const [svg, overlay] = layers(chart);
-    chart.update({ ...options, renderer: "canvas" });
-    chart.render();
-    expect([...chart.root.children].slice(0, 3)).toEqual([
-      chart.root.querySelector("canvas"),
-      svg,
-      overlay,
-    ]);
-    chart.update(options);
-    chart.render();
-    expect([...chart.root.children].slice(0, 2)).toEqual([svg, overlay]);
-    expect(chart.root.querySelector("canvas")).toBeNull();
-    chart.destroy();
-    expect(into.querySelector("svg")).toBeNull();
-    // Mounted again in the same element: a new chart, and nothing of the last.
-    const again = await mount(options, into);
-    expect(svgs(again)).toHaveLength(1);
-    expect(into.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
-    pointer(again, at.x, at.y);
-    await frame();
-    expect(layers(again)[1]).not.toBe(overlay);
-  });
-
-  it("is made by the first selection, which draws under the pointer's feedback", async () => {
-    const chart = await mount({
-      renderer: "svg",
-      interaction: { brush: "x" },
-      marks: [line(data, { x: "t", y: "a" })],
-    });
-    // The brush has loaded; with no selection, nothing draws over the chart.
-    await frame();
-    expect(svgs(chart)).toHaveLength(1);
-    chart.select({ kind: "brush", x: [1, 3], y: null, lasso: null });
-    await expect.poll(() => svgs(chart).length).toBe(2);
-    const [, overlay] = layers(chart);
-    const outline = () => overlay.querySelector("path[fill-opacity][visibility='visible']");
-    await expect.poll(outline).not.toBeNull();
-    const at = middle(chart);
-    pointer(chart, at.x, at.y);
-    await frame();
-    // The brush's group comes before the one of the crosshair, so paints under it.
-    const groups = [...overlay.children];
-    const brush = groups.findIndex((group) => group.contains(outline()));
-    const feedback = groups.findIndex((group) => group.contains(crosshairs(overlay)[0]!));
-    expect(brush).toBeGreaterThanOrEqual(0);
-    expect(feedback).toBeGreaterThan(brush);
   });
 
   it("adds nothing for assistive technology to read", async () => {

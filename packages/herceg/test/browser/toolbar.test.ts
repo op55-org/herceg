@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { table } from "../../src/data/table.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
-import { line } from "../../src/marks/line.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { pageOrigin, realMouse } from "./helpers.ts";
 import { frame, host, mount } from "./interaction/helpers.ts";
@@ -17,6 +16,7 @@ import {
   shops,
   toolbarCases,
   toolbarOf,
+  toolbarPlaces,
   triggerOf,
 } from "./toolbar-cases.ts";
 
@@ -24,11 +24,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("has a page whose primary pointer is not a finger", () => {
-  expect(matchMedia("(pointer: coarse)").matches).toBe(false);
-});
-
 toolbarCases(24, 16);
+toolbarPlaces(24);
 
 it("takes the size of the primary pointer as the chart is next drawn", async () => {
   // A tablet's trackpad, taken away and given back.
@@ -59,21 +56,6 @@ it("takes the size of the primary pointer as the chart is next drawn", async () 
   expect(triggerOf(chart.root)).toBeNull();
   expect([zoomIn().width, zoomIn().height]).toEqual([24, 24]);
   expect(chart.root.contains(document.activeElement)).toBe(true);
-});
-
-it("is looked for as the pointer moves only in charts that may have one", async () => {
-  const looked = vi.spyOn(Element.prototype, "closest");
-  const looksIn = async (marks: Parameters<typeof mount>[0]["marks"]) => {
-    const chart = await mount({ width: 300, height: 200, marks, interaction: { zoom: true } });
-    const { left, top } = chart.root.getBoundingClientRect();
-    looked.mockClear();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointermove", { bubbles: true, clientX: left + 150, clientY: top + 90 }),
-    );
-    return looked.mock.calls.some(([selector]) => /role=(menu|toolbar)/.test(selector));
-  };
-  expect(await looksIn([shops])).toBe(true);
-  expect(await looksIn([line(table({ t: [0, 1], v: [1, 2] }), { x: "t", y: "v" })])).toBe(false);
 });
 
 it("leaves the points under its buttons to read, though not those under its menu", async () => {

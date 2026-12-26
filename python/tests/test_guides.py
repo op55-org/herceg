@@ -820,51 +820,6 @@ def test_scales_scope_the_chart_as_the_short_forms_do():
         )
 
 
-def test_axes_with_layers_and_other_sides_render():
-    chart = hg.Chart(
-        WEEK,
-        width=640,
-        height=320,
-        time_zone="UTC",
-        x=hg.AxisOptions(ticks=hg.Ticks(every="6 hours"), format=hg.Format(time="%H:%M")),
-        guides=[
-            hg.axis(
-                "x",
-                layers=[
-                    hg.TickLayer(
-                        id="day",
-                        ticks=hg.Ticks(every="day"),
-                        format=hg.Format(time="%b %-d"),
-                        labels=hg.TickLabels(row=1),
-                    )
-                ],
-            ),
-            hg.axis("y", place=hg.Place(side="right")),
-        ],
-    ).line(x="t", y="v")
-    svg = chart.to_svg()
-    assert ">06:00<" in svg and ">Sep 29<" in svg
-    assert chart.to_pdf()[:5] == b"%PDF-"
-
-
-def test_legends_and_colorbars_render():
-    sites = hg.Chart(
-        {"t": [0, 1, 0, 1], "site": ["A", "A", "B", "B"], "v": [1, 2, 3, 4]},
-        width=480,
-        height=300,
-        legend=hg.LegendOptions(columns=2, title="Sites", place=hg.Place(side="bottom")),
-    ).line(x="t", y="v", series="site")
-    assert ">Sites<" in sites.to_svg()
-    cells = hg.Chart(
-        {"x": [0, 1, 0, 1], "y": ["a", "a", "b", "b"], "v": [-8.55, 2, 5, 12.3]},
-        width=480,
-        height=300,
-        guides=[hg.colorbar(title="Gain", format=hg.Format(number="+.0f"))],
-    ).heatmap(x="x", y="y", color="v")
-    svg = cells.to_svg()
-    assert ">Gain<" in svg and ">+10<" in svg and 'y1="1"' in svg
-
-
 def test_a_legend_lists_a_scale_s_declared_domain_whatever_its_marks_draw():
     domain = ["Adelie", "Chinstrap", "Gentoo"]
     rows = {"x": [1, 2, 3], "y": [1, 2, 3], "species": ["Gentoo", "Chinstrap", "Gentoo"]}

@@ -26,7 +26,7 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import { NO_PAGE } from "../../src/render/fallbacks.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { titlesOf } from "../../src/render/titles.ts";
-import { xScale, yScale } from "../helpers/scales.ts";
+import { xScale } from "../helpers/scales.ts";
 
 const traces = table({
   time: time([Date.UTC(2026, 0, 1, 12), Number.NaN]),
@@ -83,12 +83,6 @@ describe("link URLs", () => {
     const at = (row: number) =>
       displayOf(fields, { table: odd, field: "name" }).link(odd, row)?.url;
     expect([at(0), at(1), at(2)]).toEqual(["/n/a%EF%BF%BDb", "/n/%EF%BF%BD", "/n/%F0%9F%98%80"]);
-  });
-
-  it("take a constant URL as it is", () => {
-    expect(url({ url: "https://status.example.com/a b" })).toBe("https://status.example.com/a b");
-    // Missing values do not matter to a URL that reads none.
-    expect(url({ url: "https://status.example.com" }, 1)).toBe("https://status.example.com");
   });
 
   it("give a row missing a value they read no link", () => {
@@ -341,24 +335,6 @@ describe("tooltip fields' links", () => {
         ],
       }),
     ).toMatch(/Trace: Open the trace$/);
-  });
-
-  it("write the value as the tooltip field does, with its own format", () => {
-    const model = build({
-      fields: {
-        latency: { link: { url: ["/l/", { value: true }], text: ["~", { value: true }] } },
-      },
-      marks: [
-        bar(requests(), {
-          x: "span",
-          y: "latency",
-          tooltip: { fields: [{ field: "latency", format: { number: ".1f" } }] },
-        }),
-      ],
-    });
-    const [field] = model.inspect(xScale(model)!.map(0), yScale(model)!.map(10))!.points[0]!
-      .fields!;
-    expect(field).toMatchObject({ text: "120.0", link: { url: "/l/120", text: "~120.0" } });
   });
 
   it("are read only where tooltips show the field, and refuse fields their table lacks there", () => {

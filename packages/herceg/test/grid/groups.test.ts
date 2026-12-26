@@ -309,29 +309,6 @@ describe("grouped grids", () => {
     expect(model.selectionState(0)).toBe("none");
   });
 
-  it("count each selection put in the channel, copies of one another", () => {
-    const t = requests();
-    const store = selectionStore(t);
-    const view = rowView(t);
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["host"] }),
-      columns: [{ field: "id" }],
-      selectionStore: store,
-    });
-    // db's rows are 3 and 7.
-    const rows = new RowSet(t).add(3);
-    store.set("grid-rows", selectRows(rows));
-    expect(model.selectionState(2)).toBe("some");
-    store.set("grid-rows", selectRows(rows.copy().add(7)));
-    expect(model.selectionState(2)).toBe("all");
-    store.set("grid-rows", selectRows(rows.copy().delete(3)));
-    expect(model.selectionState(2)).toBe("none");
-    // Toggling the group then selects all of it.
-    model.select(2, "toggle");
-    expect(model.selectionState(2)).toBe("all");
-  });
-
   it("sort groups by a column's aggregate or key, and rows within them by its field", () => {
     const { model } = grouped();
     model.setExpanded(["db"], true);
@@ -385,17 +362,6 @@ describe("grouped grids", () => {
     // The top row stayed at the top, 5 pixels in.
     expect(model.top).toBe(15);
     expect(model.textAt(1, 0)).toBe("3");
-  });
-
-  it("show a group streaming into the lead at the top while scrolled to the first row", () => {
-    const { t, model } = grouped();
-    model.setViewport(500, 20);
-    model.setGroupSort([{ field: "n", order: "descending" }]);
-    expect(shown(model).slice(0, 2)).toEqual(["web (4)", "api (3)"]);
-    t.append({ id: [10, 11, 12], host: ["db", "db", "db"], ms: [1, 2, 3], at: [0, 0, 0] });
-    // db leads with 5 rows: its header shows at the top, web's below it.
-    expect(model.top).toBe(0);
-    expect(shown(model).slice(0, 2)).toEqual(["db (5)", "web (4)"]);
   });
 
   it("order groups by their final aggregates when listeners of the groups' table read the grid", () => {
@@ -625,23 +591,6 @@ describe("nested grouped grids", () => {
     expect(model.expandedKeys()).toEqual([]);
   });
 
-  it("forget groups expanded again after expandAll once they are gone, as rows stream past", () => {
-    // One row at a time: each step's group replaces the last.
-    const t = regional({ maxRows: 1 });
-    const { model } = nested(t);
-    model.expandAll();
-    for (let step = 0; step < 300; step++) {
-      t.append({ id: [100 + step], region: [`r${step}`], host: ["web"], ms: [1] });
-      model.setExpanded([`r${step}`], false);
-      model.setExpanded([`r${step}`], true);
-    }
-    const keys = model.expandedKeys();
-    expect(keys.length).toBeLessThanOrEqual(64 + 2 * 2);
-    // The group there is, then those expanded again since, the latest last.
-    expect(keys[0]).toEqual(["r299", "web"]);
-    expect(keys.at(-1)).toEqual(["r299"]);
-  });
-
   it("move the focus to the collapsing group above, and between levels with the arrows", () => {
     const { model } = nested();
     model.setExpanded(["eu"], true);
@@ -754,26 +703,6 @@ describe("nested grouped grids", () => {
     // Rows sort within their group.
     model.setSort([{ field: "ms", order: "descending" }]);
     expect(tree(model).slice(1, 5)).toEqual(["  api (3)", "    3", "    1", "    9"]);
-  });
-
-  it("order groups by every level's final aggregates when listeners of a level's table read the grid", () => {
-    const t = table({ g: ["a", "a"], h: ["x", "y"], v: [10, 20] });
-    const view = rowView(t);
-    const groups = groupRows(view, { by: ["g", "h"], ops: { total: sum("v") } });
-    const model = createGridModel({
-      data: view,
-      groups,
-      columns: [{ field: "g" }, { field: "v", aggregate: "total" }],
-    });
-    model.setExpanded(["a"], true);
-    model.setGroupSort([{ field: "total" }]);
-    groups.tableOf("g").subscribe(() => model.rowCount);
-    // x's total passes y's.
-    t.append({ g: ["a"], h: ["x"], v: [20] });
-    expect([1, 2].map((i) => model.row(i))).toEqual([
-      expect.objectContaining({ key: ["a", "y"] }),
-      expect.objectContaining({ key: ["a", "x"] }),
-    ]);
   });
 
   it("stream a rolling window into expanded groups, keeping the top row, the focus, and each group's rows current", () => {

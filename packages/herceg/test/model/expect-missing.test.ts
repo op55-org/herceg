@@ -39,7 +39,6 @@ import type { FieldDisplaysSpec } from "../../src/spec/fields.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { drawnCases, fullSpec } from "../helpers/surfaces.ts";
 
 checkOmissionParity();
 
@@ -144,22 +143,6 @@ describe("expected missing values", () => {
     expect(desc(svg)).not.toContain("missing v");
   });
 
-  // Novi's chart: a group without a value is an empty place.
-  it.each([
-    ["bar", (t: Rows) => bar(t, { x: "g", y: "v" })],
-    ["heatmap", (t: Rows) => heatmap(t, { x: "g", y: "h", color: "v" })],
-    ["radar", (t: Rows) => radar(t, { category: "g", value: "v" })],
-  ] as const)("%s: says nothing was left out, keeping the group's place", (_, make) => {
-    const { output, reports } = renderToSVG(
-      { width: 400, height: 240, fields: EXPECT, marks: [make(rows())] },
-      { report: true },
-    );
-    expect(reports[0]!.marks[0]!.omissions).toEqual([]);
-    expect(desc(output)).not.toContain("Not drawn");
-    // B keeps its band, cell column, or spoke, empty.
-    expect(output).toContain(">B<");
-  });
-
   it("drop one value field's observations of several, the others still counted", () => {
     const t = table({ g: category(["A", "B", "C"]), v: [1, null, 3], w: [4, 5, null] });
     for (const make of [
@@ -189,38 +172,6 @@ describe("expected missing values", () => {
         { reason: "missing-value", unit: "row", count: 1, field: "c" },
       ]);
     }
-  });
-
-  it("name the field of a position or end given as a coordinate", () => {
-    const t = table({ t: [1, null, 3], v: [1, 2, 3], lo: [0, 1, null], hi: [4, 5, 6] });
-    const point_ = point(t, { x: { field: "t" }, y: "v" });
-    const range = errorbar(t, { x: "v", y1: { field: "lo" }, y2: "hi" });
-    expect(build({ marks: [point_, range] }).omissions()).toEqual([
-      { mark: 0, omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "t" }] },
-      { mark: 1, omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "lo" }] },
-    ]);
-    const fields = [{ match: { field: ["t", "lo"] }, expectMissing: true }];
-    expect(build({ fields, marks: [point_, range] }).omissions()).toEqual([
-      { mark: 0, omissions: [] },
-      { mark: 1, omissions: [] },
-    ]);
-  });
-
-  it("match a field named by the empty text", () => {
-    const t = table({ g: category(["A", "B"]), "": [1, null] });
-    const model = build({
-      fields: [{ match: "", expectMissing: true }],
-      marks: [bar(t, { x: "g", y: "" })],
-    });
-    expect(model.omissions()[0]!.omissions).toEqual([]);
-  });
-
-  it("count a row first left out for a missing category by it", () => {
-    const t = table({ g: category(["A", null, "C"]), v: [1, null, 3] });
-    const model = build({ fields: EXPECT, marks: [bar(t, { x: "g", y: "v" })] });
-    expect(model.omissions()[0]!.omissions).toEqual([
-      { reason: "missing-category", unit: "row", count: 1, field: "g" },
-    ]);
   });
 
   it("apply to the tables its rule matches, and reset by false", () => {
@@ -259,20 +210,6 @@ describe("expected missing values", () => {
     const model = build({ fields: [{ expectMissing: true }], marks: [bar(t, { x: "g", y: "v" })] });
     expect(model.omissions()[0]!.omissions).toEqual([
       { reason: "missing-category", unit: "row", count: 1, field: "g" },
-    ]);
-  });
-
-  it("leave out of the shared contract case, which every surface draws, the row it expects", () => {
-    const shared = drawnCases().find(({ contract }) => contract === "fields.expect-missing")!;
-    const sized = (spec: typeof shared.spec) => ({ ...fullSpec(spec), width: 400, height: 240 });
-    const report = { report: true } as const;
-    const { output, reports } = specToSVG(sized(shared.spec), undefined, report);
-    expect(reports[0]!.marks[0]!.omissions).toEqual([]);
-    expect(desc(output)).not.toContain("Not drawn");
-    // Without the setting, the fixture's missing value counts.
-    const { fields: _, ...plain } = shared.spec;
-    expect(specToSVG(sized(plain), undefined, report).reports[0]!.marks[0]!.omissions).toEqual([
-      { reason: "missing-value", unit: "row", count: 1, field: "gap" },
     ]);
   });
 

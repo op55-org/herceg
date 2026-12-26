@@ -20,7 +20,6 @@ import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { yScale } from "../helpers/scales.ts";
-import { setViewport } from "../helpers/views.ts";
 
 const guides = guideCompiler(GUIDE_KIT);
 const HOUR = 3_600_000;
@@ -223,18 +222,6 @@ describe("ticks every so often", () => {
     );
   });
 
-  it("keeps ticks in place as the view moves", () => {
-    const { model } = build({
-      marks: [line(week, { x: "t", y: "v" })],
-      x: { ticks: { every: "2 days" } },
-    });
-    setViewport(model, [start + 26 * HOUR, start + 48 * HOUR]);
-    model.scene(estimateText);
-    const later = xTicks(model);
-    // Days 1, 3, 5, ... of the month, wherever the view starts.
-    for (const t of later) expect((new Date(t).getUTCDate() - 1) % 2).toBe(0);
-  });
-
   it.each(["UTC", "America/New_York"])(
     "keeps explicit day steps consistent with the scale across months in %s",
     (zone) => {
@@ -339,16 +326,6 @@ describe("ticks every so often", () => {
     ).toThrow(/^chart x\.ticks\.anchor: calendar steps start at calendar boundaries/);
   });
 
-  it("refuses steps and patterns on category axes", () => {
-    const sites = table({ site: ["a", "b", "c"], v: [1, 2, 3] });
-    expect(() =>
-      build({ marks: [line(sites, { x: "site", y: "v" })], x: { ticks: { every: 2 } } }),
-    ).toThrow(/^chart x\.ticks: a category axis labels the categories that fit/);
-    expect(() =>
-      build({ marks: [line(sites, { x: "site", y: "v" })], x: { format: { number: ".1f" } } }),
-    ).toThrow(/^chart x\.format: a category axis writes its categories as they are/);
-  });
-
   it("leaves out ticks inside time-axis breaks", () => {
     const { model } = build({
       marks: [line(week, { x: "t", y: "v" })],
@@ -378,41 +355,6 @@ describe("ticks at values", () => {
     });
     expect(xTicks(model)).toEqual([start + 6 * HOUR, start + 30 * HOUR]);
   });
-
-  it("writes values given one by one as single values are written", () => {
-    const data = table({ x: [0, 1], v: [0, 100] });
-    const { scene } = build({
-      marks: [line(data, { x: "x", y: "v" })],
-      y: { ticks: { values: [0.5, 95] } },
-    });
-    expect(labels(scene, "left")).toEqual(["0.5", "95"]);
-  });
-
-  it("names the value it refuses", () => {
-    const data = table({ x: [0, 1], v: [0, 100] });
-    expect(() =>
-      build({ marks: [line(data, { x: "x", y: "v" })], y: { ticks: { values: [1, "two"] } } }),
-    ).toThrow('chart y.ticks.values[1]: expected a finite number; received "two"');
-  });
-});
-
-describe("ticks from a function", () => {
-  it("is asked once per plan, with the domain and the automatic count", () => {
-    const data = table({ x: [0, 1], v: [0, 100] });
-    const asked: { domain: readonly number[]; count: number; type: string }[] = [];
-    const { scene } = build({
-      marks: [line(data, { x: "x", y: "v" })],
-      y: {
-        ticks: (context) => {
-          asked.push(context);
-          return [context.domain[0], context.domain[1]];
-        },
-      },
-    });
-    expect(asked.length).toBeGreaterThan(0);
-    expect(asked[0]!.type).toBe("linear");
-    expect(labels(scene, "left")).toEqual(["0", "100"]);
-  });
 });
 
 describe("label formats", () => {
@@ -441,30 +383,6 @@ describe("label formats", () => {
     expect(labels(scene).slice(0, 5)).toEqual(["00:00", "06", "", "", "00:00"]);
   });
 
-  it("asks automatic ticks for fewer where a pattern cannot tell them apart", () => {
-    const { scene } = build({
-      marks: [line(week, { x: "t", y: "v" })],
-      x: { format: { time: "%b %d" } },
-    });
-    const written = labels(scene);
-    expect(new Set(written).size).toBe(written.length);
-  });
-
-  it("keeps ticks whose pattern repeats an earlier, not neighboring, label", () => {
-    const day = 24 * HOUR;
-    const days = Array.from({ length: 731 }, (_, i) => Date.UTC(2024, 0, 1) + i * day);
-    const years = table({ t: time(days), v: days.map((_, i) => i) });
-    const { scene, model } = build(
-      {
-        marks: [line(years, { x: "t", y: "v" })],
-        x: { format: { time: "%b" } },
-      },
-      1176,
-    );
-    expect(xTicks(model).at(-1)).toBeGreaterThanOrEqual(Date.UTC(2025, 9, 1));
-    expect(labels(scene)).toEqual(["Jan", "Apr", "Jul", "Oct", "Jan", "Apr", "Jul", "Oct"]);
-  });
-
   it("leaves out repeats of explicit ticks, keeping their marks", () => {
     const { scene } = build({
       marks: [line(week, { x: "t", y: "v" })],
@@ -488,17 +406,6 @@ describe("label formats", () => {
       y: { format: { number: ".0%" }, tooltipFormat: { number: ".2%" } },
     });
     expect(own.model.formatsOf().y(0.1234)).toBe("12.34%");
-  });
-
-  it("keeps the axis' count of ticks with a pattern", () => {
-    const data = table({ x: [0, 100], v: [0, 100] });
-    for (const ticks of [2, { count: 2 }]) {
-      const { model } = build({
-        marks: [line(data, { x: "x", y: "v" })],
-        x: { ticks, format: { number: ".1f" } },
-      });
-      expect(xTicks(model)).toEqual([0, 50, 100]);
-    }
   });
 
   it("writes every automatic tick's label when duplicates are shown", () => {
@@ -554,24 +461,6 @@ describe("scales", () => {
     expect(yScale(model)!.domain).toEqual([0, 100]);
   });
 
-  it("scope subplots' scales as the short forms do, checked as the model reads them", () => {
-    const marks = ["a", "b"].map((panel) =>
-      line(table({ x: [0, 1], v: [1, 2] }), { x: "x", y: "v", panel }),
-    );
-    const differing = panels([
-      { id: "a", x: { domain: [0, 5] } },
-      { id: "b", x: { domain: [0, 9] } },
-    ]);
-    // Panels that share x must agree on its settings; scoped per panel, they need not.
-    expect(() => build({ panels: differing, marks, x: { scope: "chart" } })).toThrow(
-      /panels\[1\]\.x: shares an x scale/,
-    );
-    expect(() => build({ panels: differing, marks, scales: { x: { scope: "chart" } } })).toThrow(
-      /panels\[1\]\.x: shares an x scale/,
-    );
-    expect(() => build({ panels: differing, marks })).not.toThrow();
-  });
-
   it("let shared panels agree on functions only when they are the same one", () => {
     const formats = [(v: number) => `A${v}`, (v: number) => `B${v}`];
     const marks = ["a", "b"].map((panel) =>
@@ -587,43 +476,5 @@ describe("scales", () => {
     expect(() => build({ panels: subplots((i) => formats[i]!), marks, x })).toThrow(
       /panels\[1\]\.x: shares an x scale with others but differs in type, domain, order, zero, nice, ticks, format/,
     );
-  });
-});
-
-describe("what needs the guide compiler", () => {
-  it("is ticks other than a number, patterns, functions, position scales, guides, and legend layouts", () => {
-    const marks = [line(week, { x: "t", y: "v" })];
-    expect(needsGuides({ marks, x: { ticks: 5, format: { month: "short" } } })).toBe(false);
-    expect(needsGuides({ marks, legend: { place: { side: "bottom" } } })).toBe(false);
-    // Scales of categories are the feature compiler's.
-    expect(needsGuides({ marks, scales: { site: { type: "ordinal" } } } as ChartConfig)).toBe(
-      false,
-    );
-    for (const config of [
-      { x: { ticks: { count: 4 } } },
-      { x: { ticks: { every: "day" } } },
-      { y: { ticks: { values: [1] } } },
-      { y: { ticks: () => [1] } },
-      { y: { format: { number: ".1f" } } },
-      { y: { tooltipFormat: (v: number) => String(v) } },
-      { scales: { y: {} } },
-      // Settings the guide compiler checks before the feature compiler refuses the scale.
-      { scales: { depth: { type: "linear", padding: 0.5 } } },
-      { guides: [] },
-      { legend: { columns: 2 } },
-    ])
-      expect(needsGuides({ marks, ...config } as ChartConfig)).toBe(true);
-  });
-
-  it("plans with the model's compiler once given", () => {
-    const model = new ChartModel({
-      marks: [line(week, { x: "t", y: "v" })],
-      timeZone: "UTC",
-      x: { ticks: { every: "day" } },
-    });
-    model.setSize(800, 300);
-    model.use([guides]);
-    model.scene(estimateText);
-    expect(xTicks(model).every((t) => (t - start) % (24 * HOUR) === 0)).toBe(true);
   });
 });

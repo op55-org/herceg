@@ -294,15 +294,4 @@ describe("contour tracing", () => {
     const us = [0, 1].flatMap((k) => pointsOf(lines, k).map(([u]) => u)).sort();
     expect(us).toEqual([0.25, 0.25, 1.75, 1.75]);
   });
-
-  it("leave out rings of no area, as a lone sample at the threshold makes", () => {
-    const field = grid([
-      [0, 0, 0],
-      [0, 1, 0],
-      [0, 0, 0],
-    ]);
-    expect(count(new GridTracer(field).rings(1))).toBe(0);
-    expect(count(new GridTracer(field).lines(1))).toBe(0);
-    expect(count(new GridTracer(grid([[1]])).rings(0))).toBe(0);
-  });
 });

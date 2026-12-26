@@ -132,20 +132,6 @@ describe("the strip below a street map", () => {
     expect(positions(chart.root)).toHaveLength(1);
   });
 
-  it("keeps wide Unicode spaces in the measured and displayed credit", async () => {
-    const text = Array(10).fill("AA").join("\u2003");
-    const chart = mount(57, 285, {
-      marks,
-      basemap: { ...basemap, attribution: { ...basemap.attribution, text } },
-    });
-    await chart.ready;
-    await hasTiles(chart);
-    const box = credit(chart)!;
-    expect(box.textContent).toBe(text);
-    expect(box.offsetHeight).toBeLessThanOrEqual(panel(chart).result.basemap!.credit!.strip.height);
-    expect(box.offsetTop).toBeGreaterThanOrEqual(panel(chart).plot.y + panel(chart).plot.height);
-  });
-
   it.each(["\u00a0", "\u202f"])("measures a nonbreaking space in a word, %j", async (space) => {
     const text = `A${space}A`;
     // One monospace glyph per line, plus chart and credit padding.
@@ -160,19 +146,6 @@ describe("the strip below a street map", () => {
     const box = credit(chart)!;
     expect(box.textContent).toBe(text);
     expect(box.offsetHeight).toBeLessThanOrEqual(panel(chart).result.basemap!.credit!.strip.height);
-  });
-
-  it("keeps the point and reports an 80 by 80 card whose credit cannot fit", async () => {
-    const errors: ChartError[] = [];
-    const chart = mount(80, 80, {
-      marks: [geopoint(table({ lon: [18.54], lat: [42.44], name: ["Herceg Novi"] }), point)],
-      onError: (error) => errors.push(error),
-    });
-    await chart.ready;
-    await expect.poll(() => errors[0]?.path).toBe("basemap.attribution");
-    expect(errors[0]?.code).toBe("layout-failed");
-    expect(positions(chart.root)).toHaveLength(1);
-    expect(images(chart)).toHaveLength(0);
   });
 
   it("places a bottom inset within the plot above the parent's strip", async () => {

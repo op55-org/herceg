@@ -5,6 +5,7 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
+import { until } from "../../../packages/herceg/test/browser/frames.ts";
 import widgetModule, { type Snapshot } from "../widget.ts";
 import { MockModel, snapshot } from "./widget-model.ts";
 
@@ -12,9 +13,12 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 it("hides what Python sends while charts wait for their panels, over what they restore", async () => {
+  // Timers keep the page's time until the test moves it past the throttle's.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   const listener = vi.spyOn(MountedChart.prototype, "on");
   const base = snapshot();
   const [marked] = base.spec.marks;
@@ -64,9 +68,8 @@ it("hides what Python sends while charts wait for their panels, over what they r
   const last = listener.mock.instances.at(-1) as MountedChart;
   expect(last).not.toBe(waiting);
   await last.loading;
-  await vi.waitFor(() => expect(last.getPanels()).toHaveLength(2));
-  await vi.waitFor(() => expect(last.getHiddenKeys()).toEqual([]));
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await until(() => last.getPanels().length === 2);
+  vi.advanceTimersByTime(200);
   expect(last.getHiddenKeys()).toEqual([]);
   // Python never hears of the state restoring would have brought back.
   const after = model.messages("visibility").filter(({ revision }) => (revision as number) >= 2);

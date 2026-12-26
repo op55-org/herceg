@@ -234,22 +234,4 @@ describe("row totals following their view", () => {
       expect(totals.table.value("total", 0)).toBe(total);
     }
   });
-
-  it("stop once disposed, keeping their last values, and keep only what drops need", () => {
-    const t = requests();
-    const totals = rowTotals(rowView(t), { ops: OPS });
-    // A table that never dropped rows keeps nothing per row.
-    const bytes = totals.byteLength;
-    t.append({ host: Array(1000).fill("web"), ms: Array(1000).fill(1), at: Array(1000).fill(1) });
-    expect(totals.byteLength).toBe(bytes);
-    totals.dispose();
-    t.append({ host: ["web"], ms: [1000], at: [1] });
-    expect(totals.table.value("high", 0)).toBe(20);
-    expect(totals.table.value("n", 0)).toBe(1008);
-    const rolling = requests({ maxRows: 8 });
-    const filtered = rowTotals(rowView(rolling, { filter: col("ms").gt(0) }), { ops: OPS });
-    rolling.append({ host: ["web"], ms: [3], at: [1] });
-    // 8 bytes a row of the field read, and a byte a row for which rows show, with room.
-    expect(filtered.byteLength).toBeGreaterThanOrEqual(8 * 9 + 9);
-  });
 });

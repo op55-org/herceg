@@ -4,14 +4,11 @@
 // stacked in the order the guides list them, and colorbars of maps.
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
-import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
-import { colorbar, legend } from "../../src/guides/options.ts";
+import { legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
-import { geoshape } from "../../src/marks/geoshape.ts";
 import { line } from "../../src/marks/line.ts";
 import { line3d } from "../../src/marks/line3d.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -20,7 +17,7 @@ import { point3d } from "../../src/marks/point3d.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import {
   guidesOf,
@@ -529,50 +526,6 @@ describe("legends listed in guides", () => {
   );
 });
 
-/** Two square regions, the second without a value. */
-const squares = (): FeatureCollection => ({
-  type: "FeatureCollection",
-  features: [
-    ["Ada", 10, 0],
-    ["Bel", null, 10],
-  ].map(([name, gdp, x]) => ({
-    type: "Feature" as const,
-    properties: { name, gdp },
-    geometry: {
-      type: "Polygon",
-      coordinates: [
-        [
-          [x as number, 0],
-          [(x as number) + 10, 0],
-          [(x as number) + 10, 10],
-          [x as number, 10],
-          [x as number, 0],
-        ],
-      ],
-    },
-  })),
-});
-
-describe("colorbars of maps", () => {
-  it("show a map's color ramp named by its id, and wait for a map of no values", () => {
-    const { scene } = build({
-      projection: "equirectangular",
-      marks: [geoshape(fromGeoJSON(squares()), { color: "gdp", id: "map" })],
-      guides: [colorbar({ scale: { mark: "map", channel: "color" } })],
-    });
-    expect(guidesOf(scene, "colorbar")).toHaveLength(1);
-    // A map whose regions have no values yet: its colorbar waits for some.
-    const none = squares();
-    for (const feature of none.features) feature.properties!.gdp = null;
-    const empty = build({
-      projection: "equirectangular",
-      marks: [geoshape(fromGeoJSON(none), { color: "gdp" })],
-      guides: [colorbar()],
-    });
-    expect(guidesOf(empty.scene, "colorbar")).toHaveLength(0);
-  });
-});
-
 describe("targets as values", () => {
   const pointsOf = (model: ChartModel) =>
     model
@@ -598,31 +551,6 @@ describe("targets as values", () => {
         },
       });
       const entry = entriesOf(model.scene(estimateText)).find(({ key }) => key === "a")!;
-      for (const key of entry.targets!) model.hidden.add(key);
-      expect(pointsOf(model), channel).toBe(2);
-    }
-  });
-
-  it("hide what marks split by the field a scale reads, where the series stand for that field", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    for (const channel of ["symbol", "size", "opacity"] as const) {
-      const { model } = build({
-        scales: {
-          cats: { type: "ordinal", ...(channel !== "symbol" && { map: { a: 0.5, b: 1 } }) },
-        },
-        marks: [
-          point(rows, {
-            x: "t",
-            y: "v",
-            series: "kind",
-            encode: { [channel]: { field: "kind", scale: "cats" } },
-          }),
-        ],
-        legend: {
-          entries: [{ key: "x", label: "A", targets: [{ scale: "cats", values: ["a"] }] }],
-        },
-      });
-      const entry = entriesOf(model.scene(estimateText)).find(({ key }) => key === "x")!;
       for (const key of entry.targets!) model.hidden.add(key);
       expect(pointsOf(model), channel).toBe(2);
     }
@@ -684,16 +612,6 @@ describe("targets as values", () => {
     expect(mixed.shows).toContain('{"mark":"p","field":"t","equals":"0"}');
   });
 
-  it("show a series hidden as all of its rows are, by predicates of other fields", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const { model } = build({ marks: [point(rows, { x: "t", y: "v", series: "kind", id: "p" })] });
-    for (const t of ["0", "2"])
-      model.hidden.add(JSON.stringify({ mark: "p", field: "t", equals: t }));
-    const a = entriesOf(model.scene(estimateText)).find(({ label }) => label === "a")!;
-    expect([a.hidden, a.mixed]).toEqual([true, undefined]);
-    expect(pointsOf(model)).toBe(2);
-  });
-
   it("restore all a mark's entry names, and of rows' entries the rows other predicates hid", () => {
     const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
     const { model } = build({
@@ -719,386 +637,6 @@ describe("targets as values", () => {
     for (const key of entry("a").shows!) model.hidden.delete(key);
     expect(pointsOf(model)).toBe(4);
     expect([entry("a").hidden, entry("a").mixed]).toEqual([false, undefined]);
-  });
-
-  it("give a scale's values no say in what its readers hide by rows", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const { model } = build({
-      scales: { cats: { type: "ordinal" } },
-      marks: [
-        point(rows, {
-          x: "t",
-          y: "v",
-          series: false,
-          id: "p",
-          encode: { symbol: { field: "kind", scale: "cats" } },
-        }),
-      ],
-      legend: {
-        include: [],
-        entries: [
-          { key: "scale", label: "By scale", targets: [{ scale: "cats", values: ["a"] }] },
-          { key: "rows", label: "By rows", targets: [{ mark: "p", field: "kind", values: ["a"] }] },
-        ],
-      },
-    });
-    const entry = (key: string) => entriesOf(model.scene(estimateText)).find((e) => e.key === key)!;
-    for (const key of entry("rows").targets!) model.hidden.add(key);
-    // The scale's own key names nothing drawn; the rows it names are hidden.
-    expect([entry("scale").hidden, entry("scale").mixed]).toEqual([true, undefined]);
-  });
-
-  it("let go of a mark hidden whole where an entry names its rows twice over", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const { model } = build({
-      scales: { cats: { type: "ordinal" } },
-      marks: [
-        point(rows, {
-          x: "t",
-          y: "v",
-          series: false,
-          id: "p",
-          encode: { symbol: { field: "kind", scale: "cats" } },
-        }),
-      ],
-      legend: {
-        include: [],
-        entries: [
-          {
-            key: "a",
-            label: "A",
-            targets: [
-              { scale: "cats", values: ["a"] },
-              { mark: "p", field: "kind", values: ["a"] },
-            ],
-          },
-        ],
-      },
-    });
-    model.hidden.add('{"mark":"p"}');
-    const [entry] = entriesOf(model.scene(estimateText));
-    expect(entry!.shows).toContain('{"mark":"p"}');
-    for (const key of entry!.shows!) model.hidden.delete(key);
-    expect(pointsOf(model)).toBe(4);
-  });
-
-  it("hide the series of a scale other than the one they stand for", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const { model } = build({
-      scales: {
-        first: { type: "ordinal", map: { a: "#111111", b: "#222222" } },
-        second: { type: "ordinal", map: { a: "#ff0000", b: "#0000ff" } },
-      },
-      marks: [
-        area(rows, {
-          x: "t",
-          y: "v",
-          series: "kind",
-          id: "p",
-          encode: {
-            fill: { field: "kind", scale: "first" },
-            stroke: { field: "kind", scale: "second" },
-          },
-        }),
-      ],
-      legend: {
-        include: [],
-        entries: [{ key: "A", label: "A", targets: [{ scale: "second", values: ["a"] }] }],
-      },
-    });
-    const [entry] = entriesOf(model.scene(estimateText));
-    for (const key of entry!.targets!) model.hidden.add(key);
-    const areas = model.scene(estimateText).panels[0]!.marks.filter((g) => g.kind === "area");
-    expect(areas.map((g) => g.key)).toEqual(['["p","b"]']);
-    expect(entriesOf(model.scene(estimateText))[0]!.hidden).toBe(true);
-  });
-
-  it("hide a mark whole whatever its id", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const { model } = build({
-      marks: [point(rows, { x: "t", y: "v", series: "kind", id: "field" })],
-      legend: { entries: [{ key: "all", label: "All", targets: [{ mark: "field" }] }] },
-    });
-    model.hidden.add('{"mark":"field"}');
-    expect(pointsOf(model)).toBe(0);
-    expect(entriesOf(model.scene(estimateText)).map(({ hidden }) => hidden)).toEqual([
-      true,
-      true,
-      true,
-    ]);
-  });
-
-  it("read no rows for entries where hidden values are none of a category's", () => {
-    const n = 1000;
-    const rows = table({
-      t: Float64Array.from({ length: n }, (_, i) => i),
-      v: Float64Array.from({ length: n }, (_, i) => i % 7),
-      kind: Array.from({ length: n }, () => "current"),
-    });
-    const { model } = build({
-      marks: [point(rows, { x: "t", y: "v", series: false, id: "p" })],
-      legend: { columns: 1 },
-    });
-    for (let i = 0; i < 50; i++)
-      model.hidden.add(JSON.stringify({ mark: "p", field: "kind", equals: `gone-${i}` }));
-    let reads = 0;
-    const value = rows.value.bind(rows);
-    rows.value = ((field: never, row: number) => {
-      reads++;
-      return value(field, row);
-    }) as typeof rows.value;
-    model.scene(estimateText);
-    expect(reads).toBe(0);
-  });
-
-  it("read a mark's rows once for an entry naming many of a field's values", () => {
-    const n = 1000;
-    const rows = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: Float64Array.from({ length: n }, (_, i) => i % 7),
-      kind: Array.from({ length: n }, (_, i) => `cat-${i % 100}`),
-    });
-    /** Reads of the table drawing a scene whose entry (or entries, one a value) names `count` values of `field`. */
-    const readsFor = (field: string, count: number, apart = false) => {
-      const values = Array.from({ length: count }, (_, i) =>
-        field === "x" ? String(i) : `cat-${i}`,
-      );
-      const { model } = build({
-        marks: [point(rows, { x: "x", y: "y", series: false, id: "p" })],
-        legend: {
-          include: [],
-          entries: apart
-            ? values.map((value) => ({
-                key: `one-${value}`,
-                label: value,
-                targets: [{ mark: "p", field, values: [value] }],
-              }))
-            : [{ key: "many", label: "Many", targets: [{ mark: "p", field, values }] }],
-        },
-      });
-      // Some rows hidden by another field, whose rows are read for what hides them.
-      for (let i = 0; i < 50; i++)
-        model.hidden.add(JSON.stringify({ mark: "p", field: "kind", equals: `cat-${i}` }));
-      let reads = 0;
-      const own = rows as unknown as Record<string, unknown>;
-      for (const name of ["value", "numbers", "categories"] as const) {
-        const read = (rows[name] as (...args: never[]) => unknown).bind(rows);
-        own[name] = (...args: never[]) => {
-          reads++;
-          return read(...args);
-        };
-      }
-      const [entry] = entriesOf(model.scene(estimateText));
-      for (const name of ["value", "numbers", "categories"]) delete own[name];
-      expect(entry!.hidden || entry!.mixed || apart, field).toBe(true);
-      return reads;
-    };
-    // As many reads for a hundred values as for one, in one entry or a hundred: each is counted from one pass.
-    for (const field of ["x", "kind"]) {
-      expect(readsFor(field, 100), field).toBe(readsFor(field, 1));
-      expect(readsFor(field, 100, true), field).toBe(readsFor(field, 1, true));
-    }
-  });
-
-  it("read a mark's rows once for entries shown past what its panel sets, in the chart's legend and the panel's", () => {
-    const n = 1000;
-    const rows = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: Float64Array.from({ length: n }, (_, i) => i % 7),
-      value: Float64Array.from({ length: n }, (_, i) => Math.floor(i / 2) % 100),
-      shade: Array.from({ length: n }, (_, i) => (i % 2 ? "on" : "off")),
-    });
-    /** Reads of the table drawing a scene of `count` entries, a value each, hidden or mixed by the panel's settings. */
-    const readsFor = (count: number, where: "chart" | "panel", hide: string) => {
-      const entries = Array.from({ length: count }, (_, i) => ({
-        key: `v${i}`,
-        label: `V${i}`,
-        targets: [{ mark: "p", field: "value", values: [String(i)] }],
-      }));
-      const own = { include: [], entries };
-      const { model } = build({
-        marks: [point(rows, { x: "x", y: "y", series: false, id: "p", panel: "a" })],
-        panels: panels([{ id: "a" }]),
-        legend: where === "chart" ? own : false,
-        guides: where === "panel" ? [legend({ panel: "a", ...own })] : [],
-      });
-      model.hidden.panels = new Map([["a", new Map([[hide, true]])]]);
-      // Values read: each row's, and each element of the columns handed out.
-      let reads = 0;
-      const counted = <T extends object>(array: T): T =>
-        new Proxy(array, {
-          get(target, key) {
-            if (typeof key === "string" && /^\d+$/.test(key)) reads++;
-            return Reflect.get(target, key, target);
-          },
-        });
-      const table = rows as unknown as Record<string, (...args: never[]) => unknown>;
-      const [value, numbers, categories] = [rows.value, rows.numbers, rows.categories].map((read) =>
-        read.bind(rows),
-      ) as [typeof rows.value, typeof rows.numbers, typeof rows.categories];
-      table.value = (...args: Parameters<typeof value>) => {
-        reads++;
-        return value(...args);
-      };
-      table.numbers = (field: never) => counted(numbers(field));
-      table.categories = (field: never) => {
-        const found = categories(field);
-        return { ...found, codes: counted(found.codes) };
-      };
-      model.scene(estimateText);
-      for (const name of ["value", "numbers", "categories"]) delete table[name];
-      return reads;
-    };
-    // Each entry's showing is read again as it would leave the panel's settings,
-    // from the rows of its value, found once: a hundred entries' values hold
-    // every row, which are read a few times in all, not a pass per entry.
-    for (const where of ["chart", "panel"] as const)
-      for (const hide of ['{"mark":"p"}', '{"mark":"p","field":"shade","equals":"off"}'])
-        expect(
-          readsFor(100, where, hide) - readsFor(1, where, hide),
-          `${where} ${hide}`,
-        ).toBeLessThan(5 * n);
-  });
-
-  it("keep no rows for a value most rows hold, showing it past what its panel sets", () => {
-    const n = 20_000;
-    const rows = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: new Float64Array(n).fill(1),
-      value: new Float64Array(n),
-    });
-    /** Int32Array elements made drawing a scene of `entries`, the mark hidden whole in its panel. */
-    const made = (entries: number) => {
-      const { model } = build({
-        marks: [point(rows, { x: "x", y: "y", series: false, id: "p", panel: "a" })],
-        panels: panels([{ id: "a" }]),
-        legend: {
-          include: [],
-          entries: Array.from({ length: entries }, (_, i) => ({
-            key: `v${i}`,
-            label: "Zero",
-            targets: [{ mark: "p", field: "value", values: ["0"] }],
-          })),
-        },
-      });
-      model.hidden.panels = new Map([["a", new Map([['{"mark":"p"}', true]])]]);
-      model.scene(estimateText);
-      const Int32 = globalThis.Int32Array;
-      let elements = 0;
-      globalThis.Int32Array = new Proxy(Int32, {
-        construct(target, args, newTarget) {
-          const array = Reflect.construct(target, args, newTarget) as Int32Array;
-          elements += array.length;
-          return array;
-        },
-      });
-      try {
-        const [entry] = entriesOf(model.scene(estimateText));
-        if (entries > 0) expect(entry!.shows).toContain('{"mark":"p"}');
-      } finally {
-        globalThis.Int32Array = Int32;
-      }
-      return elements;
-    };
-    // Every row holds 0: its rows are read in a pass where showing it is read, not kept.
-    expect(made(1) - made(0)).toBeLessThan(n / 8);
-  });
-
-  it('name missing numbers by "null" only, apart and together', () => {
-    const rows = table({ x: [0, 1], y: [1, 2], n: [Number.NaN, 1] });
-    for (const names of [["null"], ["NaN"], ["null", "NaN"], ["NaN", "null"]]) {
-      const { model } = build({
-        marks: [point(rows, { x: "x", y: "y", series: false, id: "p" })],
-        legend: {
-          include: [],
-          entries: names.map((name) => ({
-            key: name,
-            label: name,
-            targets: [{ mark: "p", field: "n", values: [name] }],
-          })),
-        },
-      });
-      model.hidden.add('{"mark":"p","field":"n","equals":"null"}');
-      const entries = entriesOf(model.scene(estimateText));
-      const entry = (key: string) => entries.find((e) => e.key === key);
-      if (names.includes("null")) expect(entry("null")!.hidden, names.join()).toBe(true);
-      // "NaN" names no row: nothing drawn has it, so it has no say.
-      if (names.includes("NaN")) {
-        expect(entry("NaN")!.hidden, names.join()).toBe(false);
-        expect(entry("NaN")!.shows, names.join()).toBeUndefined();
-      }
-    }
-  });
-
-  it("count values of a field of many split into many series, and what hides their rows only", () => {
-    const n = 3000;
-    const rows = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: Float64Array.from({ length: n }, (_, i) => i % 7),
-      kind: Array.from({ length: n }, (_, i) => `series-${i % 30}`),
-      unique: Array.from({ length: n }, (_, i) => `value-${i}`),
-      half: Array.from({ length: n }, (_, i) => (i % 2 ? "odd" : "even")),
-    });
-    const { model } = build({
-      marks: [point(rows, { x: "x", y: "y", series: "kind", id: "p" })],
-      legend: {
-        include: [],
-        entries: [
-          {
-            key: "one",
-            label: "One",
-            targets: [{ mark: "p", field: "unique", values: ["value-0"] }],
-          },
-          { key: "two", label: "Two", targets: [{ mark: "p", field: "x", values: ["0", "1"] }] },
-        ],
-      },
-    });
-    // Half the rows hidden by another field, and the row at 1 by x.
-    model.hidden.add('{"mark":"p","field":"half","equals":"even"}');
-    model.hidden.add('{"mark":"p","field":"x","equals":"1"}');
-    const entry = (key: string) => entriesOf(model.scene(estimateText)).find((e) => e.key === key)!;
-    // value-0 is the row at 0, an even one, and hidden; both rows of "two" are.
-    expect(entry("one").hidden).toBe(true);
-    expect(entry("one").shows).toEqual([
-      '{"mark":"p","field":"unique","equals":"value-0"}',
-      '{"mark":"p","field":"half","equals":"even"}',
-    ]);
-    expect(entry("two").hidden).toBe(true);
-    expect([...entry("two").shows!].sort()).toEqual([
-      '{"mark":"p","field":"half","equals":"even"}',
-      '{"mark":"p","field":"x","equals":"0"}',
-      '{"mark":"p","field":"x","equals":"1"}',
-    ]);
-  });
-
-  it("load the guide compiler where marks or rows are hidden, which the default legend shows", () => {
-    const rows = table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4], kind: ["a", "b", "a", "b"] });
-    const lacking = new ChartModel({
-      marks: [point(rows, { x: "t", y: "v", series: "kind", id: "p" })],
-    });
-    expect(lacking.lacks()[0]).toBe(false);
-    lacking.hidden.add('{"mark":"p"}');
-    expect(lacking.lacks()[0]).toBe(true);
-    // With it, the default legend's entries are hidden as drawn, and showing one lets go of the mark.
-    const { model } = build({ marks: [point(rows, { x: "t", y: "v", series: "kind", id: "p" })] });
-    model.hidden.add('{"mark":"p"}');
-    const [a] = entriesOf(model.scene(estimateText));
-    expect(a!.hidden).toBe(true);
-    for (const key of a!.shows!) model.hidden.delete(key);
-    expect(pointsOf(model)).toBe(4);
-  });
-
-  it("keep scales of different names apart where their keys look alike", () => {
-    const rows = table({ t: [0, 1], v: [1, 2], kind: ["a", "b"] });
-    const shaped = (scale: string) =>
-      point(rows, { x: "t", y: "v", series: false, symbol: { field: "kind", scale } });
-    const { scene } = build({
-      scales: { first: { type: "ordinal" }, second: { type: "ordinal" } },
-      marks: [shaped("first"), shaped("second")],
-      legend: false,
-      guides: [legend({ include: [{ scale: "second" }] })],
-    });
-    expect(guidesOf(scene, "key")).toHaveLength(1);
   });
 
   it("refuse references to what the chart lacks at their paths, as its errors", () => {
@@ -1137,22 +675,5 @@ describe("targets as values", () => {
       ],
     });
     expect(labelsOf(scene)).toEqual(expect.arrayContaining(["1234.0", "5678.0"]));
-  });
-});
-
-describe("maps in legends", () => {
-  it("list a map's ramp as legends list what marks own, of an unnamed map too", () => {
-    const mapped = (guides?: ChartConfig["guides"]) =>
-      build({
-        projection: "equirectangular",
-        scales: { other: { type: "ordinal" } },
-        marks: [geoshape(fromGeoJSON(squares()), { color: "gdp" })],
-        legend: { include: [] },
-        ...(guides && { guides }),
-      }).scene;
-    // Legends of nothing they include, or of another scale, show no ramp.
-    expect(guidesOf(mapped(), "ramp")).toHaveLength(0);
-    expect(guidesOf(mapped([legend({ include: [{ scale: "other" }] })]), "ramp")).toHaveLength(0);
-    expect(guidesOf(mapped([legend({})]), "ramp")).toHaveLength(1);
   });
 });

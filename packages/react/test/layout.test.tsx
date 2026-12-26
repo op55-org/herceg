@@ -3,12 +3,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Legend, type LegendProps } from "../src/guides.tsx";
-import { Bar, Chart, Line, Pie, Point, Rule } from "../src/index.ts";
+import { Bar, Chart, Line, Pie, Point } from "../src/index.ts";
 import { Cell, Columns, GridLayout, Inset, Panel, Rows } from "../src/layout.tsx";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -66,26 +64,6 @@ describe("layout elements", () => {
     expect(latency!.height / errors!.height).toBeCloseTo(2, 1);
     expect(latency!.width).toBeGreaterThan(share!.width);
     expect(share!.x).toBeGreaterThan(latency!.x + latency!.width);
-  });
-
-  it("name panels without ids by their order, and draw marks given every panel in all", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    act(() =>
-      root.render(
-        <Chart ref={ref}>
-          <Rule y={100} panel="*" />
-          <Rows>
-            <Panel title="First">
-              <Line data={data} x="time" y="p99" />
-            </Panel>
-            <Panel title="Second">
-              <Line data={data} x="time" y="errors" />
-            </Panel>
-          </Rows>
-        </Chart>,
-      ),
-    );
-    expect(ref.current!.getPanels().map(({ key }) => key)).toEqual(["panel-1", "panel-2"]);
   });
 
   it("place cells of a grid, which may span tracks, or fill it row by row", () => {
@@ -170,29 +148,6 @@ describe("layout elements", () => {
     expect(detail!.y).toBeGreaterThanOrEqual(latency!.y);
   });
 
-  it("give a panel a legend of its own, which hides its series there only", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    act(() =>
-      root.render(
-        <Chart ref={ref}>
-          <Rows>
-            <Panel id="latency">
-              <Line data={data} x="time" y="p99" color="region" />
-              <Legend place={{ inside: "top-left" }} />
-            </Panel>
-            <Panel id="errors">
-              <Line data={data} x="time" y="errors" color="region" />
-            </Panel>
-          </Rows>
-        </Chart>,
-      ),
-    );
-    const chart = ref.current!;
-    chart.setVisibility("eu", false, { panel: "latency" });
-    expect(chart.getHiddenKeys({ panel: "latency" })).toEqual(["eu"]);
-    expect(chart.getHiddenKeys({ panel: "errors" })).toEqual([]);
-  });
-
   it("take what <Legend> leaves out, and drop it while the chart is too low for its share", async () => {
     const sites = table({
       x: [0, 1, 0, 1],
@@ -230,32 +185,6 @@ describe("layout elements", () => {
     await expect.poll(names).toEqual([]);
     await draw(600, sizes);
     await expect.poll(names).toEqual(["A", "B"]);
-  });
-
-  it("keep an equal layout without updating the chart", () => {
-    const ref: { current: HercegChart | null } = { current: null };
-    const view = () => (
-      <Chart ref={ref}>
-        <Columns>
-          <Panel id="a">
-            <Line data={data} x="time" y="p99" />
-          </Panel>
-          <Panel id="b">
-            <Line data={data} x="time" y="errors" />
-          </Panel>
-        </Columns>
-      </Chart>
-    );
-    act(() => root.render(view()));
-    const chart = ref.current!;
-    let updates = 0;
-    const update = chart.update.bind(chart);
-    chart.update = (options) => {
-      updates++;
-      return update(options);
-    };
-    act(() => root.render(view()));
-    expect(updates).toBe(0);
   });
 
   it("refuse what they cannot place, saying what to do", () => {

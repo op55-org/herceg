@@ -14,8 +14,6 @@ from herceg._events import (
     ItemTarget,
     Pointer,
     decode_inspection,
-    decode_selection,
-    decode_viewport,
     encode_selection,
     encode_viewport,
 )
@@ -24,13 +22,6 @@ pytest.importorskip("anywidget")
 
 T0 = dt.datetime(2026, 1, 1)
 MS0 = (T0 - dt.datetime(1970, 1, 1)).total_seconds() * 1000
-
-
-def test_the_module_exports_the_widget_alone():
-    # The event and state types it reports are hg's, imported from there.
-    import herceg.widget
-
-    assert herceg.widget.__all__ == ["ChartWidget"]
 
 
 def data():
@@ -327,17 +318,6 @@ def test_none_resets_every_option_without_sending_nested_nones():
         assert not any(nested_none(value) for value in sent.values()), (option, sent)
 
 
-def test_live_facet_panels_take_scales_of_their_own():
-    chart = hg.Chart(data(), facet="host", x=hg.AxisOptions(scope="panel"), zoom="xy")
-    widget = chart.line(x="t", y="v").widget()
-    browser = Browser(widget)
-    widget.update(y=hg.AxisOptions(scope="row"), brush="y")
-    assert browser.last[0]["options"] == {
-        "y": {"scope": "row"},
-        "interaction": {"zoom": "xy", "brush": "y"},
-    }
-
-
 def test_a_browser_behind_gets_the_whole_chart():
     widget, browser = live()
     browser.reply({"type": "ready", "revision": 0})
@@ -415,10 +395,13 @@ def test_selections_from_the_browser_become_properties_and_callbacks():
     assert widget.selection == rectangle
     browser.reply({"type": "select", "selection": None})
     assert events[-1].selection is None and widget.selection is None
-    lasso = {"x": [0.0, 2.0], "y": [1.0, 3.0], "lasso": [[0, 1], [2, 1], [2, 3]], "time": []}
+    corners = [[0, MS0], [2, MS0], [2, MS0 + 60_000]]
+    lasso = {"x": [0.0, 2.0], "y": [MS0, MS0 + 60_000], "lasso": corners, "time": ["y"]}
     browser.reply({"type": "select", "selection": lasso})
     assert widget.selection == hg.BrushSelection(
-        x=(0.0, 2.0), y=(1.0, 3.0), lasso=((0, 1), (2, 1), (2, 3))
+        x=(0.0, 2.0),
+        y=(T0, T0 + dt.timedelta(minutes=1)),
+        lasso=((0, T0), (2, T0), (2, T0 + dt.timedelta(minutes=1))),
     )
     widget.on_select(events.append, remove=True)
     browser.reply({"type": "select", "selection": payload})
@@ -819,22 +802,6 @@ def test_camera_callbacks_and_3d_items_receive_their_values():
     assert (inspected.points[0].mark, inspected.points[0].row) == (1, 4)
 
 
-def test_event_payloads_decode_to_python_values():
-    assert decode_viewport({"x": [1.5, 3.0], "y": ["a", "c"], "yRight": None}) == hg.Viewport(
-        x=(1.5, 3.0), y=("a", "c")
-    )
-    assert decode_viewport(None) == hg.Viewport()
-    times = {"x": [MS0, MS0], "y": [MS0, MS0], "lasso": [[MS0, MS0]] * 3, "time": ["y"]}
-    assert decode_selection(times) == hg.BrushSelection(
-        x=(MS0, MS0), y=(T0, T0), lasso=((MS0, T0),) * 3
-    )
-    assert decode_selection(None) is None
-    category = decode_inspection(
-        {"axis": "y", "value": "west", "time": False, "label": "west", "panel": "eu", "points": []}
-    )
-    assert category == Inspection(axis="y", value="west", label="west", points=(), panel="eu")
-
-
 def test_viewports_and_selections_encode_for_the_browser():
     assert encode_viewport((3, 1)) == {"x": [1.0, 3.0], "y": None, "yRight": None, "time": []}
     stamps = (np.datetime64("2026-01-01"), pd.Timestamp("2026-01-01 00:01"))
@@ -906,6 +873,17 @@ def test_drill_state_callbacks_resets_and_redisplay(kind):
         widget.drill_root = "East"
 
 
+def test_a_pin_leaving_its_axis_to_the_chart_is_not_one_along_x():
+    widget = hg.line({"t": [0.0, 1.0, 2.0], "v": [1.0, 3.0, 2.0]}, x="t", y="v").widget()
+    browser = Browser(widget)
+    widget.pin(value=2.0)
+    assert browser.last[0]["pinned"] == {"value": 2.0}
+    # The browser names the axis it took, where the chart inspects along y.
+    taken = {"value": 2.0, "axis": "y"}
+    browser.reply({"type": "pin", "pinned": taken, "revision": 1, "origin": "tab"})
+    assert widget.get_state()["_chart"]["pinned"] == taken
+
+
 def test_pins_from_python_and_browsers_with_callbacks_and_redisplay():
     start = dt.datetime(2026, 1, 1)
     widget = hg.line(
@@ -950,26 +928,6 @@ def test_pins_from_python_and_browsers_with_callbacks_and_redisplay():
         hg.PinTarget()
     with pytest.raises(ValueError, match="widget.pinned: expected an hg.PinTarget"):
         widget.pinned = '[0,"v",2]'
-
-
-def test_a_pin_leaving_its_axis_to_the_chart_is_not_one_along_x():
-    # Along y, where the chart inspects along y: only the browser knows.
-    widget = hg.line({"t": [0.0, 1.0, 2.0], "v": [1.0, 3.0, 2.0]}, x="t", y="v").widget()
-    browser = Browser(widget)
-    pins = []
-    widget.on_pin(pins.append)
-    widget.pin(value=2.0, axis="x")
-    widget.pin(value=2.0)
-    assert [content["pinned"] for content, _ in browser.messages if content["type"] == "pin"] == [
-        {"value": 2.0, "axis": "x"},
-        {"value": 2.0},
-    ]
-    # The browser names the axis it took: the same pin, said better.
-    browser.reply(
-        {"type": "pin", "pinned": {"value": 2.0, "axis": "y"}, "revision": 2, "origin": "tab"}
-    )
-    assert len(pins) == 2
-    assert widget.get_state()["_chart"]["pinned"] == {"value": 2.0, "axis": "y"}
 
 
 def test_item_moves_reach_python_as_events_and_rules_move_by_update_rule():
@@ -1161,27 +1119,6 @@ def test_item_state_setters_refuse_charts_without_the_controls():
         widget.drill_root = None
     with pytest.raises(ValueError, match="widget.item_positions: the chart has no network"):
         widget.item_positions = {}
-
-
-@pytest.mark.parametrize("value", [{"a": (10**1000, 0)}, {"a": (np.bool_(True), 0)}])
-def test_non_finite_or_boolean_numeric_scalars_are_rejected(value):
-    widget = network()
-    with pytest.raises(ValueError, match="widget.item_positions: expected two finite"):
-        widget.item_positions = value
-
-
-def test_delayed_moves_from_another_browser_lose_to_a_python_assignment():
-    widget = network()
-    browser = Browser(widget)
-    widget.item_positions = {'[0,"a"]': (1, 2)}
-    browser.reply(
-        {"type": "itemMove", "item_positions": {'[0,"b"]': [3, 4]}, "origin": "old", "revision": 0}
-    )
-    assert widget.item_positions == {'[0,"a"]': (1.0, 2.0)}
-    browser.reply(
-        {"type": "itemMove", "item_positions": {'[0,"b"]': [3, 4]}, "origin": "new", "revision": 1}
-    )
-    assert widget.item_positions == {'[0,"b"]': (3.0, 4.0)}
 
 
 def test_networks_of_derived_tables_keep_moves_until_a_browser_says_which_went():

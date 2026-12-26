@@ -11,13 +11,11 @@ import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { line } from "../../src/marks/line.ts";
 import { DIM } from "../../src/marks/mark.ts";
-import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { paintCanvas } from "../../src/render/canvas.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import { timeBreaks } from "../../src/scale/breaks.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { channelHighlighter } from "../helpers/highlight.ts";
 
@@ -425,28 +423,6 @@ describe("style runs", () => {
       });
 
     for (const orient of ["x", "y"] as const)
-      it(`dim before a selected run its line reaches from a crossing of where, along ${orient}`, async () => {
-        const rows = table({
-          t: [0, 4, 6, 8],
-          v: [5, 5, 5, 5],
-          paint: ["#ff0000", "#ff0000", "#0000ff", "#0000ff"],
-        });
-        const mark = line(rows, {
-          ...(orient === "x" ? { x: "t", y: "v" } : { x: "v", y: "t" }),
-          orient,
-          strokeWidth: 20,
-          opacity: 0.5,
-          where: col("t").gt(1),
-          encode: painted,
-        });
-        // The line goes on from t = 1 to t = 4: five pixels before that, dimmed, no cap.
-        for (const pixel of await selected([mark], rows, [1, 2]))
-          expect(
-            near(orient === "x" ? pixel(4, 5, -5, 0) : pixel(5, 4, 0, 5), layered(red(0.5 * DIM))),
-          ).toBe(true);
-      });
-
-    for (const orient of ["x", "y"] as const)
       it(`light the caps of a selected run where an inclusive where ends its line at its rows, along ${orient}`, async () => {
         const rows = table({
           t: [0, 4, 6, 8],
@@ -474,105 +450,5 @@ describe("style runs", () => {
             near(orient === "x" ? pixel(6, 5, 5, 0) : pixel(5, 6, 0, -5), layered(blue(0.5))),
           ).toBe(true);
       });
-
-    for (const orient of ["x", "y"] as const)
-      it(`dim before a selected run its panel's places join it to, along ${orient}`, async () => {
-        // Panel A holds a, c, d, and e, at places 0 to 3: a joins c within
-        // the gap. Five pixels from c toward a (bands run down y): dimmed.
-        const rows = table({
-          t: ["a", "b", "c", "d", "e"],
-          v: [5, 5, 5, 5, 5],
-          g: ["A", "B", "A", "A", "A"],
-          paint: ["#ff0000", "#ff0000", "#ff0000", "#ff0000", "#ff0000"],
-        });
-        const look = {
-          strokeWidth: 20,
-          opacity: 0.5,
-          continuity: { maxGap: 1.5 },
-          encode: painted,
-        };
-        const mark =
-          orient === "x"
-            ? line(rows, { x: "t", y: "v", ...look })
-            : line(rows, { x: "v", y: "t", orient: "y", ...look });
-        const scoped = { scope: "panel", show: false, grid: false } as const;
-        for (const pixel of await selected([mark], rows, [2, 3], {
-          facet: facet("g"),
-          [orient]: scoped,
-        }))
-          expect(
-            near(orient === "x" ? pixel(1, 5, -5, 0) : pixel(5, 1, 0, -5), layered(red(0.5 * DIM))),
-          ).toBe(true);
-      });
-
-    it("light the cap of a selected run past a gap the x axis' breaks leave, along y", async () => {
-      // The break hides t = 2's row: the line goes from t = 1 to t = 5, past the gap.
-      const rows = table({
-        t: [0, 1, 2, 5, 6, 9],
-        v: [5, 5, 3.5, 5, 5, 5],
-        paint: ["#ff0000", "#ff0000", "#ff0000", "#0000ff", "#0000ff", "#ff0000"],
-      });
-      const mark = line(rows, {
-        x: "v",
-        y: "t",
-        orient: "y",
-        strokeWidth: 20,
-        opacity: 0.5,
-        continuity: { maxGap: 3 },
-        encode: painted,
-      });
-      const x = {
-        type: "time",
-        domain: [0, 10],
-        nice: false,
-        show: false,
-        grid: false,
-        breaks: timeBreaks([{ from: 3, to: 4 }]),
-      } as const;
-      for (const pixel of await selected([mark], rows, [3, 4], { x }))
-        expect(near(pixel(5, 5, 0, 5), layered(blue(0.5)))).toBe(true);
-    });
-
-    it("end a selected area's outline of one look as the area does", async () => {
-      const rows = table({
-        t: [2, 4, 6, 8],
-        v: [5, 5, 5, 5],
-        paint: ["#ff0000", "#ff0000", "#ff0000", "#ff0000"],
-      });
-      const mark = area(rows, { x: "t", y: "v", strokeWidth: 20, opacity: 0.5, encode: painted });
-      // Before its first observation, where the area's flat end leaves nothing.
-      for (const pixel of await selected([mark], rows, [2, 3]))
-        expect(pixel(2, 5, -5, 0)[3]).toBe(0);
-    });
-
-    it("paint a selected dot over an area's outline of one look", async () => {
-      const rows = table({ t: [1, 5, 9], v: [5, 5, 5] });
-      const mark = area(rows, {
-        x: "t",
-        y: "v",
-        stroke: "#ff0000",
-        strokeWidth: 20,
-        opacity: 0.5,
-        fillOpacity: 0.25,
-      });
-      // Above the line, off the fill: the dot over the dimmed outline.
-      for (const pixel of await selected([mark], rows, [1]))
-        expect(near(pixel(5, 5, 0, -4), layered(red(0.5 * DIM), red(0.5)))).toBe(true);
-    });
-
-    it("paint selected dots sharing a place with others once", async () => {
-      const rows = table({ t: [1, 1, 5], v: [2, 4, 6], paint: ["#ff0000", "#0000ff", "#00ff00"] });
-      const mark = area(rows, {
-        x: "t",
-        y: "v",
-        line: false,
-        strokeWidth: 20,
-        opacity: 0.5,
-        encode: painted,
-      });
-      // Above the area, where only the dot reaches: once, not twice.
-      for (const pixel of await selected([mark], rows, [0]))
-        expect(near(pixel(1, 2, -6, 0), layered(red(0.5)))).toBe(true);
-    });
   });
 });

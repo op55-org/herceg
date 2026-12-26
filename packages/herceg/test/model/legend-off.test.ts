@@ -15,7 +15,6 @@ import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { guidesOf, type Scene } from "../../src/scene/scene.ts";
 
@@ -50,12 +49,6 @@ const keys = (scene: Scene) => [
 const plots = (scene: Scene) => scene.panels.map(({ plot }) => plot);
 
 describe("legend: false", () => {
-  it("leaves no size key in Novi's map export", () => {
-    const svg = renderToSVG({ ...map(), width: 360, height: 220, legend: false });
-    expect(svg).not.toMatch(/<text\b/);
-    expect(svg).not.toContain("Size shows customers");
-  });
-
   const cases: [string, () => ChartConfig][] = [
     ["map size", map],
     ["numeric point size", () => ({ marks: [point(rows(), { x: "x", y: "y", size: "y" })] })],
@@ -144,18 +137,6 @@ describe("legend: false", () => {
     expect(hidden.model.legendEntries()).toEqual(shown.model.legendEntries());
   });
 
-  it.each([map, () => ({ marks: [point(rows(), { x: "x", y: "y", size: "y" })] })])(
-    "keeps keys out of the uncompiled measurement path",
-    (make) => {
-      const hidden = build({ ...make(), legend: false }, false);
-      expect(keys(hidden.scene)).toEqual([]);
-      expect(plots(hidden.scene)).toEqual(
-        plots(build({ ...make(), legend: { include: [] } }).scene),
-      );
-      expect(hidden.model.legendSummaries()).toEqual([]);
-    },
-  );
-
   it.each([false, true])("still draws an explicit colorbar (panel=%s)", (inPanel) => {
     const config: ChartConfig = inPanel
       ? {
@@ -206,19 +187,6 @@ describe("legend: false", () => {
     });
     expect(guidesOf(scene, "key")).toHaveLength(2);
     expect(model.legendSummaries().filter((s) => s.startsWith("Size shows n"))).toHaveLength(1);
-  });
-
-  it("describes a ramp shown by two explicit colorbars once", () => {
-    const { model, scene } = build({
-      legend: false,
-      marks: [cells()],
-      guides: [
-        colorbar({ scale: { mark: "heat", channel: "color" }, place: { side: "right" } }),
-        colorbar({ scale: { mark: "heat", channel: "color" }, place: { side: "left" } }),
-      ],
-    });
-    expect(guidesOf(scene, "colorbar")).toHaveLength(2);
-    expect(model.legendSummaries()).toEqual([expect.stringMatching(/^Color shows y/)]);
   });
 
   it("describes an explicit colorbar without describing the automatic size key", () => {

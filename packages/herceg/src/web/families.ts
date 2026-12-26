@@ -169,7 +169,7 @@ async function kitFor(
  * of the spec needs it first, as a failure names it. Mark types the format
  * lacks need none: checking the spec refused them.
  */
-export function familiesOf(spec: ChartSpec, options: LoadOptions = {}): Map<Family, string> {
+function familiesOf(spec: ChartSpec, options: LoadOptions = {}): Map<Family, string> {
   const needed = new Map<Family, string>();
   const need = (family: Family, what: string) => {
     if (!needed.has(family)) needed.set(family, what);

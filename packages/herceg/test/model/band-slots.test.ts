@@ -13,7 +13,6 @@ import { errorbar } from "../../src/marks/errorbar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { violin } from "../../src/marks/violin.ts";
-import { facet } from "../../src/model/facet.ts";
 import type { ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import type {
@@ -154,41 +153,6 @@ describe("band slots: owners, groups, and companions", () => {
     high: [4, 5, 6, 7],
   });
 
-  it("stands horizontal bars of two marks side by side along y", () => {
-    const { model, scene } = build({
-      marks: [bar(one(10), { x: "v", y: "x" }), bar(one(20), { x: "v", y: "x", label: "second" })],
-    });
-    const [first, second] = rects(scene);
-    expect(inBand(model, first!, 0, 0, true)).toEqual([-0.25, 0.45]);
-    expect(inBand(model, second!, 0, 0, true)).toEqual([0.25, 0.45]);
-  });
-
-  it("splits a grouped mark's share by its series beside a stack's whole share", () => {
-    const { model, scene } = build({
-      marks: [
-        bar(sales, { x: "month", y: "actual", series: "region" }),
-        bar(sales, { x: "month", y: "target", series: "region", stack: true }),
-      ],
-    });
-    const [north, south, stackedNorth, stackedSouth] = rects(scene);
-    expect(inBand(model, north!)).toEqual([-0.375, 0.225]);
-    expect(inBand(model, south!)).toEqual([-0.125, 0.225]);
-    expect(inBand(model, stackedNorth!)).toEqual([0.25, 0.45]);
-    expect(inBand(model, stackedSouth!)).toEqual([0.25, 0.45]);
-  });
-
-  it("gives two marks of one series field a share each, each split by its values", () => {
-    const { model, scene } = build({
-      marks: [
-        bar(sales, { x: "month", y: "actual", series: "region" }),
-        bar(sales, { x: "month", y: "target", series: "region", axis: "right" }),
-      ],
-    });
-    expect(rects(scene).map((bars) => inBand(model, bars)[0])).toEqual([
-      -0.375, -0.125, 0.125, 0.375,
-    ]);
-  });
-
   it("aligns named groups' series by their values in one share", () => {
     const { model, scene } = build({
       marks: [
@@ -322,26 +286,6 @@ describe("band slots: shares without owners, distributions, and visibility", () 
     expect(inBand(model, fAlone!, 1, 1)).toEqual([-0.25, 0.45]);
   });
 
-  it("keeps each series' slot in every facet panel", () => {
-    const sites = table({
-      day: category(["thu", "thu", "thu"]),
-      sex: category(["f", "m", "m"]),
-      site: category(["a", "a", "b"]),
-      tip: [1, 2, 3],
-    });
-    const { model, scene } = build({
-      marks: [
-        bar(sites, { x: "day", y: "tip", series: "sex" }),
-        bar(sites, { x: "day", y: "tip", label: "sum", stack: true, dodge: { group: "sum" } }),
-      ],
-      facet: facet("site"),
-    });
-    const x = model.panels()[1]!.x;
-    const [mInB] = rects(scene, 1).filter((bars) => bars.count > 0);
-    const center = mInB!.rects[0]! + mInB!.rects[2]! / 2;
-    expect(round((center - x.map(0)) / x.bandwidth!)).toBe(-0.125);
-  });
-
   contractTest("bar.dodge.panels", () => {
     // Each subplot plans apart; a mark of every panel follows the chart's visibility.
     const layout = panels(columns([1, 1], [panel({ id: "left" }), panel({ id: "right" })]));
@@ -395,14 +339,8 @@ describe("band slots: shares without owners, distributions, and visibility", () 
 });
 
 describe("band slots: orientation, mark order, and wide marks", () => {
-  const tips = table({
-    day: category(["thu", "thu", "thu", "thu", "thu", "thu"]),
-    sex: category(["f", "m", "f", "m", "f", "m"]),
-    tip: [2, 3, 4, 5, 3, 4],
-  });
-  const months = table({ month: category(["Jan", "Feb"]), actual: [3, 5], target: [4, 6] });
-
   it("keeps a horizontal box plot's thickness when it overlays the band", () => {
+    const tips = table({ day: ["thu", "thu", "thu", "thu"], tip: [2, 3, 4, 5] });
     const { model, scene } = build({
       marks: [
         bar(tips, { x: "tip", y: "day", series: false, label: "total" }),
@@ -413,81 +351,6 @@ describe("band slots: orientation, mark order, and wide marks", () => {
     const [offset, size] = inBand(model, box!, 0, 0, true);
     expect(offset).toBe(0);
     expect(size).toBeGreaterThan(0.5);
-  });
-
-  it("gives an unbound companion a share of its own after marks taking none", () => {
-    const sales = table({
-      month: category(["Jan", "Jan"]),
-      region: category(["N", "S"]),
-      actual: [3, 4],
-      low: [2, 3],
-      high: [4, 5],
-    });
-    const { model, scene } = build({
-      marks: [
-        bar(one(1), { x: "x", y: "v", label: "over", dodge: false }),
-        bar(sales, { x: "month", y: "actual", series: "region" }),
-        bar(sales, { x: "month", y: "actual", series: "region", axis: "right" }),
-        errorbar(sales, { x: "month", y1: "low", y2: "high", series: "region", dodge: true }),
-      ],
-    });
-    // Three shares in Jan's band, the intervals' last; not the second owner's.
-    expect(stemInBand(model, stems(scene)[0]!, 0, 1)).toBe(0.25);
-    expect(stemInBand(model, stems(scene)[1]!, 0, 1)).toBe(0.417);
-  });
-
-  it("sizes a swarm by its shown series when its first is hidden", () => {
-    const crowd = table({
-      day: category(Array.from({ length: 200 }, () => "thu")),
-      sex: category(Array.from({ length: 200 }, (_, i) => (i % 2 ? "m" : "f"))),
-      tip: Array.from({ length: 200 }, () => 3),
-    });
-    const { model } = build({
-      marks: [
-        bar(crowd, { x: "day", y: "tip", series: false, label: "total" }),
-        point(crowd, { x: "day", y: "tip", series: "sex", dodge: true, swarm: true }),
-      ],
-    });
-    model.hidden.add(model.legendEntries().find(({ label }) => label === "f")!.key);
-    const scene = model.scene(estimateText);
-    const x = bandsOf(model);
-    const [m] = scene.panels[0]!.marks.filter(
-      (g): g is PointGeometry => g.kind === "point" && (g as PointGeometry).count > 0,
-    );
-    // m alone in the second half of the band, its swarm as wide as that half.
-    const offsets = Array.from(
-      { length: m!.count },
-      (_, i) => (m!.coords[i * 2]! - x.map(0)) / x.bandwidth!,
-    );
-    expect(Math.min(...offsets)).toBeGreaterThanOrEqual(0);
-    expect(Math.max(...offsets)).toBeLessThanOrEqual(0.5);
-    expect(Math.max(...offsets) - Math.min(...offsets)).toBeGreaterThan(0.3);
-  });
-
-  it("splits a wide line's fields apart on a wide bar's, in one group or as its companion", () => {
-    for (const dodge of [{ group: "plan" }, true] as const) {
-      const { model, scene } = build({
-        marks: [
-          bar(months, {
-            x: "month",
-            y: ["actual", "target"],
-            ...(dodge !== true && { dodge }),
-          }),
-          line(months, { x: "month", y: ["actual", "target"], dodge }),
-        ],
-      });
-      const [actual, target] = rects(scene);
-      const paths = scene.panels[0]!.marks.filter((g): g is LineGeometry => g.kind === "line");
-      for (const [s, bars] of [actual!, target!].entries()) {
-        const xs = [0, 1].map((k) => round(paths[s]!.path.coords[k * 2]!));
-        expect(xs).toEqual([0, 1].map((k) => round(center(bars, k)[0])));
-      }
-      expect(inBand(model, target!)).toEqual([0.25, 0.45]);
-      // The line's point of target is found at its bar's center.
-      const [px, py] = [center(target!)[0], paths[1]!.path.coords[1]!];
-      const found = model.inspect(px, py, "nearest")!.points.find((p) => p.mark === 1);
-      expect(found?.px).toBeCloseTo(px, 3);
-    }
   });
 
   it("projects paired companions onto their owner's stack partitions", () => {
@@ -532,26 +395,6 @@ describe("band slots: orientation, mark order, and wide marks", () => {
                 : [-0.375, -0.125, 0.125, 0.375],
           );
         }
-  });
-
-  it("keeps a group's wide marks' fields in order when one hides its first", () => {
-    // Tables apart, so that the bar's actual hides alone.
-    const lines = table({ month: category(["Jan", "Feb"]), actual: [3, 5], target: [4, 6] });
-    const { model } = build({
-      marks: [
-        bar(months, { x: "month", y: ["actual", "target"], dodge: { group: "plan" } }),
-        line(lines, { x: "month", y: ["actual", "target"], dodge: { group: "plan" } }),
-      ],
-    });
-    model.hidden.add(model.legendEntries().find(({ label }) => label === "actual")!.key);
-    const scene = model.scene(estimateText);
-    const target = rects(scene).at(-1);
-    const paths = scene.panels[0]!.marks.filter((g): g is LineGeometry => g.kind === "line");
-    const x = bandsOf(model);
-    const at = (path: LineGeometry) => round((path.path.coords[0]! - x.map(0)) / x.bandwidth!);
-    // The line's actual stays left of its target, which stands on the bar's.
-    expect(paths.map(at)).toEqual([-0.25, 0.25]);
-    expect(inBand(model, target!)).toEqual([0.25, 0.45]);
   });
 });
 

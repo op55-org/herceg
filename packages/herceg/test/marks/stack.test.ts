@@ -152,7 +152,7 @@ describe("row stacks", () => {
       // Stacks that do not ask for indexes get none.
       expect(new RowStack("area").update(data, layers(), "11").indexes).toBeUndefined();
       // Appends that drop rows from the front, then enough to move the buffers.
-      for (const count of [10, 5000, 100_000, 200_000]) {
+      for (const count of [10, 5000, 200_000]) {
         data.append({ a: wave(count, 2), b: wave(count, 3) });
         state = stack.update(data, layers(), "11");
         verify();

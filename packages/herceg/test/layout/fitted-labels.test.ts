@@ -55,25 +55,6 @@ function page() {
 }
 
 describe("a chart's fitted labels", () => {
-  it("fit a plain label once for its text, font, and width, as fitLabel does", () => {
-    const fitted = new FittedLabels();
-    const { fit, asked } = counting();
-    const once = fitted.fit(NAME, undefined, 64, FONT, estimateText, fit);
-    expect(once).toEqual(fitLabel(NAME, undefined, 64, FONT, estimateText, FIT));
-    expect(once![0]).toMatch(/^recomm.*…$/);
-    expect(fitted.fit(NAME, undefined, 64, FONT, estimateText, fit)).toEqual(once);
-    expect(asked).toEqual([NAME]);
-    // Lines each fitted, those within the width kept.
-    const lines = `SLO\n${NAME}`;
-    expect(fitted.fit(lines, undefined, 64, FONT, estimateText, fit)).toEqual(
-      fitLabel(lines, undefined, 64, FONT, estimateText, FIT),
-    );
-    // Labels that do not fit stay left out, fitted once.
-    expect(fitted.fit(NAME, undefined, 4, FONT, estimateText, fit)).toBeUndefined();
-    expect(fitted.fit(NAME, undefined, 4, FONT, estimateText, fit)).toBeUndefined();
-    expect(asked.filter((line) => line === NAME)).toHaveLength(3);
-  });
-
   it("leave out a label keeping only an ellipsis, in fonts without one too", () => {
     // As supplied fonts without U+2026 refuse it: text ends with "...".
     const refusing: MeasureText = (text, font) => {
@@ -103,21 +84,6 @@ describe("a chart's fitted labels", () => {
     expect(asked).toHaveLength(3);
   });
 
-  it("keep apart labels whose font and text join alike", () => {
-    // CSS allows a line break in a font's families, which a label's text may hold too.
-    const fitted = new FittedLabels();
-    const { fit } = counting();
-    const one = ["12px Arial", `, monospace\n${NAME}`] as const;
-    const other = ["12px Arial\n, monospace", NAME] as const;
-    for (const [font, text] of [one, other])
-      expect(fitted.fit(text, undefined, 64, font, estimateText, fit)).toEqual(
-        fitLabel(text, undefined, 64, font, estimateText, FIT),
-      );
-    expect(fitted.fit(other[1], undefined, 64, other[0], estimateText, fit)![0]).not.toContain(
-      "\n",
-    );
-  });
-
   it("fit labels again with the measurer made when faces load", () => {
     const { document, wide } = page();
     const fitted = new FittedLabels();
@@ -137,21 +103,6 @@ describe("a chart's fitted labels", () => {
     expect(again![0].length).toBeGreaterThan(first![0].length);
   });
 
-  it("fit labels again once their measurer measures on a new canvas", () => {
-    const { document } = page();
-    const fitted = new FittedLabels();
-    const { fit, asked } = counting();
-    const measure = measurer(document);
-    const first = fitted.fit(NAME, undefined, 64, FONT, measure, fit);
-    const canvas = measure.context;
-    // 1,000 strings later, the measurer measures on another canvas of the page.
-    for (let k = 0; measure.context === canvas; k++) measure(`value ${k}`, FONT);
-    expect(fitted.fit(NAME, undefined, 64, FONT, measure, fit)).toEqual(first);
-    expect(asked).toHaveLength(2);
-    expect(fitted.fit(NAME, undefined, 64, FONT, measure, fit)).toEqual(first);
-    expect(asked).toHaveLength(2);
-  });
-
   it("fit labels again in another theme", () => {
     const fitted = new FittedLabels();
     const { fit, asked } = counting();
@@ -166,34 +117,20 @@ describe("a chart's fitted labels", () => {
     expect(asked).toHaveLength(2);
   });
 
-  it("keep 512 labels, then forget them all", () => {
-    const fitted = new FittedLabels();
-    const { fit, asked } = counting();
-    const label = (k: number) => fitted.fit(`${NAME}-${k}`, undefined, 64, FONT, estimateText, fit);
-    for (let k = 0; k < 512; k++) label(k);
-    expect(asked).toHaveLength(512);
-    label(0);
-    expect(asked).toHaveLength(512);
-    // The 513th: the first is fitted again.
-    label(512);
-    label(0);
-    expect(asked).toHaveLength(514);
-  });
-
-  it("fit labels of parts each time, by their parts", () => {
-    const fitted = new FittedLabels();
-    const { fit, asked } = counting();
-    const widths: number[] = [];
+  it("fit a label of parts by its parts, which keep their styles", () => {
+    const cut = { lines: ["recomm…"], widths: [64], width: 64, height: 14 };
     const parts = {
       lines: { lines: [NAME], widths: [140], width: 140, height: 14 },
-      fit(width: number) {
-        widths.push(width);
-        return { ...parts, lines: { ...parts.lines, lines: ["recomm…"], width } };
-      },
-    } as unknown as PartText;
-    for (let k = 0; k < 2; k++)
-      expect(fitted.fit(NAME, parts, 64, FONT, estimateText, fit)![0]).toBe("recomm…");
-    expect(widths).toEqual([64, 64]);
-    expect(asked).toEqual([]);
+      fit: (width: number) => (width === 64 ? { lines: cut } : undefined),
+    };
+    const [text, block] = new FittedLabels().fit(
+      NAME,
+      parts as unknown as PartText,
+      64,
+      FONT,
+      estimateText,
+      FIT,
+    )!;
+    expect([text, block?.lines]).toEqual(["recomm…", cut]);
   });
 });

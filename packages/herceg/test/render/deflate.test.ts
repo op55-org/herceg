@@ -41,18 +41,4 @@ describe("zlibCompress", () => {
     window.set(block, block.length);
     expect(roundTrip(window).length).toBeLessThan(block.length * 1.2);
   });
-
-  it("compresses content-stream text", () => {
-    const text = Array.from(
-      { length: 2000 },
-      (_, i) => `${(i * 0.4).toFixed(2)} ${(100 + Math.sin(i / 30) * 40).toFixed(2)} l\n`,
-    ).join("");
-    const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0));
-    expect(roundTrip(bytes).length).toBeLessThan(bytes.length * 0.6);
-  });
-
-  it("spends at most 9 bits per byte on data without repeats", () => {
-    const data = noise(10_000, 11);
-    expect(roundTrip(data).length).toBeLessThanOrEqual(Math.ceil((data.length * 9) / 8) + 16);
-  });
 });

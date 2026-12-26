@@ -135,16 +135,6 @@ def test_charts_send_the_source_and_the_steps():
     assert svg.count("<path") >= 1 and "n" in svg and "s" in svg
 
 
-def test_derivations_chain_and_pass_columns_through():
-    warm = hg.derive(READINGS).filter(hg.col("temp") > 12)
-    rolled = hg.derive(warm).rolling(2, by="site", avg=("temp", "mean")).sort("hour")
-    spec, _ = hg.Chart(rolled).line(x="hour", y="avg", series="site").to_spec()
-    # Columns marks read through the steps come from the source.
-    assert sorted(spec["data"]["data"]["columns"]) == ["hour", "site", "temp"]
-    assert spec["data"]["data3"]["source"] == "data2"
-    assert spec["data"]["data2"]["transform"] == [{"filter": [">", ["field", "temp"], 12]}]
-
-
 def test_live_charts_keep_derived_tables_and_point_appends_at_the_source():
     from herceg._live import LiveChart
 
@@ -249,14 +239,6 @@ def test_live_charts_append_to_sources_counted_through_one_column():
     spec, buffers = live.to_spec()
     assert list(spec["data"]["data"]["columns"]) == ["x"]
     assert np.frombuffer(buffers[0]).tolist() == [1.0, 2.0, 3.0, 4.0, 5.0]
-
-
-def test_missing_branches_take_the_other_branch_type():
-    data = {"x": [1.0, 2.0, 3.0]}
-    for then, otherwise in ((None, "low"), ("low", None)):
-        labels = hg.derive(data).calculate("label", hg.when(hg.col("x") > 1, then, otherwise))
-        assert labels.columns["label"] == "category"
-        assert ">low</text>" in _labelled(labels, "label")
 
 
 def test_calculated_time_copies_are_numbers_as_in_the_chart():

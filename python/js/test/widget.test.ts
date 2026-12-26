@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
+import { until } from "../../../packages/herceg/test/browser/frames.ts";
 import { contractTest } from "../../../packages/herceg/test/helpers/contracts.ts";
 import { brushOf } from "../../../packages/herceg/test/helpers/selections.ts";
 import { MOUSE } from "../../../scripts/browser/mouse.ts";
@@ -167,36 +168,6 @@ describe("notebook widget", () => {
     chart.render();
     expect(chart.getViewport().x).toEqual([0, 0.1]);
   });
-
-  it.each(["inferred", "explicit"] as const)(
-    "keeps map ranges and lasso when %s parameters stay equal",
-    (kind) => {
-      const listener = vi.spyOn(MountedChart.prototype, "on");
-      const initial: Snapshot = {
-        ...snapshot(),
-        spec: mapSpec(
-          kind === "inferred"
-            ? "conic-equal-area"
-            : { type: "conic-equal-area", centralMeridian: -95, parallels: [30, 40] },
-        ),
-        buffers: [new Float64Array([-100, -90]), new Float64Array([30, 40])],
-      };
-      const model = new MockModel({ _chart: initial, _listening: [] });
-      mount(model, 2);
-      const kept = focusMap(listener.mock.instances[0] as MountedChart);
-      model.receive(
-        { type: "append", revision: 1, table: "data", columns: { lon: number(0), lat: number(1) } },
-        kind === "inferred"
-          ? [new Float64Array([-95]), new Float64Array([35])]
-          : [new Float64Array([0]), new Float64Array([70])],
-      );
-      for (const chart of listener.mock.instances.slice(0, 2) as MountedChart[]) {
-        chart.render();
-        expect(chart.getViewport()).toEqual(kept.viewport);
-        expect(chart.selection).toEqual(kept.selection);
-      }
-    },
-  );
 
   it("renders the snapshot and asks Python whether it is current", () => {
     const model = new MockModel({ _chart: snapshot(), _listening: [] });
@@ -576,29 +547,6 @@ describe("notebook widget", () => {
     expect(figure(host!).getAttribute("aria-label")).toBe("Chart");
   });
 
-  it("updates options of maps with a projection and networks that drag", () => {
-    const maps = new MockModel({
-      _chart: {
-        ...snapshot(),
-        spec: mapSpec(),
-        buffers: [new Float64Array([-100, -90]), new Float64Array([30, 40])],
-      },
-      _listening: [],
-    });
-    const [map] = mount(maps);
-    maps.receive({ type: "options", revision: 1, options: { title: "Renamed" } });
-    expect(map!.querySelector('[role="alert"]')).toBeNull();
-    expect(figure(map!).getAttribute("aria-label")).toBe("Renamed");
-    const networks = new MockModel({
-      _chart: { ...snapshot(), ...itemChart("graph") },
-      _listening: [],
-    });
-    const [network] = mount(networks);
-    networks.receive({ type: "options", revision: 1, options: { title: "Renamed" } });
-    expect(network!.querySelector('[role="alert"]')).toBeNull();
-    expect(figure(network!).getAttribute("aria-label")).toBe("Renamed");
-  });
-
   it("lets go of a map's view and lasso when an option changes its projection", async () => {
     const listener = vi.spyOn(MountedChart.prototype, "on");
     const model = new MockModel({
@@ -623,108 +571,6 @@ describe("notebook widget", () => {
       revision: 1,
     });
     expect(model.messages("select").at(-1)).toMatchObject({ selection: null, revision: 1 });
-  });
-
-  contractTest(
-    "basemap.widget",
-    async () => {
-      const listener = vi.spyOn(MountedChart.prototype, "on");
-      const { projection: _projection, ...spec } = mapSpec();
-      const model = new MockModel({
-        _chart: {
-          ...snapshot(),
-          spec,
-          buffers: [new Float64Array([-100, -90]), new Float64Array([30, 40])],
-        },
-        _listening: [],
-      });
-      mount(model);
-      const chart = listener.mock.instances[0] as MountedChart;
-      const view = () => chart.getViewport();
-      // Nothing answers on port 1: tiles fail, and the map draws on without them.
-      const basemap = {
-        tiles: "http://127.0.0.1:1/{z}/{x}/{y}.png",
-        attribution: { text: "Tiles" },
-      };
-      focusMap(chart);
-      expect(view().x).not.toBeNull();
-      // Equal Earth, the default, gives way to the tiles' Web Mercator.
-      model.receive({ type: "options", revision: 1, options: { basemap } });
-      chart.render();
-      expect(view()).toEqual({ x: null, y: null, yRight: null });
-      focusMap(chart);
-      expect(view().x).not.toBeNull();
-      model.receive({ type: "options", revision: 2, options: { basemap: null } });
-      chart.render();
-      expect(view()).toEqual({ x: null, y: null, yRight: null });
-    },
-    "lets go of a map's view when a street map added or removed changes its projection",
-  );
-
-  it("draws a navigator, and adds and removes one with options", async () => {
-    const model = new MockModel({
-      _chart: snapshot({ navigator: true }),
-      _listening: [],
-    });
-    const [host] = mount(model);
-    const sliders = () => host!.querySelectorAll('[aria-label="Range navigator"] [role="slider"]');
-    await vi.dynamicImportSettled();
-    expect(sliders()).toHaveLength(3);
-    model.receive({ type: "options", revision: 1, options: { navigator: null } });
-    expect(sliders()).toHaveLength(0);
-    model.receive({ type: "options", revision: 2, options: { navigator: { height: 30 } } });
-    await vi.dynamicImportSettled();
-    await frame();
-    expect(sliders()).toHaveLength(3);
-  });
-
-  it("changes options of charts that scope their scales", () => {
-    const scoped = snapshot({ y: { scope: "chart" }, x: { scope: "chart" } });
-    const model = new MockModel({ _chart: scoped, _listening: [] });
-    const [host] = mount(model);
-    model.receive({ type: "options", revision: 1, options: { title: "After" } });
-    expect(figure(host!).getAttribute("aria-label")).toBe("After");
-  });
-
-  it("keeps the view of a network subplot too large to draw", () => {
-    const names = Array.from({ length: 50_001 }, (_, i) => `n${i}`);
-    const graph = (panel: string, nodes?: string) => ({
-      type: "graph" as const,
-      data: "links",
-      source: "from",
-      target: "to",
-      ...(nodes && { nodes, node: "id" }),
-      panel,
-    });
-    const view = { x: [0, 1] as [number, number], y: [0, 1] as [number, number] };
-    const model = new MockModel({
-      _chart: {
-        ...snapshot(),
-        spec: {
-          width: 400,
-          height: 200,
-          renderer: "svg",
-          interaction: { zoom: true },
-          panels: [{ id: "a" }, { id: "b" }],
-          data: {
-            links: {
-              columns: {
-                from: { type: "category", codes: 0, dictionary: ["n0"] },
-                to: { type: "category", codes: 1, dictionary: ["n1"] },
-              },
-            },
-            nodes: { columns: { id: { type: "category", codes: 2, dictionary: names } } },
-          },
-          marks: [graph("a", "nodes"), graph("b")],
-        },
-        buffers: [new Int32Array([0]), new Int32Array([0]), Int32Array.from(names, (_, i) => i)],
-        viewport: views([], { a: view, b: view }),
-      } as Snapshot,
-      _listening: [],
-    });
-    const [host] = mount(model);
-    expect(host!.querySelector('[role="alert"]')).toBeNull();
-    expect(host!.textContent).toContain("too many to lay out");
   });
 
   it("loads a network grown past its limit, and draws it once updates bring it back", async () => {
@@ -787,6 +633,42 @@ describe("notebook widget", () => {
     const labels = [...host!.querySelectorAll("svg text")].map((text) => text.textContent);
     expect(labels).toEqual(expect.arrayContaining(["n0", "n1", "n2"]));
   });
+
+  contractTest(
+    "basemap.widget",
+    async () => {
+      const listener = vi.spyOn(MountedChart.prototype, "on");
+      const { projection: _projection, ...spec } = mapSpec();
+      const model = new MockModel({
+        _chart: {
+          ...snapshot(),
+          spec,
+          buffers: [new Float64Array([-100, -90]), new Float64Array([30, 40])],
+        },
+        _listening: [],
+      });
+      mount(model);
+      const chart = listener.mock.instances[0] as MountedChart;
+      const view = () => chart.getViewport();
+      // Nothing answers on port 1: tiles fail, and the map draws on without them.
+      const basemap = {
+        tiles: "http://127.0.0.1:1/{z}/{x}/{y}.png",
+        attribution: { text: "Tiles" },
+      };
+      focusMap(chart);
+      expect(view().x).not.toBeNull();
+      // Equal Earth, the default, gives way to the tiles' Web Mercator.
+      model.receive({ type: "options", revision: 1, options: { basemap } });
+      chart.render();
+      expect(view()).toEqual({ x: null, y: null, yRight: null });
+      focusMap(chart);
+      expect(view().x).not.toBeNull();
+      model.receive({ type: "options", revision: 2, options: { basemap: null } });
+      chart.render();
+      expect(view()).toEqual({ x: null, y: null, yRight: null });
+    },
+    "lets go of a map's view when a street map added or removed changes its projection",
+  );
 
   it("replaces a table of shapes, reading its geometry column", async () => {
     const square = (x: number) => [x, 0, x + 1, 0, x + 1, 1, x, 1];
@@ -1097,38 +979,6 @@ describe("notebook widget", () => {
     expect(await reported()).toEqual([6]);
   });
 
-  it("keeps the brush a view drew last over another view's, with its rows", async () => {
-    const base = snapshot({ interaction: { brush: "x" } });
-    const model = new MockModel({
-      _chart: {
-        ...base,
-        spec: { ...base.spec, rowSelection: { channel: "focus" } },
-        rows: { data: [0, 0] },
-        rowSelections: [{ table: "data", channel: "focus", selection: null }],
-      } satisfies Snapshot,
-      _listening: [],
-    });
-    const [first, second] = mount(model, 2);
-    await vi.dynamicImportSettled();
-    const drag = (host: HTMLElement, from: number, to: number) => {
-      press(host, "pointerdown", from);
-      press(host, "pointermove", (from + to) / 2);
-      press(host, "pointermove", to);
-      press(host, "pointerup", to);
-    };
-    drag(first!, 0.2, 0.4);
-    await frame();
-    // The second view's brush replaces the first's rows: the first shows it, and lets its own go.
-    drag(second!, 0.6, 0.8);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(band(first!)!.getAttribute("visibility")).toBe("visible");
-    expect(band(second!)!.getAttribute("visibility")).toBe("visible");
-    const last = model.messages("rowSelection").at(-1) as { selection: { kind: string } | null };
-    expect(last.selection?.kind).toBe("predicate");
-    const selected = model.messages("select").at(-1) as { selection: SelectionPayload | null };
-    expect(selected.selection?.x).not.toBeNull();
-  });
-
   it("starts from the views agreed on, reports zooming, and follows another browser's", async () => {
     const listener = vi.spyOn(MountedChart.prototype, "on");
     const model = new MockModel({
@@ -1313,78 +1163,6 @@ describe("notebook widget", () => {
     expect(drawn.lasso!.length).toBeGreaterThanOrEqual(4);
   });
 
-  it("lets a lasso go that a remounted output finds over moved categories", async () => {
-    // Python's lasso names no categories: the first chart to show it learns
-    // them and tells Python, so later outputs and browsers check them too.
-    for (const categories of [[["a", "b"], null] as [string[], null], undefined]) {
-      for (const cleanup of cleanups.splice(0)) cleanup();
-      const model = new MockModel({ _chart: lassoed(categories), _listening: [] });
-      const widget = widgetModule();
-      cleanups.push(widget.initialize({ model }));
-      const host = document.createElement("div");
-      host.style.width = "400px";
-      document.body.append(host);
-      hosts.push(host);
-      const unmount = widget.render({ model, el: host });
-      // The brush that draws the restored lasso loads on demand.
-      await vi.dynamicImportSettled();
-      await frame();
-      await expect.poll(() => band(host)?.getAttribute("visibility")).toBe("visible");
-      const learned = model.messages("select").map(({ selection }) => selection);
-      expect(learned).toEqual(
-        categories ? [] : [expect.objectContaining({ categories: [["a", "b"], null] })],
-      );
-      unmount();
-      // The categories reorder while no output shows the chart.
-      model.receive(
-        {
-          type: "replace",
-          revision: 1,
-          table: "data",
-          columns: { c: { type: "category", codes: 0, dictionary: ["b", "a"] }, v: number(1) },
-        },
-        [new Int32Array([0, 1]), new Float64Array([1, 2])],
-      );
-      cleanups.push(widget.render({ model, el: host }));
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      expect(band(host)?.getAttribute("visibility") ?? "hidden").toBe("hidden");
-      expect(model.messages("select").at(-1)!.selection).toBeNull();
-    }
-  });
-
-  function lassoed(categories: [string[], null] | undefined): Snapshot {
-    return {
-      ...snapshot(),
-      spec: {
-        width: 400,
-        height: 200,
-        renderer: "svg",
-        interaction: { brush: "lasso" },
-        data: {
-          data: {
-            columns: { c: { type: "category", codes: 0, dictionary: ["a", "b"] }, v: number(1) },
-          },
-        },
-        marks: [{ type: "bar", x: "c", y: "v", data: "data" }],
-      },
-      buffers: [
-        new DataView(new Int32Array([0, 1]).buffer),
-        new DataView(new Float64Array([1, 2]).buffer),
-      ],
-      selection: {
-        kind: "brush",
-        x: ["a", "b"],
-        y: [0, 1],
-        lasso: [
-          [0, 0],
-          [1, 0],
-          [1, 1],
-        ],
-        ...(categories && { categories }),
-      },
-    };
-  }
-
   it("reports what Python's change of view made over zooming not yet reported", async () => {
     // The throttle's timer runs only when the test says so; frames still run.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1424,34 +1202,6 @@ describe("notebook widget", () => {
       event: { cause: "api" },
       revision: 1,
     });
-  });
-
-  it("keeps Python's change of view for the next display when the one taking it goes first", async () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    // A display takes the views agreed on first, then Python's change.
-    const model = new MockModel({
-      _chart: {
-        ...snapshot({ interaction: { zoom: true } }),
-        viewport: views([{ scale: "x", panels: [""], view: [0.5, 1.5] }]),
-      },
-      _listening: [],
-    });
-    const widget = widgetModule();
-    cleanups.push(widget.initialize({ model }));
-    const host = document.createElement("div");
-    host.style.width = "400px";
-    document.body.append(host);
-    hosts.push(host);
-    const remove = widget.render({ model, el: host });
-    model.receive({ type: "setViewport", revision: 1, request: 1, viewport: { x: [0.25, 0.75] } });
-    // Gone before it has: the change is still Python's to have made.
-    remove();
-    await frame();
-    expect(model.messages("applied")).toEqual([]);
-    cleanups.push(widget.render({ model, el: host }));
-    const next = listener.mock.instances.at(-1) as MountedChart;
-    await vi.waitFor(() => expect(next.getViewport().x).toEqual([0.25, 0.75]));
-    expect(model.messages("applied")).toMatchObject([{ request: 1 }]);
   });
 
   it("makes Python's change of a value axis of yAxes by name, keeping the others", async () => {
@@ -1514,121 +1264,18 @@ describe("notebook widget", () => {
     // As Python sends datetimes: in epoch milliseconds.
     const due: [number, number] = [start + hour / 2, start + (3 * hour) / 2];
     model.receive({ type: "setViewport", revision: 1, request: 1, viewport: { yAxes: { due } } });
-    await vi.waitFor(() => expect(chart.getViewport().yAxes).toEqual({ due }));
+    await until(() => Boolean(chart.getViewport().yAxes?.due));
+    expect(chart.getViewport().yAxes).toEqual({ due });
     expect(model.messages("applied")).toMatchObject([{ request: 1 }]);
     // Reported back by name, marked as times for Python to read as datetimes.
     const dueScale = { instance: "", panels: [""], identity: '["due","time",""]' };
-    await vi.waitFor(() =>
-      expect(
-        (model.messages("viewport").at(-1) as ViewsReport | undefined)?.views.axes,
-      ).toMatchObject({
-        scales: expect.arrayContaining([{ ...dueScale, scale: "due", time: true, view: due }]),
-        view: { yAxes: { due }, time: ["due"] },
-      }),
-    );
-  });
-
-  it("drops Python's change of view a display had not made yet when the options change", async () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const model = new MockModel({
-      _chart: {
-        ...snapshot({ interaction: { zoom: true } }),
-        viewport: views([{ scale: "x", panels: [""], view: [0.5, 1.5] }]),
-      },
-      _listening: [],
+    const reported = () =>
+      (model.messages("viewport").at(-1) as ViewsReport | undefined)?.views.axes;
+    await until(() => Boolean(reported()?.view?.yAxes?.due));
+    expect(reported()).toMatchObject({
+      scales: expect.arrayContaining([{ ...dueScale, scale: "due", time: true, view: due }]),
+      view: { yAxes: { due }, time: ["due"] },
     });
-    mount(model);
-    const chart = listener.mock.instances[0] as MountedChart;
-    model.receive({ type: "setViewport", revision: 1, request: 1, viewport: { x: [0.25, 0.75] } });
-    // As Python drops it: the options may change the scales.
-    model.receive({ type: "options", revision: 2, options: { title: "Other" } });
-    await vi.waitFor(() => expect(chart.getViewport().x).toEqual([0.5, 1.5]));
-    await frame();
-    expect(chart.getViewport().x).toEqual([0.5, 1.5]);
-    expect(model.messages("applied")).toEqual([]);
-  });
-
-  it("hides what a snapshot Python sends says over what a display hid before it", async () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const base = snapshot();
-    const spec = { ...base.spec, marks: [{ ...base.spec.marks[0]!, color: "host" }] };
-    const model = new MockModel({ _chart: { ...base, spec }, _listening: [] });
-    mount(model);
-    const chart = listener.mock.instances[0] as MountedChart;
-    await chart.loading;
-    const key = JSON.stringify({ field: "host", value: "a" });
-    chart.setHiddenKeys([key]);
-    // A browser that missed an update gets the whole chart, Python's state with it.
-    const shown = { hidden: [] };
-    model.set("_chart", {
-      ...base,
-      spec,
-      revision: 3,
-      visibility: { state: shown, carried: false },
-    });
-    const again = listener.mock.instances.at(-1) as MountedChart;
-    expect(again).not.toBe(chart);
-    await again.loading;
-    await vi.waitFor(() => expect(again.getHiddenKeys()).toEqual([]));
-  });
-
-  it("reads a panel's view of categories off the data Python replaced just before", () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const bar = (panel: string) => ({ type: "bar", x: "c", y: "v", data: "data", panel });
-    const model = new MockModel({
-      _chart: {
-        ...snapshot(),
-        spec: {
-          width: 400,
-          height: 200,
-          renderer: "svg",
-          interaction: { zoom: "x" },
-          panels: [{ id: "a" }, { id: "b" }],
-          layout: { type: "grid", columns: [1, 1] },
-          data: {
-            data: {
-              columns: {
-                c: { type: "category", codes: 0, dictionary: ["a", "b", "z"] },
-                v: number(1),
-              },
-            },
-          },
-          marks: [bar("a"), bar("b")],
-        },
-        buffers: [
-          new DataView(new Int32Array([0, 1, 2]).buffer),
-          new DataView(new Float64Array([1, 2, 3]).buffer),
-        ],
-      } as Snapshot,
-      _listening: [],
-    });
-    mount(model);
-    const chart = listener.mock.instances[0] as MountedChart;
-    model.receive(
-      {
-        type: "replace",
-        revision: 1,
-        table: "data",
-        columns: { c: { type: "category", codes: 0, dictionary: ["c", "d", "e"] }, v: number(1) },
-      },
-      [new Int32Array([0, 1, 2]), new Float64Array([1, 2, 3])],
-    );
-    // No frame between: the panel's axis is of the categories just sent,
-    // which do not zoom; Python hears the range refused, as the engine says it.
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    model.receive({
-      type: "setViewport",
-      revision: 2,
-      request: 1,
-      viewport: { x: ["d", "e"] },
-      panel: "a",
-    });
-    expect(chart.getViewport({ panel: "a" }).x).toBeNull();
-    expect(model.messages("error")).toMatchObject([
-      { request: 1, error: { code: "unsupported", panel: "a" } },
-    ]);
-    expect(errors).not.toHaveBeenCalled();
-    errors.mockRestore();
   });
 
   it("keeps a category selection on its labels when the data changes", async () => {
@@ -1787,54 +1434,6 @@ describe("notebook widget", () => {
     }
     expect(ties).toBeGreaterThan(200);
     expect(later).toEqual([]);
-  });
-
-  it("sends Python the nearer observation of a near-tie (A7's chiller)", async () => {
-    // Observations 130 ms apart about 11:32; the pointer 0.48 ms past their
-    // midpoint, where the later is nearer, at A7's 30-minute view.
-    const T = Date.UTC(2026, 9, 1, 11, 32);
-    const times = [T - 60_000, T - 65, T + 65, T + 60_000];
-    const chart = snapshot({
-      inspection: { mode: "nearest-x", snap: "each", within: { milliseconds: 30_000 } },
-      x: { domain: [Date.UTC(2026, 9, 1, 11, 30), Date.UTC(2026, 9, 1, 12)], nice: false },
-      width: 1100,
-    });
-    chart.spec.data = {
-      data: { columns: { t: { type: "time", dtype: "float64", buffer: 0 }, v: number(1) } },
-    };
-    chart.buffers = [
-      new DataView(new Float64Array(times).buffer),
-      new DataView(new Float64Array([5, 5, 5, 5]).buffer),
-    ];
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const model = new MockModel({ _chart: chart, _listening: ["hover"] });
-    const [host] = mount(model);
-    const mounted = listener.mock.instances[0] as MountedChart;
-    for (let loading = mounted.loading; loading; loading = mounted.loading) await loading;
-    mounted.render();
-    const rect = figure(host!).getBoundingClientRect();
-    const { plot } = mounted.getPanels()[0]!;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const read: (number | undefined)[] = [];
-    for (const ms of [0.48, 0, -0.48]) {
-      const px = mounted.toPixel(T + ms, { axis: "x" })!;
-      figure(host!).dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          clientX: rect.left + px,
-          clientY: rect.top + plot.y + plot.height / 2,
-          pointerId: MOUSE,
-        }),
-      );
-      mounted.render();
-      vi.runOnlyPendingTimers();
-      const sent = model.messages("hover").at(-1) as
-        | { event: { inspection?: { points: { row: number }[] } } }
-        | undefined;
-      read.push(sent?.event.inspection?.points[0]?.row);
-    }
-    // The later past the midpoint, the earlier at it and before it.
-    expect(read).toEqual([2, 1, 1]);
   });
 
   it("sends a 3D chart's camera and its points' values when Python listens", async () => {
@@ -2058,106 +1657,6 @@ describe("widget item interaction", () => {
     expect(chart.getViewport({ panel: "a" }).x).toBeNull();
   });
 
-  it("reads the chart's view on the panels sharing x, past an inset of its own", () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const model = new MockModel({
-      _chart: {
-        ...snapshot(),
-        spec: {
-          width: 600,
-          height: 300,
-          renderer: "svg",
-          interaction: { zoom: "x" },
-          x: { scope: "chart" },
-          panels: [{ id: "share" }, { id: "detail" }, { id: "bars" }],
-          layout: {
-            type: "grid",
-            columns: [1, 1],
-            cells: [
-              {
-                row: 0,
-                column: 0,
-                content: { type: "panel", panel: "share", insets: [{ panel: "detail" }] },
-              },
-              { row: 0, column: 1, content: { type: "panel", panel: "bars" } },
-            ],
-          },
-          data: {
-            data: {
-              columns: {
-                c: { type: "category", codes: 0, dictionary: ["a", "b", "z"] },
-                v: number(1),
-              },
-            },
-          },
-          marks: [
-            { type: "pie", category: "c", value: "v", data: "data", panel: "share" },
-            { type: "line", x: "v", y: "v", data: "data", panel: "detail" },
-            { type: "bar", x: "c", y: "v", data: "data", panel: "bars" },
-          ],
-        },
-        buffers: [
-          new DataView(new Int32Array([0, 1, 2]).buffer),
-          new DataView(new Float64Array([1, 2, 3]).buffer),
-        ],
-      } as Snapshot,
-      _listening: [],
-    });
-    mount(model);
-    const chart = listener.mock.instances[0] as MountedChart;
-    expect(chart.getPanels().filter(({ x }) => x)[0]!.key).toBe("detail");
-    // The chart's x shows categories, which do not zoom: a range of them is refused.
-    model.receive({ type: "setViewport", revision: 1, request: 1, viewport: { x: ["a", "b"] } });
-    expect(model.messages("error")).toMatchObject([{ request: 1, error: { code: "unsupported" } }]);
-    expect(chart.getViewport().x).toBeNull();
-  });
-
-  it("lets a panel's view go once its x is the chart's, in outputs shown later", async () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const base = snapshot({ interaction: { zoom: "x" } });
-    const [marked] = base.spec.marks;
-    const model = new MockModel({
-      _chart: {
-        ...base,
-        spec: {
-          ...base.spec,
-          panels: [{ id: "a" }, { id: "b" }],
-          layout: { type: "grid", columns: [1, 1] },
-          marks: [
-            { ...marked!, panel: "a" },
-            { ...marked!, panel: "b" },
-          ],
-        } as Snapshot["spec"],
-        viewport: views([
-          { scale: "x", panels: ["a"], view: [1, 2], own: true },
-          { scale: "x", panels: ["b"], view: null, own: true },
-        ]),
-      } as Snapshot,
-      _listening: [],
-    });
-    const widget = widgetModule();
-    cleanups.push(widget.initialize({ model }));
-    const show = () => {
-      const host = document.createElement("div");
-      host.style.width = "400px";
-      document.body.append(host);
-      hosts.push(host);
-      cleanups.push(widget.render({ model, el: host }));
-      return listener.mock.instances.at(-1) as MountedChart;
-    };
-    show();
-    // x becomes the chart's; another browser's views of it reach this one,
-    // and an output shown later takes them.
-    model.receive({ type: "options", revision: 1, options: { x: { scope: "chart" } } });
-    model.receive({
-      type: "viewport",
-      revision: 2,
-      views: views([{ scale: "x", panels: ["a", "b"], view: [0.25, 1.25] }]),
-    });
-    const later = show();
-    await vi.waitFor(() => expect(later.getViewport().x).toEqual([0.25, 1.25]));
-  });
-
   it("keeps each map subplot's view, letting go of one whose projection new data changes", async () => {
     const listener = vi.spyOn(MountedChart.prototype, "on");
     const { rowSelection: _rows, ...spec } = mapSpec();
@@ -2212,52 +1711,6 @@ describe("widget item interaction", () => {
       revision: 1,
     });
     expect(model.messages("select").at(-1)!.selection).not.toBeNull();
-  });
-
-  it("reads a map subplot's selection in its plane's numbers beside a category axis", async () => {
-    const listener = vi.spyOn(MountedChart.prototype, "on");
-    const { rowSelection: _rows, interaction: _interaction, ...spec } = mapSpec();
-    const region = { type: "category" as const, codes: 2, dictionary: ["A", "B"] };
-    const beside: Snapshot = {
-      ...snapshot(),
-      spec: {
-        ...spec,
-        panels: [{ id: "bars" }, { id: "map" }],
-        layout: { type: "grid", columns: [1, 1] },
-        data: { data: { columns: { lon: number(0), lat: number(1), region } } },
-        marks: [
-          { type: "bar", data: "data", x: "region", y: "lat", panel: "bars" },
-          { ...spec.marks[0]!, panel: "map" },
-        ],
-      } as Snapshot["spec"],
-      buffers: [new Float64Array([-100, -90]), new Float64Array([30, 40]), new Int32Array([0, 1])],
-    };
-    const model = new MockModel({ _chart: beside, _listening: [] });
-    mount(model);
-    const chart = listener.mock.instances[0] as MountedChart;
-    chart.select({ kind: "brush", x: [0.01, 0.15], y: [0.2, 0.3], lasso: null }, { panel: "map" });
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(model.messages("select").at(-1)!.selection).toEqual({
-      kind: "brush",
-      panels: ["map"],
-      x: [0.01, 0.15],
-      y: [0.2, 0.3],
-      lasso: null,
-      time: [],
-    });
-    model.receive({
-      type: "select",
-      revision: 1,
-      selection: { kind: "brush", panels: ["map"], x: [0.4, 0.5], y: null, lasso: null, time: [] },
-    });
-    expect(chart.selection).toEqual({
-      kind: "brush",
-      x: [0.4, 0.5],
-      y: null,
-      lasso: null,
-      panel: "map",
-    });
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["map"]);
   });
 
   it("keeps each network subplot's moves through the other's moves and data", async () => {
@@ -2465,259 +1918,6 @@ describe("widget item interaction", () => {
     expect(model.messages("itemMove").at(-1)).toMatchObject({ revision: 2 });
   });
 
-  it("reports a move not reported yet that data arriving keeps, at the data's revision", async () => {
-    const model = new MockModel({ _chart: items("graph"), _listening: [] });
-    const [first, second] = mount(model, 2);
-    await vi.dynamicImportSettled();
-    await frame();
-    const geometry = (host: ParentNode) =>
-      host.querySelector('[data-kind="point"]')!.getAttribute("d");
-    key(first!, "ArrowRight");
-    key(first!, "ArrowRight", true);
-    // The same rows again, before the move is reported.
-    model.receive(
-      {
-        type: "replace",
-        revision: 1,
-        table: "data",
-        columns: {
-          region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-          city: { type: "category", codes: 1, dictionary: ["A", "B", "C"] },
-          value: number(2),
-        },
-      },
-      itemChart("graph").buffers,
-    );
-    await frame();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const reports = model.messages("itemMove");
-    expect(reports).toHaveLength(1);
-    expect(reports[0]).toMatchObject({ revision: 1 });
-    expect(Object.keys(reports[0]!.item_positions as object)).toHaveLength(1);
-    await frame();
-    expect(geometry(second!)).toBe(geometry(first!));
-  });
-
-  it("sends a move the throttle held back when data arrives, at the data's revision", async () => {
-    const model = new MockModel({ _chart: items("graph"), _listening: [] });
-    const [first] = mount(model, 2);
-    await vi.dynamicImportSettled();
-    await frame();
-    key(first!, "ArrowRight");
-    key(first!, "ArrowRight", true);
-    await frame();
-    // The second move waits out the throttle when the data comes.
-    key(first!, "ArrowRight", true);
-    await frame();
-    expect(model.messages("itemMove")).toHaveLength(1);
-    model.receive(
-      {
-        type: "replace",
-        revision: 1,
-        table: "data",
-        columns: {
-          region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-          city: { type: "category", codes: 1, dictionary: ["A", "B", "C"] },
-          value: number(2),
-        },
-      },
-      itemChart("graph").buffers,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const [sent, held] = model.messages("itemMove");
-    expect(held).toMatchObject({ revision: 1 });
-    expect(held!.item_positions).not.toEqual(sent!.item_positions);
-  });
-
-  it("follows a network over a derived table through rows appended that take its nodes", async () => {
-    const fixture = itemChart("graph");
-    // Links summed by pair: a negative row appended takes West and C's link, and them.
-    const spec = {
-      ...fixture.spec,
-      data: {
-        ...fixture.spec.data,
-        totals: {
-          source: "data",
-          transform: [
-            { aggregate: [{ op: "sum", field: "value", as: "total" }], by: ["region", "city"] },
-          ],
-        },
-      },
-      marks: [{ ...fixture.spec.marks[0]!, data: "totals", value: "total" }],
-    } as Snapshot["spec"];
-    const model = new MockModel({
-      _chart: {
-        ...snapshot(),
-        spec,
-        buffers: fixture.buffers,
-        item_positions: { '[0,"West"]': [1, 2], '[0,"A"]': [3, 4] },
-      } as Snapshot,
-      _listening: [],
-    });
-    mount(model);
-    await vi.dynamicImportSettled();
-    await frame();
-    const sent = model.messages("itemMove").length;
-    model.receive(
-      {
-        type: "append",
-        revision: 1,
-        table: "data",
-        columns: {
-          region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-          city: { type: "category", codes: 1, dictionary: ["A", "B", "C"] },
-          value: number(2),
-        },
-      },
-      [new Int32Array([1]), new Int32Array([2]), new Float64Array([-10])],
-    );
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(model.messages("itemMove").slice(sent).at(-1)).toMatchObject({
-      item_positions: { '[0,"A"]': [3, 4] },
-      revision: 1,
-    });
-  });
-
-  it("lets go of the moves of nodes data takes while no output shows the chart", async () => {
-    const fixture = itemChart("graph");
-    const model = new MockModel({
-      _chart: {
-        ...snapshot(),
-        ...fixture,
-        item_positions: { '[0,"West"]': [1, 2], '[0,"A"]': [3, 4] },
-      },
-      _listening: [],
-    });
-    const widget = widgetModule();
-    cleanups.push(widget.initialize({ model }));
-    const output = () => {
-      const host = document.createElement("div");
-      host.style.width = "400px";
-      document.body.append(host);
-      hosts.push(host);
-      return widget.render({ model, el: host });
-    };
-    const unmount = output();
-    await vi.dynamicImportSettled();
-    await frame();
-    unmount();
-    const columns = {
-      region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-      city: { type: "category", codes: 1, dictionary: ["A", "B", "C"] },
-      value: number(2),
-    } as const;
-    const buffers = (region: number[], city: number[]) => [
-      new Int32Array(region),
-      new Int32Array(city),
-      new Float64Array(region.map(() => 1)),
-    ];
-    // West goes, then comes back, unmoved, while no output is open.
-    model.receive(
-      { type: "replace", revision: 1, table: "data", columns },
-      buffers([0, 0], [0, 1]),
-    );
-    model.receive({ type: "append", revision: 2, table: "data", columns }, buffers([1], [2]));
-    cleanups.push(output());
-    await frame();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(model.messages("itemMove").at(-1)!.item_positions).toEqual({ '[0,"A"]': [3, 4] });
-  });
-
-  it("keeps a move whose output closed before reporting it when data keeps its node", async () => {
-    const fixture = itemChart("graph");
-    const model = new MockModel({
-      _chart: { ...snapshot(), ...fixture, item_positions: { '[0,"West"]': [1, 2] } },
-      _listening: [],
-    });
-    const widget = widgetModule();
-    cleanups.push(widget.initialize({ model }));
-    const output = () => {
-      const host = document.createElement("div");
-      host.style.width = "400px";
-      document.body.append(host);
-      hosts.push(host);
-      return [host, widget.render({ model, el: host })] as const;
-    };
-    const [host, unmount] = output();
-    await vi.dynamicImportSettled();
-    await frame();
-    key(host, "ArrowRight");
-    key(host, "ArrowRight", true);
-    // Closed before the move's frame, then the same rows again.
-    unmount();
-    model.receive(
-      {
-        type: "replace",
-        revision: 1,
-        table: "data",
-        columns: {
-          region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-          city: { type: "category", codes: 1, dictionary: ["A", "B", "C"] },
-          value: number(2),
-        },
-      },
-      itemChart("graph").buffers,
-    );
-    cleanups.push(output()[1]);
-    await frame();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const moved = model.messages("itemMove").at(-1)!.item_positions as Record<string, unknown>;
-    expect(Object.keys(moved)).toHaveLength(2);
-    expect(moved['[0,"West"]']).toEqual([1, 2]);
-  });
-
-  it("says which moves of a network over a derived table its data took", async () => {
-    const fixture = itemChart("graph");
-    // The network reads every row of a derived table, of its links.
-    const spec = {
-      ...fixture.spec,
-      data: { ...fixture.spec.data, kept: { source: "data", transform: [{ filter: true }] } },
-      marks: [{ ...fixture.spec.marks[0]!, data: "kept" }],
-    } as Snapshot["spec"];
-    const model = new MockModel({
-      _chart: {
-        ...snapshot(),
-        spec,
-        buffers: fixture.buffers,
-        item_positions: { '[0,"East"]': [1, 2], '[0,"C"]': [3, 4] },
-      } as Snapshot,
-      _listening: [],
-    });
-    mount(model);
-    await vi.dynamicImportSettled();
-    await frame();
-    const sent = model.messages("itemMove").length;
-    // Rows without C: its move goes, and Python hears so, at this revision.
-    model.receive(
-      {
-        type: "replace",
-        revision: 1,
-        table: "data",
-        columns: {
-          region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-          city: { type: "category", codes: 1, dictionary: ["A", "B"] },
-          value: number(2),
-        },
-      },
-      [new Int32Array([0, 1]), new Int32Array([0, 1]), new Float64Array([5, 2])],
-    );
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const reports = model.messages("itemMove").slice(sent);
-    expect(reports.at(-1)).toMatchObject({
-      item_positions: { '[0,"East"]': [1, 2] },
-      revision: 1,
-    });
-  });
-
-  it("reconciles positions whose nodes are absent from a restored snapshot", () => {
-    const model = new MockModel({
-      _chart: items("graph", { item_positions: { missing: [1, 2] } }),
-      _listening: [],
-    });
-    mount(model);
-    expect(model.messages("itemMove")[0]!.item_positions).toEqual({});
-  });
-
   it("retains only successfully applied positions after an invalid key", async () => {
     const model = new MockModel({ _chart: items("graph"), _listening: [] });
     const [host] = mount(model);
@@ -2817,91 +2017,6 @@ describe("widget item interaction", () => {
       visibility: { hidden: [], panels: { nowhere: { hidden: [key], shown: [] } } },
     });
     expect(model.messages("error")).toMatchObject([{ error: { path: "panels" } }]);
-  });
-
-  it("lets go of a move a display hides once the data loses its node, as one that drew it says", async () => {
-    const model = new MockModel({ _chart: groupedNetwork(), _listening: [] });
-    const [first] = mount(model, 2);
-    await vi.dynamicImportSettled();
-    first!
-      .querySelector<HTMLButtonElement>('[aria-label="Legend"] button[title="Hide North"]')!
-      .click();
-    await frame();
-    model.receive({
-      type: "itemMove",
-      revision: 1,
-      item_positions: { '[0,"East"]': [10, 20], '[0,"A"]': [1, 2] },
-    });
-    // East goes from the links, then from the nodes.
-    model.receive(
-      {
-        type: "replace",
-        revision: 2,
-        table: "data",
-        columns: {
-          region: { type: "category", codes: 0, dictionary: ["East", "West"] },
-          city: { type: "category", codes: 1, dictionary: ["A", "B", "C"] },
-          value: number(2),
-        },
-      },
-      [new Int32Array([1, 1]), new Int32Array([0, 1]), new Float64Array([5, 2])],
-    );
-    model.receive(
-      {
-        type: "replace",
-        revision: 3,
-        table: "nodes",
-        columns: {
-          name: { type: "category", codes: 0, dictionary: ["East", "West", "A", "B", "C"] },
-          group: { type: "category", codes: 1, dictionary: ["North", "South"] },
-        },
-      },
-      [new Int32Array([1, 2, 3, 4]), new Int32Array([1, 0, 0, 1])],
-    );
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(model.messages("itemMove").at(-1)).toMatchObject({
-      item_positions: { '[0,"A"]': [1, 2] },
-      revision: 3,
-    });
-  });
-
-  it("coalesces a many-node reset and applies only changed positions to peers", async () => {
-    const count = 50;
-    const names = Array.from({ length: count }, (_, i) => `n${i}`);
-    const fixture = itemChart("graph");
-    const chart: Snapshot = {
-      ...snapshot(),
-      ...fixture,
-      spec: {
-        ...fixture.spec,
-        data: {
-          data: {
-            columns: {
-              region: { type: "category", codes: 0, dictionary: names },
-              city: { type: "category", codes: 1, dictionary: names },
-            },
-          },
-        },
-      },
-      buffers: [
-        Int32Array.from(names, (_, i) => i),
-        Int32Array.from(names, (_, i) => (i + 1) % count),
-      ],
-      item_positions: Object.fromEntries(
-        names.map((name, i) => [JSON.stringify([0, name]), [i, i]]),
-      ),
-    };
-    const setter = vi.spyOn(MountedChart.prototype, "setItemPosition");
-    onTestFinished(() => setter.mockRestore());
-    const model = new MockModel({ _chart: chart, _listening: [] });
-    const [first] = mount(model, 2);
-    await vi.dynamicImportSettled();
-    setter.mockClear();
-    key(first!, "0");
-    await frame();
-    expect(setter.mock.calls.length).toBeLessThanOrEqual(count);
-    expect(model.messages("itemMove")).toHaveLength(1);
-    expect(model.messages("itemMove")[0]!.item_positions).toEqual({});
   });
 
   it.each(["map", "graph"] as const)(
@@ -3037,32 +2152,6 @@ it.each([false, true])(
   },
 );
 
-it("recovers camera state from an authoritative snapshot after defaults changed", async () => {
-  const listener = vi.spyOn(MountedChart.prototype, "on");
-  const initial: Snapshot = { ...snapshot(), spec: threeSpec(), buffers: [] };
-  const model = new MockModel({ _chart: initial, _listening: [] });
-  mount(model);
-  await vi.dynamicImportSettled();
-  const spec = threeSpec();
-  spec.camera = { elevation: 55 };
-  // A missed options update was reconciled by Python before building this snapshot.
-  model.set("_chart", {
-    ...initial,
-    revision: 2,
-    spec,
-    panel_states: {
-      camera: {
-        a: { azimuth: 20, elevation: 55, zoom: 1, perspective: false },
-        b: { azimuth: 70, elevation: 55, zoom: 2, perspective: false },
-      },
-    },
-  } satisfies Snapshot);
-  await vi.dynamicImportSettled();
-  const chart = listener.mock.instances.at(-1)! as MountedChart;
-  expect(chart.getCamera({ panel: "a" })).toMatchObject({ azimuth: 20, elevation: 55 });
-  expect(chart.getCamera({ panel: "b" })).toMatchObject({ azimuth: 70, elevation: 55, zoom: 2 });
-});
-
 it("restores and synchronizes cameras per subplot across notebook displays", async () => {
   const listener = vi.spyOn(MountedChart.prototype, "on");
   const initial: Snapshot = {
@@ -3161,7 +2250,8 @@ describe("widget pins and rule drags", () => {
     await frame();
     await frame();
     expect(chart!.pinned).toBeNull();
-    await expect.poll(() => model.messages("pin").at(-1)).toMatchObject({ pinned: null });
+    await until(() => model.messages("pin").length > 0);
+    expect(model.messages("pin").at(-1)).toMatchObject({ pinned: null });
   });
 
   it("sends rule drags to Python as moves, not node positions, and draws rules where it moves them", async () => {

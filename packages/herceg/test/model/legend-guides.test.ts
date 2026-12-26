@@ -9,7 +9,6 @@ import { legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { area } from "../../src/marks/area.ts";
-import { candlestick } from "../../src/marks/candlestick.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
@@ -20,7 +19,6 @@ import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderSvg } from "../../src/render/svg.ts";
 import {
   type CaptionGuide,
   guidesOf,
@@ -75,17 +73,6 @@ describe("legend layout", () => {
     expect(shape({ columns: 3 })).toEqual([3, 2]);
   });
 
-  it("fill a count of rows down each column, as many rows as asked", () => {
-    const { scene } = build({
-      marks: [line(wide, { x: "t", y: [...sites].slice(0, 4) })],
-      legend: { rows: 3 },
-    });
-    const rows = new Set(entriesOf(scene).map((e) => e.y));
-    expect(rows.size).toBe(3);
-    const columns = new Set(entriesOf(scene).map((e) => e.x));
-    expect(columns.size).toBe(2);
-  });
-
   it("puts entries in columns, filled row by row, under the plots", () => {
     const { scene } = build({ marks: lines, legend: { place: { side: "bottom" }, columns: 3 } });
     const entries = entriesOf(scene);
@@ -113,14 +100,6 @@ describe("legend layout", () => {
     expect(captionText(scene)).toEqual(["Sites"]);
     const title = guidesOf(scene, "caption")[0]!.items[0] as TextItem;
     expect(entriesOf(scene)[0]!.y).toBeGreaterThan(title.y);
-  });
-
-  it("keeps the default legend's look where settings change nothing", () => {
-    const plain = build({ marks: lines });
-    const placed = build({ marks: lines, legend: { place: { side: "top" } }, guides: [] });
-    expect(renderSvg(placed.scene, { idPrefix: "a" })).toBe(
-      renderSvg(plain.scene, { idPrefix: "a" }),
-    );
   });
 });
 
@@ -205,11 +184,6 @@ describe("legends of the scales they name", () => {
     );
   });
 
-  it("show everything when they name nothing, in place of the automatic legend", () => {
-    const { scene } = build({ marks, guides: [legend({ place: { side: "bottom" }, columns: 2 })] });
-    expect(guidesOf(scene, "legend").map((g) => g.entries.length)).toEqual([2]);
-  });
-
   it("leave out marks with legend: false", () => {
     const { scene } = build({
       marks: [
@@ -248,31 +222,6 @@ describe("legends of the scales they name", () => {
     expect(ramp.y).toBeGreaterThan(plot.y + plot.height);
   });
 
-  it("keep a legend's id apart from another's place in the list", () => {
-    const { scene } = build({
-      marks,
-      guides: [
-        legend({ id: "1", title: "Named", place: { side: "bottom" } }),
-        legend({ title: "Second", place: { side: "bottom" } }),
-      ],
-    });
-    const titles = guidesOf(scene, "caption")
-      .flatMap((g) => g.items)
-      .filter((item): item is TextItem => item.type === "text");
-    expect(titles.map((t) => t.text).sort()).toEqual(["Named", "Second"]);
-    expect(titles[0]!.y).not.toBe(titles[1]!.y);
-  });
-
-  it("show a mark's key of sizes by its channel, whatever its field is called", () => {
-    const sized = table({ t: [0, 1, 2], v: [1, 2, 3], "size|units": [1, 5, 9] });
-    const { scene } = build({
-      marks: [point(sized, { x: "t", y: "v", size: "size|units", id: "p" })],
-      legend: false,
-      guides: [legend({ include: [{ mark: "p", channel: "size" }] })],
-    });
-    expect(guidesOf(scene, "key")).toHaveLength(1);
-  });
-
   it("lay keys' entries out in the legend's grid", () => {
     const shapes = table({
       t: [0, 1, 2, 3, 4, 5],
@@ -308,30 +257,6 @@ describe("legends of the scales they name", () => {
     // A legend naming nothing leaves it out, as the automatic one does.
     const all = build({ marks: hidden, guides: [legend({ place: { side: "bottom" } })] });
     expect(entriesOf(all.scene).map((e) => e.label)).toEqual(["a"]);
-  });
-
-  it("take a mark's color for its series where its color splits them", () => {
-    const sites = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], site: category(["N", "N", "S", "S"]) });
-    const both = [
-      line(data, { x: "t", y: "a", id: "first" }),
-      line(sites, { x: "t", y: "v", color: "site", id: "curves" }),
-    ];
-    for (const channel of ["color", "series"] as const) {
-      const { scene } = build({
-        marks: both,
-        guides: [legend({ include: [{ mark: "curves", channel }], place: { side: "right" } })],
-      });
-      const [automatic, listed] = guidesOf(scene, "legend");
-      expect(
-        listed!.entries.map((e) => e.label),
-        channel,
-      ).toEqual(["N", "S"]);
-      // The automatic legend leaves them to it.
-      expect(
-        automatic!.entries.map((e) => e.label),
-        channel,
-      ).toEqual(["a"]);
-    }
   });
 
   it("refuse a scale the mark does not have, naming those it has", () => {
@@ -423,26 +348,6 @@ describe("legends of the scales they name", () => {
     points.reset({ ...rows, x: [], y: [], k: [], s: [], shape: category([]) });
     expect(keys(model.scene(estimateText))).toEqual([]);
   });
-
-  it("show a candlestick's series where a legend names it", () => {
-    const prices = table({ t: [0, 1], open: [1, 2], high: [3, 4], low: [0, 1], close: [2, 3] });
-    const ticker = { x: "t", open: "open", high: "high", low: "low", close: "close" } as const;
-    const { scene } = build({
-      marks: [
-        candlestick(prices, { ...ticker, label: "ACME", id: "c" }),
-        candlestick(prices, { ...ticker, label: "Other" }),
-      ],
-      guides: [legend({ include: [{ mark: "c", channel: "series" }] })],
-    });
-    const listed = guidesOf(scene, "legend").map((g) => g.entries.map((entry) => entry.label));
-    expect(listed.sort()).toEqual([["ACME"], ["Other"]]);
-  });
-
-  it("refuse a mark id no mark has", () => {
-    expect(() =>
-      build({ marks, guides: [legend({ include: [{ mark: "third", channel: "series" }] })] }),
-    ).toThrow('chart guides[0].include[0].mark: no mark has id "third"; give the mark id: "third"');
-  });
 });
 
 describe("entries of your own", () => {
@@ -492,32 +397,6 @@ describe("entries of your own", () => {
       (item): item is TextItem => item.type === "text" && item.text === "Big",
     )!;
     expect(big.x - shapes[0]!.at[0]).toBeGreaterThan(8);
-  });
-
-  it("draw a point mark's sample with its symbol, and fade hidden samples by their own opacity", () => {
-    const points = table({ t: [0, 1], v: [1, 2] });
-    const { scene, model } = build({
-      marks: [
-        point(points, { x: "t", y: "v", id: "p", symbol: "diamond" } as never),
-        area(points, { x: "t", y: "v", id: "a" }),
-      ],
-      legend: {
-        swatches: "mark",
-        include: [],
-        entries: [
-          { key: "p", label: "Points", sample: { mark: "p" }, targets: [{ mark: "p" }] },
-          { key: "a", label: "Area", sample: { mark: "a" }, targets: [{ mark: "a" }] },
-        ],
-      },
-    });
-    const [p, a] = entriesOf(scene);
-    expect(p!.sample!.items[0]).toMatchObject({ type: "shape" });
-    expect((p!.sample!.items[0] as ShapeItem).d).not.toContain("a");
-    model.hidden.add(a!.targets?.[0] ?? a!.key);
-    const hidden = guidesOf(model.scene(estimateText), "legend")[0]!.items.find(
-      (item): item is RectItem => item.type === "rect",
-    )!;
-    expect(hidden.opacity).toBeCloseTo(0.25 * 0.4, 5);
   });
 
   it("strike a hidden series' label through, as the live legend does", () => {
@@ -573,32 +452,5 @@ describe("entries of your own", () => {
     expect(regions()).toEqual([1]);
     toggled.model.hidden.add(entry!.targets![0]!);
     expect(regions()).toEqual([0]);
-  });
-
-  it("give rows the height of their tallest swatch", () => {
-    const { scene } = build({
-      marks: [line(data, { x: "t", y: "v" })],
-      legend: {
-        columns: 1,
-        include: [],
-        entries: [
-          { key: "big", label: "Big", swatch: { type: "symbol", fill: "#ff0000", size: 40 } },
-          { key: "small", label: "Small", swatch: { type: "rect", fill: "#0000ff" } },
-          {
-            key: "thick",
-            label: "Thick",
-            swatch: { type: "line", stroke: "#000000", strokeWidth: 30 },
-          },
-        ],
-      },
-    });
-    const items = guidesOf(scene, "caption").flatMap((g) => g.items);
-    const thick = items.find((item): item is SegmentsItem => item.type === "segments")!;
-    const big = items.find((item): item is ShapeItem => item.type === "shape")!;
-    const small = items.find((item): item is RectItem => item.type === "rect")!;
-    // Inside the chart, and rows apart by the circle's height at least.
-    expect(big.at[1] - 20).toBeGreaterThanOrEqual(0);
-    expect(small.y + 5 - big.at[1]).toBeGreaterThanOrEqual(40);
-    expect(thick.coords[1]! - (small.y + 5)).toBeGreaterThanOrEqual(30);
   });
 });

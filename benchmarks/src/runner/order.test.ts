@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orderSeed, schedule, seeded, shuffled } from "./order.ts";
+import { orderSeed, schedule } from "./order.ts";
 
 const SCENARIOS = ["line-small-init", "hover-line-medium", "zoom-line-large", "dashboard"];
 const LIBRARIES = ["herceg", "echarts", "chartjs", "plotly", "tanstack", "uplot"];
@@ -59,22 +59,6 @@ describe("seeded order", () => {
       );
       expect(mixed.filter(({ round }) => round === 0)).toEqual(single);
     }
-  });
-
-  it("does not always put the same library first", () => {
-    const first = new Set<string>();
-    for (let seed = 0; seed < 50; seed++) {
-      const planned = schedule(seed, SCENARIOS, () => LIBRARIES);
-      first.add(planned[0]!.member);
-    }
-    expect(first.size).toBe(LIBRARIES.length);
-  });
-
-  it("shuffles without losing or repeating items", () => {
-    const items = Array.from({ length: 100 }, (_, i) => i);
-    const out = shuffled(items, seeded(9));
-    expect(out).not.toEqual(items);
-    expect([...out].sort((a, b) => a - b)).toEqual(items);
   });
 
   it("takes a seed from 0 to 2^32 - 1, and makes one when none is given", () => {

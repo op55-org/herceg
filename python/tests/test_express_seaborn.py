@@ -341,6 +341,9 @@ def test_pairplot_kinds_draw_seaborns_plots_and_diagonals():
         assert types["0,0"] == types["1,1"] == diagonal
         offdiagonal = {"scatter": "point", "reg": "line", "kde": "contour", "hist": "histogram"}
         assert types["1,0"] == offdiagonal[kind]
+        # Densities reach past the data, which every other kind's panels end at.
+        panels = {panel["id"]: panel for panel in chart.to_spec()[0]["panels"]}
+        assert ("domain" in panels["1,0"]["y"]) == (kind != "kde")
     with pytest.raises(ValueError, match='kind="kde" draws one distribution per plot'):
         hx.pairplot(PENGUINS, kind="kde", series="species")
 
@@ -527,12 +530,6 @@ def test_clustermap_strips_of_many_colors_stay_small():
         hx.clustermap(values[:3], row_linkage=[[0, 0, 1.0, 2], [1, 2, 2.0, 3]])
 
 
-def test_clustermap_strips_name_their_columns_apart_from_the_datas():
-    table = {"color": ["x", "y", "z"], "a": [1.0, 2.0, 9.0], "b": [1.0, 2.5, 8.0]}
-    chart = hx.clustermap(table, index="color", row_colors=["red", "blue", "red"])
-    assert "<svg" in chart.to_svg()
-
-
 def test_lineplot_style_keeps_the_callers_and_the_themes_widths():
     chart = hx.lineplot(
         TIPS,
@@ -660,14 +657,6 @@ def test_lineplot_size_and_style_keep_the_series_colors_and_legend_settings():
     left, _ = quiet.columns([1, 1])
     hx.lineplot(TIPS, x="time", y="tip", size="sex", errorbar=None, panel=left.panel("a"))
     assert not quiet.to_spec()[0].get("guides")
-
-
-def test_pairplot_kde_rows_reach_their_densities():
-    chart = hx.pairplot(PENGUINS, vars=["bill", "depth"], kind="kde")
-    panels = {panel["id"]: panel for panel in chart.to_spec()[0]["panels"]}
-    assert "domain" not in panels["1,0"]["y"]
-    scatter = hx.pairplot(PENGUINS, vars=["bill", "depth"])
-    assert "domain" in {p["id"]: p for p in scatter.to_spec()[0]["panels"]}["1,0"]["y"]
 
 
 def test_clustermap_strips_keep_their_places_and_missing_colors():

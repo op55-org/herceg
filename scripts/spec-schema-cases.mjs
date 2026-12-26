@@ -29,8 +29,31 @@ const { specToSVG } = await import(join(root, "packages/herceg/src/from-spec.ts"
 const read = (path) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const FIXTURES = "packages/herceg/test/fixtures";
 
+// Thousands of cases are refused, and no one reads where in the code.
+Error.stackTraceLimit = 0;
+
+/** Whether herceg draws each spec, by its JSON: a change can give the spec another case starts from. */
+const answers = new Map();
+
+/** Whether herceg draws `spec`, which validates and loads it too. */
+function draws(spec) {
+  const text = JSON.stringify(spec);
+  let answer = answers.get(text);
+  if (answer === undefined) {
+    try {
+      specToSVG(spec);
+      answer = true;
+    } catch {
+      answer = false;
+    }
+    answers.set(text, answer);
+  }
+  return answer;
+}
+
 /** What herceg says of `spec`: whether it validates, loads, and draws, or where it is refused. */
 export function verdict(spec) {
+  if (draws(spec)) return { ok: true };
   for (const [stage, run] of [
     ["validate", () => validateSpec(spec)],
     ["load", () => loadSpec(spec)],
@@ -414,15 +437,7 @@ function filled(value, text) {
  * validateSpec takes (whose changes are still made), else the first.
  */
 function drawn(specs) {
-  let first;
-  let validated;
-  for (const spec of specs) {
-    first ??= spec;
-    const engine = verdict(spec);
-    if (engine.ok) return spec;
-    if (engine.stage !== "validate") validated ??= spec;
-  }
-  return validated ?? first;
+  return specs.find(draws) ?? specs.find((spec) => verdict(spec).stage !== "validate") ?? specs[0];
 }
 
 /**
@@ -519,7 +534,7 @@ function probes(schema) {
   const drawnOn = (name, value, beside = {}, among = [...charts, ...paneled]) =>
     among
       .flatMap((at) => at.columns.map((text) => ({ at, text, beside })))
-      .find((place) => verdict(specOf(name, value, place)).ok);
+      .find((place) => draws(specOf(name, value, place)));
   const options = Object.entries(chart.properties)
     .filter(([name]) => !["data", "marks", "version"].includes(name))
     .map(([name, property]) => [name, settings(property, tools, expandedFor("chart"))]);
@@ -551,7 +566,7 @@ function probes(schema) {
       probed.add(`chart: ${name}${key}`);
       const { place } = baselines.get(alternativeOf(name, key));
       // An option inside drawn elsewhere than its option's place (breaks, on a time axis).
-      const fits = place && verdict(specOf(name, value, place)).ok;
+      const fits = place && draws(specOf(name, value, place));
       const at = fits ? place : (drawnOn(name, value, place?.beside) ?? place);
       specs.push({
         name: `probe chart.${joined(name, path)}`,

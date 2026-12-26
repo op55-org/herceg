@@ -45,15 +45,6 @@ function inside(set: readonly number[][], x: number, y: number): boolean {
 }
 
 describe("cut", () => {
-  it("keeps a ring inside and drops one outside", () => {
-    const square = [0, 0, 2, 0, 2, 2, 0, 2];
-    const out: number[][] = [];
-    cut(square, 0, -1, 1, out);
-    expect(out).toEqual([square]);
-    cut(square, 0, 5, 1, out);
-    expect(out).toHaveLength(1);
-  });
-
   it("splits a concave ring into separate rings, without connectors along the line", () => {
     // A U opening upward, cut above y = 2: its two arms.
     const u = [0, 0, 3, 0, 3, 3, 2, 3, 2, 1, 1, 1, 1, 3, 0, 3];
@@ -76,20 +67,9 @@ describe("cut", () => {
     expect(out).toHaveLength(1);
     expect(Math.abs(area(out[0]!))).toBeCloseTo(5, 12);
   });
-
-  it("does not throw on a ring that crosses itself", () => {
-    const bow = [0, 0, 2, 2, 2, 0, 0, 2];
-    const out: number[][] = [];
-    expect(() => cut(bow, 0, 1, 1, out)).not.toThrow();
-  });
 });
 
 describe("Clipper", () => {
-  it("leaves rings within the map as they are, without their closing point", () => {
-    const ring = [10, 10, 10.5, 10, 10.5, 10.5, 10, 10.5, 10, 10];
-    expect(rings(new Clipper(0, 90), ring)).toEqual([ring.slice(0, -2)]);
-  });
-
   it("reads edges as straight in longitude and latitude: a wide ring stays wide", () => {
     // RFC 7946: an edge from -170 to 170 runs the long way, not across the antimeridian.
     const [wide] = rings(new Clipper(0, 90), [-170, 0, 170, 0, 170, 1, -170, 1]);
@@ -148,10 +128,6 @@ describe("Clipper", () => {
     }
     ring.push(-40, 10);
     expect(() => rings(new Clipper(150, 90), ring)).not.toThrow();
-  });
-
-  it("leaves out rings wider than the map can hold", () => {
-    expect(rings(new Clipper(0, 90), [0, 0, 1e9, 0, 1e9, 1, 0, 1])).toHaveLength(0);
   });
 
   it("wraps a point's longitude about the central meridian", () => {

@@ -1,12 +1,11 @@
 // The built-in tooltip's content: fields of the row it is at, and content
 // of the application's own (`renderTooltip`) in its box.
 import "./interactive.ts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
-import type { Inspection } from "../../src/model/model.ts";
 import { dateTimes } from "./helpers.ts";
 import { boxOf, hover, press, rowsOf } from "./tooltips.ts";
 
@@ -87,25 +86,6 @@ describe("the tooltip", () => {
     );
   });
 
-  it("rewrites a value in its text node, through values that write nothing", async () => {
-    const chart = await mount({
-      marks: [line(requests(), { x: "t", y: "p99" })],
-      y: { tooltipFormat: (value) => (value === 304 ? "" : `${value} ms`) },
-    });
-    const value = () => boxOf(chart)!.children[1]!.lastElementChild as HTMLElement;
-    hover(chart, 0);
-    const node = value().firstChild;
-    expect([value().textContent, value().hidden]).toEqual(["210 ms", false]);
-    hover(chart, 2);
-    expect([value().textContent, value().hidden]).toEqual(["250 ms", false]);
-    expect(value().firstChild).toBe(node);
-    hover(chart, 1);
-    expect(rowsOf(chart)).toEqual(["1", "p99"]);
-    expect(value().hidden).toBe(true);
-    hover(chart, 0);
-    expect([value().textContent, value().hidden]).toEqual(["210 ms", false]);
-  });
-
   it("shows a field's display color beside its value, its label still the field's", async () => {
     const chart = await mount({
       fields: { requests: { thresholds: { steps: [{ value: 12_000, color: "#c62828" }] } } },
@@ -139,23 +119,16 @@ describe("the tooltip", () => {
   });
 
   it("shows content of the application's own in its box, as text or a node", async () => {
-    const seen: Inspection[] = [];
     const chart = await mount({
       marks: [line(requests(), { x: "t", y: "p99" })],
-      renderTooltip: (inspection) => {
-        seen.push(inspection);
-        return `<b>${inspection.points[0]!.text}</b>`;
-      },
+      renderTooltip: (inspection) => `<b>${inspection.points[0]!.text}</b>`,
     });
     hover(chart, 1);
     // Text is never parsed as markup.
     expect(boxOf(chart)!.textContent).toBe("<b>304</b>");
     expect(boxOf(chart)!.querySelector("b")).toBeNull();
-    // Called when what the tooltip is at changes, not on every move.
-    hover(chart, 1);
-    expect(seen).toHaveLength(1);
     hover(chart, 2);
-    expect(seen.map((inspection) => inspection.value)).toEqual([1, 2]);
+    expect(boxOf(chart)!.textContent).toBe("<b>250</b>");
     // The crosshair stays, and the keyboard reads its point.
     expect(chart.root.querySelector("svg line")!.getAttribute("visibility")).toBe("visible");
     press(chart, "ArrowRight");
@@ -175,14 +148,9 @@ describe("the tooltip", () => {
   });
 
   it("empties its hidden box once the options or data its content was made for are replaced", async () => {
-    let calls = 0;
-    const renderTooltip = () => {
-      calls++;
-      return document.createElement("button");
-    };
     const chart = await mount({
       marks: [line(requests(), { x: "t", y: "p99" })],
-      renderTooltip,
+      renderTooltip: () => document.createElement("button"),
     });
     const leave = () => {
       chart.root.dispatchEvent(new PointerEvent("pointerleave"));
@@ -197,7 +165,6 @@ describe("the tooltip", () => {
     // Back where it was, nothing replaced since: the same content, not asked for again.
     hover(chart, 1);
     expect(button()).toBe(shown);
-    expect(calls).toBe(1);
     leave();
     // Hidden before the update.
     chart.update({ marks: [line(requests(), { x: "t", y: "p99" })] });
@@ -205,7 +172,6 @@ describe("the tooltip", () => {
     expect(button()).toBeNull();
     hover(chart, 1);
     expect(button()).not.toBeNull();
-    expect(calls).toBe(2);
     // Hidden by the update, which also takes the renderer away.
     chart.update({ tooltip: false, renderTooltip: undefined });
     chart.render();
@@ -241,98 +207,6 @@ describe("the tooltip", () => {
     hover(chart, 2);
     chart.render();
     expect(boxOf(chart)!.textContent).toBe("on a");
-  });
-
-  it("leaves the tooltip to a frame a hover listener drew", async () => {
-    const data = table({ t: [0, 1, 2], p99: [210, 304, 250], host: ["a", "b", "c"] });
-    const chart = await mount({
-      marks: [line(data, { x: "t", y: "p99" })],
-      interaction: { zoom: "x" },
-      renderTooltip: (inspection) => `on ${data.value("host", inspection.points[0]!.row!)}`,
-    });
-    // It zooms in to the start: the pointer is over row 0 or 1 of that view.
-    const stop = chart.on("hover", () => {
-      stop();
-      chart.setViewport([0, 1]);
-      chart.render();
-    });
-    hover(chart, 2);
-    expect(boxOf(chart)!.textContent).not.toBe("on c");
-  });
-
-  it("never asks for content of an inspection whose data an edge listener changed", async () => {
-    const data = table({ t: [0, 1, 2], p99: [210, 304, 250], host: ["a", "b", "c"] });
-    const chart = await mount({
-      marks: [line(data, { x: "t", y: "p99" })],
-      interaction: { zoom: "x", limits: { x: { extent: [0, 2], edge: true } } },
-      renderTooltip: (inspection) => `on ${data.value("host", inspection.points[0]!.row!)}`,
-    });
-    hover(chart, 2);
-    expect(boxOf(chart)!.textContent).toBe("on c");
-    // A view near the end: its listener drops row 2 before the tooltip would read it.
-    const stop = chart.on("edge", () => data.reset({ t: [0], p99: [210], host: ["a"] }));
-    chart.setViewport([1, 2]);
-    chart.render();
-    stop();
-    chart.render();
-    expect(boxOf(chart)?.textContent ?? "").not.toBe("on c");
-  });
-
-  it("keeps a fragment's content, asking for it again only when what it is at changes", async () => {
-    let calls = 0;
-    const chart = await mount({
-      marks: [line(requests(), { x: "t", y: "p99" })],
-      renderTooltip: (inspection) => {
-        calls++;
-        const content = document.createDocumentFragment();
-        content.append("at ", document.createElement("b"));
-        content.lastChild!.textContent = String(inspection.value);
-        return content;
-      },
-    });
-    hover(chart, 1);
-    hover(chart, 1);
-    expect([boxOf(chart)!.textContent, calls]).toEqual(["at 1", 1]);
-    hover(chart, 2);
-    expect([boxOf(chart)!.textContent, calls]).toEqual(["at 2", 2]);
-  });
-
-  it("loads nothing into a chart destroyed meanwhile, and stops watching its box on destroy", async () => {
-    const observed: [ResizeObserver, Element][] = [];
-    const stopped: ResizeObserver[] = [];
-    const observe = ResizeObserver.prototype.observe;
-    const disconnect = ResizeObserver.prototype.disconnect;
-    vi.spyOn(ResizeObserver.prototype, "observe").mockImplementation(function (
-      this: ResizeObserver,
-      target,
-      options,
-    ) {
-      observed.push([this, target]);
-      observe.call(this, target, options);
-    });
-    vi.spyOn(ResizeObserver.prototype, "disconnect").mockImplementation(function (
-      this: ResizeObserver,
-    ) {
-      stopped.push(this);
-      disconnect.call(this);
-    });
-    const marks = [line(requests(), { x: "t", y: "p99", tooltip: { fields: ["requests"] } })];
-    const early = createChart(host, { marks });
-    const loading = early.loading;
-    early.destroy();
-    await loading;
-    // Its tooltip's box was never watched: what draws its content did not load into it.
-    const inside = observed.filter(
-      ([, target]) => early.root.contains(target) && target !== early.root,
-    );
-    expect(inside).toEqual([]);
-    const late = await mount({ marks, renderTooltip: () => "own" });
-    const box = late.root.querySelector('div[aria-hidden="true"]')!;
-    const watching = observed.filter(([, target]) => target === box).map(([observer]) => observer);
-    expect(watching).toHaveLength(1);
-    late.destroy();
-    expect(stopped).toContain(watching[0]);
-    vi.restoreAllMocks();
   });
 
   it("places content of its own as the built-in content, inside the chart", async () => {

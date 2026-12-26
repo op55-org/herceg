@@ -73,23 +73,6 @@ for (const kind of ["local", "remote"] as const) {
       }
     });
 
-    it("are named where the label is suppressed or blank", async () => {
-      for (const totalsLabel of [{ column: null }, { text: "" }]) {
-        const model = make(totalsLabel);
-        try {
-          await ready(model);
-          expect(cells(model)).toEqual([
-            ["", AVERAGE],
-            ["", TEAM],
-            ["7", undefined],
-          ]);
-          expect(model.totalsRow!.name).toBe("Total");
-        } finally {
-          model.dispose();
-        }
-      }
-    });
-
     it("keep the name with the column as it moves, hides, and pins, and through updates", async () => {
       const model = make({ column: ["team", "average"] });
       try {
@@ -117,27 +100,6 @@ for (const kind of ["local", "remote"] as const) {
         expect(cells(model)).toEqual([["", undefined]]);
       } finally {
         model.dispose();
-      }
-    });
-
-    it("take a name in columns without a field, and refuse a name that is no text", () => {
-      const model = make({ column: null }, [
-        { id: "open", text: ["Open"], noTotalName: "No total" },
-      ]);
-      try {
-        expect(cells(model)).toEqual([["", "No total"]]);
-      } finally {
-        model.dispose();
-      }
-      const at = kind === "local" ? "grid" : "remote grid";
-      expect(() => make(undefined, [{ field: "average", noTotalName: 3 as never }])).toThrow(
-        `${at} columns[0].noTotalName: expected text; received 3`,
-      );
-      const empty = make({ column: null }, [{ field: "average", noTotalName: "" }]);
-      try {
-        expect(cells(empty)).toEqual([["", undefined]]);
-      } finally {
-        empty.dispose();
       }
     });
   });

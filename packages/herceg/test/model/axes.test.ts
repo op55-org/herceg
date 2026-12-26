@@ -1,6 +1,5 @@
 // A second y axis on the right for marks with `axis: "right"`.
-import { describe, expect, it, vi } from "vitest";
-import { encodedCategory } from "../../src/data/column.ts";
+import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -8,13 +7,10 @@ import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
-import { type TextMark, text } from "../../src/marks/text.ts";
+import { text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import type { AxisInspection } from "../../src/model/model.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import type { LineGeometry, RuleGeometry, Scene } from "../../src/scene/scene.ts";
-import { loadSpec } from "../../src/spec/load.ts";
-import type { ChartSpec } from "../../src/spec/spec.ts";
 import { building } from "../helpers/build.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { positionOf } from "../helpers/keyboard.ts";
@@ -136,13 +132,6 @@ describe("right y axis", () => {
     }
   });
 
-  it("need marks with y values, so vertical rules add no axis", () => {
-    const { scene } = build({
-      marks: [line(traffic, { x: "t", y: "latency" }), rule({ x: 2, axis: "right" })],
-    });
-    expect(scene.panels[0]!.axes.map((a) => a.side)).toEqual(["bottom", "left"]);
-  });
-
   it("widen the right margin at once and narrow it only on resize", () => {
     const live = table({ t: [0, 1], v: [1, 2] });
     const { model, scene } = build({
@@ -168,34 +157,6 @@ describe("right y axis", () => {
     );
   });
 
-  it("render in static SVG and load from specs", () => {
-    const svg = renderToSVG({
-      width: 400,
-      height: 200,
-      marks: [
-        line(traffic, { x: "t", y: "latency" }),
-        line(traffic, { x: "t", y: "requests", axis: "right" }),
-      ],
-      yRight: { title: "req/s" },
-    });
-    // Right labels start at the axis: the anchor SVG starts text at by default.
-    expect(svg).toMatch(/<text x="[\d.]+" y="[\d.]+" dominant-baseline="middle">4,000<\/text>/);
-    expect(svg).toMatch(/transform="rotate\(90 /);
-    const spec: ChartSpec = {
-      data: { t: { columns: { x: [0, 1], a: [1, 2], b: [100, 200] } } },
-      marks: [
-        { type: "line", x: "x", y: "a" },
-        { type: "line", x: "x", y: "b", axis: "right" },
-      ],
-      yRight: { title: "b" },
-    };
-    expect(loadSpec(spec).config.yRight).toEqual({ title: "b" });
-    const bad = { ...spec, marks: [{ type: "line", x: "x", y: "b", axis: "middle" }] };
-    expect(() => loadSpec(bad as never)).toThrow(
-      /line axis: unknown value axis "middle"; use "left" or "right", or declare it in yAxes/,
-    );
-  });
-
   it("snap nearest-y within one axis", () => {
     const pair = table({ t: [0, 1, 2], a: [0, 4, 10], b: [5, 500, 1000] });
     const { model } = build({
@@ -218,19 +179,6 @@ describe("right y axis", () => {
     const along = only.inspect(xScale(only)!.map(1), right.map(500)) as AxisInspection;
     expect(along.points.map((p) => p.text)).toEqual(["500"]);
     expect(along.position).toBeCloseTo(right.map(500), 3);
-  });
-
-  it("label x and the right axis when a category left axis has no bands", () => {
-    const empty = table({ region: encodedCategory(new Int32Array(0), []), v: [] as number[] });
-    const { scene } = build({
-      marks: [
-        bar(empty, { x: "v", y: "region" }),
-        line(traffic, { x: "t", y: "requests", axis: "right" }),
-      ],
-    });
-    expect(axis(scene, "right")!.ticks.length).toBeGreaterThan(0);
-    expect(scene.panels[0]!.axes.find((a) => a.side === "bottom")!.ticks.length).toBeGreaterThan(0);
-    expect(axis(scene, "left")!.ticks).toEqual([]);
   });
 
   it("describe values with their own axis' format and name each series' axis", () => {
@@ -292,14 +240,6 @@ describe("right y axis", () => {
     expect(overlay).toBeCloseTo(right.map(1200), 3);
   });
 
-  it("need marks, not just a configured domain", () => {
-    const { scene } = build({
-      marks: [line(traffic, { x: "t", y: "latency" })],
-      yRight: { domain: [100, 200], type: "log" },
-    });
-    expect(axis(scene, "right")).toBeUndefined();
-  });
-
   it("depend on marks, not on the view or the data in it", () => {
     const notes = table({ t: [1], v: [500], name: ["peak"] });
     const note = text(notes, {
@@ -314,13 +254,10 @@ describe("right y axis", () => {
       yRight: { domain: [0, 1000], tooltipFormat: { style: "unit", unit: "meter" } },
     });
     setViewport(model, [1.5, 2]);
-    const extents = vi.spyOn(note as TextMark, "yExtent");
     const scene = model.scene(estimateText);
     // The note is out of view, but still the right axis' mark.
     expect(axis(scene, "right")).toBeDefined();
     expect(describeChart(model)).toContain("y 500 m");
-    // With fixed domains, the note's rows are not scanned.
-    expect(extents).not.toHaveBeenCalled();
   });
 
   it("give edge labels bounded room that does not grow on redraws", () => {

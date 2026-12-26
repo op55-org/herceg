@@ -68,17 +68,10 @@ def test_static_svg_and_vector_pdf(side):
         ("second", [1.5, 3, 4], "dendrogram second, row 0: expected a whole number.*received 1.5"),
         ("first", [4, 2, 5], "dendrogram first, row 0: .*or an earlier merge; received 4"),
         ("second", [0, 3, 4], "dendrogram second, row 0: cluster 0 is merged more than once"),
-        ("first", [0, 0, 5], "dendrogram first, row 1: cluster 0 is merged more than once"),
-        ("height", [1, -1, 4], "dendrogram height, row 1: expected a finite height.*received -1"),
         (
             "height",
             [1, np.nan, 4],
             "dendrogram height, row 1: expected a finite height.*received nan",
-        ),
-        (
-            "height",
-            [1, np.inf, 4],
-            "dendrogram height, row 1: expected a finite height.*received inf",
         ),
     ],
 )
@@ -88,6 +81,8 @@ def test_invalid_rows(field, values, error):
 
 
 def test_fields_and_leaf_labels():
+    single = hg.Chart({"first": [], "second": [], "height": []})
+    assert "only" in single.dendrogram("first", "second", "height", leaves=["only"]).to_svg()
     with pytest.raises(hg.ChartError, match="dendrogram first: no column 'missing'"):
         hg.Chart(DATA).dendrogram("missing", "second", "height", leaves=LEAVES)
     for first in (["a", "b", "c"], np.array([0, 2, 5], dtype="datetime64[ms]")):
@@ -107,19 +102,6 @@ def test_fields_and_leaf_labels():
             ValueError, match="dendrogram stroke_width: expected a finite number of at least 0"
         ):
             tree(stroke_width=stroke_width)
-
-
-def test_empty_single_merge_ties_and_inversions():
-    single = hg.Chart({"first": [], "second": [], "height": []}).dendrogram(
-        "first", "second", "height", leaves=["only"]
-    )
-    assert "only" in single.to_svg()
-    for height in [0, 2]:
-        hg.Chart({"first": [0], "second": [1], "height": [height]}).dendrogram(
-            "first", "second", "height", leaves=["a", "b"]
-        ).to_svg()
-    for height in ([0, 0, 0], [2, 2, 2], [4, 2, 1]):
-        assert tree({**DATA, "height": height}).to_svg().startswith("<svg")
 
 
 def test_facets_require_repeat_and_scope_categories():

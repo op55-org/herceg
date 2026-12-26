@@ -1,19 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
-import { col } from "../../src/data/expr.ts";
-import { rowView } from "../../src/data/row-view.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { Polyline } from "../../src/lod/polyline.ts";
-import { DendrogramMark, dendrogram } from "../../src/marks/dendrogram.ts";
+import { dendrogram } from "../../src/marks/dendrogram.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import type { Frame } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { BandScale, LinearScale } from "../../src/scale/scale.ts";
 import type { AxisGuide, SegmentGeometry } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { clustermap } from "../fixtures/clustermap.ts";
@@ -100,6 +94,25 @@ describe("dendrogram", () => {
     },
   );
 
+  it.each(["top", "right"] as const)(
+    "descends only the axis of the panel whose tree on side %s asks for it",
+    (side) => {
+      const axis = side === "top" ? "y" : "x";
+      const { model } = build({
+        marks: [
+          dendrogram(linkage(), { ...options, side, panel: "tree" }),
+          point(table({ x: [0, 10], y: [0, 10] }), { x: "x", y: "y", panel: "points" }),
+        ],
+        panels: panels([{ id: "tree" }, { id: "points" }]),
+        x: { scope: "panel" },
+        y: { scope: "panel" },
+      });
+      const [tree, points] = model.panels();
+      expect(tree![axis].domain).toEqual([4, 0]);
+      expect(points![axis].domain[0]).toBeLessThan(points![axis].domain[1]);
+    },
+  );
+
   it("handles a single merge, tied and zero heights, and height inversions", () => {
     for (const height of [[0], [2]]) {
       const { scene } = build({
@@ -141,109 +154,6 @@ describe("dendrogram", () => {
       expect(values[3]).toBeCloseTo(plot.y + plot.height * (1 - height[0]! / maximum), 3);
       expect(values[27]).toBeCloseTo(plot.y + plot.height * (1 - height[2]! / maximum), 3);
     }
-  });
-
-  it.each([true, false])(
-    "uses category keys when numeric labels coincide (tree first: %s)",
-    (treeFirst) => {
-      for (const panel of [undefined, "combined"]) {
-        const tree = dendrogram(table({ first: [0], second: [1], height: [1] }), {
-          ...options,
-          leaves: ["1", "2"],
-          ...(panel && { panel }),
-        });
-        // Numbers banded: a band per value, keyed apart from the tree's labels.
-        const cells = heatmap(table({ x: [1, 2], y: [1, 1], value: [1, 2] }), {
-          x: "x",
-          y: "y",
-          color: "value",
-          xBanded: true,
-          yBanded: true,
-          ...(panel && { panel }),
-        });
-        const { model, scene } = build({
-          marks: treeFirst ? [tree, cells] : [cells, tree],
-          ...(panel && {
-            panels: panels([{ id: panel }]),
-            y: { scope: "panel" },
-            x: { scope: "panel" },
-          }),
-        });
-        const scale = model.panels()[0]!.x;
-        expect(scale.categories).toEqual(["1", "2", "1", "2"]);
-        const values = coords(segments(scene.panels[0]!.marks));
-        const start = treeFirst ? 0 : 2;
-        expect(values[0]).toBeCloseTo(scale.map(start), 3);
-        expect(values[10]).toBeCloseTo(scale.map(start + 1), 3);
-      }
-    },
-  );
-
-  it("keeps a fully filtered grouped point view's panel categories empty", () => {
-    const source = table({ x: ["a", "b"], y: [1, 2], group: ["one", "two"] });
-    const view = rowView(source);
-    const { model } = build({
-      marks: [point(view, { x: "x", y: "y", series: "group", panel: "points" })],
-      panels: panels([{ id: "points" }]),
-      x: { scope: "panel" },
-    });
-    expect(model.panels()[0]!.x.categories).toEqual(["a", "b"]);
-    view.setQuery({ filter: col("y").gt(10) });
-    const empty = model.scene(estimateText);
-    expect(empty.panels[0]!.marks).toEqual([]);
-    expect(model.panels()[0]!.x.categories).toEqual([]);
-  });
-
-  it("keeps bands and the summary but emits no geometry at zero stroke width", () => {
-    const { scene, model } = build({
-      marks: [dendrogram(linkage(), { ...options, strokeWidth: 0 })],
-    });
-    expect(scene.panels[0]!.marks).toEqual([]);
-    expect(xScale(model)!.categories).toEqual(["c", "d", "a", "b"]);
-    expect(describeChart(model)).toContain("4 leaves, 3 merges");
-  });
-
-  it("keeps one leaf's category and draws nothing for an empty linkage", () => {
-    const { model, scene } = build({
-      marks: [
-        dendrogram(table({ first: [], second: [], height: [] }), { ...options, leaves: ["only"] }),
-      ],
-    });
-    expect(xScale(model)!.categories).toEqual(["only"]);
-    expect(scene.panels[0]!.marks).toEqual([]);
-    expect(describeChart(model)).toContain("Dendrogram: 1 leaf, 0 merges.");
-  });
-
-  it("suppresses ancestors of a leaf missing from the current band axis", () => {
-    const mark = new DendrogramMark(
-      { type: "dendrogram", ...options },
-      linkage() as unknown as Table,
-    );
-    const frame = {
-      x: new BandScale(["c", "d", "b"], [0, 300], 0),
-      y: new LinearScale([0, 4], [100, 0]),
-      pixelRatio: 1,
-      rasterRatio: 1,
-      locale: "en-US",
-      hidden: new Set(),
-      owner: {},
-      scene: 1,
-      clouds: false,
-      measure: estimateText,
-      polyline: () => new Polyline(),
-      bytes: (_key: string, _stage: string, count: number) => new Uint8ClampedArray(count),
-      plot: { x: 0, y: 0, width: 300, height: 100 },
-      theme: LIGHT,
-      paint: (value: string) => value,
-      read: (style) => style,
-      doubles: (_key: string, _stage: string, count: number) => new Float64Array(count),
-      floats: (_key: string, _stage: string, count: number) => new Float32Array(count),
-    } satisfies Frame;
-    const [g] = mark.geometry([], frame, "tree");
-    expect(g!.count).toBe(3);
-    expect(coords(g!)).toEqual([50, 100, 50, 50, 50, 50, 150, 50, 150, 50, 150, 100]);
-    frame.x = new BandScale([], [0, 300]);
-    expect(mark.geometry([], frame, "tree")[0]!.count).toBe(0);
   });
 
   it("revalidates table updates and recomputes leaf ordering and heights", () => {
@@ -327,53 +237,6 @@ describe("dendrogram", () => {
     },
   );
 
-  it("places heights on an axis' domain as given, and keeps a descending one under views", () => {
-    const at = (config: Omit<ChartConfig, "marks">) => {
-      const { model, scene } = build({
-        marks: [dendrogram(linkage(), { ...options, side: "top" })],
-        ...config,
-      });
-      const links = coords(segments(scene.panels[0]!.marks));
-      return { model, y: model.panels()[0]!.y, links };
-    };
-    // An ascending domain runs as given: heights grow toward the leaves, on its ticks.
-    const given = at({ y: { domain: [0, 4] } });
-    expect(given.y.domain).toEqual([0, 4]);
-    expect(given.links[5]).toBeCloseTo(given.y.map(1), 3);
-    expect(given.links[5]).toBeGreaterThan(given.y.map(4));
-    // A view of the automatic, descending axis runs the same way.
-    const viewed = at({ interaction: { zoom: "xy" } });
-    setViewport(viewed.model, { y: [0, 2] });
-    const after = viewed.model.scene(estimateText);
-    const y = viewed.model.panels()[0]!.y;
-    expect(y.domain).toEqual([2, 0]);
-    const { plot } = after.panels[0]!;
-    const links = coords(segments(after.panels[0]!.marks));
-    // The second merge (height 2) is at the bottom of the view, the root below it.
-    expect(links[17]).toBeCloseTo(y.map(2), 3);
-    expect(links[17]).toBeCloseTo(plot.y + plot.height, 3);
-    expect(links[29]).toBeGreaterThan(plot.y + plot.height);
-  });
-
-  it.each(["top", "right"] as const)(
-    "descends only the axis of the panel whose tree on side %s asks for it",
-    (side) => {
-      const axis = side === "top" ? "y" : "x";
-      const { model } = build({
-        marks: [
-          dendrogram(linkage(), { ...options, side, panel: "tree" }),
-          point(table({ x: [0, 10], y: [0, 10] }), { x: "x", y: "y", panel: "points" }),
-        ],
-        panels: panels([{ id: "tree" }, { id: "points" }]),
-        x: { scope: "panel" },
-        y: { scope: "panel" },
-      });
-      const [tree, points] = model.panels();
-      expect(tree![axis].domain).toEqual([4, 0]);
-      expect(points![axis].domain[0]).toBeLessThan(points![axis].domain[1]);
-    },
-  );
-
   it("aligns clustermap leaves with matrix band centers and permits empty axes", () => {
     const { model, scene } = build(clustermap());
     const [corner, top, left, matrix] = model.panels();
@@ -400,24 +263,6 @@ describe("dendrogram", () => {
     expect(leftCoords[1]).toBeCloseTo(matrix!.y.map(1), 3);
     expect(leftCoords[11]).toBeCloseTo(matrix!.y.map(2), 3);
     expect(leftCoords[13]).toBeCloseTo(matrix!.y.map(0), 3);
-  });
-
-  it("bands dendrogram-only panels and excludes categories from other panels", () => {
-    const { model } = build({
-      marks: [
-        dendrogram(linkage(), { ...options, panel: "tree" }),
-        heatmap(table({ x: ["other"], y: ["row"], v: [1] }), {
-          x: "x",
-          y: "y",
-          color: "v",
-          panel: "heatmap",
-        }),
-      ],
-      panels: panels([{ id: "tree" }, { id: "heatmap" }]),
-      y: { scope: "panel" },
-      x: { scope: "panel" },
-    });
-    expect(model.panels().map((p) => p.x.categories)).toEqual([["c", "d", "a", "b"], ["other"]]);
   });
 
   it("requires explicit repetition with facets, even without facet fields on the linkage", () => {

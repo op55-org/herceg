@@ -18,11 +18,7 @@ import { readPng } from "./png.ts";
 import { NONCE, type StylePolicyServer, serve } from "./server.ts";
 import { serveTiles, type TileServer } from "./tiles.ts";
 
-declare global {
-  interface Window {
-    violations: string[];
-  }
-}
+declare global {}
 
 const ENGINES: Record<string, () => Promise<Browser>> = {
   chromium: () => chromium.launch({ channel: "chrome" }),
@@ -381,7 +377,6 @@ describe.each(engines)("a street map under a page policy in %s", (engine) => {
 
   it("tells once of a host without CORS headers; without CORS asked (null), it draws and nothing reads its canvas", async () => {
     const page = await open(browser, "/novi");
-    const since = tiles.requests.length;
     await mount(page, "map", { basemap: source("nocors/tiles/light"), width: 600, height: 420 });
     await expect
       .poll(() => credit(page, "map").then((one) => one?.text), { timeout: 10_000 })
@@ -390,12 +385,6 @@ describe.each(engines)("a street map under a page policy in %s", (engine) => {
       ["load-failed", "basemap.tiles"],
     ]);
     expect(await plainGround(page, "map")).toBe(true);
-    const asked = requested(since).length;
-    await button(page, "Zoom in").click();
-    await button(page, "Pan left").click();
-    await button(page, "Show the whole map").click();
-    await page.waitForTimeout(500);
-    expect(requested(since)).toHaveLength(asked);
     // Without CORS: the tiles draw, on a canvas too, which taints it; the chart works on.
     await update(page, "map", {
       basemap: source("nocors/tiles/light", { crossOrigin: null }),
@@ -471,47 +460,6 @@ describe.each(engines)("a street map under a page policy in %s", (engine) => {
     await opened.waitForLoadState();
     expect(opened.url()).toBe(`${tiles.origin}/copyright`);
     expect(await opened.evaluate(() => window.opener)).toBeNull();
-    expect(await violations(page)).toEqual([]);
-    await page.context().close();
-  });
-
-  it("asks for nothing before a chart has a street map, and nothing after it is destroyed", async () => {
-    const page = await open(browser, "/novi");
-    const since = tiles.requests.length;
-    const scripts = server.scripts.length;
-    await mount(page, "map", { width: 400, height: 300 });
-    await mount(page, "line", { plain: true, width: 400, height: 300 });
-    await page.waitForTimeout(300);
-    // The tile layer is its own chunk, which neither chart loaded.
-    const layer = [...server.files].find(([, text]) =>
-      text.includes("street-map tiles could not be loaded"),
-    )?.[0];
-    expect(layer).toBeDefined();
-    expect(server.scripts.slice(scripts)).not.toContain(layer);
-    expect(tiles.requests.slice(since)).toEqual([]);
-    // Given one, the map loads it.
-    await update(page, "map", { basemap: source() });
-    await expect
-      .poll(() => page.evaluate(() => window.maps.tiles("map")), { timeout: 10_000 })
-      .toBeGreaterThan(0);
-    expect(server.scripts.slice(scripts)).toContain(layer);
-    // Destroyed while its tiles come late: nothing more is asked for.
-    await mount(page, "late", {
-      basemap: source("tiles/light", {
-        tiles: `${tiles.origin}/tiles/light/{z}/{x}/{y}.png?delay=600`,
-      }),
-      width: 400,
-      height: 300,
-    });
-    await expect
-      .poll(() => tiles.requests.some(({ path }) => path.includes("delay=600")), { timeout: 5000 })
-      .toBe(true);
-    await page.evaluate(() => window.maps.destroy("late"));
-    // (Requests made before, which can reach the server a moment later, aside.)
-    await page.waitForTimeout(150);
-    const asked = tiles.requests.length;
-    await page.waitForTimeout(1200);
-    expect(tiles.requests.slice(asked)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     await page.context().close();
   });

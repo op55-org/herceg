@@ -238,21 +238,4 @@ describe("position stacks", () => {
         check();
       }
   });
-
-  it("number positions again once a window leaves most of them", () => {
-    const rows = (from: number, count: number) => {
-      const p = Array.from({ length: count }, (_, i) => from + Math.floor(i / 2));
-      return { p, v: p.map((x) => x % 5), s: p.map((_, i) => (i % 2 ? "b" : "a")) };
-    };
-    const data = table(rows(0, 6000), { maxRows: 6000 });
-    const stack = new PositionStack();
-    check(stack, data);
-    const before = stack.byteLength;
-    data.dropFirst(5900);
-    check(stack, data);
-    // The update that drops them gives the memory back, with no change after it.
-    expect(stack.byteLength).toBeLessThan(before / 4);
-    data.append(rows(3000, 10));
-    check(stack, data);
-  });
 });

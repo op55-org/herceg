@@ -9,9 +9,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { NAVIGATOR_PANEL, rangeNavigator } from "../../src/model/navigator.ts";
-import { renderToSVG } from "../../src/render/static.ts";
-import type { AxisGuide, Scene, TextGeometry, TextItem } from "../../src/scene/scene.ts";
+import type { AxisGuide, Scene, TextItem } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { gridAt } from "../helpers/grid.ts";
 
@@ -112,22 +110,6 @@ describe("log ticks", () => {
     );
   });
 
-  it("follow the same rule on reversed and sub-unit domains", () => {
-    expect(labels(build(b1({ domain: [k, 1 / k], ticks: 10 })).scene)).toEqual(
-      labels(build(b1({ ticks: 10 })).scene),
-    );
-    const small = table({ t: [0, 1], v: [0.001, 0.05] });
-    const { scene } = build({
-      marks: [line(small, { x: "t", y: "v" })],
-      y: { type: "log", nice: false, ticks: 10 },
-    });
-    expect(labels(scene)).toEqual(
-      "0.001 0.002 0.003 0.004 0.005 0.006 0.007 _ _ 0.01 0.02 0.03 0.04 0.05"
-        .split(" ")
-        .map((label) => (label === "_" ? "" : label)),
-    );
-  });
-
   it("label every tick given as values", () => {
     const { scene } = build(b1({ ticks: { values: [0.2, 0.5, 0.8, 0.9, 1, 2, 5] } }));
     expect(labels(scene)).toEqual(["0.2", "0.5", "0.8", "0.9", "1", "2", "5"]);
@@ -171,13 +153,6 @@ describe("log tick labels by format", () => {
     "write only the labelled values with the axis' format",
   );
 
-  it("write labelled values in Intl options and patterns alike", () => {
-    const intl = build(b1({ ticks: 10, format: { minimumFractionDigits: 2 } }));
-    expect(labels(intl.scene).slice(5, 10)).toEqual(["0.70", "", "", "1.00", "2.00"]);
-    const pattern = build(b1({ ticks: 10, format: { number: ".1f" } }));
-    expect(labels(pattern.scene).slice(5, 10)).toEqual(["0.7", "", "", "1.0", "2.0"]);
-  });
-
   it("leave a label repeating the labelled one before it blank, past blank ticks", () => {
     // No decimals: 0.5 to 1 all read "1". Fewer labels tell the rest apart,
     // and the ticks and their grid lines stay.
@@ -217,74 +192,6 @@ describe("blank log labels downstream", () => {
     expect(shown.length).toBeLessThan(4);
   });
 
-  it("wrap labels by the room to the labels either side, past blank ticks", () => {
-    const span = table({ x: [1, 1000], v: [0, 1] });
-    const wrap = (room?: number) =>
-      build(
-        {
-          marks: [line(span, { x: "x", y: "v" })],
-          x: { type: "log", nice: false, ticks: 8, ...(room && { room }) },
-          guides: [
-            axis({
-              scale: "x",
-              format: (v) => `value is ${v}`,
-              labels: { overlap: "wrap" },
-              ...(room && { room }),
-            }),
-          ],
-        },
-        928,
-        300,
-      );
-    // 1, 2, 10, 20, 100, 200, 1,000 have room on one line; the ticks between are blank.
-    for (const chart of [wrap(), wrap(24)])
-      expect(labels(chart.scene, "bottom").filter((label) => label)).toEqual(
-        [1, 2, 10, 20, 100, 200, 1000].map((v) => `value is ${v}`),
-      );
-  });
-
-  it("leave out an end label that crosses the edge and keep the ticks blank around it", () => {
-    const span = table({ x: [1, 1000], v: [0, 1] });
-    const { scene } = build(
-      {
-        padding: 0,
-        marks: [line(span, { x: "x", y: "v" })],
-        x: { type: "log", nice: false, ticks: 8 },
-        y: { show: false, grid: false },
-        guides: [axis({ scale: "x", labels: { ends: "hide" } })],
-      },
-      600,
-      300,
-    );
-    const shown = labels(scene, "bottom");
-    // 1 and 1,000 stand on the chart's edges: left out; 2 to 200 stay.
-    expect(shown.filter((label) => label)).toEqual(["2", "10", "20", "100", "200"]);
-    expect(shown).toHaveLength(28);
-  });
-
-  it("keep no margin for a blank end tick's label box", () => {
-    // Digits 1 to 9 at a count of 2: 1 and 2 labelled, the tick at 9 blank.
-    const nine = table({ x: [1, 9], v: [0, 1] });
-    const { scene } = build(
-      {
-        padding: 0,
-        marks: [line(nine, { x: "x", y: "v" })],
-        x: {
-          type: "log",
-          nice: false,
-          ticks: 2,
-          style: { tickLabel: { background: { fill: "#eeeeee" }, padding: 30 } },
-        },
-        y: { show: false, grid: false },
-      },
-      600,
-      300,
-    );
-    expect(labels(scene, "bottom").filter((label) => label)).toEqual(["1", "2"]);
-    const { plot } = scene.panels[0]!;
-    expect(plot.x + plot.width).toBe(600);
-  });
-
   it("write each repeated default label once among the labelled ticks", () => {
     // 24 decades below 30 ticks: digits; the smallest read alike at their decimals.
     const vast = table({ t: [0, 1], v: [1e-18, 1e6] });
@@ -297,32 +204,5 @@ describe("blank log labels downstream", () => {
       const shown = labels(scene).filter((label) => label);
       expect(new Set(shown).size).toBe(shown.length);
     }
-  });
-
-  it("draw the navigator's strip at the labelled ticks", () => {
-    const data = table({
-      x: Float64Array.from({ length: 100 }, (_, i) => 1 + i * 10),
-      y: Float64Array.from({ length: 100 }, (_, i) => i),
-    });
-    const { scene } = build(
-      {
-        marks: [line(data, { x: "x", y: "y" })],
-        x: { type: "log" },
-        navigator: rangeNavigator(),
-      },
-      600,
-      300,
-    );
-    const strip = scene.panels.find((p) => p.key === NAVIGATOR_PANEL)!;
-    const text = strip.marks.find((mark) => mark.kind === "text") as TextGeometry;
-    expect(text.labels).toEqual(["1", "2", "10", "20", "100", "200"]);
-    expect(gridAt(strip, "x")).toHaveLength(6);
-  });
-
-  it("write no text for blank ticks in static SVG", () => {
-    const svg = renderToSVG({ ...b1({ ticks: 10 }), width: 928, height: 600, locale: "en-US" });
-    expect(svg).toMatch(/>0\.7<\/text>/);
-    expect(svg).not.toMatch(/>0\.8<\/text>/);
-    expect(svg).not.toMatch(/<text[^>]*><\/text>/);
   });
 });

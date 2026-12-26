@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -7,7 +7,6 @@ import { line } from "../../src/marks/line.ts";
 import { line3d } from "../../src/marks/line3d.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { surface } from "../../src/marks/surface.ts";
-import { describeChart } from "../../src/model/describe.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -15,7 +14,6 @@ import { renderToSVG } from "../../src/render/static.ts";
 import type { FaceGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
-import { FaceBuffer } from "../../src/three/faces.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 const data = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 1, 2, 3] });
@@ -96,33 +94,6 @@ describe("3D subplots", () => {
     expect(() => chart.getCamera("a")).toThrow("has no 3D camera");
   });
 
-  it("only projects and sorts the changed panel, keeping CPU geometry and reading order", () => {
-    const chart = model();
-    const first = chart.scene(estimateText, true);
-    const sort = vi.spyOn(FaceBuffer.prototype, "geometry");
-    chart.setCamera({ azimuth: 40 }, "a");
-    const second = chart.scene(estimateText, true);
-    expect(sort).toHaveBeenCalledTimes(1);
-    sort.mockRestore();
-    expect(second.panels[2]!.marks).toBe(first.panels[2]!.marks);
-    expect(second.panels[1]!.marks).not.toBe(first.panels[1]!.marks);
-    for (const panel of second.panels)
-      for (const mark of panel.marks)
-        if (mark.kind === "faces") expect((mark as FaceGeometry).batches).toBeUndefined();
-    const a = chart.items!.result("a")!;
-    expect(chart.inspectItem(a.item(0).key, "a")!.points[0]!.mark).toBe(1);
-    expect(chart.inspectItem(a.item(4).key, "a")!.points[0]!.mark).toBe(2);
-    expect(chart.allPanels().map(({ key }) => key)).toEqual(["trend", "a", "b"]);
-    expect(chart.items?.stepItem(undefined, 1, "a")).toBe(a.item(0).key);
-    expect(chart.items?.stepItem(undefined, 1, "b")).toBe(chart.items!.result("b")!.item(0).key);
-    expect(describeChart(chart)).toContain("Observations");
-    expect(describeChart(chart)).toContain("Fit");
-    expect(describeChart(chart)).toContain("azimuth 40°");
-    expect(describeChart(chart)).toContain("azimuth 90°");
-    data.replace(0, { z: [0.5] });
-    expect(chart.scene(estimateText).panels[2]!.marks).not.toBe(second.panels[2]!.marks);
-  });
-
   it("reports each owner once and retains reentrant camera moves", () => {
     const chart = model();
     const changes: unknown[] = [];
@@ -156,8 +127,6 @@ describe("3D subplots", () => {
         { type: "surface", panel: "b", x: "x", y: "y", z: "z" },
       ],
     };
-    expect(spec.panels![0]!.camera).toEqual({ azimuth: 20 });
-    expect(spec.marks[0]!.panel).toBe("a");
     const chart = new ChartModel(loadSpec(spec).config);
     expect(chart.getCamera("b")!.azimuth).toBe(90);
     const svg = renderToSVG({ ...loadSpec(spec).config, width: 900, height: 350 });

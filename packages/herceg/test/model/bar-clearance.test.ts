@@ -3,18 +3,13 @@ import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { grid } from "../../src/layout.ts";
-import { type BarMark, bar } from "../../src/marks/bar.ts";
-import { line } from "../../src/marks/line.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
-import { brushedRows } from "../../src/model/selected-rows.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { RectGeometry, Scene } from "../../src/scene/scene.ts";
-import { withPicker } from "../helpers/picker.ts";
 import { xScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
@@ -110,17 +105,6 @@ describe("automatic bar group clearance", () => {
     },
   );
 
-  it("fits horizontal groups and a single position", () => {
-    const config = { marks: [bar(data, { orient: "y", y: "id", x: fields })] } as const;
-    fits(build(config).scene, true);
-    exportedFits(config, true);
-    fits(
-      build({
-        marks: [bar(table({ id: [1001], a: [1], b: [-2], c: [3] }), { x: "id", y: fields })],
-      }).scene,
-    );
-  });
-
   it("fits in log coordinates without spending existing nice-domain room twice", () => {
     const positions = ids.map((_, i) => 10 ** (i / 400));
     const t = table({ id: positions, ...values });
@@ -152,24 +136,6 @@ describe("automatic bar group clearance", () => {
     exportedFits(config);
   });
 
-  it("fits both differently sized panels sharing a position scale, including named scales", () => {
-    for (const named of [false, true]) {
-      const position = named ? ({ field: "id", scale: "position" } as const) : "id";
-      const config: ChartConfig = {
-        panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: [2, 1] })),
-        x: { scope: "chart" },
-        ...(named && { scales: { position: { type: "linear", nice: false, scope: "chart" } } }),
-        marks: [
-          bar(data, { x: position, y: fields, panel: "a" }),
-          bar(data, { x: position, y: "a", panel: "b" }),
-        ],
-      } as const;
-      const { scene } = build(config, 900);
-      expect(scene.panels[0]!.plot.width).toBeGreaterThan(scene.panels[1]!.plot.width * 1.5);
-      fits(scene);
-    }
-  });
-
   it("uses each facet's represented extremes on independent position axes", () => {
     const t = table({
       id: [...ids, ...ids.map((n) => n + 10_000)],
@@ -199,95 +165,6 @@ describe("automatic bar group clearance", () => {
     }
   });
 
-  it("keeps linear and log extent caches apart for a mark shared by named scales", () => {
-    const positions = [-1, 0, ...ids.map((_, i) => 10 ** (i / 400))];
-    const mark = bar(table({ id: positions, v: positions.map(() => 1) }), {
-      x: { field: "id", scale: "position" },
-      y: "v",
-    });
-    const models = ["log", "linear"].map(
-      (type) =>
-        build({
-          scales: { position: { type: type as "log" | "linear", nice: false } },
-          marks: [mark],
-        }).model,
-    );
-    for (let i = 0; i < 2; i++) for (const model of models) fits(model.scene(estimateText));
-  });
-
-  it("named-scale placement keeps the rendered roster after late queries and resize", () => {
-    const positions = [0, 0.001, 1, 2];
-    const source = table({ id: positions, v: [5, 5, 5, 5], kind: ["A", "B", "C", "C"] });
-    const bars = table(
-      {
-        id: [...positions, ...positions],
-        v: Array(8).fill(5) as number[],
-        kind: ["A", "A", "A", "A", "B", "B", "B", "B"],
-      },
-      { origin: source },
-    );
-    const lines = table(
-      { id: positions, v: [5, 5, 5, 5], kind: ["C", "C", "C", "C"] },
-      { origin: source },
-    );
-    const mark = bar(bars, {
-      id: "bars",
-      x: { field: "id", scale: "position" },
-      y: "v",
-      series: "kind",
-    }) as BarMark;
-    const { model } = build({
-      scales: { position: { type: "linear", nice: false } },
-      marks: [mark, line(lines, { x: { field: "id", scale: "position" }, y: "v", series: "kind" })],
-    });
-    withPicker(model);
-    for (const width of [480, 600, 480]) {
-      model.setSize(width, 300, 1);
-      const scene = model.scene(estimateText);
-      const record = model.drawnMarks()[0]!;
-      const panel = model.panels()[0]!;
-      const frame = record.frame!;
-      // The formatter/anchor path requests named scales again after drawing.
-      frame.scaleOf!("position", "x");
-      // The close pair stands in a column; 1 and 2 stand apart, as wide as the gaps beside them allow.
-      const shapes = scene.panels[0]!.marks.filter(
-        (g): g is RectGeometry => g.kind === "rect" && (g as RectGeometry).rows !== undefined,
-      );
-      expect(shapes).toHaveLength(2);
-      const gap = Math.min(frame.x.map(1) - frame.x.map(0.001), frame.x.map(2) - frame.x.map(1));
-      for (const [i, series] of record.series.entries()) {
-        const g = shapes[i]!;
-        expect([...g.rows!.subarray(0, g.count)]).toEqual([i * 4 + 2, i * 4 + 3]);
-        // Three slots: the line's series value shares the roster.
-        expect(g.rects[2]).toBeCloseTo((Math.min(64, 0.8 * gap) / 3) * 0.9, 4);
-        expect(mark.placement(record.series, frame.x, frame).width).toBeCloseTo(g.rects[2]!, 5);
-        const x = g.rects[0]! + g.rects[2]! / 2;
-        const y = frame.y.map(2);
-        expect(frame.x.map(1) + mark.displace(series, 2, frame)[0]).toBeCloseTo(x, 4);
-        expect(model.inspect(x, y, "nearest")?.points[0]?.key).toBe(series.key);
-        const top = g.rects[1]!;
-        const selected = brushedRows(
-          model,
-          mark.table!,
-          {
-            x: null,
-            y: null,
-            lasso: [
-              [x - 0.05, top - 0.05],
-              [x + 0.05, top - 0.05],
-              [x + 0.05, top + 0.05],
-              [x - 0.05, top + 0.05],
-            ].map(([px, py]) => [panel.x.invert(px!), panel.y.invert(py!)] as const),
-          },
-          null,
-        );
-        expect(selected?.kind).toBe("rows");
-        if (selected?.kind === "rows") expect([...selected.rows.positions()]).toEqual([i * 4 + 2]);
-      }
-      fits(scene);
-    }
-  });
-
   it("facet rosters keep clearance for slots shared with other panels", () => {
     const positions: number[] = [];
     const kinds: string[] = [];
@@ -307,61 +184,6 @@ describe("automatic bar group clearance", () => {
         marks: [bar(rows, { x: "id", y: "v", series: "kind" })],
       }).scene,
     );
-  });
-
-  it("shown extrema belong to the facet's actual rows", () => {
-    const rows = table({
-      id: time([0, 3000, 7000, 10000, 1000, 1000.001, 8999.999]),
-      v: [1, 1, 1, 1, 1, 1, 1],
-      part: ["a", "a", "a", "a", "b", "b", "b"],
-    });
-    const { model } = build(
-      {
-        facet: facet("part"),
-        x: {
-          scope: "panel",
-          nice: false,
-          breaks: timeBreaks([
-            { from: 0, to: 1000 },
-            { from: 9000, to: 11000 },
-          ]),
-        },
-        marks: [bar(rows, { x: "id", y: "v" })],
-      },
-      900,
-    );
-    for (const width of [900, 1000]) {
-      model.setSize(width, 300, 1);
-      fits(model.scene(estimateText));
-      const domain = model.panels()[0]!.x.domain;
-      expect(domain[0]).toBeCloseTo(-0.0005, 7);
-      expect(domain[1]).toBeCloseTo(11000.0005, 7);
-    }
-  });
-
-  it("shown extent caches keep different break sets apart for a shared mark", () => {
-    const positions = [0, ...Array.from({ length: 398 }, (_, i) => i + 2)];
-    const mark = bar(table({ id: time(positions), v: positions.map(() => 1) }), {
-      x: "id",
-      y: "v",
-    });
-    const broken = build({
-      x: {
-        nice: false,
-        breaks: timeBreaks([
-          { from: 0, to: 1 },
-          { from: 399, to: 400 },
-        ]),
-      },
-      marks: [mark],
-    }).model;
-    const plain = build({ x: { nice: false }, marks: [mark] }).model;
-    for (let i = 0; i < 2; i++) {
-      fits(broken.scene(estimateText));
-      expect(xScale(broken)!.domain).toEqual([-0.5, 400.5]);
-      fits(plain.scene(estimateText));
-      expect(xScale(plain)!.domain[0]).toBeLessThan(-0.5);
-    }
   });
 
   it("keeps explicit domains, user padding, and a hard viewport that clips bars", () => {

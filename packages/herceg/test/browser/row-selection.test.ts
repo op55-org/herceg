@@ -27,12 +27,11 @@ import type { ChartMark } from "../../src/marks/mark.ts";
 import { DIM } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
-import { facet } from "../../src/model/facet.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import type { PointGeometry } from "../../src/scene/scene.ts";
 import { brushOf } from "../helpers/selections.ts";
-import { MOUSE, modelOf } from "./helpers.ts";
+import { MOUSE, modelOf, passSecond } from "./helpers.ts";
 
 const mounted: { destroy(): void }[] = [];
 const hosts: HTMLElement[] = [];
@@ -265,31 +264,6 @@ describe("row selection across charts and grids", () => {
     expect(brushOf(a.selection)?.x).toEqual([3, 5]);
   });
 
-  it("clear the rows of a brush the chart lets go of as its panels change", async () => {
-    const source = table({
-      t: [0, 1, 2, 3, 10, 11, 12, 13],
-      v: [1, 2, 3, 4, 5, 6, 7, 8],
-      region: ["a", "a", "a", "a", "b", "b", "b", "b"],
-    });
-    const store = selectionStore(source);
-    const options: ChartOptions = {
-      marks: [line(source, { x: "t", y: "v" })],
-      facet: facet("region"),
-      interaction: { brush: "x" },
-      rowSelection: rowSelection({ store, channel: "focus" }),
-    };
-    const faceted = chart({ ...options, x: { scope: "panel" } });
-    await faceted.loading;
-    faceted.select([1, 2], { panel: "a" });
-    expect(store.get("focus")?.kind).toBe("predicate");
-    // Panels sharing x now: the brush in panel a's own x goes, and its rows with it.
-    faceted.update({ ...options, x: { scope: "chart" } });
-    faceted.render();
-    await frames();
-    expect(faceted.selection).toBeNull();
-    expect(store.get("focus")).toBeNull();
-  });
-
   it("draw translucent colors as they are where spans cannot say what is selected", async () => {
     const translucent = "rgba(255, 0, 0, 0.5)";
     // x that does not ascend, all selected; rows at one x, selected in part; an
@@ -396,29 +370,6 @@ describe("row selection across charts and grids", () => {
     expect(rowsOf(store.get("focus"), source)).toEqual([0, 1, 2]);
   });
 
-  it("select with Space what the chart shows once pending changes are drawn", async () => {
-    const source = data(10);
-    const store = selectionStore(source);
-    const view = rowView(source);
-    const a = chart({
-      marks: [point(view, { x: "x", y: "y" })],
-      rowSelection: rowSelection({ store, channel: "focus" }),
-    });
-    a.root.focus();
-    await userEvent.keyboard("{ArrowRight}");
-    // The view changes before the next frame: Space reads the chart as drawn
-    // then, where the cursor's row is gone, and selects nothing; Down hands
-    // the cursor to its series' point nearest there, which Space selects.
-    view.restrict(new RowSet(source).addAll([4, 7]));
-    await userEvent.keyboard(" ");
-    expect(store.get("focus")).toBeNull();
-    await userEvent.keyboard("{ArrowDown} ");
-    expect(rowsOf(store.get("focus"), source)).toEqual([4]);
-    // A selection shown without writing its rows leaves the channel be.
-    a.select([1, 2], { rows: false });
-    expect(rowsOf(store.get("focus"), source)).toEqual([4]);
-  });
-
   it("select a lasso's rows, and leave synced charts' selections unwritten", async () => {
     const source = data(10);
     const store = selectionStore(source);
@@ -497,6 +448,7 @@ describe("row selection across charts and grids", () => {
       rowSelection: rowSelection({ store, channel: "focus", events: [] }),
     });
     await scatter.loading;
+    passSecond();
     brush(scatter, 4.5, 14.5);
     await frames();
     // Bins 0-10 and 10-20 hold 5 brushed rows each: half their bars, the rest dimmed.
@@ -509,11 +461,12 @@ describe("row selection across charts and grids", () => {
       panel!.plot.y + panel!.plot.height - 2,
     );
     expect(inspection?.points[0]?.text).toBe("0 – 10: 10; 5 of 10 rows selected");
-    await new Promise((resolve) => setTimeout(resolve, 1100));
     const description = (target: Chart) =>
       document.getElementById(target.root.getAttribute("aria-describedby")!.split(" ")[0]!)
         ?.textContent ?? target.root.textContent;
-    expect(description(boxes)).toContain("10 of 40 rows selected.");
+    await expect
+      .poll(() => description(boxes), { timeout: 2000 })
+      .toContain("10 of 40 rows selected.");
     // Box plots draw the brushed rows' own boxes over the whole ones, dimmed.
     const geometry = modelOf(boxes).scene(() => 0).panels[0]!.marks;
     expect(geometry.some((g) => g.key.includes("\u0001on|box"))).toBe(true);

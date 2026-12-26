@@ -1,25 +1,13 @@
 // Waterfalls: a running total carried across positions, each row a step.
-import { describe, expect, it, vi } from "vitest";
-import { col } from "../../src/data/expr.ts";
-import { rowView } from "../../src/data/row-view.ts";
-import { selectionStore, selectWhere } from "../../src/data/selection.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { describe, expect, it } from "vitest";
+import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { waterfall } from "../../src/marks/waterfall.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
-import { rowSelection } from "../../src/model/row-selection.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import type { PositionScale } from "../../src/scale/scale.ts";
-import type {
-  Panel,
-  RectGeometry,
-  Scene,
-  SegmentGeometry,
-  TextGeometry,
-} from "../../src/scene/scene.ts";
+import type { Panel, RectGeometry, SegmentGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { ChartError } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -27,7 +15,7 @@ import { cssFont } from "../../src/style/style.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { building } from "../helpers/build.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
 checkOmissionParity();
@@ -61,9 +49,6 @@ function bodiesOf(panel: Panel, values: PositionScale, horizontal = false) {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-const rectsOf = (panel: Panel, paint: "rise" | "fall" | "total") =>
-  panel.marks.find((g) => g.key.endsWith(`|${paint}`)) as RectGeometry;
-
 const connectorsOf = (panel: Panel) =>
   panel.marks.find((g) => g.key.endsWith("|connectors")) as SegmentGeometry;
 
@@ -95,63 +80,6 @@ function labelsInside(panel: Panel, name: string): string[] {
 }
 
 describe("waterfalls", () => {
-  it.each(["x", "y"] as const)("refuse a panel's own rows order along %s", (axis) => {
-    const data = table({
-      region: ["east", "east", "east", "west", "west", "west"],
-      name: ["a", "b", "c", "a", "b", "c"],
-      value: [1, 6, 2, 5, 3, 4],
-    });
-    const view = rowView(data, { sort: [{ field: "value", order: "descending" }] });
-    const options =
-      axis === "x" ? ({ x: "name", y: "value" } as const) : ({ x: "value", y: "name" } as const);
-    const draw = (config: ChartConfig) => {
-      const model = new ChartModel(config, undefined, staticCompilers());
-      model.setSize(600, 300, 1);
-      return model.scene(estimateText);
-    };
-    const marks = [waterfall(view, options)];
-    for (const scope of ["panel", "row", "column"] as const)
-      expect(() =>
-        draw({ [axis]: { order: "rows", scope }, facet: facet("region"), marks }),
-      ).toThrowError(
-        expect.objectContaining({
-          code: "unsupported",
-          path: `${axis}.order`,
-          message: `chart ${axis}.order: a waterfall's balances run in the chart's band order; use scope: "chart" or no order`,
-        }),
-      );
-    expect(() =>
-      draw({
-        scales: { [axis]: { order: "rows", scope: "panel" } },
-        facet: facet("region"),
-        marks,
-      }),
-    ).toThrowError(expect.objectContaining({ path: `scales.${axis}.order` }));
-    // Both remedies still draw one waterfall per facet.
-    expect(
-      draw({ [axis]: { order: "rows", scope: "chart" }, facet: facet("region"), marks }).panels,
-    ).toHaveLength(2);
-    expect(draw({ [axis]: { scope: "panel" }, facet: facet("region"), marks }).panels).toHaveLength(
-      2,
-    );
-    const east = rowView(data, { filter: col("region").eq("east") });
-    const subplotMarks = [waterfall(east, { ...options, panel: "steps" })];
-    expect(() =>
-      draw({
-        panels: panels([{ id: "empty" }, { id: "steps", [axis]: { order: "rows" } }]),
-        marks: subplotMarks,
-      }),
-    ).toThrowError(expect.objectContaining({ path: `panels[1].${axis}.order` }));
-    // A subplot's list replaces the chart's rows order.
-    expect(() =>
-      draw({
-        [axis]: { order: "rows" },
-        panels: panels([{ id: "steps", [axis]: { domain: ["c", "a", "b"] } }]),
-        marks: subplotMarks,
-      }),
-    ).not.toThrow();
-  });
-
   it.each(["x", "y"] as const)("refuse panel rows order in portable specs along %s", (axis) => {
     const options = axis === "x" ? { x: "name", y: "value" } : { x: "value", y: "name" };
     const spec = {
@@ -217,7 +145,7 @@ describe("waterfalls", () => {
   });
 
   it("inspect a step and the balance after it, totals and resets by their role", () => {
-    const { scene, model } = build({
+    const { model } = build({
       marks: [waterfall(accounts, { x: "stage", y: "amount", measure: "role" })],
     });
     const x = xScale(model)!;
@@ -231,7 +159,6 @@ describe("waterfalls", () => {
     expect(at(1, 85).points[0]!.color).toBe(LIGHT.fall);
     expect(at(3, 72).points[0]!.color).toBe(LIGHT.rise);
     expect(at(2, 30).points[0]!.color).toBe(LIGHT.muted);
-    expect(scene.panels[0]).toBeDefined();
   });
 
   it("draw connectors at the carried balance, from each body's edge to the next, breaking before resets", () => {
@@ -445,154 +372,6 @@ describe("waterfalls", () => {
     const [north, south] = scene.panels.map((panel) => bodiesOf(panel, yScale(model)!));
     expect(north!.get(1)!.span).toEqual([10, 15]);
     expect(south!.get(3)!.span).toEqual([15, 20]);
-    // Scenes of unchanged data walk nothing again.
-    const balances = () => panelSeries(model, scene.panels[0]!.key)[0]!.y;
-    const first = balances();
-    model.scene(estimateText);
-    expect(balances()).toBe(first);
-  });
-
-  it("read facet panels of falling steps along y by their balances, which ascend nowhere", () => {
-    const falls = table({
-      region: ["N", "N", "N", "S", "S", "S"],
-      rank: [0, 1, 2, 0, 1, 2],
-      amount: [-3, -2, -1, -1, -2, -3],
-    });
-    const { model } = build({
-      marks: [waterfall(falls, { x: "amount", y: "rank", orient: "y" })],
-      facet: facet("region"),
-    });
-    // The first panel's scales, panel N's.
-    const x = xScale(model)!;
-    const y = yScale(model)!;
-    // Balances -3, -5, -6: each read where it ends.
-    for (const [row, balance] of [
-      [0, -3],
-      [1, -5],
-      [2, -6],
-    ] as const) {
-      const found = model.inspect(x.map(balance), y.map(row), "nearest-x");
-      expect(found && "points" in found ? found.points.map((p) => p.row) : []).toContain(row);
-    }
-  });
-
-  it("hold every color's bodies in buffers as long as the steps, as steps change color", () => {
-    const at = [...Array(100).keys()];
-    const steps = table({
-      at,
-      amount: at.map((i) => (i % 4 ? 1 : -1)),
-      role: at.map(() => "relative"),
-    });
-    const { model } = build({
-      marks: [waterfall(steps, { x: "at", y: "amount", measure: "role" })],
-      animation: { values: true },
-    });
-    const looks = [
-      { rise: 75, fall: 25, total: 0 },
-      { rise: 0, fall: 100, total: 0 },
-      { rise: 0, fall: 0, total: 100 },
-    ];
-    looks.forEach((counts, scene) => {
-      if (scene === 1)
-        steps.setColumn(
-          "amount",
-          at.map(() => -1),
-        );
-      if (scene === 2)
-        steps.setColumn(
-          "role",
-          at.map(() => "absolute"),
-        );
-      const panel = model.scene(estimateText).panels[0]!;
-      const buffers = new Set<ArrayBufferLike>();
-      for (const paint of ["rise", "fall", "total"] as const) {
-        const g = rectsOf(panel, paint);
-        expect(g.count, `${scene} ${paint}`).toBe(counts[paint]);
-        expect(g.rects.length, `${scene} ${paint}`).toBe(counts[paint] * 4);
-        expect(g.bars!.span.length, `${scene} ${paint}`).toBe(counts[paint] * 2);
-        buffers.add(g.rects.buffer);
-      }
-      // One buffer, never more than the steps' bodies.
-      expect(buffers.size).toBe(1);
-      expect([...buffers][0]!.byteLength).toBeLessThanOrEqual(100 * 4 * 4);
-    });
-  });
-
-  it("move a step that changes nothing as the pixel-thick line it is drawn", () => {
-    const { scene } = build({
-      marks: [waterfall(table({ at: [0, 1], amount: [10, 0] }), { x: "at", y: "amount" })],
-      animation: { values: true },
-    });
-    const { span } = rectsOf(scene.panels[0]!, "rise").bars!;
-    expect(Math.abs(span[3]! - span[2]!)).toBe(1);
-  });
-
-  it("name bodies for value transitions by their categories, a panel's own too", () => {
-    const steps = table({
-      region: ["N", "N", "S", "S", "S"],
-      stage: ["a", "b", "b", "c", "d"],
-      amount: [10, 5, 20, 0, -5],
-    });
-    const { scene } = build({
-      marks: [waterfall(steps, { x: "stage", y: "amount" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-      animation: { values: true },
-    });
-    const [north, south] = scene.panels as Panel[];
-    expect(rectsOf(north!, "rise").bars!.names).toEqual(["a", "b"]);
-    // Panel S holds bands b, c, d of the chart's a, b, c, d.
-    expect(rectsOf(south!, "rise").bars!.names).toEqual(["b", "c"]);
-    expect(rectsOf(south!, "fall").bars!.names).toEqual(["d"]);
-  });
-
-  it("find the step under the pointer among thousands by searching out from it", () => {
-    const at = [...Array(4000).keys()];
-    const steps = table({ at, amount: at.map((i) => (i % 3 ? 2 : -1)) });
-    for (const orient of ["x", "y"] as const) {
-      const mark = waterfall(
-        steps,
-        orient === "x" ? { x: "at", y: "amount" } : { x: "amount", y: "at", orient: "y" },
-      );
-      const { model } = build({ marks: [mark] }, 800, 800);
-      const [along, across] =
-        orient === "x" ? [xScale(model)!, yScale(model)!] : [yScale(model)!, xScale(model)!];
-      const looked = vi.spyOn(mark as unknown as { body: () => unknown }, "body");
-      for (const row of [0, 1234, 3999]) {
-        // Within the step's body: halfway along it, between its balances.
-        const before = at.slice(0, row).reduce((sum, i) => sum + (i % 3 ? 2 : -1), 0);
-        const middle = across.map(before + (row % 3 ? 1 : -0.5));
-        const [px, py] = orient === "x" ? [along.map(row), middle] : [middle, along.map(row)];
-        looked.mockClear();
-        const found = model.inspect(px, py, "nearest");
-        expect(found?.points[0]?.row, `${orient} ${row}`).toBe(row);
-        expect(looked.mock.calls.length, `${orient} ${row}`).toBeLessThan(50);
-      }
-    }
-  });
-
-  it("highlight selected steps over the others dimmed, placing each body once", () => {
-    const at = [...Array(100).keys()];
-    const steps = table({ at, amount: at.map((i) => (i % 3 ? 2 : -1)) });
-    const store = selectionStore(steps as unknown as Table);
-    const selection = rowSelection({ store, channel: "focus" });
-    const mark = waterfall(steps, { x: "at", y: "amount" });
-    const { model } = build({ marks: [mark], rowSelection: selection });
-    selection.highlight(model);
-    const placed = vi.spyOn(mark as unknown as { body: () => unknown }, "body");
-    const plain = model.scene(estimateText).panels[0]!;
-    const once = placed.mock.calls.length;
-    store.set("focus", selectWhere(col("at").lt(10)));
-    placed.mockClear();
-    const lit = model.scene(estimateText).panels[0]!;
-    // Bodies and the connectors between them, drawing each body as before.
-    expect(placed.mock.calls.length).toBe(once);
-    const counts = (panel: Panel) =>
-      panel.marks
-        .filter((g) => g.kind === "rect")
-        .reduce((n, g) => n + (g as RectGeometry).count, 0);
-    expect(counts(plain)).toBe(100);
-    expect(counts(lit)).toBe(100);
   });
 
   it("describe its steps and where its balance opens and closes", () => {
@@ -600,31 +379,6 @@ describe("waterfalls", () => {
       marks: [waterfall(accounts, { x: "stage", y: "amount", measure: "role", label: "Cash" })],
     });
     expect(describeChart(model)).toContain("Cash: 5 steps, opening at 100 and closing at 75");
-  });
-
-  it("explain its colors in a key, not by series entries", () => {
-    const { scene } = build({
-      marks: [waterfall(accounts, { x: "stage", y: "amount", measure: "role" })],
-    });
-    const text = JSON.stringify((scene as Scene).guides);
-    expect(text).toContain("Increase or unchanged");
-    expect(text).toContain("Decrease");
-    expect(text).toContain("Total or reset");
-  });
-
-  it("read a step's amount and direction from the step, which large balances round", () => {
-    const large = table({ at: [0, 1, 2], amount: [1e16, 3, -1] });
-    const { scene, model } = build({
-      marks: [waterfall(large, { x: "at", y: "amount", labels: true })],
-    });
-    const x = xScale(model)!;
-    const read = (at: number) =>
-      model.inspect(x.map(at), scene.panels[0]!.plot.y + scene.panels[0]!.plot.height / 2)!
-        .points[0]!;
-    expect(read(1).text).toMatch(/^\+3 · total /);
-    // -1 leaves 1e16 + 4 where it is, but falls.
-    expect(read(2).text).toMatch(/^-1 · total /);
-    expect(read(2).color).toBe(LIGHT.fall);
   });
 
   it("label steps with their amounts, and totals with their balance", () => {

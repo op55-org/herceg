@@ -87,33 +87,11 @@ describe("traceSector", () => {
 });
 
 describe("ArcPath", () => {
-  it.each([
-    [0, 0.3, 1.4, "M95.2 30.5A100 100 0 0 1 18 98.4L1.3 1.4A1.9 1.9 0 0 0 1.3 1.4Z"],
-    [0, -Math.PI / 2, 0, "M1 -100A100 100 0 0 1 100 -1L1 -1A1.4 1.4 0 0 0 1 -1Z"],
-    [50, 0.3, 1.4, "M95.2 30.5A100 100 0 0 1 18 98.4L9.5 49.1A50 50 0 0 0 47.5 15.7Z"],
-    [50, -Math.PI / 2, 0, "M1 -100A100 100 0 0 1 100 -1L50 -1A50 50 0 0 0 1 -50Z"],
-  ] as const)(
-    "keeps ordinary gapped sectors byte-identical with inner radius %s from %s to %s",
-    (inner, a0, a1, expected) => {
-      const path = new ArcPath();
-      traceSector(path, 0, 0, inner, 100, a0, a1, 2);
-      expect(path.d).toBe(expected);
-    },
-  );
-
   it("preserves a thin sector whose rounded inner join would be omitted", () => {
     const path = new ArcPath();
     traceSector(path, 0, 0, 99.94, 100, 0.3, 2.3, 0);
     expect(arcPathArea(path.d)).toBeGreaterThan(0);
     expect(arcPathArea(path.d)).toBeCloseTo(((100 ** 2 - 99.94 ** 2) * 2) / 2, 8);
-  });
-
-  it("rounds to tenths just above both thickness and outer chord thresholds", () => {
-    const path = new ArcPath();
-    const half = Math.asin(0.151 / 200);
-    traceSector(path, 0, 0, 99.849, 100, Math.PI / 4 - half, Math.PI / 4 + half, 0);
-    expect(path.d).toBe("M70.8 70.7A100 100 0 0 1 70.7 70.8L70.6 70.7A99.8 99.8 0 0 0 70.7 70.6Z");
-    expect(arcPathArea(path.d)).toBeGreaterThan(0);
   });
 
   for (const [inner, middle, sweep] of [

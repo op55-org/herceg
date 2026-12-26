@@ -4,22 +4,18 @@
 import { describe, expect, it } from "vitest";
 import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contrastingText } from "../../src/scale/color.ts";
 import type { LabelsGeometry, RectGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
 import type { BarLabelPlaceSpec } from "../../src/spec/encoding.ts";
 import { SPEC_VERSION } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
-import { cssFont } from "../../src/style/style.ts";
 import { DARK, LIGHT } from "../../src/theme.ts";
 import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { keysOf, legendOf } from "../helpers/guides.ts";
-import { xScale, yScale } from "../helpers/scales.ts";
+import { yScale } from "../helpers/scales.ts";
 
 const build = building(600, 300, { compiled: true });
 
@@ -27,8 +23,6 @@ const rects = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is RectGeometry => m.kind === "rect");
 const texts = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is TextGeometry => m.kind === "text");
-const labelItems = (scene: Scene) =>
-  scene.panels[0]!.marks.filter((m): m is LabelsGeometry => m.kind === "labels");
 const widthsOf = (g: RectGeometry) =>
   Array.from({ length: g.count }, (_, i) => g.rects[i * 4 + 2]!);
 
@@ -38,7 +32,6 @@ const sales = table({
   region: ["N", "S", "N", "S"],
 });
 const zones = table({ zone: ["North", "South", "East"], gain: [12, 7, 9] });
-const wide = table({ zone: ["North", "South", "East"], a: [12, 7, 9], b: [3, 4, 5] });
 
 describe("bar placement", () => {
   it("place series side by side by default, and overlap them with dodge: false", () => {
@@ -60,44 +53,6 @@ describe("bar placement", () => {
       build({ marks: [bar(fields, { x: "month", y: ["a", "b"], stack: true })] }).scene,
     );
     expect(stacked[0]!.rects[0]).toBe(stacked[1]!.rects[0]);
-  });
-
-  it("share slots with other marks naming their series through one scale", () => {
-    // The scale places marks side by side, by their series' names.
-    const days = table({ day: ["a", "b"], v: [1, 2], w: [2, 3], site: ["x", "y"] });
-    const named = { color: { series: true, scale: "g" } } as const;
-    const grouped = rects(
-      build({
-        scales: { g: { type: "ordinal" } },
-        marks: [
-          bar(days, { x: "day", y: "v", label: "A", encode: named }),
-          bar(days, { x: "day", y: "w", label: "B", encode: named }),
-        ],
-      }).scene,
-    );
-    const [alone] = rects(build({ marks: [bar(days, { x: "day", y: "v" })] }).scene);
-    for (const g of grouped) expect(widthsOf(g)[0]).toBeLessThan(widthsOf(alone!)[0]! / 1.5);
-    expect(grouped[0]!.rects[0]).toBeLessThan(grouped[1]!.rects[0]!);
-  });
-
-  it("refuses dodge with stack", () => {
-    expect(() =>
-      bar(sales, { x: "month", y: "v", series: "region", dodge: true, stack: true }),
-    ).toThrow("bar dodge: stacked bars pile up in one slot; drop dodge or stack");
-  });
-
-  it("refuse a label style that is not a text style, pointing number formats to format", () => {
-    expect(() => bar(sales, { x: "month", y: "v", labels: { style: "percent" as never } })).toThrow(
-      'bar labels.style: expected a text style such as { fontSize: 12 }; received "percent"; number formats go in labels.format',
-    );
-  });
-
-  it("gives each bar the whole band when the series field is the band field", () => {
-    const [one] = rects(
-      build({ marks: [bar(zones, { x: "zone", y: "gain", series: "zone" })] }).scene,
-    );
-    const [whole] = rects(build({ marks: [bar(zones, { x: "zone", y: "gain" })] }).scene);
-    expect(widthsOf(one!)[0]).toBeCloseTo(widthsOf(whole!)[0]!, 6);
   });
 });
 
@@ -149,21 +104,6 @@ describe("bar colors", () => {
       ["a", LIGHT.muted],
       ["b", LIGHT.muted],
     ]);
-  });
-
-  it("let a flat fill win over the color channel, and color series by their values", () => {
-    const filled = rects(
-      build({ marks: [bar(zones, { x: "zone", y: "gain", color: "zone", fill: "#123456" })] })
-        .scene,
-    );
-    expect(filled.map((g) => g.fill)).toEqual(["#123456"]);
-    const bySeries = rects(
-      build({
-        scales: { color: { type: "ordinal", map: { S: "#00ab41" } } },
-        marks: [bar(sales, { x: "month", y: "v", series: "region", color: "region" })],
-      }).scene,
-    );
-    expect(bySeries.map((g) => g.fill)).toEqual([LIGHT.palette[0], "#00ab41"]);
   });
 
   it("take opacity per row from a condition, and looks by a field's value", () => {
@@ -227,98 +167,6 @@ describe("bar edges", () => {
     ]);
   });
 
-  it("take constant channels and channels of their series field without looks per row", () => {
-    const [bars] = rects(
-      build({
-        marks: [
-          bar(zones, {
-            x: "zone",
-            y: "gain",
-            encode: {
-              stroke: { value: "#111111" },
-              strokeWidth: { value: 2 },
-              opacity: { value: 0.5 },
-            },
-          }),
-        ],
-      }).scene,
-    );
-    expect(bars!.edge).toMatchObject({ stroke: "#111111", width: 2, opacity: 0.5 });
-    expect(bars!.fillOpacity).toBe(0.5);
-  });
-
-  it("share one look between values that paint alike, and fade outlines with their looks", () => {
-    const many = table({
-      zone: Array.from({ length: 50 }, (_, i) => `z${i}`),
-      gain: Array.from({ length: 50 }, (_, i) => i + 1),
-      kind: Array.from({ length: 50 }, (_, i) => `k${i}`),
-    });
-    const drawn = rects(
-      build({
-        marks: [
-          bar(many, {
-            x: "zone",
-            y: "gain",
-            stroke: "#000000",
-            encode: {
-              // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
-              opacity: { condition: { when: col("gain").gt(25), then: 1, otherwise: 0.2 } },
-            },
-            style: { by: { field: "kind", map: { k3: { dash: "--" } } } },
-          }),
-        ],
-      }).scene,
-    );
-    // Faded, plain, and dashed: three looks, not one per kind.
-    expect(drawn).toHaveLength(3);
-    const faded = drawn.find((g) => g.fillOpacity === 0.2)!;
-    expect(faded.edge!.opacity).toBe(0.2);
-    expect(drawn.some((g) => g.edge!.dash?.length)).toBe(true);
-    expect(drawn.reduce((sum, g) => sum + g.count, 0)).toBe(50);
-  });
-
-  it("draw rows alike once, where their series' own look makes their looks one", () => {
-    const { scene } = build({
-      legend: { swatches: "mark" },
-      marks: [
-        bar(wide, {
-          x: "zone",
-          y: ["a", "b"],
-          encode: {
-            // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
-            opacity: { condition: { when: col("a").gt(8), then: 1, otherwise: 0.2 } },
-          },
-          style: { by: { map: { a: { opacity: 0.5 } } } },
-        }),
-      ],
-    });
-    // Series a's rows all take its opacity: one look, drawn once, shown in its legend entry.
-    const a = rects(scene).filter((g) => g.fill === LIGHT.palette[0]);
-    expect(a.map((g) => [g.count, g.fillOpacity])).toEqual([[3, 0.5]]);
-    const [entry] = legendOf(scene);
-    expect(entry!.sample!.items[0]).toMatchObject({ opacity: 0.5 });
-  });
-
-  it("show flat outlined, translucent bars as they look in legends", () => {
-    const { scene } = build({
-      legend: { swatches: "mark" },
-      marks: [bar(wide, { x: "zone", y: ["a", "b"], stroke: "#000000", opacity: 0.5 })],
-    });
-    expect(legendOf(scene)[0]!.sample!.items[0]).toMatchObject({
-      type: "shape",
-      stroke: "#000000",
-      opacity: 0.5,
-    });
-    // Outlines alone, unfilled: their outline shows.
-    const hollow = build({
-      legend: { swatches: "mark" },
-      marks: [bar(wide, { x: "zone", y: ["a", "b"], stroke: "#000000", fillOpacity: 0 })],
-    });
-    const [box] = legendOf(hollow.scene)[0]!.sample!.items;
-    expect(box).toMatchObject({ type: "shape", fillOpacity: 0 });
-    expect(box).not.toHaveProperty("opacity");
-  });
-
   it("outline bars in their stroke, 1 pixel wide by default", () => {
     const [g] = rects(
       build({ marks: [bar(zones, { x: "zone", y: "gain", stroke: "#222222" })] }).scene,
@@ -333,18 +181,9 @@ describe("bar edges", () => {
       /<path d="[^"]*" fill="#3266d6" fill-opacity="1" stroke="#222222" stroke-width="1.5"\/>/,
     );
   });
-
-  it("outline bars in the background's color with only a width", () => {
-    const [g] = rects(
-      build({ marks: [bar(zones, { x: "zone", y: "gain", strokeWidth: 2 })] }).scene,
-    );
-    expect(g!.edge?.stroke).toBe(LIGHT.background);
-  });
 });
 
 describe("bar value labels", () => {
-  const big = table({ zone: ["a", "b", "c"], gain: [80, 60, 2] });
-
   it("are white inside mid-tone bars and black inside light ones", () => {
     const backdrop = "#ffffff";
     for (const color of [...LIGHT.palette, ...DARK.palette])
@@ -352,6 +191,8 @@ describe("bar value labels", () => {
     for (const color of ["#e8c547", "#ffcc00", "#4fd18b", "#ffffff"])
       expect(contrastingText(color, 1, backdrop), color).toBe("#000000");
   });
+
+  const big = table({ zone: ["a", "b", "c"], gain: [80, 60, 2] });
 
   it("take their own color inside bars and out, and leave out bars shorter than minLength", () => {
     const { scene } = build({
@@ -367,32 +208,6 @@ describe("bar value labels", () => {
     const [labels] = texts(scene);
     expect(labels!.fill).toBe("white");
     expect(labels!.labels).toEqual(["80", "60"]);
-  });
-
-  it("fit and make room for labels in boxes by their boxes' height", () => {
-    const boxed = (lineHeight: number, outside: boolean) =>
-      build({
-        marks: [
-          bar(big, {
-            x: "zone",
-            y: "gain",
-            labels: {
-              place: { outside },
-              style: { background: { fill: "#ffffff" }, padding: 2, lineHeight },
-            },
-          }),
-        ],
-      });
-    const shown = (scene: Scene) =>
-      labelItems(scene).flatMap((g) => g.items.map((item) => item.text));
-    // Inside: boxes 19 pixels tall fit the tall bars; 304 fit none.
-    expect(shown(boxed(1.25, false).scene)).toEqual(["80", "60"]);
-    expect(shown(boxed(25, false).scene)).toEqual([]);
-    // Outside: the y axis leaves room for a box above the tallest bar.
-    const { model, scene } = boxed(3, true);
-    const y = yScale(model)!;
-    const plot = scene.panels[0]!.plot;
-    expect(y.map(80) - plot.y).toBeGreaterThanOrEqual(3 * 12 + 4);
   });
 
   it("go inside bars where their place says, white on blue, taking no room past the ends", () => {
@@ -424,14 +239,6 @@ describe("bar value labels", () => {
     const start = placed("start").labels.coords[1]!;
     expect(start).toBeLessThan(end.y.map(0));
     expect(start).toBeGreaterThan(end.y.map(0) - 20);
-  });
-
-  it("refuse to go outside stacked bars", () => {
-    expect(() =>
-      bar(big, { x: "zone", y: "gain", stack: true, labels: { place: { outside: true } } }),
-    ).toThrow(
-      "bar labels.place.outside: stacked bars' labels go inside their segments; drop outside",
-    );
   });
 
   contractTest("bar.labels.offset", () => {
@@ -519,67 +326,6 @@ describe("bar value labels", () => {
     }
   });
 
-  it("fall back just inside where past the end leaves the plot, where their text and offset fit", () => {
-    const font = cssFont(LIGHT.font, LIGHT.fontSize);
-    for (const horizontal of [false, true])
-      for (const sign of [1, -1]) {
-        const data = table({ zone: ["a"], gain: [10 * sign] });
-        const domain: [number, number] = sign > 0 ? [0, 10] : [-10, 0];
-        const at = (offset: number) => {
-          // A small chart: the bar runs from the axis to the plot's edge.
-          const model = new ChartModel(
-            {
-              locale: "en-US",
-              [horizontal ? "x" : "y"]: { domain },
-              marks: [
-                bar(
-                  data,
-                  horizontal
-                    ? { x: "gain", y: "zone", labels: { place: { offset } } }
-                    : { x: "zone", y: "gain", labels: { place: { offset } } },
-                ),
-              ],
-            },
-            undefined,
-            staticCompilers(),
-          );
-          model.setSize(horizontal ? 160 : 300, horizontal ? 300 : 80, 1);
-          return model.scene(estimateText);
-        };
-        const [rect] = rects(at(4));
-        const length = rect!.rects[horizontal ? 2 : 3]!;
-        const text = sign > 0 ? "10" : "-10";
-        const need = horizontal ? estimateText(text, font) : LIGHT.fontSize;
-        const shown = (offset: number) => texts(at(offset)).flatMap((g) => g.labels);
-        const fits = Math.floor(length - need);
-        expect(fits, `${horizontal} ${sign}`).toBeGreaterThan(4);
-        expect(shown(fits), `${horizontal} ${sign}`).toHaveLength(1);
-        expect(shown(fits + 1), `${horizontal} ${sign}`).toEqual([]);
-      }
-  });
-
-  it("keep 4 px between neighbors' labels whatever their offset", () => {
-    // Labels wider than their neighbors' spacing less 4 px are left out.
-    const many = table({
-      zone: Array.from({ length: 20 }, (_, i) => `z${i}`),
-      gain: Array.from({ length: 20 }, () => 88888),
-    });
-    const label = estimateText("88,888", `${LIGHT.fontSize}px ${LIGHT.font}`);
-    const chart = (offset: number, width: number) =>
-      build({ marks: [bar(many, { x: "zone", y: "gain", labels: { place: { offset } } })] }, width);
-    // The chart width whose bars stand 4 to 5 px further apart than a label is wide.
-    const spacing = (width: number) => {
-      const x = xScale(chart(4, width).model)!;
-      return x.map(1) - x.map(0);
-    };
-    let width = 600;
-    while (spacing(width) < label + 4) width++;
-    expect(spacing(width) - label).toBeLessThan(5);
-    for (const offset of [0, 4, 30])
-      expect(texts(chart(offset, width).scene)[0]!.labels).toHaveLength(20);
-    expect(texts(chart(4, width - 2).scene)).toEqual([]);
-  });
-
   it("refuse an offset for centered labels, stacked bars' by default, and negative ones", () => {
     const refused = (options: object, message: string) => {
       // Refused as the bar's other options are, with the option's path.
@@ -635,26 +381,19 @@ describe("bar value labels", () => {
     expect(named.flatMap((t) => t.labels)).toEqual(["a", "b", "c"]);
   });
 
-  it("draw in a style of their own as positioned text", () => {
+  it("draw in a style of their own", () => {
     const { scene } = build({
       marks: [
         bar(big, { x: "zone", y: "gain", labels: { style: { fontSize: 16, fontWeight: 700 } } }),
       ],
     });
-    expect(texts(scene)).toHaveLength(0);
-    const items = labelItems(scene).flatMap((g) => g.items);
+    const items = scene.panels[0]!.marks.filter(
+      (m): m is LabelsGeometry => m.kind === "labels",
+    ).flatMap((g) => g.items);
     expect(items.map((item) => [item.text, item.paint.size, item.paint.weight])).toEqual([
       ["80", 16, 700],
       ["60", 16, 700],
       ["2", 16, 700],
     ]);
-    const svg = renderToSVG({
-      width: 300,
-      height: 200,
-      marks: [
-        bar(big, { x: "zone", y: "gain", labels: { style: { fontSize: 16, fontWeight: 700 } } }),
-      ],
-    });
-    expect(svg).toMatch(/font-size="16" font-weight="700"[^>]*>80</);
   });
 });

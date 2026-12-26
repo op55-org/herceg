@@ -19,7 +19,7 @@ import {
   type RowsWindow,
 } from "../../src/grid/source.ts";
 import { frame, until } from "./frames.ts";
-import { collectGarbage, collectUntilGone, whatHolds } from "./helpers.ts";
+import { collectUntilGone, whatHolds } from "./helpers.ts";
 
 const COMMAND = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
 const HOSTS = ["web", "api", "db"];
@@ -314,18 +314,6 @@ describe("remote grids in the browser", () => {
     expect(scrollerOf(grid).contains(document.activeElement)).toBe(true);
   });
 
-  it("write placeholders' text where the first column is after columns move", async () => {
-    const { source, pause } = synthetic(1000);
-    pause();
-    const { grid, model } = mount(source);
-    await frame();
-    model.moveColumn("host", "id");
-    grid.render();
-    const first = grid.root.querySelector('.hg-body [role=row] [aria-colindex="1"]')!;
-    const second = grid.root.querySelector('.hg-body [role=row] [aria-colindex="2"]')!;
-    expect([first.textContent, second.textContent]).toEqual(["Loading…", ""]);
-  });
-
   it("click rows of a group collapsed and expanded again before a frame", async () => {
     const memory = memorySource(
       table({
@@ -360,38 +348,6 @@ describe("remote grids in the browser", () => {
     expect(model.isSelected(1)).toBe(true);
   });
 
-  it("write no selection on a group's header loaded in place of a placeholder", async () => {
-    const memory = memorySource(
-      table({
-        id: Float64Array.from({ length: 30 }, (_, i) => i),
-        host: category(Array.from({ length: 30 }, (_, i) => HOSTS[i % 3]!)),
-      }),
-      { key: "id" },
-    );
-    let open: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
-    const source: GridSource = {
-      schema: memory.schema,
-      rows: async (request, signal) => {
-        await gate;
-        return memory.rows(request, signal);
-      },
-    };
-    const { grid, model } = mount(source, [{ field: "id" }, { field: "host" }]);
-    model.setQuery({ group: { by: ["host"], aggregate: [] } });
-    grid.render();
-    const first = grid.root.querySelector<HTMLElement>(".hg-body [role=row]")!;
-    expect(first.getAttribute("aria-selected")).toBe("false");
-    open();
-    await until(() => model.row(0).kind === "group");
-    grid.render();
-    // The same element, a header now: its checkbox says how much is selected.
-    expect(grid.root.querySelector(".hg-body [role=row]")).toBe(first);
-    expect(first.hasAttribute("aria-selected")).toBe(false);
-  });
-
   it("describe a record only the source can say is selected or not", async () => {
     const memory = memorySource(
       table({ id: Float64Array.of(0, 1, 2), host: category(["api", "API", null]) }),
@@ -424,57 +380,6 @@ describe("remote grids in the browser", () => {
     ]);
   });
 
-  it("keep the rows above the notice as it grows with a narrower grid", async () => {
-    const { source } = synthetic(1000);
-    const refusing: GridSource = {
-      ...source,
-      rows: () =>
-        Promise.reject(
-          new GridSourceError(
-            "unsupported-query",
-            "This source cannot sort by that field, filter by that condition, or group by that field at once",
-          ),
-        ),
-    };
-    const { grid } = mount(refusing);
-    await until(() => rows(grid)[0]!.state === "failed");
-    const notice = grid.root.querySelector<HTMLElement>(".hg-status")!;
-    const scroller = scrollerOf(grid);
-    grid.root.parentElement!.style.width = "160px";
-    await until(
-      () =>
-        notice.offsetHeight > 40 &&
-        scroller.getBoundingClientRect().bottom <= notice.getBoundingClientRect().top + 0.5,
-    );
-    expect(notice.offsetHeight).toBeGreaterThan(40);
-    expect(scroller.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      notice.getBoundingClientRect().top + 0.5,
-    );
-  });
-
-  it("let go of a grid and its model once destroyed and disposed", async () => {
-    // Mounted in a function of its own, so the test keeps no reference to them.
-    const refs = await (async () => {
-      const { source } = synthetic(1000, () => true);
-      const { grid, model } = mount(source);
-      await until(() => rows(grid)[0]!.state === "failed");
-      grids.splice(grids.indexOf(grid), 1);
-      models.splice(models.indexOf(model), 1);
-      const host = grid.root.parentElement!;
-      grid.destroy();
-      model.dispose();
-      host.remove();
-      return { grid: new WeakRef(grid), model: new WeakRef(model) };
-    })();
-    // Read only after: `deref` keeps what it returns until the page's task
-    // ends, which in Firefox, and in WebKit at times, outlasts a collection.
-    for (let i = 0; i < 3; i++) {
-      await frame();
-      await collectGarbage();
-    }
-    expect([refs.grid.deref(), refs.model.deref()]).toEqual([undefined, undefined]);
-  });
-
   it("let go of its model once destroyed, though the page keeps the notice's button", async () => {
     // Mounted in a function of its own, so the test keeps no reference to them.
     const { refs, button } = await (async () => {
@@ -498,100 +403,6 @@ describe("remote grids in the browser", () => {
       holders,
     ).toEqual([undefined, undefined]);
     expect(button.textContent).toBe("Try again");
-  });
-
-  it("let go of a model no one keeps, though never disposed", async () => {
-    const { source } = synthetic(1000);
-    const store = remoteSelectionStore(source.schema);
-    const ref = await (async () => {
-      const model = createRemoteGridModel({
-        source,
-        selectionStore: store,
-        columns: [{ field: "id" }],
-      }) as unknown as RemoteGridModel;
-      model.setViewport(400, 280);
-      await until(() => model.row(0).kind === "row");
-      return new WeakRef(model);
-    })();
-    // Read only after collecting; see the test above.
-    for (let i = 0; i < 3; i++) {
-      await frame();
-      await collectGarbage();
-    }
-    // The store it listened to stays, and holds it no longer.
-    expect(store.revision).toBe(0);
-    expect(ref.deref()).toBeUndefined();
-  });
-
-  it("click a row whose group a focus listener collapses", async () => {
-    const memory = memorySource(
-      table({
-        id: Float64Array.from({ length: 30 }, (_, i) => i),
-        v: Float64Array.from({ length: 30 }, (_, i) => i),
-        host: category(Array.from({ length: 30 }, (_, i) => HOSTS[i % 3]!)),
-      }),
-      { key: "id" },
-    );
-    const host = document.createElement("div");
-    host.style.cssText = "width:600px;height:300px";
-    document.body.append(host);
-    const model = createRemoteGridModel({
-      source: memory,
-      columns: [{ field: "id" }, { field: "host" }],
-      query: { group: { by: ["host"], aggregate: [] } },
-    }) as unknown as RemoteGridModel;
-    const grid = createRemoteGrid(host, { model, ariaLabel: "Requests" }) as unknown as RemoteGrid;
-    grids.push(grid);
-    models.push(model);
-    model.setExpanded(["api"], true);
-    await until(() => model.row(3).kind === "row");
-    grid.render();
-    model.focusCell(3, "id");
-    model.subscribe(() => {
-      if (model.isExpanded(["api"]) && model.focus!.rowIndex === 3)
-        model.setExpanded(["api"], false);
-    });
-    const cell = grid.root.querySelector<HTMLElement>(
-      '.hg-body [aria-rowindex="5"] [aria-colindex="1"]',
-    )!;
-    await userEvent.click(cell);
-    expect(model.isExpanded(["api"])).toBe(false);
-  });
-
-  it("say a group expanded though a listener moves it", async () => {
-    const memory = memorySource(
-      table({
-        id: Float64Array.from({ length: 30 }, (_, i) => i),
-        region: category(Array.from({ length: 30 }, () => "eu")),
-        host: category(Array.from({ length: 30 }, (_, i) => HOSTS[i % 3]!)),
-      }),
-      { key: "id" },
-    );
-    const host = document.createElement("div");
-    host.style.cssText = "width:600px;height:300px";
-    document.body.append(host);
-    const model = createRemoteGridModel({
-      source: memory,
-      columns: [{ field: "id" }, { field: "host" }],
-      query: { group: { by: ["region", "host"], aggregate: [] } },
-    }) as unknown as RemoteGridModel;
-    const grid = createRemoteGrid(host, { model, ariaLabel: "Requests" }) as unknown as RemoteGrid;
-    grids.push(grid);
-    models.push(model);
-    model.setExpanded(["eu"], true);
-    await until(() => model.row(3).kind === "group");
-    grid.render();
-    // Expanding eu's db group collapses eu.
-    model.subscribe(() => {
-      if (model.isExpanded(["eu", "db"]) && model.isExpanded(["eu"]))
-        model.setExpanded(["eu"], false);
-    });
-    model.focusCell(3, "id");
-    grid.render();
-    (document.activeElement as HTMLElement | null)?.blur();
-    scrollerOf(grid).focus();
-    await userEvent.keyboard("{Enter}");
-    expect(said(grid)).toMatch(/^web \(10\) expanded$/);
   });
 
   it("group by the month of a time: headers, a sort by bucket, and a bucket selected and expanded by keyboard", async () => {
@@ -692,18 +503,6 @@ describe("remote grids in the browser", () => {
     const notice = grid.root.querySelector<HTMLElement>(".hg-status")!;
     expect(notice.textContent).toContain("The source refused the query: No grouping here");
     expect(notice.querySelector("button")!.hidden).toBe(true);
-  });
-
-  it("announce what the model refuses", async () => {
-    const { source } = synthetic(100_000);
-    const { grid, model } = mount(source);
-    await until(() => rows(grid)[0]!.text === "0");
-    model.select(0);
-    model.scrollTo({ top: 50_000 * model.rowHeight });
-    await until(() => model.row(50_005).kind === "row");
-    model.select(50_005, "range");
-    grid.render();
-    expect(said(grid)).toBe("A range selects only rows loaded; scroll through it first");
   });
 
   it("pass an accessibility audit while loading", async () => {

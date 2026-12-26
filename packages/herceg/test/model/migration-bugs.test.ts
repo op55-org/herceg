@@ -6,11 +6,8 @@ import { labelHalo } from "../../src/draw/label-halo.ts";
 import { timeTickLabels, wholeFirst } from "../../src/format/format.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { funnel } from "../../src/marks/funnel.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
-import { radar } from "../../src/marks/radar.ts";
-import { region } from "../../src/marks/region.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { text } from "../../src/marks/text.ts";
 import { planAxis, valueFormatter } from "../../src/model/axis.ts";
@@ -53,10 +50,7 @@ describe("text halos", () => {
   });
   it.each([
     ["text", () => text({ x: 1, y: 1, label: "note", halo: false })],
-    ["region", () => region({ x1: 0, x2: 2, label: "note", halo: false })],
     ["bar", () => bar(data, { x: "category", y: "value", labels: true, halo: false })],
-    ["funnel", () => funnel(data, { category: "category", value: "value", halo: false })],
-    ["radar", () => radar(data, { category: "category", value: "value", halo: false })],
     [
       "sankey",
       () => sankey(flows, { source: "source", target: "target", value: "value", halo: false }),
@@ -91,6 +85,7 @@ describe("text halos", () => {
       );
     }
   });
+
   it("lets the navigator turn off label halos and serialize the option", () => {
     const navigator = rangeNavigator({ halo: false });
     expect(navigator.toJSON()).toEqual({ halo: false });

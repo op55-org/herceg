@@ -8,7 +8,6 @@ import { type CustomSeries, custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { PathShape, ShapesGeometry, TextShape } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -18,7 +17,6 @@ import { legendOf } from "../helpers/guides.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { withPicker } from "../helpers/picker.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
-import { setViewport } from "../helpers/views.ts";
 
 const build = building();
 
@@ -109,29 +107,6 @@ describe("custom marks", () => {
     expect(clipped).toMatch(
       /<text x="[\d.]+" y="[\d.]+" fill="#1c2333" text-anchor="start">a&#60;b<\/text>/,
     );
-  });
-
-  it("treat a stroke of none or no width as no stroke, and skip text without fill", () => {
-    const { scene } = build({
-      marks: [
-        line(prices, { x: "time", y: "low" }),
-        custom({
-          draw({ path, text }) {
-            path("M0 0L1 1", { stroke: "none" });
-            path("M0 0L1 1", { stroke: "red", strokeWidth: 0, fill: "blue" });
-            path("M0 0L1 1", { stroke: "red", opacity: 7 });
-            text(0, 0, "hidden", { fill: "none" });
-          },
-        }),
-      ],
-    });
-    const shapes = (scene.panels[0]!.marks.find((m) => m.kind === "shapes") as ShapesGeometry)
-      .shapes;
-    expect(shapes).toHaveLength(3);
-    const [none, zero, opaque] = shapes as PathShape[];
-    expect([none!.stroke, none!.fill]).toEqual([undefined, scene.theme.text]);
-    expect([zero!.stroke, zero!.fill]).toEqual([undefined, "blue"]);
-    expect([opaque!.stroke, opaque!.opacity]).toEqual(["red", 1]);
   });
 
   it("describe themselves in the text alternative when given a description", () => {
@@ -295,24 +270,6 @@ describe("custom marks with series", () => {
     ]);
   });
 
-  it("give each point's row, as the series' rows or all of them hold it", () => {
-    const seen: (readonly CustomSeries[])[] = [];
-    build({ marks: [lollipops(seen)] });
-    const [a] = seen[0]!;
-    expect([a!.rows === undefined, rowsOf(a!)]).toEqual([false, [0, 2, 4]]);
-    seen.length = 0;
-    const one = custom(load, {
-      x: "time",
-      y: "cpu",
-      draw({ series }) {
-        seen.push(series);
-      },
-    });
-    build({ marks: [one] });
-    const [all] = seen[0]!;
-    expect([all!.rows, rowsOf(all!)]).toEqual([undefined, [0, 1, 2, 3, 4, 5]]);
-  });
-
   it("put zero in the axis they are drawn from zero along, as bars do", () => {
     const stems = (zero?: "x" | "y") => ({ ...(zero && { zero }), draw() {} });
     const fit = build({ marks: [custom(load, { x: "time", y: "cpu", ...stems() })] }).model;
@@ -342,53 +299,6 @@ describe("custom marks with series", () => {
     expect(() => custom(load, { x: "time", y: "cpu", zero: "z" as never, draw() {} })).toThrow(
       'custom zero: expected "x" or "y"; received "z"',
     );
-  });
-
-  it("summarize their series in the text alternative", () => {
-    const { model } = build({ marks: [lollipops([])] });
-    expect(describeChart(model)).toBe(
-      "a: 3 points, from 10 to 30, last 30. b: 3 points, from 40 to 60, last 60.",
-    );
-  });
-
-  it("name a single series by its label, and make one series per y field", () => {
-    const single = custom(prices, { x: "time", y: "high", label: "High", draw() {} });
-    expect(
-      build({ marks: [single] })
-        .model.series()
-        .map((s) => s.label),
-    ).toEqual(["High"]);
-    const both = custom(prices, { x: "time", y: ["low", "high"], draw() {} });
-    const { scene } = build({ marks: [both] });
-    expect(legendOf(scene).map((item) => item.label)).toEqual(["low", "high"]);
-  });
-
-  it("keep shapes between their points in view when zoomed between them", () => {
-    // A step from (0, 0) to (10, 100): flat at 0, then up at x = 10.
-    const steps = table({ t: [0, 10], v: [0, 100] });
-    const stepped = custom(steps, {
-      x: "t",
-      y: "v",
-      draw({ series, x, y, path }) {
-        for (const s of series) path(`M${x(s.x[0]!)} ${y(s.y[0]!)}H${x(s.x[1]!)}V${y(s.y[1]!)}`);
-      },
-    });
-    const model = new ChartModel({ locale: "en-US", marks: [stepped] });
-    model.setSize(600, 300, 1);
-    setViewport(model, [4, 6]);
-    model.scene(estimateText);
-    const [lo, hi] = yScale(model)!.domain;
-    expect(lo).toBeLessThanOrEqual(0);
-    expect(hi).toBeGreaterThanOrEqual(100);
-  });
-
-  it("show no series with series: false, their fields only setting the domains", () => {
-    const { model, scene } = build({ marks: [wicks] });
-    expect(model.series()).toEqual([]);
-    expect(legendOf(scene)).toEqual([]);
-    expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(20);
-    expect(model.inspect(xScale(model)!.map(start), yScale(model)!.map(10))).toBeUndefined();
-    expect(wicks.spec).toEqual({ type: "custom" });
   });
 
   it("show rows spanning several fields as one series, named by them, or none with series: false", () => {

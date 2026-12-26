@@ -8,17 +8,10 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { ruleLabel } from "../../src/draw/rule.ts";
 import { loadSpec, validateSpec } from "../../src/from-spec.ts";
 import { axis } from "../../src/guides/options.ts";
-import { fitLabel } from "../../src/layout/attached.ts";
-import { estimateText, fitText, isEllipsis, textLines } from "../../src/layout/text.ts";
-import { area } from "../../src/marks/area.ts";
-import { funnel } from "../../src/marks/funnel.ts";
-import { gauge } from "../../src/marks/gauge.ts";
+import { estimateText, textLines } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
-import type { ChartMark } from "../../src/marks/mark.ts";
-import { radar } from "../../src/marks/radar.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
@@ -31,7 +24,6 @@ import { renderToSVG } from "../../src/render/static.ts";
 import type {
   LabelsGeometry,
   Panel,
-  RuleGeometry,
   Scene,
   SegmentGeometry,
   TextItem,
@@ -189,35 +181,6 @@ describe("a fixed room", () => {
     expect(right(first(100))).toBe(right(first(64)));
     expect(labelsOf(first(64))[0]!.anchor).toBe("end");
   });
-
-  it("holds for areas, text following series, and the style's alignment", () => {
-    const whole = right(sceneOf(named()).panels[0]!);
-    const ofArea = sceneOf({
-      y: { domain: [0, 600] },
-      marks: [area(metrics, { x: "time", y: "auth", labels: A1 })],
-    });
-    expect(right(ofArea.panels[0]!)).toBe(whole);
-    const following = sceneOf({
-      y: { domain: [0, 600] },
-      marks: [
-        line(metrics, { id: "m", x: "time", y: [...NAMES] }),
-        text({
-          from: { mark: "m", at: "visible-end" },
-          label: { text: "a long note beside it", place: { outside: true, offset: 8, room: 64 } },
-        }),
-      ],
-    });
-    expect(right(following.panels[0]!)).toBe(whole);
-    expect(textsOf(following).every((t) => t.endsWith("…"))).toBe(true);
-    // Aligned to their end by their style, labels go in the left track
-    // (which holds the half of the first x label, written whole, that
-    // widens the plain chart's margin).
-    const left = sceneOf(
-      named({ at: "last", place: { outside: true, room: 50 }, style: { align: "end" } }, ["auth"]),
-    ).panels[0]!;
-    const plain = sceneOf(named({ at: "last", place: { outside: true, room: 50 } }, ["auth"]));
-    expect(left.plot.x).toBeGreaterThanOrEqual(plain.panels[0]!.plot.x + 40);
-  });
 });
 
 describe("a room of bounds", () => {
@@ -284,43 +247,6 @@ describe("labels wider than their room", () => {
     // A room too narrow for the ellipsis leaves the label out.
     const narrow = sceneOf(named({ at: "last", place: { outside: true, room: 4 } }, ["auth"]));
     expect(textsOf(narrow)).toEqual([]);
-  });
-
-  it("keep names that are an ellipsis or three periods, where shortened ones are left out", () => {
-    const svg = (mark: ChartMark) =>
-      renderToSVG({ marks: [mark], width: 400, height: 300 }) as string;
-    for (const dots of ["...", "…"]) {
-      const named = (kind: string, mark: ChartMark) =>
-        expect(svg(mark), `${kind} named ${dots}`).toContain(`>${dots}</`);
-      named(
-        "funnel",
-        funnel(table({ stage: [dots, "Done"], v: [10, 5] }), { category: "stage", value: "v" }),
-      );
-      named("gauge", gauge(table({ v: [3] }), { value: "v", label: dots }));
-      named(
-        "radar",
-        radar(table({ k: [dots, "b", "c"], v: [1, 2, 3] }), { category: "k", value: "v" }),
-      );
-    }
-  });
-
-  it("shortens only labels wider than their room, and measures those within it once", () => {
-    const fits: string[] = [];
-    const fit = {
-      fitText: (text: string, width: number, measure: typeof estimateText, font: string) => {
-        fits.push(text);
-        return fitText(text, width, measure, font);
-      },
-      isEllipsis,
-    };
-    const font = "12px sans-serif";
-    expect(fitLabel("SLO\np99", undefined, 64, font, estimateText, fit)).toEqual([
-      "SLO\np99",
-      undefined,
-    ]);
-    expect(fits).toEqual([]);
-    const [cut] = fitLabel("SLO\nrecommendations-engine", undefined, 64, font, estimateText, fit)!;
-    expect(cut).toMatch(/^SLO\nrecomm.*…$/);
   });
 
   contractTest("labels.attach.room.leaders", () => {
@@ -441,65 +367,6 @@ function tried(measured: readonly string[], scene: Scene): string[] {
   return measured.filter((text) => text.endsWith("…") && !drawn.has(text));
 }
 
-describe("names fitted to their room", () => {
-  it("are each chart's own, fitted again in another theme or with another measurer", () => {
-    const config = { ...named(), theme: "auto" } satisfies ChartConfig;
-    const { measure, measured } = recording();
-    const fitted = (chart: ChartModel, by = measure) => {
-      measured.length = 0;
-      const scene = chart.scene(by);
-      expect(textsOf(scene)).toEqual(textsOf(sceneOf(named())));
-      return tried(measured, scene).length;
-    };
-    const chart = model(config);
-    expect(fitted(chart)).toBeGreaterThan(0);
-    expect(fitted(chart)).toBe(0);
-    // Another chart fits its own.
-    expect(fitted(model(config))).toBeGreaterThan(0);
-    expect(fitted(chart)).toBe(0);
-    // On a dark page, its theme another.
-    expect(chart.refreshTheme({ dark: true })).toBe(true);
-    expect(fitted(chart)).toBeGreaterThan(0);
-    expect(fitted(chart)).toBe(0);
-    // Another measurer, as faces loaded give.
-    const other = recording();
-    measured.length = 0;
-    const scene = chart.scene(other.measure);
-    expect(tried(other.measured, scene).length).toBeGreaterThan(0);
-  });
-
-  it("fit labels of parts by their parts, though another label has their text", () => {
-    // The same text, "payments at …", the series' name larger in one, the value in the other.
-    const larger = (part: "series" | "value") =>
-      line(metrics, {
-        x: "time",
-        y: "payments",
-        labels: {
-          at: "last",
-          content: [
-            { series: true, ...(part === "series" && { style: { fontSize: 16 } }) },
-            " at ",
-            { value: true, ...(part === "value" && { style: { fontSize: 16 } }) },
-          ],
-          place: { outside: true, room: 120 },
-        },
-      });
-    const partsOf = (scene: Scene) =>
-      labelsOf(scene.panels[0]!).map(({ text, paint }) => [text, paint.size]);
-    const alone = (part: "series" | "value") =>
-      partsOf(sceneOf({ y: { domain: [0, 600] }, marks: [larger(part)] }));
-    const both = partsOf(
-      sceneOf({ y: { domain: [0, 600] }, marks: [larger("series"), larger("value")] }),
-    );
-    expect(both).toEqual([...alone("series"), ...alone("value")]);
-    // Each shortened in its value: by more where the name is the larger.
-    const cut = (part: "series" | "value") => alone(part).at(-1)![0] as string;
-    expect(cut("series")).toMatch(/^\d+…$/);
-    expect(cut("value")).toMatch(/^\d+…$/);
-    expect(cut("series")).not.toBe(cut("value"));
-  });
-});
-
 describe("rules' labels outside the plot", () => {
   const data = table({ time: time(minutes), v: wave(0) });
   const base = (marks: ChartConfig["marks"]): ChartConfig => ({
@@ -570,43 +437,6 @@ describe("rules' labels outside the plot", () => {
     );
     expect(labelsOf(point.panels[0]!)[0]!.x).toBe(labelsOf(fixed.panels[0]!)[0]!.x);
     expect(labelsOf(point.panels[0]!)[0]!.anchor).toBe("start");
-  });
-
-  it("places the labels of a horizontal rule along no length as a horizontal rule's", () => {
-    // Its ends tell no direction (x1 === x2 as a vertical rule's), so its
-    // options do: as a rule along a sliver of length is placed.
-    const along = (length: number) => [{ fraction: 0.5 }, { fraction: 0.5 + length }] as const;
-    const events = table({ at: [300, 300], name: ["deploy A", "deploy B"] });
-    const placed = (length: number) => {
-      const scene = sceneOf(
-        base([
-          rule({ y: 300, span: along(length), label: "SLO" }),
-          // Of a group of their own: they keep apart from each other alone.
-          rule(events, {
-            y: "at",
-            span: along(length),
-            label: { field: "name", overlap: "move", overlapGroup: "deploys" },
-          }),
-        ]),
-      );
-      const [ruled] = scene.panels[0]!.marks.filter((g): g is RuleGeometry => g.kind === "rule");
-      const plain = ruled!.label
-        ? { text: ruled!.label, ...ruleLabel(ruled!, 12) }
-        : labelsOf(scene.panels[0]!).find((l) => l.text === "SLO")!;
-      const moved = labelsOf(scene.panels[0]!).filter((l) => l.text.startsWith("deploy"));
-      return { y: ruled!.y1, plain, moved };
-    };
-    const point = placed(0);
-    const sliver = placed(0.0001);
-    // The plain label ends at the rule's end, above it.
-    expect(point.plain.anchor).toBe("end");
-    expect(point.plain.x).toBeCloseTo(sliver.plain.x, 0);
-    expect(point.plain.y).toBeLessThan(point.y);
-    // Two labels at one place: the second moves to its mirror image below the rule.
-    expect(point.moved.map((l) => l.y)).toEqual(sliver.moved.map((l) => l.y));
-    for (const [k, l] of point.moved.entries()) expect(l.x).toBeCloseTo(sliver.moved[k]!.x, 0);
-    expect(point.moved[0]!.y).toBeLessThan(point.y);
-    expect(point.moved[1]!.y).toBeGreaterThan(point.y);
   });
 
   contractTest("labels.attach.room.track", () => {

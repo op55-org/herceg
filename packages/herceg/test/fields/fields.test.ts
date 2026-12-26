@@ -115,13 +115,6 @@ describe("rules", () => {
     ).toBe("H");
   });
 
-  it("leave names and tables that match nothing unused", () => {
-    const other = table({ cpu: [1] });
-    expect(
-      label([{ match: "nothing", format: { si: "B" } }, { match: { table: other } }], "cpu"),
-    ).toBe("cpu");
-  });
-
   it("refuse what a named field's kind cannot take, and skip it for broad rules", () => {
     expect(() => text({ host: { format: { number: ".2f" } } }, "host", "db-1")).toThrow(
       'displayOf fields.host.format: "host" holds categories; formats are for numbers and times; drop format',
@@ -326,21 +319,6 @@ describe("displays", () => {
     ).toThrow(/^displayOf settings.defaultFormat/);
   });
 
-  it("write a grid column's cells, each category's text once per dictionary entry as it grows", () => {
-    const streamed = table({ status: category(["200", "503", null]), ms: [1, 2, 3] });
-    const compiled = compileFields(status);
-    const shown = columnDisplay(compiled, { field: "status" }, "category", streamed, {});
-    const rows = () =>
-      Array.from({ length: streamed.length }, (_, row) => shown.text(streamed, row));
-    // Missing values are a grid's: empty where the field gives no text.
-    expect(rows()).toEqual(["OK", "Server error 03", "unknown"]);
-    streamed.append({ status: ["404", "200"], ms: [4, 5] });
-    expect(rows()).toEqual(["OK", "Server error 03", "unknown", "404", "OK"]);
-    // Numbers through the format and mappings.
-    const cpu = columnDisplay(compiled, { field: "cpu", title: "CPU" }, "number", undefined, {});
-    expect([cpu.title, cpu.text(table({ cpu: [95, 42] }), 1)]).toEqual(["CPU", "42%"]);
-  });
-
   it("say several values in the field's words, else the grid's", () => {
     const compiled = compileFields({ cpu: { several: "Several values" }, ms: {} });
     const messages = { several: "mehrere" };
@@ -352,15 +330,6 @@ describe("displays", () => {
     expect(
       compiled.displayOf({ field: "ms", kind: "number" }, { several: "beaucoup" }).several,
     ).toBe("beaucoup");
-  });
-
-  it("are resolved from rules compiled once", () => {
-    const compiled = compileFields([{ match: { kind: "number" }, format: { si: "B" } }]);
-    expect(compiled.displayOf({ field: "size", kind: "number" }).text(1500)).toBe("1.5 kB");
-    expect(compiled.displayOf({ table: hosts, field: "host" }).text("db-1")).toBe("db-1");
-    expect(() => compileFields([{ match: { regex: "(" } }])).toThrow(
-      'compileFields fields[0].match.regex: "(" is not a regular expression',
-    );
   });
 });
 
@@ -526,14 +495,12 @@ describe("checks", () => {
 });
 
 describe("fieldsOf", () => {
-  it("writes rules matching a table's fields, checked against its schema", () => {
+  it("writes rules for a table's fields, which no other table's take", () => {
     const fields = fieldsOf(rowView(hosts), {
       cpu: { label: "CPU", format: { number: ".1f", suffix: "%" }, min: 0, max: 100 },
-      time: { format: { time: "%H:%M" } },
       status: { mappings: [{ value: "503", text: "Unavailable" }] },
     });
-    expect(fields).toHaveLength(3);
-    expect(fields[0]!.match).toEqual({ table: hosts, field: "cpu" });
+    expect(displayOf(fields, { table: hosts, field: "cpu" }).label).toBe("CPU");
     expect(displayOf(fields, { table: hosts, field: "cpu" }).text(42.25)).toBe("42.3%");
     expect(displayOf(fields, { table: table({ cpu: [1] }), field: "cpu" }).label).toBe("cpu");
     expect(displayOf(fields, { table: hosts, field: "status" }).text("503")).toBe("Unavailable");

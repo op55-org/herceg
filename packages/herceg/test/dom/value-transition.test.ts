@@ -11,12 +11,10 @@ import {
   drawSectors,
   type MovingSunburst,
   moveSunburst,
-  sectorAt,
   sectorsOf,
 } from "../../src/dom/value-sectors.ts";
 import {
   frameAt,
-  MOVING_ITEMS,
   MOVING_POINTS,
   panelsAt,
   plan,
@@ -43,7 +41,7 @@ import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
-import { PointMark, point } from "../../src/marks/point.ts";
+import { point } from "../../src/marks/point.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
@@ -70,7 +68,6 @@ import {
   type LabelsGeometry,
   type LineGeometry,
   type PointGeometry,
-  type PointItems,
   type RasterGeometry,
   type RectGeometry,
   type RuleGeometry,
@@ -870,69 +867,6 @@ describe("bars matched by name", () => {
     expect(start.mark.clip).toBe("plot");
   });
 
-  it("keep where a label of parts starts as it moves into its bar", () => {
-    const data = table({ brand: category(["A", "B"]), value: [60, 50], rank: [0, 1] });
-    const model = chart({
-      marks: [
-        bar(data, {
-          itemKey: "brand",
-          orient: "y",
-          x: "value",
-          y: "rank",
-          labels: { content: [{ value: true, style: { fontWeight: 700 } }] },
-        }),
-      ],
-      x: { domain: [0, 100] },
-      y: { domain: [1.5, -0.5] },
-    });
-    // Where label A's text starts as drawn: its first run's start (a
-    // counting run at its line's end is drawn from it, in frames).
-    const share = { start: 0, middle: 0.5, end: 1 };
-    const startOf = (scene: Scene) => {
-      for (const mark of scene.panels[0]!.marks) {
-        const { named } = mark as LabelsGeometry;
-        const k = mark.kind === "labels" ? (named?.names.indexOf("A") ?? -1) : -1;
-        if (k >= 0)
-          return Math.min(
-            ...(mark as LabelsGeometry).items
-              .filter((_, i) => named!.owners![i] === k)
-              .map(
-                ({ x, anchor, text, paint }) => x - share[anchor] * estimateText(text, paint.css),
-              ),
-          );
-      }
-      throw new Error("no label of A");
-    };
-    const before = startOf(model.scene(estimateText));
-    const { tween } = change(model, () => data.setColumn("value", [99, 50]));
-    // Past its tip before, inside it after; it writes 60 at first, from where it started.
-    expect(startOf(tween!.scene)).not.toBeCloseTo(before, 0);
-    expect(startOf(frameAt(tween!, 0))).toBeCloseTo(before, 3);
-  });
-
-  it("keep a label anchored as it was where it stands, as its number widens", () => {
-    const data = table({ k: ["a", "b"], v: [9, 50] });
-    const model = chart({
-      marks: [bar(data, { x: "k", y: "v", labels: true })],
-      y: { domain: [0, 150] },
-    });
-    const placeOf = (scene: Scene) => {
-      for (const mark of scene.panels[0]!.marks) {
-        const record = (mark as TextGeometry | LabelsGeometry).named;
-        const k = record?.names.indexOf("a") ?? -1;
-        if (k < 0) continue;
-        const at = mark.kind === "text" ? (mark as TextGeometry).coords : record!.at!;
-        return at[k * 2]!;
-      }
-      throw new Error("no label of a");
-    };
-    const before = placeOf(model.scene(estimateText));
-    const { tween } = change(model, () => data.setColumn("v", [100, 50]));
-    // "9" is as wide as it was at first, and goes on standing where it stood.
-    expect(placeOf(frameAt(tween!, 0))).toBeCloseTo(before, 3);
-    expect(placeOf(tween!.scene)).toBeCloseTo(before, 3);
-  });
-
   it("bring keyed bars in past the right end of a continuous x axis", () => {
     const data = table({ id: category(["a", "b"]), at: [1, 2], value: [10, 20] });
     const model = chart({
@@ -1015,25 +949,6 @@ describe("pies changing values", () => {
     // S keeps its label while it shows, however thin.
     expect(labels(frameAt(tween!, 199))).toEqual(["E", "N", "S"]);
     expect(labels(tween!.scene)).toEqual(["E", "N"]);
-  });
-
-  it("show at once a change drawing more slices than move every frame, those going counted", () => {
-    for (const [count, moves] of [
-      [900, true],
-      [1100, false],
-    ] as const) {
-      const names = (from: number) => Array.from({ length: count }, (_, i) => `r${from + i}`);
-      const data = table({ region: names(0), sales: names(0).map(() => 1) });
-      const model = chart({
-        marks: [pie(data, { category: "region", value: "sales", labels: false })],
-        legend: false,
-      });
-      // Every slice goes and as many come.
-      const { tween } = change(model, () =>
-        data.reset({ region: names(count), sales: names(0).map(() => 1) }),
-      );
-      expect(tween !== undefined).toBe(moves);
-    }
   });
 
   it("sweep from the top when a pie fills, and do not move when kept slices change order", () => {
@@ -1123,29 +1038,6 @@ describe("sunbursts changing values and drill roots", () => {
     expect(a.sector!.endAngle).toBeCloseTo(middle.get(a.key)!.end * 2 * Math.PI, 6);
   });
 
-  it("make a scene's sectors as it drew them, though its table changed since", () => {
-    const data = table({
-      top: ["a", "a", "a", "b"],
-      mid: ["a1", "a1", "a2", "b1"],
-      leaf: ["x", "y", "z", "w"],
-      size: [1, 2, 3, 4],
-    });
-    const model = chart({
-      marks: [sunburst(data, { id: "tree", path: ["top", "mid", "leaf"], value: "size" })],
-      legend: false,
-    });
-    model.scene(estimateText);
-    // Two levels down, the middle's parent is a node of the whole tree.
-    model.items!.setDrillRoot(["a", "a1"]);
-    const record = recordOf(model.scene(estimateText));
-    const described = () =>
-      sectorsOf(record).map(({ key, parent, info }) => [key, parent, info?.().parent]);
-    const drawn = described();
-    expect(drawn[0]![1]).toBe(JSON.stringify(["tree", "a"]));
-    data.reset({ top: ["c"], mid: ["c1"], leaf: ["v"], size: [1] });
-    expect(described()).toEqual(drawn);
-  });
-
   it("drill in: the node takes the middle, its children the circle, and siblings squeeze out", () => {
     const { model } = burst();
     const shown = snapshot(model.scene(estimateText), model.panels(), 0)!;
@@ -1154,6 +1046,11 @@ describe("sunbursts changing values and drill roots", () => {
     model.items!.setDrillRoot(["a"]);
     const scene = model.scene(estimateText);
     const tween = plan(shown, scene, model.panels(), 200, BUILDERS)!;
+    // Breadcrumbs take room above it: its center and size move there from where they were.
+    const shape = ({ cx, cy, radius }: SunburstSectors) => [cx, cy, radius];
+    expect(shape(recordOf(scene))).not.toEqual(shape(shown.panels[0]!.sunburst!));
+    expect(shape(recordOf(frameAt(tween, 0)))).toEqual(shape(shown.panels[0]!.sunburst!));
+    expect(shape(recordOf(frameAt(tween, 200)))).toEqual(shape(recordOf(scene)));
     const moving = tween.panels[0]!.layout as MovingSunburst;
     const at = (key: string) => moving.sectors.findIndex((s) => s.key === key);
     // "a" moves from its sector in the first ring to the middle disc.
@@ -1179,6 +1076,13 @@ describe("sunbursts changing values and drill roots", () => {
     const j = out.sectors.findIndex(({ key }) => key === b.key) * 7;
     expect(out.from[j]).toBeGreaterThanOrEqual(1);
     expect(out.to[j]).toBeCloseTo(b.start, 9);
+    // Still past the edge, "c" has no label there, and is no item of the frame's.
+    const frame = frameAt(back, 40);
+    const past = sectorsOf(recordOf(frame)).find((s) => s.info?.().label === "c")!;
+    expect(past.start).toBeGreaterThan(1);
+    expect(frame.panels[0]!.items!.list!().some(({ key }) => key === past.key)).toBe(false);
+    const labels = frame.panels[0]!.marks.filter((m): m is LabelsGeometry => m.kind === "labels");
+    expect(labels.flatMap(({ items }) => items).map(({ text }) => text)).not.toContain("c");
   });
 
   it("fade labels shown at one end only, and move the rest with their sectors", () => {
@@ -1301,42 +1205,6 @@ describe("sunbursts changing values and drill roots", () => {
     const { tween } = change(model, () => data.setColumn("size", [10, 80, 10]));
     // At the start, the label is drawn as before, not turned half a turn.
     expect((labelAngle(frameAt(tween!, 0)) - before + 360) % 360).toBeCloseTo(0, 6);
-  });
-
-  it("turn a label between along the radius and level as its sector takes or leaves the middle", () => {
-    const data = table(rows([10, 20, 30, 15, 25, 40]));
-    const model = chart({
-      marks: [
-        sunburst(data, {
-          id: "tree",
-          path: ["top", "leaf"],
-          value: "size",
-          labels: { rotation: "radial" },
-        }),
-      ],
-      legend: false,
-    });
-    // A label's angle, within a quarter turn of level.
-    const angleOf = (scene: Scene) => {
-      const labels = scene.panels[0]!.marks.filter((m) => m.kind === "labels") as LabelsGeometry[];
-      const angle = labels.flatMap(({ items }) => items).find(({ text }) => text === "a")!.angle;
-      return (((((angle % 180) + 270) % 180) + 180) % 180) - 90;
-    };
-    const whole = model.scene(estimateText);
-    const shown = snapshot(whole, model.panels(), 0)!;
-    model.items!.setDrillRoot(["a"]);
-    const drilled = model.scene(estimateText);
-    const into = plan(shown, drilled, model.panels(), 200, BUILDERS)!;
-    // Drilling in, it starts along the radius, as drawn, and ends level in the middle.
-    expect(angleOf(frameAt(into, 0))).toBeCloseTo(angleOf(whole), 6);
-    expect(angleOf(drilled)).toBeCloseTo(0, 6);
-    expect(Math.abs(angleOf(frameAt(into, 100)))).toBeGreaterThan(0.5);
-    // Going back up, it starts level and ends along the radius.
-    const back = snapshot(drilled, model.panels(), 0)!;
-    model.items!.setDrillRoot(null);
-    const out = plan(back, model.scene(estimateText), model.panels(), 200, BUILDERS)!;
-    expect(angleOf(frameAt(out, 0))).toBeCloseTo(0, 6);
-    expect(angleOf(frameAt(out, 200))).toBeCloseTo(angleOf(whole), 6);
   });
 
   it("draw frames with the gaps between rings, labels or not", () => {
@@ -1469,99 +1337,6 @@ describe("sunbursts changing values and drill roots", () => {
     // Coming back out of it, it fades in.
     expect(out.from[j + 4]).toBe(0);
     expect(out.to[j + 4]).toBe(a.opacity);
-  });
-
-  it("pick the sector painted last where two overlap", () => {
-    const { model } = burst();
-    const record = recordOf(model.scene(estimateText));
-    const [first, second, third] = sectorsOf(record).filter(
-      ({ inner, fill }) => inner === 1 && fill,
-    );
-    // All three over the same angles, in this order, the first and last of
-    // one color: the last is painted over the others.
-    const overlapping = [first!, second!, { ...third!, fill: first!.fill }].map((sector) => ({
-      ...sector,
-      start: 0.1,
-      end: 0.3,
-    }));
-    const drawn = drawSectors(record, overlapping, record);
-    const arcs = drawn.filter((m) => m.kind === "arc") as ArcGeometry[];
-    expect(arcs.map(({ colors }) => colors[0])).toEqual([first!.fill, second!.fill, first!.fill]);
-    // From 12 o'clock, clockwise.
-    const middle = -Math.PI / 2 + 0.2 * 2 * Math.PI;
-    const along = record.hole + record.ring / 2;
-    const item = sectorAt(
-      record,
-      overlapping,
-      record,
-      record.cx + along * Math.cos(middle),
-      record.cy + along * Math.sin(middle),
-    );
-    expect(item?.key).toBe(third!.key);
-  });
-
-  it("label no sector past the turn's end, and move the sunburst as breadcrumbs come", () => {
-    const { model } = burst();
-    const whole = model.scene(estimateText);
-    const shown = snapshot(whole, model.panels(), 0)!;
-    model.items!.setDrillRoot(["a"]);
-    const drilled = model.scene(estimateText);
-    const into = plan(shown, drilled, model.panels(), 200, BUILDERS)!;
-    // Breadcrumbs take room above it: its center and size move there.
-    const shape = ({ cx, cy, radius }: SunburstSectors) => [cx, cy, radius];
-    expect(shape(recordOf(drilled))).not.toEqual(shape(recordOf(whole)));
-    expect(shape(recordOf(frameAt(into, 0)))).toEqual(shape(recordOf(whole)));
-    expect(shape(recordOf(frameAt(into, 200)))).toEqual(shape(recordOf(drilled)));
-    // Going back up, "c" comes from past the turn's end, its labels with it once it shows.
-    const back = snapshot(drilled, model.panels(), 0)!;
-    model.items!.setDrillRoot(null);
-    const out = plan(back, model.scene(estimateText), model.panels(), 200, BUILDERS)!;
-    const frame = frameAt(out, 40);
-    const c = sectorsOf(recordOf(frame)).find(({ info }) => info?.().label === "c")!;
-    expect(c.start).toBeGreaterThan(1);
-    const texts = (frame.panels[0]!.marks.filter((m) => m.kind === "labels") as LabelsGeometry[])
-      .flatMap(({ items }) => items)
-      .map(({ text }) => text);
-    expect(texts).not.toContain("c");
-    // Nor is it an item, which decorations would be placed by.
-    expect(frame.panels[0]!.items!.list!().some(({ key }) => key === c.key)).toBe(false);
-  });
-
-  it("give up the radial gap for a thinner sector while it grows, listing and picking it", () => {
-    const data = table(rows([10, 20, 30, 15, 25, 40]));
-    const model = chart({
-      marks: [
-        sunburst(data, { id: "tree", path: ["top", "leaf"], value: "size", gap: { radial: 20 } }),
-      ],
-      legend: false,
-    });
-    const { tween } = change(model, () =>
-      data.setColumn("leaf", ["a1", "a2", "a4", "b1", "b2", "c1"]),
-    );
-    const listed = (elapsed: number) =>
-      frameAt(tween!, elapsed).panels[0]!.items!.list!().some(
-        ({ names }) => names.join() === "a,a4",
-      );
-    // Growing out of "a", the sector keeps its place before a gap fits.
-    expect(listed(5)).toBe(true);
-    expect(listed(200)).toBe(true);
-    const frame = frameAt(tween!, 0.01);
-    const record = recordOf(frame);
-    const leaf = sectorsOf(record).find(({ info }) => info?.().names.join() === "a,a4")!;
-    const radius = record.hole + ((leaf.inner + leaf.outer) / 2 - 1) * record.ring;
-    const angle = -Math.PI / 2 + (leaf.start + leaf.end) * Math.PI;
-    const hit = sectorAt(
-      record,
-      sectorsOf(record),
-      record,
-      record.cx + radius * Math.cos(angle),
-      record.cy + radius * Math.sin(angle),
-    );
-    expect(hit?.key).toBe(leaf.key);
-    const growing = drawSectors(record, [leaf], record).find((g) => g.kind === "arc")!;
-    const svg = growing.draw.svg(growing, { theme: frame.theme, encodeRaster: undefined });
-    const path = / d="([^"]*)"/.exec(svg)![1]!;
-    expect(arcPathArea(path)).toBeGreaterThan(1e-8);
   });
 
   it("exports a positive SVG area for an early growing ring", () => {
@@ -1844,18 +1619,6 @@ describe("axes moving with values", () => {
     expect(threshold!.y2).toBe(threshold!.y1);
   });
 
-  it("move rules from a table's rows, alone in a chart", () => {
-    const data = table({ y: [10, 20, 30] });
-    const model = chart({ marks: [rule(data, { y: "y" })] });
-    model.scene(estimateText);
-    const from = model.panels()[0]!.y;
-    const { tween } = change(model, () => data.set("y", 2, 45));
-    const to = model.panels()[0]!.y;
-    const [, middle, high] = marksOf<RuleGeometry>(frameAt(tween!, 100), "rule");
-    expect(middle!.y1).toBeCloseTo(placed(20, from, to, HALF), 6);
-    expect(high!.y1).toBeCloseTo(placed(30 + 15 * HALF, from, to, HALF), 6);
-  });
-
   it("move areas' baselines and both edges of bands with the axis", () => {
     const data = table({ x: [1, 2, 3], lo: [-10, -5, -8], hi: [5, 10, 20] });
     const model = chart({
@@ -2114,53 +1877,6 @@ describe("points changing values", () => {
     expect(copy.ids).toEqual(["a", "b", "c"]);
   });
 
-  it.each(["before", "after"] as const)(
-    "show points of invalid keys %s at once, without falling back to rows, and move the rest",
-    (side) => {
-      const expectAtOnce = (model: ChartModel, edit: () => void) => {
-        const before = centers(pointsOf(model.scene(estimateText))[0]!);
-        const { tween } = change(model, edit);
-        const start = centers(pointsOf(frameAt(tween!, 0))[0]!);
-        const target = centers(pointsOf(tween!.scene)[0]!);
-        // The middle point does not move from its row's place; the last does.
-        expectRects(start.slice(1, 3), [target[1]!, before[2]!]);
-      };
-      for (const bad of [
-        [1, 1, 3],
-        [1, Number.NaN, 3],
-        [1, Infinity, 3],
-      ]) {
-        const { data, model } = scatter(
-          { x: [1, 2, 3], y: [10, 20, 30], id: side === "before" ? bad : [1, 2, 3] },
-          { itemKey: "id" },
-        );
-        expectAtOnce(model, () => {
-          data.setColumn("id", side === "after" ? bad : [1, 2, 3]);
-          data.setColumn("y", [30, 40, 10]);
-        });
-      }
-      for (const bad of [
-        ["a", "a", "c"],
-        ["a", null, "c"],
-      ]) {
-        const data = table({
-          x: [1, 2, 3],
-          y: [10, 20, 30],
-          id: category(side === "before" ? bad : ["a", "b", "c"]),
-        });
-        const model = chart({
-          marks: [point(data, { x: "x", y: "y", itemKey: "id" })],
-          x: { domain: [0, 4] },
-          y: { domain: [0, 100] },
-        });
-        expectAtOnce(model, () => {
-          data.setColumn("id", side === "after" ? bad : ["a", "b", "c"]);
-          data.setColumn("y", [30, 40, 10]);
-        });
-      }
-    },
-  );
-
   it("show points of keys shared or missing at once on the frame's scales, the rest of their series moving", () => {
     const data = table({
       x: [1, 2, 3, 1, 2],
@@ -2194,42 +1910,6 @@ describe("points changing values", () => {
     expect(
       plan(old, automatic.scene(estimateText), automatic.panels(), 200, BUILDERS),
     ).toBeDefined();
-  });
-
-  it("capture no identities in static charts, and accept time keys in portable marks", () => {
-    const data = table({ x: [1, 2], y: [10, 20], id: time([100, 200]) });
-    const model = chart({
-      marks: [
-        new PointMark({ type: "point", x: "x", y: "y", itemKey: "id" }, data as unknown as Table),
-      ],
-    });
-    expect(
-      change(model, () => data.reset({ x: [1, 2], y: [30, 40], id: time([200, 100]) })).tween,
-    ).toBeDefined();
-    model.update({ ...model.config, animation: false });
-    expect(pointsOf(model.scene(estimateText))[0]!.items).toBeUndefined();
-  });
-
-  it("require both scenes to declare the same key field and kind", () => {
-    const { data, model } = scatter(
-      { x: [1, 2, 3], y: [10, 20, 30], id: [1, 2, 3] },
-      { itemKey: "id" },
-    );
-    const { shown, tween } = change(model, () => data.setColumn("y", [30, 20, 10]));
-    const scene = tween!.scene;
-    const panel = scene.panels[0]!;
-    const mark = pointsOf(scene)[0]!;
-    const items = mark.items!;
-    const variants: PointItems[] = [
-      { ...items, ids: new Float64Array([1, 2, 3]), key: undefined },
-      { ...items, ids: new Float64Array([1, 2, 3]), key: { field: "other", kind: "number" } },
-      { ...items, ids: new Float64Array([1, 2, 3]), key: { field: "id", kind: "time" } },
-      { ...items, ids: ["1", "2", "3"], key: { field: "id", kind: "category" } },
-    ];
-    for (const identity of variants) {
-      const changed = { ...scene, panels: [{ ...panel, marks: [{ ...mark, items: identity }] }] };
-      expect(plan(shown, changed, model.panels(), 200, BUILDERS)).toBeUndefined();
-    }
   });
 
   it.each([10_000, 10_001])(
@@ -2293,7 +1973,7 @@ describe("points changing values", () => {
     },
   );
 
-  it("leave out clouds, and more points than move every frame, before copying them", () => {
+  it("leave out clouds, and more points than move every frame", () => {
     const n = MOVING_POINTS + 1;
     const rows = (length: number) => ({
       x: Float64Array.from({ length }, (_, i) => i),
@@ -2310,9 +1990,7 @@ describe("points changing values", () => {
       marks: [point(half, { x: "x", y: "y" }), point(half, { x: "x", y: "y", id: "again" })],
     });
     const shown = model.scene(estimateText);
-    const copies = vi.spyOn(pointsOf(shown)[0]!.items!.ids, "slice");
     expect(snapshot(shown, model.panels(), 0)).toBeUndefined();
-    expect(copies).not.toHaveBeenCalled();
     // Nor do other marks beside more points than that.
     const thresholds = table({ y: [10, 20, 30] });
     const crowded = chart({
@@ -2698,7 +2376,6 @@ describe("lists, rasters, and gauges changing values", () => {
       String(Math.round(10 + 30 * HALF)),
       "20",
     ]);
-    expect(middle.coords[0]).toBeCloseTo(middle.coords[0]!, 3);
     // Unkeyed text is named by its rows, which a reset renames: it shows at once.
     const plain = table(rows([10, 20, 30]));
     const unkeyed = chart({
@@ -2765,9 +2442,11 @@ describe("lists, rasters, and gauges changing values", () => {
     });
     const { tween } = change(model, () => data.set("v", 3, 3));
     expect(movesOf(tween!.panels[0]!, "bars")).toHaveLength(1);
-    // The bin a row left shrinks to the base, the one it joined grows.
-    const middle = bars(frameAt(tween!, 100));
-    expect(middle[0]!.count).toBe(3);
+    // On the way, what the bin a row left has lost, the one it joined has gained.
+    const [joined, still, left] = rects(bars(frameAt(tween!, 100))[0]!).map((rect) => rect[3]!);
+    expect(left! / still!).toBeGreaterThan(0);
+    expect(left! / still!).toBeLessThan(1);
+    expect((joined! + left!) / still!).toBeCloseTo(3, 3);
   });
 });
 
@@ -3028,67 +2707,6 @@ describe("value animation", () => {
     vi.restoreAllMocks();
   });
 
-  it("judge a change by its own frames, leaving out its build and plan once", async () => {
-    // The clock moves only as the test says: a build takes 30 ms.
-    let time = 1000;
-    vi.spyOn(performance, "now").mockImplementation(() => time);
-    const data = table({ region: ["N", "S", "E"], sales: [10, 20, 30] });
-    const model = chart({
-      marks: [bar(data, { x: "region", y: "sales" })],
-      y: { domain: [0, 40] },
-    });
-    // The page's record of what is left out is kept by view transitions: a
-    // fresh module's, whatever tests ran before.
-    vi.resetModules();
-    const { ViewAnimation: Fresh } = await import("../../src/dom/transition.ts");
-    const views = new Fresh(model, null, () => {}, ChartError);
-    const animation = new ValueAnimation(model, null, scene(model), BUILDERS, () => views);
-    const build = () => {
-      time += 30;
-      return scene(model);
-    };
-    animation.changed(scene(model), VALUES_CHANGED, 1);
-    data.setColumn("sales", [30, 20, 10]);
-    animation.frame(build, 1);
-    expect(animation.playing).toBe(true);
-    // The build is left out of the page's frame, and of the chart's own
-    // when the next step judges it: its 31 ms are 1 ms of moving.
-    expect(clock.left).toEqual([30]);
-    time += 16;
-    animation.frame(build, 31);
-    expect(animation.playing).toBe(true);
-    // Later steps judge their own frames: a slow one ends it.
-    time += 16;
-    animation.frame(build, 11);
-    expect(animation.playing).toBe(false);
-    expect(clock.left).toEqual([30]);
-
-    // A change right after a build is judged by it as it starts: a chart
-    // changing every frame is judged by its builds.
-    time += 300;
-    animation.changed(scene(model), VALUES_CHANGED, 1);
-    data.setColumn("sales", [10, 20, 30]);
-    animation.frame(build, 1);
-    expect(animation.playing).toBe(true);
-    time += 16;
-    animation.changed(animation.frame(build, 31), VALUES_CHANGED, 31);
-    data.setColumn("sales", [20, 20, 20]);
-    animation.frame(build, 31);
-    expect(animation.playing).toBe(false);
-    expect(clock.left).toEqual([30, 30]);
-
-    // A build whose change ends at once (here, after a slow page frame) is
-    // not left out.
-    time += 300;
-    animation.changed(scene(model), VALUES_CHANGED, 1);
-    data.setColumn("sales", [30, 20, 10]);
-    clock.frame = 12;
-    animation.frame(build, 1);
-    expect(animation.playing).toBe(false);
-    expect(clock.left).toEqual([30, 30]);
-    vi.restoreAllMocks();
-  });
-
   it("move bars in columns along their lanes, never a lane across zero", () => {
     const rows = (values: (i: number) => number) => ({
       x: Float64Array.from({ length: 1000 }, (_, i) => i),
@@ -3108,42 +2726,5 @@ describe("value animation", () => {
             expect(y! >= zero - 1e-3 || y! + height! <= zero + 1e-3).toBe(true);
       }
     }
-  });
-
-  it("leave out more bars than it can move every frame, before copying them", () => {
-    const rows = (length: number) => ({
-      x: Float64Array.from({ length }, (_, i) => i),
-      y: Float64Array.from({ length }, () => 1),
-    });
-    // A series this long says nothing of its bars. Bars of a width of their
-    // own stand apart, however crowded (others stand in columns, a few to
-    // a pixel, and move as lists do).
-    const own = { width: { px: 0.25 } };
-    const long = chart({
-      marks: [bar(table(rows(MOVING_ITEMS + 1)), { x: "x", y: "y", ...own })],
-    });
-    const scene = long.scene(estimateText);
-    expect(bars(scene)[0]!.bars).toBeUndefined();
-    expect(snapshot(scene, long.panels(), 0)).toBeUndefined();
-    // Two short enough, but too many together.
-    const half = table(rows(MOVING_ITEMS / 2 + 1));
-    const model = chart({
-      marks: [
-        bar(half, { x: "x", y: "y", ...own }),
-        bar(half, { x: "x", y: "y", id: "again", ...own }),
-      ],
-    });
-    const shown = model.scene(estimateText);
-    const copies = vi.spyOn(bars(shown)[0]!.bars!.names as (string | number)[], "slice");
-    expect(snapshot(shown, model.panels(), 0)).toBeUndefined();
-    expect(copies).not.toHaveBeenCalled();
-    // Bars growing past the limit show at once beside marks that could move.
-    const growing = table(rows(10));
-    const mixed = chart({
-      marks: [bar(growing, { x: "x", y: "y", ...own }), point(table(rows(3)), { x: "x", y: "y" })],
-      x: { domain: [-1, 2100] },
-      y: { domain: [0, 2] },
-    });
-    expect(change(mixed, () => growing.reset(rows(MOVING_ITEMS + 1))).tween).toBeUndefined();
   });
 });

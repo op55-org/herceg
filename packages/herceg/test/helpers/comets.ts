@@ -52,30 +52,6 @@ export function cometTable(comets: readonly Comet[]) {
   });
 }
 
-/** `count` comets on 0 to 100 each way, 3 to 12 long, seeded so every run draws the same. */
-export function scatteredComets(count: number, seed = 2): Comet[] {
-  let state = seed >>> 0;
-  const next = () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-  return Array.from({ length: count }, (_, i) => {
-    const [x0, y0] = [next() * 100, next() * 100];
-    const angle = next() * 2 * Math.PI;
-    const length = 3 + next() * 9;
-    return {
-      id: `C-${String(i + 1).padStart(4, "0")}`,
-      x0,
-      y0,
-      x1: x0 + Math.cos(angle) * length,
-      y1: y0 + Math.sin(angle) * length,
-      confidence: next(),
-      category: CATEGORIES[Math.floor(next() * CATEGORIES.length)]!,
-      age: next() * 30,
-    };
-  });
-}
-
 /** The outline from (sx, sy) to (ex, ey) in pixels: a tail `width` wide at its start, then the head. */
 export function cometPath(sx: number, sy: number, ex: number, ey: number, width: number): string {
   const length = Math.hypot(ex - sx, ey - sy) || 1;

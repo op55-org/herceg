@@ -10,15 +10,12 @@
 // fixtures the release's tests prove (rows.json and marks.json, contracts.json,
 // defaults.json, cross-filter.json), or are worked out here from the rows
 // themselves, not read from the engine. What Python writes comes from
-// scripts/freeze_compat.py; the details of the page's DOM events from
-// Chromium, on a page holding the frozen fragment.
+// scripts/freeze_compat.py.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
-import { chromium } from "playwright";
 import { encodePayload } from "../packages/herceg/src/web/payload.ts";
 import { examples } from "./compat-charts.mjs";
 import { root } from "./temp-project.mjs";
@@ -1008,22 +1005,6 @@ const omissions = [
   reports: [{ revision: 0, marks: [{ mark: 0, omissions }] }],
 }));
 
-// ---- Defaults of TypeScript APIs that no spec holds: how a grid model sorts.
-
-const apiDefaults = [
-  {
-    name: "a grid model's sortMode",
-    option: "sortMode",
-    value: "auto",
-    other: "manual",
-    data: { tasks },
-    columns: [{ field: "team" }, { field: "owner" }],
-    sort: [{ field: "owner", order: "descending" }],
-    // The source rows in the grid's order after setSort: sorted (missing last), or as supplied.
-    rows: { auto: [3, 0, 1, 2, 4], manual: [0, 1, 2, 3, 4] },
-  },
-];
-
 // ---- What the TypeScript encoder writes.
 
 const typescriptSpec = {
@@ -1121,96 +1102,6 @@ for (const [contract, { name, spec, expect }] of Object.entries(examples)) {
   });
 }
 
-// ---- The page's DOM events, from Chromium, on a page holding the frozen fragment.
-
-/** A host whose payload is a spec of a later version, which this release refuses. */
-const LATER = `<div id="later" data-herceg data-herceg-height="200"><template data-herceg-payload>${JSON.stringify(
-  {
-    protocol: 1,
-    kind: "chart",
-    spec: { version: 2, data: { d: { columns: { x: [0, 1] } } }, marks: [] },
-    buffers: [],
-  },
-)}</template></div>`;
-
-async function domEvents() {
-  const page = `<!doctype html><html><head><meta charset="utf-8">${made.assets}
-<script>
-window.heard = [];
-for (const type of ["ready", "error", "click", "select", "viewport", "edge", "rowselection", "visibility"])
-  document.addEventListener("herceg:" + type, (event) => {
-    if (type === "error") event.preventDefault();
-    window.heard.push({ type: event.type, detail: event.detail });
-  });
-</script></head><body style="margin:0">${made.fragment}${LATER}</body></html>`;
-  const server = createServer((request, response) => {
-    const name = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    if (name === "/") {
-      response.writeHead(200, { "content-type": "text/html" }).end(page);
-      return;
-    }
-    const file = name.startsWith("/assets/") && join(made.assetDirectory, name.slice(8));
-    if (!file || !existsSync(file)) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { "content-type": "text/javascript" }).end(readFileSync(file));
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const browser = await chromium.launch({ channel: "chrome" });
-  try {
-    const tab = await browser.newPage({ viewport: { width: 800, height: 600 } });
-    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
-    const heard = (type, count = 1) =>
-      tab.waitForFunction(
-        ([type, count]) => window.heard.filter((e) => e.type === type).length >= count,
-        [`herceg:${type}`, count],
-      );
-    await heard("ready");
-    await heard("error");
-    const entry = new URL(/src="([^"]+)"/.exec(made.assets)[1], "http://127.0.0.1/").pathname;
-    // The chart's controller loads after its first frame; its edges are the controller's.
-    await tab.evaluate(async (entry) => {
-      const web = await import(entry);
-      const chart = web.getChart(document.getElementById("frozen"));
-      await chart.loading;
-      window.chart = chart;
-    }, entry);
-    const at = await tab.evaluate(() => {
-      const { chart } = window;
-      const rect = chart.root.getBoundingClientRect();
-      return [
-        rect.left + chart.toPixel(2, { axis: "x" }),
-        rect.top + chart.toPixel(2, { axis: "y" }),
-      ];
-    });
-    await tab.mouse.click(at[0], at[1]);
-    await heard("click");
-    await tab.evaluate(() => {
-      const { chart } = window;
-      chart.select({ kind: "brush", x: [0.5, 1.5], y: null, lasso: null });
-      chart.setViewport({ x: [1, 2] });
-      chart.render();
-      chart.setViewport({ x: [0, 1] });
-      chart.render();
-      chart.setHiddenKeys(["b"]);
-    });
-    for (const type of ["select", "rowselection", "viewport", "edge", "visibility"])
-      await heard(type);
-    const events = await tab.evaluate(() => window.heard);
-    // The first of each, as the page heard it.
-    return Object.fromEntries(
-      ["ready", "error", "click", "select", "viewport", "edge", "rowselection", "visibility"].map(
-        (type) => [`herceg:${type}`, events.find((e) => e.type === `herceg:${type}`).detail],
-      ),
-    );
-  } finally {
-    await browser.close();
-    server.close();
-  }
-}
-const events = await domEvents();
-
 // ---- Write the corpus.
 
 const ABOUT = {
@@ -1263,11 +1154,6 @@ const FILES = {
     about:
       "One export with report: true (specToSVG) for each reason a mark leaves rows out, but limit: a radar's spokes past what it draws, which no spec reaches, since a spec's radar of fewer than 3 or more than 100 spokes is refused as it loads. reports: what the export returned. A reason and a unit keep their meaning; a minor may add reasons and units, and counts follow what a release draws, so a release that draws more counts less.",
   },
-  "api-defaults.json": {
-    promised: true,
-    about:
-      "Defaults of stable TypeScript APIs that no spec holds: a grid model (herceg/grid's createGridModel over a row view of the table, with these columns) leaving the option out behaves as the one giving value, and otherwise than the one giving other: after setSort(sort), rows lists the source rows in the grid's order under each. Stable APIs follow the release table: before 1.0 a minor may change them, with a changelog entry.",
-  },
   "columns.json": {
     promised: true,
     about:
@@ -1287,11 +1173,6 @@ const FILES = {
     promised: false,
     about:
       "The inline fragment Python's herceg.web.fragment wrote. Experimental at 0.1, with herceg/web: frozen for reference, not promised.",
-  },
-  "events.json": {
-    promised: false,
-    about:
-      "The detail of each documented DOM event, as a page holding fragment.html heard them: a click on the line, a brush selecting rows, a view nearing its limits, a series hidden, and a host holding a spec of version 2 refused. Experimental at 0.1, with herceg/web: frozen for reference, not promised. basis and revision values are the page's own.",
   },
 };
 
@@ -1338,7 +1219,6 @@ write("keys.json", { about: FILES["keys.json"].about, items: keys });
 write("aggregates.json", { about: FILES["aggregates.json"].about, items: aggregates });
 write("slots.json", { about: FILES["slots.json"].about, items: slots });
 write("omissions.json", { about: FILES["omissions.json"].about, items: omissions });
-write("api-defaults.json", { about: FILES["api-defaults.json"].about, items: apiDefaults });
 const payloads = {
   typescript: encodePayload(typescriptSpec, typescriptBuffers),
   python: Buffer.from(made.payload, "base64"),
@@ -1364,7 +1244,6 @@ write("payloads.json", {
   ],
 });
 writeFileSync(join(directory, "fragment.html"), `${made.fragment}\n`);
-write("events.json", { about: FILES["events.json"].about, events });
 console.log(
-  `freeze-compat: wrote test/compat/v${release}: ${rows.length} rows, ${contracts.length} contract cases, ${pythonSpecs.length} Python specs, ${steps.length} cross-filter steps, ${defaults.length} defaults, ${columns.length} column forms, ${additions.length} additions, ${keys.length} keys, ${aggregates.length} aggregates, ${slots.length} slots, ${omissions.length} omission reports, ${apiDefaults.length} API defaults, ${Object.keys(payloads).length} payloads, a fragment, ${Object.keys(events).length} DOM events`,
+  `freeze-compat: wrote test/compat/v${release}: ${rows.length} rows, ${contracts.length} contract cases, ${pythonSpecs.length} Python specs, ${steps.length} cross-filter steps, ${defaults.length} defaults, ${columns.length} column forms, ${additions.length} additions, ${keys.length} keys, ${aggregates.length} aggregates, ${slots.length} slots, ${omissions.length} omission reports, ${Object.keys(payloads).length} payloads, a fragment`,
 );

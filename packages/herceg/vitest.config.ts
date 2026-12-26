@@ -35,10 +35,20 @@ const gpuFiles = [
 // `npm run test:touch` runs apart from the others' (scripts/browser/run.mjs
 // says why).
 const touchFiles = "test/browser/touch/**/*.test.ts";
+// What these check, the engine computes before a browser draws, measures, or
+// takes input: every browser gives the same answer, so Chrome alone runs
+// them. None proves a contract, which every browser has to.
+const chromeFiles = [
+  "test/browser/{brush-phases,early-state,empty-value,hover-reading,hydrate-state}.test.ts",
+  "test/browser/{inspection-ties,item-geometry,legend-actions,legend-entry-marks}.test.ts",
+  "test/browser/{limits,missing-category,provenance-early,radar-color,restore}.test.ts",
+  "test/browser/{revision,spec,state-scopes,time-context}.test.ts",
+];
 const chromium = browsers.filter((engine) => engine.browser === "chromium");
-const regular = browsers.map((engine) =>
-  engine.browser === "chromium" ? { ...engine, exclude: [...gpuFiles, touchFiles] } : engine,
-);
+const regular = browsers.map((engine) => ({
+  ...engine,
+  exclude: [...(engine.browser === "chromium" ? gpuFiles : chromeFiles), touchFiles],
+}));
 
 function browserTests(instances: typeof browsers) {
   return {

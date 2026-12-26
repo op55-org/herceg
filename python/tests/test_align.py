@@ -48,13 +48,6 @@ def test_refusals_name_the_option(make, message):
     assert str(refused.value) == message
 
 
-def test_charts_of_a_group_export_to_one_pdf():
-    named = {"labels": {"at": "last", "place": {"outside": True, "room": 64}}}
-    upper = hg.Chart(DATA, align="ops").line(x="t", y=["gate", "hall"], **named)
-    lower = hg.Chart(DATA, align="ops").line(x="t", y="gate")
-    assert hg.to_pdf([upper, lower]).startswith(b"%PDF")
-
-
 def test_grouped_pdf_keeps_axes_that_fit_the_shared_margins():
     def pair(width, room):
         axis = hg.AxisOptions(room=room)

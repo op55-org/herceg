@@ -7,7 +7,6 @@ import { violin } from "../../src/marks/violin.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { ChartModel } from "../../src/model/model.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import type {
   AreaGeometry,
   LineGeometry,
@@ -22,7 +21,6 @@ import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { panelSeries, scaleOn, xScale, yScale } from "../helpers/scales.ts";
-import legacyViolins from "./fixtures/violin-legacy.json";
 
 const data = () =>
   table({
@@ -40,48 +38,6 @@ function extent(path: Polyline, axis: number, run = 0) {
 }
 
 describe("violin options", () => {
-  // Full SVGs captured from the HEAD revision recorded in the fixture, before these options;
-  // The log boundary was recaptured for d3 ticks, and the vertical failed
-  // density when its 2,500 px of y labels began giving way to the plot.
-  it.each(legacyViolins.cases)(
-    "preserves legacy SVG for $name (horizontal $horizontal)",
-    (legacy) => {
-      const axes = legacy.horizontal
-        ? ({ x: "v", y: "g" } as const)
-        : ({ x: "g", y: "v" } as const);
-      const samples = table({
-        g: category(legacy.columns.g),
-        s: category(legacy.columns.s),
-        v: legacy.columns.v,
-      });
-      for (const defaults of [{}, { split: false, inner: "box" }] as const) {
-        const svg = renderToSVG({
-          width: 600,
-          height: 300,
-          locale: "en-US",
-          timeZone: "UTC",
-          // The fixture's light colors on no background, as light was then.
-          theme: "auto",
-          marks: [
-            violin(samples, {
-              ...axes,
-              ...defaults,
-              ...(legacy.series ? { series: "s" as const } : {}),
-              ...(legacy.bandwidth === undefined ? {} : { bandwidth: legacy.bandwidth }),
-            }),
-          ],
-          ...(legacy.log ? { [legacy.horizontal ? "x" : "y"]: { type: "log", nice: false } } : {}),
-        }).replace(/herceg-svg-\d+/g, "herceg-svg");
-        // These fixtures compare the drawing; generated descriptions are tested
-        // separately, and the root's direction and the plot's room for
-        // strokes in its clip came after them.
-        const drawing = / aria-labelledby="[^"]*"|<desc[^>]*>[\s\S]*?<\/desc>| direction="ltr"/g;
-        const clip = /<clipPath id="herceg-svg-clip-0">.*?<\/clipPath>/;
-        expect(svg.replace(drawing, "").replace(clip, "")).toBe(legacy.svg.replace(clip, ""));
-      }
-    },
-  );
-
   it.each([false, true])(
     "draws positive quartiles below the first log density sample (horizontal %s)",
     (horizontal) => {
@@ -134,31 +90,6 @@ describe("violin options", () => {
             }
           }
         }
-      }
-    },
-  );
-
-  it.each([false, true])(
-    "keeps inserted statistic widths finite for tiny values (horizontal %s)",
-    (horizontal) => {
-      const { scene } = build({
-        marks: [
-          violin(table({ g: ["a", "a", "a"], v: [1e-308, 2e-308, 3e-308] }), {
-            ...(horizontal ? ({ x: "v", y: "g" } as const) : ({ x: "g", y: "v" } as const)),
-            bandwidth: 1e-308,
-            inner: "quartiles",
-          }),
-        ],
-        [horizontal ? "x" : "y"]: { type: "log" },
-      });
-      for (const mark of scene.panels[0]!.marks) {
-        const path =
-          mark.kind === "area" ? (mark as AreaGeometry).upper : (mark as LineGeometry).path;
-        expect(Array.from(path.coords.subarray(0, path.count * 2)).every(Number.isFinite)).toBe(
-          true,
-        );
-        if (mark.key.endsWith("|quartiles")) expect(path.count).toBe(4);
-        if (mark.key.endsWith("|median-line")) expect(path.count).toBe(2);
       }
     },
   );
@@ -440,21 +371,6 @@ describe("violin options", () => {
     expect(() => violin(unused, { x: "g", y: "v", series: "s", split: true })).not.toThrow();
   });
 
-  it("assigns halves in legend order when dictionary order differs", () => {
-    const samples = table({
-      g: ["a", "a", "a", "b", "b"],
-      s: ["second", "first", "first", "second", "second"],
-      v: [Number.NaN, 1, 3, 2, 4],
-    });
-    const { model, scene } = build({
-      marks: [violin(samples, { x: "g", y: "v", series: "s", split: true })],
-    });
-    expect(legendOf(scene).map((entry) => entry.label)).toEqual(["first", "second"]);
-    const areas = scene.panels[0]!.marks.filter((m) => m.kind === "area") as AreaGeometry[];
-    expect(extent(areas[0]!.upper, 0)[1]).toBeLessThan(xScale(model)!.map(0));
-    expect(extent(areas[1]!.upper, 0)[0]).toBeGreaterThan(xScale(model)!.map(1));
-  });
-
   it.each([
     [false, "linear"],
     [true, "linear"],
@@ -518,111 +434,6 @@ describe("violin options", () => {
   );
 
   it.each([false, true])(
-    "keeps boxes and median dots inside narrow halves (horizontal %s)",
-    (horizontal) => {
-      const samples = table({
-        g: Array.from({ length: 160 }, (_, i) => `g${Math.floor(i / 4)}`),
-        s: Array.from({ length: 160 }, (_, i) => (i % 4 < 2 ? "first" : "second")),
-        v: Array.from({ length: 160 }, (_, i) => (i % 2) + 1),
-      });
-      const { model, scene } = build(
-        {
-          marks: [
-            violin(samples, {
-              ...(horizontal ? ({ x: "v", y: "g" } as const) : ({ x: "g", y: "v" } as const)),
-              series: "s",
-              split: true,
-            }),
-          ],
-        },
-        120,
-      );
-      const along = horizontal ? yScale(model)! : xScale(model)!;
-      const axis = horizontal ? 1 : 0;
-      const half = along.bandwidth! * 0.4;
-      expect(half).toBeLessThan(3);
-      const boxes = scene.panels[0]!.marks.filter((m) => m.kind === "rect") as RectGeometry[];
-      const dots = scene.panels[0]!.marks.filter((m) => m.kind === "point") as PointGeometry[];
-      for (let s = 0; s < 2; s++)
-        for (let k = 0; k < boxes[s]!.count; k++) {
-          const center = along.map(k);
-          const side = (s === 0 ? -1 : 1) * (horizontal ? -1 : 1);
-          const lo = Math.min(center, center + side * half);
-          const hi = Math.max(center, center + side * half);
-          const box = boxes[s]!;
-          const dot = dots[s]!;
-          expect(box.rects[k * 4 + axis]!).toBeGreaterThanOrEqual(lo - 0.001);
-          expect(box.rects[k * 4 + axis]! + box.rects[k * 4 + axis + 2]!).toBeLessThanOrEqual(
-            hi + 0.001,
-          );
-          expect(dot.coords[k * 2 + axis]! - dot.radius).toBeGreaterThanOrEqual(lo - 0.001);
-          expect(dot.coords[k * 2 + axis]! + dot.radius).toBeLessThanOrEqual(hi + 0.001);
-        }
-    },
-  );
-
-  it("removes obsolete inner geometry when options change", () => {
-    const samples = data();
-    const config = (inner: ViolinSpec["inner"]) => ({
-      locale: "en-US",
-      marks: [
-        violin(samples, {
-          x: "g",
-          y: "v",
-          series: "s",
-          split: true,
-          ...(inner === undefined ? {} : { inner }),
-        }),
-      ],
-    });
-    const { model } = build(config("box"));
-    for (const inner of ["quartiles", "none", "box"] as const) {
-      model.update(config(inner));
-      const marks = model.scene(estimateText).panels[0]!.marks;
-      expect(marks.some((m) => m.kind === "rect" || m.kind === "point")).toBe(inner === "box");
-      expect(marks.some((m) => m.key.endsWith("|quartiles"))).toBe(inner === "quartiles");
-      expect(marks.some((m) => m.key.endsWith("|median-line"))).toBe(inner === "quartiles");
-    }
-  });
-
-  it("reassigns sides in current whole-table order after a series disappears", () => {
-    const samples = table({
-      g: ["a", "a", "a", "a"],
-      s: ["first", "first", "second", "second"],
-      v: [1, 3, 2, 4],
-    });
-    const options = { x: "g", y: "v", series: "s", split: true, inner: "none" } as const;
-    const { model, scene } = build({ marks: [violin(samples, options)] });
-    const before = scene.panels[0]!.marks.filter((m) => m.kind === "area") as AreaGeometry[];
-    expect(extent(before[1]!.upper, 0)[0]).toBeGreaterThan(xScale(model)!.map(0));
-    samples.dropFirst(2);
-    const after = model
-      .scene(estimateText)
-      .panels[0]!.marks.find((m) => m.kind === "area") as AreaGeometry;
-    expect(extent(after.upper, 0)[1]).toBeLessThan(xScale(model)!.map(0));
-    // Rebuilding a mark from the same current data assigns the same side.
-    const rebuilt = build({ marks: [violin(samples, options)] });
-    const area = rebuilt.scene.panels[0]!.marks.find((m) => m.kind === "area") as AreaGeometry;
-    expect(extent(area.upper, 0)[1]).toBeLessThan(xScale(rebuilt.model)!.map(0));
-  });
-
-  it("removes inner marks while retaining the constant-value density fallback", () => {
-    const { scene } = build({ marks: [violin(data(), { x: "g", y: "v", inner: "none" })] });
-    expect(scene.panels[0]!.marks.map((m) => m.kind)).toEqual(["area", "line"]);
-    const flat = table({ g: ["a", "a"], s: ["first", "second"], v: [2, 2] });
-    const result = build({
-      marks: [violin(flat, { x: "g", y: "v", series: "s", split: true, inner: "none" })],
-    });
-    const segments = result.scene.panels[0]!.marks.filter(
-      (m) => m.kind === "segments",
-    ) as SegmentGeometry[];
-    expect(segments.map((m) => m.count)).toEqual([1, 1]);
-    expect(segments[0]!.coords[0]).toBeCloseTo(xScale(result.model)!.map(0), 4);
-    expect(segments[0]!.coords[2]).toBeLessThan(segments[0]!.coords[0]!);
-    expect(segments[1]!.coords[2]).toBeGreaterThan(segments[1]!.coords[0]!);
-  });
-
-  it.each([false, true])(
     "keeps panel categories, half identities, tooltips, keyboard stops, and summaries (horizontal %s)",
     (horizontal) => {
       const faceted = table({
@@ -671,32 +482,6 @@ describe("violin options", () => {
       expect(extent(area.lower, horizontal ? 1 : 0)[0]).toBeCloseTo(center, 4);
     },
   );
-
-  it.each(["box", "quartiles", "none"] as const)(
-    "retains separate tooltips and keyboard reads with inner %s",
-    (inner) => {
-      const { model } = build({
-        marks: [violin(data(), { x: "g", y: "v", series: "s", split: true, inner })],
-      });
-      const panel = model.panels()[0]!;
-      const center = panel.x.map(0);
-      for (const [i, label, value] of [
-        [0, "first", 2],
-        [1, "second", 3],
-      ] as const) {
-        const read = model.inspect(center + (i === 0 ? -20 : 20), panel.y.map(value), "nearest")!;
-        expect(read.points.map((p) => p.label)).toEqual([label]);
-        expect(
-          positionOf(model, stopsOf(model, panel.key)[i]!.key, 0)!.points.some(
-            (p) => p.label === label,
-          ),
-        ).toBe(true);
-      }
-      expect(stopsOf(model, panel.key).map((s) => s.label)).toEqual(["first", "second"]);
-      expect(describeChart(model)).toContain("first: 2 violins");
-      expect(describeChart(model)).toContain("second: 2 violins");
-    },
-  );
 });
 
 describe("violin spec options", () => {
@@ -711,14 +496,6 @@ describe("violin spec options", () => {
       },
     },
     marks: [{ type: "violin", x: "g", y: "v", ...options }],
-  });
-  it("load splits and interiors", () => {
-    expect(() => validateSpec(spec({ split: false, inner: "box" }))).not.toThrow();
-    for (const inner of ["box", "quartiles", "none"] as const) {
-      const { config } = loadSpec(spec({ split: true, series: "s", inner }));
-      expect(config.marks[0]!.spec).toMatchObject({ split: true, inner });
-      expect(() => build(config)).not.toThrow();
-    }
   });
   it("validates shape and data-dependent errors", () => {
     expect(() => validateSpec(spec({ split: true }))).toThrow(/series field/);

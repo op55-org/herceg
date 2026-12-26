@@ -34,6 +34,7 @@ import {
 import { loadSpec } from "../../src/spec/load.ts";
 import fixture from "../fixtures/cross-filter.json";
 import { contractTest } from "../helpers/contracts.ts";
+import { until } from "./frames.ts";
 import { MOUSE } from "./helpers.ts";
 
 const DAY = 86_400_000;
@@ -199,11 +200,14 @@ const SURFACES = {
   python: (sales: Sales, elements: Elements) => loaded(fixture.python, sales, elements),
 };
 
+/** What each surface's dashboard drew at each step, once its own test ran it. */
+const drawings: Record<string, string[][]> = {};
+
 for (const [surface, make] of Object.entries(SURFACES))
   contractTest(
     `cross-filter.dashboard.${surface}`,
     async () => {
-      await dashboard(make);
+      drawings[surface] = await dashboard(make);
     },
     "follows each panel's channel through views and groups, and a grid's rows, with no new table",
   );
@@ -211,8 +215,8 @@ for (const [surface, make] of Object.entries(SURFACES))
 contractTest(
   "cross-filter.dashboard.same",
   async () => {
-    const drawings: Record<string, string[][]> = {};
     for (const [surface, make] of Object.entries(SURFACES)) {
+      if (drawings[surface]) continue;
       drawings[surface] = await dashboard(make);
       for (const chart of mounted.splice(0)) chart.destroy();
       host.replaceChildren();
@@ -264,11 +268,7 @@ async function dashboard(make: (sales: Sales, elements: Elements) => Dashboard) 
 
   /** Waits until every chart has drawn its latest state. */
   const drawn = () =>
-    expect
-      .poll(() => charts.every((chart) => chart.drawnRevision === chart.revision), {
-        timeout: 4000,
-      })
-      .toBe(true);
+    until(() => charts.every((chart) => chart.drawnRevision === chart.revision), 4000);
   await Promise.all(charts.map((chart) => chart.loading));
   await drawn();
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ScreenGrid } from "../../src/lod/screen-grid.ts";
 import { DEFAULT_CAMERA, View } from "../../src/three/camera.ts";
-import { monotone, rayInBox, walkGrid } from "../../src/three/hit.ts";
+import { rayInBox, walkGrid } from "../../src/three/hit.ts";
 
 const room = { x: 0, y: 0, width: 400, height: 300 };
 
@@ -84,32 +84,6 @@ describe("walking a grid", () => {
     expect(
       cellsAlong([Number.NaN, 0, 1], [0, 1], [-2, 0.5, 0], [1, 0, 0], 0, 4).map(([i]) => i),
     ).toEqual([1]);
-  });
-
-  it("stops at the first cell that reports a hit", () => {
-    const visited: number[] = [];
-    walkGrid(
-      Float64Array.of(0, 1, 2, 3),
-      Float64Array.of(0, 1),
-      [-1, 0.5, 0],
-      [1, 0, 0],
-      0,
-      5,
-      (i) => {
-        visited.push(i);
-        return i === 1;
-      },
-    );
-    expect(visited).toEqual([0, 1]);
-  });
-
-  it("tells grids whose cells cannot overlap", () => {
-    expect(monotone(Float64Array.of(-1, 0, 1))).toBe(true);
-    expect(monotone(Float64Array.of(1, 0, -1))).toBe(true);
-    expect(monotone(Float64Array.of(Number.NaN, 0, 1))).toBe(true);
-    expect(monotone(Float64Array.of(0, 1, 0.5))).toBe(false);
-    expect(monotone(Float64Array.of(0, 0, 1))).toBe(false);
-    expect(monotone(Float64Array.of(0, Number.NaN, 1))).toBe(false);
   });
 });
 

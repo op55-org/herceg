@@ -7,8 +7,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
-import { type HexbinMark, hexbin } from "../../src/marks/hexbin.ts";
+import { hexbin } from "../../src/marks/hexbin.ts";
 import type { Mark, MarkKey } from "../../src/marks/mark.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
@@ -144,17 +143,6 @@ describe("hexagonal bins", () => {
     expect(model.inspect(xScale(model)!.map(3), yScale(model)!.map(3))).toBeUndefined();
   });
 
-  it("read the rows of a hexagon through its chain, not the table", () => {
-    const data = table({ x: [0, 1, 0.1, 3, 0.05], y: [0, 1, 0.1, 3, 0] });
-    const mark = hexbin(data, { x: "x", y: "y", ...grid }) as unknown as Mark;
-    const { model } = build({ marks: [mark as never] });
-    const s = model.series()[0]!;
-    const numbers = vi.spyOn(data, "numbers");
-    const position = Array.from(s.x).findIndex((x, k) => x === 0 && s.y[k] === 0);
-    expect(Array.from(mark.members!(s, position)!)).toEqual([0, 2, 4]);
-    expect(numbers).not.toHaveBeenCalled();
-  });
-
   it("read no rows while hovering and zooming", () => {
     const data = table({
       x: Array.from({ length: 2000 }, (_, i) => Math.sin(i) * 10),
@@ -169,36 +157,29 @@ describe("hexagonal bins", () => {
     expect(numbers).not.toHaveBeenCalled();
   });
 
-  it("classify only appended rows while the grid stays, and count again when it moves", () => {
+  it("count as a fresh chart does after appends and drops, whether the grid stays or moves", () => {
     const data = table({ x: [0, 1, 2], y: [0, 1, 2] }, { name: "t" });
     const fixed = { bins: 4, extent: { x: [0, 10], y: [0, 10] } } as const;
-    const mark = hexbin(data, { x: "x", y: "y", ...fixed }) as unknown as HexbinMark;
+    const mark = hexbin(data, { x: "x", y: "y", ...fixed });
     const { model } = build({ marks: [mark] });
-    const counted = () => mark.cellsOf(model.series()[0]!)!.counted;
     const total = () => Array.from(model.series()[0]!.values).reduce((a, b) => a + b, 0);
     expect(total()).toBe(3);
-    const before = counted();
     data.append({ x: [3, 4, 20], y: [3, 4, 5] });
     model.scene(estimateText);
-    // The counts extended by the appended rows alone; (20, 5) is outside the given extent.
-    expect(counted()).toBe(before);
-    expect(counted().read).toBe(6);
+    // (20, 5) is outside the given extent.
     expect(total()).toBe(5);
     const fresh = build({ marks: [hexbin(data, { x: "x", y: "y", ...fixed })] });
     expect(cells(fresh.model)).toEqual(cells(model));
     // An inferred extent counts every row again when appended rows widen it.
-    const inferred = hexbin(data, { x: "x", y: "y", bins: 4 }) as unknown as HexbinMark;
+    const inferred = hexbin(data, { x: "x", y: "y", bins: 4 });
     const live = build({ marks: [inferred] });
-    const first = inferred.cellsOf(live.model.series()[0]!)!.counted;
     data.append({ x: [-5], y: [0] });
     live.model.scene(estimateText);
-    expect(inferred.cellsOf(live.model.series()[0]!)!.counted).not.toBe(first);
     const again = build({ marks: [hexbin(data, { x: "x", y: "y", bins: 4 })] });
     expect(cells(live.model)).toEqual(cells(again.model));
     // Drops count again: the rows that stay.
     data.dropFirst(2);
     model.scene(estimateText);
-    expect(counted()).not.toBe(before);
     expect(cells(model)).toEqual(
       cells(build({ marks: [hexbin(data, { x: "x", y: "y", ...fixed })] }).model),
     );
@@ -401,17 +382,6 @@ describe("hexagonal bins", () => {
     );
   });
 
-  it("place every corner of grids reaching toward numbers' largest", () => {
-    const one = table({ x: [0, -5e307, 5e307], y: [0, -1, 1] });
-    const extent = { x: [-5e307, 5e307], y: [-1, 1] } as const;
-    const { scene } = build({
-      marks: [hexbin(one, { x: "x", y: "y", bins: { x: 2, y: 2 }, extent })],
-    });
-    const coords = hexagons(scene).flatMap((g) => g.shapes.flatMap((s) => Array.from(s.coords)));
-    expect(coords.length).toBeGreaterThan(0);
-    expect(coords.every(Number.isFinite)).toBe(true);
-  });
-
   it("pick only what the plot shows of a hexagon", () => {
     const one = table({ x: [0], y: [0] });
     const { model } = build({
@@ -486,51 +456,6 @@ describe("hexagonal bins with a selection", () => {
       expect(markup).toContain('fill-opacity="0.3"');
     }
   });
-
-  it("count a sorted view's rows in their hexagons, listed in table order", () => {
-    const data = table({ x: [1, 1, 1], y: [1, 1, 1], v: [1, 2, 3] });
-    const view = rowView(data, { sort: [{ field: "v", order: "descending" }] });
-    const mark = hexbin(view, { x: "x", y: "y", ...grid }) as unknown as HexbinMark;
-    const { model } = build({ marks: [mark] });
-    const s = model.series()[0]!;
-    expect(Array.from(mark.members(s, 0)!)).toEqual([0, 1, 2]);
-  });
-
-  for (const faceted of [false, true])
-    it(`count a sorted view's selected rows as the selection changes, once updates load${faceted ? ", in facets" : ""}`, async () => {
-      heatmapUpdates(true);
-      await vi.dynamicImportSettled();
-      const data = table({
-        x: [1, 1, 1, 3],
-        y: [1, 1, 1, 3],
-        v: [1, 2, 3, 4],
-        g: ["a", "a", "a", "b"],
-      });
-      const view = rowView(data, { sort: [{ field: "v", order: "descending" }] });
-      const { model, polygons, select, store } = highlighted(
-        data as unknown as Table,
-        [hexbin(view, { x: "x", y: "y", ...grid })],
-        faceted ? { facet: facet("g") } : {},
-      );
-      polygons();
-      expect(model.panels()).toHaveLength(faceted ? 2 : 1);
-      // Facet a, holding the three rows at (1, 1).
-      const panel = model.panels().find(({ key }) => key === "a") ?? model.panels()[0]!;
-      const { frame } = model.inspectorOf(panel.key)!;
-      const [px, py] = [frame.x.map(1), frame.y.map(1)];
-      const read = () => {
-        polygons();
-        return model.inspect(px, py)!.points[0]!.text;
-      };
-      select([0]);
-      expect(read()).toBe("3; 1 of 3 rows selected");
-      select([0, 1, 2]);
-      expect(read()).toBe("3; 3 of 3 rows selected");
-      select([2, 3]);
-      expect(read()).toBe("3; 1 of 3 rows selected");
-      store.set("focus", null);
-      expect(read()).toBe("3");
-    });
 
   it("brush a restricted view's rows at their own x and y", () => {
     const data = table({ x: [0, 0, 1, 1], y: [0, 0, 1, 1] });

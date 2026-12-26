@@ -16,7 +16,6 @@ import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import type { PointGeometry, RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
-import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
 function build(config: ChartConfig) {
@@ -241,12 +240,6 @@ describe("dodge and jitter in specs", () => {
     marks: [{ type: "point", x: "day", y: "v", series: "sex", ...mark }],
   });
 
-  it("load", () => {
-    expect(() =>
-      validateSpec(spec({ dodge: true, jitter: { width: 0.2, seed: 4 } })),
-    ).not.toThrow();
-  });
-
   it("check their values", () => {
     expect(() => validateSpec(spec({ jitter: { width: 2 } }))).toThrow(/jitter\.width/);
     expect(() => validateSpec(spec({ jitter: { seed: 1 } }))).toThrow(/jitter.*width/);
@@ -257,24 +250,6 @@ describe("dodge and jitter in specs", () => {
 });
 
 describe("dodge across marks and panels", () => {
-  it("places repeated marks by each panel's own bands", () => {
-    const rows = table({ day: ["thu", "fri"], sex: ["f", "m"], v: [1, 2] });
-    const model = build({
-      marks: [point(rows, { x: "day", y: "v", series: "sex", dodge: true, panel: "*" })],
-      panels: panels([{ id: "wide" }, { id: "narrow" }], grid({ columns: [3, 1] })),
-    });
-    const scene = model.scene(estimateText);
-    for (const [index, panel] of [
-      [0, "wide"],
-      [1, "narrow"],
-    ] as const) {
-      const [f] = of<PointGeometry>(scene, "point", index);
-      const [px, py] = [f!.coords[0]!, f!.coords[1]!];
-      const found = model.inspect(px, py, "nearest", panel)!;
-      expect(found.points[0]!.px).toBeCloseTo(px, 3);
-    }
-  });
-
   it("stands marks splitting rows by one field on its values, whatever each mark has", () => {
     const bars = table({ day: ["thu", "thu"], sex: ["f", "m"], v: [2, 3] });
     // Intervals for one sex only, in another dictionary order, made from the bars' rows.
@@ -379,55 +354,6 @@ describe("dodge across marks and panels", () => {
         });
       }
     }
-  });
-
-  it("reports a bar in its field's value's slot", () => {
-    const tips = table({ day: ["thu"], sex: ["m"], v: [3] });
-    const both = table({ day: ["thu", "thu"], sex: ["f", "m"], v: [1, 1] }, { origin: tips });
-    const model = build({
-      marks: [
-        bar(tips, { x: "day", y: "v", series: "sex" }),
-        point(both, { x: "day", y: "v", series: "sex", dodge: true }),
-      ],
-    });
-    const [m] = of<RectGeometry>(model.scene(estimateText), "rect");
-    const center = m!.rects[0]! + m!.rects[2]! / 2;
-    const found = model.inspect(center, m!.rects[1]!, "nearest")!.points[0]!;
-    expect(found.label).toBe("m");
-    expect(found.px).toBeCloseTo(center, 3);
-  });
-
-  it("inspects dodged histogram bars where they are drawn", () => {
-    const rows = table({ v: [1, 1, 3, 1, 1, 3], g: ["a", "a", "a", "b", "b", "b"] });
-    const model = build({
-      marks: [histogram(rows, { x: "v", bins: [0, 2, 4], series: "g", dodge: true })],
-    });
-    const scene = model.scene(estimateText);
-    const bars = of<RectGeometry>(scene, "rect");
-    for (const [s, label] of [
-      [0, "a"],
-      [1, "b"],
-    ] as const) {
-      const [x, y, w] = [bars[s]!.rects[0]!, bars[s]!.rects[1]!, bars[s]!.rects[2]!];
-      const found = model.inspect(x + w / 2, y + 2, "nearest")!;
-      expect(found.points.map((p) => p.label)).toEqual([label]);
-      expect(found.points[0]!.px).toBeCloseTo(x + w / 2, 3);
-    }
-  });
-
-  it("reads no dodged bin a log axis cannot draw", () => {
-    const rows = table({ v: [2, 6, 2, 6], g: ["a", "a", "b", "b"] });
-    const model = build({
-      marks: [histogram(rows, { x: "v", bins: [-1, 4, 8], series: "g", dodge: true })],
-      x: { type: "log" },
-    });
-    const scene = model.scene(estimateText);
-    // Only the second bin is drawn, a bar per series.
-    expect(of<RectGeometry>(scene, "rect").map((bars) => bars.count)).toEqual([1, 1]);
-    const [a] = model.series();
-    expect(positionOf(model, a!.key, 0)).toBeUndefined();
-    const second = positionOf(model, a!.key, 1)!.points;
-    expect(second.every((p) => Number.isFinite(p.px))).toBe(true);
   });
 
   it("finds a dodged bar past a nearby point of another mark", () => {

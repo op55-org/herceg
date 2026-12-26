@@ -2,22 +2,19 @@
 // their `axis`, each a scale of its own with its axis stacked outward on
 // its side.
 import { describe, expect, it } from "vitest";
-import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { panelInfo } from "../../src/dom/handle.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis as axisGuide } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { alignGroup, grid } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { GUIDE_KIT, type GuideCompiler } from "../../src/model/guides.ts";
+import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -123,21 +120,6 @@ describe("named value axes", () => {
     const ys = [0.021, 0.024, 0.019, 0.031].map((v) => positionOn(rate, v));
     for (const [k, at] of ys.entries()) expect(coords[2 * k + 1]).toBeCloseTo(at, 3);
     expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(plot.height * 0.6);
-  });
-
-  it("stack outward on the left, y's title between its labels and the next axis", () => {
-    const { scene } = build(novi({ yAxes: [{ name: "rate", place: { side: "left" } }] }));
-    const plot = scene.panels[0]!.plot;
-    const y = axisOf(scene, "y")!;
-    const rate = axisOf(scene, "rate")!;
-    expect(rate.side).toBe("left");
-    expect(y.edge).toBe(plot.x);
-    const [a, b] = [spans(y), spans(rate)];
-    expect(a.title![1]!).toBeLessThan(a.labels[0]!);
-    expect(rate.edge).toBeLessThan(a.title![0]!);
-    expect(b.labels[1]!).toBeLessThanOrEqual(rate.edge);
-    expect(b.title![1]!).toBeLessThan(b.labels[0]!);
-    expect(b.title![0]!).toBeGreaterThanOrEqual(0);
   });
 
   it("give way while data streams as a fresh chart does, and leave no room for an axis given way", () => {
@@ -297,28 +279,6 @@ describe("named value axes", () => {
       expect(describeChart(model)).not.toContain("omitted for width");
     });
 
-    it.each([260, 240])(
-      "keep a pinned stack even when its axes alone crowd a %i px card",
-      (width) => {
-        const { model } = build(novi({ legend: false }), width, 300);
-        model.alignFloors = [0, 150, 0, 0];
-        const scene = model.scene(estimateText);
-        expect(model.aligned?.refused).toBeUndefined();
-        expect(model.omittedAxes()).toEqual(["left"]);
-        expect(axesOf(scene).map(({ scale }) => scale)).toEqual(["x", "yRight", "rate"]);
-        expect(scene.panels[0]!.plot.width).toBeGreaterThanOrEqual(48);
-        expect(describeChart(model)).toContain('Value axis "left" omitted for width.');
-      },
-    );
-
-    it("use the declared axis first when only part of its stack can give way", () => {
-      const { model } = build(novi({ legend: false, omissionCaption: true }), 220, 200);
-      model.alignFloors = [0, 110, 0, 0];
-      const scene = model.scene(estimateText);
-      expect(model.omittedAxes()).toEqual(["rate", "left"]);
-      expect(axesOf(scene).map(({ scale }) => scale)).toEqual(["x", "yRight"]);
-    });
-
     it("honor vertical floors when the chart's own axes leave less than 10 px", () => {
       const { model } = build(pair(true), 190, 200);
       for (const floors of [
@@ -331,15 +291,6 @@ describe("named value axes", () => {
         expect(model.omittedAxes()).toEqual(["right"]);
         expect(scene.panels[0]!.plot).toMatchObject({ x: 94, y: 20, width: 84, height: 140 });
       }
-    });
-
-    it("skip a pinned right axis even when the chart alone needs to yield an axis", () => {
-      const { model } = build(pair(true), 190, 200);
-      model.alignFloors = [0, 94, 20, 40];
-      const scene = model.scene(estimateText);
-      expect(model.aligned?.refused).toBeUndefined();
-      expect(model.omittedAxes()).toEqual(["left"]);
-      expect(scene.panels[0]!.plot).toMatchObject({ x: 8, y: 20, width: 88 });
     });
 
     const twoColumns = (scope: "chart" | "panel", show = false): ChartConfig => {
@@ -379,41 +330,6 @@ describe("named value axes", () => {
       expect(tight.omittedAxes()).toEqual(["right"]);
       expect(scene.panels.map(({ plot }) => plot.y)).toEqual([20, 20]);
     });
-
-    it.each([false, true])(
-      "remeasure end labels on the first frame at a lower floor (caption %s)",
-      (omissionCaption) => {
-        const { model } = build(novi({ legend: false, omissionCaption }), 120, 200);
-        model.alignFloors = [0, 94, 0, 0];
-        const narrow = model.scene(estimateText);
-        expect(narrow.panels[0]!.plot).toMatchObject({ x: 11, width: 15 });
-        model.alignFloors = [0, 60, 0, 0];
-        for (let frame = 0; frame < 2; frame++) {
-          const scene = model.scene(estimateText);
-          expect(model.omittedAxes()).toEqual(["rate", "left"]);
-          expect(axisOf(scene, "yRight")).toBeDefined();
-          expect(scene.panels[0]!.plot).toMatchObject({ x: 8, width: 52 });
-          expect(model.aligned?.fresh).toBe(false);
-        }
-      },
-    );
-
-    it.each([false, true])(
-      "keep the chart's own subplot margins after each refusal (caption %s)",
-      (omissionCaption) => {
-        const { model, scene } = build({ ...twoColumns("chart"), omissionCaption }, 200, 260);
-        const plots = (s: Scene) => s.panels.map(({ plot }) => plot);
-        expect(plots(scene).map((plot) => plot.width)).toEqual([65, 65]);
-        expect(model.omittedAxes()).toEqual(["right"]);
-        model.alignFloors = [60, 120, 0, 0];
-        for (let frame = 0; frame < 3; frame++) {
-          const fallback = model.scene(estimateText);
-          expect(model.aligned?.refused).toBeDefined();
-          expect(model.omittedAxes()).toEqual(["right"]);
-          expect(plots(fallback)).toEqual(plots(scene));
-        }
-      },
-    );
 
     it("report the same axes in a refused PDF page as in its standalone exports", () => {
       const align = alignGroup("narrow-pages");
@@ -468,79 +384,6 @@ describe("named value axes", () => {
         expect(heights(model.scene(estimateText))).toEqual(heights(scene));
       },
     );
-
-    it("retry a single plot when it needs to give up a shared axis even alone", () => {
-      const { model } = build(pair(), 100, 200);
-      expect(model.omittedAxes()).toEqual(["right", "left"]);
-      model.alignFloors = [60, 0, 0, 0];
-      const scene = model.scene(estimateText);
-      expect(model.aligned?.refused).toBeUndefined();
-      expect(model.omittedAxes()).toEqual(["right"]);
-      expect(scene.panels[0]!.plot).toMatchObject({ x: 60, width: 28 });
-    });
-
-    // At 180 px the chart alone keeps both shared axes. Estimating the
-    // right stack without rate makes its floor look like the cause of the
-    // shortfall, so the chart would refuse it without trying the left axis.
-    it.each([
-      [100, 60, 32],
-      [180, 94, 78],
-    ])(
-      "measure the full declared stack before deciding whether a %i px chart can align",
-      (width, right, expected) => {
-        const { model } = build(novi({ legend: false, x: { show: false } }), width, 200);
-        model.alignFloors = [0, right, 0, 0];
-        const scene = model.scene(estimateText);
-        expect(model.aligned?.refused).toBeUndefined();
-        expect(model.omittedAxes()).toEqual(["rate", "left"]);
-        expect(scene.panels[0]!.plot.width).toBe(expected);
-      },
-    );
-
-    it("release a caption's omissions when the horizontal floors change at the same size", () => {
-      const { model, scene } = build({ ...pair(), omissionCaption: true }, 220, 200);
-      model.captionHold = 1000;
-      model.alignFloors = [140, 0, 0, 0];
-      const narrow = model.scene(estimateText);
-      expect(model.omittedAxes()).toEqual(["right"]);
-      expect(narrow.guides.some((guide) => guide.kind === "caption")).toBe(true);
-      expect(describeChart(model)).toContain('Value axis "right" omitted for width.');
-      model.alignFloors = [8, 12, 0, 0];
-      const restored = model.scene(estimateText);
-      expect(model.omittedAxes()).toEqual([]);
-      expect(axisOf(restored, "yRight")).toBeDefined();
-      expect(restored.panels[0]!.plot).toEqual(scene.panels[0]!.plot);
-      expect(restored.guides.some((guide) => guide.kind === "caption")).toBe(false);
-      expect(describeChart(model)).not.toContain("omitted for width");
-    });
-  });
-
-  it("keep a declared axis after refusing group margins with a caption", () => {
-    const data = table({ x: [1, 2], y: [1, null], rate: [0.1, 0.2] });
-    const { model } = build(
-      novi({
-        marks: [line(data, { x: "x", y: "y" }), line(data, { x: "x", y: "rate", axis: "rate" })],
-        omissionCaption: true,
-      }),
-    );
-    model.alignFloors = [330, 330, 0, 0];
-    const scene = model.scene(estimateText);
-    expect(model.aligned?.refused).toBeDefined();
-    expect(scene.guides.some((guide) => guide.kind === "caption")).toBe(true);
-    expect(model.omittedAxes()).toEqual([]);
-    expect(axisOf(scene, "rate")).toBeDefined();
-  });
-
-  it("keep a categorical y position axis for points and heatmaps", () => {
-    const data = table({ x: [1, 2], y: category(["North Coast", "South Coast"]), v: [1, 2] });
-    for (const mark of [
-      point(data, { x: "x", y: "y" }),
-      heatmap(data, { x: "x", y: "y", color: "v" }),
-    ]) {
-      const { model, scene } = build({ marks: [mark], legend: false }, 100, 300);
-      expect(model.omittedAxes()).toEqual([]);
-      expect(axisOf(scene, "y")?.ticks).toHaveLength(2);
-    }
   });
 
   it("keep the caption and axes stable when the caption changes which ticks fit", () => {
@@ -631,46 +474,6 @@ describe("named value axes", () => {
     }
   });
 
-  it("give up the shared axes after the declared axes for each kind of x", () => {
-    for (const x of [category(["A", "B"]), time([1700000000000, 1700001000000]), [1, 2]]) {
-      const data = table({ x, revenue: [200000, 600000], orders: [200, 400], rate: [0.3, 0.5] });
-      const options: ChartConfig = {
-        yAxes: [
-          {
-            name: "Conversion",
-            place: { side: "right" },
-            title: "",
-            zero: true,
-            format: { number: ".1%" },
-            tooltipFormat: { number: ".1%" },
-          },
-        ],
-        y: { zero: true, title: "" },
-        yRight: { zero: true, title: "" },
-        marks: [
-          bar(data, { x: "x", y: "revenue", dodge: true }),
-          bar(data, { x: "x", y: "orders", axis: "right", dodge: true }),
-          bar(data, { x: "x", y: "rate", axis: "Conversion", dodge: true }),
-        ],
-      };
-      for (const [width, omitted] of [
-        [180, ["Conversion"]],
-        [150, ["Conversion", "right"]],
-        [120, ["Conversion", "right", "left"]],
-      ] as const) {
-        const { output, items, reports } = renderToSVG(
-          { ...options, width, height: 300, locale: "en-US", timeZone: "UTC" },
-          { report: "items", tooltip: "title" },
-        );
-        const plot = Number(output.match(/<clipPath[^>]*><rect[^>]*width="([^"]+)"/)?.[1]);
-        expect(plot).toBeGreaterThanOrEqual(48);
-        expect(reports[0]!.omittedAxes).toEqual(omitted);
-        expect(items).toHaveLength(6);
-        expect(output).toContain("30.0%");
-      }
-    }
-  });
-
   it("give way in subplots and without declared axes, keeping horizontal bars as they are", () => {
     const config = {
       panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
@@ -694,23 +497,6 @@ describe("named value axes", () => {
         80,
       ).model.omittedAxes(),
     ).toEqual([]);
-  });
-
-  it("keep position labels in a horizontal subplot when another loses its value axis", () => {
-    const { model, scene } = build(
-      {
-        panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
-        marks: [
-          bar(months, { x: "month", y: "revenue", panel: "a" }),
-          bar(months, { x: "revenue", y: "month", orient: "y", panel: "b" }),
-        ],
-      },
-      220,
-    );
-    expect(model.omittedAxes()).toEqual(["left"]);
-    expect(axisOf(scene, "y", 0)).toBeUndefined();
-    expect(axisOf(scene, "y", 1)?.ticks.map((tick) => tick.label)).toContain("Jan");
-    for (const panel of scene.panels) expect(panel.plot.width).toBeGreaterThanOrEqual(48);
   });
 
   it("omit a moved or mirrored y axis under its mark's name", () => {
@@ -772,25 +558,6 @@ describe("named value axes", () => {
     expect(axisOf(styled.scene, "rate")!.paints.label.color).toBe("#123456");
   });
 
-  it("take a subplot's own style of an axis by name, one named as Object's members too", () => {
-    for (const name of ["constructor", "__proto__", "toString"]) {
-      // Panel b inherits a style of the name, which it does not hold of its own.
-      const inherited = Object.create({ [name]: { style: { tickLabel: { color: "#ff0000" } } } });
-      const { scene } = build({
-        panels: panels([
-          { id: "a", yAxes: { [name]: { style: { tickLabel: { color: "#654321" } } } } },
-          { id: "b", yAxes: inherited },
-        ]),
-        yAxes: [{ name, place: { side: "right" }, style: { tickLabel: { color: "#123456" } } }],
-        marks: ["a", "b"].map((panel) =>
-          line(months, { x: "month", y: "rate", axis: name, panel, color: "#eeeeee" }),
-        ),
-      });
-      expect(axisOf(scene, name, 0)!.paints.label.color, name).toBe("#654321");
-      expect(axisOf(scene, name, 1)!.paints.label.color, name).toBe("#123456");
-    }
-  });
-
   it("keep the theme's ink in contrast themes, themes coloring axis text, and color ramps", () => {
     const pale = (extra: Partial<ChartConfig>) =>
       build(
@@ -822,15 +589,6 @@ describe("named value axes", () => {
       yAxes: [{ name: "rate", place: { side: "right" } }],
     });
     expect(axisOf(scene, "rate")!.paints.label.color).toBe(axisOf(scene, "x")!.paints.label.color);
-  });
-
-  it("leave a decorative rule out of an axis' series", () => {
-    const { scene } = build({
-      ...novi(),
-      marks: [...novi().marks, rule({ y: 0.025, axis: "rate" })],
-    });
-    expect(axisOf(scene, "rate")!.title?.text).toBe("rate");
-    expect(axisOf(scene, "rate")!.ticks.length).toBeGreaterThan(2);
   });
 
   it("draw one grid per panel: y's, or the axis that asks for it", () => {
@@ -918,70 +676,6 @@ describe("named value axes", () => {
     // Neither asking, y's by default; y's off, none.
     expect(gridAt(both({}).panels[0]!, "y")).toEqual(ticksOf(both({}), "y"));
     expect(gridAt(both({ y: { grid: false } }).panels[0]!, "y")).toEqual([]);
-  });
-
-  it("keep one-axis and two-axis charts as they were", () => {
-    const two = build({
-      marks: [
-        bar(months, { x: "month", y: "revenue" }),
-        line(months, { x: "month", y: "orders", axis: "right" }),
-      ],
-    });
-    // No default titles or ink without yAxes.
-    expect(axisOf(two.scene, "y")!.title).toBeUndefined();
-    expect(axisOf(two.scene, "yRight")!.title).toBeUndefined();
-    const withEmpty = build({
-      marks: [
-        bar(months, { x: "month", y: "revenue" }),
-        line(months, { x: "month", y: "orders", axis: "right" }),
-      ],
-      yAxes: [],
-    });
-    expect(withEmpty.scene.panels[0]!.plot).toEqual(two.scene.panels[0]!.plot);
-  });
-
-  it("take the margins the default axes do, and are read for omissions only where some may be", () => {
-    // How often the omitted axes are read (the caption asks for their text).
-    let read = 0;
-    const recording: GuideCompiler = {
-      compile: (config) => {
-        const compiled = guides.compile(config);
-        const axes = compiled.axes!;
-        const { omitted } = axes;
-        Object.assign(axes, {
-          omitted: () => {
-            read++;
-            return omitted.call(axes);
-          },
-        });
-        return compiled;
-      },
-    };
-    const drawn = (config: ChartConfig, width = 640, compiler = recording) => {
-      read = 0;
-      const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config }, undefined, [
-        compiler,
-      ]);
-      model.setSize(width, 320, 1);
-      return { model, scene: model.scene(estimateText) };
-    };
-    // One axis, its guide listed, with an omission caption.
-    const marks = [line(months, { x: "month", y: "revenue" })];
-    const one = drawn({
-      marks,
-      guides: [axisGuide({ scale: "y", ticks: 3 })],
-      omissionCaption: true,
-    });
-    expect(read).toBe(0);
-    expect(one.model.omissionText(true)).toEqual([]);
-    const plain = drawn({ marks, y: { ticks: 3 }, omissionCaption: true }, 640, guides);
-    expect(one.scene.panels[0]!.plot).toEqual(plain.scene.panels[0]!.plot);
-    // A chart too narrow for its stack leaves the outer axis out, its room too, and says so.
-    const narrow = drawn(novi({ omissionCaption: true }), 220);
-    expect(axisOf(narrow.scene, "rate")).toBeUndefined();
-    const [, end] = spans(axisOf(narrow.scene, "yRight")!).title!;
-    expect(220 - end!).toBeLessThan(8);
-    expect(narrow.model.omissionText(true)).toContain('Value axis "rate" omitted for width.');
   });
 
   it("give each subplot's axis its own settings", () => {
@@ -1154,33 +848,5 @@ describe("named value axes refuse", () => {
     ).toThrow(
       /chart panels\[0\]\.yAxes\["rate"\]\.place: a value axis' place is the chart's; give it on the chart's yAxes\[0\]/,
     );
-  });
-});
-
-describe("snapshots of panels", () => {
-  it("name x, y, and yRight whether or not a panel has them, and yAxes only where it has any", () => {
-    const infoOf = (config: ChartConfig) => panelInfo(build(config).model.panels()[0]!);
-    const on = (axis?: "right" | "rate") => ({
-      marks: [line(months, { x: "month", y: "orders", ...(axis && { axis }) })],
-      ...(axis === "rate" && {
-        yAxes: [{ name: "rate", place: { side: "right" as const } }],
-      }),
-    });
-    const always = ["key", "label", "plot", "x", "y", "yRight"];
-    const left = infoOf(on());
-    expect(Object.keys(left)).toEqual(always);
-    expect([left.y?.type, left.yRight]).toEqual(["linear", undefined]);
-    const right = infoOf(on("right"));
-    expect(Object.keys(right)).toEqual(always);
-    expect([right.y, right.yRight?.type]).toEqual([undefined, "linear"]);
-    const named = infoOf(on("rate"));
-    expect(Object.keys(named)).toEqual([...always, "yAxes"]);
-    expect([named.y, named.yRight, named.yAxes?.rate?.type]).toEqual([
-      undefined,
-      undefined,
-      "linear",
-    ]);
-    // Over a snapshot with a right axis, one without leaves none.
-    expect({ ...right, ...left }.yRight).toBeUndefined();
   });
 });

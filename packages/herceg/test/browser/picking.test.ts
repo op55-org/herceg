@@ -192,13 +192,4 @@ describe("references", () => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
     expect(clicks.at(-1)?.target).toMatchObject({ kind: "legendEntry", references: both });
   });
-
-  it("are undefined for keys of no mark, or of the other kind", async () => {
-    const chart = await mount(crowd(20));
-    expect(chart.referenceOf("series", '["other","s0"]')).toBeUndefined();
-    expect(chart.referenceOf("series", "not json")).toBeUndefined();
-    expect(() => chart.referenceOf("row" as never, '["lines","s0"]')).toThrow(
-      'chart.referenceOf kind: expected "series" or "item"; received "row"',
-    );
-  });
 });

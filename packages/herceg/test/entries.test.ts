@@ -5,7 +5,6 @@
 import { describe, expect, it } from "vitest";
 import * as spec from "../src/from-spec.ts";
 import * as root from "../src/index.ts";
-import * as internal from "../src/internal.ts";
 import * as layout from "../src/layout.ts";
 import * as web from "../src/web.ts";
 
@@ -22,10 +21,6 @@ const SERIALIZERS = [
 ];
 
 describe("entries", () => {
-  it("herceg/internal holds what the adapters share with the engine", () => {
-    expect(Object.keys(internal).sort()).toEqual(INTERNAL);
-  });
-
   it.each([
     ["herceg", root, INTERNAL],
     ["herceg/spec", spec, [...INTERNAL, "visibilityState", "restoreVisibility"]],

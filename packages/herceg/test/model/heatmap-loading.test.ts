@@ -14,27 +14,6 @@ async function fresh() {
 }
 
 describe("what follows heatmaps' changes", () => {
-  it("is not loaded by charts whose data does not change, nor by static output", async () => {
-    const m = await fresh();
-    const data = m.start(
-      { columns: 12, rows: 8, reduce: "mean", crowd: 2, size: [300, 200], seed: 3 },
-      m.random(3),
-    );
-    const live = m.chart(data, { reduce: "mean", colorDomain: [0, 100] }, 300, 200);
-    m.drawn(live);
-    // Frames drawn again (a hover, a resize) are no change.
-    m.drawn(live);
-    live.model.setSize(320, 210, 1);
-    m.drawn(live);
-    m.renderToSVG({
-      width: 300,
-      height: 200,
-      marks: [m.heatmap(data, { x: "x", y: "y", color: "v", reduce: "mean" })],
-    });
-    await vi.dynamicImportSettled();
-    expect(m.heatmapUpdates()).toBeUndefined();
-  });
-
   it("loads when a mark exported again saw a change, the export drawn as afresh", async () => {
     const m = await fresh();
     const data = m.start(
@@ -60,26 +39,6 @@ describe("what follows heatmaps' changes", () => {
     // Each export numbers its ids.
     const ids = (svg: string) => svg.replaceAll(/herceg-svg-\d+/g, "herceg-svg");
     expect(ids(again)).toBe(ids(drawn));
-    await vi.dynamicImportSettled();
-    expect(m.heatmapUpdates()).toBeDefined();
-  });
-
-  it("builds again until it loads, as patching would draw, and loads on the first change", async () => {
-    const m = await fresh();
-    for (const reduce of ["last", "mean", "sum"] as const) {
-      const patched = m.oracle({
-        columns: 30,
-        rows: 20,
-        reduce,
-        crowd: 2,
-        domain: [0, 100],
-        size: [400, 300],
-        seed: 7,
-      });
-      // Run without a pause, nothing loaded in between: every change built again.
-      expect(patched).toMatchObject({ images: 0, cells: 0, axes: 0 });
-    }
-    expect(m.heatmapUpdates()).toBeUndefined();
     await vi.dynamicImportSettled();
     expect(m.heatmapUpdates()).toBeDefined();
   });

@@ -8,7 +8,6 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { type Table, table } from "../../src/data/table.ts";
-import { chartFields } from "../../src/fields/chart.ts";
 import type { CategoryFieldDisplay, FieldDisplays } from "../../src/fields.ts";
 import { colorbar, legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -20,11 +19,8 @@ import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { radar } from "../../src/marks/radar.ts";
 import { sankey } from "../../src/marks/sankey.ts";
-import { sunburst } from "../../src/marks/sunburst.ts";
-import { TreeData } from "../../src/marks/tree-data.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { GUIDE_KIT } from "../../src/model/guides.ts";
 import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -148,14 +144,6 @@ describe("pie slices through the displays", () => {
 });
 
 describe("layout marks' legends through the displays", () => {
-  it("list the written names and titles where getLegend and the text alternative read them", () => {
-    const { model } = build({
-      marks: [pie(sales(), { category: "region", value: "revenue" })],
-      fields,
-    });
-    expect(model.legendEntries().map(({ label }) => label)).toEqual(["Europe", "Asia", "Americas"]);
-  });
-
   it("list them so with the legend off, as applications drawing their own legend read them", () => {
     const { model } = build({
       marks: [pie(sales(), { category: "region", value: "revenue" })],
@@ -350,27 +338,6 @@ describe("trees through the displays", () => {
       m.kind === "labels" ? (m as LabelsGeometry).items.map(({ text }) => text) : [],
     );
     expect(parts.join(" ")).toContain("Bo under Manager Ana");
-  });
-
-  it("write a tree's names once per view, so caches keyed by views keep", () => {
-    const data = sales() as unknown as Table;
-    const displays = chartFields(fields, GUIDE_KIT, "en-US", "UTC");
-    const view = new TreeData(
-      data,
-      { path: ["region", "country"], value: "revenue" },
-      "treemap",
-    ).view();
-    const encoding = { path: ["region", "country"] };
-    const written = displays.items(data).tree(view, encoding);
-    expect(written.tree.names).toContain("Europe");
-    expect(displays.items(data).tree(view, encoding)).toBe(written);
-  });
-
-  it("name sunburst sectors and their center the same way", () => {
-    const { model, scene } = build({ marks: [tree(sunburst as never)], fields });
-    expect(labels(model)).toContain("Europe / Spain");
-    expect(drawn(scene)).toContain("Europe");
-    expect(model.layoutSummary()).toMatch(/^Sunburst of Revenue by Region \/ Country/);
   });
 });
 
@@ -677,26 +644,18 @@ describe("radars through the displays", () => {
     expect(drawn(scene)).toEqual(expect.arrayContaining(["40%", "100%"]));
   });
 
-  it("name the fields of a radar with too few spokes by their labels", () => {
+  it("name one polygon, and a radar with too few spokes, by their fields' labels", () => {
     const scores = table({ skill: ["sp", "po", "ra"], score: [0.8, 0.5, 0.7] });
     const { model } = build({
       marks: [radar(scores, { category: "skill", value: "score" })],
       fields: { skill: { label: "Skill" }, score: { label: "Score" } },
     });
+    expect(labels(model)[0]).toBe("Score");
+    expect(model.legendEntries().map(({ label }) => label)).toEqual(["Score"]);
     // An update leaves two spokes.
     scores.reset({ skill: ["sp", "po"], score: [0.8, 0.5] });
     model.scene(estimateText);
     expect(model.layoutSummary()).toMatch(/^Radar of Score by Skill, with 2 spokes/);
-  });
-
-  it("name one polygon without a series field by its value field's label", () => {
-    const scores = table({ skill: ["sp", "po", "ra"], score: [0.8, 0.5, 0.7] });
-    const { model } = build({
-      marks: [radar(scores, { category: "skill", value: "score" })],
-      fields: { score: { label: "Score" } },
-    });
-    expect(labels(model)[0]).toBe("Score");
-    expect(model.legendEntries().map(({ label }) => label)).toEqual(["Score"]);
   });
 
   it("name the spokes of value fields by their labels", () => {

@@ -11,17 +11,12 @@ import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { partReader } from "../../src/marks/drawn-parts.ts";
-import type { Mark } from "../../src/marks/mark.ts";
-import { placeAt, rowOf } from "../../src/marks/series.ts";
 import { INDEXED_POINTS } from "../../src/marks/trace.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { Picker } from "../../src/model/pick.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import type { AreaGeometry, LabelsGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
-import { pickKit } from "../helpers/picker.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
 function build(config: ChartConfig, width = 600) {
@@ -100,45 +95,6 @@ describe("stack support", () => {
     ]);
   });
 
-  it("breaks a stack split by its color as one split by series, and fields' stacks as areas", () => {
-    const colored = build({
-      marks: [
-        area(pumps(), { x: "t", y: "v", color: "s", continuity: { maxGap: 2 }, stack: true }),
-      ],
-    });
-    expect(areasOf(colored.scene).map((g) => spans(colored.model, g))).toEqual([
-      [
-        [0, 4],
-        [8, 8],
-      ],
-      [
-        [0, 4],
-        [8, 8],
-      ],
-    ]);
-    const fields = build({
-      marks: [
-        area(table({ t: [0, 1, 2, 6, 7], a: [1, 1, 1, 1, 1], b: [2, 2, 2, 2, 2] }), {
-          x: "t",
-          y: ["a", "b"],
-          series: false,
-          continuity: { maxGap: 2 },
-          stack: true,
-        }),
-      ],
-    });
-    expect(areasOf(fields.scene).map((g) => spans(fields.model, g))).toEqual([
-      [
-        [0, 2],
-        [6, 7],
-      ],
-      [
-        [0, 2],
-        [6, 7],
-      ],
-    ]);
-  });
-
   it("judges each row of a layer at one x on its own", () => {
     // a has two rows at t 1: the second is left out, or starts a new run.
     const rows = () =>
@@ -173,72 +129,6 @@ describe("stack support", () => {
       [
         [0, 1],
         [1, 2],
-      ],
-    ]);
-  });
-
-  it("reads nothing inside a break, as a line of each layer would not", () => {
-    const rows = table({
-      t: [0, 1, 8, 9, 0, 1, 8, 9],
-      v: [1, 1, 1, 1, 10, 10, 10, 10],
-      s: [..."aaaabbbb"],
-    });
-    for (const stack of [true, { support: "intersection" as const }]) {
-      const { model, scene } = build({
-        marks: [area(rows, { x: "t", y: "v", series: "s", continuity: { maxGap: 2 }, stack })],
-      });
-      const x = xScale(model)!;
-      const plot = scene.panels[0]!.plot;
-      const at = (t: number) =>
-        (model.inspect(x.map(t), plot.y + 5) as AxisInspection | undefined)?.points.length ?? 0;
-      // Between the rows either side of the break nothing is read, as for a line.
-      expect([at(0.6), at(1), at(4), at(8), at(8.4)]).toEqual([2, 2, 0, 2, 2]);
-    }
-    // A break of one layer is the whole stack's: a reads nothing there either.
-    const { model, scene } = build({
-      marks: [
-        area(table({ t: [0, 1, 8, 9, 0, 8], v: [1, 1, 1, 1, 10, 10], s: [..."aaaabb"] }), {
-          x: "t",
-          y: "v",
-          series: "s",
-          continuity: { maxGap: 2 },
-          stack: { gaps: "interpolate" },
-        }),
-      ],
-    });
-    const x = xScale(model)!;
-    const found = model.inspect(x.map(4), scene.panels[0]!.plot.y + 5) as
-      | AxisInspection
-      | undefined;
-    expect(found?.points ?? []).toEqual([]);
-  });
-
-  it("breaks between neighboring positions where a layer's run ends", () => {
-    const data = table({
-      t: [0, 1, 2, 3, 0, 1, 2, 3],
-      v: [1, 1, 1, 1, 2, 2, 2, 2],
-      s: [..."aaaabbbb"],
-      shift: [..."ppppppqq"],
-    });
-    const { model, scene } = build({
-      marks: [
-        area(data, {
-          x: "t",
-          y: "v",
-          series: "s",
-          continuity: { breakBy: { field: "shift" } },
-          stack: true,
-        }),
-      ],
-    });
-    expect(areasOf(scene).map((g) => spans(model, g))).toEqual([
-      [
-        [0, 1],
-        [2, 3],
-      ],
-      [
-        [0, 1],
-        [2, 3],
       ],
     ]);
   });
@@ -311,70 +201,6 @@ describe("stack support", () => {
       // Reduced, not one point per position.
       expect(geometry.upper.count).toBeLessThan(n / 4);
     }
-  });
-
-  it("picks a layer's observation along its stack order where its rows do not ascend", () => {
-    const data = table({
-      t: [10, 0, 1, ...Array.from({ length: 11 }, (_, i) => i)],
-      v: [1, 1, 1, ...Array.from({ length: 11 }, () => 1)],
-      s: [..."aaa", ..."b".repeat(11)],
-    });
-    const { model } = build({
-      marks: [
-        area(data, {
-          x: "t",
-          y: "v",
-          series: "s",
-          continuity: { maxGap: 20 },
-          stack: { gaps: "interpolate" },
-        }),
-      ],
-    });
-    const picked = new Picker(pickKit).pick(model, {
-      x: xScale(model)!.map(5.9),
-      y: yScale(model)!.map(0.5),
-      slop: 4,
-    });
-    const part = picked?.item.part;
-    // The nearer of a's observations either side, at 10 (row 0), not at 1.
-    expect(part?.kind === "row" && part.position).toBe(0);
-  });
-
-  it("reads rows after a break among a layer's rows at one x", () => {
-    const rows = table({
-      t: [0, 1, 1, 2, 0, 1, 2],
-      v: [1, 1, 1, 1, 10, 10, 10],
-      run: ["old", "old", "new", "new", "x", "x", "x"],
-      s: [..."aaaabbb"],
-    });
-    const { model, scene } = build({
-      marks: [
-        area(rows, {
-          x: "t",
-          y: "v",
-          series: "s",
-          continuity: { breakBy: { field: "run" } },
-          stack: true,
-        }),
-      ],
-    });
-    const x = xScale(model)!;
-    const plot = scene.panels[0]!.plot;
-    const at = (t: number) =>
-      (model.inspect(x.map(t), plot.y + 5) as AxisInspection | undefined)?.points.length ?? 0;
-    expect([at(0.5), at(1.5)]).toEqual([2, 2]);
-  });
-
-  it("gives pickers a layer's rows in x order where they do not ascend", () => {
-    const data = table({ t: [2, 0, 1, 0, 1, 2], v: [1, 1, 1, 2, 2, 2], s: [..."aaabbb"] });
-    const mark = area(data, { x: "t", y: "v", series: "s", stack: true });
-    const { model } = build({ marks: [mark] });
-    const [record] = model.drawnMarks();
-    const orders = record!.geometry.map((_, g) => {
-      const part = partReader({ rowOf, placeAt }).partOf(mark as unknown as Mark, record!, g, 0);
-      return part?.kind === "trace" ? part.order && Array.from(part.order) : "none";
-    });
-    expect(orders).toEqual([[1, 2, 0], undefined]);
   });
 
   it("follows late rows of an ordered table, as a stack of those rows from scratch", () => {

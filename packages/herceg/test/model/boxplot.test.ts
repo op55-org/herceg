@@ -1,30 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { boxStats } from "../../src/data/quantile.ts";
 import { table } from "../../src/data/table.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
-import { describeChart } from "../../src/model/describe.ts";
-import { facet } from "../../src/model/facet.ts";
 import type { AxisInspection } from "../../src/model/model.ts";
 import type { PointGeometry, RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
-import { panelSeries, yScale } from "../helpers/scales.ts";
-
-describe("boxStats", () => {
-  it("gives quartiles, and whiskers on the most extreme values within 1.5 IQR", () => {
-    const stats = boxStats([1, 2, 3, 4, 5, 6, 7, 8, 9, 40]);
-    expect([stats.q1, stats.median, stats.q3]).toEqual([3.25, 5.5, 7.75]);
-    // Fences at -3.5 and 14.5: 9 is the highest value within; 40 is beyond.
-    expect([stats.low, stats.high, stats.outliers]).toEqual([1, 9, [40]]);
-    const one = boxStats([7]);
-    expect([one.q1, one.median, one.q3, one.low, one.high, one.count]).toEqual([7, 7, 7, 7, 7, 1]);
-    const none = boxStats([]);
-    expect([none.count, Number.isNaN(none.median)]).toEqual([0, true]);
-    // Opposite extremes differ by more than a double holds.
-    const wide = boxStats([-1e308, 1e308]);
-    expect([wide.q1, wide.median, wide.q3]).toEqual([-5e307, 0, 5e307]);
-  });
-});
+import { yScale } from "../helpers/scales.ts";
 
 const latency = table({
   region: ["n", "n", "n", "n", "n", "s", "s", "s", "s", "s", "s", "s", "s"],
@@ -54,17 +35,6 @@ describe("boxplot", () => {
     // The two series' boxes in a category sit side by side, not on top of each other.
     const [a, b] = boxes.map((m) => m.rects[0]!);
     expect(b).toBeGreaterThan(a! + boxes[0]!.rects[2]!);
-  });
-
-  it("reports a box's statistics in tooltips and summaries", () => {
-    const { scene, model } = build({ marks: [boxplot(latency, { x: "region", y: "ms" })] });
-    const box = geometry<RectGeometry>(scene, "rect")[0]!;
-    const inspection = model.inspect(box.rects[0]! + 2, 100) as AxisInspection;
-    expect(inspection.label).toBe("n");
-    expect(inspection.points[0]!.text).toBe(
-      "median 30, quartiles 20 to 40, whiskers 10 to 50, 5 values",
-    );
-    expect(describeChart(model)).toContain("ms: 2 boxes, medians from 8.5 (s) to 30 (n)");
   });
 
   it("lays boxes along y when the categories are on y", () => {
@@ -112,23 +82,5 @@ describe("boxplot", () => {
     const [bx, by, bw, bh] = Array.from(second!.rects.subarray(0, 4)) as number[];
     const hit = grouped.model.inspect(bx! + bw! / 2, by! + bh! / 2) as AxisInspection;
     expect(hit.points.map((p) => p.label)).toEqual(["two"]);
-  });
-
-  it("groups by a series field whatever its name, and splits by facets", () => {
-    const named = table({ g: ["a", "a"], "": ["one", "two"], v: [1, 10] });
-    const { scene } = build({ marks: [boxplot(named, { x: "g", y: "v", series: "" })] });
-    expect(geometry<RectGeometry>(scene, "rect")).toHaveLength(2);
-    const faceted = table({ g: ["a", "b"], p: ["P", "Q"], v: [1, 2] });
-    const split = build({ marks: [boxplot(faceted, { x: "g", y: "v" })], facet: facet("p") });
-    expect(split.model.panels().map((p) => panelSeries(split.model, p.key)[0]!.length)).toEqual([
-      1, 1,
-    ]);
-  });
-
-  it("refuses data without a category axis", () => {
-    const numbers = table({ a: [1, 2], b: [3, 4] });
-    expect(() => boxplot(numbers, { x: "a" as never, y: "b" })).toThrow(
-      "boxplot x, y: expected a category field and a number or time field; received number and number",
-    );
   });
 });

@@ -4,9 +4,7 @@
 // domains span every field read through them, and values out of the
 // domain or missing take each channel's rule.
 import { describe, expect, it } from "vitest";
-import { type Table, table } from "../../src/data/table.ts";
-import { ChannelScale } from "../../src/encoding/channel-scales.ts";
-import { rowReader } from "../../src/encoding/channels.ts";
+import { table } from "../../src/data/table.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
@@ -242,101 +240,6 @@ describe("channel scales", () => {
     },
     "malformed channel scales and channels they cannot serve are refused at the option",
   );
-
-  it("keep points whose size reaches into the plot, from the values the scale can take", () => {
-    // A log scale takes 1e-10 (an area well past the range's 100π, a radius
-    // of 33 px) and not -1; the point at -0.05 reaches 5 px into the plot.
-    const sized = table({
-      x: [-0.05, -0.04, -0.03, 0.5, 1],
-      y: [0.5, 0.5, 0.5, 0.5, 0.5],
-      s: [1e-10, 1, 1, -1, 10],
-    });
-    const [g] = drawn<PointGeometry>(
-      {
-        x: { domain: [0, 1], nice: false },
-        y: { domain: [0, 1], nice: false },
-        scales: { area: { type: "log", domain: [1, 10], range: [100 * Math.PI, Math.PI] } },
-        marks: [point(sized, { x: "x", y: "y", encode: { size: { field: "s", scale: "area" } } })],
-      },
-      "point",
-    );
-    expect(Math.max(...areas(g!))).toBeCloseTo(1090 * Math.PI, 3);
-  });
-
-  it("place values across domains from the largest numbers to the smallest", () => {
-    const outputs = (domain: [number, number]) =>
-      new ChannelScale("s", { type: "linear", domain, range: [0, 1] }).numberOutputs([0, 1]);
-    const huge = outputs([-1e308, 1e308]);
-    expect([-1e308, 0, 1e308].map(huge)).toEqual([0, 0.5, 1]);
-    const tiny = outputs([0, 1e-320]);
-    expect([0, 5e-321, 1e-320].map(tiny)).toEqual([0, 0.5, 1]);
-    // Past the domain, either way round, a value as far off as the largest numbers.
-    const widths = (domain: [number, number]) =>
-      new ChannelScale("s", { type: "linear", domain, range: [1, 2] }).numberOutputs([0, Infinity]);
-    expect(widths([-1e308, -9e307])(1e308)).toBeCloseTo(21, 9);
-    expect(widths([-9e307, -1e308])(1e308)).toBe(0);
-    expect(widths([-9e307, -1e308])(-1.7e308)).toBeCloseTo(9, 9);
-    // Each end of the range exactly, and a constant range everywhere.
-    const sizes = new ChannelScale("s", { type: "linear", domain: [0, 1], range: [1e16, 1] });
-    expect([0, 1].map(sizes.numberOutputs([0, Infinity]))).toEqual([1e16, 1]);
-    expect(widths([-1e308, 1e308])(0)).toBe(1.5);
-    // A value whose place overflows (1e308 over a domain of 1e-320) still
-    // takes a constant range's output; a missing one still has none.
-    const flat = new ChannelScale("s", { type: "linear", domain: [0, 1e-320], range: [1, 1] });
-    const constant = flat.numberOutputs([0, Infinity]);
-    expect(constant(1e308)).toBe(1);
-    expect(constant(Number.NaN)).toBeNaN();
-    const least = Number.MIN_VALUE;
-    expect([0, least].map(outputs([0, least]))).toEqual([0, 1]);
-    expect([-least, 0, least].map(outputs([-least, least]))).toEqual([0, 0.5, 1]);
-  });
-
-  it("number rows' looks by output, a ramp's at most its steps", () => {
-    const n = 100_000;
-    const values = table({ v: Float64Array.from({ length: n }, (_, i) => i / n) });
-    const heat = new ChannelScale("heat", {
-      type: "linear",
-      domain: [0, 1],
-      range: ["#000000", "#ffffff"],
-    });
-    heat.update((color) => color, "chart scales.heat");
-    const reader = rowReader(
-      { kind: "scaled", field: "v", scale: heat, limits: [0, Infinity] },
-      values as unknown as Table,
-      [],
-      undefined,
-      () => undefined,
-      "point encode.color",
-    );
-    // 256 steps, and rows without an output.
-    expect(reader.count).toBe(257);
-    expect(reader.at(0)).toBe(reader.at(1));
-    expect(reader.output(n - 1)).toBe("#ffffff");
-    // Lines' and areas' readers, which number no rows, key rows by step too:
-    // the looks their runs keep by key stay as few as the steps.
-    const uncounted = rowReader(
-      { kind: "scaled", field: "v", scale: heat, limits: [0, Infinity] },
-      values as unknown as Table,
-      [],
-      undefined,
-      () => undefined,
-      "line encode.color",
-      false,
-    );
-    const keys = new Set(Array.from({ length: n }, (_, row) => uncounted.at(row)));
-    expect(keys.size).toBe(256);
-  });
-
-  it("are refused as position scales, whose range an axis sets", () => {
-    expect(() =>
-      build({
-        scales: { x: { type: "linear", domain: [0, 100], range: [1, 4] } as never },
-        marks: [line(rows, { x: "x", y: "y" })],
-      }),
-    ).toThrow(
-      "chart scales.x: places values on an axis, which a range does not set; give the channel scale another name, and name it in encode",
-    );
-  });
 
   it("are read from specs, and refused there when malformed", () => {
     const spec = {

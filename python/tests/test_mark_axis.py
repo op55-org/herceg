@@ -49,12 +49,6 @@ def test_every_mark_with_axis_refuses_an_unknown_value():
         assert chart.to_spec()[0]["marks"] == []
 
 
-@pytest.mark.parametrize("axis", [None, "left", "right"])
-def test_existing_axes_are_accepted(axis):
-    for kind, options in CASES.items():
-        getattr(hg.Chart(DATA), kind)(**options, axis=axis).to_spec()
-
-
 def test_a_line_and_its_helper_refuse_a_value_axis_until_y_axes_declares_it():
     rows = {"month": ["Jan", "Feb"], "rate": [1, 2]}
     for make in [hg.Chart(rows).line, lambda **options: hg.line(rows, **options)]:

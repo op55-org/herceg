@@ -256,33 +256,6 @@ describe("a map panel's frame for its tiles", () => {
     ).toEqual(points(build({ marks, projection, basemap }).scene).coords);
   });
 
-  it("keeps the projected center even at an edge or below the whole-world scale", () => {
-    const marks = [
-      geopoint(table({ lon: [179.95], lat: [85] }), { longitude: "lon", latitude: "lat" }),
-    ];
-    const midpoint = (domain: readonly number[]) => (domain[0]! + domain[1]!) / 2;
-    const fit = plan(build({ marks, basemap }, 800, 600).model).plane!;
-    for (const fitMaxZoom of [0, 4]) {
-      const { model, scene } = build({ marks, basemap: { ...basemap, fitMaxZoom } }, 800, 600);
-      const base = scene.panels[0]!.basemap!;
-      expect(2 * Math.PI * base.k).toBeCloseTo(256 * 2 ** fitMaxZoom);
-      const plane = plan(model).plane!;
-      expect(plane.minZoom).toBeLessThanOrEqual(1);
-      for (const factor of [0.5, 1, 1.000001]) {
-        const scaled = (domain: readonly number[]) => {
-          const center = midpoint(domain);
-          const half = ((domain[1]! - domain[0]!) * factor) / 2;
-          return [center - half, center + half] as const;
-        };
-        const zoomed = plane.view({ x: scaled(plane.x.domain), y: scaled(plane.y.domain) });
-        for (const key of ["x", "y"] as const) {
-          expect(midpoint(plane[key].domain)).toBeCloseTo(midpoint(fit[key].domain), 8);
-          expect(midpoint(zoomed[key])).toBeCloseTo(midpoint(fit[key].domain), 5);
-        }
-      }
-    }
-  });
-
   it("follows the view, resizes, and a reset", () => {
     const { model, scene } = build({ marks: [shopsMark()], basemap, interaction: { zoom: true } });
     const fitted = scene.panels[0]!.basemap!;

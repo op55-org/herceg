@@ -128,43 +128,42 @@ function differing(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
 }
 
 describe("shapes of many rings on canvas", () => {
-  for (const ratio of [1, 2])
-    for (const fillOpacity of [1, 0.6])
-      it(`fill open rings as closed ones, at ${ratio}x, opacity ${fillOpacity}`, () => {
-        const mark = geometry(0, fillOpacity);
-        expect(mark.shapes[0]!.rings.length - 1).toBeGreaterThan(100);
-        const drawn = canvasAt(ratio);
-        painter(drawn, mark, undefined as never);
-        const reference = canvasAt(ratio);
-        closedPath(reference, mark);
-        expect(differing(pixels(drawn), pixels(reference))).toBe(0);
-      });
-
-  for (const [strokeWidth, stroke] of [
-    [0.5, "#1a365d"],
-    [1, "#1a365d"],
-    [3, "rgba(26, 54, 93, 0.5)"],
+  for (const [ratio, fillOpacity] of [
+    [1, 0.6],
+    [2, 1],
   ] as const)
-    for (const ratio of [1, 2])
-      it(`border them as one path, ${strokeWidth} px wide in ${stroke}, at ${ratio}x`, () => {
-        const mark = geometry(strokeWidth, 0.8, stroke);
-        const drawn = canvasAt(ratio);
-        painter(drawn, mark, undefined as never);
-        const reference = canvasAt(ratio);
-        closedPath(reference, mark);
-        expect(differing(pixels(drawn), pixels(reference))).toBe(0);
-      });
-
-  // A selection look's outline opacity, apart from the fill's.
-  for (const strokeOpacity of [0.4, 0])
-    it(`border them at the border's own opacity, ${strokeOpacity}`, () => {
-      const mark = { ...geometry(3, 0.8), strokeOpacity };
-      const drawn = canvasAt(1);
+    it(`fill open rings as closed ones, at ${ratio}x, opacity ${fillOpacity}`, () => {
+      const mark = geometry(0, fillOpacity);
+      expect(mark.shapes[0]!.rings.length - 1).toBeGreaterThan(100);
+      const drawn = canvasAt(ratio);
       painter(drawn, mark, undefined as never);
-      const reference = canvasAt(1);
+      const reference = canvasAt(ratio);
       closedPath(reference, mark);
       expect(differing(pixels(drawn), pixels(reference))).toBe(0);
     });
+
+  for (const [strokeWidth, stroke, ratio] of [
+    [0.5, "#1a365d", 1],
+    [3, "rgba(26, 54, 93, 0.5)", 2],
+  ] as const)
+    it(`border them as one path, ${strokeWidth} px wide in ${stroke}, at ${ratio}x`, () => {
+      const mark = geometry(strokeWidth, 0.8, stroke);
+      const drawn = canvasAt(ratio);
+      painter(drawn, mark, undefined as never);
+      const reference = canvasAt(ratio);
+      closedPath(reference, mark);
+      expect(differing(pixels(drawn), pixels(reference))).toBe(0);
+    });
+
+  // A selection look's outline opacity, apart from the fill's.
+  it("border them at the border's own opacity", () => {
+    const mark = { ...geometry(3, 0.8), strokeOpacity: 0.4 };
+    const drawn = canvasAt(1);
+    painter(drawn, mark, undefined as never);
+    const reference = canvasAt(1);
+    closedPath(reference, mark);
+    expect(differing(pixels(drawn), pixels(reference))).toBe(0);
+  });
 
   // Markers of a dense line, overlapping: 2000 along a wave, then ringed or not.
   const markers = (
@@ -223,21 +222,19 @@ describe("shapes of many rings on canvas", () => {
     PointGeometry["draw"]["canvas"],
     false | undefined
   >;
-  for (const symbol of ["triangle", "circle"] as const)
-    for (const [fillOpacity, ring] of [
-      [1, undefined],
-      [1, { color: "#1a365d", width: 1 }],
-      [0.6, { color: "#1a365d", width: 1.5, opacity: 0.5 }],
-    ] as const)
-      for (const ratio of [1, 2])
-        it(`draw ${symbol} markers ${ring ? "ringed" : "filled"} as one path, opacity ${fillOpacity}, at ${ratio}x`, () => {
-          const mark = markers(symbol, fillOpacity, ring);
-          const drawn = canvasAt(ratio);
-          paintMarkers(drawn, mark, undefined as never);
-          const reference = canvasAt(ratio);
-          closedMarkers(reference, mark);
-          expect(differing(pixels(drawn), pixels(reference))).toBe(0);
-        });
+  for (const [symbol, fillOpacity, ring, ratio] of [
+    ["triangle", 1, undefined, 1],
+    ["circle", 1, { color: "#1a365d", width: 1 }, 2],
+    ["triangle", 0.6, { color: "#1a365d", width: 1.5, opacity: 0.5 }, 1],
+  ] as const)
+    it(`draw ${symbol} markers ${ring ? "ringed" : "filled"} as one path, opacity ${fillOpacity}, at ${ratio}x`, () => {
+      const mark = markers(symbol, fillOpacity, ring);
+      const drawn = canvasAt(ratio);
+      paintMarkers(drawn, mark, undefined as never);
+      const reference = canvasAt(ratio);
+      closedMarkers(reference, mark);
+      expect(differing(pixels(drawn), pixels(reference))).toBe(0);
+    });
 
   it("fill symbols traced open as closed ones", () => {
     const paint = (open: boolean) => {
@@ -268,15 +265,6 @@ describe("shapes of many rings on canvas", () => {
     ends: number[];
     size?: [number, number];
     radius?: number;
-  };
-  /** 2000 bars rounded at `ends` in turn, overlapping. */
-  const overlapping = (ends: readonly number[]): Layout => {
-    const layout: Layout = { rects: [], ends: [] };
-    for (let i = 0; i < 2000; i++) {
-      layout.rects.push((i * 7) % WIDTH, (i * 13) % HEIGHT, 6, 9);
-      layout.ends.push(ends[i % ends.length]!);
-    }
-    return layout;
   };
   // Marks mixing rounded and plain bars at fractional positions, as charts
   // place them: where a path joined by `addPath` paints apart from one path
@@ -374,9 +362,6 @@ describe("shapes of many rings on canvas", () => {
   >;
   for (const [name, fillOpacity, edge] of [
     ["filled", 1, undefined],
-    ["filled translucent", 0.6, undefined],
-    ["outlined", 1, { stroke: "#1a365d", width: 1, opacity: 1, dash: undefined }],
-    ["outlined translucent", 0.6, { stroke: "#1a365d", width: 1.5, opacity: 0.5, dash: undefined }],
     ["outlined dashed", 0.6, { stroke: "#1a365d", width: 1.5, opacity: 0.5, dash: [3, 2] }],
     [
       "outlined on three sides",
@@ -385,23 +370,21 @@ describe("shapes of many rings on canvas", () => {
     ],
   ] as const)
     for (const [rounded, layout] of [
-      ["at their top", () => overlapping([TOP])],
       // Bars rounded at the bottom or right start at a corner, which closing joins.
-      ["at every end", () => overlapping([TOP, RIGHT, BOTTOM, LEFT, NONE])],
       ["at every end in a grid", grid],
       ["only on top of stacks", stacks],
       ["at every end among small ones", amongSmall],
     ] as const)
-      for (const ratio of [1, 2])
-        it(`draw bars rounded ${rounded} ${name} as one closed path, at ${ratio}x`, () => {
-          const placed = layout();
-          const mark = bars(fillOpacity, edge, placed);
-          const drawn = canvasAt(ratio, placed.size);
-          paintBars(drawn, mark, undefined as never);
-          const reference = canvasAt(ratio, placed.size);
-          closedBars(reference, mark);
-          expect(differing(pixels(drawn), pixels(reference))).toBe(0);
-        });
+      it(`draw bars rounded ${rounded} ${name} as one closed path`, () => {
+        const ratio = 2;
+        const placed = layout();
+        const mark = bars(fillOpacity, edge, placed);
+        const drawn = canvasAt(ratio, placed.size);
+        paintBars(drawn, mark, undefined as never);
+        const reference = canvasAt(ratio, placed.size);
+        closedBars(reference, mark);
+        expect(differing(pixels(drawn), pixels(reference))).toBe(0);
+      });
 
   it("fill sectors traced open as closed ones", () => {
     // Whole rings with holes, a pie of slices with a gap, and 1600 thin

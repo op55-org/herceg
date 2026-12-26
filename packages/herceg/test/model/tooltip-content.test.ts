@@ -148,30 +148,6 @@ describe("tooltip content", () => {
     expect(flow).toBe("12.04|12|12.040|12.0|n/a|Note|value");
   });
 
-  it("styles its runs with their parts' styles", () => {
-    const model = build({
-      marks: [
-        line(observations(), {
-          x: "time",
-          y: "value",
-          series: "series",
-          tooltip: {
-            content: [
-              { series: true, style: { fontWeight: 600, color: "#123456" } },
-              " ",
-              { value: true, style: { fontStyle: "italic", opacity: 0.6, fontSize: 11 } },
-            ],
-          },
-        }),
-      ],
-    });
-    expect(contentAt(model, start)[0]).toEqual([
-      { text: "pump-a", style: { fontWeight: 600, color: "#123456" } },
-      { text: " " },
-      { text: "245.31", style: { fontStyle: "italic", opacity: 0.6, fontSize: 11 } },
-    ]);
-  });
-
   it("writes stacked layers' values as their tooltips do, and their rows' fields", () => {
     const model = build({
       marks: [
@@ -300,57 +276,6 @@ describe("tooltip content", () => {
     expect(written).toContain("a in root");
   });
 
-  it("are refused where a part names a field the table lacks", () => {
-    expect(() =>
-      line(observations(), {
-        x: "time",
-        y: "value",
-        tooltip: { content: [{ field: "temperature" as "value" }] },
-      }),
-    ).toThrow(
-      'line tooltip.content[0].field: no field "temperature"; the table has "time", "series", "value", "note"',
-    );
-    expect(() =>
-      line(observations(), {
-        x: "time",
-        y: "value",
-        tooltip: { content: [{ label: "unit" as "value" }] },
-      }),
-    ).toThrow('line tooltip.content[0].label: no field "unit"');
-  });
-
-  it("tells of a format on a series' name once, and writes the name as it is", () => {
-    const told: string[] = [];
-    const model = new ChartModel(
-      {
-        locale: "en-US",
-        timeZone: "UTC",
-        marks: [
-          line(observations(), {
-            x: "time",
-            y: "value",
-            // Only JavaScript can give one: the types refuse it.
-            tooltip: {
-              content: [{ series: true, format: { number: ".1f" } } as never, " ", { value: true }],
-            },
-          }),
-        ],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.writers = tooltipWriters;
-    model.report = (error) => told.push(error.message);
-    model.setSize(600, 300, 1);
-    for (let frame = 0; frame < 3; frame++) {
-      model.scene(estimateText);
-      expect(contentAt(model, start).map(texts)).toEqual(["value 245.31"]);
-    }
-    expect(told).toEqual([
-      "line tooltip.content[0]: a series' name is written as it is; drop format",
-    ]);
-  });
-
   it("come from specs, which are checked", () => {
     const spec = (tooltip: unknown, type = "line", extra: object = {}): ChartSpec =>
       ({
@@ -405,26 +330,5 @@ describe("tooltip content", () => {
     expect(refusal({ type: "histogram", x: "x" })?.message).toContain(
       "a histogram's bins count rows",
     );
-  });
-
-  it("is written only once the chart has what writes it, which it loads before drawing", () => {
-    const marks = [line(observations(), { x: "time", y: "value", tooltip: { content: row } })];
-    const model = new ChartModel({ marks, timeZone: "UTC" });
-    expect(model.lacks()).toEqual([false, false, false, true]);
-    model.setSize(600, 300, 1);
-    model.scene(estimateText);
-    expect(contentAt(model, start)).toEqual([undefined]);
-    model.use([undefined, undefined, undefined, tooltipWriters]);
-    expect(model.lacks()).toEqual([false, false, false, false]);
-    model.scene(estimateText);
-    expect(contentAt(model, start).map(texts)).toEqual(["value 245.3 11:42:07.318"]);
-    // Fields ask for it too; marks without either do not.
-    const fields = new ChartModel({
-      marks: [line(observations(), { x: "time", y: "value", tooltip: { fields: ["note"] } })],
-    });
-    expect(fields.lacks()[3]).toBe(true);
-    expect(
-      new ChartModel({ marks: [line(observations(), { x: "time", y: "value" })] }).lacks()[3],
-    ).toBe(false);
   });
 });

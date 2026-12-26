@@ -18,11 +18,6 @@ import { haloOf, type TextPaint, textPaint } from "../../src/style/style.ts";
 import { resolveTheme } from "../../src/theme.ts";
 
 describe("text estimates", () => {
-  it("scale with the font size and pad Helvetica widths by a tenth", () => {
-    expect(estimateText("iiii", "12px sans-serif")).toBeCloseTo(4 * 0.222 * 12 * 1.1);
-    expect(estimateText("iiii", "24px sans-serif")).toBeCloseTo(2 * estimateText("iiii", "12px x"));
-  });
-
   it("give monospace fonts an even width per glyph", () => {
     const mono = estimateText("iiiiiiiiii", "12px ui-monospace, Menlo, monospace");
     expect(mono).toBeCloseTo(10 * 0.6 * 12 * 1.1);

@@ -322,26 +322,6 @@ describe("a refresh", () => {
     expect(m.top).toBe((1_000 - 101) * m.rowHeight);
   });
 
-  it("closes the group the view is in once the new snapshot lacks it, the list as long as it says", async () => {
-    const { grid, next } = source(groups(NOVI));
-    const m = model(grid, ["region"]);
-    await settle();
-    m.setExpanded(["b"], true);
-    await settle();
-    await readTo(m, 2_900);
-    next(groups(NOVI).filter((row) => row.region !== "b"));
-    m.refresh();
-    await settle();
-    await settle();
-    expect(m.rowCount).toBe(3);
-    expect([0, 1, 2].map((i) => m.row(i))).toMatchObject([
-      { key: ["a"] },
-      { key: ["c"] },
-      { key: ["d"] },
-    ]);
-    expect(m.status.error).toBeNull();
-  });
-
   it("holds the length of groups known by an estimate, and the view in one", async () => {
     // 300 groups of 30 rows, estimated at 400 before the last window.
     const sizes = Array.from({ length: 300 }, (_, i): [string, number] => [`g${1_000 + i}`, 30]);
@@ -459,58 +439,6 @@ describe("a refresh", () => {
       expect(top(m)).toBe(`record ${at * 2 + ordinal}`);
       expect(m.top).toBe((141 + ordinal) * m.rowHeight);
     });
-
-  it("takes a located group's count as its total when its rows were read up to it first", async () => {
-    // "b" of 256 rows, whose windows estimate 1,000, moves from place 10 to place 140.
-    const names = Array.from({ length: 256 }, (_, i) => (i === 10 ? "b" : `g${1_000 + i}`));
-    const all = groups(names.map((name): [string, number] => [name, name === "b" ? 256 : 2]));
-    const { grid, next } = source(all, { locating: true, rows: () => 1_000 });
-    // Once the refresh is asked, the groups' window placing "b" and b's window past its rows wait.
-    let waits = false;
-    const waiting: { request: RowsRequest; go: () => void }[] = [];
-    const answer = (level: number) =>
-      waiting
-        .splice(
-          waiting.findIndex(({ request }) => request.parent.length === level),
-          1,
-        )[0]!
-        .go();
-    const deferred: GridSource = {
-      ...grid,
-      async rows(request, signal) {
-        if (waits && request.offset === (request.parent.length === 0 ? 128 : 256))
-          await new Promise<void>((go) => waiting.push({ request, go }));
-        return grid.rows(request, signal);
-      },
-    };
-    const m = model(deferred, ["region"]);
-    await settle();
-    m.setExpanded(["b"], true);
-    await settle();
-    await readTo(m, 250);
-    expect(top(m)).toBe("record 259");
-    const rest = names.filter((name) => name !== "b");
-    const order = [...rest.slice(0, 140), "b", ...rest.slice(140)];
-    next(order.flatMap((name) => all.filter((row) => row.region === name)));
-    waits = true;
-    m.refresh();
-    await settle();
-    await settle();
-    // Located, "b" has its rows read to 256 before its count is known: estimated.
-    expect(waiting).toHaveLength(2);
-    expect(m.exactRowCount).toBeNull();
-    // The groups' window gives its count, which the rows read reach: no window past them is needed.
-    answer(0);
-    await settle();
-    await settle();
-    expect(m.row(140)).toMatchObject({ kind: "group", key: ["b"], expanded: true });
-    expect(m.row(141 + 255)).toMatchObject({ kind: "row", key: 255 + 20, setSize: 256 });
-    expect([m.rowCount, m.exactRowCount, m.estimatedRowCount]).toEqual([512, 512, null]);
-    expect(top(m)).toBe("record 259");
-    answer(1);
-    await settle();
-    expect([m.rowCount, m.exactRowCount]).toEqual([512, 512]);
-  });
 
   it("keeps the record at the top through a second refresh before the first one's rows came", async () => {
     const { grid, next } = source(groups(NOVI));

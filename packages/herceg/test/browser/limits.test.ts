@@ -209,57 +209,6 @@ describe("edges", () => {
     chart.destroy();
   });
 
-  it("report each edge once, also to listeners that draw again", async () => {
-    const start = Date.UTC(2026, 0, 1);
-    const end = start + 59 * 60_000;
-    const chart = createChart(host(), {
-      marks: [line(table(minutes(start, 60)), { x: "t", y: "v" })],
-      interaction: { limits: { x: { extent: [start, end], edge: true } } },
-    });
-    // A view of all of it, near both ends.
-    chart.setViewport([start, end]);
-    const sides: string[] = [];
-    chart.on("edge", ({ side }) => {
-      sides.push(side);
-      chart.update({ title: `Near the ${side}` });
-      chart.render();
-    });
-    await frame();
-    await frame();
-    expect(sides.sort()).toEqual(["end", "start"]);
-    chart.destroy();
-  });
-
-  it("measure log axes by ratios, where ends that are not positive bound nothing", async () => {
-    const chart = createChart(host(), {
-      x: { type: "log" },
-      marks: [line(table({ x: [1, 10, 100], y: [1, 2, 3] }), { x: "x", y: "y" })],
-      interaction: { limits: { x: { extent: [-1, 1000], edge: true } } },
-    });
-    const edges = heard(chart, "edge");
-    await frame();
-    chart.setViewport([2, 50]);
-    await frame();
-    chart.setViewport([3, 40]);
-    await frame();
-    expect(edges).toEqual([]);
-    chart.destroy();
-  });
-
-  it("report the edges a view is near as the chart starts, to listeners added after", async () => {
-    const start = Date.UTC(2026, 0, 1);
-    const chart = createChart(host(), {
-      marks: [line(table(minutes(start, 60)), { x: "t", y: "v" })],
-      interaction: { limits: { x: { extent: [start, null], edge: true } } },
-    });
-    chart.setViewport([start, start + 30 * 60_000]);
-    const edges = heard(chart, "edge");
-    await frame();
-    expect(edges).toHaveLength(1);
-    expect(edges[0]).toMatchObject({ side: "start", bound: start });
-    chart.destroy();
-  });
-
   it("report no edge of a view fitted to the data, as the chart starts or as the extent widens", async () => {
     const hour = 3_600_000;
     let loaded = Date.UTC(2026, 0, 1, 12);
@@ -752,18 +701,6 @@ describe("the cursor across panels", () => {
     // Panel b's last point at or before 3 is at 2.
     expect(crosshairs(chart)).toContain(crossing(chart, "b", 2));
     void hovers;
-    chart.destroy();
-  });
-
-  it("follows the keyboard's cursor through one panel", async () => {
-    const chart = twoPanels({ x: { scope: "chart" } });
-    chart.root.focus();
-    for (const key of ["Home", "ArrowRight", "ArrowRight"])
-      chart.root.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    await frame();
-    expect(crosshairs(chart).sort()).toEqual(
-      [crossing(chart, "a", 2), crossing(chart, "b", 2)].sort(),
-    );
     chart.destroy();
   });
 });

@@ -932,7 +932,7 @@ function bandPath(x0: number, x1: number, y0: number, y1: number, width: number)
  * few Newton steps from t = (x - x0) / (x1 - x0) find t; then
  * y - y0 = (y1 - y0)(3t² - 2t³).
  */
-export function bandTop(x0: number, x1: number, y0: number, y1: number, x: number): number {
+function bandTop(x0: number, x1: number, y0: number, y1: number, x: number): number {
   const u = x1 > x0 ? Math.min(1, Math.max(0, (x - x0) / (x1 - x0))) : 0.5;
   let t = u;
   for (let step = 0; step < 4; step++) {

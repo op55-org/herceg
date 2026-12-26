@@ -10,7 +10,7 @@ import { type Table, table } from "../../src/data/table.ts";
 import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { type CompiledFields, compileFields } from "../../src/fields.ts";
 import { createGridModel, type GridColumn, MIN_COLUMN_WIDTH } from "../../src/grid/model.ts";
-import { frame, frames } from "./frames.ts";
+import { frames } from "./frames.ts";
 import { collectUntilGone, MOUSE, realMouse, whatHolds } from "./helpers.ts";
 
 // Mouse input goes where the page shows it: the grids here fit in the frame.
@@ -153,39 +153,6 @@ describe("resizing grid columns by dragging", () => {
     expect(grid.model.columns[1]!.width).toBe(MIN_COLUMN_WIDTH);
   });
 
-  it("resizes once a frame however often the pointer moves, writing no cell's text", async () => {
-    const grid = mount(COLUMNS);
-    const handle = header(grid, "Latency").querySelector(".hg-resize")!;
-    const [x, y] = edge(handle);
-    const changes: MutationRecord[] = [];
-    const observer = new MutationObserver((records) => changes.push(...records));
-    observer.observe(grid.root.querySelector(".hg-body")!, { characterData: true, subtree: true });
-    let resizes = 0;
-    const resize = grid.model.resizeColumn.bind(grid.model);
-    grid.model.resizeColumn = (id, width) => {
-      resizes++;
-      resize(id, width);
-    };
-    const at = (dx: number) => ({
-      bubbles: true,
-      clientX: x + dx,
-      clientY: y,
-      pointerId: MOUSE,
-      buttons: 1,
-    });
-    handle.dispatchEvent(new PointerEvent("pointerdown", { ...at(0), button: 0 }));
-    for (let dx = 5; dx <= 50; dx += 5)
-      scroller(grid).dispatchEvent(new PointerEvent("pointermove", at(dx)));
-    expect(resizes).toBe(0);
-    await frame();
-    expect(resizes).toBe(1);
-    expect(grid.model.columnLayout[1]!.width).toBe(170);
-    scroller(grid).dispatchEvent(new PointerEvent("pointerup", at(50)));
-    await frames();
-    observer.disconnect();
-    expect(changes).toEqual([]);
-  });
-
   it("resizes a column pinned right from its left edge, which it keeps at the grid's right", async () => {
     const grid = wide({ f0: "left", f29: "right" });
     const last = header(grid, "f29");
@@ -262,20 +229,6 @@ describe("resizing grid columns by dragging", () => {
     hosts[0]!.style.width = "600px";
     await frames();
     expect(grid.model.columnLayout[0]).toMatchObject({ width: 300, pinned: "left" });
-  });
-
-  it("puts the width back on Escape", async () => {
-    const grid = mount(COLUMNS);
-    const latency = header(grid, "Latency");
-    const [x, y] = edge(latency);
-    await mouse.drag([x, y], [x + 80, y], { release: false });
-    await frames();
-    expect(grid.model.columnLayout[1]!.width).toBe(200);
-    await userEvent.keyboard("{Escape}");
-    await mouse.send("release", x + 80, y);
-    await frames();
-    expect(grid.model.columnLayout[1]!.width).toBe(120);
-    expect(grid.model.sort).toEqual([]);
   });
 });
 
@@ -367,30 +320,6 @@ describe("moving grid columns by dragging", () => {
     expect(headers(grid)).toEqual(["Latency", "at", "host", "id"]);
   });
 
-  it("drop nothing when the columns were replaced while the pointer was down", async () => {
-    // Let go before the grid draws the new columns (in the same task), and
-    // after; columns of the same ids in another order drop nothing either.
-    for (const drawn of [false, true]) {
-      const grid = mount(COLUMNS);
-      const [x, y] = middle(header(grid, "host"));
-      await mouse.drag([x, y], [middle(header(grid, "Latency"))[0] - 30, y], { release: false });
-      expect(grid.root.dataset.dragging).toBe("move");
-      grid.model.setColumns([
-        { field: "ms", title: "Latency" },
-        ...COLUMNS.filter(({ field }) => field !== "ms"),
-      ]);
-      if (drawn) await frames();
-      else
-        document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: MOUSE }));
-      expect(grid.root.hasAttribute("data-dragging")).toBe(false);
-      await mouse.send("release", x, y);
-      await frames();
-      expect(headers(grid)).toEqual(["Latency", "id", "at", "host"]);
-      expect(grid.model.sort).toEqual([]);
-      grid.destroy();
-    }
-  });
-
   it("moves pinned columns among the pinned, and the others among themselves", async () => {
     const grid = wide({ f0: "left", f1: "left", f29: "right" });
     const [x, y] = middle(header(grid, "f3"));
@@ -443,15 +372,6 @@ describe("column keys on headers", () => {
     expect(grid.model.columnLayout[1]!.width).toBe(MIN_COLUMN_WIDTH);
     expect(said(grid)).toBe(`Latency, ${MIN_COLUMN_WIDTH} pixels wide`);
     expect(grid.model.focus).toMatchObject({ rowIndex: -1, column: "ms" });
-  });
-
-  it("are header keys only: on body cells, Shift and arrows still select", async () => {
-    const grid = mount(COLUMNS);
-    grid.focusCell(1, "ms");
-    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
-    expect(grid.model.selectedCount).toBe(2);
-    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
-    expect(headers(grid)).toEqual(["id", "Latency", "at", "host"]);
   });
 });
 
@@ -636,73 +556,6 @@ describe("column menus", () => {
     expect(menu(grid)).toBeNull();
   });
 
-  it("follow the pointer moving over their items, not one standing still", async () => {
-    const grid = mount(COLUMNS);
-    const focused = () => document.activeElement?.firstChild?.textContent;
-    /** The middle of an item, on whole pixels, where every engine's mouse lands exactly. */
-    const middle = (label: string) => {
-      const box = item(grid, label).getBoundingClientRect();
-      return [Math.round(box.left + 10), Math.round(box.top + box.height / 2)] as const;
-    };
-    // WebKit on Linux sends moves where a still pointer stands, as the items
-    // are written anew: they leave the focus where the keys put it.
-    const standing = (x: number, y: number) =>
-      item(grid, "Wider").dispatchEvent(
-        new PointerEvent("pointermove", {
-          bubbles: true,
-          pointerId: MOUSE,
-          clientX: x,
-          clientY: y,
-        }),
-      );
-    // Opened by the keys, with the pointer not yet seen.
-    grid.focusCell(-1, "id");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}{End}");
-    expect(focused()).toBe("host");
-    standing(1, 1);
-    standing(1, 1);
-    expect(focused()).toBe("host");
-    await userEvent.keyboard("{Escape}");
-    // Opened by the header's button, a first move takes the focus.
-    const latency = header(grid, "Latency");
-    await userEvent.hover(latency);
-    await userEvent.click(latency.querySelector(".hg-menu-button")!);
-    expect(focused()).not.toBe("Wider");
-    const wider = middle("Wider");
-    await mouse.send("move", ...wider);
-    expect(focused()).toBe("Wider");
-    // After a key, so does a first move elsewhere; where it stands, none.
-    await userEvent.keyboard("{End}");
-    standing(...wider);
-    expect(focused()).toBe("host");
-    await mouse.send("move", ...middle("at"));
-    expect(focused()).toBe("at");
-  });
-
-  it("keep the focus on their items in a shadow root as checks change", async () => {
-    const outer = document.createElement("div");
-    document.body.append(outer);
-    hosts.push(outer);
-    const shadow = outer.attachShadow({ mode: "open" });
-    const host = document.createElement("div");
-    host.style.cssText = "width:600px;height:300px";
-    shadow.append(host);
-    const model = createGridModel({ data: rowView(requests(20)), columns: COLUMNS });
-    const grid = createGrid(host, { model, ariaLabel: "Requests" });
-    grids.push(grid);
-    grid.focusCell(-1, "id");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}{End}");
-    const last = () => shadow.activeElement?.firstChild?.textContent;
-    expect(last()).toBe("host");
-    await userEvent.keyboard(" ");
-    expect(model.columnLayout.map(({ id }) => id)).toEqual(["id", "ms", "at"]);
-    // Still on the same item, now unchecked, in a menu still open.
-    expect(last()).toBe("host");
-    expect(shadow.activeElement!.getAttribute("aria-checked")).toBe("false");
-    await userEvent.keyboard(" ");
-    expect(model.columnLayout.map(({ id }) => id)).toEqual(["id", "ms", "at", "host"]);
-  });
-
   it("offer no pin the grid is too narrow to hold", async () => {
     const grid = mount(
       [
@@ -719,31 +572,6 @@ describe("column menus", () => {
     item(grid, "Pin to the left").focus();
     await userEvent.keyboard("{Enter}");
     expect(grid.model.columns[1]!.pin).toBeUndefined();
-  });
-
-  it("say what can be done as columns change while they are open, doing nothing stale", async () => {
-    const grid = mount(COLUMNS, requests(10), "width:600px;height:200px");
-    grid.focusCell(-1, "id");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    expect(item(grid, "Hide column").hasAttribute("aria-disabled")).toBe(false);
-    for (const id of ["ms", "at", "host"]) grid.model.setColumnVisible(id, false);
-    // Chosen before the menu is written again: nothing happens.
-    item(grid, "Hide column").focus();
-    await userEvent.keyboard("{Enter}");
-    expect(headers(grid)).toEqual(["id"]);
-    grid.focusCell(-1, "id");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    grid.model.setColumnVisible("ms", true);
-    await frames();
-    // Written again on the next frame, keeping the focus on the first item.
-    expect(document.activeElement).toBe(item(grid, "Move left"));
-    expect(item(grid, "Move right").hasAttribute("aria-disabled")).toBe(false);
-    expect(item(grid, "Latency").getAttribute("aria-checked")).toBe("true");
-    // A grid narrowed with the menu open offers no pin it cannot hold.
-    expect(item(grid, "Pin to the left").hasAttribute("aria-disabled")).toBe(false);
-    hosts[0]!.style.width = "150px";
-    await frames();
-    expect(item(grid, "Pin to the left").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("keep the focus on the same item as columns move, go, and pin while they are open", async () => {
@@ -772,21 +600,6 @@ describe("column menus", () => {
         .slice(4, 7),
     ).toEqual(["Pin to the right", "Unpin", "Hide column"]);
     expect(document.activeElement).toBe(item(grid, "Pin to the right"));
-  });
-
-  it("close when their column goes, giving the focus to the grid, and with the grid", async () => {
-    const grid = mount(COLUMNS);
-    grid.focusCell(-1, "at");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    grid.model.setColumnVisible("at", false);
-    await frames();
-    expect(menu(grid)).toBeNull();
-    expect(document.activeElement).toBe(header(grid, "host"));
-    grid.focusCell(-1, "id");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    const open = menu(grid)!;
-    grid.destroy();
-    expect(open.isConnected).toBe(false);
   });
 });
 

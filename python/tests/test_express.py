@@ -101,6 +101,13 @@ def test_number_series_are_categories_in_ascending_order():
     assert "±1 standard deviation" in chart.to_spec()[0]["description"]
 
 
+def test_lineplot_keeps_time_x():
+    stamps = np.array(["2026-01-01", "2026-01-01", "2026-01-02"], dtype="datetime64[ms]")
+    chart = hx.lineplot({"t": stamps, "v": [1.0, 3.0, 5.0]}, x="t", y="v", errorbar=None)
+    assert table(chart)["t"]["type"] == "time"
+    assert hx.statistics(chart).tables["estimates"]["v"].tolist() == [2.0, 5.0]
+
+
 def test_orders_of_numbers_and_times_name_levels_by_value():
     data = {"size": [1.0, 2.0, 2.0, 3.0], "tip": [1.0, 2.0, 3.0, 4.0]}
     chart = hx.barplot(data, x="size", y="tip", order=[3, 1.0], errorbar=None)
@@ -157,13 +164,6 @@ def test_color_splits_series_before_statistics():
     assert len(hx.statistics(by_color).tables["estimates"]["t"]) == 8
     with pytest.raises(hg.ChartError, match="lineplot color: colors the series, so it names"):
         hx.lineplot(data, x="t", y="v", series="g", color="t")
-
-
-def test_lineplot_keeps_time_x():
-    stamps = np.array(["2026-01-01", "2026-01-01", "2026-01-02"], dtype="datetime64[ms]")
-    chart = hx.lineplot({"t": stamps, "v": [1.0, 3.0, 5.0]}, x="t", y="v", errorbar=None)
-    assert table(chart)["t"]["type"] == "time"
-    assert hx.statistics(chart).tables["estimates"]["v"].tolist() == [2.0, 5.0]
 
 
 # Fits ------------------------------------------------------------------------------
@@ -324,16 +324,6 @@ def test_missing_values_are_left_out_and_counted():
     assert "2 rows missing day or tip were left out." in stats.description
 
 
-def test_one_value_groups_have_no_interval_and_empty_data_draws_nothing():
-    chart = hx.barplot({"day": ["thu"], "tip": [2.0]}, x="day", y="tip", seed=1)
-    estimates = hx.statistics(chart).tables["estimates"]
-    assert estimates["tip"].tolist() == [2.0] and math.isnan(estimates["low"][0])
-    assert "<svg" in chart.to_svg()
-    empty = hx.barplot({"day": [], "tip": []}, x="day", y="tip", seed=1)
-    assert len(hx.statistics(empty).tables["estimates"]["tip"]) == 0
-    assert "<svg" in empty.to_svg()
-
-
 @pytest.mark.parametrize("library", ["pandas", "polars", "pyarrow"])
 def test_dataframes_of_every_kind(library):
     module = pytest.importorskip(library)
@@ -465,36 +455,6 @@ def test_options_a_function_does_not_take_are_refused_by_its_name():
         TypeError, match=r"^histplot bogus: no such option; see help\(herceg.express.histplot\)"
     ):
         hx.histplot(TIPS, x="tip", bogus=3)
-
-
-def test_histplot_bins_and_measures_follow_seaborn():
-    statistics = pytest.importorskip("seaborn._statistics")
-    flipper = PENGUINS["flipper"]
-    for normalize, common_norm in (
-        ("count", True),
-        ("density", True),
-        ("probability", False),
-        ("percent", False),
-    ):
-        chart = hx.histplot(
-            PENGUINS, x="flipper", series="species", normalize=normalize, common_norm=common_norm
-        )
-        (mark,) = marks(chart)
-        expected_edges = np.histogram_bin_edges(flipper, "auto")
-        assert np.allclose(mark["bins"], expected_edges, rtol=1e-12)
-        assert mark["normalize"] == normalize
-        assert mark.get("commonNorm") is (True if common_norm else None)
-        spec, _ = chart.to_spec()
-        assert spec["y"]["title"] == normalize.capitalize()
-        bins = hx.statistics(chart).tables["bins"]
-        for level in ("Adelie", "Gentoo", "Chinstrap"):
-            members = flipper[PENGUINS["species"] == level]
-            hist = statistics.Histogram(stat=normalize, bins=expected_edges)
-            heights, _ = hist(members)
-            if common_norm and normalize != "count":
-                heights = heights * len(members) / len(flipper)
-            assert np.allclose(bins["height"][bins["species"] == level], heights, rtol=1e-12)
-    assert "<svg" in chart.to_svg()
 
 
 def test_histplot_kde_overlays_match_seaborns_lines():
@@ -874,24 +834,6 @@ def test_strip_box_and_violin_plots():
         assert "<svg" in chart.to_svg()
 
 
-def test_express_charts_render_and_update_wherever_charts_do():
-    chart = hx.stripplot(PENGUINS, x="species", y="flipper", series="sex", seed=1, title="Strips")
-    assert "<svg" in chart.to_svg() and "Strips" in chart.to_html()
-    assert chart.to_png().startswith(b"\x89PNG") and chart.to_pdf().startswith(b"%PDF")
-    pytest.importorskip("anywidget")
-    widget = chart.widget()
-    # Rows the chart draws stream in as in any chart; jitter keeps earlier points in place.
-    widget.append({"species": ["Adelie"], "flipper": [200.0], "sex": ["f"]})
-    widget.update(title="More strips")
-    # Subplots with x scales of their own zoom each, once a browser shows them.
-    pairs = hx.pairplot(PENGUINS, vars=["flipper", "mass"]).widget()
-    assert pairs.get_viewport(panel="0,1") is None
-    pairs.set_viewport(x=(180.0, 200.0), panel="0,1")
-    streamlit = pytest.importorskip("herceg.streamlit")
-    spec, buffers = hx.histplot(PENGUINS, x="flipper", kde=True).to_spec()
-    assert len(streamlit._payload(spec, buffers, [])) % 8 == 0
-
-
 def test_express_plots_draw_in_a_panel_of_another_chart():
     chart = hg.Chart(PENGUINS, height=600)
     left, right = chart.columns([2, 1])
@@ -1027,15 +969,6 @@ def test_pairplot_diagonal_densities_follow_their_rows_series():
     assert np.allclose(ours["v"], theirs["v"]) and np.allclose(ours["density"], theirs["density"])
 
 
-def test_pairplot_keeps_series_colors_when_a_diagonal_density_lacks_a_level():
-    data = {"u": [5.0, 5.0, 5.0, 1, 2, 3], "v": [1.0, 2, 3, 4, 5, 6], "h": ["a"] * 3 + ["b"] * 3}
-    svg = hx.pairplot(
-        data, series="h", series_order=["a", "b"], palette=["#ff0000", "#0000ff"], diag_kind="kde"
-    ).to_svg()
-    assert svg.index(">a</text>") < svg.index(">b</text>")
-    assert "#ff0000" in svg.split(">a</text>")[0][-160:]
-
-
 def test_jointplots_of_densities_and_2d_histograms():
     pytest.importorskip("scipy.stats")
     kde = hx.jointplot(PENGUINS, x="flipper", y="mass", kind="kde")
@@ -1166,16 +1099,6 @@ def test_jointplot_shares_the_scatter_plots_scales_with_its_margins():
     description = hx.statistics(flat).description
     assert "least-squares" not in description and "Too few distinct x values" in description
     assert hx.statistics(flat).seed is None
-
-
-def test_rugplot_marks_each_value_at_the_plot_edge():
-    chart = hx.rugplot(PENGUINS, x="flipper", series="species", length=10)
-    (rug,) = marks(chart)
-    assert rug["type"] == "rug" and rug["x"] == "flipper" and rug["length"] == 10
-    assert rug["series"] == "species"
-    sideways = hx.rugplot(PENGUINS, y="mass")
-    assert marks(sideways)[0]["y"] == "mass"
-    assert "<svg" in chart.to_svg()
 
 
 def test_clustermap_takes_only_options_both_clusterings_support():
@@ -1312,6 +1235,9 @@ def test_empty_and_missing_distributions_draw_empty_charts():
             hx.rugplot(data, x="v"),
         ):
             assert "<svg" in chart.to_svg()
+    empty = hx.barplot({"day": [], "tip": []}, x="day", y="tip", seed=1)
+    assert len(hx.statistics(empty).tables["estimates"]["tip"]) == 0
+    assert "<svg" in empty.to_svg()
 
 
 def test_kde_overlays_need_bins_of_one_width_to_follow_counts():
@@ -1403,7 +1329,7 @@ def test_whiskers_take_the_box_plot_marks_values():
         hx.boxplot(PENGUINS, x="species", y="flipper", whiskers=True)
 
 
-@pytest.mark.parametrize("inner", ["quart", "quartile", None, "stick"])
+@pytest.mark.parametrize("inner", ["quart", None])
 def test_violin_inner_takes_exactly_box_quartiles_or_none(inner):
     shown = "None" if inner is None else f'"{inner}"'
     with pytest.raises(

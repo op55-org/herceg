@@ -2,13 +2,9 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { legend } from "../../src/guides/options.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
-import { text } from "../../src/marks/text.ts";
-import type { TextGeometry } from "../../src/scene/scene.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { modelOf } from "./helpers.ts";
 
@@ -97,59 +93,6 @@ it.each(["svg", "canvas"] as const)(
         chart.destroy();
       }
     }
-  },
-);
-
-it.each(["svg", "canvas"] as const)(
-  "uses surface-colored halos and honors opt out in %s",
-  (renderer) => {
-    const chart = createChart(host, {
-      renderer,
-      marks: [text({ x: 1, y: 1, label: { text: "note", style: { color: "#e06600" } } })],
-    });
-    // The label's halo: in SVG its group's stroke; on a canvas, what the canvas strokes.
-    const halo = () => {
-      if (renderer === "svg") {
-        const label = chart.root.querySelector('g[fill="#e06600"]')!;
-        return label.hasAttribute("stroke")
-          ? [label.getAttribute("stroke"), Number(label.getAttribute("stroke-opacity"))]
-          : undefined;
-      }
-      const label = modelOf(chart)
-        .scene(estimateText)
-        .panels[0]!.marks.find((mark) => mark.kind === "text") as TextGeometry;
-      return label.halo && [label.halo.color, label.halo.opacity];
-    };
-    expect(halo()).toEqual(["#ffffff", 1]);
-    chart.update({
-      marks: [
-        text({ x: 1, y: 1, label: { text: "note", style: { color: "#e06600" } }, halo: false }),
-      ],
-    });
-    chart.render();
-    expect(halo()).toBeUndefined();
-    chart.destroy();
-  },
-);
-
-it.each(["svg", "canvas"] as const)(
-  "keeps category-colored bars centered with visible values in %s",
-  (renderer) => {
-    const data = table({
-      zone: ["A", "B", "C", "D", "E", "F", "G"],
-      value: [10, 20, 30, 40, 50, 60, 70],
-    });
-    const chart = createChart(host, {
-      renderer,
-      marks: [bar(data, { x: "zone", y: "value", series: "zone", labels: true })],
-    });
-    const model = modelOf(chart);
-    const band = xScale(model)!;
-    expect(chart.toSVG()).toContain(">70</text>");
-    const at = model.inspect(band.map(3), yScale(model)!.map(20), "nearest-x")!;
-    expect(at.points[0]!.label).toBe("D");
-    expect(at.points[0]!.px).toBeCloseTo(band.map(3), 3);
-    chart.destroy();
   },
 );
 

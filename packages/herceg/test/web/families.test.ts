@@ -10,14 +10,7 @@ import { type StaticOptions, svgFor } from "../../src/render/static.ts";
 import { ChartError } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec, MarkSpec } from "../../src/spec/spec.ts";
-import {
-  type Family,
-  familiesOf,
-  forgetFamilies,
-  loadSpecWithFamilies,
-} from "../../src/web/families.ts";
-import { loadPayload } from "../../src/web/load.ts";
-import { encodePayload } from "../../src/web/payload.ts";
+import { type Family, forgetFamilies, loadSpecWithFamilies } from "../../src/web/families.ts";
 import { specOf } from "../contracts/matrix.ts";
 
 afterEach(() => forgetFamilies());
@@ -53,89 +46,18 @@ describe("specs in herceg/web", () => {
     }
   });
 
-  it("name the families of their marks, none for series and annotations", () => {
-    const of = (...types: string[]) =>
-      [
-        ...familiesOf({
-          data: d,
-          marks: types.map((type) => ({ type, data: "d" }) as MarkSpec),
-        }).keys(),
-      ].sort();
-    expect(
-      of(
-        "line",
-        "area",
-        "bar",
-        "point",
-        "rule",
-        "region",
-        "text",
-        "errorbar",
-        "candlestick",
-        "rug",
-      ),
-    ).toEqual([]);
-    expect(of("segment")).toEqual(["shapes"]);
-    expect(of("histogram", "boxplot", "boxen", "violin")).toEqual(["distributions"]);
-    expect(of("heatmap", "contour", "dendrogram")).toEqual(["matrix"]);
-    expect(of("pie", "funnel", "gauge", "radar", "treemap", "sunburst", "sankey")).toEqual([
-      "layouts",
-    ]);
-    expect(of("graph")).toEqual(["networks"]);
-    expect(of("geoshape", "geopoint")).toEqual(["maps"]);
-    expect(of("point3d", "line3d", "surface")).toEqual(["three-d"]);
-    expect(of("waterfall")).toEqual(["waterfall"]);
-    // A mixed dashboard: series with a heatmap and a pie.
-    expect(of("line", "heatmap", "pie")).toEqual(["layouts", "matrix"]);
-    // A type the format lacks is the validator's to refuse.
-    expect(of("contuor")).toEqual([]);
-  });
-
-  it("name the code of the features they use, and lineage only where tables come from others", () => {
-    const of = (spec: object) =>
-      Object.fromEntries(familiesOf({ data: d, marks: [line], ...spec } as ChartSpec));
-    expect(of({})).toEqual({});
-    expect(of({ facet: { field: "g" } })).toEqual({ panels: "facet" });
-    expect(of({ panels: [{ id: "a" }] })).toEqual({ panels: "panels" });
-    expect(of({ navigator: true })).toEqual({ navigator: "navigator" });
-    expect(of({ align: "ops" })).toEqual({ align: "align" });
-    expect(of({ x: { breaks: [{ weekdays: ["sat", "sun"] }] } })).toEqual({ breaks: "x.breaks" });
-    const view = { source: "d", view: { filter: [">", ["field", "y"], 1] } };
-    expect(of({ data: { ...d, v: view } as unknown as ChartSpec["data"] })).toEqual({
-      tables: "data.v",
-    });
-    const following = { source: "d", view: { selection: { excluding: "a" } } };
-    expect(of({ data: { ...d, v: following } as unknown as ChartSpec["data"] })).toEqual({
-      tables: "data.v",
-      selection: "data.v.view.selection",
-    });
-    // A binding of a table no other table comes from needs no lineage.
-    expect(of({ rowSelection: { channel: "a", data: "d" } })).toEqual({
-      selection: "rowSelection",
-    });
-    const groups = { source: "d", groups: { by: ["g"], ops: { n: { op: "count" } } } };
-    const totals = { source: "d", totals: { ops: { n: { op: "count" } } } };
-    const derived = { source: "d", transform: [{ filter: [">", ["field", "y"], 1] }] };
-    for (const entry of [groups, totals, derived])
-      expect(
-        of({
-          data: { ...d, e: entry } as unknown as ChartSpec["data"],
-          rowSelection: { channel: "a" },
-        }),
-      ).toEqual({ tables: "data.e", selection: "rowSelection", lineage: "rowSelection's lineage" });
-    // Tables given in place of entries, which came from others.
-    const given = loadSpec({
-      data: { ...d, e: groups },
-      marks: [{ type: "bar", data: "e", x: "g", y: "n" }],
-    } as unknown as ChartSpec).tables;
-    expect(
-      Object.fromEntries(
-        familiesOf(
-          { data: d, marks: [line], rowSelection: { channel: "a", data: "d" } } as ChartSpec,
-          { tables: { d: given.get("e")! } },
-        ),
-      ),
-    ).toEqual({ selection: "rowSelection", lineage: "rowSelection's lineage" });
+  it("draw time breaks, and join alignment groups, with their code", async () => {
+    const at = [2, 3, 6].map((day) => Date.UTC(2026, 0, day));
+    const spec = {
+      data: { d: { columns: { x: { type: "time", values: at }, y: [1, 3, 2] } } },
+      marks: [line],
+      timeZone: "UTC",
+      x: { breaks: [{ weekdays: ["sat", "sun"] }] },
+      align: "ops",
+    } as unknown as ChartSpec;
+    const { config } = await loadSpecWithFamilies(spec);
+    expect(config.align).toBeDefined();
+    expect(drawn(config)).toBe(drawn(loadSpec(spec).config));
   });
 
   it("bind stores through lineage as loadSpec binds them", async () => {
@@ -169,21 +91,6 @@ describe("specs in herceg/web", () => {
     expect(() => drawn(loadSpec(spec).config)).toThrow(message);
     const loaded = await loadSpecWithFamilies(spec);
     expect(() => drawn(loaded.config)).toThrow(message);
-  });
-
-  it("import each family once, however many specs need it at once", async () => {
-    const imports = counted();
-    const heatmap = { type: "heatmap", data: "d", x: "x", y: "g", color: "y" } as MarkSpec;
-    const pie = { type: "pie", data: "d", category: "g", value: "y" } as MarkSpec;
-    const specs = [[heatmap], [heatmap, pie], [line, heatmap], [pie]].map(
-      (marks) => ({ data: d, marks }) as ChartSpec,
-    );
-    const loaded = await Promise.all(specs.map((spec) => loadPayload(encodePayload(spec))));
-    expect(loaded.map(({ marks }) => marks.length)).toEqual([1, 2, 2, 1]);
-    expect(Object.fromEntries(imports)).toEqual({ matrix: 1, layouts: 1 });
-    // Specs after them import nothing.
-    await loadSpecWithFamilies(specs[1]!);
-    expect(Object.fromEntries(imports)).toEqual({ matrix: 1, layouts: 1 });
   });
 
   it("fail with the payload's message when a family does not load, and try again later", async () => {

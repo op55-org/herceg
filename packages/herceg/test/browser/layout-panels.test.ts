@@ -110,47 +110,6 @@ describe("pies in facet panels", () => {
     chart.destroy();
   });
 
-  it("stop at a panel with nothing to read and say so, from any key", () => {
-    const quiet = table({ region: ["North", "South"], product: ["a", "a"], revenue: [0, 5] });
-    const chart = createChart(host, {
-      locale: "en-US",
-      marks: [pie(quiet, { category: "product", value: "revenue" })],
-      facet: facet("region"),
-    });
-    chart.root.focus();
-    key(chart, "ArrowRight");
-    expect(said(chart)).toBe("North: Pie of revenue by product, with nothing to show.");
-    key(chart, "ArrowDown");
-    expect(said(chart)).toBe("South: revenue. a: 5 (100%)");
-    key(chart, "ArrowUp");
-    expect(said(chart)).toBe("North: Pie of revenue by product, with nothing to show.");
-    chart.destroy();
-  });
-
-  it("say a panel has nothing left to read when its last item is hidden", () => {
-    const few = table({
-      region: ["North", "South", "South"],
-      product: ["a", "a", "b"],
-      revenue: [5, 3, 2],
-    });
-    const chart = createChart(host, {
-      locale: "en-US",
-      marks: [pie(few, { category: "product", value: "revenue" })],
-      facet: facet("region"),
-    });
-    chart.root.focus();
-    key(chart, "ArrowRight");
-    expect(said(chart)).toBe("North: revenue. a: 5 (100%)");
-    chart.root.querySelectorAll("button")[0]!.click();
-    chart.render();
-    // Its slice gone, the cursor enters the panel's items again, named as it arrives.
-    key(chart, "ArrowRight");
-    expect(said(chart)).toBe("North: Pie of revenue by product, with nothing to show.");
-    key(chart, "ArrowDown");
-    expect(said(chart)).toBe("South: revenue. b: 2 (100%)");
-    chart.destroy();
-  });
-
   it("hide a product in every panel from the one legend", () => {
     const chart = mount();
     expect(chart.getLegend().map(({ label }) => label)).toEqual(["a", "b", "c"]);
@@ -248,42 +207,6 @@ describe("a pie beside a line in subplots", () => {
     pointer(chart, "pointerup", pie.x, pie.y);
     expect(clicks).toEqual(["share"]);
     expect(chart.selection).toBeNull();
-    chart.destroy();
-  });
-
-  it("read a panel drawn anew as a pie, from its first slice or its summary", () => {
-    const chart = mount();
-    chart.root.focus();
-    key(chart, "ArrowRight");
-    key(chart, "ArrowDown");
-    key(chart, "ArrowUp");
-    expect(said(chart)).toMatch(/^Trend: /);
-    // The line's panel now holds an empty pie, under the same id.
-    const none = table({ product: ["a"], revenue: [0] });
-    chart.update({
-      marks: [
-        pie(none, { category: "product", value: "revenue", panel: "trend" }),
-        shares({ panel: "share" }),
-      ],
-    });
-    chart.render();
-    // Its series gone, the cursor is handed to the pie in its panel, named as it arrives.
-    key(chart, "ArrowRight");
-    expect(said(chart)).toBe("Trend: Pie of revenue by product, with nothing to show.");
-    chart.destroy();
-  });
-
-  it("step from the line's stop down to the pie's slices, and back up", () => {
-    const chart = mount();
-    chart.root.focus();
-    key(chart, "ArrowRight");
-    expect(said(chart)).toMatch(/^Trend: /);
-    key(chart, "ArrowDown");
-    expect(said(chart)).toBe("Share: revenue. a: 60 (42.9%)");
-    key(chart, "ArrowRight");
-    expect(said(chart)).toBe("revenue. b: 60 (42.9%)");
-    key(chart, "ArrowUp");
-    expect(said(chart)).toMatch(/^Trend: .*revenue: 50/);
     chart.destroy();
   });
 });

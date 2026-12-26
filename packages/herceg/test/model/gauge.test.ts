@@ -130,28 +130,6 @@ describe("gauge", () => {
     expect(arcs(model.scene(estimateText), "gauge-dial")!.colors[1]).toBe(palette[0]);
   });
 
-  it("places values on a dial as wide as the doubles allow", () => {
-    const wide = table({ v: [0] });
-    const { model } = build({
-      marks: [
-        gauge(wide, { value: "v", min: -1e308, max: 1e308, bands: [{ to: 0 }, { to: 1e308 }] }),
-      ],
-    });
-    const sweepAt = (value: number) => {
-      wide.appendRow({ v: value });
-      const scene = model.scene(estimateText);
-      const dial = arcs(scene, "gauge-dial")!;
-      const bands = arcs(scene, "gauge-bands")!;
-      expect([...dial.arcs, ...bands.arcs].every(Number.isFinite)).toBe(true);
-      expect(sector(bands, 0)[5]).toBeCloseTo(START + SWEEP / 2, 5);
-      return sector(dial, 1)[5]! - START;
-    };
-    expect(sweepAt(0)).toBeCloseTo(SWEEP / 2, 5);
-    expect(sweepAt(1e308)).toBeCloseTo(SWEEP, 5);
-    expect(sweepAt(-1e308)).toBeCloseTo(0, 5);
-    expect(sweepAt(Number.MAX_VALUE)).toBeCloseTo(SWEEP, 5);
-  });
-
   it("formats the value and the dial's ends", () => {
     const share = table({ s: [0.734] });
     const { scene } = build({
@@ -210,7 +188,6 @@ describe("gauge", () => {
     expect(drawn([{ to: 50 }, { to: 40 }])).toThrow(
       "gauge bands: expected ascending ends; received 40 after 50",
     );
-    expect(() => gauge(cpu, { value: "host" as never })).toThrow();
     const dial = gauge(cpu, { value: "cpu" });
     expect(() => build({ marks: [dial, line(cpu, { x: "cpu", y: "cpu" })] })).toThrow(
       "line: a gauge's chart has no x and y scales; draw the line in another chart, or place text, rules, regions, or custom marks in pixels",

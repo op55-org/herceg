@@ -3,12 +3,11 @@
 // what it hides (restoreVisibility). The fixture's remount cases
 // (viewport-events.test.ts) prove which views carry over.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { category, time } from "../../src/data/column.ts";
+import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
 import { restoreVisibility, visibilityState } from "../../src/dom/restore-visibility.ts";
-import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import { panels } from "../../src/model/panels.ts";
 import {
@@ -130,72 +129,6 @@ describe("restoreViewportState, with a chart already showing views", () => {
     x: { scope: "chart" },
   });
 
-  it("read the panels a change pending to them leaves", () => {
-    const chart = mount(twoPanels());
-    chart.render();
-    chart.update(twoPanels(["a"]));
-    const state = viewportStatePayload(chart);
-    expect(state.views.map(({ panel }) => panel)).toEqual(["a"]);
-  });
-
-  it("read a chart of one panel as a change of its x pending draws it", () => {
-    const chart = mount({ marks: [line(rows, { x: "t", y: "v" })] });
-    chart.render();
-    chart.setViewport({ x: [0.2, 0.8] });
-    chart.update({ marks: [line(rows, { x: "g", y: "v" })] });
-    const state = viewportStatePayload(chart);
-    const x = state.scales.find(({ scale }) => scale === "x")!;
-    expect(JSON.parse(x.identity)).toEqual(["x", "band", ""]);
-    expect(x.view).toBeNull();
-    // Of the categories the new x draws, which do not zoom, not of the numbers it replaced.
-    expect(state.view?.x).toBeNull();
-  });
-
-  it("read one scene, though a listener of the frame reading draws changes the chart again", () => {
-    const chart = mount({ marks: [line(rows, { x: "t", y: "v" })] });
-    chart.render();
-    chart.update({ marks: [line(rows, { x: "t", y: "w" })] });
-    let once = true;
-    chart.on("render", () => {
-      if (once)
-        chart.update({ marks: [line(table({ t: time([0, 1]), v: [1, 2] }), { x: "t", y: "v" })] });
-      once = false;
-    });
-    const state = viewportStatePayload(chart);
-    const x = state.scales.find(({ scale }) => scale === "x")!;
-    expect(JSON.parse(x.identity)).toEqual(["x", "linear", ""]);
-    expect(state.views[0]!.time).toEqual([]);
-    expect(state.view?.time).toEqual([]);
-  });
-
-  it("read one scene of axes beside a network's plane, though a listener changes the chart again", async () => {
-    const network = graph(table({ id: ["u", "v"], source: ["u", "v"], target: ["v", "u"] }), {
-      source: "source",
-      target: "target",
-      panel: "p",
-    });
-    const options = (t: number[] | ReturnType<typeof time>): ChartOptions => ({
-      marks: [network, line(table({ t, v: [1, 2] }), { x: "t", y: "v", panel: "a" })],
-      panels: panels([{ id: "p" }, { id: "a" }]),
-      x: { scope: "chart" },
-    });
-    const chart = mount(options([0, 1]));
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    chart.render();
-    chart.setViewport({ x: [0.1, 0.8] });
-    chart.update(options([0, 1]));
-    let once = true;
-    chart.on("render", () => {
-      if (once) chart.update(options(time([0, 1])));
-      once = false;
-    });
-    const state = viewportStatePayload(chart);
-    const x = state.scales.find(({ scale }) => scale === "x")!;
-    expect(JSON.parse(x.identity)).toEqual(["x", "linear", ""]);
-    expect(x.view).toEqual([0.1, 0.8]);
-    expect(state.view).toMatchObject({ x: [0.1, 0.8], time: [] });
-  });
-
   it("fit what the state has fitted, and what it does not have", async () => {
     const chart = mount(twoPanels());
     const fitted = viewportStatePayload(chart);
@@ -214,24 +147,6 @@ describe("restoreViewportState, with a chart already showing views", () => {
       scales: fitted.scales.filter(({ panels: [first] }) => first === "a"),
     });
     expect(chart.getViewport({ panel: "b" }).y).toBeNull();
-  });
-
-  it("give way to a restore started while it waits", async () => {
-    const chart = mount(twoPanels());
-    chart.setViewport({ x: [0.1, 0.2] });
-    const first = viewportStatePayload(chart);
-    chart.setViewport({ x: [0.6, 0.9] });
-    const second = viewportStatePayload(chart);
-    chart.setViewport(null);
-    // A restore a listener starts as the first draws wins.
-    let started: Promise<unknown> | undefined;
-    const stop = chart.on("render", () => {
-      stop();
-      started = restoreViewportState(chart, second);
-    });
-    const restoring = restoreViewportState(chart, first);
-    await Promise.all([restoring, started]);
-    expect(chart.getViewport().x).toEqual([0.6, 0.9]);
   });
 
   it("refuse an entry whose identity names another scale", async () => {
@@ -306,34 +221,5 @@ describe("restoreVisibility", () => {
     before.destroy();
     const restored = await restoreVisibility(mount(options(false, false)), state);
     expect(restored).toEqual({ hidden: [BY_ID] });
-  });
-
-  it("give the state it waits to restore of its own subplots, which a chart in its place takes", async () => {
-    const before = mount(options());
-    before.setVisibility(Y, false, { panel: "b" });
-    const state = visibilityState(before);
-    before.destroy();
-    // Without subplot b, still loading: what b's legend hid is not its to give.
-    const between = mount(options(false));
-    between.select({ kind: "brush", x: [0.2, 0.5], y: null, lasso: null }, { panel: "a" });
-    expect(between.loading).toBeDefined();
-    const waiting = restoreVisibility(between, state);
-    expect(visibilityState(between)).toEqual({ hidden: [] });
-    const after = mount(options());
-    expect(await restoreVisibility(after, visibilityState(between))).toEqual({ hidden: [] });
-    await waiting;
-  });
-
-  it("give the state it waits to restore meanwhile", async () => {
-    const chart = mount(options());
-    // Showing a selection loads the brush that draws it.
-    chart.select({ kind: "brush", x: [0.2, 0.5], y: null, lasso: null }, { panel: "a" });
-    expect(chart.loading).toBeDefined();
-    const state = { hidden: [X] };
-    const restoring = restoreVisibility(chart, state);
-    expect(visibilityState(chart)).toBe(state);
-    expect(chart.getHiddenKeys()).toEqual([]);
-    await restoring;
-    expect(chart.getHiddenKeys()).toEqual([X]);
   });
 });

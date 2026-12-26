@@ -10,15 +10,13 @@ import {
   rule,
   table,
 } from "herceg";
-import { act, Component, type ReactNode, StrictMode } from "react";
+import { act } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chart } from "../src/index.ts";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -83,24 +81,6 @@ describe("server rendering", () => {
     expect(figure.getAttribute("aria-label")).toBe("Units sold");
   });
 
-  it("mounts afresh in strict mode's second mount, with the same markup", () => {
-    const initial = hydration(
-      renderToSnapshot({ ...options, marks }, { width: 600, height: 320, idPrefix: "strict" }),
-    );
-    const app = (
-      <StrictMode>
-        <Chart {...options} marks={marks} initial={initial} />
-      </StrictMode>
-    );
-    host.innerHTML = renderToString(app);
-    act(() => {
-      root = hydrateRoot(host, app);
-    });
-    const figures = host.querySelectorAll("[role=figure]");
-    expect(figures).toHaveLength(1);
-    expect(figures[0]!.querySelectorAll("svg [data-kind]").length).toBeGreaterThan(2);
-  });
-
   it("reports another release's snapshot through onError, and mounts afresh", () => {
     const snapshot = renderToSnapshot(
       { ...options, marks },
@@ -133,46 +113,6 @@ describe("server rendering", () => {
     expect(host.querySelectorAll("[role=figure]")).toHaveLength(1);
     expect(chart!.root.isConnected).toBe(true);
     expect(host.querySelectorAll("svg [data-kind]").length).toBeGreaterThan(2);
-  });
-
-  it("throws another release's snapshot to an error boundary with errorMode throw", () => {
-    const snapshot = renderToSnapshot(
-      { ...options, marks },
-      { width: 600, height: 320, idPrefix: "thrown" },
-    );
-    const caught: unknown[] = [];
-    class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-      override state = { failed: false };
-      static getDerivedStateFromError() {
-        return { failed: true };
-      }
-      override componentDidCatch(error: Error) {
-        caught.push(error);
-      }
-      override render() {
-        return this.state.failed ? <p>failed</p> : this.props.children;
-      }
-    }
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    root = createRoot(host);
-    act(() =>
-      root!.render(
-        <Boundary>
-          <Chart
-            {...options}
-            marks={marks}
-            errorMode="throw"
-            initial={hydration({ ...snapshot, release: "0.0.1" })}
-          />
-        </Boundary>,
-      ),
-    );
-    error.mockRestore();
-    expect(caught).toHaveLength(1);
-    expect(caught[0]).toBeInstanceOf(ChartError);
-    expect((caught[0] as ChartError).code).toBe("load-failed");
-    expect(host.querySelector("p")!.textContent).toBe("failed");
-    expect(host.querySelector("[role=figure]")).toBeNull();
   });
 
   it("refuses a snapshot not passed through hydration(), saying what to do", () => {

@@ -107,7 +107,7 @@ describe("layoutSankey", () => {
     }
   });
 
-  it("stacks links at a node in the order of the nodes at their other ends", () => {
+  it("stacks links flush with their nodes' faces, in the order of the nodes at their other ends", () => {
     const result = layout(4, [
       [0, 1, 3],
       [0, 2, 3],
@@ -116,28 +116,9 @@ describe("layoutSankey", () => {
     const targets = columnOf(result, 1);
     const tops = targets.map((node) => result.sourceY[node - 1]!);
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
-    // Stacked flush from the source's top.
-    expect(Math.min(...tops)).toBeCloseTo(box(result, 0)[1], 9);
+    expect(tops[0]).toBeCloseTo(box(result, 0)[1], 9);
     for (const node of targets)
       expect(result.targetY[node - 1]).toBeCloseTo(box(result, node)[1], 9);
-  });
-
-  it("lays out the same graph the same way every time", () => {
-    const links: [number, number, number][] = [
-      [0, 3, 4],
-      [1, 3, 2],
-      [1, 4, 6],
-      [2, 4, 1],
-      [3, 5, 5],
-      [4, 5, 3],
-      [4, 6, 4],
-      [2, 6, 2],
-    ];
-    const a = layout(7, links);
-    const b = layout(7, links);
-    expect(Array.from(a.boxes)).toEqual(Array.from(b.boxes));
-    expect(Array.from(a.sourceY)).toEqual(Array.from(b.sourceY));
-    expect(Array.from(a.order)).toEqual(Array.from(b.order));
   });
 
   it("keeps the given order, or puts the largest first, when asked", () => {

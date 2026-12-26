@@ -60,7 +60,7 @@ export function letterValues(sorted: Sorted, k: number, full: boolean): Float64A
  * algorithm AS 241, as Python's `statistics.NormalDist().inv_cdf`
  * computes it (relative error about 1e-16).
  */
-export function normalQuantile(p: number): number {
+function normalQuantile(p: number): number {
   const q = p - 0.5;
   if (Math.abs(q) <= 0.425) {
     const r = 0.180625 - q * q;

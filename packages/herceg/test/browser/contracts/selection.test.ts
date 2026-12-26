@@ -26,6 +26,7 @@ import {
 } from "../../contracts/matrix.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { brushOf } from "../../helpers/selections.ts";
+import { passSecond } from "../helpers.ts";
 import { canvasPixels, expectChartRefused, mount, mountLoaded, sceneOf } from "./mount.ts";
 import {
   around,
@@ -487,6 +488,7 @@ describe("selection.receive", () => {
       chart.on("rowSelection", (change) => changes.push(change));
       const [store, source] = [stores.get(selecting.data)!, tables.get(selecting.data)!];
       const received = selecting.receive!;
+      passSecond();
       selectFromElsewhere(store, received);
       expect(changes).toEqual([
         {

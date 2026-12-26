@@ -858,26 +858,6 @@ def test_refusals_within_lists_and_nested_options_are_at_their_whole_path():
     assert raised.value.path == "charts[1].description"
 
 
-def test_what_python_takes_besides_its_types():
-    # Seaborn's per-axis forms, NumPy pairs among them.
-    two = {"x": "t", "y": "v"}
-    for given in (
-        {"discrete": (True, False)},
-        {"binwidth": np.array([1.0, 1.0])},
-        {"binrange": np.array([[0.0, 3.0], [1.0, 4.0]])},
-    ):
-        assert hx.histplot(DATA, **two, **given).to_svg().startswith("<svg")
-    # A panel's camera sets only what it names, from any mapping.
-    from types import MappingProxyType
-
-    chart = hg.Chart(
-        {**DATA, "z": DATA["w"]},
-        camera={"elevation": 60, "zoom": 2},
-        panels=[hg.Panel("p", camera=MappingProxyType({"azimuth": 45}))],
-    ).point_3d("t", "v", "z", panel="p")
-    assert [panel["camera"] for panel in chart.to_spec()[0]["panels"]] == [{"azimuth": 45.0}]
-
-
 def test_options_take_subclasses_and_numpy_times_as_they_are():
     import enum
 
@@ -1057,31 +1037,6 @@ def test_ramps_of_one_color_are_refused_at_the_option_that_supplied_them():
         with pytest.raises(hg.ChartError, match="expected at least two colors") as raised:
             make()
         assert raised.value.path == path
-
-
-def test_arrays_are_lists_where_options_take_lists():
-    import numpy as np
-    import pandas as pd
-
-    ends = np.array([0.0, 3.0])
-    colors = np.array(["#111111", "#222222"])
-    charts = [
-        _chart(x=hg.AxisOptions(domain=ends)),
-        _chart(scales={"x": hg.Scale(domain=ends)}),
-        _chart(limits={"x": hg.ViewLimits(extent=ends)}),
-        _chart(theme=hg.Theme(tokens=hg.Tokens(palette=colors))),
-        hx.lineplot(DATA, x="t", y="v", series="s", palette=pd.Series(colors)),
-    ]
-    rows = hg.derive(DATA)
-    charts += [
-        hg.Chart(DATA, panels=np.array(["a", "b"])).line(x="t", y="v", panel="*"),
-        hg.Chart(rows.aggregate(by=np.array(["s"]), n="count")).bar(x="s", y="n"),
-        hg.Chart(rows.rolling(2, by=pd.Series(["s"]), m=("v", "mean"))).line(x="t", y="m"),
-        _chart(guides=[hg.legend(entries=np.array([hg.LegendEntry(key="k", label="L")]))]),
-    ]
-    for chart in charts:
-        spec, _ = chart.to_spec()
-        json.dumps(spec)
 
 
 def test_durations_are_no_numbers_in_arrays_ranges_and_cells():

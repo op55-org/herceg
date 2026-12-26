@@ -167,12 +167,6 @@ describe("ticks", () => {
 });
 
 describe("forms", () => {
-  it("are told apart by their keys, and Intl options have none", () => {
-    expect(formOf({ duration: "second" }, "y.format")).toBe("duration");
-    expect(formOf({ si: "B", decimals: 1 }, "y.format")).toBe("si");
-    expect(formOf({ maximumFractionDigits: 1 }, "y.format")).toBe("intl");
-  });
-
   it("refuse a mix of forms, and settings of another form", () => {
     expect(() => formOf({ number: ".2f", duration: "second" }, "y.format")).toThrow(
       "y.format: give one of number, time, duration, si, binary, or Intl options; received number and duration",

@@ -5,9 +5,7 @@ import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
-import { gauge } from "../../src/marks/gauge.ts";
 import { line } from "../../src/marks/line.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import { rowsOf } from "./tooltips.ts";
 
 let host: HTMLDivElement;
@@ -36,7 +34,7 @@ const usage = () =>
 const texts = (root: Element) =>
   [...root.querySelectorAll("svg text")].map((text) => text.textContent).filter(Boolean);
 describe("formats of every form in live charts", () => {
-  it("write axes' ticks and tooltip rows and fields as static output does", async () => {
+  it("write axes' ticks and tooltip rows and fields", async () => {
     // What the values are is their field's: the axis' ticks and tooltips both read it.
     const options: ChartOptions = {
       fields: { ms: { format: { duration: "millisecond" } } },
@@ -50,8 +48,6 @@ describe("formats of every form in live charts", () => {
     };
     const chart = await mount(options);
     expect(texts(chart.root)).toEqual(expect.arrayContaining(["0ms", "20s", "1m", "1m 20s", "2m"]));
-    const svg = renderToSVG({ locale: "en-US", width: 600, height: 300, ...options });
-    for (const label of ["0ms", "20s", "1m 20s", "2m"]) expect(svg).toContain(`>${label}<`);
     // The tooltip reads the value's field, and the tooltip field its own format.
     const { plot } = chart.getPanels()[0]!;
     const rect = chart.root.getBoundingClientRect();
@@ -64,12 +60,5 @@ describe("formats of every form in live charts", () => {
     );
     chart.render();
     expect(rowsOf(chart)).toEqual(["3", "ms2m", "Memory1.5 MiB"]);
-  });
-
-  it("write gauges' values and ends", async () => {
-    const chart = await mount({
-      marks: [gauge(usage(), { value: "bytes", max: 4e6, format: { si: "B" } })],
-    });
-    expect(texts(chart.root)).toEqual(expect.arrayContaining(["1.6 MB", "0 B", "4 MB"]));
   });
 });

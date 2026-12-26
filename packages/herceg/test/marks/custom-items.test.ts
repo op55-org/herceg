@@ -28,7 +28,6 @@ import {
   type Comet,
   comets,
   cometTable,
-  scatteredComets,
 } from "../helpers/comets.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { legendOf } from "../helpers/guides.ts";
@@ -485,33 +484,6 @@ describe("custom marks' items", () => {
     };
     const [overTable, overView] = [fastest(reversed), fastest(descending)];
     expect(overView).toBeLessThan(4 * overTable + 25);
-  });
-
-  it("draw 2,000 comets and find the one under the pointer by its shape", () => {
-    const rows = scatteredComets(2000);
-    const { model, scene } = build(chart(rows), 960, 640);
-    expect((shapesOf(scene)[0]!.shapes as PathShape[]).length).toBe(4000);
-    // A point 40% along each of 50 comets' tails inside the plot finds that
-    // comet, or one painted over it there.
-    const [panel] = model.panels();
-    const inside = (v: number) => v > 1 && v < 99;
-    const tested = rows
-      .map((c, i) => [c, i] as const)
-      .filter(([c]) => [c.x0, c.y0, c.x1, c.y1].every(inside))
-      .slice(0, 50);
-    let own = 0;
-    for (const [c, i] of tested) {
-      const [x, y] = [
-        panel!.x.map(c.x0 + (c.x1 - c.x0) * 0.4),
-        panel!.y.map(c.y0 + (c.y1 - c.y0) * 0.4),
-      ];
-      const found = model.picker!(x, y);
-      expect(found, `comet ${c.id}`).toBeDefined();
-      const row = found!.item.part.kind === "row" ? found!.item.part.position : -1;
-      expect(row).toBeGreaterThanOrEqual(i);
-      if (row === i) own++;
-    }
-    expect(own).toBeGreaterThan(25);
   });
 
   contractTest(

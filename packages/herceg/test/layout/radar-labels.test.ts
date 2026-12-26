@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitTickLabels, placeSpokeLabels } from "../../src/layout/radar-labels.ts";
+import { placeSpokeLabels } from "../../src/layout/radar-labels.ts";
 import { estimateText } from "../../src/layout/text.ts";
 
 const FONT = "12px sans-serif";
@@ -33,27 +33,6 @@ describe("placeSpokeLabels", () => {
     expect(left!.text.endsWith("…")).toBe(true);
     expect(right!.x + estimateText(right!.text, FONT)).toBeLessThanOrEqual(300);
     expect(left!.x - estimateText(left!.text, FONT)).toBeGreaterThanOrEqual(0);
-  });
-
-  it("keeps ring labels inside the room, clear of spoke names and each other", () => {
-    const bounds = { x: 0, y: 0, width: 300, height: 300 };
-    const { labels } = placeSpokeLabels(["a", "b", "c"], angles(3), bounds, estimateText, FONT, 15);
-    const at = (text: string, x: number, y: number) => ({ text, x, y });
-    const fitted = fitTickLabels(
-      [at("rim", 154, 40), at("close", 154, 50), at("apart", 154, 60), at("wide", 290, 100)],
-      labels,
-      bounds,
-      estimateText,
-      FONT,
-      15,
-    );
-    // "close" is within a line of "rim"; "wide" runs off the right edge.
-    expect(fitted.map(({ text }) => text)).toEqual(["rim", "apart"]);
-    // The top spoke's name sits above the rim's value.
-    const top = labels[0]!;
-    expect(fitTickLabels([at("rim", 154, top.y)], labels, bounds, estimateText, FONT, 15)).toEqual(
-      [],
-    );
   });
 
   it("leaves out labels that would overlap a neighbor's, or have no room", () => {

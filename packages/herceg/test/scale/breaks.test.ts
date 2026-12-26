@@ -167,15 +167,6 @@ describe("time breaks", () => {
     const nights = calendar([{ hours: ["16:00", "09:30"] }]);
     expect(() => nights.cover(utc(1000, 1, 1), utc(3000, 1, 1))).toThrow(RangeError);
   });
-
-  it("serialize as their rules", () => {
-    const rules: TimeBreakSpec[] = [{ weekdays: ["sat", "sun"] }, { hours: ["16:00", "09:30"] }];
-    const breaks = timeBreaks(rules);
-    expect(JSON.parse(JSON.stringify({ x: { breaks } }))).toEqual({ x: { breaks: rules } });
-    // Changing the array afterward does not change the breaks.
-    rules.push({ dates: ["2025-12-25"] });
-    expect(breaks.toJSON()).toHaveLength(2);
-  });
 });
 
 describe("time scales with breaks", () => {

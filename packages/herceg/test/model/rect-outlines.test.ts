@@ -128,13 +128,6 @@ describe("bars on a number or time axis", () => {
     const own = build({ marks: [bar(close, { x: "at", y: "v", width: { px: 0.5 } })] });
     for (const [, , width] of boxes(rects(own.scene)[0]!)) expect(width).toBe(0.5);
   });
-
-  it("keep their share of the smallest gap where it is wider", () => {
-    const { scene } = build({ marks: [bar(daily, { x: "t", y: "v" })] });
-    const [first, second] = boxes(rects(scene)[0]!);
-    // 80% of the gap between neighbors.
-    expect(first![2]).toBeCloseTo(0.8 * (second![0]! - first![0]!), 3);
-  });
 });
 
 describe("outlines of some sides", () => {

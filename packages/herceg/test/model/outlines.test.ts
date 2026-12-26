@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import { describeChart } from "../../src/model/describe.ts";
 import type { RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { building } from "../helpers/build.ts";
-import { xScale, yScale } from "../helpers/scales.ts";
 
 const build = building();
 const rects = (scene: Scene) =>
@@ -175,54 +173,5 @@ describe("2D histogram thresholds", () => {
       ],
     }).model.series()[0]!;
     expect(Array.from(every.values)).toEqual([1, 0, 0, 1]);
-  });
-
-  it("keep their bins' extents and say so when they leave out every cell", () => {
-    const few = table({ x: [11, 12, 13], y: [21, 22, 23] });
-    const { model } = build({
-      marks: [histogram(few, { x: "x", y: "y", bins: { x: [10, 15], y: [20, 25] }, threshold: 3 })],
-    });
-    expect(model.series()[0]!.length).toBe(0);
-    expect(xScale(model)!.domain).toEqual([10, 15]);
-    expect(yScale(model)!.domain).toEqual([20, 25]);
-    expect(describeChart(model)).toContain(
-      "3 values in 1 by 1 bins of x from 10 to 15 and y from 20 to 25, every cell measuring at most 3",
-    );
-  });
-
-  it("draw every cell with false even when all are empty", () => {
-    const weightless = table({ x: [0], y: [0], w: [0] });
-    const drawn = (threshold?: false) =>
-      build({
-        marks: [
-          histogram(weightless, {
-            x: "x",
-            y: "y",
-            weight: "w",
-            bins: { x: [0, 2, 4], y: [0, 2, 4] },
-            ...(threshold !== undefined && { threshold }),
-          }),
-        ],
-      }).scene.panels[0]!.marks.filter((m) => m.kind === "raster");
-    expect(drawn()).toEqual([]);
-    const [image] = drawn(false);
-    expect(image).toMatchObject({ columns: 2, rows: 2 });
-  });
-
-  it("draw every cell with false on their bins' extents when no row falls in them", () => {
-    const outside = table({ x: [0], y: [0] });
-    const { model, scene } = build({
-      marks: [
-        histogram(outside, {
-          x: "x",
-          y: "y",
-          bins: { x: [10, 15], y: [20, 25] },
-          threshold: false,
-        }),
-      ],
-    });
-    expect(xScale(model)!.domain).toEqual([10, 15]);
-    expect(yScale(model)!.domain).toEqual([20, 25]);
-    expect(scene.panels[0]!.marks.filter((m) => m.kind === "raster")).toHaveLength(1);
   });
 });

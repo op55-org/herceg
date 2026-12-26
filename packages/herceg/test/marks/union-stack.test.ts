@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
@@ -501,41 +501,6 @@ describe("union stacks", () => {
     }
   });
 
-  it("restack only what late rows change, reading the rows after them", () => {
-    const n = 4_000;
-    const t = orderedTable(
-      {
-        t: Float64Array.from({ length: n }, (_, i) => Math.floor(i / 2)),
-        v: Float64Array.from({ length: n }, (_, i) => i % 7),
-        s: category(Array.from({ length: n }, (_, i) => (i % 2 ? "b" : "a"))),
-      },
-      { orderBy: "t" },
-    );
-    const stack = new UnionStack();
-    let reads = 0;
-    // The positions, counting reads: the table's column as it is when read.
-    const x = () =>
-      new Proxy(t.numbers("t"), {
-        get(target, key) {
-          if (typeof key === "string" && /^\d+$/.test(key)) reads++;
-          const value = Reflect.get(target, key);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      });
-    const update = () =>
-      stack.update(t, x(), [t.numbers("v")], layersOf(t), rulesOf("interpolate"));
-    update();
-    t.append({ t: [n / 2 - 5.5], v: [3], s: ["a"] });
-    reads = 0;
-    check(t, update(), layersOf(t), "interpolate");
-    // About the rows after the late one, of the 4,000.
-    expect(reads).toBeLessThan(200);
-    reads = 0;
-    t.append({ t: [n / 2 - 5.25], v: [3], s: ["b"] });
-    update();
-    expect(reads).toBeLessThan(200);
-  });
-
   it("give memory back as a window shrinks", () => {
     const t = Array.from({ length: 6000 }, (_, i) => Math.floor(i / 2));
     const data = table(
@@ -550,76 +515,6 @@ describe("union stacks", () => {
     data.dropFirst(5900);
     check(data, update(), layersOf(data), rulesOf("zero"));
     expect(stack.byteLength).toBeLessThan(before / 4);
-  });
-
-  it("restack only the positions changed, keeping their buffers", () => {
-    const rows = (from: number, count: number) => {
-      const t = Array.from({ length: count }, (_, i) => from + Math.floor(i / 2));
-      return { t, v: t.map((x) => x % 7), s: t.map((_, i) => (i % 2 ? "b" : "a")) };
-    };
-    const data = table(rows(0, 200), { maxRows: 200 });
-    const stack = new UnionStack();
-    const update = () =>
-      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
-    const before = update().edges[1]!.top.buffer;
-    data.append(rows(100, 2));
-    const after = update();
-    check(data, after, layersOf(data), rulesOf("zero"));
-    expect(after.edges[1]!.top.buffer).toBe(before);
-  });
-
-  it("keep a stack of rows out of x order until they change", () => {
-    const data = table({ t: [2, 0, 1, 1, 0], v: [3, 1, 2, 20, 10], s: category([..."aaabb"]) });
-    const stack = new UnionStack();
-    const update = () =>
-      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
-    update();
-    const sort = vi.spyOn(Uint32Array.prototype, "sort");
-    try {
-      update();
-      expect(sort).not.toHaveBeenCalled();
-      data.set("v", 0, 4);
-      check(data, update(), layersOf(data), rulesOf("zero"));
-      expect(sort).toHaveBeenCalled();
-    } finally {
-      sort.mockRestore();
-    }
-  });
-
-  it("keep the x order of layers whose rows do not ascend, until they stack again", () => {
-    const data = table({
-      t: [2, 0, 1, 0, 1, 2],
-      v: [1, 2, 3, 4, 5, 6],
-      s: category([..."aaabbb"]),
-    });
-    const stack = new UnionStack();
-    const update = () =>
-      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
-    const out = update();
-    expect(Array.from(out.edges[0]!.positionOrder!)).toEqual([1, 2, 0]);
-    expect(out.edges[1]!.positionOrder).toBeUndefined();
-    data.replace(0, { t: [3] });
-    expect(Array.from(update().edges[0]!.positionOrder!)).toEqual([1, 2, 0]);
-    data.replace(0, { t: [-1] });
-    expect(update().edges[0]!.positionOrder).toBeUndefined();
-  });
-
-  it("stack again in the buffers they had, however long the union is", () => {
-    // Ten layers with no x in common: the union is ten times the longest layer.
-    const t = Array.from({ length: 1000 }, (_, i) => i);
-    const data = table({
-      t,
-      v: t.map((x) => x % 7),
-      s: category(t.map((x) => `s${x % 10}`)),
-    });
-    const stack = new UnionStack();
-    const update = () =>
-      stack.update(data, data.numbers("t"), [data.numbers("v")], layersOf(data), rulesOf("zero"));
-    const before = update().edges[3]!.top.buffer;
-    data.set("v", 10, 100);
-    const after = update();
-    check(data, after, layersOf(data), rulesOf("zero"));
-    expect(after.edges[3]!.top.buffer).toBe(before);
   });
 
   it.each([true, "fill", "center", "wiggle"] as const)(

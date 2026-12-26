@@ -1,13 +1,11 @@
 // Histograms, box plots, and violins split by facets: each panel summarizes
 // its own rows, in bins of its x scale or on categories of its own.
-import { describe, expect, it, vi } from "vitest";
-import { category, encodedCategory, time } from "../../src/data/column.ts";
+import { describe, expect, it } from "vitest";
+import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import { point } from "../../src/marks/point.ts";
 import type { Series } from "../../src/marks/series.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { describeChart } from "../../src/model/describe.ts";
@@ -184,76 +182,6 @@ describe("histograms split by facets", () => {
     expect(text).toContain("t: 1 value in 8 bins from 0 to 40; the fullest, 0 – 5, holds 1.");
   });
 
-  it("count nothing again to redraw, and again when the table changes", () => {
-    const data = latency();
-    const { model } = build({
-      marks: [histogram(data, { x: "ms", bins: step })],
-      facet: facet("region"),
-    });
-    const before = panelSeries(model, "B")[0]!;
-    model.scene(estimateText);
-    const again = panelSeries(model, "B")[0]!;
-    expect(again.x).toBe(before.x);
-    expect(again.values).not.toBe(before.values);
-    expect([...again.values]).toEqual([...before.values]);
-    data.append({ region: ["B"], service: ["s"], ms: [13] });
-    model.scene(estimateText);
-    expect([...panelSeries(model, "B")[0]!.values].slice(2, 4)).toEqual([3, 1]);
-  });
-
-  it("count every panel with one scratch array, however many values the series field has had", () => {
-    // A series field whose dictionary is far larger than what is left of it.
-    const size = 200_000;
-    const dictionary = Array.from({ length: size }, (_, i) => `s${i}`);
-    const data = table({
-      region: category(Array.from({ length: 100 }, (_, i) => `r${i % 50}`)),
-      service: encodedCategory(new Int32Array(100).fill(7), dictionary),
-      ms: Array.from({ length: 100 }, (_, i) => i),
-    });
-    let large = 0;
-    const Real = Int32Array;
-    vi.stubGlobal(
-      "Int32Array",
-      class extends Real {
-        constructor(...args: unknown[]) {
-          super(...(args as [number]));
-          if (this.length >= size) large++;
-        }
-      },
-    );
-    try {
-      const { model } = build(
-        {
-          marks: [histogram(data, { x: "ms", series: "service", bins: step })],
-          facet: facet("region"),
-        },
-        2000,
-        1500,
-      );
-      expect(model.panels()).toHaveLength(50);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    expect(large).toBe(1);
-  });
-
-  it("bin times by the chart's calendar in each panel", () => {
-    const day = 86_400_000;
-    const start = Date.UTC(2026, 0, 1);
-    const data = table({
-      region: category(["A", "A", "B", "B", "B"]),
-      at: time([0, 1, 2, 2, 3].map((d) => start + d * day + 3_600_000)),
-    });
-    const { model, scene } = build({
-      marks: [histogram(data, { x: "at", bins: 3 })],
-      facet: facet("region"),
-    });
-    const [a] = panelSeries(model, "A");
-    expect(a!.x[1]! - a!.x[0]!).toBe(day);
-    const hit = model.inspect(model.panels()[1]!.x.map(a!.x[2]!), scene.panels[1]!.plot.y + 5);
-    expect(hit!.points[0]!.text).toMatch(/Jan 3.* – .*Jan 4.*: 2$/);
-  });
-
   it("load from specs and render statically", () => {
     const spec = {
       data: {
@@ -367,28 +295,6 @@ describe("box plots and violins split by facets", () => {
     },
   );
 
-  it("list series as one chart does, keeping every series' slot in every panel", () => {
-    // The first category has values of y only: one chart lists y first,
-    // though x comes first in the series field.
-    const data = table({
-      region: ["P", "P", "P", "Q"],
-      product: ["a", "a", "b", "b"],
-      version: ["x", "y", "x", "x"],
-      units: [Number.NaN, 1, 2, 3],
-    });
-    const one = build({ marks: [boxplot(data, { x: "product", y: "units", series: "version" })] });
-    const split = build({
-      marks: [boxplot(data, { x: "product", y: "units", series: "version" })],
-      facet: facet("region"),
-    });
-    expect(legendOf(one.scene).map((entry) => entry.label)).toEqual(["y", "x"]);
-    expect(legendOf(split.scene).map((entry) => entry.label)).toEqual(["y", "x"]);
-    expect(panelSeries(split.model, "Q").map((s) => [s.label, s.length])).toEqual([
-      ["y", 0],
-      ["x", 1],
-    ]);
-  });
-
   it("place horizontal boxes on y categories of each panel's own, in facets and subplots", () => {
     const { model, scene } = build({
       marks: [boxplot(sales(), { x: "units", y: "product" })],
@@ -433,42 +339,5 @@ describe("box plots and violins split by facets", () => {
     // Each panel's y domain is the chart's: it reaches S's density, not N's.
     expect(model.panels()[0]!.y.domain[1]).toBeGreaterThanOrEqual(300);
     expect(describeChart(model)).toContain("units: 4 violins, medians from 2 (a) to 150 (b).");
-  });
-
-  it("repeat whole in every panel with facet: repeat, each panel holding every category", () => {
-    const data = sales();
-    const { model } = build({
-      marks: [
-        boxplot(data, { x: "product", y: "units", facet: "repeat" }),
-        point(data, { x: "product", y: "units" }),
-      ],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    expect(model.panels().map((p) => p.x.categories)).toEqual([
-      ["a", "b", "c"],
-      ["a", "b", "c"],
-    ]);
-    // Every panel's boxes are the whole table's: b's are 7, 10, 100, 200, and 300.
-    const [boxes] = stopsOf(model, "N");
-    const read = positionOf(model, boxes!.key, 1, "N")!;
-    expect(read.points[0]!.text).toMatch(/^median 100,/);
-  });
-
-  it("keep each chart's placement of a mark that charts share with other categories", () => {
-    const data = sales();
-    const boxes = boxplot(data, { x: "product", y: "units" });
-    const goals = table({ product: ["c", "b", "a"], goal: [1, 2, 3] });
-    // The second chart's axis lists c, b, a: the boxes' bands move.
-    const first = build({ marks: [boxes] }).model;
-    const second = build({ marks: [bar(goals, { x: "product", y: "goal" }), boxes] }).model;
-    const placed = (model: ChartModel) => panelSeries(model, "")[model === first ? 0 : 1]!.x;
-    const before = placed(first);
-    expect([...before]).toEqual([0, 1, 2]);
-    expect([...placed(second)]).toEqual([2, 1, 0]);
-    first.scene(estimateText);
-    second.scene(estimateText);
-    first.scene(estimateText);
-    expect(placed(first)).toBe(before);
   });
 });

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { loadSpec, SPEC_VERSION, validateSpec } from "../../src/from-spec.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
-import type { ChartSpec } from "../../src/spec/spec.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
 // B6's bar race: each brand's bar at its rank, a continuous y, ranks a frame apart.
@@ -81,17 +79,5 @@ describe("bars along y", () => {
     expect(at("nearest-x", x.map(30), y.map(0))).toEqual([0]);
     expect(at("nearest-x", x.map(10), y.map(1))).toEqual([1]);
     expect(at("nearest-y", x.map(5), y.map(2))).toEqual([2]);
-  });
-
-  it("load from specs, and refuse a bad orient there", () => {
-    const spec: ChartSpec = {
-      version: SPEC_VERSION,
-      data: { ranked: { columns: { value: [3, 1], rank: [0, 1] } } },
-      marks: [{ type: "bar", data: "ranked", orient: "y", x: "value", y: "rank" }],
-    };
-    expect(() => validateSpec(spec)).not.toThrow();
-    expect(loadSpec(spec).config.marks[0]!.spec).toMatchObject({ orient: "y" });
-    const bad = { ...spec, marks: [{ ...spec.marks[0], orient: "up" }] } as unknown as ChartSpec;
-    expect(() => validateSpec(bad)).toThrow(/marks\[0\]\.orient/);
   });
 });

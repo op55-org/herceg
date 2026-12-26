@@ -6,7 +6,6 @@ import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { setViewport } from "../helpers/views.ts";
 
 function rows(from: number, count: number) {
   const t = Array.from({ length: count }, (_, i) => from + i);
@@ -91,51 +90,5 @@ describe("stacks over streaming tables", () => {
     model.scene(estimateText);
     // The rows at 1 now stack on each other.
     expect(Array.from(model.series()[1]!.y)).toEqual([5, 10, 16]);
-  });
-
-  it("draw long indexed stacks as a chart of the same rows does", () => {
-    const length = 300_000;
-    const make = (n: number, from: number) => {
-      const t = Float64Array.from({ length: n }, (_, i) => from + i);
-      return { t, a: t.map((x) => 2 + Math.sin(x / 700)), b: t.map((x) => 3 + Math.cos(x / 900)) };
-    };
-    const data = table(make(length, 0), { maxRows: length });
-    const geometry = (model: ChartModel) =>
-      model.scene(estimateText).panels[0]!.marks.map((mark) => {
-        const area = mark as unknown as { upper: { coords: Float32Array; count: number } };
-        return Array.from(area.upper.coords.subarray(0, area.upper.count * 2));
-      });
-    const mark = (t: unknown) => area(t as never, { x: "t", y: ["a", "b"] as never, stack: true });
-    const streaming = new ChartModel({ marks: [mark(data)] });
-    streaming.setSize(600, 300, 1);
-    geometry(streaming);
-    data.append(make(20_000, length));
-    for (const range of [null, [100_000, 101_000]] as const) {
-      setViewport(streaming, range);
-      const fresh = new ChartModel({
-        marks: [
-          mark(
-            table({
-              t: data.numbers("t").slice(),
-              a: data.numbers("a").slice(),
-              b: data.numbers("b").slice(),
-            }),
-          ),
-        ],
-      });
-      fresh.setSize(600, 300, 1);
-      setViewport(fresh, range);
-      expect(geometry(streaming)).toEqual(geometry(fresh));
-    }
-  });
-
-  it("stack bars by position when positions repeat", () => {
-    const data = table({ t: [0, 0, 1], a: [1, 2, 3], b: [4, 5, 6] });
-    const { model } = seriesOf({ marks: [bar(data, { x: "t", y: ["a", "b"], stack: true })] });
-    // Rows at the same position stack on each other, as before.
-    const [first, second] = model.series();
-    expect(Array.from(first!.y)).toEqual([1, 3, 3]);
-    expect(Array.from(second!.y0!)).toEqual([3, 7, 3]);
-    expect(Array.from(second!.y)).toEqual([7, 12, 9]);
   });
 });

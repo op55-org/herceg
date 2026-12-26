@@ -17,7 +17,7 @@ const CLEARANCE = 0.5;
  * dense stand at its edges instead, so laying out a band of n points takes
  * at most about n times this many steps.
  */
-export const MAX_NEIGHBORS = 512;
+const MAX_NEIGHBORS = 512;
 
 /**
  * The window of placed points a point is tested against (their values,

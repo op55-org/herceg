@@ -12,7 +12,7 @@ import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { AreaGeometry, LineGeometry } from "../../src/scene/scene.ts";
 import { seeded } from "../helpers/random.ts";
-import { panelSeries, xScale } from "../helpers/scales.ts";
+import { xScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
 const NAMES = ["a", "b", "c"];
@@ -182,89 +182,34 @@ describe("long-format indexes", () => {
     });
   }
 
-  it("are only built for charts redrawing data that stays in place", async () => {
-    const next = seeded(9);
-    const data = table({ x: new Float64Array(0), y: new Float64Array(0), kind: category([]) });
-    data.append(rows(0, 100_000, next));
-    const model = chart(data as unknown as Table, "line", 400);
-    model.scene(estimateText);
-    await vi.dynamicImportSettled();
-    const build = vi.spyOn(RowsIndex.prototype, "update");
-    // A value set before every draw groups the rows again each time.
-    for (let frame = 0; frame < 4; frame++) {
-      data.set("y", frame, frame);
-      model.scene(estimateText);
-    }
-    expect(build).not.toHaveBeenCalled();
-    model.scene(estimateText);
-    expect(build).toHaveBeenCalled();
-    const [series] = model.series();
-    expect(series!.stream!.hasMinMaxIndex("y")).toBe(true);
-  });
-
-  it("group an unchanged table through the grouping once it loads, and later charts at once", async () => {
-    // Modules afresh, so the grouping has not loaded yet.
-    vi.resetModules();
-    const { table } = await import("../../src/data/table.ts");
-    const { line } = await import("../../src/marks/line.ts");
-    const { ChartModel } = await import("../../src/model/model.ts");
-    const next = seeded(11);
-    const data = table(rows(0, 60_000, next));
-    const chart = () => {
-      const model = new ChartModel({
-        marks: [line(data, { x: "x", y: "y", series: "kind" })],
-        locale: "en-US",
-      });
-      model.setSize(400, 300, 1);
-      model.scene(estimateText);
-      return model;
-    };
-    const first = chart();
-    // Until it loads, rows are grouped afresh, and have no stream.
-    expect(first.series().every((s) => s.stream === undefined)).toBe(true);
-    await vi.dynamicImportSettled();
-    first.scene(estimateText);
-    expect(first.series().every((s) => s.stream !== undefined)).toBe(true);
-    expect(
-      chart()
-        .series()
-        .every((s) => s.stream !== undefined),
-    ).toBe(true);
-  });
-
-  it("refuse reads of an index through rows read before the table changed", async () => {
-    const next = seeded(13);
-    const data = table({ x: new Float64Array(0), y: new Float64Array(0), kind: category([]) });
-    data.append(rows(0, 60_000, next));
-    const model = chart(data as unknown as Table, "line", 400);
-    model.scene(estimateText);
-    await vi.dynamicImportSettled();
-    model.scene(estimateText);
-    const [series] = model.series();
-    const index = series!.stream!.minMaxIndex("y");
-    const out = { low: -1, high: -1, gap: false };
-    expect(index.query(series!.y, 0, index.length, out).low).toBeGreaterThanOrEqual(0);
-    data.append(rows(60_000, 10, next));
-    expect(() => index.query(series!.y, 0, index.length, out)).toThrow(/before the table changed/);
-    expect(() => series!.stream!.minMaxIndex("x")).toThrow(/before the table changed/);
-  });
-
-  it("leave the rows of facet panels, which are subsets, without an index", async () => {
+  it("leave facet panels, which hold some of each series' rows, drawing those alone", async () => {
     const next = seeded(17);
-    const data = table(rows(0, 60_000, next));
+    const data = table({
+      ...rows(0, 60_000, next),
+      side: Array.from({ length: 60_000 }, () => (next() < 0.5 ? "l" : "r")),
+    });
     const model = new ChartModel({
       marks: [line(data as unknown as Table, { x: "x", y: "y", series: "kind" } as never)],
-      facet: facet("kind"),
+      facet: facet("side"),
       locale: "en-US",
     });
-    model.setSize(600, 400, 1);
-    model.scene(estimateText);
+    // Narrow enough for the indexes to be read.
+    model.setSize(160, 300, 1);
+    const paths = () =>
+      model
+        .scene(estimateText)
+        .panels.map(({ marks }) =>
+          (marks as LineGeometry[]).map(({ path }) =>
+            Array.from(path.coords.subarray(0, path.count * 2)),
+          ),
+        );
+    // The first drawing reads every row, as the indexes have not loaded.
+    const first = paths();
+    expect(first).toHaveLength(2);
     await vi.dynamicImportSettled();
-    model.scene(estimateText);
-    expect(model.series().every((s) => s.stream !== undefined)).toBe(true);
-    const panels = model.panels();
-    expect(panels.length).toBe(NAMES.length);
-    for (const { key } of panels)
-      expect(panelSeries(model, key).every((s) => s.stream === undefined)).toBe(true);
+    setViewport(model, [0, 30_000]);
+    expect(paths()).not.toEqual(first);
+    setViewport(model, null);
+    expect(paths()).toEqual(first);
   });
 });

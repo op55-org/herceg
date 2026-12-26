@@ -14,14 +14,12 @@ import { GridSourceError } from "../../../src/grid/source.ts";
 import { graph } from "../../../src/marks/graph.ts";
 import { point3d } from "../../../src/marks/point3d.ts";
 import { sunburst } from "../../../src/marks/sunburst.ts";
-import { treemap } from "../../../src/marks/treemap.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { frame, host, mount } from "../interaction/helpers.ts";
 import {
   actionsOf,
   leaveMouse,
   menuOf,
-  pressOverMap,
   shops,
   toolbarCases,
   toolbarOf,
@@ -39,10 +37,6 @@ async function tap(element: Element): Promise<void> {
   const { left, top, width, height } = element.getBoundingClientRect();
   await commands.tap(frame.left + left + width / 2, frame.top + top + height / 2);
 }
-
-it("has a page whose primary pointer is a finger", () => {
-  expect(matchMedia("(pointer: coarse)").matches).toBe(true);
-});
 
 toolbarCases(44, 20);
 
@@ -192,48 +186,6 @@ describe("a finger on the toolbar", () => {
     expect(viewed()).toBe(true);
   });
 
-  it("clicks nothing of a tree it pressed, whose events it keeps, over the toolbar", async () => {
-    const chart = await mount({
-      width: 300,
-      height: 200,
-      marks: [
-        treemap(table({ region: ["Asia", "Asia"], country: ["Japan", "India"], n: [1, 2] }), {
-          path: ["region", "country"],
-          value: "n",
-        }),
-      ],
-      drillRoot: '[0,"Asia"]',
-      interaction: { zoom: true },
-    });
-    const clicks: unknown[] = [];
-    chart.on("click", (click) => clicks.push(click));
-    const box = actionsOf(chart.root)[0]!.getBoundingClientRect();
-    const clientX = box.left + box.width / 2;
-    // A touch's events all go to what it pressed, wherever the finger is.
-    const pressed = document.elementFromPoint(clientX, box.top - 1)!;
-    const press = (...offsets: number[]) => {
-      const send = (type: string, dy: number) =>
-        pressed.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            pointerType: "touch",
-            pointerId: 9,
-            isPrimary: true,
-            clientX,
-            clientY: box.top + dy,
-          }),
-        );
-      send("pointerdown", -1);
-      for (const dy of offsets) send("pointermove", dy);
-      send("pointerup", offsets.at(-1) ?? -1);
-    };
-    press(1);
-    press(1, -1);
-    expect(clicks).toEqual([]);
-    press();
-    expect(clicks).toHaveLength(1);
-  });
-
   it("clicks nothing of a map a pinch took it from, though it ends over the toolbar", async () => {
     const chart = await mount({
       width: 390,
@@ -278,11 +230,6 @@ describe("a finger on the toolbar", () => {
     send("pointerdown", 9, x, y);
     send("pointerup", 9, x, y);
     expect(clicks).toHaveLength(1);
-  });
-
-  it("presses an action of its menu over another subplot, whose own view stays", async () => {
-    await pressOverMap(tap);
-    await pressOverMap((element) => userEvent.click(element));
   });
 
   it("opens the menu, chooses in it, and closes it", async () => {

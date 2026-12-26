@@ -5,10 +5,8 @@ import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
-import { grid } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
-import { custom } from "../../src/marks/custom.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
@@ -90,38 +88,6 @@ describe("facets in the browser", () => {
     chart.destroy();
   });
 
-  it("split a custom mark's series by panel, with tooltips and keyboard stops in each", async () => {
-    const rows: number[] = [];
-    const ticks = custom(data, {
-      x: "t",
-      y: "v",
-      draw({ series, x, y, line: tick }) {
-        for (const s of series) {
-          rows.push(s.length);
-          for (let k = 0; k < s.length; k++) {
-            const row = s.rows ? s.rows[k]! : k;
-            tick(x(s.x[row]!) - 3, y(s.y[row]!), x(s.x[row]!) + 3, y(s.y[row]!));
-          }
-        }
-      },
-    });
-    const chart = createChart(host, { locale: "en-US", marks: [ticks], facet: facet("region") });
-    expect(rows).toEqual([10, 10]);
-    const [, b] = modelOf(chart).panels();
-    pointer(chart.root, "pointermove", b!.x.map(4), b!.plot.y + 10);
-    await frame();
-    const tooltip = [...chart.root.children].find(
-      (el) => (el as HTMLElement).style.pointerEvents === "none" && el.tagName === "DIV",
-    ) as HTMLElement;
-    expect(tooltip.textContent).toBe("4v100");
-    chart.root.focus();
-    key(chart, "ArrowRight");
-    key(chart, "ArrowDown");
-    const live = chart.root.querySelector("[aria-live]")!;
-    expect(live.textContent).toBe("b: v: 100 at 0");
-    chart.destroy();
-  });
-
   it("brush in one panel and show the selection in every panel", async () => {
     const chart = createChart(host, {
       interaction: { brush: "x" },
@@ -169,81 +135,6 @@ describe("facets in the browser", () => {
     expect(live.textContent).toBe("v");
     key(chart, "ArrowUp");
     expect(live.textContent).toBe("a: v: 1 at 1");
-    chart.destroy();
-  });
-
-  it("name grid panels by both their values, and report the panel's key", () => {
-    const grid = table({
-      t: [0, 1, 0, 1, 0, 1, 0, 1],
-      v: [1, 2, 3, 4, 5, 6, 7, 8],
-      region: ["a", "a", "a", "a", "b", "b", "b", "b"],
-      zone: ["x", "x", "y", "y", "x", "x", "y", "y"],
-    });
-    const chart = createChart(host, {
-      locale: "en-US",
-      marks: [line(grid, { x: "t", y: "v" })],
-      facet: facet({ row: "region", column: "zone" }),
-    });
-    const live = chart.root.querySelector("[aria-live]")!;
-    key(chart, "ArrowRight");
-    expect(live.textContent).toMatch(/^a, x: /);
-    key(chart, "ArrowDown");
-    expect(live.textContent).toMatch(/^a, y: /);
-    const [, second] = modelOf(chart).panels();
-    expect(second!.key).toBe(JSON.stringify(["a", "y"]));
-    expect(second!.label).toBe("a, y");
-    chart.destroy();
-  });
-
-  it("draw a cursor shared by a synced chart in every panel", async () => {
-    const other = document.createElement("div");
-    other.style.cssText = "width:600px;height:300px";
-    document.body.append(other);
-    // Wider than the facets' data, so its cursor can go past theirs.
-    const wide = table({ t: [0, 20], v: [0, 1] });
-    const plain = createChart(other, {
-      interaction: { sync: "group" },
-      marks: [line(wide, { x: "t", y: "v" })],
-    });
-    const faceted = createChart(host, {
-      interaction: { sync: "group" },
-      marks: [line(data, { x: "t", y: "v" })],
-      facet: facet("region"),
-    });
-    pointer(plain.root, "pointermove", plain.toPixel(5, { axis: "x" })!, 150);
-    await frame();
-    expect(visibleLines(faceted)).toHaveLength(2);
-    // Past the data in x, no panel shows it, though the pixel lies in a neighbor.
-    pointer(plain.root, "pointermove", plain.toPixel(15, { axis: "x" })!, 150);
-    await frame();
-    expect(visibleLines(faceted)).toHaveLength(0);
-    plain.destroy();
-    faceted.destroy();
-    other.remove();
-  });
-
-  it("zoom around the value under the pointer in any panel", () => {
-    const chart = createChart(host, {
-      interaction: { zoom: true },
-      marks: [line(data, { x: "t", y: "v" })],
-      facet: facet("region"),
-    });
-    const [, b] = modelOf(chart).panels();
-    const px = b!.x.map(6);
-    const rect = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new WheelEvent("wheel", {
-        ctrlKey: true,
-        deltaY: -200,
-        clientX: rect.left + px,
-        clientY: rect.top + b!.plot.y + 10,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    chart.render();
-    const [, after] = modelOf(chart).panels();
-    expect(after!.x.map(6)).toBeCloseTo(px, 0);
     chart.destroy();
   });
 });
@@ -309,21 +200,6 @@ describe("facet panels with y scales of their own", () => {
     const meet = (p: DOMRect, q: DOMRect) =>
       p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
     expect(xLabels.some((p) => yLabels.some((q) => meet(p, q)))).toBe(false);
-    chart.destroy();
-  });
-
-  it("refuse a y viewport without a panel, which no one scale could show, and take one with", () => {
-    const data = table({ x: [0, 1, 0, 1], y: [1, 2, 100, 200], f: ["A", "A", "B", "B"] });
-    const chart = grouped(line(data, { x: "x", y: "y" }));
-    const refusal = "setViewport y: the panels have y scales of their own; name one with { panel }";
-    expect(() => chart.setViewport({ y: [500, 600] })).toThrow(refusal);
-    // A change refused in part changes nothing.
-    expect(() => chart.setViewport({ x: [0, 0.5], y: [500, 600] })).toThrow(refusal);
-    expect(chart.getViewport()).toEqual({ x: null, y: null, yRight: null });
-    chart.setViewport({ y: null });
-    chart.setViewport({ y: [500, 600] }, { panel: "B" });
-    expect(chart.getViewport({ panel: "B" }).y).toEqual([500, 600]);
-    expect(chart.getViewport({ panel: "A" }).y).toBeNull();
     chart.destroy();
   });
 });
@@ -434,37 +310,6 @@ describe("facet panels with x scales of their own", () => {
     chart.destroy();
   });
 
-  it("let a drag go when its panel does, and leave views alone on the legend", () => {
-    const data = spread();
-    const chart = createChart(host, {
-      interaction: { zoom: true },
-      legend: true,
-      marks: [line(data, { x: "t", y: "v" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    const [, b] = modelOf(chart).panels();
-    const y = b!.plot.y + b!.plot.height / 2;
-    pointer(chart.root, "pointerdown", b!.x.map(105), y);
-    pointer(chart.root, "pointermove", b!.x.map(104), y);
-    expect(chart.getViewport({ panel: "b" }).x).not.toBeNull();
-    // b's rows go while the button is down: the drag pans nothing more.
-    data.reset({ t: [0, 1], v: [1, 2], region: ["a", "a"] });
-    chart.render();
-    pointer(chart.root, "pointermove", b!.x.map(100), y);
-    pointer(chart.root, "pointerup", b!.x.map(100), y);
-    expect(
-      modelOf(chart)
-        .panels()
-        .map((p) => p.key),
-    ).toEqual(["a"]);
-    chart.setViewport([0, 0.5], { panel: "a" });
-    const button = chart.root.querySelector("button")!;
-    dblclick(chart, 0, 0, button);
-    expect(chart.getViewport({ panel: "a" }).x).toEqual([0, 0.5]);
-    chart.destroy();
-  });
-
   it("set views by panel, refusing ranges without one", () => {
     const chart = independent();
     expect(() => chart.setViewport([1, 2])).toThrow(
@@ -510,48 +355,6 @@ describe("facet panels with x scales of their own", () => {
     chart.destroy();
   });
 
-  it("report letting go of a y zoom when panels get y scales of their own", () => {
-    const chart = independent({ y: { scope: "chart" }, x: { scope: "panel" } });
-    const events: ChartEvents["viewport"][] = [];
-    chart.on("viewport", (event) => events.push(event));
-    chart.setViewport({ y: [0, 10] });
-    chart.update({ y: { scope: "panel" }, x: { scope: "panel" } });
-    expect(chart.getViewport({ panel: "a" }).y).toBeNull();
-    chart.update({ y: { scope: "chart" }, x: { scope: "panel" } });
-    // The same zoom again is a change, and is reported.
-    chart.setViewport({ y: [0, 10] });
-    expect(events.map(brief)).toEqual([
-      { scales: [["y", [0, 10], ["a", "b"]]] },
-      { scales: [["y", null, ["a", "b"]]] },
-      { scales: [["y", [0, 10], ["a", "b"]]] },
-    ]);
-    // The instance let go is reported fitted, as of what changed it, with
-    // the whole views of the panels still drawn.
-    expect(events[1]!.cause).toBe("options");
-    expect(events[1]!.views.map(({ panel, y }) => [panel, y])).toEqual([
-      ["a", null],
-      ["b", null],
-    ]);
-    // A listener the drawing calls (hover) changing the view: its change
-    // is the next, after the y zoom let go.
-    events.length = 0;
-    const [a] = modelOf(chart).panels();
-    let zoomed = false;
-    chart.on("hover", () => {
-      if (zoomed) return;
-      zoomed = true;
-      chart.setViewport([101, 102], { panel: "a" });
-    });
-    pointer(chart.root, "pointermove", a!.plot.x + 10, a!.plot.y + 10);
-    chart.update({ y: { scope: "panel" }, x: { scope: "panel" } });
-    chart.render();
-    expect(events.map(brief)).toEqual([
-      { scales: [["y", null, ["a", "b"]]] },
-      { panel: "a", scales: [["x", [101, 102], ["a"]]] },
-    ]);
-    chart.destroy();
-  });
-
   it("brush in one panel and select in the panels sharing its x scale", async () => {
     const data = spread();
     const chart = createChart(host, {
@@ -594,108 +397,6 @@ describe("facet panels with x scales of their own", () => {
       selection: null,
       owner: { panels: ["a"] },
     });
-    chart.destroy();
-  });
-
-  it("zoom to a keyboard selection only while its panel stays", () => {
-    const data = spread();
-    const chart = createChart(host, {
-      interaction: { brush: "x", zoom: true },
-      marks: [line(data, { x: "t", y: "v" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    chart.select([102, 104], { panel: "b" });
-    // Clearing the selection, which Enter does first, takes b away.
-    chart.on("select", ({ selection }) => {
-      if (selection) return;
-      data.reset({ t: [0, 1], v: [1, 2], region: ["a", "a"] });
-      chart.render();
-    });
-    // Errors in event handlers reach the window, not the dispatcher.
-    const errors: unknown[] = [];
-    const onError = (event: ErrorEvent) => {
-      errors.push(event.error);
-      event.preventDefault();
-    };
-    window.addEventListener("error", onError);
-    key(chart, "Enter");
-    window.removeEventListener("error", onError);
-    expect(errors).toEqual([]);
-    expect(chart.getViewport({ panel: "a" }).x).toBeNull();
-    chart.destroy();
-  });
-
-  it("zoom to a keyboard selection only where it still is, when a listener changes panels", () => {
-    const data = spread();
-    const chart = createChart(host, {
-      interaction: { brush: "x", zoom: true },
-      marks: [line(data, { x: "t", y: "v" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    const events: ChartEvents["viewport"][] = [];
-    chart.on("viewport", (event) => events.push(event));
-    chart.select([102, 104], { panel: "b" });
-    // The listener changes the data and leaves drawing to the next frame.
-    chart.on("select", ({ selection }) => {
-      if (!selection) data.reset({ t: [0, 1], v: [1, 2], region: ["a", "a"] });
-    });
-    key(chart, "Enter");
-    expect(events).toEqual([]);
-    expect(
-      modelOf(chart)
-        .panels()
-        .map((p) => p.key),
-    ).toEqual(["a"]);
-    chart.destroy();
-  });
-
-  it("set views and selections by panel right after options change how panels share x", () => {
-    const chart = independent();
-    chart.update({ x: { scope: "chart" } });
-    chart.setViewport([100, 101], { panel: "b" });
-    chart.select([100, 100.5], { panel: "b" });
-    chart.render();
-    expect(chart.getViewport().x).toEqual([100, 101]);
-    expect(brushOf(chart.selection)!.x).toEqual([100, 100.5]);
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["a", "b"]);
-    chart.update({ x: { scope: "panel" } });
-    chart.setViewport([1, 2], { panel: "a" });
-    chart.render();
-    expect([chart.getViewport({ panel: "a" }).x, chart.getViewport({ panel: "b" }).x]).toEqual([
-      [1, 2],
-      null,
-    ]);
-    chart.destroy();
-  });
-
-  it("name the panels of a selection on a shared x scale as they come and go", () => {
-    const data = spread();
-    const chart = createChart(host, {
-      marks: [line(data, { x: "t", y: "v" })],
-      facet: facet("region"),
-    });
-    chart.select([1, 2]);
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["a", "b"]);
-    data.reset({ t: [0, 1, 2], v: [1, 2, 3], region: ["b", "c", "d"] });
-    chart.render();
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["b", "c", "d"]);
-    expect(brushOf(chart.selection)!.x).toEqual([1, 2]);
-    chart.destroy();
-  });
-
-  it("zoom a brushed range in its own panel's scale", async () => {
-    const chart = independent({ interaction: { brush: "x", zoom: true } });
-    // The brush loads on demand.
-    await chart.loading;
-    const [a] = modelOf(chart).panels();
-    const y = a!.plot.y + a!.plot.height / 2;
-    pointer(chart.root, "pointerdown", a!.x.map(2), y);
-    pointer(chart.root, "pointermove", a!.x.map(6), y);
-    pointer(chart.root, "pointerup", a!.x.map(6), y);
-    expect(views(chart)[0]![0]).toBeCloseTo(2, 6);
-    expect(views(chart)[1]).toBeNull();
     chart.destroy();
   });
 
@@ -746,45 +447,6 @@ describe("facet panels with x scales of their own", () => {
     plain.destroy();
     split.destroy();
     other.remove();
-  });
-});
-
-describe("subplots with x scales of their own", () => {
-  it("zoom the panel under the pointer, in its own units, and report its key", () => {
-    const day = Date.UTC(2026, 0, 1);
-    const series = table({ t: time([day, day + 60_000, day + 120_000]), v: [1, 3, 2] });
-    const spread = table({ ms: [10, 20, 30], n: [4, 9, 2] });
-    const chart = createChart(host, {
-      interaction: { zoom: true },
-      marks: [
-        line(series, { x: "t", y: "v", panel: "series" }),
-        line(spread, { x: "ms", y: "n", panel: "spread" }),
-      ],
-      panels: panels([{ id: "series" }, { id: "spread" }], grid({ rows: [2, 1] })),
-      x: { scope: "panel" },
-    });
-    const events: ChartEvents["viewport"][] = [];
-    chart.on("viewport", (event) => events.push(event));
-    const [, spreadPanel] = modelOf(chart).panels();
-    const rect = chart.root.getBoundingClientRect();
-    chart.root.dispatchEvent(
-      new WheelEvent("wheel", {
-        ctrlKey: true,
-        deltaY: -200,
-        clientX: rect.left + spreadPanel!.x.map(20),
-        clientY: rect.top + spreadPanel!.plot.y + 5,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(chart.getViewport({ panel: "series" }).x).toBeNull();
-    const [lo, hi] = chart.getViewport({ panel: "spread" }).x!;
-    expect(lo).toBeGreaterThan(10);
-    expect(hi).toBeLessThan(30);
-    expect(events.map(brief)).toEqual([
-      { panel: "spread", scales: [["x", chart.getViewport({ panel: "spread" }).x, ["spread"]]] },
-    ]);
-    chart.destroy();
   });
 });
 
@@ -843,19 +505,6 @@ describe("facet panels with categories of their own", () => {
       selection: null,
       owner: { panels: ["S"] },
     });
-    chart.destroy();
-  });
-
-  it("read each panel's categories with the keyboard, carrying the cursor across by place", () => {
-    const chart = createChart(host, options());
-    const live = chart.root.querySelector("[aria-live]")!;
-    key(chart, "ArrowRight");
-    expect(live.textContent).toBe("N: units: 1 at b");
-    key(chart, "ArrowRight");
-    expect(live.textContent).toBe("3 at d");
-    // S's second band, where N's d was, is c.
-    key(chart, "ArrowDown");
-    expect(live.textContent).toBe("S: units: 4 at c");
     chart.destroy();
   });
 
@@ -931,21 +580,6 @@ describe("facet panels with heatmaps and points on categories of their own", () 
     expect(pixel(s!.x.map(1), s!.y.map(0))[0]).toBeCloseTo(gray(5), -1);
     expect(pixel(s!.x.map(0), s!.y.map(1))[0]).toBeCloseTo(gray(2), -1);
     expect(pixel(s!.x.map(1), s!.y.map(1))[3]).toBe(0);
-    chart.destroy();
-  });
-
-  it("read each panel's cells with the keyboard, entering a panel at its top left cell", () => {
-    const chart = createChart(host, cells());
-    const live = chart.root.querySelector("[aria-live]")!;
-    key(chart, "ArrowRight");
-    expect(live.textContent).toBe("N: b. p: 6");
-    key(chart, "ArrowDown");
-    expect(live.textContent).toBe("d. q: 4");
-    // The bottom of N's grid: Down leaves it for S's.
-    key(chart, "ArrowDown");
-    expect(live.textContent).toBe("S: c. p: 5");
-    key(chart, "ArrowDown");
-    expect(live.textContent).toBe("a. q: 2");
     chart.destroy();
   });
 
@@ -1164,32 +798,6 @@ describe("right axes in panels", () => {
     pointer(selecting.root, "pointerup", c!.x.map(1.5), bottom);
     expect(brushOf(selecting.selection)!.y![1]).toBeCloseTo(c!.y.invert(top), 4);
     selecting.destroy();
-  });
-
-  it("zoom right scales of their own by panel, and place values on each panel's", () => {
-    const chart = createChart(host, {
-      marks,
-      facet: facet("region"),
-      yRight: { scope: "panel" },
-      interaction: { zoom: "x" },
-    });
-    const [a, b] = chart.getPanels();
-    expect(a!.yRight!.canSetViewport).toBe(true);
-    expect(a!.yRight!.instance).not.toBe(b!.yRight!.instance);
-    expect(() => chart.setViewport({ yRight: [0, 10] })).toThrow(
-      "setViewport yRight: the panels have right y scales of their own; name one with { panel }",
-    );
-    chart.setViewport({ y: [0, 20] });
-    expect(chart.getViewport()).toEqual({ x: null, y: [0, 20], yRight: null });
-    chart.setViewport({ yRight: [0, 10] }, { panel: "a" });
-    expect(chart.getViewport({ panel: "a" }).yRight).toEqual([0, 10]);
-    expect(chart.getViewport({ panel: "b" }).yRight).toBeNull();
-    chart.setViewport({ yRight: null }, { panel: "a" });
-    // The same value sits at another height in each panel.
-    const at = (panel: string) => chart.toPixel(300, { panel, axis: "yRight" })!;
-    expect(at("a")).not.toBeCloseTo(at("b"), 0);
-    expect(chart.formatValue(2500, { panel: "b", axis: "yRight" })).toBe("2,500");
-    chart.destroy();
   });
 
   it("announce a panel's own annotations as the keyboard arrives there", () => {

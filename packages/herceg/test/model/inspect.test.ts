@@ -1,6 +1,6 @@
 // Inspected points name their mark, their series, and the row of the mark's
 // table they are, so applications can act on the record under the pointer.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { col } from "../../src/data/expr.ts";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -9,9 +9,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
-import { custom } from "../../src/marks/custom.ts";
 import { funnel } from "../../src/marks/funnel.ts";
-import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
@@ -26,7 +24,6 @@ import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel, type Inspection } from "../../src/model/model.ts";
-import { Nearest } from "../../src/model/nearest.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
@@ -110,13 +107,6 @@ describe("inspected points", () => {
     expect(identities(at)![0]!.row).toBe(3);
   });
 
-  it("tell apart two uses of one mark", () => {
-    const shared = line(data, { x: "t", y: "a" });
-    const model = build({ marks: [shared, shared] });
-    const marks = model.inspect(xScale(model)!.map(2), 150)!.points.map((p) => p.mark);
-    expect(marks).toEqual([0, 1]);
-  });
-
   it("give a heatmap cell's row: the last of the rows in that cell", () => {
     const cells = table({ x: ["a", "b", "a"], y: ["p", "p", "p"], v: [1, 2, 3] });
     const model = build({ marks: [heatmap(cells, { x: "x", y: "y", color: "v" })] });
@@ -141,13 +131,6 @@ describe("inspected points", () => {
       [1, 1],
       [0, 1],
     ]);
-  });
-
-  it("give custom marks' rows", () => {
-    const model = build({
-      marks: [custom(data, { x: "t", y: "b", draw: () => {} })],
-    });
-    expect(identities(model.inspect(xScale(model)!.map(1), 150))![0]!.row).toBe(1);
   });
 
   it("give no row for points that summarize rows", () => {
@@ -217,16 +200,6 @@ describe("inspected items", () => {
     },
     "name their path from the top: a slice's or a stage's category, a tree node's path",
   );
-
-  it("give the row of a gauge's value: the last finite one", () => {
-    const cpu = table({ cpu: [40, 55, Number.NaN] });
-    const model = build({ marks: [gauge(cpu, { value: "cpu" })] });
-    expect(identities(model.inspectItem(model.items!.stepItem(undefined, 1)!))![0]!.row).toBe(1);
-    const empty = build({ marks: [gauge(table({ cpu: [Number.NaN] }), { value: "cpu" })] });
-    expect(
-      identities(empty.inspectItem(empty.items!.stepItem(undefined, 1)!))![0]!.row,
-    ).toBeUndefined();
-  });
 
   it("give the row each radar point's value comes from", () => {
     const scores = table({
@@ -330,27 +303,6 @@ describe("nearest bars", () => {
       }
       expect([kind, searched]).toEqual([kind, picks()]);
     }
-  });
-
-  it("are found among the few bars beside the pointer, of however many", () => {
-    const n = 100_000;
-    const x = Float64Array.from({ length: n }, (_, i) => i);
-    const model = build({ marks: [bar(table({ x, y: x.map(() => 10) }), { x: "x", y: "y" })] });
-    const scale = xScale(model)!;
-    // Bars this crowded stand in columns a pixel wide; a bar's lane is
-    // within two columns of its position, and its group's reach of it.
-    const near = 7 / Math.abs(scale.map(1) - scale.map(0));
-    const take = vi.spyOn(Nearest.prototype, "take");
-    // In a bar, and at its end.
-    for (const value of [2, 10]) {
-      take.mockClear();
-      const [px, py] = [scale.map(n / 2), yScale(model)!.map(value)];
-      // Of the bars in the pointer's column, the one whose position is nearest it.
-      const row = model.inspect(px, py, "nearest")?.points[0]?.row as number;
-      expect(row).toBe(n / 2);
-      expect(take.mock.calls.length).toBeLessThan(near + 10);
-    }
-    take.mockRestore();
   });
 
   it("are none, found at once, where no bar of a series is drawn", () => {

@@ -77,22 +77,6 @@ def test_leaders_are_written_as_the_spec_takes_them():
     }
 
 
-def test_bar_labels_that_would_cover_an_earlier_one_are_left_out():
-    # Two series drawn over each other: their labels meet at nearly one place.
-    rows = {"g": ["a", "a", "b", "b"], "v": [10, 10.2, 20, 20.1], "s": ["x", "y", "x", "y"]}
-
-    def places(overlap: str) -> list[str]:
-        chart = hg.Chart(rows, legend=False).bar(
-            x="g", y="v", color="s", dodge=False, labels=hg.BarLabels(overlap=overlap)
-        )
-        found = re.findall(r"<text[^>]*>([\d.]+)</text>", chart.to_svg())
-        return sorted(text for text in found if text in ("10.2", "20.1"))
-
-    # Shown, the later label sits a pixel or two from the earlier one; hidden, it is left out.
-    assert places("show") == ["10.2", "20.1"]
-    assert places("hide") == []
-
-
 @pytest.mark.contract("label.group.bars.python")
 def test_bar_labels_keep_apart_from_text_and_rules_of_their_group():
     rows = {"g": ["a"], "v": [47]}

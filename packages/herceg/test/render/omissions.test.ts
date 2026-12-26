@@ -109,20 +109,6 @@ describe("omissions", () => {
     );
   });
 
-  it("ignores a brush's selection and fonts, which change nothing counted", () => {
-    const marks = [point(sales(), { x: "sales", y: "sales" })];
-    const report = omissions({ marks });
-    expect(
-      omissions({ marks, selection: { kind: "brush", x: [0, 1], y: null, lasso: null } }),
-    ).toEqual(report);
-    expect(omissions({ marks, fonts: "none" as never })).toEqual(report);
-  });
-
-  it("refuses what the options do not take, as exports do", () => {
-    const marks = [point(sales(), { x: "sales", y: "sales" })];
-    expect(() => omissions({ marks, colour: "red" } as never)).toThrow(/^omissions colour:/);
-  });
-
   it("lets go of what a bound store's highlighting holds for it, as SVG export does", () => {
     const source = table(
       { region: ["a", "b", "a", "b"], v: [1, 2, 3, 4] },

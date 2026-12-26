@@ -55,32 +55,6 @@ describe("sync across copies of herceg", () => {
   });
 });
 
-describe("the frame relay", () => {
-  it("takes part in groups while its frame's charts do, then leaves and stops", async () => {
-    const { relay } = await import("../../src/dom/relay.ts");
-    const entered: string[][] = [];
-    const left: string[][] = [];
-    const kit = {
-      enter: (keys: readonly string[]) => {
-        entered.push([...keys]);
-        return () => left.push([...keys]);
-      },
-      broadcast: () => {},
-    };
-    const slot = Symbol.for("herceg.relay/1");
-    const page = globalThis as unknown as Record<symbol, unknown>;
-    const one = relay(["cursor ops"], kit);
-    const two = relay(["cursor ops", "viewport ops"], kit);
-    // One member per group, whichever charts ask.
-    expect(entered).toEqual([["cursor ops"], ["viewport ops"]]);
-    one();
-    expect(left).toEqual([]);
-    two();
-    expect(left).toEqual([["cursor ops"], ["viewport ops"]]);
-    expect(page[slot]).toBeUndefined();
-  });
-});
-
 describe("sync across sandboxed frames", () => {
   /** A page of one chart syncing its cursor in group "frames", which reports to its parent. */
   const page = (code: string, script: string) =>

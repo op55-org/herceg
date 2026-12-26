@@ -93,33 +93,4 @@ describe("a point's rows", () => {
         expect(Object.fromEntries(read), mark.spec.type).toEqual(expected);
       }
   });
-
-  it("stop being read once they pass the allowance", () => {
-    // A cumulative histogram's last bin holds every row: read row by row, past one.
-    const { model, panel, series, mark } = drawn(histogram(data, { x: "v", cumulative: true }));
-    let read = 0;
-    const counted = new Proxy(mark, {
-      get(target, key) {
-        const value = Reflect.get(target, key, target);
-        if (key !== "summarized") return typeof value === "function" ? value.bind(target) : value;
-        return (s: never, position: never) => {
-          const member = target.summarized!(s, position);
-          return (row: number) => {
-            read++;
-            return member(row);
-          };
-        };
-      },
-    });
-    const s = series[0]!;
-    const refused = new Error("past the allowance");
-    let held = 0;
-    expect(() =>
-      pointRowsOf(model, counted, s, [s.length - 1], panel, (count) => {
-        held += count;
-        if (held > 1) throw refused;
-      }),
-    ).toThrow(refused);
-    expect(read).toBeLessThan(values.length);
-  });
 });

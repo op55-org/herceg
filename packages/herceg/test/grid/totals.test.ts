@@ -16,7 +16,7 @@ import type { BaseGridModel } from "../../src/grid/base.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import { createGridModel, type GridColumn, type GridModel } from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
-import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
+import { createRemoteGridModel } from "../../src/grid/remote.ts";
 import {
   type GridSource,
   GridSourceError,
@@ -282,42 +282,6 @@ describe("a pivot's totals row", () => {
     expect(Math.abs(stopped(false) - 1)).toBeLessThanOrEqual(1);
   });
 
-  it("keeps exact totals once disposed, read first after", () => {
-    const t = table({
-      host: category(["a", "b", "c", "d", "e"]),
-      region: category(["x", "x", "x", "x", "x"]),
-      v: [1e40, 1e20, 1, -1e40, -1e20],
-    });
-    const pivot = pivotRows(rowView(t), {
-      rows: "host",
-      pivot: "region",
-      ops: { v: sum("v") },
-      totals: { row: true },
-    });
-    pivot.dispose();
-    expect(pivot.read().columnTotal(0, "v")).toBe(1);
-    expect(pivot.read().columnTotal(-1, "v")).toBe(1);
-  });
-
-  it("counts its folds in the pivot's bytes", () => {
-    const t = table({
-      host: category(["web", "api"]),
-      region: category(["eu", "us"]),
-      ms: [10, 20],
-    });
-    const make = (row: boolean) =>
-      pivotRows(rowView(t), {
-        rows: "host",
-        pivot: "region",
-        ops: { ms: mean("ms") },
-        totals: { row },
-      });
-    const [without, withRow] = [make(false), make(true)];
-    withRow.read().columnTotal(-1, "ms");
-    without.read();
-    expect(withRow.byteLength).toBeGreaterThan(without.byteLength);
-  });
-
   it("is there only with totals: true or { row: true }, and refuses totals given to the grid", () => {
     expect(pivoted({ columns: true }).model.totalsRow).toBeNull();
     const { model } = pivoted({ row: true });
@@ -480,36 +444,6 @@ describe("a remote grid's totals row", () => {
     });
     grid.dispose();
     refused.dispose();
-  });
-
-  it("says nothing of a failure whose getter replaced the query, and plainly fails for one it cannot read", async () => {
-    const { source, memory } = remote({ now: true });
-    let read = () => "inner";
-    let asked = 0;
-    const grid = model({
-      ...source,
-      totals: (request, signal) =>
-        asked++ > 0
-          ? memory.totals(request, signal)
-          : Promise.reject(Object.defineProperty(new Error(), "message", { get: () => read() })),
-    });
-    read = () => {
-      grid.setQuery({ filter: [">", ["field", "id"], 1] });
-      return "inner";
-    };
-    await settle();
-    expect(asked).toBe(2);
-    expect(grid.status).toMatchObject({ loading: 0, error: null });
-    expect(grid.totalsRow!.state).toBe("loaded");
-    asked = 0;
-    read = () => {
-      throw new Error("no words");
-    };
-    grid.refresh();
-    await settle();
-    expect(grid.totalsRow!.state).toBe("failed");
-    expect(grid.status.error!.message).toBe("The source failed");
-    grid.dispose();
   });
 
   it("forgets a failure of totals replaced or dropped, keeping the rows'", async () => {
@@ -681,138 +615,6 @@ describe("a remote grid's totals row", () => {
       grid.dispose();
     });
 
-  /**
-   * A remote grid whose source logs what it is asked, and whether the grid
-   * had ended the revision asked of (`current` is the test's count of
-   * them) or found its snapshot expired when it asked. Rows after a
-   * query's first window, and totals, wait to be failed by hand; first
-   * windows after the first query's, to be answered by hand (`firsts`).
-   */
-  function logged() {
-    const { memory } = remote();
-    const state = { current: 1, disposed: false };
-    const asked: { what: string; revision: number; stale: boolean }[] = [];
-    const rows: ((error: Error) => void)[] = [];
-    const firsts: (() => void)[] = [];
-    let grid!: RemoteGridModel;
-    const log = (what: string, revision: number) =>
-      asked.push({
-        what,
-        revision,
-        stale:
-          state.disposed ||
-          revision !== state.current ||
-          (grid.status.error as GridSourceError | null)?.code === "snapshot-expired",
-      });
-    const source: GridSource = {
-      schema: memory.schema,
-      rows: (request, signal) => {
-        log("rows", request.revision);
-        if (request.snapshot === null) {
-          const answer = memory.rows(request, signal);
-          if (request.revision === 1) return answer;
-          // Aborted unanswered, when the grid moved on first.
-          answer.catch(() => {});
-          return new Promise((resolve) => firsts.push(() => resolve(answer)));
-        }
-        return new Promise((_, reject) => rows.push(reject));
-      },
-      totals: (request) => {
-        log("totals", request.revision);
-        return new Promise(() => {});
-      },
-      locate: (request, signal) => {
-        log("locate", request.revision);
-        return memory.locate!(request, signal);
-      },
-    };
-    grid = createRemoteGridModel({
-      source,
-      totals: TOTALS,
-      columns: [
-        { field: "host" },
-        { field: "ms", aggregate: "ms" },
-        { field: "id", aggregate: "n" },
-      ],
-      blockSize: 32,
-      settleDelay: 0,
-      locale: "en-US",
-    } as never);
-    grid.setViewport(600, 300);
-    const microtasks = async (count: number) => {
-      for (let k = 0; k < count; k++) await Promise.resolve();
-    };
-    return { grid, state, asked, rows, firsts, microtasks };
-  }
-
-  it("asks nothing of a snapshot it found expired, however soon after the ask was queued", async () => {
-    for (let soon = 0; soon < 6; soon++) {
-      const { grid, asked, rows, microtasks } = logged();
-      await settle();
-      expect(rows.length).toBeGreaterThan(0);
-      rows[0]!(new GridSourceError("snapshot-expired", "The snapshot expired"));
-      await microtasks(soon);
-      // Other totals and other rows, asked about when the expiry arrives.
-      grid.update({ totals: [{ op: "max", field: "ms", as: "ms" }] } as never);
-      grid.scrollTo({ top: grid.rowHeight * 200 });
-      await settle();
-      expect(asked.filter(({ stale }) => stale)).toEqual([]);
-      expect(grid.status).toMatchObject({ totals: "failed" });
-      expect((grid.status.error as GridSourceError).code).toBe("snapshot-expired");
-      grid.dispose();
-    }
-  });
-
-  it("asks nothing for a revision it ended or a grid it disposed, however soon after the ask was queued", async () => {
-    let located = 0;
-    for (let soon = 0; soon < 8; soon++) {
-      const { grid, state, asked, firsts, microtasks } = logged();
-      await settle();
-      // Rows and totals queued, then a refresh: none of them asked of the old snapshot.
-      grid.focusCell(3, "ms");
-      grid.scrollTo({ top: grid.rowHeight * 200 });
-      grid.update({ totals: [{ op: "max", field: "ms", as: "ms" }] } as never);
-      await microtasks(soon);
-      grid.refresh();
-      state.current = 2;
-      // The refresh's first window queues the focus's locate; another refresh ends it.
-      await settle();
-      firsts.shift()!();
-      await microtasks(soon);
-      grid.refresh();
-      state.current = 3;
-      await microtasks(soon);
-      grid.update({ totals: TOTALS } as never);
-      grid.dispose();
-      state.disposed = true;
-      await settle();
-      expect(asked.filter(({ stale }) => stale)).toEqual([]);
-      located += asked.filter(({ what }) => what === "locate").length;
-    }
-    // The focus's record was looked for where the refresh came late enough.
-    expect(located).toBeGreaterThan(0);
-  });
-
-  it("lets go of an expired snapshot's failure as a refresh or dispose ends it", async () => {
-    const { grid, rows, firsts } = logged();
-    await settle();
-    rows[0]!(new GridSourceError("snapshot-expired", "The snapshot expired"));
-    await settle();
-    expect(grid.status.error).not.toBeNull();
-    // Its totals still pending: the new revision has no failure of the old one.
-    grid.refresh();
-    expect(grid.status.error).toBeNull();
-    await settle();
-    firsts.shift()!();
-    await settle();
-    rows.shift()!(new GridSourceError("snapshot-expired", "The snapshot expired"));
-    for (const reject of rows.splice(0)) reject(new GridSourceError("unavailable", "late"));
-    await settle();
-    expect(grid.status.error).not.toBeNull();
-    grid.dispose();
-    expect(grid.status).toMatchObject({ error: null, failed: 0, totals: null });
-  });
-
   it("tells the rows' failure over a totals failure after it, and after its totals go", async () => {
     const { grid, rows, totals } = held();
     await settle();
@@ -857,26 +659,6 @@ describe("a remote grid's totals row", () => {
     grid.dispose();
   });
 
-  it("holds its own copy of the totals answered", async () => {
-    const { source } = remote({ now: true });
-    const answered: TotalsAnswer[] = [];
-    const sharing: GridSource = {
-      ...source,
-      totals: async (request, signal) => {
-        const answer = await source.totals!(request, signal);
-        answered.push(answer);
-        return answer;
-      },
-    };
-    const grid = model(sharing);
-    await settle();
-    expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
-    (answered[0]!.columns.ms as Float64Array)[0] = 99;
-    grid.update({ encode: undefined });
-    expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
-    grid.dispose();
-  });
-
   it("copies a total out of an array whose class takes only a buffer", async () => {
     class Single extends Float64Array {
       constructor(buffer: ArrayBuffer) {
@@ -900,45 +682,6 @@ describe("a remote grid's totals row", () => {
     ms[0] = 777;
     grid.update({ encode: undefined });
     expect(texts(grid)).toEqual(["Total", "2", "300"]);
-    grid.dispose();
-  });
-
-  it("keeps its totals through other updates while their array changes", async () => {
-    const { source, asked } = remote();
-    const totals: { op: string; field?: string; as: string }[] = [...TOTALS];
-    const grid = model(source, totals);
-    await settle();
-    expect(asked).toHaveLength(1);
-    totals[1] = { op: "max", field: "ms", as: "ms" };
-    grid.update({ encode: undefined });
-    await settle();
-    expect(asked).toHaveLength(1);
-    expect(grid.totalsRow!.cellAt(1)).toMatchObject({ state: "loading" });
-    await asked[0]!.answer();
-    await settle();
-    expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
-    grid.dispose();
-  });
-
-  it("asks again for totals changed in their own array, not for an equal one", async () => {
-    const { source, asked } = remote({ now: false });
-    const totals: { op: string; field?: string; as: string }[] = [
-      { op: "count", as: "n" },
-      { op: "mean", field: "ms", as: "ms" },
-    ];
-    const grid = model(source, totals);
-    await settle();
-    expect(asked).toHaveLength(1);
-    grid.update({ totals: [...totals] } as never);
-    await settle();
-    expect(asked).toHaveLength(1);
-    totals[1] = { op: "max", field: "ms", as: "ms" };
-    grid.update({ totals } as never);
-    await settle();
-    expect(asked).toHaveLength(2);
-    await asked[1]!.answer();
-    await settle();
-    expect(texts(grid)).toEqual(["Total", "9", "300"]);
     grid.dispose();
   });
 

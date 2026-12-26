@@ -428,7 +428,7 @@ function placedSectors(
  * there, the one painted last (the outermost, the last at one depth),
  * pointed at and outlined where it is drawn.
  */
-export function sectorAt(
+function sectorAt(
   { gap, ringGap, kit }: SunburstSectors,
   sectors: readonly Sector[],
   shape: SunburstShape,

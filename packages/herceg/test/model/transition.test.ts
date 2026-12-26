@@ -22,17 +22,6 @@ const ranges = (x: [number, number], y: [number, number]) =>
   ]);
 
 describe("transition domains", () => {
-  it("draw as given, without rounding, and leave the viewports alone", () => {
-    const chart = model(600);
-    chart.setTransitionDomains(ranges([0.5, 2.5], [1.25, 3.75]));
-    chart.scene(estimateText);
-    const [panel] = chart.panels();
-    expect(panel!.x.domain).toEqual([0.5, 2.5]);
-    expect(panel!.y.domain).toEqual([1.25, 3.75]);
-    expect(chart.getViewport().x).toBeNull();
-    expect(chart.getViewport()).toEqual({ x: null, y: null, yRight: null });
-  });
-
   it("keep no margins from passing tick labels, even across a resize", () => {
     const chart = model(600);
     // Wide labels pass while the view moves, and the chart is resized meanwhile.

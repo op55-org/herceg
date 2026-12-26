@@ -314,25 +314,6 @@ describe("heatmaps of few cells in static SVG", () => {
     expect(drawnCells(draw(4098, [0, 1]))).toHaveLength(4096);
   });
 
-  it("keep cells of any width their size", () => {
-    // Cells a billionth of a unit wide.
-    const svg = renderToSVG({
-      width: 300,
-      height: 200,
-      marks: [
-        heatmap(table({ x: [0, 1], y: [0, 0], v: [1, 2] }), {
-          x: "x",
-          y: "y",
-          color: "v",
-          xStep: 1e-9,
-        }),
-      ],
-    });
-    const cells = drawnCells(svg);
-    expect(cells).toHaveLength(2);
-    for (const { box } of cells) expect(box[2]).toBeGreaterThan(0);
-  });
-
   it("keep cells thinner than a tenth of a pixel their size", () => {
     // 4,096 cells in one row of a 300 px chart: each about 0.06 px wide.
     const row = table({

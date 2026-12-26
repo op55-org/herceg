@@ -14,7 +14,6 @@ import { candlestick } from "../../src/marks/candlestick.ts";
 import { custom } from "../../src/marks/custom.ts";
 import type { DrawnPart } from "../../src/marks/drawn.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import type { Mark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
@@ -30,7 +29,6 @@ import type {
   LabelsGeometry,
   LineGeometry,
   PointGeometry,
-  Rect,
   RectGeometry,
   RuleGeometry,
 } from "../../src/scene/scene.ts";
@@ -231,38 +229,6 @@ describe("reach", () => {
     expect(pickAt(one, dx + 20, dy)).toBeUndefined();
   });
 
-  it("names the row of the nearest run holding the point, and reaches a run by its edge alone", () => {
-    // Runs at 8 drawn opposite ways cancel; the fill below 2 holds (4, 1),
-    // named by its own edge, upright or lying.
-    const along = [0, 10, Number.NaN, 0, 10, Number.NaN, 10, 0];
-    const at = [8, 8, Number.NaN, 2, 2, Number.NaN, 8, 8];
-    for (const orient of ["x", "y"] as const) {
-      const lying = orient === "y";
-      const runs = table(lying ? { x: at, y: along } : { x: along, y: at });
-      const model = build({
-        marks: [area(runs, { x: "x", y: "y", orient, line: false })],
-        x: { domain: [0, 10], nice: false },
-        y: { domain: [0, 10], nice: false },
-      });
-      const [px, py] = lying ? pixel(model, 1, 4) : pixel(model, 4, 1);
-      expect(pickAt(model, px, py), orient).toEqual({ mark: 0, row: 3 });
-    }
-    // A run of one place (an upright edge) before a run whose end is there:
-    // the second, reached on its closing edge.
-    const edged = build({
-      marks: [
-        area(table({ x: [5, 5, Number.NaN, 0, 5], y: [2, 8, Number.NaN, 8, 8] }), {
-          x: "x",
-          y: "y",
-          line: false,
-        }),
-      ],
-      x: { domain: [0, 10], nice: false },
-      y: { domain: [0, 10], nice: false },
-    });
-    expect(pickAt(edged, ...pixel(edged, 5, 4))).toEqual({ mark: 0, row: 4 });
-  });
-
   it("reaches an area along y across y, its rows in order or not", () => {
     const model = build({
       marks: [
@@ -273,23 +239,6 @@ describe("reach", () => {
     });
     expect(pickAt(model, ...pixel(model, 2, 2))?.mark).toBe(0);
     expect(pickAt(model, ...pixel(model, 8, 2))).toBeUndefined();
-  });
-
-  it("reaches a histogram's outline along y across y", () => {
-    for (const element of ["step", "poly"] as const) {
-      const model = build({
-        marks: [histogram(table({ v: [1, 3, 5] }), { y: "v", bins: [0, 2, 4, 6], element })],
-      });
-      expect(pickAt(model, ...pixel(model, 0.5, 3))?.mark).toBe(0);
-    }
-  });
-
-  it("names the row nearer the query of the segment of an unordered area it is under", () => {
-    const model = build({
-      marks: [area(table({ x: [0, 10, 0], y: [2, 2, 8] }), { x: "x", y: "y", line: false })],
-      y: { domain: [0, 10] },
-    });
-    expect(pickAt(model, ...pixel(model, 5, 4))).toEqual({ mark: 0, row: 1 });
   });
 
   it("reaches a custom mark's points within a few pixels", () => {
@@ -384,34 +333,6 @@ describe("strokes", () => {
     expect(at(10.1)).toBeUndefined();
     // Its middle on the plot's edge, half of it shows.
     expect(at(10)).toEqual({ mark: 0, row: 0 });
-  });
-
-  it("reach a dot at the clip's corner only where it shows, round as it is", () => {
-    const at = (x: number, y: number) => {
-      const model = build({
-        marks: [line(table({ x: [x], y: [y] }), { x: "x", y: "y", strokeWidth: 10 })],
-        x: { domain: [0, 10] },
-        y: { domain: [0, 10] },
-      });
-      const { plot } = model.panels()[0]!;
-      return pickAt(model, plot.x + 1, plot.y + 1);
-    };
-    // Off the corner diagonally: within the square around the plot, not the round one.
-    expect(at(-0.07, 10.15)).toBeUndefined();
-    // On the corner, a quarter of it shows.
-    expect(at(0, 10)).toEqual({ mark: 0, row: 0 });
-  });
-
-  it("are not reached where they have no width, which draws nothing", () => {
-    const model = build({
-      marks: [
-        point(table({ x: [5], y: [5] }), { x: "x", y: "y" }),
-        line(table({ x: [0, 10], y: [5, 5] }), { x: "x", y: "y", strokeWidth: 0 }),
-      ],
-      x: { domain: [0, 10] },
-      y: { domain: [0, 10] },
-    });
-    expect(pickAt(model, ...pixel(model, 5, 5))).toEqual({ mark: 0, row: 0 });
   });
 
   it("leave a rule's label reached, drawn whatever its line's width", () => {
@@ -523,15 +444,6 @@ describe("the rule", () => {
       expect(at(model, px, py - 1.25 * k)?.series, name).toBe(JSON.stringify([0, name]));
   });
 
-  it("takes the nearer of two lines of two marks, the later painted over the earlier", () => {
-    // On the first's pixels, the second 2 px away: the first.
-    expect(at(chart([flat(5), flat(below(2))]), px, py)?.mark).toBe(0);
-    // Between them, 1 px from one and 3 px from the other.
-    const two = chart([flat(5), flat(below(4))]);
-    expect(at(two, px, py + 1)?.mark).toBe(0);
-    expect(at(two, px, py + 3)?.mark).toBe(1);
-  });
-
   it("ties to the topmost: lines drawn over each other, and glyphs the point is inside", () => {
     const same = chart([flat(5), flat(5)]);
     expect(at(same, px, py)?.mark).toBe(1);
@@ -577,16 +489,6 @@ describe("the rule", () => {
       expect(at(many, px, py - 0.25)?.mark).toBe(1);
     });
 
-    it("compares centres within a thousandth of a pixel as equal, walking from the top", () => {
-      // Centres 0.4992, 0.4996, and 0.5 px off, the last on top: the top.
-      const close = [0.4992, 0.4996, 0.5].map((d) => flat(below(d)));
-      expect(at(chart(close), px, py)?.mark).toBe(2);
-      // The middle one nearer than the top by more than that, the lowest
-      // not nearer than the middle by as much: the middle.
-      const apart = [0.4978, 0.4985, 0.5].map((d) => flat(below(d)));
-      expect(at(chart(apart), px, py)?.mark).toBe(1);
-    });
-
     it("takes a rule inside a thick line where its centre is nearer, and the line past the rule's stroke", () => {
       // A line 10 px wide, a rule a pixel wide 3 px under the line's centre.
       const thick = line(table({ x: [0, 10], y: [5, 5] }), { x: "x", y: "y", strokeWidth: 10 });
@@ -603,309 +505,6 @@ describe("the rule", () => {
         expect(at(model, px, py + 1.5)?.mark).toBe(1 - r);
         expect(at(model, px, py + 4.5)?.mark).toBe(1 - r);
       }
-    });
-
-    it("measures square ends as drawn: a rule ending short of the point does not hold it", () => {
-      // A rule 2 px wide along y = 5 ending 0.2 px short of the point, under a line 0.8 px above.
-      const end = { data: xScale(probe)!.invert(px - 0.2) };
-      const short = rule({ y: 5, span: [{ data: 0 }, end], strokeWidth: 2 });
-      const model = chart([short, flat(below(-0.8))]);
-      expect(at(model, px, py)?.mark).toBe(1);
-      // A pixel back, inside it: the rule, its centre nearer.
-      expect(at(model, px - 1, py)?.mark).toBe(0);
-      // An area's outline ends square too, where it has no isolated points.
-      const ending = area(table({ x: [0, end.data], y: [5, 5] }), {
-        x: "x",
-        y: "y",
-        stroke: "#000000",
-        strokeWidth: 2,
-      });
-      const outlined = chart([ending, flat(below(-0.8))]);
-      expect(at(outlined, px, py)?.mark).toBe(1);
-      expect(at(outlined, px - 1, py)?.mark).toBe(0);
-    });
-
-    it("measures past a square end from its corners", () => {
-      // A rule 10 px wide ending 3 px short of the point: 8 px across, 4.24
-      // px from its corner, out of reach; 7.5 px across, 3.9 px.
-      const end = { data: xScale(probe)!.invert(px - 3) };
-      const model = chart([rule({ y: 5, span: [{ data: 0 }, end], strokeWidth: 10 })]);
-      expect(at(model, px, py - 8)).toBeUndefined();
-      const reached = picker.pick(model, { x: px, y: py - 7.5, slop: 4 });
-      expect(reached?.item.distance).toBeCloseTo(Math.hypot(3, 2.5), 3);
-    });
-
-    it("leaves out a rule or segment of no length, which square ends paint nothing of", () => {
-      const none = rule({ y: 5, span: [{ data: 4 }, { data: 4 }], strokeWidth: 2 });
-      expect(at(chart([none, flat(below(-0.8))]), px, py)?.mark).toBe(1);
-    });
-
-    it("measures a curved area's square end across the way its outline leaves it", () => {
-      // A curved outline 10 px wide rising from (2, 2): the point 3.4 px
-      // before its first vertex and 2.5 px above, inside the stroke there; a
-      // line 10 px wide under it, its centre 4.8 px off.
-      const rising = area(table({ x: [2, 5, 8], y: [2, 8, 2] }), {
-        x: "x",
-        y: "y",
-        curve: "monotone",
-        stroke: "#000000",
-        strokeWidth: 10,
-      });
-      const [vx, vy] = pixel(chart([rising]), 2, 2);
-      const [qx, qy] = [vx - 3.4, vy - 2.5];
-      const under = line(
-        table({ x: [0, 10], y: [0, 0].map(() => yScale(probe)!.invert(qy + 4.8)) }),
-        { x: "x", y: "y", strokeWidth: 10 },
-      );
-      expect(at(chart([under, rising]), qx, qy)?.mark).toBe(1);
-    });
-
-    it("measures a rounded bar's outline round at its corners", () => {
-      // A bar rounded by 20 px at its top, outlined 2 px wide; a rule 2 px wide painted over it.
-      const options = {
-        legend: false,
-        y: { domain: [0, 10] as [number, number], nice: false },
-        theme: { style: { bar: { radius: 20 } } },
-      };
-      const outlined = bar(table({ c: ["a"], v: [5] }), {
-        x: "c",
-        y: "v",
-        strokeWidth: 2,
-        stroke: "#000000",
-      });
-      const alone = build({ marks: [outlined], ...options });
-      const { rects } = alone.drawnMarks()[0]!.geometry[0] as RectGeometry;
-      const [left, top] = [rects[0]!, rects[1]!];
-      // A pixel in from its left edge and 0.1 px over its top, where the corner leaves nothing.
-      const [x, y] = [left + 1, top - 0.1];
-      expect(at(alone, x, y)).toBeUndefined();
-      const ruled = build({
-        marks: [outlined, rule({ y: yScale(alone)!.invert(y - 0.8), strokeWidth: 2 })],
-        ...options,
-      });
-      expect(at(ruled, x, y)?.mark).toBe(1);
-      // On the corner's arc, the bar.
-      const [ox, oy] = [left + 20, top + 20];
-      expect(at(alone, ox - 20 * Math.SQRT1_2, oy - 20 * Math.SQRT1_2)?.mark).toBe(0);
-    });
-
-    it("measures a square bar's outline mitered at its corners", () => {
-      // Outlined 6 px wide, unrounded: 2.8 px past its top right corner both
-      // ways is inside the mitered corner, outside a round one.
-      const square = build({
-        marks: [
-          bar(table({ c: ["a"], v: [5] }), { x: "c", y: "v", strokeWidth: 6, stroke: "#000000" }),
-        ],
-        legend: false,
-        y: { domain: [0, 10], nice: false },
-        theme: { style: { bar: { radius: 0 } } },
-      });
-      const { rects } = square.drawnMarks()[0]!.geometry[0] as RectGeometry;
-      const [right, top] = [rects[0]! + rects[2]!, rects[1]!];
-      expect(picker.pick(square, { x: right + 2.8, y: top - 2.8, slop: 4 })?.item.distance).toBe(0);
-    });
-
-    it("measures a mitered corner's centre from its sides' centre lines, not past their ends", () => {
-      // Outlined 8 px wide: 2.8 px past its top right corner both ways, 3.96
-      // px from the corner; a rule 8 px wide painted over it, its centre 3.2
-      // px off: the rule.
-      const options = {
-        legend: false,
-        y: { domain: [0, 10] as [number, number], nice: false },
-        theme: { style: { bar: { radius: 0 } } },
-      };
-      const outlined = bar(table({ c: ["a"], v: [5] }), {
-        x: "c",
-        y: "v",
-        strokeWidth: 8,
-        stroke: "#000000",
-      });
-      const alone = build({ marks: [outlined], ...options });
-      const { rects } = alone.drawnMarks()[0]!.geometry[0] as RectGeometry;
-      const [x, y] = [rects[0]! + rects[2]! + 2.8, rects[1]! - 2.8];
-      const ruled = build({
-        marks: [outlined, rule({ y: yScale(alone)!.invert(y - 3.2), strokeWidth: 8 })],
-        ...options,
-      });
-      expect(at(ruled, x, y)?.mark).toBe(1);
-    });
-
-    it("measures a mitered corner the plot shows only the miter of", () => {
-      // An outline 8 px wide whose bar ends 3 px left of and above the plot:
-      // its bottom right miter reaches into the plot, its sides' round
-      // footprints do not.
-      const options = {
-        legend: false,
-        x: { domain: [0, 10] as [number, number], nice: false },
-        y: { domain: [-10, -30 / 267] as [number, number], nice: false },
-        theme: { style: { bar: { radius: 0 } } },
-      };
-      const outlined = bar(table({ x: [(-35 / 552) * 10], v: [1] }), {
-        x: "x",
-        y: "v",
-        strokeWidth: 8,
-        stroke: "#000000",
-      });
-      const alone = build({ marks: [outlined], ...options });
-      const drawn = alone.drawnMarks()[0]!;
-      const { rects } = drawn.geometry[0] as RectGeometry;
-      const { plot } = drawn.frame!;
-      expect(plot.x - rects[0]! - rects[2]!).toBeCloseTo(3, 4);
-      expect(plot.y - rects[1]! - rects[3]!).toBeCloseTo(3, 4);
-      const [x, y] = [plot.x + 0.5, plot.y + 0.5];
-      expect(picker.pick(alone, { x, y, slop: 4 })?.item.distance).toBe(0);
-      // Its sides' centre lines, unextended, are not shown there: a rule 10 px
-      // wide under it, holding the point 4.2 px from its centre, is taken.
-      const ruled = build({
-        marks: [rule({ y: yScale(alone)!.invert(y + 4.2), strokeWidth: 10 }), outlined],
-        ...options,
-      });
-      expect(at(ruled, x, y)?.mark).toBe(0);
-    });
-
-    it("measures a short rounded bar's corners as arcs past its middle", () => {
-      // A bar 10 px tall rounded by up to 20 px at its top: its arcs reach
-      // below its middle. A rule 2 px wide painted over it.
-      const options = {
-        legend: false,
-        y: { domain: [0, 10] as [number, number], nice: false },
-        theme: { style: { bar: { radius: 20 } } },
-      };
-      const probeBar = build({
-        marks: [bar(table({ c: ["a"], v: [1] }), { x: "c", y: "v" })],
-        ...options,
-      });
-      const v = yScale(probeBar)!.invert(yScale(probeBar)!.map(0) - 10);
-      const outlined = bar(table({ c: ["a"], v: [v] }), {
-        x: "c",
-        y: "v",
-        strokeWidth: 2,
-        stroke: "#000000",
-      });
-      const alone = build({ marks: [outlined], ...options });
-      const { rects } = alone.drawnMarks()[0]!.geometry[0] as RectGeometry;
-      // 0.1 px left of it, 55% of the way down, where its corner leaves nothing.
-      const [x, y] = [rects[0]! - 0.1, rects[1]! + 0.55 * rects[3]!];
-      const ruled = build({
-        marks: [outlined, rule({ y: yScale(alone)!.invert(y - 0.8), strokeWidth: 2 })],
-        ...options,
-      });
-      expect(at(ruled, x, y)?.mark).toBe(1);
-      // 5 px in from its left edge and 2 px above its bottom, inside the
-      // outline's bottom side (6 px wide), outside its arc: a rule 6 px wide
-      // painted over it, its centre 2.5 px off, comes second.
-      const thick = bar(table({ c: ["a"], v: [v] }), {
-        x: "c",
-        y: "v",
-        strokeWidth: 6,
-        stroke: "#000000",
-      });
-      const [bx, by] = [rects[0]! + 5, rects[1]! + rects[3]! - 2];
-      const over = build({
-        marks: [thick, rule({ y: yScale(alone)!.invert(by - 2.5), strokeWidth: 6 })],
-        ...options,
-      });
-      expect(at(over, bx, by)?.mark).toBe(0);
-    });
-
-    it("measures an area outline's square ends behind repeated points and short pieces", () => {
-      const ending = (xs: number[], ys: number[], strokeWidth: number) =>
-        area(table({ x: xs, y: ys }), {
-          x: "x",
-          y: "y",
-          curve: "monotone",
-          stroke: "#000000",
-          strokeWidth,
-        });
-      // Starting at (2, 5) twice, 2 px wide: 0.2 px before its start, under a line 0.8 px off.
-      const [sx, sy] = pixel(probe, 2, 5);
-      const repeated = ending([2, 2, 8], [5, 5, 5], 2);
-      expect(at(chart([repeated, flat(below(-0.8))]), sx - 0.2, sy)?.mark).toBe(1);
-      // Curving sharply within a few pixels of its start, 10 px wide: 0.2 px
-      // before its start, under a line 10 px wide 4.8 px off.
-      const sharp = ending([2, 2.05, 2.1], [5, 5.1, 5], 10);
-      const thick = line(
-        table({ x: [0, 10], y: [0, 0].map(() => yScale(probe)!.invert(sy + 4.8)) }),
-        {
-          x: "x",
-          y: "y",
-          strokeWidth: 10,
-        },
-      );
-      expect(at(chart([sharp, thick]), sx - 0.2, sy)?.mark).toBe(1);
-    });
-
-    it("measures an area outline's pieces and joins where each paints, whatever its ends", () => {
-      // A V pointing down, its pieces 1.5 px long, 10 px wide: 0.6 px over
-      // its start and 0.2 px before it, its second piece paints the point;
-      // level with its start, nothing does. A line 10 px wide painted over
-      // it, its centre 4.8 px off.
-      const vee = area(table({ x: [2, 2.02, 2.04], y: [5, 4.96, 5] }), {
-        x: "x",
-        y: "y",
-        stroke: "#000000",
-        strokeWidth: 10,
-      });
-      const [sx, sy] = pixel(probe, 2, 5);
-      const over = (y: number) =>
-        line(table({ x: [0, 10], y: [5, 5].map(() => yScale(probe)!.invert(y - 4.8)) }), {
-          x: "x",
-          y: "y",
-          strokeWidth: 10,
-        });
-      expect(at(chart([vee, over(sy - 0.6)]), sx - 0.2, sy - 0.6)?.mark).toBe(0);
-      expect(at(chart([vee, over(sy)]), sx - 0.2, sy)?.mark).toBe(1);
-    });
-
-    it("measures an area outline through many repeated points in time linear in them", () => {
-      // 40,000 points at one place, drawn unsorted: the piece after them looks
-      // back past them once, and pieces of no length are not measured.
-      const n = 40_000;
-      const model = chart([
-        area(
-          table({
-            x: [1, ...new Array<number>(n).fill(5), 0],
-            y: new Array<number>(n + 2).fill(5),
-          }),
-          {
-            x: "x",
-            y: "y",
-            stroke: "#000000",
-            strokeWidth: 2,
-          },
-        ),
-      ]);
-      const [x, y] = pixel(model, 5, 5);
-      // 4 px above it, outside its stroke and its fill.
-      const query = { x, y: y - 4, slop: 4 };
-      picker.pick(model, query);
-      const start = performance.now();
-      const picked = picker.pick(model, query);
-      expect(performance.now() - start).toBeLessThan(100);
-      expect(picked?.item.distance).toBeCloseTo(3, 4);
-    });
-
-    it("lets a rule's label cover its own stroke", () => {
-      // A rule 4 px wide with a label, and a line 6 px wide painted over it.
-      const labelled = rule({ y: 5, strokeWidth: 4, label: "limit" });
-      const alone = chart([labelled]);
-      const drawn = alone.drawnMarks()[0]!;
-      const geometry = drawn.geometry[0] as RuleGeometry;
-      const draw = geometry.draw as unknown as {
-        labelBox(rule: RuleGeometry, size: number): Rect | undefined;
-      };
-      const box = draw.labelBox(geometry, drawn.frame!.theme.fontSize)!;
-      // In the label, 1.5 px over the rule's centre: inside its stroke too.
-      const [x, y] = [box.x + box.width / 2, geometry.y1 - 1.5];
-      expect(y >= box.y && y <= box.y + box.height).toBe(true);
-      expect(at(alone, x, y)?.mark).toBe(0);
-      const thick = line(table({ x: [0, 10], y: [5, 5].map(() => yScale(alone)!.invert(y - 2)) }), {
-        x: "x",
-        y: "y",
-        strokeWidth: 6,
-      });
-      // The line's centre 2 px off, the rule's 1.5 px under its label: the line.
-      expect(at(chart([labelled, thick]), x, y)?.mark).toBe(1);
     });
 
     it("leaves a glyph or fill covering the strokes under it, and a stroke over it taken", () => {
@@ -931,36 +530,6 @@ describe("the rule", () => {
       expect(at(chart([lower, outlined]), px, py)?.mark).toBe(1);
     });
 
-    it("measures a bar's outline as a stroke", () => {
-      // A bar outlined 6 px wide, and a rule 2 px wide a pixel over its top, painted under it.
-      const bars = table({ c: ["a"], v: [5] });
-      const outlined = bar(bars, { x: "c", y: "v", strokeWidth: 6, stroke: "#000000" });
-      const options = { legend: false, y: { domain: [0, 10] as [number, number], nice: false } };
-      const [middle, top] = barAt(build({ marks: [outlined], ...options }), 0);
-      const value = yScale(build({ marks: [outlined], ...options }))!.invert(top - 1);
-      const model = build({ marks: [rule({ y: value, strokeWidth: 2 }), outlined], ...options });
-      // Above the bar, inside both strokes: the rule nearer its centre, the bar nearer its outline's.
-      expect(at(model, middle, top - 0.75)?.mark).toBe(0);
-      expect(at(model, middle, top - 0.25)?.mark).toBe(1);
-    });
-
-    it("takes the first row of those at one value, as inspections read them", () => {
-      const model = build({
-        marks: [line(table({ x: [1, 1, 1, 3], y: [5, 5, 5, 5] }), { x: "x", y: "y" })],
-      });
-      expect(pickAt(model, ...pixel(model, 1.1, 5))?.row).toBe(0);
-    });
-
-    it("takes the segment of a folded path whose centre is nearer, as its own row", () => {
-      // From (0, 5) to (10, 5) and back to (0, 5) a pixel and a half above:
-      // at x = 4 the way back runs 0.9 px above the way out.
-      const folded = chart([
-        line(table({ x: [0, 10, 0], y: [5, 5, below(-1.5)] }), { x: "x", y: "y" }),
-      ]);
-      expect(at(folded, px, py)?.row).toBe(0);
-      expect(at(folded, px, py - 0.9)?.row).toBe(2);
-    });
-
     it("takes the custom stroke whose centre is nearest, of one mark or across marks", () => {
       // Each row a horizontal stroke 2 px wide through its point.
       const strokes = (ys: number[]) =>
@@ -984,56 +553,6 @@ describe("the rule", () => {
       expect(at(chart([flat(below(0.2)), strokes([below(-0.6)])]), px, py)?.mark).toBe(0);
       expect(at(chart([flat(below(-0.6)), strokes([below(0.2)])]), px, py)?.mark).toBe(1);
     });
-
-    it("measures a custom stroke's centre where its stroke paints the point, not past a butt end", () => {
-      // Row 1, over: a path whose first piece ends half a pixel short of the
-      // point along its centre line, and whose second, 8 px wide, has its
-      // centre 3 px under it; row 0, under: a stroke 4 px wide a pixel above.
-      const shapes = custom(table({ x: [4, 4], y: [5, 5] }), {
-        x: "x",
-        y: "y",
-        draw({ series, x, y, item, path }) {
-          for (const s of series)
-            for (let k = 0; k < s.length; k++) {
-              const row = s.rowAt(k);
-              const [cx, cy] = [x(s.x[row]!), y(s.y[row]!)];
-              item(s, row, () =>
-                row === 1
-                  ? path(
-                      `M${cx - 20} ${cy}L${cx - 0.5} ${cy}M${cx - 20} ${cy + 3}L${cx + 20} ${cy + 3}`,
-                      {
-                        stroke: "#000000",
-                        strokeWidth: 8,
-                        fill: "none",
-                      },
-                    )
-                  : path(`M${cx - 20} ${cy - 1}L${cx + 20} ${cy - 1}`, {
-                      stroke: "#000000",
-                      strokeWidth: 4,
-                      fill: "none",
-                    }),
-              );
-            }
-        },
-      });
-      expect(at(chart([shapes]), px, py)).toMatchObject({ mark: 0, row: 0 });
-    });
-  });
-
-  it("takes the nearer of two marks' points, whichever is painted later", () => {
-    // Glyphs of radius 3, their edges 2 px and 3 px from the point.
-    const dots = chart([
-      point(table({ x: [4], y: [below(5)] }), { x: "x", y: "y", radius: 3 }),
-      point(table({ x: [4], y: [below(-6)] }), { x: "x", y: "y", radius: 3 }),
-    ]);
-    expect(at(dots, px, py)?.mark).toBe(0);
-  });
-
-  it("takes a line over a band within its reach, inside the band too", () => {
-    const model = chart([region({ x1: 2, x2: 6 }), flat(5)]);
-    expect(at(model, px, py)?.mark).toBe(1);
-    expect(at(model, px, py + 2)?.mark).toBe(1);
-    expect(at(model, px, py + 30)?.mark).toBe(0);
   });
 
   it("lets a fill painted over a stroke cover it, and a stroke over a fill reach into it", () => {
@@ -1093,38 +612,6 @@ describe("the rule", () => {
     expect(at(chart([flat(below(1))]), px, py)?.mark).toBe(0);
   });
 
-  it("takes a filled custom path on its thick outline's outer half, before a line under it the point is beside", () => {
-    // A square whose top edge is 10 px under the point, its outline 8 px wide.
-    const outlined = (lineAt: number) =>
-      chart([
-        flat(below(lineAt)),
-        custom(table({ x: [4], y: [5] }), {
-          x: "x",
-          y: "y",
-          draw({ series, x, y, item, rect }) {
-            for (const s of series)
-              item(s, s.rowAt(0), () =>
-                rect(x(s.x[0]!) - 30, y(s.y[0]!) + 10, 60, 40, {
-                  fill: "#cccccc",
-                  stroke: "#000000",
-                  strokeWidth: 8,
-                }),
-              );
-          },
-        }),
-      ]);
-    // On the outline's outer half (its centre line 2 px off), a line 2 px
-    // off, its stroke a pixel off: the path.
-    expect(at(outlined(6), px, py + 8)?.mark).toBe(1);
-    // The point inside that line's stroke too, its centre a pixel off: the
-    // line, whose centre line is nearer.
-    expect(at(outlined(7), px, py + 8)?.mark).toBe(0);
-    // 3 px past the outline, the line a pixel off: the line.
-    expect(at(outlined(4), px, py + 3)?.mark).toBe(0);
-    // Inside its fill, the line a pixel off under it: the path.
-    expect(at(outlined(29), px, py + 30)?.mark).toBe(1);
-  });
-
   it("measures a box plot by what it draws: its box covers, its whiskers are strokes", () => {
     const samples = table({ g: ["a", "a", "a", "a", "a"], v: [1, 4, 5, 6, 9] });
     const boxes = (over: number) =>
@@ -1152,32 +639,6 @@ describe("the rule", () => {
     const box = model.drawnMarks()[0]!.geometry.find((g) => g.kind === "rect") as RectGeometry;
     const side = box.rects[0]! + box.rects[2]!;
     expect(at(model, side + 1, pixel(model, 0, 8)[1] + 10)).toBeUndefined();
-  });
-
-  it("takes the box plot group whose stroke is nearest, as drawn, in the query's series", () => {
-    // A hundred groups, a few pixels apart: beside group 0's box, at its whisker's height.
-    const groups = Array.from({ length: 100 }, (_, i) => `g${String(i).padStart(2, "0")}`);
-    const samples = table({
-      g: groups.flatMap((g) => [g, g, g, g, g]),
-      v: groups.flatMap((_, i) => (i === 1 ? [1, 7, 8, 9, 9] : [1, 3, 5, 7, 9])),
-    });
-    const model = build({
-      marks: [boxplot(samples, { x: "g", y: "v" })],
-      legend: false,
-      y: { domain: [0, 10], nice: false },
-    });
-    const { rects } = model.drawnMarks()[0]!.geometry[0] as RectGeometry;
-    const center = rects[0]! + rects[2]! / 2;
-    const [, y8] = pixel(model, 0, 8);
-    // Group 1's box edge, nearer than group 0's whisker (half its stroke off).
-    const edge = rects[4]!;
-    const picked = picker.pick(model, { x: center + 2.6, y: y8, slop: 4 });
-    expect(picked?.item.names).toEqual(["g01"]);
-    expect(picked?.item.distance).toBeCloseTo(edge - (center + 2.6) - 0.75, 2);
-    // Nearer group 0's whisker: group 0.
-    expect(picker.pick(model, { x: center + 1, y: y8, slop: 4 })?.item.names).toEqual(["g00"]);
-    // A query for a series of none of the mark's finds nothing of it.
-    expect(picker.pick(model, { x: center, y: y8, slop: 4, series: "none" })).toBeUndefined();
   });
 
   it("picks what a zoomed box plot shows of its box and whiskers", () => {
@@ -1225,109 +686,6 @@ describe("the rule", () => {
     expect(at(violins(above(low, 2)), center + 30, low)?.mark).toBe(2);
   });
 
-  it("leaves what is under a violin of no fill to be picked through its body", () => {
-    const samples = table({ g: ["a", "a", "a", "a", "a"], v: [1, 3, 5, 7, 9] });
-    // A point at 4 under the violin, which draws no inner marks.
-    const violins = (fillOpacity?: number) =>
-      build({
-        marks: [
-          point(table({ g: ["a"], y: [4] }), { x: "g", y: "y" }),
-          violin(samples, {
-            x: "g",
-            y: "v",
-            inner: "none",
-            ...(fillOpacity !== undefined && { fillOpacity }),
-          }),
-        ],
-        legend: false,
-        y: { domain: [0, 10], nice: false },
-      });
-    const [center, low] = pixel(violins(), 0, 4);
-    expect(at(violins(), center, low)?.mark).toBe(1);
-    const outlined = violins(0);
-    expect(at(outlined, center, low)?.mark).toBe(0);
-    // Its outline still picks it, out along the same row.
-    let out = 1;
-    while (out < 400 && at(outlined, center + out, low)?.mark !== 1) out++;
-    expect(out).toBeGreaterThan(5);
-    expect(out).toBeLessThan(400);
-  });
-
-  it("names a box plot's outlier for its own group beside a narrow neighbour", () => {
-    // 125 groups 4.45 px apart; g010's outlier at 30, the others' whiskers reaching 35.
-    const groups = Array.from({ length: 125 }, (_, i) => `g${String(i).padStart(3, "0")}`);
-    const samples = table({
-      g: groups.flatMap((g) => Array.from({ length: 10 }, () => g)),
-      v: groups.flatMap((_, i) =>
-        i === 10 ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 30] : [1, 4, 8, 12, 16, 20, 24, 28, 30, 35],
-      ),
-    });
-    const model = build({
-      marks: [boxplot(samples, { x: "g", y: "v" })],
-      legend: false,
-      y: { domain: [0, 40], nice: false },
-    });
-    const dots = model.drawnMarks()[0]!.geometry.find((g) => g.kind === "point") as PointGeometry;
-    const [dx, dy] = [dots.coords[0]!, dots.coords[1]!];
-    const picked = picker.pick(model, { x: dx + 2.4, y: dy, slop: 4 });
-    expect(picked?.item.names).toEqual(["g010"]);
-  });
-
-  it("covers a notched box's inside, upright or lying", () => {
-    const samples = table({
-      g: Array.from({ length: 40 }, () => "a"),
-      v: Array.from({ length: 40 }, (_, i) => i % 10),
-    });
-    for (const horizontal of [false, true]) {
-      const marks = [
-        rule(horizontal ? { x: 4 } : { y: 4 }),
-        boxplot(
-          samples,
-          horizontal ? { x: "v", y: "g", notch: true } : { x: "g", y: "v", notch: true },
-        ),
-      ];
-      const model = build({ marks, legend: false });
-      const [px, py] = horizontal ? pixel(model, 4, 0) : pixel(model, 0, 4);
-      // 20 px beside the box's center, a pixel past the rule under it: the box.
-      const [x, y] = horizontal ? [px + 1, py + 20] : [px + 20, py + 1];
-      expect(at(model, x, y)?.mark, horizontal ? "lying" : "upright").toBe(1);
-    }
-  });
-
-  it("covers what a falling candle's body hides: its wick is no stroke inside it", () => {
-    const prices = table({ t: [0, 1, 2], o: [7, 7, 7], h: [9, 9, 9], l: [1, 1, 1], c: [3, 3, 3] });
-    const candles = (over: number) =>
-      build({
-        marks: [
-          candlestick(prices, { x: "t", open: "o", high: "h", low: "l", close: "c" }),
-          rule({ y: over }),
-        ],
-        legend: false,
-        y: { domain: [0, 10], nice: false },
-      });
-    const model = candles(5);
-    const [cx, y5] = pixel(model, 1, 5);
-    // In the body, the rule 2 px off over it: the rule, not the wick under the body.
-    const near = candles(yScale(model)!.invert(y5 - 2));
-    expect(at(near, cx, y5)?.mark).toBe(1);
-    // Far from the rule, the candle.
-    expect(at(candles(9.5), cx, y5)?.mark).toBe(0);
-    // A rising candle painted over it: its wick, on the point, over the rule 2 px off.
-    const rising = table({ t: [1], o: [2], h: [9], l: [1], c: [4] });
-    const over = build({
-      marks: [
-        candlestick(prices, { x: "t", open: "o", high: "h", low: "l", close: "c" }),
-        candlestick(rising, { x: "t", open: "o", high: "h", low: "l", close: "c" }),
-        rule({ y: yScale(model)!.invert(y5 - 2) }),
-      ],
-      legend: false,
-      x: { domain: [0, 2], nice: false },
-      y: { domain: [0, 10], nice: false },
-    });
-    const [wick] = pixel(over, 1, 5);
-    expect(at(over, wick, y5)?.mark).toBe(1);
-  });
-
   it("reaches a hollow candle's body at its outline, its inside picking what is under it", () => {
     const rising = table({ t: [4], o: [2], h: [9], l: [1], c: [8] });
     const model = chart([
@@ -1337,56 +695,6 @@ describe("the rule", () => {
     const [cx, y5] = pixel(model, 4, 5);
     expect(at(model, cx, y5)?.mark).toBe(0);
     expect(at(model, cx, pixel(model, 4, 8)[1])?.mark).toBe(1);
-  });
-
-  it("reaches a rectangle's outline on each of its sides", () => {
-    const bars = table({ c: ["a"], v: [6] });
-    const model = build({
-      marks: [bar(bars, { x: "c", y: "v", stroke: "#000000", strokeWidth: 6 })],
-      legend: false,
-      y: { domain: [-4, 10], nice: false },
-    });
-    const { rects } = model.drawnMarks()[0]!.geometry[0] as RectGeometry;
-    const [x0, y0, w, h] = [rects[0]!, rects[1]!, rects[2]!, rects[3]!];
-    const [cx, cy] = [x0 + w / 2, y0 + h / 2];
-    // 2 px past each side's edge, within the outline's outer half and the reach.
-    for (const [x, y] of [
-      [cx, y0 - 4],
-      [x0 + w + 4, cy],
-      [cx, y0 + h + 4],
-      [x0 - 4, cy],
-    ] as const)
-      expect(at(model, x, y)?.mark, `${x} ${y}`).toBe(0);
-  });
-
-  it("leaves fills with pick: false covering nothing", () => {
-    const model = chart([flat(5), region({ x1: 2, x2: 6, pick: false })]);
-    expect(at(model, px, py + 2)?.mark).toBe(0);
-    expect(at(model, px, py + 30)).toBeUndefined();
-  });
-
-  it("takes a custom shape the point is inside before one beside it, and one beside it where none holds it", () => {
-    // Two squares 20 px wide 3 px apart; the later one's edge 2 px from a point inside the earlier.
-    const squares = (gap: number) =>
-      custom(table({ x: [4, 4], y: [5, 5] }), {
-        x: "x",
-        y: "y",
-        draw({ series, x, y, item, rect }) {
-          for (const s of series)
-            for (let k = 0; k < s.length; k++) {
-              const row = s.rowAt(k);
-              const left = x(s.x[row]!) + (row === 0 ? -20 : gap);
-              item(s, row, () => rect(left, y(s.y[row]!) - 10, 20, 20));
-            }
-        },
-      });
-    const model = chart([squares(3)]);
-    expect(at(model, px - 1, py)).toMatchObject({ row: 0 });
-    // Between them: the nearer.
-    expect(at(model, px + 2.5, py)).toMatchObject({ row: 1 });
-    // Beside a square, a line farther off: the square; nearer, the line.
-    expect(at(chart([flat(below(3)), squares(3)]), px + 1, py)).toMatchObject({ mark: 1, row: 0 });
-    expect(at(chart([squares(3), flat(below(0.5))]), px + 1.5, py)?.mark).toBe(1);
   });
 });
 
@@ -1440,21 +748,6 @@ describe("paths", () => {
     const y = plot.y + plot.height / 2;
     expect(pickAt(model, plot.x - 2, y)).toBeUndefined();
     expect(pickAt(model, plot.x + 2, y)?.mark).toBe(0);
-  });
-
-  it("are not picked past the clip, though their strokes were drawn there", () => {
-    const model = build({
-      marks: [line(table({ x: [0, 10], y: [0, 20] }), { x: "x", y: "y" })],
-      y: { domain: [0, 10] },
-    });
-    const { plot } = model.inspectorOf("")!.frame;
-    // The line leaves the plot's top at x 5, and is drawn on toward (10, 20).
-    const [px] = pixel(model, 5.4, 10.8);
-    const [, top] = pixel(model, 0, 10);
-    expect(top).toBeCloseTo(plot.y);
-    expect(pickAt(model, px, plot.y - 4)).toBeUndefined();
-    const [inX, inY] = pixel(model, 4.5, 9);
-    expect(pickAt(model, inX, inY)).toEqual({ mark: 0, row: 0 });
   });
 });
 

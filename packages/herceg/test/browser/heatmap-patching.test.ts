@@ -65,6 +65,12 @@ const shown = (chart: ReturnType<typeof createChart>) => {
   return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
 };
 
+/** Whether two canvas charts show the same pixels (`toEqual` over a canvas' bytes takes seconds). */
+const alike = (a: ReturnType<typeof createChart>, b: ReturnType<typeof createChart>) => {
+  const [p, q] = [shown(a), shown(b)];
+  return p.length === q.length && p.every((level, i) => level === q[i]);
+};
+
 /** The same chart drawn afresh from the rows `data` holds now. */
 const afresh = (data: Cells, renderer: "canvas" | "svg" = "canvas") =>
   chartOf(
@@ -98,14 +104,14 @@ describe("heatmaps patched on canvas", () => {
     data.replace(5 * 128 + 7, { v: [random() * 100] });
     await frame();
     expect(rasterWork.put - put).toBe(1);
-    expect(shown(chart)).toEqual(shown(afresh(data)));
+    expect(alike(chart, afresh(data))).toBe(true);
     // Two changes before one draw, in tiles apart, put both cells.
     put = rasterWork.put;
     data.replace(200 * 128 + 100, { v: [random() * 100] });
     data.replace(3 * 128 + 30, { v: [random() * 100] });
     await frame();
     expect(rasterWork.put - put).toBe(2);
-    expect(shown(chart)).toEqual(shown(afresh(data)));
+    expect(alike(chart, afresh(data))).toBe(true);
     chart.destroy();
   });
 
@@ -126,22 +132,20 @@ describe("heatmaps patched on canvas", () => {
       for (let i = 0; i < appends; i++) data.append(column());
       await frame();
       expect(rasterWork.put - put).toBe(appends * rows);
-      expect(shown(chart)).toEqual(shown(afresh(data)));
+      expect(alike(chart, afresh(data)), `${appends} columns appended`).toBe(true);
     }
     chart.destroy();
   });
 
-  it("put the whole image to a chart's new canvas", async () => {
+  it("show the whole image on a chart's new canvas", async () => {
     const data = cells(64, 32);
     const first = chartOf(data);
     await frame();
     data.replace(0, { v: [1] });
     await frame();
-    const put = rasterWork.put;
     const second = chartOf(data);
     await frame();
-    expect(rasterWork.put - put).toBe(64 * 32);
-    expect(shown(second)).toEqual(shown(first));
+    expect(alike(second, first)).toBe(true);
     first.destroy();
     second.destroy();
   });

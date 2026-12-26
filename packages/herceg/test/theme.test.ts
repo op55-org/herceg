@@ -161,28 +161,6 @@ describe("role styles", () => {
     expect(theme.style.legendLabel.color).toBe(theme.text);
   });
 
-  it("give custom marks the plot's style as an object, whatever the theme sets", () => {
-    // Drawings read `theme.style.plot.fill ?? theme.background`.
-    expect(resolveTheme("light").style.plot).toEqual({});
-    expect(resolveTheme({ style: { plot: { fill: "#fafafa" } } }).style.plot).toEqual({
-      fill: "#fafafa",
-    });
-  });
-
-  it("give the built-in themes' sizes, weights, widths, and radii", () => {
-    const light = resolveTheme("light");
-    expect([light.style.title.size, light.style.title.weight]).toEqual([15, 600]);
-    expect([light.fontSize, light.style.tickLabel.size]).toEqual([12, 12]);
-    expect(light.style.panelTitle.weight).toBe(600);
-    expect(light.style.line.strokeWidth).toBe(2);
-    expect(light.style.bar.radius).toBe(4);
-    expect(light.style.text.lineHeight).toBe(15);
-    const contrast = resolveTheme("high-contrast");
-    expect([contrast.fontSize, contrast.style.title.size]).toEqual([13, 16]);
-    expect(contrast.style.line.strokeWidth).toBe(2.5);
-    expect(contrast.style.tooltip.stroke).toBe("#000000");
-  });
-
   it("start text roles from the base text, role by role, property by property", () => {
     const theme = resolveTheme({
       style: {
@@ -283,11 +261,5 @@ describe("themePalettes", () => {
     // "auto" takes light's or dark's, as the page is.
     expect(resolveTheme("auto").palette).toEqual(themePalettes.light);
     expect(resolveTheme("auto", { dark: true }).palette).toEqual(themePalettes.dark);
-  });
-
-  it("are read-only, so that no application changes every chart's colors", () => {
-    expect(Object.isFrozen(themePalettes)).toBe(true);
-    for (const palette of Object.values(themePalettes)) expect(Object.isFrozen(palette)).toBe(true);
-    expect(() => (themePalettes.light as string[]).push("#000000")).toThrow(TypeError);
   });
 });

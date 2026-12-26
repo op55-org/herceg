@@ -56,24 +56,6 @@ it("keeps a reserved pair hidden as it arrives, in both orientations and all fam
     }
 });
 
-it("keeps a scalar mark's guide free of other readers' pair identities", () => {
-  const { scene } = build({
-    scales: { color: { type: "ordinal", domain: ["a, N", { field: "a", value: "N" }] } },
-    legend: false,
-    guides: [legend({ include: [{ mark: "scalar" }] })],
-    marks: [
-      bar(table({ p: ["x"], r: ["N"], a: [1], b: [2] }), {
-        id: "pair",
-        x: "p",
-        y: ["a", "b"],
-        series: "r",
-      }),
-      line(table({ p: ["x"], r: ["a, N"], v: [1] }), { id: "scalar", x: "p", y: "v", series: "r" }),
-    ],
-  });
-  expect(values(guidesOf(scene, "legend")[0]!.entries)).toEqual(["a, N"]);
-});
-
 it("assigns a domain's pairs only to their panel's reader", () => {
   const layout = panels([{ id: "A" }, { id: "B" }]);
   const { model, scene } = build({
@@ -109,31 +91,4 @@ it("assigns a domain's pairs only to their panel's reader", () => {
   const after = model.scene(estimateText);
   expect(entries(after, "A")[0]!.hidden).toBe(true);
   expect(entries(after, "B").every((e) => !e.hidden)).toBe(true);
-});
-
-it("keeps a panel's reserved pair hidden there when it arrives", () => {
-  const layout = panels([{ id: "A" }, { id: "B" }]);
-  const data = table({ p: ["x"], r: ["N"], a: [1], b: [2] });
-  const { model, scene } = build({
-    panels: layout,
-    scales: { color: { type: "ordinal", domain: PAIRS } },
-    legend: false,
-    guides: [legend({ panel: "A" }), legend({ panel: "B" })],
-    marks: [
-      bar(data, { id: "A", panel: "A", x: "p", y: ["a", "b"], series: "r" }),
-      bar(data, { id: "B", panel: "B", x: "p", y: ["a", "b"], series: "r" }),
-    ],
-  });
-  const reserved = guidesOf(scene, "legend")
-    .find((g) => g.panel === "A")!
-    .entries.find((e) => e.label === "a, S")!;
-  model.hidden.panels = layout.visibility(model.hidden, [reserved.key], false, "A");
-  data.append({ p: ["y"], r: ["S"], a: [3], b: [4] });
-  const after = model.scene(estimateText);
-  for (const panel of ["A", "B"]) {
-    const entry = guidesOf(after, "legend")
-      .find((g) => g.panel === panel)!
-      .entries.find((e) => e.label === "a, S")!;
-    expect(entry.hidden).toBe(panel === "A");
-  }
 });

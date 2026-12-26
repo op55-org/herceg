@@ -107,13 +107,6 @@ def test_reactions_are_checked():
         hst.chart(chart(), on_select="always")
 
 
-def test_charts_with_x_scales_of_their_own_report_views_and_selections_by_panel():
-    data = {"x": [0.0, 1.0, 10.0, 11.0], "y": [1.0, 2.0, 3.0, 4.0], "g": ["a", "a", "b", "b"]}
-    split = hg.Chart(data, facet="g", x=hg.AxisOptions(scope="panel"), brush="x").line(x="x", y="y")
-    for events in ({}, {"on_click": "rerun"}, {"on_select": "rerun", "on_viewport": "rerun"}):
-        assert hst.chart(split, **events) == hst.ChartState()
-
-
 def test_outside_a_running_app_the_chart_has_no_state():
     assert hst.chart(chart(), on_select="rerun") == hst.ChartState()
 
@@ -286,6 +279,10 @@ def test_a_starting_selection_is_not_data(monkeypatch):
         hst.chart(hg.Chart(data, row_selection=binding).point(x="km", y="fare"))
     # Changing only the rows a binding starts with keeps the run's data epoch.
     assert len(set(epochs)) == 1
+    # Other data of the same shape is another: rows selected before are not its own.
+    other = {**data, "fare": [1.0, 2.0, 3.0]}
+    hst.chart(hg.Chart(other, row_selection=binding).point(x="km", y="fare"))
+    assert epochs[-1] != epochs[0]
 
 
 def test_viewport_state_and_reaction(monkeypatch):

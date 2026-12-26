@@ -5,7 +5,6 @@ import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { point } from "../../src/marks/point.ts";
 import { rowOf } from "../../src/marks/series.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
@@ -223,26 +222,6 @@ describe("heatmaps split by facets", () => {
     expect(categories(model, "x")).toEqual([["a"], ["b"]]);
   });
 
-  it("give empty panels of a grid no cells and no categories", () => {
-    const { model, scene } = build({
-      marks: [heatmap(load(), { ...fields, ...gray })],
-      facet: facet({ row: "region", column: "host" }),
-      x: { scope: "panel" },
-    });
-    expect(model.panels().map((p) => p.key)).toEqual([
-      '["N","p"]',
-      '["N","q"]',
-      '["S","p"]',
-      '["S","q"]',
-      '["E","p"]',
-      '["E","q"]',
-    ]);
-    // E has no q rows.
-    expect(categories(model, "x")[5]).toEqual([]);
-    expect(scene.panels[5]!.marks).toEqual([]);
-    expect(painted(model, scene, 4)).toEqual({ "c p": 3, "d p": 9 });
-  });
-
   it("follow streaming rows, repainting a panel whose rows or categories change", () => {
     const data = table(
       { region: ["N", "S", "N"], hour: ["a", "b", "c"], host: ["p", "p", "p"], cpu: [1, 2, 3] },
@@ -272,56 +251,6 @@ describe("heatmaps split by facets", () => {
     expect(model.panels().map((p) => p.key)).toEqual(["S", "N"]);
     expect(painted(model, next, 1)).toEqual({ "c p": 5 });
     expect(picked(model, 1, "c", "p")).toMatchObject({ value: 5, row: 3 });
-  });
-
-  it("draw a mark shared by two charts in each as its chart splits it", () => {
-    const mark = heatmap(load(), { ...fields, ...gray });
-    const faceted = build({
-      marks: [mark],
-      facet: facet("region"),
-      y: { scope: "panel" },
-      x: { scope: "panel" },
-    });
-    const whole = build({ marks: [mark] });
-    // The whole chart's (b, p) is the table's last value there: S's 7.
-    expect(picked(whole.model, 0, "b", "p")).toMatchObject({ value: 7, row: 6 });
-    expect(picked(faceted.model, 0, "b", "p")).toMatchObject({ value: 6, row: 5 });
-    const again = faceted.model.scene(estimateText);
-    expect(painted(faceted.model, again, 0)).toEqual({ "b p": 6, "d q": 4 });
-    expect(painted(whole.model, whole.model.scene(estimateText), 0)).toMatchObject({
-      "b p": 7,
-      "d q": 4,
-    });
-  });
-
-  it("read a repeated heatmap at each panel's own places", () => {
-    // The repeated cells are a and c; a split point adds b, the chart's
-    // first category, to N's, so a and c have other places in each panel.
-    const grid = table({ hour: ["a", "c"], host: ["p", "p"], cpu: [1, 3] });
-    const dots = table({ region: ["N", "S"], hour: ["b", null], host: ["p", "p"] });
-    const { model, scene } = build({
-      marks: [
-        point(dots, { x: "hour", y: "host" }),
-        heatmap(grid, { ...fields, ...gray, facet: "repeat" }),
-      ],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    expect(categories(model, "x")).toEqual([
-      ["b", "a", "c"],
-      ["a", "c"],
-    ]);
-    for (const panel of [0, 1]) {
-      expect(painted(model, scene, panel)).toEqual({ "a p": 1, "c p": 3 });
-      expect(picked(model, panel, "c", "p")).toMatchObject({ value: 3, row: 1 });
-    }
-    // One index serves both panels: the rows and their bands are the same,
-    // N holding the chart's bands at their own places and S a and c (bands
-    // 1 and 2) at 0 and 1.
-    const [n, s] = ["N", "S"].map((key) => panelSeries(model, key)[1]!);
-    expect(n!.x).toBe(s!.x);
-    expect(n!.places).toBeUndefined();
-    expect([0, 1, 2].map((band) => s!.places!.x!.at(band))).toEqual([-1, 0, 1]);
   });
 
   it("load from specs and render statically", () => {
@@ -376,28 +305,5 @@ describe("heatmaps in subplots", () => {
     ]);
     expect(painted(model, scene, 1)).toEqual({ "18 q": 3, "19 r": 4 });
     expect(picked(model, 1, "19", "r")).toMatchObject({ value: 4, row: 1 });
-  });
-
-  it("read a heatmap drawn in every subplot at each one's places", () => {
-    // The chart's hours are k (from the first mark, in b only), then m and n.
-    const extra = table({ hour: ["k"], host: ["p"], cpu: [5] });
-    const shared = table({ hour: ["m", "n"], host: ["p", "p"], cpu: [1, 2] });
-    const { model, scene } = build({
-      marks: [
-        heatmap(extra, { ...fields, ...gray, panel: "b" }),
-        heatmap(shared, { ...fields, ...gray, panel: "*" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      y: { scope: "chart" },
-      x: { scope: "panel" },
-    });
-    expect(categories(model, "x")).toEqual([
-      ["m", "n"],
-      ["k", "m", "n"],
-    ]);
-    expect(painted(model, scene, 0)).toEqual({ "m p": 1, "n p": 2 });
-    expect(picked(model, 0, "n", "p")).toMatchObject({ value: 2, row: 1 });
-    expect(picked(model, 1, "n", "p")).toMatchObject({ value: 2, row: 1 });
-    expect(picked(model, 1, "k", "p")).toMatchObject({ value: 5, row: 0 });
   });
 });

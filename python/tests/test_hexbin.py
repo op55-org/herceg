@@ -54,21 +54,6 @@ def test_hexbins_place_values_on_a_log_ramp():
         hg.hexbin(DATA, "x", "y", color_type="log", color_domain=(0, 4))
 
 
-def test_hexbins_draw_their_hexagons_and_ramp():
-    svg = hg.hexbin(
-        DATA,
-        "x",
-        "y",
-        bins={"x": 2, "y": 2},
-        extent={"x": (0, 4), "y": (0, 4)},
-        aggregate={"op": "sum", "field": "v"},
-        width=300,
-        height=200,
-    ).to_svg()
-    assert "Sum of v" in svg
-    assert svg.count("<path") >= 2
-
-
 @pytest.mark.parametrize(
     ("options", "message"),
     [

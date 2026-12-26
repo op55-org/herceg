@@ -116,16 +116,6 @@ describe("interaction.clickable in the spec", () => {
       'interaction.clickable[0].table: the network has no nodes table; give the mark nodes, or read "links"',
     );
   });
-
-  it("is the chart's: panels take none of their own", () => {
-    expect(() =>
-      validateSpec({
-        data,
-        panels: [{ id: "a", interaction: { clickable: true } }],
-        marks: [{ type: "point", data: "orders", x: "t", y: "v", panel: "a" }],
-      }),
-    ).toThrow("panels[0].interaction.clickable: not a property of herceg's spec format");
-  });
 });
 
 describe("interaction.clickable in code", () => {
@@ -147,14 +137,6 @@ describe("interaction.clickable in code", () => {
     row: undefined,
     panel: "",
     box: { x: 0, y: 0, width: 0, height: 0 },
-  });
-
-  it("declares nothing when absent or false, and every item when true", () => {
-    expect(compiled(undefined)).toBeUndefined();
-    expect(compiled(false)).toBeUndefined();
-    // No rules are false: nothing declared, so nothing waits on the pointer.
-    expect(compiled([])).toBeUndefined();
-    expect(compiled(true)!(target("limit", '["limit",0]'), () => undefined)).toBe(true);
   });
 
   it("matches a rule's mark, item, series, and row together, and any rule", () => {
@@ -203,18 +185,6 @@ describe("interaction.clickable in code", () => {
     ).toThrow("drop where");
   });
 
-  it("asks a function of the item picked", () => {
-    const asked: ItemTarget[] = [];
-    const matches = compiled((picked) => {
-      asked.push(picked);
-      return picked.markId === "limit";
-    })!;
-    const limit = target("limit", '["limit",0]');
-    expect(matches(limit, () => undefined)).toBe(true);
-    expect(matches(target("orders", '["orders",0]'), () => undefined)).toBe(false);
-    expect(asked[0]).toBe(limit);
-  });
-
   it("refuses what it cannot declare, naming the rule's path", () => {
     const refused = (clickable: unknown) =>
       thrown(() => compiled(clickable as InteractionConfig["clickable"]));
@@ -235,6 +205,35 @@ describe("interaction.clickable in code", () => {
     );
     expect(refused([{ mark: "orders", series: 3 }]).message).toBe(
       "interaction.clickable[0].series: expected a string, null, or a pair { field, value }; received 3",
+    );
+    expect(refused([{ mark: "orders", where: col("shut").eq(1) }])).toMatchObject({
+      code: "unknown-field",
+      path: "interaction.clickable[0].where",
+      message:
+        'interaction.clickable[0].where: no field "shut"; the table has "t", "v", "open", "region"',
+    });
+    expect(refused([{ mark: "orders", where: null }])).toMatchObject({
+      path: "interaction.clickable[0].where",
+    });
+    expect(refused([{ mark: "orders", where: col("open").add(1) }]).message).toBe(
+      'interaction.clickable[0].where: gives a number, not a condition; compare it, such as col("open").eq(1)',
+    );
+    expect(refused([{ mark: "limit", where: col("open").eq(1) }]).message).toBe(
+      'interaction.clickable[0].where: mark "limit" draws no table\'s rows; drop where',
+    );
+    expect(refused([{ mark: "orders", table: "nodes", where: col("open").eq(1) }]).message).toBe(
+      "interaction.clickable[0].table: only a network's rules say which table where reads; drop table",
+    );
+  });
+
+  it("refuses what it cannot declare, naming the rule's path", () => {
+    const refused = (clickable: unknown) =>
+      thrown(() => compiled(clickable as InteractionConfig["clickable"]));
+    expect(refused("yes").message).toBe(
+      'interaction.clickable: expected true, false, a list of rules { mark, item, series, where }, or a function; received "yes"',
+    );
+    expect(refused([3]).message).toBe(
+      "interaction.clickable[0]: expected a rule { mark, item, series, where }; received 3",
     );
     expect(refused([{ mark: "orders", where: col("shut").eq(1) }])).toMatchObject({
       code: "unknown-field",

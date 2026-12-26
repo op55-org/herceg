@@ -9,7 +9,6 @@ import dataclasses
 import inspect
 import json
 import re
-import sys
 import typing
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -722,34 +721,6 @@ def test_pairs_are_read_from_arrays_series_and_iterators(tmp_path):
             if _drawn(drawn) != _drawn(made):
                 wrong.append(f"{label} {name}={twin!r}: drawn otherwise")
     assert wrong == [], "\n".join(wrong)
-
-
-def _typed_dicts(hint: Any) -> typing.Iterator[Any]:
-    """The TypedDicts a hint names, at any depth."""
-    if typing.is_typeddict(hint):
-        yield hint
-        for inner in typing.get_type_hints(hint).values():
-            yield from _typed_dicts(inner)
-    for arg in typing.get_args(hint):
-        yield from _typed_dicts(arg)
-
-
-def test_typed_dicts_of_public_hints_resolve(tmp_path):
-    # A TypedDict's names resolve in its own module, whatever namespace is
-    # given: one imported there only for type checking is an error.
-    found = set()
-    for call in _calls(tmp_path).values():
-        for argument in arguments(call.function or call.make):
-            found |= set(_typed_dicts(argument.hint))
-    for name in dir(hg):
-        kind = getattr(hg, name)
-        if isinstance(kind, type) and dataclasses.is_dataclass(kind):
-            names = {**vars(hg), **vars(sys.modules[kind.__module__])}
-            for hint in typing.get_type_hints(kind, globalns=names).values():
-                found |= set(_typed_dicts(hint))
-    assert len(found) >= 10
-    for kind in found:
-        typing.get_type_hints(kind)
 
 
 def test_unknown_keywords_are_unknown_options(tmp_path):

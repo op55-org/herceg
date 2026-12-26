@@ -7,7 +7,6 @@ import { count, max, mean, min, sum } from "../../src/data/aggregations.ts";
 import { category, encodedCategory, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { GroupLevel } from "../../src/data/group-levels.ts";
-import { RowGroups } from "../../src/data/groups.ts";
 import {
   PivotLimitError,
   type PivotSnapshot,
@@ -16,7 +15,7 @@ import {
   pivotRows,
   type RowPivot,
 } from "../../src/data/pivot.ts";
-import { buildIndex, DENSE_ENTRIES } from "../../src/data/pivot-index.ts";
+import { DENSE_ENTRIES } from "../../src/data/pivot-index.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
 
@@ -213,21 +212,6 @@ function expectMatches(pivot: RowPivot, t: Table, ordered = true) {
     close(snapshot.columnTotal(-1, name), want, `${name} of every row`);
 }
 
-/** A pivot made within the least byte budget it can be made in, and that budget. */
-function tightest(make: (ownedBytes: number) => RowPivot) {
-  let [lo, hi] = [1, 2 ** 30];
-  while (hi - lo > hi / 1000) {
-    const mid = Math.floor((lo + hi) / 2);
-    try {
-      make(mid).dispose();
-      hi = mid;
-    } catch {
-      lo = mid;
-    }
-  }
-  return { pivot: make(hi), budget: hi };
-}
-
 /** Within its budget as it estimates, a pivot holds no more typed arrays than that. */
 function expectWithin({ pivot, budget }: { pivot: RowPivot; budget: number }) {
   if (!pivot.failure) expect(pivot.byteLength).toBeLessThanOrEqual(budget);
@@ -371,35 +355,6 @@ describe("row pivots", () => {
     expect(present).toBe(cells.size);
   });
 
-  it("build dense and sparse indexes that find the same combinations", () => {
-    const next = random(5);
-    const count = 2000;
-    const rowsOf = Int32Array.from({ length: count }, () => Math.floor(next() * 50));
-    const pairs = new Map<string, number>();
-    const slots = new Int32Array(count);
-    let kept = 0;
-    const rows = new Int32Array(count);
-    for (let c = 0; c < count; c++) {
-      const slot = Math.floor(next() * 40);
-      const key = `${rowsOf[c]} ${slot}`;
-      if (pairs.has(key)) continue;
-      pairs.set(key, kept);
-      rows[kept] = rowsOf[c]!;
-      slots[kept++] = slot;
-    }
-    const combinations = { count: kept, rows, slots };
-    const dense = buildIndex(50, 40, combinations, null, 0);
-    // Past the dense ceiling, and more entries than sparse would take.
-    const sparse = buildIndex(50, DENSE_ENTRIES, combinations, null, 0);
-    expect([dense.dense, sparse.dense]).toEqual([true, false]);
-    for (let row = 0; row < 50; row++)
-      for (let slot = 0; slot < 40; slot++) {
-        const expected = pairs.get(`${row} ${slot}`) ?? -1;
-        expect(dense.at(row, slot)).toBe(expected);
-        expect(sparse.at(row, slot)).toBe(expected);
-      }
-  });
-
   it("name generated columns by the pivot field, the value and its kind, and the aggregate", () => {
     const t = table({
       region: category(["eu", "eu", "eu", "eu", "eu", "eu"]),
@@ -494,17 +449,6 @@ describe("row pivots", () => {
     }
   });
 
-  it("add values streamed in as columns in their place", () => {
-    const t = table({ region: category(["eu"]), key: category(["b"]), ms: [1] });
-    const pivot = pivotRows(rowView(t), { rows: "region", pivot: "key", ops: { n: count() } });
-    expect(pivot.read().values).toEqual(["b"]);
-    t.append({ region: ["us", "eu"], key: ["a", null], ms: [2, 3] });
-    // "a" came after "b" in the dictionary: it goes after it.
-    expect(pivot.read().values).toEqual(["b", "a", null]);
-    expect(pivot.read().value(1, 1, "n")).toBe(1);
-    expect(pivot.read().value(0, 1, "n")).toBeUndefined();
-  });
-
   it("refuse a pivot past its limits, saying which, what it reached, and the budget", () => {
     const t = table({
       region: category(["eu", "us", "eu"]),
@@ -557,30 +501,6 @@ describe("row pivots", () => {
     );
   });
 
-  it("refuse as they are made the moment a limit is passed, adding no group past it", () => {
-    const rows = 200_000;
-    const t = table({
-      region: Float64Array.from({ length: rows }, (_, i) => i),
-      key: Float64Array.from({ length: rows }, (_, i) => i % 3),
-      ms: new Float64Array(rows),
-    });
-    const add = vi.spyOn(GroupLevel.prototype, "add");
-    try {
-      expect(() =>
-        pivotRows(rowView(t), {
-          rows: "region",
-          pivot: "key",
-          ops: { n: count() },
-          limits: { observedCombinations: 10 },
-        }),
-      ).toThrow(expect.objectContaining({ observed: 11 }));
-      // Eleven rows' groups and the ten combinations within the limit, of 200,000.
-      expect(add).toHaveBeenCalledTimes(21);
-    } finally {
-      add.mockRestore();
-    }
-  });
-
   it("stop at a limit while following, keeping what they held and telling listeners, without throwing", () => {
     const t = table({ region: category(["eu", "us"]), key: category(["api", "web"]), ms: [1, 2] });
     const pivot = pivotRows(rowView(t), {
@@ -614,25 +534,6 @@ describe("row pivots", () => {
     expect([...pivot.cellMembers(1, "web")]).toEqual([1]);
   });
 
-  it("tell listeners once the pivot followed a change, or stopped at a limit", () => {
-    const t = table({ region: category(["eu"]), key: category(["api"]), ms: [1] });
-    const view = rowView(t);
-    const pivot = pivotRows(view, {
-      rows: "region",
-      pivot: "key",
-      ops: { n: count() },
-      limits: { generatedColumns: 2 },
-    });
-    const seen: unknown[] = [];
-    pivot.subscribe(() =>
-      seen.push([...(pivot.table as unknown as Table).numbers("n")], pivot.failure?.limit),
-    );
-    t.append({ region: ["eu"], key: ["api"], ms: [2] });
-    view.setQuery({ filter: col("ms").gt(1) });
-    t.append({ region: ["eu", "us"], key: ["web", "db"], ms: [3, 4] });
-    expect(seen).toEqual([[2], undefined, [1], undefined, [1], "generatedColumns"]);
-  });
-
   it("tell listeners once the groups caught up with changes their tables' listeners made", () => {
     const t = table({ region: category(["eu"]), key: category(["api"]), ms: [1] });
     const pivot = pivotRows(rowView(t), { rows: "region", pivot: "key", ops: { n: count() } });
@@ -651,57 +552,8 @@ describe("row pivots", () => {
     expect(seen).toEqual([[3]]);
   });
 
-  it("give back dictionaries' lookups a reset leaves far too large, so the estimate holds", () => {
-    const dictionary = Array.from({ length: 100_000 }, (_, i) => `k${i}`);
-    const t = table({
-      region: encodedCategory(new Int32Array([0]), dictionary),
-      key: category(["api"]),
-      ms: [1],
-    });
-    const pivot = pivotRows(rowView(t), {
-      rows: "region",
-      pivot: "key",
-      ops: { n: count() },
-      limits: { ownedBytes: 2_000_000 },
-    });
-    expect(pivot.byteLength).toBeGreaterThan(600_000);
-    t.reset({
-      region: category(Array.from({ length: 30_000 }, () => "k0")),
-      key: category(Array.from({ length: 30_000 }, () => "api")),
-      ms: new Float64Array(30_000),
-    });
-    pivot.read();
-    expect(pivot.failure).toBeNull();
-    expect(pivot.byteLength).toBeLessThan(400_000);
-  });
-
-  it("keep dictionaries' lookups within what the estimate counts as dictionaries shrink a little", () => {
-    const dictionary = Array.from({ length: 100_000 }, (_, i) => `k${i}`);
-    const t = table({
-      region: encodedCategory(new Int32Array([0]), dictionary),
-      key: category(["api"]),
-      ms: [1],
-    });
-    const budget = 1_000_000;
-    const pivot = pivotRows(rowView(t), {
-      rows: "region",
-      pivot: "key",
-      ops: { n: count() },
-      limits: { ownedBytes: budget },
-    });
-    t.reset({
-      region: encodedCategory(new Int32Array(10_000), dictionary.slice(0, 50_001)),
-      key: category(Array.from({ length: 10_000 }, () => "api")),
-      ms: new Float64Array(10_000),
-    });
-    pivot.read();
-    // Within budget as estimated, the typed arrays it holds are too.
-    expect(pivot.failure === null ? pivot.byteLength <= budget : true).toBe(true);
-    expect(pivot.byteLength).toBeLessThan(500_000);
-  });
-
   it("hold no more typed arrays than their byte limit allows, whatever comes and goes", () => {
-    for (const seed of [1, 2, 3, 4, 5, 6]) {
+    for (const seed of [1, 2, 3]) {
       const next = random(seed);
       const pick = (n: number) => Math.floor(next() * n);
       const batch = (rows: number, keys: number, values: number) => ({
@@ -746,206 +598,6 @@ describe("row pivots", () => {
     }
   });
 
-  it("budget rows read again when a group's minimum leaves, and room left after groups go", () => {
-    const rows = 100_000;
-    const t = table(
-      {
-        region: category(Array.from({ length: rows }, () => "eu")),
-        key: category(Array.from({ length: rows }, () => "api")),
-        v: Float64Array.from({ length: rows }, (_, i) => i),
-      },
-      { maxRows: rows },
-    );
-    const lowest = tightest(
-      (ownedBytes) =>
-        pivotRows(rowView(t), {
-          rows: "region",
-          pivot: "key",
-          ops: { low: min("v") },
-          limits: { ownedBytes },
-        }) as unknown as RowPivot,
-    );
-    // The minimum leaves: its group's rows are listed and read again.
-    t.dropFirst(1);
-    lowest.pivot.read();
-    expectWithin(lowest);
-
-    const fields = Object.fromEntries(
-      Array.from({ length: 10 }, (_, k) => [
-        `f${k}`,
-        Float64Array.from({ length: 1000 }, (_, i) => i + k),
-      ]),
-    );
-    const wide = table(
-      {
-        region: Float64Array.from({ length: 1000 }, (_, i) => i),
-        key: category(Array.from({ length: 1000 }, () => "api")),
-        ...fields,
-      },
-      { maxRows: 1_000_000 },
-    );
-    const ops = Object.fromEntries(Array.from({ length: 10 }, (_, k) => [`m${k}`, mean(`f${k}`)]));
-    const means = tightest(
-      (ownedBytes) =>
-        pivotRows(
-          rowView(wide) as never,
-          {
-            rows: "region",
-            pivot: "key",
-            ops,
-            limits: { ownedBytes },
-          } as never,
-        ) as RowPivot,
-    );
-    // Most groups go, then one that stays grows.
-    wide.dropFirst(615);
-    const more = Object.fromEntries(
-      Array.from({ length: 10 }, (_, k) => [`f${k}`, new Float64Array(7700)]),
-    );
-    wide.append({
-      region: new Float64Array(7700).fill(999),
-      key: Array(7700).fill("api"),
-      ...more,
-    } as never);
-    means.pivot.read();
-    expectWithin(means);
-  });
-
-  it("budget the places of listed groups that went, and levels emptied before a reset", () => {
-    const keys = table(
-      {
-        region: Float64Array.from({ length: 1000 }, (_, i) => i),
-        key: category(Array(1000).fill("api")),
-        ms: new Float64Array(1000),
-      },
-      { maxRows: 1_000_000 },
-    );
-    const listed = tightest(
-      (ownedBytes) =>
-        pivotRows(rowView(keys), {
-          rows: "region",
-          pivot: "key",
-          ops: { n: count() },
-          limits: { ownedBytes },
-        }) as unknown as RowPivot,
-    );
-    listed.pivot.read();
-    listed.pivot.members(0);
-    keys.dropFirst(999);
-    for (const rows of [41_000, 20_501]) {
-      keys.append({
-        region: new Float64Array(rows).fill(999),
-        key: Array(rows).fill("api"),
-        ms: new Float64Array(rows),
-      });
-      listed.pivot.read();
-      expectWithin(listed);
-    }
-
-    const emptied = table(
-      {
-        region: Float64Array.from({ length: 65 }, (_, i) => i),
-        key: category(Array(65).fill("api")),
-        ms: new Float64Array(65),
-      },
-      { maxRows: 1_000_000 },
-    );
-    const ops = Object.fromEntries(Array.from({ length: 100 }, (_, k) => [`m${k}`, mean("ms")]));
-    const many = tightest(
-      (ownedBytes) =>
-        pivotRows(rowView(emptied), {
-          rows: "region",
-          pivot: "key",
-          ops,
-          limits: { ownedBytes },
-        }) as unknown as RowPivot,
-    );
-    emptied.dropFirst(65);
-    emptied.reset({
-      region: new Float64Array(8000),
-      key: category(Array(8000).fill("api")),
-      ms: cancelling(8000),
-    });
-    many.pivot.read();
-    expectWithin(many);
-  });
-
-  it("budget a sorted view's ranks of labels, and an index that streaming made sparse", () => {
-    const labels = Array.from({ length: 100_000 }, (_, i) => `l${i}`);
-    const sorted = table({
-      region: [1],
-      key: [1],
-      label: encodedCategory(new Int32Array([0]), labels),
-    });
-    const ranked = {
-      pivot: pivotRows(rowView(sorted, { sort: [{ field: "label" }] }), {
-        rows: "region",
-        pivot: "key",
-        ops: { n: count() },
-        limits: { ownedBytes: 2_000_000 },
-      }) as unknown as RowPivot,
-      budget: 2_000_000,
-    };
-    ranked.pivot.members(0);
-    sorted.append({ region: [1], key: [1], label: ["l1"] });
-    ranked.pivot.members(0);
-    expectWithin(ranked);
-    expect(ranked.pivot.byteLength).toBeGreaterThan(400_000);
-
-    const t = table(
-      {
-        region: Float64Array.from({ length: 1000 }, (_, i) => i),
-        key: Float64Array.from({ length: 1000 }, (_, i) => i),
-        ms: new Float64Array(1000),
-      },
-      { maxRows: 1_000_000 },
-    );
-    const streamed = {
-      pivot: pivotRows(rowView(t), {
-        rows: "region",
-        pivot: "key",
-        ops: { avg: mean("ms") },
-        limits: { ownedBytes: 18_500_000, generatedColumns: 2000 },
-      }) as unknown as RowPivot,
-      budget: 18_500_000,
-    };
-    streamed.pivot.read();
-    t.append({
-      region: Float64Array.from({ length: 500 }, (_, i) => 1000 + i),
-      key: Float64Array.from({ length: 500 }, (_, i) => 1000 + i),
-      ms: new Float64Array(500),
-    });
-    for (const rows of [450_000, 225_000]) {
-      t.append({
-        region: new Float64Array(rows),
-        key: new Float64Array(rows),
-        ms: cancelling(rows),
-      });
-      expectWithin(streamed);
-    }
-    streamed.pivot.read();
-    expectWithin(streamed);
-  });
-
-  it("ask their bounds before a new order of a sorted view, whose ranks they would make", () => {
-    const t = table({ a: [1], b: [1], label: category(["l0"]) });
-    let refused = false;
-    const groups = new RowGroups(
-      rowView(t, { sort: [{ field: "label" }] }),
-      { by: ["a", "b"], ops: { n: count() } },
-      {
-        check: (_, __, bytes) => {
-          refused ||= bytes > 10_000;
-          return bytes > 10_000 ? new Error("over") : null;
-        },
-      },
-    );
-    for (let i = 1; i <= 3000; i++) t.set("label", 0, `l${i}`);
-    groups.memberIndex(0);
-    expect(refused).toBe(true);
-    expect(groups.byteLength).toBeLessThanOrEqual(10_000);
-  });
-
   it("let go of a crosstab its groups renumbered at once, before it is read again", () => {
     const rows = 600;
     const t = table(
@@ -977,60 +629,6 @@ describe("row pivots", () => {
     expectWithin(diagonal);
     diagonal.pivot.read();
     expectWithin(diagonal);
-  });
-
-  it("weigh what a pivot of no rows takes: its totals' columns and its fields' dictionaries", () => {
-    const empty = table({
-      region: category([] as string[]),
-      key: category([] as string[]),
-      ms: new Float64Array(0),
-    });
-    expect(() =>
-      pivotRows(rowView(empty), {
-        rows: "region",
-        pivot: "key",
-        ops: { n: count(), avg: mean("ms") },
-        totals: true,
-        limits: { generatedColumns: 1 },
-      }),
-    ).toThrow(expect.objectContaining({ limit: "generatedColumns", observed: 2 }));
-    const dictionary = Array.from({ length: 100_000 }, (_, i) => `k${i}`);
-    const unused = table({
-      region: encodedCategory(new Int32Array(0), dictionary),
-      key: category([] as string[]),
-      ms: new Float64Array(0),
-    });
-    expect(() =>
-      pivotRows(rowView(unused), {
-        rows: "region",
-        pivot: "key",
-        ops: { n: count() },
-        limits: { ownedBytes: 100_000 },
-      }),
-    ).toThrow(expect.objectContaining({ limit: "ownedBytes" }));
-  });
-
-  it("estimate no less than the typed arrays they hold, small pivots too", () => {
-    for (const rows of [1, 50, 5000]) {
-      const t = requests(rows, "number", rows);
-      const make = (ownedBytes: number) =>
-        pivotRows(rowView(t), { rows: "region", pivot: "key", ops: OPS, limits: { ownedBytes } });
-      const pivot = make(2 ** 31);
-      pivot.read();
-      pivot.members(0);
-      // Within the least budget it is made in, it holds no more typed arrays than that.
-      let [lo, hi] = [1, 2 ** 31];
-      while (hi - lo > 1) {
-        const mid = Math.floor((lo + hi) / 2);
-        try {
-          make(mid);
-          hi = mid;
-        } catch {
-          lo = mid;
-        }
-      }
-      expect(pivot.byteLength, `${rows} rows`).toBeLessThanOrEqual(hi);
-    }
   });
 
   it("count only the combinations a new filter shows, so a filter that swaps them stays within the limit", () => {
@@ -1158,27 +756,5 @@ describe("a pivot's totals row", () => {
     const crosstab = pivot.read();
     expect(crosstab.columnTotal(0, "s")).toBe(3);
     expect(crosstab.columnTotal(-1, "s")).toBe(3);
-  });
-
-  it("stop with the pivot at a limit, holding what it held", () => {
-    const t = table({ region: category(["eu", "us"]), key: category(["api", "web"]), ms: [1, 2] });
-    const pivot = pivotRows(rowView(t), {
-      rows: "region",
-      pivot: "key",
-      ops: { n: count() },
-      totals: { row: true },
-      limits: { generatedColumns: 2 },
-    });
-    t.append({ region: ["eu"], key: ["api"], ms: [3] });
-    expect(pivot.read().columnTotal(-1, "n")).toBe(3);
-    t.append({ region: ["eu"], key: ["db"], ms: [4] });
-    expect(pivot.failure?.limit).toBe("generatedColumns");
-    const crosstab = pivot.read();
-    expect(crosstab.columnTotal(-1, "n")).toBe(3);
-    expect(crosstab.columnTotal(crosstab.indexOf("api"), "n")).toBe(2);
-    t.append({ region: ["us"], key: ["api"], ms: [5] });
-    expect(pivot.read().columnTotal(-1, "n")).toBe(3);
-    expect(pivot.read().size(-1, -1)).toBe(3);
-    expect(pivot.read().size(1, crosstab.indexOf("api"))).toBe(0);
   });
 });

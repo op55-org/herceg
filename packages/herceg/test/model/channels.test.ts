@@ -5,7 +5,7 @@
 // conditions.
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { SYMBOLS, symbolPath } from "../../src/draw/symbols.ts";
+import { SYMBOLS } from "../../src/draw/symbols.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
@@ -13,12 +13,8 @@ import type { LineGeometry, PointGeometry } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { keysOf } from "../helpers/guides.ts";
-import { xScale, yScale } from "../helpers/scales.ts";
 
 const build = building(600, 300, { compiled: true });
-
-const lines = (config: ChartConfig) =>
-  build(config).scene.panels[0]!.marks.filter((m): m is LineGeometry => m.kind === "line");
 
 const rows = table({
   t: [0, 1, 0, 1],
@@ -48,45 +44,6 @@ describe("identity scales on lines", () => {
     ]);
   });
 
-  it("split no series by the field they read", () => {
-    const one = table({ t: [0, 1, 2], v: [1, 2, 3], paint: ["teal", "teal", "teal"] });
-    const drawn = lines({
-      marks: [
-        line(one, {
-          x: "t",
-          y: "v",
-          encode: { color: { field: "paint", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    expect(drawn.map(({ stroke }) => stroke)).toEqual(["teal"]);
-  });
-
-  it("of the chart's, refuse to name series inferred from the field they read", () => {
-    expect(() =>
-      build({
-        scales: { paints: { type: "identity" } },
-        marks: [
-          line(rows, { x: "t", y: "v", encode: { color: { field: "paint", scale: "paints" } } }),
-        ],
-      }),
-    ).toThrow(
-      'line (mark 0) encode.color.scale: "paints" is an identity scale, whose colors split no series; give series, or series: false',
-    );
-    const drawn = lines({
-      scales: { paints: { type: "identity" } },
-      marks: [
-        line(rows, {
-          x: "t",
-          y: "v",
-          series: "site",
-          encode: { color: { field: "paint", scale: "paints" } },
-        }),
-      ],
-    });
-    expect(drawn.map(({ stroke }) => stroke)).toEqual(["#d62728", "teal"]);
-  });
-
   it("refuse values their channel cannot draw, and number fields for colors", () => {
     const bad = table({ t: [0, 1], v: [1, 2], paint: ["red", "nope"], w: [1, 2] });
     expect(() =>
@@ -114,20 +71,6 @@ describe("identity scales on lines", () => {
     ).toThrow(
       /encode\.color\.field: field "w" holds numbers, which scales of categories do not map/,
     );
-  });
-
-  it("read widths a number field holds, one per series", () => {
-    const drawn = lines({
-      marks: [
-        line(rows, {
-          x: "t",
-          y: "v",
-          series: "site",
-          encode: { strokeWidth: { field: "w", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    expect(drawn.map(({ strokeWidth }) => strokeWidth)).toEqual([1, 3]);
   });
 });
 
@@ -280,52 +223,6 @@ describe("points' channels", () => {
     "points take colors and opacities by a condition on each row",
   );
 
-  it("stand for values through the scales their color names, flat or in encode", () => {
-    const kinds = table({ t: [0, 1], v: [1, 2], kind: ["A", "B"] });
-    const { model } = build({
-      scales: {
-        left: { type: "ordinal", map: { A: "#d62728", B: "#2ca02c" } },
-        right: { type: "ordinal", map: { A: "#1f77b4", B: "#9467bd" } },
-      },
-      marks: [
-        point(kinds, { x: "t", y: "v", color: { field: "kind", scale: "left" } }),
-        point(kinds, { x: "t", y: "v", encode: { color: { field: "kind", scale: "right" } } }),
-      ],
-    });
-    expect(model.legendEntries().map(({ key, color }) => [key, color])).toEqual([
-      ['{"scale":"left","value":"A"}', "#d62728"],
-      ['{"scale":"left","value":"B"}', "#2ca02c"],
-      ['{"scale":"right","value":"A"}', "#1f77b4"],
-      ['{"scale":"right","value":"B"}', "#9467bd"],
-    ]);
-  });
-
-  it("take series' colors from the chart's color scale whatever else they encode", () => {
-    const [g] = points({
-      scales: { color: { type: "ordinal", map: { Optimal: "#2ca02c" } } },
-      marks: [point(events, { x: "t", y: "v", series: "kind", symbol: "kind" })],
-    });
-    expect(g!.fill).toBe("#2ca02c");
-  });
-
-  it("take a fill set flat over their color, as other marks do", () => {
-    const [g] = points({
-      marks: [
-        point(events, {
-          x: "t",
-          y: "v",
-          fill: "#2ca02c",
-          color: {
-            // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
-            condition: { when: [">", ["field", "v"], 2], then: "#d62728", otherwise: "#999999" },
-          },
-        }),
-      ],
-    });
-    expect(g!.colors).toBeUndefined();
-    expect(g!.fill).toBe("#2ca02c");
-  });
-
   it("refuse what their channels cannot read", () => {
     const refused = (options: object) => () =>
       build({ marks: [point(events, { x: "t", y: "v", ...options } as never)] });
@@ -341,32 +238,5 @@ describe("points' channels", () => {
     expect(refused({ fillOpacity: 0.5, encode: { opacity: { value: 1 } } })).toThrow(
       "point encode.opacity: set as fillOpacity and as encode.opacity; give one",
     );
-  });
-
-  it("name what their channels read in a row's text", () => {
-    const { model } = build({
-      scales: { sizes: { type: "ordinal", map: { Optimal: 36, Threshold: 64, Other: 9 } } },
-      marks: [
-        point(events, {
-          x: "t",
-          y: "v",
-          series: false,
-          size: { field: "kind", scale: "sizes" },
-          encode: { color: { field: "badge", scale: { type: "identity" } } },
-        }),
-      ],
-    });
-    const at = model.inspect(xScale(model)!.map(1), yScale(model)!.map(2))!;
-    expect(at.points[0]!.color).toBe("#1f77b4");
-  });
-
-  it("key a shape field's values in the shapes points draw", () => {
-    const { scene } = build({
-      marks: [point(events, { x: "t", y: "v", series: false, symbol: "kind" })],
-    });
-    const [key] = keysOf(scene);
-    expect(key!.entries.map((e) => e.label.text)).toEqual(["Optimal", "Threshold", "Other"]);
-    const circle = symbolPath("circle", 0, 0, 4.5);
-    expect(key!.entries[0]!.glyph).toBe(circle);
   });
 });

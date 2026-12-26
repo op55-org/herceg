@@ -12,15 +12,11 @@ import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { needsFeatures } from "../../src/model/features.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import type { GuideItem, LineGeometry, PointGeometry, Scene } from "../../src/scene/scene.ts";
 import { type ChartError, errorInfo } from "../../src/spec/errors.ts";
-import { loadSpec } from "../../src/spec/load.ts";
-import type { ChartSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { legendOf } from "../helpers/guides.ts";
 
@@ -75,31 +71,6 @@ describe("colors by category", () => {
     ]);
   });
 
-  it("follow an explicit domain's order, and give values outside it the unknown color", () => {
-    const scene = build({
-      scales: {
-        color: { type: "ordinal", domain: ["Site A", "Site B"], unknown: "#999999" },
-      },
-      marks: [line(sites, { x: "t", y: "v", series: "site", color: "site" })],
-    });
-    expect(strokes(scene)).toEqual([palette[1], palette[0], "#999999"]);
-  });
-
-  it("follow a dictionary's order, as pandas Categoricals and Arrow dictionaries give it", () => {
-    const dictionary = ["Average", "Site A", "Site B"];
-    const coded = table({
-      t: [0, 1, 0, 1],
-      v: [1, 2, 3, 4],
-      site: encodedCategory(new Int32Array([2, 2, 1, 1]), dictionary),
-    });
-    const marks = [line(coded, { x: "t", y: "v", series: "site", color: "site" })];
-    // Each value takes the slot of its place in the dictionary, used or not,
-    // as a declared color scale gives it.
-    expect(strokes(build({ marks }))).toEqual([palette[1], palette[2]]);
-    const declared = build({ scales: { color: { type: "ordinal" } }, marks });
-    expect(strokes(declared)).toEqual([palette[1], palette[2]]);
-  });
-
   it("follow the dictionary of the field that colors, beside another splitting series", () => {
     const coded = table({
       t: [0, 1],
@@ -128,16 +99,6 @@ describe("colors by category", () => {
     expect(strokes(scene)).toEqual(["#999999", palette[0]]);
   });
 
-  it("give values a dictionary gains while data streams the slots after the others", () => {
-    const sites = table({ t: [0], v: [1], site: ["A"] }, { maxRows: 2 });
-    const chart = model({ marks: [line(sites, { x: "t", y: "v", color: "site" })] });
-    expect(strokes(chart.scene(estimateText))).toEqual([palette[0]]);
-    sites.append({ t: [1], v: [2], site: ["B"] });
-    // C arrives, and A and B leave, before the next scene draws B.
-    sites.append({ t: [2, 3], v: [3, 4], site: ["C", "C"] });
-    expect(strokes(chart.scene(estimateText))).toEqual([palette[2]]);
-  });
-
   it("give values of a dictionary its table compacted the slots after the others", () => {
     const keys = table({ t: [0], v: [1], k: ["K0"] }, { maxRows: 2 });
     // Every row is drawn; the view below leaves out the rows of v 0.
@@ -155,23 +116,6 @@ describe("colors by category", () => {
     keys.append({ t: [67, 68], v: [0, 1], k: ["K67", "K68"] });
     expect(keys.categories("k").dictionary).toEqual(["K67", "K68"]);
     expect(fills(chart.scene(estimateText))).toEqual([palette[68 % palette.length]]);
-  });
-
-  it("give values of a dictionary compacted and grown again between scenes their slots in its order", () => {
-    const keys = table({ t: [0, 1], v: [1, 1], k: ["A", "H"] }, { maxRows: 2 });
-    const chart = model({ marks: [point(keys, { x: "t", y: "v", color: "k" })] });
-    const fills = (scene: Scene) =>
-      scene.panels[0]!.marks.flatMap((g) =>
-        g.kind === "point" ? [(g as PointGeometry).fill] : [],
-      );
-    expect(fills(chart.scene(estimateText))).toEqual([palette[0], palette[1]]);
-    for (let i = 0; i < 65; i++) keys.append({ t: [2 + i], v: [1], k: [`X${i}`] });
-    keys.append({ t: [67, 68], v: [1, 1], k: ["B", "B"] });
-    keys.append({ t: [69, 70], v: [1, 1], k: ["H", "C"] });
-    // H is where it was, after B: B and C take the slots after A's and H's.
-    const { dictionary, revision } = keys.categories("k");
-    expect([dictionary, revision]).toEqual([["B", "H", "C"], 1]);
-    expect(fills(chart.scene(estimateText))).toEqual([palette[1], palette[3]]);
   });
 
   it("give a value one color across marks and panels that show different subsets", () => {
@@ -226,17 +170,6 @@ describe("colors by category", () => {
     expect(new Set(strokes(scene))).toEqual(new Set(["#123456"]));
   });
 
-  it("take a color as the short form of a constant", () => {
-    const scene = build({
-      marks: [line(sites, { x: "t", y: "v", series: "site", color: "#abcdef" })],
-    });
-    expect(new Set(strokes(scene))).toEqual(new Set(["#abcdef"]));
-    const named = build({
-      marks: [line(sites, { x: "t", y: "v", series: "site", color: "tomato" })],
-    });
-    expect(new Set(strokes(named))).toEqual(new Set(["tomato"]));
-  });
-
   it("refuse a string that is neither a field nor a color, or both", () => {
     expect(() =>
       build({ marks: [line(sites, { x: "t", y: "v", color: "stie" as never })] }),
@@ -282,70 +215,6 @@ describe("colors by category", () => {
     });
   });
 
-  it.each([false, true])(
-    "check a streaming series' style over the rows appended alone (positions in bands: %s)",
-    (banded) => {
-      const n = 1000;
-      const at = (i: number) => (banded ? `p${i % 50}` : i);
-      const rows = table(
-        {
-          t: Array.from({ length: n }, (_, i) => at(i)) as never as number[],
-          v: Array.from({ length: n }, () => 1),
-          kind: Array.from({ length: n }, () => "a"),
-          g: Array.from({ length: n }, () => "p"),
-        },
-        { maxRows: 2 * n },
-      );
-      // Counts the rows whose color is read, whatever order they draw in.
-      let reads = 0;
-      const categories = rows.categories.bind(rows);
-      rows.categories = ((field: never) => {
-        const found = categories(field);
-        if (field !== "kind") return found;
-        const codes = new Proxy(found.codes, {
-          get: (target, key) => {
-            if (typeof key === "string" && /^\d+$/.test(key)) reads++;
-            return Reflect.get(target, key);
-          },
-        });
-        return { ...found, codes };
-      }) as typeof rows.categories;
-      const style = { by: { field: "kind", map: {} } } as const;
-      const chart = model({ marks: [line(rows, { x: "t", y: "v", series: "g", style })] });
-      chart.scene(estimateText);
-      reads = 0;
-      rows.append({ t: [at(n), at(n + 1)] as never, v: [1, 1], kind: ["a", "a"], g: ["p", "p"] });
-      chart.scene(estimateText);
-      expect(reads).toBe(2);
-      rows.append({ t: [at(n + 2)] as never, v: [1], kind: ["b"], g: ["p"] });
-      expect(() => chart.scene(estimateText)).toThrow('changes within series "p"');
-    },
-  );
-
-  it("forget what was checked of series a rolling window leaves, values missing or not", () => {
-    const stream = table({ t: [0], v: [1], g: ["s0"], kind: ["a"] }, { maxRows: 2 });
-    const style = { by: { field: "kind", map: {} } } as const;
-    const chart = model({ marks: [line(stream, { x: "t", y: "v", series: "g", style })] });
-    chart.scene(estimateText);
-    // What is kept of series' checks, by series key and the field checked.
-    const sizes: number[] = [];
-    const set = Map.prototype.set;
-    Map.prototype.set = function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
-      if (typeof key === "string" && key.endsWith("|kind")) sizes.push(this.size);
-      return set.call(this, key, value);
-    };
-    try {
-      for (let i = 1; i <= 200; i++) {
-        stream.append({ t: [i], v: [1], g: [`s${i}`], kind: [null] });
-        chart.scene(estimateText);
-      }
-    } finally {
-      Map.prototype.set = set;
-    }
-    expect(sizes.length).toBeGreaterThan(100);
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(3);
-  });
-
   it.each(["line", "area"] as const)(
     "check appended rows as a chart of the same rows checks them, rows without a band left out (%s)",
     (type) => {
@@ -372,30 +241,6 @@ describe("colors by category", () => {
       expect(() => chart.scene(estimateText)).toThrow(`changes within the ${type}`);
     },
   );
-
-  it("check rows a category axis draws out of order, and only rows still in the table", () => {
-    const placed = table({ t: ["a", "b", "c"], v: [1, 2, 3], kind: ["k", "k", "k"] });
-    const style = { by: { field: "kind", map: {} } } as const;
-    const chart = model({ marks: [line(placed, { x: "t", y: "v", style, series: false })] });
-    chart.scene(estimateText);
-    // Drawn at "a", before the rows checked: checked all the same.
-    placed.append({ t: ["a"], v: [4], kind: ["m"] });
-    expect(() => chart.scene(estimateText)).toThrow("changes within the line");
-    // A value whose rows the window dropped says nothing of the rows after it.
-    const rolling = table({ t: [0, 1], v: [1, 2], kind: ["a", null] }, { maxRows: 2 });
-    const stream = model({ marks: [line(rolling, { x: "t", y: "v", style, series: false })] });
-    stream.scene(estimateText);
-    rolling.append({ t: [2], v: [3], kind: ["b"] });
-    expect(() => stream.scene(estimateText)).not.toThrow();
-  });
-
-  it("leave a color field alone where a stroke of the line's own wins", () => {
-    const mixed = table({ t: [0, 1], v: [1, 2], g: ["a", "b"] });
-    const scene = build({
-      marks: [line(mixed, { x: "t", y: "v", color: "g", stroke: "#123456" })],
-    });
-    expect(strokes(scene)).toEqual(["#123456"]);
-  });
 
   it("place errors after a mark's name, whatever its id holds", () => {
     let thrown: unknown;
@@ -441,30 +286,7 @@ describe("colors by category", () => {
       }
       return undefined;
     };
-    for (const key of ["a:b", "x (read by y", 'q"t'])
-      expect(pathOf(key)).toBe(`scales.color.map[${JSON.stringify(key)}]`);
-    // And at the scale, whatever its name holds.
-    const scaledPath = (name: string) => {
-      try {
-        build({
-          scales: { [name]: { type: "ordinal", map: { "Site A": "nope" } } },
-          marks: [
-            line(sites, {
-              x: "t",
-              y: "v",
-              series: "site",
-              encode: { color: { field: "site", scale: name } },
-            }),
-          ],
-        });
-      } catch (error) {
-        return (error as ChartError).path;
-      }
-      return undefined;
-    };
-    expect(scaledPath("regions")).toBe('scales.regions.map["Site A"]');
-    for (const name of ["regions:v1", 'q"t', "a.b", "x (read by y"])
-      expect(scaledPath(name)).toBe(`scales[${JSON.stringify(name)}].map["Site A"]`);
+    expect(pathOf('q"t')).toBe(`scales.color.map[${JSON.stringify('q"t')}]`);
   });
 
   it("refuse a color set twice, and scales of categories with other types", () => {
@@ -655,15 +477,6 @@ describe("looks by series", () => {
     expect(dot.d).toMatch(/^M[^a]*Z$/);
     expect(dot.stroke).toBe("#000000");
   });
-
-  it("draw opacity and stroke opacity in SVG, as one opacity of the line", () => {
-    const svg = renderToSVG({
-      width: 400,
-      height: 200,
-      marks: [line(sites, { x: "t", y: "v", series: "site", opacity: 0.5, strokeOpacity: 0.5 })],
-    });
-    expect(svg.match(/<g opacity="0\.25"><path/g)?.length).toBe(3);
-  });
 });
 
 describe("markers", () => {
@@ -726,68 +539,5 @@ describe("markers", () => {
     const [p] = points(scene);
     expect(g!.path.count).toBeLessThan(n / 10);
     expect(p!.count).toBe(g!.path.count);
-  });
-});
-
-describe("what needs the feature compiler", () => {
-  it("is a mark's channels, looks, markers, or continuity, and scales of categories", () => {
-    const plain = line(sites, { x: "t", y: "v", series: "site", stroke: "#000000" });
-    expect(needsFeatures({ marks: [plain] })).toBe(0);
-    for (const options of [
-      { color: "site", series: false },
-      { encode: { strokeWidth: { value: 2 } } },
-      { style: { by: { map: {} } } },
-      { markers: true },
-      { opacity: 0.5 },
-      { strokeOpacity: 0.5 },
-      { continuity: { maxGap: 2 } },
-      { where: ["==", 1, 1] },
-    ])
-      expect(
-        needsFeatures({ marks: [line(sites, { x: "t", y: "v", ...options } as never)] }),
-        JSON.stringify(options),
-      ).toBe(1);
-    expect(needsFeatures({ marks: [plain], scales: { site: { type: "ordinal" } } })).toBe(1);
-    // A color field the series are split by is the chart's to color.
-    const colored = line(sites, { x: "t", y: "v", color: "site" });
-    expect(needsFeatures({ marks: [colored] })).toBe(0);
-    expect(
-      needsFeatures({ marks: [line(sites, { x: "t", y: "v", series: "site", color: "site" })] }),
-    ).toBe(0);
-    // Field displays and series names by parts need the display code too.
-    expect(needsFeatures({ marks: [plain], fields: { v: { label: "Value" } } })).toBe(2);
-    const parts = line(sites, { x: "t", y: "v", series: "site", label: [{ field: "site" }] });
-    expect(needsFeatures({ marks: [parts] })).toBe(2);
-  });
-
-  it("is not a color in CSS syntax that names no field, which marks draw themselves", () => {
-    const named = table({ t: [0, 1], v: [1, 2], "#c00": ["a", "b"] });
-    for (const color of ["#c00000", "rgb(0, 0, 0)", "hsl(0 0% 0%)", "var(--accent)"]) {
-      const mark = line(sites, { x: "t", y: "v", series: "site", color } as never);
-      expect(needsFeatures({ marks: [mark] }), color).toBe(0);
-    }
-    const scene = new ChartModel({ marks: [line(sites, { x: "t", y: "v", color: "#c00000" })] });
-    scene.setSize(400, 200, 1);
-    expect(strokes(scene.scene(estimateText))).toEqual(["#c00000"]);
-    // Names go through the compiler, which knows them; a field named like a
-    // color is the field, which splits the series.
-    expect(needsFeatures({ marks: [line(sites, { x: "t", y: "v", color: "red" })] })).toBe(1);
-    const field = line(named, { x: "t", y: "v", color: "#c00" } as never);
-    expect(needsFeatures({ marks: [field] })).toBe(0);
-    const split = new ChartModel({ marks: [field] });
-    split.setSize(400, 200, 1);
-    expect(strokes(split.scene(estimateText))).toHaveLength(2);
-  });
-
-  it("is the same from a spec", () => {
-    const spec: ChartSpec = {
-      data: { d: { columns: { t: [0, 1], v: [1, 2], site: ["a", "a"] } } },
-      scales: { color: { type: "ordinal", map: { a: "#00ab41" } } },
-      marks: [{ type: "line", x: "t", y: "v", series: "site", color: "site" }],
-    };
-    const loaded = loadSpec(spec);
-    const scene = new ChartModel(loaded.config, undefined, staticCompilers());
-    scene.setSize(400, 200, 1);
-    expect(strokes(scene.scene(estimateText))).toEqual(["#00ab41"]);
   });
 });

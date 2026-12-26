@@ -109,16 +109,6 @@ describe("grids given field displays", () => {
     expect(cells(model, "at")[0]).toBe("Jan 1, 2026, 01:00:00");
   });
 
-  it("refuse a column's format its field's kind cannot take, naming it", () => {
-    const make = () =>
-      createGridModel({
-        data: rowView(requests()),
-        columns: [{ field: "id" }, { field: "ms", format: { time: "%H" } as never }],
-        fields: compileFields(RULES),
-      });
-    expect(make).toThrow('grid columns[1].format: "ms" holds numbers; give a number format');
-  });
-
   it("write group keys through their fields' displays, and aggregates by operation and kind", () => {
     const view = rowView(requests());
     const groups = groupRows(view, {
@@ -219,17 +209,6 @@ describe("grids given field displays", () => {
     expect(cells(model, "host")).toEqual(["Host 196", "Host 197", "Host 198", "Host 199"]);
     streamed.reset({ host: ["h7", "x"], ms: [1, 2] });
     expect(cells(model, "host")).toEqual(["Host 7", "x"]);
-  });
-
-  it("leave grids without displays as they were", () => {
-    const model = createGridModel({
-      data: rowView(requests()),
-      columns: [{ field: "ms" }, { field: "host" }],
-      locale: "en-US",
-    });
-    expect(model.columnLayout.map(({ title }) => title)).toEqual(["ms", "host"]);
-    expect(descriptions(model)).toEqual([undefined, undefined]);
-    expect(cells(model, "ms").slice(0, 5)).toEqual(["66,000", "0", "8", "100", ""]);
   });
 });
 

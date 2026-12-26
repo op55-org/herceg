@@ -5,17 +5,13 @@ import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { insideAt } from "../../src/layout/place.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { grid } from "../../src/layout.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
-import { point } from "../../src/marks/point.ts";
-import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { AxisGuide, Panel, Rect, Scene, TextItem } from "../../src/scene/scene.ts";
+import type { AxisGuide, Panel, Scene, TextItem } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -31,8 +27,6 @@ const metrics = table({
 const two = [line(metrics, { x: "t", y: "a" }), line(metrics, { x: "t", y: "b" })];
 const plotOf = (scene: Scene) => scene.panels[0]!.plot;
 const axis = (panel: Panel, side: AxisGuide["side"]) => panel.axes.find((a) => a.side === side);
-const texts = (scene: Scene) =>
-  scene.guides.flatMap((g) => g.items).filter((i): i is TextItem => i.type === "text");
 
 describe("padding", () => {
   it("is automatic when left out, as charts have always been spaced", () => {
@@ -210,51 +204,6 @@ describe("legends", () => {
     });
   });
 
-  it("go inside a named panel's plot, or over every panel's", () => {
-    const config: ChartConfig = {
-      marks: [
-        line(metrics, { x: "t", y: "a", panel: "p" }),
-        line(metrics, { x: "t", y: "b", panel: "q" }),
-      ],
-      panels: panels([{ id: "p" }, { id: "q" }]),
-    };
-    const named = build({
-      ...config,
-      legend: { place: { inside: "bottom-left", panel: "q" } },
-    }).scene;
-    const q = named.panels[1]!.plot;
-    const entry = legendOf(named)[0]!;
-    expect(entry.y).toBeGreaterThan(q.y);
-    expect(entry.x).toBe(q.x + 8);
-    const chart = build({
-      ...config,
-      legend: { place: { inside: "top-left", scope: "chart" } },
-    }).scene;
-    expect(legendOf(chart)[0]!.y).toBeLessThan(named.panels[1]!.plot.y);
-    expect(() =>
-      build({ ...config, legend: { place: { inside: "top-left", panel: "z" } } }),
-    ).toThrow('chart legend.place.panel: no panel "z"; name one of "p", "q"');
-    // Beside one subplot (the first by default), it takes room beside that panel.
-    const beside = build({
-      ...config,
-      legend: { place: { side: "right", scope: "panel", panel: "q" } },
-    }).scene;
-    const [p, besideQ] = beside.panels.map(({ plot }) => plot) as [Rect, Rect];
-    const [first] = legendOf(beside);
-    expect(first!.x).toBeGreaterThan(besideQ.x + besideQ.width);
-    expect(first!.y).toBeGreaterThanOrEqual(besideQ.y);
-    // Plots on the same column keep their edges lined up.
-    expect(p.x + p.width).toBe(besideQ.x + besideQ.width);
-    // A facet's sides are the chart's.
-    expect(() =>
-      build({
-        marks: [line(table({ t: [0, 1], v: [1, 2], g: ["a", "b"] }), { x: "t", y: "v" })],
-        facet: facet("g"),
-        legend: { place: { side: "right", scope: "panel" } },
-      }),
-    ).toThrow("chart legend.place.scope: a legend on a side goes beside the whole chart");
-  });
-
   it("show for one series when asked for by an object", () => {
     expect(legendOf(build({ marks: [two[0]!] }).scene)).toEqual([]);
     expect(
@@ -278,15 +227,6 @@ describe("legends", () => {
       theme: { style },
     });
     expect(svg).toContain('fill="#202020"');
-  });
-
-  it("place a layout mark's legend around it too", () => {
-    const shares = table({ k: ["x", "y"], v: [1, 2] });
-    const { scene } = build({
-      marks: [pie(shares, { category: "k", value: "v" })],
-      legend: { place: { side: "bottom" } },
-    });
-    expect(legendOf(scene)[0]!.y).toBeGreaterThan(250);
   });
 
   it("write their labels in the legend's own style", () => {
@@ -391,20 +331,6 @@ describe("axis and plot styles", () => {
         .color;
     expect([label(0), label(1)]).toEqual(["#00aa00", "#aa0000"]);
   });
-
-  it("center every chart title from the theme, across charts", () => {
-    const theme = { style: { title: { align: "center" as const, fontSize: 18 } } };
-    for (const marks of [two, [bar(table({ k: ["a"], v: [1] }), { x: "k", y: "v" })]]) {
-      const title = titleOf(build({ marks, title: "Report", theme }).scene)!;
-      expect(title.x).toBe(300);
-      expect((title.items[0] as TextItem).paint.size).toBe(18);
-    }
-    expect(
-      texts(
-        build({ marks: [point(metrics, { x: "t", y: "a" })], title: "Report", theme }).scene,
-      )[0]!.anchor,
-    ).toBe("middle");
-  });
 });
 
 describe("guide text", () => {
@@ -463,171 +389,6 @@ describe("guide text", () => {
     );
   });
 
-  it("keeps boxes padded unevenly in the room kept for them, moving the text in its box", () => {
-    const pad = (padding: number | object) => ({ background: { fill: "#ffeeaa" }, padding });
-    const boxOf = (items: readonly { type: string }[], text: string) =>
-      (items.find((i) => i.type === "text" && (i as TextItem).text === text) as TextItem).box!;
-    // An x title padded below stays in the chart; a y title padded on its outer side too.
-    const titled = build(
-      {
-        marks: two,
-        x: { title: "Time", style: { axisTitle: pad({ bottom: 35 }) } },
-        y: { title: "ms", style: { axisTitle: pad({ top: 20 }) } },
-      },
-      600,
-      350,
-    ).scene;
-    const xTitle = boxOf(axis(titled.panels[0]!, "bottom")!.items, "Time");
-    expect(xTitle.y + xTitle.height).toBeLessThanOrEqual(350);
-    const yTitle = axis(titled.panels[0]!, "left")!.items.find(
-      (i): i is TextItem => i.type === "text" && i.text === "ms",
-    )!;
-    // Turned to read upward, its box's top (padded by 20) faces the chart's left edge.
-    expect(yTitle.x - yTitle.paint.lineHeight / 2 - 20).toBeGreaterThanOrEqual(0);
-    // A legend padded above stays below the title's box, and above the plot.
-    const legended = build({
-      marks: two,
-      title: { text: "Weekly", style: pad(2) },
-      legend: { style: { legendLabel: pad({ top: 35 }) } },
-    }).scene;
-    const title = boxOf(titleOf(legended)!.items, "Weekly");
-    const legend = legended.guides.find((g) => g.kind === "legend")!;
-    const label = (legend.items.find((i) => i.type === "text") as TextItem).box!;
-    expect(title.y + title.height).toBeLessThanOrEqual(label.y);
-    expect(label.y + label.height).toBeLessThanOrEqual(plotOf(legended).y);
-    // A panel's title padded below stays above its plot.
-    const titledPanel = build({
-      marks: [line(metrics, { x: "t", y: "a", panel: "p" })],
-      panels: panels([{ id: "p", title: { text: "Load", style: pad({ bottom: 40 }) } }]),
-    }).scene;
-    const header = boxOf(headersOf(titledPanel)[0]!.items, "Load");
-    expect(header.y + header.height).toBeLessThanOrEqual(plotOf(titledPanel).y);
-  });
-
-  it("keeps tick labels' and fitted headers' boxes in the chart", () => {
-    const pad = (padding: number | object) => ({ background: { fill: "#ffeeaa" }, padding });
-    const boxes = (items: readonly { type: string }[]) =>
-      items.flatMap((i) =>
-        i.type === "text" && (i as TextItem).box ? [(i as TextItem).box!] : [],
-      );
-    // x labels padded 40 on each side widen the margins to hold their boxes;
-    // y labels padded 40 above lower the plot to hold the top one's.
-    const { scene } = build(
-      {
-        marks: two,
-        x: { style: { tickLabel: pad({ left: 40, right: 40 }) } },
-        y: { style: { tickLabel: pad({ top: 40 }) } },
-      },
-      600,
-      350,
-    );
-    const panel = scene.panels[0]!;
-    for (const box of boxes(axis(panel, "bottom")!.items)) {
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(600);
-    }
-    for (const box of boxes(axis(panel, "left")!.items)) expect(box.y).toBeGreaterThanOrEqual(0);
-    // Long panel titles are fitted to the room inside their boxes.
-    const long = "A very long panel title that cannot fit its plot";
-    const titled = build(
-      {
-        marks: [
-          line(metrics, { x: "t", y: "a", panel: "p" }),
-          line(metrics, { x: "t", y: "b", panel: "q" }),
-        ],
-        panels: panels(
-          [
-            { id: "p", title: { text: long, style: pad({ left: 30, right: 30 }) } },
-            { id: "q", title: { text: long, style: pad({ left: 30, right: 30 }) } },
-          ],
-          grid({ columns: 2 }),
-        ),
-      },
-      600,
-      300,
-    ).scene;
-    headersOf(titled).forEach((header, i) => {
-      const [box] = boxes(header.items);
-      const plot = titled.panels[i]!.plot;
-      expect(box!.x).toBeGreaterThanOrEqual(plot.x - 0.5);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(plot.x + plot.width + 0.5);
-    });
-  });
-
-  it("reserve y labels' boxes for axes that show labels, below and between rows too", () => {
-    const pad = (padding: object) => ({ background: { fill: "#ffeeaa" }, padding });
-    const boxes = (items: readonly { type: string }[]) =>
-      items.flatMap((i) =>
-        i.type === "text" && (i as TextItem).box ? [(i as TextItem).box!] : [],
-      );
-    // A right axis no mark uses reads no style and keeps no room.
-    const plain = build({ marks: two }).scene;
-    const unused = {
-      yRight: { style: { tickLabel: { color: "var(--unused)", ...pad({ top: 40 }) } } },
-    };
-    expect(plotOf(build({ marks: two, ...unused }).scene)).toEqual(plotOf(plain));
-    expect(() => renderToSVG({ marks: two, width: 600, height: 300, ...unused })).not.toThrow();
-    // The bottom label's box stays in the chart.
-    const single = build(
-      { marks: two, y: { style: { tickLabel: pad({ top: 80 }) } } },
-      600,
-      350,
-    ).scene;
-    for (const box of boxes(axis(single.panels[0]!, "left")!.items)) {
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(350);
-    }
-    // Stacked subplots keep their end labels' boxes apart.
-    const stacked = build(
-      {
-        marks: [
-          line(metrics, { x: "t", y: "a", panel: "p" }),
-          line(metrics, { x: "t", y: "b", panel: "q" }),
-        ],
-        panels: panels([{ id: "p" }, { id: "q" }]),
-        y: { style: { tickLabel: pad({ top: 40 }) } },
-      },
-      600,
-      500,
-    ).scene;
-    const [upper, lower] = stacked.panels.map((panel) => boxes(axis(panel, "left")!.items));
-    const upperBottom = Math.max(...upper!.map((b) => b.y + b.height));
-    const lowerTop = Math.min(...lower!.map((b) => b.y));
-    expect(lowerTop).toBeGreaterThanOrEqual(upperBottom);
-  });
-
-  it("read no styles of hidden axes, category axes and subplots' own too", () => {
-    const sites = table({ site: ["Alpha", "Bravo"], gain: [3, 5] });
-    const unused = { tickLabel: { color: "var(--unused)" }, axisTitle: { color: "var(--unused)" } };
-    const size = { width: 600, height: 300 };
-    expect(() =>
-      renderToSVG({
-        ...size,
-        marks: [bar(sites, { x: "gain", y: "site" })],
-        y: { show: false, style: unused },
-      }),
-    ).not.toThrow();
-    expect(() =>
-      renderToSVG({
-        ...size,
-        marks: [bar(sites, { x: "gain", y: "site", panel: "p" })],
-        panels: panels([{ id: "p", y: { show: false, style: unused } }]),
-      }),
-    ).not.toThrow();
-    // Lines, ticks, titles, and grid lines not drawn read nothing either.
-    expect(() =>
-      renderToSVG({
-        ...size,
-        marks: two,
-        y: { style: { axisLine: { stroke: "var(--unused)" }, axisTitle: unused.axisTitle } },
-        x: {
-          grid: false,
-          style: { grid: { stroke: "var(--unused)" }, axisTitle: unused.axisTitle },
-        },
-      }),
-    ).not.toThrow();
-  });
-
   it("put x labels below the reach of y labels' boxes", () => {
     const { scene } = build(
       {
@@ -651,217 +412,6 @@ describe("guide text", () => {
       expect(label.y - (label.paint.lineHeight - label.paint.size) / 2).toBeGreaterThanOrEqual(
         bottom,
       );
-  });
-
-  it("read title styles of the axes that draw titles only, and space categories by labels drawn", () => {
-    const unused = { axisTitle: { color: "var(--unused)" } };
-    const size = { width: 600, height: 400 };
-    const two = [
-      line(metrics, { x: "t", y: "a", panel: "p" }),
-      line(metrics, { x: "t", y: "b", panel: "q" }),
-    ];
-    expect(() =>
-      renderToSVG({
-        ...size,
-        marks: two,
-        panels: panels([
-          { id: "p", y: { title: "ms" } },
-          { id: "q", y: { style: unused } },
-        ]),
-      }),
-    ).not.toThrow();
-    expect(() =>
-      renderToSVG({
-        ...size,
-        marks: two,
-        x: { scope: "panel" },
-        panels: panels([
-          { id: "p", x: { title: "Time" } },
-          { id: "q", x: { style: unused } },
-        ]),
-      }),
-    ).not.toThrow();
-    // Stacked panels sharing a category x: the lower one's labels, drawn
-    // large, space the categories; the upper one shows none.
-    const names = Array.from({ length: 10 }, (_, i) => `Category ${i}`);
-    const cats = table({ name: names, v: names.map((_, i) => i) });
-    const large = { tickLabel: { fontSize: 40 } };
-    const { scene } = build(
-      {
-        marks: [
-          bar(cats, { x: "name", y: "v", panel: "p" }),
-          bar(cats, { x: "name", y: "v", panel: "q" }),
-        ],
-        panels: panels([
-          { id: "p", x: { show: false } },
-          { id: "q", style: large },
-        ]),
-      },
-      600,
-      400,
-    );
-    const labels = axis(scene.panels[1]!, "bottom")!
-      .items.filter((i): i is TextItem => i.type === "text")
-      .map((label) => [label.x, estimateText(label.text, label.paint.css)] as const);
-    for (let k = 1; k < labels.length; k++)
-      expect(labels[k]![0] - labels[k]![1] / 2).toBeGreaterThanOrEqual(
-        labels[k - 1]![0] + labels[k - 1]![1] / 2,
-      );
-  });
-
-  it("put x labels in boxes, or of tall lines, below y labels' boxes, and keep stacked rows apart", () => {
-    const yBox = { tickLabel: { background: { fill: "#ffeeaa" }, padding: { top: 40 } } };
-    const boxes = (items: readonly { type: string }[]) =>
-      items.flatMap((i) =>
-        i.type === "text" && (i as TextItem).box ? [(i as TextItem).box!] : [],
-      );
-    const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
-      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    for (const xLabel of [
-      { background: { fill: "#eeeeee" }, fontSize: 40 },
-      { background: { fill: "#eeeeee" }, lineHeight: 3 },
-    ]) {
-      const { scene } = build(
-        { marks: two, y: { domain: [0, 6], style: yBox }, x: { style: { tickLabel: xLabel } } },
-        600,
-        350,
-      );
-      const panel = scene.panels[0]!;
-      for (const y of boxes(axis(panel, "left")!.items))
-        for (const x of boxes(axis(panel, "bottom")!.items)) expect(overlap(x, y)).toBe(false);
-    }
-    const stacked = build(
-      {
-        marks: [
-          line(metrics, { x: "t", y: "a", panel: "p" }),
-          line(metrics, { x: "t", y: "b", panel: "q" }),
-        ],
-        panels: panels([{ id: "p" }, { id: "q" }]),
-        x: { scope: "panel", style: { tickLabel: { background: { fill: "#eeeeee" } } } },
-        y: { domain: [0, 6], style: yBox },
-      },
-      600,
-      600,
-    ).scene;
-    const upper = boxes(axis(stacked.panels[0]!, "bottom")!.items);
-    const lower = boxes(axis(stacked.panels[1]!, "left")!.items);
-    for (const x of upper) for (const y of lower) expect(overlap(x, y)).toBe(false);
-  });
-
-  it("space category labels by their boxes, and boxed x labels below boxed y labels", () => {
-    const boxes = (items: readonly { type: string }[]) =>
-      items.flatMap((i) =>
-        i.type === "text" && (i as TextItem).box ? [(i as TextItem).box!] : [],
-      );
-    const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
-      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    const names = Array.from({ length: 10 }, (_, i) => `Cat ${i}`);
-    const cats = table({ name: names, v: names.map((_, i) => i + 1) });
-    const box = { background: { fill: "#eeeeee" }, padding: { left: 30, right: 30 } };
-    const spaced = build(
-      { marks: [bar(cats, { x: "name", y: "v" })], x: { style: { tickLabel: box } } },
-      600,
-      350,
-    ).scene;
-    const xBoxes = boxes(axis(spaced.panels[0]!, "bottom")!.items);
-    for (let k = 1; k < xBoxes.length; k++) expect(overlap(xBoxes[k - 1]!, xBoxes[k]!)).toBe(false);
-    // y boxes reaching no further than their text, x boxes of tall lines.
-    const filled = { fill: "#ffeeaa" };
-    const { scene } = build(
-      {
-        marks: two,
-        y: { style: { tickLabel: { background: filled, lineHeight: 1 } } },
-        x: { style: { tickLabel: { background: filled, lineHeight: 2 } } },
-      },
-      600,
-      350,
-    );
-    const panel = scene.panels[0]!;
-    for (const y of boxes(axis(panel, "left")!.items))
-      for (const x of boxes(axis(panel, "bottom")!.items)) expect(overlap(x, y)).toBe(false);
-  });
-
-  it("put x labels below y labels where either has boxes, by their own sizes", () => {
-    const filled = { fill: "#ffeeaa" };
-    const texts = (items: readonly { type: string }[]) =>
-      items.filter((i): i is TextItem => i.type === "text");
-    // Large unboxed y labels over boxed x labels of tall lines.
-    const a = build(
-      {
-        marks: two,
-        y: { domain: [0, 6], style: { tickLabel: { fontSize: 40 } } },
-        x: {
-          style: {
-            tickLabel: { background: filled, lineHeight: 2, padding: { left: 20, right: 20 } },
-          },
-        },
-      },
-      600,
-      350,
-    ).scene.panels[0]!;
-    const yBottom = Math.max(...texts(axis(a, "left")!.items).map((t) => t.y + t.paint.size / 2));
-    for (const x of texts(axis(a, "bottom")!.items))
-      expect(x.box!.y).toBeGreaterThanOrEqual(yBottom);
-    // Large unboxed x labels, whose accents rise above their hanging point, under boxed y labels.
-    const b = build(
-      {
-        marks: two,
-        y: {
-          domain: [0, 6],
-          style: { tickLabel: { background: filled, padding: { top: 40, left: 20, right: 20 } } },
-        },
-        x: { style: { tickLabel: { fontSize: 40 } } },
-      },
-      600,
-      350,
-    ).scene.panels[0]!;
-    const boxBottom = Math.max(
-      ...texts(axis(b, "left")!.items).map((t) => t.box!.y + t.box!.height),
-    );
-    for (const x of texts(axis(b, "bottom")!.items))
-      expect(x.y - (x.paint.lineHeight - x.paint.size) / 2).toBeGreaterThanOrEqual(boxBottom);
-  });
-
-  it("measure categories once per font, scene after scene", () => {
-    const names = Array.from({ length: 1000 }, (_, i) => `Category ${i}`);
-    const cats = table({ name: names, v: names.map((_, i) => i) });
-    const { model } = build({
-      marks: [
-        bar(cats, { x: "name", y: "v", panel: "p" }),
-        bar(cats, { x: "name", y: "v", panel: "q" }),
-      ],
-      panels: panels(
-        [
-          { id: "p", style: { tickLabel: { fontSize: 12 } } },
-          { id: "q", style: { tickLabel: { fontSize: 14 } } },
-        ],
-        grid({ columns: 2 }),
-      ),
-    });
-    let calls = 0;
-    const counting = (text: string, font: string) => {
-      calls++;
-      return estimateText(text, font);
-    };
-    model.scene(counting);
-    calls = 0;
-    model.scene(counting);
-    expect(calls).toBeLessThan(200);
-  });
-
-  it("keep each subplot's x label boxes in the chart, by that subplot's style", () => {
-    const pad = { background: { fill: "#ffeeaa" }, padding: { left: 40, right: 40 } };
-    const { scene } = build({
-      marks: [
-        line(metrics, { x: "t", y: "a", panel: "p" }),
-        line(metrics, { x: "t", y: "b", panel: "q" }),
-      ],
-      panels: panels([{ id: "p" }, { id: "q", style: { tickLabel: pad } }], grid({ columns: 2 })),
-    });
-    const items = axis(scene.panels[1]!, "bottom")!.items;
-    for (const item of items)
-      if (item.type === "text" && item.box)
-        expect(item.box.x + item.box.width).toBeLessThanOrEqual(600);
   });
 
   it("keep room for the text styles ask for, so large labels and titles do not meet", () => {
@@ -943,25 +493,6 @@ describe("style colors", () => {
     expect(() =>
       renderToSVG({ ...options, y: { style: { tickLabel: { color: "var(--ink)" } } } }),
     ).toThrow("y.style.tickLabel.color is the CSS variable var(--ink)");
-  });
-
-  it("read only the values that win the cascade, so overridden variables need no fallback", () => {
-    const options = {
-      marks: [
-        line(metrics, { x: "t", y: "a", panel: "p" }),
-        line(metrics, { x: "t", y: "b", panel: "p" }),
-      ],
-      width: 600,
-      height: 300,
-      y: { style: { tickLabel: { color: "var(--unused)", fontWeight: 600 } } },
-      panels: panels([{ id: "p", style: { tickLabel: { color: "#ff0000" } } }]),
-    };
-    const svg = renderToSVG(options);
-    expect(svg).toMatch(/font-weight="600" fill="#ff0000"/);
-    // A variable that wins is still read, and named where it is set.
-    expect(() =>
-      renderToSVG({ ...options, panels: panels([{ id: "p", style: { tickLabel: {} } }]) }),
-    ).toThrow("y.style.tickLabel.color is the CSS variable var(--unused)");
   });
 
   it("read named colors in static output, haloed in the surface's color", () => {

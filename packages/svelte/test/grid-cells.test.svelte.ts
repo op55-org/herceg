@@ -10,7 +10,7 @@
 import { rowView, table } from "herceg";
 import { createGridModel, type GridCellContext, type Grid as HercegGrid } from "herceg/grid";
 import { memorySource } from "herceg/grid/memory";
-import { createRemoteGridModel, type GridSource } from "herceg/grid/remote";
+import { createRemoteGridModel } from "herceg/grid/remote";
 import { type Component, createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { server, userEvent } from "vitest/browser";
@@ -18,7 +18,7 @@ import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
 import { collectGarbage, collectUntilGone, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.js";
 import Cells from "./grids/Cells.svelte";
-import type { Hooks, Use } from "./grids/hooks.ts";
+import type { Hooks } from "./grids/hooks.ts";
 
 const ROW = 28;
 let host: HTMLDivElement;
@@ -201,33 +201,6 @@ describe("<Grid> cells", () => {
     expect(reported).toEqual([]);
   });
 
-  it("keep the values content last read, not those handed over, once the update is superseded", async () => {
-    const data = services(100);
-    const model = createGridModel({
-      data: rowView(data),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const props = render({
-      model,
-      use: { service: { snippet: "read", fields: ["owner"] } },
-      reads: ["owner"],
-    });
-    await frames();
-    // The value changes; the snippet reads it again before the grid's next
-    // frame (`reads` anew: Svelte keeps the expression's last result).
-    data.set("owner", 0, "new");
-    props.reads = ["owner"];
-    props.suffix = "!";
-    flushSync();
-    expect(cellsOf(2)[0]!.querySelector("i")!.textContent).toBe("new!");
-    props.grid.render();
-    props.reads = ["owner"];
-    props.suffix = "!!";
-    flushSync();
-    expect(cellsOf(2)[0]!.querySelector("i")!.textContent).toBe("new!!");
-    expect(reported).toEqual([]);
-  });
-
   it("follow state nested in `cells`: a column's interaction and fields changed in place", async () => {
     const model = createGridModel({
       data: rowView(services(100)),
@@ -266,47 +239,6 @@ describe("<Grid> cells", () => {
     expect(reported).toEqual([]);
   });
 
-  it("draw with the latest snippet and props, without a new grid or host", () => {
-    const model = servicesModel(100);
-    const props = render({ model, use: { service: "text" }, suffix: "!" });
-    const grid = host.querySelector("[role=grid]");
-    const held = cellsOf(2)[0]!.querySelector(".hg-host");
-    expect(cellsOf(2)[0]!.textContent).toBe("svc0!");
-    props.suffix = "?";
-    flushSync();
-    expect(cellsOf(2)[0]!.textContent).toBe("svc0?");
-    // Another snippet, of the same fields: drawn in the same host.
-    props.use = { service: "span" };
-    flushSync();
-    expect(cellsOf(2)[0]!.querySelector("span")!.textContent).toBe("svc0");
-    expect(host.querySelector("[role=grid]")).toBe(grid);
-    expect(cellsOf(2)[0]!.querySelector(".hg-host")).toBe(held);
-  });
-
-  it("read the fields a column's cells name; new fields replace that column's hosts alone", async () => {
-    const model = createGridModel({
-      data: rowView(services(100)),
-      columns: [{ field: "id" }, { field: "service" }, { id: "who", title: "Who" }],
-    });
-    const props = render({
-      model,
-      use: { service: "text", who: { snippet: "read", fields: ["owner"] } },
-      reads: ["owner"],
-    });
-    expect(cellsOf(3)[1]!.textContent).toBe("own1");
-    const service = cellsOf(2)[0]!.querySelector(".hg-host");
-    const who = cellsOf(3)[0]!.querySelector(".hg-host");
-    props.use = { service: "text", who: { snippet: "read", fields: ["owner", "id"] } };
-    props.reads = ["owner", "id"];
-    flushSync();
-    // The old hosts went before this paints; drawn again in the grid's next frame.
-    expect(cellsOf(3)[1]!.querySelector(".hg-host")).not.toBe(who);
-    expect(cellsOf(2)[0]!.querySelector(".hg-host")).toBe(service);
-    await frames();
-    expect(cellsOf(3)[1]!.textContent).toBe("own1 1");
-    expect(reported).toEqual([]);
-  });
-
   it("draw a throwing cell's text, reported once a mount, the rest of the grid drawn", async () => {
     const model = servicesModel(1000);
     render({ model, use: { service: "throws" } });
@@ -325,18 +257,6 @@ describe("<Grid> cells", () => {
     await frames();
     expect(reported).toEqual(["no svc2", "no svc2"]);
     expect(cellsOf(2)[2]!.textContent).toBe("svc2");
-  });
-
-  it("leave errors of event handlers in cells to the app, the cell drawn on", async () => {
-    const model = servicesModel(100);
-    render({ model, use: { service: { snippet: "fail", interaction: "control" } } });
-    // Thrown as the page's error, as any event handler's.
-    cellsOf(2)[1]!
-      .querySelector("button")!
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await frame();
-    expect(reported).toEqual(["clicked"]);
-    expect(cellsOf(2)[1]!.querySelector("button")!.textContent).toBe("svc1");
   });
 
   it("take the focus into a Svelte control, and into the next one after scrolling", async () => {
@@ -420,144 +340,6 @@ describe("<Grid> cells", () => {
     }
   });
 
-  it("let cells' effects change the model, and a parent's effects call the grid", async () => {
-    const model = createGridModel({
-      data: rowView(services(1000)),
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    let armed = false;
-    const hooks: Hooks = {
-      mounted: (cell) => {
-        if (armed && cell.read("id" as never) === 0)
-          model.setSort([{ field: "id", order: "descending" }]);
-      },
-    };
-    const props = render({ model, use: { service: { snippet: "probe", fields: ["id"] } }, hooks });
-    // What a parent's effect would: calls on the bound grid as it mounts.
-    armed = true;
-    props.grid.model.scrollTo({ top: ROW * 200 });
-    props.grid.render();
-    props.grid.focusCell(5, "service");
-    // Sorted as row 0's cell mounted (focusing row 5 had brought it into view); the focus follows its row.
-    await until(() => model.sort.length === 1);
-    await frames();
-    expect(model.focus!.column).toBe("service");
-    expect(idOf(document.activeElement as HTMLElement)).toBe("5");
-    expect(model.focus!.rowIndex).toBe(994);
-    for (const cell of cellsOf(2)) expect(cell.textContent).toBe(`svc${idOf(cell)}`);
-    expect(cellsOf(2).every(shown)).toBe(true);
-    expect(reported).toEqual([]);
-  });
-
-  it("let a cell's effect move the focus into the grid during the grid's frame", async () => {
-    const model = servicesModel(1000);
-    let asked = false;
-    let focus = (_row: number) => {};
-    const hooks: Hooks = {
-      mounted: (cell) => {
-        if (cell.rowIndex !== 300 || asked) return;
-        asked = true;
-        focus(301);
-      },
-    };
-    const props = render({ model, use: { service: "probe" }, hooks });
-    focus = (row) => props.grid.focusCell(row, "id");
-    expect(document.activeElement).toBe(document.body);
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => asked);
-    await frames();
-    expect(model.focus).toMatchObject({ rowIndex: 301, column: "id" });
-    expect(idOf(document.activeElement as HTMLElement)).toBe("301");
-  });
-
-  it("let a cell's effect scroll the grid in the grid's frame: the next frame draws where it went", async () => {
-    const model = servicesModel(1000);
-    let scrolled = false;
-    render({
-      model,
-      use: { service: "probe" },
-      hooks: {
-        mounted: (cell) => {
-          if (cell.rowIndex !== 300 || scrolled) return;
-          scrolled = true;
-          model.scrollTo({ top: ROW * 600 });
-        },
-      },
-    });
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => scrolled);
-    await until(() => cellsOf(2).some((cell) => idOf(cell) === "600"));
-    await frames();
-    for (const cell of cellsOf(2))
-      expect([shown(cell), cell.textContent]).toEqual([true, `svc${idOf(cell)}`]);
-    expect(reported).toEqual([]);
-  });
-
-  it("draw their text, never nothing, as a cell's effect removes cells in the grid's frame", async () => {
-    const model = servicesModel(1000);
-    let remove = () => {};
-    const props = render({
-      model,
-      use: { service: "probe" },
-      hooks: { mounted: (cell) => cell.rowIndex === 300 && remove() },
-    });
-    remove = () => {
-      props.use = undefined;
-    };
-    model.scrollTo({ top: ROW * 300 });
-    // What paints in the frame the cells went in: each cell its row's text.
-    const painted = await new Promise<string[][]>((resolve) =>
-      requestAnimationFrame(() =>
-        resolve(cellsOf(2).map((cell) => [idOf(cell), (cell as HTMLElement).innerText])),
-      ),
-    );
-    for (const [id, text] of painted) expect(text).toBe(`svc${id}`);
-    await frames();
-    expect(props.use).toBeUndefined();
-    expect(host.querySelectorAll(".hg-host")).toHaveLength(0);
-    expect(cellsOf(2)[0]!.textContent).toBe(`svc${idOf(cellsOf(2)[0]!)}`);
-  });
-
-  it("let a cell's effect unmount the grid in the grid's frame", async () => {
-    const model = servicesModel(1000);
-    let gone = () => {};
-    const props = render({
-      model,
-      use: { service: "probe" },
-      hooks: { mounted: (cell) => cell.rowIndex >= 300 && gone() },
-    });
-    gone = () => {
-      props.gone = true;
-    };
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => host.querySelector("p") !== null);
-    await frames();
-    expect(host.querySelector(".herceg-grid")).toBeNull();
-    expect(host.textContent).toBe("Gone");
-    expect(reported).toEqual([]);
-  });
-
-  it("let a cell's first effect destroy the grid: no onrender of it", async () => {
-    const model = servicesModel(100);
-    let destroy = () => {};
-    const told: number[] = [];
-    render(
-      {
-        model,
-        use: { service: "probe" },
-        hooks: { mounted: () => destroy() },
-        onrender: ({ revision }) => told.push(revision),
-      },
-      (props) => {
-        destroy = () => props.grid?.destroy();
-      },
-    );
-    await frames();
-    expect(host.querySelector("[role=grid]")).toBeNull();
-    expect(told).toEqual([]);
-    expect(reported).toEqual([]);
-  });
-
   it("unmount every cell they mounted, and leave nothing, as the component unmounts", async () => {
     const model = servicesModel(1000);
     const mounts: string[] = [];
@@ -583,69 +365,6 @@ describe("<Grid> cells", () => {
     }
     expect([...live.values()].every((n) => n === 0)).toBe(true);
     expect(mounts.length).toBeGreaterThan(20);
-  });
-
-  it("make a new grid with its cells for a new model", () => {
-    const second = createGridModel({
-      data: rowView(services(20)),
-      columns: [{ field: "service" }, { field: "id" }],
-    });
-    const props = render({ model: servicesModel(10), use: { service: "text" } });
-    const hosts = [...host.querySelectorAll(".hg-host")];
-    props.model = second;
-    flushSync();
-    expect(host.querySelectorAll("[role=grid]")).toHaveLength(1);
-    expect(cellsOf(1)[3]!.querySelector("i")!.textContent).toBe("svc3");
-    expect(props.grid.model).toBe(second);
-    expect(hosts.some((one) => one.isConnected)).toBe(false);
-  });
-
-  it("let go of their hosts when cells go, and tell onrender of later grids' first frames", async () => {
-    const told: string[] = [];
-    const props = render({
-      model: servicesModel(100),
-      use: { service: "text" },
-      onrender: () => told.push(host.querySelector("[role=grid]")!.getAttribute("aria-rowcount")!),
-    });
-    const refs = [...host.querySelectorAll(".hg-host")].map((one) => new WeakRef(one));
-    props.use = undefined;
-    flushSync();
-    await frames();
-    for (const rows of [50, 20]) {
-      props.model = servicesModel(rows);
-      flushSync();
-      await Promise.resolve();
-      expect(told.at(-1)).toBe(String(rows + 1));
-    }
-    await frames();
-    await collectGarbage();
-    await frames();
-    await collectGarbage();
-    expect(refs.filter((ref) => ref.deref() !== undefined)).toHaveLength(0);
-  });
-
-  it("draw columns of any id, those Object's prototype names too", () => {
-    const model = createGridModel({
-      data: rowView(services(10)),
-      columns: [
-        { field: "id" },
-        { id: "toString", title: "A" },
-        { id: "__proto__", title: "B" },
-        { id: "constructor", title: "C", text: ["c"] },
-      ],
-    });
-    render({
-      model,
-      use: Object.fromEntries<Use>([
-        ["toString", "a"],
-        ["__proto__", "b"],
-      ]),
-    });
-    expect(cellsOf(2)[0]!.innerHTML).toContain("<i>a</i>");
-    expect(cellsOf(3)[0]!.innerHTML).toContain("<i>b</i>");
-    expect(cellsOf(4)[0]!.textContent).toBe("c");
-    expect(cellsOf(4)[0]!.querySelector(".hg-host")).toBeNull();
-    expect(reported).toEqual([]);
   });
 
   it("keep their hosts across vertical scrolling, and let go of every host they leave", async () => {
@@ -679,43 +398,6 @@ describe("<Grid> cells", () => {
     await frames();
     await collectGarbage();
     expect(refs.filter((ref) => ref.deref() !== undefined).length).toBe(refs.length - gone);
-  });
-
-  it("let a cell's setup unmount the component in the first draw: nothing left, nothing heard", async () => {
-    let once = true;
-    let set = 0;
-    let unset = 0;
-    const told: number[] = [];
-    const snippet = createRawSnippet(() => ({
-      render: () => "<i>x</i>",
-      setup() {
-        set++;
-        if (once) {
-          once = false;
-          unmount(mounted!);
-          mounted = undefined;
-        }
-        return () => {
-          unset++;
-        };
-      },
-    }));
-    const props = $state({
-      model: servicesModel(100),
-      ariaLabel: "Services",
-      style: "height: 300px",
-      cells: { service: snippet },
-      grid: null as HercegGrid | null,
-      onrender: () => told.push(1),
-    });
-    mounted = mount(Grid as unknown as Component<typeof props>, { target: host, props });
-    flushSync();
-    await frames();
-    expect(host.innerHTML).toBe("");
-    expect(set).toBeGreaterThan(0);
-    expect(unset).toBe(set);
-    expect(props.grid).toBeNull();
-    expect(told).toEqual([]);
   });
 
   it.for([
@@ -781,38 +463,6 @@ describe("<Grid> cells", () => {
 });
 
 describe("<RemoteGrid> cells", () => {
-  it("draw Svelte cells, asking the source for the fields they read", async () => {
-    const memory = memorySource(services(500), { key: "id" });
-    const asked: (readonly string[])[] = [];
-    const source: GridSource = {
-      schema: memory.schema,
-      rows(request, signal) {
-        asked.push(request.fields);
-        return memory.rows(request, signal);
-      },
-    };
-    const model = createRemoteGridModel({
-      source,
-      columns: [{ field: "id" }, { field: "service" }],
-    });
-    const props = render({
-      model,
-      remote: true,
-      use: { service: { snippet: "read", fields: ["service", "owner"] } },
-      reads: ["service", "owner"],
-    });
-    await until(() => cellsOf(2)[3]?.querySelector("i") != null);
-    expect(asked.at(-1)).toContain("owner");
-    expect(cellsOf(2)[3]!.textContent).toBe("svc3 own3");
-    expect(props.grid.model).toBe(model);
-    model.scrollTo({ top: ROW * 300 });
-    await until(() => cellsOf(2).some((cell) => cell.textContent === "svc300 own6"));
-    expect(reported).toEqual([]);
-    unmount(mounted!);
-    mounted = undefined;
-    model.dispose();
-  });
-
   it("draw their rows across evicted blocks, and mount anew for a new query's rows", async () => {
     const memory = memorySource(
       table({

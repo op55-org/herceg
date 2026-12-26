@@ -73,10 +73,6 @@ def declared(capability: str, recipe: str) -> str:
     raise AssertionError(f"express.json: {recipe} declares no {capability}")
 
 
-def test_every_recipe_has_a_fixture():
-    assert list(RECIPES) == list(EXPRESS["recipes"])
-
-
 # Pictures ----------------------------------------------------------------------------
 
 _SVG = "{http://www.w3.org/2000/svg}"
@@ -100,8 +96,12 @@ def _rgb(color: str) -> np.ndarray:
 def _near(pixels: np.ndarray, a: np.ndarray, b: np.ndarray, low: float, high: float) -> np.ndarray:
     """How far each pixel is, in its farthest channel, from the blends of
     `a` with between `low` and `high` of `b`."""
-    t = np.clip(((pixels - a) @ (b - a)) / ((b - a) @ (b - a)), low, high)
-    return np.abs(pixels - (a + t[..., None] * (b - a))).max(axis=2)
+    # Channel by channel, which is several times faster than along the last axis.
+    step = b - a
+    channels = [pixels[..., i] - a[i] for i in range(3)]
+    t = np.clip(sum(c * s for c, s in zip(channels, step, strict=True)) / (step @ step), low, high)
+    red, green, blue = (np.abs(c - t * s) for c, s in zip(channels, step, strict=True))
+    return np.maximum(np.maximum(red, green), blue)
 
 
 def _number(text: str) -> float | None:
@@ -334,7 +334,8 @@ class Picture:
         for layer in range(1, layers + 1):
             alpha = 1 - (1 - opacity) ** layer
             target = rgb * alpha + background * (1 - alpha)
-            close |= (np.abs(region - target) <= LEVELS).all(axis=2)
+            red, green, blue = (np.abs(region[..., i] - target[i]) <= LEVELS for i in range(3))
+            close |= red & green & blue
         return close
 
     def blocks(

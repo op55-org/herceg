@@ -47,12 +47,6 @@ def test_waterfalls_draw_their_steps_and_balances():
         assert text in svg
 
 
-def test_a_category_y_lays_the_steps_along_y():
-    spec, _ = hg.Chart(ACCOUNTS).waterfall(x="amount", y="stage").to_spec()
-    assert spec["marks"][0]["y"] == "stage"
-    assert "<svg" in hg.Chart(ACCOUNTS).waterfall(x="amount", y="stage").to_svg()
-
-
 def test_waterfalls_draw_in_panels():
     chart = hg.Chart(ACCOUNTS)
     left, _ = chart.columns(2)
@@ -126,13 +120,3 @@ def test_waterfalls_refuse_columns_and_options_they_cannot_draw(call, message):
 def test_waterfalls_refuse_bars_options_naming_what_to_do(option):
     with pytest.raises(TypeError, match=f"waterfall {option}: no such option; a waterfall"):
         hg.Chart(ACCOUNTS).waterfall("stage", "amount", **{option: True})
-
-
-def test_data_errors_come_back_as_chart_errors():
-    twice = pd.DataFrame({"stage": ["a", "a"], "amount": [1.0, 2.0]})
-    with pytest.raises(hg.ChartError, match="rows 0 and 1 both stand at") as error:
-        hg.waterfall(twice, x="stage", y="amount").to_svg()
-    assert error.value.code == "field-type"
-    odd = pd.DataFrame({"stage": ["a"], "amount": [1.0], "role": ["subtotal"]})
-    with pytest.raises(hg.ChartError, match='holds "subtotal"'):
-        hg.waterfall(odd, x="stage", y="amount", measure="role").to_svg()

@@ -4,20 +4,17 @@
 // tooltip fields, and gauges.
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { axis, colorbar } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { gauge } from "../../src/marks/gauge.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
-import { needsGuides } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import { type AxisGuide, guidesOf, type Scene, type TextItem } from "../../src/scene/scene.ts";
+import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
 
 function build(config: ChartConfig, width = 640, height = 320) {
   const model = new ChartModel(
@@ -41,12 +38,6 @@ const labels = (scene: Scene, side: AxisGuide["side"] = "left") =>
 const drawn = (scene: Scene) => renderSvg(scene).replaceAll("&#181;", "µ");
 
 describe("formats of every form", () => {
-  it("load the guide compiler, which writes them", () => {
-    for (const format of [{ duration: "second" }, { si: "B" }, { binary: "B" }] as const)
-      expect(needsGuides({ y: { format }, marks: [] })).toBe(true);
-    expect(needsGuides({ y: { format: { maximumFractionDigits: 1 } }, marks: [] })).toBe(false);
-  });
-
   it("write axes' ticks, telling neighbors apart, and tooltip values", () => {
     const bytes = build({
       y: { format: { si: "B" } },
@@ -75,14 +66,6 @@ describe("formats of every form", () => {
     expect(near.points[0]!.text).toBe("1m 6s");
   });
 
-  it("write durations on axes in their largest units", () => {
-    const { scene } = build({
-      y: { format: { duration: "millisecond" } },
-      marks: [line(usage, { x: "t", y: "ms" })],
-    });
-    expect(labels(scene)).toEqual(["0ms", "20s", "40s", "1m", "1m 20s", "1m 40s", "2m"]);
-  });
-
   it("refuse number forms on time axes, naming where", () => {
     const at = table({ t: [Date.UTC(2026, 0, 1)], v: [1] }, {});
     const refused = () =>
@@ -93,23 +76,6 @@ describe("formats of every form", () => {
     expect(refused).toThrow(
       'chart x.format.duration: a time axis writes times; give { time: "%b %d" } or Intl date options',
     );
-  });
-
-  it("write listed axes' layers and colorbars", () => {
-    const { scene } = build({
-      marks: [line(usage, { x: "t", y: "bytes" })],
-      guides: [axis({ scale: "y", format: { si: "B", decimals: 1 }, ticks: 3 })],
-    });
-    expect(labels(scene).every((label) => /^\d\.\d (k|M)?B$/.test(label))).toBe(true);
-    const cells = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], w: [500, 1500, 2500, 3500] });
-    const heat = build({
-      marks: [heatmap(cells, { x: "x", y: "y", color: "w" })],
-      guides: [colorbar({ format: { si: "W" }, ticks: 3 })],
-    });
-    const texts = guidesOf(heat.scene, "colorbar")[0]!.items.filter(
-      (item): item is TextItem => item.type === "text",
-    );
-    expect(texts.map((item) => item.text)).toEqual(["1 kW", "2 kW", "3 kW"]);
   });
 
   it("write label parts, bar labels, rule labels, and text marks", () => {

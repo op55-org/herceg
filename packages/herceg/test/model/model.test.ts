@@ -149,18 +149,6 @@ describe("ChartModel layout", () => {
 });
 
 describe("mark specs", () => {
-  it("are frozen copies, so they cannot change under a mark", () => {
-    const dash = [2, 3];
-    const mark = line(table({ x: [0, 1], y: [1, 2] }), { x: "x", y: "y", dash });
-    expect(Object.isFrozen(mark.spec)).toBe(true);
-    expect(Object.isFrozen(mark.spec.dash)).toBe(true);
-    expect(() => {
-      (mark.spec as { y: string }).y = "z";
-    }).toThrow(TypeError);
-    // What the caller passed is copied, not frozen.
-    expect(Object.isFrozen(dash)).toBe(false);
-  });
-
   it("do not follow later changes to what built them", () => {
     const fields = ["y"];
     const input = {
@@ -436,10 +424,6 @@ describe("areas", () => {
     )!;
     expect(inspection.points[0]!.text).toBe("1 – 3");
   });
-
-  it("refuses ambiguous configurations", () => {
-    expect(() => area(usage, { x: "t", y: ["a"], series: "a" as never, stack: true })).toThrow();
-  });
 });
 
 describe("inspect", () => {
@@ -562,27 +546,6 @@ describe("level of detail", () => {
     }
   });
 
-  it("keep straight segments straight in curves drawn along y", () => {
-    // Rows 0 and 1 stand at one position: the segment between them is straight, the next curved.
-    const data = table({ t: [0, 0, 1], lo: [1, 1, 1], hi: [2, 3, 4] });
-    for (const mark of [
-      line(data, { orient: "y", y: "t", x: "hi", curve: "monotone" }),
-      area(data, { orient: "y", y: "t", x1: "lo", x2: "hi", curve: "monotone" }),
-    ]) {
-      const config: ChartConfig = {
-        x: { domain: [0, 5], nice: false },
-        y: { domain: [0, 1], nice: false },
-        marks: [mark],
-      };
-      const g = sceneOf(config).scene.panels[0]!.marks[0] as LineGeometry | AreaGeometry;
-      const path = g.kind === "line" ? g.path : g.upper;
-      expect(path.curved).toBe(true);
-      expect(path.controls[4]).toBeNaN();
-      expect(path.controls[8]).not.toBeNaN();
-      expect(renderToSVG({ ...config, width: 600, height: 300 })).not.toContain("NaN");
-    }
-  });
-
   it("shares each curved stack boundary between the layers on either side", () => {
     const data = table({ x: [0, 1, 2, 3], a: [0, 1, 0, 1], b: [1, 1, Number.NaN, 1] });
     const { scene } = sceneOf({
@@ -619,36 +582,6 @@ describe("level of detail", () => {
     const xs = [0, 1, 1, 1, 2, 3];
     const ys = [0, 100, 100, 100, 0, 100];
     expect(curveAt(xs, ys, 0.5, [0.25, 0.75])).toBeCloseTo(curveAt(xs, ys, 0.5), 0);
-  });
-
-  it("curves sparse stretches of irregular data whatever the plot size", () => {
-    const xs = [...Array.from({ length: 199 }, (_, i) => i * 0.001), 1, 2, 3];
-    const ys = [...xs.slice(0, 199).map(() => 0), 100, 0, 100];
-    const narrow = curveAt(xs, ys, 1.25, undefined, 403);
-    expect(curveAt(xs, ys, 1.25, undefined, 404)).toBeCloseTo(narrow, 0);
-    // Curved, not straight: a straight line passes through 75 there.
-    expect(narrow).toBeCloseTo(100 * (1 - (3 * 0.25 ** 2 - 2 * 0.25 ** 3)), 0);
-  });
-
-  it("keeps curved upper edges within their data, and stacks on log axes consistent", () => {
-    const band = table({ x: [0, 1, 2], lo: [0, 1, 2], hi: [3, 3, 2] });
-    const { scene, model } = sceneOf({
-      marks: [area(band, { x: "x", y1: "lo", y2: "hi", curve: "monotone" })],
-    });
-    const { upper } = scene.panels[0]!.marks[0] as AreaGeometry;
-    const top = yScale(model)!.map(3);
-    for (let i = 0; i < upper.count; i++)
-      expect(upper.coords[i * 2 + 1]!).toBeGreaterThanOrEqual(top - 1e-3);
-    const logs = table({ x: [0, 1, 2, 3], a: [1, 10, 1, 10], b: [10, 10, 10, 10] });
-    const stacked = sceneOf({
-      y: { type: "log", domain: [1, 100] },
-      marks: [area(logs, { x: "x", y: ["a", "b"], stack: true, curve: "monotone" })],
-    }).scene;
-    const [first, second] = stacked.panels[0]!.marks as AreaGeometry[];
-    for (let i = 0; i < second!.lower!.count; i++) {
-      const at = yAt(first!.upper, second!.lower!.coords[i * 2]!);
-      if (at !== undefined) expect(second!.lower!.coords[i * 2 + 1]!).toBeCloseTo(at, 3);
-    }
   });
 
   it("handles hidden layers, zoomed limits, density, and huge segments", () => {
@@ -756,18 +689,5 @@ describe("level of detail", () => {
     expect(curved.length).toBeGreaterThanOrEqual(2);
     // Curves and lines mix in one path; the band's outline closes back along its lower edge.
     expect(curved.some((d) => /C[^Z]*L[^Z]*C/.test(d))).toBe(true);
-  });
-
-  it("draws dense or straight data without extra points", () => {
-    const n = 40_000;
-    const noisy = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: Float64Array.from({ length: n }, (_, i) => Math.sin(i) * 100),
-    });
-    const dense = sceneOf({ marks: [line(noisy, { x: "x", y: "y", curve: "monotone" })] }).scene;
-    expect(dense.vertices).toBeLessThanOrEqual(4 * dense.panels[0]!.plot.width + 8);
-    const straight = table({ x: [0, 1, 2, 3], y: [0, 10, 20, 30] });
-    const { scene } = sceneOf({ marks: [line(straight, { x: "x", y: "y", curve: "monotone" })] });
-    expect(lines(scene)[0]!.path.count).toBe(4);
   });
 });

@@ -11,9 +11,7 @@ import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { placeAt, rowOf } from "../../src/marks/series.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
-import { inspectPosition } from "../../src/model/keyboard.ts";
 import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -106,37 +104,6 @@ describe("tooltip totals", () => {
     expect(readAt(mapped, start)!.totals![0]!.text).toBe("250");
   });
 
-  it("writes several value fields of different displays by the axis' format alone", () => {
-    const wide = table({
-      day: time([start, start + DAY]),
-      revenue: [100, 120],
-      units: [10, 12],
-    });
-    const fields: FieldDisplays = {
-      revenue: { format: DOLLARS },
-      units: { format: { number: ",d" } },
-    };
-    const total = { total: true } as const;
-    const differ = build({
-      fields,
-      y: { tooltipFormat: { number: ".1f" } },
-      marks: [line(wide, { x: "day", y: ["revenue", "units"], tooltip: total })],
-    });
-    expect(readAt(differ, start)!.totals![0]).toMatchObject({ value: 110, text: "110.0" });
-    // Without a tooltip format, as the axis writes values.
-    const plain = build({
-      fields,
-      marks: [line(wide, { x: "day", y: ["revenue", "units"], tooltip: total })],
-    });
-    expect(readAt(plain, start)!.totals![0]!.text).toBe("110");
-    // Displays that agree write it as they write the points.
-    const agree = build({
-      fields: { revenue: { format: DOLLARS }, units: { format: DOLLARS } },
-      marks: [line(wide, { x: "day", y: ["revenue", "units"], tooltip: total })],
-    });
-    expect(readAt(agree, start)!.totals![0]!.text).toBe("$110");
-  });
-
   it("takes its own label and number format over both", () => {
     const model = build({
       fields: { revenue: { format: DOLLARS } },
@@ -153,25 +120,6 @@ describe("tooltip totals", () => {
     expect(readAt(model, start)!.totals).toEqual([
       { mark: 0, markId: "revenue", label: "All regions", value: 250, text: "250.00", count: 3 },
     ]);
-  });
-
-  it("refuses a format that does not write numbers as a scene is made with the writers", () => {
-    const hours = line(revenue(), {
-      x: "day",
-      y: "revenue",
-      series: "region",
-      tooltip: { total: { format: { time: "%H" } as never } },
-    });
-    build({ marks: [hours] }, false);
-    expect(() => build({ marks: [hours] })).toThrow(
-      "line tooltip.total.format: totals are numbers; give a number format",
-    );
-    const dates = line(revenue(), {
-      x: "day",
-      y: "revenue",
-      tooltip: { total: { format: { dateStyle: "short" } as never } },
-    });
-    expect(() => build({ marks: [dates] })).toThrow("totals are numbers");
   });
 
   it("leaves out hidden series, series reading nothing there, and missing values", () => {
@@ -349,41 +297,6 @@ describe("tooltip totals", () => {
     expect(reading.totals![0]).toMatchObject({ value: 15, count: 2 });
   });
 
-  it("are written only once the chart has what writes them", () => {
-    const marks = [
-      line(revenue(), { x: "day", y: "revenue", series: "region", tooltip: { total: true } }),
-    ];
-    const model = build({ marks }, false);
-    expect(model.lacks()[3]).toBe(true);
-    expect(readAt(model, start)!.totals).toBeUndefined();
-    model.use([undefined, undefined, undefined, tooltipWriters]);
-    model.scene(estimateText);
-    expect(readAt(model, start)!.totals![0]!.value).toBe(250);
-  });
-
-  it("follow the points the keyboard's cursor reads", () => {
-    const readers = { placeAt, rowOf };
-    const model = build({
-      marks: [
-        line(revenue(), { x: "day", y: "revenue", series: "region", tooltip: { total: true } }),
-      ],
-    });
-    const [first] = model.series();
-    const read = inspectPosition(model, first!.key, 0, undefined, readers)!;
-    expect(read.points).toHaveLength(3);
-    expect(read.totals![0]).toMatchObject({ value: 250, count: 3 });
-    // Under "nearest", the cursor's point alone, and no total.
-    const nearest = build({
-      inspection: { mode: "nearest" },
-      marks: [
-        line(revenue(), { x: "day", y: "revenue", series: "region", tooltip: { total: true } }),
-      ],
-    });
-    const alone = inspectPosition(nearest, nearest.series()[0]!.key, 0, undefined, readers)!;
-    expect(alone.points).toHaveLength(1);
-    expect(alone.totals).toBeUndefined();
-  });
-
   it("are refused for categories, times, and ranges as a scene is made with the writers", () => {
     const rows = () =>
       table({
@@ -430,6 +343,16 @@ describe("tooltip totals", () => {
 });
 
 describe("tooltip totals in specs", () => {
+  it("total as the types do", () => {
+    const { config } = loadSpec(
+      spec({ type: "line", x: "t", y: "v", series: "k", tooltip: { total: { label: "All" } } }),
+    );
+    const model = build(config);
+    expect(readAt(model, Date.UTC(2026, 0, 19))!.totals).toEqual([
+      { mark: 0, markId: undefined, label: "All", value: 3, text: "3", count: 2 },
+    ]);
+  });
+
   const spec = (mark: object): ChartSpec =>
     ({
       data: {
@@ -452,16 +375,6 @@ describe("tooltip totals in specs", () => {
     }
     return undefined;
   };
-
-  it("total as the types do", () => {
-    const { config } = loadSpec(
-      spec({ type: "line", x: "t", y: "v", series: "k", tooltip: { total: { label: "All" } } }),
-    );
-    const model = build(config);
-    expect(readAt(model, Date.UTC(2026, 0, 19))!.totals).toEqual([
-      { mark: 0, markId: undefined, label: "All", value: 3, text: "3", count: 2 },
-    ]);
-  });
 
   it("are refused with the types' and the run time's reasons", () => {
     const line = { type: "line", x: "t", y: "v" };

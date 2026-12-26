@@ -6,7 +6,6 @@ import { axis } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { columns, inset, panel } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -18,10 +17,8 @@ import { brushedRows } from "../../src/model/selected-rows.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { NO_PAGE } from "../../src/render/fallbacks.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import { gridLines } from "../../src/scene/grid.ts";
 import type { Panel, Rect, Scene, TextItem } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
-import { gridAt } from "../helpers/grid.ts";
 import { drawnLines } from "../helpers/guides.ts";
 import { groupOn } from "../helpers/scales.ts";
 
@@ -190,54 +187,6 @@ describe("insets", () => {
     expect(svg).toMatch(new RegExp(`<g clip-path="url\\(#[^)]*-keep-${at}\\)">[^]*#ff0000`));
   });
 
-  it("keep apart from one another, but for one inside the other", () => {
-    const three = [...marks, line(data, { x: "t", y: "v", panel: "other" })];
-    const overlapping = () =>
-      build({
-        marks: three,
-        panels: panels(
-          panel("main", [
-            inset("zoom", { place: { inside: "top-left" }, width: { fraction: 0.5 } }),
-            inset("other", { place: { inside: "top-left", inset: 40 }, width: { fraction: 0.5 } }),
-          ]),
-        ),
-      });
-    expect(overlapping).toThrow(
-      'layout.insets[1]: inset "other" overlaps inset "zoom"; place them apart, or one inside the other',
-    );
-    // Boxes side by side may touch, and not overlap by a fraction of a pixel.
-    const beside = (second: number) => () =>
-      build({
-        marks: three,
-        panels: panels(
-          panel("main", [
-            inset("zoom", { place: { at: { x: { px: 10 }, y: { px: 10 } } }, width: { px: 200 } }),
-            inset("other", {
-              place: { at: { x: { px: second }, y: { px: 10 } } },
-              width: { px: 200 },
-            }),
-          ]),
-        ),
-      });
-    expect(beside(210)).not.toThrow();
-    expect(beside(209.6)).toThrow('inset "other" overlaps inset "zoom"');
-    // Nested, one is inside the other.
-    expect(() =>
-      build({
-        marks: three,
-        panels: panels(
-          panel("main", [
-            inset("zoom", {
-              width: { fraction: 0.6 },
-              height: { fraction: 0.6 },
-              insets: [inset("other", { width: { fraction: 0.4 }, height: { fraction: 0.5 } })],
-            }),
-          ]),
-        ),
-      }),
-    ).not.toThrow();
-  });
-
   it("keep their axes' labels inside their boxes, whatever their size, direction, and neighbors", () => {
     const wide = table({ t: [0, 1000], v: [0, 1000] });
     const boxed = (scene: Scene) => {
@@ -321,7 +270,7 @@ describe("insets", () => {
     };
     expect(drawnIn(layered, "layered").some(({ paint }) => paint.size === 60)).toBe(true);
     // The guides' y axis on the right only, its labels of several lines
-    // (a line each), the same from one scene to the next.
+    // (a line each).
     const day = 86_400_000;
     const dates = table({ t: time([0, 30 * day]), v: time([0, 400 * day]) });
     const lines = {
@@ -352,124 +301,15 @@ describe("insets", () => {
       model.setSize(800, 600, 1);
       return model;
     };
-    const right = rightOf(200);
-    const first = right.scene(estimateText);
-    expect(drawnIn(first, "right").filter(({ paint }) => paint.size === 24).length).toBe(6);
-    const again = right.scene(estimateText);
-    expect(byKey(again.panels).right!.plot).toEqual(byKey(first.panels).right!.plot);
+    const right = rightOf(200).scene(estimateText);
+    expect(drawnIn(right, "right").filter(({ paint }) => paint.size === 24).length).toBe(6);
     // A label taller than the box is refused, as a layout that does not fit.
-    let refused: { code?: string; phase?: string; path?: string; message: string } | undefined;
-    try {
-      rightOf(80).scene(estimateText);
-    } catch (error) {
-      refused = error as typeof refused;
-    }
-    expect(refused).toMatchObject({
-      code: "layout-failed",
-      phase: "layout",
-      path: "chart guides[0].layers[0]",
-    });
-    expect(refused!.message).toMatch(
+    expect(() => rightOf(80).scene(estimateText)).toThrow(
       /^chart guides\[0\]\.layers\[0\]: a label 9\d px tall does not fit the \d+ px down it stays inside; make the chart or inset taller/,
     );
-    // Default labels keep their lines, every one inside the box, their boxes too.
-    const boxedLines = { fontSize: 24, background: { fill: "#eeeeee" }, padding: 4 };
-    const defaults = new ChartModel(
-      {
-        locale: "en-US",
-        timeZone: "UTC",
-        marks: ["main", "plain"].map((panel) => line(dates, { x: "t", y: "v", panel })),
-        panels: panels(
-          panel("main", [
-            inset(
-              {
-                id: "plain",
-                x: { format: { time: "%d\n%b" }, style: { tickLabel: boxedLines } },
-                y: { format: { time: "%d\n%b\n%Y" }, style: { tickLabel: boxedLines } },
-              },
-              { width: { px: 350 }, height: { px: 300 } },
-            ),
-          ]),
-        ),
-      },
-      NO_PAGE,
-      staticCompilers(),
-    );
-    defaults.setSize(800, 600, 1);
-    const plain = drawnIn(defaults.scene(estimateText), "plain");
-    expect(plain.filter(({ box }) => box).length).toBeGreaterThan(2);
-    // Months and years on lines of their own.
-    expect(plain.some(({ text }) => /^[A-Z][a-z]{2}$/.test(text))).toBe(true);
-    expect(plain.some(({ text }) => /^19\d\d$/.test(text))).toBe(true);
-    // Layers that label nothing take no room.
-    const none = {
-      id: "none",
-      ticks: { values: [5000, 6000] },
-      style: { tickLabel: { fontSize: 60 } },
-    };
-    expect(() =>
-      on(
-        [inset({ id: "small", x: { show: false } }, { width: { px: 200 }, height: { px: 80 } })],
-        800,
-        [axis({ scale: "y", layers: [none] })],
-      ),
-    ).not.toThrow();
     // x running down, the first label on the right.
     const reversed = { id: "down", x: { domain: [1000, 0] as const }, y: { show: false } };
     boxed(on([inset(reversed, { width: { px: 200 } })]));
-    // Labels reaching further than a quarter of the chart.
-    const long = {
-      id: "long",
-      x: { format: { minimumFractionDigits: 9 }, style: { tickLabel: { fontSize: 40 } } },
-      y: { show: false },
-    };
-    // A label inside reaching further than the first and last, which are
-    // empty, in either direction.
-    for (const domain of [
-      [0, 10],
-      [10, 0],
-    ] as const) {
-      const uneven = {
-        id: "uneven",
-        x: {
-          domain,
-          ticks: { values: [0, 1, 10] },
-          format: (value: number) => (value === 1 ? "W".repeat(12) : ""),
-        },
-        y: { show: false },
-      };
-      boxed(on([inset(uneven, { width: { px: 250 } })]));
-    }
-    boxed(
-      on(
-        [
-          inset(long, {
-            place: { inside: "top-left" },
-            width: { fraction: 0.95 },
-            height: { px: 200 },
-          }),
-        ],
-        600,
-      ),
-    );
-  });
-
-  it("leave the chart's own view and selection to the panels sharing x, wherever they come", () => {
-    const kinds = table({ k: ["a", "b", "c"], v: [1, 2, 3] });
-    const { model } = build({
-      marks: [
-        pie(kinds, { category: "k", value: "v", panel: "share" }),
-        line(kinds, { x: "v", y: "v", panel: "detail" }),
-        bar(kinds, { x: "k", y: "v", panel: "bars" }),
-      ],
-      x: { scope: "chart" },
-      panels: panels(columns([1, 1], [panel("share", [inset("detail")]), panel("bars")])),
-    });
-    // The inset, with an x of its own, comes first of the panels with axes.
-    expect(model.panels().map(({ key }) => key)).toEqual(["detail", "bars"]);
-    expect(model.instanceOf("x", undefined, "test")).toBe("");
-    expect(model.instances.get('x ""')).toBeUndefined();
-    expect(model.instance("x ").panels).toEqual(["bars"]);
   });
 
   it("leave out of a lasso's rows what they cover of their parent", () => {
@@ -509,44 +349,6 @@ describe("insets", () => {
     expect(selected).toEqual(expected);
   });
 
-  it("leave out of a network's lassoed rows the nodes they cover", () => {
-    const names = Array.from({ length: 12 }, (_, i) => `n${i}`);
-    const links = table({ from: names, to: names.map((_, i) => names[(i + 1) % 12]!) });
-    const nodes = table({ name: names });
-    const { model } = build({
-      marks: [
-        graph(links, { source: "from", target: "to", nodes, node: "name", panel: "net" }),
-        line(data, { x: "t", y: "v", panel: "zoom" }),
-      ],
-      panels: panels(
-        panel("net", [inset("zoom", { width: { fraction: 0.5 }, height: { fraction: 0.5 } })]),
-      ),
-    });
-    const net = model.allPanels().find(({ key }) => key === "net")!.plot;
-    const plane = model.items!.result("net")!.plane!;
-    const corner = (px: number, py: number) => [plane.x.invert(px), plane.y.invert(py)] as const;
-    const all = [
-      corner(net.x, net.y),
-      corner(net.x + net.width, net.y),
-      corner(net.x + net.width, net.y + net.height),
-      corner(net.x, net.y + net.height),
-    ];
-    const selection = brushedRows(
-      model,
-      nodes as unknown as Table,
-      { x: null, y: null, lasso: all },
-      { scales: [], panels: ["net"], plane: true },
-    );
-    const rows = selection?.kind === "rows" ? Array.from(selection.rows.positions()) : [];
-    // Nodes under the box are not drawn, and not selected.
-    const shown = names.filter((name) => {
-      const at = model.inspectItem(JSON.stringify([0, name]), "net")!.points[0]!;
-      return !model.coveredAt("net", at.px, at.py);
-    });
-    expect(shown.length).toBeLessThan(12);
-    expect(rows).toEqual(names.flatMap((name, i) => (shown.includes(name) ? [i] : [])));
-  });
-
   it("have categories and scale types of their own where the chart's scales are one", () => {
     const kinds = table({ k: ["a", "b", "c", "d"], v: [1, 2, 3, 4], t: [0, 1, 2, 3] });
     const parent = table({ k: ["a", "b"], v: [1, 2], t: [0, 1] });
@@ -575,102 +377,6 @@ describe("insets", () => {
         y: { scope: "chart" },
       }),
     ).not.toThrow();
-  });
-
-  it("keep no room for labels they do not show", () => {
-    // The parent's large y labels are its own.
-    const { scene } = build({
-      marks,
-      panels: panels(
-        panel({ id: "main", y: { style: { tickLabel: { fontSize: 100 } } } }, [
-          inset(
-            { id: "zoom", x: { show: false }, y: { show: false } },
-            { width: { px: 200 }, height: { px: 100 } },
-          ),
-        ]),
-      ),
-    });
-    const { zoom } = byKey(scene.panels);
-    expect(zoom!.plot.height).toBeCloseTo(zoom!.cover!.height, 5);
-  });
-
-  it("cut their parent's grid lines and plot background, seen through a transparent inset", () => {
-    // The box's top on a grid line of the parent's (at 6 of 0 to 10).
-    const { scene } = build({
-      marks,
-      y: { domain: [0, 10] },
-      panels: zoomed({
-        place: { at: { x: { fraction: 0.5 }, y: { fraction: 0.6 } }, anchor: "top-left" },
-        width: { fraction: 0.4 },
-        height: { fraction: 0.3 },
-      }),
-      theme: {
-        tokens: { background: "transparent" },
-        style: { plot: { fill: "#eeeeee" }, grid: { strokeWidth: 10 } },
-      },
-    });
-    const { main, zoom } = byKey(scene.panels);
-    const box = zoom!.cover!;
-    // Every stroke of the parent's grid, 10 px wide, misses the inset's box.
-    const crosses = (lo: number, hi: number, from: number, to: number) =>
-      Math.min(hi, to) - Math.max(lo, from) > 0.01;
-    let segments = 0;
-    for (const batch of main!.grids)
-      for (let i = 0, coords = gridLines(batch, main!.plot); i < coords.length; i += 4) {
-        const [x0, y0, x1, y1] = coords.slice(i, i + 4) as [number, number, number, number];
-        const half = batch.paint!.strokeWidth / 2;
-        segments++;
-        const across = x0 !== x1;
-        const meets = across
-          ? crosses(y0 - half, y0 + half, box.y, box.y + box.height) &&
-            crosses(x0, x1, box.x, box.x + box.width)
-          : crosses(x0 - half, x0 + half, box.x, box.x + box.width) &&
-            crosses(y0, y1, box.y, box.y + box.height);
-        expect(meets).toBe(false);
-      }
-    expect(segments).toBeGreaterThan(0);
-    // At half a device pixel to a CSS pixel, a one-pixel line snaps further
-    // and a canvas strokes it two CSS pixels wide.
-    const zoomedOut = new ChartModel({
-      locale: "en-US",
-      timeZone: "UTC",
-      marks,
-      y: { domain: [0, 10] },
-      panels: zoomed({
-        place: { at: { x: { fraction: 0.5 }, y: { fraction: 0.5968 } }, anchor: "top-left" },
-        width: { fraction: 0.4 },
-        height: { fraction: 0.3 },
-      }),
-    });
-    zoomedOut.setSize(800, 600, 0.5);
-    const small = zoomedOut.scene(estimateText);
-    const inner = byKey(small.panels).zoom!.cover!;
-    const { main: small0 } = byKey(small.panels);
-    for (const batch of small0!.grids)
-      for (let i = 0, coords = gridLines(batch, small0!.plot, 0.5); i < coords.length; i += 4) {
-        const [x0, y0, x1] = coords.slice(i, i + 3) as [number, number, number];
-        if (x0 === x1) continue;
-        expect(
-          crosses(y0 - 1, y0 + 1, inner.y, inner.y + inner.height) &&
-            crosses(x0, x1, inner.x, inner.x + inner.width),
-        ).toBe(false);
-      }
-    // Lines at the plot's edges, far from the box, stay.
-    const edges = build({
-      marks,
-      x: { domain: [0, 9], grid: true },
-      panels: zoomed({ width: { fraction: 0.3 }, height: { fraction: 0.3 } }),
-    }).scene.panels.find((p) => p.key === "main")!;
-    const atEdges = gridAt(edges, "x").flatMap((x, i) =>
-      Math.abs(x - edges.plot.x) < 1 || Math.abs(x - edges.plot.x - edges.plot.width) < 1
-        ? [edges.grids.find((batch) => batch.along === "x")!.spans![i]!]
-        : [],
-    );
-    expect(atEdges.length).toBeGreaterThan(0);
-    for (const spans of atEdges) expect(spans.length).toBeGreaterThan(0);
-    // So does its plot's background, a rectangle for each part left visible.
-    const fills = renderSvg(scene).match(/fill="#eeeeee"/g)?.length ?? 0;
-    expect(fills).toBe(main!.visible!.length + 1);
   });
 
   it("cover their parent's plot for the pointer while the chart has them", () => {

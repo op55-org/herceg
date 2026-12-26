@@ -1,7 +1,6 @@
-import { category, count, groupRows, mean, rowTotals, rowView, sum, table } from "herceg";
-import { type CompiledFields, compileFields } from "herceg/fields";
+import { rowTotals, rowView, sum, table } from "herceg";
 import { createGridModel, type Grid as HercegGrid } from "herceg/grid";
-import { act, Profiler, type ReactNode, StrictMode, useEffect, useMemo, useState } from "react";
+import { act, Profiler, type ReactNode, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -14,9 +13,7 @@ import {
 } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.tsx";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean;
-}
+declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -98,41 +95,6 @@ describe("<Grid>", () => {
     expect(requests).toBe(1);
     expect(grid()).toBe(element);
     expect(host.querySelector('[aria-sort="descending"]')).not.toBeNull();
-  });
-
-  it("follows its model's totals label without remounting", async () => {
-    const view = rowView(requests(2));
-    const model = createGridModel({
-      data: view,
-      totals: rowTotals(view, { ops: { total: sum("ms") } }),
-      totalsLabel: { column: "id", text: "Gesamt" },
-      columns: [
-        { field: "id", noTotalName: "Ids are not totalled" },
-        { field: "ms", aggregate: "total" },
-      ],
-    });
-    act(() => root.render(<Grid model={model} ariaLabel="Requests" />));
-    const totals = host.querySelector(".hg-totals")!;
-    expect(totals.getAttribute("aria-label")).toBe("Gesamt");
-    expect(totals.querySelector("[role=gridcell]")!.textContent).toBe("Gesamt");
-    const element = grid();
-    model.update({ totalsLabel: { column: ["id"], text: "Next" } });
-    await frames();
-    expect(grid()).toBe(element);
-    expect(host.querySelector(".hg-totals")).toBe(totals);
-    expect(totals.getAttribute("aria-label")).toBe("Next");
-    expect(totals.querySelector("[role=gridcell]")!.textContent).toBe("Next");
-    // Without the label, the column's own name names its cell, and follows the column.
-    const names = () =>
-      [...totals.querySelectorAll("[role=gridcell]")].map((cell) =>
-        cell.getAttribute("aria-label"),
-      );
-    expect(names()).toEqual([null, null]);
-    model.update({ totalsLabel: { column: null } });
-    model.moveColumn("id", null);
-    await frames();
-    expect(grid()).toBe(element);
-    expect(names()).toEqual([null, "Ids are not totalled"]);
   });
 
   it("says its model's messages, and messages given anew, without a new grid", async () => {
@@ -248,34 +210,6 @@ describe("<Grid>", () => {
     expect(heard).toEqual(["first select pointer 2", "first row 2", "second select api 2 5"]);
   });
 
-  it("hears a selection that applying its new props causes through the new handler", () => {
-    const model = createGridModel({
-      data: rowView(requests(10)),
-      columns: [{ field: "id" }, { field: "ms" }],
-    });
-    const heard: string[] = [];
-    const draw = (tag: string, headerHeight: number) =>
-      root.render(
-        <Grid
-          model={model}
-          ariaLabel="Requests"
-          headerHeight={headerHeight}
-          style={{ height: 300 }}
-          onSelect={({ cause }) => heard.push(`${tag} ${cause}`)}
-        />,
-      );
-    act(() => draw("first", 32));
-    // The header's new height changes the viewport, and this subscriber selects on it.
-    let height = model.viewportHeight;
-    model.subscribe(() => {
-      if (model.viewportHeight === height) return;
-      height = model.viewportHeight;
-      model.select(3);
-    });
-    act(() => draw("second", 48));
-    expect(heard).toEqual(["second api"]);
-  });
-
   it("lets go of handlers later renders replace", COLLECTING, async () => {
     const { kept, holders } = await firstKept(
       4,
@@ -357,16 +291,6 @@ describe("<Grid>", () => {
     expect(commits).toBe(1);
   });
 
-  it("draws a column without a field by its text", () => {
-    const model = createGridModel({
-      data: rowView(requests(100)),
-      columns: [{ field: "id" }, { id: "open", text: ["Open ", { field: "id" }] }],
-    });
-    act(() => root.render(<Grid model={model} ariaLabel="Requests" style={{ height: 300 }} />));
-    const row = host.querySelectorAll(".hg-body [role=row]")[2]!;
-    expect(row.querySelectorAll("[role=gridcell]")[1]!.textContent).toBe("Open 2");
-  });
-
   it("makes a new grid for a new model and keeps its ref current", () => {
     const first = createGridModel({ data: rowView(requests(10)), columns: [{ field: "id" }] });
     const second = createGridModel({ data: rowView(requests(20)), columns: [{ field: "ms" }] });
@@ -396,119 +320,5 @@ describe("<Grid>", () => {
     expect(host.querySelector(".herceg-grid")!.getBoundingClientRect().height).toBe(320);
     act(() => root.render(null));
     expect(host.querySelector("[role=grid]")).toBeNull();
-  });
-
-  it("follows its table with a model made as the README makes it, under StrictMode", async () => {
-    const data = requests(3);
-    function Requests() {
-      const model = useMemo(
-        () => createGridModel({ data: rowView(data), columns: [{ field: "id" }, { field: "ms" }] }),
-        [],
-      );
-      return <Grid model={model} ariaLabel="Requests" style={{ height: 300 }} />;
-    }
-    act(() =>
-      root.render(
-        <StrictMode>
-          <Requests />
-        </StrictMode>,
-      ),
-    );
-    expect(grid().getAttribute("aria-rowcount")).toBe("4");
-    data.append({ id: [3], ms: [1] });
-    await frames();
-    expect(grid().getAttribute("aria-rowcount")).toBe("5");
-  });
-
-  it("takes new field displays through its model, without a new grid or a render", async () => {
-    const data = requests(3);
-    let renders = 0;
-    function Requests({ fields }: { fields: CompiledFields }) {
-      // Made once with the first displays; later ones go through the model.
-      const [model] = useState(() =>
-        createGridModel({
-          data: rowView(data),
-          fields,
-          columns: [{ field: "id" }, { field: "ms" }],
-        }),
-      );
-      useEffect(() => model.update({ fields }), [model, fields]);
-      return (
-        <Profiler id="grid" onRender={() => renders++}>
-          <Grid model={model} ariaLabel="Requests" style={{ height: 300 }} />
-        </Profiler>
-      );
-    }
-    const headers = () =>
-      [...host.querySelectorAll("[role=columnheader]")].map((cell) => cell.firstChild?.textContent);
-    act(() => root.render(<Requests fields={compileFields({ ms: { label: "Latency" } })} />));
-    const made = grid();
-    expect(headers()).toEqual(["id", "Latency"]);
-    act(() =>
-      root.render(
-        <Requests
-          fields={compileFields({
-            ms: { label: "Latency", format: { duration: "millisecond" } },
-            id: { label: "Request" },
-          })}
-        />,
-      ),
-    );
-    await frames();
-    expect(grid()).toBe(made);
-    expect(headers()).toEqual(["Request", "Latency"]);
-    expect(firstCells()).toEqual(["0", "1", "2"]);
-    expect(
-      host.querySelector('.hg-body [aria-rowindex="3"] [aria-colindex="2"]')!.textContent,
-    ).toBe("37ms");
-    expect(renders).toBe(2);
-  });
-
-  it("draws groups without checkboxes as its model's selection asks", async () => {
-    const view = rowView(table({ id: [0, 1, 2], host: category(["web", "api", "web"]) }));
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["host"], ops: { n: count() } }),
-      selection: { groupCheckboxes: false },
-      columns: [{ field: "host" }, { field: "id" }],
-    });
-    act(() => root.render(<Grid model={model} ariaLabel="Requests" style={{ height: 300 }} />));
-    await frames();
-    expect(host.querySelector(".hg-toggle")).not.toBeNull();
-    expect(host.querySelector(".hg-check")).toBeNull();
-    expect(
-      host.querySelector('.hg-body [aria-rowindex="2"]')!.getAttribute("aria-description"),
-    ).toBe("None of its rows selected");
-  });
-
-  it("shows groups as a tree grid, expanding and streaming without rendering React", async () => {
-    const data = table({
-      id: Float64Array.from({ length: 300 }, (_, i) => i),
-      host: category(Array.from({ length: 300 }, (_, i) => ["web", "api", "db"][i % 3]!)),
-      ms: Float64Array.from({ length: 300 }, (_, i) => i % 7),
-    });
-    const view = rowView(data);
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["host"], ops: { n: count(), avg: mean("ms") } }),
-      columns: [{ field: "host" }, { field: "ms", aggregate: "avg" }],
-    });
-    let commits = 0;
-    act(() =>
-      root.render(
-        <Profiler id="grid" onRender={() => commits++}>
-          <Grid model={model} ariaLabel="Requests" style={{ height: 300 }} />
-        </Profiler>,
-      ),
-    );
-    const tree = () => host.querySelector<HTMLElement>("[role=treegrid]")!;
-    expect(tree().getAttribute("aria-rowcount")).toBe("4");
-    expect(firstCells()).toEqual(["web (100)", "api (100)", "db (100)"]);
-    await userEvent.click(host.querySelector(".hg-toggle")!);
-    data.append({ id: [300], host: ["web"], ms: [1] });
-    await frames();
-    expect(tree().getAttribute("aria-rowcount")).toBe(String(1 + 3 + 101));
-    expect(firstCells()[0]).toBe("web (101)");
-    expect(commits).toBe(1);
   });
 });

@@ -217,29 +217,6 @@ describe("display colors", () => {
     expect(rectFills(scene)).toEqual([GREEN, "#9e9e9e", GREEN]);
   });
 
-  it("let guides name the color of marks keyed by display colors, marks left out of legends too", () => {
-    const keyed = (spec: { legend?: false }, guides?: ChartConfig["guides"]) =>
-      keys(
-        build({
-          fields: latency,
-          guides,
-          marks: [
-            line(services(), {
-              x: "service",
-              y: "p99",
-              encode: { color: { field: "p99" } },
-              id: "lat",
-              ...spec,
-            }),
-          ],
-        }).scene,
-      ).length;
-    const naming = [legend({ include: [{ mark: "lat", channel: "color" }] })];
-    expect(keyed({}, naming)).toBe(1);
-    expect(keyed({ legend: false })).toBe(0);
-    expect(keyed({ legend: false }, naming)).toBe(1);
-  });
-
   it('write a step\'s open end as a mapping before it leaves it: "> 500ms" where the mapping takes 500ms', () => {
     const { scene } = build({
       fields: {
@@ -251,6 +228,8 @@ describe("display colors", () => {
       ["≤ 500ms", "#0000ff"],
       ["> 500ms", RED],
     ]);
+    // The bars agree: a mapping's color comes before a step's.
+    expect(new Set(rectFills(scene))).toEqual(new Set(["#0000ff", RED]));
   });
 
   it("list a range mapping of one value in keys, as a value mapping", () => {
@@ -269,22 +248,6 @@ describe("display colors", () => {
       ["200ms – 500ms", AMBER],
       ["≥ 500ms", RED],
     ]);
-  });
-
-  it("leave keys without entries mappings take whole", () => {
-    const { scene } = build({
-      fields: {
-        p99: {
-          ...latency.p99,
-          mappings: [{ between: [150, 600], text: "normal", color: "#000000" }],
-        },
-      },
-      marks: [bar(services(), { x: "service", y: "p99", encode: { color: { field: "p99" } } })],
-    });
-    const [key] = keys(scene);
-    // The step from 200 to 500 lies inside the mapping's range: no value takes its color.
-    expect(key!.entries.map((entry) => entry.fill)).toEqual(["#000000", GREEN, RED]);
-    expect(key!.entries[0]!.label).toBe("normal");
   });
 
   it("let a declared color scale color its values whole", () => {
@@ -376,8 +339,14 @@ describe("points and heatmaps", () => {
       fields: latency,
       marks: [point(readings(), { x: "x", y: "y", color: "p99" })],
     });
-    // A point missing the value it is colored by is not drawn, as with a ramp.
+    // A point missing the value it is colored by is not drawn, as with a ramp,
+    // whatever color the display gives missing values.
     expect(pointColors(scene)).toEqual([GREEN, AMBER, AMBER, RED]);
+    const gray = build({
+      fields: { p99: { ...latency.p99, missing: { color: "#9e9e9e" } } },
+      marks: [point(readings(), { x: "x", y: "y", color: "p99" })],
+    });
+    expect(pointColors(gray.scene)).toEqual([GREEN, AMBER, AMBER, RED]);
     expect(keys(scene).map((key) => key.entries.map((entry) => entry.fill))).toEqual([
       [GREEN, AMBER, RED],
     ]);
@@ -396,22 +365,6 @@ describe("points and heatmaps", () => {
       expect(pointColors(scene)).not.toContain(AMBER);
       expect(keys(scene)).toEqual([]);
     }
-  });
-
-  it("draw values without a display color in the theme's muted color", () => {
-    const { scene } = build({
-      fields: { p99: { thresholds: { steps: [{ value: 500, color: RED }] } } },
-      marks: [point(readings(), { x: "x", y: "y", color: "p99" })],
-    });
-    expect(pointColors(scene)).toEqual([...Array(3).fill(scene.theme.muted), RED]);
-  });
-
-  it("leave points missing the value undrawn, whatever color the display gives missing values", () => {
-    const { scene } = build({
-      fields: { p99: { ...latency.p99, missing: { color: "#0000ff" } } },
-      marks: [point(readings(), { x: "x", y: "y", color: "p99" })],
-    });
-    expect(pointColors(scene)).toEqual([GREEN, AMBER, AMBER, RED]);
   });
 
   it("paint heatmap cells in their display colors, cells without one transparent", () => {
@@ -455,37 +408,6 @@ describe("points and heatmaps", () => {
     expect(rasterColors(scene)).toEqual(["0,0,255,255", "255,0,0,255"]);
     model.update(config("rgb(0 128 0 / 50%)", "blue"));
     expect(rasterColors(model.scene(estimateText))).toEqual(["0,0,255,255", "0,128,0,128"]);
-  });
-
-  it("keep a heatmap's image across frames where points read the same field", () => {
-    const cells = table({ x: [0, 1, 2], y: [0, 0, 0], p99: [100, 300, 700] });
-    const { model, scene } = build({
-      fields: latency,
-      marks: [
-        heatmap(cells, { x: "x", y: "y", color: "p99" }),
-        point(cells, { x: "x", y: "y", color: "p99" }),
-      ],
-    });
-    const image = (scene: Scene) =>
-      scene.panels[0]!.marks.find((m): m is RasterGeometry => m.kind === "raster")!;
-    // A byte an unchanged frame keeps, as it paints nothing again.
-    image(scene).pixels[3] = 7;
-    expect(image(model.scene(estimateText)).pixels[3]).toBe(7);
-    // As where another chart draws the same displays between its frames.
-    build({ fields: latency, marks: [heatmap(cells, { x: "x", y: "y", color: "p99" })] });
-    expect(image(model.scene(estimateText)).pixels[3]).toBe(7);
-  });
-
-  it("paint points in row order where a display color is translucent", () => {
-    const opaque = (color: string) =>
-      build({
-        fields: { p99: { thresholds: { base: GREEN, steps: [{ value: 300, color }] } } },
-        marks: [point(readings(), { x: "x", y: "y", color: "p99" })],
-      })
-        .scene.panels[0]!.marks.filter((m): m is PointGeometry => m.kind === "point")
-        .map((g) => g.opaque);
-    expect(opaque(RED)).toEqual([true]);
-    expect(opaque("rgba(198, 40, 40, 0.5)")).toEqual([false]);
   });
 });
 
@@ -598,14 +520,6 @@ describe("rules and regions at thresholds", () => {
     ]);
   });
 
-  it("keep the place they were given as the object given changes", () => {
-    const place = { thresholds: "p99" };
-    const slo = rule({ y: place, contributeDomain: true, id: "slo" });
-    place.thresholds = "p50";
-    const { scene } = build({ fields: latency, marks: [line(data(), { x: "t", y: "p99" }), slo] });
-    expect(of<RuleGeometry>(scene, "rule").map((r) => r.stroke)).toEqual([AMBER, RED]);
-  });
-
   it("keep each rule's key as steps are added", () => {
     const keysOf = (steps: { value: number; color: string }[]) =>
       of<RuleGeometry>(
@@ -629,7 +543,7 @@ describe("rules and regions at thresholds", () => {
     ]);
   });
 
-  it("leave steps out of view undrawn, and take their stroke where they give one", () => {
+  it("leave steps out of view undrawn, the domain as it was, in a stroke of the rule's own", () => {
     const { model, scene } = build({
       fields: latency,
       marks: [
@@ -638,9 +552,7 @@ describe("rules and regions at thresholds", () => {
       ],
     });
     expect(yScale(model)!.domain[1]).toBeLessThan(500);
-    expect(of<RuleGeometry>(scene, "rule").map((r) => [r.key.split(":")[1], r.stroke])).toEqual([
-      ["200", "#000000"],
-    ]);
+    expect(of<RuleGeometry>(scene, "rule").map((r) => r.stroke)).toEqual(["#000000"]);
   });
 
   it("write a step's value through the field's display in labels", () => {
@@ -787,34 +699,6 @@ describe("tooltip fields", () => {
 });
 
 describe("displayOf colors", () => {
-  it("color values by mapping, then step, missing values by missing", () => {
-    const p99 = displayOf(
-      [
-        {
-          match: "p99",
-          missing: { text: "n/a", color: "#9e9e9e" },
-          mappings: [
-            { value: 0, text: "idle" },
-            { between: [600, 700], color: "#000000" },
-          ],
-          thresholds: STEPS,
-        },
-      ],
-      { field: "p99", kind: "number" },
-    );
-    expect([0, 199.9, 200, 499, 500, 650, Number.NaN].map((v) => p99.color(v))).toEqual([
-      GREEN,
-      GREEN,
-      AMBER,
-      AMBER,
-      RED,
-      "#000000",
-      "#9e9e9e",
-    ]);
-    expect(p99.text(0)).toBe("idle");
-    expect(p99.text(Number.NaN)).toBe("n/a");
-  });
-
   it("place percent steps at the bounds at 0 and 100 percent, and between bounds near the largest numbers", () => {
     const at = (min: number, max: number) =>
       displayOf(

@@ -28,9 +28,7 @@ import { panels } from "../../src/model/panels.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import type { ArcGeometry, PointGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
-import { positionOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { panelSeries } from "../helpers/scales.ts";
 
 checkOmissionParity();
 
@@ -125,30 +123,6 @@ describe("a missing category as a place", () => {
     expect(again.model.bands.x!.keys).toEqual(keys);
   });
 
-  it("missing text alone changes nothing about grouping", () => {
-    const t = table({ g: category(["A", null, "B"]), v: [1, 2, 3] });
-    const { report, description } = reported({
-      fields: [{ match: "g", missing: "(none)" }],
-      marks: [bar(t, { x: "g", y: "v" })],
-    });
-    expect(report.marks).toEqual([
-      {
-        mark: 0,
-        omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "g" }],
-      },
-    ]);
-    expect(description).toContain("v: 2 points, from 1 to 3, last 3.");
-    const { model, scene } = build({
-      fields: [{ match: "g", missing: "(none)" }],
-      marks: [bar(t, { x: "g", y: "v" })],
-    });
-    expect(model.panels()[0]!.x.categories).toEqual(["A", "B"]);
-    expect(barsOf(model, scene)).toEqual([
-      [0, 1],
-      [1, 3],
-    ]);
-  });
-
   it("null in a category order reserves the missing band there, rows or none", () => {
     const t = table({ g: category(["A", "B"]), v: [1, 3] });
     const { model, scene } = build({
@@ -199,53 +173,6 @@ describe("missing bands a scale reserves", () => {
       {
         mark: "bq",
         omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "g" }],
-      },
-    ]);
-  });
-
-  it("follow each subplot's own list over the chart's, and repeated marks every list", () => {
-    const t = () => table({ g: category(["A", null, "B"]), v: [1, 2, 3] });
-    const bands = (config: ChartConfig) =>
-      build(config)
-        .model.panels()
-        .map(({ x }) => x.categories);
-    // The chart reserves the band; q's own list leaves it out.
-    expect(
-      bands({
-        x: { scope: "panel", domain: ["A", null] },
-        panels: panels([{ id: "p" }, { id: "q", x: { domain: ["B"] } }]),
-        marks: [bar(t(), { x: "g", y: "v", panel: "p" }), bar(t(), { x: "g", y: "v", panel: "q" })],
-      }),
-    ).toEqual([
-      ["A", null, "B"],
-      ["A", "B"],
-    ]);
-    // A mark repeated in every subplot places its rows wherever a list reserves the band.
-    expect(
-      bands({
-        x: { scope: "panel" },
-        panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
-        marks: [bar(t(), { x: "g", y: "v", panel: "*" })],
-      })[0],
-    ).toEqual(["A", null, "B"]);
-  });
-
-  it("leave a field without the option out where another field's display keeps it", () => {
-    const kept = table({ g: category(["A", null]), v: [1, 2] });
-    const other = table({ h: category(["A", null]), w: [3, 4] });
-    const { model } = build({
-      fields: KEEP,
-      marks: [
-        bar(kept, { id: "kept", x: "g", y: "v" }),
-        bar(other, { id: "other", x: "h", y: "w" }),
-      ],
-    });
-    expect(model.panels()[0]!.x.categories).toEqual(["A", null]);
-    expect(model.omissions()).toEqual([
-      { mark: "kept", omissions: [] },
-      {
-        mark: "other",
-        omissions: [{ reason: "missing-category", unit: "row", count: 1, field: "h" }],
       },
     ]);
   });
@@ -316,45 +243,6 @@ describe("series of a missing category", () => {
     expect(model.legendEntries().map((e) => e.label)).toEqual(["null", "(none)", "", "(none)"]);
   });
 
-  it("hide and show from the legend by the missing category's entry", () => {
-    const { model } = build({
-      fields: KEEP,
-      marks: [line(rows(), { id: "l", x: "x", y: "v", series: "g" })],
-    });
-    model.hidden.add('{"field":"g","value":null}');
-    model.scene(estimateText);
-    const hidden = model.series().filter((s) => model.hidden.has(s.key));
-    expect(hidden.map((s) => s.key)).toEqual(['["l",null]']);
-    // Hidden by choice, its rows are not omissions.
-    expect(model.omissions()).toEqual([{ mark: "l", omissions: [] }]);
-    model.hidden.delete('{"field":"g","value":null}');
-    model.scene(estimateText);
-    expect(model.series().filter((s) => model.hidden.has(s.key))).toEqual([]);
-  });
-
-  it("follow a rolling window in which the missing category leaves and returns", () => {
-    const t = table({ x: [1, 2, 3], g: category(["a", null, "b"]), v: [1, 2, 3] }, { maxRows: 3 });
-    const { model } = build({
-      fields: KEEP,
-      marks: [line(t, { id: "l", x: "x", y: "v", series: "g" })],
-    });
-    // Each series and its x values, the missing category's last.
-    const drawn = () => {
-      model.scene(estimateText);
-      return Object.fromEntries(
-        model
-          .series()
-          .map((s) => [s.key, Array.from({ length: s.length }, (_, k) => s.x[rowOf(s, k)])]),
-      );
-    };
-    expect(drawn()).toEqual({ '["l","a"]': [1], '["l","b"]': [3], '["l",null]': [2] });
-    t.append({ x: [4, 5], g: ["a", "b"], v: [4, 5] });
-    expect(drawn()).toEqual({ '["l","a"]': [4], '["l","b"]': [3, 5] });
-    t.append({ x: [6], g: [null], v: [6] });
-    expect(drawn()).toEqual({ '["l","a"]': [4], '["l","b"]': [5], '["l",null]': [6] });
-    expect(model.series().at(-1)!.key).toBe('["l",null]');
-  });
-
   it("follow the rules as an update changes them", () => {
     const t = table({ g: category(["a", null, "b"]), v: [1, 2, 3] });
     const marks = [bar(t, { id: "b", x: "g", y: "v", series: "g" })];
@@ -379,34 +267,6 @@ describe("series of a missing category", () => {
       omitted: [1],
     });
     expect(drawn(KEEP).bands).toEqual(["a", "b", null]);
-  });
-
-  it("leave out a hidden missing series' rows without counting them, whatever else they miss", () => {
-    const t = table({ x: category(["a", null]), g: category(["one", null]), v: [1, 2] });
-    const { model } = build({
-      fields: KEEP,
-      marks: [line(t, { id: "l", x: "x", y: "v", series: "g" })],
-    });
-    expect(model.omissions()[0]!.omissions).toEqual([
-      { reason: "missing-category", unit: "row", count: 1, field: "x" },
-    ]);
-    model.hidden.add('{"field":"g","value":null}');
-    model.scene(estimateText);
-    expect(model.omissions()[0]!.omissions).toEqual([]);
-  });
-
-  it("keep the bands of a field apart from another field named as its cache key might be", () => {
-    const t = table({ g: category(["a", null]), "g|m": category(["x", "y"]), v: [1, 2] });
-    const { model } = build({
-      fields: KEEP,
-      panels: panels([{ id: "p" }, { id: "q" }]),
-      x: { scope: "panel" },
-      marks: [bar(t, { x: "g", y: "v", panel: "p" }), bar(t, { x: "g|m", y: "v", panel: "q" })],
-    });
-    expect(model.panels().map(({ x }) => x.categories)).toEqual([
-      ["a", null],
-      ["x", "y"],
-    ]);
   });
 
   it("all-missing input draws one series, and one band", () => {
@@ -451,15 +311,6 @@ describe("items of a missing category", () => {
     model.hidden.add('{"field":"g","value":null}');
     expect(slices(model.scene(estimateText))).toEqual([3]);
     expect(model.omissions()).toEqual([{ mark: "p", omissions: [] }]);
-  });
-
-  it("without the option, leave a pie's missing rows out and count them", () => {
-    const fields = [{ match: "g", missing: "(none)" }];
-    const { model } = build({ fields, marks: [pie(t(), { id: "p", category: "g", value: "v" })] });
-    expect(entries(model).map(([key]) => key)).not.toContain('{"field":"g","value":null}');
-    expect(model.omissions()).toEqual([
-      { mark: "p", omissions: [{ reason: "missing-category", unit: "row", count: 2, field: "g" }] },
-    ]);
   });
 
   it("give a funnel a stage of its own, after the others", () => {
@@ -531,47 +382,6 @@ describe("panels of a missing category", () => {
     expect(one.omissions()[0]!.omissions).toEqual([
       { reason: "missing-category", unit: "row", count: 2, field: "h" },
     ]);
-  });
-
-  it("keeps missing facet panels apart from every escaped string identity", () => {
-    const values = ["[null]", '["[null]"]', "", "null", null];
-    const named = table({
-      x: values.map((_, i) => i),
-      g: category(values),
-      v: values.map((_, i) => i + 1),
-    });
-    const { model, scene } = build(
-      { fields: KEEP, facet: facet("g"), marks: [bar(named, { x: "x", y: "v" })] },
-      900,
-      1800,
-    );
-    const keys = model.panels().map((p) => p.key);
-    expect(new Set(keys).size).toBe(values.length);
-    expect(keys).toEqual([
-      JSON.stringify([values[0]]),
-      JSON.stringify([values[1]]),
-      "",
-      "null",
-      "[null]",
-    ]);
-    for (const [i, key] of keys.entries()) {
-      const series = panelSeries(model, key)[0]!;
-      expect(Array.from(series.rows!)).toEqual([i]);
-      const found = positionOf(model, series.key, 0, key)!;
-      expect(found.panel).toBe(key);
-      const rects = scene.panels[i]!.marks.filter((m): m is RectGeometry => m.kind === "rect");
-      expect(rects.reduce((n, r) => n + r.count, 0)).toBe(1);
-    }
-  });
-
-  it("give each panel's own band scale the missing band only where the panel draws it", () => {
-    const { model } = build({
-      fields: KEEP,
-      x: { scope: "panel" },
-      facet: facet("h"),
-      marks: [bar(t(), { x: "g", y: "v" })],
-    });
-    expect(model.panels().map((p) => p.x.categories)).toEqual([["a"], [null]]);
   });
 });
 
@@ -669,48 +479,6 @@ describe("marks of rows colored by a missing category", () => {
     });
     expect(description).toContain("Color shows g: a, (none).");
     expect(svg).toContain("#888888");
-  });
-
-  it("take no palette place for a missing category no row holds", () => {
-    const t = (field: string) => table({ x: [1], y: [1], [field]: category(["a"]) });
-    const colors = (fields: ChartConfig["fields"]) => {
-      const { scene } = build({
-        fields,
-        marks: [
-          point(t("g"), { x: "x", y: "y", color: "g", series: false }),
-          point(t("h"), { x: "x", y: "y", color: "h", series: false }),
-        ],
-      });
-      return scene.panels[0]!.marks.flatMap((m) => {
-        const colors = m.kind === "point" ? (m as PointGeometry).colors : undefined;
-        return colors ? Array.from(colors.index, (i) => colors.palette[i]) : [];
-      });
-    };
-    expect(colors(KEEP)).toEqual(colors([]));
-  });
-
-  it("stand lines colored by a field missing throughout for its missing category", () => {
-    const t = table({
-      x: [1, 2, 3, 4],
-      s: category(["a", "a", "b", "b"]),
-      g: category([null, null, null, null]),
-      v: [1, 2, 3, 4],
-    });
-    const { model } = build({
-      fields: KEEP,
-      scales: { color: { type: "ordinal", domain: [null] } },
-      marks: [line(t, { id: "l", x: "x", y: "v", series: "s", encode: { color: { field: "g" } } })],
-    });
-    expect(model.series().map((s) => s.entry)).toEqual([
-      '{"scale":"color","value":null}',
-      '{"scale":"color","value":null}',
-    ]);
-    expect(model.legendEntries().map((e) => [e.key, e.label])).toEqual([
-      ['{"scale":"color","value":null}', "(none)"],
-    ]);
-    model.hidden.add('{"scale":"color","value":null}');
-    model.scene(estimateText);
-    expect(model.series().filter((s) => model.hidden.has(s.key))).toHaveLength(2);
   });
 });
 

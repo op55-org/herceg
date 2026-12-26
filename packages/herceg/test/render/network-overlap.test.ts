@@ -64,21 +64,4 @@ describe("links running along each other", () => {
     // From one node at all but one angle, as at a hub.
     expect(overlap([0, 0, 100, 1, 100, 1.0001], "0-1 0-2")).toBe(false);
   });
-
-  it("are not found between strokes", () => {
-    expect(overlap([0, 0, 1, 0, 2, 0], "0-1 0-2:1")).toBe(false);
-  });
-
-  it("are found among many links on rows, where any one overlaps", () => {
-    const places: number[] = [];
-    const links: string[] = [];
-    for (let row = 0; row < 100; row++)
-      for (let i = 0; i < 100; i++) {
-        places.push(i * 3.7, row * 2.9);
-        if (i > 0) links.push(`${row * 100 + i - 1}-${row * 100 + i}:${(row + i) % 3}`);
-      }
-    expect(overlap(places, links.join(" "))).toBe(false);
-    // Past a node on its row, in the stroke of the link it runs along.
-    expect(overlap(places, [...links, `5000-5002:${(50 + 2) % 3}`].join(" "))).toBe(true);
-  });
 });

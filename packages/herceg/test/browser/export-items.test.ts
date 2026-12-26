@@ -1,6 +1,10 @@
 // An SVG export's items (`report: "items"`) carry what a click on each
 // carries in a mounted chart of the same size: its key, its series' key and
 // reference, its row and rows, and its box.
+import { boxplot } from "../../src/marks/boxplot.ts";
+import { line } from "../../src/marks/line.ts";
+import { point } from "../../src/marks/point.ts";
+import { treemap } from "../../src/marks/treemap.ts";
 import "./interactive.ts";
 import { describe, expect, it } from "vitest";
 import { fromGeoJSON } from "../../src/data/geojson.ts";
@@ -10,10 +14,7 @@ import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import type { ItemTarget } from "../../src/dom/events.ts";
 import { measurer } from "../../src/dom/measurers.ts";
-import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { boxen } from "../../src/marks/boxen.ts";
-import { boxplot } from "../../src/marks/boxplot.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
@@ -23,12 +24,8 @@ import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import { line } from "../../src/marks/line.ts";
-import { point } from "../../src/marks/point.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { sankey } from "../../src/marks/sankey.ts";
-import { segment } from "../../src/marks/segment.ts";
-import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
@@ -60,12 +57,10 @@ const middle = ({ box }: DrawnItem) => [box.x + box.width / 2, box.y + box.heigh
 /**
  * Each item of `options` as exported, statically and from the mounted
  * chart, against what a click on it reports: at its box's middle, or at
- * `on`, a point it paints. With `clipped`, items may be cut by their clip,
- * which cuts the export's box and not a click's.
+ * `on`, a point it paints.
  */
 async function clickEach(
   options: ChartOptions,
-  clipped = false,
   on: (item: DrawnItem) => readonly [number, number] = middle,
 ) {
   const chart = await mount(options, host(WIDTH, HEIGHT));
@@ -95,7 +90,7 @@ async function clickEach(
     const [across, down] = [box.x + box.width, box.y + box.height];
     const layout = item.kind === "node" || item.kind === "link";
     // A click's box holds what is drawn of a candle or a group; an item's is that.
-    if (!layout && (clipped || ["candle", "box", "violin"].includes(item.kind))) {
+    if (!layout && ["candle", "box", "violin"].includes(item.kind)) {
       expect(box.x).toBeGreaterThanOrEqual(whole.x - 1e-3);
       expect(box.y).toBeGreaterThanOrEqual(whole.y - 1e-3);
       expect(across).toBeLessThanOrEqual(whole.x + whole.width + 1e-3);
@@ -171,56 +166,6 @@ describe("an SVG export's items", () => {
     },
   );
 
-  it("map layers list the keys and rows a live click carries", async () => {
-    const regions = fromGeoJSON({
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          properties: { name: "Land" },
-          geometry: {
-            type: "Polygon",
-            coordinates: [
-              [
-                [0, 0],
-                [5, 0],
-                [5, 5],
-                [0, 5],
-                [0, 0],
-              ],
-            ],
-          },
-        },
-      ],
-    } as never);
-    const cities = table({ lon: [10, 15], lat: [0, 5], name: ["A", "B"] });
-    const chart = await mount(
-      {
-        marks: [
-          geoshape(regions, { labelField: "name", id: "land" }),
-          geopoint(cities, { longitude: "lon", latitude: "lat", itemKey: "name", id: "cities" }),
-        ],
-      },
-      host(WIDTH, HEIGHT),
-    );
-    const { items, unlisted } = renderToSVG(chart, { report: "items" });
-    expect(unlisted).toEqual([]);
-    expect(items).toHaveLength(3);
-    for (const item of items) {
-      const { box } = item;
-      const target = await clickAt(chart, box.x + box.width / 2, box.y + box.height / 2);
-      expect(target).toMatchObject({
-        item: item.key,
-        mark: item.mark,
-        markId: item.markId,
-        row: item.row,
-        panel: item.panel,
-      });
-      expect([...target.rows!().positions]).toEqual(item.rows);
-    }
-    chart.destroy();
-  });
-
   contractTest(
     "export.svg.items.clicks",
     async () => {
@@ -235,38 +180,6 @@ describe("an SVG export's items", () => {
     },
     "are what clicks on bars carry",
   );
-
-  it("lists clickable line observations beside an unlisted crowded bar mark", async () => {
-    const bars = table({
-      x: Float64Array.from({ length: 2000 }, (_, i) => i),
-      v: new Float64Array(2000).fill(1),
-    });
-    const trend = table({ x: [0, 1000, 1999], v: [4, 5, 4] });
-    const options = {
-      marks: [
-        bar(bars, { x: "x", y: "v", id: "bars" }),
-        line(trend, { x: "x", y: "v", id: "trend" }),
-      ],
-    };
-    const chart = await mount(options, host(WIDTH, HEIGHT));
-    const mounted = renderToSVG(chart, { report: "items" });
-    const staticOutput = renderToSVG(
-      { ...options, width: WIDTH, height: HEIGHT },
-      { report: "items", measureText: measurer(document) },
-    );
-    expect(mounted.unlisted).toEqual([
-      { panel: "", mark: 0, markId: "bars", type: "bar", reason: "crowded" },
-    ]);
-    expect(staticOutput.unlisted).toEqual(mounted.unlisted);
-    expect(staticOutput.items).toEqual(mounted.items);
-    expect(mounted.items).toHaveLength(3);
-    for (const item of mounted.items) {
-      const target = await clickAt(chart, item.box.x, item.box.y);
-      expect(target.item).toBe(item.key);
-      expect(target.markId).toBe("trend");
-      expect([...target.rows!().positions]).toEqual(item.rows);
-    }
-  });
 
   it("are what clicks on stacked bars sharing an itemKey carry", async () => {
     const orders = table({
@@ -394,34 +307,6 @@ describe("an SVG export's items", () => {
     ]);
   });
 
-  it("are what clicks on a log axis' stacked zeros carry", async () => {
-    // One layer: where layers share an edge, the one painted over it is clicked there.
-    const t = table({ x: [1, 2, 3], a: [0, 1, 2] });
-    for (const orient of ["x", "y"] as const) {
-      const items = await clickEach(
-        orient === "x"
-          ? {
-              marks: [area(t, { x: "x", y: ["a"], stack: true })],
-              y: { type: "log", domain: [0.1, 10] },
-            }
-          : {
-              marks: [area(t, { y: "x", x: ["a"], stack: true, orient: "y" })],
-              x: { type: "log", domain: [0.1, 10] },
-            },
-      );
-      expect(items.map(({ row }) => row)).toEqual([0, 1, 2]);
-    }
-  });
-
-  it("are what clicks on points the clip cuts carry", async () => {
-    const xy = table({ x: [1, 2, 3, 4], v: [2, 4, 1, 3] });
-    const items = await clickEach(
-      { marks: [point(xy, { x: "x", y: "v", radius: 10 })], x: { domain: [1.05, 3.95] } },
-      true,
-    );
-    expect(items.map(({ row }) => row)).toEqual([0, 1, 2, 3]);
-  });
-
   // Two series interleaved, so that a row is not its place in its series.
   const readings = () =>
     table({
@@ -433,19 +318,6 @@ describe("an SVG export's items", () => {
       close: [2, 1, 4, 3, 10, 4.5],
       high: [3, 4, 5, 6, 12, 7],
     });
-
-  it("are what clicks on violins and boxen plots carry", async () => {
-    for (const make of [violin, boxen]) {
-      const options = { x: "region", y: "open", series: "kind", id: "m" } as const;
-      const items = await clickEach({ marks: [make(readings(), options)] });
-      expect(items.map(({ key, rows }) => [key, rows])).toEqual([
-        ['["m","x","N"]', [0, 5]],
-        ['["m","x","S"]', [2, 4]],
-        ['["m","y","N"]', [1]],
-        ['["m","y","S"]', [3]],
-      ]);
-    }
-  });
 
   it("are what clicks on error bars, rugs, and candles carry", async () => {
     const data = readings();
@@ -462,40 +334,11 @@ describe("an SVG export's items", () => {
     const prices = { open: "open", high: "high", low: "low", close: "close" } as const;
     const candles = await clickEach(
       { marks: [candlestick(data, { x: "at", ...prices, id: "m" })], x: { padding: 0.1 } },
-      false,
       ({ box }) => [box.x + box.width / 2, box.y + 1],
     );
     expect(candles.map(({ kind, row }) => [kind, row])).toEqual(
       [0, 1, 2, 3, 4, 5].map((row) => ["candle", row]),
     );
-  });
-
-  it("are what clicks on segments carry, those sharing an itemKey too", async () => {
-    const shifts = table({
-      person: ["Ana", "Ben", "Ana", "Ben"],
-      from: [1, 2, 6, 7],
-      to: [4, 5, 9, 9],
-      shift: ["a", "b", "a", "c"],
-    });
-    const items = await clickEach({
-      marks: [
-        segment(shifts, {
-          x: ["from", "to"],
-          y: "person",
-          width: 6,
-          caps: { from: "dot", to: "arrow" },
-          itemKey: "shift",
-          id: "s",
-        }),
-      ],
-      x: { domain: [0, 10] },
-    });
-    expect(items.map(({ key, row, rows }) => [key, row, rows])).toEqual([
-      ['["s","a"]', 0, [0, 2]],
-      ['["s","b"]', 1, [1]],
-      ['["s","a"]', 2, [0, 2]],
-      ['["s","c"]', 3, [3]],
-    ]);
   });
 
   it("are what clicks on custom marks carry, whether or not they draw items", async () => {

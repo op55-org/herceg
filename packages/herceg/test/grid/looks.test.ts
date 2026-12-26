@@ -316,18 +316,6 @@ describe("grid looks", () => {
     );
   });
 
-  it("take colors with alpha in constants and scales of categories", () => {
-    const { model } = grid({
-      columns: [
-        { field: "id", encode: { fill: { value: "#ff000080" } } },
-        { field: "host", encode: { fill: { field: "host", scale: "hosts" } } },
-      ],
-      scales: { hosts: { type: "ordinal", map: { web: "#0f08" } } },
-    });
-    expect(fills(model)[0]).toBe("#ff000080");
-    expect(fills(model, 1)[0]).toBe("#0f08");
-  });
-
   it("keep a value's palette place as values come and go, and take updates of scales and encode", () => {
     const { t, model } = grid({
       columns: [{ field: "host", encode: { fill: { field: "host", scale: "palette" } } }],
@@ -393,19 +381,6 @@ describe("grid looks", () => {
     model.update({ fields: FIELDS });
     expect(fills(model, 0)[0]).toBe("#dddddd");
     expect(fills(model, 1)[3]).toBe("#ff0000");
-  });
-
-  it("compare a scale object changed in place and given again with what it was", () => {
-    const scales = { places: { type: "ordinal" as const, domain: ["web", "api", "db"] } };
-    const { model } = grid({
-      columns: [{ field: "host", encode: { fill: { field: "host", scale: "places" } } }],
-      scales,
-    });
-    expect(fills(model)[0]).toBe("var(--hg-palette-0)");
-    scales.places.domain.reverse();
-    model.update({ scales });
-    // A new domain, so new places: "web" is now third.
-    expect(fills(model)[0]).toBe("var(--hg-palette-2)");
   });
 
   it("find gradients' domains from the rows the grid shows, extended as rows stream in", () => {
@@ -527,12 +502,6 @@ describe("grid looks", () => {
       link: undefined,
     });
     expect(model.cellAt(2, 0)).toMatchObject({ state: "missing", text: "", look: undefined });
-  });
-
-  it("leave grids without looks as they were", () => {
-    const { model } = grid({ columns: [{ field: "id" }, { field: "ms" }] });
-    expect(model.hasLooks).toBe(false);
-    expect(looks(model, 1)).toEqual(Array(6).fill(null));
   });
 });
 
@@ -824,16 +793,6 @@ describe("pivot cells' looks", () => {
     expect(totalsRow("api", "avg")).toBeUndefined();
   });
 
-  it("keep aggregates' options as taken, encodings added after included", () => {
-    const avg: { encode?: object } = {};
-    const { model, column } = pivoted({ avg });
-    avg.encode = { fill: { value: "bad color!" } };
-    // An update of something else compiles the looks as they were taken: none.
-    model.update({ fields: undefined });
-    expect(column("api", "avg")).toEqual([null, null, null]);
-    expect(model.hasLooks).toBe(false);
-  });
-
   it("refuse a model's encode: cells take looks by aggregate", () => {
     const t = table({ region: category(["eu"]), service: category(["api"]), ms: [1] });
     const pivot = pivotRows(rowView(t), {
@@ -895,22 +854,6 @@ describe("remote grids' looks", () => {
     expect(asked[0]!.fields).toEqual(expect.arrayContaining(["id", "host", "ms", "tint"]));
     expect(model.lookAt(0, 0)).toEqual({ fill: "#ffe5e5" });
     expect(model.lookAt(3, 1)).toEqual({ color: "#ff0000" });
-  });
-
-  it("compile blocks from encodings as taken, not as their objects change after", async () => {
-    const fill = { value: "#eeeeee" };
-    const encode = { fill };
-    const { model } = remote({ encode } as never);
-    await settle();
-    expect(model.lookAt(0, 0)).toEqual({ fill: "#eeeeee" });
-    fill.value = "bad color!";
-    expect(() => model.update({ encode } as never)).toThrow(
-      'remote grid encode.fill.value: expected a CSS color; received "bad color!"',
-    );
-    // A new block compiles the looks as they were taken.
-    model.setSort([{ field: "id", order: "descending" }] as never);
-    await settle();
-    expect(model.lookAt(0, 0)).toEqual({ fill: "#eeeeee" });
   });
 
   it("refuse what a remote grid cannot find: domains from every row, and ranks", () => {

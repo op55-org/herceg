@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { count, sum } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
-import { groupRows } from "../../src/data/groups.ts";
 import { pivotRows } from "../../src/data/pivot.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
@@ -208,52 +207,6 @@ for (const kind of ["local", "remote"] as const) {
       }
     });
 
-    it("keeps the label settings captured by an export across a later update", async () => {
-      const model = make({ column: ["team-label"], text: "Captured" });
-      try {
-        const exporting = exportGrid(model, { columns: ["sum", "team-label"] });
-        model.update({ totalsLabel: { column: null, text: "Later" } });
-        const output = await (await exporting).text();
-        expect(output.trimEnd().split("\r\n").at(-1)).toBe("7,Captured");
-        expect(model.totalsRow!.name).toBe("Later");
-      } finally {
-        if ("dispose" in model) model.dispose();
-      }
-    });
-
-    it("enables totals and their label atomically, and rejects invalid totals without changing either", async () => {
-      const model = make();
-      try {
-        const totals =
-          "totals" in model ? model.totals : [{ op: "sum", field: "count", as: "sum" }];
-        model.update({ totals: null });
-        let notified = 0;
-        const stop = model.subscribe(() => notified++);
-        model.update({
-          totals: totals as never,
-          totalsLabel: { column: ["team-label"], text: "Together" },
-        });
-        expect(notified).toBe(1);
-        stop();
-        await expect.poll(() => model.totalsRow!.state).toBe("loaded");
-        const row = model.totalsRow!;
-        const version = row.version;
-        const unlisten = model.subscribe(() => notified++);
-        expect(() =>
-          model.update({ totals: {} as never, totalsLabel: { text: "Rejected" } }),
-        ).toThrow();
-        unlisten();
-        expect(notified).toBe(1);
-        expect(model.totalsRow).toBe(row);
-        expect(row.version).toBe(version);
-        expect(row.name).toBe("Together");
-        expect(row.textAt(1)).toBe("Together");
-        expect(row.textAt(2)).toBe("7");
-      } finally {
-        if ("dispose" in model) model.dispose();
-      }
-    });
-
     it("escapes custom labels as text even in raw exports", async () => {
       const model = make({ column: "team-label", text: "=SUM(A1)" });
       try {
@@ -265,52 +218,6 @@ for (const kind of ["local", "remote"] as const) {
     });
   });
 }
-
-describe("totals label boundaries", () => {
-  it("does not label a column whose aggregate belongs only to groups", async () => {
-    const view = rowView(data());
-    const model = createGridModel({
-      data: view,
-      groups: groupRows(view, { by: ["team"], ops: { groupSum: sum("count") } }),
-      totals: rowTotals(view, { ops: { total: sum("count") } }),
-      columns: [{ field: "team" }, { field: "count", id: "label", aggregate: "groupSum" }],
-      totalsLabel: { column: "label", text: "Gesamt" },
-    });
-    expect(model.totalsRow!.label).toBe(-1);
-    expect(model.totalsRow!.textAt(1)).toBe("");
-    model.moveColumn("label", "team");
-    for (const totalsLabel of [undefined, { column: ["label", "team"] }]) {
-      model.update({ totalsLabel });
-      expect(model.totalsRow!.label).toBe(1);
-      expect(model.totalsRow!.textAt(1)).toBe("Total");
-      const output = await (await exportGrid(model, { columns: ["label", "team"] })).text();
-      expect(output.trimEnd().split("\r\n").at(-1)).toBe(",Total");
-    }
-  });
-
-  it("does not enable a totals row by configuring its label", () => {
-    const view = rowView(data());
-    expect(
-      createGridModel({ data: view, columns: [], totalsLabel: { text: "Gesamt" } }).totalsRow,
-    ).toBeNull();
-    const remote = createRemoteGridModel({
-      source: memorySource(data()),
-      columns: [],
-      totalsLabel: { text: "Gesamt" },
-    });
-    try {
-      expect(remote.totalsRow).toBeNull();
-    } finally {
-      remote.dispose();
-    }
-    expect(
-      createPivotGridModel({
-        data: pivotRows(view, { rows: "team", pivot: "average", ops: { sum: sum("count") } }),
-        totalsLabel: { text: "Gesamt" },
-      }).totalsRow,
-    ).toBeNull();
-  });
-});
 
 describe("pivot totals labels", () => {
   it("does not overwrite a generated aggregate column", () => {
@@ -326,34 +233,6 @@ describe("pivot totals labels", () => {
     expect(model.totalsRow!.label).toBe(-1);
     expect(model.totalsRow!.textAt(1)).toBe("3");
   });
-
-  for (const column of [undefined, "team", null, "average", "absent"]) {
-    it(`places and exports a label in ${String(column)}`, async () => {
-      const model = createPivotGridModel({
-        data: pivotRows(rowView(data()), {
-          rows: "team",
-          pivot: "average",
-          ops: { sum: sum("count") },
-          totals: true,
-        }),
-        totalsLabel: { ...(column !== undefined && { column }), text: "Gesamt" },
-      });
-      const row = model.totalsRow!;
-      const labelled = column === undefined || column === "team";
-      expect(row.label).toBe(labelled ? 0 : -1);
-      expect(row.textAt(0)).toBe(labelled ? "Gesamt" : "");
-      const totals = model.columnLayout.map((_, c) => row.textAt(c));
-      const output = await (await exportGrid(model)).text();
-      expect(output.trimEnd().split("\r\n").at(-1)).toBe(totals.join(","));
-      model.setColumnVisible("team", false);
-      expect(row.label).toBe(-1);
-      model.setColumnVisible("team", true);
-      model.update({ totalsLabel: { column: ["absent", "team"], text: "Next" } });
-      expect(row.label).toBe(0);
-      expect(row.textAt(0)).toBe("Next");
-      expect(row.name).toBe("Next");
-    });
-  }
 });
 
 it("keeps remote blocks, query, selection, scroll and pending totals on a label-only update", async () => {

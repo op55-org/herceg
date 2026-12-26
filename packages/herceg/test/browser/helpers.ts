@@ -1,6 +1,7 @@
 // Helpers shared by the browser tests.
 
 import "./interactive.ts";
+import { onTestFinished } from "vitest";
 import { commands, server } from "vitest/browser";
 import type { MouseInput } from "../../../../scripts/browser/commands.ts";
 
@@ -43,6 +44,23 @@ export function bandBox(outline: Element): { x: number; width: number } {
 export function accessibilityTree(root: string, states: readonly string[]): Promise<string[]> {
   return commands.accessibilityTree(root, states);
 }
+
+/**
+ * Moves the page's clock a second ahead until the test ends: charts refresh
+ * their descriptions and captions at most once a second, so a change drawn
+ * next refreshes them at once.
+ */
+export function passSecond(): void {
+  ahead += 1000;
+  if (ahead > 1000) return;
+  const now = Performance.prototype.now.bind(performance);
+  performance.now = () => now() + ahead;
+  onTestFinished(() => {
+    ahead = 0;
+    delete (performance as { now?: () => number }).now;
+  });
+}
+let ahead = 0;
 
 /**
  * Collects garbage in the page, so that what nothing holds is gone from weak

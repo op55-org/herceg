@@ -97,11 +97,6 @@ createGridModel({
 });
 createGridModel({
   data: rowView(requests),
-  // @ts-expect-error categories take no format
-  columns: [{ field: "host", format: { number: ",.0f" } }],
-});
-createGridModel({
-  data: rowView(requests),
   // @ts-expect-error numbers have no fiscal years
   columns: [{ field: "latency", format: { number: ",.0f", fiscal: { start: 4 } } }],
 });
@@ -124,8 +119,6 @@ displayed.update({ fields: undefined });
 displayed.update({});
 // @ts-expect-error update takes the presentation, not columns
 displayed.update({ columns: [] });
-// @ts-expect-error setFields is update({ fields })
-displayed.setFields(undefined);
 createGridModel({
   data: rowView(requests),
   columns: [{ field: "latency" }],

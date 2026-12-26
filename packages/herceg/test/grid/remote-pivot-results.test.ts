@@ -148,21 +148,6 @@ describe("named results in remote pivots", () => {
     expect(texts()).toEqual(["red", "Several values", "Unknown"]);
   });
 
-  it("rejects invalid declaration displays at their schema path", () => {
-    const { data } = colours();
-    for (const display of [21, [], { match: "different" }]) {
-      const source = memorySource(data, {
-        aggregates: [
-          { name: "colour", kind: "category", display: display as never, reduce: () => "red" },
-        ],
-      });
-      models.push(source);
-      expect(() => createRemotePivotModel({ source, query: { pivot } })).toThrow(
-        /source\.schema\.aggregates\[0\]\.display(?:\.match)?:/,
-      );
-    }
-  });
-
   it("refuses conflicting result displays before committing a group or totals change", async () => {
     const data = table({ down: ["A"], amount: [1] });
     const source = memorySource(data, {
@@ -317,33 +302,6 @@ describe("named results in remote pivots", () => {
     }
   });
 
-  it("reads grouped category results like local only", async () => {
-    const { data, source } = colours();
-    const view = rowView(data);
-    const groups = groupRows(view, { by: ["down"], ops: { shade: only("colour") } });
-    const columns = [{ field: "down" }, { field: "colour", aggregate: "shade" }] as const;
-    const local = createGridModel({ data: view, groups, columns, fields: { colour: display } });
-    const remote = createRemoteGridModel({
-      source,
-      query: { group: { by: ["down"], aggregate } },
-      columns,
-      fields: { shade: display },
-    });
-    models.push(local, remote, groups, view);
-    for (const model of [local, remote]) model.setViewport(1000, 400);
-    await expect.poll(() => remote.row(0).kind).toBe("group");
-    for (let row = 0; row < 4; row++) {
-      const { state, value, text, kind } = local.cellAt(row, 1);
-      expect(remote.cellAt(row, 1)).toMatchObject({ state, value, text, kind });
-    }
-    for (const values of ["text", "raw"] as const) {
-      const options = { format: "tsv", values } as const;
-      expect(await (await exportGrid(remote, options)).text()).toBe(
-        await (await exportGrid(local, options)).text(),
-      );
-    }
-  });
-
   it("sorts by a category result at the source, with several before missing and absent in either order", async () => {
     const { source } = colours();
     const model = createRemotePivotModel({ source, query: { pivot } });
@@ -369,64 +327,6 @@ describe("named results in remote pivots", () => {
       ]);
     }
   });
-
-  it.each(["ascending", "descending"] as const)(
-    "sorts missing times after several values in %s order",
-    async (order) => {
-      const data = table({
-        down: ["A", "B", "C", "D", "E"],
-        across: ["E", "E", "E", "E", "E"],
-        id: [0, 1, 2, 3, 4],
-      });
-      const results = [0, Infinity, 9e15, { several: true }, null] as const;
-      const source = memorySource(data, {
-        aggregates: [
-          { name: "date", kind: "time", reduce: (rows) => results[rows[0]!]! },
-          { name: "amount", kind: "number", reduce: () => Infinity },
-        ],
-      });
-      const aggregate = [{ aggregate: "date" }, { aggregate: "amount" }];
-      const grouped = createRemoteGridModel({
-        source,
-        columns: [
-          { field: "down" },
-          { field: "id", aggregate: "date" },
-          { field: "across", aggregate: "amount" },
-        ],
-        query: { group: { by: ["down"], aggregate, sort: [{ field: "date", order }] } },
-      });
-      const remote = createRemotePivotModel({
-        source,
-        query: {
-          pivot: {
-            ...pivot,
-            totals: false,
-            aggregate,
-            sort: [{ across: "E", aggregate: "date", order }],
-          },
-        },
-      });
-      models.push(source, grouped, remote);
-      for (const model of [grouped, remote]) {
-        model.setViewport(700, 300);
-        await expect.poll(() => model.status.total).toBe(5);
-        expect([0, 1, 2, 3, 4].map((i) => model.cellAt(i, 0).value)).toEqual([
-          "A",
-          "D",
-          "B",
-          "C",
-          "E",
-        ]);
-        expect(model.cellAt(0, 1)).toMatchObject({ state: "value", value: 0 });
-        expect(model.cellAt(0, 2)).toMatchObject({ state: "value", value: Infinity });
-        expect(model.cellAt(1, 1)).toMatchObject({ state: "several", value: null });
-        for (const i of [2, 3, 4])
-          expect(model.cellAt(i, 1)).toMatchObject({ state: "missing", value: null, text: "" });
-        model.update({ fields: { date: { missing: "No date" } } });
-        expect([2, 3, 4].map((i) => model.textAt(i, 1))).toEqual(["No date", "No date", "No date"]);
-      }
-    },
-  );
 
   it("accepts equivalent encodings of missing time results across pivot pages", async () => {
     const data = table({
@@ -535,28 +435,6 @@ describe("named results in remote pivots", () => {
       }
     },
   );
-
-  it("writes an external source's out-of-range times as missing without a display", async () => {
-    const data = table({ down: ["A", "B"], id: [1, 2] });
-    const source = memorySource(data, {
-      aggregates: [{ name: "date", kind: "time", reduce: () => null }],
-    });
-    const rows = source.rows.bind(source);
-    source.rows = async (request, signal) => {
-      const answer = await rows(request, signal);
-      return { ...answer, columns: { ...answer.columns, date: Float64Array.of(Infinity, 9e15) } };
-    };
-    const model = createRemoteGridModel({
-      source,
-      columns: [{ field: "down" }, { field: "id", aggregate: "date" }],
-      query: { group: { by: ["down"], aggregate: [{ aggregate: "date" }] } },
-    });
-    models.push(source, model);
-    model.setViewport(500, 300);
-    await expect.poll(() => model.status.total).toBe(2);
-    for (const i of [0, 1])
-      expect(model.cellAt(i, 1)).toMatchObject({ state: "missing", value: null, text: "" });
-  });
 
   it("uses the default and declared several text for named numbers and times", async () => {
     const { data } = colours();

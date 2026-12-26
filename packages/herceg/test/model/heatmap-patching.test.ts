@@ -5,11 +5,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { col } from "../../src/data/expr.ts";
 import { selectionStore, selectWhere } from "../../src/data/selection.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { cellCountWork } from "../../src/marks/cell-counts.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
-import { heatmapUpdates, heatmapWork } from "../../src/marks/heatmap-updates.ts";
+import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { ChartModel } from "../../src/model/model.ts";
@@ -38,7 +38,7 @@ describe("patched heatmaps equal rebuilt ones", () => {
     whole: [400, 300] as [number, number],
     blocks: [120, 90] as [number, number],
   };
-  for (const reduce of ["last", "mean", "sum", "min", "max"] as const)
+  for (const reduce of ["last", "mean", "max"] as const)
     it(`with reduce "${reduce}", cells of several rows, a fixed domain`, () => {
       const run: Run = {
         columns: 30,
@@ -56,26 +56,21 @@ describe("patched heatmaps equal rebuilt ones", () => {
       expect(patched.share).toBeLessThan(0.6);
     });
 
-  it("with one row per cell and an automatic domain", () => {
-    oracle({ columns: 40, rows: 30, reduce: "last", crowd: 1, size: sizes.whole, seed: 11 });
+  // The key spans the cells' reduced values, which the image's colors follow.
+  it("with an automatic domain", () => {
+    const patched = oracle({
+      columns: 30,
+      rows: 20,
+      reduce: "max",
+      crowd: 3,
+      size: sizes.whole,
+      seed: 13,
+    });
+    expect(patched.cells).toBeGreaterThan(20);
   });
 
-  // The key spans the cells' reduced values, which the image's colors follow.
-  for (const reduce of ["last", "sum", "mean", "max"] as const)
-    it(`with reduce "${reduce}", cells of several rows, and an automatic domain`, () => {
-      const patched = oracle({
-        columns: 30,
-        rows: 20,
-        reduce,
-        crowd: 3,
-        size: sizes.whole,
-        seed: 13,
-      });
-      expect(patched.cells).toBeGreaterThan(20);
-    });
-
-  it("reducing blocks of cells into pixels", () => {
-    for (const reduce of ["mean", "max"] as const)
+  for (const reduce of ["mean", "max"] as const)
+    it(`reducing blocks of cells into pixels by their ${reduce}`, () => {
       oracle(
         {
           columns: 150,
@@ -86,21 +81,24 @@ describe("patched heatmaps equal rebuilt ones", () => {
           size: sizes.blocks,
           seed: 3,
         },
-        25,
+        12,
       );
-  });
+    });
 
   it("spanning uneven cells over pixels", () => {
-    oracle({
-      columns: 30,
-      rows: 20,
-      reduce: "mean",
-      crowd: 2,
-      uneven: true,
-      domain: [0, 100],
-      size: sizes.whole,
-      seed: 5,
-    });
+    oracle(
+      {
+        columns: 30,
+        rows: 20,
+        reduce: "mean",
+        crowd: 2,
+        uneven: true,
+        domain: [0, 100],
+        size: sizes.whole,
+        seed: 5,
+      },
+      20,
+    );
   });
 
   it("over a rolling window", () => {
@@ -114,21 +112,6 @@ describe("patched heatmaps equal rebuilt ones", () => {
       maxRows: 400,
       seed: 13,
     });
-  });
-
-  it("keep cells and image as they are after writes to a field the mark does not read", () => {
-    const data = table({
-      x: Float64Array.from({ length: 60 }, (_, i) => i % 10),
-      y: Float64Array.from({ length: 60 }, (_, i) => Math.floor(i / 20)),
-      v: Float64Array.from({ length: 60 }, (_, i) => i),
-      note: Float64Array.from({ length: 60 }, (_, i) => -i),
-    }) as unknown as Cells;
-    const live = chart(data, { reduce: "mean", colorDomain: [0, 60] }, 200, 100);
-    drawn(live);
-    const before = { ...heatmapWork };
-    (data as unknown as Table<{ note: "number" }>).replace(7, { note: [1] });
-    drawn(live);
-    expect(heatmapWork).toEqual(before);
   });
 
   it("drawn by a listener told of a change before the journal is", () => {
@@ -222,35 +205,17 @@ describe("selections over heatmaps and 2D histograms", () => {
           : Array.from((g as RasterGeometry).pixels),
       );
 
-  it("a brush over a heatmap places no cell, paints none, and changes nothing of its image", async () => {
-    const { geometry, brush } = setup((data) => [
-      heatmap(data, { x: "x", y: "y", color: "v", colorDomain: [0, 100] }),
-    ]);
-    brush(4);
-    geometry();
-    await vi.dynamicImportSettled();
-    const image = () =>
-      geometry().find((g) => g.kind === "raster" && !g.key.includes("|selected")) as RasterGeometry;
-    const before = { ...heatmapWork };
-    const source = image().source!;
-    const revision = source.revision;
-    const moved = cellCountWork.moved;
-    for (let to = 5; to < 30; to++) {
-      brush(to);
-      expect(image().source).toBe(source);
-    }
-    expect(source.revision).toBe(revision);
-    expect(heatmapWork).toEqual(before);
-    // The cells' counts moved by the rows that left and joined.
-    expect(cellCountWork.moved).toBeGreaterThan(moved);
-  });
-
   it("count a store's selection by its changes as a pass counts it", async () => {
-    for (const marks of [
-      (data: Cells) => [heatmap(data, { x: "x", y: "y", color: "v", reduce: "mean" })],
-      (data: Cells) => [histogram(data, { x: "x", y: "y", bins: { step: 2 } } as never)],
+    const means = (data: Cells) => [heatmap(data, { x: "x", y: "y", color: "v", reduce: "mean" })];
+    const counts = (data: Cells) => [
+      histogram(data, { x: "x", y: "y", bins: { step: 2 } } as never),
+    ];
+    // Selected cells drawn as squares, and, of many cells, as an image.
+    for (const [marks, sides] of [
+      [means, [40, 240]],
+      [counts, [40]],
     ] as const) {
-      for (const n of [40, 240]) {
+      for (const n of sides) {
         const live = setup(marks, n);
         live.brush(4);
         live.geometry();

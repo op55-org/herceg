@@ -7,8 +7,7 @@ The request names the specs to check against the shipped JSON Schema
 (``specs``). The answer holds what Python writes: ``to_spec()`` of every
 drawing contract case with a builder, the web chart's payload (as
 ``herceg.web.payload`` and as the Streamlit component write it) and its
-inline fragment, the tags that load ``herceg.web``'s script, and each
-spec's schema verdict.
+inline fragment, and each spec's schema verdict.
 """
 
 import base64
@@ -115,8 +114,6 @@ def main() -> None:
         "payload": base64.b64encode(web.payload(chart)).decode("ascii"),
         "streamlit": base64.b64encode(streamlit_bytes(chart)).decode("ascii"),
         "fragment": str(web.fragment(chart, id="frozen")),
-        "assets": str(web.assets("/assets/")),
-        "assetDirectory": str(web.manifest().directory),
         "valid": [validator.is_valid(spec) for spec in request["specs"]],
     }
     json.dump(answer, sys.stdout)

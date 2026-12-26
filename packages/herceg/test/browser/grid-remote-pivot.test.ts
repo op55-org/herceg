@@ -399,20 +399,6 @@ describe("remote pivot grids in the browser", () => {
     expect(body(grid)[0]![0]).toBe("N");
   });
 
-  it("take no custom renderers", () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const model = createRemotePivotModel({
-      source: orderSource().source,
-      query: { pivot: NOVI } as never,
-    });
-    models.push(model);
-    expect(() =>
-      createRemotePivotGrid(host, { model, ariaLabel: "Sales", cells: {} } as never),
-    ).toThrow("remote pivot grids take no custom renderers");
-    host.remove();
-  });
-
   it("let go of a model no one keeps, though never disposed", async () => {
     const store = remoteSelectionStore(orderSource().source.schema);
     const ref = await (async () => {

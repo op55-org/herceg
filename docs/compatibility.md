@@ -365,11 +365,11 @@ construction, versioned in its own right, or diagnostics:
     none, several, absent), the slots and stacks of value fields split by
     a series field and of a `dodge` group, and an export's report for each
     reason a spec's marks can leave rows out;
-  - a payload from each encoder (TypeScript, Python, and Streamlit's), and
-    the default `sortMode` of a grid model.
+  - a payload from each encoder (TypeScript, Python, and Streamlit's).
 
   Each release replays it. The unit suite loads and draws every spec and
-  payload and checks what it means
+  payload, resolves the series, panels, and bands specs name, and reads
+  the omission reports
   (`packages/herceg/test/compat/replay.test.ts`). The browser suite
   reads, keys, and selects the rows' charts in three engines, and resolves
   selection and viewport references, including a named axis'
@@ -378,9 +378,10 @@ construction, versioned in its own right, or diagnostics:
   the specs, and what the builders write for the same charts now, to the
   JSON Schema (`python/tests/test_compat.py`). A refusal stays one, with
   its code, path, and stage, but a valid spec refused as `unsupported`
-  may draw.
-  The corpus also holds an inline fragment and a detail of each DOM
-  event, for reference: they are experimental, and not promised.
+  may draw. What the specs mean (views, groups, defaults,
+  slots) is held by the suites of each feature.
+  The corpus also holds an inline fragment, for reference: it is
+  experimental, and not promised.
   `scripts/freeze-compat.mjs` writes the corpus. It never runs in CI, so
   the corpus changes only on purpose.
 - **Formats.** `herceg/capabilities.json` is held to the fields its

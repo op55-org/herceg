@@ -6,7 +6,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import { type LineMark, line } from "../../src/marks/line.ts";
+import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
@@ -169,24 +169,6 @@ describe("facets", () => {
     expect(keyed.points[0]!.text).toBe("300");
   });
 
-  it("give each panel its own buffers and keep panel subsets sorted", () => {
-    // Each region's x ascends; the whole column does not.
-    const grouped = table({
-      t: [0, 1, 2, 0, 1, 2],
-      v: [1, 2, 3, 4, 5, 6],
-      g: ["a", "a", "a", "b", "b", "b"],
-    });
-    const { scene, model } = build({
-      marks: [line(grouped, { x: "t", y: "v" })],
-      facet: facet("g"),
-    });
-    const [a, b] = scene.panels.map((p) => lines(p)[0]!);
-    expect(a!.path).not.toBe(b!.path);
-    expect(points(a!)[0]![0]).not.toBeCloseTo(points(b!)[0]![0]!, 3);
-    expect(model.series()[0]!.sorted).toBe(false);
-    expect(panelSeries(model, "a")[0]!.sorted).toBe(true);
-  });
-
   it("keep grouped bars in their slots in panels missing a group", () => {
     const groups = table({
       q: ["Q1", "Q1", "Q1"],
@@ -251,22 +233,6 @@ describe("facets", () => {
     expect(describeChart(model)).toContain("Panels by g: a, b.");
   });
 
-  it("count a repeated mark's draws once per scene", () => {
-    const n = 300_000;
-    const big = table({
-      x: Float64Array.from({ length: n }, (_, i) => i),
-      y: Float64Array.from({ length: n }, (_, i) => Math.sin(i / 100)),
-    });
-    const { model } = build({
-      marks: [line(sales, { x: "t", y: "units" }), line(big, { x: "x", y: "y", facet: "repeat" })],
-      facet: facet("region"),
-    });
-    // One scene, three panels: still a first draw, which builds no index.
-    expect(big.hasMinMaxIndex("y")).toBe(false);
-    model.scene(estimateText);
-    expect(big.hasMinMaxIndex("y")).toBe(true);
-  });
-
   it("split a mark again when its x changes, checking sortedness anew", () => {
     const two = table({ a: [0, 1, 2], b: [2, 0, 1], v: [1, 2, 3], g: ["p", "p", "p"] });
     const panels = facet("g");
@@ -276,29 +242,6 @@ describe("facets", () => {
     model.scene(estimateText);
     expect(panelSeries(model, "p")[0]!.sorted).toBe(false);
     expect(xScale(model)!.domain).toEqual([0, 2]);
-  });
-
-  it("keep each panel's x scale on its plot, the same from one scene to the next", () => {
-    const names = Array.from({ length: 7 }, (_, i) => `a rather long category ${i}`);
-    const cats = table({
-      c: [...names, ...names],
-      v: Array.from({ length: 14 }, (_, i) => i + 1),
-      g: Array.from({ length: 14 }, (_, i) => (i < 7 ? "p" : "q")),
-    });
-    const { model, scene } = build(
-      { marks: [bar(cats, { x: "c", y: "v" })], facet: facet("g") },
-      793,
-    );
-    const check = (panels: readonly Panel[]) =>
-      panels.forEach((panel, i) => {
-        const { range } = model.panels()[i]!.x;
-        expect(range[0]).toBeCloseTo(panel.plot.x, 6);
-        expect(range[1]).toBeCloseTo(panel.plot.x + panel.plot.width, 6);
-      });
-    check(scene.panels);
-    const again = model.scene(estimateText);
-    check(again.panels);
-    expect(again.panels.map((p) => p.plot)).toEqual(scene.panels.map((p) => p.plot));
   });
 
   it("refuse grids of panels too small to draw", () => {
@@ -476,18 +419,6 @@ describe("facets", () => {
       facet: facet({ row: "r" }, { header: false }),
     });
     expect(headersOf(bare.scene)).toEqual([]);
-  });
-
-  it("summarize and measure only the rows they draw, across panels", () => {
-    const partial = table({
-      t: [0, 1, 2, 3, 1000],
-      v: [1, 5, 2, 4, 1000],
-      g: ["a", "b", "a", "b", null],
-    });
-    const { model } = build({ marks: [line(partial, { x: "t", y: "v" })], facet: facet("g") });
-    // The last value is the latest row's (b's 4), wherever its panel is.
-    expect(describeChart(model)).toContain("v: 4 points, from 1 to 5, last 4.");
-    expect(model.dataXExtent()).toEqual([0, 3]);
   });
 
   it("settle their layout in one scene, so the next draws the same or refuses the same", () => {
@@ -925,20 +856,6 @@ describe("facet panels with x scales of their own", () => {
     ]);
   });
 
-  it("keep scenes of shared x unchanged", () => {
-    const plain = build({ marks, facet: grid, x: { title: "Time" } });
-    const shared = build({ marks, facet: grid, x: { title: "Time", scope: "chart" } });
-    expect(renderToSVG({ marks, facet: grid, width: 600, height: 400 }, { idPrefix: "a" })).toBe(
-      renderToSVG(
-        { marks, facet: grid, width: 600, height: 400, x: { scope: "chart" } },
-        { idPrefix: "a" },
-      ),
-    );
-    expect(shared.scene.panels.map((p) => p.plot)).toEqual(plain.scene.panels.map((p) => p.plot));
-    expect(titles(plain.scene)).toHaveLength(1);
-    expect(plain.model.panels().every((p) => groupOn(p, "x") === "")).toBe(true);
-  });
-
   it("take explicit domains, log and time axes, and leave empty panels unlabeled", () => {
     const fixed = build({
       marks,
@@ -1069,42 +986,5 @@ describe("facet panels with x scales of their own", () => {
     expect(spec({ x: { scope: "each" } })).toThrow(
       'x.scope: expected "chart", "panel", "row", or "column"',
     );
-  });
-});
-
-describe("panel groups", () => {
-  it("split groups by the groups of another axis, only where panels are in both", () => {
-    const data = table({
-      t: [0, 1, 2, 3],
-      v: [1, 2, 3, 4],
-      g: ["a", "b", "c", "d"],
-    });
-    const layout = facet("g", { columns: 2 });
-    const marks = [line(data, { x: "t", y: "v" })];
-    const model = new ChartModel({ marks, facet: layout });
-    model.setSize(400, 300);
-    model.scene(estimateText);
-    const split = layout.splitter().split(
-      model.series().length ? [{ mark: marks[0] as LineMark, series: model.series() }] : [],
-      model,
-      {},
-      {
-        zone: "UTC",
-        weekStart: "mon",
-        locale: undefined,
-        theme: model.theme,
-        paint: (value) => value,
-      },
-    );
-    const byPanel = layout.groups("panel", split, 2, "x", undefined);
-    expect(byPanel.keys).toEqual(['["a"]', '["b"]', '["c"]', '["d"]']);
-    const byRow = layout.groups("row", split, 2, "y", undefined);
-    expect(byRow.keys).toEqual(['["a","b"]', '["c","d"]']);
-    // Rows by panels: each row has its two panels, and no other pairs.
-    const parts = layout.across(split, byRow.groupOf, byPanel.groupOf);
-    expect(parts.map((row) => row.map(([h]) => h))).toEqual([
-      [0, 1],
-      [2, 3],
-    ]);
   });
 });

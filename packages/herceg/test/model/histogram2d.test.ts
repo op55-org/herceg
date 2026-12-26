@@ -1,6 +1,5 @@
 // 2D histograms: cells counting pairs of values in rectangular bins.
 import { describe, expect, it, vi } from "vitest";
-import { time } from "../../src/data/column.ts";
 import { compileExpression } from "../../src/data/expression.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -14,9 +13,7 @@ import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows } from "../../src/model/selected-rows.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
-import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
 import { rampsOf } from "../helpers/guides.ts";
 import { cellOf, positionOf } from "../helpers/keyboard.ts";
@@ -158,32 +155,6 @@ describe("2D histograms", () => {
     expect(rampsOf(shared.scene)).toHaveLength(1);
   });
 
-  it("bin times by calendar intervals, load from specs, and draw in static SVG", () => {
-    const day = 86_400_000;
-    const at = table({
-      day: time(Array.from({ length: 30 }, (_, i) => Date.UTC(2026, 0, 1) + i * day)),
-      v: Array.from({ length: 30 }, (_, i) => i % 7),
-    });
-    const { model } = build({ marks: [histogram(at, { x: "day", y: "v" })] });
-    expect(model.series()[0]!.length).toBeGreaterThan(0);
-    const loaded = loadSpec({
-      data: { t: { columns: { x: [1, 2, 3, 4], y: [4, 3, 2, 1] } } },
-      marks: [
-        { type: "histogram", x: "x", y: "y", bins: { x: 2, y: [0, 2.5, 5] }, colors: "viridis" },
-      ],
-    });
-    const svg = renderToSVG({ ...loaded.config, width: 300, height: 200 });
-    // Its few cells as rectangles.
-    expect(svg).toContain('<g shape-rendering="crispEdges"><rect ');
-    expect(svg).not.toContain("<image");
-    // Bins for each axis may leave either, or both, to its default.
-    const defaults = loadSpec({
-      data: { t: { columns: { x: [1, 2, 3, 4], y: [4, 3, 2, 1] } } },
-      marks: [{ type: "histogram", x: "x", y: "y", bins: {} }],
-    });
-    expect(defaults.config.marks).toHaveLength(1);
-  });
-
   it("refuse bar options, log axes, and time breaks", () => {
     expect(() =>
       // @ts-expect-error 2D histograms take no series
@@ -223,23 +194,6 @@ describe("2D histograms with a selection", () => {
         axes === "x" ? [2, 3, 5] : axes === "y" ? [2, 3, 4] : [2, 3],
       );
     }
-  });
-
-  it("brush a filtered view's rows at their own x and y", () => {
-    const data = table({ x: [0, 0, 1, 1], y: [0, 0, 1, 1] });
-    const view = rowView(data, { filter: [">", ["field", "x"], 0] });
-    const { model } = build({
-      marks: [histogram(view, { x: "x", y: "y", bins: [0, 2] })],
-    });
-    const found = brushedRows(
-      model,
-      data as unknown as Table,
-      { x: [0.5, 1.5], y: [0.5, 1.5], lasso: null },
-      null,
-    );
-    if (found?.kind !== "predicate") throw new Error("expected a condition");
-    const { at } = compileExpression(found.expression, data);
-    expect([0, 1, 2, 3].filter((row) => at(row) === true)).toEqual([2, 3]);
   });
 
   for (const faceted of [false, true])

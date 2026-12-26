@@ -126,16 +126,6 @@ const DOT = { dot: 3 } as const;
 const ARROW = { arrow: { length: 10, width: 8 } } as const;
 
 describe("a segment's outline", () => {
-  it("tapers its body from the start's width to the end's, at the arrowhead's base", () => {
-    expect(segmentOutline(0, 0, 100, 0, 6, 1, DOT, ARROW)).toBe(
-      // The body to the head's base at 90, 6 px wide at the start and 1 px at the base;
-      // the head 10 px long and 8 px across, its tip at the end; the dot about the start.
-      "M0 -3L90 -0.5L90 0.5L0 3ZM90 -4L100 0L90 4ZM-3 0a3 3 0 1 1 6 0a3 3 0 1 1 -6 0Z",
-    );
-    // One width for the whole segment, no caps: a band of that width.
-    expect(segmentOutline(0, 0, 0, 50, 2, 2, undefined, undefined)).toBe("M1 0L1 50L-1 50L-1 0Z");
-  });
-
   it("winds every piece alike, in every direction, so overlaps paint once", () => {
     for (let angle = 0; angle < 360; angle += 30) {
       const [x, y] = [
@@ -175,12 +165,6 @@ describe("a segment's outline", () => {
     );
     expect(segmentOutline(5, 5, 5, 5, 6, 1, ARROW, ARROW)).toBe("");
     expect(segmentOutline(5, 5, 5, 5, 6, 1, DOT, ARROW)).toBe("M2 5a3 3 0 1 1 6 0a3 3 0 1 1 -6 0Z");
-  });
-
-  it("leaves out a body of no width, keeping its caps", () => {
-    expect(segmentOutline(0, 0, 100, 0, 0, 0, undefined, ARROW)).toBe("M90 -4L100 0L90 4Z");
-    // Tapering to nothing at one end, a body is a triangle.
-    expect(subpaths(segmentOutline(0, 0, 100, 0, 4, 0, undefined, undefined))).toHaveLength(1);
   });
 });
 

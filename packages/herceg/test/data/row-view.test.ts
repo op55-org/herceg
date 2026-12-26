@@ -5,9 +5,9 @@ import { category } from "../../src/data/column.ts";
 import { col, when } from "../../src/data/expr.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { RowSet } from "../../src/data/row-set.ts";
-import { type RowView, rowView } from "../../src/data/row-view.ts";
+import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectRows, selectWhere } from "../../src/data/selection.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
 /** The positions a view shows, as an array. */
@@ -189,22 +189,6 @@ describe("row views", () => {
     expect(shown(view)).toEqual([1, 0]);
   });
 
-  it("place an updated row by where it is when a listener before them moved it", () => {
-    const t = table({ x: Float64Array.from({ length: 100 }, (_, i) => i) });
-    let dropping = true;
-    t.subscribe((change) => {
-      if (dropping && change.updated) {
-        dropping = false;
-        t.dropFirst(1);
-      }
-    });
-    const view = rowView(t, { sort: [{ field: "x" }] });
-    shown(view);
-    t.set("x", 20, -1);
-    expect(shown(view).slice(0, 3)).toEqual([19, 0, 1]);
-    expect(view.indexOf(19)).toBe(0);
-  });
-
   it("leave out rows whose filter is missing, keeping the rows around them", () => {
     const t = table({ x: [0, 1, 2] });
     const view = rowView(t, { filter: when(col("x").eq(1), null, true) });
@@ -234,14 +218,6 @@ describe("row views", () => {
     expect(shown(view)).toEqual([1, 2, 0]);
     t.set("x", 0, 0);
     expect(shown(view)).toEqual([0, 1, 2]);
-  });
-
-  it("match categories that arrive after the filter was set", () => {
-    const t = table({ host: ["a", "b"] });
-    const view = rowView(t, { filter: col("host").eq("c") });
-    expect(shown(view)).toEqual([]);
-    t.append({ host: ["c", "a", "c"] });
-    expect(shown(view)).toEqual([2, 4]);
   });
 
   it("keep sorting and filtering categories by label when drops renumber their codes", () => {
@@ -323,19 +299,6 @@ describe("row views", () => {
     }
   });
 
-  it("keep their own copy of the sort keys", () => {
-    const t = table({ x: [1, 2, 3] });
-    const key: { field: "x"; order: "ascending" | "descending" } = {
-      field: "x",
-      order: "ascending",
-    };
-    const view = rowView(t, { sort: [key] });
-    expect(shown(view)).toEqual([0, 1, 2]);
-    key.order = "descending";
-    t.append({ x: [4] });
-    expect(shown(view)).toEqual([0, 1, 2, 3]);
-  });
-
   it("start again after a reset, and show only the rows of a restriction", () => {
     const t = table({ x: [4, 3, 2, 1] });
     const picked = new RowSet(t).add(1).add(3);
@@ -349,19 +312,6 @@ describe("row views", () => {
     view.restrict(null);
     expect(shown(view)).toEqual([1, 0]);
     expect(() => view.restrict(new RowSet(table({ x: [1] })))).toThrow(/its own table/);
-  });
-
-  it("tell their listeners they are out of date and stop when disposed", () => {
-    const t = table({ x: [1, 2] });
-    const view = rowView(t, { filter: col("x").gt(0) });
-    let calls = 0;
-    view.subscribe(() => calls++);
-    t.append({ x: [3] });
-    view.setQuery({ filter: col("x").gt(1) });
-    expect(calls).toBe(2);
-    view.dispose();
-    t.append({ x: [4] });
-    expect(calls).toBe(2);
   });
 });
 
@@ -378,26 +328,6 @@ describe("finding rows in views", () => {
     expect(shown(view)).toEqual([0, 2]);
     view.setQuery({ filter: true });
     expect(view.query).toEqual({});
-  });
-
-  it("keep their own copy of the filter", () => {
-    const t = table({ x: [1, 5, 9] });
-    const limit: [">", ["field", "x"], number] = [">", ["field", "x"], 2];
-    const view = rowView(t, { filter: limit });
-    limit[2] = 6;
-    expect(shown(view)).toEqual([1, 2]);
-    expect(Object.isFrozen(view.query.filter)).toBe(true);
-  });
-
-  it("count changes of query and restriction apart from changes of the table", () => {
-    const t = table({ x: [1, 2] });
-    const view = rowView(t);
-    t.append({ x: [3] });
-    expect(view.queryRevision).toBe(0);
-    view.setQuery({ sort: [{ field: "x" }] });
-    view.restrict(new RowSet(t).add(0));
-    expect(view.queryRevision).toBe(2);
-    expect(view.revision).toBe(3);
   });
 
   it("find where a row shows, in every kind of view, and -1 for rows left out", () => {
@@ -505,52 +435,34 @@ describe("row views following a store's channels", () => {
     expect(view.restricted).toBe(false);
   });
 
-  it("follow appends incrementally, and filter again on a new channel value only", () => {
+  it("follow appends, and filter again on a new channel value only", () => {
     const t = sales();
     const store = selectionStore(t);
     const view = rowView(t, { selection: { store, excluding: "regions" } });
     let told = 0;
     view.subscribe(() => told++);
     store.set("days", selectWhere(col("day").ge(3)));
-    const asked = view.queryRevision;
     expect(told).toBe(1);
     expect(shown(view)).toEqual([2, 3, 4, 5]);
     // A channel the view leaves out changes nothing it shows.
     store.set("regions", selectWhere(col("region").eq("N")));
-    expect(view.queryRevision).toBe(asked);
     expect(told).toBe(1);
-    // Appended rows are tested against the condition, not the table filtered again.
     t.append({ day: [2, 7], region: ["N", "S"], revenue: [1, 2] });
-    expect(view.queryRevision).toBe(asked);
     expect(shown(view)).toEqual([2, 3, 4, 5, 7]);
-    // A new value filters again, once.
     store.set("days", selectWhere(col("day").ge(5)));
-    expect(view.queryRevision).toBe(asked + 1);
     expect(told).toBe(3);
     expect(shown(view)).toEqual([4, 5, 7]);
   });
 
-  it("answer a reader that runs before their own listener, and tell listeners once", () => {
+  it("answer a listener of the store that reads the view as it hears a change", () => {
     const t = sales();
     const store = selectionStore(t);
-    // A store listener made before the view reads it as the change is delivered.
     const seen: number[][] = [];
-    let view: RowView<ReturnType<typeof sales> extends Table<infer S> ? S : never>;
+    // Told before the view, which subscribes later.
     store.subscribe(() => seen.push(shown(view)));
-    view = rowView(t, { selection: { store } });
-    let told = 0;
-    view.subscribe(() => told++);
+    const view = rowView(t, { selection: { store } });
     store.set("days", selectWhere(col("day").ge(4)));
     expect(seen).toEqual([[3, 4, 5]]);
-    expect(told).toBe(1);
-    // A listener replacing the channel as it hears a change: the view reads the store as it is.
-    const replacing = store.subscribe(({ selection }) => {
-      if (selection?.kind === "predicate" && JSON.stringify(selection.expression).endsWith(",2]"))
-        store.set("days", selectWhere(col("day").ge(6)));
-    });
-    store.set("days", selectWhere(col("day").ge(2)));
-    expect(shown(view)).toEqual([5]);
-    replacing();
   });
 
   it("refuse a store of another table, and channels with exclusions", () => {

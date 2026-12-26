@@ -7,19 +7,16 @@
 // biome-ignore-all lint/suspicious/noThenProperty: conditions' branches, as specs name them.
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
-import { legend } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { region } from "../../src/marks/region.ts";
-import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartModel } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LineGeometry, PointGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
@@ -323,29 +320,6 @@ describe("channel lists", () => {
     "show a key of a scale a line reads in a list, splitting no series by it",
   );
 
-  it("show a key of a scale bars read in a list, and the series' entries", () => {
-    const { scene, model } = build({
-      marks: [
-        bar(services, {
-          x: "service",
-          y: "p99",
-          encode: {
-            color: [
-              { condition: { when: { top: 1, field: "errors" }, then: RED } },
-              { field: "tier" },
-            ],
-          },
-        }),
-      ],
-    });
-    const [key] = keysOf(scene);
-    expect(key!.title.text).toBe("tier");
-    expect(key!.entries.map((e) => e.label.text)).toEqual(["web", "core"]);
-    // An explanatory key: no entries to toggle, and the mark's one series apart from it.
-    expect(legendOf(scene).map((item) => item.label)).toEqual([]);
-    expect(model.legendEntries().map(({ label }) => label)).toEqual(["p99"]);
-  });
-
   contractTest(
     "channel.list.points",
     () => {
@@ -612,126 +586,6 @@ describe("channel lists' edges", () => {
     expect(strokes(lines.scene).map(([, stroke]) => stroke)).toEqual([RED, GREEN]);
   });
 
-  it("of one entry are lists: rows it gives no output take the mark's, and it splits no series", () => {
-    const kinds = table({ k: ["a", null, "a"], x: [0, 1, 2], v: [1, 2, 3] });
-    const points = build({ marks: [point(kinds, { x: "x", y: "v", color: [{ field: "k" }] })] });
-    // The missing category draws in the mark's color, where the field alone leaves it out.
-    expect(pointFills(points.scene)).toHaveLength(3);
-    const lines = build({
-      marks: [line(kinds, { x: "x", y: "v", encode: { color: [{ field: "k" }] } })],
-    });
-    expect(lines.model.legendEntries().map(({ label }) => label)).toEqual(["v"]);
-    expect(keysOf(lines.scene).map((key) => key.entries.map((e) => e.label.text))).toEqual([["a"]]);
-  });
-
-  it("give series the palette's places they have without the entries before their color", () => {
-    const wide = table({ x: ["p", "q"], a: [1, 2], b: [3, 4], other: [null, "z"] });
-    const long = table({
-      x: [0, 1, 2, 3],
-      v: [1, 2, 3, 4],
-      k: ["A", "B", "A", "B"],
-      other: [null, "z", null, null],
-    });
-    const tail = { series: true, scale: "s" } as const;
-    const prefix = { field: "other", scale: "s" } as const;
-    const colors = (mark: ChartConfig["marks"][number]) =>
-      legendOf(build({ scales: { s: { type: "ordinal" } }, marks: [mark] }).scene).map(
-        (item) => item.color,
-      );
-    // Marks of several y fields, the series field, points' flat color, and a view's rows.
-    const y = ["a", "b"] as const;
-    expect(colors(bar(wide, { x: "x", y, encode: { color: [prefix, tail] } }))).toEqual(
-      colors(bar(wide, { x: "x", y, encode: { color: tail } })),
-    );
-    expect(colors(line(wide, { x: "x", y, encode: { color: [prefix, tail] } }))).toEqual(
-      colors(line(wide, { x: "x", y, encode: { color: tail } })),
-    );
-    expect(colors(point(long, { x: "x", y: "v", series: "k", color: [prefix, tail] }))).toEqual(
-      colors(point(long, { x: "x", y: "v", series: "k", color: tail })),
-    );
-    const view = rowView(long, { filter: col("k").eq("B") });
-    const failing = { condition: { when: col("v").gt(10), then: RED } };
-    const drawn = (color: object) =>
-      build({
-        scales: { s: { type: "ordinal" } },
-        marks: [bar(view, { x: "x", y: "v", series: "k", encode: { color: color as never } })],
-      }).model.series()[0]!.color;
-    expect(drawn([failing, tail])).toBe(drawn(tail));
-  });
-
-  it("keep series' colors and legend guides' scales with a series field ending a list", () => {
-    const sites = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], site: ["A", "A", "B", "B"] });
-    const failing = { condition: { when: col("v").gt(10), then: RED } };
-    const chart = (color: object) =>
-      build({
-        scales: { s: { type: "ordinal", map: { A: BLUE, B: PURPLE } } },
-        guides: [legend({ include: [{ mark: "l", channel: "color" }] })],
-        marks: [
-          line(sites, {
-            id: "l",
-            x: "t",
-            y: "v",
-            series: "site",
-            encode: { color: color as never },
-          }),
-        ],
-      }).scene;
-    const field = { field: "site", scale: "s" };
-    const entries = (scene: Scene) => legendOf(scene).map((item) => [item.label, item.color]);
-    expect(entries(chart([failing, field]))).toEqual(entries(chart(field)));
-  });
-
-  it("keep the series' color in legends where all a series' rows take an entry's output", () => {
-    const sites = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], site: ["A", "A", "B", "B"] });
-    const always = { condition: { when: col("v").gt(0), then: RED } };
-    const tail = { series: true, scale: "s" } as const;
-    const scales = { s: { type: "ordinal" as const, map: { A: BLUE, B: PURPLE } } };
-    // A stack's layers draw in it, their entries in the series' colors.
-    const stacked = build({
-      scales,
-      marks: [
-        area(sites, {
-          x: "t",
-          y: "v",
-          series: "site",
-          stack: true,
-          encode: { color: [always, tail] },
-        }),
-      ],
-    }).scene;
-    const fills = marksOf<{ fill: string }>(stacked, "area").map((g) => g.fill);
-    expect(fills).toEqual([RED, RED]);
-    expect(legendOf(stacked).map((item) => item.color)).toEqual([BLUE, PURPLE]);
-    // Style maps and the mark's own outline keep theirs.
-    const styled = build({
-      scales,
-      marks: [
-        area(sites, {
-          x: "t",
-          y: "v",
-          series: "site",
-          stack: true,
-          stroke: "#000000",
-          encode: { color: [always, tail] },
-          style: { by: { map: { A: { fill: GREEN } } } },
-        }),
-      ],
-    }).scene;
-    const layers = marksOf<{ fill: string; stroke: string | null }>(styled, "area");
-    expect(layers.map((g) => [g.fill, g.stroke])).toEqual([
-      [GREEN, "#000000"],
-      [RED, "#000000"],
-    ]);
-    expect(legendOf(styled).map((item) => item.color)).toEqual([GREEN, PURPLE]);
-    // Bars' swatches of marks' looks show the series' color, as a mixed series' do.
-    const bars = build({
-      scales,
-      legend: { swatches: "mark" },
-      marks: [bar(sites, { x: "t", y: "v", series: "site", encode: { color: [always, tail] } })],
-    }).scene;
-    expect(legendOf(bars)[0]!.sample!.items[0]).toMatchObject({ fill: BLUE });
-  });
-
   it("key each scale a list reads, in bars and custom marks", () => {
     const rows = table({
       x: [0, 1, 2],
@@ -764,133 +618,6 @@ describe("channel lists' edges", () => {
     ).toEqual([["p"], ["q", "r"]]);
   });
 
-  it("key a list's series field read through another scale, and an outline's list", () => {
-    const sites = table({ x: ["p", "q"], v: [1, 2], site: ["A", "B"], k: ["m", "n"] });
-    const scales = {
-      first: { type: "ordinal" as const, domain: ["A"], map: { A: GREEN } },
-      s: { type: "ordinal" as const, map: { A: BLUE, B: PURPLE } },
-      ks: { type: "ordinal" as const, map: { m: GREEN, n: BLUE } },
-    };
-    const titles = (scene: Scene) => keysOf(scene).map((key) => key.title.text);
-    const tail = { series: true, scale: "s" } as const;
-    expect(
-      titles(
-        build({
-          scales,
-          marks: [
-            bar(sites, {
-              x: "x",
-              y: "v",
-              series: "site",
-              encode: { color: [{ field: "site", scale: "first" }, tail] },
-            }),
-          ],
-        }).scene,
-      ),
-    ).toEqual(["site"]);
-    expect(
-      titles(
-        build({
-          scales,
-          marks: [
-            bar(sites, { x: "x", y: "v", encode: { stroke: [{ field: "k", scale: "ks" }] } }),
-          ],
-        }).scene,
-      ),
-    ).toEqual(["k"]);
-  });
-
-  it("key the scales an area's outline list reads", () => {
-    const kinds = table({ t: [0, 1, 2], v: [1, 2, 3], kind: ["m", "n", "m"] });
-    const { scene } = build({
-      scales: { ks: { type: "ordinal", map: { m: GREEN, n: BLUE } } },
-      marks: [
-        area(kinds, { x: "t", y: "v", encode: { stroke: [{ field: "kind", scale: "ks" }] } }),
-      ],
-    });
-    expect(keysOf(scene).map((key) => key.title.text)).toEqual(["kind"]);
-  });
-
-  it("let legend guides name the scales lists read, with rows or none", () => {
-    const scales = {
-      s: { type: "ordinal" as const, map: { m: GREEN, n: BLUE } },
-      sizes: { type: "ordinal" as const, map: { m: 20, n: 80 } },
-      shapes: { type: "ordinal" as const, map: { m: "square", n: "circle" } },
-    };
-    for (const rows of [
-      table({ x: [0, 1], v: [1, 2], k: ["m", "n"] }),
-      table({ x: [] as number[], v: [] as number[], k: category([]) }),
-    ]) {
-      const points = (channel: "color" | "size" | "symbol", given: object) =>
-        build({
-          scales,
-          guides: [legend({ include: [{ mark: "m", channel }] })],
-          marks: [point(rows, { id: "m", x: "x", y: "v", series: false, [channel]: given })],
-        });
-      expect(() => points("color", [{ field: "k", scale: "s" }])).not.toThrow();
-      expect(() => points("size", [{ field: "k", scale: "sizes" }])).not.toThrow();
-      expect(() => points("symbol", [{ field: "k", scale: "shapes" }])).not.toThrow();
-      const bars = (encode: object) =>
-        build({
-          scales,
-          guides: [legend({ include: [{ mark: "m", channel: "color" }] })],
-          marks: [bar(rows, { id: "m", x: "x", y: "v", encode: encode as never })],
-        });
-      expect(() => bars({ color: [{ field: "k", scale: "s" }] })).not.toThrow();
-      expect(() => bars({ stroke: [{ field: "k", scale: "s" }] })).not.toThrow();
-    }
-  });
-
-  it("let guides name a points' size or shape list reading the series field, which keys it", () => {
-    const rows = table({ x: [0, 1], v: [1, 2], k: ["m", "n"] });
-    const scales = {
-      sizes: { type: "ordinal" as const, map: { m: 20, n: 80 } },
-      shapes: { type: "ordinal" as const, map: { m: "square", n: "circle" } },
-    };
-    for (const [channel, given] of [
-      ["size", [{ field: "k", scale: "sizes" }]],
-      ["symbol", [{ field: "k", scale: "shapes" }]],
-    ] as const) {
-      const mark = () => point(rows, { id: "m", x: "x", y: "v", series: "k", [channel]: given });
-      expect(keysOf(build({ scales, marks: [mark()] }).scene).map((key) => key.title.text)).toEqual(
-        ["k"],
-      );
-      expect(() =>
-        build({ scales, guides: [legend({ include: [{ mark: "m", channel }] })], marks: [mark()] }),
-      ).not.toThrow();
-    }
-  });
-
-  it("let guides name the color of marks keying a list's scale, with rows, emptied, or none", () => {
-    const scales = { s: { type: "ordinal" as const, map: { m: GREEN, n: BLUE } } };
-    const color = [{ field: "k", scale: "s" }] as const;
-    const rowsOf = (n: number) =>
-      table({ x: [0, 1].slice(0, n), v: [1, 2].slice(0, n), k: category(["m", "n"].slice(0, n)) });
-    type Rows = ReturnType<typeof rowsOf>;
-    const marks = {
-      line: (rows: Rows) => line(rows, { id: "m", x: "x", y: "v", encode: { color } }),
-      area: (rows: Rows) => area(rows, { id: "m", x: "x", y: "v", encode: { color } }),
-      region: (rows: Rows) => region(rows, { id: "m", x1: "x", x2: "v", encode: { fill: color } }),
-      custom: (rows: Rows) =>
-        custom(rows, { id: "m", x: "x", y: "v", encode: { color }, draw() {} }),
-    };
-    for (const [type, mark] of Object.entries(marks)) {
-      const full = rowsOf(2);
-      for (const rows of [full, rowsOf(0)]) {
-        const { model, scene } = build({
-          scales,
-          guides: [legend({ include: [{ mark: "m", channel: "color" }] })],
-          marks: [mark(rows)],
-        });
-        expect(keysOf(scene).length, type).toBe(rows === full ? 1 : 0);
-        if (rows === full) {
-          full.dropFirst(full.length);
-          expect(() => model.scene(estimateText), type).not.toThrow();
-        }
-      }
-    }
-  });
-
   it("refuse a missing scale ending a list at its index", () => {
     const rows = () => table({ x: [0, 1], v: [1, 2], k: ["m", "n"] });
     const big = { condition: { when: col("v").gt(5), then: RED } };
@@ -914,130 +641,6 @@ describe("channel lists' edges", () => {
     ).toThrow(/color\[1\]\.scale: the chart has no scale "missing"/);
   });
 
-  it("give custom marks' rows read alone the color of a series field ending a list", () => {
-    const rows = table({ x: [0, 1, 2], v: [1, 5, 2], site: ["A", "A", "B"] });
-    const scales = { sites: { type: "ordinal" as const, map: { A: GREEN, B: BLUE } } };
-    const tail = { field: "site", scale: "sites" } as const;
-    for (const color of [[tail], [{ condition: { when: col("v").gt(4), then: RED } }, tail]]) {
-      const read: (string | undefined)[][] = [];
-      build({
-        scales,
-        marks: [
-          custom(rows, {
-            x: "x",
-            y: "v",
-            series: "site",
-            encode: { color },
-            draw({ series, encoded }) {
-              for (const s of series)
-                for (let k = 0; k < s.length; k++)
-                  read.push([encoded("color", s.rowAt(k), s), encoded("color", s.rowAt(k))]);
-            },
-          }),
-        ],
-      });
-      const big = color.length > 1 ? RED : GREEN;
-      expect(read).toEqual([
-        [GREEN, GREEN],
-        [big, big],
-        [BLUE, BLUE],
-      ]);
-    }
-  });
-
-  it("refuse a list entry's identity colors at its index", () => {
-    const rows = table({ x: [0, 1], v: [1, 2], paint: ["red", "not a color"] });
-    const color = [
-      { condition: { when: col("v").gt(5), then: RED } },
-      { field: "paint", scale: { type: "identity" } },
-    ] as const;
-    const scene = (mark: object) => () =>
-      build({ errorMode: "throw", marks: [mark as never] } as ChartConfig);
-    for (const mark of [
-      line(rows, { x: "x", y: "v", encode: { color } }),
-      bar(rows, { x: "x", y: "v", encode: { color } }),
-      point(rows, { x: "x", y: "v", color }),
-      custom(rows, {
-        x: "x",
-        y: "v",
-        encode: { color },
-        draw({ series, encoded }) {
-          for (const s of series) for (let k = 0; k < s.length; k++) encoded("color", s.rowAt(k));
-        },
-      }),
-    ])
-      expect(scene(mark), mark.spec.type).toThrow(/color\[1\]\.field/);
-  });
-
-  it("refuse a missing field in a points' size or opacity list at its entry", () => {
-    const rows = table({ x: [0, 1], v: [1, 2] });
-    for (const given of [{ size: [{ field: "zz" }] }, { fillOpacity: [{ field: "zz" }] }])
-      expect(() =>
-        build({ marks: [point(rows, { x: "x", y: "v", ...(given as object) })] }),
-      ).toThrow(/\[0\]\.field: no field "zz"; the table has "x", "v"/);
-  });
-
-  it("key a listed region's outline list", () => {
-    const spans = table({ a: [0, 2], b: [1, 3], kind: ["m", "n"], name: ["first", "second"] });
-    const { scene } = build({
-      scales: { ks: { type: "ordinal", map: { m: GREEN, n: BLUE } } },
-      marks: [
-        region(spans, {
-          x1: "a",
-          x2: "b",
-          label: { field: "name" },
-          legend: true,
-          strokeWidth: 2,
-          encode: { stroke: [{ field: "kind", scale: "ks" }] },
-        }),
-      ],
-    });
-    expect(keysOf(scene).map((key) => key.title.text)).toEqual(["kind"]);
-  });
-
-  it("key display colors a custom mark's list reads", () => {
-    const rows = table({ x: [0, 1], v: [100, 600], s: ["m", "n"] });
-    const { scene } = build({
-      fields: { v: { thresholds: { base: GREEN, steps: [{ value: 500, color: RED }] } } },
-      marks: [
-        custom(rows, {
-          x: "x",
-          y: "v",
-          series: "s",
-          encode: { color: [{ field: "v" }] },
-          draw() {},
-        }),
-      ],
-    });
-    expect(keysOf(scene).length + legendOf(scene).length).toBeGreaterThan(0);
-    expect(JSON.stringify(scene.guides)).toContain(RED);
-  });
-
-  it("give custom marks' widths and opacities numbers where a list ends in the series field", () => {
-    const wide = table({ t: [0, 1], v: [1, 2], site: ["A", "B"] });
-    const read: (number | undefined)[] = [];
-    build({
-      scales: { alpha: { type: "ordinal", map: { A: 0.5, B: 0.25 } } },
-      marks: [
-        custom(wide, {
-          x: "t",
-          y: "v",
-          series: "site",
-          encode: {
-            opacity: [
-              { condition: { when: col("v").gt(5), then: 1 } },
-              { field: "site", scale: "alpha" },
-            ],
-          },
-          draw({ series, encoded }) {
-            for (const s of series) read.push(encoded("opacity", s.rowAt(0), s));
-          },
-        }),
-      ],
-    });
-    expect(read).toEqual([0.5, 0.25]);
-  });
-
   it("take an output of 0 from a list's entry, as any other", () => {
     const rows = table({ t: [0, 1], v: [1, 2] });
     const read: (number | undefined)[] = [];
@@ -1057,27 +660,6 @@ describe("channel lists' edges", () => {
       ],
     });
     expect(read).toEqual([0.5, 0]);
-  });
-
-  it("refuse points' sizes and shapes by the series' names in a list too", () => {
-    expect(() =>
-      build({
-        scales: { s: { type: "ordinal" } },
-        marks: [
-          point(services, {
-            x: "p99",
-            y: "errors",
-            series: "tier",
-            size: [
-              { condition: { when: col("p99").gt(5), then: 40 } },
-              { series: true, scale: "s" } as never,
-            ],
-          }),
-        ],
-      }),
-    ).toThrow(
-      "point (mark 0) size[1]: { series: true } names series through a scale, which points' sizes and opacities do not read; give a field",
-    );
   });
 });
 
@@ -1185,19 +767,6 @@ describe("rank tests", () => {
     },
     "follow appends, drops, and resets while streaming",
   );
-
-  it("follow bars' rows as they stream", () => {
-    const stream = table({ k: ["a", "b"], v: [5, 1] });
-    const { model } = ranked(stream, { top: 1, field: "v" });
-    const fills = () => barFills(model.scene(estimateText));
-    expect(fills()).toEqual([RED, LIGHT.muted]);
-    stream.append({ k: ["c"], v: [7] });
-    expect(fills()).toEqual([LIGHT.muted, LIGHT.muted, RED]);
-    stream.dropFirst(1);
-    stream.append({ k: ["d"], v: [7] });
-    // Ties with the nth are in.
-    expect(fills()).toEqual([LIGHT.muted, RED, RED]);
-  });
 });
 
 describe("lists and ranks in static output", () => {

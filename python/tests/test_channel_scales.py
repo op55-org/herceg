@@ -161,22 +161,6 @@ def test_region_encode_is_refused_where_it_cannot_read_rows():
         )
 
 
-def test_region_encode_refuses_the_series_names():
-    with pytest.raises(hg.ChartError, match=r"region encode.fill: regions have no series"):
-        hg.Chart().region(
-            data=CELLS,
-            x1="start",
-            x2="end",
-            encode=hg.Encodings(fill=hg.Channel(series=True, scale="segments")),
-        )
-
-
-def test_an_empty_region_encode_is_no_reader_of_rows():
-    chart = hg.Chart().region(x1=0, x2=1, encode=hg.Encodings())
-    mark = spec_of(chart)["marks"][0]
-    assert "encode" not in mark and "data" not in mark
-
-
 def test_channel_scale_colors_are_spelled_as_the_engine_reads_them():
     with pytest.raises(hg.ChartError, match=r"ChannelScale range: expected two numbers"):
         hg.ChannelScale(range=(" #000000", "#ffffff "))

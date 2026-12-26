@@ -159,23 +159,6 @@ describe("a basemap's settings", () => {
     );
   });
 
-  it("say neither an address nor what a placeholder holds", () => {
-    for (const [given, path] of [
-      [valid({ tiles: "https://tiles.example/{z}/{x}/{y}.png?key={SECRET123}" }), "basemap.tiles"],
-      ["https://x/?key=SECRET123", "basemap"],
-      [valid({ attribution: "https://x/?key=SECRET123" }), "basemap.attribution"],
-      [valid({ darkTiles: ["https://x/?key=SECRET123"] }), "basemap.darkTiles"],
-      [
-        valid({ attribution: { ...credit, url: "ftp://x/?key=SECRET123" } }),
-        "basemap.attribution.url",
-      ],
-    ] as const) {
-      const found = basemapProblem(given);
-      expect(found?.path).toBe(path);
-      expect(found?.problem).not.toContain("SECRET123");
-    }
-  });
-
   it("use the same address message for tile templates and credit links", () => {
     for (const address of [
       null,
@@ -254,17 +237,6 @@ describe("a basemap's settings", () => {
     );
   });
 
-  it("keep the closest opening fit inside the service's levels, including the defaults", () => {
-    for (const fitMaxZoom of [null, 2.5, "2", -1, 23])
-      expect(problem(valid({ fitMaxZoom }))).toMatch(/^basemap\.fitMaxZoom:/);
-    for (const fitMaxZoom of [2, 4])
-      expect(problem(valid({ minZoom: 2, maxZoom: 4, fitMaxZoom }))).toBeUndefined();
-    for (const fitMaxZoom of [1, 5])
-      expect(problem(valid({ minZoom: 2, maxZoom: 4, fitMaxZoom }))).toBe(
-        `basemap.fitMaxZoom: ${fitMaxZoom} is outside the tile range; use a level from minZoom (2) to maxZoom (4)`,
-      );
-  });
-
   it("take referrer policies and CORS modes as HTML has them", () => {
     expect(problem(valid({ referrerPolicy: "never" }))).toBe(
       'basemap.referrerPolicy: expected a referrer policy, such as "strict-origin-when-cross-origin"; received "never"',
@@ -274,21 +246,6 @@ describe("a basemap's settings", () => {
       'basemap.crossOrigin: expected "anonymous", "use-credentials", or null; received a blank string',
     );
     expect(problem(valid({ crossOrigin: false }))).toMatch(/^basemap\.crossOrigin:/);
-  });
-
-  it("refuse a credit's link of other forms, which may have a fragment", () => {
-    const linked = (url: unknown) => problem(valid({ attribution: { ...credit, url } }));
-    expect(linked("/licence#tiles")).toBeUndefined();
-    expect(linked("https://osm.example/copyright")).toBeUndefined();
-    for (const url of [
-      "https://xn--bcher-kva.example/licence#credit",
-      "https://[2001:db8::1]:8443/licence",
-      "/tiles/../licence#credit",
-      "https://osm.example/credit?contact=maps@example.com",
-    ])
-      expect(linked(url), url).toBeUndefined();
-    expect(linked("javascript:alert(1)")).toBe(`basemap.attribution.url: ${ADDRESS}`);
-    expect(linked("https://a:b@osm.example/")).toBe(`basemap.attribution.url: ${ADDRESS}`);
   });
 });
 

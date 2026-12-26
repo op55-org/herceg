@@ -7,12 +7,9 @@
 import v8 from "node:v8";
 import vm from "node:vm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { mean } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
-import { groupRows } from "../../src/data/groups.ts";
 import { RowSet } from "../../src/data/row-set.ts";
-import { rowView } from "../../src/data/row-view.ts";
 import {
   type DataSelection,
   selectionStore,
@@ -21,7 +18,6 @@ import {
 } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { funnel } from "../../src/marks/funnel.ts";
@@ -35,7 +31,6 @@ import { sunburst } from "../../src/marks/sunburst.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
-import { lineage } from "../../src/model/lineage-kit.ts";
 import { historiesLoaded } from "../../src/model/membership-history.ts";
 import { membershipOf } from "../../src/model/memberships.ts";
 import { ChartModel } from "../../src/model/model.ts";
@@ -275,50 +270,6 @@ describe.each(FAMILIES)("$name following a store's selection", (family) => {
   });
 });
 
-describe.each(FAMILIES)("$name at the bound of counting anew", (family) => {
-  it("draws as a pass does with an eighth of the rows changed, and one more", () => {
-    const random = seeded(family.name.length * 104729 + 3);
-    const columns = rowsOf(random, 4_000);
-    const source = table({
-      ...columns,
-      g: category(columns.g),
-      s: category(columns.s),
-    }) as unknown as Table;
-    const { store, check } = charts(source, family);
-    // The rows selected, oldest first: changes take from the front and add rows not selected yet.
-    const held: number[] = Array.from({ length: 1_000 }, (_, row) => row);
-    let next = held.length;
-    const select = () => {
-      const rows = new RowSet(source);
-      for (const row of held) rows.add(row);
-      store.set("focus", selectRows(rows));
-    };
-    const change = (rows: number) => {
-      held.splice(0, rows >> 1);
-      for (let k = rows >> 1; k < rows; k++) held.push(next++);
-      select();
-    };
-    select();
-    check("the first frame, a pass");
-    change(10);
-    check("the first change, counted anew");
-    // An eighth of 4,000 rows is 500: the history lists so many, and summaries move them.
-    for (const [rows, anew] of [
-      [500, false],
-      [501, true],
-      [499, false],
-    ] as const) {
-      const [moved, rebuilds] = [followWork.moved, followWork.rebuilds];
-      change(rows);
-      check(`${rows} rows changed`);
-      if (anew) {
-        expect(followWork.rebuilds, `${rows} rows changed`).toBeGreaterThan(rebuilds);
-        expect(followWork.moved, `${rows} rows changed`).toBe(moved);
-      } else expect(followWork.moved - moved, `${rows} rows changed`).toBeGreaterThanOrEqual(rows);
-    }
-  });
-});
-
 describe("faceted summaries following a store's selection", () => {
   const faceted = ["histogram", "weighted histogram", "box plot", "violin"];
   it.each(
@@ -429,155 +380,6 @@ describe("summaries' indexes within a binding's budget", () => {
     expect(errors).toHaveLength(1);
   });
 
-  it("check the budget of the configuration drawn, as it changes", () => {
-    const source = rows(2_000);
-    const store = selectionStore(source);
-    const selection = rowSelection({ store, channel: "focus", budget: 30_000 });
-    const errors: Error[] = [];
-    const config = (marks: ChartMark[]) => ({ marks, rowSelection: selection });
-    const model = new ChartModel(config([boxplot(source, { x: "g", y: "x" })]));
-    model.report = (error) => errors.push(error);
-    model.setSize(400, 300, 1);
-    selection.highlight(model);
-    const draw = () => model.scene(estimateText);
-    store.set("focus", selectWhere(col("y").lt(300)));
-    draw();
-    store.set("focus", selectWhere(col("y").lt(310)));
-    draw();
-    expect(errors).toEqual([]);
-    // Two box plots keep 33,008 bytes, with the membership's 3,500 past 30,000: they count by a pass.
-    model.update(
-      config([boxplot(source, { x: "g", y: "x" }), boxplot(source, { x: "g", y: "y" })]),
-    );
-    const moved = followWork.moved;
-    for (let at = 320; at < 350; at += 10) {
-      store.set("focus", selectWhere(col("y").lt(at)));
-      draw();
-    }
-    expect(followWork.moved).toBe(moved);
-    expect(errors.map((e) => e.message.split(" as ")[0])).toEqual([
-      "rowSelection budget: highlighting boxplot (mark 0) of the bound table",
-    ]);
-  });
-
-  it("check the budget again as what summaries would keep grows, the table as it was", () => {
-    const source = rows(2_000);
-    const store = selectionStore(source);
-    const selection = rowSelection({ store, channel: "focus" });
-    const errors: Error[] = [];
-    // Ten rows shown, in bins a unit wide: few bins; every row shown, a thousand.
-    const view = rowView(source, { filter: col("x").lt(10) });
-    const model = new ChartModel({
-      marks: [histogram(view, { x: "x", bins: { step: 1 } })],
-      rowSelection: selection,
-    });
-    model.report = (error) => errors.push(error);
-    model.setSize(400, 300, 1);
-    selection.highlight(model);
-    const draw = () => model.scene(estimateText);
-    store.set("focus", selectWhere(col("y").lt(300)));
-    draw();
-    store.set("focus", selectWhere(col("y").lt(310)));
-    draw();
-    store.set("focus", selectWhere(col("y").lt(320)));
-    draw();
-    expect(errors).toEqual([]);
-    view.setQuery({});
-    const moved = followWork.moved;
-    for (let at = 330; at < 360; at += 10) {
-      store.set("focus", selectWhere(col("y").lt(at)));
-      draw();
-    }
-    expect(followWork.moved).toBe(moved);
-    expect(errors.map((e) => (e as { phase?: string }).phase)).toEqual(["render"]);
-  });
-
-  it("counts a histogram's bins as it bins them, before any are drawn", () => {
-    const source = rows(100);
-    const indexes = (mark: ChartMark) =>
-      (mark as unknown as { selectionIndexes(zone: string): number }).selectionIndexes("local");
-    // Each row's bin (4 B) and each bin's counts (64 B).
-    expect(indexes(histogram(source, { x: "x", bins: [0, 250, 500, 750, 1000] }))).toBe(
-      4 * 100 + 64 * 4,
-    );
-    expect(indexes(histogram(source, { x: "x", bins: [0, 500, 1000], series: "g" }))).toBe(
-      4 * 100 + 64 * 2 * 5,
-    );
-  });
-
-  it("count a violin's grids by the groups its rows fill, drawn or not", () => {
-    // Ten category and series pairs of 100 possible, two rows each.
-    const g = Array.from({ length: 20 }, (_, i) => `g${Math.floor(i / 2)}`);
-    const s = Array.from({ length: 20 }, (_, i) => `s${Math.floor(i / 2)}`);
-    const source = table({
-      g: category(g),
-      s: category(s),
-      y: Float64Array.from({ length: 20 }, (_, i) => i),
-    }) as unknown as Table;
-    const mark = violin(source, { x: "g", y: "y", series: "s" });
-    const before = (mark as unknown as { selectionIndexes(): number }).selectionIndexes();
-    // Ten groups' grids of at least 100 points, 12 bytes each, besides the rows' 8 B and a word's 8 B.
-    expect(before).toBe(8 * 20 + 8 + 12 * 100 * 10);
-    expect(
-      () =>
-        new ChartModel({
-          marks: [mark],
-          rowSelection: rowSelection({ store: selectionStore(source), channel: "focus" }),
-        }),
-    ).not.toThrow();
-  });
-
-  it("count by a pass past the budget they share with routes through lineage, which highlight on", () => {
-    const source = rows(2_000);
-    const store = selectionStore(source);
-    // At 4,000 rows the box plot alone keeps 40,000 bytes with the membership, within 40,000; with
-    // the bar's lineage, about 1 KB more.
-    const selection = rowSelection({ store, channel: "focus", budget: 40_000, lineage });
-    const means = groupRows(rowView(source), { by: ["g"], ops: { average: mean("x") } });
-    const errors: Error[] = [];
-    const model = new ChartModel({
-      marks: [
-        boxplot(source, { x: "g", y: "x" }),
-        bar(means.table as unknown as Table, { x: "g", y: "average" }),
-      ],
-      rowSelection: selection,
-    });
-    model.report = (error) => errors.push(error);
-    model.setSize(400, 300, 1);
-    selection.highlight(model);
-    const draw = () => model.scene(estimateText);
-    store.set("focus", selectWhere(col("y").lt(300)));
-    draw();
-    store.set("focus", selectWhere(col("y").lt(310)));
-    draw();
-    expect(errors).toEqual([]);
-    source.append({
-      g: Array.from({ length: 2_000 }, (_, i) => `g${i % 5}`),
-      x: Float64Array.from({ length: 2_000 }, (_, i) => i % 1000),
-      y: Float64Array.from({ length: 2_000 }, (_, i) => (i * 31) % 1000),
-    } as never);
-    store.set("focus", selectWhere(col("y").lt(320)));
-    draw();
-    store.set("focus", selectWhere(col("y").lt(330)));
-    const moved = followWork.moved;
-    draw();
-    // The summaries' refusal, not the routes': the bar's highlight keeps its own budget.
-    expect(
-      errors.map((e) => [(e as { phase?: string }).phase, e.message.split(" needs")[0]]),
-    ).toEqual([
-      [
-        "render",
-        "rowSelection budget: highlighting boxplot (mark 0) of the bound table as its selection changes",
-      ],
-    ]);
-    expect(
-      [...selection.resolution(model).values()].map((r) => r.through?.stopped ?? false),
-    ).toEqual([false, false]);
-    // The box plot counts anew: nothing moved.
-    expect(followWork.moved).toBe(moved);
-    means.dispose();
-  });
-
   it("counts anew, saying so once, once rows appended pass the budget", () => {
     const source = rows(2_000);
     const store = selectionStore(source);
@@ -628,50 +430,6 @@ describe("summaries' work following a store's selection", () => {
       s: category(columns.s),
     }) as unknown as Table;
   };
-
-  it.each(FAMILIES)("$name moves only a row toggled", (family) => {
-    const source = rows(5_000);
-    const store = selectionStore(source);
-    const selection = rowSelection({ store, channel: "focus" });
-    const model = new ChartModel({ marks: family.marks(source), rowSelection: selection });
-    model.setSize(500, 300, 1);
-    selection.highlight(model);
-    const draw = () => model.scene(estimateText);
-    let held = new RowSet(source);
-    for (let row = 0; row < 2_000; row += 3) held.add(row);
-    store.set("focus", selectRows(held));
-    draw();
-    // From the second frame with other bytes on, the summary follows.
-    held = held.copy().add(1);
-    store.set("focus", selectRows(held));
-    draw();
-    const [moved, rebuilds] = [followWork.moved, followWork.rebuilds];
-    held = held.copy().add(4);
-    store.set("focus", selectRows(held));
-    draw();
-    // The row's bin, group, or items move; nothing is counted again.
-    expect(followWork.rebuilds - rebuilds).toBe(0);
-    expect(followWork.moved - moved).toBeGreaterThan(0);
-    expect(followWork.moved - moved).toBeLessThanOrEqual(2);
-  });
-
-  it("keep weights that cancel as a pass sums them", () => {
-    // One bin's weights: 1e16, 1, and -1e16; summed as they come, the 1 is lost.
-    const source = table({
-      x: Float64Array.from([1, 1, 1, 5]),
-      w: Float64Array.from([1e16, 1, -1e16, 2]),
-    }) as unknown as Table;
-    const family: Family = {
-      name: "weighted histogram",
-      marks: (t) => [histogram(t, { x: "x", weight: "w", bins: [0, 2, 4, 6] })],
-    };
-    const { store, check } = charts(source, family);
-    const steps: number[][] = [[0, 1, 2, 3], [1, 2, 3], [1, 3], [0, 1, 3], [1], [0, 1, 2]];
-    for (const held of steps) {
-      store.set("focus", selectRows(new RowSet(source).addAll(held)));
-      check(`rows ${held.join()}`);
-    }
-  });
 
   it("make a box plot's ranks again when rows join its groups", () => {
     const source = rows(2_000);

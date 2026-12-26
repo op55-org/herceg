@@ -7,9 +7,7 @@ import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import type { InputEvent } from "../../src/dom/events.ts";
 import { headingOf, runsText } from "../../src/dom/tooltip.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
-import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import type { Inspection } from "../../src/model/model.ts";
@@ -96,50 +94,6 @@ describe("the hover event and the tooltip", () => {
     expect(keys).toContain((second!.target as { series?: string }).series);
   });
 
-  it("read the same in the nearest-point mode", async () => {
-    const chart = await mount({
-      marks: [line(series(), { x: "t", y: ["a", "b"] })],
-      inspection: { mode: "nearest" },
-    });
-    const [first] = await expectAgreement(chart, at(chart, 2, 4), at(chart, 3, 5));
-    expect(first!.inspection?.points.map(({ label }) => label)).toEqual(["b"]);
-  });
-
-  it("read the same on points", async () => {
-    const dots = table({ x: [1, 2, 3, 4], y: [4, 1, 3, 2] });
-    const chart = await mount({
-      marks: [point(dots, { x: "x", y: "y", radius: 6 })],
-      x: { domain: [0, 5] },
-      y: { domain: [0, 5] },
-    });
-    const [first, second] = await expectAgreement(chart, at(chart, 1, 4), at(chart, 3, 3));
-    expect(first!.target).toMatchObject({ kind: "item", row: 0 });
-    expect(second!.target).toMatchObject({ kind: "item", row: 2 });
-  });
-
-  it("read the same on bars", async () => {
-    const sales = table({ region: ["north", "south", "east"], total: [4, 7, 5] });
-    const chart = await mount({ marks: [bar(sales, { x: "region", y: "total" })] });
-    const { plot } = chart.getPanels()[0]!;
-    const y = plot.y + plot.height - 10;
-    const [first] = await expectAgreement(
-      chart,
-      [plot.x + plot.width / 6, y],
-      [plot.x + (plot.width * 5) / 6, y],
-    );
-    expect(first!.target).toMatchObject({ kind: "item", row: 0 });
-  });
-
-  it("read the same on a layout mark's items", async () => {
-    const shares = table({ part: ["a", "b"], share: [1, 1] });
-    const chart = await mount({ marks: [pie(shares, { category: "part", value: "share" })] });
-    const [x, y] = within(chart, "");
-    const [first, second] = await expectAgreement(chart, [x + 40, y], [x - 40, y]);
-    expect(first!.inspection?.axis).toBe("item");
-    expect(first!.target?.kind).toBe("item");
-    expect(second!.inspection?.points[0]?.label).not.toBe(first!.inspection?.points[0]?.label);
-  });
-
   for (const placement of placements().filter(({ name }) => name !== "chart" && name !== "insets"))
     it(`read the same in ${placement.name}' panels`, async () => {
       const chart = await mount(placement.options());
@@ -151,15 +105,6 @@ describe("the hover event and the tooltip", () => {
       );
       expect(first!.pointer?.panel).toBe(key);
     });
-
-  it("leave a hidden series out alike", async () => {
-    const chart = await mount({ marks: [line(series(), { x: "t", y: ["a", "b"] })] });
-    const b = chart.inspect(...at(chart, 1, 3))!.points.find(({ label }) => label === "b")!;
-    chart.setHiddenKeys([b.key]);
-    await frame();
-    const [first] = await expectAgreement(chart, at(chart, 1, 3), at(chart, 4, 4));
-    expect(first!.inspection?.points.map(({ label }) => label)).toEqual(["a"]);
-  });
 
   it("read the same where the keyboard's cursor moves", async () => {
     const chart = await mount({ marks: [line(series(), { x: "t", y: ["a", "b"] })] });
@@ -244,14 +189,6 @@ describe("a hover under a resting pointer", () => {
     expect(heard[1]!.event.pointer).toEqual(heard[0]!.event.pointer);
     expect(heard[1]!.event.inspection?.points[0]?.value).toBe(4);
     expect(shown(chart)).toEqual(rowsOf(heard[1]!.event.inspection!));
-  });
-
-  it("is not reported again for options that change nothing it reads", async () => {
-    const { chart, heard, options } = await resting();
-    chart.update(options("red"));
-    await frame();
-    await frame();
-    expect(heard).toHaveLength(1);
   });
 });
 

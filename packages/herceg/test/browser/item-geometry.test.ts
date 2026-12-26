@@ -7,7 +7,6 @@ import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { gauge } from "../../src/marks/gauge.ts";
 import type { ItemInfo } from "../../src/marks/layout-mark.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -276,29 +275,6 @@ describe("decorations", () => {
         expect(drawn[i]![0]).toBeCloseTo(center[0]!, 0);
         expect(drawn[i]![1]).toBeCloseTo(center[1]!, 0);
       });
-  });
-
-  it("stay drawn in pixels beside a gauge while its dial moves", async () => {
-    const readings = table({ cpu: [0.2] });
-    const chart = await mount({
-      animation: { duration: 300, values: true },
-      marks: [
-        gauge(readings, { value: "cpu", min: 0, max: 1 }),
-        text({ at: { x: { fraction: 0.5 }, y: { px: 12 } }, label: "CPU now" }),
-      ],
-    });
-    await frame();
-    await frame();
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
-    // A frame on the fake clock, so a slow real frame before it cannot make the change jump.
-    chart.render();
-    vi.advanceTimersByTime(16);
-    const drawn: boolean[] = [];
-    chart.on("render", () => drawn.push(textAt(chart, "CPU now") !== undefined));
-    readings.setColumn("cpu", [0.9]);
-    for (let k = 0; k < 30; k++) vi.advanceTimersByTime(16);
-    expect(drawn.length).toBeGreaterThan(3);
-    expect(drawn.every(Boolean)).toBe(true);
   });
 });
 

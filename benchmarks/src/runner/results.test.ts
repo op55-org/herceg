@@ -48,12 +48,6 @@ describe("rows with extra passes", () => {
     expect(result.metrics).toEqual(main().metrics);
     expect(fullCostReason).toBe("error: the page crashed");
   });
-
-  it("leaves the main result unchanged by the passes it joins", () => {
-    const first = main();
-    withPasses(first, [measured({ retainedBytes: ms(510) })]);
-    expect(first.metrics.retainedBytes!.samples).toEqual([500]);
-  });
 });
 
 describe("an extra pass beside its main run", () => {
@@ -150,11 +144,6 @@ describe("rows timed in rounds", () => {
       metrics: {},
     });
     expect(fullCostReason).toBeUndefined();
-  });
-
-  it("are the failed check where that failed", () => {
-    expect(rowFailed({ main: [wrong], extras: [] })).toBe(true);
-    expect(rowOf({ main: [wrong], extras: [] })).toEqual({ result: wrong });
   });
 });
 

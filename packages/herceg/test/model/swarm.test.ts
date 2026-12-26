@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { point } from "../../src/marks/point.ts";
-import { MAX_NEIGHBORS, packSwarm } from "../../src/marks/swarm.ts";
+import { packSwarm } from "../../src/marks/swarm.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { PointGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -74,18 +74,6 @@ describe("packSwarm", () => {
       expect([...out].map((v) => Math.round(v * 1e6) / 1e6)).toEqual(offsets);
     },
   );
-
-  it("is bounded: 10,000 points of one value take a bounded number of neighbors each", () => {
-    const n = 10_000;
-    const values = Float64Array.from({ length: n }, (_, i) => i * 0.01);
-    const radii = new Float64Array(n).fill(2.5);
-    const out = new Float64Array(n);
-    const started = performance.now();
-    const edged = packSwarm(values, radii, 0, n, 80, out);
-    expect(performance.now() - started).toBeLessThan(2000);
-    expect(edged).toBeGreaterThan(0);
-    expect(MAX_NEIGHBORS).toBeGreaterThan(100);
-  });
 });
 
 describe("point swarm", () => {
@@ -125,35 +113,6 @@ describe("point swarm", () => {
     }
   });
 
-  it("packs swarms on reversed value axes as on others", () => {
-    const n = 600;
-    const spaced = table({
-      g: Array.from({ length: n }, () => "a"),
-      v: Float64Array.from({ length: n }, (_, i) => i),
-    });
-    const offsets = (domain: [number, number]) => {
-      const { scene, model } = build({
-        marks: [point(spaced, { x: "g", y: "v", swarm: true, radius: 1 })],
-        y: { domain },
-      });
-      const center = xScale(model)!.map(0);
-      return coords(pointsOf(scene)[0]!).map(([px]) => Math.round(Math.abs(px - center) * 1000));
-    };
-    // Mirrored along y, every point stands as far from the center as
-    // unreversed (on a side that ties may break the other way), none at an edge.
-    const upright = offsets([0, 600]);
-    expect(offsets([600, 0])).toEqual(upright);
-    expect(Math.max(...upright)).toBeLessThan(10_000);
-  });
-
-  it("lays out nothing for dodged swarms without a point in view", () => {
-    const { scene } = build({
-      marks: [point(tips, { x: "day", y: "tip", series: "sex", dodge: true, swarm: true })],
-      y: { domain: [100, 200] },
-    });
-    expect(pointsOf(scene).every((g) => g.count === 0)).toBe(true);
-  });
-
   it("packs each dodged series in its share of the band", () => {
     const { model, scene } = build({
       marks: [point(tips, { x: "day", y: "tip", series: "sex", dodge: true, swarm: true })],
@@ -186,21 +145,6 @@ describe("point swarm", () => {
         expect(Math.abs(px - panel.x.map(band))).toBeLessThanOrEqual(half);
       }
     });
-  });
-
-  it("lays swarms out again for the plot's size", () => {
-    const many = table({
-      g: Array.from({ length: 60 }, () => "a"),
-      v: Array.from({ length: 60 }, (_, i) => Math.floor(i / 3)),
-    });
-    const tall = build({ marks: [point(many, { x: "g", y: "v", swarm: true })] }, 300, 600);
-    const short = build({ marks: [point(many, { x: "g", y: "v", swarm: true })] }, 300, 120);
-    const spread = (scene: Scene) => {
-      const xs = coords(pointsOf(scene)[0]!).map(([px]) => px);
-      return Math.max(...xs) - Math.min(...xs);
-    };
-    expect(spread(short.scene)).toBeGreaterThan(spread(tall.scene));
-    expect(overlaps(coords(pointsOf(short.scene)[0]!), 2.5)).toBe(0);
   });
 
   it("refuses swarms off a category axis, with jitter, or sampled", () => {

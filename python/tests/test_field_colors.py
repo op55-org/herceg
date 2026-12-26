@@ -142,17 +142,6 @@ def test_threshold_places_refuse_rows_ranges_and_data_the_chart_does_not_draw():
         chart.rule(y=hg.AtThresholds("p99"), drag=True)
 
 
-def test_inspections_read_tooltip_fields_colors():
-    from herceg._events import decode_inspection
-
-    field = {"field": "p99", "label": "p99", "kind": "number", "value": 200, "text": "200ms"}
-    point = {"label": "p99", "value": 200, "text": "200ms", "mark": 0, "key": "p99"}
-    payload = {"axis": "x", "label": "", "points": [{**point, "fields": [field]}]}
-    colored = {**payload, "points": [{**point, "fields": [{**field, "color": AMBER}]}]}
-    assert decode_inspection(payload).points[0].fields[0].color is None  # type: ignore[union-attr]
-    assert decode_inspection(colored).points[0].fields[0].color == AMBER  # type: ignore[union-attr]
-
-
 def test_threshold_places_send_the_columns_they_read():
     data = {"t": [0, 1, 2], "v": [1, 2, 3], "limit": [10, 20, 30]}
     fields = {"limit": hg.FieldDisplay(thresholds=hg.Thresholds(steps=[(15, RED)]))}

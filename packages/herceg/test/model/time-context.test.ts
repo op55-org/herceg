@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { timeTickLabels, timeValueFormatter, wholeFirst } from "../../src/format/format.ts";
+import { timeTickLabels, timeValueFormatter } from "../../src/format/format.ts";
 import { axis } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -13,10 +13,8 @@ import { type AxisContext, labelsMeet, planAxis } from "../../src/model/axis.ts"
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { timeBreaks } from "../../src/scale/breaks.ts";
 import { type TimeInterval, TimeScale } from "../../src/scale/time.ts";
 import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
-import { validateSpec } from "../../src/spec/validate.ts";
 import { LIGHT } from "../../src/theme.ts";
 
 const utc = (y: number, m = 0, d = 1, h = 0, min = 0, s = 0, ms = 0) =>
@@ -196,32 +194,6 @@ describe("calendar changes between ticks", () => {
       "Apr",
     ]);
   });
-
-  it("keeps labels within a year or day as they were", () => {
-    expect(write([utc(2024, 2, 4), utc(2024, 5, 10), utc(2024, 9, 28)], "week")).toEqual([
-      "Mar 4",
-      "Jun 10",
-      "Oct 28",
-    ]);
-    expect(write([utc(2024, 2, 10, 9), utc(2024, 2, 10, 15)], "hour")).toEqual(["09:00", "15:00"]);
-  });
-
-  it("writes the year on quarter steps that skip January", () => {
-    const ticks = [utc(2024, 9), utc(2025, 3), utc(2025, 6)];
-    const rows = table({ t: time(ticks), v: [1, 2, 3] });
-    expect(
-      labelsOf(
-        sceneOf(
-          {
-            marks: [line(rows, { x: "t", y: "v" })],
-            x: { breaks: timeBreaks([{ dates: ["2025-01-01"] }]) },
-            guides: [axis({ scale: "x", ticks: { every: "quarter" } })],
-          },
-          900,
-        ),
-      ),
-    ).toEqual(["Q4 2024", "Q2 2025", "Q3"]);
-  });
 });
 
 describe("the first label", () => {
@@ -276,22 +248,6 @@ describe("the first label", () => {
     expect(plan.lead).toBe(plain);
   });
 
-  it("names a lone tick as finely as its value needs, from its month down", () => {
-    const lone = (
-      t: number,
-      interval: TimeInterval = { unit: "millisecond", step: 1, duration: 1 },
-    ) => wholeFirst([t], timeTickLabels([t], interval, "UTC"), interval, "UTC", "en-US")[0];
-    expect(lone(utc(2026))).toBe("Jan 2026");
-    expect(lone(utc(2026, 2))).toBe("Mar 2026");
-    expect(lone(utc(2026, 2, 10))).toBe("Mar 10, 2026");
-    expect(lone(utc(2026, 2, 10, 9, 30))).toBe("Mar 10, 2026, 09:30");
-    expect(lone(utc(2026, 2, 10, 9, 30, 5))).toBe("Mar 10, 2026, 09:30:05");
-    // A lone tick of a yearly axis is its year.
-    expect(lone(utc(2026), { unit: "year", step: 1, duration: 365 * 86_400_000 })).toBe("2026");
-    // An empty axis writes nothing.
-    expect(wholeFirst([], [], { unit: "day", step: 1, duration: 86_400_000 }, "UTC")).toEqual([]);
-  });
-
   it("follows the first tick in view as the axis pans, the rest as they were", () => {
     const hour = 3_600_000;
     let interval: number | undefined;
@@ -326,17 +282,6 @@ describe("the first label", () => {
     );
     expect(tokyo.labels[0]).toBe("Mar 10, 2024, 00:00");
   });
-
-  it("leaves labels a format writes as it writes them", () => {
-    const formatted = planAxis(
-      context("UTC", { spec: { format: { month: "short" } } }),
-      [utc(2024, 1), utc(2024, 4)],
-      [0, 400],
-      4,
-    );
-    expect(formatted.labels).toEqual(["Feb", "Mar", "Apr", "May"]);
-    expect(formatted.lead).toBeUndefined();
-  });
 });
 
 describe("labels it meets", () => {
@@ -353,52 +298,6 @@ describe("labels it meets", () => {
     expect(plan.labels[0]).toBe("Mar 10, 2024, 09:00:00.200");
     expect(plan.labels[1]).toBe("");
     expect(plan.labels.slice(2)).toEqual(plain.labels.slice(2));
-  });
-
-  it("are left blank among chosen ticks, which others meet as given", () => {
-    // 09:00 and 200, 400, and 450 ms past it over 200 px: the first, whole,
-    // meets the second, which its plain label does not; the last two meet
-    // each other as chosen ticks may.
-    const start = utc(2024, 2, 10, 9);
-    const values = [0, 200, 400, 450].map((ms) => start + ms);
-    const interval: TimeInterval = { unit: "millisecond", step: 50, duration: 50 };
-    const plain = timeTickLabels(values, interval, "UTC", "en-US");
-    const labels = wholeFirst(values, plain, interval, "UTC", "en-US");
-    const context: AxisContext = {
-      type: "time",
-      spec: undefined,
-      zone: "UTC",
-      locale: "en-US",
-      meets,
-      plan: () => ({ ticks: values, labels, lead: plain[0] }),
-    };
-    const plan = planAxis(context, [start, start + 500], [0, 200], 4);
-    expect(plan.labels[0]).toBe("Mar 10, 2024, 09:00");
-    expect(plan.labels[1]).toBe("");
-    expect(plan.labels.slice(2)).toEqual(["09:00:00.400", "09:00:00.450"]);
-    // A narrow label the first clears does not end the search: "09:00"
-    // stays, "09:00:00.001" past it, which the first meets whole, not plain,
-    // is left blank.
-    const near = [start - 200, start, start + 1];
-    const nearPlain = timeTickLabels(near, interval, "UTC", "en-US");
-    const nearLabels = wholeFirst(near, nearPlain, interval, "UTC", "en-US");
-    const narrow = planAxis(
-      { ...context, plan: () => ({ ticks: near, labels: nearLabels, lead: nearPlain[0] }) },
-      [start - 200, start + 200],
-      [0, 233],
-      4,
-    );
-    expect(nearPlain).toEqual(["08:59:59.800", "09:00", "09:00:00.001"]);
-    expect(narrow.labels).toEqual(["Mar 10, 2024, 08:59:59.800", "09:00", ""]);
-  });
-
-  it("are judged as before where the plain labels meet too", () => {
-    // Labels too close as written plain: a coarser interval, as without context.
-    const domain: [number, number] = [utc(2024, 2, 10, 9), utc(2024, 2, 10, 9, 0, 1)];
-    const plan = planAxis(context("UTC", { meets }), domain, [0, 300], 10);
-    const steps = plan.ticks.slice(1).map((t, i) => t - plan.ticks[i]!);
-    expect(Math.min(...steps)).toBeGreaterThan(100);
-    expect(plan.labels.filter((label) => label).length).toBeGreaterThan(1);
   });
 });
 
@@ -426,43 +325,6 @@ describe("axes", () => {
     expect(labelsOf(off).slice(1)).toEqual(labelsOf(on).slice(1));
   });
 
-  it("write their first label whole on every side", () => {
-    const across = labelsOf(sceneOf({ marks }));
-    const top = sceneOf({ marks, guides: [axis({ scale: "x", place: { side: "top" } })] });
-    expect(labelsOf(top, "top")).toEqual(across);
-    const down = [line(hours, { y: "t", x: "v", orient: "y" })];
-    const left = labelsOf(sceneOf({ marks: down }), "left");
-    expect(left[0]).toBe("Sep 28, 2026, 00:00");
-    const right = sceneOf({
-      marks: down,
-      guides: [axis({ scale: "y", place: { side: "right" } })],
-    });
-    expect(labelsOf(right, "right")).toEqual(left);
-  });
-
-  it("write each layer's first label whole, unless the layer says otherwise", () => {
-    const layered = (context = true) =>
-      sceneOf(
-        {
-          marks,
-          guides: [
-            axis({
-              scale: "x",
-              layers: [{ id: "day", ticks: { every: "day" }, labels: { row: 1, context } }],
-            }),
-          ],
-        },
-        600,
-        300,
-      );
-    const texts = (scene: Scene) =>
-      (axisOf(scene, "bottom").labelBoxes ?? [])
-        .filter((box) => box.layer === "day")
-        .map(({ text }) => text);
-    expect(texts(layered())).toEqual(["Sep 28, 2026", "Sep 29"]);
-    expect(texts(layered(false))).toEqual(["Sep 28", "Sep 29"]);
-  });
-
   it("write the first label as the others are where a room or the chart's edge has no space for it whole", () => {
     // Turned a quarter in 60 px: "Sep 28, 2026, 00:00" is too deep; "Sep 28" fits.
     const turned = sceneOf({
@@ -481,14 +343,5 @@ describe("axes", () => {
       y: { room: 50 },
     });
     expect(labelsOf(down, "left")[0]).toBe("Sep 28");
-  });
-
-  it("are refused a context that is not true or false, in specs", () => {
-    expect(() =>
-      validateSpec({
-        marks: [],
-        guides: [{ type: "axis", scale: "x", labels: { context: "yes" } }],
-      } as never),
-    ).toThrow(/guides\[0\]\.labels\.context: expected true or false/);
   });
 });

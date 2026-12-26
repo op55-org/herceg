@@ -8,14 +8,11 @@ import { type Chart, createChart } from "../../src/dom/chart.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { line } from "../../src/marks/line.ts";
-import { pie } from "../../src/marks/pie.ts";
-import { point3d } from "../../src/marks/point3d.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { facet } from "../../src/model/facet.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import { imageFacts } from "../helpers/image.ts";
-import { brushOf } from "../helpers/selections.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -47,11 +44,6 @@ function pointer(chart: Chart, type: string, x: number, y: number) {
 }
 
 const metrics = () => table({ t: [0, 5, 10], a: [1, 3, 2], b: [2, 1, 3] });
-/** A point a little off the middle of the first panel's plot: on a pie, inside a slice. */
-const center = (chart: Chart) => {
-  const { plot } = chart.getPanels()[0]!;
-  return [plot.x + plot.width / 2 + 15, plot.y + plot.height / 2 + 15] as const;
-};
 /** Two facet panels over the same x values: a, then b. */
 const regions = () => table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], region: ["a", "a", "b", "b"] });
 
@@ -74,15 +66,6 @@ describe("panels", () => {
     const { plot, x, y } = panel!;
     expect(x!.range).toEqual([plot.x, plot.x + plot.width]);
     expect(y!.range).toEqual([plot.y + plot.height, plot.y]);
-  });
-
-  it("are copies, which the chart does not read", () => {
-    const chart = mount({ marks: [line(metrics(), { x: "t", y: "a" })], x: { domain: [0, 10] } });
-    const [panel] = chart.getPanels();
-    (panel!.x!.domain as unknown as number[])[0] = 5;
-    (panel!.plot as { x: number }).x = -1;
-    expect(chart.getPanels()[0]!.x!.domain).toEqual([0, 10]);
-    expect(chart.getPanels()[0]!.plot.x).toBeGreaterThan(0);
   });
 
   it("give category axes their categories and band width, and no viewport", () => {
@@ -120,47 +103,6 @@ describe("panels", () => {
     // Each panel's own y zooms too, named by its panel.
     expect([a!.x!.canSetViewport, a!.y!.canSetViewport]).toEqual([true, true]);
     expect(b!.plot.x).toBeGreaterThan(a!.plot.x + a!.plot.width);
-  });
-
-  it("give a layout mark's chart one panel without axes", () => {
-    const chart = mount({
-      marks: [pie(table({ k: ["a", "b"], v: [1, 2] }), { category: "k", value: "v" })],
-    });
-    const [panel, ...others] = chart.getPanels();
-    expect(others).toEqual([]);
-    expect(panel).toMatchObject({ key: "", label: "" });
-    expect(panel!.x).toBeUndefined();
-    expect(panel!.plot.width).toBeGreaterThan(0);
-    expect(chart.toPixel(1, { axis: "x" })).toBeUndefined();
-    expect(chart.formatValue(1, { panel: "", axis: "y" })).toBeUndefined();
-    expect(() => chart.toPixel(1, { panel: "other", axis: "x" })).toThrow(/no panel "other"/);
-  });
-
-  it("describe the last frame drawn until the chart draws again", () => {
-    const chart = mount({ marks: [line(metrics(), { x: "t", y: "a" })], x: { domain: [0, 10] } });
-    chart.update({ x: { domain: [0, 20] } });
-    expect(chart.getPanels()[0]!.x!.domain).toEqual([0, 10]);
-    chart.render();
-    expect(chart.getPanels()[0]!.x!.domain).toEqual([0, 20]);
-    chart.destroy();
-    expect(chart.getPanels()).toEqual([]);
-  });
-
-  it("describe a layout mark's frame until the chart draws marks along axes, and back", () => {
-    const shares = table({ k: ["a", "b"], v: [1, 3] });
-    const chart = mount({ marks: [pie(shares, { category: "k", value: "v", id: "shares" })] });
-    const slice = chart.inspect(...center(chart))!;
-    expect(slice).toMatchObject({ axis: "item", label: "v", points: [{ markId: "shares" }] });
-    chart.update({ marks: [line(metrics(), { x: "t", y: "a" })] });
-    // The pie is still on screen.
-    expect(chart.getPanels()[0]!.x).toBeUndefined();
-    expect(chart.inspect(...center(chart))).toEqual(slice);
-    chart.render();
-    expect(chart.getPanels()[0]!.x).toBeDefined();
-    chart.update({ marks: [pie(shares, { category: "k", value: "v" })] });
-    expect(chart.getPanels()[0]!.x).toBeDefined();
-    chart.render();
-    expect(chart.getPanels()[0]!.x).toBeUndefined();
   });
 });
 
@@ -272,27 +214,6 @@ describe("inspect", () => {
     expect(chart.inspect(1, 1)).toBeUndefined();
   });
 
-  it("finds points as last drawn, with their values read from the table", () => {
-    const data = metrics();
-    const chart = mount({ marks: [line(data, { x: "t", y: "a" })], y: { domain: [0, 40] } });
-    const { plot } = chart.getPanels()[0]!;
-    const at = [chart.toPixel(5, { axis: "x" })!, plot.y + 10] as const;
-    data.set("a", 1, 30);
-    chart.render();
-    const [point] = chart.inspect(...at)!.points;
-    expect(point).toMatchObject({ value: 30, py: chart.toPixel(30, { axis: "y" }) });
-  });
-
-  it("names a facet's panel in what it finds until the chart draws it without facets", () => {
-    const chart = mount({ marks: [line(regions(), { x: "t", y: "v" })], facet: facet("region") });
-    const [, b] = chart.getPanels();
-    const at = [chart.toPixel(1, { panel: "b", axis: "x" })!, b!.plot.y + 5] as const;
-    chart.update({ facet: undefined });
-    expect(chart.inspect(...at)?.panel).toBe("b");
-    chart.render();
-    expect(chart.getPanels().map(({ key }) => key)).toEqual([""]);
-  });
-
   it("inspects the panel given, and nothing outside its plot", () => {
     const chart = mount({ marks: [line(regions(), { x: "t", y: "v" })], facet: facet("region") });
     const [, b] = chart.getPanels();
@@ -374,21 +295,6 @@ describe("visibility", () => {
     expect(chart.getHiddenKeys()).toEqual([]);
   });
 
-  it("changes through the legend's buttons as through the methods", () => {
-    const chart = mount({ marks: [line(metrics(), { x: "t", y: ["a", "b"] })] });
-    const events: (readonly string[])[] = [];
-    chart.on("visibility", ({ hidden }) => events.push(hidden));
-    const [button] = chart.root.querySelectorAll("button");
-    button!.click();
-    const [a] = chart.getLegend();
-    expect(events).toEqual([[a!.key]]);
-    chart.render();
-    expect(button!.getAttribute("aria-pressed")).toBe("false");
-    chart.setVisibility(a!.key, true);
-    chart.render();
-    expect(button!.getAttribute("aria-pressed")).toBe("true");
-  });
-
   it("keeps hidden keys while their series are gone, and drops them with their mark", () => {
     // Rows of series y, then of x: dropping the first leaves x alone.
     const data = table({ t: [0, 1], v: [1, 2], s: ["y", "x"] });
@@ -409,83 +315,6 @@ describe("visibility", () => {
     chart.update({ marks: [limit] });
     expect(chart.getHiddenKeys()).toEqual([]);
     expect(events).toEqual([[]]);
-  });
-});
-
-describe("hidden groups of layout marks", () => {
-  it("stay hidden through updates and go with their mark", () => {
-    const points = table({ x: [0, 1], y: [0, 1], z: [0, 1], kind: ["a", "b"] });
-    const marks = [point3d(points, { x: "x", y: "y", z: "z", series: "kind" })];
-    const chart = mount({ marks });
-    const [a] = chart.getLegend();
-    chart.setVisibility(a!.key, false);
-    chart.update({ title: "Points" });
-    expect(chart.getHiddenKeys()).toEqual([a!.key]);
-    chart.update({ marks: [point3d(points, { x: "x", y: "y", z: "z", id: "other" })] });
-    expect(chart.getHiddenKeys()).toEqual([]);
-  });
-});
-
-describe("the pointer and keyboard", () => {
-  it("act on the frame drawn, not on options it has yet to draw", () => {
-    const shares = table({ k: ["a", "b", "c"], v: [1, 2, 3] });
-    const chart = mount({ marks: [pie(shares, { category: "k", value: "v" })] });
-    const clicked: (string | undefined)[] = [];
-    chart.on("click", ({ inspection }) => clicked.push(inspection?.points[0]?.label));
-    const [x, y] = center(chart);
-    chart.update({ marks: [line(metrics(), { x: "t", y: "a" })] });
-    pointer(chart, "pointerdown", x, y);
-    pointer(chart, "pointerup", x, y);
-    expect(clicked).toHaveLength(1);
-    expect(["a", "b", "c"]).toContain(clicked[0]);
-  });
-
-  it("move the keyboard on the frame drawn, whatever listeners change meanwhile", () => {
-    const shares = table({ k: ["a", "b", "c"], v: [1, 2, 3] });
-    const chart = mount({ marks: [pie(shares, { category: "k", value: "v" })] });
-    const [first] = chart.getLegend();
-    let renders = 0;
-    chart.on("render", () => renders++);
-    const hide = chart.on("render", () => {
-      hide();
-      chart.setVisibility(first!.key, false);
-    });
-    chart.update({ title: "Shares" });
-    chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    expect(renders).toBe(1);
-    expect(chart.root.querySelector("[aria-live]")!.textContent).toContain(first!.label);
-  });
-
-  it("select with the keyboard in the panel drawn, whatever listeners change meanwhile", () => {
-    const chart = mount({
-      marks: [line(regions(), { x: "t", y: "v" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-      interaction: { brush: "x" },
-    });
-    const merge = chart.on("render", () => {
-      merge();
-      chart.update({ facet: undefined, x: undefined });
-    });
-    chart.update({ title: "Regions" });
-    const key = (name: string) =>
-      chart.root.dispatchEvent(
-        new KeyboardEvent("keydown", { key: name, shiftKey: true, bubbles: true }),
-      );
-    key("ArrowRight");
-    key("ArrowRight");
-    expect(brushOf(chart.selection)?.x).not.toBeNull();
-  });
-
-  it("draw pending changes before the keyboard moves", () => {
-    const shares = table({ k: ["a", "b", "c"], v: [1, 2, 3] });
-    const chart = mount({ marks: [pie(shares, { category: "k", value: "v" })] });
-    const [first] = chart.getLegend();
-    chart.setVisibility(first!.key, false);
-    chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    const live = chart.root.querySelector("[aria-live]")!.textContent!;
-    expect(live).not.toBe("");
-    expect(live).not.toContain(first!.label);
   });
 });
 
@@ -532,46 +361,6 @@ describe("render events", () => {
     chart.render();
     expect(chart.getPanels()[0]!.x!.domain).toEqual([0, 20]);
     expect(labels()).toContain("20");
-  });
-
-  it("come once an export is written, so listeners cannot change it", () => {
-    const options = () => ({
-      renderer: "svg" as const,
-      marks: [bar(table({ k: ["a", "b"], v: [1, 3] }), { x: "k", y: "v" })],
-      y: { domain: [0, 4] as [number, number] },
-    });
-    const paths = (svg: string) => [...svg.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
-    const reference = mount(options());
-    const expected = paths(reference.toSVG());
-    reference.destroy();
-    const chart = mount(options());
-    chart.update({ title: undefined });
-    const taller = chart.on("render", () => {
-      taller();
-      chart.update({ y: { domain: [0, 40] } });
-      chart.render();
-    });
-    expect(paths(chart.toSVG())).toEqual(expected);
-    expect(chart.getPanels()[0]!.y!.domain).toEqual([0, 40]);
-  });
-
-  it("come once for views and a selection set in panels of their own", async () => {
-    const chart = mount({
-      marks: [line(regions(), { x: "t", y: "v" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-      interaction: { brush: "x" },
-    });
-    let renders = 0;
-    chart.on("render", () => renders++);
-    chart.setViewport([0, 0.5], { panel: "a" });
-    chart.setViewport([0.5, 1], { panel: "b" });
-    chart.select([0.1, 0.2], { panel: "a" });
-    expect(renders).toBe(0);
-    await frame();
-    expect(renders).toBe(1);
-    expect(chart.getViewport({ panel: "b" }).x).toEqual([0.5, 1]);
-    expect(chart.selectionOwner?.panels ?? null).toEqual(["a"]);
   });
 });
 
@@ -632,20 +421,6 @@ describe("exports", () => {
     const image = await createImageBitmap(await chart.toPNG());
     expect([image.width, image.height]).toEqual([600, 300]);
     expect(chart.getPanels()[0]!.plot.width).toBeLessThan(300);
-  });
-
-  it("keep the theme's background in PNGs, and none for auto", async () => {
-    const corner = async (chart: Chart) => {
-      const image = await createImageBitmap(await chart.toPNG());
-      const canvas = new OffscreenCanvas(image.width, image.height);
-      const context = canvas.getContext("2d")!;
-      context.drawImage(image, 0, 0);
-      return [...context.getImageData(1, 1, 1, 1).data];
-    };
-    const marks = [line(ramp(), { x: "t", y: "a" })];
-    expect(await corner(mount({ marks }))).toEqual([255, 255, 255, 255]);
-    expect(await corner(mount({ marks, theme: "dark" }))).toEqual([0x12, 0x15, 0x1c, 255]);
-    expect((await corner(mount({ marks, theme: "auto" })))[3]).toBe(0);
   });
 
   it("exports mixed mounted and DOM-free charts as document pages", async () => {

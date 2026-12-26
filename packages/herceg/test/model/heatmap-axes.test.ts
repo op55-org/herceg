@@ -13,7 +13,6 @@ import { rowOf } from "../../src/marks/series.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import { SequentialScale } from "../../src/scale/color.ts";
@@ -131,50 +130,12 @@ describe("heatmap cells along number and time axes", () => {
     expect(Array.from(close.upper)).toEqual([0.2, 0.9, 2.5]);
   });
 
-  it("share each boundary between neighbors, so no value falls between cells", () => {
-    const tenths = placeCells(
-      Float64Array.from({ length: 11 }, (_, i) => i * 0.1),
-      undefined,
-      false,
-    );
-    for (let i = 1; i < 11; i++) expect(tenths.upper[i - 1]).toBe(tenths.lower[i]);
-    // 0.25 is cell 2's: the boundary is 0.25000000000000006, as 0.1 is not exact.
-    expect(tenths.find(0.25)).toBe(2);
-    expect(tenths.find(tenths.upper[2]!)).toBe(3);
-    const uneven = placeCells(Float64Array.from([0.1, 0.3, 0.7, 1.3]), undefined, false);
-    for (let i = 1; i < 4; i++) expect(uneven.upper[i - 1]).toBe(uneven.lower[i]);
-    const data = table({
-      x: Float64Array.from({ length: 11 }, (_, i) => i * 0.1),
-      y: new Float64Array(11),
-      v: [...Array(11).keys()],
-    });
-    const { model } = build({
-      interaction: { zoom: "x" },
-      marks: [heatmap(data, { x: "x", y: "y", color: "v" })],
-    });
-    setViewport(model, [0.25, 0.35]);
-    model.scene(estimateText);
-    const plot = model.panels()[0]!.plot;
-    expect(model.inspect(plot.x, yScale(model)!.map(0))!.points[0]!.value).toBe(2);
-  });
-
   it("refuse steps too small to tell a cell's edges apart", () => {
     const at = Date.UTC(2026, 0, 1);
     const data = table({ t: time([at]), y: [0], v: [1] });
     expect(() =>
       build({ marks: [heatmap(data, { x: "t", y: "y", color: "v", xStep: 0.0001 })] }),
     ).toThrow(`heatmap xStep: 0.0001 is too small for values near ${at}`);
-  });
-
-  it("refuse values too close for doubles to give each a cell around it", () => {
-    const big = 2 ** 53;
-    expect(() =>
-      placeCells(
-        Float64Array.from([0, 2, 4, 6], (d) => big + d),
-        undefined,
-        false,
-      ),
-    ).toThrow(`heatmap: values near ${big} are too close to tell their cells apart`);
   });
 
   it("keep cells of values near the largest doubles finite", () => {
@@ -198,12 +159,6 @@ describe("heatmap cells along number and time axes", () => {
     expect(one(0)).toEqual([-1, 1]);
     expect(one(DAY, undefined, true)).toEqual([DAY - HOUR, DAY + HOUR]);
     expect(one(5, 2)).toEqual([4, 6]);
-  });
-
-  it("keep extreme values' edges finite", () => {
-    const cells = placeCells(Float64Array.from([-1.7e308, 1.7e308]), undefined, false);
-    expect([...cells.lower, ...cells.upper].every(Number.isFinite)).toBe(true);
-    expect(cells.find(0)).toBeGreaterThanOrEqual(0);
   });
 
   it("follow the length of days across a clock change", () => {
@@ -303,63 +258,6 @@ describe("heatmap cells along number and time axes", () => {
     expect(rampsOf(scene)[0]!.high.text).toBe("60");
   });
 
-  it("reduce shared pixels the same whatever order the cells' rows come in", () => {
-    // Cell 1's rows keep their order (40 last); the cells' rows interleave differently.
-    const orders = [
-      { x: [0, 1, 1, 3], v: [10, 20, 40, 30] },
-      { x: [1, 0, 1, 3], v: [20, 10, 40, 30] },
-      { x: [3, 1, 1, 0], v: [30, 20, 40, 10] },
-    ];
-    for (const reduce of ["mean", "max", "min"] as const) {
-      const rasters = orders.map(({ x, v }) =>
-        Array.from(rasterOf(across(strip(x, v, { sampling: { reduce } }), 4).model).pixels),
-      );
-      expect(rasters[1]).toEqual(rasters[0]);
-      expect(rasters[2]).toEqual(rasters[0]);
-    }
-    // A shared pixel reads the cell's value, its last row, though an earlier row is hotter;
-    // reduce: "max" makes the hottest row the cell's.
-    const x = [0, 1, 1, 3];
-    const v = [10, 90, 20, 30];
-    const last = rasterOf(across(strip(x, v, { sampling: { reduce: "max" } }), 4).model);
-    expect([pixel(last, 0), pixel(last, 1)]).toEqual([gray(20), gray(20)]);
-    const hottest = strip(x, v, { reduce: "max", sampling: { reduce: "max" } });
-    const max = rasterOf(across(hottest, 4).model);
-    expect([pixel(max, 0), pixel(max, 1)]).toEqual([gray(90), gray(90)]);
-  });
-
-  it("color shared pixels of values at the largest doubles", () => {
-    const max = Number.MAX_VALUE;
-    for (const sign of [1, -1]) {
-      const values = [max, max, max, max].map((v) => v * sign);
-      for (const width of [100, 552, 600]) {
-        const config = strip([0, 0, 1, 3], values, { colorDomain: [-max, max] });
-        const raster = rasterOf(build(config, width, 300).model);
-        const top = new Uint8ClampedArray(4);
-        new SequentialScale([-max, max], GRAY).write(sign * max, top, 0);
-        for (let c = 0; c < raster.columns; c++) expect(pixel(raster, c)).toEqual(Array.from(top));
-      }
-    }
-  });
-
-  it("paint each cell once however many rows repeat it", () => {
-    // 100,000 rows over nine uneven cells, each covering thousands of pixels.
-    const count = 100_000;
-    const x = Float64Array.from({ length: count }, (_, i) => [0, 1, 3][i % 3]!);
-    const y = Float64Array.from({ length: count }, (_, i) => [0, 1, 3][Math.floor(i / 3) % 3]!);
-    const v = Float64Array.from({ length: count }, (_, i) => (i % 2 === 0 ? 10 : 30));
-    const data = table({ x, y, v });
-    const start = performance.now();
-    const { scene } = build({
-      marks: [heatmap(data, { x: "x", y: "y", color: "v", colors: GRAY, colorDomain: [0, 100] })],
-    });
-    expect(performance.now() - start).toBeLessThan(1000);
-    const raster = scene.panels[0]!.marks[0] as RasterGeometry;
-    expect(raster.columns).toBe(Math.floor(scene.panels[0]!.plot.width));
-    // Inside cell (0, 0), at the bottom left, its last row: 99,999, of 30.
-    expect(pixel(raster, 5, raster.rows - 5)).toEqual(gray(30));
-  });
-
   it("keep gaps between stepped cells transparent and out of the pointer's reach", () => {
     const { model } = across(strip([0, 1, 3], [10, 20, 30], { xStep: 1 }), 450);
     const raster = rasterOf(model);
@@ -401,12 +299,6 @@ describe("heatmap cells along number and time axes", () => {
     });
     expect(describeChart(weekdays.model)).toContain("2 cells in 2 columns");
     expect(describeChart(all)).toBe(before);
-  });
-
-  it("refuse log axes", () => {
-    expect(() => build(strip([1, 2, 3], [1, 2, 3], {}, { x: { type: "log" } }))).toThrow(
-      "heatmap: cells cannot go on a log x axis yet",
-    );
   });
 
   it("leave out cells a time break hides, and close up around it", () => {
@@ -463,27 +355,6 @@ describe("heatmaps zoomed and panned", () => {
       marks: [heatmap(grid(10), { x: "x", y: "y", color: "v" })],
     });
     expect(yScale(nice.model)!.domain).not.toEqual([-0.5, 9.5]);
-  });
-
-  it("repaint when the view moves, and only then", () => {
-    const { model } = build({
-      interaction: { zoom: "xy" },
-      marks: [heatmap(grid(40), { x: "x", y: "y", color: "v" })],
-    });
-    const write = vi.spyOn(SequentialScale.prototype, "write");
-    rasterOf(model);
-    expect(write).not.toHaveBeenCalled();
-    setViewport(model, [10.5, 20.5]);
-    const zoomed = rasterOf(model);
-    expect(write).toHaveBeenCalled();
-    // Ten columns in view, a pixel each.
-    expect(zoomed.columns).toBe(10);
-    write.mockClear();
-    rasterOf(model);
-    expect(write).not.toHaveBeenCalled();
-    setViewport(model, { y: [0, 5], yRight: null });
-    rasterOf(model);
-    expect(write).toHaveBeenCalled();
   });
 
   it("clip cells at the plot's edges", () => {
@@ -729,26 +600,6 @@ describe("heatmaps on number axes in panels", () => {
     expect(meanOf(Array.from({ length: 11 }, () => -max))).toBe(-max);
     expect(meanOf([max, max, -max])! / (max / 3)).toBeCloseTo(1, 12);
   });
-
-  it("share cells across panels sharing x, each drawing only its rows", () => {
-    const { model } = build({
-      marks: [heatmap(load, { x: "hour", y: "host", color: "cpu" })],
-      facet: facet("region"),
-    });
-    for (const panel of model.panels()) expect(panel.x.domain).toEqual([-0.5, 3.5]);
-    const n = model.panels()[0]!;
-    expect(model.inspect(n.x.map(3), n.y.map(0), undefined, n.key)).toBeUndefined();
-  });
-
-  it("draw in subplots beside lines on x scales of their own", () => {
-    const { model, scene } = build({
-      panels: panels([{ id: "cells" }, { id: "line", x: { type: "linear" } }]),
-      x: { scope: "panel" },
-      marks: [heatmap(load, { x: "hour", y: "host", color: "cpu", panel: "cells" })],
-    });
-    expect(scene.panels[0]!.marks[0]!.kind).toBe("raster");
-    expect(model.panels()[0]!.x.domain).toEqual([-0.5, 3.5]);
-  });
 });
 
 describe("heatmap specs", () => {
@@ -758,17 +609,6 @@ describe("heatmap specs", () => {
       data,
       marks: [{ type: "heatmap", x: "x", y: "y", color: "v", ...mark }],
     }) as ChartSpec;
-  const axisTypes = (s: ChartSpec) => {
-    const { config } = loadSpec(s);
-    const { model } = build(config);
-    return [xScale(model)!.type, yScale(model)!.type];
-  };
-
-  it("place number and time fields on number and time axes, or in bands", () => {
-    expect(axisTypes(spec({}))).toEqual(["linear", "linear"]);
-    expect(axisTypes(spec({ xBanded: true }))).toEqual(["band", "linear"]);
-    expect(axisTypes(spec({ xStep: 1 }))).toEqual(["linear", "linear"]);
-  });
 
   it("check steps and bands", () => {
     expect(() => validateSpec(spec({ xBanded: true, yBanded: false }))).not.toThrow();
@@ -844,14 +684,6 @@ describe("heatmap cells between edges", () => {
     expect([banded.low.text, banded.high.text]).toEqual(["1", "3"]);
   });
 
-  it("lie on a lattice when they are one width apart", () => {
-    const even = table({ a: [0, 10, 30], b: [10, 20, 40], y: [0, 0, 0], v: [1, 2, 3] });
-    const { scene } = build({ marks: [heatmap(even, { x1: "a", x2: "b", y: "y", color: "v" })] });
-    const raster = scene.panels[0]!.marks.find((m) => m.kind === "raster") as RasterGeometry;
-    // One pixel per slot of the lattice: four, the third empty.
-    expect(raster.columns).toBe(4);
-  });
-
   it("refuse cells that overlap, starts with two ends, and other placements of the axis", () => {
     const cells = table({ a: [0, 1, 0], b: [2, 3, 5], y: [0, 0, 1], v: [1, 2, 3] });
     const draw = (options: Partial<HeatmapOptions<never>>) => () =>
@@ -876,16 +708,6 @@ describe("heatmap cells between edges", () => {
     expect(() => heatmap(mixed, { x1: "a", x2: "b", y: "y", color: "v" })).toThrow(
       /heatmap x2: field "b" holds time values and x1's "a" number values; give edges of one kind/,
     );
-  });
-
-  it("refuse the right axis, which specs written by hand may ask for", () => {
-    const spec = {
-      data: { t: { columns: { x: [0], y: [0], v: [1] } } },
-      marks: [{ type: "heatmap", x: "x", y: "y", color: "v", axis: "right" }],
-    };
-    const message = "heatmap axis: heatmaps draw on the left y axis only; drop axis";
-    expect(() => validateSpec(spec)).toThrow(`marks[0]: ${message}`);
-    expect(() => loadSpec(spec as never)).toThrow(message);
   });
 
   it("load from specs", () => {

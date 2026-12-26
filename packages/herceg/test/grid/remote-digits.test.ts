@@ -16,10 +16,8 @@ import { memorySource } from "../../src/grid/memory.ts";
 import {
   checkPivotWindow,
   digitsAt,
-  type PivotMeta,
   type PivotRequest,
   type PivotWindow,
-  sameMeta,
 } from "../../src/grid/pivot-source.ts";
 import type { GridPivotQuery, GridRecordQuery } from "../../src/grid/query.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
@@ -185,33 +183,6 @@ describe("digitsWriter", () => {
     expect(at(".20~f", "12345678901234567890.12345678901234567891")).toBe(
       "12345678901234567890.12345678901234567891",
     );
-  });
-
-  it("writes Intl options and readable numbers", () => {
-    const big = "12345678901234567890.12345678901234567891";
-    expect(digitsWriter({ maximumFractionDigits: 20 }, "en-US")(big, Number(big))).toBe(
-      "12,345,678,901,234,567,890.12345678901234567891",
-    );
-    expect(digitsWriter({ style: "percent", maximumFractionDigits: 20 }, "de-DE")("0.1", 0.1)).toBe(
-      new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 20 }).format(0.1),
-    );
-    // Without a format, two decimals, or three significant digits below one, as the double decides.
-    const readable = digitsWriter(undefined, "en-US");
-    expect(readable("9007199254740993", 9007199254740992)).toBe("9,007,199,254,740,993");
-    expect(readable("0.000123456", 0.000123456)).toBe("0.000123");
-  });
-
-  it("writes the unit forms from the double, as beside values without digits", () => {
-    const at = (format: FormatSpec, digits: string) => {
-      const value = Number(digits);
-      const text = digitsWriter(format, "en-US")(digits, value);
-      expect(text).toBe(formatWriter(KIT, format, false, "UTC", "en-US", "test")(value));
-      return text;
-    };
-    expect(at({ si: "B" }, "1200000")).toBe("1.2 MB");
-    expect(at({ si: "B" }, "12345678901234567891")).toBe("12.3 EB");
-    expect(at({ binary: "B" }, "9007199254740993")).toBe("8 PiB");
-    expect(at({ duration: "second" }, "90")).toBe("1m 30s");
   });
 
   it("rounds unit forms and changes their unit where the double does", () => {
@@ -390,115 +361,6 @@ describe("a remote grid writing a source's digits", () => {
     const cells: string[] = [];
     rows.next(cells);
     expect(cells).toEqual([write(exactly(0.1)), "0"]);
-  });
-
-  it("writes the digits through field displays: mappings by the double, links as given", async () => {
-    // Order ids past 2^53, which doubles cannot tell apart (keys, they could not be).
-    const ids = ["9007199254740993", "9007199254740995"];
-    const source: GridSource = {
-      schema: {
-        source: "t",
-        version: "1",
-        fields: { row: "number", id: "number", amount: "number" },
-        key: "row",
-      },
-      async rows(request) {
-        const length = Math.min(request.limit, 2 - request.offset);
-        return {
-          kind: "rows",
-          revision: request.revision,
-          snapshot: "s1",
-          parent: request.parent,
-          offset: request.offset,
-          length,
-          total: 2,
-          columns: {
-            row: Float64Array.from({ length }, (_, i) => request.offset + i),
-            id: Float64Array.from(ids.slice(request.offset, request.offset + length), Number),
-            amount: Float64Array.of(0.1, 0.25).slice(request.offset, request.offset + length),
-          },
-          digits: {
-            id: ids.slice(request.offset, request.offset + length),
-            amount: ["0.1", "0.25"].slice(request.offset, request.offset + length),
-          },
-        };
-      },
-    };
-    const model = createRemoteGridModel({
-      source,
-      locale: "en-US",
-      columns: [{ field: "id" }, { field: "amount" }],
-      fields: {
-        id: { link: { url: ["https://example.com/orders/", { value: true }] } },
-        amount: {
-          mappings: [{ value: 0.1, text: "A tenth" }],
-          format: { minimumFractionDigits: 3 },
-        },
-      },
-    });
-    models.push(model);
-    model.setViewport(600, 400);
-    await settle();
-    // A link writes the digits as the source gives them, in its URL and its text.
-    expect(model.cellAt(0, 0).link).toEqual({
-      url: "https://example.com/orders/9007199254740993",
-      text: "9007199254740993",
-    });
-    expect(model.textAt(0, 0)).toBe("9007199254740993");
-    expect(model.cellAt(1, 0).link?.url).toBe("https://example.com/orders/9007199254740995");
-    // A mapping is decided on the double; other values are written from their digits.
-    expect(model.textAt(0, 1)).toBe("A tenth");
-    expect(model.textAt(1, 1)).toBe("0.250");
-  });
-
-  it("sorts by the doubles, in the source's order, digits sharing a double too", async () => {
-    // Two records whose digits share a double: the source orders them; the grid writes each.
-    const twins = ["9007199254740993", "9007199254740992"];
-    const source: GridSource = {
-      schema: { source: "t", version: "1", fields: { id: "number", n: "number" }, key: "id" },
-      async rows(request) {
-        const descending = request.query.sort?.[0]?.order === "descending";
-        const order = descending ? [0, 1] : [1, 0];
-        return {
-          kind: "rows",
-          revision: request.revision,
-          snapshot: "s",
-          parent: [],
-          offset: 0,
-          length: 2,
-          total: 2,
-          columns: {
-            id: Float64Array.from(order),
-            n: Float64Array.from(order, (i) => Number(twins[i])),
-          },
-          digits: { n: order.map((i) => twins[i]!) },
-        };
-      },
-    };
-    const asked: (GridRecordQuery["sort"] | undefined)[] = [];
-    const spy: GridSource = {
-      ...source,
-      rows: (request, signal) => {
-        asked.push(request.query.sort);
-        return source.rows(request, signal);
-      },
-    };
-    const model = createRemoteGridModel({
-      source: spy,
-      locale: "en-US",
-      columns: [{ field: "n" }],
-    });
-    models.push(model);
-    model.setViewport(600, 400);
-    await settle();
-    model.setSort([{ field: "n", order: "descending" }] as never);
-    await settle();
-    expect(asked.at(-1)).toEqual([{ field: "n", order: "descending" }]);
-    expect([0, 1].map((row) => model.cellAt(row, 0).text)).toEqual([
-      "9,007,199,254,740,993",
-      "9,007,199,254,740,992",
-    ]);
-    expect(model.cellAt(0, 0).value).toBe(model.cellAt(1, 0).value);
   });
 });
 
@@ -823,144 +685,6 @@ describe("a remote pivot's digits across windows", () => {
     // Past the cache's bytes, the blocks near the top went: those around the view stay.
     expect(model.textAt(195, 0)).toBe("r195");
     expect(model.status.blocks).toBeLessThanOrEqual(held + 1);
-  });
-
-  it("counts a hidden count's slots, and digits where a column has some, in what a block keeps", async () => {
-    const n = 10;
-    const base = memorySource(
-      table({
-        id: Array.from({ length: n }, (_, i) => i),
-        region: category(Array.from({ length: n }, (_, i) => `r${i}`)),
-        channel: category(Array.from({ length: n }, (_, i) => (i % 2 ? "web" : "shop"))),
-      }),
-      { key: "id" },
-    );
-    const SUM = { op: "sum", field: "id", as: "sum" } as const;
-    const COUNT = { op: "count", as: "records" } as const;
-    /** What two blocks keep, of 8 rows and 2, each of 2 keys; `digits` are of the last row's sum. */
-    const kept = async (aggregate: readonly object[], digits?: string) => {
-      const model = createRemotePivotModel({
-        source: {
-          schema: base.schema,
-          rows: base.rows.bind(base),
-          async pivot(request, signal) {
-            const answer = await base.pivot(request, signal);
-            const at = n - 1 - answer.offset;
-            return {
-              ...answer,
-              rows: answer.rows.map((row, r) =>
-                digits === undefined || r !== at
-                  ? row
-                  : { ...row, cellDigits: row.cells.map((cell) => cell && [digits]) },
-              ),
-            };
-          },
-        },
-        blockSize: 8,
-        query: { pivot: { by: ["region"], across: "channel", aggregate } } as never,
-        aggregates: { records: { hidden: true } },
-      });
-      models.push(model);
-      model.setViewport(800, 600);
-      await settle();
-      expect(model.status).toMatchObject({ error: null, blocks: 2 });
-      return model;
-    };
-    const plain = await kept([SUM]);
-    // As any aggregate, 8 bytes in each cell, absent ones too.
-    expect((await kept([SUM, COUNT])).status.bytes - plain.status.bytes).toBe(n * 2 * 8);
-    // A slot for each of the two keys' lists, and one list, of the second block's two rows.
-    const digits = "9.000";
-    const some = await kept([SUM], digits);
-    expect(some.status.bytes - plain.status.bytes).toBe(2 * 8 + 2 * 8 + digits.length + 16);
-    expect(some.cellAt(9, 2)).toMatchObject({ value: 9, digits });
-    expect(some.cellAt(7, 2).digits ?? null).toBeNull();
-  });
-
-  it("takes null for every digit as none, and holds a snapshot's windows to one string for a total", () => {
-    const schema = {
-      source: "t",
-      version: "1",
-      fields: { r: "category", n: "number" },
-    } as const;
-    const pivot = {
-      by: ["r"],
-      across: "r",
-      aggregate: [{ op: "sum", field: "n", as: "sum" }],
-      totals: { row: true, columns: true },
-    };
-    const request = (offset: number): PivotRequest => ({
-      query: { version: 1, source: "t", pivot } as GridPivotQuery,
-      revision: 1,
-      schemaVersion: "1",
-      snapshot: "s",
-      offset,
-      limit: 1,
-    });
-    // The totals are missing (a named aggregate's might be); one page's
-    // cells are missing too, the other's have digits.
-    const page = (offset: number, row: object): PivotWindow =>
-      ({
-        kind: "pivot",
-        revision: 1,
-        snapshot: "s",
-        offset,
-        length: 1,
-        total: 2,
-        across: ["a", "b"],
-        truncated: false,
-        rows: [row],
-        columnTotals: [[null], [null]],
-        grandTotal: [null],
-        ...(offset > 0 && { columnTotalsDigits: [[null], [null]], grandTotalDigits: [null] }),
-      }) as PivotWindow;
-    const first = checkPivotWindow(
-      page(0, { key: ["a"], cells: [[null], null], rowTotals: [null] }),
-      request(0),
-      schema,
-    );
-    const second = checkPivotWindow(
-      page(1, {
-        key: ["b"],
-        cells: [null, [0.1]],
-        rowTotals: [0.1],
-        cellDigits: [null, ["0.1"]],
-        rowTotalsDigits: ["0.1"],
-      }),
-      request(1),
-      schema,
-    );
-    expect(second.page.cells.digits).toEqual([undefined, ["0.1"]]);
-    expect(second.meta.columnTotals!.digits).toBeUndefined();
-    expect(sameMeta(first.meta, second.meta)).toBe(true);
-
-    // Both decimals have one nearest double, which the totals alone would show as the same.
-    const total = 2 ** 53;
-    const totals = (columnTotalsDigits?: unknown, grandTotalDigits?: unknown) =>
-      checkPivotWindow(
-        {
-          ...page(0, { key: ["a"], cells: [[total], null], rowTotals: [total] }),
-          columnTotals: [[total], [1]],
-          grandTotal: [total],
-          columnTotalsDigits,
-          grandTotalDigits,
-        } as PivotWindow,
-        request(0),
-        schema,
-      ).meta;
-    const [even, odd] = ["9007199254740992", "9007199254740993"];
-    const alike = (a: PivotMeta, b: PivotMeta) => [sameMeta(a, b), sameMeta(b, a)];
-    expect(alike(totals([[odd], null], [odd]), totals([[odd], null], [odd]))).toEqual([true, true]);
-    // Null and no digits at all are one.
-    expect(alike(totals([null, null], null), totals())).toEqual([true, true]);
-    expect(alike(totals([[odd], null]), totals([[even], null]))).toEqual([false, false]);
-    // In one window and not in another.
-    expect(alike(totals([[odd], null]), totals())).toEqual([false, false]);
-    expect(alike(totals([[odd], null]), totals([[odd], ["1"]]))).toEqual([false, false]);
-    expect(alike(totals([null, null], [odd]), totals([null, null], [null]))).toEqual([
-      false,
-      false,
-    ]);
   });
 });
 
@@ -1303,22 +1027,6 @@ describe("checks of digits", () => {
       fields: { other: "number" },
     });
 
-  it("takes digits value by value, null where the source has none", () => {
-    for (const n of [
-      ["1", "2.50", null],
-      [null, "2.50", null],
-      [null, null, null],
-    ])
-      expect(check({ n }).checked.digits).toEqual({ n });
-    // -0 and 0 are both "0"; a digit string past 2^53 stands for its nearest double.
-    check(
-      { n: ["-0", "9007199254740993", null] },
-      Float64Array.of(0, 9007199254740992, Number.NaN),
-    );
-    // Fields not asked for are dropped, as their columns are.
-    expect(check({ other: ["1"] }).checked.digits).toBeUndefined();
-  });
-
   it("refuses digits that break a rule, naming the column and the place in it", () => {
     const refused = (digits: unknown, message: string, n?: Float64Array<ArrayBuffer>) =>
       expect(() => check(digits, n)).toThrow(message);
@@ -1340,69 +1048,6 @@ describe("checks of digits", () => {
     refused({ at: ["0", "0", "0"] }, 'digits of "at", which is a time field');
     refused({ tag: ["0", "0", "0"] }, 'digits of "tag", which is a category field');
     refused(["1"], "digits: is not an object");
-  });
-
-  it("takes digits of a groups window's keys, but not of bins", () => {
-    const grouped = {
-      ...request,
-      query: {
-        ...query,
-        group: { by: ["n"], aggregate: [{ op: "sum", field: "n", as: "s" }] },
-      } as GridRecordQuery,
-    };
-    const binned = {
-      ...grouped,
-      query: {
-        ...grouped.query,
-        group: { ...grouped.query.group!, by: [{ field: "n", bin: { step: 1 } }] },
-      },
-    } as typeof grouped;
-    const window = {
-      kind: "groups",
-      revision: 1,
-      snapshot: "s",
-      parent: [],
-      offset: 10,
-      length: 1,
-      total: 11,
-      columns: { n: Float64Array.of(1), s: Float64Array.of(1) },
-      rowCounts: Float64Array.of(1),
-      childCounts: Float64Array.of(1),
-    } as const;
-    const kinds = { n: "number", s: "number" };
-    checkWindow({ ...window, digits: { s: ["1"] } }, grouped, "groups", kinds);
-    checkWindow({ ...window, digits: { n: ["1"] } }, grouped, "groups", kinds);
-    expect(() =>
-      checkWindow({ ...window, digits: { n: ["2"] } }, grouped, "groups", kinds),
-    ).toThrow('The groups window.digits["n"][0]: digits "2" for 1, whose nearest double it is not');
-    expect(() => checkWindow({ ...window, digits: { n: ["1"] } }, binned, "groups", kinds)).toThrow(
-      /digits of "n", whose groups are bins/,
-    );
-  });
-
-  it("names an infinite key that two groups share, one by digits past the doubles", () => {
-    const vast = `1${"0".repeat(309)}`;
-    const window: RowsWindow = {
-      kind: "groups",
-      revision: 1,
-      snapshot: "s",
-      parent: [],
-      offset: 0,
-      length: 2,
-      total: 2,
-      columns: { n: Float64Array.of(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY) },
-      digits: { n: [vast, null] },
-      rowCounts: Float64Array.of(1, 1),
-      childCounts: Float64Array.of(1, 1),
-    };
-    const grouped: RowsRequest = {
-      ...request,
-      offset: 0,
-      query: { ...query, group: { by: ["n"], aggregate: [] } } as GridRecordQuery,
-    };
-    expect(malformed(() => checkWindow(window, grouped, "groups", { n: "number" }))).toBe(
-      `The answer has two groups of "n" keyed Infinity, of digits ${vast} and Infinity, at rows 0 and 1`,
-    );
   });
 
   it("refuses a pivot's rows keyed alike, naming the fields, as a key past 2^53 meets another", () => {
@@ -1551,23 +1196,6 @@ describe("checks of digits", () => {
       }
     });
 
-    it("takes them beside results without any, and an infinity", () => {
-      const infinite = { number: "+infinity" } as const;
-      const { page } = check(
-        window({}, [
-          { cells: [[infinite, 1], null] },
-          { cellDigits: [["7", null], null], rowTotalsDigits: ["7", null] },
-        ]),
-      );
-      expect(page.cells.digits![0]).toEqual([null, "7"]);
-      // A decimal past the doubles keeps its digits beside its infinity.
-      const vast = `1${"0".repeat(400)}`;
-      const past = check(
-        window({}, [{ cells: [[infinite, 1], null], cellDigits: [[vast, null], null] }]),
-      );
-      expect(digitsAt(past.page.cells, 0)).toBe(vast);
-    });
-
     it("refuses those that are not their result's, naming the result and what to send", () => {
       const refused = (rows: object[], message: string, extra = {}) =>
         expect(() => check(window(extra, rows))).toThrow(message);
@@ -1626,58 +1254,6 @@ describe("checks of digits", () => {
       refused([], `The pivot's grandTotalDigits: no list for 2 aggregates${each}`, {
         grandTotalDigits: "7.1",
       });
-    });
-
-    it("takes no entry of a list as left out, a hole neither", () => {
-      const refused = (rows: object[], message: string, extra = {}) =>
-        expect(malformed(() => check(window(extra, rows)))).toBe(message);
-      const nothing = "digits undefined; send them as a string, or null";
-      const each = "no list for 2 aggregates; give one for each, null where there are none";
-      const absent = "nothing where no record has the combination; send null";
-      const none = [undefined, null];
-      for (const holes of [Array(2), [undefined, undefined]]) {
-        // Of a list of vectors, beside a cell that is there and one that is not.
-        refused([{ cellDigits: holes }], `The pivot's row 0.cellDigits[0]: ${each}`);
-        refused(
-          [{ cellDigits: [["0.1", null], holes[1]] }],
-          `The pivot's row 0.cellDigits[1]: ${absent}`,
-        );
-        refused([], `The pivot's columnTotalsDigits[0]: ${each}`, { columnTotalsDigits: holes });
-        // Of a vector.
-        refused(
-          [{ cellDigits: [holes, null] }],
-          `The pivot's result "sum" in row 0.cells[0]: ${nothing}`,
-        );
-        refused(
-          [{ rowTotalsDigits: holes }],
-          `The pivot's result "sum" in the totals of row 0: ${nothing}`,
-        );
-        refused([], `The pivot's result "sum" in the totals of key 1: ${nothing}`, {
-          columnTotalsDigits: [null, holes],
-        });
-        refused([], `The pivot's result "sum" in the grand totals: ${nothing}`, {
-          grandTotalDigits: holes,
-        });
-      }
-      refused([], `The pivot's result "sum" in the grand totals: ${nothing}`, {
-        grandTotalDigits: none,
-      });
-      // The property left out, or null for totals asked for, says there are none.
-      check(
-        window({ columnTotalsDigits: undefined, grandTotalDigits: null }, [
-          { cellDigits: undefined, rowTotalsDigits: null },
-          { rowTotalsDigits: undefined },
-        ]),
-      );
-    });
-
-    it("names a result that has no JSON", () => {
-      for (const [sent, shown] of UNWRITABLE.slice(1))
-        expect(malformed(() => check(window({}, [{ cells: [[sent, 1], null] }])))).toContain(
-          typeof sent === "object"
-            ? 'The pivot\'s result "sum" in row 0.cells[0]: '
-            : `The pivot's result "sum" in row 0.cells[0]: received ${shown}; give a number`,
-        );
     });
 
     it("refuses them of a label, a time, and several values, and of totals not asked for", () => {

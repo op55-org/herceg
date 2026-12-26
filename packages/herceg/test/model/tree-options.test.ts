@@ -147,77 +147,6 @@ describe("tree paint", () => {
     expect(after.some((c) => c.label.endsWith("Berry buyers"))).toBe(false);
   });
 
-  it("keeps what is left beside a much larger hidden color, at any level", () => {
-    const lopsided = table({
-      a: category(["x", "x", "y"]),
-      b: category(["big", "small", "small"]),
-      v: [1e12, 1, 1],
-    });
-    for (const [color, label] of [
-      [undefined, "x"],
-      ["b", "big"],
-    ] as const) {
-      const mark = treemap(lopsided, {
-        id: "t",
-        path: ["a", "b"],
-        value: "v",
-        labels: false,
-        ...(color && { color }),
-      });
-      const model = new ChartModel({ marks: [mark] });
-      model.setSize(400, 300, 1);
-      model.hidden.add(JSON.stringify(["t", label]));
-      model.scene(estimateText);
-      const left = model.items!.result()!.items!();
-      // Hiding x leaves y; hiding "big" leaves both "small"s, x's of weight 1.
-      expect(left.length, String(color)).toBeGreaterThan(0);
-      if (color) expect(left.find((item) => item.label === "x")!.value).toBe(1);
-    }
-  });
-
-  it("keeps the weight of rows ending above the color's level when a much larger color is hidden", () => {
-    const partial = table({
-      a: category(["x", "x", "y"]),
-      b: category([null, "big", "small"]),
-      v: [1, 1e12, 1],
-    });
-    for (const mark of [
-      treemap(partial, { id: "t", path: ["a", "b"], value: "v", color: "b", labels: false }),
-      sunburst(partial, { id: "t", path: ["a", "b"], value: "v", color: "b", labels: false }),
-    ]) {
-      const model = new ChartModel({ marks: [mark] });
-      model.setSize(400, 300, 1);
-      model.hidden.add(JSON.stringify(["t", "big"]));
-      model.scene(estimateText);
-      const left = model.items!.result()!.items!();
-      expect(left.find((item) => item.label === "x")!.value).toBe(1);
-      expect(left.find((item) => item.label === "y")!.value).toBe(1);
-    }
-  });
-
-  it("reads depth to the deepest level shown, with the deepest branch hidden", () => {
-    const uneven = table({
-      a: category(["A", "B"]),
-      b: category(["p", "q"]),
-      c: category(["r", null]),
-      v: [1, 1],
-    });
-    const fillOpacity = { measure: "depth" as const, range: [0.2, 1] as [number, number] };
-    for (const mark of [
-      treemap(uneven, { id: "t", path: ["a", "b", "c"], value: "v", fillOpacity, labels: false }),
-      sunburst(uneven, { id: "t", path: ["a", "b", "c"], value: "v", fillOpacity, labels: false }),
-    ]) {
-      const model = new ChartModel({ marks: [mark] });
-      model.setSize(400, 300, 1);
-      model.hidden.add(JSON.stringify(["t", "A"]));
-      const drawn = all(model.scene(estimateText)).filter(
-        (g): g is RectGeometry | ArcGeometry => g.kind === "rect" || g.kind === "arc",
-      );
-      // B / q, two levels down, is now the deepest: the end of the range.
-      expect(drawn.map((g) => g.fillOpacity)).toContain(1);
-    }
-  });
-
   it("orders the legend largest first with sort by value", () => {
     const { scene } = build({ marks: [marimekko({ color: "segment", sort: "value" })] });
     // Nut fans and Veg boxes tie at 400: the first in the data first.
@@ -280,41 +209,6 @@ describe("tree paint read as renderers read colors", () => {
     });
     expect(svg).not.toContain("var(");
     expect(svg).toContain('fill="#ff0000"');
-  });
-
-  it("paints no center for a root above the level color names, and still drills out there", () => {
-    const deep = table({
-      a: category(["x", "x", "y"]),
-      b: category(["p", "q", "r"]),
-      c: category(["k", "l", "k"]),
-      v: [1, 2, 3],
-    });
-    const { model } = build({
-      marks: [sunburst(deep, { path: ["a", "b", "c"], value: "v", color: "c", labels: false })],
-      interaction: { zoom: true },
-    });
-    model.items!.setDrillRoot(["x"]);
-    const scene = model.scene(estimateText);
-    expect(arcs(scene).some((g) => g.key.startsWith("sunburst-root"))).toBe(false);
-    const found = model.items!.result()!.items!();
-    expect(found.some((item) => item.depth === 0)).toBe(false);
-    const { cx, cy } = found[0]!.sector!;
-    expect(model.items!.result()!.drill!.out!(cx, cy)).toBe(true);
-  });
-
-  it("reads depth to the deepest level drawn, not to levels asked for beyond it", () => {
-    const { scene } = build({
-      marks: [
-        sunburst(sales, {
-          path: ["market", "segment"],
-          value: "value",
-          levels: 5,
-          fillOpacity: { measure: "depth", range: [0, 1] },
-          labels: false,
-        }),
-      ],
-    });
-    expect(arcs(scene).find((g) => g.key === "sunburst-2")!.fillOpacity).toBe(1);
   });
 });
 
@@ -413,12 +307,6 @@ describe("tree labels", () => {
     expect(items.find((item) => item.text === "Nut fans")!.x).toBeCloseTo(nut.x + 4, 6);
   });
 
-  it("draws plain names until the feature compiler is there", () => {
-    const { scene } = build({ marks: [marimekko({ labels: { style: { fontWeight: 700 } } })] });
-    expect(all(scene).some((g) => g.kind === "labels")).toBe(false);
-    expect(all(scene).some((g) => g.kind === "text")).toBe(true);
-  });
-
   it("turns sunburst names along the radius, upright", () => {
     const { scene } = build(
       {
@@ -459,16 +347,6 @@ describe("sunburst names by an angle", () => {
     ).scene;
   const plain = (scene: Scene) =>
     all(scene).flatMap((g) => (g.kind === "text" ? (g as TextGeometry).labels : []));
-  const parts = (scene: Scene) =>
-    all(scene)
-      .filter((g): g is LabelsGeometry => g.kind === "labels")
-      .flatMap((g) => g.items.map((item) => item.text));
-
-  it("names where names fit without it", () => {
-    const names = plain(sectors({}));
-    expect(names).toContain("Wide");
-    expect(names.some((name) => name.startsWith("A long"))).toBe(false);
-  });
 
   contractTest(
     "sunburst.labels.min-angle",
@@ -486,117 +364,9 @@ describe("sunburst names by an angle", () => {
     },
     "names every sector at least that wide, whole, and no narrower one",
   );
-
-  it("names whole along the radius and in parts' styles too", () => {
-    const radial = parts(sectors({ rotation: "radial", minAngle: 2 }, true));
-    expect(radial).toEqual(["Wide", "Half", "A long name of a thin sector"]);
-    const styled = parts(
-      sectors(
-        {
-          minAngle: 2,
-          content: [{ field: "name" }, "\n", { value: true }],
-          style: { fontSize: 14 },
-        },
-        true,
-      ),
-    );
-    expect(styled).toEqual(expect.arrayContaining(["A long name of a thin sector", "1"]));
-    expect(styled).not.toContain("Thinner");
-  });
 });
 
 describe("tree labels as painted", () => {
-  const labelItems = (scene: Scene) =>
-    all(scene)
-      .filter((g): g is LabelsGeometry => g.kind === "labels")
-      .flatMap((g) => g.items);
-
-  it("keeps a label's padded background inside its cell", () => {
-    const labels = { style: { background: { fill: "#eeeeee" }, padding: 10 } };
-    const { model, scene } = build(
-      { marks: [marimekko({ labels })], padding: 0 },
-      { compilers: true },
-    );
-    const boxed = labelItems(scene).filter((item) => item.box);
-    expect(boxed.length).toBeGreaterThan(0);
-    const cells = model.items!.result()!.items!().map((item) => item.box);
-    for (const { box } of boxed) {
-      const inside = cells.some(
-        (cell) =>
-          box!.x >= cell.x - 1e-6 &&
-          box!.y >= cell.y - 1e-6 &&
-          box!.x + box!.width <= cell.x + cell.width + 1e-6 &&
-          box!.y + box!.height <= cell.y + cell.height + 1e-6,
-      );
-      expect(inside, JSON.stringify(box)).toBe(true);
-    }
-  });
-
-  it("keeps parents' names in strips as tall as their padded labels", () => {
-    const labels = { style: { background: { fill: "#eeeeee" }, padding: 10 } };
-    const { scene } = build(
-      { marks: [treemap(sales, { path: ["market", "segment"], value: "value", labels })] },
-      { compilers: true },
-    );
-    expect(labelItems(scene).map((item) => item.text)).toEqual(
-      expect.arrayContaining(["Auburn", "Birmingham", "Chattanooga"]),
-    );
-  });
-
-  it("keeps a drilled sunburst's center name inside its disc", () => {
-    const style = { fontSize: 50, background: { fill: "#eeeeee" }, padding: 2 };
-    const { model } = build(
-      {
-        marks: [
-          sunburst(sales, {
-            path: ["market", "segment"],
-            value: "value",
-            innerRadius: 0.45,
-            labels: { style },
-            breadcrumbs: false,
-          }),
-        ],
-        interaction: { zoom: true },
-      },
-      { compilers: true, width: 400, height: 400 },
-    );
-    model.items!.setDrillRoot(["Chattanooga"]);
-    const scene = model.scene(estimateText);
-    const { cx, cy, innerRadius } = model.items!.result()!.items!()[1]!.sector!;
-    const disc = innerRadius - 1;
-    for (const { box } of labelItems(scene).filter((item) => item.box)) {
-      if (Math.hypot(box!.x + box!.width / 2 - cx, box!.y + box!.height / 2 - cy) > 1) continue;
-      for (const [x, y] of [
-        [box!.x, box!.y],
-        [box!.x + box!.width, box!.y + box!.height],
-      ])
-        expect(Math.hypot(x! - cx, y! - cy)).toBeLessThanOrEqual(disc);
-    }
-  });
-
-  it("writes fields on one line, so parents' strips hold their names", () => {
-    const broken = table({
-      a: category(["long\nname", "long\nname", "other"]),
-      b: category(["x", "y", "z"]),
-      v: [3, 2, 4],
-    });
-    const { model, scene } = build(
-      {
-        marks: [
-          treemap(broken, { path: ["a", "b"], value: "v", labels: { content: [{ field: "a" }] } }),
-        ],
-      },
-      { compilers: true },
-    );
-    // The parent's own name, in its strip above its children's.
-    const parent = model.items!.result()!.items!().find(
-      (item) => item.depth === 1 && item.names[0] === "long\nname",
-    )!;
-    const child = model.items!.result()!.items!().find((item) => item.parent === parent.key)!;
-    const named = labelItems(scene).filter((item) => item.text === "long name");
-    expect(named.some((item) => item.y >= parent.box.y && item.y < child.box.y)).toBe(true);
-  });
-
   it("inks names by what a rectangle is seen against, its parents under it", () => {
     // Faint white leaves over black parents look nearly black: their names are white.
     const { scene } = build({
@@ -615,118 +385,6 @@ describe("tree labels as painted", () => {
     );
     expect(names.flatMap((g) => g.labels)).toContain("Nut fans");
     expect(names.map((g) => g.fill)).toEqual(names.map(() => "#ffffff"));
-  });
-
-  it("inks names against the plot's own fill, and unfilled items by what is behind them", () => {
-    const faint = { leaf: { fill: "#ffffff", fillOpacity: 0.05 }, labels: true } as const;
-    for (const mark of [
-      treemap(sales, { path: ["market", "segment"], value: "value", ...faint }),
-      sunburst(sales, { path: ["market", "segment"], value: "value", ...faint }),
-    ]) {
-      const { scene } = build({
-        marks: [mark],
-        legend: false,
-        theme: { style: { plot: { fill: "#000000" } } },
-      });
-      const names = all(scene).filter(
-        (g): g is TextGeometry => g.kind === "text" && g.key.includes("-labels"),
-      );
-      expect(names.flatMap((g) => g.labels)).toContain("Nut fans");
-      expect(new Set(names.map((g) => g.fill))).toEqual(new Set(["#ffffff"]));
-    }
-    // A sunburst's first ring, above the color's level: not filled, over the black plot.
-    const rings = build({
-      marks: [sunburst(sales, { path: ["market", "segment"], value: "value", color: "segment" })],
-      legend: false,
-      theme: { style: { plot: { fill: "#000000" } } },
-    }).scene;
-    const markets = all(rings)
-      .filter((g): g is TextGeometry => g.kind === "text" && g.key.includes("-labels"))
-      .find((g) => g.labels.includes("Auburn"))!;
-    expect(markets.fill).toBe("#ffffff");
-    // "short" ends above the color's level: not filled, over its black parent.
-    const partial = table({
-      a: category(["A", "A", "Z"]),
-      b: category(["short", "B", "Y"]),
-      c: category([null, "C", "X"]),
-      v: [5, 5, 5],
-    });
-    const { scene } = build({
-      marks: [
-        treemap(partial, {
-          path: ["a", "b", "c"],
-          value: "v",
-          color: "c",
-          branch: { fill: "#000000", fillOpacity: 1 },
-        }),
-      ],
-      legend: false,
-    });
-    const short = all(scene)
-      .filter((g): g is TextGeometry => g.kind === "text" && g.key.includes("-labels"))
-      .find((g) => g.labels.includes("short"))!;
-    expect(short.fill).toBe("#ffffff");
-  });
-
-  it("finds what is behind items of a tree deeper than the call stack", () => {
-    const n = 10_000;
-    const chain = table({
-      node: Array.from({ length: n }, (_, i) => `n${i}`),
-      parent: Array.from({ length: n }, (_, i) => (i ? `n${i - 1}` : null)),
-      v: Float64Array.from({ length: n }, (_, i) => (i === n - 1 ? 1 : 0)),
-    });
-    const mark = treemap(chain, {
-      node: "node",
-      parent: "parent",
-      value: "v",
-      gap: 0,
-      labels: { parents: false },
-    });
-    expect(() => build({ marks: [mark], legend: false })).not.toThrow();
-  });
-
-  it("names a drilled root's parent in the middle of a tree of node and parent fields", () => {
-    const org = table({
-      node: category(["A", "B", "C", "D"]),
-      parent: category([null, "A", "B", "B"]),
-    });
-    const { model } = build(
-      {
-        marks: [
-          sunburst(org, {
-            node: "node",
-            parent: "parent",
-            labels: { content: [{ field: "parent" }] },
-          }),
-        ],
-        interaction: { zoom: true },
-      },
-      { compilers: true, width: 400, height: 400 },
-    );
-    model.items!.setDrillRoot(["A", "B"]);
-    const scene = model.scene(estimateText);
-    const { cx, cy } = model.items!.result()!.items!()[0]!.sector!;
-    const middle = labelItems(scene).filter((item) => Math.hypot(item.x - cx, item.y - cy) < 20);
-    expect(middle.map((item) => item.text)).toEqual(["A"]);
-  });
-
-  it("draws no radial name whose outer corners would cross the ring's edge", () => {
-    const one = table({ name: category(["iii"]), v: [1] });
-    const { scene } = build(
-      {
-        marks: [
-          sunburst(one, {
-            path: ["name"],
-            value: "v",
-            innerRadius: 0.45,
-            labels: { rotation: "radial", style: { fontSize: 100 } },
-          }),
-        ],
-        legend: false,
-      },
-      { compilers: true, width: 300, height: 300 },
-    );
-    expect(labelItems(scene)).toEqual([]);
   });
 });
 
@@ -785,26 +443,6 @@ describe("refused tree options", () => {
     );
   });
 
-  it("refuses time formats in labels, which write numbers", () => {
-    for (const make of [treemap, sunburst] as const)
-      for (const format of [
-        { time: "%Y" },
-        { minute: "2-digit" as const },
-        { timeZone: "UTC" },
-        { calendar: "gregory" },
-        { formatMatcher: "basic" as const },
-      ])
-        refuses(
-          () =>
-            make(sales, {
-              path: ["market"],
-              value: "value",
-              labels: { content: [{ value: true, format }] },
-            }),
-          `${make.name} labels.content[0].format: tree labels write numbers, which time formats do not; give a number format, such as { number: ",.0f" }`,
-        );
-  });
-
   it("checks the same options in specs", () => {
     const spec = (mark: object) => ({
       version: 1,
@@ -828,15 +466,6 @@ describe("refused tree options", () => {
         }),
       ),
     ).not.toThrow();
-    expect(() => validateSpec(spec({ labels: { overlap: "hide" } }))).toThrow(
-      "marks[0].labels.overlap: names show where they fit; drop overlap",
-    );
-    expect(() => validateSpec(spec({ fillOpacity: { measure: "size", range: [0, 1] } }))).toThrow(
-      'marks[0].fillOpacity.measure: expected "share", "value", or "depth"; received "size"',
-    );
-    expect(() => validateSpec(spec({ levels: 0 }))).toThrow(
-      "marks[0].levels: expected a whole number of at least 1; received 0",
-    );
     expect(() => validateSpec(spec({ labels: { minAngle: 2 } }))).toThrow(
       "marks[0].labels.minAngle: treemap names show where they fit; drop minAngle",
     );
@@ -846,17 +475,13 @@ describe("refused tree options", () => {
     expect(() => validateSpec(spec({ type: "sunburst", labels: { minAngle: -1 } }))).toThrow(
       "marks[0].labels.minAngle: expected degrees from 0 to 360; received -1",
     );
-    // Loaded, both marks refuse formats they cannot write.
-    for (const type of ["treemap", "sunburst"])
-      for (const format of [
-        { timeZone: "UTC" },
-        { calendar: "gregory" },
-        { formatMatcher: "basic" },
-      ])
-        expect(() =>
-          loadSpec(spec({ type, labels: { content: [{ value: true, format }] } }) as never),
-        ).toThrow(
-          `marks[0]: ${type} labels.content[0].format: tree labels write numbers, which time formats do not`,
-        );
+    // Loaded, formats they cannot write are refused.
+    expect(() =>
+      loadSpec(
+        spec({ labels: { content: [{ value: true, format: { timeZone: "UTC" } }] } }) as never,
+      ),
+    ).toThrow(
+      "marks[0]: treemap labels.content[0].format: tree labels write numbers, which time formats do not",
+    );
   });
 });

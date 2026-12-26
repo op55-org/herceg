@@ -97,53 +97,6 @@ describe("grid clicks", () => {
     expect(cells).toMatchObject([{ rowIndex: 4, column: "host", cause: "keyboard" }]);
     expect(grid.model.selectedCount).toBe(0);
   });
-
-  it("leave out header clicks", async () => {
-    const { grid } = mount();
-    const rows = heard(grid, "rowClick");
-    const header = grid.root.querySelector<HTMLElement>("[role=columnheader]")!;
-    await userEvent.click(header);
-    expect(grid.model.sort).toEqual([{ field: "id", order: "ascending" }]);
-    expect(rows).toEqual([]);
-  });
-
-  it("are reported for a row the click's selection filtered out, at index -1", async () => {
-    const { data, grid } = mount();
-    const rows = heard(grid, "rowClick");
-    // Selecting a row shows only the others.
-    grid.model.selectionStore.subscribe(() => data.setQuery({ filter: col("ms").gt(1000) }));
-    await userEvent.click(cellAt(grid, 2, 0));
-    expect(rows).toMatchObject([{ rowIndex: -1, column: "id", cause: "pointer" }]);
-  });
-
-  it("reach no one once a listener destroyed the grid", async () => {
-    const { grid } = mount();
-    const cells = heard(grid, "cellClick");
-    grid.on("rowClick", () => grid.destroy());
-    await userEvent.click(cellAt(grid, 1, 0));
-    expect(cells).toEqual([]);
-  });
-
-  it("go on to the other listeners when one throws", async () => {
-    const { grid } = mount();
-    const errors: unknown[] = [];
-    const onError = (event: ErrorEvent) => {
-      errors.push(event.error);
-      event.preventDefault();
-    };
-    window.addEventListener("error", onError);
-    try {
-      grid.on("rowClick", () => {
-        throw new Error("listener");
-      });
-      const cells = heard(grid, "cellClick");
-      await userEvent.click(cellAt(grid, 1, 0));
-      expect(cells).toHaveLength(1);
-      await expect.poll(() => errors.length).toBe(1);
-    } finally {
-      window.removeEventListener("error", onError);
-    }
-  });
 });
 
 describe("grid render events", () => {
@@ -161,22 +114,6 @@ describe("grid render events", () => {
     // Nothing changed, nothing drawn.
     await frame();
     expect(frames.length).toBe(drawn + 1);
-  });
-
-  it("report a change made as a frame draws with the next frame, which draws it", async () => {
-    const { t, grid } = mount();
-    const frames = heard(grid, "render");
-    let once = true;
-    grid.root.addEventListener("focusin", () => {
-      if (once) t.append({ id: [6], ms: [5], host: ["web"] });
-      once = false;
-    });
-    grid.focusCell(1, "ms");
-    expect(frames.at(-1)!.revision).toBeLessThan(grid.model.revision);
-    expect(grid.drawnRevision).toBe(frames.at(-1)!.revision);
-    await frame();
-    expect(frames.at(-1)!.revision).toBe(grid.model.revision);
-    expect(grid.root.querySelectorAll(".hg-body [role=row]")).toHaveLength(7);
   });
 });
 

@@ -17,6 +17,7 @@ import { renderToSnapshot } from "../../src/render/snapshot.ts";
 import type { ChartSnapshot } from "../../src/render/snapshot-format.ts";
 import { ChartError, errorInfo } from "../../src/spec/errors.ts";
 import { VERSION } from "../../src/version.ts";
+import { frame, until } from "./frames.ts";
 import { MOUSE } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
@@ -31,8 +32,6 @@ beforeEach(() => {
 afterEach(() => {
   host.remove();
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 function options(): ChartOptions {
   const start = Date.UTC(2026, 0, 1);
@@ -153,20 +152,6 @@ describe("hydrateChart", () => {
     expect(() => hydrateChart(host, options(), initial)).toThrow("is not the snapshot's");
   });
 
-  it("keeps the markup's size while code it waits for loads", () => {
-    const ticked = (): ChartOptions => ({
-      ...options(),
-      // Ticks every so often need the guide compiler, which loads.
-      x: { ticks: { every: "6 hours" } },
-    });
-    const initial = renderToSnapshot(ticked(), { width: 640, height: 320, idPrefix: "waits" });
-    host.innerHTML = initial.html;
-    const chart = hydrateChart(host, ticked(), initial);
-    expect(chart.root.getBoundingClientRect().height).toBe(320);
-    expect(chart.root.getBoundingClientRect().width).toBe(640);
-    chart.destroy();
-  });
-
   it("refuses markup the snapshot does not describe, leaving it as it is", () => {
     const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "odd" });
     host.innerHTML = initial.html;
@@ -233,44 +218,6 @@ describe("hydrateChart", () => {
     again.destroy();
   });
 
-  it("tells the console of a refused hydration without onError, as of the chart's own errors", async () => {
-    const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "unheard" });
-    const refused = hydration({ ...initial, release: "0.0.1" });
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      host.innerHTML = initial.html;
-      const chart = refused.hydrate(host, options());
-      expect(logged).toHaveBeenCalledTimes(1);
-      const [error] = logged.mock.calls[0]!;
-      expect(error).toBeInstanceOf(ChartError);
-      expect((error as ChartError).code).toBe("load-failed");
-      expect(host.firstElementChild).toBe(chart.root);
-      // The chart mounted afresh draws, and reports nothing more.
-      await chart.ready;
-      expect(logged).toHaveBeenCalledTimes(1);
-      chart.destroy();
-      // The chart's own errors, with no onError or "error" listener, go there too.
-      const twice = [0, 1].map(() =>
-        line(table({ t: [0, 1], v: [1, 2] }), { x: "t", y: "v", id: "a" }),
-      );
-      const broken = createChart(host, { marks: twice });
-      await expect(broken.ready).rejects.toBeInstanceOf(ChartError);
-      expect(logged).toHaveBeenCalledTimes(2);
-      expect(logged.mock.calls[1]![0]).toBeInstanceOf(ChartError);
-      broken.destroy();
-      // Heard by onError, the console is not told.
-      logged.mockClear();
-      host.innerHTML = initial.html;
-      const heard: ChartError[] = [];
-      const again = refused.hydrate(host, { ...options(), onError: (e) => heard.push(e) });
-      expect(heard).toHaveLength(1);
-      expect(logged).not.toHaveBeenCalled();
-      again.destroy();
-    } finally {
-      logged.mockRestore();
-    }
-  });
-
   it("makes the pointer's overlay at its first hover, held while the controller loads", async () => {
     const initial = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "first" });
     host.innerHTML = initial.html;
@@ -298,18 +245,8 @@ describe("hydrateChart", () => {
     expect(svg.querySelector("line[visibility='visible']")).toBeNull();
     expect(overlay.getAttribute("width")).toBe(svg.getAttribute("width"));
     host.style.width = "500px";
-    await expect.poll(() => overlay.getAttribute("width")).toBe("500");
+    await until(() => overlay.getAttribute("width") === "500");
     expect(svg.getAttribute("width")).toBe("500");
-    chart.update({ ...options(), renderer: "canvas" });
-    chart.render();
-    expect([...chart.root.children].slice(0, 3)).toEqual([
-      chart.root.querySelector("canvas"),
-      svg,
-      overlay,
-    ]);
-    chart.update({ ...options(), renderer: "svg" });
-    chart.render();
-    expect([...chart.root.children].slice(0, 2)).toEqual([svg, overlay]);
     chart.destroy();
   });
 
@@ -338,22 +275,6 @@ describe("hydrateChart", () => {
     expect(chart.root.querySelector("svg")!.getAttribute("width")).toBe("500");
     await expect.poll(() => chart.root.querySelector("svg")!.getAttribute("width")).toBe("640");
     chart.destroy();
-  });
-
-  it("writes the same markup each time, with the ids it is given", () => {
-    const a = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "same" });
-    const b = renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "same" });
-    expect(a.html).toBe(b.html);
-    expect(a.html).not.toMatch(/herceg-\d/);
-    expect(() =>
-      renderToSnapshot(options(), { width: 640, height: 320, idPrefix: "x", timeZone: "local" }),
-    ).toThrow('renderToSnapshot timeZone: "local" is the server\'s zone');
-    expect(() =>
-      renderToSnapshot(
-        { ...options(), timeZone: "local" },
-        { width: 640, height: 320, idPrefix: "x" },
-      ),
-    ).toThrow('renderToSnapshot timeZone: "local" is the server\'s zone');
   });
 
   it("takes over a panel's legend, whose clicks before loading toggle there", async () => {

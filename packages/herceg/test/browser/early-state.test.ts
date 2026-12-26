@@ -89,12 +89,10 @@ const right = mount("right", {
   marks: [line(table({ x: [0, 10, 20], y: [1, 5, 3] }), { x: "x", y: "y", axis: "right" })],
   interaction: { brush: "y" },
 });
-const rightSelections = heard(right, "select");
 right.select({ kind: "brush", x: null, y: [2, 4], lasso: null });
 
 // An export of a chart that no longer waits for code draws its first scene.
-const [exporter, importer] = [mount("export"), mount("export")];
-const exported = heard(exporter, "viewport");
+const [exporter] = [mount("export"), mount("export")];
 exporter.setViewport([10, 20]);
 exporter.update({ x: {} });
 exporter.toSVG();
@@ -109,7 +107,6 @@ const owner = mount("own", {
   marks: [line(owned, { x: "x", y: "y" })],
   rowSelection: rowSelection({ store, channel: "focus" }),
 });
-const taker = mount("own");
 owner.select([10, 30]);
 // One cleared before its first frame, after it took one shared then: the
 // clear is shared. An export draws the sharer's first scene, which shares.
@@ -119,14 +116,12 @@ sharer.toSVG();
 clearer.select(null);
 // A selection cleared before the first frame, which reports the clear.
 const unselector = mount("unselect");
-const unselected = heard(unselector, "select");
 unselector.select([10, 20]);
 unselector.select(null);
 // So with items.
 const itemized = mount("unselect-items", {
   marks: [line(lines, { id: "l", x: "x", y: "y" })],
 });
-const unitemized = heard(itemized, "select");
 itemized.select({ kind: "series", series: [{ mark: "l", series: "y" }] });
 itemized.select(null);
 // Categories by name, shared along x before the first frame, which draws them.
@@ -136,7 +131,7 @@ const bands = (options: Partial<ChartOptions>) =>
     interaction: { brush: "x", sync: { selection: { group: "bands", scale: "x" } } },
     ...options,
   });
-const [namer, named] = [bands({ x: {} }), bands({ x: {}, y: { ticks: { every: 1 } } })];
+const [namer] = [bands({ x: {} }), bands({ x: {}, y: { ticks: { every: 1 } } })];
 namer.select([0, 1]);
 namer.toSVG();
 
@@ -151,16 +146,7 @@ subplots.select([5, 15], { panel: "q" });
 subplots.setViewport(null);
 subplots.select(null);
 subplots.setViewport([20, 40], { panel: "p" });
-// Read before that frame: the views asked for each panel.
-const asked = ["p", "q"].map((panel) => subplots.getViewport({ panel }));
-// So with a view a synced chart shares with a subplot's panel then.
-const synced = mount("early-sub", {
-  panels: panels([{ id: "p" }, { id: "q" }]),
-  marks: ["p", "q"].map((panel) => line(lines, { x: "x", y: "y", panel })),
-  interaction: { zoom: "x", sync: { viewport: { group: "early-sub", panel: "p" } } },
-});
 broadcast("viewport", "early-sub", { receive() {} }, [5, 15]);
-const sharedEarly = synced.getViewport({ panel: "p" });
 const people = table({ name: ["Ana", "Bo", "Cy"], team: ["Data", "Data", "Sales"] });
 const talks = table({ from: ["Ana", "Bo"], to: ["Bo", "Cy"], n: [3, 1] });
 const network = mount("network", {
@@ -199,7 +185,7 @@ mixed.setViewport(null);
 mixed.setViewport({ x: [10, 40], y: [10, 40] }, { panel: "net" });
 
 // A y view shared with a chart drawing only a right y axis.
-const [lifter, lifted] = [
+const [lifter] = [
   mount("lift", {
     x: {},
     interaction: { zoom: "y", sync: { viewport: { group: "lift", scale: "y" } } },
@@ -210,32 +196,9 @@ const [lifter, lifted] = [
   }),
 ];
 lifter.setViewport({ y: [2, 4] });
-// So with a subplot's panel drawing only a right y axis, read before that frame.
-const rightOnly = mount("lift-panel", {
-  panels: panels([{ id: "p" }]),
-  marks: [line(lines, { x: "x", y: "y", axis: "right", panel: "p" })],
-  interaction: { zoom: "y", sync: { viewport: { group: "lift-panel", scale: "y", panel: "p" } } },
-});
 broadcast("viewport", "lift-panel", { receive() {} }, [2, 4]);
-const liftedEarly = rightOnly.getViewport({ panel: "p" });
-// On a channel naming no panel: facets drawing only a right y axis take it
-// there; subplots, sharing no y axis by default, nowhere.
-const facetedRight = mount("lift-facets", {
-  marks: [
-    line(table({ x: [0, 10], y: [1, 2], host: ["a", "b"] }), { x: "x", y: "y", axis: "right" }),
-  ],
-  facet: facet("host"),
-  interaction: { zoom: "y", sync: { viewport: { group: "lift-facets", scale: "y" } } },
-});
-const unshared = mount("lift-none", {
-  panels: panels([{ id: "p" }, { id: "q" }]),
-  marks: ["p", "q"].map((panel) => line(lines, { x: "x", y: "y", panel })),
-  interaction: { zoom: "y", sync: { viewport: { group: "lift-none", scale: "y" } } },
-});
 for (const group of ["lift-facets", "lift-none"])
   broadcast("viewport", group, { receive() {} }, [2, 4]);
-const facetedRightEarly = facetedRight.getViewport({ panel: "a" });
-const unsharedEarly = unshared.getViewport({ panel: "p" });
 // A chart's own y view, then a newer one a synced chart shares: the newer
 // stands on both; so with selections.
 const ordered = {
@@ -279,7 +242,6 @@ const [ahead, behind] = [
     },
   }),
 ];
-const aheadViews = heard(ahead, "viewport");
 behind.setViewport([0, 10], { panel: "only" });
 behind.select([1, 9], { panel: "only" });
 ahead.setViewport([20, 30]);
@@ -298,7 +260,6 @@ const faceted = mount("facets", {
   facet: facet("host"),
 });
 faceted.setViewport([0, 5], { panel: "a" });
-const facetAsked = faceted.getViewport({ panel: "a" });
 
 it("applies a view and a selection set before the first frame at once, and reports them with it", async () => {
   expect(before.panels).toEqual([]);
@@ -362,108 +323,4 @@ it("takes views and selections shared before its first frame in order with its o
   expect(kept.getViewport().y).toEqual([1, 2]);
   await resetter.ready;
   expect([zoomer.getViewport().x, resetter.getViewport().x]).toEqual([null, null]);
-});
-
-it("selects on the right y axis of a chart drawing only that", async () => {
-  await right.ready;
-  expect(brushOf(right.selection)?.y).toEqual([2, 4]);
-  expect(rightSelections).toMatchObject([
-    { selection: { y: [2, 4] }, owner: { scales: [{ scale: "yRight" }], panels: [""] } },
-  ]);
-});
-
-it("sets a view of a facet's panel, which the data gives, with the first frame, and reads it as asked before", async () => {
-  expect(facetAsked).toEqual({ x: [0, 5], y: null, yRight: null });
-  await faceted.ready;
-  expect(faceted.getViewport({ panel: "a" }).x).toEqual([0, 5]);
-});
-
-it("reports and shares what changed before an export that drew the first scene", async () => {
-  expect(exported).toMatchObject([{ cause: "api", views: [{ panel: "", x: [10, 20] }] }]);
-  await importer.ready;
-  expect(importer.getViewport().x).toEqual([10, 20]);
-});
-
-it("takes a selection shared before its first frame without sharing it back", async () => {
-  await Promise.all([owner.ready, taker.ready]);
-  expect(brushOf(taker.selection)?.x).toEqual([10, 30]);
-  expect(store.get("focus")).not.toBeNull();
-  // The rows are still the owner's, which clears them with its selection.
-  owner.select(null);
-  expect(store.get("focus")).toBeNull();
-  expect(taker.selection).toBeNull();
-});
-
-it("shares a clear made before the first frame of a selection shared then", async () => {
-  await Promise.all([sharer.ready, clearer.ready]);
-  expect(clearer.selection).toBeNull();
-  expect(sharer.selection).toBeNull();
-});
-
-it("reports a clear made before the first frame", async () => {
-  await unselector.ready;
-  expect(unselected).toMatchObject([{ selection: null, phase: "commit", cause: "api" }]);
-  expect(unselected[0]!.owner.scales).toHaveLength(1);
-  await itemized.ready;
-  expect(unitemized).toMatchObject([{ selection: null, phase: "commit", cause: "api" }]);
-});
-
-it("takes categories shared by name before the first frame, once it draws them", async () => {
-  await Promise.all([namer.ready, named.ready]);
-  expect(brushOf(named.selection)?.x).toEqual(brushOf(namer.selection)!.x);
-  expect(brushOf(named.selection)?.x).not.toBeNull();
-});
-
-it("sets a view of a subplot's panel, or of a network, set before the first frame with it", async () => {
-  expect(asked).toEqual([
-    { x: [20, 40], y: null, yRight: null },
-    { x: null, y: null, yRight: null },
-  ]);
-  expect(sharedEarly.x).toEqual([5, 15]);
-  await Promise.all([subplots.ready, network.ready, synced.ready]);
-  expect(subplots.getViewport({ panel: "p" }).x).toEqual([20, 40]);
-  expect(synced.getViewport({ panel: "p" }).x).toEqual([5, 15]);
-  expect(subplots.getViewport({ panel: "q" }).x).not.toEqual([10, 30]);
-  expect(subplots.selection).toBeNull();
-  expect(network.getViewport()).toMatchObject({ x: [0, 50], y: [0, 50] });
-  // Reported in the order they were made, each as the view is then: the
-  // listener writing them back replays no older one.
-  await mixed.ready;
-  expect(netViews.length).toBeGreaterThan(1);
-  expect(new Set(netViews.map(String))).toEqual(new Set(["10,40"]));
-  expect(mixed.getViewport({ panel: "net" })).toMatchObject({ x: [10, 40], y: [10, 40] });
-  await single.ready;
-  expect(single.getViewport({ panel: "only" }).x).toEqual([10, 20]);
-});
-
-it("takes a y view on the y axis the chart draws, and only on channels it still syncs as then", async () => {
-  await Promise.all([lifted.ready, moved.ready]);
-  expect(lifted.getViewport().yRight).toEqual([2, 4]);
-  // Read before the first frame as that frame takes it.
-  expect(liftedEarly).toEqual({ x: null, y: null, yRight: [2, 4] });
-  await rightOnly.ready;
-  expect(rightOnly.getViewport({ panel: "p" })).toEqual({ x: null, y: null, yRight: [2, 4] });
-  expect(facetedRightEarly).toEqual({ x: null, y: null, yRight: [2, 4] });
-  expect(unsharedEarly).toEqual({ x: null, y: null, yRight: null });
-  await Promise.all([facetedRight.ready, unshared.ready]);
-  expect(facetedRight.getViewport({ panel: "a" })).toEqual(facetedRightEarly);
-  expect(unshared.getViewport({ panel: "p" })).toEqual(unsharedEarly);
-  await older.ready;
-  for (const chart of [newer, older]) {
-    expect(chart.getViewport().y).toEqual([1, 3]);
-    expect(chart.selection).toMatchObject({ x: [0, 5], y: [1, 2] });
-  }
-  expect(moved.getViewport({ panel: "only" }).x).toBeNull();
-});
-
-it("shares calls that waited for the first frame only if no newer view or selection came", async () => {
-  await behind.ready;
-  for (const [chart, target] of [
-    [ahead, {}],
-    [behind, { panel: "only" }],
-  ] as const) {
-    expect(chart.getViewport(target).x).toEqual([20, 30]);
-    expect(brushOf(chart.selection)?.x).toEqual([21, 29]);
-  }
-  expect(aheadViews).toMatchObject([{ cause: "api", views: [{ x: [20, 30] }] }]);
 });

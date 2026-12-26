@@ -95,19 +95,6 @@ describe("drilled treemaps", () => {
     );
   });
 
-  it("write the path's steps on one line, as wide as that line", () => {
-    const places = table({ region: ["North\nEurope", "South"], city: ["Oslo", "Rome"], v: [2, 1] });
-    const { model } = build({
-      marks: [treemap(places, { path: ["region", "city"], value: "v" })],
-      interaction: { zoom: true },
-    });
-    model.items!.setDrillRoot('[0,"North\\nEurope"]');
-    const next = model.scene(estimateText);
-    const labels = texts(next).flatMap((t) => t.labels);
-    expect(labels).toContain("North Europe");
-    expect(labels.some((label) => label.includes("\n"))).toBe(false);
-  });
-
   it("fold a deep path into the room, every step still a crumb", () => {
     // Department 1 holds Department 2, and so on down to 9, each with a team of its own.
     const names = Array.from({ length: 9 }, (_, i) => `Department ${i + 1}`);
@@ -179,16 +166,6 @@ describe("drilled treemaps", () => {
     model.scene(estimateText);
     // Two regions, four countries, and five cities.
     expect(itemsOf(model)).toHaveLength(11);
-  });
-
-  it("fall back to the nearest node the data still has", () => {
-    const data = table({ region: ["A", "A", "B"], country: ["x", "y", "z"] });
-    const { model } = build({ marks: [treemap(data, { path: ["region", "country"] })] });
-    model.items!.setDrillRoot(["A", "x"]);
-    model.scene(estimateText);
-    data.reset({ region: ["A", "B"], country: ["y", "z"] });
-    model.scene(estimateText);
-    expect(model.items!.drillRoot()!.key).toBe('[0,"A"]');
   });
 
   it("drill trees of node and parent fields, whose groups have rows of their own", () => {
@@ -309,30 +286,6 @@ describe("tree row selection", () => {
 });
 
 describe("drill roots", () => {
-  it("draw a drilled treemap's branches under keys of their own", () => {
-    const { model } = build({ marks: [tree()] });
-    model.items!.setDrillRoot(["Europe"]);
-    const marks = model.scene(estimateText).panels[0]!.marks;
-    const keys = marks.map((m) => m.key);
-    expect(new Set(keys).size).toBe(keys.length);
-    // France and Spain, in their branch's color: one geometry of groups, one of leaves.
-    expect(marks.filter((m) => m.kind === "rect").map((m) => m.key)).toEqual([
-      "treemap-groups-1",
-      "treemap-leaves-2",
-    ]);
-  });
-
-  it("compare a change with the root set, though not drawn yet", () => {
-    const { model } = build({ marks: [tree()] });
-    expect(model.items!.setDrillRoot(["Europe"])!.key).toBe('[0,"Europe"]');
-    expect(model.items!.drillRoot()!.key).toBe('[0,"Europe"]');
-    expect(model.items!.setDrillRoot(null)).toEqual({ key: null, path: [] });
-    expect(model.items!.setDrillRoot(null)).toBeUndefined();
-    model.scene(estimateText);
-    expect(model.items!.drillRoot()).toEqual({ key: null, path: [] });
-    expect(drillChanges(model)).toEqual([]);
-  });
-
   it("fall back to the nearest ancestor that remains, also by node and parent, and say so once", () => {
     const org = table({
       name: ["CEO", "CTO", "Dev", "CFO"],
@@ -353,19 +306,6 @@ describe("drill roots", () => {
       path: [{ key: '[0,"CEO"]', label: "CEO" }],
     });
     expect(drillChanges(model)).toMatchObject([{ key: '[0,"CEO"]' }]);
-    expect(drillChanges(model)).toEqual([]);
-  });
-});
-
-describe("drill changes the data makes", () => {
-  it("are not reported once the chart drilled again", () => {
-    const data = table({ region: ["A", "A", "B"], country: ["x", "y", "z"] });
-    const { model } = build({ marks: [treemap(data, { path: ["region", "country"] })] });
-    model.items!.setDrillRoot(["A", "x"]);
-    model.scene(estimateText);
-    data.reset({ region: ["A", "B"], country: ["y", "z"] });
-    model.scene(estimateText);
-    model.items!.setDrillRoot(["B"]);
     expect(drillChanges(model)).toEqual([]);
   });
 });

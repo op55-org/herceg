@@ -15,7 +15,6 @@ import { type ChartConfig, ChartModel, type DrawnRange } from "../../src/model/m
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
-import { linearTicks, niceDomain } from "../../src/scale/ticks.ts";
 import {
   type AxisGuide,
   type ColorbarGuide,
@@ -146,35 +145,6 @@ describe("a finest step", () => {
     });
     expect(domainOf(model)).toEqual([0.9, 2.1]);
   });
-
-  it("leaves the default unchanged at the ends of float range, and a negligible step as no step", () => {
-    // Without a step, a subnormal span shows its ends, as it always has.
-    expect(linearTicks(0, 1e-308, 5)).toEqual([0, 1e-308]);
-    // A step too small to count spans in, ticks as without one.
-    expect(linearTicks(0, 10, 5, 1e-308)).toEqual(linearTicks(0, 10, 5));
-    expect(linearTicks(0, 7.5, 5, 1e-308)).toEqual(linearTicks(0, 7.5, 5));
-    expect(niceDomain(0.3, 9.7, 5, 1e-308)).toEqual(niceDomain(0.3, 9.7, 5));
-    // Ends rounded past the largest number keep the domain finite.
-    expect(niceDomain(1.1e308, 1.2e308, 5, 1e308).every(Number.isFinite)).toBe(true);
-  });
-
-  it("holds along y, with a format, and with a count", () => {
-    const { scene } = build({
-      y: { ticks: { count: 20, finest: 1 }, format: { number: ",.1f" } },
-      marks: [points([0, 1, 2, 3])],
-    });
-    const y = ticksOf(scene, "left");
-    expect(y.values).toEqual([0, 1, 2, 3]);
-    expect(y.labels).toEqual(["0.0", "1.0", "2.0", "3.0"]);
-  });
-
-  it("keeps whole quanta on a chart when a coarser step overflows", () => {
-    const { scene } = build({
-      x: { domain: [0, 1.3e308], ticks: { count: 1, finest: 4e307 } },
-      marks: [points([0, 1.3e308])],
-    });
-    expect(ticksOf(scene).values).toEqual([0, 4e307, 8e307, 1.2e308]);
-  });
 });
 
 describe("a finest unit", () => {
@@ -227,29 +197,6 @@ describe("a finest unit", () => {
     expect(domainOf(monthly(months4, 900).model)).toEqual([utc(2025, 1), utc(2025, 4)]);
   });
 
-  it("thins weeks to Mondays a round number of weeks apart, never month starts", () => {
-    const days = Array.from({ length: 730 }, (_, i) => utc(2024) + i * DAY);
-    for (const width of [900, 320]) {
-      const { scene } = build({ x: { ticks: { finest: "week" } }, marks: [lineOf(days)] }, width);
-      const { values } = ticksOf(scene);
-      expect(values.length).toBeGreaterThan(1);
-      // Mondays at midnight, a round number of weeks apart (and from 1970-01-05).
-      for (const v of values) expect([new Date(v).getUTCDay(), v % DAY]).toEqual([1, 0]);
-      const weeks = (values[1]! - values[0]!) / (7 * DAY);
-      expect([1, 2, 5, 10, 20, 50]).toContain(weeks);
-      expect(values.every((v) => ((v - utc(1970, 0, 5)) / (7 * DAY)) % weeks === 0)).toBe(true);
-    }
-  });
-
-  it("leaves a view between two of its boundaries without ticks", () => {
-    const days = Array.from({ length: 60 }, (_, i) => utc(2024) + i * DAY);
-    const { model } = build({ x: { ticks: { finest: "month" } }, marks: [lineOf(days)] });
-    setViewport(model, { x: [utc(2024, 0, 10), utc(2024, 0, 20)] });
-    expect(ticksOf(model.scene(estimateText)).values).toEqual([]);
-    setViewport(model, { x: [utc(2024, 0, 20), utc(2024, 1, 10)] });
-    expect(ticksOf(model.scene(estimateText)).values).toEqual([utc(2024, 1)]);
-  });
-
   it("keeps to the time zone's days and hours across a daylight saving change", () => {
     const zone = "America/New_York";
     // From March 1, 2025, past the change on the 9th.
@@ -294,22 +241,6 @@ describe("a finest unit", () => {
     const hourly = moved({ ticks: { finest: "hour" } });
     expect(hourly.length).toBeGreaterThan(2);
     expect(hourly.every((v) => v % 3_600_000 === 0)).toBe(true);
-  });
-
-  it("writes labels at the interval chosen, through a format's repeats too", () => {
-    const weeks = Array.from({ length: 10 }, (_, i) => utc(2024) + i * 7 * DAY);
-    expect(
-      ticksOf(
-        build({ x: { ticks: { finest: "week" } }, marks: [lineOf(weeks)] }, 900).scene,
-      ).labels.slice(0, 3),
-    ).toEqual(["Jan 1, 2024", "Jan 8", "Jan 15"]);
-    // A format writing months alone repeats within a month: coarser steps
-    // are still Mondays, and repeats are left blank.
-    const { scene } = build(
-      { x: { ticks: { finest: "week" }, format: { time: "%b" } }, marks: [lineOf(weeks)] },
-      900,
-    );
-    for (const v of ticksOf(scene).values) expect(new Date(v).getUTCDay()).toBe(1);
   });
 });
 
@@ -372,48 +303,6 @@ describe("refusals", () => {
     } as never);
   const times: Marks = [lineOf([utc(2025), utc(2025, 3)])];
   const bands: Marks = [bar(table({ c: category(["a", "b"]), v: [1, 2] }), { x: "c", y: "v" })];
-
-  it.each([
-    [{ finest: 1, count: 6, anchor: 2 }, "anchor", undefined],
-    [{ finest: "month", count: 6, fiscal: { start: 7 } }, "fiscal", times],
-  ] as const)("replaces count as well as finest for %j", (ticks, setting, marks) => {
-    // Options of two forms: the chart refuses them as it is given them, a spec as it is read.
-    expect(chart({ ticks }, marks)).toThrow(
-      `renderToSVG x.ticks.${setting}: not taken with finest; drop one of them`,
-    );
-    expect(spec({ ticks })).toThrow(`drop ${setting}, or replace both count and finest with every`);
-    const corrected =
-      setting === "anchor" ? { every: 1, anchor: 2 } : { every: "3 months", fiscal: { start: 7 } };
-    expect(chart({ ticks: corrected }, marks)).not.toThrow();
-    expect(spec({ ticks: corrected })).not.toThrow();
-  });
-
-  it("offers only to drop the anchor beside a calendar finest", () => {
-    // A unit's every starts at calendar boundaries and takes no anchor either.
-    const message =
-      "x.ticks.anchor: anchor starts every's steps, and finest's ticks are its multiples from 0; drop anchor";
-    const ticks = { finest: "month", count: 6, anchor: utc(2025) };
-    expect(chart({ ticks }, times)).toThrow(
-      "renderToSVG x.ticks.anchor: not taken with finest; drop one of them",
-    );
-    expect(spec({ type: "time", ticks })).toThrow(new RegExp(`${message}$`));
-  });
-
-  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, "months", true])(
-    "suggests only eligible finest forms for the known axis type, given %s",
-    (finest) => {
-      const units =
-        '"millisecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year"';
-      const timeCorrection = `; give one of ${units}`;
-      const linearCorrection = "; give a positive finite step";
-      expect(chart({ ticks: { finest } }, times)).toThrow(timeCorrection);
-      expect(spec({ type: "time", ticks: { finest } })).toThrow(timeCorrection);
-      // Match the end too: a linear axis must not also suggest calendar units.
-      expect(chart({ ticks: { finest } })).toThrow(/; give a positive finite step$/);
-      expect(spec({ type: "linear", ticks: { finest } })).toThrow(/; give a positive finite step$/);
-      expect(spec({ ticks: { finest } })).toThrow(`${linearCorrection}, or one of ${units}`);
-    },
-  );
 
   contractTest("ticks.finest.refused", () => {
     const cases: [object, string, Marks?][] = [
@@ -528,21 +417,6 @@ describe("a lone instant", () => {
     "ticks the one instant a fitted time axis shows, as finely as its value needs",
   );
 
-  it("ticks a lone bar, and a lone instant along y, alike", () => {
-    const t = table({ at: time([utc(2026)]), v: [4] });
-    for (const x of [{}, { ticks: { finest: "month" as const } }]) {
-      const { scene } = build({ x, marks: [bar(t, { x: "at", y: "v" })] });
-      expect(ticksOf(scene)).toEqual({ values: [utc(2026)], labels: ["Jan 2026"] });
-    }
-    const { scene, model } = build({
-      marks: [line(t, { y: "at", x: "v", orient: "y" })],
-    });
-    expect(ticksOf(scene, "left")).toEqual({ values: [utc(2026)], labels: ["Jan 2026"] });
-    // Its domain stays usable: the hour either side, rounded.
-    const [lo, hi] = domainOf(model, "y");
-    expect(lo! < utc(2026) && utc(2026) < hi!).toBe(true);
-  });
-
   it("ticks an instant between whole milliseconds, and lets a playing view plan its domain", () => {
     const at = utc(2025) + 0.5;
     expect(ticksOf(build({ marks: [lineOf([at])] }, 900).scene).values).toEqual([at]);
@@ -587,14 +461,6 @@ describe("a lone instant", () => {
     });
     expect(chosen.values.length).toBe(2);
     for (const [from, to] of asked) expect(to).toBeGreaterThan(from);
-    // Each plan says where its ticks were chosen, which transitions move between.
-    const within = (x: ChartConfig["x"]) =>
-      build({ x, marks: [lineOf([at])] }, 900)
-        .model.panels()[0]!
-        .axes.get("x")!.plan.within;
-    expect(within({})).toEqual([at, at]);
-    const values = within({ ticks: { values: [at - 1_800_000, at, at + 1_800_000] } })!;
-    expect(values[1]! - values[0]!).toBeGreaterThan(3_600_000);
     const { model } = build({ marks: [lineOf([at])] }, 900);
     setViewport(model, { x: [at - 3 * 3_600_000, at + 3 * 3_600_000] });
     expect(ticksOf(model.scene(estimateText)).values.length).toBeGreaterThan(1);

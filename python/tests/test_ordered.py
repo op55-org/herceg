@@ -143,14 +143,6 @@ def test_selections_over_views_hold_rows_of_their_data():
         ).to_spec()
 
 
-def test_views_of_ordered_data_send_both():
-    frame = pd.DataFrame({"t": [2.0, 1.0], "pump": ["a", "b"], "v": [1.0, 2.0]})
-    pumps = hg.row_view(hg.ordered_table(frame, by="t"), filter=hg.col("pump") == "a")
-    spec, _ = hg.Chart(pumps).area(x="t", y="v", series="pump", stack=True).to_spec()
-    assert spec["data"]["data"]["orderBy"] == "t"
-    assert spec["data"]["data2"]["source"] == "data"
-
-
 pytest.importorskip("anywidget")
 
 
@@ -185,16 +177,6 @@ def ordered_widget(max_rows=None):
 
 def held(widget, field="v"):
     return widget._live._tables["data"][field].values.tolist()
-
-
-def test_widgets_select_rows_of_the_data_their_views_read():
-    flights = pd.DataFrame({"delay": [1.0, 2.0, 3.0], "distance": [1.0, 2.0, 3.0]})
-    near = hg.row_view(flights, filter=hg.col("delay") > 1)
-    chart = hg.Chart(flights, row_selection=SelectionBinding("focus"))
-    widget = chart.point(x="delay", y="distance", data=near).widget()
-    selection = widget.row_selection
-    assert selection.data is flights
-    assert (selection.channel, selection.rows) == ("focus", None)
 
 
 def test_widgets_merge_late_rows_into_place_as_the_browser_does():

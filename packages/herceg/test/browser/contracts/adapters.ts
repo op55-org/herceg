@@ -9,6 +9,7 @@ import type { ChartListener } from "../../../src/dom/events.ts";
 import type { Chart } from "../../../src/dom/handle.ts";
 import { alignGroup } from "../../../src/layout/align.ts";
 import { panels } from "../../../src/model/panels.ts";
+import { passSecond } from "../helpers.ts";
 import { press } from "./pointer.ts";
 
 /** A <Chart>: its key among those beside it, its options as props, and its marks. */
@@ -148,6 +149,7 @@ export const UPDATES: Record<string, (render: RenderCharts) => Promise<void>> = 
       { key: "chart", marks: [["Segment", { data, x: ["start", "end"], y: "id" }]] },
     ]);
     expect(chart!.root.textContent).toContain("2 segments in 2 categories, x from 10 to 80");
+    passSecond();
     data.set("end", 0, 90);
     await expect
       .poll(() => chart!.root.textContent, { timeout: 5000 })

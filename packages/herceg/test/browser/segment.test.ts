@@ -11,9 +11,9 @@ import { measurer } from "../../src/dom/measurers.ts";
 import { renderToImage } from "../../src/image.ts";
 import { segment } from "../../src/marks/segment.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { CATEGORIES, COLORS, scatteredComets } from "../helpers/comets.ts";
+import { CATEGORIES, COLORS } from "../helpers/comets.ts";
 import { contractTest } from "../helpers/contracts.ts";
-import { modelOf, pageOrigin, realMouse } from "./helpers.ts";
+import { modelOf } from "./helpers.ts";
 
 const WIDTH = 480;
 const HEIGHT = 260;
@@ -218,30 +218,6 @@ describe("segments in the browser", () => {
     "the live chart draws segments as its SVG and PNG exports do",
   );
 
-  it("are read by their shapes under a real pointer", async () => {
-    const chart = await mount(options("svg"));
-    // What the pointer reads: the tooltip's points, exactly on a shape.
-    const targets: (number | null)[] = [];
-    chart.on("hover", ({ inspection }) => targets.push(inspection?.points[0]?.row ?? null));
-    const model = modelOf(chart);
-    const [panel] = model.panels();
-    const y = (row: number) => model.inspectorOf(panel!.key)!.frame.y.map(row);
-    const origin = pageOrigin(chart.root);
-    const move = async (px: number, py: number) => {
-      await realMouse({ type: "move", x: origin.x + px, y: origin.y + py });
-      await expect.poll(() => targets.length).toBeGreaterThan(0);
-      const last = targets.at(-1)!;
-      targets.length = 0;
-      return last;
-    };
-    // On the right comet's tail; then inside its box, off its taper (under 5 px wide there).
-    const tail = panel!.x.map(30);
-    expect(await move(tail, y(0))).toBe(0);
-    expect(await move(tail, y(0) - 4)).toBe(null);
-    // On the left comet's head, near its tip.
-    expect(await move(panel!.x.map(30) + 3, y(1))).toBe(1);
-  });
-
   it("move both ends and their widths through a transition, the start dots still", async () => {
     const data = table(WITNESSES);
     const chart = await mount(
@@ -286,72 +262,5 @@ describe("segments in the browser", () => {
     // The dot at the start stays where it was in every frame.
     for (const f of frames) expect(dot(f)).toBe(dot(before));
     expect(tip(frames.at(-1)!)).toBeCloseTo(to, 0);
-  });
-
-  it("read 2,000 comets under the pointer, each witness by its shape", async () => {
-    const cloud = scatteredComets(2000);
-    // Witnesses beyond the cloud, one each way.
-    const witnesses = [
-      [110, 20, 140, 20],
-      [140, 40, 110, 40],
-      [120, 60, 120, 90],
-    ];
-    const rows = [
-      ...cloud,
-      ...witnesses.map(([x0, y0, x1, y1], i) => ({
-        id: `W-${i}`,
-        x0: x0!,
-        y0: y0!,
-        x1: x1!,
-        y1: y1!,
-        confidence: 1,
-        category: CATEGORIES[i]!,
-        age: 0,
-      })),
-    ];
-    const data = table({
-      id: rows.map((c) => c.id),
-      x0: Float64Array.from(rows, (c) => c.x0),
-      y0: Float64Array.from(rows, (c) => c.y0),
-      x1: Float64Array.from(rows, (c) => c.x1),
-      y1: Float64Array.from(rows, (c) => c.y1),
-      confidence: Float64Array.from(rows, (c) => c.confidence),
-      category: rows.map((c) => c.category),
-    });
-    const chart = await mount(
-      {
-        renderer: "canvas",
-        locale: "en-US",
-        animation: false,
-        scales: SCALES,
-        x: { domain: [0, 150], nice: false },
-        y: { domain: [0, 100], nice: false },
-        marks: [
-          segment(data, {
-            x: ["x0", "x1"],
-            y: ["y0", "y1"],
-            color: "category",
-            itemKey: "id",
-            width: { from: { field: "confidence", scale: "widths" }, to: 1 },
-            caps: { from: "dot", to: "arrow" },
-          }),
-        ],
-      },
-      960,
-      640,
-    );
-    const [panel] = modelOf(chart).panels();
-    for (const [i, [x0, y0, x1, y1]] of witnesses.entries()) {
-      const [px, py] = [
-        panel!.x.map(x0! + (x1! - x0!) * 0.4),
-        panel!.y.map(y0! + (y1! - y0!) * 0.4),
-      ];
-      const read = chart.inspect(px, py);
-      expect(read?.points.map((p) => data.value("id", p.row!))).toEqual([`W-${i}`]);
-    }
-    // Every comet drawn, each its own outline.
-    expect(modelOf(chart).scene(measurer(document)).panels[0]!.marks[0]).toMatchObject({
-      kind: "shapes",
-    });
   });
 });

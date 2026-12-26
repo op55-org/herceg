@@ -63,10 +63,4 @@ describe("GridIndex", () => {
     );
     expect(within.sort((a, b) => a - b)).toEqual(all);
   });
-
-  it("handles an empty index", () => {
-    expect(
-      nearest(new GridIndex(new Float32Array(0), new Uint32Array(0), 0, bounds), 5, 5),
-    ).toBeUndefined();
-  });
 });

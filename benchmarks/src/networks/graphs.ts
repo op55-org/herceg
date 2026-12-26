@@ -44,7 +44,7 @@ export interface Network {
 }
 
 /** Herceg's limit on links (marks/graph.ts `MAX_LINKS`): dense networks stop there. */
-export const LINK_LIMIT = 200_000;
+const LINK_LIMIT = 200_000;
 const DENSE_DEGREE = 12;
 const WITHIN = 0.8;
 

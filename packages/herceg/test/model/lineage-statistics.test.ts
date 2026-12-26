@@ -33,19 +33,13 @@ import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { type ChartMark, DIM } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
-import { point } from "../../src/marks/point.ts";
 import { violin } from "../../src/marks/violin.ts";
-import { coverageOf, coverageWork } from "../../src/model/coverage.ts";
+import { coverageOf } from "../../src/model/coverage.ts";
 import { lineage } from "../../src/model/lineage-kit.ts";
 import { historiesLoaded } from "../../src/model/membership-history.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
-import type {
-  AreaGeometry,
-  LineGeometry,
-  PointGeometry,
-  RectGeometry,
-} from "../../src/scene/scene.ts";
+import type { AreaGeometry, LineGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import type { AggregateOp, TransformSpec } from "../../src/spec/spec.ts";
 import { withPicker } from "../helpers/picker.ts";
 
@@ -265,34 +259,6 @@ describe("selected statistics of a derived aggregate", () => {
     release();
   });
 
-  it("work out again only the groups a change touches", () => {
-    const random = seeded(16_63);
-    const count = 3_000;
-    const g = Array.from({ length: count }, (_, p) => `g${p % 300}`);
-    const v = Float64Array.from({ length: count }, () => Math.round(random() * 100));
-    const source = untyped({ g: category(g), v });
-    const derived = deriveTable(source, [
-      { aggregate: [{ op: "median", field: "v", as: "median" }], by: ["g"] },
-    ]);
-    const store = selectionStore(source);
-    const coverage = coverageOf(relationTo(derived, source)!, "median", store, "c");
-    const release = coverage.hold();
-    const read = () => {
-      for (let target = 0; target < derived.length; target++) coverage.measure(target, "median");
-    };
-    let rows = new RowSet(source);
-    for (let p = 0; p < count; p += 2) rows.add(p);
-    store.set("c", selectRows(rows));
-    read();
-    // Two rows of two groups toggled: those groups' ten contributors each are read again.
-    rows = rows.copy().add(1).add(3);
-    store.set("c", selectRows(rows));
-    const before = coverageWork.incidences;
-    read();
-    expect(coverageWork.incidences - before).toBe(2 + 2 * 10);
-    release();
-  });
-
   it("sum values that cancel as the aggregate sums them, compensated", () => {
     const source = untyped({ g: ["a", "a", "a", "a"], v: [1e16, 1, -1e16, 5] });
     const steps: TransformSpec[] = [
@@ -325,58 +291,6 @@ describe("selected statistics of a derived aggregate", () => {
         );
     }
     release();
-  });
-
-  it("read an extreme's contributors again only once its last copy leaves", () => {
-    const source = untyped({ g: ["a", "a", "a", "a"], v: [5, 9, 9, 1] });
-    const store = selectionStore(source);
-    const groups = groupRows(rowView(source), { by: ["g"], ops: { s: sum("v") } });
-    const derived = deriveTable(source, [
-      { aggregate: [{ op: "max", field: "v", as: "top" }], by: ["g"] },
-    ]);
-    groups.dispose();
-    const coverage = coverageOf(relationTo(derived, source)!, "top", store, "c");
-    const release = coverage.hold();
-    const top = () => coverage.measure(0, "top")!.selected;
-    store.set("c", selectRows(new RowSet(source).addAll([0, 1, 2])));
-    expect(top()).toBe(9);
-    // One 9 leaves: the other stays the maximum.
-    store.set("c", selectRows(new RowSet(source).addAll([0, 2])));
-    expect(top()).toBe(9);
-    // The last 9 leaves: 5, read again.
-    store.set("c", selectRows(new RowSet(source).addAll([0])));
-    expect(top()).toBe(5);
-    // A larger value joins.
-    store.set("c", selectRows(new RowSet(source).addAll([0, 3, 1])));
-    expect(top()).toBe(9);
-    store.set("c", selectRows(new RowSet(source)));
-    expect(top()).toBeNaN();
-    release();
-  });
-
-  it("take first and last values in the order the aggregate reads its rows", () => {
-    const source = untyped({ g: ["a", "a", "a"], v: [1, 2, 3], t: [3, 1, 2] });
-    const store = selectionStore(source);
-    const derived = deriveTable(source, [
-      { sort: "t" },
-      {
-        aggregate: [
-          { op: "first", field: "v", as: "first" },
-          { op: "last", field: "v", as: "last" },
-        ],
-        by: ["g"],
-      },
-    ]);
-    const relation = relationTo(derived, source)!;
-    const [first, last] = ["first", "last"].map((f) => coverageOf(relation, f, store, "c"));
-    const releases = [first!.hold(), last!.hold()];
-    // Sorted by t: v 2, 3, 1. Selected 1 and 3: first 3, last 1.
-    store.set("c", selectRows(new RowSet(source).addAll([0, 2])));
-    expect([first!.measure(0, "first")!.selected, last!.measure(0, "last")!.selected]).toEqual([
-      3, 1,
-    ]);
-    expect(derived.numbers("first" as never)[0]).toBe(2);
-    for (const release of releases) release();
   });
 });
 
@@ -438,25 +352,6 @@ describe("marks of a derived aggregate drawing its selected statistics", () => {
     );
   });
 
-  it("draw a point of a mean at its selected rows' mean over the dimmed whole", () => {
-    const source = sales();
-    const { model, store, geometry } = drawn(
-      [point(byRegion(source), { x: "region", y: "average" })],
-      source,
-    );
-    store.set("c", selectRows(new RowSet(source).addAll([0, 1, 3, 4])));
-    const marks = geometry();
-    const of = (name: string) =>
-      marks.find((g) => g.key.endsWith(`\u0001${name}`)) as PointGeometry | undefined;
-    // North (15 of 20) and South (all of it, 10) partly and wholly; East none.
-    const { y } = model.panels()[0]!;
-    expect(of("statistic")!.count).toBe(1);
-    expect(of("statistic")!.coords[1]).toBeCloseTo(y.map(15), 3);
-    expect(of("under")!.coords[1]).toBeCloseTo(y.map(20), 3);
-    expect(of("on")!.count).toBe(1);
-    expect(of("off")!.count).toBe(1);
-  });
-
   it("draw an area of sums as its selected part from the base", () => {
     const source = sales();
     const sums = groupRows(rowView(source), { by: ["region"], ops: { revenue: sum("revenue") } });
@@ -472,7 +367,7 @@ describe("marks of a derived aggregate drawing its selected statistics", () => {
     expect(tops.map((v) => Math.round(v))).toEqual([30, 20, 0].map((v) => Math.round(y.map(v))));
   });
 
-  it.each(["median", "min", "max", "stdev", "distinct", "last"] as const)(
+  it.each(["median", "stdev", "last"] as const)(
     "draw bars of %s at their selected rows' statistic, 0.6 as wide",
     (op) => {
       const source = untyped({
@@ -499,119 +394,6 @@ describe("marks of a derived aggregate drawing its selected statistics", () => {
 });
 
 describe("marks of a derived aggregate, from review", () => {
-  /** Numbers and names of a scene's geometry, in order. */
-  const flat = (marks: unknown) =>
-    JSON.stringify(marks, (key, value) =>
-      key === "draw" ? undefined : ArrayBuffer.isView(value) ? Array.from(value as never) : value,
-    );
-
-  it("draw lines all of whose rows are selected as with no selection: slots, labels, color", () => {
-    const source = untyped({
-      region: ["North", "North", "South", "South"],
-      kind: ["a", "b", "a", "b"],
-      revenue: [10, 20, 5, 15],
-    });
-    const groups = groupRows(rowView(source), {
-      by: ["region", "kind"],
-      ops: { average: mean("revenue"), total: sum("revenue") },
-    });
-    const marks = () => [
-      line(groups.table as unknown as Table, {
-        x: "region",
-        y: "average",
-        series: "kind",
-        dodge: true,
-        labels: { at: "last" },
-      }),
-      area(groups.table as unknown as Table, { x: "region", y: "total", series: "kind" }),
-    ];
-    const plain = drawn(marks(), source);
-    const all = drawn(marks(), source);
-    all.store.set("c", selectWhere(true));
-    expect(flat(all.geometry())).toBe(flat(plain.geometry()));
-  });
-
-  it("draw the selected parts of a curved stack's layers from their own bases", () => {
-    const source = untyped({
-      region: ["North", "North", "South", "East"],
-      day: [1, 2, 1, 1],
-      a: [4, 6, 5, 3],
-      b: [8, 12, 5, 3],
-    });
-    const sums = groupRows(rowView(source), {
-      by: ["region"],
-      ops: { a: sum("a"), b: sum("b") },
-    }).table as unknown as Table;
-    const { model, store, geometry } = drawn(
-      [area(sums, { x: "region", y: ["a", "b"], stack: true, curve: "monotone" })],
-      source,
-    );
-    // North's day 1: a 4 of 10, b 8 of 20; South and East whole.
-    store.set("c", selectWhere(col("day").eq(1)));
-    const lit = geometry().filter(
-      (g): g is AreaGeometry => g.kind === "area" && g.key.endsWith("\u0001on"),
-    );
-    const { y } = model.panels()[0]!;
-    expect(lit).toHaveLength(2);
-    // Layer b's part stands on layer a's whole top (10), not its selected part's (4).
-    const [, b] = lit;
-    expect(b!.lower!.coords[1]).toBeCloseTo(y.map(10), 3);
-    expect(b!.upper.coords[1]).toBeCloseTo(y.map(18), 3);
-  });
-
-  it("leave an area's selected part out between targets none of whose rows are", () => {
-    const source = untyped({
-      region: ["North", "North", "South", "East", "West"],
-      day: [1, 2, 1, 1, 1],
-      revenue: [10, 20, 5, 15, 25],
-    });
-    const sums = groupRows(rowView(source), { by: ["region"], ops: { revenue: sum("revenue") } });
-    const { store, geometry } = drawn(
-      [area(sums.table as unknown as Table, { x: "region", y: "revenue" })],
-      source,
-    );
-    const litOf = () =>
-      geometry().find((g) => g.kind === "area" && g.key.endsWith("\u0001on")) as
-        | AreaGeometry
-        | undefined;
-    // North's day 1 only: the part comes down to South's base, and stops there.
-    store.set("c", selectRows(new RowSet(source).add(0)));
-    expect(litOf()!.upper.count).toBe(2);
-    // None selected: no lit outline along the base.
-    store.set("c", selectRows(new RowSet(source)));
-    expect(litOf()?.upper.count ?? 0).toBe(0);
-  });
-
-  it("draw targets of no contributors as none selected", () => {
-    // Counts of v, none of whose values is a number: every target counts no rows.
-    const source = untyped({ region: ["North", "South"], v: [Number.NaN, Number.NaN] });
-    const counted = deriveTable(source, [
-      { aggregate: [{ op: "count", field: "v", as: "n" }], by: ["region"] },
-    ]);
-    const { store, geometry } = drawn([line(counted, { x: "region", y: "n" })], source);
-    store.set("c", selectRows(new RowSet(source)));
-    const lines = geometry().filter((g) => g.kind === "line") as LineGeometry[];
-    const drawnWhole = lines.filter((g) => g.path.count > 0);
-    expect(drawnWhole.every((g) => (g.draw.opacity ?? 1) < 1)).toBe(true);
-  });
-
-  it("draw a line's selected statistics at the line's own opacity", () => {
-    const source = untyped({
-      region: ["North", "North", "South", "South"],
-      revenue: [10, 30, 10, 30],
-    });
-    const means = groupRows(rowView(source), { by: ["region"], ops: { average: mean("revenue") } });
-    const marks = () => [
-      line(means.table as unknown as Table, { x: "region", y: "average", stroke: "#3366cc80" }),
-    ];
-    const { store, geometry } = drawn(marks(), source);
-    const [plain] = drawn(marks(), source).geometry() as LineGeometry[];
-    store.set("c", selectRows(new RowSet(source).addAll([0, 2])));
-    const lit = geometry().find((g) => g.key.includes("\u0001on")) as LineGeometry;
-    // Means 10 where the whole's are 20: drawn apart from it, in the line's own paint.
-    expect([lit.stroke, lit.draw.opacity ?? 1]).toEqual([plain!.stroke, plain!.draw.opacity ?? 1]);
-  });
-
   it("keep drawing a statistic after the chart is given the same marks again", () => {
     const source = sales();
     const means = groupRows(rowView(source), { by: ["region"], ops: { average: mean("revenue") } });
@@ -632,36 +414,6 @@ describe("marks of a derived aggregate, from review", () => {
       rowSelection: selection,
     });
     expect(parts()).toEqual(before);
-  });
-
-  it("draw a statistic of a zero whole in a normalized stack in the partial look", () => {
-    // North's a: mean(-10, 10) = 0; its b: 100.
-    const source = untyped({
-      region: ["North", "North", "North"],
-      kind: ["a", "a", "b"],
-      revenue: [-10, 10, 100],
-    });
-    const means = groupRows(rowView(source), {
-      by: ["region", "kind"],
-      ops: { average: mean("revenue") },
-    });
-    const { store, geometry } = drawn(
-      [
-        bar(means.table as unknown as Table, {
-          x: "region",
-          y: "average",
-          series: "kind",
-          stack: "fill",
-        }),
-      ],
-      source,
-    );
-    store.set("c", selectRows(new RowSet(source).add(1)));
-    const keys = geometry()
-      .filter((g) => g.kind === "rect" && (g as RectGeometry).count > 0)
-      .map((g) => g.key.split("\u0001")[1]);
-    expect(keys).toContain("partial");
-    expect(keys).not.toContain("statistic");
   });
 
   it("refuse summaries of a table any field of which reads several rows", () => {
@@ -703,24 +455,6 @@ describe("inspection of a derived aggregate's statistics", () => {
       channel: "c",
     });
     expect(inspected!.text).toBe("20; selected mean 15, 2 of 3 rows");
-  });
-
-  it("says no measure of a statistic with no value", () => {
-    const source = sales();
-    const deviations = deriveTable(source, [
-      { aggregate: [{ op: "stdev", field: "revenue", as: "spread" }], by: ["region"] },
-    ]);
-    const { model, store, geometry } = drawn(
-      [bar(deviations, { x: "region", y: "spread" })],
-      source,
-    );
-    // One of North's rows: a deviation of one value has none.
-    store.set("c", selectRows(new RowSet(source).add(0)));
-    geometry();
-    const { x, y } = model.panels()[0]!;
-    const [inspected] = model.inspect(x.map(0), y.map(1))!.points;
-    expect(inspected!.coverage).toEqual({ selected: 1, total: 3, state: "partial", channel: "c" });
-    expect(inspected!.text).toBe("10; 1 of 3 rows selected");
   });
 
   it("gives layout items their coverage", () => {

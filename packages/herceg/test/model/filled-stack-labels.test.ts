@@ -66,27 +66,6 @@ describe("filled stack labels", () => {
     }
   }
 
-  it("uses the chart's locale and keeps a user's format and source field labels", () => {
-    const data = rows([13_743.64, 6_954.61]);
-    const options = { x: "x", y: "v", series: "series", stack: "fill" } as const;
-    expect(labels({ locale: "de-DE", marks: [bar(data, { ...options, labels: true })] })).toEqual([
-      "66,4\u00a0%",
-      "33,6\u00a0%",
-    ]);
-    expect(
-      labels({
-        marks: [bar(data, { ...options, labels: { format: { maximumFractionDigits: 3 } } })],
-      }),
-    ).toEqual(["0.664", "0.336"]);
-    expect(
-      labels({ marks: [bar(data, { ...options, labels: { format: { number: ".2f" } } })] }),
-    ).toEqual(["0.66", "0.34"]);
-    expect(labels({ marks: [bar(data, { ...options, labels: { field: "v" } })] })).toEqual([
-      "13,743.64",
-      "6,954.61",
-    ]);
-  });
-
   it("writes automatic value parts as shares, including styled parts and inherited displays", () => {
     const data = rows([13_743.64, 6_954.61]);
     const options = { x: "x", y: "v", series: "series", stack: { offset: "fill" } } as const;

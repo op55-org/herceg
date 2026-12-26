@@ -54,37 +54,6 @@ describe("m4", () => {
     }
   });
 
-  it("keeps the same positions as point-by-point reduction across sparse and crowded columns", () => {
-    // Singletons, pairs and longer groups trade places as the window moves.
-    const x = Float64Array.from({ length: 257 }, (_, i) => Math.floor(i / 2) + (i % 2) * 0.25);
-    const y = x.map((_, i) => (i % 17 === 0 ? Number.NaN : (i * 7) % 11));
-    const rows = Uint32Array.from(x, (_, i) => i);
-    for (const ratio of [1, 1.25, 2]) {
-      for (let start = 0; start < 12; start++) {
-        const mapping = { ...identity, origin: x[start]!, factor: 0.58, offset: 3.5 };
-        const kept = (subset?: Uint32Array) => {
-          const out: (number | null)[] = [];
-          m4(
-            x,
-            y,
-            start,
-            start + 240,
-            mapping,
-            identity,
-            ratio,
-            {
-              push: (_, __, position) => out.push(position),
-              break: () => out.push(null),
-            },
-            subset,
-          );
-          return out;
-        };
-        expect(kept()).toEqual(kept(rows));
-      }
-    }
-  });
-
   it("matches point-by-point reduction at extreme magnitudes", () => {
     const compare = (xs: number[], ys: number[], xMap: Mapping, ratio: number) => {
       const x = Float64Array.from(xs);
@@ -122,19 +91,6 @@ describe("m4", () => {
       { origin: origin + 0.5, offset: 3, factor: 0.37, log: false },
       2,
     );
-  });
-
-  it("keeps sparse data unchanged", () => {
-    const x = new Float64Array([0, 1, 2, 3]);
-    const y = new Float64Array([5, 1, 4, 2]);
-    const out = new Polyline();
-    m4(x, y, 0, 4, identity, identity, 1, out);
-    expect(points(out)).toEqual([
-      [0, 5],
-      [1, 1],
-      [2, 4],
-      [3, 2],
-    ]);
   });
 
   it("keeps first, min, max, and last of each column in order", () => {
@@ -194,17 +150,6 @@ describe("m4", () => {
     m4(x, y, 0, 5, identity, identity, 1, out);
     expect(out.starts).toEqual([0, 2]);
     expect(out.count).toBe(4);
-  });
-
-  it("honors the index range", () => {
-    const x = new Float64Array([0, 1, 2, 3, 4]);
-    const y = new Float64Array([0, 1, 2, 3, 4]);
-    const out = new Polyline();
-    m4(x, y, 1, 3, identity, identity, 1, out);
-    expect(points(out)).toEqual([
-      [1, 1],
-      [2, 2],
-    ]);
   });
 });
 

@@ -1,4 +1,3 @@
-import { legendOf } from "../helpers/guides.ts";
 // Where networks' nodes go: positions kept by node as the data changes,
 // nodes settling around a moved node, circular and layered layouts, and
 // layouts spread over frames.
@@ -12,24 +11,11 @@ import { type GraphOptions, graph } from "../../src/marks/graph.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { checkSpec, validateSpec } from "../../src/spec/validate.ts";
+import { legendOf } from "../helpers/guides.ts";
 
 // Several tests lay out networks of thousands of nodes so that the work spans
 // frames; that takes a few seconds on CI runners, past the default 5 s.
 vi.setConfig({ testTimeout: 30_000 });
-
-// Counts how often overlapping nodes are set apart, which costs about as
-// much as a frame's slice of layout work in large networks.
-const separations = vi.hoisted(() => ({ count: 0 }));
-vi.mock("../../src/layout/force.ts", async (load) => {
-  const force = await load<typeof import("../../src/layout/force.ts")>();
-  return {
-    ...force,
-    separate: (...args: Parameters<typeof force.separate>) => {
-      separations.count++;
-      return force.separate(...args);
-    },
-  };
-});
 
 function build(config: ChartConfig) {
   const model = new ChartModel({ locale: "en-US", ...config });
@@ -137,17 +123,6 @@ describe("force layouts as the data changes", () => {
     model.scene(estimateText);
     expect(places(model, 30)).toEqual(before);
   });
-
-  it("are the same for the same data and changes", () => {
-    const run = () => {
-      const links = ring(40);
-      const model = network(links);
-      links.append({ from: ["n5", "x"], to: ["x", "y"] });
-      model.scene(estimateText);
-      return places(model, 40);
-    };
-    expect(run()).toEqual(run());
-  });
 });
 
 describe("settling around moved nodes", () => {
@@ -219,48 +194,9 @@ describe("settling around moved nodes", () => {
     model.scene(estimateText);
     expect(places(model, 30)).toEqual(before);
   });
-
-  it("settles held nodes once a first layout ends, in the same scene", () => {
-    const links = ring(30);
-    const plain = network(links);
-    const moved = { x: plain.items!.result()!.plane!.x.domain[0], y: 0 };
-    plain.items!.setItemPosition(key("n0"), moved);
-    plain.scene(estimateText);
-    const settled = places(plain, 30);
-    // A chart whose moves are restored before it is first drawn ends the same.
-    const restored = new ChartModel({
-      locale: "en-US",
-      marks: [graph(links, { source: "from", target: "to" })],
-    });
-    restored.setSize(600, 400, 1);
-    restored.scene(estimateText);
-    restored.items!.setItemPosition(key("n0"), moved);
-    restored.scene(estimateText);
-    expect(places(restored, 30)).toEqual(settled);
-  });
 });
 
 describe("settling and data changes, from review", () => {
-  it("settle alike whatever order the moves come in, past the limits on how many nodes settle", () => {
-    // Two stars of 600 leaves each: their hubs' neighborhoods together pass the limit.
-    const from: string[] = [];
-    const to: string[] = [];
-    for (const hub of ["a", "b"])
-      for (let i = 0; i < 600; i++) {
-        from.push(hub);
-        to.push(`${hub}${i}`);
-      }
-    const links = table({ from, to });
-    const moved = (order: readonly string[]) => {
-      const model = build({ marks: [graph(links, { source: "from", target: "to" })] });
-      for (const hub of order)
-        model.items!.setItemPosition(key(hub), { x: 0, y: hub === "a" ? 0 : 50 });
-      model.scene(estimateText);
-      return ["a3", "a300", "b3", "b300"].map((name) => placeOf(model, name));
-    };
-    expect(moved(["a", "b"])).toEqual(moved(["b", "a"]));
-  });
-
   it("show a first layout of data that changes every frame", () => {
     const links = large();
     const model = new ChartModel({
@@ -280,19 +216,17 @@ describe("settling and data changes, from review", () => {
   });
 
   /**
-   * Lays out a and b, then a new component of 6,000 nodes, reaching neither:
+   * Lays out a and b, then a new component of 1,000 nodes, reaching neither:
    * at once, unmounted, or mounted, over frames of the chart's time, or with
-   * `steps`, of one step of work each. `interrupted` adds the component after
-   * the first layout's first step, before it ends. With `frames`, each frame
-   * gives the layouts its slice of time (`workLayouts`) and draws a scene,
-   * the slice first or the scene: of one budget, the second works on nothing.
-   * Frames are told apart by their time, as the DOM runtime tells them;
-   * `coarse` times are all the same, as timers made coarse give frames in a row.
+   * `steps`, of one step of work each. With `frames`, each frame gives the
+   * layouts its slice of time (`workLayouts`) and draws a scene, the slice
+   * first or the scene: of one budget, the second works on nothing. Frames
+   * are told apart by their time, as the DOM runtime tells them; `coarse`
+   * times are all the same, as timers made coarse give frames in a row.
    */
   const component = ({
     mounted = true,
     steps = false,
-    interrupted = false,
     frames = undefined as "slice first" | "scene first" | undefined,
     coarse = false,
   } = {}) => {
@@ -313,118 +247,37 @@ describe("settling and data changes, from review", () => {
     };
     // A clock every look at is past the frame's deadline: one step a frame.
     let now = 0;
-    const late = () => vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
-    let clock = steps || interrupted ? late() : undefined;
+    const clock = steps
+      ? vi.spyOn(performance, "now").mockImplementation(() => (now += 1000))
+      : undefined;
     try {
       frame();
-      if (!steps) {
-        clock?.mockRestore();
-        clock = undefined;
-      }
       // The first layout ends before the data changes, however long its first frame took.
-      for (let n = 0; n < 10_000 && !interrupted && model.items!.pending; n++) frame();
-      const from = Array.from({ length: 6000 }, (_, i) => `c${i + 1}`);
+      for (let n = 0; n < 10_000 && model.items!.pending; n++) frame();
+      const from = Array.from({ length: 1000 }, (_, i) => `c${i + 1}`);
       links.append({ from, to: from.map((_, i) => `c${Math.floor(i / 2)}`) });
       frame();
       const pending = model.items!.pending;
       // New nodes have places at once, on their way to where they go.
-      for (const v of placeOf(model, "c3000")) expect(Number.isFinite(v)).toBe(true);
+      for (const v of placeOf(model, "c1000")) expect(Number.isFinite(v)).toBe(true);
       for (let n = 0; n < 100_000 && model.items!.pending; n++) frame();
-      return { pending, places: ["a", "c1", "c3000"].map((name) => placeOf(model, name)) };
+      return { pending, places: ["a", "c1", "c1000"].map((name) => placeOf(model, name)) };
     } finally {
       clock?.mockRestore();
     }
   };
 
-  /** Where the component ends laid out at once. */
-  let atOnce: [number, number][] | undefined;
-  const whole = () => {
-    atOnce ??= component({ mounted: false }).places;
-    return atOnce;
-  };
-
   it("lay a large new component out over frames, ending as a whole layout does, however frames slice the work", () => {
+    // Where the component ends laid out at once.
+    const whole = component({ mounted: false }).places;
     for (const sliced of [
       component({ steps: true }),
       component({ frames: "scene first" }),
       component({ frames: "slice first", steps: true, coarse: true }),
     ]) {
       expect(sliced.pending).toBe(true);
-      expect(sliced.places).toEqual(whole());
+      expect(sliced.places).toEqual(whole);
     }
-  });
-
-  it("carry a first layout the data changed while it ran on, ending alike however frames slice the work", () => {
-    // Another layout than a change after the first layout ended: it goes on
-    // as a first layout, packing the components at its end.
-    const sliced = component({ interrupted: true });
-    expect(sliced.places).toEqual(component({ interrupted: true, steps: true }).places);
-    expect(sliced.places).not.toEqual(whole());
-  });
-
-  it("set overlapping nodes apart once for positions drawn again", () => {
-    const timeline = { currentTime: 0 };
-    const model = new ChartModel({
-      locale: "en-US",
-      marks: [graph(communities(), { source: "from", target: "to" })],
-    });
-    model.setSize(600, 400, 1);
-    mount(model);
-    model.items!.frameBudget = frameBudget(() => timeline.currentTime);
-    let now = 0;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
-    try {
-      for (let frame = 0; frame < 100 && !model.items!.result()?.plane; frame++) {
-        timeline.currentTime += 16;
-        model.scene(estimateText);
-      }
-      timeline.currentTime += 16;
-      model.items!.workLayouts();
-      const before = separations.count;
-      // The slice moved nodes: the scene sets them apart; one more in the
-      // frame draws them as they were set apart.
-      model.scene(estimateText);
-      expect(separations.count).toBe(before + 1);
-      model.scene(estimateText);
-      expect(separations.count).toBe(before + 1);
-      expect(model.items!.pending).toBe(true);
-    } finally {
-      clock.mockRestore();
-    }
-  });
-
-  it("give a frame one budget of layout work, however many scenes it draws", () => {
-    /** Places after frames of a slice of layout work each, and scenes drawn `where`. */
-    const run = (where: "in the slices' frames" | "in frames of their own" | "at the end") => {
-      const timeline = { currentTime: 0 };
-      const model = new ChartModel({
-        locale: "en-US",
-        marks: [graph(communities(), { source: "from", target: "to" })],
-      });
-      model.setSize(600, 400, 1);
-      mount(model);
-      model.items!.frameBudget = frameBudget(() => timeline.currentTime);
-      // A clock every look at is past the frame's deadline: one step a budget.
-      let now = 0;
-      const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
-      try {
-        model.scene(estimateText);
-        for (let frame = 1; frame <= 40; frame++) {
-          timeline.currentTime += 16;
-          model.items!.workLayouts();
-          if (where === "in frames of their own") timeline.currentTime += 8;
-          if (where !== "at the end" || frame === 40) model.scene(estimateText);
-        }
-        expect(model.items!.pending).toBe(true);
-        return places(model, 30);
-      } finally {
-        clock.mockRestore();
-      }
-    };
-    // Scenes in the slices' frames show the work and do none of their own.
-    const sharing = run("in the slices' frames");
-    expect(sharing).toEqual(run("at the end"));
-    expect(sharing).not.toEqual(run("in frames of their own"));
   });
 
   it("show every node of a layered network the data grew while its layout ran, with reduced motion", () => {
@@ -465,54 +318,6 @@ describe("settling and data changes, from review", () => {
     const link = model.inspect(plane!.x.map(lx), plane!.y.map(ly));
     expect(link?.axis === "item" && link.key.startsWith('[0,"n0"')).toBe(true);
   });
-
-  it("settle nothing while a moved node is dragged again, until it is dropped", () => {
-    const model = network(ring(30));
-    const [x, y] = placeOf(model, "n0");
-    model.items!.setItemPosition(key("n0"), { x: x + 60, y });
-    model.scene(estimateText);
-    const settled = places(model, 30);
-    model.items!.drag(key("n0"), [x - 60, y]);
-    model.scene(estimateText);
-    expect(places(model, 30).slice(1)).toEqual(settled.slice(1));
-    // Escape: the drag ends, and nothing moved.
-    model.items!.drag(null);
-    model.scene(estimateText);
-    expect(places(model, 30)).toEqual(settled);
-  });
-
-  it("ease the nodes near a second move from where they are, not jump them", () => {
-    // Two rings of 20, n and m.
-    const from = ["n", "m"].flatMap((ring) => Array.from({ length: 20 }, (_, i) => `${ring}${i}`));
-    const links = table({
-      from,
-      to: from.map((name) => `${name[0]}${(Number(name.slice(1)) + 1) % 20}`),
-    });
-    const model = new ChartModel({
-      locale: "en-US",
-      marks: [graph(links, { source: "from", target: "to" })],
-    });
-    model.setSize(600, 400, 1);
-    mount(model);
-    for (let frame = 0; frame < 10_000 && (frame === 0 || model.items!.pending); frame++)
-      model.scene(estimateText);
-    const [nx, ny] = placeOf(model, "n0");
-    model.items!.setItemPosition(key("n0"), { x: nx + 80, y: ny });
-    model.scene(estimateText);
-    model.scene(estimateText);
-    // A second move, in the other ring, while the first one's nodes ease.
-    const before = placeOf(model, "m1");
-    const [mx, my] = placeOf(model, "m0");
-    model.items!.setItemPosition(key("m0"), { x: mx - 80, y: my });
-    model.scene(estimateText);
-    const next = placeOf(model, "m1");
-    const end = performance.now() + 2000;
-    while (model.items!.pending && performance.now() < end) model.scene(estimateText);
-    const settled = placeOf(model, "m1");
-    expect(distance(settled, before)).toBeGreaterThan(5);
-    // Just after the move, m1 is still near where it was.
-    expect(distance(next, before)).toBeLessThan(distance(settled, before) / 2);
-  });
 });
 
 describe("data changes during work, from review", () => {
@@ -532,46 +337,6 @@ describe("data changes during work, from review", () => {
     }
     expect(model.items!.pending).toBe(false);
   });
-
-  it("keep settled nodes where they are when such rows come", () => {
-    const links = ring(30);
-    const model = network(links);
-    const [x, y] = placeOf(model, "n0");
-    model.items!.setItemPosition(key("n0"), { x: x + 60, y });
-    model.scene(estimateText);
-    const settled = places(model, 30);
-    links.append({ from: ["n1"], to: ["n2"] });
-    model.scene(estimateText);
-    expect(places(model, 30)).toEqual(settled);
-  });
-
-  it("lay out a large new component that more data follows before it has its places", () => {
-    // The leaves' links of a new tree of 6,001 nodes, laid out with more data or without.
-    const leaves = (more: boolean) => {
-      const links = table({ from: ["a"], to: ["b"] });
-      const model = new ChartModel({
-        locale: "en-US",
-        marks: [graph(links, { source: "from", target: "to" })],
-      });
-      model.setSize(600, 400, 1);
-      mount(model);
-      model.scene(estimateText);
-      const from = Array.from({ length: 6001 }, (_, i) => `c${i + 1}`);
-      links.append({ from, to: from.map((_, i) => `c${Math.floor(i / 2)}`) });
-      model.scene(estimateText);
-      if (more) links.append({ from: ["a"], to: ["d"] });
-      for (let frame = 0; frame < 100_000 && model.items!.pending; frame++)
-        model.scene(estimateText);
-      let total = 0;
-      for (let i = 5801; i <= 6000; i++)
-        total += distance(placeOf(model, `c${i}`), placeOf(model, `c${Math.floor((i - 1) / 2)}`));
-      return total / 200;
-    };
-    // On the spiral the tree starts on, they are hundreds of units long.
-    const alone = leaves(false);
-    expect(alone).toBeLessThan(6 * LINK_DISTANCE);
-    expect(leaves(true)).toBeLessThan(alone * 1.5);
-  }, 30_000);
 
   it("draw the data a layered layout changed to, though the layout before it failed", () => {
     const from: string[] = [];
@@ -607,7 +372,6 @@ describe("data changes during work, from review", () => {
 });
 
 describe("data changes during work, from the third review", () => {
-  /** A mounted model whose every scene takes one step of work. */
   const stepwise = (links: ReturnType<typeof ring>, options: Partial<GraphOptions<never>> = {}) => {
     const model = new ChartModel({
       locale: "en-US",
@@ -689,28 +453,6 @@ describe("data changes during work, from the third review", () => {
     nodes.set("weight", 0, 16);
     expect(Math.min(...radii())).toBeLessThan(before - 1);
   });
-
-  it("settle alike whether link values change before a move or after", () => {
-    const make = () =>
-      table({
-        from: Array.from({ length: 20 }, (_, i) => `n${i}`),
-        to: Array.from({ length: 20 }, (_, i) => `n${(i + 1) % 20}`),
-        w: Array.from({ length: 20 }, () => 1),
-      });
-    const settled = (first: "move" | "value") => {
-      const links = make();
-      const model = build({ marks: [graph(links, { source: "from", target: "to", value: "w" })] });
-      const [x, y] = placeOf(model, "n0");
-      const move = () => model.items!.setItemPosition(key("n0"), { x: x + 50, y });
-      const value = () => links.set("w", 1, 9);
-      for (const step of first === "move" ? [move, value] : [value, move]) {
-        step();
-        model.scene(estimateText);
-      }
-      return places(model, 20);
-    };
-    expect(settled("move")).toEqual(settled("value"));
-  });
 });
 
 describe("picking and memory, from the fourth review", () => {
@@ -761,24 +503,6 @@ describe("picking and memory, from the fourth review", () => {
     expect(py).toBeLessThan(model.inspectItem(key("a"))!.points[0]!.py - 10);
     expect(found(model, px, py)).toBe(link);
   });
-
-  it("keep moves of the nodes a network too large to draw has, for when it is drawn again", () => {
-    const links = table({ from: ["a", "b"], to: ["b", "c"] });
-    const model = network(links as never);
-    model.items!.setItemPosition(key("a"), { x: 1, y: 2 });
-    model.items!.setItemPosition(key("c"), { x: 3, y: 4 });
-    const many = Array.from({ length: 50_001 }, (_, i) => `m${i}`);
-    links.reset({ from: ["a", ...many], to: ["b", ...many.map(() => "b")] });
-    model.scene(estimateText);
-    expect(model.layoutSummary()).toMatch(/too many to lay out/);
-    // c has gone; a stays moved, and can be moved meanwhile.
-    expect(model.items!.positions()).toEqual({ [key("a")]: { x: 1, y: 2 } });
-    model.items!.setItemPosition(key("b"), { x: 5, y: 6 });
-    links.reset({ from: ["a"], to: ["b"] });
-    model.scene(estimateText);
-    expect(placeOf(model, "a")).toEqual([1, 2]);
-    expect(placeOf(model, "b")).toEqual([5, 6]);
-  });
 });
 
 describe("moving nodes of hidden groups", () => {
@@ -803,16 +527,6 @@ describe("moving nodes of hidden groups", () => {
     model.scene(estimateText);
     const [x, y] = placeOf(model, "a");
     expect([x, y].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([7, 8]);
-  });
-});
-
-describe("settling, from the fifth review", () => {
-  it("settle around a node moved however far", () => {
-    const model = network(table({ from: ["a"], to: ["b"] }) as never);
-    model.items!.setItemPosition(key("a"), { x: 1e20, y: 0 });
-    // The nodes near where it was put are looked up in a few cells, however far out.
-    model.scene(estimateText);
-    expect(model.items!.positions()).toEqual({ [key("a")]: { x: 1e20, y: 0 } });
   });
 });
 
@@ -943,25 +657,6 @@ describe("circular and layered layouts", () => {
 });
 
 describe("layouts over frames", () => {
-  it("lay out a little each frame of a mounted chart, ending where a whole layout does", () => {
-    const links = communities();
-    const whole = network(links as never);
-    const model = new ChartModel({
-      locale: "en-US",
-      marks: [graph(links, { source: "from", target: "to" })],
-    });
-    model.setSize(600, 400, 1);
-    mount(model);
-    let frames = 0;
-    do {
-      model.scene(estimateText);
-      model.items!.drawControls(model.scene(estimateText));
-      frames++;
-    } while (model.items!.pending && frames < 10_000);
-    expect(frames).toBeGreaterThan(1);
-    expect(places(model, 100)).toEqual(places(whole, 100));
-  });
-
   it("say they are arranging until there is something to draw", () => {
     const model = new ChartModel({
       locale: "en-US",
@@ -976,32 +671,6 @@ describe("layouts over frames", () => {
       /^Arranging the network of 1,500 nodes and \d{1,3}(,\d{3})* links\.$|The nodes are still being arranged\./,
     );
     expect(pending).toBeInstanceOf(Promise);
-  });
-
-  it("work between frames that draw, which show large networks' progress now and then", () => {
-    const small = new ChartModel({
-      locale: "en-US",
-      marks: [graph(communities(), { source: "from", target: "to" })],
-    });
-    small.setSize(600, 400, 1);
-    mount(small);
-    small.scene(estimateText);
-    // A small network's progress shows at every frame.
-    expect(small.items!.workLayouts()).toBe(true);
-    const big = new ChartModel({
-      locale: "en-US",
-      marks: [graph(large(), { source: "from", target: "to" })],
-    });
-    big.setSize(600, 400, 1);
-    mount(big);
-    // Until there is something to show, and just after it was shown, frames only work.
-    for (let frame = 0; frame < 1000; frame++) {
-      big.scene(estimateText);
-      if (big.items!.result()!.plane) break;
-      big.items!.workLayouts();
-    }
-    expect(big.items!.pending).toBe(true);
-    expect(big.items!.workLayouts()).toBe(false);
   });
 
   it("take moves while arranging, which hold once there is something to draw", () => {

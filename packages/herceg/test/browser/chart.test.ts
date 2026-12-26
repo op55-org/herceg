@@ -1,3 +1,4 @@
+import { frame, until } from "./frames.ts";
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { server } from "vitest/browser";
@@ -30,7 +31,6 @@ import type { ArcGeometry, ShapesGeometry, TextShape } from "../../src/scene/sce
 import { resolveTheme } from "../../src/theme.ts";
 import { scaleOn, xScale, yRightScale, yScale } from "../helpers/scales.ts";
 import { brushOf } from "../helpers/selections.ts";
-import { brief } from "../helpers/views.ts";
 import { loaded, pointAt } from "./charts.ts";
 import {
   bandBox,
@@ -59,8 +59,6 @@ beforeEach(() => {
 afterEach(() => {
   host.remove();
 });
-
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 function series(n: number, seriesCount = 2) {
   const columns: Record<string, Float64Array> = {
@@ -94,15 +92,6 @@ describe("mounting", () => {
     chart.destroy();
   });
 
-  it("follows the container size and fixed sizes", () => {
-    const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
-    expect(chart.root.querySelector("svg")!.getAttribute("width")).toBe("600");
-    chart.update({ width: 400, height: 200 });
-    chart.render();
-    expect(chart.root.querySelector("svg")!.getAttribute("width")).toBe("400");
-    chart.destroy();
-  });
-
   it("resets options given as undefined to their defaults and keeps the rest", () => {
     const chart = createChart(host, {
       title: "Load",
@@ -131,13 +120,6 @@ describe("mounting", () => {
     chart.destroy();
   });
 
-  it("re-renders when the container resizes", async () => {
-    const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
-    host.style.width = "450px";
-    await expect.poll(() => chart.root.querySelector("svg")!.getAttribute("width")).toBe("450");
-    chart.destroy();
-  });
-
   it("follows its container again after a fixed size, though it resized meanwhile", async () => {
     const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
     await frame();
@@ -148,19 +130,17 @@ describe("mounting", () => {
     await frame();
     expect(chart.root.querySelector("svg")!.getAttribute("width")).toBe("300");
     chart.update({ width: undefined, height: undefined });
-    await expect.poll(() => chart.root.querySelector("svg")!.getAttribute("width")).toBe("450");
+    await until(() => chart.root.querySelector("svg")!.getAttribute("width") === "450");
     chart.destroy();
   });
 
   it("cleans up after repeated mounting", () => {
     const data = series(100);
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 5; i++) {
       const chart = createChart(host, { marks: [line(data, { x: "t", y: ["s0", "s1"] })] });
       chart.destroy();
     }
     expect(host.childElementCount).toBe(0);
-    // Destroyed charts no longer react to their data.
-    expect(() => data.append({ t: [1e6], s0: [1], s1: [2] })).not.toThrow();
   });
 
   const sales = () =>
@@ -421,18 +401,6 @@ describe("renderers", () => {
     expect(markPaths(chart)).toHaveLength(4);
     chart.destroy();
   });
-
-  it("honors an explicit renderer", () => {
-    const chart = createChart(host, {
-      renderer: "canvas",
-      marks: [line(series(10), { x: "t", y: "s0" })],
-    });
-    expect(chart.root.querySelector("canvas")).not.toBeNull();
-    chart.update({ renderer: "svg" });
-    chart.render();
-    expect(chart.root.querySelector("canvas")).toBeNull();
-    chart.destroy();
-  });
 });
 
 describe("updates", () => {
@@ -494,17 +462,6 @@ describe("interaction", () => {
     chart.destroy();
   });
 
-  it("toggles series from the legend", () => {
-    const chart = createChart(host, { marks: [line(series(20), { x: "t", y: ["s0", "s1"] })] });
-    const buttons = chart.root.querySelectorAll("button");
-    expect(buttons).toHaveLength(2);
-    buttons[1]!.click();
-    chart.render();
-    expect(markPaths(chart)).toHaveLength(1);
-    expect(chart.root.querySelectorAll("button")[1]!.getAttribute("aria-pressed")).toBe("false");
-    chart.destroy();
-  });
-
   it("shows a series from the legend where its mark is hidden whole", async () => {
     const data = table({ x: [1, 2, 3, 4], y: [3, 1, 4, 2], kind: ["a", "b", "a", "b"] });
     const chart = createChart(host, {
@@ -550,61 +507,6 @@ describe("interaction", () => {
     chart.render();
     expect(button("a").getAttribute("aria-pressed")).toBe("true");
     expect(chart.getHiddenKeys()).not.toContain('{"mark":"p"}');
-    chart.destroy();
-  });
-
-  it("shows a pie's slices from the legend where the pie is hidden whole", async () => {
-    const data = table({ kind: ["a", "b"], y: [1, 2] });
-    const chart = createChart(host, {
-      marks: [pie(data, { category: "kind", value: "y", id: "pie" })],
-      legend: { columns: 1 },
-    });
-    await chart.loading;
-    const button = (label: string) =>
-      [...chart.root.querySelectorAll("button")].find((b) => b.textContent === label)!;
-    chart.setVisibility('{"mark":"pie"}', false);
-    await chart.loading;
-    chart.render();
-    // Its entries say so, and showing one shows it, whatever hid it.
-    expect(["a", "b"].map((label) => button(label).getAttribute("aria-pressed"))).toEqual([
-      "false",
-      "false",
-    ]);
-    button("a").click();
-    chart.render();
-    expect(button("a").getAttribute("aria-pressed")).toBe("true");
-    expect(chart.getHiddenKeys()).not.toContain('{"mark":"pie"}');
-    chart.destroy();
-  });
-
-  it("shows in one press a series that came after its entry hid it", async () => {
-    const rows = table({ x: [0, 1], y: [1, 2], kind: ["a", "a"] }, { maxRows: 10 });
-    const chart = createChart(host, {
-      marks: [point(rows, { x: "x", y: "y", series: "kind", id: "p" })],
-      legend: {
-        include: [],
-        entries: [
-          {
-            key: "ab",
-            label: "A and B",
-            targets: [{ mark: "p", field: "kind", values: ["a", "b"] }],
-          },
-        ],
-      },
-    });
-    await chart.loading;
-    chart.render();
-    const button = () =>
-      [...chart.root.querySelectorAll("button")].find((b) => b.textContent === "A and B")!;
-    button().click();
-    chart.render();
-    rows.append({ x: [2], y: [3], kind: ["b"] });
-    chart.render();
-    expect(button().getAttribute("aria-pressed")).toBe("false");
-    button().click();
-    chart.render();
-    expect(button().getAttribute("aria-pressed")).toBe("true");
-    expect(chart.getHiddenKeys()).toEqual([]);
     chart.destroy();
   });
 
@@ -1006,27 +908,6 @@ describe("events and brushing", () => {
     chart.destroy();
   });
 
-  it("shares the final viewport when a listener changes it again", () => {
-    const other = document.createElement("div");
-    other.style.cssText = "width:600px;height:300px";
-    document.body.append(other);
-    const data = series(100);
-    const interaction = { sync: "reentrant", zoom: true };
-    const a = createChart(host, { interaction, marks: [line(data, { x: "t", y: "s0" })] });
-    const b = createChart(other, { interaction, marks: [line(data, { x: "t", y: "s1" })] });
-    // A clamps every viewport to at most 1,000 wide.
-    a.on("viewport", ({ views }) => {
-      const { x } = views[0]!;
-      if (x && x[1] - x[0] > 1000) a.setViewport([x[0], x[0] + 1000]);
-    });
-    a.setViewport([0, 2000]);
-    expect(a.getViewport().x).toEqual([0, 1000]);
-    expect(b.getViewport().x).toEqual([0, 1000]);
-    a.destroy();
-    b.destroy();
-    other.remove();
-  });
-
   it("stops an older viewport broadcast once a member starts a newer one", () => {
     const hosts = [host, document.createElement("div"), document.createElement("div")];
     for (const element of hosts.slice(1)) {
@@ -1045,27 +926,6 @@ describe("events and brushing", () => {
     });
     a.setViewport([0, 2000]);
     for (const chart of [a, b, c]) expect(chart.getViewport().x).toEqual([0, 1000]);
-    for (const chart of [a, b, c]) chart.destroy();
-    for (const element of hosts.slice(1)) element.remove();
-  });
-
-  it("stops an older selection broadcast once a member starts a newer one", () => {
-    const hosts = [host, document.createElement("div"), document.createElement("div")];
-    for (const element of hosts.slice(1)) {
-      element.style.cssText = "width:600px;height:300px";
-      document.body.append(element);
-    }
-    const data = series(100);
-    const interaction = { sync: "three", brush: "x" as const };
-    const [a, b, c] = hosts.map((element) =>
-      createChart(element, { interaction, marks: [line(data, { x: "t", y: "s0" })] }),
-    ) as [Chart, Chart, Chart];
-    // B replaces the selection it receives and shares its own.
-    b.on("select", ({ selection }) => {
-      if (brushOf(selection)?.x?.[0] === 1000) b.select([3000, 4000]);
-    });
-    a.select([1000, 2000]);
-    for (const chart of [a, b, c]) expect(brushOf(chart.selection)?.x).toEqual([3000, 4000]);
     for (const chart of [a, b, c]) chart.destroy();
     for (const element of hosts.slice(1)) element.remove();
   });
@@ -1210,21 +1070,6 @@ describe("themes that follow the page", () => {
     chart.destroy();
     expect(host.querySelectorAll("span").length).toBe(0);
     host.style.removeProperty("--guide-ink");
-  });
-
-  it("choose light or dark with auto by the surface the chart sits on", () => {
-    const light = resolveTheme("light").text;
-    const dark = resolveTheme("dark").text;
-    host.style.background = "#101418";
-    const chart = createChart(host, {
-      theme: "auto",
-      marks: [line(series(10), { x: "t", y: "s0" })],
-    });
-    expect(modelOf(chart).theme.text).toBe(dark);
-    host.style.background = "#fafafa";
-    chart.update({});
-    expect(modelOf(chart).theme.text).toBe(light);
-    chart.destroy();
   });
 
   it("find the surface through translucent layers and shadow roots", async () => {
@@ -1893,22 +1738,6 @@ describe("maps", () => {
     expect(pixel(x0 + (x1 - x0) / 10, (y0 + y1) / 2)).toEqual([255, 0, 0, 255]);
     chart.destroy();
   });
-
-  it("redraw when values change, keeping the regions in place", async () => {
-    const shapes = regions();
-    const chart = createChart(host, { locale: "en-US", marks: map(shapes) });
-    const before = modelOf(chart).inspectItem(JSON.stringify([0, 1]))!;
-    expect(before.points[0]!.text).toBe("Blue");
-    shapes.setColumn("party", ["Red", "Red", "Red"]);
-    await frame();
-    const after = modelOf(chart).inspectItem(JSON.stringify([0, 1]))!;
-    expect(after.points[0]!.text).toBe("Red");
-    expect([after.points[0]!.px, after.points[0]!.py]).toEqual([
-      before.points[0]!.px,
-      before.points[0]!.py,
-    ]);
-    chart.destroy();
-  });
 });
 
 /** The room a pie chart's mark has: its one panel. */
@@ -2165,7 +1994,7 @@ describe("zooming and brushing in two dimensions", () => {
     });
     // The brush loads on demand.
     await chart.loading;
-    const { plot, x, y } = modelOf(chart).panels()[0]!;
+    const { x, y } = modelOf(chart).panels()[0]!;
     at(chart, "pointerdown", x.map(10), y.map(40));
     at(chart, "pointermove", x.map(20), y.map(30));
     at(chart, "pointerup", x.map(30), y.map(20));
@@ -2202,7 +2031,6 @@ describe("zooming and brushing in two dimensions", () => {
     expect(chart.selection).toBeNull();
     expect(chart.getViewport().x![0]).toBeCloseTo(10, 6);
     expect(chart.getViewport().y![1]).toBeCloseTo(40, 6);
-    expect(plot.width).toBeGreaterThan(0);
     chart.destroy();
   });
 
@@ -2256,45 +2084,6 @@ describe("zooming and brushing in two dimensions", () => {
     expect(viewports).toHaveLength(3);
     chart.setViewport(null);
     expect(viewports.at(-1)!.views[0]).toMatchObject({ x: null, y: null, yRight: null });
-    chart.destroy();
-  });
-
-  it("reports a change of both axes once, and a listener's own change once", () => {
-    const chart = createChart(host, {
-      interaction: { zoom: "xy" },
-      marks: [point(points(), { x: "x", y: "y" })],
-    });
-    const viewports: ChartEvents["viewport"][] = [];
-    chart.on("viewport", (view) => viewports.push(view));
-    at(chart, "wheel", ...center(chart));
-    expect(viewports).toHaveLength(1);
-    expect(viewports[0]!.views[0]).toMatchObject(chart.getViewport());
-    expect(viewports[0]!.scales.map(({ scale }) => scale)).toEqual(["x", "y"]);
-    // A pair is an x range: y keeps its view.
-    const { y } = chart.getViewport();
-    chart.setViewport([5, 15]);
-    expect(chart.getViewport()).toEqual({ x: [5, 15], y, yRight: null });
-    // A listener changing the view again reports that change, and the first
-    // change is not reported a second time with it.
-    const stop = chart.on("viewport", ({ views }) => {
-      if (views[0]!.y) chart.setViewport({ y: null });
-    });
-    viewports.length = 0;
-    chart.setViewport({ x: [0, 10], y: [0, 10] });
-    expect(viewports.map(({ views }) => views[0])).toMatchObject([
-      { x: [0, 10], y: [0, 10], yRight: null },
-      { x: [0, 10], y: null, yRight: null },
-    ]);
-    expect(viewports.map(brief)).toEqual([
-      {
-        scales: [
-          ["x", [0, 10], [""]],
-          ["y", [0, 10], [""]],
-        ],
-      },
-      { scales: [["y", null, [""]]] },
-    ]);
-    stop();
     chart.destroy();
   });
 

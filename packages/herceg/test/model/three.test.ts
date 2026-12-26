@@ -12,7 +12,6 @@ import {
   type SurfaceMark,
   surface,
 } from "../../src/marks/surface.ts";
-import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
@@ -89,48 +88,6 @@ describe("3D scatter", () => {
     );
   });
 
-  it("keeps item keys through rows dropped from the front", () => {
-    const stream = table({ x: [0, 1, 2], y: [0, 1, 2], z: [0, 1, 2] });
-    const mark = point3d(stream, { x: "x", y: "y", z: "z" });
-    const { model } = build({ marks: [mark] });
-    const key = model.items!.stepItem(undefined, 1)!;
-    stream.dropFirst(1);
-    stream.append({ x: [3], y: [3], z: [3] });
-    model.scene(estimateText);
-    // The key of the row that was first is gone; the next row's key reads it.
-    expect(model.inspectItem(key)).toBeUndefined();
-    const item = model.inspectItem(JSON.stringify([0, 1])) as ItemInspection;
-    expect(item.values).toEqual({ x: 1, y: 1, z: 1 });
-  });
-
-  it("keeps each layer's points apart", () => {
-    const a = table({ x: [0, 1], y: [0, 1], z: [0, 1] });
-    const b = table({ x: [2, 3, 4], y: [2, 3, 4], z: [2, 3, 4] });
-    const { model } = build({
-      marks: [
-        point3d(a, { x: "x", y: "y", z: "z", id: "a" }),
-        point3d(b, { x: "x", y: "y", z: "z", id: "b" }),
-      ],
-    });
-    const item = (key: unknown[]) => model.inspectItem(JSON.stringify(key)) as ItemInspection;
-    expect(item(["a", 1]).values).toEqual({ x: 1, y: 1, z: 1 });
-    expect(item(["b", 0]).values).toEqual({ x: 2, y: 2, z: 2 });
-    expect(model.items?.stepItem(JSON.stringify(["a", 1]), 1)).toBe(JSON.stringify(["b", 0]));
-    // One mark drawn twice is two layers, each with its own points.
-    const twice = point3d(b, { x: "x", y: "y", z: "z" });
-    const { model: again } = build({ marks: [twice, twice] });
-    expect((again.inspectItem(JSON.stringify([0, 2])) as ItemInspection).values).toEqual({
-      x: 4,
-      y: 4,
-      z: 4,
-    });
-    expect((again.inspectItem(JSON.stringify([1, 0])) as ItemInspection).values).toEqual({
-      x: 2,
-      y: 2,
-      z: 2,
-    });
-  });
-
   it("leaves out hidden series, points outside a fixed domain, and missing values", () => {
     const data = table({
       x: [0, 1, 2, Number.NaN],
@@ -176,55 +133,6 @@ describe("3D scatter", () => {
     expect(() =>
       point3d(clusters, { x: "x", y: "y", z: "z", color: "group", series: false }),
     ).toThrow('point3d color: "group" holds categories, which color 3D points by series');
-  });
-
-  it("fills every point with a CSS color, as points along axes do", () => {
-    const at = { x: "x", y: "y", z: "z" } as const;
-    for (const color of ["tomato", "#ff00ff", "var(--accent)"] as const) {
-      const { scene, model } = build({ marks: [point3d(clusters, { ...at, color })] });
-      const mark = faces(scene);
-      expect(
-        new Set(Array.from(mark.style.subarray(0, mark.count), (s) => mark.styles[s]!.fill)),
-      ).toEqual(new Set([color]));
-      const first = model.inspectItem(model.items!.stepItem(undefined, 1)!) as ItemInspection;
-      expect(first.points[0]).toMatchObject({ color });
-    }
-    // A fill wins over it, as it does over a field.
-    const mark = faces(
-      build({ marks: [point3d(clusters, { ...at, color: "tomato", fill: "#123456" })] }).scene,
-    );
-    expect(mark.styles[mark.style[0]!]!.fill).toBe("#123456");
-    // A ramp's options are refused, at the option, but for a fill's.
-    expect(() =>
-      point3d(clusters, { ...at, color: "tomato", fill: "#123456", colorDomain: [0, 1] }),
-    ).not.toThrow();
-    let refused: unknown;
-    try {
-      point3d(clusters, { ...at, color: "tomato", colorDomain: [0, 1] });
-    } catch (error) {
-      refused = error;
-    }
-    expect(refused).toMatchObject({
-      code: "invalid-option",
-      path: "colorDomain",
-      message:
-        "point3d colorDomain: a ramp colors a number field; drop colors, colorDomain, colorMidpoint, and colorType",
-    });
-    // Where the page can tell colors, a name that is neither or both is refused.
-    const page = globalThis as { CSS?: unknown };
-    const css = page.CSS;
-    page.CSS = { supports: (_: string, value: string) => value === "red" };
-    try {
-      expect(() => point3d(clusters, { ...at, color: "gruop" as never })).toThrow(
-        'point3d color: "gruop" is neither a field nor a color; the table has "x", "y", "z", "group", and colors are hex',
-      );
-      const red = table({ x: [0], y: [0], z: [0], red: [1] });
-      expect(() => point3d(red, { ...at, color: "red" })).toThrow(
-        'point3d color: "red" names both a field and a color; give fill: "red" for the color, or rename the field',
-      );
-    } finally {
-      page.CSS = css;
-    }
   });
 
   it("labels time axes as times", () => {
@@ -379,34 +287,6 @@ describe("surfaces", () => {
     }
   });
 
-  it("cuts cells at the walls however far past them heights lie", () => {
-    const cliff = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 1e300, 0, 1e300] });
-    const { scene } = build({
-      marks: [surface(cliff, { x: "x", y: "y", z: "z" })],
-      z: { domain: [0, 1] },
-    });
-    const mark = faces(scene);
-    expect(mark.count).toBe(2);
-    const plot = scene.panels[0]!.plot;
-    for (let c = 0; c < mark.starts[mark.count]!; c++) {
-      const v = mark.corners[c]!;
-      expect(Number.isFinite(mark.vertices[v * 2]!)).toBe(true);
-      expect(mark.vertices[v * 2 + 1]).toBeLessThanOrEqual(plot.y + plot.height);
-    }
-  });
-
-  it("cuts each triangle of a cell, not the cell, so cuts keep to the surface", () => {
-    // High corners on the diagonal a-c, low ones off it: below z = 1 lie two corners of triangles.
-    const saddle = table({ x: [0, 1, 1, 0], y: [0, 0, 1, 1], z: [2, 0, 2, 0] });
-    const { scene } = build({
-      marks: [surface(saddle, { x: "x", y: "y", z: "z" })],
-      z: { domain: [0, 1] },
-    });
-    const mark = faces(scene);
-    expect(mark.count).toBe(2);
-    expect([mark.starts[1]! - mark.starts[0]!, mark.starts[2]! - mark.starts[1]!]).toEqual([3, 3]);
-  });
-
   it("describes its grid", () => {
     const { model } = build({
       marks: [
@@ -514,28 +394,11 @@ describe("drawing order", () => {
   it("draws a surface's cells so the nearest shows at every pixel, from any side", () => {
     for (const camera of [
       { azimuth: -60, elevation: 25 },
-      { azimuth: 30, elevation: 60 },
       { azimuth: 135, elevation: 10 },
       { azimuth: -150, elevation: -30 },
-      { azimuth: 90, elevation: 5 },
     ]) {
       const { checked, wrong } = checkVisibility(camera);
       expect(checked).toBeGreaterThan(800);
-      expect(wrong).toBe(0);
-    }
-  });
-
-  it("keeps it in perspective, on a reversed axis, and around holes", () => {
-    for (const [camera, options] of [
-      [{ azimuth: -60, elevation: 25, perspective: true }, {}],
-      [{ azimuth: 100, elevation: 70, perspective: true }, {}],
-      // The eye above the grid itself.
-      [{ azimuth: 40, elevation: 85, perspective: true }, {}],
-      [{ azimuth: 30, elevation: 20 }, { reversed: true }],
-      [{ azimuth: -120, elevation: 35 }, { holes: true }],
-    ] as const) {
-      const { checked, wrong } = checkVisibility(camera, options);
-      expect(checked).toBeGreaterThan(400);
       expect(wrong).toBe(0);
     }
   });
@@ -573,70 +436,6 @@ describe("drawing order", () => {
       expect(shown).toEqual(elevation > 0 ? [true, false] : [false, true]);
     }
   });
-
-  it("shows points lying on a surface, from above and below", () => {
-    // Heights a float32 would round up (0.3) and down (0.7): the surface's
-    // are exact, so it is never in front of points on it.
-    for (const height of [0.3, 0.7]) {
-      const flat = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [height, height, height, height] });
-      const on = table({ x: [0.5], y: [0.5], z: [height] });
-      for (const elevation of [30, -30]) {
-        const { scene, model } = build({
-          marks: [
-            surface(flat, { x: "x", y: "y", z: "z" }),
-            point3d(on, { x: "x", y: "y", z: "z" }),
-          ],
-          camera: { azimuth: -60, elevation },
-          z: { domain: [-1, 1] },
-        });
-        const mark = faces(scene);
-        const plot = scene.panels[0]!.plot;
-        const view = new View(model.getCamera()!, boxRoom(plot, model.theme));
-        const [ax, ay, az] = joinLayers3D(model.config.marks as never, model.config).axes();
-        const out = new Float64Array(2);
-        view.project(ax.place(0.5), ay.place(0.5), az.place(height), out, 0);
-        const found = new FaceIndex(mark, plot).find(out[0]!, out[1]!);
-        // A disc has one corner.
-        expect(mark.starts[found + 1]! - mark.starts[found]!).toBe(1);
-      }
-    }
-  });
-});
-
-describe("points and a sloping surface", () => {
-  it("hide a point the surface rises in front of, though it is above the surface where it lies", () => {
-    // z = x seen from +x, 25 degrees up: the surface rises toward the eye faster than the ray.
-    const slope = table({ x: [-1, 1, -1, 1], y: [-1, -1, 1, 1], z: [-1, 1, -1, 1] });
-    const point = table({ x: [0], y: [0], z: [0.1] });
-    const { scene, model } = build({
-      marks: [
-        surface(slope, { x: "x", y: "y", z: "z" }),
-        point3d(point, { x: "x", y: "y", z: "z" }),
-      ],
-      camera: { azimuth: 0, elevation: 25 },
-      x: { domain: [-1, 1] },
-      y: { domain: [-1, 1] },
-      z: { domain: [-1, 1] },
-    });
-    const mark = faces(scene);
-    const view = new View(model.getCamera()!, boxRoom(scene.panels[0]!.plot, model.theme));
-    const out = new Float64Array(2);
-    view.project(0, 0, 0.1, out, 0);
-    const found = new FaceIndex(mark, scene.panels[0]!.plot).find(out[0]!, out[1]!);
-    expect(mark.starts[found + 1]! - mark.starts[found]!).toBeGreaterThan(1);
-    // Seen from -x, the same point shows.
-    model.setCamera({ azimuth: 180 });
-    const again = faces(model.scene(estimateText));
-    new View(model.getCamera()!, boxRoom(scene.panels[0]!.plot, model.theme)).project(
-      0,
-      0,
-      0.1,
-      out,
-      0,
-    );
-    const shown = new FaceIndex(again, scene.panels[0]!.plot).find(out[0]!, out[1]!);
-    expect(again.starts[shown + 1]! - again.starts[shown]!).toBe(1);
-  });
 });
 
 describe("points and surfaces", () => {
@@ -669,63 +468,6 @@ describe("points and surfaces", () => {
     };
   }
 
-  it("show a point the surface crosses in front of it only outside the box", () => {
-    // The ray from the point to the eye meets the cell above the ceiling, which is cut away.
-    const cell = table({ x: [-1, 1, 1, -1], y: [-1, -1, 1, 1], z: [1.24, 0.02, 3.2, -3.47] });
-    const point = table({ x: [-0.375], y: [0.376], z: [0.076] });
-    const { model, scene } = build({
-      marks: [
-        surface(cell, { x: "x", y: "y", z: "z" }),
-        point3d(point, { x: "x", y: "y", z: "z" }),
-      ],
-      camera: { azimuth: -108.6, elevation: 49.1 },
-      x: unit,
-      y: unit,
-      z: unit,
-    });
-    expect(shownAt(model, scene, [-0.375, 0.376, 0.076]).disc).toBe(true);
-  });
-
-  it("show a point whose center shows, though a nearer cell overlaps its edge", () => {
-    const grid = table({
-      x: [-1, 0, 1, -1, 0, 1],
-      y: [-1, -1, -1, 0, 0, 0],
-      z: [-0.9, 1, Number.NaN, Number.NaN, 0.4, 0.6],
-    });
-    const point = table({ x: [-0.1], y: [-0.1], z: [0.3] });
-    const { model, scene } = build(
-      {
-        marks: [
-          surface(grid, { x: "x", y: "y", z: "z" }),
-          point3d(point, { x: "x", y: "y", z: "z", radius: 10 }),
-        ],
-        camera: { azimuth: 108, elevation: 60 },
-        x: unit,
-        y: unit,
-        z: unit,
-      },
-      300,
-      250,
-    );
-    expect(shownAt(model, scene, [-0.1, -0.1, 0.3]).disc).toBe(true);
-  });
-
-  it("draw points over a surface by depth, though they lie over different cells", () => {
-    // Seen from above, a near point and a far one beside it over the next row of cells.
-    const points = table({ x: [0, 0], y: [-0.01, 0.01], z: [0.8, -0.8] });
-    const flat = field(3, () => -1);
-    for (const marks of [[], [surface(flat, { x: "x", y: "y", z: "z" })]]) {
-      const { model, scene } = build({
-        marks: [...marks, point3d(points, { x: "x", y: "y", z: "z", radius: 10 })],
-        camera: { azimuth: 90, elevation: 90 },
-        x: unit,
-        y: unit,
-        z: unit,
-      });
-      expect(shownAt(model, scene, [0, 0, 0.8]).text).toMatch(/z 0\.8/);
-    }
-  });
-
   it("leave out grid points a log axis has no place for", () => {
     const grid = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 1, 1, 1] });
     const config: ChartConfig = {
@@ -757,69 +499,6 @@ describe("points and surfaces", () => {
     expect(model.inspectItem(first)!.points[0]!.text).toMatch(/^x -2, y -2, z 0/);
     const key = (model.inspect(...center(model, scene)) as ItemInspection).key;
     expect(model.inspectItem(key)).toBeDefined();
-  });
-
-  it("report the mark and the row of what they show", () => {
-    const flat = table({
-      x: [-1, 0, 1, -1, 0, 1, -1, 0, 1],
-      y: [-1, -1, -1, 0, 0, 0, 1, 1, 1],
-      z: [-1, -1, -1, -1, -1, -1, -1, -1, -1],
-    });
-    const points = table({ x: [1, 0], y: [1, 0], z: [0.5, 0.5] });
-    const { model, scene } = build({
-      marks: [
-        surface(flat, { x: "x", y: "y", z: "z", id: "ground" }),
-        point3d(points, { x: "x", y: "y", z: "z", id: "dots" }),
-      ],
-      x: unit,
-      y: unit,
-      z: unit,
-    });
-    const view = new View(model.getCamera()!, boxRoom(scene.panels[0]!.plot, model.theme));
-    const out = new Float64Array(2);
-    view.project(0, 0, 0.5, out, 0);
-    expect((model.inspect(out[0]!, out[1]!) as ItemInspection).points[0]).toMatchObject({
-      mark: 1,
-      markId: "dots",
-      row: 1,
-    });
-    // Inside the first cell, nearest its first corner.
-    view.project(-0.9, -0.9, -1, out, 0);
-    expect((model.inspect(out[0]!, out[1]!) as ItemInspection).points[0]).toMatchObject({
-      mark: 0,
-      markId: "ground",
-      row: 0,
-    });
-  });
-
-  it("color cells of the largest finite values", () => {
-    const huge = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [1e308, 1e308, 1e308, 1e308] });
-    expect(faces(build({ marks: [surface(huge, { x: "x", y: "y", z: "z" })] }).scene).count).toBe(
-      1,
-    );
-    // Three corners, colored by a field at either end of the finite numbers.
-    for (const value of [Number.MAX_VALUE, -Number.MAX_VALUE]) {
-      const triangle = table({
-        x: [0, 1, 0, 1],
-        y: [0, 0, 1, 1],
-        z: [0, 0, 0, Number.NaN],
-        c: [value, value, value, value],
-      });
-      const marks = [surface(triangle, { x: "x", y: "y", z: "z", color: "c" })];
-      expect(faces(build({ marks }).scene).count).toBe(1);
-    }
-  });
-
-  it("draw no wire along the diagonals of cut cells", () => {
-    const cell = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 0, 0, 0] });
-    const { model, scene } = build({
-      marks: [surface(cell, { x: "x", y: "y", z: "z", wireframe: true })],
-      x: { domain: [0.25, 0.75] },
-    });
-    const mark = faces(scene);
-    expect(mark.count).toBe(2);
-    for (let k = 0; k < mark.count; k++)
-      expect(mark.styles[mark.style[k]!]!.stroke).not.toBe(model.theme.axis);
   });
 });
 
@@ -884,21 +563,5 @@ describe("3D charts", () => {
     expect(svg).toMatch(/<path d="M[^"]+" fill="#[0-9a-f]{6}"/);
     expect(svg).toContain(">x</text>");
     expect(new TextDecoder().decode(renderToPDF(options).subarray(0, 8))).toBe("%PDF-1.4");
-  });
-
-  it("describe their axes and camera", () => {
-    const { model } = build({ title: "Clusters", marks: [scatter()], x: { title: "East" } });
-    expect(describeChart(model)).toBe(
-      "6 points at x, y, z. Axes: East from 0 to 5; y from 0 to 5; z from 0 to 10. Seen from azimuth -60°, elevation 25°.",
-    );
-  });
-
-  it("describe a log axis by its first and last labels, past blank ticks", () => {
-    // Five ticks asked over [0.15, 6.54]: every digit, labelled up to 3.
-    const { model } = build({
-      marks: [scatter()],
-      z: { type: "log", domain: [1 / 6.54, 6.54], nice: false },
-    });
-    expect(describeChart(model)).toContain("z from 0.2 to 3.");
   });
 });

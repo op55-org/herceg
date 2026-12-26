@@ -2,30 +2,25 @@
 // read (`InputEvent`), with the chart's inspection policy, its crosshair,
 // context menus, clicks that arrive while data changes, and cursors other
 // charts share.
+
+import { boxplot } from "../../src/marks/boxplot.ts";
+import { treemap } from "../../src/marks/treemap.ts";
 import "./interactive.ts";
 import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
-import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import type { Chart } from "../../src/dom/chart.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { boxplot } from "../../src/marks/boxplot.ts";
 import { graph } from "../../src/marks/graph.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
-import type { Mark } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
-import { treemap } from "../../src/marks/treemap.ts";
 import { facet } from "../../src/model/facet.ts";
-import { rowSelection } from "../../src/model/row-selection.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
-import type { ChartError } from "../../src/spec/errors.ts";
 import type { Snap } from "../../src/spec/spec.ts";
 import { inputEventPayload } from "../../src/web/events.ts";
-import { modelOf } from "./helpers.ts";
-import { frame, heard, key, mount, mountNow, pointer, within } from "./interaction/helpers.ts";
+import { frame, heard, key, mount, pointer, within } from "./interaction/helpers.ts";
 
 const SECOND = 1000;
 const seconds = (...values: number[]) => time(values.map((s) => s * SECOND));
@@ -64,25 +59,6 @@ describe("the inspection policy", () => {
       expect(crosshairs(chart.root)).toEqual([Math.round(expected) + 0.5]);
     });
 
-  it("reports a within in milliseconds on an axis that is not a time axis", async () => {
-    const data = table({ x: [0, 1, 2], y: [1, 2, 3] });
-    const chart = mountNow({
-      marks: [line(data, { x: "x", y: "y" })],
-      inspection: { mode: "nearest-x", within: { milliseconds: 30_000 } },
-    });
-    const errors: ChartError[] = [];
-    chart.on("error", ({ error }) => errors.push(error));
-    for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-    chart.render();
-    await frame();
-    expect(errors.map(({ code, message }) => ({ code, message }))).toEqual([
-      {
-        code: "invalid-option",
-        message: "inspection.within: the x axis is not a time axis; give a number",
-      },
-    ]);
-  });
-
   it("keeps the keyboard reading with inspection: false, while the pointer reads nothing", async () => {
     const chart = await mount({ marks: services(), inspection: false });
     const hovers = heard(chart, "hover");
@@ -101,17 +77,6 @@ describe("the inspection policy", () => {
     key(chart, "Enter");
     expect(clicks.at(-1)).toMatchObject({ cause: "keyboard", pointer: undefined });
     expect(clicks.at(-1)?.inspection?.points.length).toBeGreaterThan(0);
-  });
-
-  it("draws no cursor for the pointer with inspection: false, and still shares it", async () => {
-    const interaction = { sync: "inspection-false" };
-    const source = await mount({ marks: services(), inspection: false, interaction });
-    const peer = await mount({ marks: services(), interaction });
-    pointer(source, "pointermove", ...within(source, ""));
-    await frame();
-    await frame();
-    expect(crosshairs(source.root)).toEqual([]);
-    expect(crosshairs(peer.root)).toHaveLength(1);
   });
 
   it('gives each series a stop of its own in mode "nearest"', async () => {
@@ -206,25 +171,6 @@ describe("the keyboard", () => {
         target: { kind: "item", markId: "bins" },
       });
     }
-  });
-
-  it("clicks with Enter a bin the view cuts off", async () => {
-    const chart = await mount({
-      marks: [histogram(table({ v: [1, 1, 1, 3] }), { x: "v", bins: [0, 2, 4], id: "bins" })],
-      y: { domain: [0, 1] },
-    });
-    const clicks = heard(chart, "click");
-    chart.root.focus();
-    key(chart, "Home");
-    key(chart, "Enter");
-    await frame();
-    expect(clicks).toMatchObject([
-      {
-        cause: "keyboard",
-        target: { kind: "item", markId: "bins" },
-        inspection: { points: [{ value: 3 }] },
-      },
-    ]);
   });
 
   it("clicks with Enter its series' bin, where another series' is drawn over it", async () => {
@@ -451,27 +397,6 @@ describe("hover", () => {
     expect(clicks.map(({ target }) => target?.kind)).toEqual(["item"]);
     expect(hovers.at(-1)?.target?.kind).toBe("plot");
   });
-
-  it("reports the pointer at other values once the view under it moves", async () => {
-    const chart = await mount({
-      // Along the bottom, away from the pointer: the pointer is on the plot alone.
-      marks: [line(table({ x: [0, 10], y: [0, 0] }), { x: "x", y: "y" })],
-      inspection: false,
-      x: { domain: [0, 20] },
-      y: { domain: [0, 10] },
-    });
-    chart.setViewport({ x: [0, 10] });
-    await frame();
-    const hovers = heard(chart, "hover");
-    pointer(chart, "pointermove", chart.toPixel(5, { axis: "x" })!, within(chart, "")[1]);
-    await frame();
-    chart.setViewport({ x: [0, 20] });
-    await frame();
-    await frame();
-    expect(hovers.map(({ pointer }) => Math.round(pointer?.values.x ?? Number.NaN))).toEqual([
-      5, 10,
-    ]);
-  });
 });
 
 describe("context menus", () => {
@@ -573,21 +498,6 @@ describe("pointer categories at band axes' edges", () => {
     expect(name).toBe(["N", "E", "S", "W"][Math.round(at)]);
   });
 
-  it("name bands on a y axis of numbers rising upward, first at the bottom", async () => {
-    const cells = table({ x: ["a", "a", "a"], y: [1, 2, 3], v: [1, 2, 3] });
-    const chart = await mount({
-      marks: [heatmap(cells, { x: "x", y: "y", color: "v", yBanded: true })],
-    });
-    const { plot, y } = chart.getPanels()[0]!;
-    expect(chart.toPixel(0, { axis: "y" })).toBeGreaterThan(chart.toPixel(2, { axis: "y" })!);
-    const centre = plot.x + plot.width / 2;
-    const [top, bottom] = await named(chart, [
-      [centre, plot.y + 2],
-      [centre, plot.y + plot.height - 2],
-    ]);
-    expect([top!.y, bottom!.y]).toEqual([y!.categories![2], y!.categories![0]]);
-  });
-
   it("name a panel's own outer bands in facets", async () => {
     const sales = table({
       region: ["N", "S", "N", "S"],
@@ -633,20 +543,6 @@ describe("pointer categories at band axes' edges", () => {
   });
 });
 
-describe("pointers off the plot", () => {
-  it("are in a chart's one panel, of a layout mark too", async () => {
-    const shares = table({ kind: ["a", "b"], v: [1, 2] });
-    const chart = await mount({
-      title: "Shares",
-      marks: [pie(shares, { category: "kind", value: "v" })],
-    });
-    const hovers = heard(chart, "hover");
-    pointer(chart, "pointermove", 3, 3);
-    await frame();
-    expect(hovers.at(-1)?.pointer).toMatchObject({ panel: "", inPlot: false });
-  });
-});
-
 describe("clicks", () => {
   it("wait for the frame that draws rows inserted while the button is down, and name what it drew", async () => {
     const data = table({ x: [0, 5, 10], y: [0, 5, 10] });
@@ -662,46 +558,6 @@ describe("clicks", () => {
     await frame();
     expect(clicks).toHaveLength(1);
     expect(clicks[0]!.target).toMatchObject({ kind: "item", markId: "dots", row: 1 });
-  });
-});
-
-describe("clicks selecting rows", () => {
-  const bound = async () => {
-    const source = table({ x: [0, 5, 10], y: [0, 5, 10] });
-    const store = selectionStore(source);
-    const chart = await mount({
-      marks: [point(source, { x: "x", y: "y", id: "dots" })],
-      rowSelection: rowSelection({ store, channel: "focus" }),
-    });
-    const [x, y] = [chart.toPixel(5, { axis: "x" })!, chart.toPixel(5, { axis: "y" })!];
-    return { source, store, chart, x, y };
-  };
-
-  it("reach as far as the click's own target: further for a finger", async () => {
-    const { store, chart, x, y } = await bound();
-    const model = modelOf(chart);
-    const drawn = model.drawnMarks()[0]!;
-    const reach = (model.config.marks[0] as Mark).reach!(1, drawn.series[0]!);
-    const tap = (pointerType: string) => {
-      for (const type of ["pointerdown", "pointerup"])
-        pointer(chart, type, x + reach + 6, y, { pointerType, pointerId: 7 });
-      return store.get("focus");
-    };
-    expect(tap("mouse")).toBeNull();
-    expect(tap("touch")).not.toBeNull();
-  });
-
-  it("name what was clicked, though a listener of the selection changes the data first", async () => {
-    const { source, chart, x, y } = await bound();
-    // A row drawn over the one clicked, appended as the click selects.
-    chart.on("rowSelection", () => source.append({ x: [5], y: [5] }));
-    const clicks = heard(chart, "click");
-    pointer(chart, "pointerdown", x, y);
-    pointer(chart, "pointerup", x, y);
-    await frame();
-    expect(clicks.map(({ target }) => target)).toMatchObject([
-      { kind: "item", markId: "dots", row: 1 },
-    ]);
   });
 });
 

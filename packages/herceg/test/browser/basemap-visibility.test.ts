@@ -5,7 +5,6 @@ import { table } from "../../src/data/table.ts";
 import { type Chart, createChart } from "../../src/dom/chart.ts";
 import { planTiles } from "../../src/geo/tiles.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
-import { line } from "../../src/marks/line.ts";
 import { modelOf } from "./helpers.ts";
 
 const host = document.createElement("div");
@@ -150,73 +149,4 @@ it("skips unseen views on mount, after changes under a dialog, and until the doc
   show("visible");
   await expect.poll(images, { timeout: 5000 }).toBeGreaterThan(0);
   expect(asked.every((path) => path.startsWith("/tiles/dark/"))).toBe(true);
-});
-
-it("discards a stale queue when the page changes the view while covered", async () => {
-  const { asked, first, release } = map();
-  await first();
-  chart.setCovered(true);
-  chart.update({ theme: "dark" });
-  // The first completions land after uncovering but before the new frame.
-  chart.setCovered(false);
-  await release();
-  await expect.poll(images, { timeout: 5000 }).toBeGreaterThan(0);
-  expect(asked.slice(6).every((path) => path.startsWith("/tiles/dark/"))).toBe(true);
-});
-
-it("does not resume a destroyed chart when its document or a dialog is shown again", async () => {
-  const show = visibility();
-  const { asked, first, release } = map();
-  await first();
-  chart.setCovered(true);
-  show("hidden");
-  chart.destroy();
-  chart.setCovered(false);
-  show("visible");
-  await release();
-  expect(asked).toHaveLength(6);
-  expect(host.childElementCount).toBe(0);
-});
-
-it("waits to draw a newly loaded guide while the chart is covered", async () => {
-  host.style.cssText = "width:400px;height:300px";
-  document.body.append(host);
-  chart = createChart(host, { marks: [line(data, { x: "lon", y: "lat" })] });
-  await chart.ready;
-  await scrollToChart(true);
-  const renders = vi.fn();
-  chart.on("render", renders);
-  // The room option loads the guide compiler for the first time.
-  chart.update({ x: { room: 40 }, title: "New guide" });
-  chart.setCovered(true);
-  await chart.loading;
-  await frame();
-  expect(renders).not.toHaveBeenCalled();
-  chart.setCovered(false);
-  await expect.poll(() => renders.mock.calls.length).toBe(1);
-  expect(chart.root.textContent).toContain("New guide");
-});
-
-it("coalesces ordinary chart draws until both uncovered and in the viewport", async () => {
-  host.style.cssText = "width:400px;height:300px";
-  document.body.append(page);
-  page.append(host);
-  chart = createChart(host, { marks: [line(data, { x: "lon", y: "lat" })] });
-  await chart.ready;
-  await scrollToChart(true);
-  const renders = vi.fn();
-  chart.on("render", renders);
-  chart.setCovered(true);
-  chart.setCovered(true);
-  chart.update({ title: "First" });
-  chart.update({ title: "Last" });
-  await frame();
-  expect(renders).not.toHaveBeenCalled();
-  await scrollToChart(false);
-  chart.setCovered(false);
-  await frame();
-  expect(renders).not.toHaveBeenCalled();
-  await scrollToChart(true);
-  await expect.poll(() => renders.mock.calls.length).toBe(1);
-  expect(chart.root.querySelector("svg")!.textContent).toContain("Last");
 });

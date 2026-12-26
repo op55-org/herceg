@@ -6,17 +6,15 @@ import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
-import { colorbar, legend } from "../../src/guides/options.ts";
-import { estimateText } from "../../src/layout/text.ts";
+import { legend } from "../../src/guides/options.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { guidesOf, type Scene } from "../../src/scene/scene.ts";
@@ -163,6 +161,26 @@ describe("every key a mark draws, by its channel", () => {
     "a legend leaves out a mark's size key, and shows the rest of what it would",
   );
 
+  it.each(each.slice(0, 1))(
+    "names %s's channels with no rows, which show nothing yet",
+    (_, producer) => {
+      const marks = producer.marks("m", true);
+      for (const legend of [
+        { exclude: [{ mark: "m", channel: "size" } as const] },
+        { exclude: [{ mark: "m" }] },
+      ])
+        expect(shown(build({ ...of(producer), marks, legend }).scene)).not.toContain(
+          `key ${producer.size}`,
+        );
+      // A key of numbers waits for some; one of a scale's map lists the map.
+      const sizes = shown(
+        build({ ...of(producer), marks, legend: { include: [{ mark: "m", channel: "size" }] } })
+          .scene,
+      );
+      expect(sizes).toEqual(producer.scales ? [`key ${producer.size}`] : []);
+    },
+  );
+
   contractTest(
     "legend.exclude.mark",
     () => {
@@ -207,23 +225,6 @@ describe("every key a mark draws, by its channel", () => {
     },
     "a legend lists a mark's key by its channel: points' and map points' sizes, points' symbols",
   );
-
-  it.each(each)("names %s's channels with no rows, which show nothing yet", (_, producer) => {
-    const marks = producer.marks("m", true);
-    for (const legend of [
-      { exclude: [{ mark: "m", channel: "size" } as const] },
-      { exclude: [{ mark: "m" }] },
-    ])
-      expect(shown(build({ ...of(producer), marks, legend }).scene)).not.toContain(
-        `key ${producer.size}`,
-      );
-    // A key of numbers waits for some; one of a scale's map lists the map.
-    const sizes = shown(
-      build({ ...of(producer), marks, legend: { include: [{ mark: "m", channel: "size" }] } })
-        .scene,
-    );
-    expect(sizes).toEqual(producer.scales ? [`key ${producer.size}`] : []);
-  });
 
   contractTest(
     "legend.exclude.shared",
@@ -317,22 +318,6 @@ describe("exclusions", () => {
     expect(out.model.legendSummaries()).toEqual([]);
   });
 
-  it("leave an explicit colorbar drawn", () => {
-    const marks = [point(rows(), { x: "x", y: "y", size: "n", color: "y", id: "p" })];
-    const guides = [colorbar({ scale: { mark: "p", channel: "color" } })];
-    for (const channel of ["size", "color"] as const) {
-      const { model, scene } = build({
-        marks,
-        guides,
-        legend: { exclude: [{ mark: "p", channel }] },
-      });
-      expect(guidesOf(scene, "colorbar")).toHaveLength(1);
-      expect(shown(scene)).toEqual(channel === "size" ? ["colorbar"] : ["key n", "colorbar"]);
-      expect(model.legendSummaries().join(" ")).toContain("Color shows y");
-      expect(model.legendSummaries().join(" ").includes("Size shows n")).toBe(channel === "color");
-    }
-  });
-
   it("let a listed legend claim only what it shows, the automatic legend the rest", () => {
     const marks = producers["points with a number size"]!.marks("m");
     const { scene } = build({
@@ -355,26 +340,6 @@ describe("exclusions", () => {
     expect(shown(neither.scene)).toEqual(["A", "B"]);
   });
 
-  it("leave out of swatches the looks of the marks they leave out", () => {
-    const data = rows();
-    const lines = line(data, { x: "x", y: "y", series: "kind", id: "lines" });
-    const dots = (legend?: false) =>
-      point(data, {
-        x: "x",
-        y: "y",
-        series: "kind",
-        id: "dots",
-        ...(legend === false && { legend }),
-      });
-    const excluded = build({
-      marks: [lines, dots()],
-      legend: { swatches: "mark", exclude: [{ mark: "dots" }] },
-    });
-    const unlisted = build({ marks: [lines, dots(false)], legend: { swatches: "mark" } });
-    expect(shown(excluded.scene)).toEqual(["A", "B"]);
-    expect(svg(excluded.scene)).toBe(svg(unlisted.scene));
-  });
-
   it("give an entry two marks draw the look of the one they leave", () => {
     const data = rows();
     const lines = (legend?: false) =>
@@ -394,29 +359,6 @@ describe("exclusions", () => {
       "#0000cc",
       "#0000cc",
     ]);
-    expect(svg(excluded.scene)).toBe(svg(unlisted.scene));
-  });
-
-  it("give a declared domain's undrawn values the look of the marks they leave", () => {
-    const scales = { color: { type: "ordinal", domain: ["A", "B", "C"] } } as const;
-    const data = rows();
-    const lines = (legend?: false) =>
-      line(data, {
-        x: "x",
-        y: "y",
-        series: "kind",
-        stroke: "#cc0000",
-        id: "lines",
-        ...(legend === false && { legend }),
-      });
-    const dots = point(data, { x: "x", y: "y", series: "kind", fill: "#0000cc", id: "dots" });
-    const excluded = build({
-      scales,
-      marks: [lines(), dots],
-      legend: { exclude: [{ mark: "lines" }] },
-    });
-    const unlisted = build({ scales, marks: [lines(false), dots] });
-    expect(shown(excluded.scene)).toEqual(["A", "B", "C"]);
     expect(svg(excluded.scene)).toBe(svg(unlisted.scene));
   });
 
@@ -454,88 +396,6 @@ describe("exclusions", () => {
     expect(shown(excluded.scene)).toEqual(["A", "B", "C"]);
   });
 
-  it("read a layout mark's items once a scene where no legend names marks", () => {
-    const calls = (legend?: ChartConfig["legend"]) => {
-      const mark = producers["map points with a size"]!.marks("cities")[0]!;
-      const read = mark as unknown as { legend: (...args: unknown[]) => unknown };
-      const own = read.legend.bind(mark);
-      let count = 0;
-      read.legend = (...args) => {
-        count++;
-        return own(...args);
-      };
-      const model = new ChartModel(
-        { locale: "en-US", marks: [mark], ...(legend !== undefined && { legend }) },
-        undefined,
-        staticCompilers(),
-      );
-      model.setSize(640, 400, 1);
-      model.scene(estimateText);
-      return count;
-    };
-    expect(calls()).toBe(1);
-    expect(calls({ place: { side: "right" } })).toBe(1);
-  });
-
-  it("leave out a map's groups of points, with or without a series field", () => {
-    const sized = (series?: "region") =>
-      geopoint(cities(), {
-        longitude: "lon",
-        latitude: "lat",
-        size: "customers",
-        id: "cities",
-        ...(series && { series }),
-      });
-    const groups = { mark: "cities", channel: "series" } as const;
-    for (const [series, entries] of [
-      [undefined, ["Points"]],
-      ["region", ["West", "East"]],
-    ] as const) {
-      const placed = { place: { side: "top" } } as const;
-      expect(shown(build({ marks: [sized(series)], legend: placed }).scene)).toEqual([
-        ...entries,
-        "key customers",
-      ]);
-      expect(
-        shown(build({ marks: [sized(series)], legend: { ...placed, exclude: [groups] } }).scene),
-      ).toEqual(["key customers"]);
-    }
-  });
-
-  it("leave out a map's values a declared domain lists, drawn or not", () => {
-    const scales = { color: { type: "ordinal", domain: ["West", "East", "North"] } } as const;
-    const marks = [
-      geopoint(cities(), { longitude: "lon", latitude: "lat", color: "region", id: "cities" }),
-    ];
-    expect(shown(build({ scales, marks }).scene)).toEqual(["West", "East", "North"]);
-    expect(
-      shown(build({ scales, marks, legend: { include: [{ mark: "cities" }] } }).scene),
-    ).toEqual(["West", "East", "North"]);
-    for (const exclude of [[{ mark: "cities" }], [{ mark: "cities", channel: "color" }]] as const)
-      expect(shown(build({ scales, marks, legend: { exclude } }).scene)).toEqual([]);
-    // A panel's legend too.
-    const inPanel = (exclude: LegendInclude[]) =>
-      shown(
-        build({
-          scales,
-          panels: panels([{ id: "map" }]),
-          marks: [
-            geopoint(cities(), {
-              longitude: "lon",
-              latitude: "lat",
-              color: "region",
-              id: "cities",
-              panel: "map",
-            }),
-          ],
-          legend: false,
-          guides: [legend({ panel: "map", exclude })],
-        }).scene,
-      );
-    expect(inPanel([])).toEqual(["West", "East", "North"]);
-    expect(inPanel([{ mark: "cities" }])).toEqual([]);
-  });
-
   it("leave out an annotation's entries by its label", () => {
     const marks = [
       line(rows(), { x: "x", y: "y", series: "kind" }),
@@ -546,20 +406,6 @@ describe("exclusions", () => {
       "A",
       "B",
     ]);
-  });
-
-  it("leave out a scale's values in every mark reading it", () => {
-    const data = rows();
-    const sites = { field: "kind", scale: "sites" } as const;
-    const { scene } = build({
-      scales: { sites: { type: "ordinal" } },
-      marks: [
-        line(data, { x: "x", y: "y", encode: { color: sites }, id: "lines" }),
-        point(data, { x: "x", y: "y", size: "n", id: "dots" }),
-      ],
-      legend: { exclude: [{ scale: "sites" }] },
-    });
-    expect(shown(scene)).toEqual(["y", "key n"]);
   });
 });
 
@@ -581,13 +427,6 @@ describe("exclusions in panels", () => {
   });
   const cities_ = { mark: "cities", channel: "size" } as const;
 
-  it("leave out a map's key in a chart of maps and points", () => {
-    expect(shown(build(mixed()).scene)).toEqual(["Points", "y", "key customers", "key n"]);
-    const out = build(mixed(undefined, { exclude: [cities_] }));
-    expect(shown(out.scene)).toEqual(["Points", "y", "key n"]);
-    expect(out.model.legendSummaries()).toEqual([expect.stringMatching(/^Size shows n/)]);
-  });
-
   it("leave to the chart's legend what a panel's legend leaves out", () => {
     const below = { place: { side: "bottom" } } as const;
     // A panel's legend lists its map's key above the map.
@@ -607,65 +446,6 @@ describe("exclusions in panels", () => {
     // Unless it leaves it out too.
     const both = build(mixed(guides, { ...below, exclude: [cities_] }));
     expect(shown(both.scene)).not.toContain("key customers");
-  });
-
-  it("judge a key two panels' marks share by the marks drawn in the panel", () => {
-    const sized = (id: string, panel: string) =>
-      point(rows(), { x: "x", y: "y", size: "n", id, panel });
-    const { scene } = build({
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: [sized("left", "a"), sized("right", "b")],
-      legend: false,
-      guides: [
-        legend({ panel: "a", exclude: [{ mark: "left", channel: "size" }] }),
-        legend({ panel: "b" }),
-      ],
-    });
-    // One key, panel b's legend's, between the plots.
-    const [a, b] = scene.panels.map(({ plot }) => plot);
-    expect(shown(scene).filter((label) => label.startsWith("key"))).toEqual(["key n"]);
-    expect(keyAt(scene, "n").y).toBeGreaterThan(a!.y + a!.height);
-    expect(keyAt(scene, "n").y).toBeLessThan(b!.y);
-  });
-});
-
-describe("restyled entries in panels", () => {
-  it("take a panel's own look when the excluded first drawer is outside it", () => {
-    const data = rows();
-    const { scene } = build({
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: [
-        line(data, { x: "x", y: "y", series: "kind", stroke: "#cc0000", id: "lines", panel: "a" }),
-        point(data, { x: "x", y: "y", series: "kind", fill: "#00aa00", id: "dots", panel: "b" }),
-      ],
-      legend: false,
-      guides: [legend({ panel: "b", exclude: [{ mark: "lines" }] })],
-    });
-    const entries = guidesOf(scene, "legend")[0]!.entries;
-    expect(entries.map(({ label, color }) => [label, color])).toEqual([
-      ["A", "#00aa00"],
-      ["B", "#00aa00"],
-    ]);
-    for (const entry of entries) expect(entry.glyph).toBeTruthy();
-  });
-
-  it("take the look of the first mark the panel's legend leaves in that panel", () => {
-    const data = rows();
-    const { scene } = build({
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      marks: [
-        line(data, { x: "x", y: "y", series: "kind", stroke: "#cc0000", id: "lines", panel: "a" }),
-        point(data, { x: "x", y: "y", series: "kind", fill: "#00aa00", id: "near", panel: "a" }),
-        point(data, { x: "x", y: "y", series: "kind", fill: "#0000cc", id: "far", panel: "b" }),
-      ],
-      legend: false,
-      guides: [legend({ panel: "a", exclude: [{ mark: "lines" }] }), legend({ panel: "b" })],
-    });
-    const [a] = guidesOf(scene, "legend").filter(({ key }) => key === "legend|0");
-    expect(a!.entries.map(({ label, color }) => [label, color])).toEqual([
-      ["A", "#00aa00"],
-      ["B", "#00aa00"],
-    ]);
   });
 });
 

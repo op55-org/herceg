@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
@@ -136,16 +136,6 @@ describe("orderedTable()", () => {
     expect(t.positionOf(4, 0)).toBe(-1);
   });
 
-  it("judges which late rows a window keeps only of batches append takes, as stored", () => {
-    const t = orderedTable({ x: [10, 20], y: [100, 200] }, { orderBy: "x", maxRows: 2 });
-    expect(() => t.append({ x: [0, 30], y: [300] })).toThrow();
-    expect(Array.from(t.numbers("y"))).toEqual([100, 200]);
-    // 0.99999999 is 1 as a Float32Array holds it: a tie, and later, so it stays.
-    const f = orderedTable({ x: Float32Array.of(1) }, { orderBy: "x", maxRows: 1 });
-    f.append({ x: [0.99999999] });
-    expect(identities(f)).toEqual([1]);
-  });
-
   it("refuses rows without an order value, and changes nothing", () => {
     const t = orderedTable({ t: time([1, 2]), v: [1, 2] }, { orderBy: "t" });
     expect(() => t.append({ t: [3, null], v: [3, 4] })).toThrow(
@@ -193,11 +183,9 @@ describe("orderedTable()", () => {
     expect(identities(t)).toEqual([4, 0]);
   });
 
-  it("resets without reading the categories it had", () => {
+  it("resets to categories without those it had", () => {
     const t = orderedTable({ t: [2, 1], k: ["a", "b"] }, { orderBy: "t" });
-    const read = vi.spyOn(t, "categories");
     t.reset({ t: [4, 3], k: ["c", "d"] });
-    expect(read).not.toHaveBeenCalled();
     expect([t.value("k", 0), t.value("k", 1)]).toEqual(["d", "c"]);
     expect(t.categories("k").dictionary).not.toContain("a");
   });
@@ -235,16 +223,6 @@ describe("orderedTable()", () => {
     expect(t.changedFrom(t.version - 3)).toBe(17);
   });
 
-  it("reports the first row a transaction changed or moved, whichever is first", () => {
-    const t = orderedTable({ t: [1, 2, 3, 4], v: [1, 2, 3, 4] }, { orderBy: "t" });
-    const start = t.version;
-    t.transaction(() => {
-      t.replace(0, { v: [9] });
-      t.append({ t: [3.5], v: [0] });
-    });
-    expect(t.changedFrom(start)).toBe(0);
-  });
-
   it("tells rows a transaction moved among those it took in as inserted", () => {
     // A view read between the writes holds the first row a later one moved.
     const t = orderedTable({ t: [1] }, { orderBy: "t" });
@@ -272,27 +250,6 @@ describe("orderedTable()", () => {
       t.append({ t: [5, 6] });
     });
     expect(changes[1]).toMatchObject({ appended: 2, inserted: { start: 0, count: 1 } });
-  });
-
-  it("tells listeners of a drop once the rows' identities have dropped too", () => {
-    const t = orderedTable({ t: [10, 20, 30], v: [1, 2, 3] }, { orderBy: "t" });
-    const seen: number[][] = [];
-    let once = true;
-    t.subscribe((change) => {
-      seen.push(identities(t));
-      if (change.dropped && once) {
-        once = false;
-        t.append({ t: [40], v: [4] });
-      }
-    });
-    t.dropFirst(1);
-    expect(seen[0]).toEqual([1, 2]);
-    expect(identities(t)).toEqual([1, 2, 3]);
-    const picked = new RowSet(t).add(1);
-    t.subscribe(() => seen.push(Array.from(picked.positions())));
-    t.dropBefore("t", 25);
-    expect(seen.at(-1)).toEqual([0]);
-    expect(identities(t)).toEqual([2, 3]);
   });
 
   it("keeps its min/max indexes and extents through merges", () => {

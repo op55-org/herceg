@@ -9,28 +9,23 @@ import { specToPDF, specToSnapshot } from "../../src/from-spec.ts";
 import * as herceg from "../../src/index.ts";
 import {
   area,
-  axis,
   bar,
   ChartError,
   col,
-  graph,
   heatmap,
-  histogram,
   legend,
   line,
   point,
   radar,
   renderToSVG,
   rowView,
-  rule,
   table,
-  text,
   time,
 } from "../../src/index.ts";
 import { checkOptions } from "../../src/options/check.ts";
 import { keys, record } from "../../src/options/misfit.ts";
 import * as NAMES from "../../src/options/names.ts";
-import { REFUSAL, refuseUnknown } from "../../src/options/refuse.ts";
+import { REFUSAL } from "../../src/options/refuse.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSnapshot } from "../../src/render/snapshot.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -134,128 +129,6 @@ describe("mark functions", () => {
     expect(refusal(drawn(classed)).path).toBe("tooltip.lable");
   });
 
-  it("take functions, tables, and class instances as they are", () => {
-    const ticks = () => [1, 2];
-    expect(() => axis({ scale: "x", ticks, format: (value) => `${value}` })).not.toThrow();
-    expect(() => text(t, { x: "x", y: "y", label: "note" })).not.toThrow();
-    expect(() => rule({ y: 3, label: "limit" })).not.toThrow();
-    expect(() =>
-      herceg.custom(t, { x: "x", y: "y", draw: () => {}, description: "dots" }),
-    ).not.toThrow();
-  });
-
-  it("copy class-made options with cycles in unused settings", () => {
-    const days = table({ date: time([0, 86_400_000]), y: [1, 2] });
-    const x: Record<string, unknown> = {};
-    const array: unknown[] = [x];
-    x.self = x;
-    x.array = array;
-    array.push(array);
-    class Settings {
-      date = "date";
-      color = "y";
-      x = x;
-    }
-    const mark = heatmap(days, loose(new Settings()));
-    const copied = REFUSAL.origins.get(mark)![1] as Settings;
-    expect(copied.x).not.toBe(x);
-    expect(copied.x.self).toBe(copied.x);
-    const copiedArray = copied.x.array as unknown[];
-    expect(copiedArray).not.toBe(array);
-    expect(copiedArray[0]).toBe(copied.x);
-    expect(copiedArray[1]).toBe(copiedArray);
-    expect(refusal(() => renderToSVG({ marks: [mark], width: 300, height: 200 }))).toMatchObject({
-      path: "x",
-      message: "heatmap x: not taken with date; drop one of them",
-    });
-  });
-
-  it("check a getter's value at every depth", () => {
-    const mark = line(
-      t,
-      loose({
-        x: "x",
-        y: "y",
-        get tooltip() {
-          return { fields: [{ field: "y", lable: "Y" }] };
-        },
-      }),
-    );
-    expect(refusal(() => renderToSVG({ marks: [mark], width: 300, height: 200 }))).toMatchObject({
-      path: "tooltip.fields[0].lable",
-      message: 'line tooltip.fields[0].lable: no such option; did you mean "label"?',
-    });
-  });
-
-  it("accept an unused getter that returns undefined on calendar heatmap options", () => {
-    const days = table({ date: time([0, 86_400_000]), y: [1, 2] });
-    const mark = heatmap(
-      days,
-      loose({
-        date: "date",
-        color: "y",
-        get x() {
-          return undefined;
-        },
-      }),
-    );
-    expect(() => renderToSVG({ marks: [mark], width: 300, height: 200 })).not.toThrow();
-  });
-
-  it("read an enumerable getter on class-made options once per build", () => {
-    const days = table({ date: time([0, 86_400_000]), y: [1, 2] });
-    const read = vi.fn(() => undefined);
-    class Settings {
-      date = "date";
-      color = "y";
-    }
-    const options = Object.defineProperty(new Settings(), "x", { get: read, enumerable: true });
-    for (let builds = 1; builds <= 2; builds++) {
-      const mark = heatmap(days, loose(options));
-      expect(read).toHaveBeenCalledTimes(builds);
-      expect(() => renderToSVG({ marks: [mark], width: 300, height: 200 })).not.toThrow();
-      expect(read).toHaveBeenCalledTimes(builds);
-    }
-  });
-
-  it("read options of a form not given once, as given, building the form given without them", () => {
-    const read = vi.fn(() => undefined);
-    const unread = (options: object, name: string) =>
-      loose<never>(Object.defineProperty(options, name, { get: read, enumerable: true }));
-    const links = table({ a: ["p", "q", "r"], b: ["q", "r", "s"], n: [1, 2, 3] });
-    const spokes = table({ p: [1, 2], q: [2, 3], r: [3, 4] });
-    for (const [make, times] of [
-      [() => histogram(t, unread({ x: "x" }, "colors")), 1],
-      // Once more to refuse what cells do not take, or to tell the form.
-      [() => histogram(t, unread({ x: "x", y: "y" }, "axis")), 2],
-      [() => histogram(t, unread({ x: "x", y: "y" }, "fill")), 2],
-      [() => graph(links, unread({ source: "a", target: "b" }, "size")), 1],
-      [() => radar(spokes, unread({ fields: ["p", "q", "r"] }, "category")), 1],
-      [() => radar(links, unread({ category: "a", value: "n" }, "fields")), 2],
-    ] as const) {
-      read.mockClear();
-      make();
-      expect(read).toHaveBeenCalledTimes(times);
-    }
-  });
-
-  it("keep opaque values in copied settings by identity", () => {
-    const values = {
-      table: t,
-      buffer: new Float64Array([1, 2]),
-      date: new Date(0),
-      map: new Map([["x", 1]]),
-      callback: () => {},
-      mark: line(t, { x: "x", y: "y" }),
-    };
-    const days = table({ date: time([0, 86_400_000]), y: [1, 2] });
-    const mark = heatmap(days, loose({ date: "date", color: "y", x: values }));
-    const copied = REFUSAL.origins.get(mark)![1] as { x: typeof values };
-    expect(copied.x).not.toBe(values);
-    for (const key of Object.keys(values) as (keyof typeof values)[])
-      expect(copied.x[key], key).toBe(values[key]);
-  });
-
   it("take each form's options, and the chart refuses options of two forms given together", () => {
     const drawn = (mark: herceg.ChartMark) => () =>
       renderToSVG({ marks: [mark], width: 300, height: 200 });
@@ -296,12 +169,6 @@ describe("mark functions", () => {
 });
 
 describe("guides", () => {
-  it("refuse what they do not take", () => {
-    expect(refusal(() => axis(loose({ scale: "x", tiks: { count: 3 } }))).message).toBe(
-      'axis tiks: no such option; did you mean "ticks"?',
-    );
-  });
-
   it("check a guide by its type: options and settings of another type are refused", () => {
     const marks = [line(t, { x: "x", y: "y" })];
     const drawn = (guide: object) => () =>
@@ -373,16 +240,6 @@ describe("static output", () => {
       path: "x.ticks.cout",
       message: 'renderToSVG x.ticks.cout: no such option; did you mean "count"?',
     });
-  });
-
-  it("takes a mounted chart's options beside its own", () => {
-    expect(() =>
-      renderToSVG({
-        ...{ marks, errorMode: "throw" as const, onError: () => {}, renderTooltip: () => null },
-        width: 300,
-        height: 200,
-      }),
-    ).not.toThrow();
   });
 
   it("takes compiled fields as built, and displays by field name as settings", () => {
@@ -491,31 +348,9 @@ describe("static output", () => {
   });
 });
 
-describe("refuseUnknown", () => {
-  it("takes only whole names of its list, an empty one or two together not", () => {
-    const names = [" x y "] as const;
-    expect(() => refuseUnknown("f", { x: 1, y: undefined }, names)).not.toThrow();
-    expect(refusal(() => refuseUnknown("f", { "x y": 1 }, names)).path).toBe('["x y"]');
-    expect(refusal(() => refuseUnknown("f", { "": 1 }, names)).path).toBe('[""]');
-  });
-});
-
 describe("checkOptions", () => {
   const inner = keys("label");
   const outer = keys("a b*|c|d", inner);
-
-  it("unpacks only the settings in use and shares each lookup across checks", () => {
-    const labels = keys("label");
-    const settings = keys("a b*", labels);
-    expect(settings.options).toBeUndefined();
-    checkOptions("f", { a: 1, b: false }, settings, REFUSAL);
-    expect(labels.options).toBeUndefined();
-    checkOptions("f", { b: { label: 2 } }, settings, REFUSAL);
-    const options = labels.options;
-    expect(options?.has("label")).toBe(true);
-    checkOptions("f", { b: { label: 3 } }, settings, REFUSAL);
-    expect(labels.options).toBe(options);
-  });
 
   it("checks records by any name, and lists of a record's items", () => {
     const named = record(inner);

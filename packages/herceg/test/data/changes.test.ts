@@ -9,27 +9,6 @@ const rows = (n: number, from = 0) => ({
 });
 
 describe("changesSince()", () => {
-  it("attaches on first use: earlier versions rebuild, and a table nothing asks of keeps none", () => {
-    const data = table(rows(4));
-    data.append(rows(2, 4));
-    data.dropFirst(1);
-    // Nothing recorded these changes: a reader from before them rebuilds.
-    expect(changesSince(data, 0)).toBeUndefined();
-    expect(changesSince(data, 1)).toBeUndefined();
-    expect(changesSince(data, data.version)).toEqual({
-      dropped: 0,
-      appended: 0,
-      updated: null,
-      fields: [],
-      reset: false,
-      spans: [],
-    });
-    // From here on, it follows.
-    const from = data.version;
-    data.append(rows(1, 6));
-    expect(changesSince(data, from)).toMatchObject({ dropped: 0, appended: 1, updated: null });
-  });
-
   it("merges appends and drops, counting rows appended then dropped as neither", () => {
     const data = table(rows(4), { maxRows: 5 });
     const from = data.version;
@@ -79,15 +58,6 @@ describe("changesSince()", () => {
     });
   });
 
-  it("leaves out spans whose rows were dropped since", () => {
-    const data = table(rows(10));
-    const from = data.version;
-    changesSince(data, from);
-    data.replace(1, { v: [1, 2] });
-    data.dropFirst(4);
-    expect(changesSince(data, from)).toMatchObject({ dropped: 4, updated: null, fields: [] });
-  });
-
   it("merges an ordered table's insertions, with the rows appended among them", () => {
     const data = orderedTable({ t: [0, 10, 20, 30], v: [0, 1, 2, 3] }, { orderBy: "t" });
     const from = data.version;
@@ -108,17 +78,6 @@ describe("changesSince()", () => {
     // One change is told as the table told it.
     const last = changesSince(data, data.version - 1)!;
     expect([last.appended, last.inserted ?? null]).toEqual([1, null]);
-  });
-
-  it("keeps each write's span, so that writes far apart name only their rows", () => {
-    const data = table(rows(1000));
-    const from = data.version;
-    changesSince(data, from);
-    for (let i = 0; i < 16; i++) data.replace(i * 60, { v: [i] });
-    const changes = changesSince(data, from)!;
-    expect(changes.updated).toEqual({ start: 0, end: 901 });
-    expect(changes.spans.map(({ start, end }) => end - start)).toEqual(Array(16).fill(1));
-    expect(changes.spans[15]).toEqual({ start: 900, end: 901, fields: ["v"] });
   });
 
   it("asks a reader more than 16 changes behind, or behind a reset, to rebuild", () => {

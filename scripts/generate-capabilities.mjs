@@ -130,7 +130,7 @@ export const capabilityJson = formatJson;
  * each row's `emits` and `consumes`, the events and the options of its
  * cells that work, by their capabilities' direction.
  */
-export function packageCapabilities(records) {
+function packageCapabilities(records) {
   const groups = records.groups
     .filter((group) => group.for === undefined)
     .map(({ id, title, capabilities }) => ({ id, title, capabilities }));

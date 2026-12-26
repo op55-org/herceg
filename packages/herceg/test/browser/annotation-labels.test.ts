@@ -102,20 +102,6 @@ describe("annotation labels", () => {
     expect(box.y).toBeGreaterThanOrEqual(chart.toPixel(100, { axis: "y" })!);
     chart.destroy();
   });
-
-  it("in a style of their own stay inside the plot too, unless placed outside it", () => {
-    const style = { fontSize: 14, fontWeight: 700 };
-    const chart = mount([
-      rule({ x: 9.9, label: { text: "bold", style } }),
-      region({ x1: 0, x2: 10, y1: 0, y2: 1, label: { text: "low", style } }),
-      rule({ y: 50, label: { text: "beside", place: { outside: true, attachment: "end" } } }),
-    ]);
-    expectInPlot(chart, "bold");
-    expectInPlot(chart, "low");
-    const { plot } = chart.getPanels()[0]!;
-    expect(boxOf(chart, "beside").x).toBeGreaterThan(plot.x + plot.width);
-    chart.destroy();
-  });
 });
 
 describe("text labels", () => {

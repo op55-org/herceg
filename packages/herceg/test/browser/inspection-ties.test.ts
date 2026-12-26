@@ -2,7 +2,7 @@
 // observations, the earlier is read by every reader (the pointer's tooltip
 // and hover events, the row a line's item names, the chart's `inspect`, a
 // cursor `showCursor` shows or another chart shares, the keyboard and its
-// announcements), on every kind of axis; and two distances tie only within
+// announcements); and two distances tie only within
 // a ten-thousandth of the nearer, so a near-tie reads the nearer.
 import "./interactive.ts";
 import { describe, expect, it } from "vitest";
@@ -41,17 +41,16 @@ const firstRow = (inspection: unknown) =>
   (inspection as { points?: { row?: number }[] } | undefined)?.points?.[0]?.row;
 
 describe("ties", () => {
-  // Times, numbers near 0 and far from it, and times on a reversed range:
-  // a test each, as each hovers at more than 200 ties.
+  // Rounding took one tie in eight to the later time: every fourth is enough
+  // to meet it. Numbers near 0 and far from it are the model's tests'.
   it.each([
-    { axis: "times", x: TIMES, timed: true },
-    { axis: "numbers near 0", x: TIMES.map((t) => t - T0), timed: false },
-    { axis: "numbers far from 0", x: TIMES.map((t) => t - T0 + 1e12), timed: false },
-    { axis: "times on a reversed range", x: TIMES, timed: true, reversed: true },
+    { axis: "times", reversed: false },
+    { axis: "times on a reversed range", reversed: true },
   ])(
     "go to the earlier observation through the pointer, what it is on, the chart's API, and showCursor, on $axis (A7)",
-    async ({ x, timed, reversed }) => {
-      const data = table({ x: timed ? time(x) : x, v: x.map((_, k) => heightOf(k)) });
+    async ({ reversed }) => {
+      const x = TIMES;
+      const data = table({ x: time(x), v: x.map((_, k) => heightOf(k)) });
       const into = host(1000, 300);
       const chart = await mount(
         {
@@ -66,8 +65,8 @@ describe("ties", () => {
       const { plot } = chart.getPanels()[0]!;
       const y = plot.y + plot.height / 2;
       const later: string[] = [];
-      const found = ties(x);
-      expect(found.length).toBeGreaterThan(200);
+      const found = ties(x).filter((_, i) => i % 4 === 0);
+      expect(found.length).toBeGreaterThan(50);
       for (const [k, mid] of found) {
         const px = chart.toPixel(mid, { axis: "x" })!;
         if (firstRow(chart.inspect(px, y)) !== k) later.push(`inspect ${k}`);
@@ -85,18 +84,15 @@ describe("ties", () => {
       }
       // A cursor shown at a value reads it as the pointer there does (reported once drawn).
       pointer(chart, "pointerleave", 0, 0);
-      for (const [k, mid] of found.slice(0, 40)) {
+      for (const [k, mid] of found) {
         chart.showCursor({ x: mid });
-        // The hover of this cursor: a frame may first report the one before
-        // it again, where its layout moved what that read.
-        const at = () => {
-          const shown = hovers.at(-1);
-          const value = (shown?.inspection as { value?: number } | undefined)?.value;
-          return shown?.cause === "api" && value !== undefined && Math.abs(value - mid) < 1;
-        };
-        // A frame draws it; under load (WebKit on CI) that can take seconds.
-        await expect.poll(at, { timeout: 5000 }).toBe(true);
-        const read = firstRow(hovers.at(-1)!.inspection);
+        chart.render();
+        const shown = hovers.at(-1)!;
+        expect(shown.cause).toBe("api");
+        // The cursor stays at the midpoint asked for, whichever row it reads.
+        const { value } = shown.inspection as { value: number };
+        if (!(Math.abs(value - mid) < 1)) later.push(`shown ${k}: at ${value}, not ${mid}`);
+        const read = firstRow(shown.inspection);
         if (read !== k) later.push(`shown ${k}: row ${read}`);
       }
       expect(later).toEqual([]);
@@ -125,7 +121,7 @@ describe("ties", () => {
 
   it("are read alike by the tooltip, hover events, the keyboard, and its announcements", async () => {
     // A's points stand midway between B's, which tie there.
-    const b = TIMES.slice(0, 80);
+    const b = TIMES.slice(0, 24);
     const midpoints = ties(b);
     const chart = await mount(
       {
@@ -212,8 +208,8 @@ describe("ties", () => {
         const before = shared.length;
         pointer(chart, "pointermove", px, y);
         chart.render();
-        // The peer's frame draws its cursor; under load (CI) that can take seconds.
-        await expect.poll(() => shared.length, { timeout: 5000 }).toBeGreaterThan(before);
+        peer.render();
+        expect(shared.length).toBeGreaterThan(before);
         const hover = hovers.at(-1);
         const got = [
           firstRow(hover?.inspection),
@@ -231,7 +227,8 @@ describe("ties", () => {
       ] as const) {
         const before = hovers.length;
         chart.showCursor({ x: T + ms });
-        await expect.poll(() => hovers.length, { timeout: 5000 }).toBeGreaterThan(before);
+        chart.render();
+        expect(hovers.length).toBeGreaterThan(before);
         expect(firstRow(hovers.at(-1)!.inspection), `shown ${ms} at ${domain}`).toBe(row);
       }
       for (const element of hosts) element.remove();

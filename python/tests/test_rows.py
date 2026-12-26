@@ -182,21 +182,6 @@ def test_a_binding_starts_with_its_selection_which_static_output_draws():
         SelectionBinding("c", selection=[[True, False], [False, True]])
 
 
-def test_static_output_draws_the_selection_highlighted():
-    pytest.importorskip("py_mini_racer")
-
-    def svg(selection):
-        binding = SelectionBinding("focus", selection=selection)
-        return hg.Chart(trips(), row_selection=binding).point(x="km", y="fare").to_svg()
-
-    plain = svg(None)
-    assert 'fill-opacity="0.25"' not in plain
-    drawn = svg([0])
-    assert 'fill-opacity="0.25"' in drawn
-    assert "1 of 4 rows selected." in drawn
-    assert "2 of 4 rows selected." in svg(hg.col("fare") > 10)
-
-
 def sums():
     """Fares summed by kind: a table each of whose rows comes from rows of trips."""
     source = trips()
@@ -525,27 +510,3 @@ def test_streamlit_reads_rows_of_its_own_run_only():
     derived = hg.derive(trips()).filter(hg.col("km") > 1)
     shown = hg.Chart(derived, row_selection=SelectionBinding("focus", selection=[0]))
     assert hst._state({}, shown.point(x="km", y="fare"), "e1").row_selection.rows.tolist() == [0]
-
-
-def test_streamlit_names_the_data_not_how_it_is_drawn():
-    pytest.importorskip("streamlit")
-    from herceg import streamlit as hst
-
-    seen: list[str] = []
-    real = hst._payload
-
-    def payload(spec, buffers, events, epoch=""):
-        seen.append(epoch)
-        return real(spec, buffers, events, epoch)
-
-    binding = SelectionBinding("focus")
-    hst._payload = payload  # type: ignore[assignment]
-    try:
-        for title in ("Before", "After"):
-            chart = hg.Chart(trips(), title=title, row_selection=binding).point(x="km", y="fare")
-            hst.chart(chart, on_row_selection="rerun")
-        other = trips().assign(fare=[1.0, 2.0, 3.0, 4.0])
-        hst.chart(hg.Chart(other, row_selection=binding).point(x="km", y="fare"))
-    finally:
-        hst._payload = real  # type: ignore[assignment]
-    assert seen[0] == seen[1] != seen[2]

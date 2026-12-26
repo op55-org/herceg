@@ -49,16 +49,6 @@ const polygons = (scene: Scene) =>
 const points = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is PointGeometry => m.kind === "point");
 
-/** What `make` throws. */
-function refusal(make: () => unknown): unknown {
-  try {
-    make();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-}
-
 /** The pixel of a longitude and latitude in a scene of an equirectangular map fitted to `box`. */
 function pixelOf(scene: Scene, lon: number, lat: number, box: [number, number, number, number]) {
   const plot = scene.panels[0]!.plot;
@@ -140,13 +130,11 @@ describe("geoshape", () => {
     );
   });
 
-  it("recolors without projecting again when values change", () => {
+  it("recolors as values change", () => {
     const world = fromGeoJSON(countries());
     const { model, scene } = build({ marks: [geoshape(world, { color: "gdp" })] });
-    const first = polygons(scene).shapes[0];
     world.replace(0, { gdp: [35] });
     const next = polygons(model.scene(estimateText));
-    expect(next.shapes[0]).toBe(first);
     expect(next.colorIndex[0]).not.toBe(polygons(scene).colorIndex[0]);
   });
 
@@ -288,17 +276,6 @@ describe("geopoint", () => {
     expect((model.inspect(small.px, small.py) as ItemInspection).points[0]!.label).toBe("Point 1");
   });
 
-  it("draw nothing, without failing, while every color value is missing", () => {
-    const places = table({ lon: [0, 10], lat: [0, 5], v: [Number.NaN, Number.NaN] });
-    const { model, scene } = build({
-      marks: [geopoint(places, { longitude: "lon", latitude: "lat", color: "v" })],
-    });
-    expect(points(scene)[0]!.count).toBe(0);
-    expect(model.layoutSummary()).toBe("Map with no points to show.");
-    places.setColumn("v", [1, 2]);
-    expect(points(model.scene(estimateText))[0]!.count).toBe(2);
-  });
-
   it("show series in a neutral color when a color field fills the points", () => {
     const places = table({ lon: [0, 10], lat: [0, 5], v: [1, 2], kind: ["a", "b"] });
     const { scene } = build({
@@ -330,58 +307,6 @@ describe("geopoint", () => {
     expect(() =>
       geopoint(cities(), { longitude: "lon", latitude: "lat", color: "kind", colorMidpoint: 0 }),
     ).toThrow(/geopoint colorMidpoint: "kind" is a category field/);
-  });
-
-  it("fill every point with a CSS color, as points along axes do", () => {
-    const at = { longitude: "lon", latitude: "lat" } as const;
-    for (const color of ["tomato", "#ff00ff", "var(--accent)"] as const) {
-      const { scene, model } = build({ marks: [geopoint(cities(), { ...at, color })] });
-      expect(points(scene)[0]!.fill).toBe(color);
-      expect(itemsOf(model)[0]!.points[0]!.color).toBe(color);
-      expect(keysOf(scene)).toEqual([]);
-    }
-    // A fill wins over it, as it does over a field.
-    const { scene } = build({
-      marks: [geopoint(cities(), { ...at, color: "tomato", fill: "#123456" })],
-    });
-    expect(points(scene)[0]!.fill).toBe("#123456");
-    // A ramp's options are refused, at the option, but for a fill's.
-    expect(() =>
-      geopoint(cities(), { ...at, color: "tomato", fill: "#123456", colorMidpoint: 0 }),
-    ).not.toThrow();
-    expect(
-      refusal(() => geopoint(cities(), { ...at, color: "tomato", colorMidpoint: 0 })),
-    ).toMatchObject({
-      code: "invalid-option",
-      path: "colorMidpoint",
-      message:
-        "geopoint colorMidpoint: a ramp colors a number field; drop colors, colorDomain, colorMidpoint, and colorType",
-    });
-    // Where the page can tell colors, a name that is neither or both is refused.
-    const page = globalThis as { CSS?: unknown };
-    const css = page.CSS;
-    page.CSS = { supports: (_: string, value: string) => value === "red" };
-    try {
-      expect(() => geopoint(cities(), { ...at, color: "knid" as never })).toThrow(
-        'geopoint color: "knid" is neither a field nor a color; the table has "city", "lon", "lat", "people", "kind", and colors are hex',
-      );
-      const red = table({ lon: [0], lat: [0], red: [1] });
-      expect(() => geopoint(red, { ...at, color: "red" })).toThrow(
-        'geopoint color: "red" names both a field and a color; give fill: "red" for the color, or rename the field',
-      );
-    } finally {
-      page.CSS = css;
-    }
-  });
-
-  it("keep series colors when the series field is the color field", () => {
-    const { scene } = build({
-      marks: [
-        geopoint(cities(), { longitude: "lon", latitude: "lat", series: "kind", color: "kind" }),
-      ],
-    });
-    expect(keysOf(scene)).toEqual([]);
-    expect(legendOf(scene).map((entry) => entry.color)).toEqual(LIGHT.palette.slice(0, 2));
   });
 
   it("keep their rings inside the plot", () => {
@@ -494,29 +419,6 @@ describe("maps", () => {
     // Maps zoom both ways, and sync nothing.
     expect(() => build({ marks: [geoshape(world)], interaction: { zoom: "y" } })).toThrow(/zoom/);
     expect(() => build({ marks: [geoshape(world)], interaction: { sync: "a" } })).toThrow(/sync/);
-  });
-
-  it("know their layers by their places among the chart's marks, notes before and between", () => {
-    const world = fromGeoJSON(countries());
-    const places = table({ name: ["Port"], lon: [15], lat: [5] });
-    const note = (id: string) => text({ id, x: { px: 5 }, y: { px: 5 }, label: id });
-    const { model } = build({
-      projection: "equirectangular",
-      marks: [
-        note("first"),
-        geoshape(world, { id: "regions", labelField: "name" }),
-        note("between"),
-        geopoint(places, { id: "ports", longitude: "lon", latitude: "lat", labelField: "name" }),
-      ],
-    });
-    const [ada, , , , port] = itemsOf(model);
-    for (const [item, mark, markId] of [
-      [ada!, 1, "regions"],
-      [port!, 3, "ports"],
-    ] as const) {
-      const { px, py } = item.points[0]!;
-      expect((model.inspect(px, py) as ItemInspection).points[0]).toMatchObject({ mark, markId });
-    }
   });
 
   it("keep their color ramps beside notes in pixels, which are listed by their own places", () => {

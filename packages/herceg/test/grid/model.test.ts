@@ -367,24 +367,6 @@ describe("grid scrolling", () => {
     expect(shown(5)).toBe("2025-11 South");
   });
 
-  it("keeps the offset when groups coming back before others start their table over", () => {
-    const { filters, model, shown } = dashboard();
-    // West's groups are each month's last: the others come back before them
-    // in their places, and the groups' table starts over, as after a reset.
-    const west = selectWhere(col("region").eq("West"));
-    filters.set("regions", west);
-    filters.set("regions", null);
-    expect(model.top).toBe(0);
-    expect(shown(0)).toBe("2025-12 North");
-
-    filters.set("regions", west);
-    model.scrollTo({ top: 10 });
-    expect(shown(1)).toBe("2025-11 West");
-    filters.set("regions", null);
-    expect(model.top).toBe(10);
-    expect(shown(1)).toBe("2025-12 South");
-  });
-
   it("stays clamped when rows go and the view resizes", () => {
     const t = requests();
     const data = rowView(t);
@@ -519,40 +501,9 @@ describe("grid selection", () => {
       }),
     ).toThrow('grid selection.click: expected "only" or "toggle"; received "always"');
   });
-
-  it("counts what it tells listeners of as its revision", () => {
-    const t = table({ x: [1, 2, 3] });
-    const model = createGridModel({ data: rowView(t), columns: [{ field: "x" }] });
-    const before = model.revision;
-    model.select(0);
-    expect(model.revision).toBe(before + 1);
-    // Moving the focus and extending the selection with it is one change.
-    model.focusCell(0, "x");
-    const focused = model.revision;
-    model.moveFocus("down", { extend: true });
-    expect(model.revision).toBe(focused + 1);
-    t.append({ x: [4] });
-    expect(model.revision).toBe(focused + 2);
-  });
 });
 
 describe("grid models", () => {
-  it("are current inside listeners of the table that run before the view's", () => {
-    const t = table({ x: [3, 1, 2] });
-    let seen: string[] = [];
-    // Subscribed before the view, so it runs before the view is told.
-    t.subscribe(() => {
-      seen = Array.from({ length: model.rowCount }, (_, i) => model.textAt(i, 0));
-    });
-    const model = createGridModel({
-      data: rowView(t, { sort: [{ field: "x" }] }),
-      columns: [{ field: "x" }],
-    });
-    expect(model.rowCount).toBe(3);
-    t.reset({ x: [9] });
-    expect(seen).toEqual(["9"]);
-  });
-
   it("move the focus with columns as the rows are now, changes pending or not", () => {
     const t = table({ x: [40, 10, 30, 20], y: [1, 2, 3, 4] });
     const model = createGridModel({

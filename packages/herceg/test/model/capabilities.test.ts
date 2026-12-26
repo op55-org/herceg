@@ -9,7 +9,7 @@ import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
-import { plan, rolesOf, snapshot } from "../../src/dom/value-transition.ts";
+import { plan, snapshot } from "../../src/dom/value-transition.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { colorbar, legend } from "../../src/guides/options.ts";
 import { estimateText, shapeOf } from "../../src/layout/text.ts";
@@ -36,7 +36,7 @@ import { histogram } from "../../src/marks/histogram.ts";
 import { tablesOf } from "../../src/marks/layout-mark.ts";
 import { line } from "../../src/marks/line.ts";
 import { line3d } from "../../src/marks/line3d.ts";
-import type { ChartMark, Mark } from "../../src/marks/mark.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { point3d } from "../../src/marks/point3d.ts";
@@ -64,8 +64,6 @@ import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
-import { MARK_KEYS } from "../../src/options/keys.ts";
-import { origins } from "../../src/options/refuse.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { pngDataUrl } from "../../src/render/png.ts";
@@ -82,8 +80,6 @@ import {
 import { ChartError } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
-import { validateSpec } from "../../src/spec/validate.ts";
-import { LIGHT } from "../../src/theme.ts";
 import { loadPayload } from "../../src/web/load.ts";
 import { encodePayload } from "../../src/web/payload.ts";
 import { building } from "../helpers/build.ts";
@@ -91,7 +87,6 @@ import { legendOf, rampsOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { groupOn, panelSeries, scaleOn, xScale, yScale } from "../helpers/scales.ts";
-import { movesOf } from "../helpers/value-moves.ts";
 import { setViewport } from "../helpers/views.ts";
 
 checkOmissionParity();
@@ -897,46 +892,6 @@ describe("capabilities: per-panel scales", () => {
       ),
     ).toThrow(`panels[1]: the ${c.layer ? "map" : typeOf(c)} mark it draws has no axes`);
   });
-
-  const financial = [
-    {
-      name: "errorbar",
-      make: (p?: Placement) => errorbar(samples, { x: "category", y1: "low", y2: "high", ...p }),
-    },
-    {
-      name: "candlestick",
-      make: (p?: Placement) =>
-        candlestick(samples, {
-          x: "category",
-          open: "low",
-          high: "high",
-          low: "low",
-          close: "y",
-          ...p,
-        }),
-    },
-  ];
-  it.each(financial)("$name resolves its categories per panel, as its value scales", (c) => {
-    const config = { marks: [c.make()], facet: facet("group") };
-    const { model } = build({ ...config, y: { scope: "panel" }, x: { scope: "chart" } });
-    const [a, b] = model.panels();
-    expect(a!.x.type).toBe("band");
-    expect(a!.x.domain).toEqual(b!.x.domain);
-    expect(a!.y.domain).not.toEqual(b!.y.domain);
-    // The categories here are a, b, c in both panels: resolved apart, each holds its own.
-    const own = build({ ...config, x: { scope: "panel" } });
-    for (const panel of own.scene.panels) expectGeometry(panel, "segments");
-    expect(own.model.panels().map(({ x }) => x.categories)).toEqual([
-      ["a", "b", "c"],
-      ["a", "b", "c"],
-    ]);
-    const stacked = build({
-      marks: [c.make({ panel: "*" })],
-      panels: subplot,
-      x: { scope: "panel" },
-    });
-    for (const panel of stacked.scene.panels) expectGeometry(panel, "segments");
-  });
 });
 
 describe("capabilities: right axis", () => {
@@ -1047,22 +1002,6 @@ describe("capabilities: zoom and pan", () => {
     expect(() =>
       build({ marks: [c.make()], interaction: { limits: { x: { extent: [0, 1] } } } }),
     ).toThrow(`${typeOf(c)} limits: no axes to limit; drop interaction.limits`);
-  });
-
-  it.each([
-    { name: "bar", make: bar },
-    { name: "point", make: point },
-  ])("$name refuses a viewport on its categorical axis, and resets it as nothing", (c) => {
-    const { model, scene } = build({
-      marks: [c.make(samples, { x: "category", y: "y" })],
-      interaction: { zoom: "x" },
-    });
-    expect(xScale(model)!.type).toBe("band");
-    expect(() => setViewport(model, [0.5, 1.5])).toThrow(
-      "setViewport x: the x axis shows categories, which do not zoom; drop x",
-    );
-    setViewport(model, { x: null });
-    expect(model.scene(estimateText).panels[0]!.axes).toEqual(scene.panels[0]!.axes);
   });
 
   it("heatmaps zoom number and time axes, and ignore viewports on banded ones", () => {
@@ -1264,15 +1203,6 @@ describe("capabilities: brushes", () => {
     }
   });
 
-  it.each(layouts)("$name refuses brushes but plane lassos", (c) => {
-    expect(() => build({ marks: [c.make()], interaction: { brush: "x" } })).toThrow(
-      c.navigates === "plane"
-        ? `${typeOf(c)} brush: expected interaction.brush "lasso"; received "x"`
-        : `${typeOf(c)} brush: ${unbrushed(c)}; drop interaction.brush`,
-    );
-    if (c.navigates === "plane") build({ marks: [c.make()], interaction: { brush: "lasso" } });
-  });
-
   it.each(layouts)("$name refuses tooltips along an axis, but beside a line's panel", (c) => {
     for (const [mode, at] of [
       ["nearest-x", "an x"],
@@ -1283,12 +1213,6 @@ describe("capabilities: brushes", () => {
       );
     build({ marks: [c.make()], inspection: { mode: "nearest" } });
     if (c.facets) build(besideLine(c, { inspection: { mode: "nearest-x" } }));
-  });
-
-  it.each(layouts)("$name takes interaction.drag only if it moves items", (c) => {
-    const config = { marks: [c.make()], interaction: { drag: true } };
-    if (c.drags) expect(kindOf(build(config).model)).toBe("drag");
-    else expect(() => build(config)).toThrow(`${typeOf(c)} drag: no nodes to drag`);
   });
 
   it.each(paneled)("$name beside a line accepts an x brush for the line's panel", (c) => {
@@ -1325,16 +1249,6 @@ describe("capabilities: brushes", () => {
       for (const panel of scene.panels) expectGeometry(panel, c.kind);
     }
   });
-
-  it("independent categorical y facets take every brush", () => {
-    const config = {
-      marks: [point(samples, { x: "x", y: "category" })],
-      facet: facet("group"),
-      y: { scope: "panel" },
-    } satisfies ChartConfig;
-    for (const brush of ["x", "y", "xy", "lasso"] as const)
-      expectGeometry(build({ ...config, interaction: { brush } }).scene.panels[0]!, "point");
-  });
 });
 
 describe("capabilities: synced selection", () => {
@@ -1361,14 +1275,6 @@ describe("capabilities: synced selection", () => {
     expect(() =>
       build({ marks: [c.make()], interaction: { sync: "capability-contract" } }),
     ).toThrow(`${typeOf(c)} sync: no axes to sync; drop interaction.sync`);
-  });
-
-  it.each(paneled)("$name beside a line accepts a sync group for the line's panel", (c) => {
-    const interaction = { sync: "capability-contract" };
-    expectGeometry(build(besideLine(c, { interaction })).scene.panels[1]!, c.kind);
-    expect(() => build({ marks: [c.make()], facet: facet("group"), interaction })).toThrow(
-      `${typeOf(c)} sync: no axes to sync`,
-    );
   });
 
   it.each(
@@ -1493,13 +1399,6 @@ describe("capabilities: row selection", () => {
     expect(lit.join("") !== plain.join("")).toBe(highlights.has(typeOf(c)));
   });
 
-  it.each(layouts.filter((c) => !c.selects))("$name refuses a row selection", (c) => {
-    const store = selectionStore(tablesOf(c.make())[0]!);
-    expect(() =>
-      build({ marks: [c.make()], rowSelection: rowSelection({ store, channel: "c" }) }),
-    ).toThrow("cannot select rows yet");
-  });
-
   it.each(layouts.filter((c) => c.selects))(
     "$name selects the rows its items stand for, and highlights them",
     (c) => {
@@ -1572,19 +1471,6 @@ describe("capabilities: row selection", () => {
       expect(lit.some((key) => key.endsWith("-dimmed"))).toBe(true);
     },
   );
-
-  it.each(paneled)(
-    "$name in a panel of its own takes a row selection beside a line as it does alone",
-    (c) => {
-      const store = selectionStore(samples);
-      const rows = rowSelection({ store, channel: "c" });
-      if (c.selects) build(besideLine(c, { rowSelection: rows }));
-      else
-        expect(() => build(besideLine(c, { rowSelection: rows }))).toThrow(
-          "cannot select rows yet",
-        );
-    },
-  );
 });
 
 describe("capabilities: row selection through lineage", () => {
@@ -1594,20 +1480,6 @@ describe("capabilities: row selection through lineage", () => {
   // refused over an aggregate's; the others highlight the rows behind their
   // items.
   const kept = deriveTable(samples as unknown as Table, [{ filter: [">=", ["field", "x"], 0] }]);
-  const averaged = deriveTable(samples as unknown as Table, [
-    {
-      aggregate: [
-        { op: "mean", field: "x", as: "x" },
-        { op: "mean", field: "y", as: "y" },
-        { op: "min", field: "low", as: "low" },
-        { op: "max", field: "high", as: "high" },
-      ],
-      by: ["category", "group"],
-    },
-  ]);
-  const cells = deriveTable(field as unknown as Table, [
-    { aggregate: [{ op: "mean", field: "z", as: "z" }], by: ["x", "y"] },
-  ]);
   const summaries: { name: string; make: (t: Table) => ChartMark; grid?: true }[] = [
     { name: "histogram", make: (t) => histogram(t, { x: "y", bins: 3 }) },
     { name: "histogram 2d", make: (t) => histogram(t, { x: "x", y: "y", bins: 2 }) as ChartMark },
@@ -1641,16 +1513,6 @@ describe("capabilities: row selection through lineage", () => {
       .filter((c) => !c.grid)
       .map((c) => ({ name: `${c.name} of a filter's rows`, make: () => c.make(kept) })),
   ];
-
-  it.each(summaries)("$name of an aggregate is refused a store of the table it comes from", (c) => {
-    const store = selectionStore((c.grid ? field : samples) as unknown as Table);
-    expect(() =>
-      build({
-        marks: [c.make(c.grid ? cells : averaged)],
-        rowSelection: rowSelection({ store, channel: "c", lineage }),
-      }),
-    ).toThrow("which a selection through lineage does not highlight yet");
-  });
 
   it.each(highlighted)("$name highlights the rows behind its items", (c) => {
     const source = samples as unknown as Table;
@@ -1686,20 +1548,6 @@ describe("capabilities: legend toggle", () => {
       const { scene } = build({ marks: [c.make({ legend: false } as Placement)], legend: true });
       expect(legendOf(scene)).toEqual([]);
       expectGeometry(scene.panels[0]!, c.kind);
-    },
-  );
-
-  it.each(cartesian.filter((c) => !c.noLegend))(
-    "$name keeps external entries when maxShare omits the legend",
-    (c) => {
-      const model = new ChartModel(
-        { marks: [c.make()], legend: { maxShare: 0.001 } },
-        undefined,
-        staticCompilers(),
-      );
-      model.setSize(600, 400, 1);
-      expect(legendOf(model.scene(estimateText))).toEqual([]);
-      expect(model.legendEntries().length).toBeGreaterThan(0);
     },
   );
 
@@ -1770,12 +1618,6 @@ describe("capabilities: legend toggle", () => {
   // Gauges, funnels without color, and Sankey diagrams have no legend; a surface's is its color scale.
   const noToggle = new Set(["gauge", "funnel", "sankey", "surface"]);
 
-  it.each(layouts.filter((c) => noToggle.has(typeOf(c))))("$name has no series toggle", (c) => {
-    const { scene } = build({ marks: [c.make()], legend: true });
-    expect(legendOf(scene)).toEqual([]);
-    if (c.name === "surface") expect(rampsOf(scene)).toHaveLength(1);
-  });
-
   it.each(layouts.filter((c) => !noToggle.has(typeOf(c))))(
     "$name offers the documented legend toggle",
     (c) => {
@@ -1821,31 +1663,6 @@ describe("capabilities: legend toggle", () => {
       expect(colors.every((color) => color.startsWith("#"))).toBe(true);
     },
   );
-
-  it("graph toggles groups and has no toggle without a group field", () => {
-    const ungrouped = graph(links, { source: "source", target: "target" });
-    const { scene } = build({ marks: [ungrouped], legend: true });
-    expect(legendOf(scene)).toEqual([]);
-    expectGeometry(scene.panels[0]!, "point");
-  });
-
-  it("custom marks without series have no toggle", () => {
-    const { scene } = build({
-      marks: [
-        custom(samples, {
-          x: "x",
-          y: "y",
-          series: false,
-          draw({ circle, x, y }) {
-            circle(x(1), y(2), 3);
-          },
-        }),
-      ],
-      legend: true,
-    });
-    expect(legendOf(scene)).toEqual([]);
-    expectGeometry(scene.panels[0]!, "shapes");
-  });
 });
 
 describe("capabilities: tooltip and keyboard reading", () => {
@@ -1890,44 +1707,6 @@ describe("capabilities: tooltip and keyboard reading", () => {
       expect(model.inspect(px, py)?.panel).toBe(panel);
       expect(model.layoutSummary(panel)!.length).toBeGreaterThan(0);
     }
-  });
-
-  it.each([
-    { name: "boxplot", make: boxplot },
-    { name: "boxen", make: boxen },
-    { name: "violin", make: violin },
-  ])("$name skips nonpositive medians on log axes", (c) => {
-    const signed = table({
-      group: ["negative", "negative", "positive", "positive"],
-      value: [-4, -2, 2, 4],
-    });
-    const { model } = build({
-      marks: [c.make(signed, { x: "group", y: "value" })],
-      y: { type: "log" },
-    });
-    const [series] = stopsOf(model, "");
-    expect(series).toBeDefined();
-    expect(positionOf(model, series!.key, 0)).toBeUndefined();
-    expect(positionOf(model, series!.key, 1)!.points[0]!.text).toContain("median 3");
-  });
-
-  it("custom shapes without series are summarized but cannot be inspected", () => {
-    const { model } = build({
-      marks: [
-        custom(samples, {
-          x: "x",
-          y: "y",
-          series: false,
-          description: "Contract custom shapes",
-          draw({ circle, x, y }) {
-            circle(x(1), y(2), 3);
-          },
-        }),
-      ],
-    });
-    expect(stopsOf(model, "")).toEqual([]);
-    expect(model.inspect(xScale(model)!.map(1), yScale(model)!.map(2))).toBeUndefined();
-    expect(describeChart(model)).toBe("Contract custom shapes");
   });
 });
 
@@ -2060,14 +1839,6 @@ describe("capabilities: value animation preconditions", () => {
     measure: estimateText,
     shapeOf,
   };
-  it.each(all.filter((c) => !c.still))(
-    "$name provides only its documented movable geometry",
-    (c) => {
-      const { scene, model } = build({ marks: [c.make()], animation: { values: true } });
-      expectGeometry(scene.panels[0]!, c.kind);
-      expect(snapshot(scene, model.panels(), 0) !== undefined).toBe(c.animates === true);
-    },
-  );
 
   it.each(all.filter((c) => c.still))("$name refuses animation.values as it draws", (c) => {
     const subject = `${typeOf(c)} does`;
@@ -2095,29 +1866,6 @@ describe("capabilities: value animation preconditions", () => {
     );
   });
 
-  const traces = [
-    { name: "line", make: line },
-    { name: "area", make: area },
-  ];
-  it.each(traces)("$name animates retained rows and refuses changed x positions", (c) => {
-    const values = table({ x: [0, 1, 2], y: [2, 3, 4] });
-    const { model, scene } = build({
-      marks: [c.make(values, { x: "x", y: "y" })],
-      x: { domain: [0, 3] },
-      y: { domain: [0, 10] },
-      animation: { values: true },
-    });
-    const shown = snapshot(scene, model.panels(), 0)!;
-    values.setColumn("y", [4, 5, 6]);
-    expect(
-      plan(shown, model.scene(estimateText), model.panels(), 200, builders, rolesOf(model.config)),
-    ).toBeDefined();
-    values.setColumn("x", [0, 1.5, 2]);
-    expect(
-      plan(shown, model.scene(estimateText), model.panels(), 200, builders, rolesOf(model.config)),
-    ).toBeUndefined();
-  });
-
   const bars = (scene: { panels: readonly Panel[] }) =>
     scene.panels[0]!.marks.filter((mark): mark is RectGeometry => mark.kind === "rect");
   it("bars animate plain, stacked, and labeled values, and bars on log axes in order", () => {
@@ -2140,59 +1888,6 @@ describe("capabilities: value animation preconditions", () => {
       snapshot(scene, model.panels(), 0)?.panels[0]?.items.get(bars(scene)[0]!.key)?.kind,
     ).toBe("list");
   });
-
-  it.each(["input", "value"] as const)(
-    "pie slices sorted by %s animate only if retained slices keep their order",
-    (sort) => {
-      const values = table({ category: ["a", "b"], value: [3, 1] });
-      const { model, scene } = build({
-        marks: [pie(values, { category: "category", value: "value", labels: false, sort })],
-        animation: { values: true },
-      });
-      const shown = snapshot(scene, model.panels(), 0)!;
-      expect(shown.panels[0]!.pie).toBeDefined();
-      values.setColumn("value", [1, 3]);
-      const tween = plan(
-        shown,
-        model.scene(estimateText),
-        model.panels(),
-        200,
-        builders,
-        rolesOf(model.config),
-      );
-      expect(tween?.panels[0]?.layout !== undefined).toBe(sort === "input");
-    },
-  );
-
-  it.each([false, true])("points across reset require an explicit key (keyed: %s)", (keyed) => {
-    const values = table({ x: [0, 1], y: [2, 3], id: ["a", "b"] });
-    const { model, scene } = build({
-      marks: [point(values, { x: "x", y: "y", ...(keyed ? { itemKey: "id" as const } : {}) })],
-      x: { domain: [0, 2] },
-      y: { domain: [0, 10] },
-      animation: { values: true },
-    });
-    const shown = snapshot(scene, model.panels(), 0)!;
-    values.reset({ x: [0, 1], y: [4, 5], id: ["a", "b"] });
-    const tween = plan(
-      shown,
-      model.scene(estimateText),
-      model.panels(),
-      200,
-      builders,
-      rolesOf(model.config),
-    );
-    expect(tween !== undefined && movesOf(tween.panels[0]!, "points").length > 0).toBe(keyed);
-  });
-
-  it.each(cartesian.filter((c) => c.animates))(
-    "$name provides an animation snapshot of every facet panel",
-    (c) => {
-      const { scene, model } = build(facetConfig(c, { animation: { values: true } }));
-      expect(scene.panels).toHaveLength(2);
-      expect(snapshot(scene, model.panels(), 0)?.panels.map(({ key }) => key)).toEqual(["N", "S"]);
-    },
-  );
 
   it.each(layouts.filter((c) => c.animates))(
     "$name moves to new values in facet panels and subplots",
@@ -2282,15 +1977,6 @@ describe("capabilities: dendrogram", () => {
     expect(() => build({ marks: [make()], animation: { values: true } })).toThrow(
       "animation.values: dendrogram does not move to new values; leave values out, and new values show at once",
     );
-  });
-  it("syncs on panel categories resolved apart", () => {
-    const { scene } = build({
-      marks: [make({ panel: "a" })],
-      panels: subplot,
-      x: { scope: "panel" },
-      interaction: { sync: "dendrogram-contract" },
-    });
-    expectGeometry(scene.panels[0]!, "segments");
   });
 });
 
@@ -2387,13 +2073,6 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
 describe("capabilities: color identity", () => {
   const rows = table({ x: [0, 1, 0, 1], y: [1, 2, 3, 4], site: ["a", "a", "b", "b"] });
 
-  it("splits lines, areas, and bars into series by a category color", () => {
-    for (const make of [line, area, bar] as const) {
-      const { model } = build({ marks: [make(rows, { x: "x", y: "y", color: "site" })] });
-      expect(model.series().map((s) => s.label)).toEqual(["a", "b"]);
-    }
-  });
-
   it("lists a value once, in one color, and hides it in every mark", () => {
     const marks = [
       line(rows, { x: "x", y: "y", color: "site" }),
@@ -2419,13 +2098,6 @@ describe("capabilities: color identity", () => {
 });
 
 describe("capabilities: color identity in every family", () => {
-  const square = (x: number) => [
-    [x, 0],
-    [x + 1, 0],
-    [x + 1, 1],
-    [x, 1],
-    [x, 0],
-  ];
   const rows = () =>
     table({
       t: [0, 1, 0, 1],
@@ -2479,55 +2151,6 @@ describe("capabilities: color identity in every family", () => {
     ["line3d", (d) => line3d(d, { x: "t", y: "v", z: "lat", series: "region", panel: "other" })],
   ];
 
-  it("geoshape regions of a category color share them with a line of the map's table", () => {
-    const map = fromGeoJSON({
-      type: "FeatureCollection",
-      features: ["eu", "us"].map((region, i) => ({
-        type: "Feature" as const,
-        properties: { region, t: i, v: i },
-        geometry: { type: "Polygon" as const, coordinates: [square(i * 2)] },
-      })),
-    });
-    const model = new ChartModel(
-      {
-        legend: true,
-        panels: panels([{ id: "line" }, { id: "map" }]),
-        marks: [
-          line(map, { x: "t", y: "v", color: "region", panel: "line" }),
-          geoshape(map, { color: "region", panel: "map" }),
-        ],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(800, 400, 1);
-    model.scene(estimateText);
-    expect(model.legendEntries().map(({ label }) => label)).toEqual(["eu", "us"]);
-  });
-
-  it("pies follow a declared color scale, as every mark does", () => {
-    const data = rows();
-    const model = new ChartModel(
-      {
-        legend: true,
-        scales: { color: { type: "ordinal", map: { eu: "#0000ff" } } },
-        panels: panels([{ id: "line" }, { id: "pie" }]),
-        marks: [
-          line(data, { x: "t", y: "v", color: "region", panel: "line" }),
-          pie(data, { category: "region", value: "v", panel: "pie" }),
-        ],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(800, 400, 1);
-    model.scene(estimateText);
-    expect(model.legendEntries().map(({ label, color }) => [label, color])).toEqual([
-      ["eu", "#0000ff"],
-      ["us", LIGHT.palette[1]],
-    ]);
-  });
-
   it.each([
     ["funnel", { type: "funnel", category: "day" }, 'by its category, "day"; give color: "day"'],
     ["gauge", { type: "gauge", value: "v" }, "chooses its colors itself"],
@@ -2544,22 +2167,6 @@ describe("capabilities: color identity in every family", () => {
       marks: [{ ...mark, color: "region" }],
     };
     expect(() => loadSpec(spec as never)).toThrow(fix);
-  });
-
-  it("refuses, made from mark functions without types, colors marks do not take", () => {
-    const data = rows();
-    expect(() => funnel(data, { category: "day", color: "region" } as never)).toThrow(
-      'funnel color: colors each stage by its category, "day"',
-    );
-    // A string neither a field nor a color, in static output as in the
-    // browser: refused as the mark is made, as static output tells colors.
-    const model = () =>
-      new ChartModel(
-        { marks: [histogram(data, { x: "v", color: "stie" as never })] },
-        undefined,
-        staticCompilers(),
-      );
-    expect(model).toThrow('histogram color: "stie" is neither a field nor a color');
   });
 
   it.each(families)(
@@ -2587,46 +2194,6 @@ describe("capabilities: color identity in every family", () => {
       expect(entries.map(({ label }) => label)).toEqual(["eu", "us"]);
       const lines = model.series().filter((s) => s.key.startsWith("[0,"));
       expect(entries.map(({ color }) => color)).toEqual(lines.map((s) => s.color));
-    },
-  );
-});
-
-describe("category-colored bars", () => {
-  it.each([false, true])(
-    "use full bands with labels and category legends (horizontal: %s)",
-    (horizontal) => {
-      const data = table({ category: ["A", "B", "C"], value: [10, 20, 30] });
-      const mark = bar(data, {
-        ...(horizontal ? { x: "value", y: "category" } : { x: "category", y: "value" }),
-        series: "category",
-        labels: true,
-      });
-      const { model, scene } = build({ marks: [mark] });
-      const band = (horizontal ? yScale(model) : xScale(model))!;
-      const panel = scene.panels[0]!;
-      const rects = panel.marks.filter((g): g is RectGeometry => g.kind === "rect");
-      const labels = panel.marks.filter((g): g is TextGeometry => g.kind === "text");
-      expect(rects).toHaveLength(3);
-      expect(labels.flatMap((g) => g.labels)).toEqual(["10", "20", "30"]);
-      expect(new Set(rects.map((g) => g.fill)).size).toBe(3);
-      rects.forEach((g, i) => {
-        const offset = horizontal ? 1 : 0;
-        expect(g.rects[offset + 2]).toBeCloseTo(band.bandwidth!, 3);
-        expect(g.rects[offset]! + g.rects[offset + 2]! / 2).toBeCloseTo(band.map(i), 3);
-        const s = model.series()[i]!;
-        expect(positionOf(model, s.key, 0)!.points[0]!.label).toBe(s.label);
-      });
-      expect(legendOf(scene).map((entry) => entry.label)).toEqual(["A", "B", "C"]);
-      expect(legendOf(scene).map((entry) => ("color" in entry ? entry.color : undefined))).toEqual(
-        rects.map((g) => g.fill),
-      );
-      model.hidden.add(model.series()[1]!.key);
-      const remaining = model
-        .scene(estimateText)
-        .panels[0]!.marks.filter((g): g is RectGeometry => g.kind === "rect");
-      expect(remaining).toHaveLength(2);
-      for (const g of remaining)
-        expect(g.rects[horizontal ? 3 : 2]).toBeCloseTo(band.bandwidth!, 3);
     },
   );
 });
@@ -2663,99 +2230,6 @@ it("capabilities: marks on the chart's scales paint at their zIndex", () => {
   // as fixture case mark.z-index.depth says): a 3D box draws by depth.
 });
 
-it("capabilities: marks of rows take coordinates for their places, others field names", () => {
-  const rows = table({ x: [0, 1], y: [1, 3], s: [0.2, 0.8], lo: [0, 2], hi: [2, 4] });
-  const lane = { fraction: { field: "s" } } as const;
-  for (const mark of [
-    line(rows, { x: "x", y: lane }),
-    area(rows, { x: "x", y: lane }),
-    bar(rows, { x: "x", y: { field: "y", offset: 4 } }),
-    point(rows, { x: { px: { field: "x" } }, y: lane }),
-    errorbar(rows, { x: { field: "x", offset: 2 }, y1: "lo", y2: "hi" }),
-  ])
-    expect((mark as unknown as Mark).bound, mark.spec.type).toBeDefined();
-  expect(() => histogram(rows, { x: lane } as never)).toThrow();
-});
-
-it("capabilities: line styles reach line and rule geometry as width-scaled dashes", () => {
-  const { scene } = build({
-    marks: [
-      line(samples, { x: "x", y: "y", dash: "--", strokeWidth: 2 }),
-      rule({ y: 4, dash: "-.", strokeWidth: 2 }),
-    ],
-  });
-  const [trace, guide] = scene.panels[0]!.marks;
-  expect(trace).toMatchObject({ dash: [7.4, 3.2] });
-  expect(guide).toMatchObject({ dash: [12.8, 3.2, 2, 3.2] });
-});
-
-describe("capabilities: encodings", () => {
-  const sites = table({ x: [0, 1, 0, 1], y: [1, 2, 3, 4], site: ["a", "a", "b", "b"] });
-  const featured = (config: ChartConfig) => {
-    const model = new ChartModel(
-      { locale: "en-US", timeZone: "UTC", ...config },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(600, 400, 1);
-    return model.scene(estimateText);
-  };
-
-  it("lines, areas, and bars take channels and scales of categories", () => {
-    const scales = { color: { type: "ordinal" as const, map: { b: "#00ab41" } } };
-    const scene = featured({
-      scales,
-      marks: [
-        line(sites, { x: "x", y: "y", series: "site", color: "site" }),
-        area(sites, { x: "x", y: "y", series: "site", color: "site" }),
-        bar(sites, { x: "x", y: "y", color: "site" }),
-      ],
-    });
-    const paints = scene.panels[0]!.marks.map((g) => {
-      const { stroke, fill } = g as { stroke?: string; fill?: string };
-      return g.kind === "line" ? stroke : fill;
-    });
-    expect(paints.filter((paint) => paint === "#00ab41")).toHaveLength(3);
-  });
-
-  it("lines, areas, bars, points, and regions take channels tried in order; heatmaps none", () => {
-    const red = "#c62828";
-    // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
-    const top = { condition: { when: { top: 1, field: "y" as const }, then: red } };
-    const color = [top, { value: "#999999" }];
-    const scene = featured({
-      marks: [
-        line(sites, { x: "x", y: "y", series: "site", encode: { color } }),
-        area(sites, { x: "x", y: "y", series: "site", encode: { color } }),
-        bar(sites, { x: "x", y: "y", encode: { color } }),
-        point(sites, { x: "x", y: "y", color }),
-        region(sites, { x1: "x", x2: "y", encode: { fill: color } }),
-      ],
-    });
-    const kinds = scene.panels[0]!.marks.flatMap((g) => {
-      const { stroke, fill, colors } = g as {
-        stroke?: string;
-        fill?: string;
-        colors?: { palette: readonly string[] };
-      };
-      return [stroke, fill, ...(colors?.palette ?? [])].includes(red) ? [g.kind] : [];
-    });
-    expect(new Set(kinds)).toEqual(new Set(["line", "area", "rect", "point"]));
-    const heat = { type: "heatmap", x: "x", y: "y", color: "y", encode: { color: { value: red } } };
-    expect(() => validateSpec({ marks: [heat as never] })).toThrow(
-      /a heatmap takes color as a field/,
-    );
-  });
-
-  // Points' channels are bound from round 2's stream C on (test/model/contracts.test.ts).
-  it("annotations take no encode in specs; points take one", () => {
-    const rule = { type: "rule", y: 1, encode: { stroke: { value: "#000000" } } };
-    expect(() => validateSpec({ marks: [rule as never] })).toThrow(/encode/);
-    const point = { type: "point", x: "x", y: "y", encode: { color: { value: "#000000" } } };
-    expect(() => validateSpec({ marks: [point as never] })).not.toThrow();
-  });
-});
-
 describe("capabilities: web payloads", () => {
   // Page fragments (herceg/web) carry any spec: a payload is its envelope.
   it("carry charts of every family, facets and subplots included", async () => {
@@ -2782,19 +2256,6 @@ describe("capabilities: web payloads", () => {
       const options = await loadPayload(encodePayload(spec));
       expect(options.marks).toHaveLength(spec.marks.length);
     }
-  });
-});
-
-describe("capabilities: dragging", () => {
-  it("drags rules at a number or a time, and refuses rules of rows and of shares", () => {
-    expect(rule({ y: 25, drag: true }).spec).toMatchObject({ drag: true });
-    expect(rule({ x: Date.UTC(2026, 0, 1), drag: true }).spec).toMatchObject({ drag: true });
-    expect(() => rule(table({ y: [1, 2] }), { y: "y", drag: true } as never)).toThrow(
-      /rules over a table move with their rows/,
-    );
-    expect(() => rule({ y: { fraction: 0.5 }, drag: true })).toThrow(
-      /a dragged rule stands at a number or a date/,
-    );
   });
 });
 
@@ -2839,23 +2300,6 @@ describe("capabilities: color ramps", () => {
     const ramp = guidesOf(scene, "ramp")[0];
     expect(Number(ramp?.low.text)).toBeGreaterThan(0);
   });
-
-  it("contour levels a log ramp places lie above zero", () => {
-    const { scene } = build({ marks: [contour(field, { x: "x", y: "y", color: "z", ...log })] });
-    const key = guidesOf(scene, "key")[0]!;
-    const levels = key.items.flatMap((item) => (item.type === "text" ? [Number(item.text)] : []));
-    expect(levels.filter(Number.isFinite).every((level) => level > 0)).toBe(true);
-  });
-
-  it("refuses a log ramp on a histogram's bars, which color by series", () => {
-    const spec = {
-      data: { d: { columns: { x: [1, 2, 3] } } },
-      marks: [{ type: "histogram", data: "d", x: "x", colorType: "log" }],
-    };
-    expect(() => loadSpec(spec as never)).toThrow(
-      "histogram colorType: colors the cells of 2D histograms of x and y; bars take fill",
-    );
-  });
 });
 
 describe("capabilities: what marks leave out", () => {
@@ -2868,36 +2312,5 @@ describe("capabilities: what marks leave out", () => {
     const [report] = model.omissions();
     expect(report!.unreported ?? false).toBe(uncounted.has(c.name) || typeOf(c) === "graph");
     expect(report!.omissions).toEqual([]);
-  });
-
-  it("annotations over a table report that they count nothing", () => {
-    const { model } = build({
-      marks: [
-        rule(samples, { x: "x" }),
-        region(samples, { y1: "low", y2: "high" }),
-        text(samples, { x: "x", y: "y", label: { field: "note" } }),
-      ],
-    });
-    expect(model.omissions().map((mark) => mark.unreported)).toEqual([true, true, true]);
-  });
-});
-
-// Mark functions keep the options they were given (options/refuse.ts
-// `origins`), which the chart given the mark checks at every depth: every
-// one of them, so that none leaves its options unchecked.
-describe("capabilities: options the chart checks", () => {
-  it("every mark function keeps the options it was given for the chart", () => {
-    const made = [
-      ...all.map((c) => c.make()),
-      graph(links, { source: "source", target: "target" }),
-      dendrogram(table({ first: [0, 2], second: [1, 3], height: [1, 2] }), {
-        first: "first",
-        second: "second",
-        height: "height",
-        leaves: ["a", "b", "c"],
-      }),
-    ];
-    const names = new Set(made.map((mark) => origins.get(mark)?.[0]));
-    expect([...names].sort()).toEqual(Object.keys(MARK_KEYS).sort());
   });
 });

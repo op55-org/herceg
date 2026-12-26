@@ -189,49 +189,6 @@ describe("reduced heatmaps", () => {
     expect(pixel(raster, 0, 1)).toEqual(gray(10));
   });
 
-  it("keeps one pixel per cell for grids within the plot's pixels", () => {
-    const data = grid(40, 30, (c, r) => c + r);
-    const config: ChartConfig = { marks: [heatmap(data, { x: "x", y: "y", color: "v" })] };
-    // 40 columns on a plot of a few hundred device pixels, at any ratio.
-    for (const ratio of [1, 2]) {
-      const raster = build(config, 600, 300, ratio).scene.panels[0]!.marks[0] as RasterGeometry;
-      expect([raster.columns, raster.rows]).toEqual([40, 30]);
-    }
-  });
-
-  it("repaints only when the data, size, or theme change", () => {
-    const data = grid(300, 200, (c, r) => c * r);
-    const { model } = build({ marks: [heatmap(data, { x: "x", y: "y", color: "v" })] }, 300, 200);
-    const write = vi.spyOn(SequentialScale.prototype, "write");
-    const before = rasterOf(model);
-    write.mockClear();
-    const after = rasterOf(model);
-    expect(write).not.toHaveBeenCalled();
-    expect(after.pixels).toEqual(before.pixels);
-    data.replace(0, { v: [1] });
-    rasterOf(model);
-    expect(write).toHaveBeenCalled();
-    write.mockClear();
-    model.setSize(340, 200, 1);
-    rasterOf(model);
-    expect(write).toHaveBeenCalled();
-  });
-
-  it("repaints a buffer another heatmap painted in its place", () => {
-    const data = grid(300, 200, (c, r) => (c + r) % 100);
-    const options = { x: "x", y: "y", color: "v", colorDomain: [0, 100] } as const;
-    const gray = heatmap(data, { ...options, colors: GRAY });
-    const red = heatmap(data, { ...options, colors: ["#000000", "#ff0000"] });
-    const config = (mark: typeof gray): ChartConfig => ({ legend: false, marks: [mark] });
-    const model = new ChartModel(config(gray));
-    model.setSize(300, 200, 1);
-    const first = Array.from(rasterOf(model).pixels);
-    model.update(config(red));
-    expect(Array.from(rasterOf(model).pixels)).not.toEqual(first);
-    model.update(config(gray));
-    expect(Array.from(rasterOf(model).pixels)).toEqual(first);
-  });
-
   it("averages values near the largest doubles, beside tiny ones", () => {
     const huge = 1e308;
     // Six cells in two pixels: tiny values in one, huge ones that overflow a sum in the other.
@@ -255,47 +212,6 @@ describe("reduced heatmaps", () => {
     expectMean([-huge, huge], 1, huge / 3);
   });
 
-  it("keeps one pixel per cell when the grid fits a fractional pixel ratio exactly", () => {
-    const config = (columns: number): ChartConfig => ({
-      x: { show: false },
-      y: { show: false },
-      legend: false,
-      marks: [
-        heatmap(
-          grid(columns, 1, (c) => (c % 2 === 0 ? 100 : 0)),
-          { x: "x", y: "y", color: "v", colors: GRAY, colorDomain: [0, 100] },
-        ),
-      ],
-    });
-    const width = build(config(10)).scene.panels[0]!.plot.width;
-    for (const ratio of [1.25, 1.5, 1.75]) {
-      const columns = width * ratio;
-      expect(Number.isInteger(columns)).toBe(true);
-      const raster = build(config(columns), 600, 300, ratio).scene.panels[0]!
-        .marks[0] as RasterGeometry;
-      expect(raster.columns).toBe(columns);
-      expect(pixel(raster, 0, 0)).toEqual(gray(100));
-    }
-  });
-
-  it("counts more values in a pixel than a float counts exactly", () => {
-    // 2^24 + 2 rows of 1 in two cells drawn as one pixel: their mean is 1.
-    const count = 2 ** 24 + 2;
-    const x = new Uint8Array(count);
-    x[count - 1] = 1;
-    const data = table({ x, y: new Uint8Array(count), v: new Uint8Array(count).fill(1) });
-    const model = new ChartModel({
-      legend: false,
-      marks: [heatmap(data, { x: "x", y: "y", color: "v", colors: GRAY, colorDomain: [0, 2] })],
-    });
-    model.setSize(600, 300, 1, 1 / 1000);
-    const raster = rasterOf(model);
-    expect(raster.columns).toBe(1);
-    const expected = new Uint8ClampedArray(4);
-    new SequentialScale([0, 2], GRAY).write(1, expected, 0);
-    expect(pixel(raster, 0, 0)).toEqual(Array.from(expected));
-  });
-
   it("reports the cell under the pointer, not the block's", () => {
     const cellValue = (c: number, r: number) => (c === 1 ? Number.NaN : c * 10 + r);
     const { model, raster } = reduced(grid(7, 5, cellValue), 3, 2);
@@ -307,44 +223,6 @@ describe("reduced heatmaps", () => {
     // Cell (1, 0) has no value, though its pixel shows its neighbors'.
     expect(pixel(raster, 0, 0)[3]).toBe(255);
     expect(model.inspect(x.map(1), y.map(0))).toBeUndefined();
-  });
-
-  it("draws and picks a sparse 4,000 x 4,000 grid", () => {
-    const side = 4000;
-    const count = 200_000;
-    let state = 11;
-    const next = () => {
-      state = (state * 1664525 + 1013904223) >>> 0;
-      return state / 2 ** 32;
-    };
-    // The diagonal puts every band on both axes; the rest are random cells.
-    const c = Float64Array.from({ length: count }, (_, i) =>
-      i < side ? i : Math.floor(next() * side),
-    );
-    const r = Float64Array.from({ length: count }, (_, i) =>
-      i < side ? i : Math.floor(next() * side),
-    );
-    const v = Float64Array.from({ length: count }, (_, i) => i);
-    const data = table({ c, r, v });
-    const mark = heatmap(data, { x: "c", y: "r", color: "v" });
-    const start = performance.now();
-    const { model, scene } = build({ marks: [mark] }, 800, 400, 2);
-    const raster = scene.panels[0]!.marks[0] as RasterGeometry;
-    const plot = scene.panels[0]!.plot;
-    expect(raster.columns).toBe(Math.floor(raster.width * 2));
-    expect(raster.columns).toBeLessThanOrEqual(Math.floor(plot.width * 2));
-    expect(raster.rows).toBeLessThanOrEqual(Math.floor(plot.height * 2));
-    expect(raster.pixels.length).toBe(raster.columns * raster.rows * 4);
-    const x = xScale(model)!;
-    const y = yScale(model)!;
-    // The last row in each picked cell is the one reported.
-    const last = new Map<number, number>();
-    for (let row = 0; row < count; row++) last.set(r[row]! * side + c[row]!, row);
-    for (const row of [0, 1234, 3999, 50_000, 199_999]) {
-      const inspection = model.inspect(x.map(c[row]!), y.map(r[row]!))!;
-      expect(inspection.points[0]!.value).toBe(last.get(r[row]! * side + c[row]!));
-    }
-    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it("exports reduced heatmaps to SVG and PDF at two pixels per CSS pixel", () => {
@@ -401,40 +279,6 @@ describe("reduced heatmaps", () => {
 
 describe("band axes with many categories", () => {
   const hosts = Array.from({ length: 10_000 }, (_, i) => `host-${String(i).padStart(5, "0")}`);
-
-  it("thins labels and measures each one once", () => {
-    const data = table({
-      host: hosts,
-      day: hosts.map((_, i) => `d${i % 7}`),
-      v: hosts.map((_, i) => i),
-    });
-    let measured = 0;
-    const measure = (text: string, font: string) => {
-      measured++;
-      return estimateText(text, font);
-    };
-    const model = new ChartModel({
-      locale: "en-US",
-      marks: [heatmap(data, { x: "host", y: "day", color: "v" })],
-    });
-    model.setSize(800, 400, 2);
-    const start = performance.now();
-    const scene = model.scene(measure);
-    const first = measured;
-    model.setSize(820, 400, 2);
-    measured = 0;
-    model.scene(measure);
-    expect(performance.now() - start).toBeLessThan(1000);
-    // Every label once for the widest, then only the shown ones.
-    expect(first).toBeGreaterThanOrEqual(10_000);
-    expect(measured).toBeLessThan(100);
-    const ticks = scene.panels[0]!.axes.find((a) => a.side === "bottom")!.ticks;
-    const width = estimateText("host-00000", "12px sans-serif");
-    expect(ticks.length).toBeLessThanOrEqual(Math.ceil(800 / width));
-    expect(ticks.length).toBeGreaterThan(5);
-    for (let i = 1; i < ticks.length; i++)
-      expect(ticks[i]!.position - ticks[i - 1]!.position).toBeGreaterThan(width);
-  });
 
   it("thins a category y axis to one label per line", () => {
     const data = table({

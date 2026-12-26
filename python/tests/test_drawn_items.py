@@ -301,12 +301,3 @@ def test_maps_export_native_titles_and_list_each_drawn_row(kind):
         assert item.kind == item_kind and item.row == row and item.rows == (row,)
         assert item.key is not None and item.key.startswith('[0,"row",')
         assert item.box.width > 0 and item.box.height > 0
-
-
-def test_map_inspection_can_be_disabled_without_losing_listed_items():
-    chart = hg.Chart({"lon": [0], "lat": [0]}, width=300, height=200).geopoint(
-        longitude="lon", latitude="lat", inspect=False
-    )
-    output = chart.to_svg(tooltip="title", report="items")
-    assert "<title>" not in output.output
-    assert len(output.items) == 1

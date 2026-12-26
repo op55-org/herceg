@@ -382,7 +382,7 @@ export type NetworkReading = { kind: "node"; node: number } | { kind: "link" } |
  * Reads a network's readout: a link's names two nodes joined by "—", "→",
  * or ">" (Herceg's and ECharts' links); a node's names one.
  */
-export function networkReading(text: string): NetworkReading {
+function networkReading(text: string): NetworkReading {
   const names = [...text.matchAll(/(?<![\w])n(\d+)(?![\w])/g)];
   if (names.length === 0) return { kind: "none" };
   if (names.length > 1 && /[—→>]/.test(text)) return { kind: "link" };

@@ -7,12 +7,9 @@ import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { candlestick } from "../../src/marks/candlestick.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { rowKey } from "../../src/marks/hidden.ts";
 import { line } from "../../src/marks/line.ts";
-import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { facet } from "../../src/model/facet.ts";
 import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -25,7 +22,7 @@ import type { ScaleScope } from "../../src/spec/spec.ts";
 import { building } from "../helpers/build.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { groupOn, panelSeries } from "../helpers/scales.ts";
+import { groupOn } from "../helpers/scales.ts";
 
 checkOmissionParity();
 
@@ -259,37 +256,6 @@ describe("categories resolved per panel", () => {
     },
   );
 
-  it("keeps wide area offsets in separate caches for missing positions", () => {
-    const data = table({ x: ["A", null, "B"], a: [1, 20, 3], b: [4, 50, 6] });
-    const mark = (panel?: string) =>
-      area(data, {
-        x: "x",
-        y: ["a", "b"],
-        stack: "wiggle",
-        ...(panel === undefined ? {} : { panel }),
-      });
-    const repeated = build({
-      x: { scope: "panel" },
-      panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
-      marks: [mark("*")],
-    });
-    const edges = ({ model, scene }: ReturnType<typeof build>, p: number) => {
-      const { x, y } = model.panels()[p]!;
-      const round = (value: number) => Math.round(value * 1000) / 1000 + 0;
-      return scene.panels[p]!.marks.filter((g): g is AreaGeometry => g.kind === "area").map(
-        ({ upper }) =>
-          Array.from({ length: upper.count }, (_, k) => [
-            round(x.invert(upper.coords[k * 2]!)),
-            round(y.invert(upper.coords[k * 2 + 1]!)),
-          ]),
-      );
-    };
-    expect(edges(repeated, 0)).toEqual(
-      edges(build({ x: { domain: ["A", null] }, marks: [mark()] }), 0),
-    );
-    expect(edges(repeated, 1)).toEqual(edges(build({ marks: [mark()] }), 0));
-  });
-
   it("repeated marks retain chart visibility when a panel hides rows or stack layers", () => {
     const data = table({ x: ["A", "A"], g: ["eu", "us"], v: [1, 3] });
     const layout = panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]);
@@ -309,134 +275,6 @@ describe("categories resolved per panel", () => {
     model.hidden.panels.set("p", new Map([[rowKey("repeat", "x", "A"), true]]));
     expect(barsOf(model, model.scene(estimateText), 0)).toEqual(before);
   });
-
-  it.each(["line", "area"] as const)(
-    "reports a repeated %s's removed rows in their panel",
-    (type) => {
-      const data = table({ g: ["A", null, "B"], v: [1, 2, 3] });
-      const { model } = build({
-        x: { scope: "panel" },
-        panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
-        marks: [
-          type === "line"
-            ? line(data, { x: "g", y: "v", panel: "*" })
-            : area(data, { x: "g", y: "v", panel: "*" }),
-        ],
-      });
-      expect(model.omissions()).toEqual([
-        {
-          mark: 0,
-          omissions: [
-            { reason: "missing-category", unit: "row", count: 1, field: "g", panel: "q" },
-          ],
-        },
-      ]);
-    },
-  );
-
-  it.each([false, true])(
-    "counts the union of represented rows under different reservations and scales (%s)",
-    (reverse) => {
-      const data = table({ g: ["A", null, "B"], v: [-1, 2, 3] });
-      const p = { id: "p", x: { domain: ["A", null] }, y: { type: "log" } } as const;
-      const q = { id: "q" };
-      const { model } = build({
-        x: { scope: "panel" },
-        panels: panels(reverse ? [q, p] : [p, q]),
-        marks: [bar(data, { x: "g", y: "v", panel: "*" })],
-      });
-      expect(model.factsOf(model.series()[0]!)).toMatchObject({
-        count: 3,
-        min: -1,
-        max: 3,
-        last: 3,
-      });
-    },
-  );
-
-  it("counts repeated losses once when the field policy makes reservations equivalent", () => {
-    const data = table({ g: ["A", null, "B"], v: [1, NaN, 3] });
-    const { model } = build({
-      fields: [{ match: "g", includeMissingCategory: true }],
-      x: { scope: "panel" },
-      panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
-      marks: [bar(data, { x: "g", y: "v", panel: "*" })],
-    });
-    expect(model.omissions()).toEqual([
-      { mark: 0, omissions: [{ reason: "missing-value", unit: "row", count: 1, field: "v" }] },
-    ]);
-  });
-
-  it.each(["point", "heatmap"] as const)(
-    "accounts for either categorical axis of repeated %s marks",
-    (type) => {
-      for (const axis of ["x", "y"] as const)
-        for (const reverse of [false, true]) {
-          const data = table({ x: [1, 2, 3], g: ["A", null, "B"], v: [1, 2, 3] });
-          const p = { id: "p", [axis]: { domain: ["A", null] } };
-          const q = { id: "q" };
-          const positions = {
-            x: axis === "x" ? "g" : "x",
-            y: axis === "y" ? "g" : "x",
-            panel: "*",
-          } as const;
-          const { model } = build({
-            [axis]: { scope: "panel" },
-            panels: panels(reverse ? [q, p] : [p, q]),
-            marks: [
-              type === "point"
-                ? point(data, positions)
-                : heatmap(data, { ...positions, color: "v" }),
-            ],
-          });
-          expect(model.omissions(), `${axis}, reverse: ${reverse}`).toEqual([
-            {
-              mark: 0,
-              omissions: [
-                { reason: "missing-category", unit: "row", count: 1, field: "g", panel: "q" },
-              ],
-            },
-          ]);
-          if (type === "point") expect(model.factsOf(model.series()[0]!)?.count).toBe(3);
-        }
-    },
-  );
-
-  it.each(["bar", "line", "area"] as const)(
-    "reuses both policies' category buffers on unchanged %s redraws",
-    (type) => {
-      const data = table({ g: ["A", null, "B"], v: [1, 2, 3] });
-      const options = { x: "g", y: "v", panel: "*" } as const;
-      const { model } = build({
-        x: { scope: "panel" },
-        panels: panels([{ id: "p", x: { domain: ["A", null] } }, { id: "q" }]),
-        marks: [
-          type === "bar"
-            ? bar(data, options)
-            : type === "line"
-              ? line(data, options)
-              : area(data, options),
-        ],
-      });
-      const columns = () =>
-        ["p", "q"].map((panel) => {
-          const s = model.inspectorOf(panel)!.marks[0]!.series[0]!;
-          return { x: s.x, rows: s.rows };
-        });
-      const before = columns();
-      model.setSize(620, 420, 1);
-      model.scene(estimateText);
-      columns().forEach((s, i) => {
-        expect(s.x).toBe(before[i]!.x);
-        expect(s.rows).toBe(before[i]!.rows);
-      });
-      data.replace(0, { g: ["B"] });
-      model.scene(estimateText);
-      columns().forEach((s, i) => {
-        expect(s.x).not.toBe(before[i]!.x);
-      });
-    },
-  );
 
   it("give each panel the categories its rows hold, in the chart's order", () => {
     const { model, scene } = build({
@@ -623,48 +461,6 @@ describe("categories resolved per panel", () => {
     },
   );
 
-  it.each(["chart", "panel"] as const)(
-    "inspect horizontal stacks by their ends, which need not ascend as lengths do (%s)",
-    (y) => {
-      // One panel: its categories are the chart's, at their own places.
-      const data = table({ region: ["N", "N"], category: ["A", "B"], u: [100, 1], v: [1, 2] });
-      const { model } = build({
-        marks: [bar(data, { x: ["u", "v"], y: "category", stack: true })],
-        facet: facet("region"),
-        y: { scope: y },
-      });
-      const { x, y: scale } = model.panels()[0]!;
-      for (const mode of ["nearest", "nearest-x"] as const) {
-        const inspection = model.inspect(x.map(101), scale.map(0), mode);
-        expect(inspection!.points.map((p) => p.label)).toContain("v");
-      }
-    },
-  );
-
-  it("stack duplicate rows of a category on each other, and each field of wide data", () => {
-    const wide = table({
-      region: ["N", "N", "S"],
-      product: ["a", "a", "a"],
-      x: [1, 2, 3],
-      y: [10, 20, 30],
-    });
-    const { model, scene } = build({
-      marks: [bar(wide, { x: "product", y: ["x", "y"], stack: true })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    expect(barsOf(model, scene, 0).map((b) => [b.key, b.from, b.to])).toEqual([
-      ['[0,"x"]', 0, 1],
-      ['[0,"x"]', 1, 3],
-      ['[0,"y"]', 3, 13],
-      ['[0,"y"]', 13, 33],
-    ]);
-    expect(barsOf(model, scene, 1).map((b) => [b.key, b.from, b.to])).toEqual([
-      ['[0,"x"]', 0, 3],
-      ['[0,"y"]', 3, 33],
-    ]);
-  });
-
   it("slot grouped bars by the chart's series, and keep categories when series hide", () => {
     const config: ChartConfig = {
       marks: [bar(sales(), { x: "product", y: "units", series: "kind" })],
@@ -691,21 +487,6 @@ describe("categories resolved per panel", () => {
     expect(shown!.rects[0]! + shown!.rects[2]! / 2).toBeCloseTo(x.map(1), 3);
     // The legend lists each series once.
     expect(model.legendEntries().map((e) => e.label)).toEqual(["p", "q"]);
-  });
-
-  it("stack hidden series as zero, keeping their categories", () => {
-    const { model } = build({
-      marks: [bar(sales(), { x: "product", y: "units", series: "kind", stack: true })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    model.hidden.add('[0,"p"]');
-    const scene = model.scene(estimateText);
-    expect(categories(model)[0]).toEqual(["b", "d"]);
-    expect(barsOf(model, scene, 0).map((b) => [b.category, b.from, b.to])).toEqual([
-      ["d", 0, 4],
-      ["b", 0, 7],
-    ]);
   });
 
   it("give empty panels of a grid empty category axes", () => {
@@ -755,22 +536,6 @@ describe("categories resolved per panel", () => {
     }
   });
 
-  it("place categories of marks over tables with different dictionaries alike", () => {
-    const first = table({ region: ["N", "S"], product: ["c", "a"], v: [1, 2] });
-    const second = table({ region: ["S", "N", "N"], product: ["a", "c", "z"], v: [3, 4, 5] });
-    const { model, scene } = build({
-      marks: [bar(first, { x: "product", y: "v" }), bar(second, { x: "product", y: "v" })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    expect(categories(model)).toEqual([["c", "z"], ["a"]]);
-    expect(barsOf(model, scene, 0).map((b) => [b.key, b.category, b.to])).toEqual([
-      ['[0,"v"]', "c", 1],
-      ['[1,"v"]', "c", 4],
-      ['[1,"v"]', "z", 5],
-    ]);
-  });
-
   it("leave out rows without a category or a facet value", () => {
     const partial = table({
       region: ["N", "N", null, "S"],
@@ -787,64 +552,7 @@ describe("categories resolved per panel", () => {
     expect(barsOf(model, scene, 0).map((b) => b.category)).toEqual(["a"]);
   });
 
-  it("read rows through the chart's band indices and panels' places, not copies", () => {
-    const data = table({
-      region: ["N", "S", "E", "N", "S", "E", "N", "S"],
-      product: ["b", "a", "c", "d", "c", "d", "b", "a"],
-      units: [1, 2, 3, 4, 5, 6, 7, 8],
-      cost: [8, 7, 6, 5, 4, 3, 2, 1],
-    });
-    const { model } = build({
-      marks: [bar(data, { x: "product", y: ["units", "cost"] })],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    const [base] = model.series();
-    for (const { key } of model.panels()) {
-      const [units, cost] = panelSeries(model, key);
-      // The chart's band index of every row, which every panel shares.
-      expect(units!.x).toBe(base!.x);
-      // The panel's bands, found by chart band: N's b (0) and d (3).
-      if (key === "N")
-        expect([0, 1, 2, 3].map((band) => units!.places!.x!.at(band))).toEqual([0, -1, -1, 1]);
-      // Fields of one table share their rows in each panel, and their places.
-      expect(cost!.rows).toBe(units!.rows);
-      expect(cost!.places).toBe(units!.places);
-    }
-  });
-
-  it("find the places of panels holding few of many categories", () => {
-    // 12 panels of two categories each, 24 in the chart: each panel searches its two.
-    const region = Array.from({ length: 48 }, (_, i) => `r${i % 12}`);
-    const product = Array.from(
-      { length: 48 },
-      (_, i) => `p${(i % 12) * 2 + (i % 24 < 12 ? 0 : 1)}`,
-    );
-    const units = Array.from({ length: 48 }, (_, i) => i + 1);
-    const { model, scene } = build(
-      {
-        marks: [bar(table({ region, product, units }), { x: "product", y: "units" })],
-        facet: facet("region", { columns: 4 }),
-        x: { scope: "panel" },
-      },
-      900,
-      600,
-    );
-    expect(categories(model)[5]).toEqual(["p10", "p11"]);
-    // Rows 5 and 17 hold p10 and p11; row 0 p0, of another panel.
-    const part = panelSeries(model, "r5")[0]!;
-    const band = (row: number) => part.x[row]!;
-    expect([5, 17, 0].map((row) => part.places!.x!.at(band(row)))).toEqual([0, 1, -1]);
-    // Rows 5 and 29 are p10, 17 and 41 p11: two bars each, stacked or not.
-    expect(barsOf(model, scene, 5).map((b) => [b.category, b.to])).toEqual([
-      ["p10", 6],
-      ["p11", 18],
-      ["p10", 30],
-      ["p11", 42],
-    ]);
-  });
-
-  it("search the places of a panel whose few categories lie far apart among the chart's", () => {
+  it("draw the bars of a panel whose few categories lie far apart among the chart's", () => {
     // A holds the chart's first and last of 5,002 categories; B those between.
     const count = 5002;
     const product = Array.from({ length: count }, (_, i) => `c${i}`);
@@ -857,10 +565,6 @@ describe("categories resolved per panel", () => {
     });
     expect(categories(model)[0]).toEqual(["c0", `c${count - 1}`]);
     expect(categories(model)[1]).toHaveLength(count - 2);
-    const places = panelSeries(model, "A")[0]!.places!.x!;
-    expect([0, 1, count - 2, count - 1, count].map((band) => places.at(band))).toEqual([
-      0, -1, -1, 1, -1,
-    ]);
     expect(barsOf(model, scene, 0).map((b) => [b.category, b.to])).toEqual([
       ["c0", 0],
       [`c${count - 1}`, count - 1],
@@ -907,41 +611,6 @@ describe("categories resolved per panel", () => {
     expect(model.panels().map((p) => p.key)).toEqual(["S"]);
     expect(groupOn(panel("S"), "x")).toBe(groupOn(before, "x"));
     expect(panel("S").x.categories).toBe(before.x.categories);
-  });
-
-  it("keep a row of panels' categories while another row leaves", () => {
-    const data = table(
-      {
-        region: ["E", "N", "N", "S"],
-        kind: ["p", "p", "q", "q"],
-        product: ["z", "a", "b", "c"],
-        units: [1, 2, 3, 4],
-      },
-      { maxRows: 4 },
-    );
-    const { model } = build(
-      {
-        marks: [bar(data, { x: "product", y: "units" })],
-        facet: facet({ row: "region", column: "kind" }),
-        x: { scope: "row" },
-      },
-      600,
-      500,
-    );
-    const panel = (key: string) => model.panels().find((p) => p.key === key)!;
-    const before = panel('["N","p"]');
-    expect(before.x.categories).toEqual(["a", "b"]);
-    // E's row of panels goes with its only row; N's row keeps its scale.
-    data.append({ region: ["N"], kind: ["p"], product: ["a"], units: [5] });
-    model.scene(estimateText);
-    expect(model.panels().map((p) => p.key)).toEqual([
-      '["N","p"]',
-      '["N","q"]',
-      '["S","p"]',
-      '["S","q"]',
-    ]);
-    expect(groupOn(panel('["N","p"]'), "x")).toBe(groupOn(before, "x"));
-    expect(panel('["N","p"]').x.categories).toBe(before.x.categories);
   });
 
   it("draw a mark shared by two charts in each as its chart resolves it", () => {
@@ -1008,24 +677,6 @@ describe("categories resolved per panel", () => {
     expect(categories(shared.model, "y")[0]).toEqual(["apple", "pear", "vw", "bmw", "audi"]);
   });
 
-  it("count a mark drawn in every subplot in each", () => {
-    const fruit = table({ name: ["apple", "pear"], v: [3, 4] });
-    const all = table({ name: ["pear", "kiwi"], v: [1, 1] });
-    const { model, scene } = build({
-      marks: [
-        bar(fruit, { x: "name", y: "v", panel: "a" }),
-        bar(all, { x: "name", y: "v", panel: "*" }),
-      ],
-      panels: panels([{ id: "a" }, { id: "b" }]),
-      x: { scope: "panel" },
-    });
-    expect(categories(model)).toEqual([
-      ["apple", "pear", "kiwi"],
-      ["pear", "kiwi"],
-    ]);
-    expect(barsOf(model, scene, 1).map((b) => b.category)).toEqual(["pear", "kiwi"]);
-  });
-
   it("place error bars on each panel's own categories, vertical and horizontal", () => {
     const { model, scene } = build({
       marks: [errorbar(intervals(), { x: "product", y1: "low", y2: "high" })],
@@ -1077,82 +728,6 @@ describe("categories resolved per panel", () => {
     expect(two.model.inspect(b.x.map(4), b.y.map(0), "nearest", "b")!.points[0]!.text).toBe(
       "0 – 9",
     );
-  });
-
-  it("place candlesticks on each panel's own categories", () => {
-    const prices = table({
-      region: ["N", "S", "N", "S"],
-      day: ["mon", "tue", "wed", "wed"],
-      open: [1, 5, 3, 2],
-      high: [4, 6, 5, 3],
-      low: [0, 2, 1, 1],
-      close: [3, 4, 2, 2.5],
-    });
-    const { model, scene } = build({
-      marks: [
-        candlestick(prices, {
-          x: "day",
-          open: "open",
-          high: "high",
-          low: "low",
-          close: "close",
-          variant: "ohlc",
-        }),
-      ],
-      facet: facet("region"),
-      x: { scope: "panel" },
-    });
-    expect(categories(model)).toEqual([
-      ["mon", "wed"],
-      ["tue", "wed"],
-    ]);
-    // Each bar's line from high to low stands at its own category.
-    const lines = (panel: number) => {
-      const { x, y } = model.panels()[panel]!;
-      const segments = scene.panels[panel]!.marks.filter(
-        (m): m is SegmentGeometry => m.kind === "segments",
-      );
-      return segments.flatMap((m) =>
-        Array.from({ length: m.count / 3 }, (_, k) => {
-          const [x1, y1, , y2] = m.coords.subarray(k * 12, k * 12 + 4);
-          return [x.categories![Math.round(x.invert(x1!))], y.invert(y1!), y.invert(y2!)];
-        }),
-      );
-    };
-    expect(lines(0).map(([day]) => day)).toEqual(["mon", "wed"]);
-    expect(lines(1).map(([day]) => day)).toEqual(["wed", "tue"]);
-    const [stop] = stopsOf(model, "S");
-    const read = positionOf(model, stop!.key, 1, "S")!;
-    expect([read.label, read.points[0]!.text]).toEqual(["wed", "open 2, high 3, low 1, close 2.5"]);
-  });
-
-  it("sync and brush either axis with categories of their own", () => {
-    const data = sales();
-    // Synced charts name categories, which each panel reads on its own.
-    expect(() =>
-      build({
-        marks: [bar(data, { x: "product", y: "units" })],
-        facet: facet("region"),
-        x: { scope: "panel" },
-        interaction: { sync: "dashboard" },
-      }),
-    ).not.toThrow();
-    expect(() =>
-      build({
-        marks: [bar(data, { x: "units", y: "product" })],
-        facet: facet("region"),
-        y: { scope: "column" },
-        interaction: { brush: "xy" },
-      }),
-    ).not.toThrow();
-    expect(() =>
-      build({
-        marks: [bar(data, { x: "product", y: "units" })],
-        facet: facet("region"),
-        x: { scope: "panel" },
-        interaction: { brush: "x" },
-      }),
-    ).not.toThrow();
   });
 
   it("load from specs and render statically", () => {

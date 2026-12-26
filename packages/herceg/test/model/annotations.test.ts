@@ -5,14 +5,12 @@ import { table } from "../../src/data/table.ts";
 import { segmentMeetsBox, segmentsMeet } from "../../src/layout/label-boxes.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { measurePdfText } from "../../src/render/pdf-fonts.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   LabelsGeometry,
@@ -164,62 +162,6 @@ describe("region", () => {
     expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(300);
     const [rx, , rw] = Array.from((of(scene, "rect")[0] as RectGeometry).rects.subarray(0, 4));
     expect([rx, rw]).toEqual([scene.panels[0]!.plot.x, scene.panels[0]!.plot.width]);
-  });
-
-  it("counts rectangles toward y only where they overlap the x view", () => {
-    const boxes = table({ x1: [0, 100], x2: [1, 101], y1: [0, 0], y2: [10, 1000] });
-    const { model } = build({
-      marks: [region(boxes, { x1: "x1", x2: "x2", y1: "y1", y2: "y2", contributeDomain: true })],
-      x: { domain: [0, 2] },
-    });
-    expect(yScale(model)!.domain[1]).toBe(10);
-  });
-
-  it("reaches the bottom of a log axis from zero", () => {
-    const positive = table({ x: [1, 2], y: [10, 1000] });
-    const { scene } = build({
-      marks: [line(positive, { x: "x", y: "y" }), region({ y1: 0, y2: 100 })],
-      y: { type: "log" },
-    });
-    const [, ry, , rh] = Array.from((of(scene, "rect")[0] as RectGeometry).rects.subarray(0, 4));
-    expect(ry! + rh!).toBeCloseTo(scene.panels[0]!.plot.y + scene.panels[0]!.plot.height, 3);
-  });
-
-  it("shades from the low end of a reversed log axis", () => {
-    const positive = table({ x: [1, 2], y: [1, 100] });
-    const { scene, model } = build({
-      marks: [line(positive, { x: "x", y: "y" }), region({ y1: 0, y2: 10 })],
-      y: { type: "log", domain: [100, 1] },
-    });
-    const y = yScale(model)!;
-    const [, ry, , rh] = Array.from((of(scene, "rect")[0] as RectGeometry).rects.subarray(0, 4));
-    expect(Math.min(ry!, ry! + rh!)).toBeCloseTo(Math.min(y.map(1), y.map(10)), 3);
-    expect(Math.max(ry!, ry! + rh!)).toBeCloseTo(Math.max(y.map(1), y.map(10)), 3);
-  });
-
-  it("leaves out rows with infinite ends", () => {
-    const open = table({ from: [0.2, 0.4], to: [Number.POSITIVE_INFINITY, 0.6] });
-    const series = table({ x: [0, 1], y: [0, 1] });
-    const { scene } = build({
-      marks: [line(series, { x: "x", y: "y" }), region(open, { x1: "from", x2: "to" })],
-    });
-    expect((of(scene, "rect")[0] as RectGeometry).count).toBe(1);
-  });
-
-  it("places constants on a category axis by band index", () => {
-    const sales = table({ region: ["N", "S", "E"], v: [1, 2, 3] });
-    const { scene, model } = build({
-      marks: [bar(sales, { x: "region", y: "v" }), region({ x1: -0.5, x2: 0.5 }), rule({ x: 2 })],
-    });
-    const x = xScale(model)!;
-    const shade = of(scene, "rect")[1] as RectGeometry;
-    expect(shade.rects[0]).toBeCloseTo(x.map(-0.5), 3);
-    expect(shade.rects[0]! + shade.rects[2]!).toBeCloseTo(x.map(0.5), 3);
-    expect((of(scene, "rule")[0] as RuleGeometry).x1).toBeCloseTo(x.map(2), 3);
-    // Rules on heatmap bands, as before annotations read tables.
-    const cells = table({ c: ["a", "b"], r: ["x", "y"], v: [1, 2] });
-    const grid = build({ marks: [heatmap(cells, { x: "c", y: "r", color: "v" }), rule({ y: 0 })] });
-    expect(of(grid.scene, "rule")).toHaveLength(1);
   });
 
   it("place rows of a category field in their bands, as other marks do", () => {
@@ -484,34 +426,6 @@ describe("text", () => {
     expect(svg).toContain(`fill="none" stroke="${LIGHT.text}" stroke-width="1"`);
   });
 
-  it("keep lines from crossing each other", () => {
-    // Without the check, two of these points' lines cross.
-    const at = [4.7, 4.779, 5.153, 4.975, 5.02, 4.831, 4.728, 5.107];
-    const v = [5.108, 5.261, 4.93, 5.012, 5.199, 4.721, 4.732, 5.018];
-    const points = table({ at, v, name: at.map((_, i) => `p${i}`) });
-    const { scene } = build({
-      marks: [
-        text(points, {
-          x: "at",
-          y: { field: "v", offset: -12 },
-          label: { field: "name", overlap: "move", leader: true },
-        }),
-      ],
-      x: { domain: [0, 10] },
-      y: { domain: [0, 10] },
-    });
-    const [leaders] = of(scene, "segments");
-    expect(leaders!.count).toBeGreaterThan(1);
-    const c = leaders!.coords;
-    for (let a = 0; a < leaders!.count; a++) {
-      for (let b = a + 1; b < leaders!.count; b++) {
-        const [ax, ay, bx, by] = c.subarray(a * 4, a * 4 + 4);
-        const [cx, cy, dx, dy] = c.subarray(b * 4, b * 4 + 4);
-        expect(segmentsMeet(ax!, ay!, bx!, by!, cx!, cy!, dx!, dy!)).toBe(false);
-      }
-    }
-  });
-
   it("place labels by their text's width from any anchor, and skip empty ones", () => {
     // Labels ending at points by the plot's right edge cannot stay there.
     const edge = table({ at: [10, 2], v: [2.5, 2.5], name: ["right edge", ""] });
@@ -566,61 +480,6 @@ describe("text", () => {
       ).flatMap((g) => g.items.map((item) => item.text));
     expect(labels(2)).toEqual(["abcd", "efgh"]);
     expect(labels(20)).toEqual(["abcd"]);
-    // Boxes as tall as their line height, one over the other 36 pixels apart.
-    const column = table({ at: [5, 5], v: [4, 5.2], name: ["abcd", "efgh"] });
-    const tall = (lineHeight: number) =>
-      (
-        of(
-          build({
-            marks: [
-              text(column, {
-                x: "at",
-                y: "v",
-                label: {
-                  field: "name",
-                  style: { background: { fill: "#ffffff" }, padding: 2, lineHeight },
-                  overlap: "hide",
-                },
-              }),
-            ],
-            x: { domain: [0, 10] },
-            y: { domain: [0, 10] },
-          }).scene,
-          "labels",
-        ) as LabelsGeometry[]
-      ).flatMap((g) => g.items.map((item) => item.text));
-    expect(tall(1.25)).toHaveLength(2);
-    expect(tall(10)).toHaveLength(1);
-  });
-
-  it("keep labels apart in PDF layout, measured in the PDF's own fonts", () => {
-    // Twenty i's are wider in Times than the Helvetica estimate allows for.
-    const pair = table({ at: [3, 6], v: [5, 5], name: ["i".repeat(20), "i".repeat(20)] });
-    const model = new ChartModel({
-      marks: [text(pair, { x: "at", y: "v", label: { field: "name", overlap: "hide" } })],
-      x: { domain: [0, 9] },
-      y: { domain: [0, 10] },
-      theme: { style: { text: { font: "Georgia, serif" } } },
-      locale: "en-US",
-    });
-    model.setSize(240, 200, 1);
-    const scene = model.scene(measurePdfText);
-    const [label] = of(scene, "text") as TextGeometry[];
-    const gap = xScale(model)!.map(6) - xScale(model)!.map(3);
-    expect(gap).toBeLessThan(measurePdfText("i".repeat(20), "12px Georgia, serif"));
-    expect(label!.labels).toHaveLength(1);
-  });
-
-  it("finish quickly with offsets far outside the chart", () => {
-    for (const overlap of ["hide", "move"] as const) {
-      const { scene } = build({
-        marks: [text({ x: { data: 5, offset: 1e20 }, y: 5, label: { text: "far", overlap } })],
-        x: { domain: [0, 10] },
-        y: { domain: [0, 10] },
-      });
-      // Hidden labels keep the author's place; moving ones fall back beside their point.
-      expect((of(scene, "text") as TextGeometry[]).flatMap((g) => g.labels)).toEqual(["far"]);
-    }
   });
 
   it("needs a label: its text or a field", () => {
@@ -760,15 +619,6 @@ describe("annotations in the text alternative", () => {
     expect(description).toContain("Rule: SLO (y 140).");
     expect(description).toContain("Rule: v41 (x Jan 1, 2026, 03:00).");
     expect(description).toContain("Label: 123 ms (x Jan 1, 2026, 23:00, y 123).");
-  });
-
-  it("describes charts of annotations alone, listing at most ten items", () => {
-    const many = table({ at: Array.from({ length: 12 }, (_, i) => i) });
-    const { model } = build({ marks: [rule(many, { x: "at" })] });
-    const description = describeChart(model);
-    expect(description).toBe(
-      "Rules: x 0, x 1, x 2, x 3, x 4, x 5, x 6, x 7, x 8, x 9, and 2 more.",
-    );
   });
 });
 

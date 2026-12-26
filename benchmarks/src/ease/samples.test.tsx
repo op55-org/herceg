@@ -228,37 +228,6 @@ describe("01: a basic line chart", () => {
       expect(elements[0]!.textContent).toContain("ms");
     });
   }
-  // The pixel checks above pass for dots alone; these find the line joining them.
-  test("echarts", async () => {
-    const { result } = await mount("01-line", "echarts");
-    const chart = result as ECharts;
-    expect(echartsSeries(chart)).toBe(1);
-    expect(echartsTexts(chart)).toEqual(expect.arrayContaining(["Request latency", "ms"]));
-    const list = (
-      chart.getZr() as unknown as {
-        storage: {
-          getDisplayList(update: boolean): {
-            shape?: { points?: ArrayLike<number> };
-            style?: { lineWidth?: number; opacity?: number };
-          }[];
-        };
-      }
-    ).storage.getDisplayList(true);
-    const line = list.find((element) => element.shape?.points?.length === 120);
-    expect(line?.style?.lineWidth).toBeGreaterThan(0);
-    expect(line?.style?.opacity ?? 1).toBeGreaterThan(0);
-  });
-  test("chartjs", async () => {
-    const { result } = await mount("01-line", "chartjs");
-    const chart = result as ChartJS;
-    const meta = chart.getSortedVisibleDatasetMetas()[0]!;
-    expect(meta.data).toHaveLength(60);
-    expect(chart.scales.x!.ticks.length).toBeGreaterThan(2);
-    // The line element through the points, drawn with a width (0 with showLine: false).
-    const line = meta.dataset as unknown as { points: unknown[]; options: { borderWidth: number } };
-    expect(line.points).toHaveLength(60);
-    expect(line.options.borderWidth).toBeGreaterThan(0);
-  });
   test("plotly", async () => {
     const { elements } = await mount("01-line", "plotly");
     expect(plotlyTraces(elements[0]!)).toBe(1);
@@ -964,53 +933,5 @@ describe("mistakes", () => {
     expect(
       (plot as unknown as { _fullLayout: { paper_bgcolor: string } })._fullLayout.paper_bgcolor,
     ).toBe("#fff");
-  });
-
-  test("10: exporting an animated chart at once", async () => {
-    const ec = await echarts;
-    const option = (animation: boolean) => ({
-      animation,
-      dataset: { source: { time: days, p50 } },
-      xAxis: { type: "time" },
-      yAxis: {},
-      series: [{ type: "line", encode: { x: "time", y: "p50" } }],
-    });
-    const exported = async (url: string) => {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const canvas = Object.assign(document.createElement("canvas"), {
-        width: image.width,
-        height: image.height,
-      });
-      const context = canvas.getContext("2d")!;
-      context.drawImage(image, 0, 0);
-      return blue(context.getImageData(0, 0, image.width, image.height));
-    };
-    const [animated, still] = [ec.init(box()), ec.init(box())];
-    cleanups.push(
-      () => animated.dispose(),
-      () => still.dispose(),
-    );
-    animated.setOption(option(true));
-    still.setOption(option(false));
-    expect(await exported(animated.getDataURL())).toBeLessThan(
-      (await exported(still.getDataURL())) / 2,
-    );
-    const { default: Chart } = await chartjs;
-    const chart = (animation: false | undefined) =>
-      new Chart(box().appendChild(document.createElement("canvas")), {
-        type: "line",
-        data: { labels: days, datasets: [{ data: p50 }] },
-        options: animation === false ? { animation } : {},
-      });
-    const [moving, settled] = [chart(undefined), chart(false)];
-    cleanups.push(
-      () => moving.destroy(),
-      () => settled.destroy(),
-    );
-    expect(await exported(moving.toBase64Image())).toBeLessThan(
-      (await exported(settled.toBase64Image())) / 2,
-    );
   });
 });

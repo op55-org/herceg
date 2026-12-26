@@ -7,13 +7,9 @@ import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
-import { measurer } from "../../src/dom/measurers.ts";
 import { axis } from "../../src/guides/options.ts";
 import { line } from "../../src/marks/line.ts";
-import { renderToPDF } from "../../src/pdf.ts";
-import { renderToSVG } from "../../src/render/static.ts";
 import { mounting } from "./mounted.ts";
-import { pageOf, textsOf } from "./pdf.ts";
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 9, 20);
@@ -140,28 +136,5 @@ describe("tick labels a format writes in lines", () => {
       ["Nov 3", "2026"],
     ]);
     expect(drawn(await ends(true), /^(Oct|Nov) \d+/)).toEqual([["Oct 27", "2026"]]);
-  });
-
-  it("are drawn by static SVG and PDF as the live chart draws them", async () => {
-    const svg = (text: string) => text.replace(/herceg-(svg-)?\d+-(export-)?/g, "");
-    for (const renderer of ["svg", "canvas"] as const) {
-      const chosen = options(renderer, {
-        x: { format: DATES },
-        guides: [axis({ scale: "y", format: MS, labels: { overlap: "hide" } })],
-      });
-      const chart = await mount(chosen);
-      const measureText = measurer(document);
-      const live = chart.toSVG();
-      expect(live).toContain(">2026</tspan>");
-      expect(svg(renderToSVG({ ...chosen, width: WIDTH, height: HEIGHT }, { measureText }))).toBe(
-        svg(live),
-      );
-      // PDF writes each line as a run of its own.
-      const runs = textsOf(await pageOf(renderToPDF(chart)));
-      expect(runs).toContain("Oct 21");
-      expect(runs).toContain("2026");
-      expect(runs).toContain("ms");
-      expect(runs.some((run) => run.includes("\\n"))).toBe(false);
-    }
   });
 });

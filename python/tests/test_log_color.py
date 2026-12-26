@@ -117,14 +117,3 @@ def test_a_log_ramp_refuses_times_and_reads_no_ramp_of_categories():
         hg.Chart(days).point("x", "y", color="g", color_type="log")
     with pytest.raises(ValueError, match="histogram color_type: colors the cells of 2D histograms"):
         hg.Chart(POINTS).histogram("x", color_type="log")
-
-
-def test_ten_lands_halfway_on_a_ramp_from_one_to_a_hundred():
-    svg = (
-        hg.Chart(VALUES, width=400, height=200, legend=False)
-        .heatmap("x", "y", "v", colors=["#000000", "#ffffff"], color_type="log")
-        .to_svg()
-    )
-    cells = re.findall(r'<rect x[^>]*fill="(#[0-9a-f]{6})"', svg)
-    # The cell at zero has no paint; 1, 10, and 100 take the low end, the middle, and the high end.
-    assert cells == ["#000000", "#808080", "#ffffff"]

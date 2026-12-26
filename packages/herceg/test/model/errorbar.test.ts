@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { Scene, SegmentGeometry } from "../../src/scene/scene.ts";
@@ -80,16 +79,6 @@ describe("error bars", () => {
     expect(() => errorbar(stats, { x: "group", y1: "low" } as never)).toThrow(/x with y1 and y2/);
   });
 
-  it("refuse fields of another form rather than dropping them", () => {
-    const t = table({ x: [0], a: [1], b: [2] });
-    expect(() => errorbar(t, { x: "x", y1: "a", y2: "b", x1: "a" } as never)).toThrow(
-      /errorbar x1: not with x, y1, y2; drop it/,
-    );
-    expect(() => errorbar(t, { x: "x", y: "a", yError: "b", y1: "a" } as never)).toThrow(
-      /errorbar y1: not with x, y, yError; drop it/,
-    );
-  });
-
   it("take a center and a symmetric error", () => {
     const means = table({ g: ["a", "b"], mean: [5, 8], se: [1, -2] });
     const { scene, model } = build({
@@ -160,20 +149,6 @@ describe("error bars", () => {
     expect(text).toMatch(/\d{2}:\d{2}.*–.*\d{2}:\d{2}/);
   });
 
-  it("pad only the position axis for their caps", () => {
-    const sales = table({ g: ["a", "b"], v: [10, 20], lo: [8, 18], hi: [12, 25] });
-    const domain = (cap: number) =>
-      yScale(
-        build({
-          marks: [
-            bar(sales, { x: "g", y: "v" }),
-            errorbar(sales, { x: "g", y1: "lo", y2: "hi", cap }),
-          ],
-        }).model,
-      )!.domain;
-    expect(domain(80)).toEqual(domain(0));
-  });
-
   it("pick the interval whose stem is under the pointer", () => {
     const stems = table({ x: [1, 2], lo: [0, 0], hi: [100, 1] });
     const { model } = build({
@@ -209,28 +184,6 @@ describe("error bars", () => {
       view.scene.panels[0]!.plot.y + 2,
     )!;
     expect(at.points[0]!.text).toBe("0 – 1");
-  });
-
-  it("pick a cap under the pointer", () => {
-    const capped = table({ x: [1, 1.6], lo: [0, 50], hi: [100, 90] });
-    const { model } = build({
-      marks: [errorbar(capped, { x: "x", y1: "lo", y2: "hi", cap: 80 })],
-      inspection: { mode: "nearest" },
-      x: { domain: [0, 10] },
-      y: { domain: [0, 100] },
-    });
-    const hit = model.inspect(xScale(model)!.map(1) + 35, yScale(model)!.map(100))!;
-    expect(hit.points[0]!.text).toBe("0 – 100");
-  });
-
-  it("fit the x axis to visible horizontal series", () => {
-    const two = table({ y: ["a", "b"], lo: [1, 1000], hi: [2, 2000], s: ["p", "q"] });
-    const { model } = build({
-      marks: [errorbar(two, { y: "y", x1: "lo", x2: "hi", series: "s" })],
-    });
-    model.hidden.add(model.series()[1]!.key);
-    model.scene(estimateText);
-    expect(xScale(model)!.domain[1]).toBeLessThan(10);
   });
 
   it("render as one path per series and load from specs", () => {

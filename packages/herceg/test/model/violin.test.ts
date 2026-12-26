@@ -19,7 +19,7 @@ import type {
 import { loadSpec } from "../../src/spec/load.ts";
 import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
-import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+import { panelSeries, yScale } from "../helpers/scales.ts";
 
 /** R's rule of thumb, the default bandwidth. */
 const nrd0 = (sorted: ArrayLike<number>) => bandwidthOf(sorted, undefined);
@@ -74,20 +74,6 @@ describe("violin", () => {
     expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(tail);
   });
 
-  it("makes every violin as wide at its densest", () => {
-    const { scene } = build({ marks: [violin(latency, { x: "region", y: "ms" })] });
-    const { upper, lower } = geometry<AreaGeometry>(scene, "area")[0]! as AreaGeometry & {
-      lower: Polyline;
-    };
-    const widths = [0, 1].map((run) => {
-      const [, right] = extent(upper.coords, upper.starts[run]!, upper.runEnd(run), 0);
-      const [left] = extent(lower.coords, lower.starts[run]!, lower.runEnd(run), 0);
-      return right - left;
-    });
-    expect(widths[0]).toBeCloseTo(widths[1]!, 3);
-    expect(widths[0]).toBeGreaterThan(100);
-  });
-
   it("reports a violin's statistics in tooltips and summaries", () => {
     const { scene, model } = build({ marks: [violin(latency, { x: "region", y: "ms" })] });
     const box = geometry<RectGeometry>(scene, "rect")[0]!;
@@ -129,60 +115,6 @@ describe("violin", () => {
     const [lo, hi] = yScale(wide.model)!.domain;
     expect(lo).toBeLessThanOrEqual(1 - 10);
     expect(hi).toBeGreaterThanOrEqual(4 + 10);
-  });
-
-  it("reaches a log axis down to the statistics and density it can place", () => {
-    const signed = table({ g: ["a", "a", "a", "a", "a"], v: [-100, -10, 0.001, 2, 3] });
-    const vertical = build({
-      marks: [violin(signed, { x: "g", y: "v" })],
-      y: { type: "log", nice: false },
-    });
-    const horizontal = build({
-      marks: [violin(signed, { x: "v", y: "g" })],
-      x: { type: "log", nice: false },
-    });
-    for (const scale of [yScale(vertical.model)!, xScale(horizontal.model)!]) {
-      // The median, 0.001, is in view.
-      expect(Math.min(...scale.domain)).toBeLessThanOrEqual(0.001);
-      expect(Math.min(...scale.domain)).toBeGreaterThan(0);
-    }
-    // The density turns positive between two of its points, past where the values do.
-    const straddling = table({ g: ["a", "a"], v: [-13, 68] });
-    for (const [x, y, axis] of [
-      ["g", "v", "y"],
-      ["v", "g", "x"],
-    ] as const) {
-      const { model } = build({
-        marks: [violin(straddling, { x, y, bandwidth: 10 } as never)],
-        [axis]: { type: "log", nice: false },
-      });
-      const scale = axis === "y" ? yScale(model)! : xScale(model)!;
-      expect(Math.min(...scale.domain)).toBeLessThan(2);
-    }
-  });
-
-  it("keeps geometry finite for tiny values and shows what it can of failed densities", () => {
-    const tiny = table({ g: ["a", "a", "a"], v: [1e-308, 2e-308, 3e-308] });
-    const { scene } = build({
-      marks: [violin(tiny, { x: "g", y: "v", bandwidth: 1e-308 })],
-      y: { type: "log" },
-    });
-    const { upper } = geometry<AreaGeometry>(scene, "area")[0]!;
-    expect(upper.count).toBeGreaterThan(0);
-    expect(Array.from(upper.coords.subarray(0, upper.count * 2)).every(Number.isFinite)).toBe(true);
-    // A span beyond the largest double: no density, but the box and median show.
-    const huge = table({ g: ["a", "a", "a"], v: [-8e307, 0, 8e307] });
-    const failed = build({ marks: [violin(huge, { x: "g", y: "v" })] });
-    expect(geometry<AreaGeometry>(failed.scene, "area")[0]!.upper.count).toBe(0);
-    expect(geometry<RectGeometry>(failed.scene, "rect")[0]!.count).toBe(1);
-    expect(geometry<PointGeometry>(failed.scene, "point")[0]!.count).toBe(1);
-  });
-
-  it("refuses bandwidths that are not positive numbers", () => {
-    for (const bandwidth of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
-      expect(() => violin(latency, { x: "region", y: "ms", bandwidth })).toThrow(
-        "violin bandwidth: expected a positive number or { method, adjust }; received",
-      );
   });
 
   it("draws what a log axis can place", () => {

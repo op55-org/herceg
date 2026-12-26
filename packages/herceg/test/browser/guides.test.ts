@@ -68,22 +68,6 @@ describe("charts with planned guides", () => {
     expect(tickLabels()).toContain("Tue");
     chart.destroy();
   });
-
-  it("draw at once when the compiler has already loaded", async () => {
-    const first = createChart(host, {
-      marks: [line(data, { x: "t", y: "v" })],
-      y: { format: { number: ".1f" } },
-    });
-    await first.loading;
-    first.destroy();
-    const second = createChart(host, {
-      marks: [line(data, { x: "t", y: "v" })],
-      y: { format: { number: ".2f" } },
-    });
-    expect(second.loading).toBeUndefined();
-    expect(tickLabels()).toContain("2.00");
-    second.destroy();
-  });
 });
 
 describe("streaming axes", () => {

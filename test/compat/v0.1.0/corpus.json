@@ -11,11 +11,9 @@
     "aggregates.json": {"promised":true},
     "slots.json": {"promised":true},
     "omissions.json": {"promised":true},
-    "api-defaults.json": {"promised":true},
     "columns.json": {"promised":true},
     "additions.json": {"promised":true},
     "payloads.json": {"promised":true},
-    "fragment.html": {"promised":false},
-    "events.json": {"promised":false}
+    "fragment.html": {"promised":false}
   }
 }

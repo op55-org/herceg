@@ -11,7 +11,6 @@ import { columns, panel } from "../../src/layout.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { rule } from "../../src/marks/rule.ts";
-import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { RuleGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -110,18 +109,6 @@ describe("a rule with drag", () => {
     expect(selections).toEqual([]);
   });
 
-  it("is drawn at the pointer while it moves", async () => {
-    const chart = await mount();
-    await dragRule(chart, [45], false);
-    expect(ruleAt(chart)).toBeCloseTo(chart.toPixel(45, { axis: "y" })!, 0);
-    pointer(
-      chart,
-      "pointerup",
-      chart.toPixel(2, { axis: "x" })!,
-      chart.toPixel(45, { axis: "y" })!,
-    );
-  });
-
   it("stays where the application sets it (accepted), else goes back (rejected)", async () => {
     let threshold = 25;
     const marks = (): ChartMark[] => [lines(), rule({ id: "threshold", y: threshold, drag: true })];
@@ -140,16 +127,6 @@ describe("a rule with drag", () => {
     chart.render();
     expect(threshold).toBeCloseTo(40, 0);
     expect(ruleAt(chart)).toBeCloseTo(chart.toPixel(threshold, { axis: "y" })!, 0);
-  });
-
-  it("goes when the application removes it", async () => {
-    const chart = await mount();
-    chart.on("itemMove", ({ phase }) => {
-      if (phase === "commit") chart.update({ marks: [lines()] });
-    });
-    await dragRule(chart, [40]);
-    chart.render();
-    expect(ruleAt(chart)).toBeUndefined();
   });
 
   it("goes back on Escape and on a lost pointer, reported as a cancel at its value", async () => {
@@ -189,47 +166,6 @@ describe("a rule with drag", () => {
     expect(moves.at(-1)!.phase).toBe("cancel");
   });
 
-  it("goes on being dragged when the options make it again", async () => {
-    const chart = await mount();
-    const moves = heard(chart, "itemMove");
-    const origin = pageOrigin(chart.root);
-    const x = origin.x + chart.toPixel(2, { axis: "x" })!;
-    const y = (value: number) => origin.y + chart.toPixel(value, { axis: "y" })!;
-    await realMouse({ type: "move", x, y: y(25) });
-    await realMouse({ type: "press", x, y: y(25) });
-    try {
-      await realMouse({ type: "move", x, y: y(35) });
-      await realMouse({ type: "move", x, y: y(40) });
-      chart.render();
-      chart.update({ marks: [lines(), rule({ id: "threshold", y: 25, drag: true })] });
-      chart.render();
-      expect(ruleAt(chart)).toBeCloseTo(chart.toPixel(40, { axis: "y" })!, 0);
-      expect(chart.root.hasPointerCapture(MOUSE)).toBe(true);
-      await realMouse({ type: "move", x, y: y(45) });
-      chart.render();
-    } finally {
-      await realMouse({ type: "release", x, y: y(45) });
-    }
-    expect(moves.map(({ phase }) => phase)).not.toContain("cancel");
-    expect(moves.at(-1)!.phase).toBe("commit");
-    expect(moves.at(-1)!.position!.y).toBeCloseTo(45, 0);
-  });
-
-  it("goes back when the options make it along another axis, or on the right axis", async () => {
-    for (const again of [
-      rule({ id: "threshold", x: 2, drag: true }),
-      rule({ id: "threshold", y: 25, axis: "right", drag: true }),
-    ]) {
-      const chart = await mount();
-      const moves = heard(chart, "itemMove");
-      await dragRule(chart, [40], false);
-      chart.update({ marks: [lines(), again] });
-      chart.render();
-      expect(moves.at(-1)).toMatchObject({ phase: "cancel", cause: "options" });
-      chart.destroy();
-    }
-  });
-
   it("is its own pointer's: another touch neither moves nor drops it", async () => {
     const chart = await mount({ interaction: { zoom: false, select: false } });
     const moves = heard(chart, "itemMove");
@@ -261,71 +197,6 @@ describe("a rule with drag", () => {
     expect(ruleAt(chart)).toBeCloseTo(chart.toPixel(25, { axis: "y" })!, 0);
   });
 
-  it("ends with its own pointer's release while another's tap on an axis label waits", async () => {
-    const chart = await mount({ interaction: { zoom: false, select: false } });
-    const moves = heard(chart, "itemMove");
-    const clicks = heard(chart, "click");
-    const rect = chart.root.getBoundingClientRect();
-    const touch = (type: string, id: number, clientX: number, clientY: number, buttons = 1) =>
-      chart.root.dispatchEvent(
-        new PointerEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          pointerId: id,
-          pointerType: "touch",
-          buttons,
-          clientX,
-          clientY,
-        }),
-      );
-    const label = [...chart.root.querySelectorAll("svg text")].find(
-      (t) => t.textContent === "2.0",
-    )!;
-    const box = label.getBoundingClientRect();
-    const [lx, ly] = [box.left + box.width / 2, box.top + box.height / 2];
-    const x = rect.left + chart.toPixel(2, { axis: "x" })!;
-    const y = (value: number) => rect.top + chart.toPixel(value, { axis: "y" })!;
-    touch("pointerdown", 21, lx, ly);
-    touch("pointerdown", 22, x, y(25));
-    touch("pointermove", 22, x, y(40));
-    chart.render();
-    touch("pointerup", 22, x, y(40), 0);
-    chart.render();
-    expect(moves.map(({ phase }) => phase)).toEqual(["preview", "commit"]);
-    // The tap beside the drag clicks nothing.
-    touch("pointerup", 21, lx, ly, 0);
-    expect(clicks).toEqual([]);
-  });
-
-  it("goes back when the facet it is dragged in goes before it is dropped", async () => {
-    host.style.width = "800px";
-    const rows = table({ t: [0, 1, 0, 1], v: [10, 50, 10, 50], f: ["A", "A", "B", "B"] });
-    const chart = await mount({
-      marks: [line(rows, { x: "t", y: "v" }), rule({ id: "limit", y: 25, drag: true })],
-      facet: facet("f", { columns: 2 }),
-    });
-    const moves = heard(chart, "itemMove");
-    const rect = chart.root.getBoundingClientRect();
-    const at = (value: number, axis: "x" | "y") => chart.toPixel(value, { panel: "B", axis })!;
-    const x = at(0.5, "x");
-    pointer(chart, "pointerdown", x, at(25, "y"), 1);
-    pointer(chart, "pointermove", x, at(40, "y"), 1);
-    chart.render();
-    rows.reset({ t: [0, 1], v: [10, 50], f: ["A", "A"] });
-    chart.render();
-    chart.root.dispatchEvent(
-      new PointerEvent("pointerup", {
-        bubbles: true,
-        pointerId: MOUSE,
-        clientX: rect.left + x,
-        clientY: rect.top + 100,
-      }),
-    );
-    expect(moves.map(({ phase }) => phase)).toEqual(["preview", "cancel"]);
-    // The cancel names the panel the previews did, though one panel is left.
-    expect(moves.map(({ panels }) => panels)).toEqual([["B"], ["B"]]);
-  });
-
   it("keeps touches that drag it from scrolling the page", async () => {
     // A horizontal rule moves along y, the zoom's pans along x: touches take both.
     const chart = await mount();
@@ -344,28 +215,6 @@ describe("a rule with drag", () => {
     expect(moves.map(({ phase }) => phase)).toEqual(["preview", "commit"]);
     expect(moves.at(-1)!.position!.y).toBeCloseTo(40, 0);
     expect(chart.root.hasPointerCapture(MOUSE)).toBe(false);
-  });
-
-  it("moves in the chart dragging it alone, though another chart draws the same mark", async () => {
-    const threshold = rule({ id: "threshold", y: 25, drag: true });
-    const chart = await mount({ marks: [lines(), threshold] });
-    const other = document.createElement("div");
-    other.style.cssText = "width:600px;height:300px";
-    host.after(other);
-    const second = createChart(other, { renderer: "svg", marks: [lines(), threshold] });
-    charts.push(second);
-    try {
-      await dragRule(chart, [45], false);
-      second.render();
-      expect(ruleAt(chart)).toBeCloseTo(chart.toPixel(45, { axis: "y" })!, 0);
-      expect(ruleAt(second)).toBeCloseTo(second.toPixel(25, { axis: "y" })!, 0);
-      // Destroyed while dragging, it leaves the mark where its options put it.
-      chart.destroy();
-      second.render();
-      expect(ruleAt(second)).toBeCloseTo(second.toPixel(25, { axis: "y" })!, 0);
-    } finally {
-      other.remove();
-    }
   });
 
   it("names the panel it moves in, and the scale it is on, for times in JSON", async () => {

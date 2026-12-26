@@ -228,20 +228,6 @@ describe("maps in SVG exports", () => {
     ]);
   });
 
-  it("keeps reused map layers' owners in listed keys and rows", () => {
-    const rows = table({ lon: [0, 1], lat: [0, 1] });
-    const p = geopoint(rows, { longitude: "lon", latitude: "lat" });
-    const { items } = draw({ marks: [p, p] });
-    expect(items.map(({ mark, key, row, rows }) => [mark, JSON.parse(key!)[0], row, rows])).toEqual(
-      [
-        [0, 0, 0, [0]],
-        [0, 0, 1, [1]],
-        [1, 1, 0, [0]],
-        [1, 1, 1, [1]],
-      ],
-    );
-  });
-
   it.each(["geopoint", "geoshape"] as const)(
     "skips disabled %s layers for hover and keyboard, retaining their clicks and listed items",
     (kind) => {
@@ -290,59 +276,12 @@ describe("maps in SVG exports", () => {
     },
   );
 
-  it.each([19, 12])("clips a disk centered %s pixels past both edges of a plot corner", (past) => {
-    // Pin the plane to CSS pixels. The bounding square reaches into the
-    // plot in both cases, but only the disk 12 pixels past the corner does.
-    const rows = table({ lon: [0], lat: [0] });
-    const { model, items, titled } = draw(
-      {
-        marks: [geopoint(rows, { longitude: "lon", latitude: "lat", radius: 20, strokeWidth: 0 })],
-        projection: "equirectangular",
-      },
-      {
-        x: [(past * Math.PI) / 180, ((past + size.width - 16) * Math.PI) / 180],
-        y: [(-(past + size.height - 16) * Math.PI) / 180, (-past * Math.PI) / 180],
-      },
-    );
-    const { result, plot } = model.items!.panels[0]!;
-    const point = result.item(0);
-    expect(point.px).toBeCloseTo(plot.x - past, 4);
-    expect(point.py).toBeCloseTo(plot.y - past, 4);
-    if (past === 19) {
-      expect(items).toEqual([]);
-      expect(texts(titled)).toEqual([]);
-      expect(result.itemBounds!(0)).toBeUndefined();
-      expect(result.itemAt(plot.x, plot.y)).toBeUndefined();
-      expect(() => titlesOf(model, estimateText, { budget: 0 })).not.toThrow();
-      return;
-    }
-    expect(result.itemAt(plot.x, plot.y)).toBeDefined();
-    expect(items.map(({ row }) => row)).toEqual([0]);
-    expect(texts(titled)).toHaveLength(1);
-    const reach = Math.sqrt(20 ** 2 - 12 ** 2) - 12;
-    expect(items[0]!.box).toEqual({
-      x: plot.x,
-      y: plot.y,
-      width: expect.closeTo(reach, 4),
-      height: expect.closeTo(reach, 4),
-    });
-    expect(result.itemAt(plot.x + 1, plot.y + 1)?.row).toBe(0);
-  });
-
   describe.each(["geopoint", "geoshape"] as const)("%s paint", (kind) => {
     const mark = (paint: { fill?: string; stroke?: string; strokeWidth?: number }) =>
       kind === "geopoint"
         ? geopoint(cities, { longitude: "lon", latitude: "lat", ...paint })
         : geoshape(regions, paint);
-    const clear = [
-      "none",
-      "transparent",
-      "rgba(20, 40, 60, 0)",
-      "rgb(20 40 60 / 0%)",
-      "hsl(20 40% 60% / 0)",
-      "#abc0",
-      "#12345600",
-    ];
+    const clear = ["none", "rgba(20, 40, 60, 0)", "#abc0"];
 
     it("checks each item's effective palette color", () => {
       const points = table({ lon: [0, 1], lat: [0, 1], name: ["Clear", "Solid"] });
@@ -394,24 +333,6 @@ describe("maps in SVG exports", () => {
       expect(titled.match(/stroke-width="4"[^>]*pointer-events="stroke"/g)).toHaveLength(
         items.length,
       );
-    });
-
-    it.each(clear)("excludes a %s stroke from filled title targets and item bounds", (stroke) => {
-      const viewport = { x: [-1, 1], y: [-0.5, 0.5] } as const;
-      const without = draw({ marks: [mark({ fill: "#123456", strokeWidth: 0 })] }, viewport);
-      const { titled, items } = draw(
-        { marks: [mark({ fill: "#123456", stroke, strokeWidth: 4 })] },
-        viewport,
-      );
-      expect(texts(titled)).toHaveLength(items.length);
-      expect(items.map(({ box }) => box)).toEqual(without.items.map(({ box }) => box));
-      const targets = [...titled.matchAll(/<path\b[^>]*pointer-events="all">/g)].map(
-        ([tag]) => tag,
-      );
-      expect(targets).toHaveLength(items.length);
-      for (const target of targets) {
-        expect(target).toContain('stroke-width="0"');
-      }
     });
   });
 

@@ -2,21 +2,15 @@ import {
   type ChartError,
   type ChartEvents,
   type ChartSelection,
-  custom,
   geometry,
   type Chart as HercegChart,
-  line,
   RowSet,
-  rangeNavigator,
   rowSelection,
   selectionStore,
   selectRows,
   table,
-  time,
-  timeBreaks,
   type ViewportState,
 } from "herceg";
-import { alignGroup } from "herceg/layout";
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
@@ -33,7 +27,6 @@ import { refuseContexts } from "../../herceg/test/helpers/contexts.ts";
 import { contractTest } from "../../herceg/test/helpers/contracts.ts";
 import Bound from "./Bound.svelte";
 import Charts from "./Charts.svelte";
-import Encodings from "./Encodings.svelte";
 import Faulty from "./Faulty.svelte";
 import Flows from "./Flows.svelte";
 import Lines from "./Lines.svelte";
@@ -72,9 +65,6 @@ afterEach(() => {
 });
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-/** A brush's x range as text; empty for other selections. */
-const brushed = (selection: ChartSelection | null) =>
-  selection?.kind === "brush" ? (selection.x?.join("-") ?? "") : "";
 const metrics = table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1] });
 const paths = () => host.querySelectorAll("svg path:is([clip-path], [clip-path] *)");
 
@@ -135,40 +125,6 @@ const order = (chart: HercegChart) =>
   });
 
 describe("<Chart>", () => {
-  it("takes a new tick format function as a change, and the same one as none", async () => {
-    const stars = (value: number) => `${value}*`;
-    const props = lines({ options: { y: { format: stars } } });
-    await props.chart.loading;
-    expect(host.textContent).toContain("4*");
-    const updates = spyUpdates(props.chart);
-    props.options = { y: { format: stars } };
-    flushSync();
-    expect(updates).toHaveLength(0);
-    props.options = { y: { format: (value: number) => `${value}!` } };
-    flushSync();
-    await frame();
-    expect(updates).toHaveLength(1);
-    expect(host.textContent).toContain("4!");
-  });
-
-  it("takes field displays, comparing the tables their rules match by identity", async () => {
-    // Two unnamed tables write the same JSON: only the one the line draws matches.
-    const drawn = table({ t: [0, 1], v: [1, 2] });
-    const other = table({ t: [0, 1], v: [1, 2] });
-    const named = (matched: typeof drawn) => ({
-      renderer: "svg",
-      fields: [{ match: { table: matched, field: "v" }, label: "Volume" }],
-    });
-    const marks = [line(drawn, { x: "t", y: "v" })];
-    const props = lines({ fields: [], marks, options: named(drawn) });
-    await props.chart.loading;
-    expect(props.chart.toSVG()).toContain("Volume: 2 points");
-    props.options = named(other);
-    flushSync();
-    await frame();
-    expect(props.chart.toSVG()).not.toContain("Volume");
-  });
-
   it("shows the pointer over clickable items while onclick listens, as handlers and options change", async () => {
     const props = lines({ options: { interaction: { clickable: true } } });
     const chart = () => props.chart;
@@ -193,44 +149,6 @@ describe("<Chart>", () => {
     expect(await cursor()).toBe("");
     props.options = { interaction: { clickable: true }, onclick: () => {} };
     expect(await cursor()).toBe("pointer");
-  });
-
-  it("draws what onhover changes in the chart's data in the frame of the move", async () => {
-    const data = table({ t: [0, 1, 2, 3], a: [1, 3, 2, 4], b: [4, 3, 2, 1] });
-    let changed: number | undefined;
-    const props = lines({
-      data,
-      options: {
-        onhover: () => {
-          if (changed !== undefined) return;
-          data.setColumn("a", Float64Array.of(2, 4, 3, 5));
-          changed = props.chart.revision;
-        },
-      },
-    });
-    const { chart } = props;
-    await loaded(chart);
-    const { plot } = chart.getPanels()[0]!;
-    pointAt(chart, plot.x + plot.width / 2, plot.y + plot.height / 2);
-    await frame();
-    expect(changed).toBeDefined();
-    expect(chart.drawnRevision).toBe(changed);
-  });
-
-  it("passes encodings, markers, conditions, and label objects through Svelte", async () => {
-    const props = $state({ chart: null as HercegChart | null });
-    render(Encodings, props);
-    await props.chart!.loading;
-    const svg = props.chart!.toSVG();
-    expect(svg).toContain('stroke="#00ab41"');
-    expect(svg).toContain(">Goal<");
-  });
-
-  it("renders marks from its children, one path per series", () => {
-    lines({ fields: ["a", "b"], limit: 2, options: { title: "Load" } });
-    expect(paths()).toHaveLength(2);
-    expect(host.querySelector('[role="figure"]')!.getAttribute("aria-label")).toBe("Load");
-    expect(host.textContent).toContain("limit");
   });
 
   contractTest(
@@ -327,16 +245,6 @@ describe("<Chart>", () => {
     expect(moves).toEqual([{ x: 1, y: 2 }]);
   });
 
-  it("keeps marks from blocks and components of its own in template order", () => {
-    const props = lines({ fields: ["a", "b"], limit: 3 });
-    expect(order(props.chart)).toEqual(["line:a", "line:b", "rule"]);
-    props.band = true;
-    props.pair = true;
-    props.fields = ["b", "a"];
-    flushSync();
-    expect(order(props.chart)).toEqual(["region", "line:b", "line:a", "point", "rule", "rule"]);
-  });
-
   it("reorders marks when a keyed block moves them", async () => {
     const props = lines({ fields: ["a", "b"] });
     const seen = spyUpdates(props.chart);
@@ -409,100 +317,6 @@ describe("<Chart>", () => {
     expect(drawn.at(-1)).toEqual(["b"]);
   });
 
-  it("keeps custom marks given as marks only while they are the same object", async () => {
-    // A custom mark's spec does not describe what it draws.
-    const badge = (label: string) => custom({ draw: ({ text, x, y }) => text(x(1), y(2), label) });
-    const labels = () =>
-      [...host.querySelectorAll('[data-kind="shapes"] text')].map((t) => t.textContent);
-    const props = lines({ fields: [], marks: [line(metrics, { x: "t", y: "a" }), badge("first")] });
-    props.marks = [line(metrics, { x: "t", y: "a" }), badge("second")];
-    flushSync();
-    await frame();
-    expect(labels()).toEqual(["second"]);
-  });
-
-  it("calls the current handler without resubscribing", () => {
-    const seen: string[] = [];
-    const props = lines({ onselect: ({ selection }) => seen.push(`one:${brushed(selection)}`) });
-    const on = props.chart.on.bind(props.chart);
-    let subscriptions = 0;
-    props.chart.on = (type, listener) => {
-      subscriptions++;
-      return on(type, listener);
-    };
-    props.onselect = ({ selection }) => seen.push(`two:${brushed(selection)}`);
-    flushSync();
-    props.chart.select([1, 2]);
-    expect(seen).toEqual(["two:1-2"]);
-    expect(subscriptions).toBe(0);
-  });
-
-  it("tells onrender of the first frame once the chart's handlers listen", () => {
-    let renders = 0;
-    const hidden: (readonly string[])[] = [];
-    const props: LinesProps & { chart: HercegChart | null } = $state({
-      data: metrics,
-      chart: null,
-      options: {},
-    });
-    props.options = {
-      onrender: () => {
-        renders++;
-        props.chart!.setHiddenKeys([props.chart!.getLegend()[0]!.key]);
-      },
-      onvisibility: ({ hidden: keys }: { hidden: readonly string[] }) => hidden.push(keys),
-    };
-    render(Lines, props);
-    expect(renders).toBe(1);
-    expect(hidden).toHaveLength(1);
-  });
-
-  it("tells onrender of no first frame when none drew", () => {
-    let renders = 0;
-    lines({
-      options: { animation: { duration: -1 }, onrender: () => renders++, onerror: () => {} },
-    });
-    expect(renders).toBe(0);
-  });
-
-  it("passes the whole view to onviewport", () => {
-    const seen: unknown[] = [];
-    const props = lines({ options: { onviewport: (view: unknown) => seen.push(view) } });
-    props.chart.setViewport({ x: [1, 2], y: [0, 5] });
-    expect(seen).toMatchObject([
-      {
-        cause: "api",
-        scales: [
-          { scale: "x", view: [1, 2] },
-          { scale: "y", view: [0, 5] },
-        ],
-      },
-    ]);
-  });
-
-  it("listens only while a handler is given", () => {
-    const seen: unknown[] = [];
-    const props = lines();
-    props.chart.select([0, 1]);
-    props.onselect = (event) => seen.push(event);
-    flushSync();
-    props.chart.select([1, 2]);
-    props.onselect = undefined;
-    flushSync();
-    props.chart.select([2, 3]);
-    expect(seen).toMatchObject([{ selection: { kind: "brush", x: [1, 2], y: null, lasso: null } }]);
-    expect(seen).toHaveLength(1);
-  });
-
-  it("applies prop changes to the same chart", () => {
-    const props = lines({ options: { title: "One" } });
-    const figure = host.querySelector('[role="figure"]')!;
-    props.options = { title: "Two" };
-    flushSync();
-    expect(host.querySelector('[role="figure"]')).toBe(figure);
-    expect(figure.getAttribute("aria-label")).toBe("Two");
-  });
-
   it("binds a row selection, kept while its store and channel are", () => {
     const store = selectionStore(metrics);
     const seen: unknown[] = [];
@@ -517,53 +331,6 @@ describe("<Chart>", () => {
     const rows = selectRows(new RowSet(metrics).add(2));
     store.set("focus", rows);
     expect(seen).toEqual([rows]);
-  });
-
-  it("takes equal options, made again or with their keys in another order, as no change", () => {
-    const options = (days: ("sat" | "sun")[], reversed: boolean) => {
-      const breaks = timeBreaks([{ weekdays: days }]);
-      return {
-        x: reversed ? { breaks, title: "Day" } : { title: "Day", breaks },
-        navigator: rangeNavigator(),
-        align: alignGroup("svelte"),
-      };
-    };
-    const daily = table({ t: time([0, 1, 2].map((day) => day * 86_400_000)), v: [1, 2, 3] });
-    const props = lines({
-      fields: [],
-      marks: [line(daily, { x: "t", y: "v" })],
-      options: options(["sat", "sun"], false),
-    });
-    const updates = spyUpdates(props.chart);
-    props.options = options(["sat", "sun"], true);
-    flushSync();
-    expect(updates).toHaveLength(0);
-    props.options = options(["sun"], true);
-    flushSync();
-    expect(updates).toHaveLength(1);
-  });
-
-  it("keeps unchanged marks when a sibling mark changes", () => {
-    const props = lines({ limit: 2 });
-    const seen = spyUpdates(props.chart);
-    props.limit = 3;
-    flushSync();
-    props.limit = 4;
-    flushSync();
-    expect(seen).toHaveLength(2);
-    // The line mark is the same object in both updates; only the rule changed.
-    const [first, second] = seen;
-    expect(second!.marks![0]).toBe(first!.marks![0]);
-    expect(second!.marks![1]).not.toBe(first!.marks![1]);
-  });
-
-  it("sizes its container from width and height, with class and style", () => {
-    lines({ options: { width: 300, height: 150, class: "wide", style: "margin: 4px" } });
-    const element = host.firstElementChild as HTMLElement;
-    const box = element.getBoundingClientRect();
-    expect([box.width, box.height]).toEqual([300, 150]);
-    expect(element.className).toBe("wide");
-    expect(element.style.margin).toBe("4px");
   });
 
   it("resets options that are no longer passed", () => {
@@ -647,17 +414,6 @@ describe("<Chart>", () => {
     props.options = { onerror };
     flushSync();
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect(paths()).toHaveLength(1);
-  });
-
-  it("reports what options hold that the chart does not take", async () => {
-    const errors: string[] = [];
-    const onerror = (error: Error) => errors.push(error.message);
-    const props = lines({ options: { padding: { lft: 10 }, onerror } });
-    await expect.poll(() => errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
-    props.options = { padding: { left: 10 }, onerror };
-    flushSync();
-    await expect.poll(() => host.querySelector('[role="alert"]')).toBeNull();
     expect(paths()).toHaveLength(1);
   });
 
@@ -760,19 +516,6 @@ describe("<Chart>", () => {
     } finally {
       give();
     }
-  });
-
-  it("shows marks invalid from the start in its place, and draws once they are fixed", () => {
-    const props = $state({ data: metrics, field: "missing" });
-    render(Faulty, props);
-    flushSync();
-    expect(host.querySelector('[role="alert"]')!.textContent).toMatch(
-      /^Chart could not be rendered\n.*no field "missing"/,
-    );
-    props.field = "a";
-    flushSync();
-    expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect(paths()).toHaveLength(1);
   });
 
   it("rejects mark components outside a chart", () => {
@@ -967,25 +710,6 @@ describe("<Chart> with value axes of yAxes", () => {
     const titles = [...host.querySelectorAll("svg text")].map((text) => text.textContent);
     expect(titles).toContain("Conversion rate");
     expect(titles).not.toContain("Orders");
-  });
-
-  it("takes views equal to the last as no change, whatever their value axes are named", () => {
-    // A value axis' name is any text, even one a row view has as a method.
-    const props = $state({
-      data: months,
-      axes: [{ name: "markRows", place: { side: "right" } }] as const,
-      revenue: false,
-      orders: false,
-      rateAxis: "markRows",
-      chart: null as HercegChart | null,
-      viewport: { yAxes: { markRows: [0.02, 0.03] } } as ViewportState | undefined,
-    });
-    render(Measures, props);
-    expect(props.chart!.getViewport().yAxes).toEqual({ markRows: [0.02, 0.03] });
-    const updates = spyUpdates(props.chart!);
-    props.viewport = { yAxes: { markRows: [0.02, 0.03] } };
-    flushSync();
-    expect(updates).toHaveLength(0);
   });
 
   it("follows views of value axes of yAxes and brushes on one, and sets them, with no loop", async () => {

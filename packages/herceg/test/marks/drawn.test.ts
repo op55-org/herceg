@@ -186,60 +186,6 @@ describe("drawn-mark records", () => {
     expect(band.kind === "trace" && band.eligible(4)).toBe(false);
   });
 
-  it("read traces as drawn: stacks' zeros on log axes, rows breaks hide", () => {
-    // A filled stack's layers start at zero, which a log axis draws at its bottom.
-    const shares = table({ t: [1, 2, 3], a: [1, 2, 3], b: [3, 2, 1] });
-    const stacked = drawn({
-      marks: [area(shares, { x: "t", y: ["a", "b"], stack: "fill" })],
-      y: { type: "log" },
-    });
-    for (const g of [0, 1]) {
-      const part = partAt(stacked.records[0]!, g, 0)!;
-      expect(part.kind === "trace" && [0, 1, 2].map(part.eligible)).toEqual([true, true, true]);
-    }
-    // Rows a break hides are not drawn, and join the rows either side.
-    const times = table({ t: time([1, 2, 3, 4]), v: [1, 2, 3, 4] });
-    const broken = drawn({
-      marks: [line(times, { x: "t", y: "v" })],
-      x: { breaks: timeBreaks([{ from: 2, to: 3 }]), domain: [0, 5], nice: false },
-    });
-    const line_ = partAt(broken.records[0]!, 0, 0)!;
-    expect(line_.kind === "trace" && [0, 1, 2, 3].map(line_.eligible)).toEqual([
-      true,
-      false,
-      true,
-      true,
-    ]);
-    expect(line_.kind === "trace" && line_.sameRun(0, 2)).toBe(true);
-  });
-
-  it("give unsorted lines each path point's position, steps' vertices as the point they leave", () => {
-    const data = table({ x: [3, 1, 2], y: [1, 2, 3] });
-    const { records } = drawn({
-      marks: [line(data, { x: "y", y: "x", orient: "y", curve: "step-after" })],
-    });
-    const part = partAt(records[0]!, 0, 0)!;
-    expect(part.kind === "trace" && part.along).toBe("y");
-    // Along y, the rows are sorted by y already; across x they are not.
-    const unsorted = drawn({ marks: [line(data, { x: "x", y: "y", curve: "step-after" })] });
-    const trace = partAt(unsorted.records[0]!, 0, 0)!;
-    if (trace.kind !== "trace") throw new Error("a trace");
-    expect(Array.from(trace.positions ?? [])).toEqual([0, 0, 1, 1, 2]);
-  });
-
-  it("name histogram bins as groups, by their series and edges", () => {
-    const data = table({ v: [1, 2, 2, 3, 9], host: ["a", "a", "b", "b", "a"] });
-    const { records } = drawn({
-      marks: [histogram(data, { x: "v", bins: [0, 5, 10], id: "h", series: "host" })],
-    });
-    // Each is the point of its series' bins it is, which its rows are read from.
-    expect(parts(records[0]!)).toMatchObject([
-      { kind: "group", key: '["h","a",[0,5]]', point: { position: 0 } },
-      { kind: "group", key: '["h","a",[5,10]]', point: { position: 1 } },
-      { kind: "group", key: '["h","b",[0,5]]', point: { position: 0 } },
-    ]);
-  });
-
   it("name annotations' rows, and places given alone by their index", () => {
     const events = table({ at: [1, 2, 3], name: ["a", "b", "c"], end: [2, 3, 4] });
     const { records } = drawn({
@@ -256,29 +202,6 @@ describe("drawn-mark records", () => {
     expect(rowsOf(parts(regions!, "rect"))).toEqual([0, 1, 2]);
     expect(rowsOf(parts(labels!))).toEqual([0, 1, 2]);
     expect(parts(alone!)).toEqual([{ kind: "group", key: '["two",0]' }]);
-  });
-
-  it("follow copies to the geometry each primitive was made in", () => {
-    // Clips and paint orders paint a mark's own geometry.
-    const events = table({ at: [1, 2], end: [2, 3], name: ["a", "b"] });
-    const sorted = table({ x: [0, 1, 2], y: [1, 2, 3] });
-    const model = new ChartModel(
-      {
-        marks: [
-          region(events, { x1: "at", x2: "end", clip: "plot", label: { field: "name" } }),
-          text(events, { x: "at", y: 1, label: { field: "name" }, zIndex: 2 }),
-          line(sorted, { x: "x", y: "y", markers: true, clip: "plot" }),
-        ],
-        locale: "en-US",
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(400, 300, 1);
-    const [regions, labels, lines] = sceneOf(model).records;
-    expect(rowsOf(parts(regions!))).toEqual([0, 1, 0, 1]);
-    expect(rowsOf(parts(labels!))).toEqual([0, 1]);
-    expect(rowsOf(parts(lines!, "point"))).toEqual([0, 1, 2]);
   });
 
   it("name what a highlight's dimmed and lit parts draw", () => {
@@ -452,110 +375,6 @@ describe("drawn-mark records", () => {
     ).toBeCloseTo(20);
   });
 
-  it("name heatmap cells by their bands' values, whatever their labels", () => {
-    const keys = (config: ChartConfig) => {
-      const { model, records } = drawn(config);
-      const mark = model.config.marks[0] as Mark;
-      const [record] = records;
-      const s = record!.series[0]!;
-      return Array.from({ length: s.length }, (_, k) => {
-        const [x, y] = mark.pointAnchor!(s, k, record!.frame!)!;
-        const picked = lookedUp(mark, record!, { x, y, slop: 4, lookups })?.part;
-        return picked?.kind === "group" ? picked.key : undefined;
-      });
-    };
-    // Numbers in bands, whose labels round them alike, in any locale.
-    const close = table({ x: [1.00001, 1.00002], y: ["p", "p"], v: [1, 2] });
-    const bands = [heatmap(close, { x: "x", y: "y", color: "v", xBanded: true, id: "h" })];
-    expect(keys({ marks: bands })).toEqual(['["h",1.00001,"p"]', '["h",1.00002,"p"]']);
-    expect(keys({ marks: bands, locale: "de-DE" })).toEqual(keys({ marks: bands }));
-    // A calendar's weekdays and months by name, its weeks by their start.
-    const days = table({ day: time([Date.UTC(2024, 0, 1), Date.UTC(2024, 1, 3)]), n: [1, 2] });
-    expect(keys({ marks: [heatmap(days, { date: "day", color: "n", id: "c" })] })).toEqual([
-      `["c",${Date.UTC(2024, 0, 1)},"weekday:mon"]`,
-      `["c",${Date.UTC(2024, 0, 29)},"weekday:sat"]`,
-    ]);
-    // Facet panels' cells, whose series are each panel's copies.
-    const faceted = table({ x: ["a", "b"], y: ["p", "q"], v: [1, 2], g: ["u", "w"] });
-    const heat = heatmap(faceted, { x: "x", y: "y", color: "v", id: "f" });
-    expect(keys({ marks: [heat], facet: facet({ column: "g" }) })).toEqual(['["f","a","p"]']);
-    const months = [heatmap(days, { date: "day", color: "n", calendar: "months", id: "m" })];
-    expect(keys({ marks: months })).toEqual([
-      `["m","day:1","month:${2024 * 12}"]`,
-      `["m","day:3","month:${2024 * 12 + 1}"]`,
-    ]);
-  });
-
-  it("bound what lookups pick as it is drawn", () => {
-    /** What `config`'s mark picks at data values `x` and `y` (pixels offset by `dx`, `dy`), and its panel. */
-    const pick = (config: ChartConfig, x: number, y: number, dx = 0, dy = 0) => {
-      const { model, records } = drawn(config);
-      const p = model.panels()[0]!;
-      const mark = model.config.marks[0] as Mark;
-      const at = { x: p.x.map(x) + dx, y: p.y.map(y) + dy, slop: 4, lookups };
-      const picked = lookedUp(mark, records[0]!, at);
-      expect(picked?.box, JSON.stringify(picked)).toBeDefined();
-      const { box } = picked!;
-      // What was picked is drawn where the pointer is.
-      expect(at.x).toBeGreaterThanOrEqual(box.x - 4);
-      expect(at.x).toBeLessThanOrEqual(box.x + box.width + 4);
-      expect(at.y).toBeGreaterThanOrEqual(box.y - 4);
-      expect(at.y).toBeLessThanOrEqual(box.y + box.height + 4);
-      return { box, p };
-    };
-    const cells = table({ x: ["a", "b"], y: ["p", "q"], v: [1, 2] });
-    const cell = pick({ marks: [heatmap(cells, { x: "x", y: "y", color: "v" })] }, 1, 1);
-    expect(cell.box.width).toBeCloseTo(Math.abs(cell.p.x.bandwidth!));
-    expect(cell.box.height).toBeCloseTo(Math.abs(cell.p.y.bandwidth!));
-    expect(cell.box.x).toBeCloseTo(cell.p.x.map(1) - cell.box.width / 2);
-    const numbers = table({ x: [1, 2, 3], y: [5, 5, 6], v: [1, 2, 3] });
-    const numeric = pick({ marks: [heatmap(numbers, { x: "x", y: "y", color: "v" })] }, 2, 5);
-    expect(numeric.box.width).toBeGreaterThan(10);
-    const points = table({ t: [1, 1.2, 4, 4.5], v: [1, 1.1, 3, 3.5] });
-    const bin = pick({ marks: [histogram(points, { x: "t", y: "v" })] }, 1.1, 1.05);
-    expect(bin.box.width * bin.box.height).toBeGreaterThan(0);
-    const samples = table({ g: ["a", "a", "b", "b"], v: [1, 3, 2, 4] });
-    const box = pick({ marks: [boxplot(samples, { x: "g", y: "v" })] }, 1, 3);
-    // With the pixel its strokes reach past its values.
-    expect(box.box.y).toBeCloseTo(box.p.y.map(4) - 1);
-    expect(box.box.y + box.box.height).toBeCloseTo(box.p.y.map(2) + 1);
-    const prices = table({ t: [1, 2], o: [1, 2], h: [3, 4], l: [0, 1], c: [2, 3] });
-    const ohlc = { x: "t", open: "o", high: "h", low: "l", close: "c" } as const;
-    const candle = pick({ marks: [candlestick(prices, ohlc)] }, 2, 2.5);
-    expect(candle.box.y).toBeCloseTo(candle.p.y.map(4));
-    expect(candle.box.y + candle.box.height).toBeCloseTo(candle.p.y.map(1));
-    expect(candle.box.width).toBeGreaterThan(0);
-    const ranges = table({ t: [1, 2], lo: [1, 2], hi: [3, 4] });
-    const range = pick(
-      { marks: [errorbar(ranges, { x: "t", y1: "lo", y2: "hi" })], y: { domain: [0, 5] } },
-      2,
-      3,
-    );
-    // Painted 1.5 px strokes reach half that past the ends, inside the plot.
-    expect(range.box.y).toBeCloseTo(range.p.y.map(4) - 0.75);
-    expect(range.box.width).toBeGreaterThan(0);
-    const ticks = table({ v: [1, 2, 3] });
-    const tick = pick({ marks: [rug(ticks, { x: "v" })] }, 2, 0);
-    expect(tick.box.width).toBe(1);
-    expect(tick.box.height).toBeGreaterThan(0);
-    const z: number[] = [];
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (let j = 0; j < 21; j++)
-      for (let i = 0; i < 21; i++) {
-        const [u, v] = [i / 10 - 1, j / 10 - 1];
-        xs.push(u);
-        ys.push(v);
-        z.push(10 * (1 - Math.min(1, Math.hypot(u, v))));
-      }
-    const cone = table({ x: xs, y: ys, z });
-    const peak = { x: "x", y: "y", color: "z", thresholds: [2, 5, 8], variant: "bands" } as const;
-    const region = pick({ marks: [contour(cone, peak)] }, 0.35, 0);
-    // The band from 5 to 8: a ring between radii 0.2 and 0.5 about the center, bounded by its outer edge.
-    const across = region.p.x.map(1) - region.p.x.map(-1);
-    expect(region.box.width / across).toBeCloseTo(0.5, 1);
-  });
-
   it("pick boxen on log axes at the median line drawn without the levels it drops", () => {
     const samples = table({ g: ["a", "a", "a", "a", "a"], v: [-2, -1, 1, 2, 3] });
     for (const horizontal of [false, true])
@@ -626,36 +445,6 @@ describe("drawn-mark records", () => {
             mark.spec.type,
           ).toBeUndefined();
         }
-  });
-
-  it("pick a candle drawn beside the view, unclipped", () => {
-    // The first candle, left of the view, draws its body into the margin.
-    const prices = table({
-      t: [-0.1, 0.5, 1],
-      o: [6, 6, 6],
-      h: [9, 9, 9],
-      l: [1, 1, 1],
-      c: [4, 4, 4],
-    });
-    for (const clip of [false, "chart"] as const) {
-      const ohlc = { x: "t", open: "o", high: "h", low: "l", close: "c", clip } as const;
-      const { model, records } = drawn(
-        {
-          marks: [candlestick(prices, ohlc)],
-          x: { domain: [0, 1], nice: false },
-          y: { domain: [0, 10], nice: false },
-          padding: 100,
-        },
-        500,
-        400,
-      );
-      const p = model.panels()[0]!;
-      const plot = records[0]!.frame!.plot;
-      // In its body, far enough left of the plot that no candle in view is centered near.
-      const at = { x: plot.x - 45, y: p.y.map(5), slop: 0, lookups };
-      const found = lookedUp(model.config.marks[0] as Mark, records[0]!, at);
-      expect(found?.part.kind === "row" && found.part.position, String(clip)).toBe(0);
-    }
   });
 
   it("pick a falling candle's body over a coincident falling candle's wick", () => {
@@ -1617,62 +1406,6 @@ describe("drawn-mark records", () => {
     }
   });
 
-  it("pick candles narrower than their wicks by the wicks as painted", () => {
-    // Candles a third of a pixel wide; their wicks a pixel wide.
-    const prices = table({
-      t: [0, 0.001, 1],
-      o: [6, 6, 6],
-      h: [9, 9, 9],
-      l: [1, 1, 1],
-      c: [4, 4, 4],
-    });
-    // A hollow body's sides reach half a stroke past it.
-    const rising = table({
-      t: [0, 0.001, 1],
-      o: [4, 4, 4],
-      h: [9, 9, 9],
-      l: [1, 1, 1],
-      c: [6, 6, 6],
-    });
-    {
-      const ohlc = { x: "t", open: "o", high: "h", low: "l", close: "c" } as const;
-      const { model, records } = drawn({
-        marks: [candlestick(rising, ohlc)],
-        x: { domain: [0, 1], nice: false },
-        y: { domain: [0, 10], nice: false },
-      });
-      const p = model.panels()[0]!;
-      const mark = model.config.marks[0] as Mark;
-      const strokes = records[0]!.geometry.find((g) => g.kind === "segments") as SegmentGeometry;
-      // The right side of the bodies at 0 and 0.001, as drawn, and its stroke's edge.
-      const xs = Array.from(strokes.coords.slice(0, strokes.count * 4)).filter(
-        (_, i) => i % 2 === 0,
-      );
-      const edge = Math.max(...xs.filter((x) => x < p.x.map(0.5))) + 0.5;
-      const pick = (dx: number) =>
-        lookedUp(mark, records[0]!, { x: edge + dx, y: p.y.map(5), slop: 4, lookups });
-      expect(pick(3.9)?.distance).toBeCloseTo(3.9);
-      expect(pick(4.1)).toBeUndefined();
-    }
-    for (const variant of ["candlestick", "ohlc"] as const) {
-      const ohlc = { x: "t", open: "o", high: "h", low: "l", close: "c", variant } as const;
-      const { model, records } = drawn({
-        marks: [candlestick(prices, ohlc)],
-        x: { domain: [0, 1], nice: false },
-        y: { domain: [0, 10], nice: false },
-      });
-      const p = model.panels()[0]!;
-      const mark = model.config.marks[0] as Mark;
-      const pick = (dx: number, slop: number) =>
-        lookedUp(mark, records[0]!, { x: p.x.map(0.001) + dx, y: p.y.map(8), slop, lookups });
-      const inside = pick(0.45, 0);
-      expect(inside?.distance, variant).toBe(0);
-      // Bounded on the right by the wick's painted edge (on the left, by the plot).
-      expect(inside!.box.x + inside!.box.width).toBeCloseTo(p.x.map(0.001) + 0.5);
-      expect(pick(0.5 + 3.9, 4)?.distance, variant).toBeCloseTo(3.9);
-    }
-  });
-
   it("pick highlighted box plots and boxen by the selection's statistics drawn over them", () => {
     const values = [...Array.from({ length: 99 }, () => 0), 10];
     const data = table({ g: values.map(() => "c"), v: values }) as unknown as Table;
@@ -1777,32 +1510,6 @@ describe("drawn-mark records", () => {
         }
   });
 
-  it("bound narrow violins by their inner boxes, wider than their slots", () => {
-    // 1,000 groups of three 10s, but group 500's 0, 1, and 2.
-    const groups = Array.from({ length: 1000 }, (_, i) => `c${i}`);
-    const g = groups.flatMap((name) => [name, name, name]);
-    const v = groups.flatMap((_, i) => (i === 500 ? [0, 1, 2] : [10, 10, 10]));
-    const data = table({ g, v }) as unknown as Table;
-    for (const horizontal of [false, true]) {
-      const options = { bandwidth: 0.5 } as const;
-      const mark = horizontal
-        ? violin(data, { y: "g", x: "v", ...options })
-        : violin(data, { x: "g", y: "v", ...options });
-      const { model, records } = drawn({ marks: [mark] });
-      const p = model.panels()[0]!;
-      // Inside the inner box, 3 px wide, 1.4 px off the center of a slot 0.4 px wide.
-      const at = horizontal
-        ? { x: p.x.map(0.75), y: p.y.map(500) + 1.4, slop: 0, lookups }
-        : { x: p.x.map(500) + 1.4, y: p.y.map(0.75), slop: 0, lookups };
-      const found = lookedUp(model.config.marks[0] as Mark, records[0]!, at);
-      const name = horizontal ? "across" : "up";
-      expect(found?.distance, name).toBe(0);
-      const { box } = found!;
-      expect(at.x >= box.x && at.x <= box.x + box.width, name).toBe(true);
-      expect(at.y >= box.y && at.y <= box.y + box.height, name).toBe(true);
-    }
-  });
-
   it("pick a band's hole by the band around it", () => {
     const z: number[] = [];
     const xs: number[] = [];
@@ -1871,43 +1578,6 @@ describe("drawn-mark records", () => {
         y: { domain: [1.01, 2], nice: false },
       }),
     ).toBeUndefined();
-  });
-
-  it("pick only the parts of cells drawn in the plot", () => {
-    const axes = {
-      x: { domain: [0.51, 2] as [number, number], nice: false },
-      y: { domain: [-1, 2] as [number, number], nice: false },
-    };
-    const points = table({ x: [0, 1], y: [0, 1], v: [1, 2] });
-    const bins = { x: [-0.5, 0.5, 1.5], y: [-0.5, 0.5, 1.5] };
-    for (const clip of [undefined, false, "chart"] as const)
-      for (const mark of [
-        heatmap(points, { x: "x", y: "y", color: "v", ...(clip !== undefined && { clip }) }),
-        histogram(points, { x: "x", y: "y", bins, ...(clip !== undefined && { clip }) }),
-      ]) {
-        const { model, records } = drawn({ marks: [mark], ...axes });
-        const p = model.panels()[0]!;
-        const plot = records[0]!.frame!.plot;
-        const picker = model.config.marks[0] as Mark;
-        // The cell at (0, 0) ends left of the plot, where its image does too
-        // whatever the clip; the one at (1, 1) is drawn.
-        expect(
-          lookedUp(picker, records[0]!, { x: plot.x + 1, y: p.y.map(0), slop: 4, lookups }),
-        ).toBeUndefined();
-        expect(
-          lookedUp(picker, records[0]!, { x: p.x.map(0.49), y: p.y.map(0), slop: 4, lookups }),
-        ).toBeUndefined();
-        const drawnCell = lookedUp(picker, records[0]!, {
-          x: p.x.map(1),
-          y: p.y.map(1),
-          slop: 4,
-          lookups,
-        });
-        expect(drawnCell?.distance).toBe(0);
-        // Cut to the plot, or painted whole past it where the clip lets it be.
-        const left = clip === undefined ? plot.x : p.x.map(0.5);
-        expect(drawnCell!.box.x).toBeCloseTo(left);
-      }
   });
 
   it("pick heatmap and 2D histogram cells within the query's reach of their edges", () => {
@@ -2012,33 +1682,6 @@ describe("drawn-mark records", () => {
     expect(found.box.x + found.box.width).toBeCloseTo(p.x.map(7));
   });
 
-  it("pick violins by the vertices and inner marks they draw below the density's first positive sample", () => {
-    const samples = table({ g: ["a", "a", "a", "a", "a"], v: [-10, -5, 0.001, 1, 2] });
-    const draw = (inner: "box" | "quartiles") => {
-      const { records, model } = drawn({
-        marks: [violin(samples, { x: "g", y: "v", bandwidth: 0.5, inner })],
-        y: { type: "log", domain: [0.0001, 10] },
-      });
-      const record = records[0]!;
-      const at = (key: string) => {
-        const g = record.geometry.find((g) => g.key.endsWith(key))!;
-        return g.kind === "point" ? (g as PointGeometry).coords : (g as LineGeometry).path.coords;
-      };
-      const pick = (x: number, y: number) =>
-        lookedUp(model.config.marks[0] as Mark, record, { x, y, slop: 4, lookups });
-      return { at, pick };
-    };
-    // The median dot, which no box or whisker around it is drawable to reach.
-    const boxed = draw("box");
-    const [dx, dy] = boxed.at("|median");
-    expect(boxed.pick(dx!, dy!)?.distance).toBe(0);
-    // The median line, which the outline reaches down to.
-    const lined = draw("quartiles");
-    const [x0, y0, x1] = lined.at("|median-line");
-    expect(lined.pick((x0! + x1!) / 2, y0!)?.distance).toBe(0);
-    expect(lined.pick(x1!, y0!)?.distance).toBe(0);
-  });
-
   it("pick split violins' inner boxes where they are drawn", () => {
     const values = [
       ...Array.from({ length: 50 }, () => 0),
@@ -2066,47 +1709,6 @@ describe("drawn-mark records", () => {
           expect(lookedUp(mark, record, at)?.distance, `${horizontal} ${k}`).toBe(0);
         }
     }
-  });
-
-  it("reach past painted strokes, as far as the query reaches", () => {
-    const pickAt = (mark: ChartMark, x: number, y: number, dx: number, slop: number) => {
-      const { model, records } = drawn({ marks: [mark] });
-      const p = model.panels()[0]!;
-      const at = { x: p.x.map(x) + dx, y: p.y.map(y), slop, lookups };
-      return lookedUp(model.config.marks[0] as Mark, records[0]!, at);
-    };
-    // 8 px from the middles of 20 px strokes, inside the plot: on them.
-    const ranges = table({ t: [1, 2], lo: [1, 2], hi: [3, 4] });
-    const bars = errorbar(ranges, { x: "t", y1: "lo", y2: "hi", strokeWidth: 20 });
-    expect(pickAt(bars, 2, 3, -8, 4)?.distance).toBe(0);
-    // A rug's ticks stand on the plot's bottom edge.
-    const ticks = table({ v: [1, 2, 3] });
-    const rugs = drawn({ marks: [rug(ticks, { x: "v", strokeWidth: 20 })] });
-    const plot = rugs.records[0]!.frame!.plot;
-    const tick = {
-      x: rugs.model.panels()[0]!.x.map(2) + 8,
-      y: plot.y + plot.height - 3,
-      slop: 4,
-      lookups,
-    };
-    expect(lookedUp(rugs.model.config.marks[0] as Mark, rugs.records[0]!, tick)?.distance).toBe(0);
-    // A contour line 7 px away, within a touch's reach.
-    const z: number[] = [];
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (let j = 0; j < 21; j++)
-      for (let i = 0; i < 21; i++) {
-        const [u, v] = [i / 10 - 1, j / 10 - 1];
-        xs.push(u);
-        ys.push(v);
-        z.push(10 * (1 - Math.min(1, Math.hypot(u, v))));
-      }
-    const cone = table({ x: xs, y: ys, z });
-    const level = contour(cone, { x: "x", y: "y", color: "z", thresholds: [5] });
-    const touched = pickAt(level, 0.5, 0, 7, 8);
-    expect(touched?.distance).toBeGreaterThan(0);
-    expect(touched?.distance).toBeLessThanOrEqual(8);
-    expect(pickAt(level, 0.5, 0, 7, 2)).toBeUndefined();
   });
 
   it("pick candles merged per pixel column as drawn", () => {

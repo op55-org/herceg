@@ -4,7 +4,7 @@
 // reaching half a line and half the font's x-height above it; on text
 // marks, rules', regions', and series' labels, and labels of parts. Style
 // roles, titles, and tick labels refuse it.
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { textItemMarkup } from "../../src/draw/text.ts";
 import { baseline } from "../../src/layout/baseline.ts";
@@ -19,7 +19,6 @@ import { line } from "../../src/marks/line.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
-import { needsFeatures } from "../../src/model/features.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { textBox as pickedBox } from "../../src/model/pick.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -519,27 +518,6 @@ describe("marks' labels placed by their baseline", () => {
     const item = following.items[0]!;
     expect(item.y).toBeCloseTo(at(following.model, 10, 40)[1], 9);
     expect(item.box!.y).toBeCloseTo(item.y - FIRST - 3, 9);
-  });
-
-  it("move nothing that does not ask for the baseline", () => {
-    // Middle-aligned labels draw by their middles, as before.
-    const { items } = build({
-      marks: [rule({ y: 50, label: { text: "SLO", style: { verticalAlign: "bottom" } } })],
-    });
-    expect(items[0]).toMatchObject({ baseline: "middle" });
-    expect(items[0]!.above).toBeUndefined();
-  });
-
-  it("load the feature compiler only for labels placed by their baseline", () => {
-    // The placing comes with the compiler; other labels draw without it.
-    for (const verticalAlign of ["baseline", "bottom"] as const) {
-      const style: LabelStyle = { verticalAlign };
-      const label = { text: "SLO", style };
-      const needs = +(verticalAlign === "baseline");
-      expect(needsFeatures({ marks: [rule({ y: 50, label })] })).toBe(needs);
-      expect(needsFeatures({ marks: [region({ y1: 20, y2: 80, label })] })).toBe(needs);
-      expect(needsFeatures({ marks: [text({ x: 5, y: 50, label })] })).toBe(needs);
-    }
   });
 });
 

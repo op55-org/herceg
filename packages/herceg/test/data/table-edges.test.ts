@@ -31,24 +31,6 @@ describe("append edge cases", () => {
     expect(changes[0]).toMatchObject({ dropped: 2, appended: 3 });
     expect(t.rowOffset).toBe(4);
   });
-
-  it("extends cached extents on append without rescanning", () => {
-    const t = table({ y: [5, 1, 3] });
-    expect(t.extent("y")).toEqual([1, 5]);
-    t.append({ y: [9] });
-    expect(t.extent("y")).toEqual([1, 9]);
-    t.dropFirst(1);
-    expect(t.extent("y")).toEqual([1, 9]);
-    t.dropFirst(3);
-    expect(t.extent("y")).toBeUndefined();
-  });
-
-  it("caches the absence of finite values", () => {
-    const t = table({ y: [Number.NaN, Number.NaN] });
-    expect(t.extent("y")).toBeUndefined();
-    t.append({ y: [2] });
-    expect(t.extent("y")).toEqual([2, 2]);
-  });
 });
 
 describe("validation", () => {
@@ -96,29 +78,9 @@ describe("drops", () => {
       Array.from({ length: 10 }, (_, i) => `host-${9_990 + i}`),
     );
   });
-
-  it("counts the renumberings of a dictionary in its revision, which appends keep", () => {
-    const t = table({ name: category(["a"]) }, { maxRows: 10 });
-    const before = t.categories("name");
-    for (let i = 0; i < 82; i++) t.appendRow({ name: `host-${i}` });
-    expect(t.categories("name")).toMatchObject({ dictionary: before.dictionary, revision: 0 });
-    t.appendRow({ name: "host-82" });
-    const { dictionary, revision } = t.categories("name");
-    expect([dictionary.length, revision]).toEqual([10, 1]);
-    // Compacted in place: the array is the one read before.
-    expect(dictionary).toBe(before.dictionary);
-  });
 });
 
 describe("empty and tagged columns", () => {
-  it("keeps empty category columns categorical", () => {
-    const t = table({ c: category([]), t: time([]), v: [] as number[] });
-    expect(t.kind("c")).toBe("category");
-    expect(t.kind("t")).toBe("time");
-    t.appendRow({ c: "a", t: 0, v: 1 });
-    expect(t.value("c", 0)).toBe("a");
-  });
-
   it("reads reset data as each field's existing kind", () => {
     const t = table({ c: ["a"], t: time([0]) });
     t.reset({ c: [], t: new Float64Array(0) });

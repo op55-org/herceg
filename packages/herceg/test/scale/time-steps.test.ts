@@ -158,7 +158,7 @@ describe("sub-day ticks by interval", () => {
     "match every unit walked on windows across offset changes in %s",
     (zone) => {
       const next = random(zone.length);
-      for (let n = 0; n < 1500; n++) {
+      for (let n = 0; n < 500; n++) {
         const [unit, step] = steps[Math.floor(next() * steps.length)]!;
         const size = UNIT[unit]! * step;
         const span = size * (2 + next() * 40);

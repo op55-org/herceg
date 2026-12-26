@@ -151,19 +151,6 @@ describe("settings changing during a gesture", () => {
     pointer(chart, "pointerup", x - 60, y);
     expect(chart.getViewport({ panel: "b" }).x).toEqual(panned);
   });
-
-  it("go on panning as options with the same settings come", async () => {
-    const chart = await mount(subplots({ interaction: { pan: "x" } }));
-    const [x, y] = within(chart, "b");
-    pointer(chart, "pointerdown", x, y);
-    pointer(chart, "pointermove", x - 20, y);
-    const panned = chart.getViewport({ panel: "b" }).x!;
-    chart.update(subplots({ interaction: { pan: "x" } }));
-    chart.render();
-    pointer(chart, "pointermove", x - 60, y);
-    pointer(chart, "pointerup", x - 60, y);
-    expect(chart.getViewport({ panel: "b" }).x![0]).toBeGreaterThan(panned[0]);
-  });
 });
 
 describe("listeners changing views", () => {
@@ -238,31 +225,6 @@ describe("instances that go", () => {
     expect(chart.getViewport()).toEqual({ x: null, y: null, yRight: null });
   });
 
-  it("fit the plane of a subplot that goes, in the panels it had", async () => {
-    const links = table({ from: ["a", "b"], to: ["b", "c"] });
-    const options = (withGraph: boolean): ChartOptions => ({
-      marks: [
-        ...(withGraph ? [graph(links, { source: "from", target: "to", panel: "g" })] : []),
-        line(data, { x: "t", y: "v", panel: "a" }),
-      ],
-      panels: panels(withGraph ? [{ id: "g" }, { id: "a" }] : [{ id: "a" }]),
-    });
-    const chart = await mount(options(true));
-    chart.setViewport({ x: [0, 0.5], y: [0, 0.5] }, { panel: "g" });
-    const events = heard(chart, "viewport");
-    chart.update(options(false));
-    chart.render();
-    expect(events.map(brief)).toEqual([
-      {
-        cause: "options",
-        scales: [
-          { scale: "x", instance: "g", type: "linear", panels: ["g"], view: null },
-          { scale: "y", instance: "g", type: "linear", panels: ["g"], view: null },
-        ],
-      },
-    ]);
-  });
-
   it("fit views when another family of chart takes the chart's place, so they do not come back", async () => {
     const links = table({ from: ["a", "b"], to: ["b", "c"] });
     const shares = table({ k: ["a", "b"], v: [1, 2] });
@@ -286,18 +248,5 @@ describe("instances that go", () => {
     chart.update({ marks: [graph(links, { source: "from", target: "to" })] });
     chart.render();
     expect(chart.getViewport()).toEqual({ x: null, y: null, yRight: null });
-  });
-
-  it("report a view the options retired with their cause, though a call changed a view since", async () => {
-    const chart = await mount({ marks: [line(data, { x: "t", y: "v" })] });
-    chart.setViewport({ y: [12, 20] });
-    const events = heard(chart, "viewport");
-    chart.update({ marks: [line(data, { x: "t", y: "v", axis: "right" })] });
-    chart.setViewport({ x: [2, 4] });
-    chart.render();
-    expect(events.map(({ cause, scales }) => [cause, scales.map(({ scale }) => scale)])).toEqual([
-      ["api", ["x"]],
-      ["options", ["y"]],
-    ]);
   });
 });

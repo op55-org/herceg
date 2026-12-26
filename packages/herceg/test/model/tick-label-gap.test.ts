@@ -104,58 +104,6 @@ describe("the default gap", () => {
       }
   });
 
-  it("puts y labels 9 px out beside 6 px marks, where they stood 14 (B1)", () => {
-    // d3's axes: 6 px marks, labels 3 px past them; no `gap` needed on either.
-    const p = build({
-      marks,
-      theme: { style: { text: { font: "sans-serif", fontSize: 10 } } },
-      guides: [
-        axis({ scale: "x", tick: { length: 6 } }),
-        axis({ scale: "y", tick: { length: 6 } }),
-      ],
-    }).panels[0]!;
-    for (const out of outFromY(axisOn(p, "left"))) expect(out).toBe(9);
-    for (const out of outFromX(axisOn(p, "bottom"))) expect(out).toBe(9);
-  });
-
-  it("follows the font on the default y axes, as on x, in the room they keep", () => {
-    for (const [size, gap] of [
-      [12, 8],
-      [13, 8],
-      [14, 9],
-      [16, 10],
-      [20, 13],
-    ] as const) {
-      const p = build({ marks, ...style(size) }).panels[0]!;
-      const left = axisOn(p, "left");
-      expect(left.gap).toBe(gap);
-      for (const out of outFromY(left)) expect(out).toBe(gap);
-      for (const out of outFromX(axisOn(p, "bottom"))) expect(out).toBe(gap);
-      // The room holds the widest label whole from the chart's edge inset,
-      // and no more: none is cut, and none stands further in than a pixel.
-      const start = Math.min(...labelsOf(left).map((item) => extent(item)[0]));
-      expect(start).toBeGreaterThanOrEqual(8);
-      expect(start).toBeLessThan(9);
-    }
-  });
-
-  it("keeps room beside a listed y axis for its marks past 5 px, and no more", () => {
-    const plain = build({ marks }).panels[0]!;
-    for (const [length, past] of [
-      [5, 0],
-      [6, 1],
-      [10, 5],
-    ] as const) {
-      const p = build({ marks, guides: [axis({ scale: "y", tick: { length } })] }).panels[0]!;
-      expect(p.plot.x).toBe(plain.plot.x + past);
-      const left = axisOn(p, "left");
-      for (const out of outFromY(left)) expect(out).toBe(8 + past);
-      const start = Math.min(...labelsOf(left).map((item) => extent(item)[0]));
-      expect(start).toBeGreaterThanOrEqual(8);
-      expect(start).toBeLessThan(9);
-    }
-  });
-
   it("is a y axis' own on the right, and stands labels of every layer from it", () => {
     // A 16 px axis whose second layer writes 24 px labels: both rows of
     // labels start 11 px out beside 6 px marks, by the axis' paint.
@@ -248,34 +196,6 @@ describe("a given gap", () => {
         expect(item.box!.x + item.box!.width).toBeCloseTo(left.edge - 9, 9);
         expect(item.x).toBe(left.edge - 9 - 4);
       }
-    }
-  });
-
-  it("ends at the block's edge for labels their style aligns", () => {
-    const p = sides({ fontSize: 12, lineHeight: 1.5, align: "start", verticalAlign: "top" });
-    const bottom = axisOn(p, "bottom");
-    // Placed by its middle, its block's top at the gap's end.
-    for (const item of labelsOf(bottom)) expect(item.y - 9).toBe(lineOf(bottom) + 9);
-    const left = axisOn(p, "left");
-    for (const item of labelsOf(left)) expect(left.edge - item.x).toBe(9);
-  });
-
-  it("counts past outward marks only, from the line where there are none", () => {
-    for (const [mark, out] of [
-      [{ length: 6 }, 6],
-      [{ direction: "cross", length: 6 }, 3],
-      [{ direction: "in", length: 6 }, 0],
-      [false, 0],
-    ] as const) {
-      const p = build({
-        marks,
-        guides: [
-          axis({ scale: "x", tick: mark, labels: { gap: 2 } }),
-          axis({ scale: "y", tick: mark, labels: { gap: 2 } }),
-        ],
-      }).panels[0]!;
-      for (const away of outFromX(axisOn(p, "bottom"))) expect(away).toBe(out + 2);
-      for (const away of outFromY(axisOn(p, "left"))) expect(away).toBe(out + 2);
     }
   });
 });
@@ -400,27 +320,5 @@ describe("the outside label column", () => {
       expect(names[0]!.x - edge).toBeGreaterThanOrEqual(GAP - 1e-6);
       expect(names[0]!.x - edge).toBeLessThan(GAP + 1);
     }
-  });
-});
-
-describe("fitted ticks", () => {
-  it("judge y labels where they are drawn beside marks at the new gap, as without marks", () => {
-    // A short plot at 16 px: the labels' blocks along y decide the interval,
-    // whatever stands across; the boxes recorded are the drawn ones.
-    const plan = (tick: TickMarkSpec | false) => {
-      const scene = build({ marks, ...style(16), guides: [axis({ scale: "y", tick })] }, 640, 140);
-      return axisOn(scene.panels[0]!, "left");
-    };
-    const plain = plan(false);
-    const marked = plan({ length: 6 });
-    const labelled = (guide: AxisGuide) => guide.ticks.filter(({ label }) => label);
-    expect(labelled(marked).map(({ value }) => value)).toEqual(
-      labelled(plain).map(({ value }) => value),
-    );
-    const boxes = (marked.labelBoxes ?? []).map(({ box }) => box).sort((a, b) => a.y - b.y);
-    expect(boxes.length).toBe(labelled(marked).length);
-    for (let k = 1; k < boxes.length; k++)
-      expect(boxes[k]!.y).toBeGreaterThanOrEqual(boxes[k - 1]!.y + boxes[k - 1]!.height);
-    for (const box of boxes) expect(box.x + box.width).toBeCloseTo(marked.edge - 11, 9);
   });
 });

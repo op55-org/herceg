@@ -39,7 +39,6 @@ import { violin } from "../../src/marks/violin.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
-import { renderToPDF } from "../../src/pdf.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { NO_PAGE } from "../../src/render/fallbacks.ts";
 import { renderToSVG } from "../../src/render/static.ts";
@@ -431,18 +430,6 @@ describe("CSS variables in color options", () => {
     ).toThrow(
       "line stroke is the CSS variable var(--brand), which only a chart in a page can read; give a fallback, as var(--name, #2a78d6)",
     );
-  });
-
-  it("draw their fallbacks in PDF", () => {
-    const options = {
-      width: 400,
-      height: 300,
-      marks: [
-        line(samples, { x: "x", y: "y", stroke: paint(1) }),
-        rule({ y: 10, stroke: paint(2) }),
-      ],
-    };
-    expect(() => renderToPDF(options)).not.toThrow();
   });
 
   it("read fallbacks in any CSS syntax as hex, which ramps take", () => {

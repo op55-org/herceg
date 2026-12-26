@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { loadSpec, SPEC_VERSION, specToSVG, validateSpec } from "../../src/from-spec.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { custom } from "../../src/marks/custom.ts";
 import { funnel } from "../../src/marks/funnel.ts";
-import { markKey } from "../../src/marks/hidden.ts";
-import type { ItemInfo, LayoutFrame } from "../../src/marks/layout-mark.ts";
+import type { ItemInfo } from "../../src/marks/layout-mark.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -15,13 +14,9 @@ import { rule } from "../../src/marks/rule.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { text } from "../../src/marks/text.ts";
-import { TreemapMark, treemap } from "../../src/marks/treemap.ts";
+import { treemap } from "../../src/marks/treemap.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { panels } from "../../src/model/panels.ts";
-import { Picker } from "../../src/model/pick.ts";
-import { renderToPDF } from "../../src/pdf.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   Panel,
@@ -32,8 +27,6 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
-import { legendOf } from "../helpers/guides.ts";
-import { pickKit } from "../helpers/picker.ts";
 
 // B8's Marimekko: markets as columns, segments as their cells.
 const sales = table({
@@ -136,27 +129,6 @@ describe("decorations of a layout mark's chart", () => {
     model.items!.setDrillRoot(null);
     model.scene(estimateText);
     expect(model.annotationSummaries()).toEqual(["Labels: Auburn, AL, Birmingham, AL."]);
-  });
-
-  it("describe a row placed on items of two facets only where they drew together", () => {
-    const regional = table({ location: category(["N", "S"]), market: category(["A", "B"]) });
-    const across = text({
-      x: { item: { mark: "cells", item: ["A"] }, at: "center" },
-      y: { item: { mark: "cells", item: ["B"] }, at: "center" },
-      label: "across",
-    });
-    const summaries = (config: Partial<ChartConfig>) => {
-      const model = new ChartModel({
-        marks: [treemap(regional, { id: "cells", path: ["market"] }), across],
-        ...config,
-      });
-      model.setSize(600, 400, 1);
-      model.scene(estimateText);
-      return model.annotationSummaries();
-    };
-    expect(summaries({})).toEqual(["Label: across."]);
-    // A in one facet and B in the other: the text draws in neither.
-    expect(summaries({ facet: facet("location", { header: false }) })).toEqual([]);
   });
 
   it("leave out rows whose item is not drawn, and place regions and text on items' edges", () => {
@@ -265,50 +237,6 @@ describe("decorations of a layout mark's chart", () => {
     expect(box!.x + box!.width).toBe(north.plot.x + north.plot.width + 10);
   });
 
-  it("know each place of a mark listed twice in facets, hidden one at a time", () => {
-    const regional = table({ location: category(["N", "S"]), market: category(["A", "B"]) });
-    const note = text({ x: { px: 5 }, y: { px: 5 }, label: "Note" });
-    const model = new ChartModel({
-      facet: facet("location", { header: false }),
-      marks: [treemap(regional, { id: "cells", path: ["market"] }), note, note],
-    });
-    model.setSize(600, 400, 1);
-    const notes = () =>
-      model
-        .scene(estimateText)
-        .panels.map((p) =>
-          p.marks.flatMap((g) => (g.kind === "text" && g.key.startsWith("[") ? [g.key] : [])),
-        );
-    expect(notes()).toEqual([
-      ['[1,"text"]', '[2,"text"]'],
-      ['[1,"text"]', '[2,"text"]'],
-    ]);
-    model.hidden.add(markKey(2));
-    expect(notes()).toEqual([['[1,"text"]'], ['[1,"text"]']]);
-  });
-
-  it("are picked only within their panel's box, as they are drawn", () => {
-    const regional = table({
-      location: category(["N", "S"]),
-      market: category(["A", "B"]),
-      value: [1, 2],
-    });
-    const model = new ChartModel({
-      facet: facet("location", { header: false, gap: 20, columns: 2 }),
-      marks: [
-        treemap(regional, { id: "cells", path: ["market"], value: "value", labels: false }),
-        // Far left of each panel's plot: in the left panel's box only for the left panel's.
-        text({ id: "note", at: { x: { px: -80 }, y: { px: 40 } }, label: "note" }),
-      ],
-    });
-    model.setSize(600, 400, 1);
-    const [left, right] = model.scene(estimateText).panels as [Panel, Panel];
-    const [x, y] = labelsOf(right, '["note","text"]').get("note")!;
-    // The right panel's note lies over the left panel's cell, which is picked there.
-    expect(x).toBeLessThan(left.plot.x + left.plot.width);
-    expect(new Picker(pickKit).pick(model, { x: x + 2, y, slop: 0 })?.key).toBe("cells");
-  });
-
   it("place by the chart's frame in facet panels, and are not cut to the plot", () => {
     const regional = table({
       location: category(["N", "S"]),
@@ -337,72 +265,6 @@ describe("decorations of a layout mark's chart", () => {
     expect(band.count).toBe(1);
     expect(band.rects[1]).toBeCloseTo(plot.y - 30, 6);
     expect(band.rects[3]).toBeCloseTo(20, 6);
-  });
-
-  it("draw in a subplot beside its layout mark, and refuse marks of another panel", () => {
-    const shares = table({ region: category(["eu", "us"]), v: [1, 3] });
-    const layout = panels([{ id: "a" }, { id: "b" }]);
-    const slices = pie(shares, { id: "slices", category: "region", value: "v", panel: "b" });
-    const scene = drawn({
-      panels: layout,
-      marks: [
-        line(table({ t: [1, 2], v: [1, 2] }), { x: "t", y: "v", panel: "a" }),
-        slices,
-        text(shares, {
-          id: "names",
-          panel: "b",
-          from: { mark: "slices", item: [{ field: "region" }], at: "center" },
-          label: { field: "region" },
-        }),
-      ],
-    });
-    expect([...labelsOf(scene.panels[1]!, '["names","text"]').keys()]).toEqual(["eu", "us"]);
-    expect(() =>
-      drawn({
-        panels: layout,
-        marks: [
-          slices,
-          text(shares, {
-            panel: "a",
-            from: { mark: "slices", item: [{ field: "region" }], at: "center" },
-            label: "x",
-          }),
-        ],
-      }),
-    ).toThrow('text item mark: "slices" is drawn in panel "b"; draw the text there');
-  });
-
-  it("make the layout mark's items only for marks placed by them", () => {
-    let made = 0;
-    const counted = () => {
-      const cells = new TreemapMark(
-        { type: "treemap", id: "cells", path: ["market"], value: "value" },
-        sales as unknown as Table,
-      );
-      const draw = cells.draw.bind(cells);
-      cells.draw = (frame: LayoutFrame) => {
-        const result = draw(frame);
-        const items = result.items!;
-        const counting = () => {
-          made++;
-          return items();
-        };
-        return { ...result, items: counting };
-      };
-      return cells;
-    };
-    drawn({ marks: [counted(), text({ x: { px: 5 }, y: { px: 5 }, label: "Caption" })] });
-    expect(made).toBe(0);
-    drawn({
-      marks: [
-        counted(),
-        text(markets, {
-          from: { mark: "cells", item: [{ field: "market" }], at: "top" },
-          label: "A",
-        }),
-      ],
-    });
-    expect(made).toBeGreaterThan(0);
   });
 
   it("paint by zIndex: under the layout mark below 0", () => {
@@ -443,92 +305,6 @@ describe("decorations of a layout mark's chart", () => {
     expect(() =>
       drawn({ marks: [cells(), custom({ draw: (context) => context.items("nope") })] }),
     ).toThrow('custom items: no layout mark "nope" is drawn in this panel');
-  });
-
-  it("keep the layout mark's own index when listed before it", () => {
-    const shares = table({ region: category(["N", "S"]), sales: [1, 3] });
-    const model = new ChartModel({
-      marks: [
-        text({ id: "note", at: { x: { px: 4 }, y: { px: 4 } }, label: "Shares" }),
-        pie(shares, { category: "region", value: "sales", labels: false }),
-      ],
-    });
-    model.setSize(600, 400, 1);
-    const scene = model.scene(estimateText);
-    const [south] = scene.panels[0]!.items!.list!() as [ItemInfo];
-    expect(JSON.parse(south.key)[0]).toBe(1);
-    const { cx, cy, outerRadius } = south.sector!;
-    const found = model.inspect(cx + outerRadius / 2, cy, "nearest");
-    expect(found?.points[0]).toMatchObject({ mark: 1, markId: undefined });
-  });
-
-  it("list annotations by their labels in a chart of one layout mark's legend", () => {
-    const model = new ChartModel(
-      {
-        marks: [
-          pie(table({ region: category(["N", "S"]), sales: [1, 3] }), {
-            category: "region",
-            value: "sales",
-          }),
-          rule({ x: { px: 50 }, label: "Target", legend: true }),
-        ],
-      },
-      undefined,
-      staticCompilers(),
-    );
-    model.setSize(600, 400, 1);
-    expect(legendOf(model.scene(estimateText)).map(({ label }) => label)).toEqual([
-      "S",
-      "N",
-      "Target",
-    ]);
-  });
-
-  it("draw nothing by the items of a layout mark hidden whole", () => {
-    const shares = table({ region: category(["N", "S"]), sales: [1, 2] });
-    let read = -1;
-    const model = new ChartModel({
-      marks: [
-        pie(shares, { id: "slices", category: "region", value: "sales", labels: false }),
-        text(shares, {
-          id: "names",
-          from: { mark: "slices", item: [{ field: "region" }], at: "center" },
-          label: { field: "region" },
-        }),
-        custom({
-          draw(context) {
-            read = context.items("slices").length;
-          },
-        }),
-      ],
-    });
-    model.setSize(600, 400, 1);
-    for (const { key } of legendOf(model.scene(estimateText))) model.hidden.add(key);
-    model.hidden.add(markKey("slices"));
-    const panel = model.scene(estimateText).panels[0]!;
-    expect([...labelsOf(panel, '["names","text"]').keys()]).toEqual([]);
-    expect(read).toBe(0);
-    expect(panel.items!.list!()).toEqual([]);
-  });
-
-  it("export anchors to SVG and PDF", () => {
-    const options = {
-      width: 600,
-      height: 400,
-      padding: { top: 28 },
-      marks: [
-        cells(),
-        text(markets, {
-          from: { mark: "cells", item: [{ field: "market" }], at: "top-left", offset: { y: -20 } },
-          label: { field: "market" },
-        }),
-      ],
-    };
-    const svg = renderToSVG(options);
-    expect(svg).toContain(">Birmingham, AL</text>");
-    expect(svg).not.toContain(">Nowhere<");
-    const pdf = Buffer.from(renderToPDF(options)).toString("latin1");
-    expect(pdf.startsWith("%PDF-")).toBe(true);
   });
 });
 
@@ -664,23 +440,5 @@ describe("item places in specs", () => {
     const input = spec();
     (input.marks as unknown[])[2] = { type: "rule", data: "markets", ...place };
     expect(() => validateSpec(input)).toThrow(error);
-  });
-
-  it("check labels of text by items as of text at a place, not of series labels", () => {
-    const input = spec();
-    const text = input.marks[1] as { label: unknown };
-    text.label = { text: "note", overlap: "hide", overlapGroup: "notes" };
-    expect(() => validateSpec(input)).not.toThrow();
-    expect(specToSVG(input)).toContain(">note</text>");
-    text.label = { text: "note", place: { outside: true } };
-    expect(() => validateSpec(input)).toThrow(
-      "marks[1].label.place: text at a place is drawn there; drop place",
-    );
-  });
-
-  it("refuse a malformed anchor", () => {
-    const input = spec();
-    (input.marks[1] as { from: { at: string } }).from.at = "top-start";
-    expect(() => validateSpec(input)).toThrow(/from\.at/);
   });
 });

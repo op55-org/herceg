@@ -61,25 +61,3 @@ def test_express_sum_recipe_omits_groups_with_no_finite_values(case):
         {"other": 7.0} if case["sum"] is None else {"sample": case["sum"], "other": 7.0}
     )
     assert stats.dropped == sum(value is None or not math.isfinite(value) for value in values)
-
-
-def test_rolling_sum_loses_its_last_finite_value():
-    data = {"v": [None, 0, None, math.inf, None, 2, None, None]}
-    rolled = hg.derive(data).rolling(2, s=("v", "sum"))
-    chart = hg.Chart(
-        rolled,
-        fields=[hg.FieldDisplay(match="s", missing="MISSING")],
-        x=hg.AxisOptions(show=False),
-        y=hg.AxisOptions(show=False),
-    )
-    svg = chart.text(x=0, y=0, label=hg.Label(field="s")).to_svg()
-    assert re.findall(r"<text\b[^>]*>(.*?)</text>", svg) == [
-        "MISSING",
-        "0",
-        "0",
-        "MISSING",
-        "MISSING",
-        "2",
-        "2",
-        "MISSING",
-    ]

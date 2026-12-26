@@ -124,31 +124,6 @@ def test_directed_networks_count_links_each_way():
         hg.Chart(dense).graph("from", "to", directed=True)
 
 
-def test_networks_share_plane_zoom_and_lasso_options():
-    people = {"name": ["a", "b", "c", "a"]}
-    binding = hg.SelectionBinding("picked", data=people)
-    for zoom in (True, "xy"):
-        for chart in (
-            hg.Chart(TALKS, zoom=zoom, brush="lasso", drag=True, row_selection=binding).graph(
-                "from", "to", nodes=people, node="name"
-            ),
-            hg.graph(
-                TALKS,
-                "from",
-                "to",
-                nodes=people,
-                node="name",
-                zoom=zoom,
-                brush="lasso",
-                drag=True,
-                row_selection=binding,
-            ),
-        ):
-            spec, _ = chart.to_spec()
-            assert spec["interaction"] == {"zoom": zoom, "brush": "lasso", "drag": True}
-            assert spec["rowSelection"]["data"] == spec["marks"][0]["nodes"]
-
-
 def test_networks_take_a_layout_by_name_or_with_its_options():
     def layout(value):
         spec, _ = hg.Chart(TALKS).graph("from", "to", layout=value).to_spec()

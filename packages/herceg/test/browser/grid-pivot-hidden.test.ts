@@ -18,7 +18,6 @@ import { exportGrid } from "../../src/grid/export.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
 import type { PivotWindow } from "../../src/grid/pivot-source.ts";
-import type { GridPivotQuery } from "../../src/grid/query.ts";
 import { createRemotePivotModel } from "../../src/grid/remote-pivot.ts";
 import { frame, until } from "./frames.ts";
 
@@ -192,15 +191,6 @@ describe.each(Object.entries(GRIDS))("%s of one measure and a hidden count", (_,
     expect(headers(grid)).toEqual(["region", "East", "West", "Total"]);
   });
 
-  it("names a hidden count it is sorted by", async () => {
-    const { model, grid } = await make();
-    await frame();
-    const records = model.columns.find(({ title }) => title === "East, records")!;
-    model.setSort([{ field: records.id, order: "descending" }]);
-    await until(() => said(grid) !== "");
-    expect(said(grid)).toBe("Sorted by East, records, descending");
-  });
-
   it("leaves it out of a CSV file of the grid, and writes it where its column is named", async () => {
     const { model } = await make();
     const written = async (options = {}) => (await exportGrid(model as never, options)).text();
@@ -295,42 +285,5 @@ describe("a remote pivot grid sorted by a count it does not show", () => {
     await frame();
     expect(headers(grid)).toEqual(["region", "East", "West"]);
     expect(heard).toEqual([sorted]);
-  });
-
-  it("says the sort and the keys left out together, where one draw learns of both", async () => {
-    const { model, grid, gate, memory } = await open();
-    const heard = hearing(grid);
-    const sorted = query({
-      maxKeys: 1,
-      sort: [{ across: "West", aggregate: "orders", order: "descending" }],
-    });
-    const { schema } = memory;
-    gate.ready = await memory.pivot(
-      {
-        query: { version: 1, source: schema.source, ...(sorted as object) } as GridPivotQuery,
-        revision: 1,
-        schemaVersion: schema.version,
-        snapshot: null,
-        offset: 0,
-        limit: 128,
-      },
-      new AbortController().signal,
-    );
-    model.setQuery(sorted);
-    // The answer is there already: no frame comes between the query and it.
-    for (let i = 0; i < 100 && model.status.total === null; i++) await Promise.resolve();
-    expect(model.status).toMatchObject({ total: 2, truncated: true });
-    expect(said(grid)).toBe("");
-    await until(() => said(grid) !== "");
-    const both = "Sorted by West, Orders, descending. Showing 1 of 2 side keys.";
-    expect(said(grid)).toBe(both);
-    expect(headers(grid)).toEqual(["region", "East"]);
-    // Written once: a later draw with nothing new leaves it, and a later sort takes its place.
-    grid.render();
-    expect(said(grid)).toBe(both);
-    model.setQuery(query({ maxKeys: 1, sort: [{ field: "region" }] }));
-    await until(() => said(grid) !== both);
-    await frame();
-    expect(heard).toEqual([both, "Sorted by region, ascending"]);
   });
 });

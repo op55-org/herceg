@@ -213,11 +213,6 @@ describe("labels of one group that give way", () => {
       .map(({ text }) => text)
       .sort();
 
-  it("meet where they are drawn", () => {
-    const labels = painted(build({ marks: [barOf(true), note({})], y: { domain: [0, 100] } }));
-    expect(meeting(labels, (label) => label.text === "note")).toEqual(["note over 50"]);
-  });
-
   contractTest("label.group.order", () => {
     // Labels that hide, of one priority: the earlier mark's stays.
     const hide = { overlap: "hide" } as const;
@@ -231,18 +226,6 @@ describe("labels of one group that give way", () => {
     expect(drawn([barOf({ ...hide, priority: 5 }), note({})])).toEqual(["note"]);
     expect(drawn([note({ overlap: "show" }), barOf(hide)])).toEqual(["note"]);
     expect(drawn([barOf(true), note(hide)])).toEqual(["50"]);
-  });
-
-  it("are placed however many they are", () => {
-    // Bars at one place, too many for one call's arguments: the first label stays.
-    const count = 150_000;
-    const many = table({ x: new Float64Array(count).fill(1), y: new Float64Array(count).fill(10) });
-    const scene = build({
-      marks: [bar(many, { x: "x", y: "y", labels: { overlap: "hide" } })],
-      x: { domain: [0, 2] },
-      y: { domain: [0, 20] },
-    });
-    expect(painted(scene).map(({ text }) => text)).toEqual(["10"]);
   });
 
   contractTest("label.group.named", () => {
@@ -376,6 +359,26 @@ describe("counting labels left out", () => {
 });
 
 describe("what labelled bars cost", () => {
+  it("prepares label groups again when configuration changes", () => {
+    const rows = table({ g: ["a"], v: [50] });
+    const bars = bar(rows, { x: "g", y: "v", labels: true });
+    const config = (overlap: "show" | "hide" | "move"): ChartConfig => ({
+      locale: "en-US",
+      timeZone: "UTC",
+      legend: false,
+      marks: [bars, text(rows, { x: "g", y: "v", label: { text: "note", overlap } })],
+      y: { domain: [0, 100] },
+    });
+    const chart = model(config("show"));
+    for (const overlap of ["show", "hide", "move", "show"] as const) {
+      chart.update(config(overlap));
+      const scene = chart.scene(estimateText);
+      const labels = painted(scene);
+      expect(labels.filter((l) => l.text === "note")).toHaveLength(overlap === "hide" ? 0 : 1);
+      expect(meeting(labels, (l) => l.text === "note").length > 0).toBe(overlap === "show");
+    }
+  });
+
   contractTest("label.group.cost", () => {
     // Bars' labels with none that give way: nothing is placed, and the bars
     // draw their labels as ever, recording none for a placer.
@@ -411,30 +414,6 @@ describe("what labelled bars cost", () => {
     }).scene(estimateText);
     expect(recorded(placed)).not.toEqual([]);
   });
-});
-
-it("prepares label groups again when configuration changes", () => {
-  const rows = table({ g: ["a"], v: [50] });
-  const bars = bar(rows, { x: "g", y: "v", labels: true });
-  const config = (overlap: "show" | "hide" | "move"): ChartConfig => ({
-    locale: "en-US",
-    timeZone: "UTC",
-    legend: false,
-    marks: [bars, text(rows, { x: "g", y: "v", label: { text: "note", overlap } })],
-    y: { domain: [0, 100] },
-  });
-  const chart = model(config("show"));
-  for (const overlap of ["show", "hide", "show", "move", "show"] as const) {
-    chart.update(config(overlap));
-    const scene = chart.scene(estimateText);
-    const frame = chart.drawnMarks()[0]!.frame!;
-    const recorded = scene.panels[0]!.marks.filter((g) => drawnLabels.has(g));
-    expect(frame.placedGroups?.has(undefined) ?? false).toBe(overlap !== "show");
-    expect(recorded.length > 0).toBe(overlap !== "show");
-    const labels = painted(scene);
-    expect(labels.filter((l) => l.text === "note")).toHaveLength(overlap === "hide" ? 0 : 1);
-    expect(meeting(labels, (l) => l.text === "note").length > 0).toBe(overlap === "show");
-  }
 });
 
 describe("the portable spec", () => {

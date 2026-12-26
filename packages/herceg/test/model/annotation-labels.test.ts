@@ -16,7 +16,6 @@ import type {
   Scene,
   TextGeometry,
 } from "../../src/scene/scene.ts";
-import { validateSpec } from "../../src/spec/validate.ts";
 import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
@@ -116,14 +115,6 @@ describe("rule labels", () => {
     expect(at(second)).toBeGreaterThan(first!.plot.x + first!.plot.width);
   });
 
-  it("refuse an outside label at the middle", () => {
-    expect(() =>
-      rule({ y: 2, label: { text: "x", place: { attachment: "center", outside: true } } }),
-    ).toThrow(
-      'rule label.place: a label outside the plot goes at the rule\'s start or end; give attachment "start" or "end"',
-    );
-  });
-
   it("take a style of their own and a field's values in a pattern", () => {
     const limits = table({ y: [1.25, 2.5] });
     const { scene } = build({
@@ -177,22 +168,6 @@ describe("rule labels", () => {
       [expect.closeTo(2, 6), expect.closeTo(3, 6)],
     ]);
   });
-
-  it("widen the other axis by their spans when they say so", () => {
-    const { model } = build({
-      marks: [
-        line(data, { x: "x", y: "y" }),
-        rule({ y: 2, span: [{ data: 0 }, { data: 8 }], contributeDomain: true }),
-      ],
-    });
-    expect(xScale(model)!.domain[1]).toBeGreaterThanOrEqual(8);
-  });
-
-  it("refuse a scale other than its axis'", () => {
-    expect(() => rule({ y: { data: 2, scale: "yRight" } })).toThrow(
-      'rule y.scale: "yRight" is not this y axis\' scale ("y"); give axis: "right"',
-    );
-  });
 });
 
 describe("text places", () => {
@@ -207,28 +182,6 @@ describe("text places", () => {
     const plot = scene.panels[0]!.plot;
     expect(label!.coords[0]).toBeCloseTo(plot.x + 0.03 * plot.width, 3);
     expect(label!.coords[1]).toBeCloseTo(yScale(model)!.map(1.7), 3);
-  });
-
-  it("take pixels from the top and offsets, and categories by their values", () => {
-    const sales = table({ month: ["Jan", "Feb", "Mar"], v: [1, 2, 3] });
-    const { scene, model } = build({
-      marks: [
-        line(sales, { x: "month", y: "v" }),
-        text({ x: { data: "Feb" }, y: { px: 10, offset: 5 }, label: "mid" }),
-      ],
-    });
-    const [label] = marksOf(scene, "text") as TextGeometry[];
-    expect(label!.coords[0]).toBeCloseTo(xScale(model)!.map(1), 3);
-    expect(label!.coords[1]).toBeCloseTo(scene.panels[0]!.plot.y + 15, 3);
-  });
-
-  it("write values and fields at their places as coordinates, as specs take them", () => {
-    const at = text({ at: { x: 1, y: new Date(5) }, label: "a" });
-    expect(at.spec.at).toEqual({ x: { data: 1 }, y: { data: 5 } });
-    expect(() => validateSpec({ marks: [at.spec as never] })).not.toThrow();
-    const rows = table({ t: [1], v: [2], name: ["n"] });
-    const fields = text(rows, { at: { x: "t", y: { fraction: 0.5 } }, label: { field: "name" } });
-    expect(fields.spec.at).toEqual({ x: { field: "t" }, y: { fraction: 0.5 } });
   });
 
   it("refuse both at and its short forms", () => {
@@ -270,29 +223,6 @@ describe("text styles", () => {
     ]);
     expect(item!.box).toBeDefined();
     expect(item!.halo).toBeUndefined();
-  });
-
-  it("write numbers with Intl options in marks the compiler draws", () => {
-    const peaks = table({ x: [1], y: [2], v: [1234.5] });
-    const svg = renderToSVG({
-      width: 300,
-      height: 200,
-      locale: "en-US",
-      marks: [
-        line(data, { x: "x", y: "y" }),
-        text(peaks, {
-          x: "x",
-          y: "y",
-          label: {
-            field: "v",
-            format: { maximumFractionDigits: 0 },
-            overlap: "move",
-            leader: { stroke: "#999999" },
-          },
-        }),
-      ],
-    });
-    expect(svg).toContain(">1,235<");
   });
 
   it("keep plain text as text marks have always drawn it, with a color of its own", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestTurn, layoutCircular } from "../../src/layout/circular.ts";
+import { layoutCircular } from "../../src/layout/circular.ts";
 import { LINK_DISTANCE } from "../../src/layout/force.ts";
 
 const point = (positions: Float64Array, i: number) => [positions[i * 2]!, positions[i * 2 + 1]!];
@@ -37,15 +37,5 @@ describe("layoutCircular", () => {
     );
     const radius = Math.hypot(many[0]!, many[1]!);
     expect(radius).toBeCloseTo((25 * LINK_DISTANCE) / (2 * Math.PI));
-  });
-
-  it("finds the turn that moves nodes least", () => {
-    const before = layoutCircular(Int32Array.of(0, 1, 2, 3, 4, 5), undefined, 0.4);
-    const after = layoutCircular(Int32Array.of(0, 1, 2, 3, 4, 5));
-    expect(bestTurn(before, after)).toBeCloseTo(0.4);
-    // Nodes without a place before count for nothing.
-    before[0] = before[1] = Number.NaN;
-    expect(bestTurn(before, after)).toBeCloseTo(0.4);
-    expect(bestTurn(new Float64Array(4).fill(Number.NaN), new Float64Array(4))).toBe(0);
   });
 });

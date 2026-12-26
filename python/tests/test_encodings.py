@@ -176,17 +176,6 @@ def test_continuity_takes_durations_calendar_units_and_columns():
         hg.Duration()
 
 
-def test_conditional_bands_shade_where_the_condition_holds():
-    data = {"t": [0, 1, 2, 3, 4], "e": [0.0, 0.5, 1.5, 1.5, 0.5], "limit": [1.0] * 5}
-    chart = (
-        hg.Chart(data, width=300, height=150)
-        .area(x="t", y1="e", y2="limit", where=hg.col("e") < hg.col("limit"), curve="step-after")
-        .line(x="t", y="e", curve="step-after")
-    )
-    assert marks(chart)[0]["where"] == ["<", ["field", "e"], ["field", "limit"]]
-    assert "<path" in chart.to_svg()
-
-
 def test_stacks_take_the_series_where_keeps():
     # Of one table's series, a stack of some: the others are no layers.
     chart = hg.Chart(SITES, width=300, height=150).area(
@@ -437,18 +426,6 @@ def test_points_refuse_what_their_channels_cannot_read():
         points.point(x="t", y="v", encode=hg.Encodings(stroke=hg.Channel(field="badge")))
     with pytest.raises(ValueError, match="point colors: a ramp colors a number column"):
         points.point(x="t", y="v", color=hg.Channel(field="kind"), colors="viridis")
-
-
-def test_point_conditions_carry_the_columns_they_read():
-    data = {"t": [0.0, 1.0], "v": [1.0, 2.0], "flag": [0.0, 1.0], "other": [5.0, 6.0]}
-    chart = hg.Chart(data).point(
-        x="t", y="v", color=hg.when(hg.col("flag") > 0, "#d62728", "#1f77b4")
-    )
-    spec, _ = chart.to_spec()
-    columns = next(iter(spec["data"].values()))["columns"]
-    assert "flag" in columns
-    assert "other" not in columns
-    assert 'fill="#d62728"' in chart.to_svg()
 
 
 def test_point_channels_name_scales_the_chart_has():

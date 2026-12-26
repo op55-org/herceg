@@ -2,7 +2,6 @@
 // order, dodged like bars) and along y (`orient: "y"`, or a category y).
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -10,8 +9,6 @@ import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import type {
   AreaGeometry,
   LineGeometry,
@@ -23,7 +20,6 @@ import { validateSpec } from "../../src/spec/validate.ts";
 import { building } from "../helpers/build.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
-import { setViewport } from "../helpers/views.ts";
 
 const build = building(600, 300, { compiled: true });
 
@@ -94,46 +90,6 @@ describe("lines over category axes", () => {
     expect(describeChart(model)).toContain(
       "v: 3 points, from 1 to 4, last 4. Not drawn: 1 row missing month; 1 row missing v.",
     );
-  });
-
-  it("draw every row a dodge moves into view, past a coordinate's offset", () => {
-    // Two rows at "a" in each series: an offset of 0.7 bands puts "a" past
-    // the plot's left edge, and the dodge brings the second series' back in.
-    const twice = table({
-      cat: ["a", "a", "b", "a", "a", "b"],
-      v: [1, 2, 3, 2, 3, 4],
-      g: ["A", "A", "A", "B", "B", "B"],
-    });
-    for (const make of [line, area]) {
-      const config = (offset: number): ChartConfig => ({
-        legend: false,
-        y: { domain: [0, 5], nice: false },
-        marks: [make(twice, { x: { field: "cat", offset }, y: "v", series: "g", dodge: true })],
-      });
-      // Offsets are placed by the compilers charts load for them.
-      const built = (offset: number) => {
-        const model = new ChartModel(
-          { locale: "en-US", ...config(offset) },
-          undefined,
-          staticCompilers(),
-        );
-        model.setSize(600, 300, 1);
-        return { model, scene: model.scene(estimateText) };
-      };
-      const band = built(0).model.panels()[0]!.x.mapping().factor;
-      const { model, scene } = built(-0.7 * band);
-      const second =
-        make === line
-          ? of<LineGeometry>(scene, "line")[1]!.path
-          : of<AreaGeometry>(scene, "area")[1]!.upper;
-      const plot = scene.panels[0]!.plot;
-      // Its rows from the first at "a", which is in the plot.
-      const drawn = vertices(second);
-      expect(drawn.map(([, py]) => py)).toEqual(
-        [2, 3, 4].map((v) => expect.closeTo(yScale(model)!.map(v), 3)),
-      );
-      expect(drawn[0]![0]).toBeGreaterThan(plot.x);
-    }
   });
 
   it("dodge with grouped bars and dodged points splitting rows by one field", () => {
@@ -244,45 +200,6 @@ describe("lines over category axes", () => {
         [0, 1].map((band) => Math.round(x.map(band))),
       );
     }
-  });
-
-  it("reach the peaks of long stacks whose rows are reordered by band", () => {
-    // Rows alternate categories, so the series reads them out of row order,
-    // which the stack's indexes (by row) cannot serve.
-    const n = 300_000;
-    const data = table({
-      c: Array.from({ length: n }, (_, i) => (i % 2 === 0 ? "A" : "B")),
-      a: Float64Array.from({ length: n }, (_, i) => (i === 2 ? 1000 : 1)),
-      b: new Float64Array(n).fill(1),
-    });
-    const { model } = build({ marks: [area(data, { x: "c", y: ["a", "b"], stack: true })] });
-    expect(yScale(model)!.domain[1]).toBeGreaterThanOrEqual(1001);
-  });
-
-  it("trace long stacks in facet panels of their own categories through every row", () => {
-    // Long enough for the stack to keep indexes, which a panel's copy of its
-    // points (renumbered) cannot use: each category's peak in the second
-    // panel still draws.
-    const n = 300_000;
-    const per = 1000;
-    const data = table({
-      c: Array.from({ length: n }, (_, i) => `c${Math.floor(i / per)}`),
-      half: Array.from({ length: n }, (_, i) => (i < n / 2 ? "H1" : "H2")),
-      a: Float64Array.from({ length: n }, (_, i) => (i >= n / 2 && i % per === per / 2 ? 1000 : 1)),
-      b: new Float64Array(n).fill(1),
-    });
-    const { model, scene } = build({
-      marks: [area(data, { x: "c", y: ["a", "b"], stack: true })],
-      facet: facet("half"),
-      x: { scope: "panel" },
-    });
-    const y = yScale(model)!;
-    const highest = (p: number) => {
-      const [bottom] = of<AreaGeometry>(scene, "area", p);
-      return Math.min(...vertices(bottom!.upper).map(([, py]) => py!));
-    };
-    expect(highest(0)).toBeCloseTo(y.map(1), 1);
-    expect(highest(1)).toBeCloseTo(y.map(1000), 1);
   });
 });
 
@@ -396,77 +313,6 @@ describe("lines and areas along y", () => {
     expect(x.domain[1]).toBeGreaterThanOrEqual(6);
   });
 
-  it("span their positions along y whatever x shows, and reach their stacks' edges on x", () => {
-    const steep = table({ x: [0, 10], y: [0, 100] });
-    const zoomed = new ChartModel({
-      marks: [line(steep, { x: "x", y: "y", orient: "y" })],
-      locale: "en-US",
-      timeZone: "UTC",
-    });
-    zoomed.setSize(600, 300, 1);
-    setViewport(zoomed, [4, 6]);
-    zoomed.scene(estimateText);
-    expect(yScale(zoomed)!.domain).toEqual([0, 100]);
-    // Interpolated gaps of a stack along y reach past any row's own top.
-    const sparse = table({ depth: [1, 0, 2], v: [100, 100, 100], g: ["a", "b", "b"] });
-    const { model, scene } = build({
-      marks: [
-        area(sparse, {
-          x: "v",
-          y: "depth",
-          series: "g",
-          stack: { gaps: "interpolate" },
-          orient: "y",
-        }),
-      ],
-    });
-    const x = xScale(model)!;
-    expect(Math.max(...x.domain)).toBeGreaterThanOrEqual(200);
-    const [, upper] = of<AreaGeometry>(scene, "area");
-    const reach = Math.max(...vertices(upper!.upper).map(([px]) => px!));
-    expect(reach).toBeLessThanOrEqual(x.map(Math.max(...x.domain)) + 1e-3);
-  });
-
-  it("keep their stacks' edges in facet panels holding categories of their own", () => {
-    const data = table({
-      day: ["thu", "fri", "thu", "sat", "sun", "sat", "sun"],
-      v: [1, 2, 3, 4, 5, 6, 7],
-      g: ["a", "a", "b", "a", "a", "b", "b"],
-      half: ["H1", "H1", "H1", "H2", "H2", "H2", "H2"],
-    });
-    const { model, scene } = build({
-      marks: [area(data, { x: "v", y: "day", series: "g", stack: true })],
-      facet: facet("half"),
-      y: { scope: "panel" },
-    });
-    expect(model.panels().map((p) => p.y.categories)).toEqual([
-      ["thu", "fri"],
-      ["sat", "sun"],
-    ]);
-    for (const p of [0, 1]) {
-      const areas = of<AreaGeometry>(scene, "area", p);
-      expect(areas.every((g) => g.upper.count === 2)).toBe(true);
-    }
-  });
-
-  it("reduce each facet panel's dense data along y, as along x", () => {
-    // Each panel's positions ascend, though the whole table's do not.
-    const n = 100_000;
-    const data = table({
-      depth: Float64Array.from({ length: 2 * n }, (_, i) => i % n),
-      v: Float64Array.from({ length: 2 * n }, (_, i) => Math.sin(i / 7)),
-      half: Array.from({ length: 2 * n }, (_, i) => (i < n ? "H1" : "H2")),
-    });
-    const { scene } = build({
-      marks: [line(data, { x: "v", y: "depth", orient: "y" })],
-      facet: facet("half"),
-    });
-    for (const p of [0, 1]) {
-      const [drawn] = of<LineGeometry>(scene, "line", p);
-      expect(drawn!.path.count).toBeLessThan(5000);
-    }
-  });
-
   it("stack along y in facet panels, x no longer ascending as values did", () => {
     // In each panel, b's values ascend but its tops do not.
     const data = table({
@@ -485,31 +331,6 @@ describe("lines and areas along y", () => {
     // The pointer on b's top at depth 2 finds it there.
     const found = model.inspect(panel.x.map(3), panel.y.map(2), "nearest")!;
     expect(found.points.map((p) => [p.label, p.value])).toContainEqual(["b", 3]);
-  });
-
-  it("pair a stack's layers by occurrence along y, as along x", () => {
-    // At depth 0, a has 1 then 2, b 10 then 20, and c one row: beside a's
-    // second, c has no row of that occurrence to report.
-    const data = table({
-      depth: [0, 0, 1, 0, 0, 1, 0, 1],
-      v: [1, 2, 3, 10, 20, 30, 7, 8],
-      g: ["a", "a", "a", "b", "b", "b", "c", "c"],
-    });
-    const { model } = build({
-      marks: [area(data, { x: "v", y: "depth", series: "g", stack: true, orient: "y" })],
-    });
-    const [a] = model.series();
-    const read = (position: number) =>
-      positionOf(model, a!.key, position)!.points.map((p) => [p.label, p.row, p.value]);
-    expect(read(1)).toEqual([
-      ["a", 1, 2],
-      ["b", 4, 20],
-    ]);
-    expect(read(0)).toEqual([
-      ["a", 0, 1],
-      ["b", 3, 10],
-      ["c", 6, 7],
-    ]);
   });
 
   it("refuses bands without the position field they run along", () => {

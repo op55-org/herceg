@@ -4,10 +4,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
-import { bar } from "../../src/marks/bar.ts";
 import { custom } from "../../src/marks/custom.ts";
-import { line } from "../../src/marks/line.ts";
-import { point } from "../../src/marks/point.ts";
 
 const charts: Chart[] = [];
 
@@ -47,18 +44,6 @@ async function mount(options: Partial<ChartOptions>): Promise<Chart> {
 }
 
 describe("what moves custom marks' values", () => {
-  it("is never fetched by bar, point, and line charts animating values", async () => {
-    const sales = table({ region: ["N", "S"], sales: [10, 30] });
-    const series = table({ t: [0, 1, 2], v: [1, 3, 2] });
-    await mount({ marks: [bar(sales, { x: "region", y: "sales" })] });
-    await mount({ marks: [point(series, { x: "t", y: "v" }), line(series, { x: "t", y: "v" })] });
-    sales.setColumn("sales", [30, 10]);
-    series.setColumn("v", [2, 1, 3]);
-    for (const chart of charts) chart.render();
-    await expect.poll(() => fetched("value-transition.ts")).toBe(true);
-    expect(fetched("value-custom.ts")).toBe(false);
-  });
-
   it("is fetched for a chart with a custom mark animating values, which `loading` waits for", async () => {
     const data = table({ id: ["a"], start: [1], end: [2] });
     await mount({

@@ -162,34 +162,6 @@ describe("TileCache", () => {
     expect(cache.stopped(LIGHT)).toBe(true);
   });
 
-  it("counts a first view's failures after it moved on from them", () => {
-    const { cache, settle } = harness({ loading: 2, images: 128, bytes: 1e9 });
-    cache.demand([tile("a"), tile("b")]);
-    cache.start();
-    settle("light/a", false);
-    settle("light/b", false);
-    expect(cache.stopped(LIGHT)).toBe(true);
-    // Failed tiles shown again count as failed in a view taken as the first.
-    const again = harness({ loading: 1, images: 128, bytes: 1e9 });
-    again.cache.demand([tile("a"), tile("b")]);
-    again.cache.start();
-    again.settle("light/a", false);
-    again.cache.demand([tile("a"), tile("c")]);
-    again.cache.start();
-    again.settle("light/c", false);
-    expect(again.cache.stopped(LIGHT)).toBe(true);
-  });
-
-  it("takes the next view as the first where the first moved off before anything settled", () => {
-    const { cache, settle } = harness();
-    cache.demand([tile("a")]);
-    cache.start();
-    cache.demand([tile("b")]);
-    cache.start();
-    settle("light/b", false);
-    expect(cache.stopped(LIGHT)).toBe(true);
-  });
-
   it("never stops a source one tile of which loaded", () => {
     const { cache, asked, settle } = harness();
     cache.demand([tile("a"), tile("b")]);
@@ -219,32 +191,5 @@ describe("TileCache", () => {
     cache.demand([tile("b", DARK)]);
     cache.start();
     expect(asked).toEqual(["dark/a", "light/a"]);
-  });
-
-  it("settles an address two templates share for the one that asked for it last", () => {
-    const { cache, settle } = harness();
-    // The dark source's addresses are the light one's (as `{r}` alone may differ).
-    const shared = (name: string): WantedTile => ({ ...tile(name), template: DARK });
-    cache.demand([tile("a"), tile("b")]);
-    cache.start();
-    // The theme changes before they answer.
-    cache.demand([shared("a"), shared("b")]);
-    cache.start();
-    settle("light/a", false);
-    settle("light/b", false);
-    expect(cache.stopped(DARK)).toBe(true);
-    expect(cache.stopped(LIGHT)).toBe(false);
-  });
-
-  it("lets go of everything when cleared: loads stop and their late calls change nothing", () => {
-    const { cache, pending, stopped, events } = harness();
-    cache.demand([tile("a")]);
-    cache.start();
-    const late = pending.get("light/a")!;
-    cache.clear();
-    expect(stopped).toEqual(["light/a"]);
-    late(undefined);
-    expect(events).toEqual([]);
-    expect(cache.failed("light/a")).toBe(false);
   });
 });

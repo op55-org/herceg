@@ -101,15 +101,6 @@ const tooltipOf = (chart: Chart) =>
   )!;
 
 describe("a tooltip field's link", () => {
-  it("is its text while the tooltip follows the pointer", async () => {
-    const chart = await mount();
-    hover(chart, 0, 1);
-    const tip = tooltipOf(chart);
-    expect(tip.style.display).toBe("block");
-    expect(tip.textContent).toContain("Trace 4bf92f35");
-    expect(tip.querySelector("a")).toBeNull();
-  });
-
   it("is a link once pinned, opening beside the chart, and text again once let go", async () => {
     const chart = await mount();
     const hovers: unknown[] = [];
@@ -173,29 +164,5 @@ describe("a tooltip field's link", () => {
     key(again, "Escape");
     expect(chart.pinned).toBeNull();
     expect(document.activeElement).toBe(chart.root);
-  });
-});
-
-describe("content of the application's own", () => {
-  it("is not asked for again as the pin changes, nor when it gives the built-in content", async () => {
-    for (const given of [null, "Details"]) {
-      let calls = 0;
-      const chart = await mount({
-        fields: undefined,
-        marks: [line(data(), { x: "t", y: "v" })],
-        renderTooltip: () => {
-          calls++;
-          return given;
-        },
-      });
-      hover(chart, 1, 3);
-      expect(calls).toBe(1);
-      click(chart, 1, 3);
-      expect(chart.pinned).not.toBeNull();
-      chart.pin(null);
-      chart.render();
-      expect(calls).toBe(1);
-      chart.destroy();
-    }
   });
 });

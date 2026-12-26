@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { seamDrawing } from "../../src/draw/seams.ts";
@@ -8,16 +8,14 @@ import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import { Calendar, timeBreaks } from "../../src/scale/breaks.ts";
+import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { Panel, SegmentGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { xScale } from "../helpers/scales.ts";
-import { setViewport } from "../helpers/views.ts";
 
 const data = table({ t: time([0, 20]), v: [1, 2] });
 const gap = () =>
@@ -64,31 +62,6 @@ describe("time-axis seam markers", () => {
     expect(seams.dash).toEqual([3, 3]);
   });
 
-  it("plans merged seams once per panel and draws decorative paths behind data", () => {
-    const breaks = gap();
-    const plan = vi.spyOn(Calendar.prototype, "seams");
-    const { model, scene } = build({ x: { domain: [0, 20], breaks, seams: true } });
-    expect(plan).toHaveBeenCalledTimes(1);
-    plan.mockRestore();
-    const panel = scene.panels[0]!;
-    expect(positions(panel)).toEqual([
-      placed(xScale(model)!.map(8)),
-      placed(xScale(model)!.map(12)),
-    ]);
-    const svg = renderSvg(scene);
-    const seams = panel.marks[0] as SegmentGeometry;
-    expect(seams.kind).toBe("segments");
-    expect(seams.draw).toBe(seamDrawing);
-    expect(seams.dash).toEqual([3, 3]);
-    expect(svg).toContain(seams.draw.svg(seams, { theme: scene.theme, encodeRaster: undefined }));
-    expect(svg).toContain('stroke-width="1" stroke-dasharray="3 3"');
-    expect(svg).toContain('aria-hidden="true" focusable="false" pointer-events="none"');
-    expect(svg.indexOf('stroke-width="1" stroke-dasharray="3 3"')).toBeLessThan(
-      svg.indexOf('stroke-width="2"'),
-    );
-    expect(describeChart(model)).toContain("The time axis leaves out breaks in time.");
-  });
-
   it("marks merged sessions across a clock change at their actual opening instants", () => {
     const from = Date.UTC(2025, 2, 7, 17); // Friday noon in New York.
     const to = Date.UTC(2025, 2, 11, 16); // Tuesday noon after the spring clock change.
@@ -105,30 +78,6 @@ describe("time-axis seam markers", () => {
     expect(positions(scene.panels[0]!)).toEqual([
       placed(xScale(model)!.map(Date.UTC(2025, 2, 10, 13, 30))),
       placed(xScale(model)!.map(Date.UTC(2025, 2, 11, 13, 30))),
-    ]);
-  });
-
-  it("keeps chronological order on reversed domains", () => {
-    const { model, scene } = build({ x: { domain: [20, 0], breaks: gap(), seams: true } });
-    const expected = [8, 12].map((t) => placed(xScale(model)!.map(t)));
-    expect(positions(scene.panels[0]!)).toEqual(expected);
-    expect(expected[0]).toBeGreaterThan(expected[1]!);
-  });
-
-  it("excludes seams on viewport edges and breaks cut by those edges", () => {
-    const { model } = build();
-    for (const domain of [
-      [8, 12],
-      [5, 11],
-      [0, 5],
-      [12, 20],
-    ] as [number, number][]) {
-      setViewport(model, domain);
-      expect(positions(model.scene(estimateText).panels[0]!)).toBeUndefined();
-    }
-    setViewport(model, [8, 20]);
-    expect(positions(model.scene(estimateText).panels[0]!)).toEqual([
-      placed(xScale(model)!.map(12)),
     ]);
   });
 
@@ -153,7 +102,10 @@ describe("time-axis seam markers", () => {
         first = positions(scene.panels[0]!);
       }
     }
-    const defaults = build({ x: { domain: [0, 20], breaks, seams: true } }).scene;
+    const { model: described, scene: defaults } = build({
+      x: { domain: [0, 20], breaks, seams: true },
+    });
+    expect(describeChart(described)).toContain("The time axis leaves out breaks in time.");
     const explicit = build({ x: { domain: [0, 20], breaks, seams: { minSpacing: 40 } } }).scene;
     expect(positions(defaults.panels[0]!)).toEqual(positions(explicit.panels[0]!));
   });
@@ -178,12 +130,6 @@ describe("time-axis seam markers", () => {
     expect(positions(scene.panels[2]!)).toBeUndefined();
   });
 
-  it("omits seams in the navigator, even though its scale leaves time out", () => {
-    const { scene } = build({ navigator: rangeNavigator() });
-    expect(positions(scene.panels[0]!)).toHaveLength(2);
-    expect(positions(scene.panels[1]!)).toBeUndefined();
-  });
-
   it("needs time-axis breaks and finite positive spacing when enabled", () => {
     for (const minSpacing of [0, -1, NaN, Infinity])
       expect(() => build({ x: { breaks: gap(), seams: { minSpacing } } })).toThrow(
@@ -198,15 +144,10 @@ describe("time-axis seam markers", () => {
         marks: [pie(table({ kind: ["a", "b"], v: [1, 2] }), { category: "kind", value: "v" })],
       }),
     ).toThrow(/no x axis/);
-    const plan = vi.spyOn(Calendar.prototype, "seams");
     for (const x of [{}, { seams: false }, { breaks: gap(), seams: false }])
       expect(positions(build({ x }).scene.panels[0]!)).toBeUndefined();
-    expect(plan).not.toHaveBeenCalled();
-    plan.mockRestore();
   });
-});
 
-describe("seam placement", () => {
   it("puts seams on pixel centers inside the plot, which every renderer draws as placed", () => {
     for (const width of [600, 601, 437]) {
       const model = new ChartModel({

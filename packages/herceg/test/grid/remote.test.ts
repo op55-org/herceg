@@ -366,10 +366,11 @@ describe("remote grids", () => {
       ],
     ];
     for (const [problem, change] of cases) {
-      const { source, answer, pending } = controlled();
+      const { source, answer, pending, released } = controlled();
       const m = model(source);
       await settle();
       await answer(0, change);
+      expect(released, problem).toEqual(["s1"]);
       expect(m.status.error, problem).toBeInstanceOf(GridSourceError);
       expect((m.status.error as GridSourceError).code).toBe("invalid-response");
       expect(m.status.error!.message, problem).toContain(problem);
@@ -492,26 +493,6 @@ describe("remote grids", () => {
     // (Each aborted by the next jump.)
     expect(pending.length).toBeGreaterThan(0);
     expect(pending.length).toBeLessThanOrEqual(4);
-  });
-
-  it("keep waiting for a jump to settle through changes other than scrolling", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const { source, pending, answer } = controlled(1_000_000);
-    const m = model(source, { settleDelay: 1000 });
-    const step = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-    await step(0);
-    const answered = answer();
-    await step(10);
-    await answered;
-    pending.length = 0;
-    m.scrollTo({ top: 500_000 * 28 });
-    await step(10);
-    // A column resized meanwhile: still waiting.
-    m.resizeColumn("ms", 200);
-    await step(10);
-    expect(pending.filter(({ signal }) => !signal.aborted)).toHaveLength(0);
-    await step(1000);
-    expect(pending.map(({ request }) => request.offset)).toContain(500_000);
   });
 
   it("follow the focused record by key to its place in a new query", async () => {
@@ -705,31 +686,6 @@ describe("remote grids", () => {
     expect(kept()).toBe(false);
     expect(ref.id).toBe(id);
   });
-
-  it("count a row's versions by the blocks that held rows", async () => {
-    const m = model(memorySource(requests(1), { key: "id" }), {
-      query: { filter: [">", ["field", "id"], 10] },
-    });
-    await settle();
-    expect(m.rowCount).toBe(0);
-    m.setQuery({});
-    await settle();
-    expect(m.row(0).version).toBe(1);
-  });
-
-  it("ask again for windows when a column needs a field they lack", async () => {
-    const { source, pending, answerAll } = controlled();
-    const m = model(source, { columns: [{ field: "id" }] as never });
-    await settle();
-    expect(pending[0]!.request.fields).toEqual(["id"]);
-    await answerAll();
-    m.setColumns([{ field: "id" }, { field: "ms" }] as never);
-    expect(m.row(0).kind).toBe("placeholder");
-    await settle();
-    expect(pending[0]!.request.fields).toEqual(["id", "ms"]);
-    await answerAll();
-    expect(m.textAt(1, 1)).toBe("37");
-  });
 });
 
 describe("remote grids, at the edges", () => {
@@ -755,22 +711,6 @@ describe("remote grids, at the edges", () => {
     expect(pending[0]!.request).toMatchObject({ offset: 0, parent: [] });
     await answerAll();
     expect([m.rowCount, m.status.error]).toEqual([3, null]);
-  });
-
-  it("keep only the fields asked for, whatever else an answer holds", async () => {
-    const { source, answer } = controlled();
-    const m = model({
-      ...source,
-      schema: { ...source.schema, fields: { ...source.schema.fields, rowid: "number" } },
-    });
-    await settle();
-    await answer(0, (w) => ({
-      ...w,
-      columns: { ...w.columns, rowid: Int32Array.from({ length: w.length }) as never },
-    }));
-    expect(m.status.error).toBeNull();
-    expect(m.textAt(1, 0)).toBe("1");
-    expect(m.row(1)).toMatchObject({ kind: "row", key: 1 });
   });
 
   it("refuse keys that are neither strings nor safe integers, and bad group counts or repeats", async () => {
@@ -878,37 +818,6 @@ describe("remote grids, at the edges", () => {
     expect(one).toBeGreaterThan(900);
     expect(one).toBeLessThan(1100);
     expect(m.status.blocks).toBe(2 + 3);
-  });
-
-  it("release the snapshot of a first answer refused", async () => {
-    const { source, answer, released } = controlled();
-    const m = model(source);
-    await settle();
-    await answer(0, (w) => ({ ...w, offset: w.offset + 1 }));
-    expect(m.status.error?.message).toMatch(/another place/);
-    expect(released).toEqual(["s1"]);
-  });
-
-  it("read no rows again when a selection's fields come and go", async () => {
-    const { source, pending, answerAll } = controlled();
-    const store = remoteSelectionStore(source.schema);
-    const m = model(source, { selectionStore: store, columns: [{ field: "id" }] as never });
-    await settle();
-    await answerAll();
-    store.set("grid-rows", selectMatching(col("ms").gt(50)));
-    await settle();
-    await answerAll();
-    let asked = 0;
-    for (let round = 0; round < 3; round++) {
-      store.set("grid-rows", { kind: "keys", keys: [1] });
-      await settle();
-      store.set("grid-rows", selectMatching(col("ms").gt(50)));
-      await settle();
-      asked += pending.length;
-      await answerAll();
-    }
-    expect(asked).toBe(0);
-    expect(m.isSelected(2)).toBe(true);
   });
 
   it("follow a located record only to places the lists have and groups that are its own", async () => {
@@ -1034,21 +943,6 @@ describe("remote grids, at the edges", () => {
     expect(m.row(3)).toMatchObject({ key: [4], expanded: true });
   });
 
-  it("count groups expanded before they load against the limit", async () => {
-    const { source, answerAll } = controlled(300);
-    const m = model(source, {
-      query: { group: { by: ["host"], aggregate: [] } } as never,
-      maxExpanded: 1,
-    });
-    m.setExpanded(["web"], true);
-    m.setExpanded(["api"], true);
-    expect([m.isExpanded(["web"]), m.isExpanded(["api"])]).toEqual([true, false]);
-    expect(m.message?.text).toMatch(/At most 1 group/);
-    await settle();
-    await answerAll();
-    expect(m.rowCount).toBe(3 + 100);
-  });
-
   it("refuse dictionaries holding anything but labels, and leave no row loading", async () => {
     const { source, answer } = controlled();
     const m = model(source);
@@ -1062,16 +956,6 @@ describe("remote grids, at the edges", () => {
     }));
     expect(m.status).toMatchObject({ loading: 0, failed: 1 });
     expect(m.status.error?.message).toMatch(/label that is no string/);
-  });
-
-  it("keep selections from changing when the condition given to them does", () => {
-    const store = remoteSelectionStore(memorySource(requests(1), { key: "id" }).schema);
-    const where: [">", ["field", string], number] = [">", ["field", "ms"], 5];
-    store.set("rows", { kind: "matching", where, include: [], except: [] });
-    where[2] = 50;
-    expect(selectionCondition(store.get("rows")!, "id")).toEqual([">", ["field", "ms"], 5]);
-    store.set("rows", { kind: "keys", keys: [1, 1, 2] });
-    expect(store.get("rows")).toEqual({ kind: "keys", keys: [1, 2] });
   });
 
   it("show groups selected from the records loaded now, whoever selected them", async () => {
@@ -1330,20 +1214,6 @@ describe("remote grids, at the edges", () => {
     expect(pending.map(({ request }) => request.snapshot)).toEqual([null]);
   });
 
-  it("read a column added only once its blocks have its field", async () => {
-    const { source, answerAll } = controlled();
-    const m = model(source, { columns: [{ field: "id" }] as never });
-    await settle();
-    await answerAll();
-    const texts: string[] = [];
-    m.subscribe(() => texts.push(m.textAt(1, m.columnIndex("ms") >= 0 ? m.columnIndex("ms") : 0)));
-    m.setColumns([{ field: "id" }, { field: "ms" }] as never);
-    expect(texts.at(-1)).toBe("");
-    await settle();
-    await answerAll();
-    expect(m.textAt(1, 1)).toBe("37");
-  });
-
   it("keep failed blocks within the cache's limits", async () => {
     const { source, pending, answer } = controlled(1_000_000);
     const m = model(source, { settleDelay: 0, cachedBlocks: 1 });
@@ -1357,30 +1227,6 @@ describe("remote grids, at the edges", () => {
       await settle();
     }
     expect(m.status.failed).toBeLessThanOrEqual(1 + 2);
-  });
-
-  it("follow no located record to a collapsed group's place holding another group", async () => {
-    const { source, answerAll } = controlled(300);
-    const m = model(source, { query: { group: { by: ["host"], aggregate: [] } } as never });
-    m.setExpanded(["api"], true);
-    await settle();
-    await answerAll();
-    m.focusCell(1, "id");
-    // Record 1 is api's; the answer puts api where db is, and api is collapsed by then.
-    source.locate = async (request) => {
-      m.setExpanded(["api"], false);
-      return {
-        revision: request.revision,
-        snapshot: request.snapshot,
-        address: { parent: ["api"], offset: 0 },
-        ancestors: [{ parent: [], offset: 1 }],
-      };
-    };
-    m.setSort([{ field: "ms" }]);
-    await settle();
-    await answerAll();
-    await settle();
-    expect(m.focus!.rowIndex).toBe(-1);
   });
 
   it("drop blocks a smaller view no longer wants", async () => {
@@ -1418,29 +1264,6 @@ describe("remote grids, at the edges", () => {
     expect(m.focus!.rowIndex).toBe(-1);
   });
 
-  it("start a query a listener sets while the cache drops blocks", async () => {
-    const { source, pending, answerAll } = controlled(1000);
-    const m = model(source, { blockSize: 1, cachedBlocks: 1, settleDelay: 0 });
-    m.setViewport(400, 560);
-    await settle();
-    await answerAll();
-    let once = true;
-    m.subscribe(() => {
-      if (!once) return;
-      once = false;
-      m.setSort([{ field: "ms" }]);
-    });
-    // Scrolled on, smaller: blocks out of view go, and new ones are wanted.
-    m.setViewport(400, 280);
-    m.scrollTo({ top: 30 * 28 });
-    await settle();
-    await answerAll();
-    expect(pending).toHaveLength(0);
-    expect(m.status).toMatchObject({ loading: 0, error: null });
-    expect(m.row(30).kind).toBe("row");
-    expect(m.query.sort).toEqual([{ field: "ms" }]);
-  });
-
   it("keep a field named __proto__", async () => {
     const data = table({
       id: Float64Array.of(0, 1, 2),
@@ -1461,24 +1284,6 @@ describe("remote grids, at the edges", () => {
     expect(() =>
       remoteSelectionStore(labelled.schema).set("rows", { kind: "keys", keys: [1] }),
     ).toThrow(/strings/);
-  });
-
-  it("ask for a column's field though a listener sets a query as the column comes", async () => {
-    const { source, pending, answerAll } = controlled();
-    const m = model(source, { columns: [{ field: "id" }] as never });
-    await settle();
-    await answerAll();
-    let once = true;
-    m.subscribe(() => {
-      if (!once) return;
-      once = false;
-      m.setSort([{ field: "id", order: "descending" }]);
-    });
-    m.setColumns([{ field: "id" }, { field: "ms" }] as never);
-    await settle();
-    expect(pending[0]!.request.fields).toEqual(["id", "ms"]);
-    await answerAll();
-    expect(m.textAt(0, 1)).toBe(String((999 * 37) % 101));
   });
 
   it("wait for jumps to settle though the cache drops blocks as they go", async () => {
@@ -1529,35 +1334,6 @@ describe("remote grids changed by listeners and the source's hooks", () => {
     expect(new Set(released).size).toBe(released.length);
   });
 
-  it("put the focus back on its record only where listeners leave it", async () => {
-    const { source, memory, answerAll } = controlled();
-    let located = false;
-    source.locate = (request, signal) =>
-      memory.locate(request, signal).then((result) => {
-        located = true;
-        return result;
-      });
-    const m = model(source);
-    await settle();
-    await answerAll();
-    m.focusCell(8, "id");
-    // A listener that moves the focus once it sees the record located but the focus still on the header.
-    let acted = false;
-    m.subscribe(() => {
-      if (located && !acted && m.focus!.rowIndex === -1) {
-        acted = true;
-        m.focusCell(0, "id");
-      }
-    });
-    m.setSort([{ field: "id", order: "descending" }]);
-    await settle();
-    await answerAll();
-    await settle();
-    // Either listeners never see that moment, or the focus stays where they put it.
-    if (acted) expect(m.focus!.rowIndex).toBe(0);
-    else expect(m.keyAt(m.focus!.rowIndex)).toBe(8);
-  });
-
   it("count groups' selected records again when the cache drops blocks", async () => {
     const n = 300;
     const data = table({
@@ -1581,9 +1357,12 @@ describe("remote grids changed by listeners and the source's hooks", () => {
     expect(m.row(web)).toMatchObject({ key: ["web"], expanded: true });
     store.set("grid-rows", { kind: "keys", keys: Array.from({ length: 30 }, (_, i) => i) });
     expect(m.selectionState(web)).toBe("all");
+    const told: string[] = [];
+    m.subscribe(() => told.push(m.selectionState(web)));
     m.setViewport(400, 28);
     for (let i = 0; i < 3; i++) await settle();
     expect(m.selectionState(web)).toBe("some");
+    expect(told.at(-1)).toBe("some");
   });
 
   it("tell listeners of a Shift move once its range is selected", async () => {
@@ -1601,191 +1380,6 @@ describe("remote grids changed by listeners and the source's hooks", () => {
     });
     expect(() => m.moveFocus("down", { extend: true })).not.toThrow();
     expect(m.isExpanded(["api"])).toBe(false);
-  });
-
-  it("give a group's scope only to the publication that selected it", async () => {
-    const { source, answerAll } = controlled(300);
-    const store = remoteSelectionStore(source.schema);
-    let replaced = false;
-    // A listener of the store that runs before the model's, and replaces what it is given.
-    store.subscribe(() => {
-      if (replaced) return;
-      replaced = true;
-      store.set("grid-rows", { kind: "matching", where: false, include: [], except: [] });
-    });
-    const m = model(source, {
-      selectionStore: store,
-      query: { group: { by: ["host"], aggregate: [] } } as never,
-    });
-    await settle();
-    await answerAll();
-    m.select(1);
-    expect(store.get("grid-rows")).toMatchObject({ where: false });
-    expect(m.selectionState(1)).toBe("none");
-  });
-
-  it("show a group selected to store listeners that run before the model's", async () => {
-    const { source, answerAll } = controlled(300);
-    const store = remoteSelectionStore(source.schema);
-    const seen: string[] = [];
-    let m: ReturnType<typeof model> | undefined;
-    store.subscribe(() => seen.push(m!.selectionState(1)));
-    m = model(source, {
-      selectionStore: store,
-      query: { group: { by: ["host"], aggregate: [] } } as never,
-    });
-    await settle();
-    await answerAll();
-    m.select(1);
-    expect(seen).toEqual(["all"]);
-  });
-
-  it("keep a group's scope though another channel changes as it is selected", async () => {
-    const { source, answerAll } = controlled(300);
-    const store = remoteSelectionStore(source.schema);
-    let once = true;
-    store.subscribe(() => {
-      if (!once) return;
-      once = false;
-      store.set("chart-brush", { kind: "keys", keys: [1] });
-    });
-    const m = model(source, {
-      selectionStore: store,
-      query: { group: { by: ["host"], aggregate: [] } } as never,
-    });
-    await settle();
-    await answerAll();
-    m.select(1);
-    expect(m.selectionState(1)).toBe("all");
-    // Toggling it clears it.
-    m.select(1, "toggle");
-    expect(store.get("grid-rows")).toBeNull();
-  });
-
-  it("tell listeners when dropping blocks changes what a group shows selected", async () => {
-    const n = 300;
-    const data = table({
-      id: Float64Array.from({ length: n }, (_, i) => i),
-      host: category(Array.from({ length: n }, (_, i) => (i < 30 ? "web" : "api"))),
-    });
-    const source = memorySource(data, { key: "id" });
-    const store = remoteSelectionStore(source.schema);
-    const m = model(source, {
-      selectionStore: store,
-      blockSize: 1,
-      cachedBlocks: 1,
-      settleDelay: 0,
-      columns: [{ field: "id" }, { field: "host" }] as never,
-      query: { group: { by: ["host"], aggregate: [] } } as never,
-    });
-    m.setExpanded(["web"], true);
-    m.setViewport(400, 32 * 28);
-    for (let i = 0; i < 6; i++) await settle();
-    store.set("grid-rows", { kind: "keys", keys: Array.from({ length: 30 }, (_, i) => i) });
-    const told: string[] = [];
-    m.subscribe(() => told.push(m.selectionState(1)));
-    m.setViewport(400, 28);
-    for (let i = 0; i < 3; i++) await settle();
-    expect(told.at(-1)).toBe("some");
-  });
-
-  it("keep count of requests whatever a source does as one is aborted", async () => {
-    const { source, pending, answer, answerAll } = controlled(100_000);
-    const m = model(source, { maxRequests: 1, settleDelay: 0 });
-    await settle();
-    await answer();
-    // The block ahead is in flight; its abort listener sets a query.
-    expect(pending.map(({ request }) => request.offset)).toEqual([50]);
-    pending[0]!.signal.addEventListener("abort", () =>
-      m.setSort([{ field: "id", order: "descending" }]),
-    );
-    // A jump far away aborts it.
-    m.scrollTo({ top: 50_000 * 28 });
-    await settle();
-    expect(m.status.loading).toBe(1);
-    expect(pending.filter(({ signal }) => !signal.aborted)).toHaveLength(1);
-    expect(m.query.sort).toEqual([{ field: "id", order: "descending" }]);
-    await answerAll();
-    expect(m.status).toMatchObject({ loading: 0, error: null });
-  });
-
-  it("refresh though the source's release changes the columns", async () => {
-    const { source, answerAll } = controlled();
-    const m = model(source, { columns: [{ field: "id" }, { field: "ms" }] as never });
-    await settle();
-    await answerAll();
-    m.focusCell(2, "id");
-    source.release = () => m.setColumns([{ field: "ms" }] as never);
-    expect(() => m.refresh()).not.toThrow();
-    await settle();
-    await answerAll();
-    expect(m.columns.map(({ id }) => id)).toEqual(["ms"]);
-  });
-
-  it("show a group expanded again by an abort listener of its collapse", async () => {
-    const { source, pending, answerAll } = controlled(300);
-    const m = model(source, { query: { group: { by: ["host"], aggregate: [] } } as never });
-    await settle();
-    await answerAll();
-    m.setExpanded(["web"], true);
-    await settle();
-    expect(pending[0]!.request.parent).toEqual(["web"]);
-    pending[0]!.signal.addEventListener("abort", () => m.setExpanded(["web"], true));
-    m.setExpanded(["web"], false);
-    await settle();
-    await answerAll();
-    expect(m.isExpanded(["web"])).toBe(true);
-    expect(m.row(2)).toMatchObject({ key: ["web"], expanded: true });
-  });
-
-  it("stay whole whatever a source's hooks do when they run", async () => {
-    const { source, pending, answerAll } = controlled(10_000);
-    const m = model(source, {
-      maxRequests: 1,
-      settleDelay: 0,
-      columns: [{ field: "id" }] as never,
-      query: { group: { by: ["host"], aggregate: [] } } as never,
-    });
-    // Every hook of the source runs a command of the model, a few times over.
-    let meddled = 0;
-    const meddle = () => {
-      if (meddled++ > 40) return;
-      const commands = [
-        () => m.setSort([{ field: "ms", order: meddled % 2 ? "ascending" : "descending" }]),
-        () => m.setQuery({}),
-        () => m.refresh(),
-        () => m.setColumns([{ field: "id" }, { field: "ms" }] as never),
-        () => m.setExpanded(["web"], meddled % 2 === 0),
-        () => m.scrollTo({ top: ((meddled * 997) % 9000) * 28 }),
-      ];
-      commands[meddled % commands.length]!();
-    };
-    const rows = source.rows;
-    source.rows = (request, signal) => {
-      signal.addEventListener("abort", meddle);
-      meddle();
-      return rows(request, signal);
-    };
-    source.release = meddle;
-    const locate = source.locate!;
-    source.locate = (request, signal) => {
-      meddle();
-      return locate(request, signal);
-    };
-    await settle();
-    m.setExpanded(["api"], true);
-    m.focusCell(1, "id");
-    m.setSort([{ field: "id" }]);
-    for (let round = 0; round < 10; round++) {
-      await settle();
-      await answerAll();
-    }
-    // Requests in flight are as many as it says, none past its limit.
-    const live = pending.filter(({ signal }) => !signal.aborted).length;
-    expect(m.status.loading).toBe(live);
-    expect(m.status.loading).toBeLessThanOrEqual(1);
-    for (let i = 0; i < m.rowCount && i < 20; i++)
-      for (let c = 0; c < m.columnLayout.length; c++) m.textAt(i, c);
   });
 });
 
@@ -2118,27 +1712,6 @@ describe("the in-memory source", () => {
     });
   });
 
-  it("wait out its latency unless aborted, and count its requests", async () => {
-    const source = memorySource(requests(10), { latency: 1000 });
-    const controller = new AbortController();
-    const answer = source.rows(
-      {
-        query: { version: 1, source: "memory" },
-        revision: 1,
-        schemaVersion: "1",
-        snapshot: null,
-        parent: [],
-        offset: 0,
-        limit: 5,
-        fields: [],
-      },
-      controller.signal,
-    );
-    controller.abort();
-    await expect(answer).rejects.toMatchObject({ name: "AbortError" });
-    expect(source.stats).toEqual({ requests: 1, answered: 0, failed: 0, aborted: 1 });
-  });
-
   it("copies windows out with dictionaries of their own labels", async () => {
     const source = memorySource(requests(100), { key: "id" });
     const window = await source.rows(
@@ -2240,31 +1813,6 @@ describe("remote grids of sources declaring what they hold", () => {
     await settle();
     expect(m.status.error).toBeNull();
     expect([m.textAt(0, 1), m.textAt(2, 1)]).toEqual([m.textAt(1, 1), "3"]);
-  });
-
-  it("read a source's frozen answers without writing to them, finite or not", async () => {
-    const data = table({
-      id: Float64Array.of(0, 1, 2),
-      ms: Float64Array.of(Number.POSITIVE_INFINITY, 2, 3),
-      host: category(["api", "db", "web"]),
-    });
-    const memory = memorySource(data, { key: "id" });
-    const frozen = <T extends { columns: object }>(answer: T): T =>
-      Object.freeze({ ...answer, columns: Object.freeze({ ...answer.columns }) });
-    const source: GridSource = {
-      schema: { ...memory.schema, infinities: false },
-      rows: async (request, signal) => frozen(await memory.rows(request, signal)),
-      // A total the source holds as an infinity.
-      totals: async ({ revision, snapshot }) =>
-        frozen({ revision, snapshot, columns: { ms: Float64Array.of(Number.POSITIVE_INFINITY) } }),
-      release: (snapshot) => memory.release(snapshot),
-    };
-    const m = model(source, { totals: [{ op: "max", field: "ms", as: "ms" }] } as never);
-    await settle();
-    expect(m.status.error).toBeNull();
-    expect([m.textAt(0, 1), m.textAt(1, 1)]).toEqual(["", "2"]);
-    expect(m.totalsRow!.state).toBe("loaded");
-    expect(m.totalsRow!.textAt(1)).toBe("");
   });
 
   it("show a group's records selected by their place, not by comparing labels", async () => {

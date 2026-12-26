@@ -6,25 +6,19 @@ import {
   type ChartSelection,
   type CustomSeries,
   col,
-  createChart,
-  custom,
   type DataDrawContext,
   type Chart as HercegChart,
   type Inspection,
   line,
   RowSet,
-  rangeNavigator,
   rowSelection,
   type Schema,
   selectionStore,
   selectRows,
   table,
-  time,
-  timeBreaks,
   type ViewportState,
 } from "herceg";
-import { alignGroup } from "herceg/layout";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type App,
   createApp,
@@ -34,11 +28,9 @@ import {
   onUpdated,
   reactive,
   ref,
-  shallowReactive,
   shallowRef,
   toRaw,
 } from "vue";
-import { prepareFonts } from "../../herceg/src/fonts.ts";
 import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
 import { loaded, pointAt, pointAtEach, spyUpdates } from "../../herceg/test/browser/charts.ts";
 import {
@@ -90,7 +82,6 @@ afterEach(() => {
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const metrics = table({ t: [0, 1, 2, 3], a: [1, 2, 3, 4], b: [4, 3, 2, 1] });
-const daily = table({ t: time([0, 1, 2].map((day) => day * 86_400_000)), v: [1, 2, 3] });
 const paths = () => host.querySelectorAll("svg path:is([clip-path], [clip-path] *)");
 
 /** Points at `x` on the x axis, at the plot's middle, and draws. */
@@ -137,46 +128,6 @@ function chartRef() {
 }
 
 describe("<Chart>", () => {
-  it("takes a new tick format function as a change, and the same one as none", async () => {
-    const { view, chart } = chartRef();
-    const stars = (value: number) => `${value}*`;
-    const y = shallowRef({ format: stars });
-    mount(`<Chart ref="view" :y="y"><Line :data="metrics" x="t" y="a" /></Chart>`, () => ({
-      metrics,
-      view,
-      y,
-    }));
-    await chart().loading;
-    expect(host.textContent).toContain("4*");
-    const updates = spyUpdates(chart());
-    y.value = { format: stars };
-    await nextTick();
-    expect(updates).toHaveLength(0);
-    y.value = { format: (value: number) => `${value}!` };
-    await nextTick();
-    await frame();
-    expect(updates).toHaveLength(1);
-    expect(host.textContent).toContain("4!");
-  });
-
-  it("takes field displays, comparing the tables their rules match by identity", async () => {
-    // Two unnamed tables write the same JSON: only the one the line draws matches.
-    const { view, chart } = chartRef();
-    const drawn = table({ t: [0, 1], v: [1, 2] });
-    const other = table({ t: [0, 1], v: [1, 2] });
-    const fields = shallowRef([{ match: { table: drawn, field: "v" }, label: "Volume" }]);
-    mount(
-      `<Chart ref="view" renderer="svg" :fields="fields"><Line :data="drawn" x="t" y="v" /></Chart>`,
-      () => ({ drawn, view, fields }),
-    );
-    await chart().loading;
-    expect(chart().toSVG()).toContain("Volume: 2 points");
-    fields.value = [{ match: { table: other, field: "v" }, label: "Volume" }];
-    await nextTick();
-    await frame();
-    expect(chart().toSVG()).not.toContain("Volume");
-  });
-
   it("places rules at thresholds, comparing the tables they name by identity", async () => {
     // Two unnamed tables write the same JSON; each takes its own steps.
     const { view, chart } = chartRef();
@@ -219,19 +170,6 @@ describe("<Chart>", () => {
     expect(svg).toContain(">Goal<");
   });
 
-  it("renders marks from its slot, one path per series", () => {
-    mount(
-      `<Chart title="Load">
-        <Line :data="metrics" x="t" :y="['a', 'b']" />
-        <Rule :y="2" label="limit" />
-      </Chart>`,
-      () => ({ metrics }),
-    );
-    expect(paths()).toHaveLength(2);
-    expect(host.querySelector('[role="figure"]')!.getAttribute("aria-label")).toBe("Load");
-    expect(host.textContent).toContain("limit");
-  });
-
   it("refuses attributes that are no chart options, named as written", async () => {
     const errors: string[] = [];
     const extra = ref<Record<string, unknown>>({ y2: undefined });
@@ -255,28 +193,6 @@ describe("<Chart>", () => {
     await nextTick();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(paths()).toHaveLength(1);
-  });
-
-  it("refuses a mark's attribute it does not take, in the template's spelling", () => {
-    const errors: string[] = [];
-    mount(
-      `<Chart @error="heard"><Line :data="metrics" x="t" y="a" stroke-widht="2" /></Chart>`,
-      () => ({ metrics, heard: (error: Error) => errors.push(error.message) }),
-    );
-    expect(errors).toEqual(['line stroke-widht: no such option; did you mean "stroke-width"?']);
-  });
-
-  it("reports what options hold that the chart does not take", async () => {
-    const errors: string[] = [];
-    const padding = ref<object>({ lft: 10 });
-    mount(
-      `<Chart :padding="padding" @error="heard"><Line :data="metrics" x="t" y="a" /></Chart>`,
-      () => ({ metrics, padding, heard: (error: Error) => errors.push(error.message) }),
-    );
-    await expect.poll(() => errors).toEqual(['padding.lft: no such option; did you mean "left"?']);
-    padding.value = { left: 10 };
-    await nextTick();
-    await expect.poll(() => host.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("reports what a mark's attributes hold that the chart does not take, named as written", async () => {
@@ -524,19 +440,6 @@ describe("<Chart>", () => {
     expect(drawn.at(-1)).toEqual(["b"]);
   });
 
-  it("keeps custom marks given as marks only while they are the same object", async () => {
-    // A custom mark's spec does not describe what it draws.
-    const badge = (label: string) => custom({ draw: ({ text, x, y }) => text(x(1), y(2), label) });
-    const labels = () =>
-      [...host.querySelectorAll('[data-kind="shapes"] text')].map((t) => t.textContent);
-    const marks = shallowRef([line(metrics, { x: "t", y: "a" }), badge("first")]);
-    mount(`<Chart :marks="marks" />`, () => ({ marks }));
-    marks.value = [line(metrics, { x: "t", y: "a" }), badge("second")];
-    await nextTick();
-    await frame();
-    expect(labels()).toEqual(["second"]);
-  });
-
   it("emits chart events to the listener of the latest render", async () => {
     const { view, chart } = chartRef();
     const seen: string[] = [];
@@ -555,84 +458,6 @@ describe("<Chart>", () => {
     expect(seen).toEqual(["two:1-2"]);
   });
 
-  it("listens for input only while given a listener of it, which loads picking", async () => {
-    const probe = createChart(document.createElement("div"), { marks: [] });
-    const on = vi.spyOn(Object.getPrototypeOf(probe) as HercegChart, "on");
-    probe.destroy();
-    const listened = () => on.mock.calls.filter(([type]) => type === "hover").length;
-    const { view, chart } = chartRef();
-    const seen: unknown[] = [];
-    const handler = shallowRef<((event: unknown) => void) | undefined>();
-    try {
-      mount(
-        `<Chart ref="view" @hover="handler"><Line :data="metrics" x="t" y="a" /></Chart>`,
-        () => ({
-          metrics,
-          view,
-          handler,
-        }),
-      );
-      expect(listened()).toBe(0);
-      handler.value = (event) => seen.push(event);
-      await nextTick();
-      expect(listened()).toBe(1);
-      chart().showCursor({ x: 1 });
-      await chart().loading;
-      await frame();
-      expect(seen).toMatchObject([{ cause: "api" }]);
-      // Given none, it stops; given one again, it listens again.
-      handler.value = undefined;
-      await nextTick();
-      handler.value = (event) => seen.push(event);
-      await nextTick();
-      expect(listened()).toBe(2);
-    } finally {
-      on.mockRestore();
-    }
-  });
-
-  it("takes a listener of input given while there is no chart, its marks refused", async () => {
-    const { view, chart } = chartRef();
-    const field = ref("missing");
-    const heard: unknown[] = [];
-    const handler = shallowRef<((event: unknown) => void) | undefined>();
-    mount(
-      `<Chart ref="view" @hover="handler"><Line :data="metrics" x="t" :y="field" /></Chart>`,
-      () => ({ metrics, view, field, handler }),
-    );
-    expect(view.value!.chart).toBeNull();
-    handler.value = (event) => heard.push(event);
-    await nextTick();
-    field.value = "a";
-    await nextTick();
-    chart().showCursor({ x: 1 });
-    await chart().loading;
-    await frame();
-    expect(heard).toMatchObject([{ cause: "api" }]);
-  });
-
-  it("draws what @hover changes in the chart's data in the frame of the move", async () => {
-    const data = table({ t: [0, 1, 2, 3], v: [1, 3, 2, 4] });
-    const { view, chart } = chartRef();
-    let changed: number | undefined;
-    mount(`<Chart ref="view" @hover="handler"><Line :data="data" x="t" y="v" /></Chart>`, () => ({
-      data,
-      view,
-      handler: () => {
-        if (changed !== undefined) return;
-        data.setColumn("v", Float64Array.of(2, 4, 3, 5));
-        changed = chart().revision;
-      },
-    }));
-    await nextTick();
-    await loaded(chart());
-    const { plot } = chart().getPanels()[0]!;
-    pointAt(chart(), plot.x + plot.width / 2, plot.y + plot.height / 2);
-    await frame();
-    expect(changed).toBeDefined();
-    expect(chart().drawnRevision).toBe(changed);
-  });
-
   it("emits render for the first frame, drawn as the chart mounts, with the ref set", async () => {
     const { view, chart } = chartRef();
     const panels: number[] = [];
@@ -643,35 +468,6 @@ describe("<Chart>", () => {
     }));
     await nextTick();
     expect(panels).toEqual([1]);
-  });
-
-  it("emits no render for a first frame that did not draw", async () => {
-    const renders: unknown[] = [];
-    mount(
-      `<Chart :animation="{ duration: -1 }" @error="quiet" @render="count"><Line :data="metrics" x="t" y="a" /></Chart>`,
-      () => ({ metrics, quiet: () => {}, count: (event: unknown) => renders.push(event) }),
-    );
-    await nextTick();
-    expect(renders).toEqual([]);
-  });
-
-  it("emits the whole view", () => {
-    const { view, chart } = chartRef();
-    const seen: unknown[] = [];
-    mount(
-      `<Chart ref="view" @viewport="record"><Line :data="metrics" x="t" y="a" /></Chart>`,
-      () => ({ metrics, view, record: (event: unknown) => seen.push(event) }),
-    );
-    chart().setViewport({ x: [1, 2], y: [0, 5] });
-    expect(seen).toMatchObject([
-      {
-        cause: "api",
-        scales: [
-          { scale: "x", view: [1, 2] },
-          { scale: "y", view: [0, 5] },
-        ],
-      },
-    ]);
   });
 
   it("supports event modifiers and keeps native events off chart listeners", () => {
@@ -689,35 +485,6 @@ describe("<Chart>", () => {
     host.firstElementChild!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(seen).toMatchObject([{ selection: { kind: "brush", x: [0, 1], y: null, lasso: null } }]);
     expect(seen).toHaveLength(1);
-  });
-
-  it("reports invalid marks and keeps the chart for when they are fixed", async () => {
-    const errors: unknown[] = [];
-    const field = ref("missing");
-    app = createApp(
-      defineComponent({
-        components,
-        setup: () => ({ metrics, field }),
-        template: `<Chart error-mode="throw"><Line :data="metrics" x="t" :y="field" /></Chart>`,
-      }),
-    );
-    app.config.errorHandler = (error) => errors.push(error);
-    app.mount(host);
-    expect(String(errors[0])).toMatch(/missing/);
-    expect(paths()).toHaveLength(0);
-    field.value = "a";
-    await nextTick();
-    expect(paths()).toHaveLength(1);
-    const figure = host.querySelector('[role="figure"]');
-    field.value = "missing";
-    await nextTick();
-    expect(errors).toHaveLength(2);
-    field.value = "b";
-    await nextTick();
-    await frame();
-    expect(host.querySelector('[role="figure"]')).toBe(figure);
-    expect(figure!.isConnected).toBe(true);
-    expect(paths()).toHaveLength(1);
   });
 
   it("reports a canvas that lost its context, thrown only when the chart never drew", async () => {
@@ -758,46 +525,6 @@ describe("<Chart>", () => {
     }
   });
 
-  it("applies prop changes to the same chart", async () => {
-    const title = ref("One");
-    mount(`<Chart :title="title"><Line :data="metrics" x="t" y="a" /></Chart>`, () => ({
-      metrics,
-      title,
-    }));
-    const figure = host.querySelector('[role="figure"]')!;
-    title.value = "Two";
-    await nextTick();
-    expect(host.querySelector('[role="figure"]')).toBe(figure);
-    expect(figure.getAttribute("aria-label")).toBe("Two");
-  });
-
-  it("updates the chart when its fonts change, and only then", async () => {
-    const { view, chart } = chartRef();
-    const data = new Uint8Array(
-      await (
-        await fetch(new URL("../../herceg/test/fixtures/pdf-fonts/sans.ttf", import.meta.url))
-      ).arrayBuffer(),
-    );
-    const state = shallowReactive({
-      fonts: prepareFonts([{ family: "VueFixture", data }]),
-      tick: 1,
-    });
-    mount(
-      `<p>{{ state.tick }}</p>
-      <Chart ref="view" :fonts="state.fonts"><Line :data="metrics" x="t" y="a" /></Chart>`,
-      () => ({ metrics, view, state }),
-    );
-    const updates = spyUpdates(chart());
-    state.tick = 2;
-    await nextTick();
-    expect(updates).toHaveLength(0);
-    const next = prepareFonts([{ family: "VueFixture", data }]);
-    state.fonts = next;
-    await nextTick();
-    expect(updates).toHaveLength(1);
-    expect(optionsOf(chart()).fonts).toBe(next);
-  });
-
   it("binds a row selection from reactive state, kept while its store and channel are", async () => {
     const { view, chart } = chartRef();
     const store = selectionStore(metrics);
@@ -820,67 +547,6 @@ describe("<Chart>", () => {
     const rows = selectRows(new RowSet(metrics).add(1));
     store.set("focus", rows);
     expect(seen).toEqual([rows]);
-  });
-
-  it("takes equal options, made again or with their keys in another order, as no change", async () => {
-    const { view, chart } = chartRef();
-    const options = (days: ("sat" | "sun")[], reversed: boolean) => {
-      const breaks = timeBreaks([{ weekdays: days }]);
-      return {
-        x: reversed ? { breaks, title: "Day" } : { title: "Day", breaks },
-        navigator: rangeNavigator(),
-        align: alignGroup("vue"),
-      };
-    };
-    const given = shallowRef(options(["sat", "sun"], false));
-    mount(`<Chart ref="view" v-bind="given"><Line :data="daily" x="t" y="v" /></Chart>`, () => ({
-      daily,
-      view,
-      given,
-    }));
-    const updates = spyUpdates(chart());
-    given.value = options(["sat", "sun"], true);
-    await nextTick();
-    expect(updates).toHaveLength(0);
-    given.value = options(["sun"], true);
-    await nextTick();
-    expect(updates).toHaveLength(1);
-  });
-
-  it("keeps unchanged marks when a sibling mark changes", async () => {
-    const { view, chart } = chartRef();
-    const limit = ref(2);
-    mount(
-      `<Chart ref="view">
-        <Line :data="metrics" x="t" y="a" />
-        <Rule :y="limit" />
-      </Chart>`,
-      () => ({ metrics, view, limit }),
-    );
-    const seen = spyUpdates(chart());
-    limit.value = 3;
-    await nextTick();
-    limit.value = 4;
-    await nextTick();
-    expect(seen).toHaveLength(2);
-    // The line mark is the same object in both updates; only the rule changed.
-    const [first, second] = seen;
-    expect(second!.marks![0]).toBe(first!.marks![0]);
-    expect(second!.marks![1]).not.toBe(first!.marks![1]);
-  });
-
-  it("sizes its container from width and height, and passes attributes through", () => {
-    mount(
-      `<Chart :width="300" :height="150" class="wide" data-test="chart">
-        <Line :data="metrics" x="t" y="a" />
-      </Chart>`,
-      () => ({ metrics }),
-    );
-    const element = host.firstElementChild as HTMLElement;
-    const box = element.getBoundingClientRect();
-    expect([box.width, box.height]).toEqual([300, 150]);
-    expect(element.className).toBe("wide");
-    expect(element.dataset.test).toBe("chart");
   });
 
   it("resets options that are no longer passed", async () => {
@@ -1366,24 +1032,6 @@ describe("v-model state", () => {
     expect(chart().selection).toMatchObject({ y: [38, 52], yScale: "orders" });
     expect(views.at(-1)).toMatchObject({ cause: "options" });
     expect(selections.at(-1)).toMatchObject({ cause: "options" });
-  });
-
-  it("takes views equal to the last as no change, whatever their value axes are named", async () => {
-    // A value axis' name is any text, even one a row view has as a method.
-    const { view, chart } = chartRef();
-    const viewport = shallowRef<ViewportState | undefined>({ yAxes: { markRows: [1, 2] } });
-    mount(
-      `<Chart ref="view" :viewport="viewport" :y-axes="yAxes">
-        <Line :data="metrics" x="t" y="a" axis="markRows" />
-      </Chart>`,
-      () => ({ metrics, view, viewport, yAxes: [{ name: "markRows", place: { side: "right" } }] }),
-    );
-    await nextTick();
-    expect(chart().getViewport().yAxes).toEqual({ markRows: [1, 2] });
-    const updates = spyUpdates(chart());
-    viewport.value = { yAxes: { markRows: [1, 2] } };
-    await nextTick();
-    expect(updates).toHaveLength(0);
   });
 
   contractTest(

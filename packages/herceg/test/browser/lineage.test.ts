@@ -18,7 +18,7 @@ import { lineage } from "../../src/model/lineage-kit.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { contractTest } from "../helpers/contracts.ts";
-import { collectUntilGone, modelOf, whatHolds } from "./helpers.ts";
+import { collectUntilGone, modelOf, passSecond, whatHolds } from "./helpers.ts";
 import { frame, host, key, MOUSE, mount, mountNow } from "./interaction/helpers.ts";
 
 /** Sales of three regions, North's revenue 10 + 20 + 30, South's 5 + 15, East's 40. */
@@ -88,6 +88,7 @@ describe("a bar of groups bound to its source's store", () => {
         host(400, 300),
       );
       expect(parts(regions)).toEqual([""]);
+      passSecond();
       // A brush over days 1 and 2 of the points selects four rows.
       const { plot } = days.getPanels()[0]!;
       const x = (day: number) => days.toPixel(day, { axis: "x" })!;

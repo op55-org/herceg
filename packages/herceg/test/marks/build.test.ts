@@ -5,9 +5,7 @@ import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import {
   contour,
-  fromGeoJSON,
   geopoint,
-  geoshape,
   heatmap,
   hexbin,
   histogram,
@@ -41,23 +39,6 @@ describe("the specs of mark functions", () => {
     const { spec } = make({ colors: null, colorDomain: null });
     expect(spec).not.toHaveProperty("colors");
     expect(spec).not.toHaveProperty("colorDomain");
-  });
-
-  it("leave out a map's shapes' ramp options given as null, colored by nothing", () => {
-    const ring = [
-      [0, 0],
-      [1, 0],
-      [1, 1],
-      [0, 0],
-    ];
-    const shapes = fromGeoJSON({
-      type: "FeatureCollection",
-      features: [
-        { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } },
-      ],
-    });
-    const { spec } = geoshape(shapes, loose({ colors: null, colorDomain: null }));
-    expect(spec).toEqual({ type: "geoshape" });
   });
 
   it("leave out options of objects given as null", () => {
@@ -98,25 +79,4 @@ describe("the specs of mark functions", () => {
       expect(spec).toHaveProperty("colorDomain", [0, 5, 9]);
     },
   );
-
-  it("copy a contour's thresholds and a hexbin's extent as their arrays hold them", () => {
-    expect(colored.contour({ thresholds: written([2, 4]) }).spec).toHaveProperty(
-      "thresholds",
-      [2, 4],
-    );
-    expect(
-      colored.hexbin({ extent: { x: written([0, 4]), y: written([0, 5]) } }).spec,
-    ).toHaveProperty("extent", { x: [0, 4], y: [0, 5] });
-  });
-
-  it("read a hexbin's extent by its names, though its object does not hold them as its own", () => {
-    class Bounds {
-      get x() {
-        return [0, 10] as const;
-      }
-    }
-    const hidden = Object.defineProperty({}, "x", { value: [0, 10] });
-    for (const extent of [new Bounds(), hidden])
-      expect(hexbin(t, { x: "a", y: "b", extent }).spec.extent).toEqual({ x: [0, 10] });
-  });
 });

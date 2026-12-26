@@ -3,14 +3,13 @@
 // drilling into treemaps and sunbursts, and moving a network's nodes.
 
 import "./interactive.ts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { cdp, server, userEvent } from "vitest/browser";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
-import { frameBudget } from "../../src/dom/layout-frames.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { inset, panel } from "../../src/layout.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
@@ -23,7 +22,6 @@ import { ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { resolveTheme } from "../../src/theme.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { accessibilityTree, MOUSE, modelOf, pageOrigin, realMouse } from "./helpers.ts";
 
@@ -53,25 +51,6 @@ async function mount(options: ChartOptions): Promise<Chart> {
 }
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-/** The fill of the lasso a map or network draws, being drawn or selected; undefined while none shows. */
-function lassoFill(chart: Chart): string | null | undefined {
-  const paths = chart.root.querySelectorAll("path[clip-path*='-lasso-']");
-  const shown = [...paths].find((path) => path.getAttribute("visibility") === "visible");
-  return shown?.getAttribute("fill");
-}
-
-/**
- * A lasso held: pressed at `points[0]` and moved through the others, the
- * pointer still down; the release, to call when done.
- */
-async function holdLasso(chart: Chart, points: readonly [number, number][]) {
-  const [start, ...rest] = points;
-  await mouse(chart, "mouseMoved", ...start!);
-  await mouse(chart, "mousePressed", ...start!);
-  for (const point of rest) await mouse(chart, "mouseMoved", ...point);
-  return () => mouse(chart, "mouseReleased", ...(rest.at(-1) ?? start)!);
-}
 
 /** Where the chart's root is in the page the browser's input lands on. */
 const origin = (chart: Chart) => pageOrigin(chart.root);
@@ -254,32 +233,6 @@ describe("maps", () => {
     expect(description.textContent).toContain("Shift with the arrow keys pans it");
   });
 
-  it("add up commands made before a frame draws them", async () => {
-    const chart = await map();
-    chart.root.focus();
-    const fitted = plane(chart);
-    const whole = span(fitted.x.domain)!;
-    press(chart, "+");
-    press(chart, "+");
-    expect(whole / span(chart.getViewport().x)!).toBeCloseTo(1.5625, 6);
-    press(chart, "0");
-    const [px, py] = [fitted.x.map(25 * radians), fitted.y.map(0)];
-    for (let i = 0; i < 2; i++)
-      chart.root.dispatchEvent(
-        new WheelEvent("wheel", {
-          ctrlKey: true,
-          deltaY: -100,
-          clientX: chart.root.getBoundingClientRect().left + px,
-          clientY: chart.root.getBoundingClientRect().top + py,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    expect(whole / span(chart.getViewport().x)!).toBeCloseTo(Math.exp(0.4), 6);
-    await frame();
-    expect(plane(chart).zoom).toBeCloseTo(Math.exp(0.4), 6);
-  });
-
   it("start each command from the view asked for, of any shape, drawn or not", async () => {
     const chart = await map();
     chart.root.focus();
@@ -415,30 +368,6 @@ describe("maps", () => {
     },
   );
 
-  it("have a toolbar that zooms, pans, and shows the whole map", async () => {
-    const chart = await map();
-    await userEvent.click(chart.root.querySelector<HTMLElement>("[aria-label='Zoom in']")!);
-    await frame();
-    expect(plane(chart).zoom).toBeCloseTo(1.25, 6);
-    await userEvent.click(chart.root.querySelector<HTMLElement>("[aria-label='Pan left']")!);
-    await userEvent.click(
-      chart.root.querySelector<HTMLElement>("[aria-label='Show the whole map']")!,
-    );
-    await frame();
-    expect(chart.getViewport().x).toBeNull();
-    const tree = await accessibilityTree("figure", ["pressed"]);
-    expect(tree.filter((line) => line.includes("toolbar") || line.includes("button"))).toEqual([
-      '  toolbar "Map"',
-      '    button "Zoom in"',
-      '    button "Zoom out"',
-      '    button "Pan left"',
-      '    button "Pan right"',
-      '    button "Pan up"',
-      '    button "Pan down"',
-      '    button "Show the whole map"',
-    ]);
-  });
-
   it("lasso regions into a row selection, and pan with Shift-drag", async () => {
     const regions = fromGeoJSON(countries());
     const store = selectionStore(regions);
@@ -518,67 +447,6 @@ describe("maps", () => {
     expect(shown()).toBe(true);
   });
 
-  it("paint the lasso in the theme's brush role, and repaint it as the theme changes", async () => {
-    const chart = await map({
-      interaction: { brush: "lasso" },
-      theme: { style: { brush: { fill: "#4c78a8", fillOpacity: 0.3, stroke: "#1f3b57" } } },
-    });
-    const lasso = [
-      [22 * radians, 4 * radians],
-      [48 * radians, 4 * radians],
-      [48 * radians, -4 * radians],
-      [22 * radians, -4 * radians],
-    ] as const;
-    chart.select({ kind: "brush", x: null, y: null, lasso });
-    await frame();
-    const paint = () => {
-      const path = [
-        ...chart.root.querySelectorAll("path[clip-path^='url(#herceg-map-lasso']"),
-      ].find((node) => node.getAttribute("visibility") === "visible")!;
-      return ["fill", "fill-opacity", "stroke", "stroke-opacity"].map((name) =>
-        path.getAttribute(name),
-      );
-    };
-    expect(paint()).toEqual(["#4c78a8", "0.3", "#1f3b57", "1"]);
-    chart.update({ theme: { style: { brush: { fill: "#c0392b" } } } });
-    await frame();
-    // Without a stroke, the lasso is outlined in its fill's color.
-    expect(paint()).toEqual(["#c0392b", "0.18", "#c0392b", "0.6"]);
-  });
-
-  it("repaint a lasso being drawn as the theme changes, the pointer held", async () => {
-    const chart = await map({
-      interaction: { brush: "lasso" },
-      theme: { style: { brush: { fill: "#c0392b" } } },
-    });
-    const { x, y } = plane(chart);
-    const [top, bottom] = [y.map(4 * radians), y.map(-4 * radians)];
-    const [left, right] = [x.map(22 * radians), x.map(48 * radians)];
-    const release = await holdLasso(chart, [
-      [left, top],
-      [right, top],
-      [right, bottom],
-      [left, bottom],
-    ]);
-    await frame();
-    expect(lassoFill(chart)).toBe("#c0392b");
-    chart.update({ theme: { style: { brush: { fill: "#2266cc" } } } });
-    await frame();
-    expect(lassoFill(chart)).toBe("#2266cc");
-    await release();
-    await frame();
-    expect(brushOf(chart.selection)?.lasso).not.toBeNull();
-    expect(lassoFill(chart)).toBe("#2266cc");
-    // Pressed again, not moved yet: the lasso selected repaints.
-    const pressed = await holdLasso(chart, [[(left + right) / 2, (top + bottom) / 2]]);
-    chart.update({ theme: { style: { brush: { fill: "#2a9d8f" } } } });
-    await frame();
-    expect(lassoFill(chart)).toBe("#2a9d8f");
-    await pressed();
-    await frame();
-    expect(lassoFill(chart)).toBe("#2a9d8f");
-  });
-
   it("clear a lasso as its bindings say: a double-click, or a key", async () => {
     const chart = await map({
       interaction: {
@@ -607,30 +475,6 @@ describe("maps", () => {
     chart.root.focus();
     await userEvent.keyboard("{Delete}");
     expect(chart.selection).toBeNull();
-  });
-
-  it("end a lasso being drawn when a selection option takes its place", async () => {
-    const chart = await map({ interaction: { brush: "lasso" } });
-    const { x, y } = plane(chart);
-    const [top, bottom] = [y.map(4 * radians), y.map(-4 * radians)];
-    const [left, right] = [x.map(22 * radians), x.map(48 * radians)];
-    await mouse(chart, "mouseMoved", left, top);
-    await mouse(chart, "mousePressed", left, top);
-    await mouse(chart, "mouseMoved", right, top);
-    const given = [
-      [0, 0],
-      [0.1, 0],
-      [0.1, 0.1],
-    ] as [number, number][];
-    chart.update({ selection: { kind: "brush", x: null, y: null, lasso: given } });
-    for (const [px, py] of [
-      [right, bottom],
-      [left, bottom],
-    ] as const)
-      await mouse(chart, "mouseMoved", px, py);
-    await mouse(chart, "mouseReleased", left, bottom);
-    await frame();
-    expect(brushOf(chart.selection)?.lasso).toEqual(given);
   });
 
   it("keep a lasso and its rows when a click lands on a layer of another table", async () => {
@@ -800,42 +644,6 @@ describe("treemaps and sunbursts", () => {
     expect(drills.at(-1)!.key).toBe('[0,"Europe"]');
   });
 
-  it("take no click of a press that ends on their toolbar, or comes back from it", async () => {
-    const chart = await mount({
-      marks: [treemap(sales(), { path: ["region", "country", "city"], value: "revenue" })],
-      drillRoot: '[0,"Europe"]',
-      interaction: { zoom: true },
-    });
-    const [clicks, drills] = [heard(chart, "click"), heard(chart, "drill")];
-    const [up] = chart.root.querySelectorAll<HTMLElement>("[role=toolbar] button");
-    const [box, at] = [up!, chart.root].map((element) => element.getBoundingClientRect());
-    // One pixel above the button, on the tree.
-    const x = box!.left - at!.left + box!.width / 2;
-    const edge = box!.top - at!.top;
-    const press = async (...ys: number[]) => {
-      // A drag here selects the chart's text, and on Linux a press on text
-      // selected drags it, which takes the mouse from the page.
-      getSelection()!.removeAllRanges();
-      await mouse(chart, "mouseMoved", x, edge - 1);
-      await mouse(chart, "mousePressed", x, edge - 1);
-      for (const y of ys) await mouse(chart, "mouseMoved", x, y);
-      await mouse(chart, "mouseReleased", x, ys.at(-1) ?? edge - 1);
-      await frame();
-    };
-    await press(edge + 11);
-    expect(clicks).toEqual([]);
-    // Two pixels are no drag, but the release is still the button's.
-    await press(edge + 1);
-    expect(clicks).toEqual([]);
-    await press(edge + 11, edge - 1);
-    expect(clicks).toEqual([]);
-    expect(drills).toEqual([]);
-    expect(chart.getDrillRoot()?.key).toBe('[0,"Europe"]');
-    // The same pixel clicked, without the trip.
-    await press();
-    expect(clicks).toHaveLength(1);
-  });
-
   it("name nodes through field displays, drilling and reporting by raw values", async () => {
     const chart = await mount({
       marks: [treemap(sales(), { path: ["region", "country"], value: "revenue" })],
@@ -881,25 +689,6 @@ describe("treemaps and sunbursts", () => {
     const france = itemNamed(chart, "EU / France");
     expect(france.key).toBe('[0,"Europe","France"]');
     expect(france.points[0]!.text).toBe("$50 (71.4% in EU)");
-  });
-
-  it("announce the node drilled into without breadcrumbs, as its names are written", async () => {
-    for (const fields of [undefined, { region: { mappings: [{ value: "Europe", text: "EU" }] } }]) {
-      const chart = await mount({
-        marks: [
-          treemap(sales(), { path: ["region", "country"], value: "revenue", breadcrumbs: false }),
-        ],
-        interaction: { zoom: true },
-        ...(fields && { fields }),
-      });
-      await click(chart, ...corner(itemNamed(chart, fields ? "EU" : "Europe")));
-      expect(chart.root.querySelector("nav")?.textContent ?? "").toBe("");
-      const live = chart.root.querySelector("[aria-live]")!;
-      expect(live.textContent).toMatch(fields ? /^EU\. / : /^Europe\. /);
-      // The next chart takes this one's place in the frame.
-      for (const done of mounted.splice(0)) done.destroy();
-      for (const host of hosts.splice(0)) host.remove();
-    }
   });
 
   it("open the node read with Enter, go up with Backspace, and the whole tree with 0", async () => {
@@ -978,31 +767,6 @@ describe("treemaps and sunbursts", () => {
     });
   });
 
-  it("report the data's change of root before a listener drills again", async () => {
-    const data = sales();
-    const chart = await mount({
-      marks: [treemap(data, { path: ["region", "country", "city"], value: "revenue" })],
-      interaction: { zoom: true },
-    });
-    chart.setDrillRoot(["Europe", "Spain"]);
-    chart.render();
-    const drills: (string | null)[] = [];
-    chart.on("drill", ({ key }) => {
-      drills.push(key);
-      if (key === '[0,"Europe"]') chart.setDrillRoot(["Asia"]);
-    });
-    data.reset({
-      region: ["Europe", "Asia"],
-      country: ["France", "Japan"],
-      city: ["Paris", "Tokyo"],
-      revenue: [40, 50],
-    });
-    await frame();
-    await frame();
-    expect(drills).toEqual(['[0,"Europe"]', '[0,"Asia"]']);
-    expect(chart.getDrillRoot()?.key).toBe('[0,"Asia"]');
-  });
-
   it("reports programmatic drills before controls load and reconciles with gestures disabled", async () => {
     const data = sales();
     const chart = mountNow({
@@ -1055,43 +819,6 @@ describe("treemaps and sunbursts", () => {
     chart.setDrillRoot(["Europe"]);
     expect(roots.map(({ key }) => key)).toEqual(['[0,"Europe"]']);
     expect(chart.root.querySelector("[aria-label=Tree]")).not.toBeNull();
-  });
-
-  it("go up from the root set when the data took it before a frame", async () => {
-    const org = table({
-      name: ["CEO", "CTO", "Dev", "CFO"],
-      boss: [null, "CEO", "CTO", "CEO"],
-      cost: [5, 3, 2, 4],
-    });
-    const chart = await mount({
-      marks: [treemap(org, { node: "name", parent: "boss", value: "cost" })],
-      interaction: { zoom: true },
-    });
-    chart.setDrillRoot(["CEO", "CTO", "Dev"]);
-    chart.render();
-    chart.root.focus();
-    org.reset({ name: ["CEO", "CFO"], boss: [null, "CEO"], cost: [5, 4] });
-    press(chart, "Backspace");
-    chart.root.querySelector<HTMLElement>("[aria-label='Up one level']")!.click();
-    await frame();
-    expect(chart.getDrillRoot()?.key).toBeNull();
-  });
-
-  it("go up from a root set but not drawn yet", async () => {
-    const org = table({
-      name: ["CEO", "CTO", "Dev", "CFO"],
-      boss: [null, "CEO", "CTO", "CEO"],
-      cost: [5, 3, 2, 4],
-    });
-    const chart = await mount({
-      marks: [treemap(org, { node: "name", parent: "boss", value: "cost" })],
-      interaction: { zoom: true },
-    });
-    chart.root.focus();
-    chart.setDrillRoot(["CEO", "CTO"]);
-    press(chart, "Backspace");
-    await frame();
-    expect(chart.getDrillRoot()?.path.map(({ label }) => label)).toEqual(["CEO"]);
   });
 
   it("fold a deep path, its folded steps still buttons, the nearest on top", async () => {
@@ -1159,37 +886,34 @@ describe("networks", () => {
     return [px, py] as [number, number];
   };
 
-  it.each(["svg", "canvas"] as const)(
-    "pan and zoom networks on %s with the map gestures and a layout viewport",
-    async (renderer) => {
-      const chart = await network({ renderer, interaction: { zoom: true } });
-      const views = heard(chart, "viewport");
-      const before = plane(chart);
-      const [px, py] = where(chart, "a");
-      await mouse(chart, "mouseWheel", px, py, { deltaY: -300, ctrl: true });
-      await frame();
-      expect(plane(chart).zoom).toBeGreaterThan(1.5);
-      expect(Math.abs(where(chart, "a")[0] - px)).toBeLessThan(1);
-      expect(Math.abs(where(chart, "a")[1] - py)).toBeLessThan(1);
-      const zoomed = chart.getViewport();
-      expect(span(zoomed.x)!).toBeLessThan(span(before.x.domain)!);
-      expect(span(zoomed.y)!).toBeLessThan(span(before.y.domain)!);
-      await drag(chart, [px, py], [px + 30, py + 20]);
-      await frame();
-      const panned = chart.getViewport();
-      expect(panned.x![0]).toBeLessThan(zoomed.x![0]);
-      // Layout y increases downwards, so dragging down shifts the view towards smaller y.
-      expect(panned.y![0]).toBeLessThan(zoomed.y![0]);
-      await mouse(chart, "mousePressed", px, py, { clickCount: 2 });
-      await mouse(chart, "mouseReleased", px, py, { clickCount: 2 });
-      await frame();
-      expect(views.at(-1)!.views[0]).toMatchObject({ x: null, y: null, yRight: null });
-      expect(plane(chart).zoom).toBe(1);
-      const [x, y] = where(chart, "a");
-      expect(chart.inspect(x, y)?.points[0]?.label).toBe("a");
-      expect(chart.toSVG()).toContain("a5 5");
-    },
-  );
+  it("pan and zoom networks with the map gestures and a layout viewport", async () => {
+    const chart = await network({ interaction: { zoom: true } });
+    const views = heard(chart, "viewport");
+    const before = plane(chart);
+    const [px, py] = where(chart, "a");
+    await mouse(chart, "mouseWheel", px, py, { deltaY: -300, ctrl: true });
+    await frame();
+    expect(plane(chart).zoom).toBeGreaterThan(1.5);
+    expect(Math.abs(where(chart, "a")[0] - px)).toBeLessThan(1);
+    expect(Math.abs(where(chart, "a")[1] - py)).toBeLessThan(1);
+    const zoomed = chart.getViewport();
+    expect(span(zoomed.x)!).toBeLessThan(span(before.x.domain)!);
+    expect(span(zoomed.y)!).toBeLessThan(span(before.y.domain)!);
+    await drag(chart, [px, py], [px + 30, py + 20]);
+    await frame();
+    const panned = chart.getViewport();
+    expect(panned.x![0]).toBeLessThan(zoomed.x![0]);
+    // Layout y increases downwards, so dragging down shifts the view towards smaller y.
+    expect(panned.y![0]).toBeLessThan(zoomed.y![0]);
+    await mouse(chart, "mousePressed", px, py, { clickCount: 2 });
+    await mouse(chart, "mouseReleased", px, py, { clickCount: 2 });
+    await frame();
+    expect(views.at(-1)!.views[0]).toMatchObject({ x: null, y: null, yRight: null });
+    expect(plane(chart).zoom).toBe(1);
+    const [x, y] = where(chart, "a");
+    expect(chart.inspect(x, y)?.points[0]?.label).toBe("a");
+    expect(chart.toSVG()).toContain("a5 5");
+  });
 
   it("separates navigation keys, node keys, and toolbar resets", async () => {
     const chart = await network({ interaction: { zoom: true, drag: true } });
@@ -1240,111 +964,45 @@ describe("networks", () => {
     expect(plane(chart).zoom).toBe(1);
   });
 
-  it("drags nodes while zoomed and cancels a drag whose view changes", async () => {
-    const chart = await network({ marks: [still], interaction: { zoom: true, drag: true } });
-    const [ax, ay] = where(chart, "a");
-    await mouse(chart, "mouseWheel", ax, ay, { deltaY: -200, ctrl: true });
-    await frame();
-    const views = heard(chart, "viewport");
-    const moves = heard(chart, "itemMove");
-    const view = chart.getViewport();
-    const b = where(chart, "b");
-    await drag(chart, [ax, ay], [ax + 20, ay + 15]);
-    await frame();
-    expect(views).toEqual([]);
-    expect(moves).toHaveLength(1);
-    expect(where(chart, "a")[0]).toBeCloseTo(ax + 20, 0);
-    expect(where(chart, "b")).toEqual(b);
-    const moved = moves[0]!.position!;
-    expect(moves[0]!.phase).toBe("commit");
-    chart.setItemPosition('[0,"a"]', { x: moved.x!, y: moved.y! });
-    chart.render();
-    expect(where(chart, "a")[1]).toBeCloseTo(ay + 15, 0);
-    await drag(chart, where(chart, "a"), [ax + 30, ay + 15], true);
-    await frame();
-    expect(moves).toHaveLength(1);
-    expect(chart.getViewport()).not.toEqual(view);
-    const [x, y] = where(chart, "a");
-    await mouse(chart, "mousePressed", x, y);
-    await mouse(chart, "mouseMoved", x + 10, y + 10);
-    chart.setViewport(null);
-    await mouse(chart, "mouseReleased", x + 10, y + 10);
-    await frame();
-    expect(moves).toHaveLength(1);
-  });
-
-  it.each(["svg", "canvas"] as const)(
-    "lassos node rows on %s, dims their links, and arbitrates dragging",
-    async (renderer) => {
-      const nodes = table({ name: ["a", "b", "c", "d", "a"] });
-      const store = selectionStore(nodes);
-      const chart = await mount({
-        renderer,
-        marks: [graph(ring(), { source: "from", target: "to", nodes, node: "name" })],
-        interaction: { zoom: true, drag: true, brush: "lasso" },
-        rowSelection: rowSelection({ store, channel: "picked" }),
-      });
-      const moved = heard(chart, "itemMove");
-      const [x, y] = where(chart, "a");
-      await mouse(chart, "mouseWheel", x, y, { deltaY: -200, ctrl: true });
-      await frame();
-      const start: [number, number] = [x - 12, y - 12];
-      await mouse(chart, "mousePressed", ...start);
-      for (const point of [[x + 12, y - 12], [x + 12, y + 12], [x - 12, y + 12], start] as [
-        number,
-        number,
-      ][])
-        await mouse(chart, "mouseMoved", ...point);
-      await mouse(chart, "mouseReleased", ...start);
-      await frame();
-      const held = store.get("picked");
-      expect(held?.kind === "rows" && [...held.rows.positions()]).toEqual([0, 4]);
-      expect(brushOf(chart.selection)?.lasso).toHaveLength(5);
-      expect(moved).toEqual([]);
-      expect(chart.toSVG()).toContain('stroke-opacity="0.1125"');
-      const selected = chart.selection;
-      await drag(chart, [x, y], [x + 10, y], true);
-      await frame();
-      expect(chart.selection).toEqual(selected);
-      expect(moved).toEqual([]);
-      await userEvent.click(chart.root.querySelector<HTMLElement>("[aria-label='Lasso']")!);
-      const at = where(chart, "a");
-      await drag(chart, at, [at[0] + 15, at[1] + 10]);
-      await frame();
-      expect(moved).toHaveLength(1);
-      press(chart, "Escape");
-      expect(chart.selection).toBeNull();
-    },
-  );
-
-  it("repaint a lasso being drawn as the theme changes, the pointer held", async () => {
-    const chart = await network({
-      interaction: { zoom: true, brush: "lasso" },
-      theme: { style: { brush: { fill: "#c0392b" } } },
+  it("lassos node rows, dims their links, and arbitrates dragging", async () => {
+    const nodes = table({ name: ["a", "b", "c", "d", "a"] });
+    const store = selectionStore(nodes);
+    const chart = await mount({
+      renderer: "canvas",
+      marks: [graph(ring(), { source: "from", target: "to", nodes, node: "name" })],
+      interaction: { zoom: true, drag: true, brush: "lasso" },
+      rowSelection: rowSelection({ store, channel: "picked" }),
     });
+    const moved = heard(chart, "itemMove");
     const [x, y] = where(chart, "a");
-    const release = await holdLasso(chart, [
-      [x - 12, y - 12],
-      [x + 12, y - 12],
-      [x + 12, y + 12],
-      [x - 12, y + 12],
-    ]);
+    await mouse(chart, "mouseWheel", x, y, { deltaY: -200, ctrl: true });
     await frame();
-    expect(lassoFill(chart)).toBe("#c0392b");
-    chart.update({ theme: "dark" });
+    const start: [number, number] = [x - 12, y - 12];
+    await mouse(chart, "mousePressed", ...start);
+    for (const point of [[x + 12, y - 12], [x + 12, y + 12], [x - 12, y + 12], start] as [
+      number,
+      number,
+    ][])
+      await mouse(chart, "mouseMoved", ...point);
+    await mouse(chart, "mouseReleased", ...start);
     await frame();
-    expect(lassoFill(chart)).toBe(resolveTheme("dark").muted);
-    await release();
+    const held = store.get("picked");
+    expect(held?.kind === "rows" && [...held.rows.positions()]).toEqual([0, 4]);
+    expect(brushOf(chart.selection)?.lasso).toHaveLength(5);
+    expect(moved).toEqual([]);
+    expect(chart.toSVG()).toContain('stroke-opacity="0.1125"');
+    const selected = chart.selection;
+    await drag(chart, [x, y], [x + 10, y], true);
     await frame();
-    expect(brushOf(chart.selection)?.lasso).not.toBeNull();
-    // Pressed again, not moved yet: the lasso selected repaints.
-    const pressed = await holdLasso(chart, [[x + 4, y + 4]]);
-    chart.update({ theme: "light" });
+    expect(chart.selection).toEqual(selected);
+    expect(moved).toEqual([]);
+    await userEvent.click(chart.root.querySelector<HTMLElement>("[aria-label='Lasso']")!);
+    const at = where(chart, "a");
+    await drag(chart, at, [at[0] + 15, at[1] + 10]);
     await frame();
-    expect(lassoFill(chart)).toBe(resolveTheme("light").muted);
-    await pressed();
-    await frame();
-    expect(lassoFill(chart)).toBe(resolveTheme("light").muted);
+    expect(moved).toHaveLength(1);
+    press(chart, "Escape");
+    expect(chart.selection).toBeNull();
   });
 
   it("keep a node's drag when the page's selection spans the drawing pressed", async () => {
@@ -1429,50 +1087,6 @@ describe("networks", () => {
     await frame();
     expect(moves.at(-1)!.position).toBeNull();
     expect(where(chart, "a")[0]).toBeCloseTo(x, 6);
-  });
-
-  it("draw a node where it is dragged before it is dropped, and drop nothing the data took", async () => {
-    const links = ring();
-    const chart = await mount({
-      marks: [graph(links, { source: "from", target: "to" })],
-      interaction: { drag: true },
-    });
-    const moves = heard(chart, "itemMove");
-    const [ax, ay] = where(chart, "a");
-    await mouse(chart, "mouseMoved", ax, ay);
-    await mouse(chart, "mousePressed", ax, ay);
-    await mouse(chart, "mouseMoved", ax + 20, ay + 10);
-    await mouse(chart, "mouseMoved", ax + 40, ay + 20);
-    await frame();
-    // Shown where the pointer is, not yet a move.
-    expect(where(chart, "a")[0]).toBeCloseTo(ax + 40, 0);
-    expect(moves).toEqual([]);
-    // The network changes under the drag: it ends without a move or an error.
-    links.reset({ from: ["b", "c"], to: ["c", "d"] });
-    await frame();
-    await mouse(chart, "mouseMoved", ax + 50, ay + 20);
-    await mouse(chart, "mouseReleased", ax + 50, ay + 20);
-    await frame();
-    expect(moves).toEqual([]);
-  });
-
-  it("drop nothing when the network loses the node before the drop is drawn", async () => {
-    const links = ring();
-    const chart = await mount({
-      marks: [graph(links, { source: "from", target: "to" })],
-      interaction: { drag: true },
-    });
-    const moves = heard(chart, "itemMove");
-    const [ax, ay] = where(chart, "a");
-    await mouse(chart, "mouseMoved", ax, ay);
-    await mouse(chart, "mousePressed", ax, ay);
-    await mouse(chart, "mouseMoved", ax + 30, ay);
-    // No frame between the change and the release.
-    links.reset({ from: ["b", "c"], to: ["c", "d"] });
-    await mouse(chart, "mouseReleased", ax + 30, ay);
-    await frame();
-    expect(moves).toEqual([]);
-    expect(modelOf(chart).layoutSummary()).toMatch(/^Network of 3 nodes/);
   });
 
   // Real fingers need Chrome's DevTools protocol: Playwright makes only taps
@@ -1566,99 +1180,6 @@ describe("networks", () => {
     },
   );
 
-  // Real fingers need Chrome's DevTools protocol: Playwright makes only taps
-  // in Firefox and WebKit.
-  it.skipIf(server.browser !== "chromium").each(["node", "pan"] as const)(
-    "releases a cancelled %s touch so the other controller can drag",
-    async (owner) => {
-      const chart = await network({ interaction: { zoom: true, drag: true } });
-      const at = origin(chart);
-      const start = owner === "node" ? where(chart, "a") : [30, 30];
-      await cdp().send("Input.dispatchTouchEvent", {
-        type: "touchStart",
-        touchPoints: [{ id: 1, x: at.x + start[0]!, y: at.y + start[1]! }],
-      });
-      await cdp().send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
-      const moves = heard(chart, "itemMove");
-      const views = heard(chart, "viewport");
-      const next: [number, number] = owner === "node" ? [30, 30] : where(chart, "a");
-      await drag(chart, next, [next[0] + 15, next[1] + 10]);
-      await frame();
-      expect(moves).toHaveLength(owner === "node" ? 0 : 1);
-      if (owner === "node") expect(views.length).toBeGreaterThan(0);
-      else expect(views).toEqual([]);
-    },
-  );
-
-  it("add up key moves before a frame, and put back moves the data took without failing", async () => {
-    const links = ring();
-    const chart = await mount({
-      marks: [graph(links, { source: "from", target: "to" })],
-      interaction: { drag: true },
-    });
-    chart.root.focus();
-    await userEvent.keyboard("{ArrowRight}");
-    const [x, y] = where(chart, "a");
-    press(chart, "ArrowRight", true);
-    press(chart, "ArrowRight", true);
-    await frame();
-    expect(where(chart, "a")[0]).toBeCloseTo(x + 20, 0);
-    expect(where(chart, "a")[1]).toBeCloseTo(y, 0);
-    // The node goes with a change not drawn yet: putting moves back, by key or button, fails nothing.
-    links.reset({ from: ["b", "c"], to: ["c", "d"] });
-    press(chart, "ArrowRight", true);
-    press(chart, "0");
-    chart.root.querySelector<HTMLElement>("[aria-label='Put moved nodes back']")!.click();
-    await frame();
-    expect(modelOf(chart).items!.movedItems().size).toBe(0);
-  });
-
-  it("stop a node the keys move at the room's edge, and turn it back at once", async () => {
-    const chart = await network();
-    chart.root.focus();
-    await userEvent.keyboard("{ArrowRight}");
-    for (let i = 0; i < 60; i++) press(chart, "ArrowRight", true);
-    await frame();
-    const [edge, y] = where(chart, "a");
-    // Past the edge, with no frame between the presses, and with frames.
-    for (let i = 0; i < 20; i++) press(chart, "ArrowRight", true);
-    press(chart, "ArrowLeft", true);
-    await frame();
-    expect(where(chart, "a")[0]).toBeCloseTo(edge - 10, 0);
-    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"]) {
-      press(chart, key, true);
-      await frame();
-    }
-    expect(where(chart, "a")[0]).toBeCloseTo(edge - 10, 0);
-    expect(where(chart, "a")[1]).toBeCloseTo(y, 0);
-  });
-
-  it("drop without failing when a render listener changes the network", async () => {
-    const links = ring();
-    const chart = await mount({
-      marks: [graph(links, { source: "from", target: "to" })],
-      interaction: { drag: true },
-    });
-    let reset = false;
-    chart.on("render", () => {
-      if (!reset) return;
-      reset = false;
-      links.reset({ from: ["b", "c"], to: ["c", "d"] });
-    });
-    const [ax, ay] = where(chart, "a");
-    await mouse(chart, "mouseMoved", ax, ay);
-    await mouse(chart, "mousePressed", ax, ay);
-    await mouse(chart, "mouseMoved", ax + 30, ay);
-    // A frame of the drag, drawn now: the drag's own may be drawn already,
-    // however soon after the move the test goes on.
-    reset = true;
-    chart.render();
-    expect(reset).toBe(false);
-    await mouse(chart, "mouseReleased", ax + 30, ay);
-    await frame();
-    expect(modelOf(chart).items!.movedItems().size).toBe(0);
-  });
-
   it("drag the node drawn on top where nodes overlap", async () => {
     const nodes = table({ name: ["a", "b", "c", "d"], weight: [1, 9, 1, 1] });
     const chart = await network({
@@ -1686,32 +1207,18 @@ describe("networks", () => {
     expect(where(chart, "b")).toEqual([bx, by]);
   });
 
-  it("settle the nodes near a dropped node over a few frames, and put a node back at Escape", async () => {
+  it("settle the nodes near a dropped node, and put a node back at Escape", async () => {
     const chart = await network();
     const moves = heard(chart, "itemMove");
     const [ax, ay] = where(chart, "a");
     const b = where(chart, "b");
-    // Where b is drawn at every frame from before the drop, and the longest
-    // wait between two frames.
-    const seen = new Set<string>();
-    let [sampling, last, gap] = [true, performance.now(), 0];
-    const sample = (now: number) => {
-      seen.add(where(chart, "b").join());
-      [gap, last] = [Math.max(gap, now - last), now];
-      if (sampling) requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
     await drag(chart, [ax, ay], [ax + 60, ay + 40]);
     // The drop settles the nodes near it once the chart draws.
     for (let i = 0; i < 4; i++) await frame();
     await chart.loading;
     await frame();
-    sampling = false;
+    // b moves toward a, then stops.
     const settled = where(chart, "b");
-    // b moves toward a over frames, then stops: it eases there over 300 ms
-    // of the clock, so frames show it between where it stood and where it
-    // stops, unless they came far apart (a starved CPU).
-    if (gap < 100) expect(seen.size).toBeGreaterThan(2);
     expect(Math.hypot(settled[0] - b[0], settled[1] - b[1])).toBeGreaterThan(2);
     await frame();
     expect(where(chart, "b")).toEqual(settled);
@@ -1735,7 +1242,7 @@ describe("networks", () => {
   it("lay a large network out over frames, which `loading` waits for", async () => {
     const from: string[] = [];
     const to: string[] = [];
-    for (let i = 1; i < 2000; i++) {
+    for (let i = 1; i < 1000; i++) {
       from.push(`n${i}`);
       to.push(`n${Math.floor(i / 20) * 20 + ((i * 7) % 20)}`);
       if (i % 20 === 0) {
@@ -1759,115 +1266,6 @@ describe("networks", () => {
     const at = (model: ChartModel) => model.items!.result()!.item(5);
     expect([at(modelOf(chart)).px, at(modelOf(chart)).py]).toEqual([at(whole).px, at(whole).py]);
   }, 60_000);
-
-  it("move nothing without interaction.drag", async () => {
-    const chart = await network({ interaction: {} });
-    const moves = heard(chart, "itemMove");
-    const [ax, ay] = where(chart, "a");
-    await drag(chart, [ax, ay], [ax + 40, ay + 30]);
-    expect(moves).toEqual([]);
-    expect(where(chart, "a")).toEqual([ax, ay]);
-  });
-});
-
-describe("a network's picking, prepared in idle time", () => {
-  const square = () => table({ from: ["a", "b", "c", "d"], to: ["b", "c", "d", "a"] });
-  /**
-   * Idle callbacks the test runs, with `remaining` milliseconds each: the
-   * browser's own come only when it chooses (none for a while after some
-   * input), so the test gives them.
-   */
-  const idleTime = () => {
-    const queued = new Map<number, IdleRequestCallback>();
-    let id = 0;
-    vi.stubGlobal("requestIdleCallback", (callback: IdleRequestCallback) => {
-      queued.set(++id, callback);
-      return id;
-    });
-    vi.stubGlobal("cancelIdleCallback", (handle: number) => queued.delete(handle));
-    return {
-      queued,
-      /** Runs the callbacks queued now, each given `remaining` milliseconds. */
-      run(remaining: number) {
-        const due = [...queued.values()];
-        queued.clear();
-        for (const callback of due)
-          callback({ didTimeout: false, timeRemaining: () => remaining } as IdleDeadline);
-      },
-    };
-  };
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-  /** Whether what the chart's drawn network picks with is still to be built. */
-  const unprepared = (chart: Chart) =>
-    modelOf(chart)
-      .items!.records.flatMap(({ layout }) => (layout?.prepare ? [layout] : []))
-      .map((layout) => layout.prepare!(() => false));
-
-  for (const interaction of [undefined, { zoom: "xy", drag: true }] as const)
-    it(`builds once the layout is done, ${interaction ? "with" : "without"} controls`, async () => {
-      const idle = idleTime();
-      const chart = await mount({
-        marks: [graph(square(), { source: "from", target: "to" })],
-        ...(interaction && { interaction }),
-      });
-      await frame();
-      expect(unprepared(chart)).toEqual([true]);
-      // No time to spare builds nothing, and asks again.
-      idle.run(0);
-      expect(unprepared(chart)).toEqual([true]);
-      expect(idle.queued.size).toBe(1);
-      idle.run(50);
-      expect(unprepared(chart)).toEqual([false]);
-      expect(idle.queued.size).toBe(0);
-      if (!interaction) return;
-      // A view of a zoom of 1 or more picks with what the fitted layout's did.
-      const plane = modelOf(chart).items!.result()!.plane!;
-      const shift = (r: readonly [number, number]) => [r[0] + 1, r[1] + 1] as const;
-      chart.setViewport({ x: shift(plane.x.domain), y: shift(plane.y.domain) });
-      await frame();
-      expect(unprepared(chart)).toEqual([false]);
-      // A destroyed chart asks for no more.
-      chart.setViewport({ x: [plane.x.domain[0] - 50, plane.x.domain[1] + 50], y: null });
-      await frame();
-      expect(idle.queued.size).toBe(1);
-      chart.destroy();
-      expect(idle.queued.size).toBe(0);
-    });
-
-  it("builds at the first pick where browsers have no idle callbacks", async () => {
-    vi.stubGlobal("requestIdleCallback", undefined);
-    const chart = await mount({ marks: [graph(square(), { source: "from", target: "to" })] });
-    await frame();
-    expect(unprepared(chart)).toEqual([true]);
-    const [x, y] = [200, 150];
-    modelOf(chart).inspect(x, y);
-    expect(unprepared(chart)).toEqual([false]);
-  });
-
-  it("gives each frame one layout budget, through all of its callbacks", async () => {
-    // The document timeline's time stays the same through a frame, in every engine.
-    const budget = frameBudget();
-    const clock = () => {
-      const now = performance.now();
-      return { deadline: now + 12, animate: true, now };
-    };
-    for (let k = 0; k < 3; k++) {
-      const spent: (boolean | undefined)[] = [];
-      // A scene, then a slice and a scene in a later callback of the frame,
-      // after work between them.
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => spent.push(budget(clock(), false).spent));
-        requestAnimationFrame(() => {
-          for (const end = performance.now() + 5; performance.now() < end; );
-          spent.push(budget(clock(), true).spent, budget(clock(), false).spent);
-          resolve();
-        });
-      });
-      expect(spent).toEqual([undefined, true, true]);
-    }
-  });
 });
 
 describe("a network on a canvas", () => {

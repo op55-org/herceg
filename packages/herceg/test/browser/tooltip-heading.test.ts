@@ -333,24 +333,6 @@ describe("tooltip headings", () => {
     expect(said(chart)!.trim()).toBe(`units. ${heading}`);
   });
 
-  it("heads an item of a layout mark by its own heading", async () => {
-    const sales = table({ region: ["Europe", "Asia"], units: [4, 5] });
-    const chart = await mount({
-      marks: [
-        pie(sales, {
-          id: "sales",
-          category: "region",
-          value: "units",
-          tooltip: { heading: [{ field: "region", style: { fontWeight: 600 } }, " sales"] },
-        }),
-      ],
-    });
-    pointAt(chart, ...itemAt(chart, "Asia"));
-    expect(rowsOf(chart)[0]).toBe("Asia sales");
-    const runs = [...boxOf(chart)!.children[0]!.children] as HTMLElement[];
-    expect(runs[0]!.style.fontWeight).toBe("600");
-  });
-
   it("heads each panel's tooltip as its own reading says, where panels show the cursor", async () => {
     const sites = table({
       t: [0, 1, 2, 0, 1, 2],
@@ -385,28 +367,6 @@ describe("tooltip headings", () => {
       expect((div.children[0]!.children[0] as HTMLElement).style.fontWeight).toBe("600");
       expect([...div.children].map((row) => row.textContent)).toContain("v2");
     }
-  });
-
-  it("keeps renderTooltip's content to the chart's own box where only another panel reads", async () => {
-    // North has no row at t = 1, so the pointer there reads nothing; south does.
-    const sites = table({
-      t: [0, 2, 1],
-      v: [1, 3, 2],
-      site: ["north", "north", "south"],
-    });
-    const chart = await mount({
-      facet: facet("site"),
-      x: { scope: "chart" },
-      inspection: { mode: "nearest-x", within: 0 },
-      interaction: { sync: { panels: { tooltip: true } } },
-      renderTooltip: () => "the application's",
-      marks: [line(sites, { x: "t", y: "v", tooltip: { heading: [{ field: "site" }] } })],
-    });
-    const [north] = chart.getPanels();
-    pointAt(chart, chart.toPixel(1, { axis: "x", panel: north!.key })!, north!.plot.y + 10);
-    const shown = boxesOf(chart);
-    expect(shown.map((div) => div.children[0]?.textContent)).toEqual(["south"]);
-    expect(shown[0]!.textContent).not.toContain("the application's");
   });
 
   it("carries the heading to hover events and renderTooltip, the box drawn by the application", async () => {

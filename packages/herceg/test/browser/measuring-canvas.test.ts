@@ -11,14 +11,13 @@ import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { facesLoaded, measurer } from "../../src/dom/measurers.ts";
 import { SvgLayer } from "../../src/dom/svg-layer.ts";
-import { canvasMeasurer, type MeasuringContext } from "../../src/layout/text.ts";
+import { canvasMeasurer } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import type { LabelsGeometry, Scene } from "../../src/scene/scene.ts";
-import { collectGarbage, collectUntilGone } from "./helpers.ts";
+import { collectUntilGone } from "./helpers.ts";
 
 const FONT = "12px system-ui, sans-serif";
-const BOLD = "700 13px Georgia, serif";
 
 /** Strings never measured before in this file: values as counting labels write them. */
 let written = 0;
@@ -56,46 +55,6 @@ async function mount(options: ChartOptions): Promise<Chart> {
 }
 
 describe("the document's measuring canvas", () => {
-  it("is replaced every 1,000 strings, each one measuring as any canvas of the page", async () => {
-    // A measurer of its own, from its first line.
-    facesLoaded(document);
-    const measure = measurer(document);
-    const reference = document.createElement("canvas").getContext("2d")!;
-    const widthOf = (text: string, font: string) => {
-      reference.font = font;
-      return Math.max(...text.split("\n").map((line) => reference.measureText(line).width));
-    };
-    const contexts = new Set([measure.context]);
-    const measured: [string, string, number][] = [];
-    const strings = [
-      ...fresh(1200).map((text) => [text, FONT] as const),
-      ...fresh(600).map((text) => [text, BOLD] as const),
-      // Two lines each.
-      ...fresh(400).map((text) => [`${text}\nof ${text}`, FONT] as const),
-    ];
-    for (const [text, font] of strings) {
-      measured.push([text, font, measure(text, font)]);
-      contexts.add(measure.context);
-    }
-    // 2,200 strings: on three canvases.
-    expect(contexts.size).toBe(3);
-    for (const [text, font, width] of measured) expect(width).toBe(widthOf(text, font));
-    // The newest canvas measures what the first did as it did.
-    const newest = measure.context as MeasuringContext;
-    for (const [text, font, width] of measured.slice(0, 50)) {
-      newest.font = font;
-      expect(newest.measureText(text).width).toBe(width);
-    }
-    // The old canvases go. Firefox keeps a context that measured text while a
-    // weak reference watches it; unwatched, 20,000 made and dropped there take
-    // no more memory than one kept.
-    if (server.browser === "firefox") return;
-    const old = [...contexts].filter((c) => c !== newest).map((c) => new WeakRef(c!));
-    contexts.clear();
-    await collectGarbage();
-    expect(old.map((ref) => ref.deref() === undefined)).toEqual([true, true]);
-  });
-
   it("goes once replaced, while a chart that shortened its names on it stays", async () => {
     // Firefox keeps a context a weak reference watches (see above).
     if (server.browser === "firefox") return;

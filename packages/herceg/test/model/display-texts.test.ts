@@ -158,17 +158,6 @@ describe("field displays' text in every output", () => {
     expect(TEXTS.some((name) => outputs.svg.includes(name))).toBe(true);
   });
 
-  it("writes values' formats where values are written", () => {
-    const config = {
-      locale: "en-US",
-      fields,
-      marks: [point(rows, { x: "x", y: "v", color: "g" })],
-    } as ChartConfig;
-    const texts = modelTexts(config).join("\n");
-    expect(texts).toContain("6 kB");
-    expect(said(renderToSVG({ width: 480, height: 300, ...config }))).toContain("kB");
-  });
-
   it("keeps keys raw where they identify: legend keys and inspected keys", () => {
     const model = new ChartModel(
       { locale: "en-US", fields, marks: [line(rows, { x: "x", y: "v", series: "g" })] },

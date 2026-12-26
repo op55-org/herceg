@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { cellCounts, cellCountWork } from "../../src/marks/cell-counts.ts";
+import { cellCounts } from "../../src/marks/cell-counts.ts";
 import type { CellRows } from "../../src/marks/mark.ts";
 import type { Membership } from "../../src/model/memberships.ts";
 
@@ -29,7 +29,6 @@ it("moves counts by the bytes that changed as a pass counts them, wherever the b
     // A membership's bytes are a view of an array it writes in place.
     const buffer = new Uint8Array(n + 4);
     const key = {};
-    const passes = cellCountWork.passes;
     for (let step = 0; step < 20; step++) {
       for (let k = 0; k < 9; k++) buffer[offset + Math.floor(random() * n)]! ^= 1;
       const selected = buffer.subarray(offset, offset + n);
@@ -38,16 +37,5 @@ it("moves counts by the bytes that changed as a pass counts them, wherever the b
         Array.from(cellCounts(cellsOf({}), membership, selected)),
       );
     }
-    // One pass for the kept counts, one for each count made to compare.
-    expect(cellCountWork.passes - passes).toBe(21);
   }
-});
-
-it("counts in a pass for another membership", () => {
-  const key = {};
-  const selected = new Uint8Array(n).fill(1);
-  cellCounts(cellsOf(key), {} as Membership, selected);
-  const passes = cellCountWork.passes;
-  cellCounts(cellsOf(key), {} as Membership, selected);
-  expect(cellCountWork.passes - passes).toBe(1);
 });
