@@ -95,6 +95,8 @@ const ROWS = new Set(["rule", "region", "text"]);
 export class Facet implements PanelLayout {
   /** Facets' own axes come and go with their values. */
   readonly stateScopes = STATE_SCOPES;
+  readonly instanceOf = instanceIn;
+  readonly across = across;
   /** The field whose values wrap into rows of `columns` panels. */
   readonly field: string | undefined;
   readonly columns: number | undefined;
@@ -149,10 +151,6 @@ export class Facet implements PanelLayout {
   get fields(): string[] {
     if (this.field !== undefined) return [this.field];
     return [this.row, this.column].filter((field) => field !== undefined);
-  }
-
-  instanceOf(...args: Parameters<typeof instanceIn>): string | undefined {
-    return instanceIn(...args);
   }
 
   /**
@@ -294,7 +292,7 @@ export class Facet implements PanelLayout {
 
   /** Splits one chart's series into panels, keeping splits from one scene to the next. */
   splitter(): Splitter {
-    return new Splitter(this, (counts) => this.shape(counts));
+    return new Splitter(this);
   }
 
   /**
@@ -357,14 +355,6 @@ export class Facet implements PanelLayout {
     );
   }
 
-  across(
-    split: PanelSplit,
-    groupOf: readonly number[],
-    by: readonly number[],
-  ): [number, MarkSeries[]][][] {
-    return across(split, groupOf, by);
-  }
-
   /** Panels go in a uniform grid (see `uniformPlacement`). */
   placement(split: PanelSplit, grid: PanelGrid): PanelPlacement {
     return uniformPlacement(grid, split.keys.length, this.remedy);
@@ -393,15 +383,11 @@ export class Facet implements PanelLayout {
   }
 
   /**
-   * The headers a panel with `values` at `plot` carries: its values above it
-   * when wrapped; in a grid, its column's value above the top row and its
-   * row's beside the last column (past its right axis' labels, `aside`),
-   * reading top to bottom.
-   */
-  /**
-   * A wrapped panel's values above it, at its start unless `align` says;
-   * a grid's column values centered above its top row and its row values
-   * beside its last column, turned, unless `align` says.
+   * The headers a panel with `values` at `plot` carries: a wrapped panel's
+   * values above it, at its start unless `align` says; a grid's column
+   * values centered above its top row and its row values beside its last
+   * column (past its right axis' labels, `aside`), turned, unless `align`
+   * says.
    */
   headers(
     _index: number,
@@ -464,8 +450,7 @@ export class Facet implements PanelLayout {
       | ((field: string, values: readonly (string | null)[]) => readonly string[] | undefined)
       | undefined,
   ): PanelSplit | undefined {
-    const fields = this.field !== undefined ? [this.field] : [this.row, this.column];
-    const named = (fields.filter((field) => field !== undefined) as string[]).map((field, d) => {
+    const named = this.fields.map((field, d) => {
       const raw = split.dimensions[d] ?? [];
       const texts = write?.(field, raw);
       return texts && new Map(raw.map((value, k) => [value, texts[k]!]));
@@ -555,8 +540,7 @@ interface PanelValues {
 
 export class Splitter {
   readonly fields: readonly string[];
-  readonly #facet: Pick<Facet, "fields" | "splits" | "scopes" | "remedy">;
-  readonly #shape: (counts: readonly number[]) => { rows: number; columns: number };
+  readonly #facet: Facet;
   /**
    * Each field's values, in order of first appearance across the split
    * tables, then null where rows of a table keeping the missing category lack one.
@@ -583,13 +567,9 @@ export class Splitter {
   >();
   readonly #bands = new PanelBands();
 
-  constructor(
-    facet: Pick<Facet, "fields" | "splits" | "scopes" | "remedy">,
-    shape: (counts: readonly number[]) => { rows: number; columns: number },
-  ) {
+  constructor(facet: Facet) {
     this.fields = facet.fields;
     this.#facet = facet;
-    this.#shape = shape;
     this.#dimensions = this.fields.map(() => []);
   }
 
@@ -625,7 +605,7 @@ export class Splitter {
     const keys = empty ? [""] : this.#panels.map(({ key }) => key);
     const values = empty ? [[]] : this.#panels.map(({ values }) => values);
     const dimensions = this.#dimensions.map((d) => [...d]);
-    const { columns } = this.#shape(dimensions.map((d) => d.length));
+    const { columns } = this.#facet.shape(dimensions.map((d) => d.length));
     const used = new Set<string>();
     // Per mark, each series' panel parts; undefined for marks that repeat
     // and for marks that summarize rows.
@@ -751,7 +731,7 @@ export class Splitter {
       return values;
     });
     const count = dimensions.reduce((product, values) => product * values.length, 1);
-    const shape = this.#shape(dimensions.map((values) => values.length));
+    const shape = this.#facet.shape(dimensions.map((values) => values.length));
     checkFit(shape, count, room, this.#facet.remedy);
     if (!changed) return;
     this.#dimensions = dimensions;
@@ -854,11 +834,6 @@ export class Splitter {
     }));
   }
 
-  /**
-   * The rows of `table` in each panel, ascending: what marks that summarize
-   * rows read, whatever series their rows are in. Kept while the table and
-   * the panels are unchanged.
-   */
   /** The rows of every panel of a table's (see `#tableRows`), kept while they are. */
   #union(rows: Uint32Array[]): Uint32Array {
     let union = this.#unions.get(rows);
@@ -912,6 +887,11 @@ export class Splitter {
     return count;
   }
 
+  /**
+   * The rows of `table` in each panel, ascending: what marks that summarize
+   * rows read, whatever series their rows are in. Kept while the table and
+   * the panels are unchanged.
+   */
   #tableRows(table: Table): Uint32Array[] {
     const cached = this.#rows.get(table);
     const keeps = this.#keepsOf(table);

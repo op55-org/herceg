@@ -55,7 +55,6 @@ describe("layout controls lifetime", () => {
     const newest = controls();
     requests[2]!.resolve(newest);
     await third;
-    expect(items.controls("drill")).toBe(newest);
     expect(items.controlsLoading).toBeUndefined();
     expect(newest.update).toHaveBeenCalledOnce();
     expect(newest.draw).toHaveBeenCalledWith(scene);
@@ -64,7 +63,9 @@ describe("layout controls lifetime", () => {
     requests[0]!.resolve(obsolete[0]!);
     requests[1]!.resolve(obsolete[1]!);
     await Promise.all([first, second]);
-    expect(items.controls("drill")).toBe(newest);
+    items.drawControls(scene);
+    expect(newest.draw).toHaveBeenCalledTimes(2);
+    expect(newest.dispose).not.toHaveBeenCalled();
     for (const old of obsolete) {
       expect(old.dispose).toHaveBeenCalledOnce();
       expect(old.update).not.toHaveBeenCalled();
@@ -83,7 +84,6 @@ describe("layout controls lifetime", () => {
     model.update({ ...tree(), interaction: { zoom: false } });
     items.updateControls(mount);
     expect(attached.dispose).toHaveBeenCalledOnce();
-    expect(items.controls("drill")).toBeUndefined();
 
     model.update(tree());
     items.updateControls(mount);
@@ -96,7 +96,6 @@ describe("layout controls lifetime", () => {
     expect(late.dispose).toHaveBeenCalledOnce();
     expect(late.draw).not.toHaveBeenCalled();
     expect(items.controlsLoading).toBeUndefined();
-    expect(items.controls("drill")).toBeUndefined();
     expect(items.changed).toBeUndefined();
     items.updateControls(mount);
     expect(requests).toHaveLength(2);
@@ -110,7 +109,6 @@ describe("layout controls lifetime", () => {
     requests[0]!.reject(new Error("Unavailable chunk"));
     await failed;
     expect(items.controlsLoading).toBeUndefined();
-    expect(items.controls("drill")).toBeNull();
     items.updateControls(mount);
     expect(requests).toHaveLength(1);
     model.update({ ...tree(), interaction: { zoom: false } });
@@ -118,9 +116,11 @@ describe("layout controls lifetime", () => {
     model.update(tree());
     items.updateControls(mount);
     const retry = items.controlsLoading;
-    requests[1]!.resolve(controls());
+    const retried = controls();
+    requests[1]!.resolve(retried);
     await retry;
     expect(requests).toHaveLength(2);
-    expect(items.controls("drill")).not.toBeNull();
+    expect(retried.update).toHaveBeenCalledOnce();
+    expect(retried.dispose).not.toHaveBeenCalled();
   });
 });

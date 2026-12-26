@@ -16,7 +16,7 @@ import { sunburst } from "../../src/marks/sunburst.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { LIGHT, paletteColor } from "../../src/theme.ts";
+import { LIGHT } from "../../src/theme.ts";
 import { modelOf, pageOrigin, realMouse } from "./helpers.ts";
 
 const mounted: Chart[] = [];
@@ -170,7 +170,7 @@ describe("B8, a Marimekko", () => {
       const gapAt = (at: number) => Math.round(at * scale) - Math.floor(gap / 2);
       // Every cell its segment's color at its share, sampled low in the cell, away from its names.
       const colorOf = (s: number, cell: Cell) =>
-        overWhite(paletteColor(LIGHT, s), opacityOf(cell.share));
+        overWhite(LIGHT.palette[s]!, opacityOf(cell.share));
       for (const [m, { x0, x1, cells }] of columns.entries())
         for (const [s, cell] of cells.entries()) {
           const x = Math.floor(((x0 + x1) / 2) * W * scale);
@@ -290,7 +290,7 @@ describe("B8, a Marimekko", () => {
     const columns = reference();
     for (const [m, { x0, x1, cells }] of columns.entries()) {
       const cell = cells[0]!;
-      const expected = overWhite(paletteColor(LIGHT, 0), opacityOf(cell.share));
+      const expected = overWhite(LIGHT.palette[0]!, opacityOf(cell.share));
       expect(at(Math.floor((x0 + x1) * W), 100), MARKETS[m]).toSatisfy((p: number[]) =>
         near(p, expected),
       );
@@ -463,7 +463,7 @@ describe("B3, a zoomable sunburst", () => {
         ["util / palette", 0.4],
       ] as const) {
         const [x, y] = middle(drawn.get(name)!.sector!);
-        const color = paletteColor(LIGHT, name.startsWith("vis") ? 0 : 1);
+        const color = LIGHT.palette[name.startsWith("vis") ? 0 : 1]!;
         expect(
           near(image.at(Math.floor(x * scale), Math.floor(y * scale)), overWhite(color, opacity)),
           name,
@@ -473,7 +473,7 @@ describe("B3, a zoomable sunburst", () => {
       // the rings adds up to the device gap, however the edges fall.
       const { cx, cy, innerRadius, outerRadius } = drawn.get("vis")!.sector!;
       const y = Math.floor(cy * scale);
-      const fill = overWhite(paletteColor(LIGHT, 0), 0.6)[0];
+      const fill = overWhite(LIGHT.palette[0]!, 0.6)[0];
       let whiteness = 0;
       for (
         let x = Math.floor((cx + (innerRadius + outerRadius) / 2) * scale);

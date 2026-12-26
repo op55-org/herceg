@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { category, time } from "../../src/data/column.ts";
-import { fromRows, lowerBound, type TableChange, table, upperBound } from "../../src/data/table.ts";
+import { fromRows, type TableChange, table } from "../../src/data/table.ts";
 
 describe("table()", () => {
   it("adopts typed arrays without copying", () => {
@@ -315,16 +315,6 @@ describe("fromRows()", () => {
     expect(() => fromRows([{ at: "soon" }], { types: { at: "time" } })).toThrow(
       'fromRows "at": row 0: expected an ISO 8601 time',
     );
-  });
-});
-
-describe("binary search", () => {
-  const values = [1, 2, 2, 2, 5];
-  it("finds lower and upper bounds", () => {
-    expect(lowerBound(values, 2)).toBe(1);
-    expect(upperBound(values, 2)).toBe(4);
-    expect(lowerBound(values, 0)).toBe(0);
-    expect(lowerBound(values, 9)).toBe(5);
   });
 });
 

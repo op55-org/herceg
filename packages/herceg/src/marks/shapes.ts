@@ -19,9 +19,8 @@ export function boxOf(x0: number, y0: number, x1: number, y1: number): Rect {
 
 /** What a mark's drawing is cut to: the chart with a `clip` of "chart" or false, else the plot. */
 export function clipBox(clip: Clip | undefined, frame: Frame): Readonly<Rect> {
-  return clip === "chart" || clip === false
-    ? (frame.chart ?? frame.plot)
-    : (frame.cut ?? frame.plot);
+  const to = clip ?? frame.clip;
+  return to === "chart" || to === false ? (frame.chart ?? frame.plot) : (frame.cut ?? frame.plot);
 }
 
 /** Whether a point is in a box, edges included. */
@@ -29,13 +28,71 @@ export function inside(box: Readonly<Rect>, x: number, y: number): boolean {
   return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 }
 
+/** Whether a box is wholly in another. */
+export function within(rect: Readonly<Rect>, box: Readonly<Rect>): boolean {
+  return (
+    rect.x >= box.x &&
+    rect.y >= box.y &&
+    rect.x + rect.width <= box.x + box.width &&
+    rect.y + rect.height <= box.y + box.height
+  );
+}
+
+/** The box around two boxes, where there are two. */
+export function union(a: Rect | undefined, b: Rect | undefined): Rect | undefined {
+  if (!a || !b) return a ?? b;
+  return boxOf(
+    Math.min(a.x, b.x),
+    Math.min(a.y, b.y),
+    Math.max(a.x + a.width, b.x + b.width),
+    Math.max(a.y + a.height, b.y + b.height),
+  );
+}
+
+/**
+ * A box by its left, top, right, and bottom edges: where one is far off, the
+ * other still says exactly where it is, as an origin and a width would not.
+ */
+export type Edges = [left: number, top: number, right: number, bottom: number];
+
+/** The edges of the box around points (x, y in turn). */
+export function edgesOf(points: ArrayLike<number>): Edges {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let m = 0; m < points.length; m += 2) {
+    [x0, x1] = [Math.min(x0, points[m]!), Math.max(x1, points[m]!)];
+    [y0, y1] = [Math.min(y0, points[m + 1]!), Math.max(y1, points[m + 1]!)];
+  }
+  return [x0, y0, x1, y1];
+}
+
+/** The part inside `box` of the box these edges bound; undefined where none of it is (or only an edge). */
+export function cutEdges([left, top, right, bottom]: Edges, box: Readonly<Rect>): Rect | undefined {
+  const x0 = Math.max(left, box.x);
+  const y0 = Math.max(top, box.y);
+  const x1 = Math.min(right, box.x + box.width);
+  const y1 = Math.min(bottom, box.y + box.height);
+  return x0 < x1 && y0 < y1 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : undefined;
+}
+
 /** The part of `rect` inside `box`; undefined where none of it is (or only an edge). */
 export function cut(rect: Readonly<Rect>, box: Readonly<Rect>): Rect | undefined {
+  // As `cutEdges`, without a list made for every shape a pick measures.
   const x0 = Math.max(rect.x, box.x);
   const y0 = Math.max(rect.y, box.y);
   const x1 = Math.min(rect.x + rect.width, box.x + box.width);
   const y1 = Math.min(rect.y + rect.height, box.y + box.height);
   return x0 < x1 && y0 < y1 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : undefined;
+}
+
+/** The bounds of a disk's part inside `shown`; undefined where none of it is. */
+export function glyphBox(x: number, y: number, r: number, shown: Readonly<Rect>): Rect | undefined {
+  // How far the center is from the clip across each axis, and so how far
+  // the disk reaches along the other where it meets the clip.
+  const dx = Math.max(0, shown.x - x, x - shown.x - shown.width);
+  const dy = Math.max(0, shown.y - y, y - shown.y - shown.height);
+  if (!(dx * dx + dy * dy < r * r)) return undefined;
+  const [across, down] = [Math.sqrt(r * r - dy * dy), Math.sqrt(r * r - dx * dx)];
+  return cut({ x: x - across, y: y - down, width: 2 * across, height: 2 * down }, shown);
 }
 
 /** How far a point is from the part of `rect` inside `box`; Infinity where none is. */

@@ -1,4 +1,5 @@
 import type { Clip, Dash, Frozen, SeriesTooltipSpec } from "../spec/spec.ts";
+
 // Custom marks: a JavaScript `draw` function places shapes using the chart's
 // scales. They share axes, viewport, and rendering (SVG, Canvas, static SVG)
 // with built-in marks, but are not portable: a chart spec cannot hold one.
@@ -10,6 +11,7 @@ import type { Clip, Dash, Frozen, SeriesTooltipSpec } from "../spec/spec.ts";
 // dimmed while a selection leaves them out. Glyphs over several fields of a
 // row (ranges) are inspected by their items' shapes, under the pointer.
 
+import { indexIn, upperBound } from "../data/bisect.ts";
 import type { RowView } from "../data/row-view.ts";
 import type {
   CategoryField,
@@ -37,6 +39,7 @@ import type { ChannelsSpec, RowChannelsSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import { dashPattern } from "../style/dash.ts";
 import type { Theme } from "../theme.ts";
+import { definedFields, sourceOf } from "./build.ts";
 import { ShapeIndex } from "./custom-shapes.ts";
 import type {
   DrawnMark,
@@ -49,8 +52,6 @@ import type {
 import type { ColorChannels, ItemKeyed, RowChannels } from "./encoding.ts";
 import type { DrawChannel } from "./features/encoded.ts";
 import { copiesOf, type ItemInfo } from "./layout-mark.ts";
-import { definedFields } from "./line.ts";
-import { clipBox, union } from "./lookups.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -77,7 +78,7 @@ import {
   seriesKey,
   valueKind,
 } from "./mark.ts";
-import { extentAt, isRowView, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
+import { extentAt, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
 import {
   type BandPlaces,
   placeAt,
@@ -87,6 +88,7 @@ import {
   xExtent,
   yExtent,
 } from "./series.ts";
+import { clipBox, union } from "./shapes.ts";
 import { checkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
@@ -1144,13 +1146,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     const items = drawnItems.get(geometry);
     if (!items || !this.table) return undefined;
     // The last call starting at or before the shape, if the shape is one of its.
-    let [lo, hi] = [0, items.starts.length];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (items.starts[mid]! <= index) lo = mid + 1;
-      else hi = mid;
-    }
-    const call = lo - 1;
+    const call = upperBound(items.starts, index) - 1;
     if (call < 0 || index >= items.shapes.endOf(call)) return undefined;
     const series = items.series[call]!;
     const position = items.positions[call]!;
@@ -1304,13 +1300,8 @@ function positionOf(s: Series, row: number): number {
   const { rows, length } = s;
   if (!rows) return row >= 0 && row < length ? row : -1;
   // Rows split from a table ascend, and are found by halving.
-  let [lo, hi] = [0, length];
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]! < row) lo = mid + 1;
-    else hi = mid;
-  }
-  if (lo < length && rows[lo] === row) return lo;
+  const at = indexIn(rows, row, length);
+  if (at >= 0) return at;
   // A view's may run in any order: their positions are indexed once.
   let index = positionsOf.get(rows);
   if (index?.length !== length) {
@@ -1367,17 +1358,12 @@ export function custom<S extends Schema>(
   second?: CustomDataOptions<S>,
 ): CustomMark {
   const data = second ? (first as Table<S> | RowView<S>) : undefined;
-  const view = data && isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S> | undefined);
+  const [table, view] = data ? sourceOf(data) : [];
   const options = (second ?? first) as CustomDataOptions<S>;
   refuseUnknown("custom", options, CUSTOM_NAMES);
   // Field names were checked against S above; marks work on the erased schema.
   return made(
-    new CustomShapeMark(
-      table as unknown as Table | undefined,
-      options as unknown as CustomDataOptions<Schema>,
-      view as unknown as RowView | undefined,
-    ),
+    new CustomShapeMark(table, options as unknown as CustomDataOptions<Schema>, view),
     "custom",
     options,
   );

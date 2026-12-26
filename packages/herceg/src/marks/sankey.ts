@@ -1,7 +1,7 @@
 import type { Expression } from "../data/expression.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import { SvgPath } from "../draw/markup.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
@@ -15,27 +15,19 @@ import {
 } from "../layout/sankey.ts";
 import { labelFor, oneLineText } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
-import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
 import { SANKEY_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
-import type {
-  Geometry,
-  PathShape,
-  Rect,
-  RectGeometry,
-  ShapesGeometry,
-  TextGeometry,
-} from "../scene/scene.ts";
-import type { Frozen, MarkTooltipSpec, SankeySpec } from "../spec/spec.ts";
+import type { Geometry, PathShape, Rect, RectGeometry, ShapesGeometry } from "../scene/scene.ts";
+import type { Frozen, SankeySpec } from "../spec/spec.ts";
 import type { MissingCategory } from "../spec/state.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
+import { tableMark } from "./build.ts";
 import { refuseColor } from "./colored.ts";
 import {
   type HeldItems,
@@ -55,9 +47,7 @@ import {
 import {
   CATEGORY,
   DIM,
-  frozen,
   keepsMissing,
-  type MARK,
   MISSING_TEXT,
   missingField,
   requireField,
@@ -67,7 +57,8 @@ import type { CountedRows } from "./selected-counts.ts";
 import { refuseValues } from "./still.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
 import { type Followers, Following } from "./summary-following.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { TableLayoutMark } from "./table-layout.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface SankeyOptions<S extends Schema> {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
@@ -165,12 +156,7 @@ interface Flows {
   graph: SankeyGraph;
 }
 
-export class SankeyMark implements LayoutMark {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly views = ItemViews;
-  readonly spec: Frozen<SankeySpec>;
-  readonly table: Table;
+export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMark {
   readonly measure: string;
   readonly measureField: string | undefined;
   /**
@@ -198,21 +184,18 @@ export class SankeyMark implements LayoutMark {
   readonly #placed = new WeakMap<Flows, { key: string; layout: SankeyLayout }>();
 
   constructor(input: SankeySpec, table: Table) {
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
+    super(input, table);
+    const { spec } = this;
     requireField(table, spec.source, CATEGORY, "sankey source");
     requireField(table, spec.target, CATEGORY, "sankey target");
     this.colorFields = [spec.source, spec.target];
     if (spec.value !== undefined) requireField(table, spec.value, ["number"], "sankey value");
-    checkTooltip(table, spec.tooltip, "sankey");
     const width = spec.nodeWidth ?? NODE_WIDTH;
     if (!(width > 0 && width < Number.POSITIVE_INFINITY)) {
       throw new RangeError(
         `sankey nodeWidth: expected a positive number of pixels; received ${width}`,
       );
     }
-    this.table = table;
     this.measure = spec.value ?? "Count";
     this.measureField = spec.value;
   }
@@ -1000,10 +983,7 @@ function sankeyLabels(
     heights[column[node]!]!.push(yOf[node]!);
   }
 
-  const sides = {
-    start: { coords: [] as number[], labels: [] as string[] },
-    end: { coords: [] as number[], labels: [] as string[] },
-  };
+  const sides = { start: [] as PlainLabel[], end: [] as PlainLabel[] };
   const value = (node: number) => Math.max(layout.inflow[node]!, layout.outflow[node]!);
   byColumn.forEach((nodes, c) => {
     const across = facing(c);
@@ -1021,29 +1001,24 @@ function sankeyLabels(
       const text = measure(full, font) <= width ? full : labelFor(name, width, measure, font);
       if (!text) continue;
       placed.push(y);
-      side.coords.push(
-        rightward(c) ? boxes[node * 4 + 2]! + LABEL_GAP : boxes[node * 4]! - LABEL_GAP,
+      side.push({
+        text,
+        x: rightward(c) ? boxes[node * 4 + 2]! + LABEL_GAP : boxes[node * 4]! - LABEL_GAP,
         y,
-      );
-      side.labels.push(text);
+      });
     }
   });
+  // Labels lie over links; the halo keeps them readable.
   return (["start", "end"] as const)
-    .filter((anchor) => sides[anchor].labels.length > 0)
-    .map(
-      (anchor) =>
-        ({
-          kind: "text",
-          draw: textDrawing,
-          key: `sankey-labels-${anchor}`,
-          fill: theme.text,
-          anchor,
-          // Labels lie over links; the halo keeps them readable.
-          halo: labelHalo(halo, frame),
-          coords: Float32Array.from(sides[anchor].coords),
-          labels: sides[anchor].labels,
-          count: sides[anchor].labels.length,
-        }) as TextGeometry,
+    .filter((anchor) => sides[anchor].length > 0)
+    .map((anchor) =>
+      plainLabels(
+        `sankey-labels-${anchor}`,
+        sides[anchor],
+        theme.text,
+        anchor,
+        labelHalo(halo, frame),
+      ),
     );
 }
 
@@ -1066,21 +1041,5 @@ export function sankey<S extends Schema>(
   options: SankeyOptions<S>,
 ): TableMark<Frozen<SankeySpec>, S> {
   refuseColor(options, "sankey");
-  refuseUnknown("sankey", options, SANKEY_NAMES);
-  const spec: SankeySpec = { type: "sankey", source: options.source, target: options.target };
-  if (options.value !== undefined) spec.value = options.value;
-  if (options.labels !== undefined) spec.labels = options.labels;
-  if (options.nodeWidth !== undefined) spec.nodeWidth = options.nodeWidth;
-  if (options.sort !== undefined) spec.sort = options.sort;
-  if (options.halo !== undefined) spec.halo = options.halo;
-  if (options.tooltip !== undefined) spec.tooltip = options.tooltip as MarkTooltipSpec;
-  if (options.id !== undefined) spec.id = options.id;
-  if (options.panel !== undefined) spec.panel = options.panel;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new SankeyMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<SankeySpec>, S>,
-    "sankey",
-    options,
-  );
+  return tableMark(SankeyMark, "sankey", SANKEY_NAMES, table, options);
 }

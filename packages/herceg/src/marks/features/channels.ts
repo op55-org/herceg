@@ -8,6 +8,11 @@ import { type Channel, type Check, fieldsOf } from "../../encoding/channels.ts";
 import { type ChannelName, outputProblem } from "../../spec/channels.ts";
 import type { ChannelSpec } from "../../spec/encoding.ts";
 
+/** Whether `channel` reads rows' series alone: their names, or `series`, the mark's series field. */
+export function readsSeries(channel: Channel<unknown>, series: string | undefined): boolean {
+  return channel.kind === "series" || (channel.kind === "field" && channel.field === series);
+}
+
 /**
  * A list's entries apart from the one ending it that colors the series
  * (`tail`: the series' names, or `series`, the mark's series field):
@@ -21,8 +26,7 @@ export function seriesTail<V>(
   if (channel?.kind !== "list") return [channel, undefined];
   const { entries } = channel;
   const last = entries[entries.length - 1]!;
-  if (!(last.kind === "series" || (last.kind === "field" && last.field === series)))
-    return [channel, undefined];
+  if (!readsSeries(last, series)) return [channel, undefined];
   const rest = entries.slice(0, -1);
   return [rest.length === 0 ? undefined : { kind: "list", entries: rest }, last];
 }
@@ -58,32 +62,4 @@ export function colorShortForm(
   throw new Error(
     `${path}: "${value}" is neither a field nor a color; ${table ? `the table has ${fieldsOf(table)}` : "the mark has no table"}, and colors are hex, rgb(), hsl(), var(), or CSS names`,
   );
-}
-
-/**
- * Each dictionary code's output of a field channel, for the table's
- * current version: rows read their code's.
- */
-export class CodeOutputs<V> {
-  readonly #channel: Extract<Channel<V>, { kind: "field" }>;
-  #table: Table | undefined;
-  #version = -1;
-  #outputs: V[] = [];
-
-  constructor(channel: Extract<Channel<V>, { kind: "field" }>) {
-    this.#channel = channel;
-  }
-
-  /** Each code's output, through the channel's scale with `defaults` and `fallback`. */
-  read(table: Table, defaults: readonly V[], fallback: V): readonly V[] {
-    if (this.#table !== table || this.#version !== table.version) {
-      const { dictionary } = table.categories(this.#channel.field as never);
-      this.#outputs = dictionary.map((value) =>
-        this.#channel.scale.output(value, defaults, fallback),
-      );
-      this.#table = table;
-      this.#version = table.version;
-    }
-    return this.#outputs;
-  }
 }

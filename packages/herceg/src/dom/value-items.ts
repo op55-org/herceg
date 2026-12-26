@@ -17,8 +17,9 @@ import type {
   RectGeometry,
   SegmentGeometry,
   TextGeometry,
+  TextItem,
 } from "../scene/scene.ts";
-import { type Axis, type Blend, blend } from "./value-motion.ts";
+import { type Axis, blendPoints, type Moving } from "./value-motion.ts";
 
 type List = SegmentGeometry | RectGeometry | TextGeometry | LabelsGeometry;
 
@@ -40,32 +41,19 @@ export interface ShownRaster {
   cells: RasterCells | undefined;
 }
 
-/** A list moving: its points before and after, and a frame's. */
-export interface MovingList {
-  /** The geometry's place among its panel's. */
+/** A list moving: its place among its panel's geometry, and its items' points before and after. */
+export interface MovingList extends Moving {
+  readonly kind: "list";
   index: number;
   mark: List;
   from: Float32Array;
   to: Float32Array;
-  points: Float32Array;
-  /** A frame's rectangles, for a list of them. */
-  rects: Float32Array | undefined;
-  /** The y scale the list is on. */
-  side: Axis;
 }
 
-/** A raster moving: its cells' colors before and after, and a frame's; and so for its rectangles. */
-export interface MovingRaster {
-  index: number;
-  mark: RasterGeometry;
+/** A raster moving: each cell's color before, straight RGBA. */
+export interface MovingRaster extends Moving {
+  readonly kind: "raster";
   from: Uint8ClampedArray;
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-  /**
-   * Its cells as rectangles, where both scenes draw the same ones: their
-   * colors before, the new scene's, and a frame's. Frames of a raster whose
-   * rectangles changed draw its image.
-   */
-  cells: { from: Uint8ClampedArray; to: RasterCells; frame: RasterCells } | undefined;
 }
 
 /** Whether a geometry is a list this module moves: bars move as bars do. */
@@ -124,38 +112,43 @@ export function copyRaster(mark: RasterGeometry) {
 }
 
 /**
- * How `shown` moves to `mark`, the same geometry in the new scene, on the x
- * scale and the y scale `side`; undefined unless both have as many items,
- * every one at the same place along x, or every one along y.
+ * How `shown` moves to `mark`, the same geometry in the new scene, at
+ * `index` among its panel's, on the x scale and the y scale `side`;
+ * undefined unless both have as many items, every one at the same place
+ * along x, or every one along y.
  */
 export function moveList(
   index: number,
   shown: ShownList,
   mark: List,
   side: Axis,
-): { moving: MovingList; moves: boolean } | undefined {
+): MovingList | undefined {
   if (shown.of !== mark.kind || shown.count !== countOf(mark)) return undefined;
-  const to = pointsOf(mark);
   const { points: from } = shown;
-  const along = (axis: 0 | 1) => {
+  const to = pointsOf(mark);
+  const still = (axis: 0 | 1) => {
     for (let i = axis; i < to.length; i += 2) if (from[i] !== to[i]) return false;
     return true;
   };
-  if (!along(0) && !along(1)) return undefined;
-  const moves = from.some((point, i) => point !== to[i]);
+  if (!still(0) && !still(1)) return undefined;
   const points = new Float32Array(to.length);
-  const rects = mark.kind === "rect" ? new Float32Array(to.length) : undefined;
-  return { moving: { index, mark, from, to, points, rects, side }, moves };
+  return {
+    kind: "list",
+    moves: from.some((point, i) => point !== to[i]),
+    index,
+    mark,
+    from,
+    to,
+    draw({ blends }, put) {
+      // A point at one place in both scenes stays there, however the scale moves.
+      blendPoints(blends.get("x")!, blends.get(side)!, from, to, points);
+      put(index, placedAt(mark, points));
+    },
+  };
 }
 
-/** A list at the frame's scales: each point's x and y between, on them. */
-export function listAt(moving: MovingList, x: Blend, y: Blend): List {
-  const { mark, from, to, points } = moving;
-  // A point at one place in both scenes stays there, however the scale moves.
-  for (let i = 0; i < points.length; i += 2) {
-    points[i] = blend(x, from[i]!, to[i]!);
-    points[i + 1] = blend(y, from[i + 1]!, to[i + 1]!);
-  }
+/** A list with its items' points at `points`, which it takes. */
+function placedAt(mark: List, points: Float32Array): List {
   switch (mark.kind) {
     case "segments":
     case "text":
@@ -164,24 +157,35 @@ export function listAt(moving: MovingList, x: Blend, y: Blend): List {
       // Each label, and the box behind it, moves by its anchor.
       return {
         ...mark,
-        items: mark.items.map((item, i) => {
-          const [x, y] = [points[i * 2]!, points[i * 2 + 1]!];
-          const { box } = item;
-          const moved = box && { ...box, x: box.x + x - item.x, y: box.y + y - item.y };
-          return { ...item, x, y, box: moved };
-        }),
+        items: mark.items.map((item, i) =>
+          movedBy(item, points[i * 2]! - item.x, points[i * 2 + 1]! - item.y),
+        ),
       };
-    case "rect": {
-      const rects = moving.rects!;
-      for (let i = 0; i < rects.length; i += 4) {
-        rects[i] = Math.min(points[i]!, points[i + 2]!);
-        rects[i + 1] = Math.min(points[i + 1]!, points[i + 3]!);
-        rects[i + 2] = Math.abs(points[i + 2]! - points[i]!);
-        rects[i + 3] = Math.abs(points[i + 3]! - points[i + 1]!);
+    case "rect":
+      // From corners to a corner and a size.
+      for (let i = 0; i < points.length; i += 4) {
+        const x0 = points[i]!;
+        const y0 = points[i + 1]!;
+        const x1 = points[i + 2]!;
+        const y1 = points[i + 3]!;
+        points[i] = Math.min(x0, x1);
+        points[i + 1] = Math.min(y0, y1);
+        points[i + 2] = Math.abs(x1 - x0);
+        points[i + 3] = Math.abs(y1 - y0);
       }
-      return { ...mark, rects };
-    }
+      return { ...mark, rects: points };
   }
+}
+
+/** `item` moved by (`dx`, `dy`), with its box. */
+export function movedBy(item: TextItem, dx: number, dy: number): TextItem {
+  const { box } = item;
+  return {
+    ...item,
+    x: item.x + dx,
+    y: item.y + dy,
+    box: box && { ...box, x: box.x + dx, y: box.y + dy },
+  };
 }
 
 /** How `shown` moves to `mark`: undefined unless both draw the same grid in the same place. */
@@ -189,7 +193,7 @@ export function moveRaster(
   index: number,
   shown: ShownRaster,
   mark: RasterGeometry,
-): { moving: MovingRaster; moves: boolean } | undefined {
+): MovingRaster | undefined {
   const [x, y, width, height] = shown.box;
   const same =
     mark.x === x &&
@@ -199,31 +203,26 @@ export function moveRaster(
     mark.columns === shown.columns &&
     mark.rows === shown.rows;
   if (!same) return undefined;
-  const moves = shown.pixels.some((value, i) => value !== mark.pixels[i]);
+  const { pixels: from, cells: old } = shown;
   const pixels = new Uint8ClampedArray(mark.pixels.length);
+  // Its cells as rectangles, where both scenes draw the same ones. Frames of
+  // a raster whose rectangles changed draw its image.
   const to = mark.cells?.();
-  const from = shown.cells;
-  const cells =
-    to && from && to.count === from.count && to.boxes.every((v, i) => v === from.boxes[i])
-      ? {
-          from: from.colors,
-          to,
-          frame: { ...to, colors: new Uint8ClampedArray(to.colors.length) },
-        }
-      : undefined;
-  return { moving: { index, mark, from: shown.pixels, pixels, cells }, moves };
-}
-
-/**
- * A raster at eased progress `t`: each cell's color between its two. A
- * cell drawn in one scene only keeps its color and fades in or out.
- */
-export function rasterAt(moving: MovingRaster, t: number): RasterGeometry {
-  const { mark, from, pixels, cells } = moving;
-  between(from, mark.pixels, pixels, t);
-  if (!cells) return { ...mark, pixels, cells: undefined };
-  between(cells.from, cells.to.colors, cells.frame.colors, t);
-  return { ...mark, pixels, cells: () => cells.frame };
+  const alike = to && old && to.count === old.count && to.boxes.every((v, i) => v === old.boxes[i]);
+  const cells = alike && { ...to, colors: new Uint8ClampedArray(to.colors.length) };
+  return {
+    kind: "raster",
+    moves: from.some((value, i) => value !== mark.pixels[i]),
+    from,
+    // Each cell's color between its two. A cell drawn in one scene only
+    // keeps its color and fades in or out.
+    draw({ t }, put) {
+      between(from, mark.pixels, pixels, t);
+      if (cells) between(old!.colors, to!.colors, cells.colors, t);
+      const frame: RasterGeometry = { ...mark, pixels, cells: cells ? () => cells : undefined };
+      put(index, frame);
+    },
+  };
 }
 
 /** RGBA colors at `t` between `from` and `to`, into `out`. */

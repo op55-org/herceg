@@ -387,7 +387,7 @@ function evaluate(
   from: number,
   to: number,
   out: Uint8Array,
-  at = 0,
+  at: number,
 ): void {
   const target = out.subarray(at + from, at + to);
   if (selection.kind === "rows") {

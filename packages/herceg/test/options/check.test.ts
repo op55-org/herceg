@@ -13,7 +13,9 @@ import {
   bar,
   ChartError,
   col,
+  graph,
   heatmap,
+  histogram,
   legend,
   line,
   point,
@@ -213,6 +215,27 @@ describe("mark functions", () => {
       expect(read).toHaveBeenCalledTimes(builds);
       expect(() => renderToSVG({ marks: [mark], width: 300, height: 200 })).not.toThrow();
       expect(read).toHaveBeenCalledTimes(builds);
+    }
+  });
+
+  it("read options of a form not given once, as given, building the form given without them", () => {
+    const read = vi.fn(() => undefined);
+    const unread = (options: object, name: string) =>
+      loose<never>(Object.defineProperty(options, name, { get: read, enumerable: true }));
+    const links = table({ a: ["p", "q", "r"], b: ["q", "r", "s"], n: [1, 2, 3] });
+    const spokes = table({ p: [1, 2], q: [2, 3], r: [3, 4] });
+    for (const [make, times] of [
+      [() => histogram(t, unread({ x: "x" }, "colors")), 1],
+      // Once more to refuse what cells do not take, or to tell the form.
+      [() => histogram(t, unread({ x: "x", y: "y" }, "axis")), 2],
+      [() => histogram(t, unread({ x: "x", y: "y" }, "fill")), 2],
+      [() => graph(links, unread({ source: "a", target: "b" }, "size")), 1],
+      [() => radar(spokes, unread({ fields: ["p", "q", "r"] }, "category")), 1],
+      [() => radar(links, unread({ category: "a", value: "n" }, "fields")), 2],
+    ] as const) {
+      read.mockClear();
+      make();
+      expect(read).toHaveBeenCalledTimes(times);
     }
   });
 

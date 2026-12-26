@@ -7,18 +7,14 @@ import { area } from "../../src/marks/area.ts";
 import { type LineMark, line } from "../../src/marks/line.ts";
 import type { MARK, Mark } from "../../src/marks/mark.ts";
 import { rule } from "../../src/marks/rule.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AreaGeometry, LineGeometry, Scene } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const yLabels = (scene: Scene) =>
   scene.panels[0]!.axes.find((a) => a.side === "left")!.ticks.map((t) => t.label);

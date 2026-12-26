@@ -21,6 +21,7 @@ import type { ContentRun } from "../marks/tooltip-fields.ts";
 import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { DrawnPanel, Inspection, Viewport, ViewSet } from "../model/model.ts";
 import type { RowSelectionChange } from "../model/row-selection.ts";
+import { byAxis } from "../model/value-axes.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Expression, PartStyle } from "../spec/spec.ts";
 import type { ItemReference, Phase, PinTarget, SeriesReference } from "../spec/state.ts";
@@ -737,13 +738,10 @@ export function selectEventPayload(event: ChartEvents["select"]): SelectEventPay
  * A change of a channel `rowSelection` binds, as JSON, its table named
  * `name` (its name in the spec's data): a condition, or rows by identity,
  * as `Table.identity` gives them.
- * `numbering` counts, for a reader numbering rows from an earlier
- * snapshot, the rows dropped before it and its generation.
  */
 export function rowSelectionPayload(
   { table, channel, selection }: RowSelectionChange,
   name: string,
-  numbering: readonly [dropped: number, generation: number] = [0, 0],
 ): RowSelectionPayload {
   if (selection?.kind !== "rows")
     return {
@@ -751,16 +749,13 @@ export function rowSelectionPayload(
       channel,
       selection: selection && { kind: "predicate", expression: selection.expression },
     };
-  const [dropped, generation] = numbering;
-  // A reset numbers rows afresh, from the table's first.
-  const base = table.generation === 0 ? dropped : 0;
   return {
     data: name,
     channel,
     selection: {
       kind: "rows",
-      rows: Array.from(selection.rows.positions(), (position) => base + table.identity(position)),
-      generation: generation + table.generation,
+      rows: Array.from(selection.rows.positions(), (position) => table.identity(position)),
+      generation: table.generation,
     },
   };
 }
@@ -954,13 +949,7 @@ export function inputEventPayload(chart: Chart, event: InputEvent): InputEventPa
   const { pointer, target } = event;
   const drawn = (event as { [FRAME]?: readonly DrawnPanel[] })[FRAME];
   const panels: readonly PanelAxes[] = drawn
-    ? drawn.map(({ key, x, y, yRight, drawsY, yAxes }) => ({
-        key,
-        x,
-        y: drawsY ? y : undefined,
-        yRight,
-        yAxes: yAxes && Object.fromEntries([...yAxes].map(([name, { scale }]) => [name, scale])),
-      }))
+    ? drawn.map(({ key, axes }) => ({ key, ...byAxis(axes, ({ plan }) => plan.scale) }))
     : chart.getPanels();
   return {
     pointer: pointer

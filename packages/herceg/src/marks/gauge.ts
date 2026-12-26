@@ -3,23 +3,23 @@
 
 import type { NumberField, Schema, Table } from "../data/table.ts";
 import { ArcPath, arcDrawing, traceSector } from "../draw/arc.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import { type Formatter, formatNumber, lazyFormat, numberFormatter } from "../format/format.ts";
 import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
 import type { FormatUser, FormatWrite } from "../model/features.ts";
-import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import { GAUGE_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
-import type { ArcGeometry, Geometry, ShapesGeometry, TextGeometry } from "../scene/scene.ts";
+import type { ArcGeometry, Geometry, ShapesGeometry } from "../scene/scene.ts";
 import type { NumberFormatSpec } from "../spec/guides.ts";
-import type { Frozen, GaugeBand, GaugeSpec, MarkTooltipSpec } from "../spec/spec.ts";
+import type { Frozen, GaugeBand, GaugeSpec } from "../spec/spec.ts";
+import { tableMark } from "./build.ts";
 import { refuseColor } from "./colored.ts";
 import type { LayoutFrame, LayoutItem, LayoutMark, LayoutResult } from "./layout-mark.ts";
-import { frozen, type MARK, requireField, type TableMark } from "./mark.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { requireField, type TableMark } from "./mark.ts";
+import { TableLayoutMark } from "./table-layout.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface GaugeOptions<S extends Schema> {
   /** Number field whose last finite value the gauge shows. */
@@ -69,12 +69,7 @@ interface Band {
   color: string;
 }
 
-export class GaugeMark implements LayoutMark, FormatUser {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly views = ItemViews;
-  readonly spec: Frozen<GaugeSpec>;
-  readonly table: Table;
+export class GaugeMark extends TableLayoutMark<GaugeSpec> implements LayoutMark, FormatUser {
   readonly measure: string;
   readonly measureField: string;
   /** A format other than Intl options, which the feature compiler writes, handing its writer over. */
@@ -82,13 +77,10 @@ export class GaugeMark implements LayoutMark, FormatUser {
   #formats: FormatWrite | undefined;
 
   constructor(input: GaugeSpec, table: Table) {
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
+    super(input, table);
+    const { spec } = this;
     requireField(table, spec.value, ["number"], "gauge value");
-    checkTooltip(table, spec.tooltip, "gauge");
     this.featured = lazyFormat(spec.format);
-    this.table = table;
     this.measure = spec.value;
     this.measureField = spec.value;
     // Ends the gauge gives are checked now; ends a field's display may give, once it is known.
@@ -316,7 +308,7 @@ export class GaugeMark implements LayoutMark, FormatUser {
       const valueY = cy - lineHeight * 0.3;
       const given = oneLineText(label);
       const fitted = fitText(given, 1.7 * r0, measure, font);
-      const labels: { text: string; x: number; y: number }[] = [];
+      const labels: PlainLabel[] = [];
       if (!isEllipsis(fitted) || fitted === given)
         labels.push({ text: fitted, x: cx, y: valueY + size / 2 + lineHeight / 2 });
       geometry.push({
@@ -348,17 +340,7 @@ export class GaugeMark implements LayoutMark, FormatUser {
           labels.push({ text: extreme, x: inside, y });
         });
       }
-      geometry.push({
-        kind: "text",
-        draw: textDrawing,
-        key: "gauge-labels",
-        fill: theme.muted,
-        anchor: "middle",
-        halo: undefined,
-        coords: Float32Array.from(labels.flatMap(({ x, y }) => [x, y])),
-        labels: labels.map((l) => l.text),
-        count: labels.length,
-      } as TextGeometry);
+      geometry.push(plainLabels("gauge-labels", labels, theme.muted, "middle"));
       return geometry;
     };
     const geometry = dial(value);
@@ -423,21 +405,5 @@ export function gauge<S extends Schema>(
   options: GaugeOptions<S>,
 ): TableMark<Frozen<GaugeSpec>, S> {
   refuseColor(options, "gauge");
-  refuseUnknown("gauge", options, GAUGE_NAMES);
-  const spec: GaugeSpec = { type: "gauge", value: options.value };
-  if (options.min !== undefined) spec.min = options.min;
-  if (options.max !== undefined) spec.max = options.max;
-  if (options.bands !== undefined) spec.bands = options.bands.map((band) => ({ ...band }));
-  if (options.label !== undefined) spec.label = options.label;
-  if (options.format !== undefined) spec.format = { ...options.format };
-  if (options.tooltip !== undefined) spec.tooltip = options.tooltip as MarkTooltipSpec;
-  if (options.id !== undefined) spec.id = options.id;
-  if (options.panel !== undefined) spec.panel = options.panel;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new GaugeMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<GaugeSpec>, S>,
-    "gauge",
-    options,
-  );
+  return tableMark(GaugeMark, "gauge", GAUGE_NAMES, table, options);
 }

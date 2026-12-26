@@ -15,23 +15,18 @@
 
 import type { TableChange } from "../data/table.ts";
 import type { MeasureText, shapeOf } from "../layout/text.ts";
-import type { ItemInfo } from "../marks/layout-mark.ts";
 import type { Mark, MarkKey } from "../marks/mark.ts";
 import type { planAxis } from "../model/axis.ts";
 import type { axisGuide } from "../model/axis-guide.ts";
-import type { ChartConfig, ChartModel, DrawnPanel, NamedPanelAxis } from "../model/model.ts";
-import type { primaryOf, scaleIn } from "../model/value-axes.ts";
-import type { PositionScale } from "../scale/scale.ts";
+import type { ChartConfig, ChartModel, DrawnAxes, DrawnPanel } from "../model/model.ts";
 import type {
   ArcGeometry,
   AreaGeometry,
   AxisGuide,
-  GaugeDial,
   Geometry,
   LabelsGeometry,
   LineGeometry,
   Panel,
-  PieSlice,
   PieSlices,
   PointGeometry,
   RasterGeometry,
@@ -46,24 +41,21 @@ import type {
 import type { AnimationSpec } from "../spec/spec.ts";
 import { lastFrameTime } from "./scheduler.ts";
 import type { ViewAnimation } from "./transition.ts";
-import { barsAt, copyBars, type MovingBars, moveBars, type ShownBars } from "./value-bars.ts";
-import type { CustomFrames, CustomMotion, ShownCustom } from "./value-custom.ts";
+import { copyBars, type MovingBars, moveBars, type ShownBars } from "./value-bars.ts";
+import type { CustomMotion, ShownCustom } from "./value-custom.ts";
 import {
   copyList,
   copyRaster,
-  listAt,
   listed,
   type MovingList,
   type MovingRaster,
   moveList,
   moveRaster,
-  rasterAt,
   type ShownList,
   type ShownRaster,
 } from "./value-items.ts";
 import {
   copyLabels,
-  labelsAt,
   type MovingLabels,
   moveLabels,
   named,
@@ -73,23 +65,20 @@ import {
   type AxesMotion,
   type Axis,
   axesAt,
-  type ByScale,
   blendAt,
-  byScale,
+  type Frame,
+  type Motions,
+  type Moving,
+  type MovingLayout,
   motionOf,
-  planIn,
+  movedAxes,
   plannable,
-  plansAt,
   type ScaleMotion,
+  STILL,
 } from "./value-motion.ts";
-import {
-  copyPoints,
-  type MovingPoints,
-  movePoints,
-  pointsAt,
-  type ShownPoints,
-} from "./value-points.ts";
-import { countOf, type MovingSunburst, moveSunburst, sunburstAt } from "./value-sectors.ts";
+import { moveDial, movePie } from "./value-pies.ts";
+import { copyPoints, type MovingPoints, movePoints, type ShownPoints } from "./value-points.ts";
+import { countOf, moveSunburst } from "./value-sectors.ts";
 import {
   copyRule,
   copyTrace,
@@ -100,11 +89,9 @@ import {
   moveRule,
   moveStacks,
   moveTrace,
-  ruleAt,
   type ShownRule,
   type ShownTrace,
-  stackAt,
-  traceAt,
+  traced,
 } from "./value-traces.ts";
 
 /**
@@ -121,9 +108,6 @@ export interface Builders extends Lines {
   measure: MeasureText;
   /** Text by its shape, as counting labels are laid out between scenes. */
   shapeOf: typeof shapeOf;
-  /** Which scale of a drawn panel is which (model/value-axes.ts). */
-  scaleIn: typeof scaleIn;
-  primaryOf: typeof primaryOf;
 }
 
 /** How long a change takes without a `duration`, in milliseconds. */
@@ -155,14 +139,6 @@ export const MOVING_POINTS = 10_000;
  * change (docs/architecture/rendering.md, "Animated values").
  */
 export const MOVING_VERTICES = 10_000;
-
-/** A pie as drawn: its slices are made afresh for each scene, so they are kept as they are. */
-interface ShownPie {
-  items: readonly PieSlice[];
-  ends: Float64Array;
-  r: number;
-  labeled: boolean;
-}
 
 /**
  * What can move of one geometry as drawn: a series' bars, points, line, or
@@ -209,7 +185,8 @@ interface ShownPanel {
    * or takes away any shows at once.
    */
   keys: Set<string>;
-  pie: ShownPie | undefined;
+  /** A pie's slices as drawn, made afresh for each scene, so kept as they are. */
+  pie: PieSlices | undefined;
   /** A gauge's value as drawn. */
   dial: number | undefined;
   /** A sunburst's sectors as drawn (each scene's and frame's own, never written over). */
@@ -223,27 +200,6 @@ interface ShownPanel {
 
 /** Categories' places in pixels, by name, along the category axes they stand on. */
 export type Places = Partial<Record<Axis, ReadonlyMap<string | null, number>>>;
-
-/** A pie moving: the slices of both scenes in one order, with their widths and values at each end. */
-interface MovingPie {
-  items: readonly PieSlice[];
-  from: Float64Array;
-  to: Float64Array;
-  /** Values at the start and end, which decide whose labels go when they do not all fit. */
-  values: Float64Array;
-  ends: Float64Array;
-  r: readonly [number, number];
-  labeled: boolean;
-  draw: PieSlices["draw"];
-  placed: PieSlices["placed"];
-}
-
-/** A gauge moving: its value at each end, and how it draws one. */
-interface MovingDial {
-  from: number;
-  to: number;
-  draw: GaugeDial["draw"];
-}
 
 /**
  * What a frame between two scenes draws, which anchors place by
@@ -283,19 +239,27 @@ export interface Tween {
   redrawn?: boolean;
 }
 
-/** One panel's geometry of a custom mark, which frames draw again. */
-interface MovingCustom {
-  /** The geometry's place among its panel's. */
-  index: number;
-  /** The value axis it is on. */
-  side: Axis;
-  frames: CustomFrames;
+/** A custom mark in a panel, which frames draw again. */
+interface MovingCustom extends Moving {
+  readonly kind: "custom";
 }
+
+/** What moves of one geometry, of the areas of a curved stack, or of a series' labels. */
+export type MovingItem =
+  | MovingBars
+  | MovingPoints
+  | MovingTrace
+  | MovingStack
+  | MovingRule
+  | MovingLabels
+  | MovingList
+  | MovingRaster
+  | MovingCustom;
 
 /** One panel's marks and axes moving. */
 export interface PanelTween {
   /** How the panel's scales move: frames place marks and plan axes with them. */
-  motions: ByScale<ScaleMotion>;
+  motions: Motions;
   /**
    * What frames cut the plot's geometry to: both scenes' cuts together,
    * so strokes changing width show whole between (`Panel.clip`).
@@ -307,8 +271,6 @@ export interface PanelTween {
   axes: AxesMotion | undefined;
   /** With axes moving, how the panel lays out the axes its guides list (see `DrawnPanel.listed`). */
   listed: DrawnPanel["listed"];
-  bars: MovingBars[];
-  labels: MovingLabels[];
   /** Category axes whose categories changed order: each axis' place among the panel's, and its ticks' places before. */
   bands: { index: number; from: Float64Array }[];
   /** On those axes, whether drawn or not: their categories, in the new order, and each one's place at both ends. */
@@ -318,18 +280,12 @@ export interface PanelTween {
     from: Float64Array;
     to: Float64Array;
   }[];
-  points: MovingPoints[];
-  traces: MovingTrace[];
-  /** Layers of monotone bands and stacks, which frames curve together. */
-  stacks: MovingStack[];
-  rules: MovingRule[];
-  lists: MovingList[];
-  rasters: MovingRaster[];
-  /** Custom marks, which frames draw again. */
-  customs: MovingCustom[];
-  pie: MovingPie | undefined;
-  dial: MovingDial | undefined;
-  sunburst: MovingSunburst | undefined;
+  /** The geometry moving, in the order what goes is painted. */
+  items: MovingItem[];
+  /** A pie, a gauge, or a sunburst moving, which draws all of the panel's geometry. */
+  layout: MovingLayout | undefined;
+  /** Whether anything of it moves. */
+  moves: boolean;
 }
 
 /**
@@ -569,9 +525,7 @@ export class ValueAnimation {
             this.#model.panels(),
             durationOf(config.animation),
             this.#builders,
-            sidesOf(config),
-            followedOf(config),
-            positionsOf(config),
+            rolesOf(config),
           )
         : undefined;
     if (!this.#tween) {
@@ -677,11 +631,6 @@ export class ValueAnimation {
     };
   }
 
-  /** Whether a drill plays, which the pointer passing does not stop. */
-  get drilling(): boolean {
-    return this.#tween?.drill === true;
-  }
-
   /**
    * Ends a change playing and forgets what was shown, so the next scene
    * shows its values at once. Whether the chart shows a frame between two
@@ -726,54 +675,50 @@ function durationOf(animation: boolean | AnimationSpec | undefined): number {
  */
 export type Sides = (key: string) => Axis | undefined;
 
-/** The value axis of each mark's geometry, by its key (see `ownerOf`). */
-export function sidesOf(config: Pick<ChartConfig, "marks">): Sides {
-  const on = new Map<MarkKey, Axis>();
-  const placed = new Set<MarkKey>();
-  config.marks.forEach((mark, i) => {
-    const { spec, bound, scaled } = mark as Mark;
-    // Coordinates naming only a field, or x or y, place rows as plain ones do.
-    if (bound?.x || bound?.y || scaled) placed.add(spec.id ?? i);
-    else if (spec.axis === "right") on.set(spec.id ?? i, "yRight");
-    else if (spec.axis !== undefined && spec.axis !== "left") on.set(spec.id ?? i, spec.axis);
-  });
-  if (on.size === 0 && placed.size === 0) return () => "y";
-  return (key) => {
-    const owner = ownerOf(key) as MarkKey;
-    return placed.has(owner) ? undefined : (on.get(owner) ?? "y");
-  };
+/** What a chart's marks say of how their geometry moves, by its key. */
+export interface Roles {
+  sides: Sides;
+  /**
+   * Whether it is of a mark labels follow (its own `labels`, or text `from`
+   * it), or of such text: such marks show their new values at once, with
+   * the labels, which stand where a series is drawn, not where it moves.
+   */
+  followed(key: string): boolean;
+  /**
+   * The axis a line's positions are on: y for lines along y (`orient: "y"`,
+   * or over a category y), whose values move along x.
+   */
+  positions(key: string): "x" | "y";
 }
 
-/**
- * Whether a geometry, by its key, is of a mark labels follow (its own
- * `labels`, or text `from` it), or of such text: such marks show their new
- * values at once, with the labels, which stand where a series is drawn,
- * not where it moves.
- */
-export function followedOf(config: Pick<ChartConfig, "marks">): (key: string) => boolean {
+/** The roles of the marks of `config`, or of a chart about which nothing is known. */
+export function rolesOf({ marks }: Pick<ChartConfig, "marks"> = { marks: [] }): Roles {
+  const sides = new Map<unknown, Axis | undefined>();
   const followed = new Set<unknown>();
-  config.marks.forEach((mark, i) => {
-    const spec = (mark as Mark).spec as Mark["spec"] & {
-      labels?: unknown;
-      from?: { mark: string };
-    };
-    if ((spec.type === "line" || spec.type === "area") && spec.labels !== undefined)
-      followed.add(spec.id ?? i);
-    if (spec.from) followed.add(spec.from.mark).add(spec.id ?? i);
-  });
-  return (key) => followed.size > 0 && followed.has(ownerOf(key));
-}
-
-/**
- * The axis a line's positions are on, by its geometry's key: y for lines
- * along y (`orient: "y"`, or over a category y), whose values move along x.
- */
-export function positionsOf(config: Pick<ChartConfig, "marks">): (key: string) => "x" | "y" {
   const alongY = new Set<unknown>();
-  config.marks.forEach((mark, i) => {
-    if (mark.spec.type === "line" && (mark as Mark).tooltip === "y") alongY.add(mark.spec.id ?? i);
+  marks.forEach((each, i) => {
+    const mark = each as Mark;
+    const { bound, scaled } = mark;
+    const spec = mark.spec as Mark["spec"] & { labels?: unknown; from?: { mark: string } };
+    const owner: MarkKey = spec.id ?? i;
+    // Coordinates naming only a field, or x or y, place rows as plain ones do.
+    if (bound?.x || bound?.y || scaled) sides.set(owner, undefined);
+    else if (spec.axis === "right") sides.set(owner, "yRight");
+    else if (spec.axis !== undefined && spec.axis !== "left") sides.set(owner, spec.axis);
+    if ((spec.type === "line" || spec.type === "area") && spec.labels !== undefined)
+      followed.add(owner);
+    if (spec.from) followed.add(spec.from.mark).add(owner);
+    if (spec.type === "line" && mark.tooltip === "y") alongY.add(owner);
   });
-  return (key) => (alongY.size > 0 && alongY.has(ownerOf(key)) ? "y" : "x");
+  // (Keys are read only where some mark has a role.)
+  return {
+    sides(key) {
+      const owner = sides.size > 0 ? ownerOf(key) : undefined;
+      return sides.has(owner) ? sides.get(owner) : "y";
+    },
+    followed: (key) => followed.size > 0 && followed.has(ownerOf(key)),
+    positions: (key) => (alongY.size > 0 && alongY.has(ownerOf(key)) ? "y" : "x"),
+  };
 }
 
 /**
@@ -881,14 +826,6 @@ function shownOf(
     const item = copyOf(mark);
     if (item) items.set(mark.key, item);
   }
-  const slices = drawer?.slices;
-  const pie = slices && {
-    items: slices.items,
-    ends: slices.ends,
-    r: slices.r,
-    labeled: slices.labeled,
-  };
-  const dial = drawer?.dial?.value;
   const { key, plot, clip, axes } = drawn;
   return {
     key,
@@ -898,8 +835,8 @@ function shownOf(
     axes,
     items,
     keys,
-    pie,
-    dial,
+    pie: drawer?.slices,
+    dial: drawer?.dial?.value,
     sunburst: drawer?.sectors,
     places,
   };
@@ -932,17 +869,17 @@ function movable(panels: readonly Panel[]): boolean {
   // A pie with no slices yet can fill.
   let any = false;
   for (const mark of panels.flatMap((panel) => panel.marks)) {
+    const { redraw, shapes } = mark as ShapesGeometry;
     if (mark.kind === "point") {
       const { cloud, items: rows, count } = mark as PointGeometry;
       if (cloud) return false;
       points += count;
       any ||= rows !== undefined;
-    } else if (mark.kind === "rect") {
-      items += (mark as RectGeometry).count;
+    } else if (mark.kind === "rect" || mark.kind === "text") {
+      items += (mark as RectGeometry | TextGeometry).count;
       any = true;
-    } else if (mark.kind === "text" || mark.kind === "labels") {
-      items +=
-        mark.kind === "text" ? (mark as TextGeometry).count : (mark as LabelsGeometry).items.length;
+    } else if (mark.kind === "labels") {
+      items += (mark as LabelsGeometry).items.length;
       any = true;
     } else if (mark.kind === "rule") {
       items++;
@@ -950,67 +887,70 @@ function movable(panels: readonly Panel[]): boolean {
     } else if (draws(mark)) {
       items += mark.slices?.items.length ?? (mark.sectors ? countOf(mark.sectors) : 1);
       any = true;
-    } else if (mark.kind === "shapes" && (mark as ShapesGeometry).redraw) {
+    } else if (mark.kind === "shapes" && redraw) {
       // A custom mark draws again for each frame: its rows count as bars
       // do; one that drew nothing, once it draws (see `redrawn`).
-      if ((mark as ShapesGeometry).shapes.length > 0) {
-        items += (mark as ShapesGeometry).redraw!.rows;
+      if (shapes.length > 0) {
+        items += redraw.rows;
         any = true;
       }
     } else {
       vertices += mark.draw.size(mark);
-      any ||= mark.kind === "segments" || mark.kind === "raster";
-      const edges =
-        mark.kind === "line"
-          ? [(mark as LineGeometry).path]
-          : mark.kind === "area"
-            ? [(mark as AreaGeometry).upper, (mark as AreaGeometry).lower]
-            : [];
-      any ||= edges.length > 0 && edges.every((edge) => !edge || edge.whole);
+      any ||=
+        mark.kind === "segments" ||
+        mark.kind === "raster" ||
+        ((mark.kind === "line" || mark.kind === "area") &&
+          traced(mark as LineGeometry | AreaGeometry));
     }
   }
   return any && items <= MOVING_ITEMS && points <= MOVING_POINTS && vertices <= MOVING_VERTICES;
 }
 
 /**
- * How each scale of a panel moves between two scenes, those of `yAxes` by
- * name; undefined when one cannot, or the panel draws along others of them.
+ * How each scale of a panel moves between two scenes; undefined when one
+ * cannot, or the panel draws along other axes. Its marks may name x, y, and
+ * yRight (a rule along x, y) where it has no such axis, which keeps still.
  */
 function motionsOf(
   shown: DrawnPanel | undefined,
   panel: DrawnPanel | undefined,
-  { scaleIn }: Builders,
-): ByScale<ScaleMotion> | undefined {
-  const x = motionOf(shown?.x, panel?.x);
-  // Only y's: a panel's `y` is another axis' where it draws none along y.
-  const y = motionOf(scaleIn(shown, "y"), scaleIn(panel, "y"));
-  const yRight = motionOf(shown?.yRight, panel?.yRight);
-  if (!(x && y && yRight) || (shown?.yAxes?.size ?? 0) !== (panel?.yAxes?.size ?? 0))
-    return undefined;
-  const motions = byScale(x, y, yRight);
-  for (const [name, { scale }] of panel?.yAxes ?? []) {
-    const motion = motionOf(shown?.yAxes?.get(name)?.scale, scale);
+): Motions | undefined {
+  const motions = new Map<Axis, ScaleMotion>([
+    ["x", STILL],
+    ["y", STILL],
+    ["yRight", STILL],
+  ]);
+  if (shown?.axes.size !== panel?.axes.size) return undefined;
+  for (const [axis, { plan }] of panel?.axes ?? []) {
+    const motion = motionOf(shown!.axes.get(axis)?.plan.scale, plan.scale);
     if (!motion) return undefined;
-    motions[name] = motion;
+    motions.set(axis, motion);
   }
   return motions;
 }
 
-/** What says how each geometry moves: its y scale, whether labels follow it, and a line's positions' axis. */
-interface Roles {
-  sides: Sides;
-  followed: (key: string) => boolean;
-  positions: (key: string) => "x" | "y";
+/** What planning a chart's panels shares. */
+interface Planning {
+  builders: Builders;
+  roles: Roles;
+  custom: CustomMotion | undefined;
+  /** Measures counting labels' numbers, by their shapes in frames. */
+  count: MeasureText;
+  /**
+   * How many more a frame may draw across the chart: bars (and slices,
+   * sectors, rules, and custom marks' rows), and points, those of the new
+   * scene counted.
+   */
+  room: { bars: number; points: number };
 }
 
 /**
  * How what was shown moves to `scene`, whose panels `panels` placed its
- * marks (by key), over `duration` ms, with `sides` saying which y scale
- * places each geometry, `followed` which show their new values at once, and
- * `positions` which axis each line's positions are on; undefined when it
- * cannot (panels, plots, or bands changed, a series came or went, a scale
- * moved that something drawn cannot move with, or retained slices changed
- * order) or nothing moves. Every panel moves, or none does.
+ * marks (by key), over `duration` ms, `roles` saying how each geometry
+ * does; undefined when it cannot (panels, plots, or bands changed, a series
+ * came or went, a scale moved that something drawn cannot move with, or
+ * retained slices changed order) or nothing moves. Every panel moves, or
+ * none does.
  */
 export function plan(
   shown: Shown,
@@ -1018,9 +958,7 @@ export function plan(
   panels: readonly DrawnPanel[],
   duration: number,
   builders: Builders,
-  sides: Sides = () => "y",
-  followed: (key: string) => boolean = () => false,
-  positions: (key: string) => "x" | "y" = () => "x",
+  roles: Roles = rolesOf(),
 ): Tween | undefined {
   if (
     duration === 0 ||
@@ -1029,80 +967,45 @@ export function plan(
     !movable(scene.panels)
   )
     return undefined;
-  const roles = { sides, followed, positions };
-  // Points, and bars, at most in a frame across the chart, with those still and going.
-  const budget = {
-    bars: 0,
-    points: scene.panels.reduce(
-      (count, { marks }) =>
-        marks.reduce(
-          (n, mark) => n + (mark.kind === "point" ? (mark as PointGeometry).count : 0),
-          count,
-        ),
-      0,
-    ),
-  };
-  const custom = shown.custom?.plan(scene, panels, sides, MOVING_ITEMS);
-  // Counting labels' numbers are measured by their shapes in frames.
+  const custom = shown.custom?.plan(scene, panels, roles.sides, MOVING_ITEMS);
   const count: MeasureText = (text, font) => builders.measure(builders.shapeOf(text), font);
+  let points = MOVING_POINTS;
+  for (const mark of scene.panels.flatMap(({ marks }) => marks))
+    if (mark.kind === "point") points -= (mark as PointGeometry).count;
+  const planning = { builders, roles, custom, count, room: { bars: MOVING_ITEMS, points } };
   const tweens: PanelTween[] = [];
-  let moves = false;
   for (const [i, drawn] of scene.panels.entries()) {
-    const panel = panelOf(panels, drawn);
-    const planned = planPanel(
-      shown.panels[i]!,
-      drawn,
-      panel,
-      builders,
-      roles,
-      budget,
-      custom,
-      count,
-    );
-    if (!planned) return undefined;
-    tweens.push(planned.tween);
-    moves ||= planned.moves;
+    const tween = planPanel(shown.panels[i]!, drawn, panelOf(panels, drawn), planning);
+    if (!tween) return undefined;
+    tweens.push(tween);
   }
-  return moves
-    ? {
-        start: shown.time,
-        duration,
-        builders,
-        count,
-        scene,
-        panels: tweens,
-        custom,
-      }
-    : undefined;
+  if (!tweens.some(({ moves }) => moves)) return undefined;
+  return { start: shown.time, duration, builders, count, scene, panels: tweens, custom };
 }
 
-/**
- * How what a panel showed moves to `drawn`, which `panel` placed: whether
- * anything does; undefined when it cannot.
- */
+/** How what a panel showed moves to `drawn`, which `panel` placed; undefined when it cannot. */
 function planPanel(
   shown: ShownPanel,
   drawn: Panel,
   panel: DrawnPanel | undefined,
-  builders: Builders,
-  { sides, followed, positions }: Roles,
-  budget: { bars: number; points: number },
-  custom: CustomMotion | undefined,
-  count: MeasureText,
-): { tween: PanelTween; moves: boolean } | undefined {
+  planning: Planning,
+): PanelTween | undefined {
+  const { builders, room } = planning;
   // A panel of another facet value, or drawn elsewhere or otherwise, is another picture.
   const same = drawn.key === shown.key;
-  const motions = motionsOf(shown.panel, panel, builders);
+  const motions = motionsOf(shown.panel, panel);
   if (!same || !sameRect(drawn.plot, shown.plot) || !motions) return undefined;
-  const scales = Object.values(motions).some((motion) => motion?.moves);
-  const axes = scales && {
-    motions,
-    before: shown.panel!.plans,
-    after: panel!.plans,
-    planAxis: builders.planAxis,
-    axisGuide: builders.axisGuide,
-    measure: builders.measure,
-  };
+  const scales = [...motions.values()].some(({ moves }) => moves);
+  const axes = scales
+    ? {
+        motions,
+        before: shown.panel!,
+        after: panel!,
+        planAxis: builders.planAxis,
+        axisGuide: builders.axisGuide,
+        measure: builders.measure,
+      }
+    : undefined;
   // Labels coming or going (as an axis gets something to label) would appear at the start.
   const labeled = (list: readonly AxisGuide[]) =>
     list.map(({ side, ticks }) => `${side}${ticks.length > 0}`).join();
@@ -1110,98 +1013,145 @@ function planPanel(
   // Axes the guides list plan their layers with the scene, and frames lay
   // them out again over the domains between; one of a scale of the chart's
   // own, which moves on its own, cannot follow.
-  const guided = axes ? panel!.listed : undefined;
-  if (drawn.axes.some((guide) => guide.layers && (!motions[guide.scale] || (axes && !guided))))
+  const listed = axes ? panel!.listed : undefined;
+  if (drawn.axes.some((guide) => guide.layers && (!motions.has(guide.scale) || (axes && !listed))))
     return undefined;
   // Category axes whose categories changed order move their ticks to their new places.
   const bands = bandsOf(shown, drawn, panel);
   if (!bands) return undefined;
-  // Categories in another order, whether an axis shows them or not: what
-  // matches by order or stands at fixed places cannot follow them.
   const places = placesOf(shown, panel);
-  const reordered = places.length > 0;
-  // Marks that cannot move show their new values, unless axes move: they would stand apart.
-  const moving = scales || reordered;
+  const drawer = drawerOf(drawn);
+  const layout = drawer && moveLayout(shown, drawer, room.bars);
+  const items = drawer
+    ? []
+    : planItems(shown, drawn, panel, motions, scales, places.length > 0, planning);
+  if ((drawer && !layout) || !items) return undefined;
+  // Slices and sectors, those going too, count toward the chart's budget, as bars do.
+  room.bars -= layout?.count ?? 0;
   const clip =
     (shown.clip || drawn.clip) && union(shown.clip ?? shown.plot, drawn.clip ?? drawn.plot);
-  const tween: PanelTween = {
+  return {
     motions,
     clip,
     cuts: clip && drawn.reclip?.(clip),
-    axes: axes || undefined,
-    listed: guided,
-    bars: [],
-    labels: [],
+    axes,
+    listed,
     bands,
     places,
-    points: [],
-    traces: [],
-    stacks: [],
-    rules: [],
-    lists: [],
-    rasters: [],
-    customs: [],
-    pie: undefined,
-    dial: undefined,
-    sunburst: undefined,
+    items,
+    layout,
+    // Moving scales move the axes and grid lines, whatever marks do.
+    moves: layout ? layout.moves : scales || places.length > 0 || items.some((item) => item.moves),
   };
-  // A pie, a gauge, or a sunburst draws its panel again for each frame, from its slices, value, or sectors.
-  const drawer = drawerOf(drawn);
-  if (drawer?.sectors) {
-    const moving =
-      shown.sunburst && moveSunburst(shown.sunburst, drawer.sectors, MOVING_ITEMS - budget.bars);
-    if (!moving) return undefined;
-    // Sectors count toward the chart's budget, as bars do.
-    budget.bars += moving.sunburst.sectors.length;
-    tween.sunburst = moving.sunburst;
-    return { tween, moves: moving.moves };
+}
+
+/** How a pie, a gauge, or a sunburst moves to `drawer`, drawing at most `budget` slices or sectors a frame. */
+function moveLayout(
+  shown: ShownPanel,
+  { sectors, slices, dial }: ArcGeometry,
+  budget: number,
+): MovingLayout | undefined {
+  if (sectors) return shown.sunburst && moveSunburst(shown.sunburst, sectors, budget);
+  if (slices) {
+    const pie = shown.pie && movePie(shown.pie, slices);
+    return pie && pie.count <= budget ? pie : undefined;
   }
-  if (drawer?.slices) {
-    const moving = shown.pie && movePie(shown.pie, drawer.slices);
-    // Slices, those going too, count toward the chart's budget, as bars do.
-    if (!moving || moving.pie.items.length > MOVING_ITEMS - budget.bars) return undefined;
-    budget.bars += moving.pie.items.length;
-    tween.pie = moving.pie;
-    return { tween, moves: moving.moves };
-  }
-  if (drawer?.dial) {
-    const moving = shown.dial !== undefined ? moveDial(shown.dial, drawer.dial) : undefined;
-    if (!moving) return undefined;
-    tween.dial = moving.dial;
-    return { tween, moves: moving.moves };
-  }
-  const zero = (axis: Axis) =>
-    [
-      builders.scaleIn(shown.panel, axis)?.map(0) ?? Number.NaN,
-      builders.scaleIn(panel, axis)?.map(0) ?? Number.NaN,
-    ] as const;
+  return shown.dial === undefined ? undefined : moveDial(shown.dial, dial!);
+}
+
+/**
+ * How the geometry of `drawn` moves from what its panel showed, as the
+ * panel's scales move as `motions` say (`scales`: whether any does), its
+ * categories changing order (`reordered`) or not; undefined when some of it
+ * cannot. What cannot move shows its new values, unless the axes or their
+ * categories move: it would stand apart from them.
+ */
+function planItems(
+  shown: ShownPanel,
+  drawn: Panel,
+  panel: DrawnPanel | undefined,
+  motions: Motions,
+  scales: boolean,
+  reordered: boolean,
+  { builders, roles, custom, count, room }: Planning,
+): MovingItem[] | undefined {
+  const { sides, followed, positions } = roles;
+  const zeroIn = (of: DrawnPanel | undefined, axis: Axis) =>
+    of?.axes.get(axis)?.plan.scale.map(0) ?? Number.NaN;
+  const x = motions.get("x")!;
+
+  /** How the geometry `mark`, on the value axis `side`, moves from what was shown of it (`item`), if it can. */
+  const move = (
+    index: number,
+    mark: Geometry,
+    item: ShownItem | undefined,
+    side: Axis,
+  ): MovingItem | undefined => {
+    if (
+      mark.kind === "rect" &&
+      (mark as RectGeometry).bars &&
+      (item?.kind === "bars" || (!item && !shown.keys.has(mark.key)))
+    ) {
+      // A series that came has its bars come.
+      const bars = moveBars(index, item, mark as RectGeometry, motions, side, room.bars);
+      room.bars -= bars?.count ?? 0;
+      return bars;
+    }
+    if (item?.kind === "points" && mark.kind === "point") {
+      const target = mark as PointGeometry;
+      const y = motions.get(side)!;
+      const points = movePoints(index, item, target, side, x, y, room.points + target.count);
+      // Still points and exits count toward the budget across the chart.
+      if (points) room.points -= points.count - target.count;
+      return points;
+    }
+    if (item?.kind === "rule" && mark.kind === "rule" && room.bars > 0) {
+      const rule = moveRule(index, item, mark as RuleGeometry, side);
+      if (rule) room.bars--;
+      return rule;
+    }
+    // Categories in another order: what matches by order or stands at fixed
+    // places cannot follow them.
+    if (reordered) return undefined;
+    if (item?.kind === "trace" && (mark.kind === "line" || mark.kind === "area")) {
+      // Lines move along their values' axis only: points along their
+      // positions' would need other rows.
+      const along = positions(mark.of ?? mark.key);
+      const [position, values] = along === "x" ? (["x", side] as const) : ([side, "x"] as const);
+      if (motions.get(position)!.moves) return undefined;
+      const zero = [zeroIn(shown.panel, values), zeroIn(panel, values)] as const;
+      const scale = { side: values, motion: motions.get(values)!, zero };
+      return moveTrace(index, item, mark as LineGeometry | AreaGeometry, scale, builders, along);
+    }
+    if (item?.kind === "list" && listed(mark)) return moveList(index, item, mark, side);
+    if (item?.kind === "raster" && mark.kind === "raster")
+      return moveRaster(index, item, mark as RasterGeometry);
+    return undefined;
+  };
+
+  const items: MovingItem[] = [];
   // A mark's areas move together or not at all: a stack's layers share edges.
-  const areas = new Map<unknown, { moving: MovingTrace; moves: boolean }[]>();
-  const still = new Set<unknown>();
-  // Series a geometry of which shows its new values, which all of theirs do.
+  const areas = new Map<unknown, MovingTrace[]>();
+  // Series a geometry of which shows its new values, which all of theirs
+  // do, and marks an area of which does.
   const atOnce = new Set<string>();
-  // Whether points and lines move, read once those shown at once are left out.
-  const pieceMoves = new Map<MovingPoints | MovingTrace, boolean>();
-  // Moving scales move the axes and grid lines, whatever marks do.
-  let moves = moving;
+  const still = new Set<unknown>();
   // Labels, by the mark (or bar series, `of`) whose labels they are: matched among them all.
   const labels = new Map<string, { index: number; mark: TextGeometry | LabelsGeometry }[]>();
   for (const [index, mark] of drawn.marks.entries()) {
     // Seams of time breaks (scale/breaks.ts names them) follow x alone: they
     // stay put while only y moves.
     if (mark.key === "time-break-seams") {
-      if (motions.x.moves) return undefined;
+      if (x.moves) return undefined;
       continue;
     }
     // Pieces of a series (outlines, markers, a highlight's) are its mark's.
     const of = mark.of ?? mark.key;
-    const item = followed(of) ? undefined : shown.items.get(mark.key);
     const side = sides(of);
     // Marks placed otherwise change at once, and what moves beside them with them.
-    if (!side || !motions[side]) return undefined;
-    let moved: { moves: boolean } | undefined;
-    const redraw = mark.kind === "shapes" ? (mark as ShapesGeometry).redraw : undefined;
-    if (redraw) {
+    if (!side || !motions.has(side)) return undefined;
+    const { redraw, shapes } = mark as ShapesGeometry;
+    if (mark.kind === "shapes" && redraw) {
       // A custom mark draws again on the frame's scales, which cannot follow
       // categories changing order in pixels; one shown nothing of (what
       // moves them had not loaded) shows its new values at once. One that
@@ -1209,135 +1159,52 @@ function planPanel(
       // then the frame's time; where its frames cannot draw it, it waits
       // for the change's end.
       const frames = custom?.framesOf(mark);
-      if ((mark as ShapesGeometry).shapes.length > 0) {
-        if (reordered || !frames) return undefined;
-        budget.bars += redraw.rows;
-        if (budget.bars > MOVING_ITEMS) return undefined;
-        moves ||= frames.moves;
+      if (shapes.length > 0) {
+        room.bars -= redraw.rows;
+        if (reordered || !frames || room.bars < 0) return undefined;
       }
-      if (frames && !reordered) tween.customs.push({ index, side, frames });
+      if (frames && !reordered)
+        items.push({
+          kind: "custom",
+          moves: frames.moves,
+          draw({ t, axes, redrawn }, put) {
+            const scale = (axis: Axis) => axes?.get(axis)?.plan.scale;
+            put(index, frames.at(t, scale("x"), scale(side), redrawn));
+          },
+        });
       continue;
     }
     if (named(mark) && !followed(of)) {
-      const pool = mark.named!.of ?? mark.key;
-      labels.set(pool, [...(labels.get(pool) ?? []), { index, mark }]);
+      addTo(labels, mark.named!.of ?? mark.key, { index, mark });
       continue;
     }
-    if (
-      mark.kind === "rect" &&
-      (mark as RectGeometry).bars &&
-      (item?.kind === "bars" || (!item && !shown.keys.has(mark.key)))
-    ) {
-      // A series that came has its bars come.
-      const bars = moveBars(
-        index,
-        item as ShownBars | undefined,
-        mark as RectGeometry,
-        motions,
-        side,
-        MOVING_ITEMS - budget.bars,
-      );
-      if (bars) {
-        budget.bars += bars.moving.count;
-        tween.bars.push(bars.moving);
-      }
-      moved = bars;
-    } else if (item?.kind === "points" && mark.kind === "point") {
-      const target = mark as PointGeometry;
-      const points = movePoints(
-        index,
-        item,
-        target,
-        side,
-        motions.x,
-        motions[side]!,
-        MOVING_POINTS - budget.points + target.count,
-      );
-      if (points) {
-        // Still points and exits count toward the budget across the chart.
-        budget.points += points.moving.count - target.count;
-        tween.points.push(points.moving);
-        pieceMoves.set(points.moving, points.moves);
-        continue;
-      }
-    } else if (
-      item?.kind === "trace" &&
-      (mark.kind === "line" || mark.kind === "area") &&
-      !reordered
-    ) {
-      // Lines move along their values' axis only: points along their
-      // positions' would need other rows, and categories changing order
-      // other positions.
-      const trace = mark as LineGeometry | AreaGeometry;
-      const along = positions(of);
-      const values: Axis = along === "x" ? side : "x";
-      const scale = { side: values, motion: motions[values]!, zero: zero(values) };
-      const moving =
-        !motions[along === "x" ? "x" : side]!.moves &&
-        moveTrace(index, item, trace, scale, builders, along);
-      if (moving && mark.kind === "area") {
-        const owner = ownerOf(of);
-        areas.set(owner, [...(areas.get(owner) ?? []), moving]);
-        continue;
-      }
-      if (moving) {
-        tween.traces.push(moving.moving);
-        pieceMoves.set(moving.moving, moving.moves);
-        continue;
-      }
-    } else if (item?.kind === "rule" && mark.kind === "rule" && budget.bars < MOVING_ITEMS) {
-      const rule = moveRule(index, item, mark as RuleGeometry, side);
-      if (rule) {
-        budget.bars++;
-        tween.rules.push(rule.moving);
-      }
-      moved = rule;
-    } else if (item?.kind === "list" && listed(mark) && !reordered) {
-      // Lists match by order, which reordered categories would not keep.
-      const list = moveList(index, item, mark, side);
-      if (list) tween.lists.push(list.moving);
-      moved = list;
-    } else if (item?.kind === "raster" && mark.kind === "raster" && !reordered) {
-      const raster = moveRaster(index, item, mark as RasterGeometry);
-      if (raster) tween.rasters.push(raster.moving);
-      moved = raster;
+    const moved = move(index, mark, followed(of) ? undefined : shown.items.get(mark.key), side);
+    if (moved?.kind === "trace" && mark.kind === "area") addTo(areas, ownerOf(of), moved);
+    else if (moved) items.push(moved);
+    // Series that came have nothing to move from.
+    else if (scales || reordered || (tracked(mark) && !shown.keys.has(mark.key))) return undefined;
+    else {
+      atOnce.add(seriesOf(of));
+      if (mark.kind === "area") still.add(ownerOf(of));
     }
-    if (moved) {
-      moves ||= moved.moves;
-      continue;
-    }
-    // What cannot move shows its new values, unless the axes move: it
-    // would stand apart from them. Series that came have nothing to move from.
-    if (moving || (tracked(mark) && !shown.keys.has(mark.key))) return undefined;
-    atOnce.add(seriesOf(of));
-    if (mark.kind === "area") still.add(ownerOf(of));
   }
-  const pieceOf = ({ of, key }: Geometry) => seriesOf(of ?? key);
-  for (const [owner, layers] of areas) {
+  const seriesIn = ({ of, key }: Geometry) => seriesOf(of ?? key);
+  for (const [owner, traces] of areas) {
     // Areas beside one that shows its new values do too.
-    const traces = layers.map(({ moving }) => moving);
-    if (still.has(owner) || traces.some(({ mark }) => atOnce.has(pieceOf(mark)))) {
-      still.add(owner);
-      continue;
-    }
+    const beside = still.has(owner) || traces.some(({ mark }) => atOnce.has(seriesIn(mark)));
     const curved = (traces[0]!.mark as AreaGeometry).curve !== undefined;
-    const stacks = curved ? moveStacks(traces, builders) : undefined;
-    if (curved && !stacks) {
-      if (scales) return undefined;
-      still.add(owner);
-      continue;
-    }
-    if (stacks) tween.stacks.push(...stacks);
-    else tween.traces.push(...traces);
-    moves ||= layers.some((layer) => layer.moves);
+    const moved = beside ? undefined : curved ? moveStacks(traces, builders) : traces;
+    if (moved) items.push(...moved);
+    else if (scales) return undefined;
+    else still.add(owner);
   }
   // Pieces of a series (a highlight's dots, markers) move with it, or show
   // its new values with it.
-  const shownAtOnce = ({ mark }: { mark: Geometry }) =>
-    atOnce.has(pieceOf(mark)) || still.has(ownerOf(pieceOf(mark)));
-  tween.points = tween.points.filter((points) => !shownAtOnce(points));
-  tween.traces = tween.traces.filter((trace) => !shownAtOnce(trace));
-  for (const piece of [...tween.points, ...tween.traces]) moves ||= pieceMoves.get(piece) ?? false;
+  const moving = items.filter((item) => {
+    if (item.kind !== "points" && item.kind !== "trace") return true;
+    const series = seriesIn(item.mark);
+    return !atOnce.has(series) && !still.has(ownerOf(series));
+  });
   const keys = new Set(drawn.marks.map(({ key }) => key));
   for (const key of shown.keys) {
     if (keys.has(key)) continue;
@@ -1345,40 +1212,32 @@ function planPanel(
     // Bars and labels of a series that went go; other series that went have nothing to move to.
     if (item?.kind === "labels") continue;
     const side = sides(key) ?? "y";
-    if (item?.kind !== "bars" || !motions[side]) return undefined;
-    const bars = moveBars(-1, item, undefined, motions, side, MOVING_ITEMS - budget.bars);
+    if (item?.kind !== "bars" || !motions.has(side)) return undefined;
+    const bars = moveBars(-1, item, undefined, motions, side, room.bars);
     if (!bars) return undefined;
-    budget.bars += bars.moving.count;
-    tween.bars.push(bars.moving);
-    moves = true;
+    room.bars -= bars.count;
+    moving.push(bars);
   }
   // Labels last, as bars' labels come and go with their bars.
-  const pools = new Set(labels.keys());
-  const shownLabels = new Map<string, ShownLabels[]>();
-  for (const [key, item] of shown.items) {
-    if (item.kind !== "labels" || followed(item.mark.of ?? key)) continue;
-    const pool = item.of ?? key;
-    shownLabels.set(pool, [...(shownLabels.get(pool) ?? []), item]);
-    pools.add(pool);
-  }
-  for (const pool of pools) {
-    const next = labels.get(pool) ?? [];
+  const before = new Map<string, ShownLabels[]>();
+  for (const [key, item] of shown.items)
+    if (item.kind === "labels" && !followed(item.mark.of ?? key))
+      addTo(before, item.of ?? key, item);
+  for (const pool of new Set([...labels.keys(), ...before.keys()])) {
     const side = sides(pool);
-    if (!side || !motions[side]) return undefined;
-    const bars = tween.bars.find(({ mark }) => mark.key === pool);
-    const moved = moveLabels(
-      shownLabels.get(pool) ?? [],
-      next,
-      motions.x,
-      motions[side]!,
-      side,
-      bars,
-      count,
-    );
-    tween.labels.push(...moved.moving);
-    moves ||= moved.moves;
+    const y = side && motions.get(side);
+    if (!y) return undefined;
+    const [was, next] = [before.get(pool) ?? [], labels.get(pool) ?? []];
+    const bars = moving.find((item) => item.kind === "bars" && item.mark.key === pool);
+    moving.push(...moveLabels(was, next, x, y, side, bars as MovingBars | undefined, count));
   }
-  return { tween, moves };
+  return moving;
+}
+
+function addTo<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
+  const list = lists.get(key);
+  if (list) list.push(value);
+  else lists.set(key, [value]);
 }
 
 /**
@@ -1396,12 +1255,10 @@ function bandsOf(
 ): PanelTween["bands"] | undefined {
   const bands: PanelTween["bands"] = [];
   for (const [index, guide] of drawn.axes.entries()) {
-    // The value axes of `yAxes` show numbers or times, never categories.
     const axis = guide.scale;
-    if (axis !== "x" && axis !== "y" && axis !== "yRight") continue;
     const before = shown.axes.find(({ key }) => key === guide.key);
-    const [was, is] = [shown.panel?.[axis]?.categories, panel?.[axis]?.categories];
-    if (!before || !was || !is || panel![axis]!.type !== "band") continue;
+    const [was, is] = [categoriesOf(shown.panel, axis), categoriesOf(panel, axis)];
+    if (!before || !was || !is) continue;
     const at = new Map(before.ticks.map((tick) => [was[tick.value], tick.position]));
     // Ticks stand as far from their categories' places as each other.
     const place = placeOf(shown, axis);
@@ -1421,13 +1278,18 @@ function bandsOf(
   return bands;
 }
 
+/** The categories along `axis` of a panel: none on an axis of numbers or times, or one it does not have. */
+function categoriesOf(panel: DrawnPanel | undefined, axis: Axis) {
+  return panel?.axes.get(axis)?.plan.scale.categories;
+}
+
 /**
  * Where `shown` drew each category along `axis` (its scale's place for
  * the category, or in a frame between two scenes, the place it had then).
  */
-function placeOf(shown: ShownPanel, axis: "x" | "y" | "yRight"): (name: string | null) => number {
+function placeOf(shown: ShownPanel, axis: Axis): (name: string | null) => number {
   const places = shown.places?.[axis];
-  const scale = shown.panel![axis]!;
+  const { scale } = shown.panel!.axes.get(axis)!.plan;
   const index = new Map(scale.categories?.map((name, i) => [name, i]));
   return (name) => places?.get(name) ?? scale.map(index.get(name) ?? Number.NaN);
 }
@@ -1440,14 +1302,13 @@ function placeOf(shown: ShownPanel, axis: "x" | "y" | "yRight"): (name: string |
  */
 function placesOf(shown: ShownPanel, panel: DrawnPanel | undefined): PanelTween["places"] {
   const places: PanelTween["places"] = [];
-  for (const axis of ["x", "y", "yRight"] as const) {
-    const [was, is] = [shown.panel?.[axis]?.categories, panel?.[axis]?.categories];
+  for (const [axis, { plan }] of panel?.axes ?? []) {
+    const [was, is] = [categoriesOf(shown.panel, axis), plan.scale.categories];
     const moving = shown.places?.[axis] !== undefined;
     if (!was || !is || (!moving && !was.some((name, i) => is[i] !== name))) continue;
     const place = placeOf(shown, axis);
-    const scale = panel![axis]!;
     const from = Float64Array.from(is, (name) => place(name));
-    places.push({ axis, names: is, from, to: Float64Array.from(is, (_, i) => scale.map(i)) });
+    places.push({ axis, names: is, from, to: Float64Array.from(is, (_, i) => plan.scale.map(i)) });
   }
   return places;
 }
@@ -1465,74 +1326,6 @@ export function placesAt(tween: Tween, elapsed: number): Map<string, Places> {
     byPanel.set(key, places);
   });
   return byPanel;
-}
-
-/** How a gauge moves from the value `shown` to its dial's; undefined when it gains or loses one. */
-function moveDial(
-  shown: number,
-  { value, draw }: GaugeDial,
-): { dial: MovingDial | undefined; moves: boolean } | undefined {
-  if (Object.is(shown, value)) return { dial: undefined, moves: false };
-  if (!(Number.isFinite(shown) && Number.isFinite(value))) return undefined;
-  return { dial: { from: shown, to: value, draw }, moves: true };
-}
-
-function movePie(shown: ShownPie, next: PieSlices): { pie: MovingPie; moves: boolean } | undefined {
-  const nextKeys = new Set(next.items.map(({ key }) => key));
-  const shownKeys = new Set(shown.items.map(({ key }) => key));
-  const items: PieSlice[] = [];
-  const from: number[] = [];
-  const to: number[] = [];
-  const values: number[] = [];
-  const width = (ends: Float64Array, k: number) => ends[k]! - (k > 0 ? ends[k - 1]! : 0);
-  // Slices of both scenes in one order: those kept in theirs, with those
-  // that went and came where they were and are. Between two kept slices,
-  // ones that went come first.
-  let i = 0;
-  let j = 0;
-  while (i < shown.items.length || j < next.items.length) {
-    const old = shown.items[i];
-    const now = next.items[j];
-    if (old && !nextKeys.has(old.key)) {
-      items.push(old);
-      from.push(width(shown.ends, i));
-      to.push(0);
-      values.push(old.value, 0);
-      i++;
-    } else if (now && !shownKeys.has(now.key)) {
-      items.push(now);
-      from.push(0);
-      to.push(width(next.ends, j));
-      values.push(0, now.value);
-      j++;
-    } else if (old && now && old.key === now.key) {
-      items.push(now);
-      from.push(width(shown.ends, i));
-      to.push(width(next.ends, j));
-      values.push(old.value, now.value);
-      i++;
-      j++;
-    } else {
-      // Kept slices changed order (sorted by value): they would cross.
-      return undefined;
-    }
-  }
-  const moves =
-    shown.r !== next.r ||
-    items.length !== next.items.length ||
-    from.some((width, k) => width !== to[k]);
-  const pie: MovingPie = {
-    items,
-    from: Float64Array.from(from),
-    to: Float64Array.from(to),
-    values: Float64Array.from(values),
-    ends: new Float64Array(items.length),
-    r: [shown.r, next.r],
-    labeled: next.items.length > 0 ? next.labeled : shown.labeled,
-    draw: next.draw,
-    placed: next.placed,
-  };
-  return { pie, moves };
 }
 
 /** Eased progress `elapsed` ms into a change. */
@@ -1563,28 +1356,9 @@ export function panelsAt(
     const at = tween.scene.panels.findIndex(({ key }) => key === panel.key);
     const axes = tween.panels[at]?.axes;
     if (!axes) return panel;
-    const plans = plansAt(axes, t);
-    const moved: Partial<Record<"x" | "y" | "yRight", PositionScale>> = {};
-    let named: Map<string, NamedPanelAxis> | undefined;
-    for (const axis of Object.keys(axes.motions)) {
-      const plan = planIn(plans, axis);
-      if (!axes.motions[axis]!.moves || !plan) continue;
-      if (axis === "x" || axis === "y" || axis === "yRight") moved[axis] = plan.scale;
-      else {
-        named ??= new Map(panel.yAxes);
-        named.set(axis, { ...named.get(axis)!, scale: plan.scale });
-      }
-    }
-    // The panel's `y` is its first value axis' (see `DrawnPanel.y`).
-    const first = tween.builders.primaryOf(panel);
-    const y = first === "y" || first === "yRight" ? moved[first] : named?.get(first)?.scale;
-    return {
-      ...panel,
-      ...moved,
-      ...(y && { y }),
-      ...(named && { yAxes: named }),
-      plans: { ...panel.plans, ...plans },
-    };
+    const moved = movedAxes(axes, t);
+    const scaleOf = (axis: Axis) => moved.get(axis)!.plan.scale;
+    return { ...panel, axes: moved, x: scaleOf("x"), y: scaleOf(panel.primary) };
   });
 }
 
@@ -1595,106 +1369,36 @@ export function panelsAt(
 export function frameAt(tween: Tween, elapsed: number): Scene {
   const t = progress(tween, elapsed);
   const { scene } = tween;
-  const panels = scene.panels.map((panel, i) =>
-    panelAt(panel, tween.panels[i]!, t, tween.builders, tween.count, tween.redrawn),
-  );
+  const panels = scene.panels.map((panel, i) => panelAt(panel, tween.panels[i]!, t, tween));
   // Insets paint panels in an order of their own.
   const moved = new Map(scene.panels.map((panel, i) => [panel, panels[i]!]));
   const painted = scene.painted?.map((panel) => moved.get(panel) ?? panel);
   return { ...scene, panels, ...(painted && { painted }) };
 }
 
-/**
- * A panel at eased progress `t` of its tween, `builders` placing its axes,
- * `count` measuring counting labels' numbers; `redrawn` while a custom
- * mark's `draw` changed since it began.
- */
-function panelAt(
-  panel: Panel,
-  tween: PanelTween,
-  t: number,
-  builders: Builders,
-  count: MeasureText,
-  redrawn?: boolean,
-): Panel {
-  const { motions } = tween;
-  const blends = byScale(blendAt(motions.x, t), blendAt(motions.y, t), blendAt(motions.yRight, t));
-  for (const axis of Object.keys(motions)) blends[axis] ??= blendAt(motions[axis]!, t);
-  const { pie, dial, sunburst } = tween;
-  let { items } = panel;
-  let marks: Geometry[];
-  if (sunburst) {
-    const [drawn, placed, pick] = sunburstAt(sunburst, t);
-    const decorated = items?.decorate?.(drawn, placed);
-    items = items && { ...items, list: placed, pick, records: decorated?.records };
-    marks = decorated?.marks ?? drawn;
-  } else if (pie) {
-    const [drawn, placed] = pieAt(pie, t);
-    // Its items as this frame draws them, and what is placed by them over them.
-    items = items && { ...items, list: placed };
-    marks = items?.decorate?.(drawn, placed).marks ?? drawn;
-  } else if (dial) {
-    const drawn = dial.draw(dial.from + (dial.to - dial.from) * t);
-    marks = items?.decorate?.(drawn, undefined).marks ?? drawn;
-  } else marks = panel.marks.slice();
+/** A panel of the scene `chart` moves to, at eased progress `t` of its tween. */
+function panelAt(panel: Panel, tween: PanelTween, t: number, chart: Tween): Panel {
+  const { layout, clip, cuts } = tween;
+  const axes = tween.axes && movedAxes(tween.axes, t);
+  const { marks, items } = layout?.draw(t, panel) ?? {
+    marks: panel.marks.slice(),
+    items: panel.items,
+  };
   // What went is drawn after the panel's own geometry, in its paint order too.
   const gone: Geometry[] = [];
-  const put = (index: number, geometry: Geometry) => {
-    if (index < 0) gone.push(geometry);
-    else marks[index] = geometry;
+  const frame: Frame = {
+    t,
+    blends: new Map(Array.from(tween.motions, ([axis, motion]) => [axis, blendAt(motion, t)])),
+    plot: panel.plot,
+    axes,
+    count: chart.count,
+    redrawn: chart.redrawn,
   };
-  for (const bars of tween.bars)
-    put(bars.index, barsAt(bars, blends[bars.along]!, blends[bars.place]!));
-  for (const labels of tween.labels)
-    put(labels.index, labelsAt(labels, t, blends.x, blends[labels.side]!, count));
-  for (const points of tween.points)
-    marks[points.index] = pointsAt(points, t, blends.x, blends[points.side]!);
-  for (const trace of tween.traces)
-    marks[trace.index] = traceAt(trace, blends[trace.scale.side]!, panel.plot);
-  for (const stack of tween.stacks) {
-    const { pieces } = stack;
-    stackAt(stack, blends[pieces[0]!.scale.side]!).forEach((piece, j) => {
-      marks[pieces[j]!.index] = piece;
+  for (const item of tween.items)
+    item.draw(frame, (index, geometry) => {
+      if (index < 0) gone.push(geometry);
+      else marks[index] = geometry;
     });
-  }
-  for (const rule of tween.rules) marks[rule.index] = ruleAt(rule, blends[rule.along]!);
-  for (const list of tween.lists) marks[list.index] = listAt(list, blends.x, blends[list.side]!);
-  for (const raster of tween.rasters) marks[raster.index] = rasterAt(raster, t);
-  const plans = tween.axes && plansAt(tween.axes, t);
-  // Custom marks draw again, on the frame's scales.
-  for (const custom of tween.customs)
-    marks[custom.index] = custom.frames.at(
-      t,
-      plans?.x?.scale,
-      plans && planIn(plans, custom.side)?.scale,
-      redrawn,
-    );
-  let guides = plans && axesAt(panel, tween.axes!, plans);
-  // Axes the guides list, laid out over the automatic axes between.
-  if (plans && tween.listed) {
-    const defaults = axesAt({ axes: tween.listed.defaults, grids: [] }, tween.axes!, plans).axes;
-    guides = { axes: tween.listed.at(defaults, plans), grids: guides!.grids };
-  }
-  if (tween.bands.length > 0) {
-    // Category axes' ticks move from their places to their new ones.
-    const axes = (guides?.axes ?? panel.axes).slice();
-    for (const { index, from } of tween.bands) {
-      const guide = axes[index]!;
-      const ticks = guide.ticks.map((tick, i) => ({
-        ...tick,
-        position: from[i]! + (tick.position - from[i]!) * t,
-      }));
-      axes[index] = builders.axisGuide(
-        guide.key,
-        guide.scale,
-        guide,
-        ticks,
-        guide.title,
-        builders.measure,
-      );
-    }
-    guides = { axes, grids: guides?.grids ?? panel.grids };
-  }
   let { paint } = panel;
   if (gone.length > 0 && paint) {
     const first = panel.grids.length + marks.length;
@@ -1702,41 +1406,41 @@ function panelAt(
   }
   return {
     ...panel,
-    ...(tween.clip && { clip: tween.clip }),
-    ...(tween.cuts && { cuts: tween.cuts }),
-    ...guides,
+    ...(clip && { clip }),
+    ...(cuts && { cuts }),
+    ...guidesAt(panel, tween, axes, t, chart.builders),
     marks: [...marks, ...gone],
     items,
     ...(paint && { paint }),
   };
 }
 
-/** A pie's geometry at eased progress `t`, and the items it draws. */
-function pieAt(moving: MovingPie, t: number): [Geometry[], () => readonly ItemInfo[]] {
-  const { from, to, values, ends } = moving;
-  // Widths move, so neighbors share their boundary throughout and the
-  // slices of two pies always make a whole turn. Slices with no width yet
-  // (or any more) are left out, with their labels.
-  const items: PieSlice[] = [];
-  let sum = 0;
-  moving.items.forEach((item, k) => {
-    const width = from[k]! + (to[k]! - from[k]!) * t;
-    if (!(width > 0)) return;
-    sum += width;
-    ends[items.length] = sum;
-    const value = values[k * 2]! + (values[k * 2 + 1]! - values[k * 2]!) * t;
-    items.push({ ...item, value });
-  });
-  const [r0, r1] = moving.r;
-  const at = ends.subarray(0, items.length);
-  const r = r0 + (r1 - r0) * t;
-  // Placed, when something reads them, from a copy of the ends: the next frame writes over them.
-  const ends0 = at.slice();
-  let placed: readonly ItemInfo[] | undefined;
-  return [
-    moving.draw(items, at, r, moving.labeled),
-    () => (placed ??= moving.placed(items, ends0, r)),
-  ];
+/** The axes and grid lines of a panel at eased progress `t`, along `moved` where its scales move; none that stay. */
+function guidesAt(
+  panel: Panel,
+  { axes, listed, bands }: PanelTween,
+  moved: DrawnAxes | undefined,
+  t: number,
+  { axisGuide, measure }: Builders,
+): Partial<Pick<Panel, "axes" | "grids">> {
+  let guides: Partial<Pick<Panel, "axes" | "grids">> = moved ? axesAt(panel, axes!, moved) : {};
+  // Axes the guides list, laid out over the automatic axes between.
+  if (moved && listed) {
+    const defaults = axesAt({ axes: listed.defaults, grids: [] }, axes!, moved).axes;
+    guides = { ...guides, axes: listed.at(defaults, moved) };
+  }
+  if (bands.length === 0) return guides;
+  // Category axes' ticks move from their places to their new ones.
+  const drawn = (guides.axes ?? panel.axes).slice();
+  for (const { index, from } of bands) {
+    const guide = drawn[index]!;
+    const ticks = guide.ticks.map((tick, i) => ({
+      ...tick,
+      position: from[i]! + (tick.position - from[i]!) * t,
+    }));
+    drawn[index] = axisGuide(guide.key, guide.scale, guide, ticks, guide.title, measure);
+  }
+  return { ...guides, axes: drawn };
 }
 
 function sameRect(a: Rect, b: Rect): boolean {

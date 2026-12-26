@@ -41,8 +41,8 @@ offsets of rings, polygons, and geometries). The set is checked once
 which catches projected data) and never written. Tables move, filter, and
 sort 4 bytes per row; derived tables share the set; appended rows name
 existing shapes by code; new shapes need `reset`. `byteLength` counts the
-codes and `geometryBytes` the set once. Tables do not import the geometry
-module, so line charts do not bundle it.
+codes, not the set. Tables do not import the geometry module, so line charts
+do not bundle it.
 
 **Matrix tables** (`data/matrix.ts`) keep `nx` × `ny` values over two
 coordinate arrays. The coordinate fields are deferred columns

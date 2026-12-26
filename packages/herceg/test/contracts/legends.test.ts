@@ -60,9 +60,9 @@ function showing(row: string, keys: string[], shown: string, color: string) {
     const values = point.row == null ? [] : columns.map((column) => cellOf(column, point.row!));
     named.push([...wordsOf(point.label), ...wordsOf(point.text), ...values.map(String)]);
   };
-  for (let key = model.stepItem(undefined, 1); key !== undefined; ) {
+  for (let key = model.items?.stepItem(undefined, 1); key !== undefined; ) {
     for (const point of model.inspectItem(key)?.points ?? []) name(point);
-    const next = model.stepItem(key, 1);
+    const next = model.items?.stepItem(key, 1);
     key = next === key ? undefined : next;
   }
   // Shapes keyed by their mark (a segment's) name their series' rows as the keyboard reads them.

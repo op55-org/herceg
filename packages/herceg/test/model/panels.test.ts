@@ -11,20 +11,18 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { AxisInspection, ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LineGeometry, Panel, RectGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { headersOf } from "../helpers/guides.ts";
+import { groupOn } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const metrics = table({
   t: [0, 1, 2, 3],
@@ -47,7 +45,7 @@ describe("panels", () => {
   it("draw each mark in the panel it names, each with x and y scales of its own", () => {
     const own = build({ marks, panels: stacked });
     const [first, second] = own.model.panels();
-    expect(first!.xGroup).not.toBe(second!.xGroup);
+    expect(groupOn(first!, "x")).not.toBe(groupOn(second!, "x"));
     // Each panel labels its own x.
     expect(own.scene.panels.every((panel) => axis(panel, "bottom"))).toBe(true);
     const { model, scene } = build({ marks, panels: stacked, x: { scope: "chart" } });
@@ -654,7 +652,7 @@ describe("panels with x scales of their own", () => {
       ]),
       x: { scope: "chart" },
     });
-    expect(model.panels().map(({ xGroup }) => xGroup)).toEqual(["", ""]);
+    expect(model.panels().map((p) => groupOn(p, "x"))).toEqual(["", ""]);
     const [top, bottom] = scene.panels as [Panel, Panel];
     expect(axis(top, "bottom")).toBeUndefined();
     expect(axis(bottom, "bottom")!.title!.text).toBe("t");

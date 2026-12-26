@@ -2,11 +2,12 @@
 // pick without the interaction controller.
 
 import type { DrawnMark, PickQuery } from "../../src/marks/drawn.ts";
+import type { PickKit } from "../../src/marks/drawn-parts.ts";
 import { lookups } from "../../src/marks/lookups.ts";
 import type { Mark } from "../../src/marks/mark.ts";
 import { placeAt, rowOf } from "../../src/marks/series.ts";
 import type { ChartModel } from "../../src/model/model.ts";
-import { Picker, type PickKit } from "../../src/model/pick.ts";
+import { Picker } from "../../src/model/pick.ts";
 
 export const pickKit: PickKit = {
   rowOf,

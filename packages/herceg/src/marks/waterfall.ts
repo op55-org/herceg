@@ -21,10 +21,9 @@ import { estimateText } from "../layout/text.ts";
 import { type Breaks, mapValue } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { LegendPart } from "../model/legend.ts";
-import { type Nearest, settle } from "../model/nearest.ts";
+import type { Nearest } from "../model/nearest.ts";
 import type { Tally } from "../model/omissions.ts";
 import { WATERFALL_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import {
   type Geometry,
   MOVING_BARS,
@@ -38,12 +37,12 @@ import type { SelectionLooks } from "../spec/state.ts";
 import { cssFont } from "../style/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { bandShare } from "./band-slots.ts";
+import { tableMark } from "./build.ts";
 import { refuseColor } from "./colored.ts";
 import { STILL } from "./dodge.ts";
 import type { ItemKeyed } from "./encoding.ts";
 import { namesBy } from "./item-names.ts";
 import { keyLegend } from "./legend-parts.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -52,13 +51,9 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  checkItemKey,
   type Dodging,
   type Frame,
   fieldBands,
-  frozen,
-  type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -72,11 +67,12 @@ import {
   type SummaryContext,
   type TableMark,
 } from "./mark.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import type { MarkRows } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { rowOf, type Series } from "./series.ts";
 import { clipBox, distanceToCut } from "./shapes.ts";
 import { Slots } from "./slots.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 /** What a step's `measure` says it does. */
 export type WaterfallMeasure = "relative" | "absolute" | "total";
@@ -254,12 +250,7 @@ const placed: Body = { left: 0, top: 0, width: 0, height: 0, center: 0, tip: 0, 
  * item, picked and selected as bars are; inspection reads its step and
  * the balance after it.
  */
-export class WaterfallMark implements Mark<Frozen<WaterfallSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<WaterfallSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
+export class WaterfallMark extends RowsMark<WaterfallSpec> implements Mark<Frozen<WaterfallSpec>> {
   readonly tooltip: "x" | "y";
   readonly zero: "x" | "y";
   readonly bandPadding = 0.2;
@@ -311,12 +302,8 @@ export class WaterfallMark implements Mark<Frozen<WaterfallSpec>> {
         path: typeof labels === "object" && labels !== null ? "labels.value" : "labels",
         message: `waterfall labels: expected true, false, or { value: "step", "total", or "both" }; received ${JSON.stringify(labels)}`,
       });
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "waterfall");
-    checkItemKey(table, this.spec.itemKey, "waterfall");
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const kind = (field: string) => (table.has(field) ? table.kind(field) : undefined);
     this.horizontal = orient ? orient === "y" : kind(spec.y) === "category";
     const along = this.horizontal ? "y" : "x";
@@ -348,14 +335,6 @@ export class WaterfallMark implements Mark<Frozen<WaterfallSpec>> {
     this.dodging = this.categorical
       ? { along, owner: true, group: undefined, apart: false }
       : undefined;
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   get along(): "x" | "y" {
@@ -1023,11 +1002,6 @@ export class WaterfallMark implements Mark<Frozen<WaterfallSpec>> {
     return Math.abs(this.displace(s, 0, frame)[this.horizontal ? 1 : 0]);
   }
 
-  /** The body under a pixel, else the nearest; of bodies tying with it, the one on top. */
-  pick(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined {
-    return settle((found) => this.nearby(series, px, py, frame, found));
-  }
-
   /** Hands `found` each body near a pixel: one the pixel is in at distance 0, others by their edges. */
   nearby(series: readonly Series[], px: number, py: number, frame: Frame, found: Nearest): void {
     const lit = frame.highlighted?.(this.table);
@@ -1236,48 +1210,6 @@ export function waterfall<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: WaterfallOptions<S>,
 ): TableMark<Frozen<WaterfallSpec>, S> {
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
   refuseOptions(options);
-  refuseUnknown("waterfall", options, WATERFALL_NAMES);
-  const spec: WaterfallSpec = {
-    type: "waterfall",
-    x: options.x,
-    y: options.y,
-    ...definedFields(options as VerticalWaterfallOptions<S>, [
-      "orient",
-      "measure",
-      "rise",
-      "fall",
-      "totalColor",
-      "connectors",
-      "labels",
-      "label",
-      "tooltip",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "itemKey",
-    ]),
-  };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new WaterfallMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<WaterfallSpec>, S>,
-    "waterfall",
-    options,
-  );
+  return tableMark(WaterfallMark, "waterfall", WATERFALL_NAMES, data, options);
 }

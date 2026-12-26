@@ -19,11 +19,11 @@ import {
 /** Breaks at least this many intervals long are not walked for ticks, only checked for one. */
 const LONG = 8;
 
-/** Tick candidates in order, with the context of each and which moved out of a break. */
-interface Candidates {
-  ticks: number[];
-  contexts: (TickContext | undefined)[];
-  moved: Set<number>;
+/** A tick considered: its context, and whether it moved out of a break. */
+interface Candidate {
+  readonly t: number;
+  readonly context?: TickContext | undefined;
+  readonly moved?: boolean;
 }
 
 interface TickPlan {
@@ -74,10 +74,6 @@ export class BrokenTimeScale implements CalendarScale {
     this.#origin = shown.origin;
     this.#offset = shown.offset;
     this.#factor = shown.factor;
-  }
-
-  get zone(): string {
-    return this.breaks.zone;
   }
 
   map(value: number): number {
@@ -148,18 +144,15 @@ export class BrokenTimeScale implements CalendarScale {
     return plan;
   }
 
-  /** Calendar ticks of `interval` in the domain, those in breaks moved to their ends. */
-  #candidates(interval: TimeInterval): Candidates {
+  /** Calendar ticks of `interval` in the domain, in order, those in breaks moved to their ends. */
+  #candidates(interval: TimeInterval): Candidate[] {
     const { breaks } = this;
     const zone = breaks.zone;
     const weekStart = this.#weekStart;
     const lo = Math.min(this.domain[0], this.domain[1]);
     const hi = Math.max(this.domain[0], this.domain[1]);
     // One instant ticks itself where it is shown, as on a time axis without breaks.
-    if (lo === hi && !this.#finest) {
-      const ticks = breaks.hides(lo) ? [] : [lo];
-      return { ticks, contexts: ticks.map(() => undefined), moved: new Set() };
-    }
+    if (lo === hi && !this.#finest) return breaks.hides(lo) ? [] : [{ t: lo }];
     const regular: number[] = [];
     // Moved ticks by the index of their break.
     const moved = new Map<number, TickContext | undefined>();
@@ -201,16 +194,11 @@ export class BrokenTimeScale implements CalendarScale {
       pieceStart = to[i]!;
     }
     piece(pieceStart, hi);
-    const contexts = new Map<number, TickContext | undefined>();
-    for (const t of regular) contexts.set(t, undefined);
-    // A moved tick on a regular one keeps the moved tick's context.
-    for (const [i, context] of moved) contexts.set(to[i]!, context);
-    const ticks = [...contexts.keys()].sort((a, b) => a - b);
-    return {
-      ticks,
-      contexts: ticks.map((t) => contexts.get(t)),
-      moved: new Set([...moved.keys()].map((i) => to[i]!)),
-    };
+    const found = new Map<number, Candidate>();
+    for (const t of regular) found.set(t, { t });
+    // A moved tick takes the place of a regular one where it lands.
+    for (const [i, context] of moved) found.set(to[i]!, { t: to[i]!, context, moved: true });
+    return [...found.values()].sort((a, b) => a.t - b.t);
   }
 
   /** The calendar field that changes across a break, from its last instant to its end. */
@@ -229,28 +217,22 @@ export class BrokenTimeScale implements CalendarScale {
    * `count`) from the tick kept before them; a moved tick displaces a
    * regular one before it.
    */
-  #thin(candidates: Candidates, count: number, interval: TimeInterval): TickPlan {
-    const { moved } = candidates;
+  #thin(candidates: readonly Candidate[], count: number, interval: TimeInterval): TickPlan {
     const gap = Math.abs(this.range[1] - this.range[0]) / Math.max(1, count) / 2;
-    const ticks: number[] = [];
-    const contexts: (TickContext | undefined)[] = [];
-    const pixels: number[] = [];
-    candidates.ticks.forEach((t, i) => {
-      const px = this.map(t);
-      const n = ticks.length;
-      if (n === 0 || Math.abs(px - pixels[n - 1]!) >= gap) {
-        ticks.push(t);
-        contexts.push(candidates.contexts[i]);
-        pixels.push(px);
-        return;
-      }
+    const kept: (Candidate & { px: number })[] = [];
+    for (const candidate of candidates) {
+      const px = this.map(candidate.t);
+      const [before, last] = [kept.at(-2), kept.at(-1)];
+      if (!last || Math.abs(px - last.px) >= gap) kept.push({ ...candidate, px });
       // Too close: a moved tick takes the place of a regular one, if it has room there.
-      if (!moved.has(t) || moved.has(ticks[n - 1]!)) return;
-      if (n >= 2 && Math.abs(px - pixels[n - 2]!) < gap) return;
-      ticks[n - 1] = t;
-      contexts[n - 1] = candidates.contexts[i];
-      pixels[n - 1] = px;
-    });
-    return { count, interval, ticks, contexts };
+      else if (candidate.moved && !last.moved && !(before && Math.abs(px - before.px) < gap))
+        kept[kept.length - 1] = { ...candidate, px };
+    }
+    return {
+      count,
+      interval,
+      ticks: kept.map(({ t }) => t),
+      contexts: kept.map(({ context }) => context),
+    };
   }
 }

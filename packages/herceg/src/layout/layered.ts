@@ -13,7 +13,7 @@
 // nodes (pool adjacent violators). Connected components stand side by side.
 // Ties break by node index, so the layout is deterministic.
 
-import { type Adjacency, componentsOf } from "./components.ts";
+import { adjacencyOf, componentsOf } from "./components.ts";
 import { LINK_DISTANCE } from "./force.ts";
 
 /** Which way layers follow one another. */
@@ -92,22 +92,20 @@ export function* layeredSteps(
   yield;
   // Links each run from their upper end down through a bend point per layer between.
   const links = graph.source.length;
+  const starts = new Int32Array(links + 1);
   let bends = 0;
-  for (let link = 0; link < links; link++)
+  for (let link = 0; link < links; link++) {
     bends += Math.max(0, Math.abs(rank[graph.target[link]!]! - rank[graph.source[link]!]!) - 1);
+    starts[link + 1] = bends;
+  }
   if (bends > MAX_BENDS)
     throw new RangeError(
       `${bends.toLocaleString("en-US")} bend points, more than the ${MAX_BENDS.toLocaleString("en-US")} a layered layout routes`,
     );
   const positions = new Float64Array(n * 2);
-  const starts = new Int32Array(links + 1);
-  for (let link = 0; link < links; link++)
-    starts[link + 1] =
-      starts[link]! +
-      Math.max(0, Math.abs(rank[graph.target[link]!]! - rank[graph.source[link]!]!) - 1);
   const points = new Float64Array(bends * 2);
   // Components side by side, each laid out alone.
-  const components = componentsOf(n, linkAdjacency(n, graph.source, graph.target));
+  const components = componentsOf(n, adjacencyOf(n, graph));
   // Components in the order of their lowest node (each lists it first), so the data's first comes first.
   components.sort((a, b) => a[0]! - b[0]!);
   // Each component's links, by the component of their source.
@@ -140,23 +138,6 @@ export function* layeredSteps(
   for (let i = 0; i < n; i++) positions[i * 2 + across]! -= shift;
   for (let i = 0; i < bends; i++) points[i * 2 + across]! -= shift;
   return { positions, starts, bends: points, reversed };
-}
-
-/** Undirected adjacency of links. */
-function linkAdjacency(n: number, source: Int32Array, target: Int32Array): Adjacency {
-  const starts = new Int32Array(n + 1);
-  for (let link = 0; link < source.length; link++) {
-    starts[source[link]! + 1]!++;
-    starts[target[link]! + 1]!++;
-  }
-  for (let i = 0; i < n; i++) starts[i + 1]! += starts[i]!;
-  const neighbors = new Int32Array(starts[n]!);
-  const fill = starts.slice(0, n);
-  for (let link = 0; link < source.length; link++) {
-    neighbors[fill[source[link]!]!++] = target[link]!;
-    neighbors[fill[target[link]!]!++] = source[link]!;
-  }
-  return { starts, neighbors };
 }
 
 /** Directed edges in compressed rows. */
@@ -306,7 +287,6 @@ function* placeComponent(
   for (const node of members) low = Math.min(low, rank[node]!);
   // Every vertex of the layered graph: its layer, and for bends, the link and step.
   const layer: number[] = Array.from(members, (node) => rank[node]! - low);
-  const isBend: boolean[] = Array.from(members, () => false);
   const bendOf: { link: number; step: number }[] = [];
   const up: number[][] = Array.from(members, () => []);
   const down: number[][] = Array.from(members, () => []);
@@ -330,7 +310,6 @@ function* placeComponent(
       }
       const bend = layer.length;
       layer.push(r);
-      isBend.push(true);
       bendOf[bend] = { link, step: r - layer[a]! - 1 };
       up.push([above]);
       down.push([]);
@@ -425,7 +404,7 @@ function* placeComponent(
   place();
   // Coordinates: packed in order, then moved toward neighbors' means.
   const x = new Float64Array(count);
-  const gapOf = (v: number) => (isBend[v] ? BEND_GAP : NODE_GAP);
+  const gapOf = (v: number) => (v < members.length ? NODE_GAP : BEND_GAP);
   for (const row of order) {
     let at = 0;
     row.forEach((v, i) => {

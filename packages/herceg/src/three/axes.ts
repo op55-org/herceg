@@ -6,7 +6,7 @@
 // leftmost, each pushed outward along the edge's normal on screen, and
 // labels that would overlap are thinned.
 
-import { textDrawing } from "../draw/labels.ts";
+import { plainLabels } from "../draw/labels.ts";
 import { lineDrawing } from "../draw/line.ts";
 import { type MeasureText, oneLineText } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
@@ -264,19 +264,8 @@ function labelGeometry(
     label.x <= bounds.x + bounds.width &&
     label.y >= bounds.y &&
     label.y <= bounds.y + bounds.height;
-  const text = (key: string, fill: string, items: Placed[]): TextGeometry => {
-    const kept = items.filter(inside);
-    return {
-      kind: "text",
-      draw: textDrawing,
-      key,
-      fill,
-      anchor: "middle",
-      halo: undefined,
-      coords: Float32Array.from(kept.flatMap(({ x, y }) => [x, y])),
-      labels: kept.map(({ text }) => text),
-      count: kept.length,
-    };
-  };
-  return [text("box-ticks", theme.muted, shown), text("box-titles", theme.text, titles)];
+  return [
+    plainLabels("box-ticks", shown.filter(inside), theme.muted, "middle"),
+    plainLabels("box-titles", titles.filter(inside), theme.text, "middle"),
+  ];
 }

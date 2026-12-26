@@ -14,10 +14,17 @@ function model(width: number) {
   return chart;
 }
 
+/** The ranges a change of view playing draws. */
+const ranges = (x: [number, number], y: [number, number]) =>
+  new Map([
+    ["x", { range: x }],
+    ["y", { range: y }],
+  ]);
+
 describe("transition domains", () => {
   it("draw as given, without rounding, and leave the viewports alone", () => {
     const chart = model(600);
-    chart.setTransitionDomains({ x: [0.5, 2.5], y: [1.25, 3.75], yRight: null });
+    chart.setTransitionDomains(ranges([0.5, 2.5], [1.25, 3.75]));
     chart.scene(estimateText);
     const [panel] = chart.panels();
     expect(panel!.x.domain).toEqual([0.5, 2.5]);
@@ -29,7 +36,7 @@ describe("transition domains", () => {
   it("keep no margins from passing tick labels, even across a resize", () => {
     const chart = model(600);
     // Wide labels pass while the view moves, and the chart is resized meanwhile.
-    chart.setTransitionDomains({ x: [0, 3], y: [0, 123_456_789], yRight: null });
+    chart.setTransitionDomains(ranges([0, 3], [0, 123_456_789]));
     chart.scene(estimateText);
     chart.setSize(500, 300, 1);
     chart.scene(estimateText);

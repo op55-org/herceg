@@ -117,7 +117,9 @@ export class Sliders {
     this.#end();
     this.#disposed = true;
     this.#stop();
-    this.#listening.abort();
+    // Without an error for a reason: it would hold what destroyed the chart
+    // for as long as the page holds the chart.
+    this.#listening.abort(null);
     clearTimeout(this.#pending);
     this.#group.remove();
   }

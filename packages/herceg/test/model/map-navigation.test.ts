@@ -57,10 +57,10 @@ const plane = (model: ChartModel) => model.items!.result()!.plane!;
 /** Keys of every item, in keyboard order. */
 function itemKeys(model: ChartModel): string[] {
   const keys: string[] = [];
-  let key = model.stepItem(undefined, 1);
+  let key = model.items?.stepItem(undefined, 1);
   while (key !== undefined && !keys.includes(key)) {
     keys.push(key);
-    key = model.stepItem(key, 1);
+    key = model.items?.stepItem(key, 1);
   }
   return keys;
 }
@@ -130,7 +130,7 @@ describe("map viewports", () => {
     const { model } = build({ marks: [geoshape(fromGeoJSON(row()), { labelField: "name" })] });
     const scene = zoomTo(model, 25, 0, 20);
     const { plot } = scene.panels[0]!;
-    const c2 = model.inspectItem(model.stepItem(undefined, 2)!) as ItemInspection;
+    const c2 = model.inspectItem(model.items!.stepItem(undefined, 2)!) as ItemInspection;
     const { px, py } = c2.points[0]!;
     expect(px).toBeGreaterThan(plot.x);
     expect(px).toBeLessThan(plot.x + plot.width);

@@ -22,13 +22,10 @@ import { renderSvg } from "../../src/render/svg.ts";
 import { guidesOf, type Scene } from "../../src/scene/scene.ts";
 import type { ChartSpec, LegendInclude } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel({ locale: "en-US", ...config }, undefined, staticCompilers());
-  model.setSize(640, 400, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(640, 400, { compiled: true });
 
 /** What a scene's legends show, in order: entries by label, keys and ramps by title, and colorbars. */
 const shown = (scene: Scene) =>

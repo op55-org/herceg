@@ -320,8 +320,7 @@ function checkAddress(
   if (
     typeof address !== "string" ||
     !/^(?:https?:\/\/[^/?#@]+(?:[/?#]|$)|\/(?!\/))/i.test(address) ||
-    hasControl(address) ||
-    /[\s\\]/u.test(address) ||
+    /[\s\\\p{Cc}]/u.test(address) ||
     (!fragment && address.includes("#"))
   )
     throw new Refused(path, ADDRESS);
@@ -342,13 +341,4 @@ function describe(value: unknown, quoted = false): string {
         : "a string";
   if (typeof value === "object") return "an object";
   return String(value);
-}
-
-/** Whether `text` has a space, or a C0 or C1 control character (or DEL). */
-function hasControl(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
-  }
-  return false;
 }

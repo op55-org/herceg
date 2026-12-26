@@ -3,38 +3,22 @@
 // draw it; a 300 px card keeping its three axes and a narrower chart giving
 // the last one up. Input is in named-axes-interaction.test.ts.
 import "./interactive.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { renderToImage } from "../../src/image.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
+import type { AxisGuide } from "../../src/scene/scene.ts";
+import { mounting, sceneOf } from "./mounted.ts";
+import { pageOf, textsOf } from "./pdf.ts";
 
-const charts: Chart[] = [];
-
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
-
-async function mount(options: ChartOptions, width: number, height = 320): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
-  document.body.append(host);
-  const chart = createChart(host, { errorMode: "throw", ...options });
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
+const place = mounting(600, 320);
+const mount = (options: ChartOptions, width: number, height?: number) =>
+  place({ errorMode: "throw", ...options }, width, height);
 
 const months = table({
   month: ["Jan", "Feb", "Mar", "Apr"],
@@ -56,8 +40,6 @@ const novi = (extra: Partial<ChartOptions> = {}): ChartOptions => ({
   ...extra,
 });
 
-const sceneOf = (chart: Chart) =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene: Scene) => scene);
 const axesOf = (chart: Chart) => sceneOf(chart).panels[0]!.axes as AxisGuide[];
 const ticksOf = (chart: Chart, scale: string) =>
   axesOf(chart)
@@ -73,18 +55,6 @@ async function pixels(png: Blob): Promise<Uint8ClampedArray> {
   const context = canvas.getContext("2d")!;
   context.drawImage(bitmap, 0, 0);
   return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-}
-
-/** The text a PDF's first page draws, in order. */
-async function pdfTexts(pdf: Uint8Array): Promise<string[]> {
-  const text = new TextDecoder("latin1").decode(pdf);
-  const at = text.indexOf("stream\n") + 7;
-  const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
-  const content = await new Response(out).text();
-  return [...content.matchAll(/\((.*)\) Tj ET$/gm)].map(([, shown]) => shown!);
 }
 
 describe("Novi's chart of three value axes", () => {
@@ -119,8 +89,8 @@ describe("Novi's chart of three value axes", () => {
       expect(await pixels(await renderToImage(sized))).toEqual(await pixels(await chart.toPNG()));
       // A mounted chart's PDF draws its page's layout, and static options'
       // PDF measures with the PDF's fonts: they draw the same text.
-      const live = await pdfTexts(renderToPDF(chart));
-      expect(await pdfTexts(renderToPDF(sized))).toEqual(live);
+      const live = textsOf(await pageOf(renderToPDF(chart)));
+      expect(textsOf(await pageOf(renderToPDF(sized)))).toEqual(live);
       expect(live).toEqual(expect.arrayContaining(["rate", "0.032", "orders", "60,000"]));
     });
 

@@ -99,9 +99,4 @@ export class Polyline {
   runEnd(run: number): number {
     return this.starts[run + 1] ?? this.count;
   }
-
-  /** Bytes held by the buffer, for memory accounting. */
-  get byteLength(): number {
-    return this.coords.byteLength + this.controls.byteLength + this.starts.length * 8;
-  }
 }

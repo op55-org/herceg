@@ -5,7 +5,7 @@
 // others that share a scale label it on the outer edge only. Loaded with
 // subplots only.
 
-import { type CompiledLayout, type InsetNode, linedUp } from "../layout/compile.ts";
+import { type CompiledLayout, linedUp, type PanelPlace } from "../layout/compile.ts";
 import { isShort, leastLength, solveAxis } from "../layout/grid.ts";
 import { clearSpans, indicator, insetSpan, uncovered } from "../layout/insets.ts";
 import { aligned } from "../layout/place.ts";
@@ -139,8 +139,7 @@ export class Cells {
       );
     };
     return {
-      labels: (along, after, groupOf, eligible, repeat) =>
-        labels(along, after, groupOf, eligible, repeat),
+      labels,
 
       vertical: (v) => {
         // A new width can shorten or remove a strip. Do not reject an
@@ -440,13 +439,12 @@ export class Cells {
             other.parent === i ? [this.#box(j)] : [],
           );
           if (boxes.length > 0) {
-            const visible = uncovered(plot, boxes);
             panel.reclip = (clip) => uncovered(clip, boxes);
-            panel.visible = visible;
+            panel.visible = uncovered(plot, boxes);
             panel.cuts = panel.reclip(panel.clip ?? plot);
             // What it does not cut to its plot keeps off the boxes too.
             panel.keep = uncovered(chart, boxes);
-            if (view) view.visible = visible;
+            if (view) view.visible = panel.visible;
             // Its grid lines where their strokes, on pixels, keep clear of the boxes.
             // A line of one pixel is a device pixel wide on a canvas, and
             // snapped to a device pixel's center, moves by up to one.
@@ -456,7 +454,7 @@ export class Cells {
             panel.grids = panel.grids.map((batch) => ({
               ...batch,
               spans: batch.at.map((at) =>
-                clearSpans(visible, plot, batch.along === "x" ? "x" : "y", at, half(batch.paint)),
+                clearSpans(boxes, plot, batch.along === "x" ? "x" : "y", at, half(batch.paint)),
               ),
             }));
           }
@@ -749,7 +747,7 @@ export class Cells {
 
 /** An inset too small for its plot and guides. */
 function insetShort(
-  node: InsetNode,
+  node: NonNullable<PanelPlace["inset"]>,
   id: string,
   across: string,
   size: number,

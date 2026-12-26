@@ -2,16 +2,16 @@
 // sub-second view at 1100, 820, and 360 px keeps neighbouring x labels at
 // least 4 px apart as the page measures them, in SVG and Canvas alike, and
 // static SVG measured as the page measures draws the same axis.
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { line } from "../../src/marks/line.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { chooseInterval } from "../../src/scale/time.ts";
-import type { Scene, TextItem } from "../../src/scene/scene.ts";
+import type { TextItem } from "../../src/scene/scene.ts";
+import { mounting, sceneOf } from "./mounted.ts";
 
 const MINUTE = 60_000;
 const START = Date.UTC(2026, 9, 1);
@@ -76,28 +76,7 @@ const options = (renderer: "svg" | "canvas"): ChartOptions => ({
   ],
 });
 
-const charts: Chart[] = [];
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
-
-async function mount(config: ChartOptions, width: number, height: number): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
-  document.body.append(host);
-  const chart = createChart(host, config);
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
+const mount = mounting();
 
 /** Pixels between neighbouring spans, in order. */
 const gaps = (spans: (readonly [number, number])[]) =>
@@ -153,6 +132,5 @@ it("keeps A6's sub-second x labels 4 px apart at every size, live and in static 
       );
       chart.destroy();
       chart.root.parentElement?.remove();
-      charts.splice(charts.indexOf(chart), 1);
     }
 });

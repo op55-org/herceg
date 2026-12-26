@@ -10,21 +10,18 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { type TextMark, text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { AxisInspection } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LineGeometry, RuleGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yRightScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const axis = (scene: Scene, orient: "left" | "right") =>
   scene.panels[0]!.axes.find((a) => a.side === orient);

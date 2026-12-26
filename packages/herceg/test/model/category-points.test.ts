@@ -10,18 +10,15 @@ import { bar } from "../../src/marks/bar.ts";
 import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { PointGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 // Products b, a, c, d across regions: N has b and d, S a and c, E c and d.
 const sales = () =>

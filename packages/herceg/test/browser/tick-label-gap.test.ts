@@ -2,46 +2,27 @@
 // fonts stand where x labels do, painted where the scene places them in SVG
 // and Canvas charts alike, in static SVG and PDF as the live chart draws
 // them, and under the crosshair's boxes.
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { axis } from "../../src/guides/options.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { encodeText, standardFont, textWidth } from "../../src/render/pdf-fonts.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AxisGuide, Scene, TextItem } from "../../src/scene/scene.ts";
 import { yScale } from "../helpers/scales.ts";
 import { MOUSE, modelOf } from "./helpers.ts";
+import { mounting, sceneOf } from "./mounted.ts";
+import { pageOf, runsOf } from "./pdf.ts";
 
 const WIDTH = 640;
 const HEIGHT = 320;
 const data = table({ x: [0, 1, 2, 3, 4], v: [1200, 1500, 1300, 2000, 1700] });
-const charts: Chart[] = [];
 
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
+const mount = mounting(WIDTH, HEIGHT);
 
-async function mount(options: ChartOptions): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${WIDTH}px;height:${HEIGHT}px`;
-  document.body.append(host);
-  const chart = createChart(host, options);
-  charts.push(chart);
-  for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-  chart.render();
-  return chart;
-}
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
 const axisOn = (scene: Scene, side: AxisGuide["side"]) =>
   scene.panels[0]!.axes.find((a) => a.side === side)!;
 const labelsOf = (guide: AxisGuide) =>
@@ -61,24 +42,6 @@ const options = (renderer: "svg" | "canvas"): ChartOptions => ({
     axis({ scale: "y", tick: { length: 6 } }),
   ],
 });
-
-/** A PDF's first content stream, inflated. */
-async function pdfContent(pdf: Uint8Array): Promise<string> {
-  const text = new TextDecoder("latin1").decode(pdf);
-  const at = text.indexOf("stream\n") + 7;
-  const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
-  return new Response(out).text();
-}
-
-/** Where a PDF starts each run of `text` it writes upright: the text matrix's origin. */
-function runsOf(content: string, text: string): [number, number][] {
-  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`1 0 0 -1 ([\\d.-]+) ([\\d.-]+) Tm \\(${escaped}\\) Tj`, "g");
-  return [...content.matchAll(pattern)].map(([, x, y]) => [Number(x), Number(y)]);
-}
 
 describe("tick labels' gap", () => {
   it("stands y labels where x labels stand from their line, painted where the scene puts them", async () => {
@@ -123,7 +86,7 @@ describe("tick labels' gap", () => {
         svg(chart.toSVG()),
       );
       const scene = sceneOf(chart);
-      const content = await pdfContent(renderToPDF(chart));
+      const content = await pageOf(renderToPDF(chart));
       // y labels end where the scene puts their end, their baseline 0.35 em
       // below their middle; x labels hang, their baseline 0.72 em below the
       // line they hang from, and the labels above sit by their middle.

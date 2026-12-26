@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ScreenGrid } from "../../src/lod/screen-grid.ts";
 import { DEFAULT_CAMERA, View } from "../../src/three/camera.ts";
-import { monotone, rayInBox, ScreenGrid, walkGrid } from "../../src/three/hit.ts";
+import { monotone, rayInBox, walkGrid } from "../../src/three/hit.ts";
 
 const room = { x: 0, y: 0, width: 400, height: 300 };
 

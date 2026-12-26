@@ -15,41 +15,39 @@ import {
   NO_BINS,
   NO_RANGE,
 } from "../data/bins.ts";
+import { indexIn } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
-import {
-  type NumberField,
-  type NumericField,
-  type Schema,
-  type Table,
-  upperBound,
-} from "../data/table.ts";
-import { rasterDrawing } from "../draw/raster.ts";
+import type { NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { formatNumber } from "../format/format.ts";
 import { CellIndex } from "../lod/cell-index.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
-import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
-import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { calendarEdges } from "../scale/time.ts";
-import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
+import type { Geometry, RasterGeometry } from "../scene/scene.ts";
 import type { BinSpec, Clip, ColorType, Frozen, Histogram2DSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { CountedCellsMark } from "./counted-cells.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { AxisCells, stepCell } from "./heatmap-cells.ts";
-import { cellShapes, ImageSource, paint, rasterAxes } from "./heatmap-raster.ts";
-import { heatmapUpdates } from "./heatmap-updates.ts";
+import {
+  cellRaster,
+  cellShapes,
+  type ImageSource,
+  paint,
+  rasterAxes,
+  sameInputs,
+  sourceIn,
+} from "./heatmap-raster.ts";
 import { histogramFormError, perAxisBins } from "./histogram-input.ts";
 import {
   type AxisFormat,
   type BandContext,
   type CellRows,
   type Frame,
-  frozen,
-  type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   NUMERIC,
@@ -61,10 +59,8 @@ import {
   type TimeSettings,
   timeKey,
 } from "./mark.ts";
-import { rampLegend } from "./ramp-legend.ts";
-import { ascending, type MarkRows, rowsOf } from "./rows.ts";
+import { ascending } from "./rows.ts";
 import type { Series } from "./series.ts";
-import { inNoPanel } from "./summary-losses.ts";
 
 /**
  * A bin `[from, to)` of `binnings` (each panel's edges) as what it groups
@@ -188,7 +184,6 @@ interface Cells {
   /** Each drawn cell's count (sum of weights). */
   counts: Float64Array;
   /** What the cells counted: weights in bins, rows, and rows in bins. */
-  total: number;
   size: number;
   inBins: number;
   /**
@@ -222,48 +217,16 @@ interface Picked {
   values: Float64Array;
 }
 
-/** What selections hold of each series' cells, by membership, then by the cells. */
-const picks = new WeakMap<Uint8Array, WeakMap<Cells, Picked>>();
-/** Cells as selections are counted in them, by the cells. */
-const cellRows = new WeakMap<Cells, CellRows>();
-
-/** Whether ascending `rows` holds `row`. */
-function hasRow(rows: Uint32Array, row: number): boolean {
-  let [lo, hi] = [0, rows.length];
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]! < row) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < rows.length && rows[lo] === row;
-}
-
 /** One chart's cells: bins and counts over the whole table, as of its version. */
 interface Binned {
   revision: string;
   series: Series;
 }
 
-/** A facet split's cells, as of what they were counted from. */
-interface PanelCounts {
-  revision: string;
-  /** The zone and first day of the week counted in (`timeKey`). */
-  time: string;
-  rows: readonly Uint32Array[];
-  groups: string;
-  series: Series[];
-}
-
 /** What each raster buffer holds, keyed by the buffer, whichever 2D histogram painted it. */
 const painted = new WeakMap<
   ArrayBuffer,
-  {
-    inputs: readonly unknown[];
-    image: readonly number[];
-    source: ImageSource;
-    /** Its cells as rectangles, where few enough (`cellShapes`), found when first asked for. */
-    cells: () => RasterCells | undefined;
-  }
+  { inputs: readonly unknown[]; raster: RasterGeometry; source: ImageSource }
 >();
 
 /**
@@ -274,40 +237,21 @@ const painted = new WeakMap<
  * not drawn and have no tooltip, as Seaborn leaves them; tooltips name a
  * cell's two bins and what it measures, and clicks select its rows.
  */
-export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<Histogram2DSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
-  readonly tooltip = "cell";
-  readonly legendScales = ["ramp"] as const;
-  readonly summarizes = "counts";
-  readonly inNoPanel = inNoPanel;
-  readonly bandPadding = 0;
-  /** Automatic y domains end at the bins' edges rather than at round values. */
-  readonly tight = true;
+export class Histogram2DMark
+  extends CountedCellsMark<Histogram2DSpec, Cells, Picked>
+  implements Mark<Frozen<Histogram2DSpec>>
+{
+  protected readonly shapes = "cells";
   /** Explicit edges per axis, used as given. */
   readonly #explicit: { x: Float64Array | undefined; y: Float64Array | undefined };
   /** One chart's cells per time zone and first day of the week (`timeKey`). */
   readonly #binned = new Map<string, Binned>();
   /** The edges cells were last counted in along each axis, for what cells group by (see `groupsOf`). */
   readonly #binnings = { x: new Set<Float64Array>(), y: new Set<Float64Array>() };
-  readonly #panels = new WeakMap<Uint32Array, PanelCounts>();
-  /** Each series' cells, by its values, which only it holds. */
-  readonly #cells = new WeakMap<NumericArray, Cells>();
-  /** The panels' series counted for a split chart's roster series, which legends read. */
-  readonly #rosters = new WeakMap<Series, Series[]>();
-  /** What the selection drawn with each series holds of its cells, for tooltips. */
-  readonly #selected = new WeakMap<Series, Picked>();
-  /** The selection last drawn: a selection of other bytes is a change. */
-  #drawnSelection: Uint8Array | undefined;
 
   constructor(input: Histogram2DSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(input);
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const problem = histogramFormError(spec as Record<string, unknown>);
     if (problem) throw new TypeError(problem);
     requireField(table, spec.x, NUMERIC, "histogram x");
@@ -327,8 +271,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       return Array.isArray(given) ? Float64Array.from(given as readonly number[]) : undefined;
     };
     this.#explicit = { x: explicit("x"), y: explicit("y") };
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "histogram colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "histogram", spec.colorType);
+    checkRampOptions(spec);
   }
 
   /** The bin definition along an axis. */
@@ -339,16 +282,8 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       : (bins as BinSpec | undefined);
   }
 
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
-  }
-
-  channelKind(axis: "x" | "y") {
-    return this.table.kind(this.spec[axis]);
+  protected get label(): string {
+    return this.spec.label ?? MEASURES[this.spec.normalize ?? "count"];
   }
 
   series(
@@ -360,13 +295,24 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     split = false,
   ): Series[] {
     const id = seriesKey(key, "cells");
-    if (split) return [this.#empty(id, context.theme, context.paint)];
+    if (split)
+      return [
+        this.seriesOf(
+          id,
+          undefined,
+          NO_BINS,
+          NO_BINS,
+          new Float64Array(0),
+          context.theme,
+          context.paint,
+        ),
+      ];
     const { positions, revision } = this.rows();
     const time = timeKey(context);
     const cached = this.#binned.get(time);
     if (cached?.revision === revision && cached.series.key === id) return [cached.series];
     this.#forget();
-    const [xs, ys] = [this.#numbers("x"), this.#numbers("y")];
+    const [xs, ys] = [this.numbers(this.spec.x), this.numbers(this.spec.y)];
     const [rx, ry] = jointRanges(xs, ys, positions, NO_RANGE, NO_RANGE);
     const xEdges = this.#edges("x", rx, context);
     const yEdges = this.#edges("y", ry, context);
@@ -390,57 +336,36 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     context: BandContext,
     yGroupOf: readonly number[] = xGroupOf,
   ): Series[][] {
-    const { revision } = this.rows();
-    const time = timeKey(context);
-    const groups = `${xGroupOf.join()}|${yGroupOf.join()}`;
-    const key = rows[0]!;
-    const cached = this.#panels.get(key);
-    const id = roster[0]!.key;
-    if (
-      cached?.revision === revision &&
-      cached.time === time &&
-      cached.groups === groups &&
-      cached.rows.length === rows.length &&
-      cached.rows.every((r, p) => r === rows[p]) &&
-      cached.series[0]?.key === id
-    ) {
-      this.#rosters.set(roster[0]!, cached.series);
-      return cached.series.map((s) => [s]);
-    }
-    this.#forget();
-    const [xs, ys] = [this.#numbers("x"), this.#numbers("y")];
-    const xRanges: BinRange[] = [];
-    const yRanges: BinRange[] = [];
-    rows.forEach((panel, p) => {
-      const [gx, gy] = [xGroupOf[p]!, yGroupOf[p]!];
-      [xRanges[gx], yRanges[gy]] = jointRanges(
-        xs,
-        ys,
-        panel,
-        xRanges[gx] ?? NO_RANGE,
-        yRanges[gy] ?? NO_RANGE,
+    const groups = `${xGroupOf.join()}|${yGroupOf.join()}|${timeKey(context)}`;
+    return this.split(roster, rows, groups, () => {
+      this.#forget();
+      const [xs, ys] = [this.numbers(this.spec.x), this.numbers(this.spec.y)];
+      const xRanges: BinRange[] = [];
+      const yRanges: BinRange[] = [];
+      rows.forEach((panel, p) => {
+        const [gx, gy] = [xGroupOf[p]!, yGroupOf[p]!];
+        [xRanges[gx], yRanges[gy]] = jointRanges(
+          xs,
+          ys,
+          panel,
+          xRanges[gx] ?? NO_RANGE,
+          yRanges[gy] ?? NO_RANGE,
+        );
+      });
+      const xEdges = xRanges.map((range) => (range ? this.#edges("x", range, context) : NO_BINS));
+      const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, context) : NO_BINS));
+      const scale: CellScale = { max: 0, min: Infinity };
+      return rows.map((panel, p) =>
+        this.#count(
+          roster[0]!.key,
+          context,
+          xEdges[xGroupOf[p]!]!,
+          yEdges[yGroupOf[p]!]!,
+          ascending(panel),
+          scale,
+        ),
       );
     });
-    const xEdges = xRanges.map((range) => (range ? this.#edges("x", range, context) : NO_BINS));
-    const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, context) : NO_BINS));
-    const scale: CellScale = { max: 0, min: Infinity };
-    const series = rows.map((panel, p) =>
-      this.#count(
-        id,
-        context,
-        xEdges[xGroupOf[p]!]!,
-        yEdges[yGroupOf[p]!]!,
-        ascending(panel),
-        scale,
-      ),
-    );
-    this.#panels.set(key, { revision, time, rows, groups, series });
-    this.#rosters.set(roster[0]!, series);
-    return series.map((s) => [s]);
-  }
-
-  #numbers(axis: "x" | "y"): NumericArray {
-    return this.table.numbers(this.spec[axis] as never);
   }
 
   /** Bin edges along an axis covering `range`: given, or round, or calendar ones for times. */
@@ -467,12 +392,11 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     rows: Uint32Array | undefined,
     scale: CellScale,
   ): Series {
-    const xs = this.#numbers("x");
-    const ys = this.#numbers("y");
+    const xs = this.numbers(this.spec.x);
+    const ys = this.numbers(this.spec.y);
     this.#binnings.x.add(xEdges);
     this.#binnings.y.add(yEdges);
-    const weights =
-      this.spec.weight === undefined ? undefined : this.table.numbers(this.spec.weight as never);
+    const weights = this.numbers(this.spec.weight);
     const nx = Math.max(0, xEdges.length - 1);
     const ny = Math.max(0, yEdges.length - 1);
     const grid = new Float64Array(nx * ny);
@@ -552,7 +476,6 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       columns,
       rows: lines,
       counts,
-      total,
       size,
       inBins,
       lost,
@@ -560,21 +483,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       index: new CellIndex(columns, lines, values, nx, ny),
       scale,
     };
-    const s: Series = {
-      key,
-      label: this.#label(),
-      color: this.#ramp(theme, paint).at(-1)!,
-      x,
-      y,
-      y0: undefined,
-      values,
-      range: false,
-      rows: undefined,
-      length: values.length,
-      sorted: false,
-    };
-    this.#cells.set(values, cells);
-    return s;
+    return this.seriesOf(key, cells, x, y, values, theme, paint);
   }
 
   /** What cells measure, from their counts, as `normalize` says. */
@@ -600,38 +509,6 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       }
       return value;
     });
-  }
-
-  #label(): string {
-    return this.spec.label ?? MEASURES[this.spec.normalize ?? "count"];
-  }
-
-  #ramp(theme: Theme, paint: PaintReader): readonly string[] {
-    const fallback = this.spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    return rampOf(this.spec.colors, fallback, paint, "histogram colors");
-  }
-
-  /** A series of no cells (yet), with its own empty values, for split charts' rosters. */
-  #empty(key: string, theme: Theme, paint: PaintReader): Series {
-    const values = new Float64Array(0);
-    return {
-      key,
-      label: this.#label(),
-      color: this.#ramp(theme, paint).at(-1)!,
-      x: NO_BINS,
-      y: values,
-      y0: undefined,
-      values,
-      range: false,
-      rows: undefined,
-      length: 0,
-      sorted: false,
-    };
-  }
-
-  /** The cells a series of this mark counted. */
-  cellsOf(s: Series): Cells | undefined {
-    return this.#cells.get(s.values);
   }
 
   /**
@@ -674,59 +551,41 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
 
   /**
    * How many of each cell's rows the selection holds, and their weight, and
-   * how many rows each cell has, kept while the selection and the cells are
-   * the same: without weights, for a store's selection, by what changed in
-   * it once what follows changes has loaded (`cellCounts`); else one pass
-   * over the rows the cells counted, summing weights in the rows' order.
+   * how many rows each cell has: with weights, by a pass over the rows the
+   * cells counted, summing them in the rows' order.
    */
   #picked(cells: Cells, drawing: SelectionDrawing, values: NumericArray): Picked {
     const { selected } = drawing;
-    let byCells = picks.get(selected);
-    if (!byCells) {
-      byCells = new WeakMap();
-      picks.set(selected, byCells);
-    }
-    const known = byCells.get(cells);
-    if (known) return known;
-    const count = cells.counts.length;
-    const picked = {
-      rows: new Float64Array(count),
-      weights: new Float64Array(count),
-      all: new Float64Array(count),
-      values: new Float64Array(count).fill(Number.NaN),
-    };
-    const weights =
-      this.spec.weight === undefined ? undefined : this.table.numbers(this.spec.weight as never);
-    const rows = this.#cellRows(cells);
-    // Other bytes than those drawn last are a change, which loads what follows changes.
-    const { membership } = drawing;
-    const drawn = this.#drawnSelection;
-    this.#drawnSelection = selected;
-    const updates = membership && heatmapUpdates(drawn !== undefined && drawn !== selected);
-    if (!weights && updates) {
-      // A cell's rows are its count, and its selected rows their weight.
-      const counts = updates.cellCounts(rows, membership!, selected);
-      for (let k = 0; k < count; k++) {
-        picked.rows[k] = picked.weights[k] = counts[k]!;
-        picked.all[k] = cells.counts[k]!;
-        if (counts[k]! > 0) picked.values[k] = values[k]!;
-      }
-    } else
-      rows.forEach((at, row) => {
-        picked.all[at]!++;
-        if (selected[row] !== 1) return;
-        picked.rows[at]!++;
-        picked.weights[at]! += weights ? weights[row]! : 1;
-        picked.values[at] = values[at]!;
-      });
-    byCells.set(cells, picked);
-    return picked;
+    const weights = this.numbers(this.spec.weight);
+    return this.heldOf(cells, drawing, weights !== undefined, (rows, counts) => {
+      const count = cells.counts.length;
+      const picked = {
+        rows: new Float64Array(count),
+        weights: new Float64Array(count),
+        all: new Float64Array(count),
+        values: new Float64Array(count).fill(Number.NaN),
+      };
+      if (counts)
+        // A cell's rows are its count, and its selected rows their weight.
+        for (let k = 0; k < count; k++) {
+          picked.rows[k] = picked.weights[k] = counts[k]!;
+          picked.all[k] = cells.counts[k]!;
+          if (counts[k]! > 0) picked.values[k] = values[k]!;
+        }
+      else
+        rows.forEach((at, row) => {
+          picked.all[at]!++;
+          if (selected[row] !== 1) return;
+          picked.rows[at]!++;
+          picked.weights[at]! += weights ? weights[row]! : 1;
+          picked.values[at] = values[at]!;
+        });
+      return picked;
+    });
   }
 
   /** The cells as a selection's rows are counted in them: each row's cell, as the rows were counted. */
-  #cellRows(cells: Cells): CellRows {
-    const known = cellRows.get(cells);
-    if (known) return known;
+  protected countedRows(cells: Cells): CellRows {
     const { xEdges, yEdges, of: rows } = cells;
     const count = cells.counts.length;
     const nx = Math.max(0, xEdges.length - 1);
@@ -734,10 +593,9 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     // Each bin pair's cell, -1 for those holding nothing.
     const cellAt = new Int32Array(nx * ny).fill(-1);
     for (let k = 0; k < count; k++) cellAt[cells.rows[k]! * nx + cells.columns[k]!] = k;
-    const xs = this.#numbers("x");
-    const ys = this.#numbers("y");
-    const weights =
-      this.spec.weight === undefined ? undefined : this.table.numbers(this.spec.weight as never);
+    const xs = this.numbers(this.spec.x);
+    const ys = this.numbers(this.spec.y);
+    const weights = this.numbers(this.spec.weight);
     const xStep = this.#explicit.x ? 0 : evenStep(xEdges);
     const yStep = this.#explicit.y ? 0 : evenStep(yEdges);
     const cellOf = (row: number) => {
@@ -749,11 +607,11 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
       const r = yStep > 0 ? evenBinOf(yEdges, yStep, ys[row]!) : binOf(yEdges, ys[row]!);
       return r < 0 ? -1 : cellAt[r * nx + c]!;
     };
-    const made: CellRows = {
+    return {
       key: cells,
       count,
       // A facet panel's cells count its own rows alone.
-      cellOf: (row) => (!rows || hasRow(rows, row) ? cellOf(row) : -1),
+      cellOf: (row) => (!rows || indexIn(rows, row) >= 0 ? cellOf(row) : -1),
       forEach(visit) {
         const length = rows ? rows.length : xs.length;
         for (let k = 0; k < length && count > 0; k++) {
@@ -763,8 +621,6 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         }
       },
     };
-    cellRows.set(cells, made);
-    return made;
   }
 
   /**
@@ -773,14 +629,12 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
    * share of its weight they are (see cell-selection.ts).
    */
   selectedGeometry(series: readonly Series[], frame: Frame, drawing: SelectionDrawing): Geometry[] {
-    const s = series[0];
-    const cells = s && this.cellsOf(s);
-    if (!s || !cells || s.length === 0 || frame.hidden.has(s.key)) return [];
-    const colors = this.#colorScale(cells, frame.theme, frame.paint);
-    if (!colors) return [];
+    const found = this.shown(series, frame);
+    if (!found) return [];
+    const { s, cells, colors } = found;
     const whole = this.geometry(series, frame).flatMap(drawing.dim);
     const picked = this.#picked(cells, drawing, s.values);
-    this.#selected.set(s, picked);
+    this.selected.set(s, picked);
     // Cells whose measure overflowed are left out of the image, and so of the selection's squares.
     const shown = (k: number) => picked.rows[k]! > 0 && Number.isFinite(s.values[k]!);
     let held = 0;
@@ -823,12 +677,12 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
    * every cell is drawn and all are empty, a linear scale from 0 to 1, so
    * that they take its lowest color.
    */
-  #colorScale(
+  protected colorScale(
     cells: Cells | undefined,
     theme: Theme,
     paint: PaintReader,
   ): SequentialScale | undefined {
-    const { colorDomain, colorType, colorMidpoint, threshold } = this.spec;
+    const { colorDomain, colorType, threshold } = this.spec;
     const scale = cells?.scale;
     const low = colorType === "log" ? scale?.min : 0;
     const domain =
@@ -838,84 +692,27 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         : scale && threshold === false && colorType !== "log"
           ? ([0, 1] as const)
           : undefined);
-    if (!domain) return undefined;
-    return new SequentialScale(domain, this.#ramp(theme, paint), colorMidpoint, colorType);
+    return rampScale(this.spec, domain, theme, paint);
   }
 
   /**
-   * The cells' legend. Panels share one scale, whose top the panels'
-   * counts set; a split chart's roster names it through the cells of the
-   * panels it was counted with.
-   */
-  legends(
-    series: readonly Series[],
-    theme: Theme,
-    _format: unknown,
-    paint: PaintReader,
-  ): LegendPart[] {
-    const s = series[0];
-    if (!s) return [];
-    const cells = this.cellsOf(s) ?? this.#rosterCells(s);
-    const scale = this.#colorScale(cells, theme, paint);
-    if (!scale) return [];
-    const { domain, midpoint, type } = scale;
-    const title = this.#label();
-    return [rampLegend({ stops: scale.legendStops(), domain, title, midpoint, type })];
-  }
-
-  /** For a split chart's roster series, the cells of the first panel counted for it. */
-  #rosterCells(roster: Series): Cells | undefined {
-    const panels = this.#rosters.get(roster);
-    return panels?.[0] && this.cellsOf(panels[0]);
-  }
-
-  /** Cells are colored by what they measure, so the legend shows the ramp instead of series. */
-  legendEntry(): false {
-    return false;
-  }
-
-  xExtent(series: readonly Series[], log: boolean) {
-    return this.#edgeExtent(series, "x", log);
-  }
-
-  yExtent(series: readonly Series[], _x0: number, _x1: number, log: boolean) {
-    return this.#edgeExtent(series, "y", log);
-  }
-
-  /**
-   * The outer edges of the bins of every panel with rows in its bins along
-   * an axis, whether or not `threshold` leaves cells to draw, or with cells
+   * The outer edges of the bins of a panel with rows in its bins along an
+   * axis, whether or not `threshold` leaves cells to draw, or with cells
    * drawn though empty (`threshold: false`).
    */
-  #edgeExtent(
-    series: readonly Series[],
-    axis: "x" | "y",
-    log: boolean,
-  ): readonly [number, number] | undefined {
-    if (log)
-      throw new Error(
-        `histogram ${axis}: cells cannot go on a log ${axis} axis yet; use a linear one`,
-      );
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const s of series) {
-      const cells = this.cellsOf(s);
-      if (!cells || (cells.inBins === 0 && s.length === 0)) continue;
-      const edges = axis === "x" ? cells.xEdges : cells.yEdges;
-      lo = Math.min(lo, edges[0]!);
-      hi = Math.max(hi, edges[edges.length - 1]!);
-    }
-    return lo <= hi ? ([lo, hi] as const) : undefined;
+  protected covers(s: Series, axis: "x" | "y"): readonly [number, number] | undefined {
+    const cells = this.cellsOf(s);
+    if (!cells || (cells.inBins === 0 && s.length === 0)) return undefined;
+    const edges = axis === "x" ? cells.xEdges : cells.yEdges;
+    return [edges[0]!, edges.at(-1)!];
   }
 
   geometry(series: readonly Series[], frame: Frame): RasterGeometry[] {
-    const s = series[0];
     // Series are kept between scenes: drawn so, no selection is drawn with it.
-    if (s) this.#selected.delete(s);
-    const cells = s && this.cellsOf(s);
-    if (!s || !cells || s.length === 0 || frame.hidden.has(s.key)) return [];
-    const colors = this.#colorScale(cells, frame.theme, frame.paint);
-    if (!colors) return [];
+    if (series[0]) this.selected.delete(series[0]);
+    const shown = this.shown(series, frame);
+    if (!shown) return [];
+    const { s, cells, colors } = shown;
     return this.#image(s, frame, cells, colors, s.values, s.key);
   }
 
@@ -953,11 +750,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     // buffer again, without placing a cell.
     let pixels = frame.bytes(key, "raster", 0);
     let last = painted.get(pixels.buffer);
-    if (
-      !last ||
-      last.inputs.length !== inputs.length ||
-      !last.inputs.every((v, i) => v === inputs[i])
-    ) {
+    if (!last || !sameInputs(last.inputs, inputs)) {
       const buffer = (stage: string, length: number) => frame.doubles(key, stage, length);
       const nx = cells.xEdges.length - 1;
       const ny = cells.yEdges.length - 1;
@@ -993,55 +786,23 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
         length: s.length,
         index: indexOf,
       };
-      // Kept for the buffer while its size is, so drawings put only new revisions.
-      const known = painted.get(pixels.buffer)?.source;
-      const image =
-        known?.columns === across.size && known.rows === down.size
-          ? known
-          : new ImageSource(pixels, across.size, down.size);
+      const image = sourceIn(pixels, painted.get(pixels.buffer)?.source, across, down);
       paint(source, across, down, colors, "mean", image.pixels, (stage) => buffer(stage, count));
       image.changed();
-      let shapes: RasterCells | null | undefined;
       const edges = (axis: "x" | "y", cell: number) => {
         const [bins, scale] = axis === "x" ? [cells.xEdges, x] : [cells.yEdges, y];
         return [scale.map(bins[cell]!), scale.map(bins[cell + 1]!)] as const;
       };
       last = {
         inputs,
-        image: [across.from, across.to, across.size, down.from, down.to, down.size],
+        raster: cellRaster(key, image, across, down, () =>
+          cellShapes(indexOf(), values, edges, colors, plot),
+        ),
         source: image,
-        cells: () => {
-          if (shapes === undefined)
-            shapes = cellShapes(indexOf(), values, edges, colors, plot) ?? null;
-          return shapes ?? undefined;
-        },
       };
       painted.set(pixels.buffer, last);
     }
-    const [x0, x1, columns, y0, y1, rows] = last.image as [
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-    ];
-    return [
-      {
-        kind: "raster",
-        draw: rasterDrawing,
-        key,
-        x: x0,
-        y: y0,
-        width: x1 - x0,
-        height: y1 - y0,
-        columns,
-        rows,
-        pixels: last.source.pixels,
-        source: last.source,
-        cells: last.cells,
-      },
-    ];
+    return [{ ...last.raster }];
   }
 
   /**
@@ -1050,14 +811,6 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
    */
   pickItem(drawn: DrawnMark, query: PickQuery): PickResult | undefined {
     return query.lookups.histogram2d(this, drawn, query);
-  }
-
-  /** The cell under a pixel: in the bins its x and y fall in, if it holds something. */
-  pick(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined {
-    const s = series[0];
-    if (!s || frame.hidden.has(s.key)) return undefined;
-    const position = this.binAt(s, px, py, frame);
-    return position < 0 ? undefined : { series: s, position, distance: 0 };
   }
 
   /** Whether the cell at `position` is painted: on a log ramp, only those measuring above zero. */
@@ -1080,18 +833,6 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     return position >= 0 && this.drawsCell(s, position) ? position : -1;
   }
 
-  /** A cell's center, where its marker sits and lassos find it. */
-  pointAnchor(s: Series, row: number, frame: Frame): readonly [number, number] | undefined {
-    const px = frame.x.map(s.x[row]!);
-    const py = frame.y.map(s.y[row]!);
-    return Number.isFinite(px) && Number.isFinite(py) ? [px, py] : undefined;
-  }
-
-  /** The color a cell is drawn in. */
-  pointColor(s: Series, row: number, theme: Theme, paint: PaintReader): string {
-    return this.#colorScale(this.cellsOf(s), theme, paint)?.color(s.values[row]!) ?? s.color;
-  }
-
   /** A cell's bins, by field. */
   pointLabel(s: Series, row: number, format: AxisFormat): string {
     const cells = this.cellsOf(s)!;
@@ -1106,7 +847,7 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
   /** What a cell measures; while a selection is drawn, how much of it is selected. */
   pointText(s: Series, row: number, format: AxisFormat): string {
     const text = format.value(s.values[row]!);
-    const picked = this.#selected.get(s);
+    const picked = this.selected.get(s);
     if (!picked) return text;
     const f = format.value;
     const all = picked.all[row]!;
@@ -1127,54 +868,9 @@ export class Histogram2DMark implements Mark<Frozen<Histogram2DSpec>> {
     return cells && stepCell(cells.index, position, columns, rows, frame, {}, stops, { page });
   }
 
-  /** The cell counting a row, as `summarized` says: its x and y binned, with a usable weight; -1 for none. */
+  /** The cell counting a row: its x and y binned, with a usable weight; -1 for none. */
   summaries(s: Series): (row: number) => number {
-    const cells = this.cellsOf(s)!;
-    const xs = this.#numbers("x");
-    const ys = this.#numbers("y");
-    const weights =
-      this.spec.weight === undefined ? undefined : this.table.numbers(this.spec.weight as never);
-    // A value's bin: from its left edge up to its right one, the last bin's included.
-    const binOf = (edges: Float64Array, value: number) => {
-      const last = edges.length - 2;
-      if (!(value >= edges[0]! && value <= edges[last + 1]!)) return -1;
-      return Math.min(upperBound(edges, value) - 1, last);
-    };
-    // Each cell's position by its bins, whatever its measure (the cell index leaves out cells
-    // of none, which `summarized` still counts rows in).
-    const across = cells.xEdges.length - 1;
-    const positions = new Map<number, number>();
-    for (let k = 0; k < cells.columns.length; k++)
-      positions.set(cells.rows[k]! * across + cells.columns[k]!, k);
-    return (row) => {
-      const weight = weights ? weights[row]! : 1;
-      if (!(weight >= 0 && weight < Infinity)) return -1;
-      const c = binOf(cells.xEdges, xs[row]!);
-      const r = binOf(cells.yEdges, ys[row]!);
-      return c < 0 || r < 0 ? -1 : (positions.get(r * across + c) ?? -1);
-    };
-  }
-
-  /** Whether a row is counted in the cell at `position`: its x and y in the cell's bins, and a usable weight. */
-  summarized(s: Series, position: number): (row: number) => boolean {
-    const cells = this.cellsOf(s)!;
-    const [c, r] = [cells.columns[position]!, cells.rows[position]!];
-    const xs = this.#numbers("x");
-    const ys = this.#numbers("y");
-    const weights =
-      this.spec.weight === undefined ? undefined : this.table.numbers(this.spec.weight as never);
-    const inBin = (edges: Float64Array, bin: number, value: number) =>
-      value >= edges[bin]! &&
-      (bin === edges.length - 2 ? value <= edges[bin + 1]! : value < edges[bin + 1]!);
-    return (row) => {
-      const weight = weights ? weights[row]! : 1;
-      return (
-        weight >= 0 &&
-        weight < Infinity &&
-        inBin(cells.xEdges, c, xs[row]!) &&
-        inBin(cells.yEdges, r, ys[row]!)
-      );
-    };
+    return this.cellRows(this.cellsOf(s)!).cellOf;
   }
 
   /**

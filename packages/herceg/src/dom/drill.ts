@@ -21,7 +21,7 @@ import type { Drill } from "../marks/tree-data.ts";
 import type { ItemPanel } from "../model/item-views.ts";
 import type { ChangeCause } from "../model/model.ts";
 import type { Scene } from "../scene/scene.ts";
-import type { Controls as ChartControls, ControlsHost } from "./controls.ts";
+import { type Controls as ChartControls, type ControlsHost, listens } from "./controls.ts";
 import { pressOf, RESET_GLYPH, Toolbar, toolbars } from "./toolbar.ts";
 
 /** A panel drawing a tree, with the key of its state and the tree's drill. */
@@ -50,18 +50,14 @@ export class Controls implements ChartControls {
     this.#path.setAttribute("aria-label", "Path");
     this.#path.style.cssText = "position:absolute;left:0;top:0";
     root.append(this.#path);
-    const keys = (event: KeyboardEvent) => this.#key(event);
     // Ahead of the chart's keys, which read the nodes with the arrows.
-    root.addEventListener("keydown", keys, { capture: true });
-    this.#stop.push(() => root.removeEventListener("keydown", keys, { capture: true }));
+    listens(root, this.#stop)("keydown", (event) => this.#key(event), { capture: true });
     // One listener for every breadcrumb, ended with the chart: the page may
     // keep the buttons, which must not keep the chart.
-    const crumb = (event: MouseEvent) => {
+    listens(this.#path, this.#stop)("click", (event) => {
       const step = this.#steps.get(event.target as Element);
       if (step) this.#open(step[0], step[1], pressOf(event.detail));
-    };
-    this.#path.addEventListener("click", crumb);
-    this.#stop.push(() => this.#path.removeEventListener("click", crumb));
+    });
     // A click or Enter that the chart's interaction code finds drills (one
     // on a node with nodes under it, or on a sunburst's middle) drills here,
     // before the click is reported.
@@ -156,7 +152,7 @@ export class Controls implements ChartControls {
   }
 
   /** Drills panel `panel`'s tree into the node keyed `key` (null: the whole tree), and says where it is now. */
-  #open(key: string | null, panel: string | undefined, cause: ChangeCause = "pointer"): void {
+  #open(key: string | null, panel: string | undefined, cause: ChangeCause): void {
     const { chart, model } = this.#host;
     const items = model.items;
     items?.by(cause, () => items.setDrillRoot(key, panel));
@@ -183,7 +179,7 @@ export class Controls implements ChartControls {
   }
 
   /** Goes up a level from the root set in panel `panel`, which a frame may not have drawn yet. */
-  #up(panel: string | undefined, cause: ChangeCause = "pointer"): void {
+  #up(panel: string | undefined, cause: ChangeCause): void {
     const root = this.#host.model.items?.drillRoot(panel);
     if (root?.key == null) return;
     this.#open(root.path.at(-2)?.key ?? null, panel, cause);

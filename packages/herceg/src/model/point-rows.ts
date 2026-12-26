@@ -80,14 +80,13 @@ export function pointRowsOf(
       }
     }
     const values = table.numbers((mark.spec as unknown as { color: string }).color as never);
-    const scale = panel.y ?? panel.yRight!;
     for (let k = 0; k < series.length; k++) {
       const other = at(k);
       const position = cells.get(series.x[other]!)?.get(series.y[other]!);
       if (
         position !== undefined &&
         Number.isFinite(values[other]!) &&
-        (mark.shows?.(series, other, scale, panel.x) ?? true)
+        (mark.shows?.(series, other, panel.y, panel.x) ?? true)
       )
         push(position, other);
     }

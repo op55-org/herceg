@@ -12,8 +12,8 @@
 import { anchorBlock } from "../layout/block.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { AxisPlan, LabelsMeet } from "../model/axis.ts";
-import type { AxesState, CompiledAxes, GuideKit } from "../model/guides.ts";
-import type { ChartConfig, PanelPlans } from "../model/model.ts";
+import type { AxesState, CompiledAxes, GuideKit, OwnScales } from "../model/guides.ts";
+import type { ChartConfig, DrawnAxes } from "../model/model.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { ChartStyles } from "../model/styles.ts";
 import type { AxisGuide, AxisTick, GuideItem, LabelBox, Rect, TextItem } from "../scene/scene.ts";
@@ -712,18 +712,18 @@ export function compiledAxes(
   // scene laid out without (see `beside`).
   const yielded = new Set<string>();
   /**
-   * What a changed axis on its scale's default side takes in panel `i`
-   * beyond the room the model keeps for its labels (as wide as the major
-   * layer's): its other layers, tick marks, or room.
+   * What a changed axis along y on its scale's default side takes in panel
+   * `i` for its ticks and labels outside the plot (as they are before a
+   * room shortens them, within its bounds), and the room the model keeps
+   * for its labels: as wide as the major layer's.
    */
-  const homeExtra = (state: AxesState, axis: ListedAxis, i: number) => {
-    if (axis !== changed(axis.scale)) return 0;
+  const homeRoom = (state: AxesState, axis: ListedAxis, i: number) => {
     const whole = placedLayers(kit, unroomed(axis), state, i, state.plan(axis.scale, i, 0));
-    const takes = within(outsideBreadth(kit, whole, state.measure), roomIn(axis, i));
-    return (
-      takes -
-      (Math.ceil(widest(kit, [whole[0]!], state.measure)) + kit.tickLabelGap(whole[0]!.label.size))
-    );
+    return {
+      takes: within(outsideBreadth(kit, whole, state.measure), roomIn(axis, i)),
+      keeps:
+        Math.ceil(widest(kit, [whole[0]!], state.measure)) + kit.tickLabelGap(whole[0]!.label.size),
+    };
   };
   /**
    * The axes along y panel `i` draws on `side`, inner first, measured:
@@ -739,7 +739,9 @@ export function compiledAxes(
         const room = state.rooms?.[side === "left" ? 0 : 1];
         if (!room?.labeled[i]) continue;
         const title = state.cells && !room.titled.includes(i) ? 0 : room.title;
-        slots.push({ axis, offset: 0, labels: room.reach[i]! + homeExtra(state, axis, i), title });
+        const { takes, keeps } =
+          axis === changed(axis.scale) ? homeRoom(state, axis, i) : { takes: 0, keeps: 0 };
+        slots.push({ axis, offset: 0, labels: room.reach[i]! + (takes - keeps), title });
         continue;
       }
       // Hidden axes elsewhere take no slot, as they draw nothing (see `elsewhere`).
@@ -749,9 +751,7 @@ export function compiledAxes(
         outsideBreadth(kit, placedLayers(kit, unroomed(axis), state, i, plan), state.measure),
         roomIn(axis, i),
       );
-      const text = titleOf(axis, i);
-      const title = text ? kit.textHeight(titlePaint(kit, axis, state, i), text) + GAP : 0;
-      slots.push({ axis, offset: 0, labels, title });
+      slots.push({ axis, offset: 0, labels, title: titleDepth(kit, axis, state, i) });
     }
     return slots;
   };
@@ -916,32 +916,32 @@ export function compiledAxes(
   let reached: readonly number[] = [];
   /**
    * Calls `each` with each listed axis panel `index` draws (those on their
-   * scale's default side, then those elsewhere) and its plan in `plans`.
+   * scale's default side, then those elsewhere) and its plan: as `drawn`,
+   * or of a scale of the chart's `own`.
    */
   const placings = (
     state: AxesState,
     index: number,
     plot: Rect,
-    plans: PanelPlans,
+    drawn: DrawnAxes,
+    own: OwnScales | undefined,
     each: (axis: ListedAxis, plan: AxisPlan | undefined) => void,
   ) => {
     for (const scale of ["x", "y", "yRight"] as const) {
       const axis = changed(scale);
-      if (axis) each(axis, plans[scale]);
+      if (axis) each(axis, drawn.get(scale)?.plan);
     }
     for (const axis of elsewhere) {
       if (yielded.has(axis.scale)) continue;
-      const plan = builtIn(axis.scale)
-        ? plans[axis.scale]
-        : axis.named !== undefined
-          ? plans.named?.get(axis.scale)
-          : plans.own?.plan(
-              axis.scale,
-              index,
-              axis.across ? plot.width : plot.height,
-              axis.across,
-              axis.across ? plot.x : plot.y,
-            );
+      const plan =
+        drawn.get(axis.scale)?.plan ??
+        own?.plan(
+          axis.scale,
+          index,
+          axis.across ? plot.width : plot.height,
+          axis.across,
+          axis.across ? plot.x : plot.y,
+        );
       if (plan && drawsIn(axis, state, index)) each(axis, plan);
     }
   };
@@ -954,7 +954,8 @@ export function compiledAxes(
     state: AxesState,
     index: number,
     plot: Rect,
-    plans: PanelPlans,
+    drawn: DrawnAxes,
+    own: OwnScales | undefined,
     cuts?: ReadonlyMap<ListedAxis, number>,
   ): AxisGuide[] => {
     const edges = edgesOf(state, index, plot);
@@ -969,8 +970,7 @@ export function compiledAxes(
       const slot =
         home && stacks[home.side as "left" | "right"].length > 1 ? slotOf(home) : undefined;
       const axis = changed(guide.scale) ?? (slot && home);
-      // Axes on their scale's default side are of x, y, and yRight.
-      const plan = axis && plans[axis.scale as ScaleName];
+      const plan = axis && drawn.get(axis.scale)?.plan;
       return axis
         ? rebuild(
             kit,
@@ -983,7 +983,7 @@ export function compiledAxes(
           )
         : guide;
     });
-    placings(state, index, plot, plans, (axis, plan) => {
+    placings(state, index, plot, drawn, own, (axis, plan) => {
       if (axis.home) return;
       out.push(
         beyond(
@@ -1129,51 +1129,31 @@ export function compiledAxes(
       for (const scale of ["y", "yRight"] as const) {
         const home = changed(scale);
         if (!home || !state.labeled[scale].includes(true)) continue;
-        // What its ticks and labels outside the plot take, over the room
-        // the model keeps for its labels (as wide as the major layer's):
-        // the most of the panels without a room, or of all where every
-        // panel has one.
-        const needs = { free: [] as number[], all: [] as number[] };
-        const keeps = { free: [] as number[], all: [] as number[] };
-        state.labeled[scale].forEach((shows, i) => {
-          if (!shows) return;
-          // Its labels as they are, before the room shortens them: what
-          // the room holds within its bounds.
-          const whole = placedLayers(kit, unroomed(home), state, i, state.plan(scale, i, 0));
-          const room = roomIn(home, i);
-          const takes = within(outsideBreadth(kit, whole, state.measure), room);
-          const keep =
-            Math.ceil(widest(kit, [whole[0]!], state.measure)) +
-            kit.tickLabelGap(whole[0]!.label.size);
-          needs.all.push(takes);
-          keeps.all.push(keep);
-          own[scale === "y" ? "y" : "right"][i] = takes - keep;
-          if (!room) {
-            needs.free.push(takes);
-            keeps.free.push(keep);
-          }
-        });
-        const of = needs.free.length ? "free" : "all";
-        const extra = mostOf(needs[of]) - mostOf(keeps[of]);
+        // What it takes over the room the model keeps for its labels.
+        const rooms = state.labeled[scale].flatMap((shows, i) =>
+          shows ? [{ i, roomed: !!roomIn(home, i), ...homeRoom(state, home, i) }] : [],
+        );
+        for (const { i, takes, keeps } of rooms)
+          own[scale === "y" ? "y" : "right"][i] = takes - keeps;
+        const shared = unroomedOf(rooms);
+        const extra =
+          mostOf(shared.map(({ takes }) => takes)) - mostOf(shared.map(({ keeps }) => keeps));
         if (scale === "y") left = extra;
         else right = extra;
       }
       const after = state.drawsY.map(() => false);
       for (const axis of elsewhere) {
         if (axis.side !== "right") continue;
-        const takes = { free: [] as number[], all: [] as number[] };
+        const rooms: { roomed: boolean; takes: number }[] = [];
         state.drawsY.forEach((_, i) => {
           if (!drawsIn(axis, state, i)) return;
           after[i] = true;
-          const breadthIn = breadth(kit, axis, state, i);
-          takes.all.push(breadthIn);
-          if (roomIn(axis, i)) own.right[i] = breadthIn;
-          else {
-            takes.free.push(breadthIn);
-            own.right[i] = Math.max(own.right[i] ?? 0, breadthIn);
-          }
+          const takes = breadth(kit, axis, state, i);
+          const roomed = !!roomIn(axis, i);
+          rooms.push({ roomed, takes });
+          own.right[i] = roomed ? takes : Math.max(own.right[i] ?? 0, takes);
         });
-        right = Math.max(right, mostOf(takes.free.length ? takes.free : takes.all));
+        right = Math.max(right, mostOf(unroomedOf(rooms).map(({ takes }) => takes)));
       }
       return {
         left,
@@ -1284,17 +1264,15 @@ export function compiledAxes(
       };
       return false;
     },
-    panel(axes, state, index, plot, plans) {
-      return panelAxes(axes, state, index, plot, plans);
-    },
-    moving(axes, state, index, plot, plans) {
+    panel: panelAxes,
+    moving(axes, state, index, plot, drawn, own) {
       // The rows of labels the scene's rooms leave out stay out in frames
       // between, where labels of values between may be shorter: found
       // when a transition first asks for a frame.
       let cuts: Map<ListedAxis, number> | undefined;
       const cutsOf = () => {
         const found = new Map<ListedAxis, number>();
-        placings(state, index, plot, plans, (axis, plan) => {
+        placings(state, index, plot, drawn, own, (axis, plan) => {
           if (!axis.across || !roomIn(axis, index)) return;
           const cut = cutRow(axis, placedLayers(kit, axis, state, index, plan));
           if (cut !== undefined) found.set(axis, cut);
@@ -1310,15 +1288,13 @@ export function compiledAxes(
             {
               ...state,
               plan: (scale, k, pixels, start) =>
-                k !== index
-                  ? state.plan(scale, k, pixels, start)
-                  : scale === "y" || scale === "yRight"
-                    ? frame[scale]
-                    : (frame.named?.get(scale) ?? state.plan(scale, k, pixels, start)),
+                (k === index && scale !== "x" ? frame.get(scale)?.plan : undefined) ??
+                state.plan(scale, k, pixels, start),
             },
             index,
             plot,
-            { ...frame, own: plans.own },
+            frame,
+            own,
             cuts,
           );
         },
@@ -1363,6 +1339,12 @@ function settled(
   const free = mostOf(each.filter((_, i) => !own[i]));
   const none = (depth: number) => (Number.isFinite(depth) ? depth : 0);
   return { most: none(mostOf(each)), each: each.map((depth, i) => none(own[i] ? depth : free)) };
+}
+
+/** Of panels' rooms, those of panels without a room of their own, or all where every panel has one. */
+function unroomedOf<T extends { roomed: boolean }>(rooms: readonly T[]): readonly T[] {
+  const free = rooms.filter(({ roomed }) => !roomed);
+  return free.length > 0 ? free : rooms;
 }
 
 /** The most of `values`, less than any where there are none. */
@@ -1415,7 +1397,7 @@ function reachKept(blocks: readonly LabelReach[], given: number, shrink: number)
  * and its box's outline or a halo past the box's top and bottom padding
  * (as `labelReach` in model/panel-layout.ts for a centered line).
  */
-function blockReach(kit: GuideKit, paint: TextPaint, text = "", align?: Align): number {
+function blockReach(kit: GuideKit, paint: TextPaint, text: string, align?: Align): number {
   const lines = text.split("\n").length;
   const height = paint.background
     ? kit.textHeight(paint, text)
@@ -1428,18 +1410,6 @@ function lastInRow(state: AxesState, i: number): boolean {
   return i % state.columns === state.columns - 1 || i === state.drawsY.length - 1;
 }
 
-/** How far tick marks reach into the plot from the axis line. */
-function inward(layers: readonly Layer[]): number {
-  let reach = 0;
-  for (const { tick } of layers)
-    if (tick)
-      reach = Math.max(
-        reach,
-        tick.direction === "in" ? tick.length : tick.direction === "cross" ? tick.length / 2 : 0,
-      );
-  return reach;
-}
-
 /**
  * Pixels from the axis line to a layer's first row of labels: past the
  * ticks on their side by their `gap`; without one, as default axes place
@@ -1448,7 +1418,7 @@ function inward(layers: readonly Layer[]): number {
  * ticks.
  */
 function firstRow(labels: TickLabelsSpec, gap: number, layers: readonly Layer[]): number {
-  if (labels.inside) return inward(layers) + (labels.gap ?? INSIDE_GAP);
+  if (labels.inside) return tickReach(layers, "in") + (labels.gap ?? INSIDE_GAP);
   const reach = outward(layers);
   if (labels.gap !== undefined) return reach + labels.gap;
   return gap + Math.max(0, reach - TICK);
@@ -1456,14 +1426,31 @@ function firstRow(labels: TickLabelsSpec, gap: number, layers: readonly Layer[])
 
 /** How far tick marks reach out from the axis line. */
 export function outward(layers: readonly Layer[]): number {
+  return tickReach(layers, "out");
+}
+
+/** How far tick marks reach from the axis line, into the plot or out from it. */
+function tickReach(layers: readonly Layer[], way: "in" | "out"): number {
   let reach = 0;
   for (const { tick } of layers)
-    if (tick)
-      reach = Math.max(
-        reach,
-        tick.direction === "out" ? tick.length : tick.direction === "cross" ? tick.length / 2 : 0,
-      );
+    if (tick && (tick.direction === way || tick.direction === "cross"))
+      reach = Math.max(reach, tick.direction === way ? tick.length : tick.length / 2);
   return reach;
+}
+
+/**
+ * Pixels from the axis line to `labels`' row: past its first row (see
+ * `firstRow`) and the rows before it, as deep as `rows` says.
+ */
+function rowStart(
+  labels: TickLabelsSpec & { row: number },
+  gap: number,
+  layers: readonly Layer[],
+  rows: readonly (number | undefined)[],
+): number {
+  let away = firstRow(labels, gap, layers);
+  for (let row = 0; row < labels.row; row++) away += (rows[row] ?? 0) + ROW_GAP;
+  return away;
 }
 
 /**
@@ -1794,9 +1781,8 @@ function rowsWithin(
       out[k] = place(layer, Number.POSITIVE_INFINITY);
       continue;
     }
-    let away = firstRow(layer.labels as TickLabelsSpec, gap, layers);
-    for (let r = 0; r < row; r++) away += (rows[r] ?? 0) + ROW_GAP;
-    const placed = place(layer, most - away);
+    const labels = layer.labels as Exclude<Layer["labels"], false>;
+    const placed = place(layer, most - rowStart(labels, gap, layers, rows));
     out[k] = placed;
     rows[row] = Math.max(rows[row] ?? 0, rowDepth(kit, placed, measure));
   }
@@ -1824,9 +1810,8 @@ function rowsKept(
   for (const { layer, label, angle } of placed) {
     const { labels } = layer;
     if (!labels || labels.inside) continue;
-    let end = firstRow(labels, gap, layers);
-    for (let r = 0; r < labels.row; r++) end += (rows[r] ?? 0) + ROW_GAP;
-    end += (rows[labels.row] ?? 0) + past(kit, label, angle);
+    const end =
+      rowStart(labels, gap, layers, rows) + (rows[labels.row] ?? 0) + past(kit, label, angle);
     if (end > most + 0.5) cut = Math.min(cut, labels.row);
   }
   if (cut === Number.POSITIVE_INFINITY) return placed as Placed[];
@@ -2401,8 +2386,7 @@ function outsideDepth(
   for (const { layer, label, angle } of layers) {
     const { labels } = layer;
     if (!labels || labels.inside) continue;
-    let away = firstRow(labels, gap, all);
-    for (let row = 0; row < labels.row; row++) away += (rows[row] ?? 0) + ROW_GAP;
+    const away = rowStart(labels, gap, all, rows);
     depth = Math.max(depth, away + (rows[labels.row] ?? 0) + past(kit, label, angle));
   }
   return depth;
@@ -2435,10 +2419,9 @@ function depthOf(
   i: number,
   layers: readonly Placed[],
 ): number {
-  const text = titleOf(axis, i);
-  const title = text ? kit.textHeight(titlePaint(kit, axis, state, i), text) + GAP : 0;
   const gap = kit.tickLabelGap(layers[0]!.label.size);
-  return within(outsideDepth(kit, layers, state.measure, gap), roomIn(axis, i)) + title;
+  const depth = within(outsideDepth(kit, layers, state.measure, gap), roomIn(axis, i));
+  return depth + titleDepth(kit, axis, state, i);
 }
 
 /**
@@ -2472,12 +2455,10 @@ export function widest(kit: GuideKit, layers: readonly Placed[], measure: Measur
 function breadth(kit: GuideKit, axis: ListedAxis, state: AxesState, i: number): number {
   // Its labels as they are, before the room shortens them.
   const layers = placedLayers(kit, unroomed(axis), state, i, state.plan(axis.scale, i, 0));
-  const text = titleOf(axis, i);
-  const title = text ? kit.textHeight(titlePaint(kit, axis, state, i), text) + GAP : 0;
   const reach = outward(axis.layers);
   const beside = within(outsideBreadth(kit, layers, state.measure), roomIn(axis, i));
   // Room past the labels, as the default axes keep.
-  return beside + (beside > reach ? GAP + 2 : 0) + title;
+  return beside + (beside > reach ? GAP + 2 : 0) + titleDepth(kit, axis, state, i);
 }
 
 /** Panel `i`'s default axis `guide` drawn as the listed axis `axis` asks, its layers placed. */
@@ -2542,6 +2523,12 @@ function titlePaint(kit: GuideKit, axis: ListedAxis, state: AxesState, i: number
     axis.style?.axisTitle,
     `${axis.path}.style.axisTitle`,
   );
+}
+
+/** Pixels the title of an axis elsewhere takes in panel `i`, with the gap before it. */
+function titleDepth(kit: GuideKit, axis: ListedAxis, state: AxesState, i: number): number {
+  const text = titleOf(axis, i);
+  return text ? kit.textHeight(titlePaint(kit, axis, state, i), text) + GAP : 0;
 }
 
 /** Panel `i`'s listed axis `axis` on a side of `plot` other than its scale's default one, its layers placed. */
@@ -2733,6 +2720,7 @@ export function drawn(
       coords.push(...point(where, edge + out * from!), ...point(where, edge + out * to!));
     if (coords.length > 0) items.push({ type: "segments", coords, paint });
   }
+  const all = layers.map(({ layer }) => layer);
   // Rows of labels from the line outward, or inward for labels inside the plot.
   const rows = [false, true].map((inside) => rowDepths(kit, layers, measure, inside));
   for (const placed of layers) {
@@ -2741,12 +2729,7 @@ export function drawn(
     if (!labels) continue;
     const inner = !!labels.inside;
     const dir = inner ? -out : out;
-    let away = firstRow(
-      labels,
-      placement.gap,
-      layers.map(({ layer }) => layer),
-    );
-    for (let row = 0; row < labels.row; row++) away += (rows[+inner]![row] ?? 0) + ROW_GAP;
+    const away = rowStart(labels, placement.gap, all, rows[+inner]!);
     const lane = laneDepth(kit, placed, measure) + ROW_GAP;
     const { anchor, cos } = turned(angle, dir < 0);
     ticks.forEach(({ position, value, label }, k) => {

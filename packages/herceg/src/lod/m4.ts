@@ -35,8 +35,6 @@ export interface Breaks {
   expand(position: number): number;
   /** Whether a value is inside a break, and so not drawn. */
   hides(value: number): boolean;
-  /** The break holding a value, as [from, to), or undefined when the value is shown. */
-  around(value: number): readonly [number, number] | undefined;
   /**
    * The first of the positions [k, end) of ascending `x` whose value is
    * shown, or `end`; hidden runs are jumped by binary search, however long.
@@ -145,9 +143,19 @@ export function m4(
     xMap.breaks.m4(x, y, start, end, xMap, yMap, pixelRatio, out, rows, index);
     return;
   }
-  if (rows === undefined && !xMap.log && !yMap.log && xMap.factor > 0) {
+  const { offset, factor, origin } = xMap;
+  // Column by column where a column's edge can be computed: forward, along linear scales.
+  const finite = Number.isFinite(offset * pixelRatio) && Number.isFinite(factor * pixelRatio);
+  if (
+    rows === undefined &&
+    !xMap.log &&
+    !yMap.log &&
+    factor > 0 &&
+    finite &&
+    Number.isFinite(origin)
+  ) {
     // Index queries cost about as much as scanning 200 points.
-    const columns = (x[end - 1]! - x[start]!) * xMap.factor * pixelRatio;
+    const columns = (x[end - 1]! - x[start]!) * factor * pixelRatio;
     if (index && index.gapShare < 0.1 && end - start > 200 * Math.max(1, columns)) {
       m4Indexed(x, y, start, end, xMap, yMap, pixelRatio, out, index);
     } else {
@@ -180,10 +188,6 @@ function m4Columns(
   const xo = xMap.offset * pixelRatio;
   const xf = xMap.factor * pixelRatio;
   const xOrigin = xMap.origin;
-  if (!(Number.isFinite(xo) && Number.isFinite(xf) && Number.isFinite(xOrigin))) {
-    m4Points(x, y, start, end, xMap, yMap, pixelRatio, out);
-    return;
-  }
   let k = start;
   while (k < end) {
     const first = k;
@@ -256,10 +260,6 @@ function m4Indexed(
   const xo = xMap.offset * pixelRatio;
   const xf = xMap.factor * pixelRatio;
   const xOrigin = xMap.origin;
-  if (!(Number.isFinite(xo) && Number.isFinite(xf) && Number.isFinite(xOrigin))) {
-    m4Points(x, y, start, end, xMap, yMap, pixelRatio, out);
-    return;
-  }
   let k = start;
   while (k < end) {
     const firstX = x[k]!;

@@ -14,19 +14,14 @@ import { commands } from "vitest/browser";
 import contracts from "../../../../test/compat/v0.1.0/contracts.json";
 import keys from "../../../../test/compat/v0.1.0/keys.json";
 import corpus from "../../../../test/compat/v0.1.0/rows.json";
-import { compileExpression } from "../../src/data/expression.ts";
-import type { SelectionStore } from "../../src/data/selection.ts";
-import type { Table } from "../../src/data/table.ts";
 import { type Chart, createChart } from "../../src/dom/chart.ts";
-import type { Inspection } from "../../src/model/inspect.ts";
 import { chartError, errorInfo } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { mount as mountFragment, unmount } from "../../src/web/mount.ts";
 import { type Item, itemAt, type Pair, pixel, pixels, press } from "./contracts/pointer.ts";
+import { descriptionOf, heldRows, hover, type Point, pointsOf } from "./contracts/readings.ts";
 import { dateTimes } from "./helpers.ts";
-
-type Point = [label: string, row: number | null, text: string];
 
 interface Check {
   capability: string;
@@ -126,24 +121,6 @@ async function refusalOf(spec: ChartSpec): Promise<unknown> {
 const pixelOf = (chart: Chart, at: Pair | Item): Pair =>
   Array.isArray(at) ? pixels(chart, at) : itemAt(chart, at).at;
 
-/** What the pointer at a pixel reads, as the chart's hover event reports it. */
-async function hover(chart: Chart, at: Pair): Promise<Inspection | undefined> {
-  const read: (Inspection | undefined)[] = [];
-  const off = chart.on("hover", ({ inspection }) => read.push(inspection));
-  press(chart, "pointermove", at);
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  off();
-  return read.at(-1);
-}
-
-const pointsOf = (inspection: Inspection | undefined): Point[] =>
-  inspection?.points.map((p) => [dateTimes(p.label), p.row ?? null, dateTimes(p.text)]) ?? [];
-
-function descriptionOf(chart: Chart): string {
-  const id = chart.root.getAttribute("aria-describedby")!.split(" ")[0]!;
-  return dateTimes(document.getElementById(id)?.textContent ?? "");
-}
-
 /** The first two announcements of the arrow keys, from a focused chart. */
 function arrowRight(chart: Chart): string[] {
   const live = chart.root.querySelector("[aria-live]")!;
@@ -155,15 +132,6 @@ function arrowRight(chart: Chart): string[] {
     said.push(dateTimes(live.textContent ?? ""));
   }
   return said;
-}
-
-/** The rows a store's channel focus holds now: a row set's, or those its condition holds for. */
-function heldRows(store: SelectionStore, source: Table): number[] | null {
-  const held = store.get("focus");
-  if (!held) return null;
-  if (held.kind === "rows") return Array.from(held.rows.positions());
-  const test = compileExpression(held.expression, source);
-  return Array.from({ length: source.length }, (_, row) => row).filter((row) => test.at(row));
 }
 
 /** A closed square outline around a pixel. */

@@ -166,7 +166,6 @@ function set(
   return {
     lines: {
       lines: rows.map(({ pieces }) => pieces.map(({ text }) => text).join("")),
-      widths,
       width: Math.max(...widths),
       height: rows.reduce((sum, { height }) => sum + height, 0),
     },

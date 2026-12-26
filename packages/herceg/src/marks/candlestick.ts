@@ -4,19 +4,18 @@ import type { NumericField, PositionField, Schema, Table } from "../data/table.t
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
-import { type Nearest, settle } from "../model/nearest.ts";
+import type { Nearest } from "../model/nearest.ts";
 import { accepts, type SeriesFacts, type Tally } from "../model/omissions.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { CANDLESTICK_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
 import type { CandlestickSpec, Clip, Frozen } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
+import { tableMark } from "./build.ts";
 import { refuseColor } from "./colored.ts";
 import { type DrawnMark, drawingRows, type PickQuery, type PickResult } from "./drawn.ts";
 import type { ItemKeyed } from "./encoding.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -25,12 +24,8 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  checkItemKey,
   type Frame,
   fieldBands,
-  frozen,
-  type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   NUMERIC,
@@ -44,11 +39,11 @@ import {
   type TableMark,
   valueKind,
 } from "./mark.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { lowerPosition, rowOf, type Series, visibleRange, xExtent } from "./series.ts";
 import { boxOf } from "./shapes.ts";
 import { FILL, Slots } from "./slots.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
 export interface CandlestickOptions<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
@@ -146,12 +141,10 @@ function candleOf(prices: Prices, row: number, log: boolean, out: Float64Array):
  * high and lowest low. The series reads the close, which tooltips mark and
  * the nearest-point search measures from.
  */
-export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<CandlestickSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
+export class CandlestickMark
+  extends RowsMark<CandlestickSpec>
+  implements Mark<Frozen<CandlestickSpec>>
+{
   readonly tooltip = "x";
   /** Its bodies cover their wicks: picked by what it draws (see `Mark.pickDrawn`). */
   readonly pickDrawn = true;
@@ -164,13 +157,8 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
   readonly candle = new Float64Array(4);
 
   constructor(input: CandlestickSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "candlestick");
-    checkItemKey(table, this.spec.itemKey, "candlestick");
-    // Read from the copy: the caller may change what it passed.
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     requireField(table, spec.x, [...NUMERIC, ...CATEGORY], "candlestick x");
     for (const name of ["open", "high", "low", "close"] as const)
       requireField(table, spec[name], NUMERIC, `candlestick ${name}`);
@@ -183,14 +171,6 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
       undefined,
       spec.label ?? spec.close,
     );
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   channelKind(axis: "x" | "y") {
@@ -293,50 +273,54 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
    * them than columns.
    */
   inView(s: Series, frame: Frame, most: number): number {
-    const { x, plot } = frame;
     const prices = this.prices();
     const log = frame.y.type === "log";
-    const candle = this.candle;
-    const breaks = x.breaks;
-    const [start, end] = this.categorical
-      ? [0, s.length]
-      : visibleRange(s, x.domain[0], x.domain[1]);
-    const width = this.categorical ? Math.abs(x.bandwidth ?? 0) : this.#slots!.width(x);
-    const places = s.places?.x;
+    const { start, end, centerOf } = this.#across(s, frame);
     let count = 0;
     for (let k = start; k < end && count <= most; k++) {
       const row = rowOf(s, k);
-      const at = s.x[row]!;
-      if ((this.categorical && at < 0) || breaks?.hides(at)) continue;
-      const center = x.map(places ? places.at(at) : at);
-      const reaches = center >= plot.x - width / 2 && center <= plot.x + plot.width + width / 2;
-      if (reaches && candleOf(prices, row, log, candle)) count++;
+      if (!Number.isNaN(centerOf(row)) && candleOf(prices, row, log, this.candle)) count++;
     }
     return count;
   }
 
+  /**
+   * The rows of a series whose candles may reach the plot, `start` to
+   * `end`, how wide its candles are, and where a row's body is centered:
+   * NaN where it does not reach the plot, or at a time an axis break
+   * leaves out.
+   */
+  #across(s: Series, frame: Frame) {
+    const { x, plot } = frame;
+    const [start, end] = this.categorical
+      ? [0, s.length]
+      : visibleRange(s, x.domain[0], x.domain[1]);
+    const width = this.width(frame);
+    const [from, to] = [plot.x - width / 2, plot.x + plot.width + width / 2];
+    const { breaks } = x;
+    // On a panel's own categories, chart bands are read through their places (see placeAt).
+    const places = s.places?.x;
+    const centerOf = (row: number) => {
+      const at = s.x[row]!;
+      if ((this.categorical && at < 0) || breaks?.hides(at)) return Number.NaN;
+      const center = x.map(places ? places.at(at) : at);
+      return center >= from && center <= to ? center : Number.NaN;
+    };
+    return { start, end, width, centerOf };
+  }
+
   geometry(series: readonly Series[], frame: Frame): (SegmentGeometry | RectGeometry)[] {
     const out: (SegmentGeometry | RectGeometry)[] = [];
-    const { x, y, plot } = frame;
+    const { y, plot } = frame;
     const prices = this.prices();
     const log = y.type === "log";
     const rise = painted(frame.paint, this.spec.rise, "candlestick rise") ?? frame.theme.rise;
     const fall = painted(frame.paint, this.spec.fall, "candlestick fall") ?? frame.theme.fall;
     const candle = this.candle;
     const ohlc = this.spec.variant === "ohlc";
-    // Candles at times an axis break leaves out are not drawn.
-    const breaks = x.breaks;
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
-      const [start, end] = this.categorical
-        ? [0, s.length]
-        : visibleRange(s, x.domain[0], x.domain[1]);
-      const width = this.categorical ? Math.abs(x.bandwidth ?? 0) : this.#slots!.width(x);
-      // On a panel's own categories, chart bands are read through their places (see placeAt).
-      const places = s.places?.x;
-      // Candles whose body reaches the plot.
-      const reaches = (center: number) =>
-        center >= plot.x - width / 2 && center <= plot.x + plot.width + width / 2;
+      const { start, end, width, centerOf } = this.#across(s, frame);
       // Candles merge when there are more of them than pixel columns; either
       // way there are at most as many as columns, so buffers stay bounded.
       // Some of a series' rows (a selection's) merge as the series does.
@@ -426,10 +410,8 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
       } else {
         for (let k = start; k < end; k++) {
           const row = rowOf(s, k);
-          const at = s.x[row]!;
-          if ((this.categorical && at < 0) || breaks?.hides(at)) continue;
-          const center = x.map(places ? places.at(at) : at);
-          if (!reaches(center) || !candleOf(prices, row, log, candle)) continue;
+          const center = centerOf(row);
+          if (Number.isNaN(center) || !candleOf(prices, row, log, candle)) continue;
           draw(center, width, candle[0]!, candle[1]!, candle[2]!, candle[3]!, row);
         }
       }
@@ -580,11 +562,6 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
     return candleBox(center, width, pixels, candle[3]! >= candle[0]!, ohlc, stroke);
   }
 
-  /** The candle under a pixel, else the nearest; of candles tying with it, the one on top (see `Nearest`). */
-  pick(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined {
-    return settle((found) => this.nearby(series, px, py, frame, found));
-  }
-
   /**
    * Hands `found` each candle within its limit of a pixel, highlighted
    * candles marked: measured to the box from its low to its high, as wide
@@ -597,7 +574,7 @@ export class CandlestickMark implements Mark<Frozen<CandlestickSpec>> {
     const prices = this.prices();
     const log = y.type === "log";
     const candle = this.candle;
-    const half = (this.categorical ? Math.abs(x.bandwidth ?? 0) : this.#slots!.width(x)) / 2;
+    const half = this.width(frame) / 2;
     const lit = frame.highlighted?.(this.table);
     for (const s of series) {
       const places = s.places?.x;
@@ -763,49 +740,8 @@ export function candlestick<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: CandlestickOptions<S>,
 ): TableMark<Frozen<CandlestickSpec>, S> {
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
   refuseColor(options, "candlestick");
-  refuseUnknown("candlestick", options, CANDLESTICK_NAMES);
-  const spec: CandlestickSpec = {
-    type: "candlestick",
-    x: options.x,
-    open: options.open,
-    high: options.high,
-    low: options.low,
-    close: options.close,
-    ...definedFields(options, [
-      "tooltip",
-      "variant",
-      "rise",
-      "fall",
-      "label",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "itemKey",
-    ]),
-  };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new CandlestickMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<CandlestickSpec>, S>,
-    "candlestick",
-    options,
-  );
+  return tableMark(CandlestickMark, "candlestick", CANDLESTICK_NAMES, data, options);
 }
 
 /**

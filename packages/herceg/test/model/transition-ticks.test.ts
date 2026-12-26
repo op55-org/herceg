@@ -7,7 +7,7 @@ import { domainsAt, type Transition } from "../../src/dom/transition.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { point } from "../../src/marks/point.ts";
-import { ChartModel, type ViewDomains } from "../../src/model/model.ts";
+import { ChartModel, type DrawnAxes } from "../../src/model/model.ts";
 import { type DrawnStrip, NAVIGATOR_PANEL, rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -21,25 +21,15 @@ const frames = [0, 30, 50, 100, 150, 156, 200];
 const values = (temporal: boolean, ticks: readonly number[]) =>
   temporal ? ticks.map((t) => AT + t * HOUR) : ticks;
 
-/** As the view animation records a panel, including the range its ticks used. */
-function snapshot(model: ChartModel): ViewDomains {
-  const { x, y } = model.panels()[0]!.plans;
-  return {
-    x: x.scale.domain as [number, number],
-    y: y.scale.domain as [number, number],
-    yRight: null,
-    ticks: { x: x.within!, y: y.within!, yRight: null },
-  };
-}
-
-function moving(model: ChartModel, temporal: boolean, y = true): [Transition, ViewDomains] {
-  const from = snapshot(model);
+/** A view transition of `model`'s axes, and those it moves to. */
+function moving(model: ChartModel, temporal: boolean, y = true): [Transition, DrawnAxes] {
+  const { axes } = model.panels()[0]!;
   const view = values(temporal, [0, 6]) as [number, number];
   setViewport(model, { x: view, ...(y && { y: view }) });
   model.scene(estimateText);
   return [
     {
-      axes: { domains: from, log: { x: false, y: false, yRight: false } },
+      axes,
       planes: undefined,
       batch: { frame: 0, costs: new Map() },
       to: undefined,
@@ -47,7 +37,7 @@ function moving(model: ChartModel, temporal: boolean, y = true): [Transition, Vi
       duration: 200,
       ease: (t) => t,
     },
-    snapshot(model),
+    model.panels()[0]!.axes,
   ];
 }
 

@@ -11,6 +11,7 @@
 // highlight's dimmed and selected parts of overlapping series), where each
 // part is a target of its own, each titled alike.
 
+import { traceAreaRun } from "../draw/area.ts";
 import { dotAt, hasIsolated, traceRun } from "../draw/line.ts";
 import { dashAttribute, escapeXml, n, SvgPath } from "../draw/markup.ts";
 import { rectPath, traceSides } from "../draw/rect.ts";
@@ -450,29 +451,13 @@ export function paintOrder(mark: PointGeometry): number[] {
 
 /** Run `run` of an area: its fill, and its outlined upper edge where it has one (see draw/area.ts). */
 function areaPieces(area: AreaGeometry, run: number): Piece[] {
-  const { upper, lower, baseline } = area;
-  const u = upper.coords;
-  const start = upper.starts[run]!;
-  const end = upper.runEnd(run);
   const fill = new SvgPath();
-  fill.moveTo(u[start * 2]!, u[start * 2 + 1]!);
-  traceRun(fill, upper, start, end, true);
-  if (lower && run < lower.starts.length) {
-    const l = lower.coords;
-    const from = lower.starts[run]!;
-    const to = lower.runEnd(run);
-    fill.lineTo(l[(to - 1) * 2]!, l[(to - 1) * 2 + 1]!);
-    traceRun(fill, lower, from, to, false);
-  } else {
-    fill.lineTo(u[(end - 1) * 2]!, baseline);
-    fill.lineTo(u[start * 2]!, baseline);
-  }
-  fill.closePath();
+  traceAreaRun(fill, area, run);
   // A fill of no opacity paints nothing, and takes no pointer, as on screen.
   const pieces: Piece[] = area.fillOpacity > 0 ? [{ d: fill.d, stroke: "" }] : [];
   if (area.stroke && area.strokeWidth > 0)
     pieces.push({
-      d: runPath(upper, run),
+      d: runPath(area.upper, run),
       stroke: `${outline(area.strokeWidth)} stroke-linejoin="round"`,
       hollow: true,
     });
@@ -539,20 +524,22 @@ function runPath(path: Polyline, run: number): string {
 /** What points [start, end) of a polyline cover, their curves' control points too. */
 export function pathBox(path: Polyline, start: number, end: number): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
-  const take = (x: number, y: number) => {
-    box[0] = Math.min(box[0], x);
-    box[1] = Math.min(box[1], y);
-    box[2] = Math.max(box[2], x);
-    box[3] = Math.max(box[3], y);
-  };
   for (let i = start; i < end; i++) {
-    take(path.coords[i * 2]!, path.coords[i * 2 + 1]!);
+    take(box, path.coords[i * 2]!, path.coords[i * 2 + 1]!);
     if (path.curved && !Number.isNaN(path.controls[i * 4]!)) {
-      take(path.controls[i * 4]!, path.controls[i * 4 + 1]!);
-      take(path.controls[i * 4 + 2]!, path.controls[i * 4 + 3]!);
+      take(box, path.controls[i * 4]!, path.controls[i * 4 + 1]!);
+      take(box, path.controls[i * 4 + 2]!, path.controls[i * 4 + 3]!);
     }
   }
   return box;
+}
+
+/** Widens `box` to hold (x, y). */
+export function take(box: Box, x: number, y: number): void {
+  box[0] = Math.min(box[0], x);
+  box[1] = Math.min(box[1], y);
+  box[2] = Math.max(box[2], x);
+  box[3] = Math.max(box[3], y);
 }
 
 /** `box`, `by` pixels further out every way. */

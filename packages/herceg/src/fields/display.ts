@@ -139,7 +139,6 @@ export type ResolvedDisplay = {
   [K in keyof FieldDisplay]?: Exclude<FieldDisplay[K], false>;
 };
 
-/** Times written without a format: the date and the time of day. */
 /** How times are written without a format: dates with times of day. */
 export const DATE_TIME = { dateStyle: "medium", timeStyle: "short" } as const;
 

@@ -2,7 +2,7 @@
 // from the smallest gap between its distinct positions, so marks drawn that
 // wide (bars, candlesticks) never overlap their neighbors.
 
-import { lowerBound, upperBound } from "../data/table.ts";
+import { lowerBound, upperBound } from "../data/bisect.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { type MarkRows, MarkRowsCache } from "./rows.ts";

@@ -4,7 +4,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import type { ItemInspection } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
@@ -16,13 +16,10 @@ import type {
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { GaugeBand } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 
-function build(config: ChartConfig, width = 400, height = 300) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(400, 300);
 
 const marks = (scene: Scene) => scene.panels[0]!.marks;
 const arcs = (scene: Scene, key: string) =>
@@ -77,7 +74,7 @@ describe("gauge", () => {
     const scene = model.scene(estimateText);
     expect(valueText(scene)).toBe("42");
     expect(labels(scene)[0]).toBe("CPU");
-    expect(model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!.text).toBe(
+    expect(model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!.text).toBe(
       "42 of 0 to 100",
     );
   });
@@ -88,7 +85,7 @@ describe("gauge", () => {
     const [, , , , , end] = sector(arcs(scene, "gauge-dial")!, 1);
     expect(end).toBeCloseTo(START + SWEEP, 5);
     expect(valueText(scene)).toBe("130");
-    const key = model.stepItem(undefined, 1)!;
+    const key = model.items!.stepItem(undefined, 1)!;
     expect(model.inspectItem(key)!.points[0]!.text).toBe("130 of 0 to 100, above the maximum");
     const cold = build({ marks: [gauge(table({ t: [-5] }), { value: "t", min: 0, max: 10 })] });
     const [, , , , from, to] = sector(arcs(cold.scene, "gauge-dial")!, 1);
@@ -187,9 +184,9 @@ describe("gauge", () => {
     expect(item.outline).toMatch(/^M.*A.*Z$/);
     expect(model.inspect(cx!, cy!)).toEqual(item);
     expect(model.inspect(2, 290)).toBeUndefined();
-    const key = model.stepItem(undefined, 1)!;
+    const key = model.items!.stepItem(undefined, 1)!;
     expect(item.key).toBe(key);
-    expect(model.stepItem(key, 1)).toBe(key);
+    expect(model.items?.stepItem(key, 1)).toBe(key);
   });
 
   it("refuses bad domains and bands, and shares its chart with nothing", () => {

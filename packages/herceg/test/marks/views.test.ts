@@ -2,7 +2,7 @@
 // of the view's rows alone, and follows the view as its table and query
 // change.
 import { describe, expect, it } from "vitest";
-import { encodedCategory, time } from "../../src/data/column.ts";
+import { encodedCategory } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
@@ -18,7 +18,7 @@ import { errorbar } from "../../src/marks/errorbar.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
-import type { ChartMark } from "../../src/marks/mark.ts";
+import type { ChartMark, Mark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { violin } from "../../src/marks/violin.ts";
@@ -26,58 +26,9 @@ import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { drawn, KEPT, rowsAt } from "../helpers/kept-rows.ts";
 
-const DAY = 86_400_000;
-const january = Date.UTC(2024, 0, 1);
-
-/** Rows 1 and 5, of host z, hold the extremes of every number field; views leave them out. */
-const ROWS = {
-  t: [1, 1.5, 3, 5, 7, 7.2, 9, 11],
-  v: [5, 100, 7, 3, 9, -50, 4, 6],
-  w: [1, 40, 3, 4, 5, 0.1, 7, 8],
-  low: [4, 90, 6, 2, 8, -60, 3, 5],
-  high: [6, 110, 8, 4, 10, -40, 5, 7],
-  day: [0, 40, 2, 3, 5, 45, 9, 12].map((d) => january + d * DAY),
-  region: ["N", "X", "S", "N", "S", "X", "E", "N"],
-  host: ["a", "z", "b", "a", "b", "z", "a", "b"],
-};
-const KEPT = [0, 2, 3, 4, 6, 7];
 const FILTER = col("host").ne("z");
-
-/** A table of the rows at `positions`, or of every row; categories keep every value. */
-function rowsAt(positions?: readonly number[]): Table<Schema> {
-  const at = <T>(values: readonly T[]) => (positions ? positions.map((i) => values[i]!) : values);
-  const categories = (values: readonly string[]) => {
-    const dictionary = [...new Set(values)];
-    return encodedCategory(
-      Int32Array.from(at(values), (value) => dictionary.indexOf(value)),
-      dictionary,
-    );
-  };
-  return table({
-    t: at(ROWS.t),
-    v: at(ROWS.v),
-    w: at(ROWS.w),
-    low: at(ROWS.low),
-    high: at(ROWS.high),
-    day: time(at(ROWS.day)),
-    region: categories(ROWS.region),
-    host: categories(ROWS.host),
-  }) as unknown as Table<Schema>;
-}
-
-/** What a chart of the mark draws and says: its static SVG and its description. */
-function drawn(mark: ChartMark) {
-  const options = { marks: [mark], width: 480, height: 320, locale: "en-US", timeZone: "UTC" };
-  const model = new ChartModel(options);
-  model.setSize(480, 320, 1);
-  // Described as drawn: marks summarize the series of the scene.
-  model.scene(estimateText);
-  const svg = renderToSVG(options)
-    .replace(/herceg-svg-\d+/g, "herceg-svg")
-    .split("><");
-  return { svg, description: describeChart(model) };
-}
 
 type Data = Table<Schema> | RowView<Schema>;
 
@@ -85,7 +36,12 @@ const marks: [string, (data: Data) => ChartMark][] = [
   ["line", (data) => line(data, { x: "t", y: "v", series: "host" })],
   ["area", (data) => area(data, { x: "t", y: "v" })],
   ["range area", (data) => area(data, { x: "t", y1: "low", y2: "high" })],
-  ["areas of fields", (data) => area(data, { x: "t", y: ["low", "high"], stack: true })],
+  [
+    "range areas by series",
+    (data) => area(data, { x: "t", y1: "low", y2: "high", series: "host" }),
+  ],
+  ["areas of fields", (data) => area(data, { x: "t", y: ["low", "high"] })],
+  ["stacked areas of fields", (data) => area(data, { x: "t", y: ["low", "high"], stack: true })],
   ["streams of fields", (data) => area(data, { x: "t", y: ["w", "t"], stack: "wiggle" })],
   [
     "streams by series",
@@ -97,11 +53,13 @@ const marks: [string, (data: Data) => ChartMark][] = [
   ],
   ["bars in bands", (data) => bar(data, { x: "region", y: "v" })],
   ["bars at numbers", (data) => bar(data, { x: "t", y: "w" })],
+  ["stacked bars", (data) => bar(data, { x: "region", y: ["w", "high"], stack: true })],
   [
     "bars stacked by series",
     (data) => bar(data, { x: "region", y: "w", series: "host", stack: true }),
   ],
   ["points", (data) => point(data, { x: "t", y: "v", size: "w", color: "low" })],
+  ["points in bands", (data) => point(data, { x: "region", y: "v", fillOpacity: "w" })],
   ["histogram", (data) => histogram(data, { x: "v", series: "host" })],
   ["2D histogram", (data) => histogram(data, { x: "t", y: "v" })],
   ["box plot", (data) => boxplot(data, { x: "region", y: "v", series: "host" })],
@@ -154,8 +112,12 @@ const marks: [string, (data: Data) => ChartMark][] = [
 
 describe("series marks over row views", () => {
   it.each(marks)("a %s over a view draws a table of the view's rows", (_, make) => {
-    const view = rowView(rowsAt(), { filter: FILTER });
-    expect(drawn(make(view))).toEqual(drawn(make(rowsAt(KEPT))));
+    const mark = make(rowView(rowsAt(), { filter: FILTER }));
+    expect(Array.from((mark as unknown as Mark).rows!().positions!)).toEqual(KEPT);
+    const over = drawn(mark);
+    expect(over).toEqual(drawn(make(rowsAt(KEPT))));
+    // The rows left out would show.
+    expect(over.svg).not.toEqual(drawn(make(rowsAt())).svg);
   });
 
   it.each(marks)("a %s follows its view's query", (_, make) => {

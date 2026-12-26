@@ -45,7 +45,7 @@ describe("radar polygon color", () => {
         label ? "rgb(34, 34, 34)" : "rgb(17, 17, 17)",
       );
       const model = modelOf(chart);
-      const raw = model.stepItem(undefined, 1)!;
+      const raw = model.items!.stepItem(undefined, 1)!;
       expect(JSON.parse(raw)).toEqual([0, label ?? "score", "a"]);
       button.click();
       chart.render();
@@ -54,7 +54,7 @@ describe("radar polygon color", () => {
       button.click();
       chart.render();
       expect([...polygons()].map((path) => path.getAttribute("fill"))).toEqual([paint]);
-      expect(model.stepItem(undefined, 1)).toBe(raw);
+      expect(model.items?.stepItem(undefined, 1)).toBe(raw);
     });
   it("keeps an empty polygon's named swatch and visibility when data arrives", async () => {
     const host = document.createElement("div");
@@ -83,7 +83,7 @@ describe("radar polygon color", () => {
     button.click();
     chart.render();
     expect(chart.getHiddenKeys()).toEqual([]);
-    expect(JSON.parse(modelOf(chart).stepItem(undefined, 1)!)).toEqual([0, "score", "a"]);
+    expect(JSON.parse(modelOf(chart).items!.stepItem(undefined, 1)!)).toEqual([0, "score", "a"]);
     expect(chart.root.querySelector('path[fill-opacity="0.15"]')?.getAttribute("fill")).toBe(
       "#abcdef",
     );

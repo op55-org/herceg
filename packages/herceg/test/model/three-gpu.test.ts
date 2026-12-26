@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { ScreenGrid } from "../../src/lod/screen-grid.ts";
 import { line3d } from "../../src/marks/line3d.ts";
 import { Point3DMark, point3d } from "../../src/marks/point3d.ts";
 import { SurfaceMark, surface } from "../../src/marks/surface.ts";
@@ -17,7 +18,7 @@ import type {
   TriangleBatch3D,
 } from "../../src/scene/scene.ts";
 import { FaceIndex } from "../../src/three/faces.ts";
-import { ScreenGrid } from "../../src/three/hit.ts";
+import { field, hills } from "../helpers/fields.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -33,23 +34,6 @@ function build(config: ChartConfig, width = 1200, height = 1000, clouds = true) 
 const faces = (scene: Scene) =>
   scene.panels[0]!.marks.find((m) => m.kind === "faces") as FaceGeometry;
 const batches = (scene: Scene) => faces(scene).batches;
-
-/** A height field on an n by n grid over [-2, 2], rows in grid order. */
-function field(n: number, height: (x: number, y: number) => number) {
-  const x = new Float64Array(n * n);
-  const y = new Float64Array(n * n);
-  const z = new Float64Array(n * n);
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const k = j * n + i;
-      x[k] = (i / (n - 1)) * 4 - 2;
-      y[k] = (j / (n - 1)) * 4 - 2;
-      z[k] = height(x[k]!, y[k]!);
-    }
-  return table({ x, y, z });
-}
-
-const hills = (x: number, y: number) => Math.sin(x * 1.3) * Math.cos(y) + 0.3 * x;
 
 const cloud = (n: number, opacity = 1) =>
   point3d(
@@ -97,9 +81,9 @@ describe("3D charts for GPU painters", () => {
     expect(model.layoutSummary()).toMatch(
       /^Surface of z over x and y: 102 by 102 grid points, 10404 with values\. .* 30000 points at x, y, z\./,
     );
-    const first = model.stepItem(undefined, 1)!;
+    const first = model.items!.stepItem(undefined, 1)!;
     expect((model.inspectItem(first) as ItemInspection).values).toMatchObject({ x: -2, y: -2 });
-    const last = model.stepItem(undefined, -1)!;
+    const last = model.items!.stepItem(undefined, -1)!;
     expect(JSON.parse(last)).toEqual([1, 29_999]);
     expect(model.inspect(600, 500)).toBeDefined();
     for (const place of places) expect(place).not.toHaveBeenCalled();
@@ -334,7 +318,7 @@ describe("surfaces' triangles", () => {
           for (let px = plot.x; px < plot.x + plot.width; px += 40)
             found.push(model.inspect(px, py));
         for (const step of [1, 57, 4000, -1]) {
-          const key = model.stepItem(undefined, step)!;
+          const key = model.items!.stepItem(undefined, step)!;
           found.push(model.inspectItem(key));
         }
         return found;

@@ -5,19 +5,15 @@ import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const segments = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is SegmentGeometry => m.kind === "segments");

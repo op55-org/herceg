@@ -147,12 +147,7 @@ export function ownContent(
     // The built-in content's links are links while pinned: it is drawn again
     // as the pin changes, the application's content not asked for again.
     if (changed || (shown[3] !== undefined && linked !== shown[3])) {
-      element.style.background = theme.style.tooltip.fill;
-      element.style.color = theme.text;
-      element.style.border = `1px solid ${theme.style.tooltip.stroke}`;
-      element.style.boxShadow =
-        "0 1px 2px rgba(16, 24, 40, 0.06), 0 6px 16px rgba(16, 24, 40, 0.12)";
-      element.style.font = `${theme.fontSize}px ${theme.font}`;
+      tooltip.paint(theme);
       const page = element.getRootNode() as Document | ShadowRoot;
       const focused = page.activeElement as HTMLElement | null;
       const within = focused !== element && element.contains(focused);

@@ -290,7 +290,6 @@ export type TickContext = "day" | "month" | "year";
 /** A scale of epoch milliseconds with calendar ticks in a time zone. */
 export interface CalendarScale extends PositionScale {
   readonly type: "time";
-  readonly zone: TimeZone;
   /** The calendar interval of `ticks(count)`. */
   interval(count: number): TimeInterval;
   /**

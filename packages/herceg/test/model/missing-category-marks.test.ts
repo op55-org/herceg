@@ -25,13 +25,13 @@ import { sunburst } from "../../src/marks/sunburst.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { guidesOf, type PointGeometry, type Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { readKeys } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
@@ -42,15 +42,7 @@ checkOmissionParity();
 const KEEP = [{ match: "g", includeMissingCategory: true, missing: "(none)" }];
 const SHOWN = [{ match: "g", missing: "(none)" }];
 
-function build(config: ChartConfig, width = 480, height = 300) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(480, 300, { compiled: true });
 
 const desc = (svg: string) => svg.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] ?? "";
 
@@ -62,9 +54,9 @@ const entriesOf = (model: ChartModel) => model.legendEntries().map((e) => [e.key
 function itemsOf(model: ChartModel, panel?: string): [string, string][] {
   const read: [string, string][] = [];
   for (
-    let key = model.stepItem(undefined, 1, panel);
+    let key = model.items?.stepItem(undefined, 1, panel);
     key !== undefined && read.every(([known]) => known !== key);
-    key = model.stepItem(key, 1, panel)
+    key = model.items?.stepItem(key, 1, panel)
   ) {
     const point = model.inspectItem(key, panel)!.points[0]!;
     read.push([key, `${point.label}: ${point.text}`]);

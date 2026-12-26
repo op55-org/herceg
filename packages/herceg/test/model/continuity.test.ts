@@ -10,22 +10,14 @@ import { area } from "../../src/marks/area.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { AxisInspection, ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import type { AreaGeometry, LineGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const pathOf = (config: ChartConfig, width?: number) =>
   (build(config, width).scene.panels[0]!.marks[0] as LineGeometry).path;

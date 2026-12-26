@@ -6,25 +6,16 @@
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { SYMBOLS, symbolPath } from "../../src/draw/symbols.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import type { LineGeometry, PointGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { keysOf } from "../helpers/guides.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(600, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const lines = (config: ChartConfig) =>
   build(config).scene.panels[0]!.marks.filter((m): m is LineGeometry => m.kind === "line");

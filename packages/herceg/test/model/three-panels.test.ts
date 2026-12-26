@@ -113,8 +113,8 @@ describe("3D subplots", () => {
     expect(chart.inspectItem(a.item(0).key, "a")!.points[0]!.mark).toBe(1);
     expect(chart.inspectItem(a.item(4).key, "a")!.points[0]!.mark).toBe(2);
     expect(chart.allPanels().map(({ key }) => key)).toEqual(["trend", "a", "b"]);
-    expect(chart.stepItem(undefined, 1, "a")).toBe(a.item(0).key);
-    expect(chart.stepItem(undefined, 1, "b")).toBe(chart.items!.result("b")!.item(0).key);
+    expect(chart.items?.stepItem(undefined, 1, "a")).toBe(a.item(0).key);
+    expect(chart.items?.stepItem(undefined, 1, "b")).toBe(chart.items!.result("b")!.item(0).key);
     expect(describeChart(chart)).toContain("Observations");
     expect(describeChart(chart)).toContain("Fit");
     expect(describeChart(chart)).toContain("azimuth 40°");
@@ -133,12 +133,12 @@ describe("3D subplots", () => {
     chart.setCamera({ azimuth: 30 }, "a");
     chart.setCamera({ azimuth: 40 }, "a");
     chart.setCamera({ azimuth: 100 }, "b");
-    chart.items!.finishCameras();
+    chart.items!.takeFrame(1, "api")();
     expect(changes).toMatchObject([
       { type: "camera", panels: ["a"], camera: { azimuth: 40 } },
       { type: "camera", panels: ["b"], camera: { azimuth: 100 } },
     ]);
-    chart.items!.finishCameras();
+    chart.items!.takeFrame(1, "api")();
     expect(changes).toHaveLength(3);
     expect(changes[2]).toMatchObject({ panels: ["a"], camera: { azimuth: 80 } });
   });

@@ -13,6 +13,7 @@ import {
   type Viewport,
   type ViewReport,
 } from "./model.ts";
+import { byAxis } from "./value-axes.ts";
 
 /**
  * The instances `changed` (by `viewKey`) as they are now, or the `retired`
@@ -52,14 +53,5 @@ export function viewReport(
 }
 
 function panelViewport(panel: DrawnPanel, view: Viewport): PanelViewport {
-  const { key, x, y, yRight, drawsY, yAxes } = panel;
-  const types = {
-    x: x.type,
-    ...(drawsY && { y: y.type }),
-    ...(yRight && { yRight: yRight.type }),
-    ...(yAxes && {
-      yAxes: Object.fromEntries([...yAxes].map(([name, { scale }]) => [name, scale.type])),
-    }),
-  };
-  return { panel: key, ...view, types };
+  return { panel: panel.key, ...view, types: byAxis(panel.axes, ({ plan }) => plan.scale.type) };
 }

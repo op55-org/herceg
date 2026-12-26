@@ -6,6 +6,7 @@
 // point goes with the cell it lies over, before it when the cell's surface
 // lies between the point and the eye, else after it.
 
+import { bisect } from "../data/bisect.ts";
 import type { View } from "./camera.ts";
 
 /**
@@ -183,27 +184,13 @@ class Order {
     const at = (i: number) => (this.#ascending ? p[i]! : -p[i]!);
     const x = this.#ascending ? position : -position;
     if (!(x >= at(first) && x <= at(last))) return -1;
-    let lo = first;
-    let hi = last - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >>> 1;
-      if (at(mid) <= x) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
+    return first + bisect(last - first, (k) => at(first + k) <= x) - 1;
   }
 
   /** How many cells are farther than `position`, outside the cells. */
   before(position: number): number {
-    const near = this.#nearness(position);
     const sorted = this.#sorted;
-    let lo = 0;
-    let hi = sorted.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (sorted[mid]! < near) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
+    const nearness = this.#nearness(position);
+    return bisect(sorted.length, (k) => sorted[k]! < nearness);
   }
 }

@@ -248,8 +248,6 @@ export interface PartBuilders {
     names: readonly KeyPart[],
     point?: DrawnRow,
   ): DrawnPart;
-  /** A line's or area's path drawing `s`: rows its predicates keep and its frame places, in runs. */
-  trace(s: Series, reading: TraceReading): DrawnPart;
 }
 
 /** What a trace part of a line or area reads beyond its series. */

@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type Mapping, m4, polylineAll } from "../../src/lod/m4.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
+import { seeded } from "../helpers/random.ts";
 
 const identity: Mapping = { origin: 0, offset: 0, factor: 1, log: false };
 
 function points(out: Polyline): [number, number][] {
   return Array.from({ length: out.count }, (_, i) => [out.coords[i * 2]!, out.coords[i * 2 + 1]!]);
-}
-
-function seeded(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
 }
 
 describe("m4", () => {

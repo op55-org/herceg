@@ -74,7 +74,7 @@ const STREAM_GROWTH = 1.5;
 /** Streams' normalized range reaches this share of their data's span past each end, for points to come. */
 const STREAM_HEADROOM = 0.5;
 
-interface Upload {
+interface Upload extends Held {
   x: NumericArray;
   y: NumericArray;
   rows: Uint32Array | undefined;
@@ -85,9 +85,6 @@ interface Upload {
   axes: [Normalized, Normalized];
   vao: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
-  bytes: number;
-  /** Charts that painted this upload; it is released when none remain. */
-  owners: Set<object>;
   /**
    * For streams: the row identity and table `modifiedVersion` of what is
    * uploaded, where its first point sits in the buffers, and how many points
@@ -103,13 +100,70 @@ interface Upload {
   };
 }
 
-/** What the page's painter lends the 3D painter (render/webgl3d.ts). */
+/** What charts hold on the GPU, until none of them painted it in its last frame. */
+export interface Held {
+  bytes: number;
+  /** Charts that painted it. */
+  owners: Set<object>;
+}
+
+/** A painter's uploads, each kept while a chart paints it. */
+export class Uploads {
+  bytes = 0;
+  /** Each upload, and what deletes it. */
+  readonly #held = new Map<Held, () => void>();
+  /** Those each chart painted since its last `endFrame`. */
+  readonly #painted = new Map<object, Set<Held>>();
+
+  /** Keeps `upload`; `remove` deletes it from the GPU, and from where its painter finds it. */
+  hold<T extends Held>(upload: T, remove: () => void): T {
+    this.#held.set(upload, remove);
+    this.bytes += upload.bytes;
+    return upload;
+  }
+
+  /** Notes that chart `owner` paints `upload` in this frame. */
+  paint(upload: Held, owner: object): void {
+    upload.owners.add(owner);
+    const painted = this.#painted.get(owner);
+    if (painted) painted.add(upload);
+    else this.#painted.set(owner, new Set([upload]));
+  }
+
+  discard(upload: Held): void {
+    const remove = this.#held.get(upload)!;
+    this.#held.delete(upload);
+    this.bytes -= upload.bytes;
+    for (const painted of this.#painted.values()) painted.delete(upload);
+    remove();
+  }
+
+  /** Lets go of what `owner` held and did not paint in the frame that ends. */
+  endFrame(owner: object): void {
+    const painted = this.#painted.get(owner);
+    for (const upload of this.#held.keys()) {
+      if (painted?.has(upload) || !upload.owners.delete(owner)) continue;
+      if (upload.owners.size === 0) this.discard(upload);
+    }
+    this.#painted.delete(owner);
+  }
+
+  /** Lets go of all `owner` held. */
+  release(owner: object): void {
+    this.#painted.delete(owner);
+    this.endFrame(owner);
+  }
+}
+
+/** What the page's painter lends those of 3D charts and networks (render/webgl3d.ts, render/webgl-network.ts). */
 export interface Gpu {
   readonly gl: WebGL2RenderingContext;
   /** The plot-sized canvas clouds are drawn into, then copied from. */
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   readonly maxPointSize: number;
-  /** Sizes the canvas and the viewport to `plot` at `pixelRatio`; its device size. */
+  /** Sizes the canvas and the viewport, in device pixels. */
+  resize(width: number, height: number): void;
+  /** As `resize`, to `plot` at `pixelRatio`; its device size. */
   fit(plot: Rect, pixelRatio: number): [number, number];
 }
 
@@ -163,22 +217,19 @@ async function load(parts: number): Promise<CloudPainter | undefined> {
 class Painter implements CloudPainter {
   readonly #canvas: HTMLCanvasElement | OffscreenCanvas;
   readonly #gl: WebGL2RenderingContext;
-  readonly #program: WebGLProgram;
-  readonly #uniforms: Record<string, WebGLUniformLocation | null>;
+  readonly #program: Program;
   readonly #maxPointSize: number;
   /**
-   * Uploads by series: its rows for long-format series (which share one y
-   * column), otherwise its y column.
+   * Clouds uploaded, by series: its rows for long-format series (which
+   * share one y column), otherwise its y column.
    */
-  readonly #uploads = new Map<object, Upload>();
+  readonly #clouds = new Map<object, Upload>();
+  #uploads = new Uploads();
   readonly #gpu: Gpu;
   /** The 3D clouds' painter, once a 3D chart loaded it; null when it cannot draw. */
   #deep: DeepClouds | null | undefined;
   /** Networks' painter, once render/webgl-network.ts has loaded; null when its programs did not link. */
   #networks: NetworkPainter | null | undefined;
-  /** Uploads each chart painted since its last `endFrame`. */
-  readonly #painted = new Map<object, Set<Upload>>();
-  #bytes = 0;
   #usable = true;
 
   static create(): Painter | null {
@@ -201,39 +252,38 @@ class Painter implements CloudPainter {
   constructor(
     canvas: HTMLCanvasElement | OffscreenCanvas,
     gl: WebGL2RenderingContext,
-    program: WebGLProgram,
+    program: Program,
   ) {
     this.#canvas = canvas;
     this.#gl = gl;
     this.#program = program;
     this.#maxPointSize = (gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array)[1]!;
-    const names = ["shiftHigh", "shiftLow", "scale", "offset", "size", "radius", "color"];
-    this.#uniforms = Object.fromEntries(
-      names.map((name) => [name, gl.getUniformLocation(program, name)]),
-    );
+    const resize = (width: number, height: number) => {
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      gl.viewport(0, 0, width, height);
+    };
     this.#gpu = {
       gl,
       canvas,
       maxPointSize: this.#maxPointSize,
+      resize,
       fit: (plot, pixelRatio) => {
         const width = Math.max(1, Math.round(plot.width * pixelRatio));
         const height = Math.max(1, Math.round(plot.height * pixelRatio));
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-        }
-        gl.viewport(0, 0, width, height);
+        resize(width, height);
         return [width, height];
       },
     };
     canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       this.#usable = false;
-      this.#uploads.clear();
+      this.#clouds.clear();
+      this.#uploads = new Uploads();
       this.#deep = undefined;
       this.#networks = undefined;
-      this.#painted.clear();
-      this.#bytes = 0;
     });
   }
 
@@ -254,7 +304,7 @@ class Painter implements CloudPainter {
   }
 
   get bytes(): number {
-    return this.#bytes + (this.#deep?.bytes ?? 0) + (this.#networks?.bytes ?? 0);
+    return this.#uploads.bytes + (this.#deep?.bytes ?? 0) + (this.#networks?.bytes ?? 0);
   }
 
   /** Draws 3D clouds with the painter `create` makes, unless one was made. */
@@ -309,8 +359,7 @@ class Painter implements CloudPainter {
     if (!this.#placeable(upload, cloud, pixelRatio) && upload.stream?.dropped) {
       upload = this.#upload(cloud, true);
     }
-    upload.owners.add(owner);
-    this.#paintedBy(owner).add(upload);
+    this.#uploads.paint(upload, owner);
 
     // Clip space from the scales' mappings: pixel = offset + (v - origin) * factor,
     // with v = min + u * span for the uploaded u.
@@ -346,11 +395,11 @@ class Painter implements CloudPainter {
     this.#gpu.fit(plot, pixelRatio);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(this.#program);
+    gl.useProgram(this.#program.program);
     gl.bindVertexArray(upload.vao);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const u = this.#uniforms;
+    const { u } = this.#program;
     gl.uniform2f(u.shiftHigh!, x.high, y.high);
     gl.uniform2f(u.shiftLow!, x.low, y.low);
     gl.uniform2f(u.scale!, x.scale, y.scale);
@@ -367,32 +416,16 @@ class Painter implements CloudPainter {
     return true;
   }
 
-  #paintedBy(owner: object): Set<Upload> {
-    let painted = this.#painted.get(owner);
-    if (!painted) {
-      painted = new Set();
-      this.#painted.set(owner, painted);
-    }
-    return painted;
-  }
-
   endFrame(owner: object): void {
-    const painted = this.#painted.get(owner);
-    for (const [key, upload] of this.#uploads) {
-      if (!upload.owners.has(owner) || painted?.has(upload)) continue;
-      upload.owners.delete(owner);
-      if (upload.owners.size === 0) this.#discard(key, upload);
-    }
-    this.#painted.delete(owner);
+    this.#uploads.endFrame(owner);
     this.#deep?.endFrame(owner);
     this.#networks?.endFrame(owner);
   }
 
   release(owner: object): void {
-    this.#painted.delete(owner);
+    this.#uploads.release(owner);
     this.#deep?.release(owner);
     this.#networks?.release(owner);
-    this.endFrame(owner);
   }
 
   /** Whether the GPU can place an upload's points within a quarter pixel at the cloud's zoom. */
@@ -416,7 +449,7 @@ class Painter implements CloudPainter {
     const yLog = cloud.yMap.log;
     const length = cloud.rows?.length ?? cloud.y.length;
     const key = cloud.stream?.key ?? cloud.rows ?? cloud.y;
-    const cached = this.#uploads.get(key);
+    const cached = this.#clouds.get(key);
     if (cached && cached.xLog === xLog && cached.yLog === yLog) {
       const current =
         cached.x === cloud.x &&
@@ -427,7 +460,7 @@ class Painter implements CloudPainter {
       if (!fresh && (current || (cloud.stream && this.#follow(cached, cloud)))) return cached;
     }
     const owners = cached?.owners ?? new Set<object>();
-    if (cached) this.#discard(key, cached);
+    if (cached) this.#uploads.discard(cached);
 
     // Values in the axis' units: log10 on log axes, NaN where unplaceable.
     const xs = axisValues(cloud.x, cloud.rows, length, xLog);
@@ -449,10 +482,8 @@ class Painter implements CloudPainter {
     const vao = gl.createVertexArray()!;
     gl.bindVertexArray(vao);
     const buffers = [high, low].map((data, i) => {
-      const buffer = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, data, stream ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-      const location = gl.getAttribLocation(this.#program, i === 0 ? "high" : "low");
+      const buffer = bufferOf(gl, data, stream && gl.DYNAMIC_DRAW);
+      const location = gl.getAttribLocation(this.#program.program, i === 0 ? "high" : "low");
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
       return buffer;
@@ -481,9 +512,12 @@ class Painter implements CloudPainter {
         },
       }),
     };
-    this.#uploads.set(key, upload);
-    this.#bytes += upload.bytes;
-    return upload;
+    this.#clouds.set(key, upload);
+    return this.#uploads.hold(upload, () => {
+      for (const buffer of buffers) gl.deleteBuffer(buffer);
+      gl.deleteVertexArray(vao);
+      this.#clouds.delete(key);
+    });
   }
 
   /**
@@ -537,15 +571,6 @@ class Painter implements CloudPainter {
     upload.y = cloud.y;
     upload.rows = cloud.rows;
     return true;
-  }
-
-  #discard(key: object, upload: Upload): void {
-    const gl = this.#gl;
-    for (const buffer of upload.buffers) gl.deleteBuffer(buffer);
-    gl.deleteVertexArray(upload.vao);
-    this.#uploads.delete(key);
-    this.#bytes -= upload.bytes;
-    for (const painted of this.#painted.values()) painted.delete(upload);
   }
 }
 
@@ -635,11 +660,18 @@ function normalization(values: NumericArray): Normalized {
   return { min, span: span > 0 ? span : 1, finite: true };
 }
 
+/** A linked program, and where each uniform it reads is, by name. */
+export interface Program {
+  readonly program: WebGLProgram;
+  readonly u: Readonly<Record<string, WebGLUniformLocation | null>>;
+}
+
+/** The program of two shaders; null where they do not compile or link. */
 export function link(
   gl: WebGL2RenderingContext,
   vertexSource: string,
   fragmentSource: string,
-): WebGLProgram | null {
+): Program | null {
   const compile = (type: number, source: string) => {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
@@ -653,7 +685,26 @@ export function link(
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
-  return gl.getProgramParameter(program, gl.LINK_STATUS) ? program : null;
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  const u: Record<string, WebGLUniformLocation | null> = {};
+  for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+    const { name } = gl.getActiveUniform(program, i)!;
+    u[name] = gl.getUniformLocation(program, name);
+  }
+  return { program, u };
+}
+
+/** A new buffer of `data`, bound to `target`: vertices drawn many times, by default. */
+export function bufferOf(
+  gl: WebGL2RenderingContext,
+  data: AllowSharedBufferSource,
+  usage: number = gl.STATIC_DRAW,
+  target: number = gl.ARRAY_BUFFER,
+): WebGLBuffer {
+  const buffer = gl.createBuffer()!;
+  gl.bindBuffer(target, buffer);
+  gl.bufferData(target, data, usage);
+  return buffer;
 }
 
 const colors = new Map<string, [number, number, number, number]>();

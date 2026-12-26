@@ -5,9 +5,7 @@
 // this module only when they ask for the labels; it imports no code of its
 // own, so loading it splits nothing else off the chart's bundle.
 
-import type { Formatter } from "../format/format.ts";
 import type { ChartModel, DrawnPanel, Inspection } from "../model/model.ts";
-import type { PositionScale } from "../scale/scale.ts";
 import type { AxisGuide, Rect, Scene } from "../scene/scene.ts";
 
 /** A value on an axis. */
@@ -97,8 +95,9 @@ export class CrosshairLabels {
       // panels share x, under the lowest panel of its column that has an x
       // axis; values beside it.
       // Panels of the column sharing the inspected panel's x scale.
+      const xOf = ({ axes }: DrawnPanel) => axes.get("x")!.group;
       const sameX = new Set(
-        panels.filter((p) => p.xGroup === panel.xGroup && p.plot.x === plot.x).map((p) => p.key),
+        panels.filter((p) => xOf(p) === xOf(panel) && p.plot.x === plot.x).map((p) => p.key),
       );
       let bottom = drawn.axes.find((axis) => axis.side === "bottom");
       if (!bottom)
@@ -217,22 +216,11 @@ function sideLabels(
   panel: DrawnPanel,
   y: number,
   text?: string,
-  read?: string,
+  read = panel.primary,
 ): void {
-  const first =
-    read ?? (panel.drawsY ? "y" : panel.yRight ? "yRight" : panel.yAxes?.keys().next().value);
-  const format = model.formatsOf(undefined, panel.key);
-  const scales: [string, PositionScale | undefined, string | undefined, Formatter | undefined][] = [
-    ["y", panel.drawsY ? panel.y : undefined, panel.yGroup, format.y],
-    ["yRight", panel.yRight, panel.yRightGroup, model.yRightFormat(panel.key)],
-    ...[...(panel.yAxes ?? [])].map(
-      ([name, axis]) =>
-        [name, axis.scale, axis.group, axis.format] as [string, PositionScale, string, Formatter],
-    ),
-  ];
   const panels = model.panels();
-  for (const [name, scale, group, write] of scales) {
-    if (!scale || !write) continue;
+  for (const [name, { plan, group, format }] of panel.axes) {
+    if (name === "x") continue;
     // Its guides beside the panel, or beside a panel of its row drawing the same instance.
     let guides = guidesOf(scene, panel.key, name);
     if (guides.length === 0) {
@@ -241,16 +229,12 @@ function sideLabels(
           p.key !== panel.key &&
           p.plot.y === panel.plot.y &&
           p.plot.height === panel.plot.height &&
-          (name === "y"
-            ? p.drawsY && p.yGroup
-            : name === "yRight"
-              ? p.yRight && p.yRightGroup
-              : p.yAxes?.get(name)?.group) === group &&
+          p.axes.get(name)?.group === group &&
           guidesOf(scene, p.key, name).length > 0,
       );
       guides = row ? guidesOf(scene, row.key, name) : [];
     }
-    const label = text !== undefined && name === first ? text : write(scale.invert(y));
+    const label = text !== undefined && name === read ? text : format(plan.scale.invert(y));
     for (const guide of guides)
       labels.push({
         side: guide.side as "left" | "right",

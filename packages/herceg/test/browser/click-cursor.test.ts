@@ -117,14 +117,14 @@ const sales = () =>
 /** Where the item drawn as `label` (by its path) is: its tooltip's anchor. */
 function itemAt(chart: Chart, label: string): [number, number] {
   const model = modelOf(chart);
-  let key = model.stepItem(undefined, 1);
+  let key = model.items?.stepItem(undefined, 1);
   const seen = new Set<string>();
   while (key !== undefined && !seen.has(key)) {
     seen.add(key);
     const item = model.inspectItem(key) as ItemInspection;
     const [found] = item.points;
     if (found!.label === label) return [found!.px, found!.py];
-    key = model.stepItem(key, 1);
+    key = model.items?.stepItem(key, 1);
   }
   throw new Error(`No item ${label}`);
 }

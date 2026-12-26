@@ -5,62 +5,31 @@
 
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import { n } from "../draw/markup.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
-import type { ItemText } from "../fields/chart.ts";
-import { formatNumber } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
-import type { CompiledFeatures } from "../model/features.ts";
-import { ItemViews } from "../model/item-views.ts";
-import type { ProvenanceGroup } from "../model/items.ts";
-import type { LegendEntry } from "../model/legend.ts";
-import type { RowsCoverage } from "../model/lineage-kit.ts";
-import type { Membership } from "../model/memberships.ts";
 import { FUNNEL_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import { contrastingText } from "../scale/color.ts";
 import type { Geometry, RectGeometry, ShapesGeometry, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Frozen, FunnelSpec, MarkTooltipSpec } from "../spec/spec.ts";
+import type { Frozen, FunnelSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
-import type { PaintReader, Theme } from "../theme.ts";
+import { tableMark } from "./build.ts";
+import { type CategoryItem, CategoryMark } from "./category-mark.ts";
 import {
-  type HeldItems,
-  heldCoverage,
-  heldItems,
-  heldText,
-  hiddenBy,
-  holdRow,
   type ItemInfo,
   type ItemSources,
   type LayoutFrame,
   type LayoutItem,
-  type LayoutMark,
   type LayoutResult,
-  RowsCache,
-  SelectionCache,
-  SoleRows,
   secondOf,
-  sizedOmissions,
 } from "./layout-mark.ts";
-import {
-  CATEGORY,
-  DIM,
-  frozen,
-  keepsMissing,
-  type MARK,
-  type MarkKey,
-  requireField,
-  type TableMark,
-} from "./mark.ts";
-import type { CountedRows } from "./selected-counts.ts";
+import { DIM, type TableMark } from "./mark.ts";
 import { refuseValues } from "./still.ts";
-import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
-import { type Followers, Following } from "./summary-following.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface FunnelOptions<S extends Schema> {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
@@ -97,250 +66,28 @@ const NAME_GAP = 10;
 const PAD = 6;
 const CONNECTOR_OPACITY = 0.15;
 
-interface Stage {
-  key: string;
-  /** Its category, as the data holds it (null: the missing category's stage). */
-  name: string | null;
-  /** Its category as written. */
-  label: string;
-  value: number;
-  code: number;
-}
-
-export class FunnelMark implements LayoutMark {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly views = ItemViews;
-  readonly publishes = true;
-  readonly spec: Frozen<FunnelSpec>;
-  readonly table: Table;
-  readonly measure: string;
-  readonly measureField: string | undefined;
-  /** Clicks select a stage's rows, and a selection of them is drawn as a share of each bar. */
-  readonly selects = true;
+export class FunnelMark extends CategoryMark<FunnelSpec> {
   /** With `color`, stages stand for their categories, for their colors, legend entries, and visibility. */
   readonly identity: ItemSources | undefined;
-  /** Totals and row counts per category code, of all rows and of each facet panel's. */
-  readonly #totals = new RowsCache<{ sums: Float64Array; rows: Uint32Array }>();
-  /** What highlighted selections hold of each stage. */
-  readonly #held = new SelectionCache<HeldItems>();
-  /** Once a store's selection changes, its rows are counted by what changed. */
-  readonly #following = new Following();
-
-  readonly summaryBudget = SUMMARY_BUDGET;
-  /** Each row's item and each item's counts, kept once a store selection changes (see `countedBytes`). */
-  selectionIndexes(): number {
-    const items = this.table.categories(this.spec.category).dictionary.length + 1;
-    return countedBytes(this.table.length, items);
-  }
-  /** The one row each stage stands for, of all rows and of each facet panel's. */
-  readonly #soles = new RowsCache<SoleRows>();
-
-  /** What the stage keyed `key` groups by: its category (null: the missing category's). */
-  groupsOf(key: string): ProvenanceGroup[] {
-    return [{ field: this.spec.category, value: (JSON.parse(key) as (string | null)[])[1]! }];
-  }
+  protected readonly order = "input";
+  protected readonly everyRow = true;
 
   constructor(input: FunnelSpec, table: Table) {
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    requireField(table, spec.category, CATEGORY, "funnel category");
-    if (spec.color !== undefined && spec.color !== spec.category)
+    super(input, table);
+    const { category, color } = this.spec;
+    if (color !== undefined && color !== category)
       throw new ChartError({
         code: "invalid-option",
         path: "color",
-        message: `funnel color: colors each stage by its category, "${spec.category}"; give color: "${spec.category}", or leave it out for one color`,
+        message: `funnel color: colors each stage by its category, "${category}"; give color: "${category}", or leave it out for one color`,
       });
-    this.identity = spec.color === undefined ? undefined : { field: spec.category, read: secondOf };
-    if (spec.value !== undefined) requireField(table, spec.value, ["number"], "funnel value");
-    checkTooltip(table, spec.tooltip, "funnel");
-    this.table = table;
-    this.measure = spec.value ?? "Count";
-    this.measureField = spec.value;
-  }
-
-  /**
-   * The sum of the value (or the row count) per category code over `of`
-   * (all rows by default), and its row count; past the codes, of rows
-   * missing a category, whose stage the chart draws where it keeps them.
-   * Missing, negative, and infinite values count as nothing.
-   */
-  #sums(of: Uint32Array | undefined): { sums: Float64Array; rows: Uint32Array } {
-    const table = this.table;
-    return this.#totals.get(table, of, () => {
-      const { dictionary } = table.categories(this.spec.category);
-      const sums = new Float64Array(dictionary.length + 1);
-      const rows = new Uint32Array(dictionary.length + 1);
-      this.#eachRow(of, (_row, code, value) => {
-        rows[code]!++;
-        sums[code]! += value;
-      });
-      return { sums, rows };
-    });
-  }
-
-  /**
-   * Calls `each` with every row among `of` (all rows by default) of a
-   * stage, its code (a row missing a category, the dictionary's length),
-   * and what it adds to its sum.
-   */
-  #eachRow(
-    of: Uint32Array | undefined,
-    each: (row: number, code: number, value: number) => void,
-  ): void {
-    const { codes, dictionary } = this.table.categories(this.spec.category);
-    const values = this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value);
-    const count = of ? of.length : this.table.length;
-    for (let k = 0; k < count; k++) {
-      const row = of ? of[k]! : k;
-      const code = codes[row]!;
-      const value = values ? values[row]! : 1;
-      each(
-        row,
-        code < 0 ? dictionary.length : code,
-        value > 0 && value < Number.POSITIVE_INFINITY ? value : 0,
-      );
-    }
-  }
-
-  /** The one row each stage stands for among `of` (all rows by default). */
-  #solesOf(of: Uint32Array | undefined): SoleRows {
-    return this.#soles.get(this.table, of, () => {
-      const soles = new SoleRows(this.table.categories(this.spec.category).dictionary.length + 1);
-      this.#eachRow(of, (row, code) => soles.add(code, row));
-      return soles;
-    });
-  }
-
-  /**
-   * Each stage's rows as counted items, weighed by their usable values.
-   * Made apart from what holds a selection: the visitor is kept with the
-   * mark, and keeps what its scope holds.
-   */
-  #counted(followers: Followers): CountedRows {
-    const table = this.table;
-    const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
-    return followers.countedRows(
-      this,
-      table.version,
-      table.categories(this.spec.category).dictionary.length + 1,
-      (visit) => this.#eachRow(undefined, (row, code) => visit(code, row)),
-      values &&
-        ((position) => {
-          const value = values[position]!;
-          return value > 0 && value < Number.POSITIVE_INFINITY ? value : 0;
-        }),
-    );
-  }
-
-  /** What `selected` holds of each stage's rows among `of` (all rows by default). */
-  #heldOf(
-    selected: Uint8Array,
-    of: Uint32Array | undefined,
-    covered: RowsCoverage | undefined,
-    membership: Membership | undefined,
-    owner: object | undefined,
-  ): HeldItems {
-    // Of the whole table's stages; facet panels' are counted by a pass (selected-counts.ts).
-    const followed = covered || of ? undefined : this.#following.of(owner, selected, membership);
-    if (followed) {
-      const table = this.table;
-      const items = this.#counted(followed.followers);
-      const counts = followed.followers.selectedCounts(items, followed.membership, selected);
-      return {
-        rows: counts.rows,
-        sums: counts.weights,
-        of: followed.followers.wholeOf(items, table.length).rows,
-        measured: true,
-        channel: followed.membership.channel,
-      };
-    }
-    return this.#held.get(selected, of, () => {
-      const size = this.table.categories(this.spec.category).dictionary.length + 1;
-      const held = heldItems(size, covered, this.spec.value, membership?.channel);
-      this.#eachRow(of, (row, code, value) =>
-        holdRow(held, code, row, value, selected, covered, this.spec.value),
-      );
-      return held;
-    });
-  }
-
-  /**
-   * Every category with rows among `of` (all rows by default), in stage
-   * order, keyed by the category and labeled as `name` writes it (its
-   * display, where the chart has field displays); with `keep`, the missing
-   * category's too, keyed by null, after the others unless sorted by value.
-   */
-  #stages(
-    id: string | number,
-    keep: boolean,
-    of: Uint32Array | undefined,
-    name?: (value: string | null) => string,
-  ): Stage[] {
-    const { sums, rows } = this.#sums(of);
-    const { dictionary } = this.table.categories(this.spec.category);
-    const stages: Stage[] = [];
-    for (let code = 0; code < dictionary.length + +keep; code++) {
-      // A category whose sum overflows a double has no width to draw.
-      if (rows[code] === 0 || !(sums[code]! < Number.POSITIVE_INFINITY)) continue;
-      const category = dictionary[code] ?? null;
-      stages.push({
-        key: JSON.stringify([id, category]),
-        name: category,
-        label: name?.(category) ?? category ?? "–",
-        value: sums[code]!,
-        code,
-      });
-    }
-    if (this.spec.sort === "value") stages.sort((a, b) => b.value - a.value);
-    return stages;
-  }
-
-  /** With `color`, an entry per stage, as pies list their slices. */
-  legend(
-    id: string | number,
-    color: (key: string) => string,
-    _theme?: Theme,
-    _paint?: PaintReader,
-    features?: Pick<CompiledFeatures, "fields">,
-  ): LegendEntry[] {
-    if (!this.identity) return [];
-    return this.#stages(id, this.#keeps(features), undefined).map(({ key, label }) => ({
-      key,
-      label,
-      color: color(key),
-    }));
-  }
-
-  /** Rows of a category the legend hides with its item. */
-  hides(
-    hidden: ReadonlySet<string>,
-    id: MarkKey,
-    features?: Pick<CompiledFeatures, "fields">,
-  ): ((row: number) => boolean) | undefined {
-    return hiddenBy(this.table, this.spec.category, hidden, id, this.#keeps(features));
-  }
-
-  /** Whether the chart of `features` keeps the category field's missing category (see `keepsMissing`). */
-  #keeps(features: Pick<CompiledFeatures, "fields"> | undefined): boolean {
-    return keepsMissing(features, this.table, this.spec.category);
+    this.identity = color === undefined ? undefined : { field: category, read: secondOf };
   }
 
   draw(frame: LayoutFrame): LayoutResult {
     refuseValues(frame.keyed, this.spec.type);
-    const { bounds, theme, measure, locale, hidden } = frame;
-    // Names and sums as the fields' displays write them, where the chart has any.
-    const fieldText = frame.features?.fields?.items(this.table);
-    const amount =
-      fieldText?.amount(this.spec.value) ?? ((sum: number) => formatNumber(sum, locale));
-    const keep = this.#keeps(frame.features);
-    const stages = this.#stages(
-      frame.id,
-      keep,
-      frame.rows,
-      fieldText?.value(this.spec.category),
-    ).filter(({ key }) => !hidden.has(key));
+    const { bounds, theme, measure } = frame;
+    const { items: stages, held, amount, what, selection, result } = this.read(frame);
     const count = stages.length;
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
@@ -424,16 +171,6 @@ export class FunnelMark implements LayoutMark {
     }
     // With a selection highlighted, each bar's selected share is a bar of
     // that width in its middle, the rest of it dimmed either side.
-    const selected = frame.selected?.(this.table);
-    const held =
-      selected &&
-      this.#heldOf(
-        selected,
-        frame.rows,
-        frame.covered?.(this.table),
-        frame.membership?.(this.table),
-        frame.owner,
-      );
     let lit = rects;
     if (held) {
       lit = rects.slice();
@@ -473,47 +210,31 @@ export class FunnelMark implements LayoutMark {
       ),
     );
 
-    const percent = shareFormatter(locale);
+    const percent = shareFormatter(frame.locale);
     const first = stages[0]?.value ?? 0;
     if (labeled)
       geometry.push(...this.#labels(stages, box, nameRoom, colors, frame, percent, amount));
 
     const itemOf = (i: number): LayoutItem => {
-      const { key, name, label, value, code } = stages[i]!;
+      const stage = stages[i]!;
+      const { key, name, label, value } = stage;
       const [x, y, w, h] = box(i);
       const previous = stages[i - 1]?.value ?? 0;
       let text = amount(value);
       if (i > 0 && first > 0) text += `, ${percent(value / first)} of the first stage`;
       if (i > 1 && previous > 0) text += `, ${percent(value / previous)} of the previous`;
-      const field = this.spec.value;
-      if (held)
-        text += heldText(
-          held.rows[code]!,
-          held.of[code]!,
-          field === undefined || !held.measured
-            ? undefined
-            : { field: fieldText?.label(field) ?? field, held: held.sums[code]!, of: value },
-          (count) => formatNumber(count, locale),
-          amount,
-        );
+      const { text: selected, coverage } = selection(stage);
       return {
         key,
         label,
         names: [name],
         color: colors[i]!,
         value,
-        text,
+        text: text + selected,
         px: center,
         py: y! + h! / 2,
         outline: `M${n(x!)} ${n(y!)}h${n(w!)}v${n(h!)}h${n(-w!)}Z`,
-        ...(held && {
-          coverage: heldCoverage(
-            held,
-            held.rows[code]!,
-            held.of[code]!,
-            field === undefined ? undefined : { field, held: held.sums[code]!, of: value },
-          ),
-        }),
+        ...(coverage && { coverage }),
       };
     };
     let listed: ItemInfo[] | undefined;
@@ -536,38 +257,15 @@ export class FunnelMark implements LayoutMark {
         if (!(i >= 0 && i < count && py - bounds.y - i * step <= height)) return undefined;
         return itemOf(i);
       },
-      count,
       item: itemOf,
-      indexOf: (key) => stages.findIndex((stage) => stage.key === key),
-      rowsOf: (key, table, hold) => {
-        const stage = table === this.table ? stages.find((s) => s.key === key) : undefined;
-        if (!stage) return undefined;
-        const rows: number[] = [];
-        this.#eachRow(frame.rows, (row, code) => {
-          if (code !== stage.code) return;
-          hold?.(1);
-          rows.push(row);
-        });
-        return rows;
-      },
-      holdsRows: (key, table) => table === this.table && stages.some((s) => s.key === key),
-      soleRow: (key, table) => {
-        const stage = table === this.table ? stages.find((s) => s.key === key) : undefined;
-        return stage && this.#solesOf(frame.rows).of(stage.code);
-      },
-      summary: () => this.#summary(stages, percent, amount, fieldText),
-      omissions: () => {
-        const { sums } = this.#sums(frame.rows);
-        const { dictionary } = this.table.categories(this.spec.category);
-        return sizedOmissions(
-          this.table,
-          this.spec.category,
-          this.spec.value,
-          frame.rows,
-          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code] ?? null])),
-          (code) => sums[code] === Number.POSITIVE_INFINITY,
-          keep,
-        );
+      ...result,
+      summary: () => {
+        const last = stages.at(-1);
+        if (!last) return `Funnel of ${what}, with nothing to show.`;
+        const [{ label, value }] = stages as [CategoryItem];
+        if (count === 1) return `Funnel of ${what}: 1 stage, ${label} at ${amount(value)}.`;
+        const share = value > 0 ? `, ${percent(last.value / value)} of the first` : "";
+        return `Funnel of ${what}: ${count} stages from ${amount(value)} (${label}) to ${amount(last.value)} (${last.label})${share}.`;
       },
     };
   }
@@ -578,7 +276,7 @@ export class FunnelMark implements LayoutMark {
    * bar is too narrow; with room for neither, the share alone, or nothing.
    */
   #labels(
-    stages: readonly Stage[],
+    stages: readonly CategoryItem[],
     box: (i: number) => number[],
     nameRoom: number,
     colors: readonly string[],
@@ -594,8 +292,7 @@ export class FunnelMark implements LayoutMark {
       anchor,
       fill,
       halo,
-      coords: [] as number[],
-      labels: [] as string[],
+      labels: [] as PlainLabel[],
     });
     const groups: Record<string, ReturnType<typeof group>> = {
       names: group("end", theme.text, false),
@@ -623,8 +320,7 @@ export class FunnelMark implements LayoutMark {
       const given = oneLineText(label);
       const name = nameRoom > 0 ? fitText(given, nameRoom, measure, font) : "";
       if (name && (!isEllipsis(name) || name === given)) {
-        groups.names!.coords.push(bounds.x + nameRoom, middle);
-        groups.names!.labels.push(name);
+        groups.names!.labels.push({ text: name, x: bounds.x + nameRoom, y: middle });
       }
       // The value and the share, or the share alone when that does not fit.
       const share = first > 0 ? percent(value / first) : "";
@@ -632,14 +328,11 @@ export class FunnelMark implements LayoutMark {
       for (const text of texts) {
         const textWidth = measure(text, font);
         if (textWidth + 2 * PAD <= w!) {
-          const on = inside(colors[i]!);
-          on.coords.push(x! + w! / 2, middle);
-          on.labels.push(text);
+          inside(colors[i]!).labels.push({ text, x: x! + w! / 2, y: middle });
           break;
         }
         if (x! + w! + PAD + textWidth <= right) {
-          groups.beside!.coords.push(x! + w! + PAD, middle);
-          groups.beside!.labels.push(text);
+          groups.beside!.labels.push({ text, x: x! + w! + PAD, y: middle });
           break;
         }
       }
@@ -647,41 +340,11 @@ export class FunnelMark implements LayoutMark {
     // Names, then text on the bars, then text beside them, as they read.
     const order = ["names", ...inks.values(), "beside"];
     return order.flatMap((part) => {
-      const { anchor, fill: color, halo, coords, labels } = groups[part]!;
-      return labels.length === 0
-        ? []
-        : [
-            {
-              kind: "text",
-              draw: textDrawing,
-              key: `funnel-${part}`,
-              fill: color,
-              anchor,
-              halo: halo ? labelHalo(this.spec.halo, frame) : undefined,
-              coords: Float32Array.from(coords),
-              labels,
-              count: labels.length,
-            } as TextGeometry,
-          ];
+      const { anchor, fill, halo, labels } = groups[part]!;
+      if (labels.length === 0) return [];
+      const outline = halo ? labelHalo(this.spec.halo, frame) : undefined;
+      return [plainLabels(`funnel-${part}`, labels, fill, anchor, outline)];
     });
-  }
-
-  #summary(
-    stages: readonly Stage[],
-    percent: (value: number) => string,
-    f: (value: number) => string,
-    text: ItemText | undefined,
-  ): string {
-    const label = (field: string) => text?.label(field) ?? field;
-    const { category, value } = this.spec;
-    const what = value ? `${label(value)} by ${label(category)}` : label(category);
-    const first = stages[0];
-    const last = stages.at(-1);
-    if (!first || !last) return `Funnel of ${what}, with nothing to show.`;
-    if (stages.length === 1)
-      return `Funnel of ${what}: 1 stage, ${first.label} at ${f(first.value)}.`;
-    const share = first.value > 0 ? `, ${percent(last.value / first.value)} of the first` : "";
-    return `Funnel of ${what}: ${stages.length} stages from ${f(first.value)} (${first.label}) to ${f(last.value)} (${last.label})${share}.`;
   }
 }
 
@@ -698,21 +361,5 @@ export function funnel<S extends Schema>(
   table: Table<S>,
   options: FunnelOptions<S>,
 ): TableMark<Frozen<FunnelSpec>, S> {
-  refuseUnknown("funnel", options, FUNNEL_NAMES);
-  const spec: FunnelSpec = { type: "funnel", category: options.category };
-  if (options.color !== undefined) spec.color = options.color;
-  if (options.value !== undefined) spec.value = options.value;
-  if (options.sort !== undefined) spec.sort = options.sort;
-  if (options.labels !== undefined) spec.labels = options.labels;
-  if (options.halo !== undefined) spec.halo = options.halo;
-  if (options.tooltip !== undefined) spec.tooltip = options.tooltip as MarkTooltipSpec;
-  if (options.id !== undefined) spec.id = options.id;
-  if (options.panel !== undefined) spec.panel = options.panel;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new FunnelMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<FunnelSpec>, S>,
-    "funnel",
-    options,
-  );
+  return tableMark(FunnelMark, "funnel", FUNNEL_NAMES, table, options);
 }

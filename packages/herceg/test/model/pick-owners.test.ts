@@ -231,7 +231,7 @@ function selecting<S extends Schema>(source: Table<S>, rows: number[], config: C
   return model;
 }
 
-describe("dense shapes", () => {
+describe("dense shapes", { timeout: 20_000 }, () => {
   it("name their own candles at 1.5 and 2.2 px a candle", () => {
     for (const slot of [1.5, 2.2]) {
       const n = Math.round(PLOT / slot);

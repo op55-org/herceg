@@ -3,25 +3,15 @@
 import { describe, expect, it } from "vitest";
 import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
 import { area } from "../../src/marks/area.ts";
 import { line } from "../../src/marks/line.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import type { AreaGeometry, LineGeometry, Scene } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(600, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const areas = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is AreaGeometry => m.kind === "area");

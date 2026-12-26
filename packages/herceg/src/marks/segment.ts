@@ -12,9 +12,10 @@ import type { CategoryField, NumericField, PositionField, Schema, Table } from "
 import { n } from "../draw/markup.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { SEGMENT_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import type { RowChannelsSpec } from "../spec/encoding.ts";
 import type { Frozen, SegmentCap, SegmentSpec, SegmentWidthSpec } from "../spec/spec.ts";
+import { sourceOf, specOf } from "./build.ts";
 import { namesColor } from "./colored.ts";
 import {
   type CustomDataOptions,
@@ -24,9 +25,7 @@ import {
 } from "./custom.ts";
 import type { ColorChannels, CssColor, ItemKeyed, RowChannels, SeriesName } from "./encoding.ts";
 import type { DrawChannel } from "./features/encoded.ts";
-import { definedFields } from "./line.ts";
 import { CATEGORY, frozen, type Mark, requireField, type TableMark } from "./mark.ts";
-import { isRowView } from "./rows.ts";
 import type { MarkTooltip } from "./tooltip-fields.ts";
 
 /** A segment's width in pixels, or a channel giving each row's. */
@@ -92,29 +91,6 @@ export interface SegmentOptions<S extends Schema> extends ItemKeyed<S> {
   panel?: string;
   id?: string;
 }
-
-/** The options a segment's spec keeps. */
-const KEYS = [
-  "x",
-  "y",
-  "series",
-  "color",
-  "label",
-  "width",
-  "caps",
-  "encode",
-  "tooltip",
-  "itemKey",
-  "legend",
-  "axis",
-  "facet",
-  "clip",
-  "zIndex",
-  "pick",
-  "inspect",
-  "panel",
-  "id",
-] as const;
 
 /** A cap's sizes, defaults filled in; undefined for a cap drawing nothing. */
 type Cap = { dot: number } | { arrow: { length: number; width: number } } | undefined;
@@ -452,20 +428,10 @@ export function segment<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: SegmentOptions<S>,
 ): TableMark<Frozen<SegmentSpec>, S> {
-  refuseUnknown("segment", options, SEGMENT_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec = {
-    type: "segment",
-    ...definedFields(options as Partial<Record<(typeof KEYS)[number], unknown>>, KEYS),
-  } as SegmentSpec;
-  if (table.name !== undefined) spec.data = table.name;
+  const [table, view] = sourceOf(data);
+  const spec = specOf<SegmentSpec>("segment", SEGMENT_NAMES, options, table);
   return made(
-    segmentMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<SegmentSpec>, S>,
+    segmentMark(spec, table, view) as unknown as TableMark<Frozen<SegmentSpec>, S>,
     "segment",
     options,
   );

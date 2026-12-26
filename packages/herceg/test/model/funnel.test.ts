@@ -17,6 +17,7 @@ import type {
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 const signups = table({
@@ -24,11 +25,7 @@ const signups = table({
   users: [2000, 1200, 800, 300],
 });
 
-function build(config: ChartConfig, width = 400, height = 300) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(400, 300);
 
 const marks = (scene: Scene) => scene.panels[0]!.marks;
 const bars = (scene: Scene) => marks(scene).find((m): m is RectGeometry => m.kind === "rect")!;
@@ -107,7 +104,7 @@ describe("funnel", () => {
     const widths = [0, 1, 2].map((i) => box(bars(scene), i)[2]!);
     expect(widths[1]! / widths[0]!).toBeCloseTo(7 / 9, 5);
     expect(widths[2]! / widths[0]!).toBeCloseTo(5 / 9, 5);
-    expect(model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!.label).toBe("c");
+    expect(model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!.label).toBe("c");
     expect(model.layoutSummary()).toBe(
       "Funnel of v by stage: 3 stages from 9 (c) to 5 (a), 55.6% of the first.",
     );
@@ -253,7 +250,7 @@ describe("funnel", () => {
       marks: [funnel(signups, { category: "stage", value: "users" })],
     });
     const texts = [0, 1, 2, 3].map((i) => {
-      const key = model.stepItem(undefined, 1 + i)!;
+      const key = model.items!.stepItem(undefined, 1 + i)!;
       return model.inspectItem(key)!.points[0]!.text;
     });
     expect(texts).toEqual([
@@ -278,7 +275,7 @@ describe("funnel", () => {
     const { scene, model } = build({ marks: [funnel(empty, { category: "stage", value: "v" })] });
     expect(bars(scene).count).toBe(0);
     expect(model.inspect(200, 150)).toBeUndefined();
-    expect(model.stepItem(undefined, 1)).toBeUndefined();
+    expect(model.items?.stepItem(undefined, 1)).toBeUndefined();
     expect(describeChart(model)).toBe("Funnel of v by stage, with nothing to show.");
     const one = table({ stage: ["only"], v: [0] });
     const single = build({ marks: [funnel(one, { category: "stage", value: "v" })] });
@@ -358,7 +355,9 @@ describe("funnel colors", () => {
       ["Purchase", "#0000aa"],
     ]);
     // Inspection reads each stage in its color.
-    expect(model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!.color).toBe("#aa0000");
+    expect(model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!.color).toBe(
+      "#aa0000",
+    );
   });
 
   it("takes the palette by category without a scale, and hides a stage from the legend", () => {

@@ -11,22 +11,19 @@ import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows } from "../../src/model/selected-rows.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { rampsOf } from "../helpers/guides.ts";
 import { cellOf, positionOf } from "../helpers/keyboard.ts";
 import { withPicker } from "../helpers/picker.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 /** Each drawn cell's center and measure, by series. */
 const cells = (model: ChartModel) =>

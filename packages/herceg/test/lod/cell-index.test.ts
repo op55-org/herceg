@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CellIndex } from "../../src/lod/cell-index.ts";
-
-function seeded(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
+import { seeded } from "../helpers/random.ts";
 
 /** The last position with a finite value in each cell, by a scan of `rows` (every row without). */
 function lastPositions(

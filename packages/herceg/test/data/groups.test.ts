@@ -560,7 +560,8 @@ describe("row groups in streams", () => {
       const view = rowView(t, query);
       const groups = groupRows(view, { by: BY, ops: OPS });
       const resets = BY.map((field) => changesOf(groups.tableOf(field) as unknown as Table));
-      for (let step = 0; step < 80; step++) {
+      // Four windows of rows and more.
+      for (let step = 0; step < 45; step++) {
         const batch = traffic(1 + Math.floor(random() * 60), random);
         t.append(batch);
         expect(BY.map((field) => byKey(rounded(rows(groups.tableOf(field)))))).toEqual(

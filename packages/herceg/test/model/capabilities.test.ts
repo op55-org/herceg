@@ -9,7 +9,7 @@ import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
-import { plan, sidesOf, snapshot } from "../../src/dom/value-transition.ts";
+import { plan, rolesOf, snapshot } from "../../src/dom/value-transition.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { colorbar, legend } from "../../src/guides/options.ts";
 import { estimateText, shapeOf } from "../../src/layout/text.ts";
@@ -64,7 +64,6 @@ import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection, type SelectionBinding } from "../../src/model/row-selection.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { MARK_KEYS } from "../../src/options/keys.ts";
 import { origins } from "../../src/options/refuse.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -87,19 +86,17 @@ import { validateSpec } from "../../src/spec/validate.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { loadPayload } from "../../src/web/load.ts";
 import { encodePayload } from "../../src/web/payload.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf, rampsOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+import { groupOn, panelSeries, scaleOn, xScale, yScale } from "../helpers/scales.ts";
+import { movesOf } from "../helpers/value-moves.ts";
 import { setViewport } from "../helpers/views.ts";
 
 checkOmissionParity();
 
-function build(config: ChartConfig) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(600, 400, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 it("capabilities: a navigator describes the shared x window of facet panels", () => {
   const data = table({ x: [0, 1, 2, 3], y: [2, 4, 3, 1], group: ["N", "S", "N", "S"] });
@@ -568,10 +565,10 @@ const kindOf = (model: ChartModel) => model.items?.asked()[0]?.kind;
 
 function itemKeys(model: ChartModel, panel?: string): string[] {
   const keys: string[] = [];
-  let key = model.stepItem(undefined, 1, panel);
+  let key = model.items?.stepItem(undefined, 1, panel);
   while (key !== undefined && !keys.includes(key)) {
     keys.push(key);
-    key = model.stepItem(key, 1, panel);
+    key = model.items?.stepItem(key, 1, panel);
   }
   return keys;
 }
@@ -872,7 +869,7 @@ describe("capabilities: per-panel scales", () => {
       facetConfig(c, { y: { scope: "panel" }, x: { scope: "panel" } }),
     );
     for (const panel of scene.panels) expectGeometry(panel, c.kind);
-    expect(new Set(model.panels().map((p) => p.xGroup)).size).toBe(2);
+    expect(new Set(model.panels().map((p) => groupOn(p, "x"))).size).toBe(2);
     expect(new Set(model.panels().map((p) => p.yGroup)).size).toBe(2);
     if (!c.repeats) {
       const [a, b] = model.panels();
@@ -959,7 +956,7 @@ describe("capabilities: right axis", () => {
     for (const [i, panel] of faceted.scene.panels.entries()) {
       expectGeometry(panel, c.kind);
       expect(rightOf(panel)).toBeDefined();
-      expect(faceted.model.panels()[i]!.yRight).toBeDefined();
+      expect(scaleOn(faceted.model.panels()[i]!, "yRight")).toBeDefined();
     }
     const stacked = build({
       marks: [c.make({ panel: "a", axis: "right" }), c.make({ panel: "b" })],
@@ -1106,7 +1103,7 @@ describe("capabilities: zoom and pan", () => {
         const { model } = build({ marks: [c.make()], interaction: { zoom } });
         expect(kindOf(model)).toBe(c.drags ? "drag" : "map");
         const { x, y } = model.items!.result()!.plane!;
-        const key = model.stepItem(undefined, 1)!;
+        const key = model.items!.stepItem(undefined, 1)!;
         const before = model.inspectItem(key)!.points[0]!;
         // Half the plane's ranges, about their middles: everything twice as far from the middle.
         const half = (d: readonly [number, number]) =>
@@ -1225,7 +1222,7 @@ describe("capabilities: zoom and pan", () => {
   const zoomsApart = (model: ChartModel) => {
     const [first, ...others] = model.panels();
     const axis = first!.y.type === "band" ? "x" : "y";
-    const group = `${axis}Group` as const;
+    const groupOf = (panel: (typeof others)[number]) => panel.axes.get(axis)?.group;
     const before = others.map((panel) => panel[axis].domain);
     setViewport(model, { [axis]: [1, 2] }, first!.key);
     model.scene(estimateText);
@@ -1233,7 +1230,7 @@ describe("capabilities: zoom and pan", () => {
     const ends = (domain: readonly number[]) => [Math.min(...domain), Math.max(...domain)];
     expect(ends(zoomed![axis].domain)).toEqual([1, 2]);
     rest.forEach((panel, i) => {
-      if (panel[group] === zoomed![group]) expect(ends(panel[axis].domain)).toEqual([1, 2]);
+      if (groupOf(panel) === groupOf(zoomed!)) expect(ends(panel[axis].domain)).toEqual([1, 2]);
       else expect(panel[axis].domain).toEqual(before[i]);
     });
   };
@@ -1876,7 +1873,7 @@ describe("capabilities: tooltip and keyboard reading", () => {
 
   it.each(layouts)("$name exposes an item in keyboard order and inspection", (c) => {
     const { model } = build({ marks: [c.make()] });
-    const key = model.stepItem(undefined, 1);
+    const key = model.items?.stepItem(undefined, 1);
     expect(key).toBeDefined();
     const inspection = model.inspectItem(key!)!;
     expect(inspection).toBeDefined();
@@ -1886,7 +1883,7 @@ describe("capabilities: tooltip and keyboard reading", () => {
   it.each(paneled)("$name reads each panel's items, the pointer finding its panel's", (c) => {
     const { model } = build({ marks: [c.make()], facet: facet("group") });
     for (const panel of ["N", "S"]) {
-      const key = model.stepItem(undefined, 1, panel)!;
+      const key = model.items!.stepItem(undefined, 1, panel)!;
       const item = model.inspectItem(key, panel)!;
       expect(item.panel).toBe(panel);
       const { px, py } = item.points[0]!;
@@ -2012,7 +2009,7 @@ describe("capabilities: tooltip fields", () => {
     model.setSize(600, 400, 1);
     model.scene(estimateText);
     const point = c.items
-      ? model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!
+      ? model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!
       : positionOf(model, stopsOf(model, "")[0]!.key, 0)!.points[0]!;
     const [field] = point.fields!;
     expect(field!.text.length).toBeGreaterThan(0);
@@ -2062,8 +2059,6 @@ describe("capabilities: value animation preconditions", () => {
     monotonePolyline,
     measure: estimateText,
     shapeOf,
-    scaleIn,
-    primaryOf,
   };
   it.each(all.filter((c) => !c.still))(
     "$name provides only its documented movable geometry",
@@ -2115,11 +2110,11 @@ describe("capabilities: value animation preconditions", () => {
     const shown = snapshot(scene, model.panels(), 0)!;
     values.setColumn("y", [4, 5, 6]);
     expect(
-      plan(shown, model.scene(estimateText), model.panels(), 200, builders, sidesOf(model.config)),
+      plan(shown, model.scene(estimateText), model.panels(), 200, builders, rolesOf(model.config)),
     ).toBeDefined();
     values.setColumn("x", [0, 1.5, 2]);
     expect(
-      plan(shown, model.scene(estimateText), model.panels(), 200, builders, sidesOf(model.config)),
+      plan(shown, model.scene(estimateText), model.panels(), 200, builders, rolesOf(model.config)),
     ).toBeUndefined();
   });
 
@@ -2163,9 +2158,9 @@ describe("capabilities: value animation preconditions", () => {
         model.panels(),
         200,
         builders,
-        sidesOf(model.config),
+        rolesOf(model.config),
       );
-      expect(tween?.panels[0]?.pie !== undefined).toBe(sort === "input");
+      expect(tween?.panels[0]?.layout !== undefined).toBe(sort === "input");
     },
   );
 
@@ -2185,9 +2180,9 @@ describe("capabilities: value animation preconditions", () => {
       model.panels(),
       200,
       builders,
-      sidesOf(model.config),
+      rolesOf(model.config),
     );
-    expect((tween?.panels[0]?.points.length ?? 0) > 0).toBe(keyed);
+    expect(tween !== undefined && movesOf(tween.panels[0]!, "points").length > 0).toBe(keyed);
   });
 
   it.each(cartesian.filter((c) => c.animates))(
@@ -2223,7 +2218,7 @@ describe("capabilities: value animation preconditions", () => {
         data.set("y", 1, 5);
         data.set("y", 3, 6);
         const tween = plan(shown, model.scene(estimateText), model.panels(), 200, builders);
-        const moving = tween?.panels.filter((panel) => panel.pie ?? panel.dial);
+        const moving = tween?.panels.filter((panel) => panel.layout?.moves);
         expect(moving?.length, JSON.stringify(Object.keys(layout))).toBeGreaterThan(0);
       }
     },

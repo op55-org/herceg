@@ -167,7 +167,7 @@ function agrees(relation: ContributorRelation, expected: Set<number>[], field?: 
       targets.sort((a, b) => a - b),
       `row ${p}`,
     ).toEqual(want);
-    if (relation.partition) expect(relation.groupAt(p, field)).toBe(want[0] ?? -1);
+    if (relation.partition) expect(relation.targetAt(p, field)).toBe(want[0] ?? -1);
   }
   const pairs: string[] = [];
   relation.incidences((p, g) => pairs.push(`${p}:${g}`), field);

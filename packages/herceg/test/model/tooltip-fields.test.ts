@@ -110,9 +110,9 @@ describe("tooltip fields", () => {
     });
     const inspection = model.inspect(xScale(model)!.map(start + DAY), 150)!;
     expect([inspection.label, inspection.points[0]!.text]).toEqual(["Tue, Jan 20", "304 ms"]);
-    const ticks = model.panels()[0]!.plans;
-    expect(ticks.x.labels).toContain("Jan 20");
-    expect(ticks.y.labels.every((label) => /^\d+$/.test(label))).toBe(true);
+    const labels = (axis: string) => model.panels()[0]!.axes.get(axis)!.plan.labels;
+    expect(labels("x")).toContain("Jan 20");
+    expect(labels("y").every((label) => /^\d+$/.test(label))).toBe(true);
     // The chart's formatValue writes values as tooltips do.
     expect(model.formatsOf(undefined).y(250)).toBe("250 ms");
   });

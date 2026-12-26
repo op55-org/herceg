@@ -3,17 +3,17 @@
 // measured as painted; a custom mark's shapes, by the boxes of their parts.
 
 import { ALL_SIDES } from "../draw/rect.ts";
+import { clippedBox } from "../marks/lookups.ts";
 import {
   boxOf,
-  clippedBox,
   cutEdges,
   type Edges,
   edgesOf,
   glyphBox,
+  strokeOf,
   union,
   within,
-} from "../marks/lookups.ts";
-import { strokeOf } from "../marks/shapes.ts";
+} from "../marks/shapes.ts";
 import type {
   AreaGeometry,
   Geometry,

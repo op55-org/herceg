@@ -407,7 +407,8 @@ describe("maps", () => {
       const room = chart.root.getBoundingClientRect();
       expect(box.right).toBeGreaterThan(room.left);
       expect(box.left).toBeLessThan(room.right);
-      const read = modelOf(chart).inspectItem(modelOf(chart).stepItem(undefined, 1)!)!.points[0]!;
+      const read = modelOf(chart).inspectItem(modelOf(chart).items!.stepItem(undefined, 1)!)!
+        .points[0]!;
       const [left, right] = plane(chart).x.range;
       expect(read.px).toBeGreaterThanOrEqual(left);
       expect(read.px).toBeLessThanOrEqual(right);
@@ -726,13 +727,13 @@ const sales = () =>
 /** The item drawn as `label`, by its path, in keyboard order. */
 function itemNamed(chart: Chart, label: string): ItemInspection {
   const model = modelOf(chart);
-  let key = model.stepItem(undefined, 1);
+  let key = model.items?.stepItem(undefined, 1);
   const seen = new Set<string>();
   while (key !== undefined && !seen.has(key)) {
     seen.add(key);
     const item = model.inspectItem(key) as ItemInspection;
     if (item.points[0]!.label === label) return item;
-    key = model.stepItem(key, 1);
+    key = model.items?.stepItem(key, 1);
   }
   throw new Error(`No item ${label}`);
 }

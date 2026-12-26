@@ -14,6 +14,11 @@ import type { AxisType } from "./axis.ts";
 /** The position scales the short forms define: x, the left y, and the right y. */
 export type ScaleName = "x" | "y" | "yRight";
 
+/** Whether a scale is one of those, rather than one of the chart's `yAxes` by its name. */
+export function isScaleName(scale: string): scale is ScaleName {
+  return scale === "x" || scale === "y" || scale === "yRight";
+}
+
 /** Each position scale's scope. */
 export type Scopes = Readonly<Record<ScaleName, ScaleScope>>;
 

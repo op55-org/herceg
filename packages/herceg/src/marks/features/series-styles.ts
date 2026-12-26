@@ -31,7 +31,7 @@ import type { Dash } from "../../spec/spec.ts";
 import type { PaintReader, Theme } from "../../theme.ts";
 import type { GlyphKey } from "../mark.ts";
 import type { Series } from "../series.ts";
-import { colorShortForm, displayFields, outputCheck, seriesTail } from "./channels.ts";
+import { colorShortForm, displayFields, outputCheck, readsSeries, seriesTail } from "./channels.ts";
 import type { Where } from "./compile.ts";
 import { categoryKey, keyedFields } from "./row-styles.ts";
 import { firstAfter, type Look, type RunPart, type Runs, StyleRuns, subset } from "./runs.ts";
@@ -79,7 +79,6 @@ export interface SeriesStyleSpec {
   style?: { by?: StyleMapSpec };
 }
 
-/** A series' value of a channel: by its rows, its source, or its name. */
 /**
  * A look of a series of source `id` (null: the missing category's), named
  * `named` through a scale: its raw name, or a pair by its parts.
@@ -249,15 +248,7 @@ export class SeriesStyles {
       const paint = name === "color" || name === primary;
       // A list's entries are read by row (the series field's too); its tail, if any, by series.
       const [byRow, tail] = seriesTail(compiled, spec.series);
-      if (
-        byRow &&
-        (byRow.kind === "condition" ||
-          byRow.kind === "identity" ||
-          byRow.kind === "scaled" ||
-          byRow.kind === "display" ||
-          byRow.kind === "list" ||
-          (byRow.kind === "field" && byRow.field !== spec.series))
-      ) {
+      if (byRow && byRow.kind !== "value" && !readsSeries(byRow, spec.series)) {
         scaled.push(byRow);
         // Rows' looks: runs along the series.
         parts.push({

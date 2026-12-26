@@ -458,10 +458,13 @@ schemes are separate exports; only the spec loader holds the table of
 names, so TypeScript charts bundle only the schemes they import. Ramps are
 `#rgb` or `#rrggbb`, checked when the mark or theme is made.
 
-Category fields encoding a point's `symbol` or `color` take places in a
-cycle in order of first appearance (`marks/appearance.ts`). A value keeps
-its place while it stays in the table, though compaction renumbers codes,
-so a streaming chart's points do not change shape or color.
+Category fields encoding a point's `symbol`, or its `color` through a
+declared "color" scale, take places in a cycle in order of first appearance
+(`encoding/category-scales.ts`). Without that scale a value takes the
+chart's color of what it stands for (`marks/features/identity-colors.ts`),
+the color its series have. Either way a value keeps its output as data
+streams, though compaction renumbers codes, so a streaming chart's points
+do not change shape or color.
 
 ## Scheduling
 
@@ -557,8 +560,8 @@ double-click reset, a map's or network's plane) is shown gradually by
 
 With `animation: { values: true }`, `dom/value-transition.ts` (with
 `value-motion.ts` for scales, `value-bars.ts`, `value-labels.ts`,
-`value-sectors.ts`, `value-points.ts`, `value-traces.ts`, and
-`value-items.ts`) also moves marks to changed values, and their axes. It
+`value-sectors.ts`, `value-pies.ts`, `value-points.ts`,
+`value-traces.ts`, and `value-items.ts`) also moves marks to changed values, and their axes. It
 loads separately. What moves custom marks (`value-custom.ts`) loads apart
 again, only for charts with custom marks: value transitions load it as
 they load, or once custom marks come, so it arrives a request after them.
@@ -587,7 +590,7 @@ frames. A name is the `itemKey` value, else a bar's position value (a
 category's name, not its band) or a text row's identity; a missing one
 is NAMELESS and the row's identity, which matches only within one table
 generation (`marks/item-names.ts`). Traced polylines say whether they are
-`whole` (every row traced). Panels keep their axis plans (`PanelPlans`).
+`whole` (every row traced). Panels keep their axis plans (`DrawnAxes`).
 Custom marks' shapes are their `draw`'s and do not interpolate, so the
 chart keeps their data instead: after each scene it shows that is not a
 frame between, `keepCustom` copies the fields each custom mark declares

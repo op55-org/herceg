@@ -23,6 +23,7 @@ import type {
   SunburstShape,
   TextItem,
 } from "../scene/scene.ts";
+import type { MovingLayout } from "./value-motion.ts";
 
 /** Where a sector is: its angles (fractions of the turn) and ring depths. */
 interface Place {
@@ -33,16 +34,12 @@ interface Place {
 }
 
 /** A sunburst moving: per sector of both scenes, where it is, how opaque, and how shown its label at each end. */
-export interface MovingSunburst {
-  /** The new scene's record, which frames draw with. */
-  next: SunburstSectors;
+export interface MovingSunburst extends MovingLayout {
   /** The sector each draws: the new scene's, then those going. */
   sectors: readonly Sector[];
   /** Per sector: start, end, inner, outer, opacity, label shown, and how radial, at each end. */
   from: Float64Array;
   to: Float64Array;
-  /** Where the sunburst is drawn at each end. */
-  shapes: readonly [SunburstShape, SunburstShape];
 }
 
 const FIELDS = 7;
@@ -117,10 +114,6 @@ export function sectorsOf(record: SunburstSectors): readonly Sector[] {
       item: () => item(node),
     };
   });
-}
-
-function placeOf({ start, end, inner, outer }: Place): Place {
-  return { start, end, inner, outer };
 }
 
 /**
@@ -198,20 +191,26 @@ function within(
   return { start: along(sector.start), end: along(sector.end), inner: depth, outer: depth };
 }
 
-/** Where `sunburst` is drawn. */
-function shapeOf({ cx, cy, radius, hole, ring }: SunburstShape): SunburstShape {
-  return { cx, cy, radius, hole, ring };
+const SHAPE = ["cx", "cy", "radius", "hole", "ring"] as const;
+
+/** Where a sunburst is drawn, between `a` (at `t` 0) and `b` (at 1). */
+function shapeBetween(a: SunburstShape, b: SunburstShape, t: number): SunburstShape {
+  const mixed = SHAPE.map((key) => [key, a[key] + (b[key] - a[key]) * t]);
+  return Object.fromEntries(mixed) as SunburstShape;
 }
 
 /**
  * How the sunburst `shown` drew moves to `next`, drawing at most `budget`
- * sectors a frame; undefined when it would draw more.
+ * sectors a frame; undefined when it would draw more. Frames give the
+ * items they draw (made when something reads them), and the one drawn at a
+ * point, as the pointer reads it; their geometry keeps the frame's record,
+ * so a change arriving then moves on from it.
  */
 export function moveSunburst(
   shown: SunburstSectors,
   next: SunburstSectors,
   budget: number,
-): { sunburst: MovingSunburst; moves: boolean } | undefined {
+): MovingSunburst | undefined {
   // Neither scene's sectors are made past the budget.
   if (countOf(shown) > budget || countOf(next) > budget) return undefined;
   const [before, after] = [sectorsOf(shown), sectorsOf(next)];
@@ -223,8 +222,8 @@ export function moveSunburst(
   const drill = drillOf(was, is, shown, next);
   const root = shown.root === next.root;
   const sectors: Sector[] = [];
-  const from: number[] = [];
-  const to: number[] = [];
+  const starts: number[] = [];
+  const stops: number[] = [];
   const push = (
     sector: Sector,
     [a, b]: [Place, Place],
@@ -233,8 +232,8 @@ export function moveSunburst(
     [radialA, radialB]: [number, number],
   ) => {
     sectors.push(sector);
-    from.push(a.start, a.end, a.inner, a.outer, opacityA, shownA, radialA);
-    to.push(b.start, b.end, b.inner, b.outer, opacityB, shownB, radialB);
+    starts.push(a.start, a.end, a.inner, a.outer, opacityA, shownA, radialA);
+    stops.push(b.start, b.end, b.inner, b.outer, opacityB, shownB, radialB);
   };
   const shownOf = (sector: Sector | undefined) => (sector?.label ? sector.shown : 0);
   // A sector coming from the middle, or going there, of a scene that draws
@@ -244,9 +243,7 @@ export function moveSunburst(
   for (const sector of after) {
     const old = was.get(sector.key);
     // Coming: through the drill, inside its ancestor, or at once.
-    const start = old
-      ? placeOf(old)
-      : (drill?.back(sector) ?? within(sector, is, was, root) ?? placeOf(sector));
+    const start = old ?? drill?.back(sector) ?? within(sector, is, was, root) ?? sector;
     // Its label as drawn after, or before when only then, turning from how it lay before.
     const label = sector.label ?? old?.label;
     const radial: [number, number] = sector.label
@@ -254,7 +251,7 @@ export function moveSunburst(
       : [old?.radial ?? 0, old?.radial ?? 0];
     push(
       label === sector.label ? sector : { ...sector, label },
-      [start, placeOf(sector)],
+      [start, sector],
       [old?.opacity ?? (start.inner <= 0 && !middleBefore ? 0 : sector.opacity), sector.opacity],
       [shownOf(old), sector.label ? 1 : 0],
       radial,
@@ -267,71 +264,52 @@ export function moveSunburst(
     if (end)
       push(
         sector,
-        [placeOf(sector), end],
+        [sector, end],
         [sector.opacity, end.inner <= 0 && !middleAfter ? 0 : sector.opacity],
         [shownOf(sector), 0],
         [sector.radial, sector.radial],
       );
   }
-  const sunburst: MovingSunburst = {
-    next,
+  const from = Float64Array.from(starts);
+  const to = Float64Array.from(stops);
+  // Breadcrumbs coming or going move its center and size.
+  const reshaped = SHAPE.some((key) => shown[key] !== next[key]);
+  return {
+    moves: sectors.length !== after.length || reshaped || from.some((value, i) => value !== to[i]),
+    count: sectors.length,
     sectors,
-    from: Float64Array.from(from),
-    to: Float64Array.from(to),
-    shapes: [shapeOf(shown), shapeOf(next)],
+    from,
+    to,
+    draw(t, { items }) {
+      const mix = (k: number) => from[k]! + (to[k]! - from[k]!) * t;
+      const between = sectors.map((sector, i): Sector => {
+        const k = i * FIELDS;
+        return {
+          ...sector,
+          start: mix(k),
+          end: mix(k + 1),
+          inner: mix(k + 2),
+          outer: mix(k + 3),
+          opacity: mix(k + 4),
+          shown: mix(k + 5),
+          radial: mix(k + 6),
+        };
+      });
+      const shape = shapeBetween(shown, next, t);
+      const drawn = [...next.crumbs, ...drawSectors(next, between, shape)];
+      const record: SunburstSectors = { ...next, ...shape, sectors: between };
+      const rings = drawn.find((mark) => mark.kind === "arc");
+      if (rings) Object.assign(rings, { sectors: record });
+      let placed: readonly ItemInfo[] | undefined;
+      const list = () => (placed ??= placedSectors(next, between, shape));
+      const pick = (px: number, py: number) => sectorAt(next, between, shape, px, py);
+      const decorated = items?.decorate?.(drawn, list);
+      return {
+        marks: decorated?.marks ?? drawn,
+        items: items && { ...items, list, pick, records: decorated?.records },
+      };
+    },
   };
-  const moves =
-    sectors.length !== after.length ||
-    (["cx", "cy", "radius", "hole", "ring"] as const).some((key) => shown[key] !== next[key]) ||
-    sunburst.from.some((value, i) => value !== sunburst.to[i]);
-  return { sunburst, moves };
-}
-
-/**
- * The sunburst at eased progress `t`: its geometry, the items it draws
- * (made when something reads them), and the item drawn at a point, as the
- * pointer reads it; the geometry keeps the frame's record, so a change
- * arriving then moves on from it.
- */
-export function sunburstAt(
-  moving: MovingSunburst,
-  t: number,
-): [Geometry[], () => readonly ItemInfo[], (px: number, py: number) => LayoutItem | undefined] {
-  const { next, from, to } = moving;
-  const mix = (k: number) => from[k]! + (to[k]! - from[k]!) * t;
-  const sectors = moving.sectors.map((sector, i): Sector => {
-    const k = i * FIELDS;
-    return {
-      ...sector,
-      start: mix(k),
-      end: mix(k + 1),
-      inner: mix(k + 2),
-      outer: mix(k + 3),
-      opacity: mix(k + 4),
-      shown: mix(k + 5),
-      radial: mix(k + 6),
-    };
-  });
-  // Where it is drawn moves too: breadcrumbs coming or going move its center and size.
-  const [a, b] = moving.shapes;
-  const mixed = (key: keyof SunburstShape) => a[key] + (b[key] - a[key]) * t;
-  const shape: SunburstShape = {
-    cx: mixed("cx"),
-    cy: mixed("cy"),
-    radius: mixed("radius"),
-    hole: mixed("hole"),
-    ring: mixed("ring"),
-  };
-  const drawn = [...next.crumbs, ...drawSectors(next, sectors, shape)];
-  const record: SunburstSectors = { ...next, ...shape, sectors };
-  const rings = drawn.find((mark) => mark.kind === "arc");
-  if (rings) Object.assign(rings, { sectors: record });
-  let placed: readonly ItemInfo[] | undefined;
-  return [
-    drawn,
-    () => (placed ??= placedSectors(next, sectors, shape)),
-    (px, py) => sectorAt(next, sectors, shape, px, py),
-  ];
 }
 
 /**

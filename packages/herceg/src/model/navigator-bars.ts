@@ -1,5 +1,5 @@
 import { rectDrawing } from "../draw/rect.ts";
-import type { BarMark } from "../marks/bar.ts";
+import type { BarEnds, BarMark } from "../marks/bar.ts";
 import type { Frame, MarkKey } from "../marks/mark.ts";
 import { rowOf, type Series } from "../marks/series.ts";
 import { alphaOf } from "../scale/alpha.ts";
@@ -39,6 +39,22 @@ export function overviewBars(
   const pixelWidth = Math.fround(width);
   const rightEdge = plot.x + plot.width;
   const bottomEdge = plot.y + plot.height;
+  /**
+   * Where a bar shows, and the columns it crosses, up to `last` (an object
+   * reused by the next call); undefined out of view.
+   */
+  const crossed = { left: 0, top: 0, height: 0, first: 0, last: 0 };
+  const boxOf = ({ center, tip, root }: BarEnds, displacement: number) => {
+    const left = Math.fround(center + displacement);
+    const top = Math.fround(Math.min(tip, root));
+    const height = Math.fround(Math.abs(tip - root));
+    if (!intersects(left, top, pixelWidth, height, plot.x, plot.y, rightEdge, bottomEdge))
+      return undefined;
+    crossed.first = Math.max(0, Math.floor(left - plot.x));
+    crossed.last = Math.min(columns, Math.ceil(left + pixelWidth - plot.x));
+    [crossed.left, crossed.top, crossed.height] = [left, top, height];
+    return crossed;
+  };
   const { spec } = mark;
   for (let i = 0; i < visible.length; i++) {
     const s = visible[i]!;
@@ -61,23 +77,18 @@ export function overviewBars(
       if (!Number.isFinite(s.y[row]!)) continue;
       const ends = mark.ends(s, row, x, y);
       if (!ends) continue;
-      const { center, tip, root, at } = ends;
-      const left = Math.fround(center + displacement);
-      const top = Math.fround(Math.min(tip, root));
-      const height = Math.fround(Math.abs(tip - root));
-      if (!intersects(left, top, pixelWidth, height, plot.x, plot.y, rightEdge, bottomEdge))
-        continue;
-      const first = Math.max(0, Math.floor(left - plot.x));
-      const last = Math.min(columns, Math.ceil(left + pixelWidth - plot.x));
+      const box = boxOf(ends, displacement);
+      if (!box) continue;
+      const { tip, at } = ends;
       if (drawable < threshold) {
-        exact[i]!.push(left, top, pixelWidth, height);
+        exact[i]!.push(box.left, box.top, pixelWidth, box.height);
         rows[i]!.push(row);
       }
       drawable++;
       if (clear?.[looks ? looks.of(row) : 0]) continue;
       const side = tip < zero ? 0 : 1;
       const distance = Math.abs(tip - zero);
-      for (let column = first; column < last; column++) {
+      for (let column = box.first; column < box.last; column++) {
         const slot = (column * 2 + side) * 4;
         if (distance > winners[slot]!) {
           winners[slot] = distance;
@@ -155,16 +166,11 @@ export function overviewBars(
       for (let k = start; k < end; k++) {
         const ends = mark.ends(s, rowOf(s, k), x, y);
         if (!ends) continue;
-        const { center, tip, root, at } = ends;
-        const left = Math.fround(center + displacement);
-        const top = Math.fround(Math.min(tip, root));
-        const height = Math.fround(Math.abs(tip - root));
-        if (!intersects(left, top, pixelWidth, height, plot.x, plot.y, rightEdge, bottomEdge))
-          continue;
-        const first = Math.max(0, Math.floor(left - plot.x));
-        const last = Math.min(columns, Math.ceil(left + pixelWidth - plot.x));
+        const box = boxOf(ends, displacement);
+        if (!box) continue;
+        const { tip, root, at } = ends;
         const side = tip < zero ? 0 : 1;
-        for (let column = first; column < last; column++) {
+        for (let column = box.first; column < box.last; column++) {
           const winner = (column * 2 + side) * 4;
           if (!(winners[winner]! > 0 && at === winners[winner + 1])) continue;
           const slot = (column * 2 + side) * 2;

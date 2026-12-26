@@ -22,7 +22,6 @@ import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import {
   guidesOf,
   type LegendItem,
@@ -31,13 +30,10 @@ import {
   type Scene,
   type TextItem,
 } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
-function build(config: ChartConfig, width = 640, height = 360) {
-  const model = new ChartModel({ locale: "en-US", ...config }, undefined, staticCompilers());
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(640, 360, { compiled: true });
 
 const entriesOf = (scene: Scene): LegendItem[] =>
   guidesOf(scene, "legend").flatMap((g) => [...g.entries]);
@@ -381,9 +377,9 @@ describe("targets", () => {
         const entry = () => entriesOf(model.scene(estimateText)).find(({ key }) => key === "mine")!;
         const items = () => {
           const keys: string[] = [];
-          for (let key = model.stepItem(undefined, 1); key && !keys.includes(key); ) {
+          for (let key = model.items?.stepItem(undefined, 1); key && !keys.includes(key); ) {
             keys.push(key);
-            key = model.stepItem(key, 1);
+            key = model.items?.stepItem(key, 1);
           }
           return keys;
         };

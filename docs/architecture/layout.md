@@ -545,8 +545,9 @@ A chart's `yAxes` declares further y scales by name; a mark's `axis`
 names one, and the model partitions marks by scale name
 (`scaleOfAxis`) rather than by side, so the left and right axes are the
 scales `y` and `yRight` and each declared axis is the scale of its name.
-Each panel plans its declared axes beside y and yRight
-(`PanelPlans.named`), and marks get frames whose `y` is their scale.
+Each panel keeps the axes it draws along by their scale's name
+(`DrawnAxes`), declared ones after x, y, and yRight, and marks get frames
+whose `y` is their scale.
 
 - **Loading.** Declared axes are the guide compiler's
   (`guides/compile.ts`, `guides/axes.ts`), which loads only for charts
@@ -569,12 +570,13 @@ Each panel plans its declared axes beside y and yRight
   its labels and title (`styles.ink`).
 - **Grid lines.** One value axis of a panel draws grid lines: y's, unless
   a declared axis asks for them. With `yAxes`, two value axes of a panel
-  asking for them are refused with the configuration (`secondGrid`).
+  asking for them are refused with the configuration (`checkGrids`).
 - **Validation.** `guides/named-axes.ts` holds the naming rules the
   compiler and the spec's validator share.
-- **Interaction.** A drawn panel holds its declared axes' scales by name
-  (`DrawnPanel.yAxes`) beside `y`, which is the panel's first value axis
-  (y's, else yRight's, else the first declared it draws; `primaryOf`).
+- **Interaction.** A drawn panel holds its axes by name, each with its
+  plan, the instance of its scale, and how tooltips write its values
+  (`DrawnPanel.axes`), and beside them the scale of its first value axis
+  (y's, else yRight's, else the first declared it draws; `primary`) as `y`.
   Inspection reads each series in its mark's frame; a y gesture inverts
   one pair of plot pixels through every continuous value scale of the
   panel and commits them as one view change. Views, limits, and state
@@ -584,7 +586,7 @@ Each panel plans its declared axes beside y and yRight
   in `yScale` where that is declared; selected rows map it through pixels
   into each mark's frame. Sync carries that axis' name in y messages, and
   a receiver whose first value axis differs drops them. Value transitions
-  key motions by scale name (`ByScale`).
+  key motions by scale name (`Motions`).
 
 ## Clipping
 
@@ -980,7 +982,7 @@ PDF stay synchronous; only the browser's sliders load on demand.
 - **Overview.** The rail is the unzoomed x domain of every panel's marks,
   planned as the plots' x is (rounding, glyph room, breaks), widening to
   hold a view past the data. Each panel's series are drawn apart, each on
-  its panel's y group scale (`DrawnPanel.yGroup`, `yRightGroup`); a mark
+  its panel's y group scale (`DrawnAxis.group`); a mark
   repeated in panels of one group draws once. Lines, areas, and candlesticks
   draw through their own `geometry` at the strip's width (M4 through the
   same min/max indexes), with buffers of the strip's own by stage, panel,

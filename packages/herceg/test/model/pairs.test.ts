@@ -20,24 +20,16 @@ import { itemResolver } from "../../src/model/items.ts";
 import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { HIGHLIGHT_KIT, rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows } from "../../src/model/selected-rows.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import type { AreaGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSelection } from "../../src/spec/state.ts";
+import { building } from "../helpers/build.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { withPicker } from "../helpers/picker.ts";
 
 checkOmissionParity();
 
-function build(config: ChartConfig, width = 480, height = 300) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(480, 300, { compiled: true });
 
 const rects = (scene: Scene) =>
   scene.panels[0]!.marks.filter((g): g is RectGeometry => g.kind === "rect");

@@ -8,10 +8,11 @@
 // they must put again.
 
 import type { NumericArray } from "../data/column.ts";
+import { rasterDrawing } from "../draw/raster.ts";
 import type { CellIndex } from "../lod/cell-index.ts";
 import type { SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import type { RasterCells, RasterPatch, RasterSource } from "../scene/scene.ts";
+import type { RasterCells, RasterGeometry, RasterPatch, RasterSource } from "../scene/scene.ts";
 import type { ColorType } from "../spec/spec.ts";
 import type { AxisCells } from "./heatmap-cells.ts";
 import type { BandPlaces } from "./series.ts";
@@ -477,6 +478,58 @@ export class ImageSource implements RasterSource {
     this.patches.push({ revision: this.revision, shift, rects });
     if (this.patches.length > KEPT_PATCHES) this.patches.shift();
   }
+}
+
+/**
+ * The source of an image painted over `across` and `down` into `bytes`:
+ * the buffer's own (`known`) while its size stays, so drawings put only
+ * its new revisions.
+ */
+export function sourceIn(
+  bytes: Uint8ClampedArray<ArrayBuffer>,
+  known: ImageSource | undefined,
+  across: AxisRaster,
+  down: AxisRaster,
+): ImageSource {
+  return known?.columns === across.size && known.rows === down.size
+    ? known
+    : new ImageSource(bytes, across.size, down.size);
+}
+
+/**
+ * What draws the image of `source` over `across` and `down`; its cells as
+ * rectangles (`shapes`, see `cellShapes`) are found when first asked for.
+ */
+export function cellRaster(
+  key: string,
+  source: ImageSource,
+  across: AxisRaster,
+  down: AxisRaster,
+  shapes: () => RasterCells | undefined,
+): RasterGeometry {
+  let cells: { readonly found: RasterCells | undefined } | undefined;
+  return {
+    kind: "raster",
+    draw: rasterDrawing,
+    key,
+    x: across.from,
+    y: down.from,
+    width: across.to - across.from,
+    height: down.to - down.from,
+    columns: across.size,
+    rows: down.size,
+    pixels: source.pixels,
+    source,
+    cells() {
+      cells ??= { found: shapes() };
+      return cells.found;
+    },
+  };
+}
+
+/** Whether what an image is painted from (`a`, and `b` last time) is the same, item by item. */
+export function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
 /**

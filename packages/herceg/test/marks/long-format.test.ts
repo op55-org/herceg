@@ -11,16 +11,9 @@ import { line } from "../../src/marks/line.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { AreaGeometry, LineGeometry } from "../../src/scene/scene.ts";
+import { seeded } from "../helpers/random.ts";
 import { panelSeries, xScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
-
-function seeded(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
 
 const NAMES = ["a", "b", "c"];
 

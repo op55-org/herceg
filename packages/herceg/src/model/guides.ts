@@ -90,7 +90,7 @@ import {
   type MeasuredLegend,
   measureLegends,
 } from "./legend.ts";
-import type { ChartConfig, PanelPlans } from "./model.ts";
+import type { ChartConfig, DrawnAxes } from "./model.ts";
 import type { MarkOmissions } from "./omissions.ts";
 import type { PanelSplit, YLabelRoom } from "./panel-layout.ts";
 import { type ScaleName, unsuitedDomain } from "./scales.ts";
@@ -462,17 +462,21 @@ export interface CompiledAxes {
     state: AxesState,
     plotAt?: (i: number) => number,
   ): LabelsMeet | false | undefined;
-  /** Panel `index`'s axes along `plot`: the default ones, `axes`, changed and added to. */
+  /**
+   * Panel `index`'s axes along `plot`: the default ones, `axes`, changed and
+   * added to, as `drawn` and the chart's `own` scales plan them.
+   */
   panel(
     axes: readonly AxisGuide[],
     state: AxesState,
     index: number,
     plot: Rect,
-    plans: PanelPlans,
+    drawn: DrawnAxes,
+    own: OwnScales | undefined,
   ): AxisGuide[];
   /**
    * Panel `index`'s axes as `panel` lays them out from `axes`, its default
-   * ones, for plans other than the scene's, `plans`: value transitions'
+   * ones, for plans other than the scene's, `drawn`: value transitions'
    * frames, which leave out the rows of labels the scene's room does.
    */
   moving(
@@ -480,7 +484,8 @@ export interface CompiledAxes {
     state: AxesState,
     index: number,
     plot: Rect,
-    plans: PanelPlans,
+    drawn: DrawnAxes,
+    own: OwnScales | undefined,
   ): MovingAxes;
   /**
    * Whether the room `across` kept fits the x axes as panel `i`'s x plan,
@@ -498,7 +503,7 @@ export interface CompiledAxes {
  */
 export interface MovingAxes {
   readonly defaults: readonly AxisGuide[];
-  at(defaults: readonly AxisGuide[], plans: PanelPlans): AxisGuide[];
+  at(defaults: readonly AxisGuide[], drawn: DrawnAxes): AxisGuide[];
 }
 
 /**

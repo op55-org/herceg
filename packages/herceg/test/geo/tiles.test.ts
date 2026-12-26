@@ -72,16 +72,16 @@ describe("tile levels", () => {
     const floored = { ...base(256), source: source({ minZoom: 2 }) };
     expect(tileLevel(floored)).toBe(2);
     // Past the highest level, tiles are drawn larger.
-    expect(planTiles(capped, [box(0, 0, 100, 100)]).side).toBe((2 ** 12 * 256) / 8);
+    expect(planTiles(capped, [box(0, 0, 100, 100)]).tiles[0]!.rect.width).toBe((2 ** 12 * 256) / 8);
   });
 });
 
 describe("tile plans", () => {
   it("place level 0's one tile over the whole world", () => {
     const plan = planTiles(base(256, { at: [300, 200] }), [box(0, 0, 600, 400)]);
-    expect(plan).toMatchObject({ z: 0, density: "", side: 256, limited: false });
+    expect(plan).toMatchObject({ z: 0, density: "", limited: false });
     expect(plan.tiles).toEqual([
-      { z: 0, x: 0, y: 0, column: 0, url: "/t/0/0/0.png", rect: box(172, 72, 256, 256) },
+      { x: 0, y: 0, column: 0, url: "/t/0/0/0.png", rect: box(172, 72, 256, 256) },
     ]);
   });
 
@@ -142,7 +142,7 @@ describe("tile plans", () => {
       const [px, py] = drawnAt(map, longitude, latitude);
       const plan = planTiles(map, [box(px - 1, py - 1, 2, 2)]);
       expect(plan.z).toBe(10);
-      expect(under(plan, px, py)).toMatchObject({ x: cell[0], y: cell[1], z: 10 });
+      expect(under(plan, px, py)).toMatchObject({ x: cell[0], y: cell[1] });
     }
   });
 

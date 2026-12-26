@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import type { RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(600, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 const rects = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is RectGeometry => m.kind === "rect");
 /** Each drawn rectangle's extent along x: its left edge and width. */

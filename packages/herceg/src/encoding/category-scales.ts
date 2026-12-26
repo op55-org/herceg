@@ -125,11 +125,6 @@ export class OrdinalScale implements CategoryScale {
     return isPairValue(value) ? this.#pairs.get(ordinalKey(value)) : this.#places.get(value);
   }
 
-  /** The domain's values, in order. */
-  get domain(): readonly OrdinalValue[] {
-    return this.#values;
-  }
-
   /**
    * A value's output: its `map` entry, else the output of its place among
    * `defaults` (cycled), else (outside an explicit domain, or with no

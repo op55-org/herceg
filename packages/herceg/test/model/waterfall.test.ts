@@ -25,17 +25,14 @@ import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { cssFont } from "../../src/style/style.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
 checkOmissionParity();
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 /**
  * Each drawn row's body as values along the value axis, `[start, end]`

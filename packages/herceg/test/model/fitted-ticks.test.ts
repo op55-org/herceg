@@ -4,14 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import {
-  followedOf,
-  frameAt,
-  plan,
-  positionsOf,
-  sidesOf,
-  snapshot,
-} from "../../src/dom/value-transition.ts";
+import { frameAt, plan, rolesOf, snapshot } from "../../src/dom/value-transition.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis, colorbar } from "../../src/guides/options.ts";
 import { estimateText, type MeasureText, shapedMeasure, shapeOf } from "../../src/layout/text.ts";
@@ -31,7 +24,6 @@ import { axisGuide } from "../../src/model/axis-guide.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -511,19 +503,8 @@ describe("automatic ticks fitting their labels", () => {
       monotonePolyline,
       measure: estimateText,
       shapeOf,
-      scaleIn,
-      primaryOf,
     };
-    const tween = plan(
-      shown,
-      scene,
-      model.panels(),
-      200,
-      builders,
-      sidesOf(model.config),
-      followedOf(model.config),
-      positionsOf(model.config),
-    )!;
+    const tween = plan(shown, scene, model.panels(), 200, builders, rolesOf(model.config))!;
     expect(tween).toBeDefined();
     let moved = 0;
     for (let ms = 0; ms <= 200; ms += 10) {

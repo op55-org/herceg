@@ -5,7 +5,6 @@
 // in data values as before; this adds the rows it covers. Which rows a
 // gesture selects is selected-rows.ts's; how they are drawn, highlight.ts's.
 
-import { compileExpression } from "../data/expression.ts";
 import { RowSet } from "../data/row-set.ts";
 import {
   type DataSelection,
@@ -50,6 +49,7 @@ import {
   clickedRows,
   cursorRows,
   type PointRows,
+  rowsMeeting,
   type SelectionOwner,
   selects,
 } from "./selected-rows.ts";
@@ -1256,14 +1256,9 @@ function written(rows: readonly RowSelectionChange[]): Written | undefined {
 function held(bound: Bound): RowSet {
   const current = bound.store.get(bound.channel);
   if (current?.kind === "rows") return current.rows.copy();
-  const rows = new RowSet(bound.table);
-  if (current?.kind === "predicate") {
-    const { at } = compileExpression(current.expression, bound.table);
-    const matching: number[] = [];
-    for (let row = 0; row < bound.table.length; row++) if (at(row) === true) matching.push(row);
-    rows.addAll(matching);
-  }
-  return rows;
+  return new RowSet(bound.table).addAll(
+    current ? rowsMeeting(current.expression, bound.table) : [],
+  );
 }
 
 /** Lets go of what a resolution's routes through lineage hold. */

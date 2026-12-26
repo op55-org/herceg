@@ -26,7 +26,7 @@
 //   places gave them across their layers.
 
 import { bestTurn, layoutCircular } from "../layout/circular.ts";
-import { componentsOf } from "../layout/components.ts";
+import { adjacencyOf, componentsOf } from "../layout/components.ts";
 import { ForceSimulation, type LayoutFit, LINK_DISTANCE } from "../layout/force.ts";
 import { type LayerDirection, type Layered, layeredSteps } from "../layout/layered.ts";
 
@@ -406,7 +406,7 @@ export class NodePositions {
     held: ReadonlyMap<number, readonly [number, number]>,
   ): void {
     const own = this.#own!;
-    this.#held = namesOf(network, held);
+    this.#held = new Map([...held].map(([node, at]) => [network.names[node]!, at]));
     // Nodes ease to the new places from wherever they are shown.
     this.#ease = undefined;
     if (layout.type !== "force" || !layout.settle || held.size === 0) {
@@ -479,8 +479,9 @@ export class NodePositions {
     if (job.kind === "settle") {
       if (!done) return;
       // Held nodes keep their own places; the simulation held them where they are held.
-      const settled = Float64Array.from(this.#own!);
-      copyFree(simulation.positions, settled, job.held);
+      const settled = Float64Array.from(simulation.positions);
+      for (const node of job.held.keys())
+        settled.set(this.#own!.subarray(node * 2, node * 2 + 2), node * 2);
       this.#settled = settled;
       this.#ease = undefined;
       this.#job = undefined;
@@ -630,33 +631,6 @@ function sameLayout(a: NetworkLayout, b: NetworkLayout | undefined): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Held nodes by name, as work takes them in. */
-function namesOf(
-  network: LayoutNetwork,
-  held: ReadonlyMap<number, readonly [number, number]>,
-): Map<string, readonly [number, number]> {
-  const out = new Map<string, readonly [number, number]>();
-  for (const [node, at] of held) out.set(network.names[node]!, at);
-  return out;
-}
-
-/** Copies x, y of every node but those held. */
-function copyFree(
-  from: Float64Array,
-  to: Float64Array,
-  held: ReadonlyMap<number, readonly [number, number]>,
-): void {
-  if (held.size === 0) {
-    to.set(from);
-    return;
-  }
-  for (let node = 0; node < from.length / 2; node++) {
-    if (held.has(node)) continue;
-    to[node * 2] = from[node * 2]!;
-    to[node * 2 + 1] = from[node * 2 + 1]!;
-  }
-}
-
 /** x, y per node of `next` where the node was in `before`, NaN for nodes new to it. */
 function remap(before: LayoutNetwork, positions: Float64Array, next: LayoutNetwork): Float64Array {
   const out = new Float64Array(next.names.length * 2).fill(Number.NaN);
@@ -667,25 +641,6 @@ function remap(before: LayoutNetwork, positions: Float64Array, next: LayoutNetwo
     out[node * 2 + 1] = positions[old * 2 + 1]!;
   });
   return out;
-}
-
-/** Neighbors per node, from the links. */
-function adjacency(network: LayoutNetwork): { starts: Int32Array; neighbors: Int32Array } {
-  const n = network.names.length;
-  const { source, target } = network;
-  const starts = new Int32Array(n + 1);
-  for (let link = 0; link < source.length; link++) {
-    starts[source[link]! + 1]!++;
-    starts[target[link]! + 1]!++;
-  }
-  for (let i = 0; i < n; i++) starts[i + 1]! += starts[i]!;
-  const neighbors = new Int32Array(starts[n]!);
-  const at = starts.slice(0, n);
-  for (let link = 0; link < source.length; link++) {
-    neighbors[at[source[link]!]!++] = target[link]!;
-    neighbors[at[target[link]!]!++] = source[link]!;
-  }
-  return { starts, neighbors };
 }
 
 /**
@@ -745,7 +700,7 @@ function placeNew(
       queue[end++] = node;
     }
   if (end === n) return { start, lonely: [] };
-  const { starts, neighbors } = adjacency(network);
+  const { starts, neighbors } = adjacencyOf(network.names.length, network);
   const reached = placed.slice();
   for (let at = 0; at < end; at++) {
     const node = queue[at]!;
@@ -811,7 +766,7 @@ function neighborhood(
   positions?: Float64Array,
 ): Int32Array {
   const n = network.names.length;
-  const { starts, neighbors } = adjacency(network);
+  const { starts, neighbors } = adjacencyOf(network.names.length, network);
   const depth = new Int32Array(n).fill(-1);
   const queue: number[] = [];
   // From the changed nodes in index order, whatever order they came in, so

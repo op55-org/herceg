@@ -54,9 +54,8 @@ export interface TileOptions {
   readonly z?: number | undefined;
 }
 
-/** One tile of a plan: its numbers, its address, and where it is drawn. */
+/** One tile of a plan's level: its numbers, its address, and where it is drawn. */
 export interface PlacedTile {
-  readonly z: number;
   /** The column, from 0 to 2^z − 1. */
   readonly x: number;
   /** The row, from 0 (the north) to 2^z − 1. */
@@ -82,8 +81,6 @@ export interface TilePlan {
   readonly template: string;
   /** What `{r}` became: "@2x" on screens of 1.5 device pixels a CSS pixel or more. */
   readonly density: "" | "@2x";
-  /** The side a tile is drawn at, in CSS pixels, before edges are put on device pixels. */
-  readonly side: number;
   /** The two edges of the projected world. Clip a split column here. */
   readonly west: number;
   readonly east: number;
@@ -141,7 +138,6 @@ export function planTiles(
     density,
     west,
     east,
-    side: world / 2 ** z,
     tiles,
     limited,
   });
@@ -191,7 +187,6 @@ export function planTiles(
         const dx = rect.x + rect.width / 2 - middleX;
         const dy = rect.y + rect.height / 2 - middleY;
         tiles.push({
-          z,
           x,
           y,
           column,
@@ -360,15 +355,6 @@ export function fill(
   subdomain: string,
   density: "" | "@2x",
 ): string {
-  return template.replace(/\{([zxysr])\}/g, (_, name: string) =>
-    name === "z"
-      ? String(z)
-      : name === "x"
-        ? String(x)
-        : name === "y"
-          ? String(y)
-          : name === "s"
-            ? subdomain
-            : density,
-  );
+  const values: Record<string, string | number> = { z, x, y, s: subdomain, r: density };
+  return template.replace(/\{([zxysr])\}/g, (_, name: string) => String(values[name]));
 }

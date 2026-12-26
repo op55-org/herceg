@@ -8,22 +8,19 @@ import { type CustomSeries, custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { PathShape, ShapesGeometry, TextShape } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { withPicker } from "../helpers/picker.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const start = Date.UTC(2026, 0, 1);
 const day = 86_400_000;

@@ -307,7 +307,7 @@ describe("an inspected normalized share", () => {
             ).toBe(`${share} share (2 raw)`);
             expect(model.formatsOf(ordinaryMark).y(0.25)).toBe(axisText(0.25));
             if (!named) {
-              const axisWriter = axis === "yRight" ? model.yRightFormat()! : model.formatsOf().y;
+              const axisWriter = model.panels()[0]!.axes.get(axis)!.format;
               expect(axisWriter(0.25)).toBe(axisText(0.25));
             }
             expect(describeChart(model)).toContain(
@@ -387,7 +387,7 @@ describe("an inspected normalized share", () => {
       const text = positionOf(model, model.series()[0]!.key, 0)!.points[0]!.text;
       expect(text).toBe(`${named ? "100%" : "25%"} share (2.0 kg raw)`);
       expect(describeChart(model)).toContain("from 1.0 kg to 2.0 kg, last 1.0 kg.");
-      if (!named) expect(model.yRightFormat()!(0.25)).toBe("0.25");
+      if (!named) expect(model.panels()[0]!.axes.get("yRight")!.format(0.25)).toBe("0.25");
     }
   });
 
@@ -551,7 +551,9 @@ describe("an inspected 3D value", () => {
         surface(data, { x: "x", y: "y", z: "z" }),
       ].map((mark) => {
         const { model } = build({ ...config, marks: [mark] }, 400, 300);
-        return [1, 4].map((k) => model.inspectItem(model.stepItem(undefined, k)!)!.points[0]!.text);
+        return [1, 4].map(
+          (k) => model.inspectItem(model.items!.stepItem(undefined, k)!)!.points[0]!.text,
+        );
       });
     const all = (texts: string[]) => [texts, texts, texts];
     // The axis' format writes its ticks alone.
@@ -576,7 +578,7 @@ describe("an inspected 3D value", () => {
       400,
       300,
     );
-    const first = model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!;
+    const first = model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!;
     expect(first.text).toBe("c Alpha, r p, z 1");
     expect(model.items!.summary()).toContain("lowest 1 at Alpha, p");
   });

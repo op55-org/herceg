@@ -181,10 +181,10 @@ function charts(source: Table, family: Family) {
       const items = (model: ChartModel) => {
         const points = [];
         const seen = new Set<string>();
-        for (let key = model.stepItem(undefined, 1); key && !seen.has(key); ) {
+        for (let key = model.items?.stepItem(undefined, 1); key && !seen.has(key); ) {
           seen.add(key);
           points.push(model.inspectItem(key)?.points[0]);
-          key = model.stepItem(key, 1);
+          key = model.items?.stepItem(key, 1);
         }
         return points;
       };

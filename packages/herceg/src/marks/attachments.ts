@@ -22,18 +22,7 @@
 
 /** A label's anchor on a series of another mark, as the series is drawn. */
 export interface Attachment {
-  /** The panel it is drawn in, which its source mark's series is in. */
-  readonly panel: string;
-  /** The source mark's index among the chart's marks, and the series' key. */
-  readonly mark: number;
-  readonly series: string;
-  /** The observation owning the point: its row in the source mark's table. */
-  readonly row: number;
-  /** The value drawn at the point, along the series' value axis. */
-  readonly value: number;
   /** The point, in CSS pixels of the chart. */
   readonly x: number;
   readonly y: number;
-  /** Whether the series is shown: hidden series' labels are not drawn. */
-  readonly visible: boolean;
 }

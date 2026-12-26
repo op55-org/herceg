@@ -17,6 +17,7 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
+import { scaleOn } from "../helpers/scales.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { brief } from "../helpers/views.ts";
 import { bandBox, MOUSE, modelOf } from "./helpers.ts";
@@ -1111,12 +1112,12 @@ describe("right axes in panels", () => {
     chart.on("viewport", (view) => viewports.push(view));
     const [, b] = modelOf(chart).panels();
     const py = b!.plot.y + b!.plot.height / 3;
-    const under = [b!.y.invert(py), b!.yRight!.invert(py)];
+    const under = [b!.y.invert(py), scaleOn(b!, "yRight")!.invert(py)];
     wheel(chart, b!.x.map(1), py);
     chart.render();
     const [a, after] = modelOf(chart).panels();
     expect(after!.y.map(under[0]!)).toBeCloseTo(py, 4);
-    expect(after!.yRight!.map(under[1]!)).toBeCloseTo(py, 4);
+    expect(scaleOn(after!, "yRight")!.map(under[1]!)).toBeCloseTo(py, 4);
     // Both axes changed in one event, and every panel shows the same right range.
     expect(viewports).toHaveLength(1);
     expect(viewports[0]!.scales.map(({ scale, panels }) => [scale, panels])).toEqual([
@@ -1124,7 +1125,7 @@ describe("right axes in panels", () => {
       ["y", ["a", "b"]],
       ["yRight", ["a", "b"]],
     ]);
-    expect(a!.yRight!.domain).toEqual(after!.yRight!.domain);
+    expect(scaleOn(a!, "yRight")!.domain).toEqual(scaleOn(after!, "yRight")!.domain);
     const [info] = chart.getPanels();
     expect([info!.yRight!.instance, info!.yRight!.canSetViewport]).toEqual(["", true]);
     chart.destroy();
@@ -1141,7 +1142,7 @@ describe("right axes in panels", () => {
     const [top, bottom] = [b!.plot.y + 20, b!.plot.y + b!.plot.height - 20];
     const expected = {
       y: [b!.y.invert(bottom), b!.y.invert(top)],
-      yRight: [b!.yRight!.invert(bottom), b!.yRight!.invert(top)],
+      yRight: [scaleOn(b!, "yRight")!.invert(bottom), scaleOn(b!, "yRight")!.invert(top)],
     };
     pointer(chart.root, "pointerdown", b!.x.map(0.5), top);
     pointer(chart.root, "pointermove", b!.x.map(1.5), bottom);

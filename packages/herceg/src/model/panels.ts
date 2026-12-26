@@ -114,6 +114,8 @@ export function panels(
 export class Panels implements PanelLayout {
   /** Subplots' own axes come and go with them. */
   readonly stateScopes = STATE_SCOPES;
+  readonly instanceOf = instanceIn;
+  readonly across = across;
   /** The panels, in the order the layout draws and reads them. */
   readonly list: readonly PanelOptions[];
   /** The panels in the order the configuration lists them, which paths name (`panels[1]`). */
@@ -356,21 +358,8 @@ export class Panels implements PanelLayout {
     return scopeGroups(this.#compiled, scope ?? "panel", path);
   }
 
-  /** Whether every panel shares one instance of the scale under `scope`: insets have their own unless named. */
-  shares(scope: ScaleScope, axis: PanelAxis): boolean {
-    return this.groupsOf(scope, axis).every((g) => g === 0);
-  }
-
   mixed(numbers: Mark, categories: Mark, scale: string): Error {
     return mixedPanels(numbers, categories, scale, panelOf);
-  }
-
-  get remedy(): string {
-    return "change the layout";
-  }
-
-  instanceOf(...args: Parameters<typeof instanceIn>): string | undefined {
-    return instanceIn(...args);
   }
 
   /**
@@ -379,11 +368,7 @@ export class Panels implements PanelLayout {
    * one mark), and panels sharing a scale but setting it up, or limiting
    * its views, otherwise. Returns the layout marks drawn.
    */
-  check(
-    marks: readonly Mark[],
-    options: LayoutConfig,
-    given: readonly LayoutMark[] = [],
-  ): LayoutMark[] {
+  check(marks: readonly Mark[], options: LayoutConfig, given: readonly LayoutMark[]): LayoutMark[] {
     const ids = new Set(this.list.map(({ id }) => id));
     const unknown = (mark: Mark | LayoutMark, panel: string) => {
       const index = (options.marks as readonly unknown[]).indexOf(mark);
@@ -838,14 +823,6 @@ export class Panels implements PanelLayout {
   ): ScaleGroups {
     const found = groups(this.groupsOf(scope, axis), split, axis);
     return typedGroups(found, axis, (g) => this.panelAxis(axis, found.first[g]!, chart), panelOf);
-  }
-
-  across(
-    split: PanelSplit,
-    groupOf: readonly number[],
-    by: readonly number[],
-  ): [number, MarkSeries[]][][] {
-    return across(split, groupOf, by);
   }
 
   annotations(

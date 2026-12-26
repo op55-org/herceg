@@ -253,16 +253,12 @@ describe("BandScale", () => {
     expect(scale.start(0)).toBeCloseTo(10);
     expect(scale.start(2) + scale.bandwidth).toBeCloseTo(300);
     expect(scale.map(1)).toBeCloseTo(155);
-    expect(scale.index(55)).toBe(0);
-    expect(scale.index(150)).toBe(1);
-    expect(scale.index(400)).toBe(-1);
     expect(scale.invert(scale.map(2))).toBeCloseTo(2);
   });
 
   it("works on reversed ranges and thins ticks", () => {
     const scale = new BandScale(["a", "b", "c", "d"], [400, 0], 0);
     expect(scale.map(0)).toBeCloseTo(350);
-    expect(scale.index(10)).toBe(3);
     expect(new BandScale(Array.from({ length: 100 }, String), [0, 1]).ticks(10)).toHaveLength(10);
   });
 });

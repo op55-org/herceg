@@ -45,13 +45,13 @@ import type { AxisType } from "./axis.ts";
 import type { AxesState, CompiledAxes } from "./guides.ts";
 import type { MarkSeries } from "./inspect.ts";
 import { GAP } from "./legend.ts";
-import type { InteractionConfig, ScaleInstance } from "./model.ts";
+import type { DrawnPanel, InteractionConfig, ScaleInstance } from "./model.ts";
 import type { Navigator } from "./navigator.ts";
 import {
   instanceType,
+  isScaleName,
   mixedPanels,
   type ScaledConfig,
-  type ScaleName,
   type Scopes,
   unsuitedDomain,
 } from "./scales.ts";
@@ -264,7 +264,7 @@ export function yReachOf(v: VerticalPlacing, i: number, automatic = false): numb
   if (v.guided && !automatic) return v.guided.reach[i]!;
   let most = 0;
   for (const side of v.ySides)
-    if (side?.labeled[i])
+    if (side.labeled[i])
       most = Math.max(most, labelReach(v.styles.axisText("tickLabel", side.axis, i)));
   return most;
 }
@@ -447,10 +447,7 @@ export interface VerticalPlacing {
    * it, from which `yReachOf` finds how far each panel's labels reach.
    */
   readonly styles: ChartStyles;
-  readonly ySides: readonly (
-    | { readonly axis: string; readonly labeled: readonly boolean[] }
-    | undefined
-  )[];
+  readonly ySides: readonly { readonly axis: string; readonly labeled: readonly boolean[] }[];
   /**
    * Per panel: whether it has axes, the room its x labels and title take
    * under its plot, and the room the guides' axes take above it.
@@ -697,19 +694,6 @@ export interface AxisTitlePlace {
   anchor: "start" | "middle" | "end";
 }
 
-/** What `instanceIn` reads of a panel drawn: its key, the instances it draws with, and its y axes. */
-export interface PanelInstances {
-  readonly key: string;
-  readonly xGroup: string;
-  readonly yGroup: string;
-  readonly yRightGroup: string;
-  /** Whether it has a left y axis. */
-  readonly drawsY: boolean;
-  readonly plans: { readonly yRight?: unknown };
-  /** The value axes of `yAxes` it draws along, by name: the instance each shares. */
-  readonly yAxes?: ReadonlyMap<string, { readonly group: string }> | undefined;
-}
-
 /**
  * The instance of scale `scale` that panel `panel` of the last scene
  * (`views`, the panels with axes among `all`, drawing `instances`) draws
@@ -723,7 +707,7 @@ export interface PanelInstances {
  * other runtimes can tell them apart.
  */
 export function instanceIn(
-  views: readonly PanelInstances[],
+  views: readonly Pick<DrawnPanel, "key" | "axes">[],
   all: readonly { readonly key: string }[],
   instances: Iterable<ScaleInstance>,
   scale: string,
@@ -731,7 +715,7 @@ export function instanceIn(
   where: string,
   needed: boolean,
 ): string | undefined {
-  const builtin = scale === "x" || scale === "y" || scale === "yRight";
+  const builtin = isScaleName(scale);
   const name = scale === "yRight" ? "right y" : builtin ? scale : JSON.stringify(scale);
   const path = builtin ? scale : `yAxes[${JSON.stringify(scale)}]`;
   const drop = builtin ? scale : "it";
@@ -749,11 +733,8 @@ export function instanceIn(
           : `${where}: no panel ${JSON.stringify(panel)} yet, as the chart draws its panels with its first frame; call it once chart.ready resolves`,
         panel,
       });
-    if (!builtin) {
-      const own = view?.yAxes?.get(scale);
-      if (own) return own.group;
-    } else if (view && (scale === "x" || (scale === "y" ? view.drawsY : view.plans.yRight)))
-      return view[`${scale as ScaleName}Group`];
+    const own = view?.axes.get(scale);
+    if (own) return own.group;
     missing = `panel ${JSON.stringify(panel)} has no ${scale === "y" && view ? "left y" : name} axis; drop ${drop}`;
   } else {
     const found = [...instances].filter((instance) => instance.scale === scale);
@@ -858,8 +839,6 @@ export interface PanelLayout {
     measure: MeasureText,
     key: string,
   ): HeaderGuide[];
-  /** What to do when the panels do not fit, for the error saying so. */
-  readonly remedy: string;
   /**
    * The first panel of `split` drawing on `axis`' side, whose settings a
    * scale every panel shares takes (as `groups` takes a group's); facets'
@@ -971,9 +950,7 @@ export function hasValueAxis(marks: readonly Mark[], scale: string): boolean {
 
 /** The chart's settings of axis `axis`: its x, y, or yRight, or the entry of its `yAxes` so named. */
 export function chartAxis(config: LayoutOptions, axis: PanelAxis): ChartAxisOptions | undefined {
-  return axis === "x" || axis === "y" || axis === "yRight"
-    ? config[axis]
-    : config.yAxes?.find(({ name }) => name === axis);
+  return isScaleName(axis) ? config[axis] : config.yAxes?.find(({ name }) => name === axis);
 }
 
 /**
@@ -982,16 +959,14 @@ export function chartAxis(config: LayoutOptions, axis: PanelAxis): ChartAxisOpti
  * name may be "constructor").
  */
 export function ownAxis(panel: PanelOptions | undefined, axis: PanelAxis): AxisOptions | undefined {
-  if (axis === "x" || axis === "y" || axis === "yRight") return panel?.[axis];
+  if (isScaleName(axis)) return panel?.[axis];
   const named = panel?.yAxes;
   return named && Object.hasOwn(named, axis) ? named[axis] : undefined;
 }
 
 /** Where messages say subplot settings at `at` set axis `axis`: "panels[0].y", or "panels[0].yAxes["rate"]". */
 export function axisAt(at: string, axis: PanelAxis): string {
-  return axis === "x" || axis === "y" || axis === "yRight"
-    ? `${at}.${axis}`
-    : `${at}.yAxes[${JSON.stringify(axis)}]`;
+  return isScaleName(axis) ? `${at}.${axis}` : `${at}.yAxes[${JSON.stringify(axis)}]`;
 }
 
 /** Whether a mark places its values along axis `axis`: every mark is along x, and on the value axis its `axis` names. */
@@ -1219,7 +1194,6 @@ export function checkLayouts(layouts: readonly LayoutMark[], subplots = false): 
 const numbers = new WeakMap<BandList, number>();
 let numbered = 0;
 
-/** A group's bands: the chart bands its panels hold, and where each is among them. */
 /** A group's bands as rows' order last ranked them, and what it read. */
 interface Ranked {
   chart: AxisBands;
@@ -1229,6 +1203,7 @@ interface Ranked {
   order: Int32Array;
 }
 
+/** A group's bands: the chart bands its panels hold, and where each is among them. */
 interface GroupBands {
   /** The chart's bands they were taken from. */
   chart: AxisBands;

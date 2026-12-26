@@ -6,7 +6,7 @@
 
 import { ChartError } from "../spec/errors.ts";
 import type { ColorType } from "../spec/spec.ts";
-import type { PaintReader } from "../theme.ts";
+import type { PaintReader, Theme } from "../theme.ts";
 
 /** Odd, so one entry is the ramp's exact middle, and below 256, so an index fits a byte. */
 const LUT_SIZE = 255;
@@ -51,17 +51,29 @@ export function refuseRamp(spec: RampOptions, type: string, why: string): void {
       });
 }
 
+/** The part of a mark's spec its ramp is made of. */
+export interface RampSpec {
+  readonly type: string;
+  readonly colors?: string | readonly string[];
+  readonly colorDomain?: readonly [number, number];
+  readonly colorMidpoint?: number;
+  readonly colorType?: ColorType;
+}
+
 /**
- * Checks a mark's fixed color domain and midpoint: finite numbers, the
- * domain ascending, and the midpoint inside it; for a log ramp (`type`),
- * both above zero.
+ * Checks a mark's ramp options: colors a ramp can read, a fixed domain of
+ * two finite numbers, ascending, and a finite midpoint inside it; for a log
+ * ramp, both above zero.
  */
-export function checkColorScale(
-  domain: readonly [number, number] | undefined,
-  midpoint: number | undefined,
-  what: string,
-  type?: ColorType,
-): void {
+export function checkRampOptions(spec: RampSpec): void {
+  const {
+    type: what,
+    colors,
+    colorDomain: domain,
+    colorMidpoint: midpoint,
+    colorType: type,
+  } = spec;
+  if (Array.isArray(colors)) checkRamp(colors, `${what} colors`, true);
   if (type !== undefined && type !== "linear" && type !== "log")
     throw new RangeError(
       `${what} colorType: expected "linear" or "log"; received ${JSON.stringify(type)}`,
@@ -127,6 +139,47 @@ export function rampOf(
   return read;
 }
 
+/** A mark's ramp: its colors, or the theme's sequential ramp, diverging around a midpoint. */
+export function markRamp(spec: RampSpec, theme: Theme, paint: PaintReader): readonly string[] {
+  const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
+  return rampOf(spec.colors, fallback, paint, `${spec.type} colors`);
+}
+
+/** The scale of a mark's ramp over `domain`, `colorDomain` or its values' extent; none without one. */
+export function rampScale(
+  spec: RampSpec,
+  domain: readonly [number, number] | undefined,
+  theme: Theme,
+  paint: PaintReader,
+): SequentialScale | undefined {
+  return (
+    domain &&
+    new SequentialScale(domain, markRamp(spec, theme, paint), spec.colorMidpoint, spec.colorType)
+  );
+}
+
+/**
+ * The domain of a mark's ramp: `colorDomain`, else the ends its color
+ * field's display sets, with `extent`'s for an end without one. A log ramp
+ * spans values above zero, so a display's end at or below zero sets none.
+ */
+export function rampDomain(
+  spec: RampSpec,
+  shown: { readonly min: number | undefined; readonly max: number | undefined } | undefined,
+  extent: () => readonly [number, number] | undefined,
+): readonly [number, number] | undefined {
+  if (spec.colorDomain) return spec.colorDomain;
+  const end = (value: number | undefined) =>
+    spec.colorType === "log" && !(value! > 0) ? undefined : value;
+  let [lo, hi] = [end(shown?.min), end(shown?.max)];
+  // The extent only where it sets an end: a change of one value under fixed ends reads no other.
+  if (lo === undefined || hi === undefined) {
+    const values = extent();
+    [lo, hi] = [lo ?? values?.[0], hi ?? values?.[1]];
+  }
+  return lo === undefined || hi === undefined ? undefined : [lo, hi];
+}
+
 /**
  * Whether a CSS color is certainly opaque: hex without alpha, `rgb()` or
  * `hsl()` without an alpha part, or a named color. Anything else may be
@@ -164,12 +217,22 @@ export function isLightColor(color: string): boolean | undefined {
  * or the backdrop is translucent.
  */
 export function overColor(fill: string, opacity: number, backdrop: string): string | undefined {
+  const mixed = mixedOver(fill, opacity, backdrop);
+  return mixed && `rgb(${mixed.join(", ")})`;
+}
+
+/** The channels from 0 to 255 of `overColor`. */
+function mixedOver(
+  fill: string,
+  opacity: number,
+  backdrop: string,
+): [number, number, number] | undefined {
   const top = parseColor(fill.trim().toLowerCase());
   const bottom = parseColor(backdrop.trim().toLowerCase());
   if (!top || !bottom || bottom[3] < 1) return undefined;
   const alpha = opacity * top[3];
-  const [r, g, b] = [0, 1, 2].map((i) => top[i]! * alpha + bottom[i]! * (1 - alpha));
-  return `rgb(${r}, ${g}, ${b})`;
+  const channel = (i: number) => top[i]! * alpha + bottom[i]! * (1 - alpha);
+  return [channel(0), channel(1), channel(2)];
 }
 
 /**
@@ -184,13 +247,9 @@ export function contrastingText(
   opacity: number,
   backdrop: string,
 ): "#000000" | "#ffffff" | undefined {
-  const top = parseColor(fill.trim().toLowerCase());
-  const bottom = parseColor(backdrop.trim().toLowerCase());
-  if (!top || !bottom || bottom[3] < 1) return undefined;
-  const alpha = opacity * top[3];
-  const mixed = [0, 1, 2].map((i) => top[i]! * alpha + bottom[i]! * (1 - alpha));
+  const mixed = mixedOver(fill, opacity, backdrop);
   // White's contrast, 1.05 / (L + 0.05), reaches 3 at a luminance of 0.3.
-  return luminance(mixed as [number, number, number]) > 0.3 ? "#000000" : "#ffffff";
+  return mixed && (luminance(mixed) > 0.3 ? "#000000" : "#ffffff");
 }
 
 /**
@@ -271,7 +330,7 @@ export class SequentialScale {
   /**
    * A scale over `domain`, widened to include `midpoint` when the midpoint
    * lies outside it, so values on each side keep their half of the ramp. A
-   * log scale's domain and midpoint are above zero (`checkColorScale`).
+   * log scale's domain and midpoint are above zero (`checkRampOptions`).
    */
   constructor(
     domain: readonly [number, number],
@@ -361,15 +420,6 @@ export class SequentialScale {
   /** CSS color of `value`: the ramp's first for a value it does not color (see `index`). */
   color(value: number): string {
     return hexOf(this.#lut, Math.max(0, this.index(value)));
-  }
-
-  /**
-   * Where `value` lies along the ramp, from 0 at the domain's low end to 1
-   * at its high end, as a legend places it: by its logarithm on a log scale.
-   */
-  fraction(value: number): number {
-    if (this.type !== "log") return fraction(value, this.#lo, this.#hi);
-    return value > 0 ? fraction(Math.log10(value), this.#lo, this.#hi) : Number.NaN;
   }
 }
 

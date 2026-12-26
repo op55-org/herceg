@@ -230,7 +230,7 @@ export function readRows(
   x: PositionScale,
   y: PositionScale,
   tally: Tally | undefined,
-  wholeRows = true,
+  wholeRows: boolean,
   accepted?: Uint8Array,
 ): SeriesFacts {
   const { along, banded, requires, positive, computed } = reading;
@@ -346,13 +346,7 @@ export function readRows(
     tally.add("non-positive-log", unit, logLows, reading.low);
     tally.add("non-positive-log", "row", logColors, positive?.[0]);
   }
-  return {
-    count: facts.count,
-    min: facts.min,
-    max: facts.max,
-    last: facts.last,
-    lastRow: facts.lastRow,
-  };
+  return facts;
 }
 
 /** Whether source row `row` is new to `accepted` (a bitset of rows), which holds it from now on. */

@@ -7,17 +7,21 @@ import { RowSet } from "../../src/data/row-set.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, type TableChange, table } from "../../src/data/table.ts";
 import { ViewAnimation } from "../../src/dom/transition.ts";
-import { drawSectors, moveSunburst, sectorAt, sectorsOf } from "../../src/dom/value-sectors.ts";
 import {
-  followedOf,
+  drawSectors,
+  type MovingSunburst,
+  moveSunburst,
+  sectorAt,
+  sectorsOf,
+} from "../../src/dom/value-sectors.ts";
+import {
   frameAt,
   MOVING_ITEMS,
   MOVING_POINTS,
   panelsAt,
   plan,
-  positionsOf,
+  rolesOf,
   type Shown,
-  sidesOf,
   snapshot,
   type Tween,
   ValueAnimation,
@@ -51,7 +55,6 @@ import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -83,6 +86,8 @@ import { contractTest } from "../helpers/contracts.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { tickMarksOf } from "../helpers/guides.ts";
 import { channelHighlighter } from "../helpers/highlight.ts";
+import { scaleOn } from "../helpers/scales.ts";
+import { movesOf } from "../helpers/value-moves.ts";
 
 // The page's last frame time, and the one-off work left out of the frame running.
 const clock = vi.hoisted(() => ({ frame: 0, left: [] as number[] }));
@@ -105,8 +110,6 @@ const BUILDERS = {
   monotonePolyline,
   measure: estimateText,
   shapeOf,
-  scaleIn,
-  primaryOf,
 };
 
 /** A chart model drawn at 600 x 300 that animates values. */
@@ -128,16 +131,7 @@ function change(model: ChartModel, edit: () => void): { shown: Shown; tween: Twe
   const scene = model.scene(estimateText);
   return {
     shown: shown!,
-    tween: plan(
-      shown!,
-      scene,
-      model.panels(),
-      200,
-      BUILDERS,
-      sidesOf(model.config),
-      followedOf(model.config),
-      positionsOf(model.config),
-    ),
+    tween: plan(shown!, scene, model.panels(), 200, BUILDERS, rolesOf(model.config)),
   };
 }
 
@@ -263,7 +257,7 @@ describe("bars changing values", () => {
     });
     const before = bars(model.scene(estimateText)).map(rects);
     const { tween } = change(model, () => data.setColumn("b", [25, 15]));
-    expect(tween!.panels[0]!.bars).toHaveLength(2);
+    expect(movesOf(tween!.panels[0]!, "bars")).toHaveLength(2);
     const [, b] = bars(frameAt(tween!, 100)).map(rects);
     // Lengths along x grow from the left; positions along y stay.
     expect(b![0]![0]).toBe(Math.fround(before[1]![0]![0]!));
@@ -325,7 +319,7 @@ describe("bars changing values", () => {
       y: { domain: [0, 40] },
     });
     const { tween } = change(stack, () => stacked.setColumn("a", [20, 10]));
-    expect(tween!.panels[0]!.bars).toHaveLength(2);
+    expect(movesOf(tween!.panels[0]!, "bars")).toHaveLength(2);
     const [lower, upper] = bars(frameAt(tween!, 100)).map(rects);
     lower!.forEach(([, top], i) => {
       const [, y, , height] = upper![i]!;
@@ -338,15 +332,18 @@ describe("bars changing values", () => {
       y: { domain: [0, 40] },
     });
     const moved = change(withLabels, () => labeled.setColumn("a", [20, 10])).tween!;
-    expect(moved.panels[0]!.bars).toHaveLength(1);
-    expect(moved.panels[0]!.labels.map(({ mark }) => mark.kind)).toEqual([
+    expect(movesOf(moved.panels[0]!, "bars")).toHaveLength(1);
+    expect(movesOf(moved.panels[0]!, "labels").map(({ mark }) => mark.kind)).toEqual([
       expect.stringMatching(/text|labels/),
     ]);
     // On a log axis bars move as rectangles in their order.
     const logged = data();
     const log = chart({ marks: [bar(logged, { x: "region", y: "a" })], y: { type: "log" } });
     const ordered = change(log, () => logged.setColumn("a", [20, 10])).tween!;
-    expect([ordered.panels[0]!.bars.length, ordered.panels[0]!.lists.length]).toEqual([0, 1]);
+    expect([
+      movesOf(ordered.panels[0]!, "bars").length,
+      movesOf(ordered.panels[0]!, "list").length,
+    ]).toEqual([0, 1]);
     // Two bars at one position share a name: they show their new values at
     // once, and the rest of their series moves.
     const twice = table({ region: ["N", "N", "S"], a: [10, 12, 20] });
@@ -473,7 +470,7 @@ describe("bars changing values", () => {
           name,
         ).toBe(true);
         // Bars move beside it.
-        expect(tween!.panels[0]!.bars, name).toHaveLength(1);
+        expect(movesOf(tween!.panels[0]!, "bars"), name).toHaveLength(1);
       }
   });
 
@@ -566,7 +563,7 @@ describe("bars matched by name", () => {
       data.reset({ brand: category(["B", "A", "D"]), value: [95, 85, 60], rank: [0, 1, 2] }),
     );
     const { plot } = tween!.scene.panels[0]!;
-    const moving = tween!.panels[0]!.bars[0]!;
+    const moving = movesOf(tween!.panels[0]!, "bars")[0]!;
     expect(moving.names).toEqual(["B", "A", "D", "C"]);
     const start = rects(bars(frameAt(tween!, 0))[0]!);
     const end = rects(bars(tween!.scene)[0]!);
@@ -579,7 +576,7 @@ describe("bars matched by name", () => {
     // Entering at its new length, leaving at its old one.
     expect(start[2]![2]).toBeCloseTo(end[2]![2]!, 3);
     // Their labels move with them: D's comes up from below with its bar.
-    const labels = tween!.panels[0]!.labels;
+    const labels = movesOf(tween!.panels[0]!, "labels");
     expect(labels.flatMap(({ names }) => names).sort()).toEqual(["A", "B", "C", "D"]);
     const d = labels.find(({ names }) => names.includes("D"))!;
     const k = d.names.indexOf("D");
@@ -724,7 +721,7 @@ describe("bars matched by name", () => {
     });
     const inPlace = change(missing.model, () => missing.data.setColumn("value", [60, 50, 40]))
       .tween!;
-    expect(inPlace.panels[0]!.bars[0]!.count).toBe(3);
+    expect(movesOf(inPlace.panels[0]!, "bars")[0]!.count).toBe(3);
     const reset = change(missing.model, () =>
       missing.data.reset({
         brand: category(["A", null, "C"]),
@@ -733,7 +730,7 @@ describe("bars matched by name", () => {
       }),
     ).tween!;
     // The bar without a key goes and its new one comes.
-    expect(reset.panels[0]!.bars[0]!.count).toBe(4);
+    expect(movesOf(reset.panels[0]!, "bars")[0]!.count).toBe(4);
   });
 
   it("count a label that came on from the number it shows when values change again", () => {
@@ -950,7 +947,7 @@ describe("bars matched by name", () => {
     const { tween } = change(model, () =>
       data.reset({ region: ["N", "S", "N"], kind: ["a", "a", "b"], sales: [15, 25, 5] }),
     );
-    const [kept, came] = tween!.panels[0]!.bars;
+    const [kept, came] = movesOf(tween!.panels[0]!, "bars");
     expect(kept!.names).toEqual(["N", "S"]);
     // The new series' bar grows from its root.
     expect(came!.from[3]).toBeCloseTo(came!.from[2]!, 3);
@@ -1097,7 +1094,7 @@ describe("sunbursts changing values and drill roots", () => {
     const { data, model } = burst();
     const before = byKey(model.scene(estimateText));
     const { tween } = change(model, () => data.setColumn("size", [40, 20, 30, 15, 25, 10]));
-    expect(tween!.panels[0]!.sunburst).toBeDefined();
+    expect(tween!.panels[0]!.layout).toBeDefined();
     const middle = byKey(frameAt(tween!, 100));
     const after = byKey(tween!.scene);
     for (const [key, sector] of after) {
@@ -1141,7 +1138,7 @@ describe("sunbursts changing values and drill roots", () => {
     model.items!.setDrillRoot(["a"]);
     const scene = model.scene(estimateText);
     const tween = plan(shown, scene, model.panels(), 200, BUILDERS)!;
-    const moving = tween.panels[0]!.sunburst!;
+    const moving = tween.panels[0]!.layout as MovingSunburst;
     const at = (key: string) => moving.sectors.findIndex((s) => s.key === key);
     // "a" moves from its sector in the first ring to the middle disc.
     const k = at(a.key) * 7;
@@ -1162,7 +1159,7 @@ describe("sunbursts changing values and drill roots", () => {
     const drilled = snapshot(scene, model.panels(), 0)!;
     model.items!.setDrillRoot(null);
     const back = plan(drilled, model.scene(estimateText), model.panels(), 200, BUILDERS)!;
-    const out = back.panels[0]!.sunburst!;
+    const out = back.panels[0]!.layout as MovingSunburst;
     const j = out.sectors.findIndex(({ key }) => key === b.key) * 7;
     expect(out.from[j]).toBeGreaterThanOrEqual(1);
     expect(out.to[j]).toBeCloseTo(b.start, 9);
@@ -1171,7 +1168,7 @@ describe("sunbursts changing values and drill roots", () => {
   it("fade labels shown at one end only, and move the rest with their sectors", () => {
     const { data, model } = burst();
     const { tween } = change(model, () => data.setColumn("size", [1, 1, 1, 1, 1, 400]));
-    const moving = tween!.panels[0]!.sunburst!;
+    const moving = tween!.panels[0]!.layout as MovingSunburst;
     // Labels of sectors grown too thin go out; the frame halfway draws them fading.
     const fading = moving.sectors.findIndex(
       (_, i) => moving.from[i * 7 + 5] === 1 && moving.to[i * 7 + 5] === 0,
@@ -1443,14 +1440,15 @@ describe("sunbursts changing values and drill roots", () => {
     const a = sectorsOf(shown.panels[0]!.sunburst!).find((s) => s.info?.().label === "a")!;
     model.items!.setDrillRoot(["a"]);
     const drilled = model.scene(estimateText);
-    const into = plan(shown, drilled, model.panels(), 200, BUILDERS)!.panels[0]!.sunburst!;
+    const into = plan(shown, drilled, model.panels(), 200, BUILDERS)!.panels[0]!
+      .layout as MovingSunburst;
     const k = into.sectors.findIndex(({ key }) => key === a.key) * 7;
     // Going into the empty middle, it fades out.
     expect([into.from[k + 4], into.to[k + 4]]).toEqual([a.opacity, 0]);
     const back = snapshot(drilled, model.panels(), 0)!;
     model.items!.setDrillRoot(null);
     const out = plan(back, model.scene(estimateText), model.panels(), 200, BUILDERS)!.panels[0]!
-      .sunburst!;
+      .layout as MovingSunburst;
     const j = out.sectors.findIndex(({ key }) => key === a.key) * 7;
     // Coming back out of it, it fades in.
     expect(out.from[j + 4]).toBe(0);
@@ -1866,9 +1864,9 @@ describe("axes moving with values", () => {
       y: { domain: [0, 4] },
     });
     model.scene(estimateText);
-    const from = model.panels()[0]!.yRight!;
+    const from = scaleOn(model.panels()[0]!, "yRight")!;
     const { tween } = change(model, () => right.set("y", 2, 45));
-    const to = model.panels()[0]!.yRight!;
+    const to = scaleOn(model.panels()[0]!, "yRight")!;
     const middle = frameAt(tween!, 100);
     const [still, moving] = marksOf<LineGeometry>(middle, "line").map((mark) => mark.path);
     const [drawn] = marksOf<LineGeometry>(tween!.scene, "line").map((mark) => mark.path);
@@ -1914,8 +1912,8 @@ describe("axes moving with values", () => {
     data.setColumn("a", [10, 20]);
     const fixed = chart({ marks: marks(), y: { domain: [0, 60] } });
     const { tween } = change(fixed, () => data.setColumn("a", [Number.NaN, 30]));
-    expect(tween!.panels[0]!.points).toHaveLength(1);
-    expect(tween!.panels[0]!.lists).toHaveLength(0);
+    expect(movesOf(tween!.panels[0]!, "points")).toHaveLength(1);
+    expect(movesOf(tween!.panels[0]!, "list")).toHaveLength(0);
   });
 });
 
@@ -2167,7 +2165,7 @@ describe("points changing values", () => {
         group: ["a", "a", "a", "b", "b"],
       }),
     );
-    expect(tween!.panels[0]!.points).toHaveLength(2);
+    expect(movesOf(tween!.panels[0]!, "points")).toHaveLength(2);
     const [toA, toB] = pointsOf(tween!.scene).map(centers);
     const [startA, startB] = pointsOf(frameAt(tween!, 0));
     // Key 1, shared in "a", shows at once; key 3 moves.
@@ -2247,7 +2245,7 @@ describe("points changing values", () => {
       const target = pointsOf(tween!.scene);
       expect(target.map((mark) => mark.count)).toEqual([4000, 4000 + extra]);
       expect(tween!.panels[0]!.axes).toBeUndefined();
-      expect(tween!.panels[0]!.points.map(({ mark }) => mark.key)).toEqual(
+      expect(movesOf(tween!.panels[0]!, "points").map(({ mark }) => mark.key)).toEqual(
         target.slice(0, extra === 0 ? 2 : 1).map((mark) => mark.key),
       );
       const expectedCounts = extra === 0 ? [5000, 5000] : [5000, 4001];
@@ -2272,7 +2270,7 @@ describe("points changing values", () => {
       const movingAxes = plan(old, scene, automatic.panels(), 200, BUILDERS);
       if (extra === 0) {
         expect(movingAxes!.panels[0]!.axes).toBeDefined();
-        expect(movingAxes!.panels[0]!.points).toHaveLength(2);
+        expect(movesOf(movingAxes!.panels[0]!, "points")).toHaveLength(2);
       } else {
         expect(movingAxes).toBeUndefined();
       }
@@ -2356,9 +2354,9 @@ describe("lines and areas changing values", () => {
       });
       const before = xs(pathOf(model.scene(estimateText)));
       const { tween } = change(model, () => data.setColumn("v", [10, 30, 20, 80, 30]));
-      expect(tween!.panels[0]!.traces, String(curve)).toHaveLength(1);
+      expect(movesOf(tween!.panels[0]!, "trace"), String(curve)).toHaveLength(1);
       // The x axis moves to the new largest value.
-      expect(tween!.panels[0]!.motions.x.moves).toBe(true);
+      expect(tween!.panels[0]!.motions.get("x")!.moves).toBe(true);
       const after = pathOf(tween!.scene);
       const middle = pathOf(frameAt(tween!, 100));
       if (!curve) {
@@ -2444,7 +2442,7 @@ describe("lines and areas changing values", () => {
       const model = chart({ marks: [area(data, { x: "x", y: ["a", "b"], stack: true, curve })] });
       const { tween } = change(model, () => data.setColumn("a", [40, 10, 50, 20, 60]));
       // Curved layers are curved together.
-      expect(tween!.panels[0]!.stacks).toHaveLength(curve === "monotone" ? 1 : 0);
+      expect(movesOf(tween!.panels[0]!, "stack")).toHaveLength(curve === "monotone" ? 1 : 0);
       for (const elapsed of [0, 30, 100, 170, 200]) {
         const [below, above] = marksOf<AreaGeometry>(frameAt(tween!, elapsed), "area");
         expect(ys(above!.lower!)).toEqual(ys(below!.upper));
@@ -2542,7 +2540,7 @@ describe("lines and areas changing values", () => {
           for (const [field, values] of Object.entries(next)) data.setColumn(field, values);
         });
         const label = `${name}, highlighted: ${highlighted}`;
-        expect(tween!.panels[0]!.stacks.length, label).toBeGreaterThan(0);
+        expect(movesOf(tween!.panels[0]!, "stack").length, label).toBeGreaterThan(0);
         // The frames begin and end as the scenes draw them.
         expectAreas(areas(frameAt(tween!, 0)), before, label);
         expectAreas(areas(frameAt(tween!, 200)), areas(tween!.scene), label);
@@ -2577,8 +2575,8 @@ describe("lists, rasters, and gauges changing values", () => {
       const model = chart({ marks: [make(data)], y: { domain: [0, 60] } });
       const { tween } = change(model, () => data.set("high", 3, 50));
       expect(tween, `mark ${i}`).toBeDefined();
-      expect(tween!.panels[0]!.lists.length, `mark ${i}`).toBeGreaterThan(0);
-      for (const list of tween!.panels[0]!.lists) {
+      expect(movesOf(tween!.panels[0]!, "list").length, `mark ${i}`).toBeGreaterThan(0);
+      for (const list of movesOf(tween!.panels[0]!, "list")) {
         // Halfway, each point is between its two, on the scales between.
         const middle = frameAt(tween!, 100).panels[0]!.marks[list.index]!;
         const points = list.to.map((to, k) => list.from[k]! + (to - list.from[k]!) * HALF);
@@ -2640,7 +2638,7 @@ describe("lists, rasters, and gauges changing values", () => {
         data.set("x", 1, 1.5);
         data.set("high", 1, 20);
       });
-      const [labels] = tween!.panels[0]!.labels;
+      const [labels] = movesOf(tween!.panels[0]!, "labels");
       expect(labels!.mark.kind).toBe(style ? "labels" : "text");
       const before = shown.panels[0]!.items.get(labels!.mark.key)! as { at: Float32Array };
       const after = labels!.to;
@@ -2705,7 +2703,7 @@ describe("lists, rasters, and gauges changing values", () => {
     const raster = (scene: Scene) => marksOf<RasterGeometry>(scene, "raster")[0]!;
     const before = raster(model.scene(estimateText)).pixels.slice();
     const { tween } = change(model, () => data.set("v", 0, 2.5));
-    expect(tween!.panels[0]!.rasters).toHaveLength(1);
+    expect(movesOf(tween!.panels[0]!, "raster")).toHaveLength(1);
     const after = raster(tween!.scene).pixels;
     const middle = raster(frameAt(tween!, 100)).pixels;
     middle.forEach((value, k) => {
@@ -2714,7 +2712,7 @@ describe("lists, rasters, and gauges changing values", () => {
     // A cell that goes keeps its color as it fades out.
     const gone = change(model, () => data.set("v", 1, Number.NaN)).tween!;
     const [from, to, mid] = [
-      gone.panels[0]!.rasters[0]!.from,
+      movesOf(gone.panels[0]!, "raster")[0]!.from,
       raster(gone.scene).pixels,
       raster(frameAt(gone, 100)).pixels,
     ];
@@ -2732,7 +2730,7 @@ describe("lists, rasters, and gauges changing values", () => {
       (marks.find((mark) => mark.key === "gauge-dial") as ArcGeometry).arcs[11]!;
     const start = dial(model.scene(estimateText).panels[0]!.marks);
     const { tween } = change(model, () => data.set("y", 0, 50));
-    expect(tween!.panels[0]!.dial).toMatchObject({ from: 30, to: 50 });
+    expect(tween!.panels[0]!.layout).toMatchObject({ from: 30, to: 50 });
     const middle = frameAt(tween!, 100).panels[0]!.marks;
     const value = middle.find((mark) => mark.key === "gauge-value") as ShapesGeometry;
     expect((value.shapes[0] as { text: string }).text).toBe(String(30 + 20 * HALF));
@@ -2750,7 +2748,7 @@ describe("lists, rasters, and gauges changing values", () => {
       y: { domain: [0, 4] },
     });
     const { tween } = change(model, () => data.set("v", 3, 3));
-    expect(tween!.panels[0]!.bars).toHaveLength(1);
+    expect(movesOf(tween!.panels[0]!, "bars")).toHaveLength(1);
     // The bin a row left shrinks to the base, the one it joined grows.
     const middle = bars(frameAt(tween!, 100));
     expect(middle[0]!.count).toBe(3);
@@ -2770,12 +2768,14 @@ describe("panels changing values", () => {
       ],
     });
     const { tween } = change(model, () => data.set("y", 3, 60));
-    expect(tween!.panels.map((panel) => [panel.bars.length, panel.traces.length])).toEqual([
+    expect(
+      tween!.panels.map((panel) => [movesOf(panel, "bars").length, movesOf(panel, "trace").length]),
+    ).toEqual([
       [1, 0],
       [0, 1],
     ]);
     // Each panel's own y axis moves to its new domain.
-    expect(tween!.panels.every((panel) => panel.motions.y.moves)).toBe(true);
+    expect(tween!.panels.every((panel) => panel.motions.get("y")!.moves)).toBe(true);
     const middle = frameAt(tween!, 100);
     const final = tween!.scene;
     middle.panels.forEach((panel, i) => {
@@ -2798,7 +2798,7 @@ describe("panels changing values", () => {
     const data = sales();
     const model = chart({ marks: [bar(data, { x: "x", y: "y" })], facet: facet("group") });
     const { tween } = change(model, () => data.set("y", 0, 15));
-    expect(tween!.panels.map((panel) => panel.bars.length)).toEqual([1, 1]);
+    expect(tween!.panels.map((panel) => movesOf(panel, "bars").length)).toEqual([1, 1]);
     expect(change(model, () => data.set("group", 0, "E" as never)).tween).toBeUndefined();
   });
 

@@ -5,68 +5,8 @@
 // shared with one would be split out of that chunk into one more, which
 // every page then loads); in first chunks only their admission to the
 // binding's budget and the loader, of pages that draw a summary.
-import { resolve } from "node:path";
-import { build, type Metafile } from "esbuild";
 import { describe, expect, it } from "vitest";
-
-const index = resolve(import.meta.dirname, "../../src/index.ts");
-const entries = resolve(import.meta.dirname, "../../../../benchmarks/src/size/entries");
-
-type Outputs = Metafile["outputs"];
-
-/** The chunks a page loads before `main` runs: it and what it imports statically, through and through. */
-function initialChunks(outputs: Outputs, main: string): Set<string> {
-  const initial = new Set<string>();
-  const visit = (path: string) => {
-    if (initial.has(path)) return;
-    initial.add(path);
-    for (const imported of outputs[path]!.imports)
-      if (imported.kind === "import-statement" && outputs[imported.path]) visit(imported.path);
-  };
-  visit(main);
-  return initial;
-}
-
-/** The modules a chunk holds code of. */
-function modulesOf(outputs: Outputs, path: string): string[] {
-  return Object.entries(outputs[path]!.inputs)
-    .filter(([, input]) => input.bytesInOutput > 0)
-    .map(([module]) => module);
-}
-
-/** An entry's chunks: all of them, and the modules of those it loads first. */
-async function bundled(entry: { file: string } | { contents: string }) {
-  const result = await build({
-    ...("file" in entry
-      ? { entryPoints: [entry.file] }
-      : {
-          stdin: {
-            contents: entry.contents,
-            loader: "ts",
-            resolveDir: entries,
-            sourcefile: "entry.ts",
-          },
-        }),
-    bundle: true,
-    minify: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    define: { "process.env.NODE_ENV": '"production"' },
-    alias: { herceg: index },
-    outdir: "out",
-    entryNames: "entry",
-    splitting: true,
-    write: false,
-    metafile: true,
-  });
-  const outputs = result.metafile!.outputs;
-  const main = Object.keys(outputs).find((path) => path.endsWith("/entry.js"))!;
-  const first = initialChunks(outputs, main);
-  const initial = [...first].flatMap((path) => modulesOf(outputs, path));
-  const has = (module: string) => initial.some((path) => path.endsWith(module));
-  return { outputs, first, has };
-}
+import { bundle, holding, modulesOf, reached, sharedWith } from "../helpers/bundle.ts";
 
 const HISTORIES = "/model/membership-changes.ts";
 const CHANGES = "/marks/selection-changes.ts";
@@ -97,28 +37,13 @@ const page = (marks: string, through = false) => `
   }
 `;
 
-/** Every chunk `path` imports statically, through and through, and it. */
-function staticallyFrom(outputs: Outputs, path: string): Set<string> {
-  const reached = new Set<string>();
-  const visit = (at: string) => {
-    if (reached.has(at)) return;
-    reached.add(at);
-    for (const imported of outputs[at]!.imports)
-      if (imported.kind === "import-statement" && outputs[imported.path]) visit(imported.path);
-  };
-  visit(path);
-  return reached;
-}
-
-/** The followers' chunk of a bundle, which neither it nor what it imports shares with a first chunk. */
-function followersChunk(outputs: Outputs, first: Set<string>) {
-  const holding = Object.keys(outputs).filter((path) =>
-    modulesOf(outputs, path).some((module) => module.endsWith(FOLLOWERS)),
-  );
-  expect(holding).toHaveLength(1);
-  const reached = staticallyFrom(outputs, holding[0]!);
-  expect([...reached].filter((path) => first.has(path))).toEqual([]);
-  return [...reached].flatMap((path) => modulesOf(outputs, path));
+/** The modules of the followers' chunk of a bundle and what it imports, none of which a first chunk is. */
+function followers({ outputs, first }: Awaited<ReturnType<typeof bundle>>): string[] {
+  const [chunk, ...others] = holding(outputs, FOLLOWERS);
+  expect(others).toEqual([]);
+  const all = [...reached(outputs, chunk!)];
+  expect(all.filter((path) => first.has(path))).toEqual([]);
+  return all.flatMap((path) => modulesOf(outputs, path));
 }
 
 describe("followers of a store's selection in a page's bundle", () => {
@@ -129,13 +54,13 @@ describe("followers of a store's selection in a page's bundle", () => {
     "herceg-scatter",
     "herceg-heatmap",
     "herceg-lineage",
-  ])("are in no first chunk of %s, which draws no summary", async (name) => {
-    const { has } = await bundled({ file: resolve(entries, `${name}.ts`) });
+  ])("are in no first chunk of %s, which draws no summary", async (entry) => {
+    const { has } = await bundle({ entry });
     for (const module of [...LAZY, LOADER, BUDGET]) expect(has(module), module).toBe(false);
   });
 
   it("are in no first chunk of a page highlighting rows of marks that are no summary", async () => {
-    const { has } = await bundled({ contents: page('bar(rows, { x: "g", y: "y" })') });
+    const { has } = await bundle({ code: page('bar(rows, { x: "g", y: "y" })') });
     for (const module of [...LAZY, LOADER, BUDGET]) expect(has(module), module).toBe(false);
   });
 
@@ -145,10 +70,10 @@ describe("followers of a store's selection in a page's bundle", () => {
     { marks: 'violin(rows, { x: "g", y: "y" })', own: [RANKS] },
     { marks: 'pie(rows, { category: "g", value: "y" })', own: [COUNTS] },
   ])("of $marks load in a chunk of their own, with histories", async ({ marks, own }) => {
-    const { outputs, first, has } = await bundled({ contents: page(marks) });
-    for (const module of [LOADER, BUDGET]) expect(has(module), module).toBe(true);
-    for (const module of [...LAZY, GROUPS]) expect(has(module), module).toBe(false);
-    const lazy = followersChunk(outputs, first);
+    const bundled = await bundle({ code: page(marks) });
+    for (const module of [LOADER, BUDGET]) expect(bundled.has(module), module).toBe(true);
+    for (const module of [...LAZY, GROUPS]) expect(bundled.has(module), module).toBe(false);
+    const lazy = followers(bundled);
     for (const module of [...own, CHANGES, HISTORIES])
       expect(
         lazy.some((path) => path.endsWith(module)),
@@ -158,21 +83,16 @@ describe("followers of a store's selection in a page's bundle", () => {
 
   it("load apart beside lineage's statistics, importing no first chunk", async () => {
     const marks = 'histogram(rows, { x: "x" }), bar(groups, { x: "g", y: "total" })';
-    const { outputs, first, has } = await bundled({ contents: page(marks, true) });
-    for (const module of LAZY) expect(has(module), module).toBe(false);
-    followersChunk(outputs, first);
+    const bundled = await bundle({ code: page(marks, true) });
+    for (const module of LAZY) expect(bundled.has(module), module).toBe(false);
+    followers(bundled);
   });
 
   it("load histories apart in herceg-lineage too, importing no first chunk", async () => {
-    const { outputs, first } = await bundled({ file: resolve(entries, "herceg-lineage.ts") });
-    const holding = Object.keys(outputs).filter((path) =>
-      modulesOf(outputs, path).some((module) => module.endsWith(HISTORIES)),
-    );
-    expect(holding).toHaveLength(1);
-    expect(first.has(holding[0]!)).toBe(false);
-    const shared = outputs[holding[0]!]!.imports.filter(
-      (imported) => imported.kind === "import-statement" && first.has(imported.path),
-    );
-    expect(shared.map((imported) => modulesOf(outputs, imported.path))).toEqual([]);
+    const { outputs, first } = await bundle({ entry: "herceg-lineage" });
+    const [chunk, ...others] = holding(outputs, HISTORIES);
+    expect(others).toEqual([]);
+    expect(first.has(chunk!)).toBe(false);
+    expect(sharedWith(outputs, chunk!, first)).toEqual([]);
   });
 });

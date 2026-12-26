@@ -3,10 +3,11 @@
 // charts without ramps carry none of this code.
 
 import { escapeXml, n, rectMarkup } from "../draw/markup.ts";
+import type { ShownField } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { centeredLines, textHeight, textItem, textWidth } from "../layout/text.ts";
 import type { LegendFlowItem, LegendOut, LegendPart, LegendText } from "../model/legend.ts";
-import { fraction } from "../scale/color.ts";
+import { fraction, type SequentialScale } from "../scale/color.ts";
 import {
   LEGEND_SWATCH,
   type RampGuide,
@@ -39,6 +40,12 @@ function rampMarkup(item: RampItem, id: string): string {
     )
     .join("");
   return `<defs><linearGradient id="${id}">${stops}</linearGradient></defs>${rectMarkup(item, item.radius, ` fill="url(#${id})"`)}`;
+}
+
+/** `scale` as legends draw it: titled `title`, its values as `field`'s display writes them. */
+export function scaleRamp(scale: SequentialScale, title: string, field?: ShownField): ColorRamp {
+  const { domain, midpoint, type } = scale;
+  return { stops: scale.legendStops(), domain, midpoint, type, title, field };
 }
 
 /** The legend of a continuous color scale: its title, low value, ramp, and high value in a row. */

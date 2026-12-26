@@ -14,7 +14,17 @@ import type {
   Rect,
   TriangleBatch3D,
 } from "../scene/scene.ts";
-import { type DeepClouds, type Gpu, link, MISSING, rgba } from "./webgl.ts";
+import {
+  bufferOf,
+  type DeepClouds,
+  type Gpu,
+  type Held,
+  link,
+  MISSING,
+  type Program,
+  rgba,
+  Uploads,
+} from "./webgl.ts";
 
 // A point at normalized coordinates u in clip space, where View.project puts
 // it on screen. In perspective w is the eye's distance to it over the
@@ -163,12 +173,6 @@ void main() {
   fragment = color;
 }`;
 
-/** What a chart holds on the GPU: released when no chart painted it in its last frame. */
-interface Held {
-  owners: Set<object>;
-  bytes: number;
-}
-
 /**
  * A point layer's columns on the GPU, as float32: each value (log10 units
  * on log axes) less its axis' origin, times its factor. The origins are the
@@ -178,7 +182,6 @@ interface Held {
 interface Values3D extends Held {
   x: NumericArray;
   y: NumericArray;
-  z: NumericArray;
   version: number;
   logs: string;
   origins: [number, number, number];
@@ -195,7 +198,6 @@ interface Styles3D extends Held {
 /** A batch of triangles: positions, normals, colors, and indices. */
 interface Mesh3D extends Held {
   vao: WebGLVertexArrayObject;
-  buffers: WebGLBuffer[];
   count: number;
   type: number;
 }
@@ -224,19 +226,19 @@ export function deepClouds(gpu: Gpu): DeepClouds {
   return new DeepPainter(gpu);
 }
 
-const PLACE_UNIFORMS = ["right", "up", "toward", "center", "plot", "scale", "distance"];
-
-/** A linked program and its uniforms. */
-interface Program {
-  program: WebGLProgram;
-  uniforms: Record<string, WebGLUniformLocation | null>;
-}
+/** The shaders of each kind of batch. */
+const SHADERS: Readonly<Record<Kind, readonly [vertex: string, fragment: string]>> = {
+  points: [POINTS_VERTEX, POINTS_FRAGMENT],
+  triangles: [TRIANGLES_VERTEX, TRIANGLES_FRAGMENT],
+  lines: [LINES_VERTEX, LINES_FRAGMENT],
+};
+type Kind = Batches3D["batches"][number]["kind"];
 
 class DeepPainter implements DeepClouds {
   readonly #gpu: Gpu;
   readonly #gl: WebGL2RenderingContext;
   /** Programs by kind once linked; null for one that does not link. */
-  readonly #programs = new Map<string, Program | null>();
+  readonly #programs = new Map<Kind, Program | null>();
   /** Point layers' values by their z column (layers sharing it may differ in x and y). */
   readonly #values = new Map<object, Values3D[]>();
   readonly #styles = new Map<Uint8Array, Styles3D>();
@@ -247,9 +249,7 @@ class DeepPainter implements DeepClouds {
   /** Palettes as RGBA bytes, by their colors. */
   readonly #palettes = new Map<string, Uint8Array>();
   #palette: WebGLTexture | undefined;
-  /** Uploads each chart painted since its last `endFrame`. */
-  readonly #painted = new Map<object, Set<Held>>();
-  #bytes = 0;
+  readonly #uploads = new Uploads();
 
   constructor(gpu: Gpu) {
     this.#gpu = gpu;
@@ -257,28 +257,16 @@ class DeepPainter implements DeepClouds {
   }
 
   get bytes(): number {
-    return this.#bytes;
+    return this.#uploads.bytes;
   }
 
-  #program(kind: Batches3D["batches"][number]["kind"]): Program | null {
-    let held = this.#programs.get(kind);
-    if (held !== undefined) return held;
-    const gl = this.#gl;
-    const [vertex, fragment, own] =
-      kind === "points"
-        ? [POINTS_VERTEX, POINTS_FRAGMENT, ["factor", "shift", "size", "radius", "palette"]]
-        : kind === "triangles"
-          ? [TRIANGLES_VERTEX, TRIANGLES_FRAGMENT, ["light", "levels", "palette"]]
-          : [LINES_VERTEX, LINES_FRAGMENT, ["halfWidth", "palette"]];
-    const program = link(gl, vertex, fragment);
-    held = program && {
-      program,
-      uniforms: Object.fromEntries(
-        [...PLACE_UNIFORMS, ...own].map((name) => [name, gl.getUniformLocation(program, name)]),
-      ),
-    };
-    this.#programs.set(kind, held);
-    return held;
+  #program(kind: Kind): Program | null {
+    let program = this.#programs.get(kind);
+    if (program === undefined) {
+      program = link(this.#gl, ...SHADERS[kind]);
+      this.#programs.set(kind, program);
+    }
+    return program;
   }
 
   paint(
@@ -315,26 +303,24 @@ class DeepPainter implements DeepClouds {
     gl.depthFunc(gl.LEQUAL);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.#paletteTexture());
-    const painted = this.#paintedBy(owner);
     const view = { scene, plot, pixelRatio, width, height };
     for (const batch of scene.batches) {
       const program = this.#program(batch.kind)!;
       gl.useProgram(program.program);
       this.#place(program, view);
-      gl.uniform1i(program.uniforms.palette!, 0);
-      if (batch.kind === "points") this.#points(context, program, batch, axes!, view, painted);
-      else if (batch.kind === "triangles") this.#triangles(program, batch, scene, painted);
-      else this.#lines(context, program, batch, pixelRatio, painted);
+      gl.uniform1i(program.u.palette!, 0);
+      if (batch.kind === "points") this.#points(context, program, batch, axes!, view, owner);
+      else if (batch.kind === "triangles") this.#triangles(program, batch, scene, owner);
+      else this.#lines(context, program, batch, pixelRatio, owner);
       gl.bindVertexArray(null);
     }
-    for (const held of painted) held.owners.add(owner);
     gl.disable(gl.DEPTH_TEST);
     context.drawImage(this.#gpu.canvas, plot.x, plot.y, plot.width, plot.height);
     return true;
   }
 
   /** Sets the uniforms placing points of the box on the canvas. */
-  #place({ uniforms: u }: Program, { scene, plot, pixelRatio, width, height }: PaintView): void {
+  #place({ u }: Program, { scene, plot, pixelRatio, width, height }: PaintView): void {
     const gl = this.#gl;
     const m = scene.view;
     gl.uniform2f(u.right!, m[0]!, m[1]!);
@@ -348,11 +334,11 @@ class DeepPainter implements DeepClouds {
 
   #points(
     context: CanvasRenderingContext2D,
-    { uniforms: u }: Program,
+    { u }: Program,
     layer: PointBatch3D,
     axes: readonly Mapping[],
     { scene, pixelRatio }: PaintView,
-    painted: Set<Held>,
+    owner: object,
   ): void {
     const gl = this.#gl;
     gl.bindVertexArray(this.#pointVertexArray());
@@ -360,8 +346,8 @@ class DeepPainter implements DeepClouds {
     const pixel = 1 / Math.max(1e-9, scene.scale * pixelRatio);
     const values = this.#uploadValues(layer, axes, pixel);
     const styles = this.#uploadStyles(layer.style, values.length);
-    painted.add(values);
-    painted.add(styles);
+    this.#uploads.paint(values, owner);
+    this.#uploads.paint(styles, owner);
     const factor = axes.map((axis, k) => axis.factor / values.factors[k]!);
     const shift = axes.map(
       (axis, k) => axis.offset + (values.origins[k]! - axis.origin) * axis.factor,
@@ -379,15 +365,10 @@ class DeepPainter implements DeepClouds {
     gl.drawArrays(gl.POINTS, 0, values.length);
   }
 
-  #triangles(
-    { uniforms: u }: Program,
-    batch: TriangleBatch3D,
-    scene: Batches3D,
-    painted: Set<Held>,
-  ): void {
+  #triangles({ u }: Program, batch: TriangleBatch3D, scene: Batches3D, owner: object): void {
     const gl = this.#gl;
     const mesh = this.#uploadMesh(batch);
-    painted.add(mesh);
+    this.#uploads.paint(mesh, owner);
     if (mesh.count === 0) return;
     const [lx, ly, lz] = scene.light;
     gl.uniform3f(u.light!, lx, ly, lz);
@@ -412,14 +393,14 @@ class DeepPainter implements DeepClouds {
 
   #lines(
     context: CanvasRenderingContext2D,
-    { uniforms: u }: Program,
+    { u }: Program,
     batch: LineBatch3D,
     pixelRatio: number,
-    painted: Set<Held>,
+    owner: object,
   ): void {
     const gl = this.#gl;
     const path = this.#uploadPath(batch);
-    painted.add(path);
+    this.#uploads.paint(path, owner);
     if (path.points < 2) return;
     gl.uniform1f(u.halfWidth!, (batch.width * pixelRatio) / 2);
     this.#writePalette(context, batch.palette);
@@ -431,15 +412,6 @@ class DeepPainter implements DeepClouds {
     gl.bindBuffer(gl.ARRAY_BUFFER, path.buffers[1]);
     gl.vertexAttribPointer(2, 1, gl.UNSIGNED_BYTE, false, 0, 0);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, path.points - 1);
-  }
-
-  #paintedBy(owner: object): Set<Held> {
-    let painted = this.#painted.get(owner);
-    if (!painted) {
-      painted = new Set();
-      this.#painted.set(owner, painted);
-    }
-    return painted;
   }
 
   #paletteTexture(): WebGLTexture {
@@ -542,8 +514,7 @@ class DeepPainter implements DeepClouds {
     if (current) return current;
     // Uploads of an older version of the columns no chart paints again.
     for (const upload of uploads)
-      if (same(upload) && upload.version !== layer.version) this.#discardValues(layer.z, upload);
-    const owners = new Set<object>();
+      if (same(upload) && upload.version !== layer.version) this.#uploads.discard(upload);
     const gl = this.#gl;
     const length = Math.min(layer.x.length, layer.y.length, layer.z.length, layer.style.length);
     const columns = [layer.x, layer.y, layer.z];
@@ -560,13 +531,10 @@ class DeepPainter implements DeepClouds {
         data[i * 3 + k] = Math.abs(v) < MISSING ? v : MISSING;
       }
     }
-    const buffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const buffer = bufferOf(gl, data);
     const upload: Values3D = {
       x: layer.x,
       y: layer.y,
-      z: layer.z,
       version: layer.version,
       logs,
       origins,
@@ -574,13 +542,20 @@ class DeepPainter implements DeepClouds {
       length,
       buffer,
       bytes: data.byteLength,
-      owners,
+      owners: new Set(),
     };
-    const list = this.#values.get(layer.z) ?? [];
-    list.push(upload);
-    this.#values.set(layer.z, list);
-    this.#bytes += upload.bytes;
-    return upload;
+    this.#values.set(layer.z, [...(this.#values.get(layer.z) ?? []), upload]);
+    return this.#uploads.hold(upload, this.#removing(layer.z, upload));
+  }
+
+  /** What deletes `upload` of column `z`, made apart from `#uploadValues`, whose functions hold the whole layer. */
+  #removing(z: object, upload: Values3D): () => void {
+    return () => {
+      this.#gl.deleteBuffer(upload.buffer);
+      const left = this.#values.get(z)!.filter((other) => other !== upload);
+      if (left.length > 0) this.#values.set(z, left);
+      else this.#values.delete(z);
+    };
   }
 
   /** A layer's colors on the GPU: one upload per color array, which a layer replaces when they change. */
@@ -588,18 +563,20 @@ class DeepPainter implements DeepClouds {
     const cached = this.#styles.get(style);
     if (cached) return cached;
     const gl = this.#gl;
-    const buffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, style.subarray(0, length), gl.STATIC_DRAW);
+    const buffer = bufferOf(gl, style.subarray(0, length));
     const upload: Styles3D = { buffer, bytes: length, owners: new Set() };
     this.#styles.set(style, upload);
-    this.#bytes += upload.bytes;
-    return upload;
+    return this.#uploads.hold(upload, () => {
+      gl.deleteBuffer(buffer);
+      this.#styles.delete(style);
+    });
   }
 
   /** A batch of triangles on the GPU, built and uploaded once per batch key. */
   #uploadMesh(batch: TriangleBatch3D): Mesh3D {
-    const cached = this.#meshes.get(batch.key);
+    // What deletes it holds the key alone: the batch's `arrays` holds a chart's frame.
+    const { key } = batch;
+    const cached = this.#meshes.get(key);
     if (cached) return cached;
     const gl = this.#gl;
     const { positions, normals, colors, indices } = batch.arrays();
@@ -613,104 +590,54 @@ class DeepPainter implements DeepClouds {
         [colors, 1, gl.UNSIGNED_BYTE],
       ] as const
     ).map(([data, size, type], location) => {
-      const buffer = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const buffer = bufferOf(gl, data);
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, type, false, 0, 0);
       return buffer;
     });
-    const elements = gl.createBuffer()!;
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    buffers.push(elements);
+    buffers.push(bufferOf(gl, indices, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER));
     gl.bindVertexArray(null);
     const mesh: Mesh3D = {
       vao,
-      buffers,
       count: indices.length,
       type: indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
       bytes: positions.byteLength + normals.byteLength + colors.byteLength + indices.byteLength,
       owners: new Set(),
     };
-    this.#meshes.set(batch.key, mesh);
-    this.#bytes += mesh.bytes;
-    return mesh;
+    this.#meshes.set(key, mesh);
+    return this.#uploads.hold(mesh, () => {
+      for (const buffer of buffers) gl.deleteBuffer(buffer);
+      gl.deleteVertexArray(vao);
+      this.#meshes.delete(key);
+    });
   }
 
   /** A batch of lines on the GPU, built and uploaded once per batch key. */
   #uploadPath(batch: LineBatch3D): Path3D {
-    const cached = this.#paths.get(batch.key);
+    const { key } = batch;
+    const cached = this.#paths.get(key);
     if (cached) return cached;
     const gl = this.#gl;
     const { positions, style } = batch.arrays();
-    const buffers = [positions, style].map((data) => {
-      const buffer = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      return buffer;
-    }) as [WebGLBuffer, WebGLBuffer];
     const path: Path3D = {
-      buffers,
+      buffers: [bufferOf(gl, positions), bufferOf(gl, style)],
       points: style.length,
       bytes: positions.byteLength + style.byteLength,
       owners: new Set(),
     };
-    this.#paths.set(batch.key, path);
-    this.#bytes += path.bytes;
-    return path;
-  }
-
-  #discardValues(z: object, upload: Values3D): void {
-    this.#gl.deleteBuffer(upload.buffer);
-    const list = this.#values.get(z)?.filter((other) => other !== upload) ?? [];
-    if (list.length > 0) this.#values.set(z, list);
-    else this.#values.delete(z);
-    this.#forget(upload);
-  }
-
-  /** Lets go of an upload whose buffers were deleted. */
-  #forget(upload: Held): void {
-    this.#bytes -= upload.bytes;
-    for (const painted of this.#painted.values()) painted.delete(upload);
+    this.#paths.set(key, path);
+    return this.#uploads.hold(path, () => {
+      for (const buffer of path.buffers) gl.deleteBuffer(buffer);
+      this.#paths.delete(key);
+    });
   }
 
   endFrame(owner: object): void {
-    const painted = this.#painted.get(owner);
-    // Whether `owner` lets go of an upload it did not paint this frame, and no other chart holds it.
-    const released = (upload: Held) => {
-      if (!upload.owners.has(owner) || painted?.has(upload)) return false;
-      upload.owners.delete(owner);
-      return upload.owners.size === 0;
-    };
-    const gl = this.#gl;
-    for (const [z, uploads] of this.#values)
-      for (const upload of uploads) if (released(upload)) this.#discardValues(z, upload);
-    for (const [style, upload] of this.#styles)
-      if (released(upload)) {
-        gl.deleteBuffer(upload.buffer);
-        this.#styles.delete(style);
-        this.#forget(upload);
-      }
-    for (const [key, mesh] of this.#meshes)
-      if (released(mesh)) {
-        for (const buffer of mesh.buffers) gl.deleteBuffer(buffer);
-        gl.deleteVertexArray(mesh.vao);
-        this.#meshes.delete(key);
-        this.#forget(mesh);
-      }
-    for (const [key, path] of this.#paths)
-      if (released(path)) {
-        for (const buffer of path.buffers) gl.deleteBuffer(buffer);
-        this.#paths.delete(key);
-        this.#forget(path);
-      }
-    this.#painted.delete(owner);
+    this.#uploads.endFrame(owner);
   }
 
   release(owner: object): void {
-    this.#painted.delete(owner);
-    this.endFrame(owner);
+    this.#uploads.release(owner);
   }
 }
 

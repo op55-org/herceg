@@ -40,7 +40,7 @@ import { staticCompilers } from "../../src/render/compilers.ts";
 import type { AreaGeometry, PointGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { withPicker } from "../helpers/picker.ts";
-import { panelSeries } from "../helpers/scales.ts";
+import { groupOn, panelSeries, scaleOn } from "../helpers/scales.ts";
 
 /** Tables as charts read them, whatever their fields. */
 const table = (columns: Record<string, ColumnInput>, options?: TableOptions): Table =>
@@ -314,7 +314,9 @@ describe("brushes as conditions", () => {
     });
     const [panel] = model.panels();
     // The pixels of a = 15 to 35 on the left axis, as values of the right.
-    const range = [panel!.y.map(15), panel!.y.map(35)].map((p) => panel!.yRight!.invert(p));
+    const range = [panel!.y.map(15), panel!.y.map(35)].map((p) =>
+      scaleOn(panel!, "yRight")!.invert(p),
+    );
     const [lo, hi] = [Math.min(...range), Math.max(...range)];
     const expected = [0, 1, 2, 3, 4].filter((row) => {
       const [a, b] = [readings.value("a", row) as number, readings.value("b", row) as number];
@@ -338,7 +340,9 @@ describe("brushes as conditions", () => {
       yRight: { scope: "panel" },
     });
     const expected = model.panels().flatMap((panel) => {
-      const range = [panel.y.map(19), panel.y.map(21)].map((p) => panel.yRight!.invert(p));
+      const range = [panel.y.map(19), panel.y.map(21)].map((p) =>
+        scaleOn(panel, "yRight")!.invert(p),
+      );
       const [lo, hi] = [Math.min(...range), Math.max(...range)];
       return [0, 1, 2, 3].filter((row) => {
         if (regions.value("region", row) !== panel.key) return false;
@@ -368,7 +372,7 @@ describe("brushes as conditions", () => {
       x: { scope: "panel" },
     });
     const q = model.panels().find(({ key }) => key === "q")!;
-    const owner = { scales: [model.instance(`x ${q.xGroup}`)], panels: ["q"] };
+    const owner = { scales: [model.instance(`x ${groupOn(q, "x")}`)], panels: ["q"] };
     const selection = brushedRows(model, readings, xRange([0, 10]), owner);
     expect(rowsOf(selection, readings)).toEqual([1, 3]);
     // Panels sharing x: a brush covers every panel, without a condition on them.
@@ -479,7 +483,10 @@ describe("lassos and clicks as rows", () => {
       clickedRows(withPicker(model), new Set([points]), ...at(model, 1, 1))?.rows;
     const brushed = (model: ChartModel) => {
       const left = model.panels().find(({ key }) => key === "left")!;
-      const scales = [model.instance(`x ${left.xGroup}`), model.instance(`y ${left.yGroup}`)];
+      const scales = [
+        model.instance(`x ${groupOn(left, "x")}`),
+        model.instance(`y ${left.yGroup}`),
+      ];
       const owner = { scales, panels: ["left"] };
       return rowsOf(
         brushedRows(model, points, { x: [0, 6], y: [0, 6], lasso: null }, owner),

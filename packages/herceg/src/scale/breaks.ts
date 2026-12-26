@@ -4,6 +4,7 @@
 // concrete intervals, which its x scale maps through. Charts load this module
 // only through `timeBreaks` (or the spec loader), so others do not bundle it.
 
+import { upperBound } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import { seamDrawing } from "../draw/seams.ts";
 import { type TimeZone, toWall, zoneOffset } from "../format/zone.ts";
@@ -132,15 +133,7 @@ class Offsets {
 
   /** The index of the offset in effect at `t`: the number of changes at or before it. */
   #at(t: number): number {
-    const changes = this.#changes;
-    let lo = 0;
-    let hi = changes.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (changes[mid]! <= t) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
+    return upperBound(this.#changes, t);
   }
 
   /**
@@ -365,6 +358,7 @@ export class Calendar implements Breaks {
         return h + 1;
       }
     }
+    // Its own search, as `expand`'s: drawing makes one for every pixel column and break.
     let lo = 0;
     let hi = n;
     while (lo < hi) {
@@ -431,9 +425,7 @@ export class Calendar implements Breaks {
     const to = this.#to;
     let start = Math.max(0, this.#index(lo));
     if (start < to.length && to[start]! <= lo) start++;
-    let end = this.#index(hi) + 1;
-    if (end < start) end = start;
-    return { from, to, start, end };
+    return { from, to, start, end: Math.max(start, this.#index(hi) + 1) };
   }
 
   /** Time-break seams on the final panel scale, thinned in CSS pixels. */

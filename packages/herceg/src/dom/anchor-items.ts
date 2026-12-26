@@ -6,13 +6,12 @@
 
 import type { Table, TableChange } from "../data/table.ts";
 import type { DrawnPart } from "../marks/drawn.ts";
-import type { PartReader } from "../marks/drawn-parts.ts";
+import type { PartReader, PickKit } from "../marks/drawn-parts.ts";
 import type { ItemInfo } from "../marks/layout-mark.ts";
 import type { Frame, Mark, MarkKey } from "../marks/mark.ts";
 import type { ItemResolver, KeyPart } from "../model/items.ts";
 import type { ChartModel } from "../model/model.ts";
 import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
-import type { PickKit } from "../model/pick.ts";
 import type {
   Geometry,
   LabelsGeometry,

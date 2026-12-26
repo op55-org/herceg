@@ -23,20 +23,18 @@ import { ascends, type PartOf, type PartReader, partReader } from "../marks/draw
 import type { HeatmapMark } from "../marks/heatmap.ts";
 import type { HexbinMark } from "../marks/hexbin.ts";
 import type { Histogram2DMark } from "../marks/histogram2d.ts";
+import { layerRuns } from "../marks/layer-runs.ts";
 import type { HoldRows } from "../marks/layout-mark.ts";
 import {
   candlesMerge,
-  cut,
   type Distribution,
-  type Edges,
   groupNames,
   type Lookups,
   lookups,
-  union,
-  within,
 } from "../marks/lookups.ts";
 import { type Frame, type Mark, referenceOf } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
+import { cut, type Edges, union, within } from "../marks/shapes.ts";
 import { groupKey, type ItemResolver, itemResolver } from "../model/items.ts";
 import type { ChartModel } from "../model/model.ts";
 import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
@@ -274,20 +272,8 @@ function marksDrawn(model: ChartModel): MarkDrawn[] {
     const { mark: key, layout } = drawn;
     const { layers, indices } = drawn.layoutMark ?? {};
     if (layers && layout) {
-      // Joined layouts enumerate one layer after another. Find each run's
-      // end without visiting every row just to name an unsupported layer.
-      for (let start = 0; start < layout.count; ) {
-        const layer = layout.item(start).layer ?? 0;
-        let low = start + 1;
-        let high = layout.count;
-        while (low < high) {
-          const middle = (low + high) >>> 1;
-          if ((layout.item(middle).layer ?? 0) === layer) low = middle + 1;
-          else high = middle;
-        }
-        add(indices![layer]!, [start, low]);
-        start = low;
-      }
+      for (const { layer = 0, start, end } of layerRuns(layout))
+        add(indices![layer]!, [start, end]);
     } else add(typeof key === "number" ? key : marks.findIndex(({ spec }) => spec.id === key));
   }
   const panels = new Map(model.allPanels().map(({ key }, i) => [key, i]));
@@ -341,8 +327,9 @@ class ItemReader {
     this.#panels = new Map(scene.panels.map((panel) => [panel.key, panel]));
     this.#view = { x: 0, y: 0, width: scene.width, height: scene.height };
     this.#marks = model.config.marks as readonly Mark[];
-    this.#reader = partReader({ rowOf, placeAt });
-    this.#lookups = lookups({ rowOf, placeAt });
+    const kit = { rowOf, placeAt };
+    this.#reader = partReader(kit);
+    this.#lookups = lookups(kit);
     this.#resolver = itemResolver(this.#marks.map((mark, i) => ({ mark, key: mark.spec.id ?? i })));
   }
 

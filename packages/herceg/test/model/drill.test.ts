@@ -15,6 +15,9 @@ import { rowSelection } from "../../src/model/row-selection.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import type { ArcGeometry, RectGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
+import { drillChanges } from "../helpers/drill-changes.ts";
+import { itemsOf } from "../helpers/keyboard.ts";
 import { withPicker } from "../helpers/picker.ts";
 
 const sales = table({
@@ -24,34 +27,19 @@ const sales = table({
   revenue: [40, 10, 20, 50, 30],
 });
 
-function build(config: ChartConfig) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(600, 400, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const rects = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is RectGeometry => m.kind === "rect");
 const texts = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is TextGeometry => m.kind === "text");
 
-/** Every item, in keyboard order. */
-function items(model: ChartModel): ItemInspection[] {
-  const out: ItemInspection[] = [];
-  let key = model.stepItem(undefined, 1);
-  while (key !== undefined && !out.some((item) => item.key === key)) {
-    out.push(model.inspectItem(key) as ItemInspection);
-    key = model.stepItem(key, 1);
-  }
-  return out;
-}
-
 const tree = () => treemap(sales, { path: ["region", "country", "city"], value: "revenue" });
 
 describe("drilled treemaps", () => {
   it("lay out the subtree under the node in the room, keeping keys and colors", () => {
     const { model, scene } = build({ marks: [tree()] });
-    const before = items(model);
+    const before = itemsOf(model);
     const paris = before.find((item) => item.points[0]!.label === "Europe / France / Paris")!;
     const drilled = model.items!.setDrillRoot(["Europe"]);
     expect(drilled).toEqual({
@@ -59,7 +47,7 @@ describe("drilled treemaps", () => {
       path: [{ key: '[0,"Europe"]', label: "Europe" }],
     });
     const next = model.scene(estimateText);
-    const after = items(model);
+    const after = itemsOf(model);
     expect(after.map((item) => item.points[0]!.label)).toEqual([
       "Europe / France",
       "Europe / France / Paris",
@@ -190,7 +178,7 @@ describe("drilled treemaps", () => {
     expect(model.items!.setDrillRoot(null)).toEqual({ key: null, path: [] });
     model.scene(estimateText);
     // Two regions, four countries, and five cities.
-    expect(items(model)).toHaveLength(11);
+    expect(itemsOf(model)).toHaveLength(11);
   });
 
   it("fall back to the nearest node the data still has", () => {
@@ -215,7 +203,7 @@ describe("drilled treemaps", () => {
     model.items!.setDrillRoot(["CEO", "CTO"]);
     model.scene(estimateText);
     expect(model.items!.drillRoot()!.key).toBe('[0,"CTO"]');
-    expect(items(model).map((item) => item.key)).toEqual(['[0,"Dev"]']);
+    expect(itemsOf(model).map((item) => item.key)).toEqual(['[0,"Dev"]']);
   });
 });
 
@@ -233,7 +221,7 @@ describe("drilled sunbursts", () => {
     const middle = model.inspect(cx, cy) as ItemInspection;
     expect(middle.key).toBe('[0,"Europe"]');
     expect(middle.points[0]!.text).toBe("70");
-    const [first, second] = items(model);
+    const [first, second] = itemsOf(model);
     expect(first!.key).toBe('[0,"Europe"]');
     expect(second!.points[0]!.label).toBe("Europe / France");
     // The rings start at the root's children.
@@ -265,14 +253,14 @@ describe("tree row selection", () => {
   it("selects a node's rows: its own and those under it", () => {
     const store = selectionStore(sales);
     const model = bound({ marks: [tree()] }, store);
-    const europe = items(model).find((item) => item.points[0]!.label === "Europe")!;
+    const europe = itemsOf(model).find((item) => item.points[0]!.label === "Europe")!;
     // Europe's header strip, along the top of its box, is Europe's own.
     const [x, y] = europe.outline.match(/-?[\d.]+/g)!.map(Number);
     const tables = new Set([sales as unknown as Table]);
     expect(clickedRows(withPicker(model), tables, x! + 3, y! + 3)?.rows).toEqual(
       Uint32Array.of(0, 1, 2),
     );
-    const paris = items(model).find((item) => item.points[0]!.label.endsWith("Paris"))!;
+    const paris = itemsOf(model).find((item) => item.points[0]!.label.endsWith("Paris"))!;
     const { px, py } = paris.points[0]!;
     expect(clickedRows(withPicker(model), tables, px, py)?.rows).toEqual(Uint32Array.of(0));
   });
@@ -286,7 +274,7 @@ describe("tree row selection", () => {
       model.hidden.add(JSON.stringify(["t", "hidden"]));
       const text = () => {
         model.scene(estimateText);
-        return items(model).find((item) => item.points[0]!.label === "A")!.points[0]!.text;
+        return itemsOf(model).find((item) => item.points[0]!.label === "A")!.points[0]!.text;
       };
       // Only the hidden row: none of what A shows is selected.
       store.set("c", selectRows(new RowSet(split).add(1)));
@@ -304,7 +292,7 @@ describe("tree row selection", () => {
     const dimmed = rects(scene).filter((r) => r.key.endsWith("-dimmed"));
     expect(dimmed.length).toBeGreaterThan(0);
     expect(dimmed.every((r) => r.fillOpacity < 1 * DIM + 1e-9)).toBe(true);
-    const france = items(model).find((item) => item.points[0]!.label === "Europe / France")!;
+    const france = itemsOf(model).find((item) => item.points[0]!.label === "Europe / France")!;
     expect(france.points[0]!.text).toBe("50 (33.3%); 1 of 2 rows selected, revenue 40 of 50");
     const sun = bound(
       { marks: [sunburst(sales, { path: ["region", "country"], value: "revenue" })] },
@@ -342,7 +330,7 @@ describe("drill roots", () => {
     expect(model.items!.setDrillRoot(null)).toBeUndefined();
     model.scene(estimateText);
     expect(model.items!.drillRoot()).toEqual({ key: null, path: [] });
-    expect(model.items!.reconciled()).toBeUndefined();
+    expect(drillChanges(model)).toEqual([]);
   });
 
   it("fall back to the nearest ancestor that remains, also by node and parent, and say so once", () => {
@@ -364,8 +352,8 @@ describe("drill roots", () => {
       key: '[0,"CEO"]',
       path: [{ key: '[0,"CEO"]', label: "CEO" }],
     });
-    expect(model.items!.reconciled()!.key).toBe('[0,"CEO"]');
-    expect(model.items!.reconciled()).toBeUndefined();
+    expect(drillChanges(model)).toMatchObject([{ key: '[0,"CEO"]' }]);
+    expect(drillChanges(model)).toEqual([]);
   });
 });
 
@@ -378,6 +366,6 @@ describe("drill changes the data makes", () => {
     data.reset({ region: ["A", "B"], country: ["y", "z"] });
     model.scene(estimateText);
     model.items!.setDrillRoot(["B"]);
-    expect(model.items!.reconciled()).toBeUndefined();
+    expect(drillChanges(model)).toEqual([]);
   });
 });

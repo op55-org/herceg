@@ -22,7 +22,9 @@ import type {
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
+import { itemsOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 
 checkOmissionParity();
@@ -47,11 +49,7 @@ const energy = () =>
     amount: [80, 40, 50, 30, 70, 50, 10, -5, 9, 0, 3],
   });
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const chart = (width?: number, height?: number) =>
   build(
@@ -66,17 +64,6 @@ const nodes = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is RectGeometry => m.kind === "rect");
 const labels = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is TextGeometry => m.kind === "text");
-
-/** Every item, in keyboard order. */
-function items(model: ChartModel): ItemInspection[] {
-  const out: ItemInspection[] = [];
-  let key = model.stepItem(undefined, 1);
-  while (key !== undefined && !out.some((item) => item.key === key)) {
-    out.push(model.inspectItem(key) as ItemInspection);
-    key = model.stepItem(key, 1);
-  }
-  return out;
-}
 
 describe("sankey", () => {
   it("draws a bar per node and a band per source and target", () => {
@@ -99,7 +86,7 @@ describe("sankey", () => {
 
   it("reads nodes column by column, then links by source and target", () => {
     const { model } = chart();
-    const read = items(model).map(({ points: [item] }) => `${item!.label}: ${item!.text}`);
+    const read = itemsOf(model).map(({ points: [item] }) => `${item!.label}: ${item!.text}`);
     expect(read.slice(0, 6)).toEqual([
       "Coal: 120 out",
       "Gas: 80 out",
@@ -110,14 +97,14 @@ describe("sankey", () => {
     ]);
     expect(read.slice(6, 8)).toEqual(["Coal → Electricity: 80", "Coal → Industry: 40"]);
     expect(read).toHaveLength(13);
-    const [first] = items(model);
+    const [first] = itemsOf(model);
     expect([first!.axis, first!.label, first!.value]).toEqual(["item", "amount", 120]);
-    expect(model.stepItem(undefined, -1)).toBe(JSON.stringify([0, "Electricity", "Losses"]));
+    expect(model.items?.stepItem(undefined, -1)).toBe(JSON.stringify([0, "Electricity", "Losses"]));
   });
 
   it("finds nodes, then the band under a point, and nothing between bands", () => {
     const { model } = chart();
-    const all = items(model);
+    const all = itemsOf(model);
     const coal = all.find((item) => item.points[0]!.label === "Coal")!;
     const at = (x: number, y: number) => model.inspect(x, y) as ItemInspection | undefined;
     const { px, py } = coal.points[0]!;
@@ -203,7 +190,11 @@ describe("sankey", () => {
       to: ["search", "search", "cart", "cart"],
     });
     const { model } = build({ marks: [sankey(visits, { source: "from", target: "to" })] });
-    const read = items(model).map(({ label, points: [item] }) => [label, item!.label, item!.text]);
+    const read = itemsOf(model).map(({ label, points: [item] }) => [
+      label,
+      item!.label,
+      item!.text,
+    ]);
     expect(read).toContainEqual(["Count", "home → search", "2"]);
     expect(read).toContainEqual(["Count", "cart", "2 in"]);
     expect(model.layoutSummary()).toBe(
@@ -240,7 +231,7 @@ describe("sankey", () => {
     const blank = build({ marks: [sankey(empty, { source: "from", target: "to", value: "v" })] });
     expect(links(blank.scene).shapes).toEqual([]);
     expect(blank.model.inspect(300, 200)).toBeUndefined();
-    expect(blank.model.stepItem(undefined, 1)).toBeUndefined();
+    expect(blank.model.items?.stepItem(undefined, 1)).toBeUndefined();
     expect(describeChart(blank.model)).toBe("Sankey of v, with nothing to show.");
   });
 

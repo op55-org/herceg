@@ -279,15 +279,17 @@ describe("calendar buckets", () => {
     ])
       for (let s = -3; s <= 3; s++) instants.push(change + s * 1000, change + s * 1000 + 999);
     const hours = calendarBuckets("hour", zone);
+    const wrong: string[] = [];
     for (const t of instants) {
       const hour = Math.floor(reading(t) / 3_600_000) * 3_600_000;
       const k = hours.key(t);
       // The key reads the hour (or, where the clock skips its first half,
       // the jump's end)...
-      expect(reading(k) >= hour && reading(k) < hour + 3_600_000, local(zone, t)).toBe(true);
+      const reads = reading(k) >= hour && reading(k) < hour + 3_600_000;
       // ...and is the first instant reading it or later.
-      expect(k <= t && reading(k - 1) < hour).toBe(true);
+      if (!reads || k > t || reading(k - 1) >= hour) wrong.push(local(zone, t));
     }
+    expect(wrong).toEqual([]);
   });
 
   /** The chart's unit and step for each calendar unit, as its axes tick them. */
@@ -328,14 +330,16 @@ describe("calendar buckets", () => {
         const ticks = timeTicks(at(from), at(to), interval, zone, weekStart);
         const buckets = calendarBuckets(unit, zone, weekStart);
         let compared = 0;
+        const apart: string[] = [];
         for (let i = 0; i + 1 < ticks.length; i++) {
           const [a, b] = [ticks[i]!, ticks[i + 1]!];
           if ((unit === "hour" || unit === "minute") && !steady(a, b)) continue;
           compared++;
           for (const t of [a, a + 1, Math.floor((a + b) / 2), b - 1])
-            expect(buckets.key(t), `${unit} at ${local(zone, t)}`).toBe(a);
-          expect(buckets.key(b)).toBe(b);
+            if (buckets.key(t) !== a) apart.push(local(zone, t));
+          if (buckets.key(b) !== b) apart.push(local(zone, b));
         }
+        expect(apart, unit).toEqual([]);
         expect(compared).toBeGreaterThan(2);
       }
     }

@@ -15,12 +15,13 @@ import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { facet } from "../../src/model/facet.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AxisGuide, Scene } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { tickMarksOf } from "../helpers/guides.ts";
 import { modelOf } from "./helpers.ts";
+import { sceneOf } from "./mounted.ts";
+import { pageOf } from "./pdf.ts";
 
 // The guide compiler as it is, counting the charts that make one.
 const compilers = vi.hoisted(() => ({ made: 0 }));
@@ -316,14 +317,7 @@ describe("end labels", () => {
   };
   /** Where a PDF's first page strokes straight down: the x of each segment drawn top to bottom. */
   const downStrokes = async (pdf: Uint8Array) => {
-    const text = new TextDecoder("latin1").decode(pdf);
-    const at = text.indexOf("stream\n") + 7;
-    const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-    const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-      .stream()
-      .pipeThrough(new DecompressionStream("deflate"));
-    const content = await new Response(out).text();
-    return [...content.matchAll(/^(\S+) \S+ m\n(\S+) \S+ l$/gm)]
+    return [...(await pageOf(pdf)).matchAll(/^(\S+) \S+ m\n(\S+) \S+ l$/gm)]
       .filter(([, from, to]) => from === to)
       .map(([, x]) => Number(x));
   };
@@ -358,7 +352,7 @@ describe("end labels", () => {
       for (const renderer of ["svg", "canvas"] as const) {
         const chosen = options(renderer);
         const chart = await mount(chosen, 600, 200);
-        const scene = (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
+        const scene = sceneOf(chart);
         const top = scene.panels[0]!.axes.find(({ side }) => side === "top")!;
         expect(top.ticks.map(({ label }) => label)).toEqual(["", "250", "500", "750", ""]);
         expect(tickMarksOf(top)).toEqual([150, 300, 450].map((at) => ({ at, length: 5 })));

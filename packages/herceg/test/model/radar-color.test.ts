@@ -66,7 +66,7 @@ describe("radar polygon colors", () => {
     });
     polygon(scene, "score", "#111111");
     expect(legendOf(scene).find((entry) => entry.label === "Puntaje")?.color).toBe("#111111");
-    const key = model.stepItem(undefined, 1)!;
+    const key = model.items!.stepItem(undefined, 1)!;
     expect(JSON.parse(key)).toEqual([0, "score", "a"]);
     expect(model.inspectItem(key)?.points[0]?.label).toBe("Puntaje");
     const plain = build({
@@ -101,13 +101,13 @@ describe("radar polygon colors", () => {
       expect(shape?.kind === "shapes" && (shape as ShapesGeometry).shapes[0]?.opacity).toBe(0.4);
       const entry = legendOf(scene).find((entry) => entry.label === "score")!;
       if (scales) expect(entry.key).toBe('{"scale":"color","value":"score"}');
-      const raw = model.stepItem(undefined, 1)!;
+      const raw = model.items!.stepItem(undefined, 1)!;
       model.hidden.add(entry.key);
       expect(paints(model.scene(estimateText))).toEqual([]);
       expect(model.inspectItem(raw)).toBeUndefined();
       model.hidden.delete(entry.key);
       expect(paints(model.scene(estimateText))).toEqual(["#abcdef", "#abcdef", "#abcdef"]);
-      expect(model.stepItem(undefined, 1)).toBe(raw);
+      expect(model.items?.stepItem(undefined, 1)).toBe(raw);
     }
   });
 

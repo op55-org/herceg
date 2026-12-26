@@ -2,13 +2,10 @@ import { type BoxStats, boxStats, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
-import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
-import { segmentDrawing } from "../draw/segments.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { BOXPLOT_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type {
   AreaGeometry,
   Geometry,
@@ -17,9 +14,10 @@ import type {
   SegmentGeometry,
 } from "../scene/scene.ts";
 import type { BoxPlotNotchInput, BoxPlotRawInput, BoxPlotSpec, Frozen } from "../spec/spec.ts";
+import { BoxesMark, BoxPen } from "./boxes.ts";
 import { boxPlotFormError } from "./boxplot-input.ts";
+import { tableMark } from "./build.ts";
 import {
-  DistributionMark,
   type DistributionOptions,
   type Keeps,
   Losses,
@@ -28,7 +26,6 @@ import {
   type Summary,
 } from "./distribution.ts";
 import { drawingRows } from "./drawn.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type Frame,
@@ -39,8 +36,7 @@ import {
   type TableMark,
   valueKind,
 } from "./mark.ts";
-import { isRowView } from "./rows.ts";
-import { placeAt, rowOf, type Series } from "./series.ts";
+import { rowOf, type Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
 import { otherAxis } from "./value-axis.ts";
 
@@ -94,8 +90,6 @@ const NO_OUTLIERS: readonly number[] = [];
 const BOX = 0.7;
 /** Whisker caps' width, as a fraction of the box's. */
 const CAP = 0.5;
-/** Radius of outliers' dots, in pixels. */
-const RADIUS = 2.5;
 /** Segments a box draws: four sides, the median, two whiskers, and two caps. */
 const SEGMENTS = 9;
 
@@ -103,12 +97,7 @@ const SEGMENTS = 9;
  * Boxes from raw values per category or precomputed statistic columns.
  * Raw summaries keep outliers; both inputs use the same packed geometry.
  */
-export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]> {
-  /** Its medians paint over its boxes: picked by what it draws (see `Mark.pickDrawn`). */
-  readonly pickDrawn = true;
-  /** Room past the outermost whisker or outlier for an outlier's dot. */
-  readonly inset: { readonly x: number; readonly y: number };
-  protected readonly noun = ["box", "boxes"] as const;
+export class BoxPlotMark extends BoxesMark<BoxPlotSpec, readonly number[]> {
   protected readonly width = BOX;
 
   constructor(spec: BoxPlotSpec, table: Table, view?: RowView) {
@@ -128,8 +117,6 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     );
     if (this.horizontal && spec.axis !== undefined && spec.axis !== "left")
       throw new TypeError(`boxplot axis: horizontal boxes have no ${otherAxis(spec.axis)}`);
-    const room = spec.outliers === false ? 0 : RADIUS + 1;
-    this.inset = this.horizontal ? { x: room, y: 0 } : { x: 0, y: room };
     if (precomputed) {
       for (const name of STATS) {
         const field = spec[name];
@@ -137,6 +124,10 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
           requireField(table, field, name === "count" ? ["number"] : NUMERIC, `boxplot ${name}`);
       }
     }
+  }
+
+  protected outliersOf(outliers: readonly number[]): readonly number[] {
+    return outliers;
   }
 
   override channelKind(axis: "x" | "y") {
@@ -329,7 +320,7 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     add(median);
     add(q1, low);
     add(q3, high);
-    if (this.spec.outliers !== false) for (const value of groups[row]!) add(value);
+    for (const value of this.dotted(groups[row]!)) add(value);
   }
 
   private notchBounds(
@@ -356,51 +347,30 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
     refuseValues(frame.keyed, this.spec.type);
     const out: (AreaGeometry | RectGeometry | SegmentGeometry | PointGeometry)[] = [];
     const horizontal = this.horizontal;
-    const along = horizontal ? frame.y : frame.x;
     const across = horizontal ? frame.x : frame.y;
     const fillOpacity = this.spec.fillOpacity ?? 0.25;
+    const { notch } = this.spec;
     for (const [s, { offset, share }] of this.placements(series, frame)) {
       // A series without groups in a panel draws nothing there, but keeps its slot.
       if (s.length === 0) continue;
       const { stats, groups: outliers } = this.summaryOf(s);
       const { q1, median, q3, low, high } = stats;
       const width = share * BOX * this.partWidth(s);
-      // Outliers stay in the summary (tooltips count them) when not drawn.
-      const dotted = this.spec.outliers !== false;
-      let points = 0;
-      if (dotted) for (let k = 0; k < s.length; k++) points += outliers[rowOf(s, k)]!.length;
-      const per = this.spec.notch ? 15 : SEGMENTS;
+      let dots = 0;
+      for (let k = 0; k < s.length; k++) dots += this.dotted(outliers[rowOf(s, k)]!).length;
+      const pen = new BoxPen(frame, s, horizontal, s.length * (notch ? 15 : SEGMENTS), dots);
       const rects = frame.floats(s.key, "box", s.length * 4);
-      const lines = frame.floats(s.key, "lines", s.length * per * 4);
-      const coords = frame.floats(s.key, "outliers", points * 2);
-      // The summary row each box, segment, dot, and notched outline's point
-      // draws, which picking names.
+      // The summary row each box and notched outline's point draws, which picking names.
       const boxRows = rowBuffer(frame, s.key, "box-rows", s.length);
-      const lineRows = rowBuffer(frame, s.key, "line-rows", s.length * per);
-      const dotRows = rowBuffer(frame, s.key, "outlier-rows", points);
-      const notchRows = rowBuffer(frame, s.key, "notch-rows", this.spec.notch ? s.length * 5 : 0);
-      const upper = this.spec.notch ? frame.polyline(s.key, "notch-upper") : undefined;
-      const lower = this.spec.notch ? frame.polyline(s.key, "notch-lower") : undefined;
+      const notchRows = rowBuffer(frame, s.key, "notch-rows", notch ? s.length * 5 : 0);
+      const upper = notch ? frame.polyline(s.key, "notch-upper") : undefined;
+      const lower = notch ? frame.polyline(s.key, "notch-lower") : undefined;
       upper?.reset();
       lower?.reset();
       let boxes = 0;
-      let segments = 0;
-      let dots = 0;
-      let row = 0;
-      // Points given along the category and across it, as x and y.
-      const segment = (a0: number, c0: number, a1: number, c1: number) => {
-        lineRows[segments] = row;
-        const at = segments++ * 4;
-        if (horizontal) lines.set([c0, a0, c1, a1], at);
-        else lines.set([a0, c0, a1, c1], at);
-      };
-      for (let k = 0; k < s.length; k++) {
-        row = rowOf(s, k);
-        // A panel's own categories are read at their places.
-        const position = placeAt(s, horizontal ? "y" : "x", row);
-        if (position < 0) continue;
-        const center = along.map(position) + offset;
-        if (!Number.isFinite(center)) continue;
+      for (const [row, place] of this.placed(s, frame)) {
+        pen.row = row;
+        const center = place + offset;
         // Each part is drawn where its values can be placed: on a log axis a
         // lower whisker may reach zero or below while the rest shows.
         const [p1, pm, p3, pl, ph] = [q1, median, q3, low, high].map((stat) =>
@@ -427,51 +397,31 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
           for (let i = 1; i < values.length; i++) {
             if (!ok(values[i - 1]!) || !ok(values[i]!)) continue;
             for (const sign of [-1, 1])
-              segment(
+              pen.line(
                 center + sign * widths[i - 1]!,
                 values[i - 1]!,
                 center + sign * widths[i]!,
                 values[i]!,
               );
           }
-          if (ok(p1)) segment(a0, p1, a1, p1);
-          if (ok(p3)) segment(a0, p3, a1, p3);
+          if (ok(p1)) pen.line(a0, p1, a1, p1);
+          if (ok(p3)) pen.line(a0, p3, a1, p3);
         } else if (ok(p1) && ok(p3)) {
-          const [c0, c1] = [Math.min(p1, p3), Math.max(p1, p3)];
           boxRows[boxes] = row;
-          const at = boxes++ * 4;
-          if (horizontal) rects.set([c0, a0, c1 - c0, a1 - a0], at);
-          else rects.set([a0, c0, a1 - a0, c1 - c0], at);
-          segment(a0, c0, a1, c0);
-          segment(a0, c1, a1, c1);
-          segment(a0, c0, a0, c1);
-          segment(a1, c0, a1, c1);
+          pen.box(rects, boxes++, a0, a1, p1, p3);
         }
-        if (ok(pm))
-          segment(
-            center - width / (this.spec.notch ? 4 : 2),
-            pm,
-            center + width / (this.spec.notch ? 4 : 2),
-            pm,
-          );
+        const across0 = width / (notch ? 4 : 2);
+        if (ok(pm)) pen.line(center - across0, pm, center + across0, pm);
         const cap = (width * CAP) / 2;
         for (const [box, end] of [
           [p1, pl],
           [p3, ph],
         ] as const) {
           if (!ok(box) || !ok(end)) continue;
-          segment(center, box, center, end);
-          segment(center - cap, end, center + cap, end);
+          pen.line(center, box, center, end);
+          pen.line(center - cap, end, center + cap, end);
         }
-        if (!dotted) continue;
-        for (const value of outliers[row]!) {
-          const c = across.map(value);
-          if (!Number.isFinite(c)) continue;
-          dotRows[dots] = row;
-          coords[dots * 2] = horizontal ? c : center;
-          coords[dots * 2 + 1] = horizontal ? center : c;
-          dots++;
-        }
+        for (const value of this.dotted(outliers[row]!)) pen.dot(center, across.map(value));
       }
       out.push(
         upper && lower
@@ -503,63 +453,22 @@ export class BoxPlotMark extends DistributionMark<BoxPlotSpec, readonly number[]
               },
               boxRows,
             ),
-        drawingRows<SegmentGeometry>(
-          {
-            kind: "segments",
-            draw: segmentDrawing,
-            key: `${s.key}|lines`,
-            stroke: s.color,
-            strokeWidth: 1.5,
-            coords: lines,
-            count: segments,
-          },
-          lineRows,
-        ),
-        drawingRows<PointGeometry>(
-          {
-            kind: "point",
-            draw: pointDrawing,
-            key: `${s.key}|outliers`,
-            fill: s.color,
-            fillOpacity: 0.75,
-            opaque: false,
-            radius: RADIUS,
-            symbol: "circle",
-            coords,
-            count: dots,
-          },
-          dotRows,
-        ),
+        ...pen.geometry(1.5),
       );
     }
     return out;
   }
 
   /** The whiskers, outliers, and notch interval bound a box's span. */
-  span(series: Series, row: number): readonly [number, number] {
+  override span(series: Series, row: number): readonly [number, number] {
     const { stats, groups } = this.summaryOf(series);
-    // Outliers are ascending, and bound the span only when drawn.
-    const outliers = this.spec.outliers === false ? NO_OUTLIERS : groups[row]!;
+    const outliers = this.dotted(groups[row]!);
     const low = stats.low[row]!;
     const high = stats.high[row]!;
-    const [notchLow, notchHigh] = this.spec.notch
-      ? this.notchBounds(stats, row)
-      : [stats.median[row]!, stats.median[row]!];
+    const [notchLow, notchHigh] = this.spec.notch ? this.notchBounds(stats, row) : [low, high];
     return [
       Math.min(low, outliers[0] ?? low, notchLow),
       Math.max(high, outliers.at(-1) ?? high, notchHigh),
-    ];
-  }
-
-  /** Outlier dots at an end of the span reach their radius past it. */
-  override paintedPast(series: Series, row: number): readonly [number, number, number] {
-    if (this.spec.outliers === false) return [1, 1, 0];
-    const outliers = this.summaryOf(series).groups[row]!;
-    const [low, high] = this.span(series, row);
-    return [
-      outliers[0] === low ? RADIUS : 1,
-      outliers.at(-1) === high ? RADIUS : 1,
-      outliers.length > 0 ? RADIUS : 0,
     ];
   }
 
@@ -597,52 +506,5 @@ export function boxplot<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BoxPlotOptions<S>,
 ): TableMark<Frozen<BoxPlotSpec>, S> {
-  refuseUnknown("boxplot", options, BOXPLOT_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec = {
-    type: "boxplot",
-    ...definedFields(options, [
-      "x",
-      "y",
-      "low",
-      "q1",
-      "median",
-      "q3",
-      "high",
-      "count",
-      "whiskers",
-      "notch",
-      "outliers",
-      "series",
-      "dodge",
-      "color",
-      "fill",
-      "fillOpacity",
-      "label",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-    ]),
-  } as unknown as BoxPlotSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new BoxPlotMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<BoxPlotSpec>, S>,
-    "boxplot",
-    options,
-  );
+  return tableMark(BoxPlotMark, "boxplot", BOXPLOT_NAMES, data, options);
 }

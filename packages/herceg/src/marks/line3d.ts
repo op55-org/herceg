@@ -9,65 +9,36 @@
 // crossing, can be drawn in the wrong order around the crossing, which a GPU
 // painter's depth test does not. Items are the samples, path after path.
 
-import {
-  type CategoryField,
-  type NumericField,
-  positiveExtent,
-  type Schema,
-  type Table,
-} from "../data/table.ts";
+import { indexIn } from "../data/bisect.ts";
+import type { CategoryField, NumericField, Schema, Table } from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
-import { ItemViews } from "../model/item-views.ts";
+import { ScreenGrid } from "../lod/screen-grid.ts";
 import type { LegendEntry } from "../model/legend.ts";
-import type { ChartConfig } from "../model/model.ts";
 import { LINE3D_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import { isOpaqueColor } from "../scale/color.ts";
 import type { LineBatch3D } from "../scene/scene.ts";
 import type { Frozen, Line3DSpec } from "../spec/spec.ts";
 import type { PaintReader } from "../theme.ts";
 import type { View } from "../three/camera.ts";
 import { cutSegment } from "../three/clip.ts";
-import { ScreenGrid } from "../three/hit.ts";
+import { tableMark } from "./build.ts";
 import type { ItemKeyed } from "./encoding.ts";
+import { groupKey, RowsLayer3D } from "./layer3d.ts";
+import { type LayoutItem, ownOr } from "./layout-mark.ts";
+import type { ColorRamp, GlyphKey, TableMark } from "./mark.ts";
 import {
-  type ItemSources,
-  type LayoutFrame,
-  type LayoutItem,
-  type LayoutMark,
-  type LayoutResult,
-  memberKeys,
-  ownOr,
-} from "./layout-mark.ts";
-import { definedFields } from "./line.ts";
-import {
-  type ColorRamp,
-  checkItemKey,
-  frozen,
-  type GlyphKey,
-  type MARK,
-  requireField,
-  type TableMark,
-} from "./mark.ts";
-import {
-  type AxisData,
   axesKey,
-  checkDepthOrder,
   type FaceFrame3D,
   type Frame3D,
-  findRow,
   type Hit3D,
   type Items3D,
   identityIn,
   inBox,
   inFront,
-  joinLayers3D,
-  type Layer3D,
   PerChart,
   type Placed3D,
-  valueWriters,
 } from "./plot3d.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface Line3DOptions<S extends Schema> extends ItemKeyed<S> {
   /** Number or time fields: each sample's position; z is vertical. */
@@ -92,14 +63,6 @@ export interface Line3DOptions<S extends Schema> extends ItemKeyed<S> {
 const WIDTH = 2;
 /** Pointer reach past a line's edge, in pixels, as on the CPU (three/faces.ts). */
 const REACH = 3;
-
-/** A path in the legend: a category of `series`, or every row. */
-interface Group {
-  label: string;
-  category: string | undefined;
-  /** The category's code; -1 without `series`. */
-  code: number;
-}
 
 /** A line's samples for one chart's axes and series shown, path after path. */
 interface Paths {
@@ -138,82 +101,14 @@ const allPaths = new PerChart<Paths>();
 const screens = new PerChart<Screen>();
 const keys = new PerChart<{ paths: Paths; key: object }>();
 
-export class Line3DMark implements Layer3D {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly rowItems = true;
-  readonly views = ItemViews;
-  readonly dimensions = 3;
-  readonly spec: Frozen<Line3DSpec>;
-  readonly table: Table;
-  readonly measure: string;
-  readonly identity: ItemSources | undefined;
-  readonly #fields: readonly [string, string, string];
-  #held: { version: number; groups: readonly Group[] } | undefined;
-
+export class Line3DMark extends RowsLayer3D<Line3DSpec> {
   constructor(input: Line3DSpec, table: Table) {
-    checkDepthOrder(input, "line3d");
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "line3d");
-    checkItemKey(table, this.spec.itemKey, "line3d");
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    for (const axis of ["x", "y", "z"] as const)
-      requireField(table, spec[axis], ["number", "time"], `line3d ${axis}`);
-    if (spec.series !== undefined) requireField(table, spec.series, ["category"], "line3d series");
-    if (
-      spec.strokeWidth !== undefined &&
-      !(spec.strokeWidth > 0 && Number.isFinite(spec.strokeWidth))
-    )
+    super(input, table, "Line");
+    const { strokeWidth } = this.spec;
+    if (strokeWidth !== undefined && !(strokeWidth > 0 && Number.isFinite(strokeWidth)))
       throw new RangeError(
-        `line3d strokeWidth: expected a positive number of pixels; received ${spec.strokeWidth}`,
+        `line3d strokeWidth: expected a positive number of pixels; received ${strokeWidth}`,
       );
-    this.table = table;
-    this.#fields = [spec.x, spec.y, spec.z];
-    this.measure = spec.label ?? "Line";
-    // Groups of a series field stand for its values, as series of it do.
-    this.identity =
-      this.spec.series === undefined
-        ? undefined
-        : { field: this.spec.series, ...memberKeys("series") };
-  }
-
-  join(
-    marks: readonly LayoutMark[],
-    config: ChartConfig,
-    indices?: readonly number[],
-    panel?: string,
-  ): LayoutMark {
-    return joinLayers3D(marks, config, indices, panel);
-  }
-
-  /** Charts draw 3D layers through `join`; drawn alone, a layer takes the default options. */
-  draw(frame: LayoutFrame): LayoutResult {
-    return joinLayers3D([this], { marks: [this] }).draw(frame);
-  }
-
-  axisData(k: number, log: boolean): AxisData {
-    const field = this.#fields[k]!;
-    const kind = this.table.kind(field as never) === "time" ? "time" : "number";
-    const extent = log
-      ? positiveExtent(this.table.numbers(field as never))
-      : this.table.extent(field as never);
-    return { field, kind, extent };
-  }
-
-  /** The categories of `series` rows hold, as legend groups (one group without `series`), once per table version. */
-  #groups(): readonly Group[] {
-    const { spec, table } = this;
-    if (spec.series === undefined) return [{ label: this.measure, category: undefined, code: -1 }];
-    if (this.#held?.version === table.version) return this.#held.groups;
-    const { codes, dictionary } = table.categories(spec.series as never);
-    const held = new Uint8Array(dictionary.length);
-    for (let row = 0; row < table.length; row++) if (codes[row]! >= 0) held[codes[row]!] = 1;
-    const groups = dictionary.flatMap((category, code) =>
-      held[code] ? [{ label: category, category, code }] : [],
-    );
-    this.#held = { version: table.version, groups };
-    return groups;
   }
 
   legend(
@@ -222,7 +117,7 @@ export class Line3DMark implements Layer3D {
     _theme: unknown,
     paint: PaintReader,
   ): LegendEntry[] {
-    return this.#groups().map(({ label, category }) => {
+    return this.groups().map(({ label, category }) => {
       const key = groupKey(id, category);
       return { key, label, color: ownOr(this.spec.stroke, color(key), paint, "line3d stroke") };
     });
@@ -237,12 +132,12 @@ export class Line3DMark implements Layer3D {
    * whether it has one, with the columns and axes read once.
    */
   #placer(axes: Frame3D["axes"]): (row: number, out: Float64Array, at?: number) => boolean {
-    const [xs, ys, zs] = this.#fields.map((field) => this.table.numbers(field as never));
+    const [xs, ys, zs] = this.columns();
     const [ax, ay, az] = axes;
     return (row, out, at = 0) => {
-      const u = ax.place(xs![row]!);
-      const v = ay.place(ys![row]!);
-      const w = az.place(zs![row]!);
+      const u = ax.place(xs[row]!);
+      const v = ay.place(ys[row]!);
+      const w = az.place(zs[row]!);
       out[at] = u;
       out[at + 1] = v;
       out[at + 2] = w;
@@ -256,21 +151,13 @@ export class Line3DMark implements Layer3D {
    * order (a counting sort by series), rows without a place breaking them.
    */
   #paths(frame: Frame3D): Paths {
-    const { spec, table } = this;
-    const { axes, hidden, id } = frame;
-    const groups = this.#groups();
-    const shown = groups.map((group) => !hidden.has(groupKey(id, group.category)));
-    const key = `${table.version}|${shown.join()}|${axesKey(axes)}`;
+    const key = `${this.shownKey(frame)}|${axesKey(frame.axes)}`;
     const held = allPaths.get(frame);
     if (held?.key === key) return held;
-    const n = table.length;
-    const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
-    const codes = series?.codes;
-    // Each code's shown group (the code 0 standing for every row without `series`), or -1.
-    const groupOf = new Int32Array(series ? series.dictionary.length : 1).fill(-1);
-    groups.forEach((group, g) => {
-      if (shown[g]) groupOf[Math.max(0, group.code)] = g;
-    });
+    const groupOf = this.shownGroups(frame);
+    const n = this.table.length;
+    const groups = this.groups();
+    const codes = this.categories()?.codes;
     const groupAt = (row: number) => {
       const code = codes ? codes[row]! : 0;
       return code >= 0 ? groupOf[code]! : -1;
@@ -294,7 +181,7 @@ export class Line3DMark implements Layer3D {
     const starts = new Uint32Array(groups.length + 1);
     // Normalized positions while the paths are found.
     const at = new Float64Array(order.length * 3);
-    const place = this.#placer(axes);
+    const place = this.#placer(frame.axes);
     let count = 0;
     let runs = 0;
     let missing = 0;
@@ -354,7 +241,7 @@ export class Line3DMark implements Layer3D {
 
   /** The colors of the paths: `stroke`, or each series'. */
   #palette(frame: Frame3D): string[] {
-    return this.#groups().map((group) =>
+    return this.groups().map((group) =>
       ownOr(
         this.spec.stroke,
         frame.color(groupKey(frame.id, group.category)),
@@ -375,14 +262,13 @@ export class Line3DMark implements Layer3D {
 
   items(frame: Frame3D): Items3D {
     const { spec, table } = this;
-    const { axes, id } = frame;
+    const { id } = frame;
     const paths = this.#paths(frame);
     const { rows, readable, starts } = paths;
     const count = readable.length;
-    const [xs, ys, zs] = this.#fields.map((field) => table.numbers(field as never));
-    const groups = this.#groups();
+    const groups = this.groups();
     const palette = this.#palette(frame);
-    const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
+    const series = this.categories();
     const radius = (spec.strokeWidth ?? WIDTH) / 2 + 2;
     const out = new Float64Array(2);
     // Series named as the field's display writes them, where the chart has one.
@@ -390,31 +276,26 @@ export class Line3DMark implements Layer3D {
       spec.series === undefined
         ? undefined
         : frame.features?.fields?.items(table).value(spec.series);
-    const write = valueWriters(frame, table, this.#fields);
+    const placeAt = this.placeReader(frame);
     const item = (index: number): LayoutItem => {
       const i = readable[index]!;
       const row = rows[i]!;
       const g = paths.group[i]!;
-      const values = [xs![row]!, ys![row]!, zs![row]!];
-      const data: Record<string, number | string> = {};
-      const parts = this.#fields.map((field, k) => {
-        data[field] = values[k]!;
-        return `${axes[k]!.title || axes[k]!.name} ${write[k]!(values[k]!)}`;
-      });
-      if (spec.series !== undefined) data[spec.series] = groups[g]!.label;
+      const { z, text, values } = placeAt(row);
+      if (spec.series !== undefined) values[spec.series] = groups[g]!.label;
       this.#screen(frame, paths, i, out);
       const [px, py] = [Math.fround(out[0]!), Math.fround(out[1]!)];
       return {
         key: JSON.stringify([id, table.identity(row)]),
         label: groupText?.(groups[g]!.label) ?? groups[g]!.label,
         color: palette[g]!,
-        value: values[2]!,
-        text: parts.join(", "),
+        value: z,
+        text: text.join(", "),
         px,
         py,
         outline: symbolPath("circle", px, py, radius),
         measure: this.measure,
-        values: data,
+        values,
         row,
       };
     };
@@ -430,16 +311,12 @@ export class Line3DMark implements Layer3D {
         const code = series ? series.codes[row]! : 0;
         const g = groups.findIndex((group) => Math.max(0, group.code) === code);
         if (g < 0) return -1;
-        const at = findRow(
-          rows.subarray(starts[g]!, starts[g + 1]!),
-          starts[g + 1]! - starts[g]!,
-          row,
-        );
-        return at < 0 ? -1 : findRow(readable, count, starts[g]! + at);
+        const at = indexIn(rows.subarray(starts[g]!, starts[g + 1]!), row);
+        return at < 0 ? -1 : indexIn(readable, starts[g]! + at, count);
       },
       summary: () => {
         const what = spec.series === undefined ? "3D line" : `3D lines of ${groups.length} series`;
-        const fields = this.#fields.join(", ");
+        const fields = this.fields.join(", ");
         if (paths.count === 0) return `${what} through ${fields}, with nothing to show.`;
         const breaks =
           paths.missing === 0
@@ -519,7 +396,7 @@ export class Line3DMark implements Layer3D {
     let best: number | undefined;
     let nearest = Number.POSITIVE_INFINITY;
     for (const end of [i, i + 1]) {
-      const at = findRow(paths.readable, paths.readable.length, end);
+      const at = indexIn(paths.readable, end);
       if (at < 0) continue;
       this.#screen(frame, paths, end, out);
       const d = Math.hypot(out[0]! - px, out[1]! - py);
@@ -706,11 +583,6 @@ function crossings(positions: Float64Array, from: number, to: number, cuts: numb
   }
 }
 
-/** The legend and color key of a path. */
-function groupKey(id: string | number, series: string | undefined): string {
-  return JSON.stringify({ mark: id, series });
-}
-
 /**
  * Lines in a 3D chart through the number or time fields `x`, `y`, and `z`
  * (z is vertical): each series' rows, in table order, are one path.
@@ -723,28 +595,5 @@ export function line3d<S extends Schema>(
   table: Table<S>,
   options: Line3DOptions<S>,
 ): TableMark<Frozen<Line3DSpec>, S> {
-  refuseUnknown("line3d", options, LINE3D_NAMES);
-  const spec: Line3DSpec = {
-    type: "line3d",
-    x: options.x,
-    y: options.y,
-    z: options.z,
-    ...definedFields(options, [
-      "tooltip",
-      "series",
-      "stroke",
-      "strokeWidth",
-      "label",
-      "panel",
-      "id",
-      "itemKey",
-    ]),
-  };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new Line3DMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<Line3DSpec>, S>,
-    "line3d",
-    options,
-  );
+  return tableMark(Line3DMark, "line3d", LINE3D_NAMES, table, options);
 }

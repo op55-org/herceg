@@ -7,18 +7,15 @@ import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { Panel, RectGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const rects = (panel: Panel) => panel.marks.filter((m): m is RectGeometry => m.kind === "rect");
 /** Bin centers and counts of each series, read from the model. */

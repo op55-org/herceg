@@ -83,10 +83,9 @@ export interface InspectedCoverage extends TargetCoverage {
 /**
  * What a route holds of each row of a table a layout mark draws (a pie of
  * groups): counts of the rows behind it, and the selected part of a field's
- * value where it can be drawn. `key` changes whenever any of them may have.
+ * value where it can be drawn.
  */
 export interface RowsCoverage {
-  readonly key: Uint8Array;
   /** The bound channel. */
   readonly channel: string;
   selected(row: number, field?: string): number;
@@ -160,11 +159,10 @@ export interface LineageRoute {
   /** How a mark of the table draws (see `Covered`): its geometry, or the rows a byte view holds. */
   draw(mark: Mark, ...drawing: Parameters<Covered>): ReturnType<Covered>;
   /**
-   * Rows of the table drawn with any of their contributors for `field`
-   * (the first field drawn by default) selected, 1 each; made again as
-   * coverage changes.
+   * Rows of the table drawn with any of their contributors for the first
+   * field drawn selected, 1 each; made again as coverage changes.
    */
-  bytes(field?: string): Uint8Array | undefined;
+  bytes(): Uint8Array | undefined;
   /** Coverage per row, for layout marks. */
   coverage(): RowsCoverage | undefined;
   /**
@@ -989,8 +987,8 @@ class Route implements LineageRoute {
     };
   }
 
-  bytes(field?: string): Uint8Array | undefined {
-    return this.#bytesOf(field ?? this.fields[0]);
+  bytes(): Uint8Array | undefined {
+    return this.#bytesOf(this.fields[0]);
   }
 
   /** `bytes` of `field`'s coverage; of every contributor for none. */
@@ -1009,11 +1007,9 @@ class Route implements LineageRoute {
   }
 
   coverage(): RowsCoverage | undefined {
-    const key = this.bytes();
-    if (!key) return undefined;
+    if (!this.bytes()) return undefined;
     const of = (field: string | undefined) => this.#coverage(field)!;
     return {
-      key,
       channel: this.bound.channel,
       selected: (row, field) => of(field).selected(row),
       total: (row, field) => of(field).total(row),

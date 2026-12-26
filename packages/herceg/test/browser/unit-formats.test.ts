@@ -8,6 +8,7 @@ import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.
 import { gauge } from "../../src/marks/gauge.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { rowsOf } from "./tooltips.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -34,13 +35,6 @@ const usage = () =>
   table({ t: [0, 1, 2, 3], ms: [450, 66_000, 95_000, 120_000], bytes: [0, 1e6, 2e6, 1_572_864] });
 const texts = (root: Element) =>
   [...root.querySelectorAll("svg text")].map((text) => text.textContent).filter(Boolean);
-const rows = (chart: Chart) =>
-  [
-    ...([...chart.root.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-      (div) => div.style.display === "block",
-    )?.children ?? []),
-  ].map((row) => row.textContent);
-
 describe("formats of every form in live charts", () => {
   it("write axes' ticks and tooltip rows and fields as static output does", async () => {
     // What the values are is their field's: the axis' ticks and tooltips both read it.
@@ -69,7 +63,7 @@ describe("formats of every form in live charts", () => {
       }),
     );
     chart.render();
-    expect(rows(chart)).toEqual(["3", "ms2m", "Memory1.5 MiB"]);
+    expect(rowsOf(chart)).toEqual(["3", "ms2m", "Memory1.5 MiB"]);
   });
 
   it("write gauges' values and ends", async () => {

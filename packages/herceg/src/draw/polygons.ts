@@ -6,42 +6,23 @@ import type {
   ShapeTransform,
   SvgElement,
 } from "../scene/scene.ts";
-import { markupOf, n } from "./markup.ts";
+import { markupOf, n, SvgPath } from "./markup.ts";
 
 /** SVG path data of a shape's rings, made once per shape. */
 export function polygonPath(shape: PolygonShape): string {
-  if (shape.path !== undefined) return shape.path;
-  const { coords, rings } = shape;
-  let d = "";
-  for (let r = 0; r + 1 < rings.length; r++) {
-    for (let i = rings[r]!; i < rings[r + 1]!; i++)
-      d += `${i === rings[r] ? "M" : "L"}${n(coords[i * 2]!)} ${n(coords[i * 2 + 1]!)}`;
-    d += "Z";
-  }
-  shape.path = d;
-  return d;
+  shape.path ??= ringsPath(shape);
+  return shape.path;
+}
+
+function ringsPath(shape: PolygonShape, t?: ShapeTransform): string {
+  const path = new SvgPath();
+  tracePolygon(path, shape, t);
+  return path.d;
 }
 
 /** SVG path data of a shape's rings moved and scaled by `t`, made each time (outlines of items). */
 export function movedPolygonPath(shape: PolygonShape, t: ShapeTransform | undefined): string {
-  if (!t) return polygonPath(shape);
-  let d = "";
-  tracePolygon(
-    {
-      moveTo: (x, y) => {
-        d += `M${n(x)} ${n(y)}`;
-      },
-      lineTo: (x, y) => {
-        d += `L${n(x)} ${n(y)}`;
-      },
-      closePath: () => {
-        d += "Z";
-      },
-    },
-    shape,
-    t,
-  );
-  return d;
+  return t ? ringsPath(shape, t) : polygonPath(shape);
 }
 
 /**

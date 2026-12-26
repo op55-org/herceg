@@ -558,10 +558,27 @@ export class RowGroups<
     if (!(Number.isInteger(position) && position >= 0 && position < this.#source.length)) return -1;
     const index = this.#indexAt(position);
     // Nothing is left after `dispose`.
-    let group = index < 0 ? -1 : (this.#slots[index] ?? -1);
+    return index < 0 ? -1 : this.#above(this.#slots[index] ?? -1, depth);
+  }
+
+  /** The group at `depth` holding a last-level group; -1 for none's. */
+  #above(group: number, depth: number): number {
     for (let d = this.by.length - 1; d > depth && group >= 0; d--)
       group = this.#levels[d]!.parents[group]!;
     return group;
+  }
+
+  /** Calls `visit` with the last-level groups in a group at `depth`, in the order they appeared. */
+  #eachLeaf(group: number, depth: number, visit: (leaf: number) => void): void {
+    if (depth === this.by.length - 1) visit(group);
+    else for (const child of this.childrenOf(group, depth)) this.#eachLeaf(child, depth + 1, visit);
+  }
+
+  /** The last-level groups in a group at `depth`, listed for what reads them twice. */
+  #leavesOf(group: number, depth: number): number[] {
+    const leaves: number[] = [];
+    this.#eachLeaf(group, depth, (leaf) => leaves.push(leaf));
+    return leaves;
   }
 
   /**
@@ -575,13 +592,7 @@ export class RowGroups<
     if (this.#stopped) return new Uint32Array(0);
     const runs = this.#runs();
     const rowOffset = this.#source.rowOffset;
-    const last = this.by.length - 1;
-    const leaves: number[] = [];
-    const visit = (g: number, d: number) => {
-      if (d === last) leaves.push(g);
-      else for (const child of this.childrenOf(g, d)) visit(child, d + 1);
-    };
-    visit(group, depth);
+    const leaves = this.#leavesOf(group, depth);
     const out = new Uint32Array(leaves.reduce((sum, leaf) => sum + runs.size(leaf), 0));
     let at = 0;
     for (const leaf of leaves) at += runs.copy(leaf, out, at, rowOffset);
@@ -678,16 +689,10 @@ export class RowGroups<
     const aggregates = this.aggregates;
     const operandOf = operandsOf(aggregates);
     const { depth } = level;
-    const last = this.by.length - 1;
     /** What tells the rows holding a value of the field `field` reads, if any. */
     const operand = (field: string | undefined) => {
       const name = operandOf(field);
       return name === undefined ? undefined : valued(source, name);
-    };
-    /** A last-level group's group at the level. */
-    const up = (group: number) => {
-      for (let d = last; d > depth && group >= 0; d--) group = this.#levels[d]!.parents[group]!;
-      return group;
     };
     const link: ContributorLink = {
       get rows() {
@@ -709,11 +714,7 @@ export class RowGroups<
               if (values(position)) visit(position);
             }
           : visit;
-        const leaves = (g: number, d: number) => {
-          if (d === last) runs.visit(g, each, rowOffset);
-          else for (const child of this.childrenOf(g, d)) leaves(child, d + 1);
-        };
-        leaves(group, depth);
+        this.#eachLeaf(group, depth, (leaf) => runs.visit(leaf, each, rowOffset));
       },
       targetsOf: (position, visit, field) => {
         const target = link.targetAt(position, field);
@@ -769,7 +770,7 @@ export class RowGroups<
         for (let position = 0; position < length; position++) {
           const group = slots[offset + position]!;
           if (group < 0 || (values && !values(position))) continue;
-          visit(position, depth === last ? group : up(group));
+          visit(position, this.#above(group, depth));
         }
       },
       byteLength: 0,
@@ -804,7 +805,7 @@ export class RowGroups<
         const k = name === undefined ? -1 : this.#read.indexOf(name);
         out.value = k < 0 ? Number.NaN : log!.value(at, k);
         const fed = name === undefined || Number.isFinite(out.value);
-        out.target = fed ? up(log!.target(at)) : -1;
+        out.target = fed ? this.#above(log!.target(at), depth) : -1;
         return true;
       },
       logged: this.#read,
@@ -891,23 +892,17 @@ export class RowGroups<
     const unheard = source.version - seen.version > this.#heard;
     const dropped = source.rowOffset - seen.rowOffset;
     if (dropped > 0) this.#dropping = true;
-    const recompute =
-      this.#recompute ||
+    const anew =
       (unheard && source.modifiedVersion !== seen.modified) ||
       source.generation !== seen.generation ||
       view.queryRevision !== seen.query ||
       // Dropped rows are taken away by their values, kept from now on.
       (dropped > 0 && this.#read.length > 0 && !this.#kept);
+    const recompute = this.#recompute || anew;
     const moved = dropped > 0 || source.rowOffset + source.length !== seen.rowOffset + seen.length;
     const reordered = this.#reordered;
     // Rows may change groups (see `#lineage`) unless only aggregated values were edited.
-    const rekeyed =
-      recompute &&
-      (this.#rekeyed ||
-        (unheard && source.modifiedVersion !== seen.modified) ||
-        source.generation !== seen.generation ||
-        view.queryRevision !== seen.query ||
-        (dropped > 0 && this.#read.length > 0 && !this.#kept));
+    const rekeyed = this.#rekeyed || anew;
     this.#rekeyed = false;
     // The view's order as it was holds the table's old arrays.
     this.#compare = null;
@@ -1313,13 +1308,7 @@ export class RowGroups<
   #reread(level: GroupLevel, group: number) {
     const runs = this.#runs();
     const source = this.#source;
-    const last = this.by.length - 1;
-    const leaves: number[] = [];
-    const visit = (g: number, d: number) => {
-      if (d === last) leaves.push(g);
-      else for (const child of this.childrenOf(g, d)) visit(child, d + 1);
-    };
-    visit(group, level.depth);
+    const leaves = this.#leavesOf(group, level.depth);
     const size = leaves.reduce((sum, leaf) => sum + runs.size(leaf), 0);
     if (this.#scratch.length < size) this.#scratch = new Uint32Array(grown(size));
     const rows = this.#scratch.subarray(0, size);

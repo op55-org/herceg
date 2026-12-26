@@ -45,6 +45,8 @@ import { drawnOf, markKey, rowKey, seriesKey, Visibility } from "./visibility.ts
 
 /** Colors as given, for legends laid out without a chart reading them. */
 const same: PaintReader = (value) => value;
+/** Styles as given, likewise. */
+const asGiven: Read = (style) => style;
 
 /** The square swatch, as the automatic legend draws it, and a line sample's length. */
 const SWATCH = 10;
@@ -76,6 +78,20 @@ interface Plan {
   path: string;
   /** A panel's legend: the key of the subplot whose marks it lists. */
   panel?: string | undefined;
+}
+
+/** The refusal of the chart's option at `path` ("chart legend.panel"), which `message` begins with. */
+function refusal(
+  kit: GuideKit,
+  path: string,
+  message: string,
+  code: "invalid-option" | "unknown-reference" | "unknown-field" = "invalid-option",
+) {
+  return new kit.ChartError({
+    code,
+    path: path.slice(path.indexOf(" ") + 1),
+    message: `${path}${message}`,
+  });
 }
 
 /** What legends read of the configuration besides their plans. */
@@ -149,11 +165,11 @@ export function plannedLegends(kit: GuideKit, config: ChartConfig): Planned | un
   for (const plan of colorbars) {
     const name = plan.scale?.scale;
     if (name !== undefined)
-      throw new kit.ChartError({
-        code: "invalid-option",
-        path: `${plan.path.slice(6)}.scale`,
-        message: `${plan.path}.scale: a colorbar shows a mark's color ramp, and "${name}" ${scales.includes(name) ? "is a scale of categories, whose values a legend lists, as include: [{ scale }]" : "is no color ramp"}; name the mark, as { mark, channel: "color" }`,
-      });
+      throw refusal(
+        kit,
+        `${plan.path}.scale`,
+        `: a colorbar shows a mark's color ramp, and "${name}" ${scales.includes(name) ? "is a scale of categories, whose values a legend lists, as include: [{ scale }]" : "is no color ramp"}; name the mark, as { mark, channel: "color" }`,
+      );
   }
   const layouts = new Map<string, LayoutMark>();
   const drawsOwn: LayoutMark[] = [];
@@ -351,13 +367,19 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
     chart: { readonly width: number; readonly height: number },
   ): PlacedLegend[] => {
     const paint = text.paint ?? same;
+    // What legends list by a mark.
+    const named = plans.flatMap(({ sources = [] }) =>
+      sources.filter(({ mark }) => mark !== undefined),
+    );
+    // Of those, the marks named whole.
+    const wholes = new Set<string | number | undefined>(
+      named.filter(({ channel }) => channel === undefined).map(({ mark }) => mark),
+    );
     // Layout marks' items, each with its mark (a map's layer, by its own
     // id or place), under what they stand for: what an entry of them
     // stands for is that mark's, as a series' is. Only legends naming
     // marks, or leaving anything out, tell them apart, so only those read them.
-    const naming = plans.some(
-      (plan) => plan.excluded.length > 0 || !!plan.sources?.some((ref) => ref.mark !== undefined),
-    );
+    const naming = named.length > 0 || plans.some(({ excluded }) => excluded.length > 0);
     const groups = content.hidden.groups;
     const itemKeys = new Map<LayoutMark, string[]>();
     const items = (naming ? planned.drawsOwn : []).flatMap((mark) => {
@@ -405,15 +427,6 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       formatWriter(kit, format, false, planned.zone, locale, path);
     const labelEntries = (mark: MarkSeries["mark"], rows?: RowParts) =>
       mark.labelEntries!(places.get(mark)!, text.locale, rows, pattern);
-    // Marks legends name whole.
-    const named = new Set(
-      plans.flatMap(
-        (plan) =>
-          plan.sources?.flatMap((ref) =>
-            ref.mark !== undefined && ref.channel === undefined ? [ref.mark] : [],
-          ) ?? [],
-      ),
-    );
     marks.forEach(({ mark, series }) => {
       const id = places.get(mark)!;
       const { color, encode } = mark.spec as {
@@ -429,7 +442,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       if (mark.labelEntries) {
         // Annotations by their labels, in the looks they draw.
         if (mark.spec.legend !== true) unlisted.add(id);
-        if (mark.spec.legend !== true && !(typeof id === "string" && named.has(id))) return;
+        // Those legends name whole are listed too.
+        if (mark.spec.legend !== true && !wholes.has(id)) return;
         const look = annotationLook(kit, mark.spec, theme, paint);
         const own = labelEntries(mark).map((entry) => ({ ...entry, ...look }));
         for (const entry of content.features?.labelLooks(mark, own) ?? own) {
@@ -530,18 +544,20 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       const keys = new Set(entries.map(({ key }) => key));
       const byKey = new Map<string, LegendEntry>();
       const byScale = new Map<string, LegendEntry>();
+      // The scale an entry's key names a value of, as the key begins.
+      const scaleOf = ({ key }: LegendEntry) =>
+        key.startsWith('{"scale":') ? key.slice(0, key.indexOf('"value":')) : undefined;
       for (const { owner, entry } of drawersOf()) {
         if (!keys.has(entry.key) || (here && !here.has(owner)) || !looks(plan, owner)) continue;
         if (!byKey.has(entry.key)) byKey.set(entry.key, entry);
-        if (!entry.key.startsWith('{"scale":')) continue;
-        const scale = entry.key.slice(0, entry.key.indexOf('"value":'));
-        if (!byScale.has(scale)) byScale.set(scale, entry);
+        const scale = scaleOf(entry);
+        if (scale !== undefined && !byScale.has(scale)) byScale.set(scale, entry);
       }
       return entries.map((entry) => {
         const look = byKey.get(entry.key);
         if (look) return { ...look, key: entry.key, label: entry.label };
-        if (!entry.key.startsWith('{"scale":')) return entry;
-        const scale = entry.key.slice(0, entry.key.indexOf('"value":'));
+        const scale = scaleOf(entry);
+        if (scale === undefined) return entry;
         const donor = byScale.get(scale);
         const { glyph: _, ...rest } = entry;
         return donor?.glyph ? { ...rest, glyph: donor.glyph } : rest;
@@ -558,12 +574,6 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         path: `${ofPanels.path}.panel`,
         message: `${ofPanels.path}.panel: lists a subplot's marks, and the chart has no subplots; drop panel`,
       });
-    // Marks legends name, which panels' legends list whatever their `legend`.
-    const listedMarks = new Set(
-      plans.flatMap(
-        (plan) => plan.sources?.flatMap(({ mark }) => (mark === undefined ? [] : [mark])) ?? [],
-      ),
-    );
     // Wherever panels are, for the items layout marks draw in them too.
     const inPanels =
       Legends && content.split
@@ -574,7 +584,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
             theme,
             text.locale,
             paint,
-            listedMarks,
+            // Which panels' legends list whatever their `legend`.
+            new Set(named.map(({ mark }) => mark!)),
             labelEntries,
             places,
             new Map(items.map(({ raw, owner }) => [raw, owner])),
@@ -600,24 +611,14 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
     const find = (id: string, path: string) => {
       const found = marks.find(({ mark }) => mark.spec.id === id);
       if (!found)
-        throw new kit.ChartError({
-          code: "unknown-reference",
-          path: path.slice(path.indexOf(" ") + 1),
-          message: `${path}: no mark has id "${id}"; give the mark id: "${id}"`,
-        });
+        throw refusal(
+          kit,
+          path,
+          `: no mark has id "${id}"; give the mark id: "${id}"`,
+          "unknown-reference",
+        );
       return found;
     };
-    // Errors of references, at their paths (the chart's options'), as the chart's own.
-    const refused = (
-      path: string,
-      message: string,
-      code: "invalid-option" | "unknown-reference" | "unknown-field" = "invalid-option",
-    ) =>
-      new kit.ChartError({
-        code,
-        path: path.slice(path.indexOf(" ") + 1),
-        message: `${path}${message}`,
-      });
     // A reference names a mark whole, or a mark and a scale its options
     // give it (see `Mark.legendScales`), whatever its rows hold now: one
     // naming no such scale is a mistake, not an empty legend; one whose
@@ -627,7 +628,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       if (ref.scale !== undefined) {
         if (planned.scales.has(ref.scale)) return;
         const declared = [...planned.scales].map((name) => `"${name}"`).join(", ");
-        throw refused(
+        throw refusal(
+          kit,
           `${path}.scale`,
           `: the chart has no scale of categories "${ref.scale}"; ${declared ? `name one of ${declared}` : "declare it in scales"}`,
           "unknown-reference",
@@ -641,7 +643,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           (mark as MarkSeries["mark"]).labelEntries &&
           !(mark.spec as { label?: unknown }).label
         )
-          throw refused(
+          throw refusal(
+            kit,
             `${path}.mark`,
             `: mark "${ref.mark}" is an annotation without a label, which names no entry; give it a label`,
           );
@@ -655,7 +658,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
       if (split.has(ref.mark) || content.features?.ownsKeys(mark)) owned.add("color");
       if (owned.has(ref.channel)) return;
       const has = [...owned].map((channel) => `channel: "${channel}"`).join(" or ");
-      throw refused(
+      throw refusal(
+        kit,
         `${path}.channel`,
         `: mark "${ref.mark}" has no "${ref.channel}" scale${
           has
@@ -708,7 +712,7 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           // their colors' (`{ series: true, scale }`), whose series keep
           // their colors' identities: the series of a pair, by its parts,
           // which its key names whatever the pair's name writes.
-          const named = marks.flatMap(({ mark }) =>
+          const pairs = marks.flatMap(({ mark }) =>
             mark.identity?.pairs && seriesThrough(mark, name)
               ? [
                   (value: string | null | SeriesPair) =>
@@ -721,7 +725,7 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           return target.values.flatMap((value) => {
             const pair = value !== null && typeof value === "object" ? value : undefined;
             return [
-              ...named.flatMap((keys) => keys(value)),
+              ...pairs.flatMap((keys) => keys(value)),
               // The value's identity in each panel's scale, a pair's by its
               // parts (as encoding/category-scales.ts `ordinalKey` writes it).
               ...within.map(
@@ -739,7 +743,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         const mark = layout ?? series!;
         const drawnIn = mark.spec.panel;
         if (panel !== undefined && drawnIn !== panel)
-          throw refused(
+          throw refusal(
+            kit,
             `${where}.mark`,
             drawnIn === "*"
               ? `: mark "${target.mark}" is drawn in every panel, which follows the chart's legend only; target it from the chart's legend`
@@ -762,12 +767,14 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         }
         const { type } = mark.spec;
         if (!series || !byRows(series))
-          throw refused(
+          throw refusal(
+            kit,
             `${where}.field`,
             `: ${type} "${target.mark}" ${type === "bar" ? "stacks its bars by series" : "draws its rows as one"}, which values of field "${field}" do not split; target ${by === undefined ? "the mark whole" : `its series by "${by}", or the mark whole`}`,
           );
         if (!series.table?.has(field))
-          throw refused(
+          throw refusal(
+            kit,
             `${where}.field`,
             `: mark "${target.mark}" has no field "${field}"; name one its table has`,
             "unknown-field",
@@ -779,7 +786,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
     const bars = colorbars.flatMap((plan): { index: number; legend: PlacedLegend }[] => {
       const ref = plan.scale as ChannelRef | undefined;
       if (ref && ref.channel !== "color")
-        throw refused(
+        throw refusal(
+          kit,
           `${plan.path}.scale.channel`,
           `: a colorbar shows a color scale; give channel: "color"`,
         );
@@ -789,7 +797,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
         ref &&
         !(layout ?? find(ref.mark, `${plan.path}.scale.mark`).mark).legendScales?.includes("ramp")
       )
-        throw refused(
+        throw refusal(
+          kit,
           `${plan.path}.scale`,
           layout
             ? `: mark "${ref.mark}" draws its own layout, whose items the automatic legend shows; drop the reference`
@@ -884,13 +893,12 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           ({ entries, parts } = inPanels.uncovered(entries, parts));
         // Without an explicit setting, a chart of one series needs no automatic legend.
         if (!plan.explicit && content.entries.length < 2 && !sampled) entries = [];
-        // A panel's legend toggles what its entries name there.
         const shown = plan.panel === undefined ? undefined : inPanels!.shown(plan.panel);
         // Entries as drawn (a panel's in its panel), and what showing each
         // lets go of: every entry's state first, so that rows of the values
         // they name, and what hides them, are read in one pass.
         const hidden = new Set<string>();
-        const targets = entries.map((entry) => shown?.targets.get(entry.key) ?? [entry.key]);
+        const targets = entries.map(({ key }) => [key]);
         const states = drawn.states(targets, plan.panel);
         entries = entries.map((entry, i) => {
           const said = states[i];
@@ -943,7 +951,6 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
                 states: (targets) => drawn.states(targets, plan.panel),
                 shows: (keys) => drawn.shows(keys, plan.panel),
               },
-              shown,
             );
         const notes = notesOf(plan, measured);
         if (measured) notes.unshift(...describe(parts));
@@ -978,19 +985,14 @@ function annotationLook(
     label?: { style?: { color?: string } };
   };
   // Text in the color its label is drawn in.
-  const text = label?.style?.color;
-  const color =
+  const [given, option, none] =
     type === "text"
-      ? text === undefined
-        ? theme.text
-        : paint(text, "text label.style.color")
-      : ((type === "rule" ? stroke : fill) ?? undefined) === undefined
-        ? theme.muted
-        : paint(
-            (type === "rule" ? stroke : fill)!,
-            `${type} ${type === "rule" ? "stroke" : "fill"}`,
-          );
-  return { color, sample: sampleOf(kit, spec, { key: "", label: "", color }, theme, paint) };
+      ? [label?.style?.color, "label.style.color", theme.text]
+      : type === "rule"
+        ? [stroke, "stroke", theme.muted]
+        : [fill, "fill", theme.muted];
+  const color = given === undefined ? none : paint(given, `${type} ${option}`);
+  return { color, sample: sampleOf(kit, spec, { color }, theme, paint) };
 }
 
 /**
@@ -1133,8 +1135,7 @@ interface Row {
 
 /**
  * A legend with settings: its title, entries in a grid or rows, then its
- * parts; a panel's toggles each entry's series in it (`targets`), with
- * swatches as the marks drawn there do.
+ * parts.
  */
 function measureLegend(
   kit: GuideKit,
@@ -1145,7 +1146,6 @@ function measureLegend(
   marks: readonly MarkSeries[],
   theme: Theme,
   own: Own,
-  { targets }: { targets?: ReadonlyMap<string, readonly string[]> | undefined } = {},
 ): (MeasuredLegend & { explained: string[] }) | undefined {
   const { options, path } = plan;
   const text: LegendText = { ...shared, ...paints(kit, shared, options.style, `${path}.style`) };
@@ -1153,31 +1153,21 @@ function measureLegend(
   const paint = text.paint ?? same;
   // What it includes, then its own entries.
   let rows = derived(kit, options, content, marks, theme, paint, plan.sources);
-  if (targets) rows = rows.map((row) => ({ ...row, targets: targets.get(row.key) ?? row.targets }));
   if (options.entries) {
     // Each entry has a key of its own: equal labels never merge, and keys never do.
     const keys = new Set(rows.map(({ key }) => key));
     options.entries.forEach(({ key }, k) => {
       if (keys.has(key))
-        throw new kit.ChartError({
-          code: "invalid-option",
-          path: `${path.slice(6)}.entries[${k}].key`,
-          message: `${path}.entries[${k}].key: "${key}" is the key of another of the legend's entries; give each a key of its own`,
-        });
+        throw refusal(
+          kit,
+          `${path}.entries[${k}].key`,
+          `: "${key}" is the key of another of the legend's entries; give each a key of its own`,
+        );
       keys.add(key);
     });
     rows = [
       ...rows,
-      ...custom(
-        kit,
-        options.entries,
-        own,
-        theme,
-        path,
-        text.read ?? ((given) => given),
-        paint,
-        plan.panel,
-      ),
+      ...custom(kit, options.entries, own, theme, path, text.read ?? asGiven, paint, plan.panel),
     ];
   }
   // Every entry's swatch takes the widest one's room, and its row the tallest's.
@@ -1191,17 +1181,19 @@ function measureLegend(
   );
   // Where each entry goes: in a grid of fixed columns or rows, or in rows
   // flowing as the automatic legend's do.
-  // A count of rows fills down each column, unless `order` says otherwise.
-  const slots =
-    options.columns || options.rows
-      ? gridSlots(widths, options, options.order ?? (options.columns ? "row" : "column"))
-      : flowSlots(widths, flow.wrap);
+  const grid = options.columns || options.rows;
+  const slots = grid
+    ? gridSlots(widths, options)
+    : flowSlots(
+        widths.map((width) => ({ width, gap: ENTRY_GAP })),
+        flow.wrap,
+      );
   const entryRows = Math.max(0, ...slots.map(({ row }) => row + 1));
   const gridWidth = Math.max(0, ...slots.map(({ x }, k) => x + widths[k]!));
   const title = typeof options.title === "string" ? { text: options.title } : options.title;
   const titlePaint = restyle(
     kit,
-    text.read ?? ((given) => given),
+    text.read ?? asGiven,
     text.title,
     title?.style,
     `${path}.title.style`,
@@ -1211,13 +1203,11 @@ function measureLegend(
   // The parts (color ramps, keys) flow under the entries, each as its flow items say.
   const out: LegendOut = { guides: [], finish: [] };
   // Keys' entries take the legend's grid too, under their titles; ramps flow.
-  const order = options.order ?? (options.columns ? "row" : "column");
-  const grid = options.columns || options.rows;
   const itemsOf = content.parts.map((part) => ({ part, items: part.items(text, out) }));
   const partItems = itemsOf.flatMap(({ items }) => items);
   const partRows = grid
     ? itemsOf.flatMap(({ part, items }) =>
-        part.channel !== undefined ? keyRows(items, options, order) : flowRows(items, flow.wrap),
+        part.channel !== undefined ? keyRows(items, options) : flowRows(items, flow.wrap),
       )
     : flowRows(partItems, flow.wrap);
   const partsHeight = partRows.reduce(
@@ -1337,7 +1327,7 @@ function notesOf(plan: Plan, measured: MeasuredLegend | undefined): string[] {
 
 /** The legend's text paints with its own style, set at `path`, over the chart's. */
 function paints(kit: GuideKit, text: LegendText, style: LegendStyles | undefined, path: string) {
-  const read = text.read ?? ((given) => given);
+  const read = text.read ?? asGiven;
   return {
     label: restyle(kit, read, text.label, style?.legendLabel, `${path}.legendLabel`),
     title: restyle(kit, read, text.title, style?.legendTitle, `${path}.legendTitle`),
@@ -1392,15 +1382,7 @@ function derived(
         const listed = mark.legendEntry
           ? mark.legendEntry(series, theme, paint)
           : { color: series.color };
-        return listed
-          ? sampleOf(
-              kit,
-              mark.spec,
-              { key: entry.key, label: entry.label, ...listed },
-              theme,
-              paint,
-            )
-          : undefined;
+        return listed ? sampleOf(kit, mark.spec, listed, theme, paint) : undefined;
       }),
       ...(items.get(entry.key) ?? []).map((item) => sampleOf(kit, undefined, item, theme, paint)),
     ];
@@ -1428,7 +1410,7 @@ function derived(
         sample = {
           width: dx + look.width,
           height,
-          items: [...sample.items, ...look.items.map((item) => moved(item, dx, 0, undefined))],
+          items: [...sample.items, ...look.items.map((item) => moved(item, dx, 0))],
         };
       }
     }
@@ -1488,22 +1470,9 @@ function custom(
       const { mark, series } = find(spec.sample.mark, `${at}.sample.mark`);
       // As the mark's own entries look: its first series' color, and a point's symbol.
       const s = series[0];
-      const look =
-        (s && mark.legendEntry?.(s, theme, paint)) || (s && { color: s.color }) || undefined;
-      color = look?.color ?? color;
-      sample = sampleOf(
-        kit,
-        mark.spec,
-        {
-          key: spec.key,
-          label: spec.label,
-          color,
-          ...(look?.glyph && { glyph: look.glyph }),
-          ...(look?.stroke && { stroke: look.stroke }),
-        },
-        theme,
-        paint,
-      );
+      const look = (s && mark.legendEntry?.(s, theme, paint)) || { color: s?.color ?? color };
+      color = look.color;
+      sample = sampleOf(kit, mark.spec, look, theme, paint);
     }
     return {
       key: spec.key,
@@ -1525,10 +1494,10 @@ function custom(
 function sampleOf(
   kit: GuideKit,
   spec: object | undefined,
-  entry: LegendEntry,
+  entry: Pick<LegendEntry, "color" | "glyph" | "stroke">,
   theme: Theme,
   paint: PaintReader,
-): Row["sample"] {
+): Sample {
   const mark = (spec ?? {}) as {
     type?: string;
     fill?: string;
@@ -1541,20 +1510,7 @@ function sampleOf(
     y1?: unknown;
     y2?: unknown;
   };
-  if (entry.glyph)
-    return {
-      width: SWATCH,
-      height: SWATCH,
-      items: [
-        {
-          type: "shape",
-          d: entry.glyph,
-          at: [SWATCH / 2, 0],
-          fill: entry.color,
-          ...(entry.stroke && { stroke: entry.stroke }),
-        },
-      ],
-    };
+  if (entry.glyph) return glyphSample(entry.glyph, SWATCH, entry.color, entry.stroke);
   switch (mark.type) {
     case "line":
       return swatchItems(kit, {
@@ -1669,32 +1625,11 @@ function swatchItems(kit: GuideKit, swatch: SeriesSwatch): Sample {
       const symbol = swatch.symbol ?? "circle";
       const size = swatch.size ?? SWATCH;
       const r = size / 2 / symbolReach(symbol);
-      return swatchItems(kit, {
-        type: "glyph",
-        d: markerPath(kit, symbol, 0, 0, r),
-        size,
-        fill: swatch.fill,
-        ...(swatch.stroke && { stroke: swatch.stroke }),
-        ...(swatch.opacity !== undefined && { opacity: swatch.opacity }),
-      });
+      const d = markerPath(kit, symbol, 0, 0, r);
+      return glyphSample(d, size, swatch.fill, swatch.stroke, swatch.opacity);
     }
-    case "glyph": {
-      const size = Math.max(SWATCH, swatch.size);
-      return {
-        width: size,
-        height: size,
-        items: [
-          {
-            type: "shape",
-            d: swatch.d,
-            at: [size / 2, 0],
-            fill: swatch.fill,
-            ...(swatch.stroke && { stroke: swatch.stroke }),
-            ...(swatch.opacity !== undefined && { opacity: swatch.opacity }),
-          },
-        ],
-      };
-    }
+    case "glyph":
+      return glyphSample(swatch.d, swatch.size, swatch.fill, swatch.stroke, swatch.opacity);
     case "composite": {
       // Parts over one another, centered on the widest: a line with its marker on it.
       const parts = swatch.parts.map((part) => swatchItems(kit, part));
@@ -1703,11 +1638,36 @@ function swatchItems(kit: GuideKit, swatch: SeriesSwatch): Sample {
         width,
         height: Math.max(...parts.map((part) => part.height)),
         items: parts.flatMap((part) =>
-          part.items.map((item) => moved(item, (width - part.width) / 2, 0, undefined)),
+          part.items.map((item) => moved(item, (width - part.width) / 2, 0)),
         ),
       };
     }
   }
+}
+
+/** A shape `d` about (0, 0) as a swatch at least `size` pixels wide and tall. */
+function glyphSample(
+  d: string,
+  size: number,
+  fill: string,
+  stroke: string | undefined,
+  opacity?: number,
+): Sample {
+  const width = Math.max(SWATCH, size);
+  return {
+    width,
+    height: width,
+    items: [
+      {
+        type: "shape",
+        d,
+        at: [width / 2, 0],
+        fill,
+        ...(stroke && { stroke }),
+        ...(opacity !== undefined && { opacity }),
+      },
+    ],
+  };
 }
 
 /** What static output draws of an entry: its swatch, sample, or glyph, then its label. */
@@ -1719,29 +1679,13 @@ function entryItems(
 ): GuideItem[] {
   // Faded as the live legend fades it: hidden, or hidden in some panels only.
   const opacity = entry.hidden ? HIDDEN : entry.mixed ? (1 + HIDDEN) / 2 : undefined;
-  const items: GuideItem[] = [];
-  const { sample, glyph } = entry;
-  if (sample) for (const item of sample.items) items.push(moved(item, entry.x, entry.y, opacity));
-  else if (glyph)
-    items.push({
-      type: "shape",
-      d: glyph,
-      at: [entry.x + SWATCH / 2, entry.y],
-      fill: entry.color,
-      stroke: entry.stroke,
-      opacity,
-    });
-  else
-    items.push({
-      type: "rect",
-      x: entry.x,
-      y: entry.y - SWATCH / 2,
-      width: SWATCH,
-      height: SWATCH,
-      radius: 2,
-      fill: entry.color,
-      opacity,
-    });
+  const { sample, glyph, color } = entry;
+  const drawn: { readonly items: readonly GuideItem[] } =
+    sample ??
+    (glyph
+      ? glyphSample(glyph, SWATCH, color, entry.stroke)
+      : swatchItems(kit, { type: "rect", fill: color }));
+  const items = drawn.items.map((item) => moved(item, entry.x, entry.y, opacity));
   // Lines centered on the swatch.
   const y = entry.y - ((entry.label.split("\n").length - 1) * text.label.lineHeight) / 2;
   const label = kit.textItem(
@@ -1757,8 +1701,8 @@ function entryItems(
   return items;
 }
 
-/** A swatch item moved to (x, y), faded by `opacity`. */
-function moved(item: GuideItem, x: number, y: number, opacity: number | undefined): GuideItem {
+/** A swatch item moved by (x, y), faded by `opacity`. */
+function moved(item: GuideItem, x: number, y: number, opacity?: number): GuideItem {
   switch (item.type) {
     case "segments":
       return {
@@ -1794,14 +1738,14 @@ interface Slot {
 
 /**
  * Entries `widths` wide in a grid of `columns`, or of `rows`, each column as
- * wide as its widest entry, filled row by row or down each column. A grid
- * filled across the lines it was asked for (down each of three columns,
- * along each of three rows) spreads its entries evenly over them.
+ * wide as its widest entry, filled row by row or down each column (as a
+ * count of rows is, unless `order` says otherwise). A grid filled across
+ * the lines it was asked for (down each of three columns, along each of
+ * three rows) spreads its entries evenly over them.
  */
 function gridSlots(
   widths: readonly number[],
-  { columns, rows }: { columns?: number | undefined; rows?: number | undefined },
-  order: "row" | "column",
+  { columns, rows, order = columns ? "row" : "column" }: LegendOptionsSpec,
 ): Slot[] {
   const count = widths.length;
   const lines = Math.max(1, Math.min(columns ?? rows ?? 1, count));
@@ -1832,40 +1776,43 @@ function gridSlots(
   return cells.map(([column, row]) => ({ x: starts[column]!, row }));
 }
 
-/** Entries `widths` wide in rows wrapping at `wrap`, or one per row, as the automatic legend flows them. */
-function flowSlots(widths: readonly number[], wrap: number | undefined): Slot[] {
-  const slots: Slot[] = [];
+/**
+ * `items` in rows wrapping at `wrap`, or one per row, as the automatic
+ * legend flows them; items that break start a row.
+ */
+function flowSlots(
+  items: readonly Pick<LegendFlowItem, "width" | "gap" | "breaks">[],
+  wrap: number | undefined,
+): Slot[] {
   let row = 0;
   let x = 0;
-  widths.forEach((width, k) => {
-    if (k > 0 && (wrap === undefined || x + width > wrap)) {
+  return items.map(({ width, gap, breaks }, k) => {
+    if (k > 0 && (breaks || wrap === undefined || x + width > wrap)) {
       row++;
       x = 0;
     }
-    slots.push({ x, row });
-    x += width + ENTRY_GAP;
+    const slot = { x, row };
+    x += width + gap;
+    return slot;
   });
-  return slots;
 }
 
-/** Flow items in rows that wrap at `wrap` (or one per row); items that break start their own. */
-function flowRows(items: readonly LegendFlowItem[], wrap: number | undefined): PartRow[] {
+/** The rows of `items` placed in `slots`. */
+function rowsOf(items: readonly LegendFlowItem[], slots: readonly Slot[]): PartRow[] {
   const rows: PartRow[] = [];
-  let row: PartRow | undefined;
-  for (const item of items) {
-    const last = row?.cells.at(-1);
-    const at = last ? last.at + last.item.width + last.item.gap : 0;
-    if (!row || item.breaks || wrap === undefined || at + item.width > wrap) {
-      row = { cells: [], width: 0, height: 0 };
-      rows.push(row);
-    }
-    const start = row.cells.length > 0 ? at : 0;
-    row.cells.push({ item, at: start });
-    row.width = start + item.width;
-    row.height = Math.max(row.height, item.height);
-  }
+  items.forEach((item, k) => {
+    const { x, row } = slots[k]!;
+    rows[row] ??= { cells: [], width: 0, height: 0 };
+    const line = rows[row];
+    line.cells.push({ item, at: x });
+    line.width = Math.max(line.width, x + item.width);
+    line.height = Math.max(line.height, item.height);
+  });
   return rows;
 }
+
+const flowRows = (items: readonly LegendFlowItem[], wrap: number | undefined) =>
+  rowsOf(items, flowSlots(items, wrap));
 
 /** A row of legend parts' items, each at its distance from the legend's left. */
 interface PartRow {
@@ -1877,23 +1824,9 @@ interface PartRow {
 /** A key's items with a legend's grid: its title in a row of its own, then its entries in the grid's cells. */
 function keyRows(
   [title, ...entries]: readonly LegendFlowItem[],
-  grid: { columns?: number | undefined; rows?: number | undefined },
-  order: "row" | "column",
+  options: LegendOptionsSpec,
 ): PartRow[] {
   if (!title) return [];
-  const slots = gridSlots(
-    entries.map((item) => item.width),
-    grid,
-    order,
-  );
-  const lines: PartRow[] = [];
-  entries.forEach((item, k) => {
-    const { x, row } = slots[k]!;
-    lines[row] ??= { cells: [], width: 0, height: 0 };
-    const line = lines[row];
-    line.cells.push({ item, at: x });
-    line.width = Math.max(line.width, x + item.width);
-    line.height = Math.max(line.height, item.height);
-  });
-  return [{ cells: [{ item: title, at: 0 }], width: title.width, height: title.height }, ...lines];
+  const widths = entries.map(({ width }) => width);
+  return [...rowsOf([title], [{ x: 0, row: 0 }]), ...rowsOf(entries, gridSlots(widths, options))];
 }

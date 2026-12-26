@@ -12,12 +12,13 @@ import { axis } from "../../src/guides/options.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { num } from "../../src/render/pdf-document.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LabelsGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import type { SeriesLabelsSpec } from "../../src/spec/encoding.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { sceneOf } from "./mounted.ts";
+import { pageOf } from "./pdf.ts";
 
 const MINUTE = 60_000;
 const START = Date.UTC(2026, 9, 1);
@@ -67,9 +68,6 @@ async function mount(options: ChartOptions): Promise<Chart> {
   chart.render();
   return chart;
 }
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
 
 /** Each leader's stroke and its end at the label, as the chart's scene draws them. */
 function leaders(scene: Scene): { stroke: string; y: number }[] {
@@ -241,7 +239,7 @@ describe("series labels where lines meet the view's edge", () => {
         expect(svg(renderToSVG({ ...options(view), width, height }, { measureText }))).toBe(
           svg(chart.toSVG()),
         );
-        const pdf = new TextDecoder("latin1").decode(await pdfStream(renderToPDF(chart)));
+        const pdf = await pageOf(renderToPDF(chart));
         for (const leader of scene.panels[0]!.marks.filter(
           (g): g is SegmentGeometry => g.kind === "segments",
         )) {
@@ -292,7 +290,7 @@ describe("series labels where lines meet the view's edge", () => {
           renderToPDF({ ...options(renderer), width, height }),
           renderToPDF(chart),
         ]) {
-          const page = new TextDecoder("latin1").decode(await pdfStream(pdf));
+          const page = await pageOf(pdf);
           expect(page).toContain("(v 25) Tj");
           expect(page).toContain("(w 5) Tj");
         }
@@ -394,14 +392,3 @@ describe("attached labels over raised grid lines", () => {
     "paint bars' labels over the white grid lines an axis raises over the bars, in SVG and Canvas",
   );
 });
-
-/** A PDF's first content stream, inflated. */
-async function pdfStream(pdf: Uint8Array): Promise<ArrayBuffer> {
-  const text = new TextDecoder("latin1").decode(pdf);
-  const at = text.indexOf("stream\n") + 7;
-  const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
-  return new Response(out).arrayBuffer();
-}

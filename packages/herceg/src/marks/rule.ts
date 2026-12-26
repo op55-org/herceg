@@ -1,7 +1,7 @@
 import type { CategoryField, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { ruleDrawing } from "../draw/rule.ts";
-import { type Formatter, lazyFormat } from "../format/format.ts";
+import { lazyFormat } from "../format/format.ts";
 import type { Baseline } from "../layout/baseline.ts";
 import { anchorBlock, type BlockAnchor } from "../layout/block.ts";
 import {
@@ -10,13 +10,12 @@ import {
   type LabelRequest,
   type Moves,
   mirrorPlaces,
-  placePanel,
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { RULE_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import type { Geometry, Rect, RuleGeometry } from "../scene/scene.ts";
 import type { LabelLayoutSpec, RuleLabelSpec, TrackLabelPlaceSpec } from "../spec/encoding.ts";
 import type { Coordinate } from "../spec/place.ts";
@@ -51,6 +50,8 @@ import {
   thresholdPlace,
   valueAt,
 } from "./annotation.ts";
+import { AnnotationMark } from "./annotation-mark.ts";
+import { specOf } from "./build.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { ItemKeyed, LabelPartOf } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
@@ -63,18 +64,8 @@ import {
   type PlacedLabel,
   paintedReach,
 } from "./labels.ts";
-import { definedFields } from "./line.ts";
-import type {
-  AxisFormat,
-  ChartMark,
-  Frame,
-  MARK,
-  Mark,
-  MarkKey,
-  RowParts,
-  TableMark,
-} from "./mark.ts";
-import { checkOptionalItemKey, frozen, painted } from "./mark.ts";
+import type { AxisFormat, ChartMark, Frame, Mark, MarkKey, RowParts, TableMark } from "./mark.ts";
+import { checkOptionalItemKey, painted } from "./mark.ts";
 import { scaleOfAxis } from "./value-axis.ts";
 
 /**
@@ -183,14 +174,13 @@ export const VERTICAL_ROOM =
  * along `span`. Their values count toward the axis domain when they say so
  * (`contributeDomain`), so thresholds meant to show stay in view.
  */
-export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<RuleSpec>;
-  readonly tooltip = "x";
+export class RuleMark
+  extends AnnotationMark<RuleSpec>
+  implements Mark<Frozen<RuleSpec>>, LabelledMark
+{
   readonly featured: boolean;
-  readonly domainFallback: boolean;
   readonly thresholds: AtThresholds | undefined;
-  readonly #data: AnnotationData;
+  protected readonly data: AnnotationData;
   /** Its places as its data reads them: at thresholds, the steps' column. */
   readonly #positions: {
     readonly x?: Frozen<AnnotationPosition> | undefined;
@@ -198,7 +188,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     readonly span: readonly (Frozen<AnnotationPosition> | undefined)[];
   };
   /** Its items in a chart of compiled features (see `itemsIn`). */
-  readonly #items: (features: CompiledFeatures | undefined) => Items;
+  protected override readonly items: (features: CompiledFeatures | undefined) => Items;
   /** The row of each label its labels geometry drew (see `partOf`). */
   readonly #labelRows = new WeakMap<Geometry, Uint32Array>();
   /** At thresholds, the step of each rule or label a geometry drew (see `partOf`). */
@@ -220,19 +210,15 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
         labels?: ApartLabel[];
       }
     | undefined;
-  readonly placer = placePanel;
-  readonly labelLayout: Mark["labelLayout"];
   /** Where a chart's drag holds the rule (`drag`), by the chart's model: drawn there in place of its value until dropped. */
   readonly moved = new WeakMap<object, number>();
 
   constructor(input: RuleSpec, table?: Table) {
     checkLegend(input, "rule");
     const [held, stepped] = thresholdPlace(input, "rule");
-    this.spec = frozen(held);
+    super(held);
     this.thresholds = stepped;
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    this.domainFallback = spec.contributeDomain !== true;
+    const { spec } = this;
     const problem = ruleFormError(spec);
     if (problem) throw new Error(problem);
     const label = labelOf(spec.label);
@@ -261,11 +247,10 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
         columns,
       );
     // Without the chart's steps, it has none.
-    this.#data = data(stepped && { at: new Float64Array(0) });
-    this.labelLayout = this.#data.label ? this.#data.layout : undefined;
-    this.#items = itemsIn(this, this.#data, !!stepped, false, data);
+    this.data = data(stepped && { at: new Float64Array(0) });
+    this.items = itemsIn(this, this.data, !!stepped, false, data);
     // Rows a constant annotation does not read have no items to name.
-    checkOptionalItemKey(this.#data.table, this.spec.itemKey, "rule");
+    checkOptionalItemKey(this.data.table, this.spec.itemKey, "rule");
     if (spec.drag) {
       // A rule of a row moves with it; a drag moves a value the application keeps.
       if (table)
@@ -278,7 +263,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
           `rule drag: a dragged rule stands at a number or a date along its axis; give ${spec.x === undefined ? "y" : "x"} one`,
         );
     }
-    const { layout } = this.#data;
+    const { layout } = this.data;
     this.#plain =
       typeof spec.label === "string" ||
       (label !== undefined &&
@@ -312,32 +297,6 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
       );
   }
 
-  get table(): Table | undefined {
-    return this.#data.table;
-  }
-
-  channelKind(axis: "x" | "y") {
-    const own = this.#positions[axis];
-    // Along the other axis, a span of fields says what that axis holds.
-    if (own !== undefined) return this.#data.kind(own);
-    const [from, to] = this.#positions.span;
-    return this.#data.kind(from) ?? this.#data.kind(to);
-  }
-
-  series() {
-    return [];
-  }
-
-  labelEntries(
-    key: MarkKey,
-    locale: string | undefined,
-    rows?: RowParts,
-    pattern?: (format: object, locale: string | undefined, path: string) => Formatter,
-  ) {
-    const data = this.#data;
-    return data.entries(key, locale, rows, data.writer(locale, pattern));
-  }
-
   describe(
     format: AxisFormat,
     locale: string | undefined,
@@ -346,8 +305,8 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     features?: CompiledFeatures,
   ): string | undefined {
     const vertical = this.spec.x !== undefined;
-    const data = this.#items(frames?.[0]?.features ?? features).data;
-    const place = data.place(this.#along(vertical ? "x" : "y")[0]!);
+    const data = this.items(frames?.[0]?.features ?? features).data;
+    const place = data.place(this.places(vertical ? "x" : "y")[0]!);
     const f = vertical ? format.x : format.y;
     return data.summary(
       ["Rule", "Rules"],
@@ -377,49 +336,9 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
   }
 
   /** A rule's place on its axis, and its span's on the other. */
-  #along(axis: "x" | "y"): readonly (Frozen<AnnotationPosition> | undefined)[] {
+  protected places(axis: "x" | "y"): readonly (Frozen<AnnotationPosition> | undefined)[] {
     const own = this.#positions[axis];
     return own !== undefined ? [own] : this.#positions.span;
-  }
-
-  xExtent(
-    _series: unknown,
-    log: boolean,
-    _breaks?: unknown,
-    rows?: RowParts,
-    features?: CompiledFeatures,
-  ) {
-    return this.#items(features).data.extent(this.#along("x"), log, undefined, rows);
-  }
-
-  get scaled() {
-    return this.#data.scaled;
-  }
-
-  get follows() {
-    return this.#data.follows;
-  }
-
-  scaleExtent(
-    name: string,
-    axis: "x" | "y",
-    log: boolean,
-    rows?: RowParts,
-    features?: CompiledFeatures,
-  ) {
-    return this.#items(features).data.extent(this.#along(axis), log, undefined, rows, name);
-  }
-
-  yExtent(
-    _series: unknown,
-    _x0: number,
-    _x1: number,
-    log: boolean,
-    _breaks?: unknown,
-    rows?: RowParts,
-    features?: CompiledFeatures,
-  ) {
-    return this.#items(features).data.extent(this.#along("y"), log, undefined, rows);
   }
 
   /**
@@ -427,7 +346,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
    * read as `frame` reads them (layout reads only its size and font).
    */
   #paint(frame: Pick<Frame, "theme"> & Partial<Pick<Frame, "read">>) {
-    const style = this.#data.label?.style;
+    const style = this.data.label?.style;
     return labelPaint(
       frame.theme,
       frame.theme.muted,
@@ -447,7 +366,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     locale: string | undefined,
     features: CompiledFeatures | undefined,
   ): [number, number] {
-    const label = this.#data.label;
+    const label = this.data.label;
     const place = label?.place;
     if (!label || this.spec.y === undefined || !place?.outside || place.reserve === false)
       return [0, 0];
@@ -456,9 +375,9 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     if (room === undefined) {
       // As the labels are drawn: written by their format, in their boxes, moved by their offset.
       const paint = this.#paint({ theme });
-      const write = this.#data.writer(locale, features?.of(this)?.format);
+      const write = this.data.writer(locale, features?.of(this)?.format);
       const content = features?.of(this)?.content;
-      const data = this.#items(features).data;
+      const data = this.items(features).data;
       const at = data.place(this.#positions.y!);
       let widest = 0;
       data.each(undefined, (i) => {
@@ -481,7 +400,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
 
   /** How far its labels' painting reaches past their blocks: a halo, or a box's outline. */
   #reach(paint: TextPaint, frame: Pick<Frame, "theme"> & Partial<Pick<Frame, "paint">>): number {
-    const halo = this.#data.label?.style?.halo ?? false;
+    const halo = this.data.label?.style?.halo ?? false;
     return paintedReach(paint, labelHalo(halo, { paint: (color) => color, ...frame }));
   }
 
@@ -511,7 +430,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
   geometry(_series: unknown, frame: Frame, key: MarkKey, panelRows?: RowParts): Geometry[] {
     const { rules, apart } = this.#rules(frame, key, panelRows);
     // The panel's placer asks for their labels next.
-    this.#kept = this.#data.label ? { frame, key, rows: panelRows, rules, apart } : undefined;
+    this.#kept = this.data.label ? { frame, key, rows: panelRows, rules, apart } : undefined;
     return rules;
   }
 
@@ -521,17 +440,15 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
    * group gives way, those drawn on their rules, which stay there.
    */
   labelRequests(frame: Frame, key: MarkKey, panelRows?: RowParts): readonly LabelRequest[] {
-    if (!this.#data.label) return [];
+    if (!this.data.label) return [];
     const kept = this.#keptIn(frame, key, panelRows);
-    kept.labels ??= this.#labels(frame, key, kept.apart);
+    kept.labels ??= this.#labels(frame, kept.apart);
     const requests = kept.labels.map((l) => l.request);
     if (this.#plain && frame.placedGroups?.has(undefined))
       for (const rule of kept.rules) {
         const box = ruleDrawing.labelBox(rule, frame.theme.fontSize);
         if (box)
           requests.push({
-            mark: key,
-            index: requests.length,
             group: undefined,
             overlap: "show",
             priority: 0,
@@ -556,7 +473,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
   ): Geometry[] {
     const kept = this.#keptIn(frame, key, panelRows);
     this.#kept = undefined;
-    const labels = kept.labels ?? this.#labels(frame, key, kept.apart);
+    const labels = kept.labels ?? this.#labels(frame, kept.apart);
     return this.#drawLabels(frame, key, labels, placements);
   }
 
@@ -579,14 +496,14 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     key: MarkKey,
     panelRows: RowParts | undefined,
   ): { rules: RuleGeometry[]; apart: ApartRule[] } {
-    const { data, keys, colors } = this.#items(frame.features);
+    const { data, keys, colors } = this.items(frame.features);
     const rows = data.shown(frame.hidden, key, panelRows);
     const { spec } = this;
     const { plot } = frame;
     const vertical = spec.x !== undefined;
     const scale = vertical ? frame.x : frame.y;
     // Dragged, it is drawn where the drag holds it.
-    const place = data.place(this.moved.get(frame.owner) ?? this.#along(vertical ? "x" : "y")[0]!);
+    const place = data.place(this.moved.get(frame.owner) ?? this.places(vertical ? "x" : "y")[0]!);
     const across = vertical ? frame.y : frame.x;
     const span = spec.span?.map((c) => data.place(c));
     const strokeWidth = spec.strokeWidth ?? 1;
@@ -669,13 +586,13 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
    * across the rule, then inside its bounds; a label outside the plot goes
    * beside the axis' labels, and stays there.
    */
-  #labels(frame: Frame, key: MarkKey, drawn: readonly ApartRule[]): ApartLabel[] {
+  #labels(frame: Frame, drawn: readonly ApartRule[]): ApartLabel[] {
     const paint = this.#paint(frame);
     // Labels keep apart as painted: outlines and halos too.
     const reach = this.#reach(paint, frame);
-    const place = this.#data.label?.place;
+    const place = this.data.label?.place;
     const outside = place?.outside;
-    const { group, overlap, priority, leader } = this.#data.layout;
+    const { group, overlap, priority, leader } = this.data.layout;
     // Outside, labels wider than their room's most are shortened to it, their boxes and halos in it.
     const room = frame.features?.of(this)?.labelRoom;
     const [, right, , left] = paint.background ? paint.padding : [0, 0, 0, 0];
@@ -723,8 +640,6 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
             size: 0,
           };
       const request: LabelRequest = {
-        mark: key,
-        index: out.length,
         group,
         overlap,
         priority,
@@ -772,7 +687,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
       `${id}|labels`,
       placed,
       this.#paint(frame),
-      this.#data.label?.style?.halo ?? false,
+      this.data.label?.style?.halo ?? false,
       frame,
       owners,
     );
@@ -780,14 +695,14 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
       geometry,
       Uint32Array.from(owners, (k) => rows[k]!),
     );
-    const steps = this.#items(frame.features).keys;
+    const steps = this.items(frame.features).keys;
     if (steps)
       this.#stepKeys.set(
         geometry,
         owners.map((k) => steps[rows[k]!]!),
       );
     if (leaders.length === 0) return [geometry];
-    const { look } = this.#data.layout;
+    const { look } = this.data.layout;
     return [
       ...leadersGeometry(`${id}|leaders`, leaders, strokes, look, frame, "rule label.leader"),
       geometry,
@@ -815,7 +730,7 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
     parts: PartText | undefined,
     baseline: Baseline | undefined,
   ): PlacedLabel {
-    const place: Frozen<TrackLabelPlaceSpec> = this.#data.label?.place ?? {};
+    const place: Frozen<TrackLabelPlaceSpec> = this.data.label?.place ?? {};
     const vertical = this.spec.x !== undefined;
     const attachment = place.attachment ?? (vertical ? "start" : "end");
     const offset = place.offset ?? 0;
@@ -902,11 +817,6 @@ export class RuleMark implements Mark<Frozen<RuleSpec>>, LabelledMark {
   }
 }
 
-/** A label option as specs take it: plain text stays a string. */
-function labelSpec(label: RuleLabel | undefined): string | RuleLabelSpec | undefined {
-  return label as string | RuleLabelSpec | undefined;
-}
-
 /**
  * Horizontal rules at `y` or vertical rules at `x`: one at a constant value,
  * or one per row of a table.
@@ -929,40 +839,11 @@ export function rule<S extends Schema>(
   const table = second ? (first as Table<S>) : undefined;
   // Constant rules may drag; the constructor refuses drag over a table.
   const options = (second ?? first) as RuleDataOptions<S> & Pick<RuleOptions, "drag">;
-  refuseUnknown("rule", options, RULE_NAMES);
-  const spec = {
-    type: "rule",
-    ...definedFields(
-      {
-        ...options,
-        x: position(options.x),
-        y: position(options.y),
-        label: labelSpec(options.label as RuleLabel | undefined),
-      },
-      [
-        "id",
-        "itemKey",
-        "x",
-        "y",
-        "stroke",
-        "strokeWidth",
-        "dash",
-        "strokeOpacity",
-        "span",
-        "label",
-        "contributeDomain",
-        "legend",
-        "zIndex",
-        "pick",
-        "inspect",
-        "axis",
-        "facet",
-        "panel",
-        "clip",
-        "drag",
-      ],
-    ),
-  } as unknown as RuleSpec;
+  const spec = specOf<RuleSpec>("rule", RULE_NAMES, {
+    ...options,
+    x: position(options.x),
+    y: position(options.y),
+  });
   if (table?.name !== undefined && readsTable([spec.x, spec.y, ...(spec.span ?? [])], spec.label))
     spec.data = table.name;
   return made(new RuleMark(spec, table as unknown as Table | undefined), "rule", options);

@@ -113,19 +113,34 @@ export function traceBandWith(
     ) => void,
   ) => void,
 ): { upper: Polyline; lower: Polyline } {
+  const edges = bandEdges(series, frame, curve, (upper, lower, start, end) =>
+    fill(upper, lower, start, end, (y, a, b, out, index) =>
+      reduce(series, y, a, b, frame, out, index),
+    ),
+  );
+  edges.upper.whole = edges.lower.whole = false;
+  return edges;
+}
+
+/** A band's edges: the positions [start, end) in view written into them by `fill`, then stepped as `curve` says. */
+function bandEdges(
+  series: Series,
+  frame: TraceFrame,
+  curve: Curve | undefined,
+  fill: (upper: Polyline, lower: Polyline, start: number, end: number) => void,
+): { upper: Polyline; lower: Polyline } {
   const upper = frame.polyline(series.key, "upper");
   const lower = frame.polyline(series.key, "lower");
   const [start, end] = drawnRange(series, frame);
   upper.reset(kept(frame, start, end));
   lower.reset(kept(frame, start, end));
-  fill(upper, lower, start, end, (y, a, b, out, index) =>
-    reduce(series, y, a, b, frame, out, index),
-  );
+  fill(upper, lower, start, end);
+  const whole = upper.count === end - start && lower.count === end - start;
   const edges = {
     upper: stepped(upper, frame, series.key, "upper", curve),
     lower: stepped(lower, frame, series.key, "lower", curve),
   };
-  edges.upper.whole = edges.lower.whole = false;
+  edges.upper.whole = edges.lower.whole = whole;
   return edges;
 }
 
@@ -262,11 +277,23 @@ export function traceBand(
   curve: Curve | undefined,
   indexes?: { top: RangeIndex; bottom: RangeIndex },
 ): { upper: Polyline; lower: Polyline } {
-  const upper = frame.polyline(series.key, "upper");
-  const lower = frame.polyline(series.key, "lower");
-  const [start, end] = drawnRange(series, frame);
-  upper.reset(kept(frame, start, end));
-  lower.reset(kept(frame, start, end));
+  return bandEdges(series, frame, curve, (upper, lower, start, end) =>
+    fillBand(series, top, bottom, frame, upper, lower, start, end, indexes),
+  );
+}
+
+/** Traces the edges at positions [start, end): apart from `traceBand`, so its loop over every row reads no closure. */
+function fillBand(
+  series: Series,
+  top: NumericArray,
+  bottom: NumericArray,
+  frame: TraceFrame,
+  upper: Polyline,
+  lower: Polyline,
+  start: number,
+  end: number,
+  indexes: { top: RangeIndex; bottom: RangeIndex } | undefined,
+): void {
   const xMap = frame.x.mapping();
   const yMap = frame.y.mapping();
   if (
@@ -281,37 +308,30 @@ export function traceBand(
   ) {
     reduce(series, top, start, end, frame, upper, indexes.top);
     reduce(series, bottom, start, end, frame, lower, indexes.bottom);
-  } else {
-    let runStart = -1;
-    const breaks = xMap.breaks;
-    for (let k = start; k <= end; k++) {
-      let valid = false;
-      if (k < end) {
-        const row = rowOf(series, k);
-        // Rows inside an axis break are left out without ending a run.
-        if (breaks?.hides(series.x[row]!)) continue;
-        valid =
-          placeable(xMap, series.x[row]!) &&
-          placeable(yMap, top[row]!) &&
-          placeable(yMap, bottom[row]!);
-      }
-      if (valid && runStart < 0) runStart = k;
-      else if (!valid && runStart >= 0) {
-        upper.break();
-        lower.break();
-        reduce(series, top, runStart, k, frame, upper);
-        reduce(series, bottom, runStart, k, frame, lower);
-        runStart = -1;
-      }
+    return;
+  }
+  let runStart = -1;
+  const breaks = xMap.breaks;
+  for (let k = start; k <= end; k++) {
+    let valid = false;
+    if (k < end) {
+      const row = rowOf(series, k);
+      // Rows inside an axis break are left out without ending a run.
+      if (breaks?.hides(series.x[row]!)) continue;
+      valid =
+        placeable(xMap, series.x[row]!) &&
+        placeable(yMap, top[row]!) &&
+        placeable(yMap, bottom[row]!);
+    }
+    if (valid && runStart < 0) runStart = k;
+    else if (!valid && runStart >= 0) {
+      upper.break();
+      lower.break();
+      reduce(series, top, runStart, k, frame, upper);
+      reduce(series, bottom, runStart, k, frame, lower);
+      runStart = -1;
     }
   }
-  const whole = upper.count === end - start && lower.count === end - start;
-  const edges = {
-    upper: stepped(upper, frame, series.key, "upper", curve),
-    lower: stepped(lower, frame, series.key, "lower", curve),
-  };
-  edges.upper.whole = edges.lower.whole = whole;
-  return edges;
 }
 
 const extremes: RangeExtremes = { low: -1, high: -1, gap: false };

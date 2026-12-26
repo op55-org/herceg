@@ -13,6 +13,7 @@ import type {
 } from "../../src/index.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { boxen } from "../../src/marks/boxen.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { custom } from "../../src/marks/custom.ts";
@@ -472,6 +473,18 @@ void [
   mixedBoxSpec,
   noCountBoxSpec,
 ];
+
+const latencies = table({ region: ["eu"], tier: ["free"], ms: [12] });
+boxen(latencies, { x: "region", y: "ms", series: "tier", depth: "trustworthy", trustAlpha: 0.1 });
+boxen(latencies, { x: "ms", y: "region", depth: 4, widthMethod: "area", outliers: false });
+// @ts-expect-error widthMethod takes the supported rules
+boxen(latencies, { x: "region", y: "ms", widthMethod: "square" });
+// @ts-expect-error depth is a rule or a number of levels
+boxen(latencies, { x: "region", y: "ms", depth: "quartiles" });
+// @ts-expect-error boxen takes no whiskers
+boxen(latencies, { x: "region", y: "ms", whiskers: "tukey" });
+// @ts-expect-error series is a category field
+boxen(latencies, { x: "region", y: "ms", series: "ms" });
 
 const tips = table({ day: ["thu"], sex: ["f"], tip: [1], low: [0], high: [2] });
 bar(tips, { x: "day", y: "tip", series: "sex" });

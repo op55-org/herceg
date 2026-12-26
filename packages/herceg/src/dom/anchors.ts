@@ -5,16 +5,16 @@
 // before `render` tells of it, and the controller leaves input inside
 // anchors to them. A point is placed through its panel's scales as drawn
 // (while values move, the frame's); an item at its box as the frame drew
-// it, cut to what its geometry shows, by code that loads with the first
-// item anchor (dom/anchor-items.ts). A transform moves each wrapper, its
-// percentages of the wrapper's own box putting the element on its side of
-// the place. Anchors that fit (`fit`, "flip" by default) stay inside the
-// chart's box: one ResizeObserver per chart measures their wrappers, so a
-// frame places them by their last size, reading no layout, and a size
-// change slides one without a frame; its wrapper says how far it slid, in
-// two custom properties for the element's CSS. A wrapper whose place is
-// out of view is not displayed; focus inside it moves to the chart's root
-// first.
+// it, cut to what its geometry shows (dom/anchor-items.ts), by picking's
+// code, which loads with the first item anchor. A transform moves each
+// wrapper, its percentages of the wrapper's own box putting the element on
+// its side of the place. Anchors that fit (`fit`, "flip" by default) stay
+// inside the chart's box: one ResizeObserver per chart measures their
+// wrappers, so a frame places them by their last size, reading no layout,
+// and a size change slides one without a frame; its wrapper says how far
+// it slid, in two custom properties for the element's CSS. A wrapper whose
+// place is out of view is not displayed; focus inside it moves to the
+// chart's root first.
 // Options the chart cannot place keep their anchor hidden, and are told of
 // once.
 
@@ -776,21 +776,16 @@ export class Anchors {
     value: number | string,
     places: Places | undefined,
   ): number | undefined {
+    const builtin = name === "x" || name === "y" || name === "yRight";
+    // A value axis of `yAxes` (along y), else a scale of the chart's own.
+    const drawn = builtin || axis === "y" ? panel.axes.get(name) : undefined;
     const scale =
-      name === "x"
-        ? panel.x
-        : name === "y"
-          ? panel.drawsY || (!panel.yRight && !panel.yAxes)
-            ? panel.y
-            : undefined
-          : name === "yRight"
-            ? panel.yRight
-            : // A value axis of `yAxes`, else a scale of the chart's own.
-              (axis === "y" && panel.yAxes?.get(name)?.scale) ||
-              this.#host.model
-                .drawnMarks()
-                .find((drawn) => drawn.panel === panel.key && drawn.frame?.scaleOf)
-                ?.frame?.scaleOf?.(name, axis);
+      drawn || builtin
+        ? drawn?.plan.scale
+        : this.#host.model
+            .drawnMarks()
+            .find((drawn) => drawn.panel === panel.key && drawn.frame?.scaleOf)
+            ?.frame?.scaleOf?.(name, axis);
     if (!scale)
       throw this.#error(
         `at.${axis}.scale`,
@@ -802,7 +797,7 @@ export class Anchors {
           `at.${axis}`,
           `${JSON.stringify(value)} is a category, and the ${name} axis holds numbers; give a number`,
         );
-      const moving = places?.[name as "x" | "y" | "yRight"]?.get(value);
+      const moving = places?.[name]?.get(value);
       if (moving !== undefined) return moving;
       const index = scale.categories.indexOf(value);
       return index < 0 ? undefined : scale.map(index);

@@ -29,21 +29,19 @@ import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows, cursorRows } from "../../src/model/selected-rows.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import type { TextGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
+import { drillChanges } from "../helpers/drill-changes.ts";
 import { withPicker } from "../helpers/picker.ts";
 
-function build(config: ChartConfig, width = 800, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(800, 400);
 
 /** Every item of a panel, in reading order. */
 function items(model: ChartModel, panel: string): ItemInspection[] {
   const out: ItemInspection[] = [];
-  let key = model.stepItem(undefined, 1, panel);
+  let key = model.items?.stepItem(undefined, 1, panel);
   while (key !== undefined && !out.some((item) => item.key === key)) {
     out.push(model.inspectItem(key, panel) as ItemInspection);
-    key = model.stepItem(key, 1, panel);
+    key = model.items?.stepItem(key, 1, panel);
   }
   return out;
 }
@@ -157,10 +155,9 @@ describe("trees in facet panels", () => {
     data.reset({ year: ["a", "b"], region: ["X", "Y"], country: ["x2", "y1"] });
     model.scene(estimateText);
     expect(model.items!.drillRoot()!.key).toBe('[0,"X"]');
-    expect(model.items!.reconciled()).toEqual({
-      key: '[0,"X"]',
-      path: [{ key: '[0,"X"]', label: "X" }],
-    });
+    expect(drillChanges(model)).toEqual([
+      { key: '[0,"X"]', path: [{ key: '[0,"X"]', label: "X" }] },
+    ]);
   });
 
   it("select a node's rows in its panel, and count each panel's selected rows", () => {

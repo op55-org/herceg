@@ -4,7 +4,7 @@
 // where a value is on a named scale, and which box an item has.
 
 import type { Rect } from "../scene/scene.ts";
-import type { Coordinate, ItemCoordinate, ItemRef, Position } from "../spec/place.ts";
+import type { Coordinate, ItemCoordinate, ItemRef } from "../spec/place.ts";
 
 /** What coordinates are resolved against. */
 export interface PositionContext {
@@ -60,14 +60,4 @@ export function coordinateAt(
         : start + share;
   }
   return at === undefined ? undefined : at + (coordinate.offset ?? 0);
-}
-
-/** The point of `position`, or undefined when either coordinate has no place. */
-export function positionAt(
-  position: Position,
-  context: PositionContext,
-): { x: number; y: number } | undefined {
-  const x = coordinateAt(position.x, "x", context);
-  const y = coordinateAt(position.y, "y", context);
-  return x === undefined || y === undefined ? undefined : { x, y };
 }

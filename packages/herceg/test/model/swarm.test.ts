@@ -1,27 +1,16 @@
 // Beeswarm placement: points packed across their band without overlap.
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { point } from "../../src/marks/point.ts";
 import { MAX_NEIGHBORS, packSwarm } from "../../src/marks/swarm.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import type { PointGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import layouts from "../fixtures/swarm-layout.json";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  // Dodged points and lines read their slots through the compilers charts load for them.
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 const pointsOf = (scene: Scene, panel = 0) =>
   scene.panels[panel]!.marks.filter((m): m is PointGeometry => m.kind === "point");
 const coords = (g: PointGeometry) =>

@@ -13,7 +13,7 @@ import { type PlacedTile, planTiles, type TilePlan } from "../geo/tiles.ts";
 import type { Panel, Rect, Scene } from "../scene/scene.ts";
 import type { TileKit, Underlay, UnderlayHost } from "../scene/underlay.ts";
 import type { Theme } from "../theme.ts";
-import { TILE_LIMITS, TileCache, type TileLimits, type WantedTile } from "./tile-cache.ts";
+import { TILE_LIMITS, TileCache, type WantedTile } from "./tile-cache.ts";
 
 /** The most tiles drawn across the chart's panels: a large screen's worth. */
 export const MOST_PLACED = 512;
@@ -44,7 +44,6 @@ export class TileLayer implements Underlay {
   readonly #kit: TileKit;
   readonly #document: Document;
   readonly #cache: TileCache<HTMLImageElement>;
-  readonly #limits: TileLimits;
   readonly #panels = new Map<string, PanelTiles>();
   /** The source drawn, and its settings as text: a source whose settings differ starts afresh. */
   #source: TileSource | undefined;
@@ -64,11 +63,10 @@ export class TileLayer implements Underlay {
   #resuming = false;
   #disposed = false;
 
-  constructor(host: UnderlayHost, kit: TileKit, limits: TileLimits = TILE_LIMITS) {
+  constructor(host: UnderlayHost, kit: TileKit) {
     this.#host = host;
     this.#kit = kit;
     this.#document = host.root.ownerDocument;
-    this.#limits = limits;
     this.#cache = new TileCache(
       (url, done) => this.#load(url, done),
       {
@@ -85,7 +83,7 @@ export class TileLayer implements Underlay {
         },
         stopped: () => this.#host.invalidate(),
       },
-      limits,
+      TILE_LIMITS,
     );
     this.#unwatchFaces = host.onFacesLoaded(() => this.#faces++);
     this.#document.addEventListener("visibilitychange", this.#visibility);
@@ -284,7 +282,7 @@ export class TileLayer implements Underlay {
     const states = panels.map((panel) => this.#panels.get(panel.key)!);
     // Count placements and distinct images before placing either. A
     // column split by a change of central meridian shares its images.
-    const { images, bytes } = this.#limits;
+    const { images, bytes } = TILE_LIMITS;
     const plans: (TilePlan | undefined)[] = panels.map((panel, i) =>
       planTiles(panel.basemap!, states[i]!.cuts, {
         pixelRatio,

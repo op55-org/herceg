@@ -8,6 +8,8 @@
 // with room for half as many again; the vector is packed anew, every run
 // with a quarter more room, when its end is reached.
 
+import { bisect } from "./bisect.ts";
+
 /** Room every slot has beyond its run when packed, and the least a moved run gets. */
 const MIN_ROOM = 4;
 
@@ -129,15 +131,12 @@ export class MemberRuns {
     const entries = this.#entries;
     const shift = rowOffset - this.base;
     const start = this.#start[group]!;
-    const end = start + this.#length[group]!;
-    let [lo, hi] = [start, end];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      const at = entries[mid]! - shift;
-      if (order ? order(at, position) < 0 : at < position) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo < end && entries[lo]! - shift === position ? lo - start : -1;
+    const length = this.#length[group]!;
+    const index = bisect(length, (i) => {
+      const at = entries[start + i]! - shift;
+      return order ? order(at, position) < 0 : at < position;
+    });
+    return index < length && entries[start + index]! - shift === position ? index : -1;
   }
 
   /** Adds groups, up to `count` in all, without rows. */

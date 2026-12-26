@@ -47,6 +47,40 @@ export interface ControlsHost {
 
 export type { Controls };
 
+/**
+ * Pixels a press moves before it drags, as before it brushes (brushed.ts);
+ * not imported from there, which would split brushed.ts out of the chart's
+ * bundle into a chunk of its own.
+ */
+export const DRAG_THRESHOLD = 3;
+
+/** The arrow keys' ways across and down, and their names. */
+export const WAYS: { readonly [key: string]: readonly [number, number, string] | undefined } = {
+  ArrowLeft: [-1, 0, "left"],
+  ArrowRight: [1, 0, "right"],
+  ArrowUp: [0, -1, "up"],
+  ArrowDown: [0, 1, "down"],
+};
+
+/** What a turn of the wheel scrolls, in pixels: across, down, and along the way it went further. */
+export function wheelPixels({ deltaMode, deltaX, deltaY }: WheelEvent) {
+  const unit = deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1;
+  const [across, down] = [deltaX * unit, deltaY * unit];
+  return { across, down, along: Math.abs(across) > Math.abs(down) ? across : down };
+}
+
+/** Adds listeners to `root`, each with a function in `stops` that removes it. */
+export function listens(root: HTMLElement, stops: (() => void)[]) {
+  return <K extends keyof HTMLElementEventMap>(
+    type: K,
+    handler: (event: HTMLElementEventMap[K]) => void,
+    options?: AddEventListenerOptions,
+  ): void => {
+    root.addEventListener(type, handler, options);
+    stops.push(() => root.removeEventListener(type, handler, options));
+  };
+}
+
 /** One press owns a layout gesture, including the time before it starts moving. */
 export class PointerOwnership {
   #pointer: number | null = null;

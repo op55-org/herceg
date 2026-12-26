@@ -8,11 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import {
-  followedOf,
   frameAt,
   plan,
-  positionsOf,
-  sidesOf,
+  rolesOf,
   snapshot,
   type Tween,
   ValueAnimation,
@@ -25,12 +23,12 @@ import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import type { LabelsGeometry, Rect, Scene, TextGeometry } from "../../src/scene/scene.ts";
 import type { Frozen, TextSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { movesOf } from "../helpers/value-moves.ts";
 
 vi.mock("../../src/dom/scheduler.ts", () => ({
   frameCount: () => 0,
@@ -310,8 +308,6 @@ const builders = (measure: MeasureText) => ({
   monotonePolyline,
   measure,
   shapeOf,
-  scaleIn,
-  primaryOf,
 });
 
 /** The tween from `chart`'s scene to the next after `edit`, measured by `measure`. */
@@ -320,16 +316,7 @@ function change(chart: ChartModel, edit: () => void, measure: MeasureText = esti
   edit();
   const scene = chart.scene(measure);
   const { config } = chart;
-  const tween = plan(
-    shown,
-    scene,
-    chart.panels(),
-    200,
-    builders(measure),
-    sidesOf(config),
-    followedOf(config),
-    positionsOf(config),
-  );
+  const tween = plan(shown, scene, chart.panels(), 200, builders(measure), rolesOf(config));
   expect(tween).toBeDefined();
   return tween!;
 }
@@ -501,7 +488,7 @@ describe("text labels in a value transition's frames", () => {
       marks: [bar(data as never, { x: "c", y: "v", labels: true })],
     });
     const tween = change(chart, () => data.reset({ c: category(["a", "b"]), v: [2, 1] }));
-    for (const labels of tween.panels[0]!.labels)
+    for (const labels of movesOf(tween.panels[0]!, "labels"))
       expect(labels.mark.named?.stayInside).toBeUndefined();
   });
 });

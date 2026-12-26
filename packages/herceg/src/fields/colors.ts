@@ -38,7 +38,6 @@ export interface DisplayTones {
   colors(): string[];
   color(value: number): string;
   write(value: number, out: Uint8ClampedArray, at: number): void;
-  legendStops(): readonly string[];
 }
 
 /**
@@ -71,7 +70,6 @@ export function displayTones(
       const from = index(value) * 4;
       for (let i = 0; i < 4; i++) out[at + i] = from < 0 ? 0 : bytes[from + i]!;
     },
-    legendStops: () => stops,
   };
 }
 

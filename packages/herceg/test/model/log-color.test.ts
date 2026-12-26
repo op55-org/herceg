@@ -83,7 +83,6 @@ describe("log color ramps", () => {
     expect([scale.index(1), scale.index(10), scale.index(100)]).toEqual([0, 127, 254]);
     expect(scale.color(10)).toBe(MIDDLE);
     expect([scale.index(0), scale.index(-1), scale.index(Number.NaN)]).toEqual([-1, -1, -1]);
-    expect(scale.fraction(10)).toBeCloseTo(0.5);
     // A midpoint sits on the logarithms: on [1, 1000], each half spans its decades.
     const diverging = new SequentialScale([1, 1000], ["#000000", "#808080", "#ffffff"], 10, "log");
     expect(diverging.index(10)).toBe(127);
@@ -532,10 +531,10 @@ describe("log color ramps", () => {
       model.setSize(size.width, size.height, 1);
       model.scene(estimateText);
       const read: number[] = [];
-      let key = model.stepItem(undefined, 1);
+      let key = model.items?.stepItem(undefined, 1);
       while (key !== undefined && !read.includes(JSON.parse(key)[1])) {
         read.push(JSON.parse(key)[1]);
-        key = model.stepItem(key, 1);
+        key = model.items?.stepItem(key, 1);
       }
       return read.sort();
     };

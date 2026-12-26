@@ -3,15 +3,17 @@
 // every overlap mode, in the room their blocks take; live in SVG and
 // Canvas as static SVG and PDF draw them.
 import "./interactive.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { axis } from "../../src/guides/options.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import { mounting } from "./mounted.ts";
+import { pageOf, textsOf } from "./pdf.ts";
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 9, 20);
@@ -22,26 +24,7 @@ const MS = { number: ",.0f", suffix: "\nms" };
 const WIDTH = 720;
 const HEIGHT = 300;
 
-const charts: Chart[] = [];
-
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
-
-async function mount(options: ChartOptions): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${WIDTH}px;height:${HEIGHT}px`;
-  document.body.append(host);
-  const chart = createChart(host, options);
-  charts.push(chart);
-  for (let loading = chart.loading; loading; loading = chart.loading) await loading;
-  chart.render();
-  return chart;
-}
+const mount = mounting(WIDTH, HEIGHT);
 
 const options = (renderer: "svg" | "canvas", extra: Partial<ChartOptions>): ChartOptions => ({
   renderer,
@@ -63,18 +46,6 @@ function drawn(chart: Chart, match: RegExp): string[][] {
 }
 
 const plotOf = (chart: Chart) => chart.getPanels()[0]!.plot;
-
-/** The text a PDF's first content stream writes, a run at a time. */
-async function written(pdf: Uint8Array): Promise<string[]> {
-  const text = new TextDecoder("latin1").decode(pdf);
-  const at = text.indexOf("stream\n") + 7;
-  const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
-  const lines = (await new Response(out).text()).split("\n");
-  return lines.flatMap((line) => /\((.*)\) Tj/.exec(line)?.[1] ?? []);
-}
 
 describe("tick labels a format writes in lines", () => {
   it("are drawn in lines on the short form and listed axes, in every overlap mode (A5)", async () => {
@@ -186,7 +157,7 @@ describe("tick labels a format writes in lines", () => {
         svg(live),
       );
       // PDF writes each line as a run of its own.
-      const runs = await written(renderToPDF(chart));
+      const runs = textsOf(await pageOf(renderToPDF(chart)));
       expect(runs).toContain("Oct 21");
       expect(runs).toContain("2026");
       expect(runs).toContain("ms");

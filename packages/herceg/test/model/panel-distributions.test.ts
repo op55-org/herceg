@@ -12,21 +12,18 @@ import type { Series } from "../../src/marks/series.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { panelSeries } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 /** Each series' bin centers and values in a panel, by series label; series without bars are []. */
 function binsOf(model: ChartModel, panel: string): Record<string, { x: number[]; v: number[] }> {

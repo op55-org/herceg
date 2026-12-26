@@ -12,6 +12,7 @@ import type { MarkSeries } from "../model/inspect.ts";
 import type { ChartConfig } from "../model/model.ts";
 import type { ScaleName } from "../model/scales.ts";
 import type { AxisTitleSpec } from "../spec/encoding.ts";
+import type { ChartErrorCode } from "../spec/errors.ts";
 import { compiledAxes, listedAxes } from "./axes.ts";
 import { rowsOrder } from "./band-order.ts";
 import { layCaption } from "./caption.ts";
@@ -23,6 +24,16 @@ import { axisPadding } from "./padding.ts";
 import { type PaintPlan, planPanels } from "./paint.ts";
 import { ownScales } from "./positions.ts";
 import { countOf, finestOf, type LabelPolicy, stepsFiscal, tickPlanner, writer } from "./ticks.ts";
+
+/** Refuses what the setting at `path` asks, saying `problem`. */
+function refuse(
+  kit: GuideKit,
+  path: string,
+  problem: string,
+  code: ChartErrorCode = "invalid-option",
+): never {
+  throw new kit.ChartError({ code, path, message: `chart ${path}: ${problem}` });
+}
 
 /**
  * Checks what scales, axes, and guides ask, as the validator checks a
@@ -63,13 +74,12 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
   ];
   // Well formed first, as the validator checks a spec before what it
   // draws: what is malformed is refused for good.
-  const malformed = (path: string, expected: string, value: unknown): never => {
-    throw new kit.ChartError({
-      code: "invalid-option",
+  const malformed = (path: string, expected: string, value: unknown): never =>
+    refuse(
+      kit,
       path,
-      message: `chart ${path}: expected ${expected}; received ${typeof value === "number" ? value : JSON.stringify(value)}`,
-    });
-  };
+      `expected ${expected}; received ${typeof value === "number" ? value : JSON.stringify(value)}`,
+    );
   const pixels = (value: unknown) =>
     typeof value === "number" && value >= 0 && Number.isFinite(value);
   const checkGrid = (grid: unknown, path: string) => {
@@ -88,12 +98,7 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
           ? '"rows" orders bands by the rows, and domain lists them; give one'
           : type !== undefined &&
             `orders bands of categories, and a ${JSON.stringify(type)} axis has none; drop order`;
-      if (problem)
-        throw new kit.ChartError({
-          code: "invalid-option",
-          path: `${path}.order`,
-          message: `chart ${path}.order: ${problem}`,
-        });
+      if (problem) refuse(kit, `${path}.order`, problem);
     }
     if (typeof padding === "number") {
       if (!(padding >= 0 && padding < 0.5))
@@ -126,11 +131,12 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
       const path = scale?.order !== undefined ? `scales.${axis}` : axis;
       const check = (order: unknown, at: string) => {
         if (order === "rows")
-          throw new kit.ChartError({
-            code: "unsupported",
-            path: `${at}.order`,
-            message: `chart ${at}.order: a waterfall's balances run in the chart's band order; use scope: "chart" or no order`,
-          });
+          refuse(
+            kit,
+            `${at}.order`,
+            "a waterfall's balances run in the chart's band order; use scope: \"chart\" or no order",
+            "unsupported",
+          );
       };
       if (!config.panels) check(chart?.order, path);
       else
@@ -167,18 +173,20 @@ function checkSettings(kit: GuideKit, config: ChartConfig): void {
     ) {
       const named = config.scales?.[guide.scale];
       if (!["linear", "log", "time"].includes(named?.type as string) || "range" in named!)
-        throw new kit.ChartError({
-          code: "unknown-reference",
-          path: `${at}.scale`,
-          message: `chart ${at}.scale: the chart has no position scale "${guide.scale}"; name x, y, yRight, a value axis of its yAxes, or one of its scales of type "linear", "log", or "time"`,
-        });
+        refuse(
+          kit,
+          `${at}.scale`,
+          `the chart has no position scale "${guide.scale}"; name x, y, yRight, a value axis of its yAxes, or one of its scales of type "linear", "log", or "time"`,
+          "unknown-reference",
+        );
       // Grid lines follow x and y.
       if (guide.grid !== undefined && guide.grid !== false)
-        throw new kit.ChartError({
-          code: "unsupported",
-          path: `${at}.grid`,
-          message: `chart ${at}.grid: an axis of a scale of the chart's own draws no grid lines; drop grid`,
-        });
+        refuse(
+          kit,
+          `${at}.grid`,
+          "an axis of a scale of the chart's own draws no grid lines; drop grid",
+          "unsupported",
+        );
     }
   });
 }
@@ -272,17 +280,9 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       const at = listed.grids.get(axis)?.slice("chart ".length);
       return k < 0 ? [read[axis as "y" | "yRight"], at ?? axis] : [named[k], at ?? `yAxes[${k}]`];
     };
-    const refuse = (second: readonly [string, string] | undefined) => {
-      if (second)
-        throw new kit.ChartError({
-          code: "invalid-option",
-          path: second[0],
-          message: `chart ${second[1]}`,
-        });
-    };
     const marks = config.marks as readonly Mark[];
     const panels = config.panels;
-    if (!panels) refuse(secondGrid(kit, marks, names, chart));
+    if (!panels) checkGrids(kit, marks, names, chart);
     else
       panels.list.forEach((panel, i) => {
         const inPanel = marks.filter(({ spec }) => spec.panel === panel.id || spec.panel === "*");
@@ -291,7 +291,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
           const own = panels.ownAxis(panel, axis)?.grid !== undefined;
           return [panels.panelAxis(axis, i, spec), own ? panels.axisAt(panel, axis) : at] as const;
         };
-        refuse(secondGrid(kit, inPanel, names, settings, ` of panel ${JSON.stringify(panel.id)}`));
+        checkGrids(kit, inPanel, names, settings, ` of panel ${JSON.stringify(panel.id)}`);
       });
   }
   // The scales whose tick labels have been written in lines, which plain axes lay out as listed ones.
@@ -323,14 +323,12 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     const context = fields ? fields.axis(asked, scale, paths) : asked;
     const spec = context.spec;
     if (!spec) return context;
-    if (spec.order !== undefined && context.type !== "band") {
-      const where = settingPath(config, scale, "order", sourceOf(scale, panel));
-      throw new kit.ChartError({
-        code: "invalid-option",
-        path: where,
-        message: `chart ${where}: the axis shows numbers or times; drop order`,
-      });
-    }
+    if (spec.order !== undefined && context.type !== "band")
+      refuse(
+        kit,
+        settingPath(config, scale, "order", sourceOf(scale, panel)),
+        "the axis shows numbers or times; drop order",
+      );
     const { ticks, format, tooltipFormat } = spec;
     const plannedFormat = planned(format);
     // The axis' format writes its tick labels alone; values take its tooltipFormat.
@@ -346,11 +344,11 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     const where =
       given === undefined ? "" : settingPath(config, scale, "padding", sourceOf(scale, panel));
     if (given !== undefined && context.type === "band")
-      throw new kit.ChartError({
-        code: "invalid-option",
-        path: where,
-        message: `chart ${where}: a category axis places its categories in bands, with room of their own; drop padding`,
-      });
+      refuse(
+        kit,
+        where,
+        "a category axis places its categories in bands, with room of their own; drop padding",
+      );
     const padding = given !== undefined ? axisPadding(kit, context, given, where) : undefined;
     const at = (value: unknown, fallback: string) =>
       `chart ${paths.get(value as object) ?? `${scale}.${fallback}`}`;
@@ -442,14 +440,13 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
           style?.axisTitle?.color === undefined,
       );
       defaults.clear();
-      for (const { name } of read.yAxes ?? []) defaults.set(name, found.get(name)?.label ?? name);
-      // y and yRight moved off their sides take their series' labels as the model's axes do.
-      for (const scale of ["y", "yRight"]) {
-        const label = found.get(scale)?.label;
-        if (label !== undefined) defaults.set(scale, label);
-      }
+      for (const { name } of read.yAxes ?? []) defaults.set(name, name);
       const inks = new Map<string, string>();
-      for (const [scale, { ink }] of found) if (ink) inks.set(scale, ink);
+      // y and yRight moved off their sides take their series' labels as the model's axes do.
+      for (const [scale, one] of found) {
+        if (one) defaults.set(scale, one.label);
+        if (one?.ink) inks.set(scale, one.ink);
+      }
       styles.ink(inks);
       return (options, scale) => {
         const label = found.get(scale)?.label;
@@ -503,13 +500,6 @@ function titled(config: ChartConfig, fields: GuideFields | undefined): ChartConf
  */
 function checkDeclarations(kit: GuideKit, config: ChartConfig): void {
   const { yAxes } = config;
-  const refuse = (
-    path: string,
-    problem: string,
-    code: "invalid-option" | "unknown-reference" = "invalid-option",
-  ): never => {
-    throw new kit.ChartError({ code, path, message: `chart ${path}: ${problem}` });
-  };
   const received = (value: unknown) =>
     typeof value === "string"
       ? JSON.stringify(value)
@@ -518,6 +508,7 @@ function checkDeclarations(kit: GuideKit, config: ChartConfig): void {
         : String(value);
   if (yAxes !== undefined && !Array.isArray(yAxes))
     refuse(
+      kit,
       "yAxes",
       `expected a list of value axes, such as [{ name: "rate", place: { side: "right" } }]; received ${received(yAxes)}`,
     );
@@ -526,58 +517,69 @@ function checkDeclarations(kit: GuideKit, config: ChartConfig): void {
     const at = `yAxes[${k}]`;
     if (typeof axis !== "object" || axis === null || Array.isArray(axis))
       refuse(
+        kit,
         at,
         `expected a value axis, such as { name: "rate", place: { side: "right" } }; received ${received(axis)}`,
       );
     const { name, place, type } = axis;
     if (typeof name !== "string" || name === "")
-      refuse(`${at}.name`, `expected a name of text, such as "rate"; received ${received(name)}`);
+      refuse(
+        kit,
+        `${at}.name`,
+        `expected a name of text, such as "rate"; received ${received(name)}`,
+      );
     const problem = axisNameProblem(name, before, config.scales);
-    if (problem) refuse(`${at}.name`, problem);
+    if (problem) refuse(kit, `${at}.name`, problem);
     if (typeof place !== "object" || place === null)
       refuse(
+        kit,
         `${at}.place`,
         `expected { side: "left" } or { side: "right" }; received ${received(place)}`,
       );
     const { side } = place as { side?: unknown };
     if (side !== "left" && side !== "right")
       refuse(
+        kit,
         `${at}.place.side`,
         `a value axis goes on the left or the right; received ${received(side)}`,
       );
     if (type !== undefined && type !== "linear" && type !== "log" && type !== "time")
-      refuse(`${at}.type`, `expected "linear", "log", or "time"; received ${received(type)}`);
+      refuse(kit, `${at}.type`, `expected "linear", "log", or "time"; received ${received(type)}`);
     before.set(name, [k, side as string]);
   });
   // Only charts whose marks may place values along y have value axes.
   if (yAxes?.length && config.marks.length > 0 && config.marks.every(kit.isLayoutMark))
-    refuse("yAxes", `a chart of ${config.marks[0]!.spec.type} marks has no value axes; drop yAxes`);
+    refuse(
+      kit,
+      "yAxes",
+      `a chart of ${config.marks[0]!.spec.type} marks has no value axes; drop yAxes`,
+    );
   const declared = [...before.keys()];
   config.panels?.declared.forEach((panel) => {
     for (const [name, axis] of Object.entries(panel.yAxes ?? {})) {
       const at = config.panels!.axisAt(panel, name);
       const k = before.get(name)?.[0];
-      if (k === undefined) refuse(at, undeclaredProblem(name, declared), "unknown-reference");
+      if (k === undefined) refuse(kit, at, undeclaredProblem(name, declared), "unknown-reference");
       for (const key of CHART_KEYS)
         if ((axis as Record<string, unknown> | undefined)?.[key] !== undefined)
-          refuse(`${at}.${key}`, chartKeyProblem(key, k!));
+          refuse(kit, `${at}.${key}`, chartKeyProblem(key, k!));
     }
   });
 }
 
 /**
- * The second of value axes `axes` asking for grid lines (`grid` true or an
- * object) among those `marks` place values on (y where none places values
- * along y), as `settings` gives each one's settings and where they are set:
- * where it asks, and a message naming the first, which draws them.
+ * Refuses a second value axis of `axes` asking for grid lines (`grid` true
+ * or an object) among those `marks` place values on (y where none places
+ * values along y), as `settings` gives each one's settings and where they
+ * are set, naming the first, which draws them.
  */
-function secondGrid(
+function checkGrids(
   kit: GuideKit,
   marks: readonly Mark[],
   axes: readonly string[],
   settings: (axis: string) => readonly [AxisOptions | undefined, string],
   panel = "",
-): readonly [at: string, message: string] | undefined {
+): void {
   const on = new Set(marks.filter(kit.usesY).map((mark) => kit.scaleOfAxis(mark.spec.axis)));
   if (on.size === 0) on.add("y");
   let first: string | undefined;
@@ -586,30 +588,36 @@ function secondGrid(
     const [spec, at] = settings(axis);
     if (spec?.grid !== true && typeof spec?.grid !== "object") continue;
     if (first)
-      return [
+      refuse(
+        kit,
         `${at}.grid`,
-        `${at}.grid: ${first === "y" ? "y" : `value axis ${JSON.stringify(first)}`} draws the grid lines${panel} already; set grid on one value axis`,
-      ];
+        `${first === "y" ? "y" : `value axis ${JSON.stringify(first)}`} draws the grid lines${panel} already; set grid on one value axis`,
+      );
     first = axis;
   }
-  return undefined;
 }
 
 /** Marks whose series only annotate a value axis: they leave its data series to identify it. */
 const ANNOTATIONS = new Set(["rule", "text", "region", "rug"]);
 
+/** The one data series of a value axis: its color where its marks paint every row alike and agree on it. */
+interface AxisSeries {
+  readonly key: string;
+  readonly label: string;
+  ink: string | undefined;
+}
+
 /**
  * What identifies each value axis with one data series, by scale name,
  * where its marks (annotations aside) draw one identity, whatever their
- * series' visibility: its label, and, where `inked`, its color where its
- * marks paint every row alike and agree on it.
+ * series' visibility, its color where `inked`; null where they draw several.
  */
 function identities(
   kit: GuideKit,
   base: readonly MarkSeries[],
   inked: boolean,
-): Map<string, { label: string; ink?: string }> {
-  const seen = new Map<string, { key: string; label: string; ink: string | undefined } | null>();
+): Map<string, AxisSeries | null> {
+  const seen = new Map<string, AxisSeries | null>();
   for (const { mark, series } of base) {
     if (ANNOTATIONS.has(mark.spec.type) || mark.tooltip === "y" || !kit.usesY(mark)) continue;
     const scale = kit.scaleOfAxis(mark.spec.axis);
@@ -635,14 +643,7 @@ function identities(
       else if (one && one.ink !== ink) one.ink = undefined;
     }
   }
-  const found = new Map<string, { label: string; ink?: string }>();
-  for (const [scale, one] of seen)
-    if (one)
-      found.set(
-        scale,
-        one.ink === undefined ? { label: one.label } : { label: one.label, ink: one.ink },
-      );
-  return found;
+  return seen;
 }
 
 interface AxisSource {

@@ -9,14 +9,8 @@
 
 import type { Polyline } from "../lod/polyline.ts";
 import type { monotonePolyline } from "../marks/curve.ts";
-import type {
-  AreaGeometry,
-  CurveLayers,
-  LineGeometry,
-  Rect,
-  RuleGeometry,
-} from "../scene/scene.ts";
-import { type Axis, type Blend, blend, type ScaleMotion } from "./value-motion.ts";
+import type { AreaGeometry, LineGeometry, Rect, RuleGeometry } from "../scene/scene.ts";
+import { type Axis, type Blend, blend, type Moving, type ScaleMotion } from "./value-motion.ts";
 
 /** What frames build polylines with: the chart's own code (see `Builders`). */
 export interface Lines {
@@ -45,15 +39,20 @@ function edgesOf(mark: Trace): [Polyline, Polyline | null] {
   return mark.kind === "line" ? [mark.path, null] : [mark.upper, mark.lower];
 }
 
-/** A copy of a line or area traced whole; undefined for one level of detail or gaps left points out of. */
+/** Whether a line or area is traced whole: no level of detail or gap left points out. */
+export function traced(mark: Trace): boolean {
+  return edgesOf(mark).every((edge) => !edge || edge.whole);
+}
+
+/** A copy of a line or area traced whole; undefined for others. */
 export function copyTrace(mark: Trace): ShownTrace | undefined {
   return traceOf(mark, true);
 }
 
 /** A line or area traced whole, copied (`own`) or read in place for as long as the scene holds it. */
 function traceOf(mark: Trace, own: boolean): ShownTrace | undefined {
+  if (!traced(mark)) return undefined;
   const [upper, lower] = edgesOf(mark);
-  if (!upper.whole || (lower && !lower.whole)) return undefined;
   return { kind: "trace", upper: pathOf(upper, own), lower: lower && pathOf(lower, own) };
 }
 
@@ -71,6 +70,7 @@ function pathOf(path: Polyline, own: boolean): ShownPath {
  * straight into `out`.
  */
 interface MovingPath {
+  moves: boolean;
   count: number;
   /** The coordinate of each point that moves: 1 (y), or 0 (x) for a line along y. */
   axis: 0 | 1;
@@ -92,9 +92,9 @@ export interface TraceScale {
   zero: readonly [number, number];
 }
 
-/** A line or area moving: its edges, on its values' scale. */
-export interface MovingTrace {
-  /** The geometry's place among its panel's. */
+/** A line or area moving: its place among its panel's geometry, and its edges, on its values' scale. */
+export interface MovingTrace extends Moving {
+  readonly kind: "trace";
   index: number;
   mark: Trace;
   scale: TraceScale;
@@ -117,7 +117,7 @@ export function moveTrace(
   scale: TraceScale,
   lines: Lines,
   along: "x" | "y" = "x",
-): { moving: MovingTrace; moves: boolean } | undefined {
+): MovingTrace | undefined {
   const next = traceOf(mark, false);
   if (!next || !next.lower !== !shown.lower) return undefined;
   // Layers are curved together, not one by one.
@@ -126,9 +126,19 @@ export function moveTrace(
   const upper = movePath(shown.upper, next.upper, lines, layered, axis);
   const lower = next.lower && movePath(shown.lower!, next.lower, lines, layered, axis);
   if (!upper || lower === undefined) return undefined;
-  const moves = scale.motion.moves || upper.moves || (lower?.moves ?? false);
-  const moving = { index, mark, scale, upper: upper.path, lower: lower?.path ?? null };
-  return { moving, moves };
+  return {
+    kind: "trace",
+    moves: scale.motion.moves || upper.moves || (lower?.moves ?? false),
+    index,
+    mark,
+    scale,
+    upper,
+    lower,
+    draw({ blends, plot }, put) {
+      const on = blends.get(scale.side)!;
+      put(index, traceAt(mark, pathAt(upper, on), lower && pathAt(lower, on), scale, on, plot));
+    },
+  };
 }
 
 function movePath(
@@ -137,7 +147,7 @@ function movePath(
   { Polyline, monotonePolyline }: Lines,
   layered: boolean,
   axis: 0 | 1,
-): { path: MovingPath; moves: boolean } | undefined {
+): MovingPath | undefined {
   const { count } = next;
   if (
     shown.count !== count ||
@@ -172,19 +182,23 @@ function movePath(
   out.whole = true;
   const points = curved ? blank(count) : undefined;
   const curve = curved ? monotonePolyline : undefined;
-  return { path: { count, axis, x, from, to, out, points, curve }, moves };
+  return { moves, count, axis, x, from, to, out, points, curve };
 }
 
-/** The line or area at the frame's values' scale `y`; `plot` bounds an area's baseline. */
-export function traceAt(moving: MovingTrace, y: Blend, plot: Rect): Trace {
-  const { mark } = moving;
-  const upper = pathAt(moving.upper, y);
+/** The line or area with a frame's edges, on its values' scale `on`; `plot` bounds an area's baseline. */
+function traceAt(
+  mark: Trace,
+  upper: Polyline,
+  lower: Polyline | null,
+  { zero }: TraceScale,
+  on: Blend,
+  plot: Rect,
+): Trace {
   if (mark.kind === "line") return { ...mark, path: upper };
-  const lower = moving.lower && pathAt(moving.lower, y);
   // An area filled to zero closes where zero is, inside the plot.
-  const zero = blend(y, moving.scale.zero[0], moving.scale.zero[1]);
-  const baseline = Number.isFinite(zero)
-    ? Math.min(Math.max(zero, plot.y), plot.y + plot.height)
+  const y = blend(on, zero[0], zero[1]);
+  const baseline = Number.isFinite(y)
+    ? Math.min(Math.max(y, plot.y), plot.y + plot.height)
     : mark.baseline;
   return { ...mark, upper, lower, baseline };
 }
@@ -223,23 +237,9 @@ function transpose(path: Polyline): void {
   }
 }
 
-/**
- * The layers of a monotone band or stack moving together, bottom to top:
- * their boundaries' positions each frame (the first layer's base, then each
- * layer's top), and what the mark curves them with, into `edges`; and the
- * geometries drawn with them (a highlight's copies of a layer, its outline),
- * each with the edges of its layer, `of`.
- */
-export interface MovingStack {
-  layers: readonly MovingTrace[];
-  pieces: readonly MovingTrace[];
-  of: readonly number[];
-  curve: CurveLayers;
-  xs: Float64Array;
-  positions: Float64Array[];
-  tangents: Float64Array[];
-  curves: Float64Array;
-  edges: { upper: Polyline; lower: Polyline }[];
+/** The layers of a monotone band or stack moving together (see `moveStacks`). */
+export interface MovingStack extends Moving {
+  readonly kind: "stack";
 }
 
 /**
@@ -254,43 +254,58 @@ export function moveStacks(
   { Polyline }: Lines,
 ): MovingStack[] | undefined {
   const stacked = (pieces[0]!.mark as AreaGeometry).stacked;
-  const stacks: { layers: MovingTrace[]; pieces: MovingTrace[]; of: number[] }[] = [];
+  /** Each stack's layers, bottom to top, each with its copies, itself first. */
+  const stacks: MovingTrace[][][] = [];
   for (const piece of pieces) {
-    const copied = (layer: MovingTrace) => sameEdges(layer, piece);
-    let stack = stacks.find(({ layers }) => layers.some(copied));
-    if (!stack) {
-      const below = stacked ? stacks[0]?.layers.at(-1) : undefined;
-      if (below && !(piece.lower && samePath(below.upper, piece.lower))) return undefined;
-      stack = below ? stacks[0]! : { layers: [], pieces: [], of: [] };
-      if (!below) stacks.push(stack);
-      stack.layers.push(piece);
+    const layer = stacks.flat().find(([first]) => sameEdges(first!, piece));
+    if (layer) {
+      layer.push(piece);
+      continue;
     }
-    stack.pieces.push(piece);
-    stack.of.push(stack.layers.findIndex(copied));
+    const stack = stacked ? stacks[0] : undefined;
+    if (!stack) stacks.push([[piece]]);
+    else {
+      const below = stack.at(-1)![0]!;
+      if (!piece.lower || !samePath(below.upper, piece.lower)) return undefined;
+      stack.push([piece]);
+    }
   }
   const moving: MovingStack[] = [];
-  for (const { layers, pieces, of } of stacks) {
-    const first = layers[0]!.upper;
-    const n = first.count;
+  for (const layers of stacks) {
+    const bottom = layers[0]![0]!;
+    const { x, count } = bottom.upper;
     const alike = (path: MovingPath | null) =>
-      path !== null && path.count === n && path.x.every((x, i) => x === first.x[i]);
-    if (!layers.every(({ upper, lower }) => alike(upper) && alike(lower))) return undefined;
-    const floats = () => new Float64Array(n);
-    const boundaries = layers.length + 1;
+      path !== null && path.count === count && path.x.every((at, i) => at === x[i]);
+    if (!layers.every(([first]) => alike(first!.upper) && alike(first!.lower))) return undefined;
+    // The first layer's base, then each layer's top, which two layers share.
+    const boundaries = [bottom.lower!, ...layers.map(([first]) => first!.upper)];
+    // What the mark curves them with each frame, into `edges`.
+    const curve = (bottom.mark as AreaGeometry).curve!;
+    const xs = Float64Array.from(x);
+    const positions = boundaries.map(() => new Float64Array(count));
+    const tangents = boundaries.map(() => new Float64Array(count));
+    const curves = new Float64Array(count);
+    const edges = layers.map(() => {
+      const [upper, lower] = [new Polyline(), new Polyline()];
+      upper.whole = lower.whole = true;
+      return { upper, lower };
+    });
     moving.push({
-      layers,
-      pieces,
-      of,
-      curve: (layers[0]!.mark as AreaGeometry).curve!,
-      xs: Float64Array.from(first.x),
-      positions: Array.from({ length: boundaries }, floats),
-      tangents: Array.from({ length: boundaries }, floats),
-      curves: floats(),
-      edges: layers.map(() => {
-        const [upper, lower] = [new Polyline(), new Polyline()];
-        upper.whole = lower.whole = true;
-        return { upper, lower };
-      }),
+      kind: "stack",
+      moves: layers.flat().some((piece) => piece.moves),
+      draw({ blends }, put) {
+        const y = blends.get(bottom.scale.side)!;
+        boundaries.forEach(({ from, to }, b) => {
+          for (let i = 0; i < count; i++) positions[b]![i] = blend(y, from[i]!, to[i]!);
+        });
+        curve(xs, positions, tangents, curves, edges, () => true);
+        layers.forEach((copies, j) => {
+          for (const { index, mark } of copies) {
+            const frame: AreaGeometry = { ...(mark as AreaGeometry), ...edges[j]! };
+            put(index, frame);
+          }
+        });
+      },
     });
   }
   return moving;
@@ -311,23 +326,6 @@ function samePath(a: MovingPath, b: MovingPath): boolean {
   return true;
 }
 
-/**
- * A stack's geometries at the frame's y scale, its layers curved together:
- * the edges two layers share stay one, and copies of a layer have its edges.
- */
-export function stackAt(stack: MovingStack, y: Blend): AreaGeometry[] {
-  const { layers, pieces, of, positions, edges } = stack;
-  const place = (into: Float64Array, path: MovingPath) => {
-    for (let i = 0; i < path.count; i++) into[i] = blend(y, path.from[i]!, path.to[i]!);
-  };
-  place(positions[0]!, layers[0]!.lower!);
-  layers.forEach(({ upper }, j) => {
-    place(positions[j + 1]!, upper);
-  });
-  stack.curve(stack.xs, positions, stack.tangents, stack.curves, edges, () => true);
-  return pieces.map(({ mark }, j) => ({ ...(mark as AreaGeometry), ...edges[of[j]!]! }));
-}
-
 /** A rule as drawn: its ends. */
 export interface ShownRule {
   kind: "rule";
@@ -341,26 +339,22 @@ export function copyRule({ x1, y1, x2, y2 }: RuleGeometry): ShownRule {
   return { kind: "rule", x1, y1, x2, y2 };
 }
 
-/** A rule moving across the plot: its ends before and after. */
-export interface MovingRule {
-  index: number;
-  mark: RuleGeometry;
-  /** The scale it moves along: x for a vertical rule. */
-  along: Axis;
-  from: ShownRule;
+/** A horizontal or vertical rule moving across the plot. */
+export interface MovingRule extends Moving {
+  readonly kind: "rule";
 }
 
 /**
- * How a horizontal or vertical rule moves to `mark`, along its scale (x,
- * or the y scale `side`); undefined for a rule that turned or moves along
- * both.
+ * How a horizontal or vertical rule moves to `mark`, at `index` among its
+ * panel's geometry, along its scale (x, or the y scale `side`); undefined
+ * for a rule that turned or moves along both.
  */
 export function moveRule(
   index: number,
   shown: ShownRule,
   mark: RuleGeometry,
   side: Axis,
-): { moving: MovingRule; moves: boolean } | undefined {
+): MovingRule | undefined {
   const vertical = mark.x1 === mark.x2 && shown.x1 === shown.x2;
   const horizontal = mark.y1 === mark.y2 && shown.y1 === shown.y2;
   if (vertical === horizontal) return undefined;
@@ -371,15 +365,14 @@ export function moveRule(
       : shown.x1 !== mark.x1 || shown.x2 !== mark.x2
   )
     return undefined;
-  const moves = vertical ? shown.x1 !== mark.x1 : shown.y1 !== mark.y1;
-  return { moving: { index, mark, along: vertical ? "x" : side, from: shown }, moves };
-}
-
-export function ruleAt({ mark, along, from }: MovingRule, scale: Blend): RuleGeometry {
-  if (along === "x") {
-    const x = blend(scale, from.x1, mark.x1);
-    return { ...mark, x1: x, x2: x };
-  }
-  const y = blend(scale, from.y1, mark.y1);
-  return { ...mark, y1: y, y2: y };
+  return {
+    kind: "rule",
+    moves: vertical ? shown.x1 !== mark.x1 : shown.y1 !== mark.y1,
+    draw({ blends }, put) {
+      const frame: RuleGeometry = { ...mark };
+      if (vertical) frame.x1 = frame.x2 = blend(blends.get("x")!, shown.x1, mark.x1);
+      else frame.y1 = frame.y2 = blend(blends.get(side)!, shown.y1, mark.y1);
+      put(index, frame);
+    },
+  };
 }

@@ -19,7 +19,7 @@ import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
 import type { ChartConfig, InteractionConfig } from "../model/model.ts";
-import { type Omission, Tally } from "../model/omissions.ts";
+import type { Omission } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, Rect } from "../scene/scene.ts";
 import type { CameraSpec } from "../spec/spec.ts";
@@ -31,8 +31,6 @@ import { type ChartMark, type LegendScale, type Mark, type MarkKey, seriesOf } f
 import type { LayoutClock, NodePositions } from "./node-positions.ts";
 import type { SummaryBudget } from "./summary-budget.ts";
 import type { Drill } from "./tree-data.ts";
-
-/** The part of a map's or network's plane to show: x and y ranges in its units, each null for the fitted layout's. */
 
 /**
  * What a layout mark's items stand for: values of `field` of `table` (the
@@ -72,10 +70,10 @@ export function secondOf(key: string): string | null | undefined {
 export function withSeries<T extends { readonly series?: string | false | undefined }>(
   spec: T,
   table: Table,
-): Omit<T, "series"> & { readonly series?: string } {
+): T & { readonly series?: string } {
   const series = seriesOf(spec, table, "fill");
   const { series: _, ...rest } = spec;
-  return series === undefined ? rest : { ...rest, series };
+  return (series === undefined ? rest : { ...rest, series }) as T & { readonly series?: string };
 }
 
 /**
@@ -585,21 +583,6 @@ export interface LayoutControls {
   hint: string;
 }
 
-/** Whether a pixel is inside a polygon of pixels, by the even-odd rule. */
-export function insidePolygon(
-  polygon: readonly (readonly [number, number])[],
-  px: number,
-  py: number,
-): boolean {
-  let odd = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [xi, yi] = polygon[i]!;
-    const [xj, yj] = polygon[j]!;
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) odd = !odd;
-  }
-  return odd;
-}
-
 /**
  * Rows of a positive, finite `field`, which alone slices and flows of a
  * value count, as a group: from the least positive number up to the
@@ -620,7 +603,7 @@ export function hiddenBy(
   field: string,
   hidden: ReadonlySet<string>,
   id: MarkKey,
-  keep = false,
+  keep: boolean,
 ): ((row: number) => boolean) | undefined {
   const { codes, dictionary } = table.categories(field as never);
   const hides = dictionary.map((value) => hidden.has(JSON.stringify([id, value])));
@@ -629,52 +612,6 @@ export function hiddenBy(
   return hides.includes(true) || none
     ? (row) => (codes[row]! < 0 ? none : hides[codes[row]!] === true)
     : undefined;
-}
-
-/**
- * What a mark summing `value` (or counting rows) by category `category`
- * leaves out of `rows` (all rows by default), as pies and funnels draw
- * them: rows without a category, without a value, or of a negative one,
- * which add nothing; and with `overflows`, the categories whose sums are
- * too large to represent, as slices of the rows each sums. Rows of a
- * category the legend hides (`hidden`, by code) are not counted. With
- * `keep`, rows missing a category are their own (code: the dictionary's
- * length), and none lacks one.
- */
-export function sizedOmissions(
-  table: Table,
-  category: string,
-  value: string | undefined,
-  rows: Uint32Array | undefined,
-  hidden: (code: number) => boolean,
-  overflows: (code: number) => boolean,
-  keep = false,
-): Omission[] {
-  const { codes, dictionary } = table.categories(category);
-  const values = value === undefined ? undefined : table.numbers(value);
-  let [noCategory, noValue, negative] = [0, 0, 0];
-  const items = dictionary.length + +keep;
-  const summed = new Uint32Array(items);
-  const count = rows ? rows.length : table.length;
-  for (let k = 0; k < count; k++) {
-    const row = rows ? rows[k]! : k;
-    const code = codes[row]! < 0 && keep ? dictionary.length : codes[row]!;
-    if (code < 0) noCategory++;
-    else if (!hidden(code)) {
-      const v = values ? values[row]! : 1;
-      if (!Number.isFinite(v)) noValue++;
-      else if (v < 0) negative++;
-      else summed[code]!++;
-    }
-  }
-  const tally = new Tally();
-  tally.add("missing-category", "row", noCategory, category);
-  tally.add("missing-value", "row", noValue, value);
-  tally.add("negative", "row", negative, value);
-  for (let code = 0; code < items; code++)
-    if (summed[code]! > 0 && !hidden(code) && overflows(code))
-      tally.add("overflow", "slice", 1, undefined, summed[code]);
-  return tally.list();
 }
 
 export function isLayoutMark(mark: object): mark is LayoutMark {
@@ -700,6 +637,20 @@ export function hiddenWhole(
     .every(({ key }) => hidden.has(key));
 }
 
+/** What a layout mark with nothing to draw gives: no geometry, no items, and a sentence saying why. */
+export function drawnEmpty(why: string): LayoutResult {
+  return {
+    geometry: [],
+    itemAt: () => undefined,
+    count: 0,
+    item: () => {
+      throw new RangeError("a mark that draws nothing has no items");
+    },
+    indexOf: () => -1,
+    summary: () => why,
+  };
+}
+
 /**
  * What a layout mark hidden whole draws of `laid`, its layout where it is
  * laid out still: no geometry and no items, but what it laid out (a
@@ -711,14 +662,7 @@ export function drawnHidden(
 ): LayoutResult {
   const { plane, basemap, drill, moves, pending } = laid;
   return {
-    geometry: [],
-    itemAt: () => undefined,
-    count: 0,
-    item: () => {
-      throw new RangeError("a hidden mark has no items");
-    },
-    indexOf: () => -1,
-    summary: () => "Hidden.",
+    ...drawnEmpty("Hidden."),
     // What a mark hidden whole would leave out is not counted: hiding it is a choice.
     omissions: () => [],
     plane,

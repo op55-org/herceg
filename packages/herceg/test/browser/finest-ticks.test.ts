@@ -1,35 +1,17 @@
 // A floor for automatic ticks (`ticks.finest`) in a browser: the mounted
 // chart's axis ticks where static SVG measuring with the page's fonts does.
 import "./interactive.ts";
-import { afterEach, describe, expect } from "vitest";
+import { describe, expect } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { mounting } from "./mounted.ts";
 
-const charts: Chart[] = [];
-
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
-
-async function mount(options: ChartOptions, width: number, height: number): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
-  document.body.append(host);
-  const chart = createChart(host, options);
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
+const mount = mounting();
 
 /** The x axis' labels of an SVG and where they stand: the texts centered under their ticks. */
 const xAxis = (svg: string) =>

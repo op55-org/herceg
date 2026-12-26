@@ -17,6 +17,8 @@ import type { Aggregation } from "./aggregations.ts";
 import { binEdges, binOf, checkBins, evenBinOf, evenStep, finiteRange, NO_BINS } from "./bins.ts";
 import {
   type ColumnInput,
+  createCategory,
+  encode,
   encodedCategory,
   type FieldKind,
   type NumericArray,
@@ -129,7 +131,7 @@ export class Rows implements Fields {
 }
 
 /** The rows of a table from position `from`, as views of its columns. */
-function rowsOf(source: Table, from = 0): Rows {
+function rowsOf(source: Table, from: number): Rows {
   const n = source.length - from;
   const columns = new Map<string, Column>();
   for (const name of source.fields()) {
@@ -173,15 +175,8 @@ function apply(
   trace?: Trace,
 ): Rows {
   if ("filter" in step) return filter(rows, step.filter);
-  if ("calculate" in step) {
-    trace?.made(step.as);
-    return calculate(rows, step);
-  }
-  if ("bin" in step) {
-    trace?.made(step.as ?? step.bin);
-    if (step.end !== undefined) trace?.made(step.end);
-    return bin(rows, step, counted);
-  }
+  if ("calculate" in step) return calculate(rows, step);
+  if ("bin" in step) return bin(rows, step, counted);
   if ("aggregate" in step) return aggregate(rows, step.aggregate, step.by ?? [], trace);
   if ("rolling" in step) return rolling(rows, step.rolling, step.size, step.by ?? [], trace);
   if ("sort" in step) return sort(rows, step.sort, step.order ?? "ascending", !!trace);
@@ -206,24 +201,15 @@ function calculate(
   const value = compileExpression(expression, rows);
   const n = rows.length;
   if (value.type === "string") {
-    const dictionary: string[] = [];
-    const codeOf = new Map<string, number>();
+    const column = createCategory([]);
     const codes = new Int32Array(n);
-    for (let i = 0; i < n; i++) {
-      const text = value.at(i) as string | null;
-      if (text === null) {
-        codes[i] = -1;
-        continue;
-      }
-      let code = codeOf.get(text);
-      if (code === undefined) {
-        code = dictionary.length;
-        dictionary.push(text);
-        codeOf.set(text, code);
-      }
-      codes[i] = code;
-    }
-    return rows.with(as, { kind: "category", codes, dictionary, owned: true });
+    for (let i = 0; i < n; i++) codes[i] = encode(column, value.at(i) as string | null);
+    return rows.with(as, {
+      kind: "category",
+      codes,
+      dictionary: column.dictionary,
+      owned: true,
+    });
   }
   const values = new Float64Array(n);
   for (let i = 0; i < n; i++) values[i] = Number(value.at(i));
@@ -443,9 +429,8 @@ function aggregate(
         : "number";
     columns.set(spec.as, { kind, values: out, owned: true });
   }
-  if (!trace) return new Rows(groups, columns, undefined);
-  trace.layer(rows, { kind: "aggregate", group, groups, specs });
-  return new Rows(groups, columns, counting(groups));
+  trace?.layer(rows, { kind: "aggregate", group, groups, specs });
+  return new Rows(groups, columns, trace && counting(groups));
 }
 
 /** Operations that take a category and give one of its labels. */
@@ -601,7 +586,7 @@ function rolling(
   if (!(Number.isInteger(size) && size >= 1))
     throw new RangeError(`size: expected a whole number of at least 1; received ${size}`);
   const { group, firsts } = groupsOf(rows, by);
-  trace?.layer(rows, { kind: "rolling", group, groups: firsts.length, size, specs });
+  trace?.layer(rows, { kind: "rolling", group, groups: firsts.length, specs });
   // Each group's rows, in order.
   const members = Array.from({ length: firsts.length }, () => [] as number[]);
   for (let i = 0; i < rows.length; i++) members[group[i]!]!.push(i);
@@ -747,7 +732,7 @@ function add(m: Moments, n: number, mean: number, m2: number, min: number, max: 
   if (max > m.max) m.max = max;
 }
 
-function sort(rows: Rows, field: string, order: "ascending" | "descending", traced = false): Rows {
+function sort(rows: Rows, field: string, order: "ascending" | "descending", traced: boolean): Rows {
   const indexes = Array.from({ length: rows.length }, (_, i) => i);
   indexes.sort(rowComparator(rows, [{ field, order }]));
   const sorted = rows.pick(indexes);
@@ -784,7 +769,7 @@ function inputsOf(rows: Rows): Record<string, ColumnInput> {
 function run(
   source: Table,
   transforms: readonly TransformSpec[],
-  from = 0,
+  from: number,
   edges: Float64Array[] = [],
   trace?: Trace,
   sizes: number[] = [],
@@ -1004,8 +989,6 @@ function unbinned(
 
 /** What records where a derivation's rows came from as it runs: derived-links.ts's tracer. */
 export interface Trace {
-  /** The current stretch of steps keeping rows one for one makes `field`. */
-  made(field: string): void;
   /** A fan-in step over `rows`, whose `ids` are the rows below. */
   layer(rows: Rows, fanIn: FanIn): void;
   /** The derivation's rows. */
@@ -1013,20 +996,12 @@ export interface Trace {
 }
 
 /** A fan-in step: each input row's group (an aggregate's output row, a rolling window's group). */
-export type FanIn =
-  | {
-      kind: "aggregate";
-      group: Int32Array;
-      groups: number;
-      specs: readonly AggregateSpec[];
-    }
-  | {
-      kind: "rolling";
-      group: Int32Array;
-      groups: number;
-      size: number;
-      specs: readonly RollingSpec[];
-    };
+export interface FanIn {
+  kind: "aggregate" | "rolling";
+  group: Int32Array;
+  groups: number;
+  specs: readonly (AggregateSpec | RollingSpec)[];
+}
 
 /** What a derivation writes as it follows its source, and the lineage reader writes back. */
 export interface Followed {

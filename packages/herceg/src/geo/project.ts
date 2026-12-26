@@ -41,7 +41,6 @@ export function extendExtent(extent: GeoExtent, longitude: number, latitude: num
 
 /** A projection with its parameters settled, and the cutting that goes with it. */
 export interface ProjectionPlan {
-  readonly name: ProjectionName;
   readonly raw: RawProjection;
   readonly clipper: Clipper;
   /** Identifies the projection and its parameters, for caches. */
@@ -98,7 +97,6 @@ export function planProjection(spec: ProjectionSpec, extent: GeoExtent): Project
     raw = albers(standard[0] * RADIANS, standard[1] * RADIANS);
   }
   return {
-    name,
     raw: raw!,
     clipper: new Clipper(center, limit),
     key: `${name} ${center} ${conic ? standard.join(" ") : ""}`,

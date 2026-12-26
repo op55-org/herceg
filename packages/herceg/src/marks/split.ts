@@ -281,7 +281,6 @@ class GroupRows implements SeriesStream {
   }
 }
 
-/** Room for a group of `count` rows and the appends to come. */
 /**
  * Where a group's rows from position `from` start among its first `count`.
  * Its own search, not data/bisect.ts: the line chart's entry holds that, and
@@ -298,6 +297,7 @@ function firstFrom(buffer: Uint32Array, count: number, from: number): number {
   return lo;
 }
 
+/** Room for a group of `count` rows and the appends to come. */
 function capacityFor(count: number): number {
   return Math.max(16, Math.ceil(count * 1.5));
 }

@@ -8,10 +8,8 @@
 
 import "../interactive.ts";
 import { describe, expect } from "vitest";
-import { compileExpression } from "../../../src/data/expression.ts";
 import { RowSet } from "../../../src/data/row-set.ts";
 import { type SelectionStore, selectRows } from "../../../src/data/selection.ts";
-import type { Table } from "../../../src/data/table.ts";
 import type { Chart } from "../../../src/dom/chart.ts";
 import type { ItemTarget } from "../../../src/dom/events.ts";
 import type { RowSelectionChange } from "../../../src/model/row-selection.ts";
@@ -42,6 +40,7 @@ import {
   pixels,
   press,
 } from "./pointer.ts";
+import { heldRows } from "./readings.ts";
 
 type Gesture = "brush-x" | "brush-y" | "brush-xy" | "lasso" | "click";
 
@@ -80,15 +79,6 @@ function bound(row: string, options: object = {}, binding: object = {}) {
     },
     ...options,
   };
-}
-
-/** The rows a channel holds now: a row set's, or those its condition holds for. */
-function heldRows(store: SelectionStore, source: Table): number[] | null {
-  const held = store.get("focus");
-  if (!held) return null;
-  if (held.kind === "rows") return Array.from(held.rows.positions());
-  const test = compileExpression(held.expression, source);
-  return Array.from({ length: source.length }, (_, row) => row).filter((row) => test.at(row));
 }
 
 /** The pixel of a value pair, or under an item. */

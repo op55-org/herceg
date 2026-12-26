@@ -8,8 +8,6 @@ import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   AxisGuide,
@@ -19,17 +17,10 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const marksOf = <K extends string>(scene: Scene, kind: K) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind);

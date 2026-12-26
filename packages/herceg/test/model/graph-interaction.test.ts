@@ -10,7 +10,7 @@ import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { DIM } from "../../src/marks/mark.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel, ItemInspection } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows } from "../../src/model/selected-rows.ts";
 import type {
@@ -21,13 +21,10 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import { checkSpec, validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { withPicker } from "../helpers/picker.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const marksOf = <T>(scene: Scene, kind: string, prefix: string) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind && m.key.startsWith(prefix)) as T[];
@@ -321,7 +318,7 @@ describe("overlapping nodes and links", () => {
       rows: Uint32Array.of(0),
     });
     // Keys still read nodes in order.
-    expect(model.stepItem(undefined, 1)).toBe('[0,"a"]');
+    expect(model.items?.stepItem(undefined, 1)).toBe('[0,"a"]');
 
     // A larger node is drawn below a smaller one.
     const sized = table({ name: ["a", "b", "c", "d"], weight: [1, 9, 1, 1] });
@@ -847,18 +844,23 @@ describe("picking prepared ahead of need", () => {
 
   it("prepares in steps of a few thousand items, a pick finishing what is prepared in part", () => {
     // Links enough for lookups of several steps.
-    const make = () => build({ marks: [graph(chords(2200), { source: "from", target: "to" })] });
-    const expected = picks(make().model);
-    let steps = 0;
-    for (let allowed = 1; allowed < 20 && !steps; allowed++) {
+    const make = () =>
+      build({
+        marks: [graph(chords(2200), { source: "from", target: "to", layout: "circular" })],
+      });
+    /** Picks of a network prepared in up to `allowed` steps, and the steps it took. */
+    const prepared = (allowed: number) => {
       const { model } = make();
-      let left = allowed;
-      const done = !model.items!.result()!.prepare!(() => left-- > 0);
-      expect(picks(model), `${allowed} steps`).toEqual(expected);
-      if (done) steps = allowed;
-    }
+      let steps = 0;
+      model.items!.result()!.prepare!(() => steps < allowed && ++steps > 0);
+      return { picks: picks(model), steps };
+    };
+    const whole = prepared(Infinity);
     // The nodes' lookup, then the links' grid, in two passes, and those reaching beyond it.
-    expect(steps).toBeGreaterThan(3);
-    // It builds the network once per stopping point: about 2.5 s here, 6 s on CI.
+    expect(whole.steps).toBeGreaterThan(3);
+    expect(new Set(whole.picks).size).toBeGreaterThan(100);
+    expect(whole.picks).toEqual(picks(make().model));
+    for (const allowed of [1, whole.steps - 1])
+      expect(prepared(allowed).picks, `${allowed} steps`).toEqual(whole.picks);
   }, 30_000);
 });

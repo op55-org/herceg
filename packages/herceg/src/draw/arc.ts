@@ -10,7 +10,7 @@ export type ArcSink = PathSink & Pick<CanvasPath, "arc">;
  * The sweep of an arc traced as on a canvas: positive and at most a full
  * turn, or 0 for arcs that draw nothing.
  */
-export function arcSweep(a0: number, a1: number, counterclockwise = false): number {
+export function arcSweep(a0: number, a1: number, counterclockwise: boolean): number {
   const sweep = counterclockwise ? a0 - a1 : a1 - a0;
   return sweep > 0 ? Math.min(sweep, TAU) : 0;
 }

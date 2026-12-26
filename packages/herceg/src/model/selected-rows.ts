@@ -48,6 +48,7 @@ import type { BarMark } from "../marks/bar.ts";
 import { STILL } from "../marks/dodge.ts";
 import type { Histogram2DMark } from "../marks/histogram2d.ts";
 import type { BandList, Frame, Mark } from "../marks/mark.ts";
+import { insidePolygon } from "../marks/polygon.ts";
 import { rowField } from "../marks/row-bindings.ts";
 import { type BandPlaces, placeAt, rowOf, type Series } from "../marks/series.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -116,8 +117,6 @@ interface Drawn {
   x: PositionScale;
   y: PositionScale;
   hidden: boolean;
-  /** The keys its panel drew hidden, as its mark's frame there had them. */
-  hiddenKeys: ReadonlySet<string>;
   /** Its mark's frame in the panel, whose scales place the mark's own series. */
   frame: Frame;
 }
@@ -142,17 +141,11 @@ function drawnIn(model: ChartModel, panels: readonly DrawnPanel[], table?: Table
   for (const panel of panels)
     for (const { mark, series: drawn, frame } of model.inspectorOf(panel.key)?.marks ?? []) {
       if (!SELECTS.has(mark.spec.type) || (table && mark.table !== table)) continue;
-      const hiddenKeys = frame.hidden;
       for (const series of drawn) {
         // Marks placing rows in a frame or on a scale of the chart's own are read with those scales.
         const axis = model.yScaleOf(series);
-        const y = mark.bound
-          ? frame.y
-          : axis === "y"
-            ? panel.y
-            : axis === "yRight"
-              ? panel.yRight
-              : panel.plans.named?.get(axis)?.scale;
+        const on = axis === "y" ? panel.y : panel.axes.get(axis)?.plan.scale;
+        const y = mark.bound ? frame.y : on;
         if (!y) continue;
         out.push({
           mark,
@@ -160,8 +153,7 @@ function drawnIn(model: ChartModel, panels: readonly DrawnPanel[], table?: Table
           panel,
           x: mark.bound ? frame.x : panel.x,
           y,
-          hidden: hiddenKeys.has(series.key),
-          hiddenKeys,
+          hidden: frame.hidden.has(series.key),
           frame,
         });
       }
@@ -199,58 +191,51 @@ function readingsOf(mark: Mark): Reading[] {
     (mark.identity?.field === undefined || mark.identity.pairs) && values.length > 1
       ? values.map((name) => ({ id: name, [along]: position, [across]: field(name) }))
       : [{ [along]: position, [across]: field(values[0]!) }];
-  // A heatmap's cell: at its field's value, or the span between its edges.
-  const cellPlace = (axis: "x" | "y"): Place =>
-    spec[`${axis}1`] !== undefined
-      ? { low: f(`${axis}1`), high: f(`${axis}2`) }
-      : field(spec[axis] as string);
+  const at = (axis: "x" | "y"): Place => field(spec[axis] as string);
+  /** The span between an axis' two fields (`y1` and `y2`), where the mark gives them. */
+  const between = (axis: "x" | "y"): Place | undefined =>
+    spec[`${axis}1`] === undefined ? undefined : { low: f(`${axis}1`), high: f(`${axis}2`) };
   switch (mark.spec.type) {
     case "point":
-      return byField(field(spec.x as string), list(spec.y!));
+      return byField(at("x"), list(spec.y!));
     // Lines and areas run along x, or along y (positions on y, values on x).
     case "line":
-      return byField(field(spec[along] as string), list(spec[across]!));
     case "area": {
-      const [low, high] = along === "x" ? ["y1", "y2"] : ["x1", "x2"];
-      return spec[low] !== undefined
-        ? [{ [along]: field(spec[along] as string), [across]: { low: f(low), high: f(high) } }]
-        : byField(field(spec[along] as string), list(spec[across]!));
+      const span = between(across);
+      return span
+        ? [{ [along]: at(along), [across]: span }]
+        : byField(at(along), list(spec[across]!));
     }
     case "bar":
       return byField(field(list(spec[along]!)[0]!), list(spec[across]!));
     case "errorbar": {
-      const position = field(spec[along] as string);
-      const [a, b] = along === "x" ? ["y1", "y2"] : ["x1", "x2"];
-      const error = along === "x" ? "yError" : "xError";
-      const span: Place =
-        spec[a] !== undefined
-          ? { low: f(a), high: f(b) }
-          : { low: ["-", f(across), f(error)], high: ["+", f(across), f(error)] };
-      return [{ [along]: position, [across]: span }];
+      const error = f(`${across}Error`);
+      const span: Place = between(across) ?? {
+        low: ["-", f(across), error],
+        high: ["+", f(across), error],
+      };
+      return [{ [along]: at(along), [across]: span }];
     }
     case "candlestick":
-      return [{ x: field(spec.x as string), y: { low: f("low"), high: f("high") } }];
+      return [{ x: at("x"), y: { low: f("low"), high: f("high") } }];
     // A waterfall's steps at their positions; its balances no field holds (see `carries`).
     case "waterfall":
-      return [{ [along]: field(spec[along] as string) }];
-    case "histogram":
-      // A 2D histogram's cells count rows by their x and y both.
-      if (spec.x !== undefined && spec.y !== undefined)
-        return [{ x: field(spec.x as string), y: field(spec.y as string) }];
-      return [{ [along]: field(spec[along] as string) }];
-    // A hexagon counts rows by their x and y both.
-    case "hexbin":
-      return [{ x: field(spec.x as string), y: field(spec.y as string) }];
     case "boxplot":
     case "boxen":
     case "violin":
     case "rug":
-      return [{ [along]: field(spec[along] as string) }];
-    case "heatmap":
-      return [{ x: cellPlace("x"), y: cellPlace("y") }];
-    // A contour's grid rows, at their x and y.
+      return [{ [along]: at(along) }];
+    // A 2D histogram's cells and hexagons count rows by their x and y both,
+    // and a contour's grid holds them there; a histogram's bins, by one.
+    case "histogram":
+    case "hexbin":
     case "contour":
-      return [{ x: field(spec.x as string), y: field(spec.y as string) }];
+      return spec.x !== undefined && spec.y !== undefined
+        ? [{ x: at("x"), y: at("y") }]
+        : [{ [along]: at(along) }];
+    // A heatmap's cell: at its field's value, or the span between its edges.
+    case "heatmap":
+      return [{ x: between("x") ?? at("x"), y: between("y") ?? at("y") }];
     // Custom marks of one x field place rows as points and lines do; over
     // other fields (ranges, and every segment), each row spans its fields
     // on each axis, and a brush holds the rows whose spans it meets.
@@ -570,12 +555,7 @@ function rowsInRanges(parts: readonly Drawn[], selection: Brushed, out: number[]
  * would split it into a chunk of its own.
  */
 function ownersY(panel: DrawnPanel, scale: string | undefined): DrawnPanel {
-  const y =
-    scale === undefined || scale === "y"
-      ? undefined
-      : scale === "yRight"
-        ? panel.yRight
-        : panel.yAxes?.get(scale)?.scale;
+  const y = scale === undefined ? undefined : panel.axes.get(scale)?.plan.scale;
   return y && y !== panel.y ? { ...panel, y } : panel;
 }
 
@@ -667,7 +647,7 @@ export function brushedRows(
 }
 
 /** Positions of `table`'s rows meeting `condition` now. */
-function rowsMeeting(condition: Expression, table: Table): number[] {
+export function rowsMeeting(condition: Expression, table: Table): number[] {
   const { at } = compileExpression(condition, table);
   const rows: number[] = [];
   for (let row = 0; row < table.length; row++) if (at(row) === true) rows.push(row);
@@ -754,7 +734,7 @@ function drawnRow(d: Drawn, row: number): boolean {
   }
   // Placed by its scale: a band for category axes, a positive value on log
   // axes, where stacked areas draw their zeros at the low end.
-  const placed = (value: number, scale: PositionScale, zero = false) =>
+  const placed = (value: number, scale: PositionScale, zero: boolean) =>
     scale.type === "band" ? value >= 0 : Number.isFinite(scale.map(value)) || (zero && value === 0);
   const [lowX, lowY] = [zeroAtLow(d, "x"), zeroAtLow(d, "y")];
   if (!placed(placeAt(s, "x", row), d.x, lowX) || !placed(placeAt(s, "y", row), d.y, lowY))
@@ -816,24 +796,13 @@ function lassoed(
         if (!point) continue;
         const [px, py] = point;
         if (px < box.left || px > box.right || py < box.top || py > box.bottom) continue;
-        if (!inside(polygon, px, py) || covered(panel.key, px, py)) continue;
+        if (!insidePolygon(polygon, px, py) || covered(panel.key, px, py)) continue;
         found.push(row);
         ofField?.push(row);
       }
     }
   }
   return new RowSet(table).addAll(found);
-}
-
-/** Whether a pixel is inside a polygon, by the even-odd rule. */
-function inside(polygon: readonly (readonly [number, number])[], px: number, py: number): boolean {
-  let odd = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [xi, yi] = polygon[i]!;
-    const [xj, yj] = polygon[j]!;
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) odd = !odd;
-  }
-  return odd;
 }
 
 /** Rows a click or the keyboard selects: those of one point of a mark over `table`. */
@@ -851,8 +820,7 @@ export interface PointRows {
 function layoutAt(model: ChartModel, px: number, py: number): string | undefined {
   const panels = model.items?.panels ?? [];
   if (model.layout) return panels[0]?.key;
-  return panels.find(({ key, plot }) => contains(plot, px, py) && !model.coveredAt(key, px, py))
-    ?.key;
+  return model.panelAt(panels, px, py)?.key;
 }
 
 /**
@@ -964,10 +932,6 @@ function barAnchor(
   const placement = mark.placement(visible, along, entry.frame);
   const middle = placement.start(s, center) + placement.thickness(s, center) / 2;
   return horizontal ? [tip, middle] : [middle, tip];
-}
-
-function contains(plot: DrawnPanel["plot"], px: number, py: number): boolean {
-  return px >= plot.x && px <= plot.x + plot.width && py >= plot.y && py <= plot.y + plot.height;
 }
 
 /**

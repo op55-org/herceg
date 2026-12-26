@@ -32,43 +32,35 @@ export interface GridNode {
   path: string;
 }
 
-/** A cell of a grid: the tracks it spans, from `row0` up to `row1` (and columns), and what it holds. */
-export interface CellNode {
+/** The tracks a cell spans, from `row0` up to `row1` (and columns). */
+interface Span {
   row0: number;
   row1: number;
   column0: number;
   column1: number;
+}
+
+/** A cell of a grid: the tracks it spans, and what it holds. */
+export interface CellNode extends Span {
   content: GridNode | LeafNode;
 }
 
-/** A panel in a cell: its index in the layout's order, and the insets over it. */
+/** A panel in a cell: its index in the layout's order. */
 export interface LeafNode {
   panel: number;
-  insets: InsetNode[];
-}
-
-export interface InsetNode {
-  panel: number;
-  spec: InsetSpec;
-  insets: InsetNode[];
-  path: string;
 }
 
 /** Where a panel's cell, or the cell holding it, is on a grid's tracks. */
-export interface Footprint {
+export interface Footprint extends Span {
   grid: GridNode;
-  row0: number;
-  row1: number;
-  column0: number;
-  column1: number;
 }
 
 /** A panel's place: the footprints from the root grid down to its cell, or the inset it is. */
 export interface PanelPlace {
   chain: Footprint[];
-  /** For an inset: the panel it is drawn over, and how. */
+  /** For an inset: the panel it is drawn over, how, and where it is set. */
   parent?: number;
-  inset?: InsetNode;
+  inset?: { spec: InsetSpec; path: string };
 }
 
 export interface CompiledLayout {
@@ -116,16 +108,21 @@ export function compileLayout(
 
   const leaf = (node: PanelLayoutSpec, path: string, chain: Footprint[]): LeafNode => {
     const panel = place(node.panel, `${path}.panel`, { chain });
-    return { panel, insets: insetsOf(node.insets, `${path}.insets`, panel) };
+    placeInsets(node.insets, `${path}.insets`, panel);
+    return { panel };
   };
-  const insetsOf = (list: readonly InsetSpec[] | undefined, path: string, parent: number) =>
-    (list ?? []).map((spec, i): InsetNode => {
+  const placeInsets = (
+    list: readonly InsetSpec[] | undefined,
+    path: string,
+    parent: number,
+  ): void => {
+    for (const [i, spec] of (list ?? []).entries()) {
       const at = `${path}[${i}]`;
-      const node: InsetNode = { panel: -1, spec, insets: [], path: at };
-      node.panel = place(spec.panel, `${at}.panel`, { chain: [], parent, inset: node });
-      node.insets = insetsOf(spec.insets, `${at}.insets`, node.panel);
-      return node;
-    });
+      const inset = { spec, path: at };
+      const panel = place(spec.panel, `${at}.panel`, { chain: [], parent, inset });
+      placeInsets(spec.insets, `${at}.insets`, panel);
+    }
+  };
 
   const grids = new Map<string, string>();
   const grid = (node: GridLayoutSpec, path: string, chain: Footprint[]): GridNode => {
@@ -185,14 +182,13 @@ export function compileLayout(
             );
           taken.set(key, c);
         }
-      const footprint = {
-        grid: out,
+      const span = {
         row0: row,
         row1: row + rowSpan,
         column0: column,
         column1: column + columnSpan,
       };
-      const inner = [...chain, footprint];
+      const inner = [...chain, { grid: out, ...span }];
       const content = cell.content;
       // A layout of one panel is its root's only cell, named as it is given.
       const within = content === spec ? "layout" : `${at}.content`;
@@ -207,13 +203,7 @@ export function compileLayout(
           `${at}.content`,
           `expected a grid or a panel; received ${JSON.stringify(content)}`,
         );
-      out.cells.push({
-        row0: row,
-        row1: row + rowSpan,
-        column0: column,
-        column1: column + columnSpan,
-        content: held,
-      });
+      out.cells.push({ ...span, content: held });
     }
     return out;
   };
@@ -391,12 +381,8 @@ export function scopeGroups(layout: CompiledLayout, scope: ScaleScope, path: str
   });
   const numbers = new Map<string, number>();
   return keys.map((k) => {
-    let n = numbers.get(k);
-    if (n === undefined) {
-      n = numbers.size;
-      numbers.set(k, n);
-    }
-    return n;
+    if (!numbers.has(k)) numbers.set(k, numbers.size);
+    return numbers.get(k)!;
   });
 }
 

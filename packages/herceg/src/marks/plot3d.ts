@@ -212,12 +212,6 @@ export function joinLayers3D(
     throw new Error(
       `${marks[0]!.spec.type}: a 3D chart holds only point3d, line3d, and surface marks; draw "${other.spec.type}" marks in a chart of their own`,
     );
-  const ids = new Set<string>();
-  for (const { spec } of marks) {
-    if (spec.id === undefined) continue;
-    if (ids.has(spec.id)) throw new Error(`id: "${spec.id}" names two marks`);
-    ids.add(spec.id);
-  }
   if (config.camera) checkCamera(config.camera);
   const configured = config.panels?.list.find(({ id }) => id === panel)?.camera;
   if (configured) checkCamera(configured);
@@ -742,18 +736,6 @@ export function identityIn(key: string, id: string | number): number | undefined
   }
   if (!Array.isArray(parts) || parts.length !== 2 || parts[0] !== id) return undefined;
   return typeof parts[1] === "number" ? parts[1] : undefined;
-}
-
-/** Where `row` is among the first `count` of ascending `rows`, or -1. */
-export function findRow(rows: Uint32Array, count: number, row: number): number {
-  let lo = 0;
-  let hi = count;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]! < row) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < count && rows[lo] === row ? lo : -1;
 }
 
 /** Plans axis `name` (index `k`) of a 3D chart over its layers' data. */

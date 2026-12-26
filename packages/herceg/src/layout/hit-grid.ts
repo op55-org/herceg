@@ -31,14 +31,10 @@ export class HitGrid {
   /** Reused in the two construction passes to insert an item only once per cell. */
   readonly #seen: Uint32Array;
 
-  /** Indexes `count` items over `bounds`, each placed by `visit`, at once. */
-  static of(bounds: Rect, count: number, visit: Visit): HitGrid {
-    return finish(HitGrid.steps(bounds, count, visit));
-  }
-
   /**
-   * Indexes as `of` does, a few thousand items a step, so the work can
-   * spread over idle time; the grid is the same however it is stepped.
+   * Indexes `count` items over `bounds`, each placed by `visit`, a few
+   * thousand items a step, so the work can spread over idle time; the grid
+   * is the same however it is stepped (`finish` makes it at once).
    */
   static *steps(bounds: Rect, count: number, visit: Visit): Generator<void, HitGrid> {
     const grid = new HitGrid(bounds);
@@ -170,9 +166,5 @@ export class HitGrid {
     const r = Math.min(this.#rows - 1, Math.floor((y - b.y) / CELL));
     const cell = r * this.#columns + c;
     return this.#items.subarray(this.#starts[cell], this.#starts[cell + 1]);
-  }
-
-  get byteLength(): number {
-    return this.#starts.byteLength + this.#items.byteLength + this.#seen.byteLength;
   }
 }

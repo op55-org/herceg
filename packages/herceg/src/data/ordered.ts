@@ -3,6 +3,7 @@
 // own, ordinals given as they arrive, since a late row moves the rows after
 // it. A module of its own, so charts of ordinary tables carry none of it.
 
+import { lowerBound, upperBound } from "./bisect.ts";
 import {
   type ColumnInput,
   category,
@@ -16,7 +17,6 @@ import { geometryOf } from "./geometry.ts";
 import { popcount, type SparseRows } from "./row-set.ts";
 import {
   type Batch,
-  lowerBound,
   moved,
   type NumericField,
   type Schema,
@@ -24,7 +24,6 @@ import {
   Table,
   type TableChange,
   type TableOptions,
-  upperBound,
 } from "./table.ts";
 
 /** How many changes that move rows `changedFrom` remembers. */
@@ -681,13 +680,7 @@ class SparseWords implements SparseRows {
     if (!(slot < count && index[slot] === word)) {
       slot++;
       if (!(slot < count && index[slot] === word)) {
-        let hi = count;
-        slot = 0;
-        while (slot < hi) {
-          const mid = (slot + hi) >>> 1;
-          if (index[mid]! < word) slot = mid + 1;
-          else hi = mid;
-        }
+        slot = lowerBound(index, word, 0, count);
         if (!(slot < count && index[slot] === word)) return -1;
       }
     }

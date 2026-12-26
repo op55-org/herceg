@@ -12,10 +12,10 @@ import type { Formatter } from "../format/format.ts";
 import { namedValue } from "../format/named-value.ts";
 import type { MeasureText } from "../layout/text.ts";
 import type { DrawnRow } from "../marks/drawn.ts";
+import type { PickKit } from "../marks/drawn-parts.ts";
 import type { Mark, MarkKey } from "../marks/mark.ts";
 import type { Series, xAt } from "../marks/series.ts";
 import type { scaleOfAxis } from "../marks/value-axis.ts";
-import type { AxisPlan } from "../model/axis.ts";
 import { type Binding, Bindings, shapeOf } from "../model/bindings.ts";
 import {
   type Clickable,
@@ -43,19 +43,12 @@ import {
   stepPoint,
   type Visit,
 } from "../model/keyboard.ts";
-import type { ChartModel, DrawnPanel, Inspection, Viewport } from "../model/model.ts";
+import type { ChartModel, DrawnAxes, DrawnPanel, Inspection } from "../model/model.ts";
 import type { earliest } from "../model/nearest.ts";
-import type { Picked, Picker, PickKit } from "../model/pick.ts";
+import type { Picked, Picker } from "../model/pick.ts";
 import type { ClickedRows, RowLink } from "../model/row-selection.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
-import type {
-  groupIn,
-  primaryOf,
-  scaleIn,
-  verticalOf,
-  viewKey,
-  withY,
-} from "../model/value-axes.ts";
+import type { verticalOf, viewKey, withY } from "../model/value-axes.ts";
 import { padded, unpadded } from "../model/view-padding.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type {
@@ -117,10 +110,10 @@ type PickModule = typeof import("../model/pick.ts");
 /** Picking's module, once a chart on the page has loaded it: charts after that take it at once. */
 let picking: PickModule | undefined;
 
-/** Loads picking for the charts on the page: as the first that needs it does, and for this package's tests. */
 /** How picking's module is imported (see `forgetPicking`). */
 let importPicking = (): Promise<PickModule> => import("../model/pick.ts");
 
+/** Loads picking for the charts on the page: as the first that needs it does, and for this package's tests. */
 export const loadPicking = (): Promise<PickModule> =>
   importPicking().then((module) => (picking = module));
 
@@ -176,9 +169,6 @@ export interface InteractionKit extends PickKit, ClickableKit {
   svgElement: typeof svgElement;
   // Which scale of a drawn panel is which (model/value-axes.ts), and the
   // scale a mark's `axis` names (marks/value-axis.ts).
-  groupIn: typeof groupIn;
-  primaryOf: typeof primaryOf;
-  scaleIn: typeof scaleIn;
   verticalOf: typeof verticalOf;
   viewKey: typeof viewKey;
   withY: typeof withY;
@@ -355,7 +345,6 @@ interface DraggedRule {
   axis: "x" | "y";
   /** The scale it moves along: "x", "y", "yRight", or a value axis of `yAxes` by name. */
   scale: string;
-  from: number;
   at?: number;
   reported?: number;
 }
@@ -381,8 +370,8 @@ interface Press {
   last?: View;
 }
 
-/** What a panel showed along each axis, as a press or a frame saw it. */
-type View = Viewport;
+/** What a panel showed along each axis, by scale, as a press or a frame saw it: null where not zoomed. */
+type View = ReadonlyMap<string, readonly [number, number] | null>;
 
 /** A finger on the chart: its pointer, and where it is. */
 type Touch = [pointer: number, at: { x: number; y: number }];
@@ -407,17 +396,10 @@ interface Pinch {
   action: Binding["action"] & { type: "zoom" };
 }
 
-/**
- * A panel's pixels as values of the view it shows (`#shown`): along x, y,
- * and the right y axis when it has one.
- */
+/** A panel's pixels as values of the view it shows (`#shown`), along each of its axes by scale. */
 interface Shown {
   panel: DrawnPanel;
-  x(pixel: number): number;
-  y(pixel: number): number;
-  yRight: ((pixel: number) => number) | undefined;
-  /** Along the value axes of `yAxes` the panel draws along, by name, where it draws any. */
-  named?: ReadonlyMap<string, (pixel: number) => number> | undefined;
+  at: ReadonlyMap<string, (pixel: number) => number>;
 }
 
 /**
@@ -428,7 +410,7 @@ interface Shown {
  */
 function inverter(
   scale: PositionScale,
-  view: readonly [number, number] | null,
+  view: readonly [number, number] | null | undefined,
 ): (pixel: number) => number {
   if (!view) return (pixel) => scale.invert(pixel);
   // Views are ascending; axes show them the way their domains run.
@@ -713,7 +695,7 @@ export class Interaction {
     if (!host.root.matches(":focus-visible")) pressed(host.root);
     this.#listen();
     this.configure(compiled);
-    // The chart's \`pin\` pins through the model; a pin it asked for before now is made now.
+    // The chart's `pin` pins through the model; a pin it asked for before now is made now.
     const { model } = host;
     model.pins = this;
     const asked = model.pinning;
@@ -895,7 +877,7 @@ export class Interaction {
    */
   #acts(target: Target | undefined, x: number, y: number, shown: Inspection | undefined): boolean {
     const host = this.#host;
-    if (!host.model.layout && !this.#onItems(x, y)) {
+    if (!host.model.layout && !this.#itemsAt(x, y)) {
       const panel = this.#panelAt(x, y);
       // As a press with the mouse and no key held.
       const press = { ...UNMODIFIED, button: 0, pointerType: "mouse" };
@@ -933,15 +915,13 @@ export class Interaction {
     const press = this.#press;
     if (press?.mode !== "brush" && press?.mode !== "edit") return undefined;
     const host = this.#host;
-    const y =
-      (press.mode === "edit" && this.#kit.verticalOf(host.owner())) ||
-      this.#kit.primaryOf(press.panel);
+    const y = (press.mode === "edit" && this.#kit.verticalOf(host.owner())) || press.panel.primary;
     const scales = shapeScales(this.#shape(press)).map((scale) => (scale === "y" ? y : scale));
     const panels = host.model
       .panels()
       .filter((panel) =>
         scales.every(
-          (scale) => this.#kit.groupIn(panel, scale) === this.#kit.groupIn(press.panel, scale),
+          (scale) => panel.axes.get(scale)?.group === press.panel.axes.get(scale)?.group,
         ),
       )
       .map(({ key }) => key);
@@ -1191,7 +1171,7 @@ export class Interaction {
       (axis === "y" &&
         mark.spec.axis !== undefined &&
         mark.spec.axis !== "left" &&
-        (mark.spec.axis !== "right" || drawn.drawsY))
+        (mark.spec.axis !== "right" || drawn.axes.has("y")))
     )
       return undefined;
     const scale = drawn[axis];
@@ -1374,13 +1354,9 @@ export class Interaction {
       const plot =
         inspection.axis !== "item" &&
         model.panels().find(({ key }) => key === pin.cursor!.panel)?.plot;
-      const inside = ({ px, py }: { px: number; py: number }) =>
-        !!plot &&
-        px >= plot.x &&
-        px <= plot.x + plot.width &&
-        py >= plot.y &&
-        py <= plot.y + plot.height;
-      return plot && !inspection.points.some(inside) ? undefined : inspection;
+      return plot && !inspection.points.some(({ px, py }) => holds(plot, px, py))
+        ? undefined
+        : inspection;
     }
     const {
       value,
@@ -1475,7 +1451,6 @@ export class Interaction {
       key: this.#itemTarget(picked).item,
       axis,
       scale: axis === "y" ? this.#kit.scaleOfAxis(spec.axis) : axis,
-      from: Number(spec[axis]),
     };
   }
 
@@ -1506,7 +1481,7 @@ export class Interaction {
   #moveRule(press: Press, x: number, y: number): void {
     const rule = press.rule!;
     const mark = this.#ruleNow(rule);
-    const scale = this.#still(press.panel) && ruleScale(press.panel, rule.scale);
+    const scale = this.#still(press.panel) && press.panel.axes.get(rule.scale)?.plan.scale;
     if (!mark || !scale) {
       this.#cancelPress(false, "options");
       return;
@@ -1540,7 +1515,7 @@ export class Interaction {
   #dropRule(press: Press, x?: number, y?: number): void {
     const rule = press.rule!;
     // Options or data that took its rule or its panel since send it back, as while held.
-    if (!this.#ruleNow(rule) || !(this.#still(press.panel) && ruleScale(press.panel, rule.scale))) {
+    if (!this.#ruleNow(rule) || !(this.#still(press.panel) && press.panel.axes.has(rule.scale))) {
       this.#cancelPress(false, "options", press);
       return;
     }
@@ -1717,7 +1692,7 @@ export class Interaction {
       if (
         controlled &&
         gesture &&
-        this.#onItems(event.clientX - rect.left, event.clientY - rect.top)
+        this.#itemsAt(event.clientX - rect.left, event.clientY - rect.top)
       )
         continue;
       this.#handlers.get(event.type)?.(event as never);
@@ -1866,32 +1841,28 @@ export class Interaction {
       over ?? (panels.length === 1 && model.allPanels().length === 1 ? panels[0] : undefined);
     const values: Record<string, number | Record<string, number>> = {};
     const categories: Record<string, string | null> = {};
-    if (panel)
-      for (const axis of ["x", "y", "yRight"] as const) {
-        const scale = axis === "y" && !panel.drawsY ? undefined : panel[axis];
-        if (!scale) continue;
-        const value = scale.invert(axis === "x" ? x : y);
-        if (!Number.isFinite(value)) continue;
+    // On the value axes of `yAxes` the panel draws along, by name.
+    let named: [string, number][] | undefined;
+    for (const [axis, { plan }] of panel?.axes ?? []) {
+      const { scale } = plan;
+      const at = axis === "x" ? x : y;
+      const value = scale.invert(at);
+      if (axis !== "x" && axis !== "y" && axis !== "yRight") {
+        named ??= [];
+        named.push([axis, value]);
+      } else if (Number.isFinite(value)) {
         values[axis] = value;
         // The nearest band, beside the outer ones too, within the plot's span along the axis.
         const names = scale.categories;
         const [from, to] = scale.range;
-        const at = axis === "x" ? x : y;
         if (names?.length && (at - from) * (at - to) <= 0)
           categories[axis] = names[Math.min(names.length - 1, Math.max(0, Math.round(value)))]!;
       }
-    // On the value axes of `yAxes` the panel draws along, by name (numbers and times alone).
-    if (panel?.yAxes)
-      values.yAxes = Object.fromEntries(
-        [...panel.yAxes].flatMap(([name, { scale }]) => {
-          const value = scale.invert(y);
-          return Number.isFinite(value) ? [[name, value]] : [];
-        }),
-      );
+    }
+    if (named)
+      values.yAxes = Object.fromEntries(named.filter(([, value]) => Number.isFinite(value)));
     const all = model.allPanels();
-    const inItems = over
-      ? undefined
-      : all.find((p) => p.items && holds(p.plot, x, y) && !model.coveredAt(p.key, x, y));
+    const inItems = over ? undefined : this.#itemsAt(x, y);
     // A layout mark's panel, off its plot too in a chart of one panel.
     const items = inItems ?? (!panel && all.length === 1 && all[0]!.items ? all[0] : undefined);
     // A map's or network's plane, in its units.
@@ -1926,9 +1897,7 @@ export class Interaction {
     const label = this.#axisLabel(x, y);
     if (label) return label;
     const { model } = this.#host;
-    const panel = model
-      .allPanels()
-      .find(({ key, plot }) => holds(plot, x, y) && !model.coveredAt(key, x, y));
+    const panel = model.panelAt(model.allPanels(), x, y);
     return panel && { kind: "plot", panel: panel.key };
   }
 
@@ -2166,7 +2135,7 @@ export class Interaction {
     for (const panel of scene.panels) {
       const drawn = host.model.panels().find(({ key }) => key === panel.key);
       for (const axis of panel.axes) {
-        const scale = drawn && this.#kit.scaleIn(drawn, axis.scale);
+        const scale = drawn?.axes.get(axis.scale)?.plan.scale;
         const boxes =
           axis.labelBoxes ?? (axis.layers ? [] : labelBoxes(axis, measure, this.#picking!.module));
         for (const { layer, value, category, text, box } of boxes)
@@ -2478,20 +2447,14 @@ export class Interaction {
       stroked(line, theme.style.crosshair);
       line.setAttribute("visibility", inspection === cue ? "hidden" : "visible");
       // A bar may end outside the plot; its marker would land on the axes.
-      const inside = (point: { px: number; py: number }) =>
-        (visible ?? [plot]).some(
-          (box) =>
-            point.px >= box.x - 0.5 &&
-            point.px <= box.x + box.width + 0.5 &&
-            point.py >= box.y - 0.5 &&
-            point.py <= box.y + box.height + 0.5,
-        );
+      const seen = ({ px, py }: { px: number; py: number }) =>
+        (visible ?? [plot]).some((box) => holds(box, px, py, 0.5));
       if (inspection !== cue)
-        for (const point of inspection.points.filter(inside))
+        for (const point of inspection.points.filter(seen))
           dots.push([point.px, point.py, point.color, cut || undefined]);
       // The keyboard cursor's own point is ringed where it is in view.
       const own = keyed ? this.#keyedPoint()?.points[0] : undefined;
-      const ringed = own && inside(own) ? own : undefined;
+      const ringed = own && seen(own) ? own : undefined;
       if (ringed) {
         this.#ring.setAttribute("cx", String(ringed.px));
         this.#ring.setAttribute("cy", String(ringed.py));
@@ -2722,12 +2685,13 @@ export class Interaction {
       if (!edge || type === "band" || !model.viewOf(name, group)) continue;
       const { threshold = 0.1, hysteresis = 0.05 } = edge === true ? {} : edge;
       const panel = panels.find(({ key }) => key === instance.panels[0]);
-      const scale = this.#kit.scaleIn(panel, name);
-      if (!panel || !scale) continue;
+      const plan = panel?.axes.get(name)?.plan;
+      if (!plan) continue;
+      const { scale } = plan;
       // The data bounds an x scale every panel shares, where the extent does not.
       const data = name === "x" && group === "" ? model.dataXExtent() : undefined;
       // The view shown, without the padding drawn around it.
-      const [a, b] = unpadded(planIn(panel, name), scale.domain as [number, number]);
+      const [a, b] = unpadded(plan, scale.domain as [number, number]);
       const domain = [Math.min(a, b), Math.max(a, b)] as const;
       // Log axes measure by ratios, where ends that are not positive bound nothing (as limits do).
       const to = scale.type === "log" ? Math.log : Number;
@@ -2767,7 +2731,7 @@ export class Interaction {
     const { model } = this.#host;
     if (!this.#host.scene()) return undefined;
     // A chart being turned, panned, pinched, or dragged shows no tooltip.
-    if (model.items?.busy || (this.#pinch && !("xGroup" in this.#pinch.panel))) return undefined;
+    if (model.items?.busy || (this.#pinch && !("axes" in this.#pinch.panel))) return undefined;
     // The model applies the chart's inspection; with `inspection: false`, the pointer reads nothing.
     if (this.#pointer)
       return this.#host.options().inspection === false
@@ -2822,14 +2786,14 @@ export class Interaction {
     // axis' instance, not y's.
     const { yScale } = cursor;
     const groupOf = (panel: DrawnPanel) =>
-      yScale === undefined ? panel[`${axis}Group`] : this.#kit.groupIn(panel, yScale);
+      yScale === undefined ? groupAlong(panel, axis) : panel.axes.get(yScale)?.group;
     const all = model.panels();
     const from = all.find(({ key }) => key === cursor.panel);
     const of = from && groupOf(from);
     const panels = all.filter(
       (panel) =>
         (cursor.panel === undefined || (of !== undefined && groupOf(panel) === of)) &&
-        (yScale === undefined || this.#kit.primaryOf(panel) === yScale),
+        (yScale === undefined || panel.primary === yScale),
     );
     return this.#cursorAt(value, axis, this.#showing(cursor).snap, panels, true);
   }
@@ -2877,7 +2841,7 @@ export class Interaction {
       if (inspection) return [inspection];
       // A cursor shown, with no point under it, crosses the plot alone. Along
       // y it is on the panel's first value axis, whose format writes it.
-      const on = axis === "y" ? this.#kit.primaryOf(panel) : axis;
+      const on = axis === "y" ? panel.primary : axis;
       const label = named ? value : this.#formatIn(panel, on)(at);
       const line: Inspection = {
         axis,
@@ -2907,9 +2871,10 @@ export class Interaction {
     const from = all.find(({ key }) => key === (active.panel ?? ""));
     if (!from || all.length < 2) return [];
     const show: CursorShowSpec = typeof panels === "object" ? panels : {};
-    const group = `${axis}Group` as const;
     const others = all.filter(
-      (panel) => panel !== from && (panels !== undefined || panel[group] === from[group]),
+      (panel) =>
+        panel !== from &&
+        (panels !== undefined || groupAlong(panel, axis) === groupAlong(from, axis)),
     );
     const { categories } = from[axis];
     const value = categories ? categories[active.value] : active.value;
@@ -2919,13 +2884,7 @@ export class Interaction {
 
   /** How `panel` writes values of `scale`: x's, a value axis', or y's for one it draws nothing along. */
   #formatIn(panel: DrawnPanel, scale: string): Formatter {
-    const { model } = this.#host;
-    const formats = model.formatsOf(undefined, panel.key);
-    if (scale === "x") return formats.x;
-    return (
-      (scale === "yRight" ? model.yRightFormat(panel.key) : panel.yAxes?.get(scale)?.format) ??
-      formats.y
-    );
+    return panel.axes.get(scale)?.format ?? this.#host.model.formatsOf(undefined, panel.key).y;
   }
 
   /** The axis the chart's data is placed along, which its cursor follows (see `cursorAxis`). */
@@ -3157,12 +3116,12 @@ export class Interaction {
         // A pinned tooltip's content scrolls as its own, as an anchor does.
         if (!host.scene() || this.#onContent(event.target)) return;
         const point = local(event);
-        if (this.#onItems(point.x, point.y)) return;
+        if (this.#itemsAt(point.x, point.y)) return;
         // Outside the plots, the wheel acts on the x scale every panel
         // shares; without one, on none, and the page scrolls.
         const panel =
           this.#panelAt(point.x, point.y) ??
-          host.model.panels().find(({ xGroup }) => xGroup === "");
+          host.model.panels().find((panel) => groupAlong(panel, "x") === "");
         const focused = root.ownerDocument.activeElement === root;
         // The wheel over the brush resizes it, where a binding says so.
         const over = panel && this.#brushAt(panel, point.x, point.y);
@@ -3216,7 +3175,7 @@ export class Interaction {
       // Beside a pinch, nothing else is pressed.
       if (this.#pinch) return;
       // Presses on what layout marks draw are clicks, not drags.
-      if (host.model.layout || this.#onItems(x, y)) {
+      if (host.model.layout || this.#itemsAt(x, y)) {
         // A second pointer down makes neither a click (a pinch, say).
         if (this.#tap) this.#tap.moved = true;
         else if (event.button === 0) this.#tap = { pointer: event.pointerId, x, y, moved: false };
@@ -3333,7 +3292,7 @@ export class Interaction {
       if (!same(selected, before) && selected?.kind === "brush") {
         // Its y is in the units of the value axis it is on.
         const { panel } = press;
-        const on = this.#kit.verticalOf(host.owner()) ?? this.#kit.primaryOf(panel);
+        const on = this.#kit.verticalOf(host.owner()) ?? panel.primary;
         const format = { x: this.#formatIn(panel, "x"), y: this.#formatIn(panel, on) };
         this.#say(describeSelection(selected, format) + (host.rows()?.countBrushed() ?? ""));
       }
@@ -3372,7 +3331,7 @@ export class Interaction {
     on("dblclick", (event) => {
       if (host.legend.contains(event.target as Node) || this.#onContent(event.target)) return;
       const { x, y } = local(event);
-      if (this.#onItems(x, y)) return;
+      if (this.#itemsAt(x, y)) return;
       const panel = this.#panelAt(x, y);
       const brushed = host.selection()?.kind === "brush";
       const takes = (a: Binding["action"]) => OWN(a) && (a.type !== "clearBrush" || brushed);
@@ -3388,7 +3347,7 @@ export class Interaction {
     on("contextmenu", (event) => {
       if (!host.scene() || !host.events.has("contextMenu") || this.#onContent(event.target)) return;
       const { x, y } = local(event);
-      if (this.#panelAt(x, y) || this.#onItems(x, y)) event.preventDefault();
+      if (this.#panelAt(x, y) || this.#itemsAt(x, y)) event.preventDefault();
       if (this.#fresh()) this.#menu(x, y, event)();
       else this.#pending.push({ type: "contextMenu", x, y, event });
     });
@@ -3503,17 +3462,14 @@ export class Interaction {
     this.#host.changeView(change, this.#cause, panel?.key);
   }
 
-  /** A panel's pixels as values of the view drawn in it. */
-  #drawn(panel: DrawnPanel): Shown {
-    return {
-      panel,
-      x: inverter(panel.x, null),
-      y: inverter(panel.y, null),
-      yRight: panel.yRight && inverter(panel.yRight, null),
-      named:
-        panel.yAxes &&
-        new Map([...panel.yAxes].map(([name, { scale }]) => [name, inverter(scale, null)])),
-    };
+  /** A panel's pixels as values of the view drawn in it, or of `views`, asked for since. */
+  #drawn(panel: DrawnPanel, views?: View): Shown {
+    const at = Array.from(panel.axes, ([scale, { plan }]) => {
+      const view = views?.get(scale);
+      // Views asked for show with their axes' padding, as drawing them will.
+      return [scale, inverter(plan.scale, view && padded(plan, view))] as const;
+    });
+    return { panel, at: new Map(at) };
   }
 
   /**
@@ -3525,54 +3481,27 @@ export class Interaction {
   #shown(drawn: DrawnPanel): Shown {
     const host = this.#host;
     host.settle();
-    const { x, y, yRight, yAxes } = this.#view(drawn);
-    const was = this.#framed.get(drawn.key) ?? { x, y, yRight, yAxes };
+    const views = this.#view(drawn);
+    const was = this.#framed.get(drawn.key) ?? views;
     // Options, data, or a size changed since may give the panel other scales.
-    if (
-      host.stale() ||
-      (!x && was.x) ||
-      (!y && was.y) ||
-      (!yRight && was.yRight) ||
-      (was.yAxes && Object.keys(was.yAxes).some((name) => was.yAxes![name] && !own(yAxes, name)))
-    ) {
+    if (host.stale() || [...was].some(([scale, view]) => view && !views.get(scale))) {
       host.current();
       return this.#drawn(this.#find(drawn) ?? drawn);
     }
-    const panel = drawn;
-    const { plans } = panel;
-    // Views asked for show with their axes' padding, as drawing them will.
-    const shows = (plan: AxisPlan | undefined, view: readonly [number, number] | null) =>
-      view && padded(plan, view);
-    return {
-      panel,
-      x: inverter(panel.x, shows(plans.x, x)),
-      y: inverter(panel.y, shows(plans.y, y)),
-      yRight: panel.yRight && inverter(panel.yRight, shows(plans.yRight, yRight)),
-      named:
-        panel.yAxes &&
-        new Map(
-          [...panel.yAxes].map(([name, { scale }]) => [
-            name,
-            inverter(scale, shows(planIn(panel, name), own(yAxes, name) ?? null)),
-          ]),
-        ),
-    };
+    return this.#drawn(drawn, views);
   }
 
   /**
    * Which of `panel`'s axes an action along `axes` (x by default) moves:
-   * not category axes, nor a y axis it draws nothing along.
+   * not category axes.
    */
   #axes(axes: ZoomSpec | undefined, panel: DrawnPanel): { x: boolean; y: boolean } {
+    const [x, ...values] = Array.from(
+      panel.axes.values(),
+      ({ plan }) => plan.scale.type !== "band",
+    );
     const along = axes ?? "x";
-    return {
-      x: along.includes("x") && panel.x.type !== "band",
-      y:
-        along.includes("y") &&
-        ((panel.drawsY && panel.y.type !== "band") ||
-          (panel.yRight !== undefined && panel.yRight.type !== "band") ||
-          !!panel.yAxes),
-    };
+    return { x: along.includes("x") && x!, y: along.includes("y") && values.includes(true) };
   }
 
   /** `panel` in the scene drawn last, if it is still there with its scales' instances. */
@@ -3582,26 +3511,17 @@ export class Interaction {
       .find(
         (other) =>
           other.key === panel.key &&
-          other.xGroup === panel.xGroup &&
           other.yGroup === panel.yGroup &&
-          other.yRightGroup === panel.yRightGroup &&
-          sameNamed(other.yAxes, panel.yAxes),
+          sameInstances(other.axes, panel.axes),
       );
   }
 
   /** What `panel` shows along each axis: its instances' views. */
   #view(panel: DrawnPanel): View {
     const { model } = this.#host;
-    return {
-      x: model.viewOf("x", panel.xGroup),
-      y: panel.drawsY ? model.viewOf("y", panel.yGroup) : null,
-      yRight: panel.yRight ? model.viewOf("yRight", panel.yRightGroup) : null,
-      ...(panel.yAxes && {
-        yAxes: Object.fromEntries(
-          [...panel.yAxes].map(([name, { group }]) => [name, model.viewOf(name, group)]),
-        ),
-      }),
-    };
+    return new Map(
+      Array.from(panel.axes, ([scale, { group }]) => [scale, model.viewOf(scale, group)]),
+    );
   }
 
   /**
@@ -3705,13 +3625,13 @@ export class Interaction {
     const now = model.allPanels().find(({ key }) => key === panel.key);
     return JSON.stringify([
       now?.plot,
-      "xGroup" in panel ? this.#view(panel) : now?.items && model.items!.view(panel.key),
+      "axes" in panel ? [...this.#view(panel)] : now?.items && model.items!.view(panel.key),
     ]);
   }
 
   /** What zooms a pinch's panel from what it shows now and where the fingers last were. */
   #pinchStep({ panel, action, last: from }: Pinch): PinchStep | undefined {
-    if (!("xGroup" in panel)) return this.#host.model.items?.pinch(panel.key, from);
+    if (!("axes" in panel)) return this.#host.model.items?.pinch(panel.key, from);
     const drawn = this.#find(panel);
     const shown = drawn && this.#shown(drawn);
     return (
@@ -3757,21 +3677,11 @@ export class Interaction {
     }
     if (!back || !press?.last || !this.#still(press.panel)) return;
     const { panel, from, last } = press;
-    const now = this.#view(panel);
-    if (
-      now.x !== last.x ||
-      now.y !== last.y ||
-      now.yRight !== last.yRight ||
-      Object.keys(now.yAxes ?? {}).some((name) => now.yAxes![name] !== own(last.yAxes, name))
-    )
-      return;
+    if ([...this.#view(panel)].some(([scale, view]) => view !== last.get(scale))) return;
     const { model } = this.#host;
     this.#change(() => {
-      model.setView("x", panel.xGroup, from.x);
-      if (panel.drawsY) model.setView("y", panel.yGroup, from.y);
-      if (panel.yRight) model.setView("yRight", panel.yRightGroup, from.yRight);
-      for (const [name, { group }] of panel.yAxes ?? [])
-        model.setView(name, group, own(from.yAxes, name) ?? null);
+      for (const [scale, { group }] of panel.axes)
+        model.setView(scale, group, from.get(scale) ?? null);
     }, panel);
   }
 
@@ -3792,7 +3702,7 @@ export class Interaction {
     host.animated(() =>
       this.#change(() => {
         if (y) this.#zoomY(this.#drawn(panel), on.y.map(y[0]), on.y.map(y[1]));
-        if (x) host.model.setView("x", panel.xGroup, x);
+        if (x) host.model.setView("x", groupAlong(panel, "x"), x);
       }, panel),
     );
   }
@@ -3801,34 +3711,25 @@ export class Interaction {
    * Shows the x values a panel shows between two pixels at the plot's
    * edges: the view whose padding shows them.
    */
-  #zoomX(shown: Shown, left: number, right: number) {
-    const { panel } = shown;
-    const view = unpadded(panel.plans.x, [shown.x(left), shown.x(right)]);
-    this.#host.model.setView("x", panel.xGroup, view);
+  #zoomX({ panel, at }: Shown, left: number, right: number) {
+    const { plan, group } = panel.axes.get("x")!;
+    const x = at.get("x")!;
+    this.#host.model.setView("x", group, unpadded(plan, [x(left), x(right)]));
   }
 
   /**
-   * Shows the y values between two pixels of a panel: on the left axis, and
-   * on the right axis what the same pixels show there. Pixels at the plot's
-   * `edges` show the view's padding too.
+   * Shows the values between two pixels of a panel on each of its value
+   * axes. Pixels at the plot's `edges` show the view's padding too. Every
+   * inverter was read from the view before this change, so an axis kept
+   * inside its limits moves no other.
    */
-  #zoomY(shown: Shown, bottom: number, top: number, edges = false) {
-    const { panel, yRight, named } = shown;
-    const { plans } = panel;
-    const view = (plan: AxisPlan | undefined, y: (pixel: number) => number) => {
+  #zoomY({ panel, at }: Shown, bottom: number, top: number, edges = false) {
+    for (const [scale, { plan, group }] of panel.axes) {
+      if (scale === "x" || plan.scale.type === "band") continue;
+      const y = at.get(scale)!;
       const values: [number, number] = [y(bottom), y(top)];
-      return edges ? unpadded(plan, values) : values;
-    };
-    const { model } = this.#host;
-    if (panel.drawsY && panel.y.type !== "band")
-      model.setView("y", panel.yGroup, view(plans.y, shown.y));
-    if (yRight && panel.yRight!.type !== "band")
-      model.setView("yRight", panel.yRightGroup, view(plans.yRight, yRight));
-    // Those of `yAxes` show what the same pixels do on each: every inverter
-    // was read from the view before this change, so one kept inside its
-    // limits moves no other.
-    for (const [name, y] of named ?? [])
-      model.setView(name, panel.yAxes!.get(name)!.group, view(planIn(panel, name), y));
+      this.#host.model.setView(scale, group, edges ? unpadded(plan, values) : values);
+    }
   }
 
   /**
@@ -3861,23 +3762,24 @@ export class Interaction {
   /** The panel with axes whose plot holds a point of the chart, unless an inset covers it there. */
   #panelAt(x: number, y: number): DrawnPanel | undefined {
     const { model } = this.#host;
-    return model.panels().find((p) => holds(p.plot, x, y) && !model.coveredAt(p.key, x, y));
+    return model.panelAt(model.panels(), x, y);
   }
 
-  /** Whether a point of the chart is in a panel a layout mark drew in, unless an inset covers it there. */
-  #onItems(x: number, y: number): boolean {
+  /** The panel a layout mark drew in that holds a point of the chart, unless an inset covers it there. */
+  #itemsAt(x: number, y: number): ItemPanel | undefined {
     const { model } = this.#host;
-    return model
-      .allPanels()
-      .some((p) => p.items && holds(p.plot, x, y) && !model.coveredAt(p.key, x, y));
+    return model.panelAt(
+      model.allPanels().filter(({ items }) => items),
+      x,
+      y,
+    );
   }
 
   /** The panel whose map or network holds a point of the chart, unless an inset covers it there. */
   #planeAt(x: number, y: number): ItemPanel | undefined {
     const { model } = this.#host;
-    return model.items?.panels.find(
-      (p) => p.result.plane && holds(p.plot, x, y) && !model.coveredAt(p.key, x, y),
-    );
+    const planes = model.items?.panels.filter(({ result }) => result.plane);
+    return planes && model.panelAt(planes, x, y);
   }
 
   /**
@@ -4443,7 +4345,7 @@ export class Interaction {
     const { axis } = own;
     const brush = shapeOf(model.interactionOf(panel)?.brush);
     const from = panels.find(({ key }) => key === start.panel);
-    const crossed = from?.[`${axis}Group`] !== to?.[`${axis}Group`];
+    const crossed = (from && groupAlong(from, axis)) !== (to && groupAlong(to, axis));
     if (crossed || (this.#brushAnchor && this.#brushAnchor.axis !== axis)) this.#brushAnchor = null;
     if (event.shiftKey && (brush === axis || brush === "xy" || brush === "lasso")) {
       const begin = before?.axis === axis && !crossed ? before : own;
@@ -4587,7 +4489,7 @@ export class Interaction {
       const there =
         !from || Number.isNaN(place)
           ? to.plot[axis]
-          : from[`${axis}Group`] === to[`${axis}Group`]
+          : groupAlong(from, axis) === groupAlong(to, axis)
             ? to[axis].map(from[axis].invert(place))
             : to.plot[axis] + place - from.plot[axis];
       // From the edge it enters by: its first series from above, its last from below.
@@ -4874,7 +4776,6 @@ function describeSelection(
   return `Selected ${ranges.join(" and ")}.`;
 }
 
-/** Whether a plot holds a point of the chart. */
 /** What a hover read was of: a scene, and the pointer and keyboard cursor then. */
 type Heard = [scene: Scene, pointer: object | null, keyboard: object | null];
 
@@ -4895,8 +4796,14 @@ function between(a: Touch[1], b: Touch[1]): Fingers {
   };
 }
 
-function holds(plot: PlotRect, x: number, y: number): boolean {
-  return x >= plot.x && x <= plot.x + plot.width && y >= plot.y && y <= plot.y + plot.height;
+/** Whether `box` holds a point of the chart, edges included, or comes within `slack` of it. */
+function holds(box: Readonly<PlotRect>, x: number, y: number, slack = 0): boolean {
+  return (
+    x >= box.x - slack &&
+    x <= box.x + box.width + slack &&
+    y >= box.y - slack &&
+    y <= box.y + box.height + slack
+  );
 }
 
 /**
@@ -4926,36 +4833,24 @@ function labelBoxes(
   });
 }
 
+/** The instance of x, or of the left y, a panel shares, whether or not it draws along y. */
+function groupAlong({ axes, yGroup }: DrawnPanel, axis: "x" | "y"): string {
+  return axis === "x" ? axes.get("x")!.group : yGroup;
+}
+
 /**
- * The scale a rule on `scale` is dragged along in `panel`: its x, y, or
- * yRight (y being the panel's first value axis where it draws no y), or
- * one of `yAxes`.
+ * Whether two panels draw with the same instances of scales, but that one
+ * may have a left or right y axis every panel shares which the other has not.
  */
-function ruleScale(panel: DrawnPanel, scale: string): PositionScale | undefined {
-  return scale === "x" || scale === "y" || scale === "yRight"
-    ? panel[scale]
-    : panel.yAxes?.get(scale)?.scale;
-}
-
-/** The plan of scale `scale` in panel `panel`: x's, y's, yRight's, or that of one of `yAxes`. */
-function planIn(panel: DrawnPanel, scale: string): AxisPlan | undefined {
-  return scale === "x" || scale === "y" || scale === "yRight"
-    ? panel.plans[scale]
-    : panel.plans.named?.get(scale);
-}
-
-/** Whether two panels draw along the same value axes of `yAxes`, in the same order, with the same instances. */
-function sameNamed(
-  a: DrawnPanel["yAxes"] | undefined,
-  b: DrawnPanel["yAxes"] | undefined,
-): boolean {
+function sameInstances(a: DrawnAxes, b: DrawnAxes): boolean {
   if (a === b) return true;
-  if (!a || !b || a.size !== b.size) return false;
-  const names = [...b.keys()];
-  return [...a].every(([name, { group }], i) => names[i] === name && b.get(name)!.group === group);
-}
-
-/** What `map` holds for `name` of its own: a name of `yAxes` may be any string, "constructor" too. */
-function own<T>(map: { readonly [name: string]: T } | undefined, name: string): T | undefined {
-  return map && Object.hasOwn(map, name) ? map[name] : undefined;
+  const told = (axes: DrawnAxes) =>
+    [...axes].filter(
+      ([scale, { group }]) => scale !== "y" && !(scale === "yRight" && group === ""),
+    );
+  const [ours, theirs] = [told(a), told(b)];
+  return (
+    ours.length === theirs.length &&
+    ours.every(([scale, { group }], i) => scale === theirs[i]![0] && group === theirs[i]![1].group)
+  );
 }

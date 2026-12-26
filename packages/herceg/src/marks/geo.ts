@@ -131,12 +131,6 @@ export function joinLayers(
     throw new Error(
       `${marks[0]!.spec.type}: a map holds only geoshape and geopoint marks; draw "${other.spec.type}" marks in a chart of their own`,
     );
-  const ids = new Set<string>();
-  for (const { spec } of marks) {
-    if (spec.id === undefined) continue;
-    if (ids.has(spec.id)) throw new Error(`id: "${spec.id}" names two marks`);
-    ids.add(spec.id);
-  }
   // Tiles misplaced under the projection are refused at once, as the full
   // check of options would once it loads.
   const misplaced =

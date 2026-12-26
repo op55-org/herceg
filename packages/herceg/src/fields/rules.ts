@@ -113,18 +113,9 @@ export function fieldRule(
 function compile(rule: FieldRule, surface: string, where: string, kit: FormatKit): Rule {
   const path = `${surface} ${where}`;
   checkDisplay(rule, path, kit, true);
-  const { match, ...settings } = rule;
-  if (match === undefined || typeof match === "string")
-    return {
-      path,
-      where,
-      names: match === undefined ? undefined : [match],
-      regex: undefined,
-      kinds: undefined,
-      table: undefined,
-      settings,
-    };
-  const { field, regex, kind, table } = match;
+  const { match = {}, ...settings } = rule;
+  const asked: Exclude<FieldMatch, string> = typeof match === "string" ? { field: match } : match;
+  const { field, regex, kind, table } = asked;
   return {
     path,
     where,

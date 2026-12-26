@@ -7,14 +7,13 @@
 import "../interactive.ts";
 import { describe, expect } from "vitest";
 import type { Chart } from "../../../src/dom/chart.ts";
-import type { Inspection, InspectionMode } from "../../../src/model/inspect.ts";
+import type { InspectionMode } from "../../../src/model/inspect.ts";
 import { cellsOf, defaultsOf, fixtureOf, markOf } from "../../contracts/matrix.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { dateTimes } from "../helpers.ts";
 import { expectChartRefused, mount } from "./mount.ts";
-import { type Item, itemAt, type Pair, pixels, press } from "./pointer.ts";
-
-type Point = [label: string, row: number | null, text: string];
+import { type Item, itemAt, type Pair, pixels } from "./pointer.ts";
+import { descriptionOf, hover, type Point, pointsOf } from "./readings.ts";
 
 /** How a row reads (rows.json's `reading`, over its table's defaults). */
 interface Reading {
@@ -45,24 +44,6 @@ function readingOf(row: string): Reading {
 /** The pixel of a row's datum: a value pair's, or under an item. */
 function targetOf(chart: Chart, at: Pair | Item): Pair {
   return Array.isArray(at) ? pixels(chart, at) : itemAt(chart, at).at;
-}
-
-/** What the pointer at `at` reads, as the chart's hover event reports it. */
-async function hover(chart: Chart, at: Pair): Promise<Inspection | undefined> {
-  const read: (Inspection | undefined)[] = [];
-  const off = chart.on("hover", ({ inspection }) => read.push(inspection));
-  press(chart, "pointermove", at);
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  off();
-  return read.at(-1);
-}
-
-const pointsOf = (inspection: Inspection | undefined): Point[] =>
-  inspection?.points.map((p) => [dateTimes(p.label), p.row ?? null, dateTimes(p.text)]) ?? [];
-
-function descriptionOf(chart: Chart): string {
-  const id = chart.root.getAttribute("aria-describedby")!.split(" ")[0]!;
-  return dateTimes(document.getElementById(id)?.textContent ?? "");
 }
 
 /**

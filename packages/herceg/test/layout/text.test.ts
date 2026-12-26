@@ -61,7 +61,6 @@ describe("text layout", () => {
   it("breaks text into measured lines at line breaks", () => {
     expect(textLines("ab\ncdef", paint, measure)).toEqual({
       lines: ["ab", "cdef"],
-      widths: [10, 20],
       width: 20,
       height: 24,
     });

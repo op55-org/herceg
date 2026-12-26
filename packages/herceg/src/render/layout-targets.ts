@@ -100,11 +100,7 @@ function* painted(result: LayoutResult): Iterable<LayoutTarget> {
     yield {
       item: result.item(index),
       ...(after && { after }),
-      pieces: [
-        filled
-          ? { d, stroke, ...(evenodd && { evenodd }) }
-          : { d, stroke, hollow: true, ...(evenodd && { evenodd }) },
-      ],
+      pieces: [{ d, stroke, ...(!filled && { hollow: true }), ...(evenodd && { evenodd }) }],
     };
   }
 }

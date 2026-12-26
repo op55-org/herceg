@@ -152,8 +152,8 @@ describe("view transitions", () => {
       marks: [line(source, { x: "t", y: "v" }), line(source, { x: "t", y: "v", axis: "rate" })],
     });
     await controlTime();
-    const rate = () => modelOf(chart).panels()[0]!.yAxes!.get("rate")!.scale.domain;
-    const ticks = () => modelOf(chart).panels()[0]!.plans.named!.get("rate")!.ticks;
+    const rate = () => modelOf(chart).panels()[0]!.axes.get("rate")!.plan.scale.domain;
+    const ticks = () => modelOf(chart).panels()[0]!.axes.get("rate")!.plan.ticks;
     const [lo, hi] = y(chart) as [number, number];
     chart.setViewport({ yAxes: { rate: [10, 20] } });
     expect(chart.getViewport().yAxes).toEqual({ rate: [10, 20] });

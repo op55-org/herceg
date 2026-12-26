@@ -184,12 +184,7 @@ export class Visibility {
 
   /** The values of a mark's field entries name. */
   #asked(mark: MarkKey, field: string): Set<Named> {
-    const { named } = this.#shared;
-    const fields = named.get(mark) ?? new Map<string, Set<Named>>();
-    named.set(mark, fields);
-    const values = fields.get(field) ?? new Set<Named>();
-    fields.set(field, values);
-    return values;
+    return made(made(this.#shared.named, mark, newMap), field, newSet);
   }
 
   /**
@@ -395,11 +390,7 @@ export class Visibility {
       this.#loose = new Map();
       for (const [key, identity] of this.#content.hidden.groups ?? [])
         if ((key[0] === "[" || key.startsWith('{"mark":')) && this.#item(key))
-          for (const of of new Set([key, identity])) {
-            const keys = this.#loose.get(of) ?? [];
-            keys.push(key);
-            this.#loose.set(of, keys);
-          }
+          for (const of of new Set([key, identity])) made(this.#loose, of, newList).push(key);
     }
     return this.#loose.get(identity);
   }
@@ -488,16 +479,15 @@ export class Visibility {
   ): string[] {
     const checks = this.#checks(unit);
     if (!checks) return [];
-    let hiding: Map<string, Set<Named>> | undefined;
-    if (value) hiding = this.#byValue(unit, value[0]).hiding(value[1]);
-    else {
-      hiding = this.#hidingOf.get(unit);
-      if (!hiding) {
-        hiding =
-          hidingBy((visit) => eachRow(unit, (row) => visit(row, "")), checks).get("") ?? new Map();
-        this.#hidingOf.set(unit, hiding);
-      }
-    }
+    const hiding = value
+      ? this.#byValue(unit, value[0]).hiding(value[1])
+      : made(
+          this.#hidingOf,
+          unit,
+          () =>
+            hidingBy((visit) => eachRow(unit, (row) => visit(row, "")), checks).get("") ??
+            new Map(),
+        );
     const scope = this.#scope(unit.panel);
     const whole = markKey(unit.place);
     return [...(hiding ?? [])].flatMap(([field, values]) =>
@@ -515,11 +505,8 @@ export class Visibility {
       for (const key of scope.keys()) {
         const predicate = predicateOf(key);
         if (!predicate || !scope.hides(key)) continue;
-        const fields = scope.values.get(predicate.mark) ?? new Map<string, Set<Named>>();
-        scope.values.set(predicate.mark, fields);
-        const values = fields.get(predicate.field) ?? new Set<Named>();
-        fields.set(predicate.field, values);
-        values.add(predicate.equals);
+        const fields = made(scope.values, predicate.mark, newMap);
+        made(fields, predicate.field, newSet).add(predicate.equals);
       }
     }
     return unit.mark.table ? scope.values.get(unit.place) : undefined;
@@ -527,30 +514,21 @@ export class Visibility {
 
   /** The tally of all the unit's rows. */
   #total(unit: Unit): Tally {
-    let total = this.#totals.get(unit);
-    if (!total) {
+    return made(this.#totals, unit, () => {
       const hides = hiderOf(this.#checks(unit));
       let [count, hidden] = [0, 0];
       eachRow(unit, (row) => {
         count++;
         if (hides?.(row)) hidden++;
       });
-      total = { count, hidden };
-      this.#totals.set(unit, total);
-    }
-    return total;
+      return { count, hidden };
+    });
   }
 
   /** The unit's rows by the values of `field`, counted once (`ByValue`). */
   #byValue(unit: Unit, field: string): ByValue {
-    let fields = this.#byField.get(unit);
-    if (!fields) {
-      fields = new Map();
-      this.#byField.set(unit, fields);
-    }
-    let found = fields.get(field);
-    if (!found) {
-      found = byValue(
+    return made(made(this.#byField, unit, newMap), field, () =>
+      byValue(
         unit,
         field,
         this.#checks(unit),
@@ -559,11 +537,9 @@ export class Visibility {
         // What showing would leave counts the rows holding the values named, not every row.
         this.#after
           ? { rowsOf: (value) => this.#rowsOf(unit, field, value) }
-          : { counts: inner(inner(this.#shared.counts, unit), field) },
-      );
-      fields.set(field, found);
-    }
-    return found;
+          : { counts: made(made(this.#shared.counts, unit, newMap), field, newMap) },
+      ),
+    );
   }
 
   /**
@@ -571,11 +547,7 @@ export class Visibility {
    * once a scene for all its units: those not found yet in one pass.
    */
   #codesOf(dictionary: readonly string[], values: readonly string[]): number[] {
-    let codes = this.#shared.codes.get(dictionary);
-    if (!codes) {
-      codes = new Map();
-      this.#shared.codes.set(dictionary, codes);
-    }
+    const codes = made(this.#shared.codes, dictionary, newMap);
     const sought = new Set(values.filter((value) => !codes.has(value)));
     for (let code = 0; sought.size > 0 && code < dictionary.length; code++)
       if (sought.delete(dictionary[code]!)) codes.set(dictionary[code]!, code);
@@ -591,11 +563,7 @@ export class Visibility {
    * values are), so that the rows kept take less room than the unit's.
    */
   #rowsOf(unit: Unit, field: string, value: Named): Int32Array | undefined {
-    const { rows } = this.#shared;
-    const fields = rows.get(unit) ?? new Map<string, Map<Named, Int32Array | undefined>>();
-    rows.set(unit, fields);
-    const found = fields.get(field) ?? new Map<Named, Int32Array | undefined>();
-    fields.set(field, found);
+    const found = made(made(this.#shared.rows, unit, newMap), field, newMap);
     if (!found.has(value)) {
       const asked = this.#asked(unit.place, field).add(value);
       const values = [...asked].filter((v) => !found.has(v));
@@ -708,16 +676,7 @@ function hidingBy<K>(
     for (const { name, hiding: values } of checks) {
       const held = values(row);
       if (held.length === 0) continue;
-      let fields = out.get(of);
-      if (!fields) {
-        fields = new Map();
-        out.set(of, fields);
-      }
-      let hiding = fields.get(name);
-      if (!hiding) {
-        hiding = new Set();
-        fields.set(name, hiding);
-      }
+      const hiding = made(made(out, of, newMap), name, newSet);
       for (const value of held) hiding.add(value);
     }
   });
@@ -838,11 +797,7 @@ function heldValues(
   codesOf: (dictionary: readonly string[], values: readonly string[]) => number[],
 ): { at: ArrayLike<number>; held: Map<number, Named[]> } {
   const held = new Map<number, Named[]>();
-  const add = (at: number, value: Named) => {
-    const known = held.get(at);
-    if (known) known.push(value);
-    else held.set(at, [value]);
-  };
+  const add = (at: number, value: Named) => made(held, at, newList).push(value);
   if (table.kind(field as never) === "category") {
     const { codes, dictionary } = table.categories(field as never);
     const named = values.filter((v): v is string => v !== null);
@@ -879,9 +834,8 @@ export function drawnOf(
   const groups = content.hidden.groups;
   const index = (key: string | undefined, unit: Unit) => {
     if (key === undefined) return;
-    const list = drawn.byKey.get(key) ?? [];
+    const list = made(drawn.byKey, key, newList);
     if (list.at(-1) !== unit) list.push(unit);
-    drawn.byKey.set(key, list);
   };
   const add = (
     panel: string | undefined,
@@ -890,8 +844,7 @@ export function drawnOf(
     rows?: RowParts,
   ) => {
     const place = places.get(mark)!;
-    const units = drawn.byMark.get(place) ?? [];
-    drawn.byMark.set(place, units);
+    const units = made(drawn.byMark, place, newList);
     const whole = markKey(place);
     // Annotations hide their rows; marks of no series (a dendrogram) are hidden whole only.
     if (mark.labelEntries || series.length === 0) {
@@ -939,24 +892,24 @@ export function drawnOf(
   });
   for (const [panel, identity, keys] of items) {
     for (const key of keys)
-      for (const of of new Set([key, identity])) {
-        const list = drawn.items.get(of) ?? [];
-        list.push({ panel, key });
-        drawn.items.set(of, list);
-      }
+      for (const of of new Set([key, identity]))
+        made(drawn.items, of, newList).push({ panel, key });
   }
   return drawn;
 }
 
-/** The map `outer` holds under `key`, made there where it has none. */
-function inner<K, V extends Map<unknown, unknown>>(outer: Map<K, V>, key: K): V {
-  let found = outer.get(key);
+/** What `map` holds under `key`, as `make` makes it where it has none. */
+function made<K, V>(map: Map<K, V>, key: K, make: () => NoInfer<V>): V {
+  let found = map.get(key);
   if (!found) {
-    found = new Map() as V;
-    outer.set(key, found);
+    found = make();
+    map.set(key, found);
   }
   return found;
 }
+const newMap = <K, V>() => new Map<K, V>();
+const newSet = <V>() => new Set<V>();
+const newList = <V>(): V[] => [];
 
 /** How many rows a unit has (`eachRow` visits). */
 function sizeOf({ s, rows, mark }: Unit): number {

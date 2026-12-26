@@ -129,8 +129,6 @@ export interface LabelOwner {
 
 /** A label C's marks attach to a series, its content resolved, as `placeAttached` places it. */
 export interface AttachedLabel {
-  /** Stable within its mark: the source series' key and where the label follows it. */
-  readonly key: string;
   readonly at: Attachment;
   readonly text: string;
   /** Its text in parts of their own looks, where it has them. */
@@ -193,7 +191,6 @@ export function placeAttached(
   // Labels placed by their baseline, by paint: the font read once for each.
   const baselines = new Map<TextPaint, Baseline>();
   labels.forEach((label, order) => {
-    if (!label.at.visible) return;
     const { paint, place, at, halo } = label;
     const [top, right, bottom, left] = paint.background ? paint.padding : [0, 0, 0, 0];
     // How far painting reaches past the block: a halo half its width around

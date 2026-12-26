@@ -18,26 +18,23 @@ import { TreeData } from "../../src/marks/tree-data.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { Rect, SegmentGeometry, TextGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 /** Every item of a panel, in reading order. */
 function items(model: ChartModel, panel: string) {
   const out: { label: string; text: string; color: string; key: string }[] = [];
-  let key = model.stepItem(undefined, 1, panel);
+  let key = model.items?.stepItem(undefined, 1, panel);
   while (key !== undefined && !out.some((item) => item.key === key)) {
     const point = model.inspectItem(key, panel)!.points[0]!;
     out.push({ label: point.label, text: point.text, color: point.color, key });
-    key = model.stepItem(key, 1, panel);
+    key = model.items?.stepItem(key, 1, panel);
   }
   return out;
 }
@@ -146,7 +143,7 @@ describe("pies in facet panels", () => {
       facet: facet("region"),
     });
     expect(scene.panels).toHaveLength(1);
-    expect(model.stepItem(undefined, 1, "")).toBeUndefined();
+    expect(model.items?.stepItem(undefined, 1, "")).toBeUndefined();
     expect(describeChart(model)).toContain("Pie of product, with nothing to show.");
   });
 
@@ -351,7 +348,8 @@ describe("other layout marks in facet panels", () => {
       value: [10, 20, 30, Number.NaN],
     });
     const { model } = build({ marks: [gauge(readings, { value: "value" })], facet: regions });
-    const read = (panel: string) => model.inspectItem(model.stepItem(undefined, 1, panel)!, panel)!;
+    const read = (panel: string) =>
+      model.inspectItem(model.items!.stepItem(undefined, 1, panel)!, panel)!;
     expect(read("North").points[0]!).toMatchObject({ value: 30, row: 2 });
     expect(read("South").points[0]!).toMatchObject({ value: 20, row: 1 });
   });

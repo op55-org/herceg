@@ -7,6 +7,7 @@
 import type { NumericArray } from "../data/column.ts";
 import type { MarkRows, RowView } from "../data/row-view.ts";
 import { positiveExtent, type Schema, type Table } from "../data/table.ts";
+import type { ColorType } from "../spec/spec.ts";
 
 export type { MarkRows } from "../data/row-view.ts";
 
@@ -92,6 +93,20 @@ export function positiveExtentAt(rows: MarkRows, field: string): Extent {
   if (!known.has(field))
     known.set(field, positiveExtent(rows.table.numbers(field as never), rows.positions));
   return known.get(field);
+}
+
+/** Every row of a table, the same answer while the table is unchanged. */
+const whole = new WeakMap<Table, MarkRows>();
+
+/**
+ * The extent of the values of `field` a ramp of `type` spans: of those above
+ * zero on a log ramp, which is kept with the table's rows.
+ */
+export function toneExtent(table: Table, field: string, type: ColorType | undefined): Extent {
+  if (type !== "log") return table.extent(field as never);
+  const rows = rowsOf(table, whole.get(table));
+  whole.set(table, rows);
+  return positiveExtentAt(rows, field);
 }
 
 /**

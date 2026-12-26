@@ -11,7 +11,7 @@ import { candlestick } from "../../src/marks/candlestick.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -24,6 +24,7 @@ import type {
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
@@ -31,11 +32,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const utc = (...parts: number[]) => Date.UTC(parts[0]!, parts[1]! - 1, ...parts.slice(2));
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 /** Weekdays from 2025-10-06 (a Monday), with prices rising a point a day. */
 function weekdays(count: number, extra: number[] = []) {

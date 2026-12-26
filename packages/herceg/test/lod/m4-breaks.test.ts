@@ -6,16 +6,9 @@ import { MinMaxIndex, type RangeIndex } from "../../src/lod/minmax-index.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
 import { RowsIndex } from "../../src/lod/rows-index.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
+import { seeded } from "../helpers/random.ts";
 
 const MINUTE = 60_000;
-
-function seeded(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
 
 function points(out: Polyline) {
   return {

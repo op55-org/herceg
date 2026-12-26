@@ -8,7 +8,7 @@ import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { type PointOptions, point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { type AxisInspection, ChartModel } from "../../src/model/model.ts";
 import type {
   PointGeometry,
   RasterGeometry,
@@ -16,17 +16,14 @@ import type {
   Scene,
   TextGeometry,
 } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { legendOf, rampsOf } from "../helpers/guides.ts";
 import { axisOf, positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const rects = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is RectGeometry => m.kind === "rect");

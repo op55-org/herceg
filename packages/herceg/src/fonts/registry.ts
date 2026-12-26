@@ -110,8 +110,6 @@ export interface ResolvedText {
   runs: GlyphRun[];
   width: number;
   capHeight: number;
-  ascent: number;
-  descent: number;
 }
 
 /**
@@ -228,8 +226,6 @@ class FontRegistry implements Fonts {
     const runs: GlyphRun[] = [];
     let units = 0;
     let capHeight = 0;
-    let ascent = 0;
-    let descent = 0;
     // NFC composition handles simple accents without mark positioning. The
     // selected face must cover the original scalars and the composed glyph;
     // ToUnicode retains the original sequence, including decomposed input.
@@ -278,10 +274,8 @@ class FontRegistry implements Fonts {
       }
       const font = face.font;
       capHeight = Math.max(capHeight, font.capHeight / font.unitsPerEm);
-      ascent = Math.max(ascent, font.ascent / font.unitsPerEm);
-      descent = Math.min(descent, font.descent / font.unitsPerEm);
     }
-    return { runs, width: units / 1000, capHeight, ascent, descent };
+    return { runs, width: units / 1000, capHeight };
   }
 
   #ordered(family: string, bold: boolean, fallback: readonly string[]): Face[] {

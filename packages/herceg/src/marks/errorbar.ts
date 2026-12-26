@@ -6,17 +6,16 @@ import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { ERRORBAR_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Rect, SegmentGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Clip, Dodge, ErrorBarSpec, Frozen } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { bandShare } from "./band-slots.ts";
+import { tableMark } from "./build.ts";
 import { colored } from "./colored.ts";
 import { dodgeGroup } from "./dodge.ts";
 import { type DrawnMark, drawingRows, type PickQuery, type PickResult } from "./drawn.ts";
 import type { CssColor, FieldCoordinate, ItemKeyed, SeriesName } from "./encoding.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -25,13 +24,10 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  checkItemKey,
   type Dodging,
   type Frame,
   fieldBands,
-  frozen,
   type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -44,7 +40,7 @@ import {
   valueKind,
 } from "./mark.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import {
   lowerPosition,
   rangeText,
@@ -55,7 +51,7 @@ import {
   xExtent,
 } from "./series.ts";
 import { boxOf, clipBox, distanceToCut, paintedLater } from "./shapes.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
 interface ErrorBarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
@@ -202,13 +198,8 @@ type Ends = { low: string; high: string } | { center: string; error: string };
  * both ends; intervals missing an end, or with an end the axis cannot
  * place, are neither drawn nor counted toward the axes.
  */
-export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
-  declare readonly [MARK]: true;
+export class ErrorBarMark extends RowsMark<ErrorBarSpec> implements Mark<Frozen<ErrorBarSpec>> {
   readonly clearDomain = clearDomain;
-  readonly spec: Frozen<ErrorBarSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
   readonly inset: { x: number; y: number };
@@ -226,13 +217,8 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
   readonly dodging: Dodging | undefined;
 
   constructor(input: ErrorBarSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(colored(input, table, "stroke"));
-    checkTooltip(table, this.spec.tooltip, "errorbar");
-    checkItemKey(table, this.spec.itemKey, "errorbar");
-    // Read from the copy: the caller may change what it passed.
+    super(colored(input, table, "stroke"), table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const { fields, bound } = bindRows(spec, table, "errorbar", ENDS.slice(0, 6));
     this.bound = bound;
     const form = errorBarForm(spec);
@@ -294,14 +280,6 @@ export class ErrorBarMark implements Mark<Frozen<ErrorBarSpec>> {
     );
     const values = "center" in ends ? [ends.center, ends.error] : [ends.low, ends.high];
     this.identity = { field: spec.series, values };
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   get along(): "x" | "y" {
@@ -677,54 +655,7 @@ export function errorbar<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: ErrorBarOptions<S>,
 ): TableMark<Frozen<ErrorBarSpec>, S> {
-  refuseUnknown("errorbar", options, ERRORBAR_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec = {
-    type: "errorbar",
-    ...definedFields(options as Partial<Record<keyof ErrorBarSpec, unknown>>, [
-      "tooltip",
-      "x",
-      "y",
-      "x1",
-      "x2",
-      "y1",
-      "y2",
-      "xError",
-      "yError",
-      "series",
-      "color",
-      "dodge",
-      "stroke",
-      "strokeWidth",
-      "cap",
-      "zIndex",
-      "pick",
-      "inspect",
-      "label",
-      "legend",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "itemKey",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-    ]),
-  } as ErrorBarSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new ErrorBarMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<ErrorBarSpec>, S>,
-    "errorbar",
-    options,
-  );
+  return tableMark(ErrorBarMark, "errorbar", ERRORBAR_NAMES, data, options);
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

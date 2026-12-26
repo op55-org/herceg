@@ -649,7 +649,7 @@ describe("totals too large to represent", () => {
       const model = drawn({
         marks: [radar(spokes([9, 1, 2, 3]), { category: "skill", value: "score", reduce })],
       });
-      return model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!.row;
+      return model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!.row;
     };
     expect(rowOf("last")).toBe(1);
     expect(rowOf("max")).toBe(0);

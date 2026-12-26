@@ -11,21 +11,18 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LineGeometry, Panel, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { headersOf, legendOf } from "../helpers/guides.ts";
 import { positionOf } from "../helpers/keyboard.ts";
-import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+import { groupOn, panelSeries, xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const lines = (panel: Panel) => panel.marks.filter((m): m is LineGeometry => m.kind === "line");
 const axis = (panel: Panel, orient: string) => panel.axes.find((a) => a.side === orient);
@@ -851,7 +848,7 @@ describe("facet panels with x scales of their own", () => {
       [1000, 1100],
     ]);
     // Every panel's scale is its own, and labeled under it.
-    expect(new Set(model.panels().map((p) => p.xGroup)).size).toBe(4);
+    expect(new Set(model.panels().map((p) => groupOn(p, "x"))).size).toBe(4);
     expect(labeled(scene)).toEqual([true, true, true, true]);
     expect(titles(scene)).toHaveLength(4);
     // The second row starts below the first row's x labels and titles.
@@ -886,7 +883,7 @@ describe("facet panels with x scales of their own", () => {
       [0, 1100],
     ]);
     expect(labeled(columns.scene)).toEqual([false, false, true, true]);
-    expect(new Set(columns.model.panels().map((p) => p.xGroup)).size).toBe(2);
+    expect(new Set(columns.model.panels().map((p) => groupOn(p, "x"))).size).toBe(2);
   });
 
   it("label y fully in rows shortened by x labels and titles between them", () => {
@@ -939,7 +936,7 @@ describe("facet panels with x scales of their own", () => {
     );
     expect(shared.scene.panels.map((p) => p.plot)).toEqual(plain.scene.panels.map((p) => p.plot));
     expect(titles(plain.scene)).toHaveLength(1);
-    expect(plain.model.panels().every((p) => p.xGroup === "")).toBe(true);
+    expect(plain.model.panels().every((p) => groupOn(p, "x") === "")).toBe(true);
   });
 
   it("take explicit domains, log and time axes, and leave empty panels unlabeled", () => {

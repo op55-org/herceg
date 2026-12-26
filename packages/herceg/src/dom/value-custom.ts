@@ -126,11 +126,7 @@ export class ShownCustom {
       geometries.every(({ geometry, panel: key }) => {
         const panel = panels.find((p) => p.key === key);
         const axis = side === "x" ? "x" : (sides(geometry.key) ?? "y");
-        const scale =
-          axis === "x" || axis === "y" || axis === "yRight"
-            ? panel?.[axis]
-            : panel?.yAxes?.get(axis)?.scale;
-        return scale?.type === "log";
+        return panel?.axes.get(axis)?.plan.scale.type === "log";
       });
     const axes = { x: log("x"), y: log("y") };
     // Fields move evenly in log space only where every axis they are on is

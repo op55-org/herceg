@@ -24,7 +24,6 @@ export const HEADER_GAP = 4;
 /** The placement of `count` panels in `grid`, refusing panels too small with `remedy` saying what to do. */
 export function uniformPlacement(grid: PanelGrid, count: number, remedy: string): PanelPlacement {
   const { columns, rows, header, columnHeader, rowHeader } = grid;
-  const panels = count;
   const rowOf = (i: number) => Math.floor(i / columns);
   // What placing the panels found, for their titles.
   let rowHeights: number[] = [];
@@ -39,14 +38,14 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
   let wide: readonly number[] = [];
   // The room the right y labels and the guides' axes there take, which row headers stand past.
   let rightRoom = 0;
-  /** The least of `count` tracks (rows, or columns), the most its panels need each (see `leastOf`). */
+  /** The least of `tracks` tracks (rows, or columns), the most its panels need each (see `leastOf`). */
   const tracksLeast = (
-    count: number,
+    tracks: number,
     track: (i: number) => number,
     need: (i: number) => number,
   ) => {
-    const least = new Array<number>(count).fill(1);
-    for (let i = 0; i < panels; i++) least[track(i)] = Math.max(least[track(i)]!, need(i));
+    const least = new Array<number>(tracks).fill(1);
+    for (let i = 0; i < count; i++) least[track(i)] = Math.max(least[track(i)]!, need(i));
     return least;
   };
   return {

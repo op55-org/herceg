@@ -2,35 +2,18 @@
 // (value-transition.ts): each scale's domain from the one drawn before the
 // change to the one drawn after it, and the axes and grid lines that follow.
 // Every frame plans ticks for the domains between, as the scene plans them.
+// Here too: what a frame between two scenes gives what moves in it, and how
+// items match between the two by name.
 
 import type { MeasureText } from "../layout/text.ts";
 import type { AxisPlan, planAxis } from "../model/axis.ts";
 import type { axisGuide } from "../model/axis-guide.ts";
-import type { PanelPlans } from "../model/model.ts";
+import type { DrawnAxes, DrawnPanel } from "../model/model.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import type { AxisGuide, Panel } from "../scene/scene.ts";
+import type { AxisGuide, Geometry, Panel, Rect } from "../scene/scene.ts";
 
 /** A scale of a panel: x, the left or right y, or a value axis of `yAxes` by name. */
 export type Axis = string;
-
-/**
- * Something of each scale of a panel, by its name: x's, y's, and yRight's,
- * and those of the value axes of `yAxes` it draws along. Made without a
- * prototype (`byScale`), as `yAxes`' names may be anything else.
- */
-export type ByScale<T> = { readonly x: T; readonly y: T; readonly yRight: T } & {
-  readonly [name: string]: T | undefined;
-};
-
-/** A `ByScale` of x's, y's, and yRight's, to which those of `yAxes` are added. */
-export function byScale<T>(x: T, y: T, yRight: T): { [name: string]: T } & ByScale<T> {
-  return Object.assign(Object.create(null), { x, y, yRight });
-}
-
-/** The plan of scale `axis` in `plans`. */
-export function planIn(plans: PanelPlans, axis: Axis): AxisPlan | undefined {
-  return axis === "x" || axis === "y" || axis === "yRight" ? plans[axis] : plans.named?.get(axis);
-}
 
 /**
  * One scale's domain moving over an unchanged range. Values move evenly
@@ -60,11 +43,116 @@ export interface Blend {
   b: number;
 }
 
-/** A frame's blends of a panel's scales. */
-export type Blends = ByScale<Blend>;
+/** A panel in a frame between two scenes, as what moves in it draws itself. */
+export interface Frame {
+  /** The change's eased progress, from 0 to 1. */
+  t: number;
+  /** How each of the panel's scales blends pixels of the two scenes. */
+  blends: ReadonlyMap<Axis, Blend>;
+  plot: Rect;
+  /** Its axes, while any of them moves. */
+  axes: DrawnAxes | undefined;
+  /** Measures the numbers counting labels write, by their shapes (layout/text.ts `shapeOf`). */
+  count: MeasureText;
+  /** Whether a custom mark's `draw` changed since the change began. */
+  redrawn: boolean | undefined;
+}
 
-/** A scale whose domain stays: band and broken time scales, and right axes neither scene has. */
-const STILL: ScaleMotion = { r0: 0, extent: 1, from: [0, 1], to: [0, 1], log: false, moves: false };
+/** Something of a panel moving to the new scene, drawn again in each frame. */
+export interface Moving {
+  /** Whether it changes at all: a change in which nothing does shows at once. */
+  readonly moves: boolean;
+  /**
+   * Draws it in a frame: `put`s each of its geometries at its place among
+   * its panel's, or at -1 what the new scene no longer has, painted over it.
+   */
+  draw(frame: Frame, put: (index: number, geometry: Geometry) => void): void;
+}
+
+/**
+ * A layout mark that draws all of its panel moving (a pie, a gauge's
+ * value, a sunburst): each frame draws the panel's geometry again.
+ */
+export interface MovingLayout {
+  /** Whether it changes at all, as `Moving` says. */
+  readonly moves: boolean;
+  /** How many slices or sectors a frame draws. */
+  readonly count: number;
+  /** The geometry of `panel`, the new scene's, at eased progress `t`, and its items as the frame draws them. */
+  draw(t: number, panel: Panel): Pick<Panel, "marks" | "items">;
+}
+
+/** A new item's match among those shown: none, so it comes, or none it may have, so it shows at once. */
+export const COMES = -1;
+export const AT_ONCE = -2;
+
+type Name = string | number;
+
+/** A name made of a row's identity (scene.ts NAMELESS, not imported so as to share no chunk). */
+export const nameless = (name: Name | undefined) =>
+  typeof name === "string" && name[0] === "\u0000";
+
+/**
+ * How the items `is` names match those `was` does: for each new one, its
+ * place among those shown, COMES, or AT_ONCE; and the places of those
+ * shown that go. A name missing at an item, or given to more than one at
+ * either end, matches nothing: those items show, or are gone, at once.
+ * `apart` says that a name shown (at `i`) means another item now.
+ */
+export function matchNames(
+  was: ArrayLike<Name | undefined>,
+  is: ArrayLike<Name | undefined>,
+  apart?: (name: Name, i: number) => boolean,
+): { source: Int32Array; exits: number[] } {
+  const shared = new Set<Name>();
+  const shown = placesOf(was, shared);
+  placesOf(is, shared);
+  // Most names are given once: only shared ones are looked up.
+  const any = shared.size > 0;
+  const unique = (name: Name | undefined): name is Name =>
+    isName(name) && !(any && shared.has(name));
+  const taken = new Uint8Array(was.length);
+  const source = new Int32Array(is.length).fill(AT_ONCE);
+  for (let j = 0; j < source.length; j++) {
+    const name = is[j];
+    if (!unique(name)) continue;
+    const i = shown.get(name);
+    if (i === undefined || apart?.(name, i)) source[j] = COMES;
+    else {
+      source[j] = i;
+      taken[i] = 1;
+    }
+  }
+  const exits: number[] = [];
+  for (let i = 0; i < taken.length; i++) if (!taken[i] && unique(was[i])) exits.push(i);
+  return { source, exits };
+}
+
+/** Each name's first place among `names`, those at more than one added to `shared`. */
+function placesOf(names: ArrayLike<Name | undefined>, shared: Set<Name>): Map<Name, number> {
+  const places = new Map<Name, number>();
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i];
+    if (!isName(name)) continue;
+    if (places.has(name)) shared.add(name);
+    else places.set(name, i);
+  }
+  return places;
+}
+
+function isName(name: Name | undefined): name is Name {
+  return typeof name === "string" || Number.isFinite(name);
+}
+
+/** A scale whose domain stays: band and broken time scales, and axes neither scene has. */
+export const STILL: ScaleMotion = {
+  r0: 0,
+  extent: 1,
+  from: [0, 1],
+  to: [0, 1],
+  log: false,
+  moves: false,
+};
 
 /**
  * How a scale moves from `before` to `after`; undefined when it cannot
@@ -75,9 +163,9 @@ const STILL: ScaleMotion = { r0: 0, extent: 1, from: [0, 1], to: [0, 1], log: fa
  */
 export function motionOf(
   before: PositionScale | undefined,
-  after: PositionScale | undefined,
+  after: PositionScale,
 ): ScaleMotion | undefined {
-  if (!before || !after) return before === after ? STILL : undefined;
+  if (!before) return undefined;
   if (before.type !== after.type || !same(before.range, after.range)) return undefined;
   if (before.type === "band")
     return same(before.domain, after.domain) &&
@@ -129,6 +217,25 @@ export function blend(scale: Blend, p0: number, p1: number): number {
   return scale.r0 + scale.a * (p0 - scale.r0) + scale.b * (p1 - scale.r0);
 }
 
+/**
+ * The points (x, y) between those of `from` and `to`, into `out`, on scales
+ * blending as `x` and `y` say. Every frame blends thousands: called apart
+ * from the frames' closures, its loop reads only locals.
+ */
+export function blendPoints(
+  x: Blend,
+  y: Blend,
+  from: Float32Array,
+  to: Float32Array,
+  out: Float32Array,
+): void {
+  const { length } = out;
+  for (let i = 0; i < length; i += 2) {
+    out[i] = blend(x, from[i]!, to[i]!);
+    out[i + 1] = blend(y, from[i + 1]!, to[i + 1]!);
+  }
+}
+
 /** Where a pixel drawn after the change would have been drawn before it: what grows from nothing starts there. */
 export function before(motion: ScaleMotion, pixel: number): number {
   return motion.moves ? remap(pixel, motion.r0, motion.extent, motion.to, motion.from) : pixel;
@@ -150,14 +257,17 @@ function remap(
   return r0 + ((value - to[0]) * extent) / (to[1] - to[0]);
 }
 
+/** How a panel's scales move, by name. */
+export type Motions = ReadonlyMap<Axis, ScaleMotion>;
+
 /**
- * A panel's scales moving, and their plans before and after, from which
- * frames plan their axes with `planAxis` (the chart's, see `Builders`).
+ * A panel's scales moving, and the panel before and after, from whose axes
+ * frames plan theirs with `planAxis` (the chart's, see `Builders`).
  */
 export interface AxesMotion {
-  motions: ByScale<ScaleMotion>;
-  before: PanelPlans;
-  after: PanelPlans;
+  motions: Motions;
+  before: Pick<DrawnPanel, "axes" | "grid">;
+  after: Pick<DrawnPanel, "axes" | "grid">;
   planAxis: typeof planAxis;
   /** Places an axis' items (passed in, as `planAxis` is, so this module's chunk holds no copy). */
   axisGuide: typeof axisGuide;
@@ -170,14 +280,12 @@ export interface AxesMotion {
  * their plans of both scenes say how, with the same number of ticks, and
  * grid lines follow the same axis in both.
  */
-export function plannable(motion: AxesMotion): boolean {
-  const { motions, before, after } = motion;
-  const follows = (plans: PanelPlans, axis: Axis) => plans.grid === planIn(plans, axis);
-  return Object.keys(motions).every((axis) => {
-    const p = planIn(before, axis);
-    const q = planIn(after, axis);
-    if (follows(before, axis) !== follows(after, axis)) return false;
-    if (!motions[axis]!.moves) return true;
+export function plannable({ motions, before, after }: AxesMotion): boolean {
+  if (before.grid !== after.grid) return false;
+  return Array.from(motions).every(([axis, { moves }]) => {
+    if (!moves) return true;
+    const p = before.axes.get(axis)?.plan;
+    const q = after.axes.get(axis)?.plan;
     return (
       p?.context !== undefined &&
       q?.context !== undefined &&
@@ -190,32 +298,19 @@ export function plannable(motion: AxesMotion): boolean {
 }
 
 /**
- * A panel's plans at eased progress `t`: those of moving scales planned for
- * the domains between, the others the scene's, and grid lines following the
- * axis they follow in the scene.
+ * A panel's axes at eased progress `t`: those of moving scales planned for
+ * the domains between, the others the scene's.
  */
-export function plansAt(motion: AxesMotion, t: number): PanelPlans {
-  const { motions, after } = motion;
-  const plans = { ...after };
-  let named: Map<string, AxisPlan> | undefined;
-  for (const axis of Object.keys(motions)) {
-    const plan = planIn(after, axis);
-    if (!motions[axis]!.moves || !plan) continue;
-    const between = planAt(motion, axis, t);
-    if (axis === "x" || axis === "y" || axis === "yRight") plans[axis] = between;
-    else {
-      named ??= new Map(after.named);
-      named.set(axis, between);
-    }
-    if (after.grid === plan) plans.grid = between;
-  }
-  if (named) plans.named = named;
-  return plans;
+export function movedAxes(motion: AxesMotion, t: number): DrawnAxes {
+  const axes = new Map(motion.after.axes);
+  for (const [name, axis] of axes)
+    if (motion.motions.get(name)?.moves) axes.set(name, { ...axis, plan: planAt(motion, name, t) });
+  return axes;
 }
 
 /**
  * The axes and grid lines of `panel`, the scene moved to, as a frame's
- * `plans` place them (see `plansAt`): those of moving scales with ticks
+ * axes, `moved`, place them (see `movedAxes`): those of moving scales with ticks
  * planned for the domains between, as the scene plans its own (the same
  * tick count, chosen within the domain before room was added for glyphs,
  * and labeled together).
@@ -223,11 +318,10 @@ export function plansAt(motion: AxesMotion, t: number): PanelPlans {
 export function axesAt(
   panel: { readonly axes: readonly AxisGuide[]; readonly grids: Panel["grids"] },
   motion: AxesMotion,
-  plans: PanelPlans,
+  moved: DrawnAxes,
 ): Pick<Panel, "axes" | "grids"> {
-  const { motions, after } = motion;
-  const planOf = (axis: Axis): AxisPlan | undefined =>
-    motions[axis]?.moves ? planIn(plans, axis) : undefined;
+  const planOf = (axis: Axis | undefined): AxisPlan | undefined =>
+    axis !== undefined && motion.motions.get(axis)?.moves ? moved.get(axis)?.plan : undefined;
   const axes = panel.axes.map((guide): AxisGuide => {
     const plan = planOf(guide.scale);
     // Axes without labels (with nothing to label) stay without.
@@ -240,25 +334,22 @@ export function axesAt(
     // Placed as the scene placed the axis, with the ticks between.
     return motion.axisGuide(guide.key, guide.scale, guide, ticks, guide.title, motion.measure);
   });
-  const lines = (plan: AxisPlan | undefined, drawn: readonly number[]) =>
-    plan && drawn.length > 0 ? plan.ticks.map((tick) => plan.scale.map(tick)) : drawn;
-  const gridAxis =
-    after.grid &&
-    Object.keys(motions).find((axis) => axis !== "x" && planIn(after, axis) === after.grid);
   return {
     axes,
     grids: panel.grids.map((batch) => {
-      const axis = batch.along === "x" ? "x" : gridAxis;
-      return axis ? { ...batch, at: lines(planOf(axis), batch.at) } : batch;
+      const plan = planOf(batch.along === "x" ? "x" : motion.after.grid);
+      return plan && batch.at.length > 0
+        ? { ...batch, at: plan.ticks.map((tick) => plan.scale.map(tick)) }
+        : batch;
     }),
   };
 }
 
 /** A moving axis' plan at `t`: its domain, and the part ticks are chosen in, between the scenes'. */
 export function planAt(motion: AxesMotion, axis: Axis, t: number): AxisPlan {
-  const { log } = motion.motions[axis]!;
-  const before = planIn(motion.before, axis)!;
-  const after = planIn(motion.after, axis)!;
+  const { log } = motion.motions.get(axis)!;
+  const before = motion.before.axes.get(axis)!.plan;
+  const after = motion.after.axes.get(axis)!.plan;
   const between = (p: readonly [number, number], q: readonly [number, number]) => {
     const [a, b] = [linear(p, log), linear(q, log)];
     const ends = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const;

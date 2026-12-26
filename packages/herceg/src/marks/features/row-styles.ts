@@ -20,6 +20,7 @@ import {
 import type { ChartFields } from "../../fields/chart.ts";
 import type { MarkFeatures, RowLooks, RowPaint } from "../../model/features.ts";
 import type {
+  ChannelsSpec,
   EncodingsSpec,
   OrdinalValue,
   SeriesStyle,
@@ -51,20 +52,26 @@ interface Part {
   at(row: number): number;
 }
 
+/** A channel of rows' looks, compiled: undefined `rows` where the mark gives none. */
+interface LookChannel<V> {
+  readonly rows: Channel<V> | undefined;
+  /** The entry ending its list that colors the series, apart from the others (see `seriesTail`). */
+  readonly tail: Channel<V> | undefined;
+  /** The check of its outputs, and its option, for the values identity scales read. */
+  readonly check: Check;
+  readonly path: string;
+}
+
 /** The looks of a mark's rows, compiled. */
 export class RowStyles {
   readonly #table: Table;
   /** The rows the mark draws (marks/rows.ts): only theirs are read and checked. */
   readonly #drawn: () => MarkRows;
   readonly #spec: RowStyleSpec;
-  readonly #fill: Channel<string> | undefined;
-  readonly #stroke: Channel<string> | undefined;
-  readonly #width: Channel<number> | undefined;
-  readonly #opacity: Channel<number> | undefined;
-  /** The entries ending lists that color the series: fill, stroke, width, opacity (see `seriesTail`). */
-  readonly #tails: readonly (Channel<unknown> | undefined)[];
-  /** Each channel's check and option, for the values identity scales read. */
-  readonly #checks: { check: Check; path: string }[];
+  readonly #fill: LookChannel<string>;
+  readonly #stroke: LookChannel<string>;
+  readonly #width: LookChannel<number>;
+  readonly #opacity: LookChannel<number>;
   readonly #by: { field: string; map: StyleMapSpec["map"] } | undefined;
   readonly #path: string;
   /** Whether rows have looks of their own; otherwise looks are by series, through the palette. */
@@ -114,90 +121,52 @@ export class RowStyles {
     this.#spec = spec;
     this.#path = path;
     const encode = spec.encode ?? {};
-    const both = (flat: keyof RowStyleSpec, channel: keyof EncodingsSpec) => {
-      if (spec[flat] !== undefined && encode[channel] !== undefined)
-        throw new Error(`${path} ${flat}: set as ${flat} and as encode.${channel}; give one`);
-    };
-    both("color", "color");
-    both("fill", "fill");
-    both("stroke", "stroke");
-    both("strokeWidth", "strokeWidth");
-    both("opacity", "opacity");
+    for (const name of ["color", "fill", "stroke", "strokeWidth", "opacity"] as const)
+      if (spec[name] !== undefined && encode[name] !== undefined)
+        throw new Error(`${path} ${name}: set as ${name} and as encode.${name}; give one`);
     const color =
       encode.color ??
       (spec.color === undefined
         ? undefined
         : colorShortForm(spec.color, table, `${path} color`, isColor));
-    const at = (name: string) =>
-      `${path} ${name === "color" && !encode.color ? "color" : `encode.${name}`}`;
-    const colorValue = outputCheck("color", isColor);
-    const width = outputCheck("strokeWidth", isColor);
-    const fraction = outputCheck("opacity", isColor);
+    const compile = <V>(
+      given: ChannelsSpec<V> | undefined,
+      name: "color" | "strokeWidth" | "opacity",
+      path: string,
+    ): LookChannel<V> => {
+      const check = outputCheck(name, isColor);
+      const channel = given && compileChannel(given, table, scales, name, check, path, name);
+      const [rows, tail] = seriesTail(channel, spec.series);
+      return { rows, tail, check, path };
+    };
     // A fill set flat wins over the color channel.
     const fill = spec.fill === undefined ? (encode.fill ?? color) : undefined;
-    const fillPath = at(encode.fill ? "fill" : "color");
-    const split = <V>(channel: Channel<V> | undefined) => seriesTail(channel, spec.series);
-    const [fillRows, fillTail] = split(
-      fill && compileChannel(fill, table, scales, "color", colorValue, fillPath),
-    );
-    const [strokeRows, strokeTail] = split(
-      encode.stroke &&
-        compileChannel(encode.stroke, table, scales, "color", colorValue, at("stroke")),
-    );
-    const [widthRows, widthTail] = split(
-      encode.strokeWidth &&
-        compileChannel(
-          encode.strokeWidth,
-          table,
-          scales,
-          "strokeWidth",
-          width,
-          at("strokeWidth"),
-          "strokeWidth",
-        ),
-    );
-    const [opacityRows, opacityTail] = split(
-      encode.opacity &&
-        compileChannel(
-          encode.opacity,
-          table,
-          scales,
-          "opacity",
-          fraction,
-          at("opacity"),
-          "opacity",
-        ),
-    );
-    this.#fill = fillRows;
-    this.#stroke = strokeRows;
-    this.#width = widthRows;
-    this.#opacity = opacityRows;
-    this.#tails = [fillTail, strokeTail, widthTail, opacityTail];
-    this.#checks = [
-      { check: colorValue, path: fillPath },
-      { check: colorValue, path: at("stroke") },
-      { check: width, path: at("strokeWidth") },
-      { check: fraction, path: at("opacity") },
-    ];
+    const fillPath = encode.fill ? "encode.fill" : encode.color ? "encode.color" : "color";
+    this.#fill = compile(fill, "color", `${path} ${fillPath}`);
+    this.#stroke = compile(encode.stroke, "color", `${path} encode.stroke`);
+    this.#width = compile(encode.strokeWidth, "strokeWidth", `${path} encode.strokeWidth`);
+    this.#opacity = compile(encode.opacity, "opacity", `${path} encode.opacity`);
     const by = spec.style?.by;
     if (by?.field !== undefined && by.field !== spec.series)
       this.#by = { field: categoryField(table, by.field, `${path} style.by.field`), map: by.map };
-    const rowWise = (c: Channel<unknown> | undefined) =>
-      c !== undefined &&
-      (c.kind === "condition" ||
-        c.kind === "list" ||
-        c.kind === "identity" ||
-        c.kind === "scaled" ||
-        c.kind === "display" ||
-        (c.kind === "field" && c.field !== spec.series));
     this.byRow =
-      [this.#fill, this.#stroke, this.#width, this.#opacity].some(rowWise) ||
-      this.#by !== undefined;
+      this.#by !== undefined ||
+      this.#channels.some(
+        ({ rows }) =>
+          rows !== undefined &&
+          rows.kind !== "value" &&
+          rows.kind !== "series" &&
+          !(rows.kind === "field" && rows.field === spec.series),
+      );
+  }
+
+  get #channels(): readonly LookChannel<unknown>[] {
+    return [this.#fill, this.#stroke, this.#width, this.#opacity];
   }
 
   /** The number fields whose display colors fill and outline the rows, read without a scale. */
   get displayColors(): string[] | undefined {
-    const fields = [this.#fill, this.#stroke].flatMap(displayFields);
+    const fields = [this.#fill.rows, this.#stroke.rows].flatMap(displayFields);
     return fields.length > 0 ? fields : undefined;
   }
 
@@ -232,7 +201,7 @@ export class RowStyles {
     const mapped = this.seriesStyle(name)?.fill;
     if (mapped !== undefined) return mapped;
     if (given !== undefined) return given;
-    const fill = (this.#tails[0] ?? this.#fill) as Channel<string> | undefined;
+    const fill = this.#fill.tail ?? this.#fill.rows;
     const theme = this.#theme;
     const muted = theme?.muted ?? "#999999";
     const output = this.#seriesOutput(fill, name, label, theme?.palette ?? [], muted);
@@ -261,7 +230,7 @@ export class RowStyles {
 
   /** Whether the fill's list ends in the series' color, which their swatches show. */
   get tailed(): boolean {
-    return this.#tails[0] !== undefined;
+    return this.#fill.tail !== undefined;
   }
 
   /**
@@ -295,7 +264,7 @@ export class RowStyles {
     // not, as before lists); with `lists`, so does a fill's list alone.
     const of = (c: Channel<string> | undefined, alone: boolean) =>
       alone || c?.kind === "list" ? keyedFields(c, this.#spec.series) : [];
-    return [...of(this.#fill, !lists), ...of(this.#stroke, false)].filter(
+    return [...of(this.#fill.rows, !lists), ...of(this.#stroke.rows, false)].filter(
       (c, i, all) => all.findIndex((f) => f.field === c.field && f.scale === c.scale) === i,
     );
   }
@@ -317,20 +286,14 @@ export class RowStyles {
     const theme = this.#theme;
     const byRow = this.byRow;
     // A list's tail colors the series' rows other entries give no output.
-    const value = <V>(
-      channel: Channel<V> | undefined,
-      tail: Channel<unknown> | undefined,
-      defaults: readonly V[],
-      fallback: V,
-    ) =>
-      tail || channel?.kind === "series" || !byRow
-        ? this.#seriesOutput((tail as Channel<V>) ?? channel, name, label, defaults, fallback)
+    const value = <V>({ rows, tail }: LookChannel<V>, defaults: readonly V[], fallback: V) =>
+      tail || rows?.kind === "series" || !byRow
+        ? this.#seriesOutput(tail ?? rows, name, label, defaults, fallback)
         : undefined;
-    const [, stroke, width, opacity] = this.#tails;
     const paint = definedOf({
-      stroke: value(this.#stroke, stroke, theme?.palette ?? [], theme?.muted ?? "#999999"),
-      strokeWidth: value(this.#width, width, [], 1),
-      opacity: value(this.#opacity, opacity, [], 1),
+      stroke: value(this.#stroke, theme?.palette ?? [], theme?.muted ?? "#999999"),
+      strokeWidth: value(this.#width, [], 1),
+      opacity: value(this.#opacity, [], 1),
     });
     return Object.keys(paint).length ? paint : undefined;
   }
@@ -392,7 +355,8 @@ export class RowStyles {
     const looks = this.#read();
     if (!looks) {
       // Channels that read no rows give every row their one look.
-      const value = <V>(c: Channel<V> | undefined) => (c?.kind === "value" ? c.value : undefined);
+      const value = <V>({ rows }: LookChannel<V>) =>
+        rows?.kind === "value" ? rows.value : undefined;
       const paint = definedOf({
         fill: value(this.#fill),
         stroke: value(this.#stroke),
@@ -422,7 +386,7 @@ export class RowStyles {
     const theme = this.#theme;
     const rows = this.#drawn();
     const drawn = subset(rows);
-    const scaled = channelRevision([this.#fill, this.#stroke, this.#width, this.#opacity]);
+    const scaled = channelRevision(this.#channels.map((channel) => channel.rows));
     if (
       this.#looks?.version === table.version &&
       this.#looks.subset === drawn &&
@@ -431,50 +395,47 @@ export class RowStyles {
       return this.#looks;
     const palette = theme?.palette ?? [];
     const muted = theme?.muted ?? "#999999";
-    const [fill, stroke, width, opacity] = this.#checks;
     const { positions } = rows;
-    const channels = [
-      rowReader(this.#fill, table, palette, muted, fill!.check, fill!.path, true, positions),
-      rowReader(this.#stroke, table, palette, muted, stroke!.check, stroke!.path, true, positions),
-      rowReader(this.#width, table, [], 1, width!.check, width!.path, true, positions),
-      rowReader(this.#opacity, table, [], 1, opacity!.check, opacity!.path, true, positions),
-    ];
-    const by = this.#by;
-    const byPart = by && this.#codes(by.field);
-    const parts: Part[] = [...channels, ...(byPart ? [byPart] : [])];
+    const read = <V>({ rows, check, path }: LookChannel<V>, defaults: readonly V[], fallback: V) =>
+      rowReader(rows, table, defaults, fallback, check, path, true, positions);
+    const fill = read(this.#fill, palette, muted);
+    const stroke = read(this.#stroke, palette, muted);
+    const strokeWidth = read(this.#width, [], 1);
+    const opacity = read(this.#opacity, [], 1);
+    const parts: Part[] = [fill, stroke, strokeWidth, opacity];
+    const by = this.#by && { ...table.categories(this.#by.field as never), map: this.#by.map };
+    if (by) parts.push({ count: by.dictionary.length + 1, at: (row) => by.codes[row]! + 1 });
     // Rows' looks numbered by their parts' values, in the order rows take them;
     // values that give the same paint share one look.
     const of = new Int32Array(table.length);
-    const numbers = new Map<number, number>();
+    const numbers = new Map<number | string, number>();
     const interned = new Map<string, number>();
     const paints: RowPaint[] = [];
     this.#rows.clear();
     // Past exact integers, ids are their parts' values written out.
     const exact = parts.reduce((size, part) => size * part.count, 1) <= Number.MAX_SAFE_INTEGER;
-    const ids = new Map<string, number>();
+    const idOf = exact
+      ? (row: number) => {
+          let id = 0;
+          for (const part of parts) id = id * part.count + part.at(row);
+          return id;
+        }
+      : (row: number) => parts.map((part) => part.at(row)).join();
     const count = positions ? positions.length : of.length;
     for (let k = 0; k < count; k++) {
       const row = positions ? positions[k]! : k;
-      let id = 0;
-      if (exact) for (const part of parts) id = id * part.count + part.at(row);
-      else id = ids.get(parts.map((part) => part.at(row)).join()) ?? ids.size;
-      if (!exact) ids.set(parts.map((part) => part.at(row)).join(), id);
+      const id = idOf(row);
       let look = numbers.get(id);
       if (look === undefined) {
-        const [fill, stroke, strokeWidth, opacity] = channels.map((c) => c.output(row));
-        let paint: RowPaint = {
-          fill: fill as string | undefined,
-          stroke: stroke as string | undefined,
-          strokeWidth: strokeWidth as number | undefined,
-          opacity: opacity as number | undefined,
+        const value = by?.dictionary[by.codes[row]!];
+        const style = value === undefined ? undefined : own(by!.map, value);
+        const paint: RowPaint = {
+          fill: fill.output(row),
+          stroke: stroke.output(row),
+          strokeWidth: strokeWidth.output(row),
+          opacity: opacity.output(row),
+          ...(style && definedOf(style)),
         };
-        if (by && byPart) {
-          const code = this.#table.categories(by.field as never).codes[row]!;
-          const value =
-            code < 0 ? undefined : this.#table.categories(by.field as never).dictionary[code];
-          const style = value === undefined ? undefined : own(by.map, value);
-          if (style) paint = { ...paint, ...definedOf(style) };
-        }
         const content = JSON.stringify(paint);
         look = interned.get(content);
         if (look === undefined) {
@@ -488,12 +449,6 @@ export class RowStyles {
     }
     this.#looks = { version: table.version, subset: drawn, scaled, of, paints };
     return this.#looks;
-  }
-
-  /** A field's dictionary codes as a part of rows' looks. */
-  #codes(field: string): Part {
-    const { codes, dictionary } = this.#table.categories(field as never);
-    return { count: dictionary.length + 1, at: (row) => codes[row]! + 1 };
   }
 }
 

@@ -442,7 +442,8 @@ describe("ticks during a playing view", () => {
     const starts: number[] = [];
     for (let frame = 0; frame < 6; frame++) {
       tick(32);
-      const { x, y } = modelOf(chart).panels()[0]!.plans;
+      const { axes } = modelOf(chart).panels()[0]!;
+      const [x, y] = [axes.get("x")!.plan, axes.get("y")!.plan];
       starts.push(x.scale.domain[0]!);
       expect(x.ticks.length).toBeGreaterThan(0);
       expect(y.ticks.length).toBeGreaterThan(0);

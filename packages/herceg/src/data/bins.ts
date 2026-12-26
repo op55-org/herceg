@@ -270,6 +270,7 @@ export function evenBinOf(edges: Float64Array, step: number, value: number): num
 export function binOf(edges: ArrayLike<number>, value: number): number {
   const bins = edges.length - 1;
   if (!(value >= edges[0]! && value <= edges[bins]!)) return -1;
+  // Its own search: histograms of uneven bins make one for every row.
   let lo = 0;
   let hi = bins;
   while (hi - lo > 1) {

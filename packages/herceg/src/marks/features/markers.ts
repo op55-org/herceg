@@ -6,7 +6,6 @@
 import { type SymbolName, vertices } from "../../draw/symbol-shapes.ts";
 import type { GuideKit } from "../../model/guides.ts";
 import type { Drawing, PointGeometry, SvgElement } from "../../scene/scene.ts";
-import type { MarkerStyle } from "../../spec/encoding.ts";
 
 /** A marker's radius by default, in pixels. */
 export const MARKER_RADIUS = 3;
@@ -100,39 +99,4 @@ export function markerDrawing(kit: GuideKit): Drawing<PointGeometry> {
   };
   drawings.set(kit, drawing);
   return drawing;
-}
-
-/**
- * The markers of a series at `coords` (x, y pairs, `count` of them): its
- * marker style over the mark's, in `color` unless they name their own.
- */
-export function markers(
-  kit: GuideKit,
-  key: string,
-  coords: Float32Array,
-  count: number,
-  style: MarkerStyle,
-  symbol: SymbolName,
-  color: string,
-  opacity: number,
-): PointGeometry {
-  const fillOpacity = (style.opacity ?? 1) * opacity;
-  const stroke = style.stroke;
-  return {
-    kind: "point",
-    draw: markerDrawing(kit),
-    key: `${key}|markers`,
-    of: key,
-    fill: style.fill ?? color,
-    fillOpacity,
-    opaque: false,
-    radius: style.radius ?? MARKER_RADIUS,
-    symbol: style.symbol ?? symbol,
-    coords,
-    count,
-    ring:
-      stroke !== undefined || style.strokeWidth !== undefined
-        ? { color: stroke ?? color, width: style.strokeWidth ?? 1, opacity: fillOpacity }
-        : undefined,
-  };
 }

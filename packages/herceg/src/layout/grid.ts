@@ -176,20 +176,15 @@ function spanned(
 }
 
 /**
- * Each track's share of the weight of the flexible tracks from `first` to
- * `last` (0 for others), or undefined when none of them is flexible.
- * Weights are scaled to the largest, so huge ones cannot overflow a sum.
+ * Each track's share of the weight of the flexible tracks (0 for others),
+ * or undefined when none is flexible. Weights are scaled to the largest,
+ * so huge ones cannot overflow a sum.
  */
-function weightsOf(tracks: readonly Track[], first: number, last: number): number[] | undefined {
+function weightsOf(tracks: readonly Track[]): number[] | undefined {
   let largest = 0;
-  for (let t = first; t <= last; t++) {
-    const track = tracks[t]!;
-    if ("weight" in track) largest = Math.max(largest, track.weight);
-  }
+  for (const track of tracks) if ("weight" in track) largest = Math.max(largest, track.weight);
   if (largest === 0) return undefined;
-  const out = tracks.map((track, t) =>
-    "weight" in track && t >= first && t <= last ? track.weight / largest : 0,
-  );
+  const out = tracks.map((track) => ("weight" in track ? track.weight / largest : 0));
   let sum = 0;
   for (const w of out) sum += w;
   return out.map((w) => w / sum);
@@ -214,11 +209,7 @@ function sizes(measured: Measured, free: number): Float64Array {
   // Tracks whose share is under their least size take that size; the
   // others share what is left.
   while (pool.size > 0) {
-    const shares = weightsOf(
-      tracks.map((track, t) => (pool.has(t) ? track : { px: 0 })),
-      0,
-      tracks.length - 1,
-    )!;
+    const shares = weightsOf(tracks.map((track, t) => (pool.has(t) ? track : { px: 0 })))!;
     // Clamped against one allocation: each clamp leaves the others more.
     const total = free;
     let clamped = false;
@@ -239,7 +230,7 @@ function sizes(measured: Measured, free: number): Float64Array {
   // shared by weight): both fill the room and keep each track's least, and
   // every cell's length changes linearly between them, so that blend holds
   // every cell.
-  const shares = weightsOf(tracks, 0, tracks.length - 1);
+  const shares = weightsOf(tracks);
   let rest = 0;
   for (const track of tracks) if ("px" in track) rest += track.px;
   for (let t = 0; t < tracks.length; t++) if ("weight" in tracks[t]!) rest += measured.held[t]!;

@@ -119,18 +119,14 @@ const colorError = (type: string, message: string) =>
   new ChartError({ code: "invalid-option", path: "color", message: `${type} color: ${message}` });
 
 /**
- * Refuses `color` on a mark that chooses its colors itself (`series`: by
- * series), as specs refuse it, for callers whose options have no types.
+ * Refuses `color` on a mark that chooses its colors itself, as specs
+ * refuse it, for callers whose options have no types.
  */
-export function refuseColor(options: object, type: string, series = false): void {
+export function refuseColor(options: object, type: string): void {
   if ((options as { color?: unknown }).color !== undefined)
     throw new ChartError({
       code: "invalid-option",
       path: "color",
-      message: `${type} color: ${
-        series
-          ? "the mark colors by series; give series, the field naming them"
-          : "the mark chooses its colors itself; remove it (fill or stroke, where it takes them, set one)"
-      }`,
+      message: `${type} color: the mark chooses its colors itself; remove it (fill or stroke, where it takes them, set one)`,
     });
 }

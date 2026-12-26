@@ -1059,9 +1059,9 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   /** Nearest point to a pixel, for marks with a faster lookup than the chart's generic search. */
   pick?(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined;
   /**
-   * Hands `found` each target within its limit of a pixel, in paint order,
-   * for marks with `pick` whose targets tie with others' only to rounding:
-   * hover settles them with the other marks' (model/nearest.ts).
+   * Instead of `pick`, hands `found` each target within its limit of a
+   * pixel, in paint order, for marks whose targets tie with others' only to
+   * rounding: hover settles them with the other marks' (model/nearest.ts).
    */
   nearby?(series: readonly Series[], px: number, py: number, frame: Frame, found: Nearest): void;
   /**
@@ -1895,21 +1895,10 @@ export function numericBands(list: BandList): boolean {
 
 /**
  * The bands a field of a mark's rows contributes to an axis: with the
- * missing category's where the chart keeps it, unless the mark draws
- * nothing of rows missing a category (`missing` false).
+ * missing category's where the chart keeps it.
  */
-export function fieldBands(
-  rows: MarkRows,
-  field: string,
-  context: BandContext,
-  missing = true,
-): BandList {
-  return ordinal(
-    rows,
-    field,
-    context,
-    missing && keepsMissing(context?.features, rows.table, field),
-  );
+export function fieldBands(rows: MarkRows, field: string, context: BandContext): BandList {
+  return ordinal(rows, field, context, keepsMissing(context.features, rows.table, field));
 }
 
 /**
@@ -2017,6 +2006,7 @@ function indicesOf(
 /**
  * A frozen copy of a spec, all the way down, so it cannot change under the
  * mark's caches, nor freeze arrays and objects its caller still holds.
+ * Lists given as other iterables (a Set, a typed array) are arrays in it.
  * Specs are small plain objects; copying them is cheap.
  */
 export function frozen<T>(spec: T): Frozen<T> {
@@ -2026,8 +2016,8 @@ export function frozen<T>(spec: T): Frozen<T> {
     return frozen((spec as unknown as { toJSON(): T }).toJSON());
   // fromEntries keeps a JSON key "__proto__" as an own property.
   return Object.freeze(
-    Array.isArray(spec)
-      ? spec.map(frozen)
+    Symbol.iterator in spec
+      ? Array.from(spec as Iterable<unknown>, frozen)
       : Object.fromEntries(Object.entries(spec).map(([key, value]) => [key, frozen(value)])),
   ) as Frozen<T>;
 }

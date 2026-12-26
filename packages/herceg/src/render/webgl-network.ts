@@ -15,7 +15,7 @@
 
 import type { LinkStroke, NetworkGeometry, NetworkSketch, Rect } from "../scene/scene.ts";
 import { linksOverlap } from "./network-overlap.ts";
-import { type Gpu, link, rgba } from "./webgl.ts";
+import { bufferOf, type Gpu, type Held, link, type Program, rgba, Uploads } from "./webgl.ts";
 
 /** Texels a row of the positions texture holds: x, y per node. */
 const ROW = 1024;
@@ -207,7 +207,7 @@ void main() {
 }`;
 
 /** What one network sketch holds on the GPU. */
-interface Held {
+interface Uploaded extends Held {
   links: WebGLVertexArrayObject;
   nodes: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
@@ -215,22 +215,6 @@ interface Held {
   /** x, y per node as uploaded, and the positions' revision they are. */
   staged: Float32Array;
   revision: string | undefined;
-  bytes: number;
-  /** Charts that drew it; released when none did in its last frame. */
-  owners: Set<object>;
-}
-
-type Program = { program: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
-
-function program(gl: WebGL2RenderingContext, vertex: string, fragment: string): Program | null {
-  const made = link(gl, vertex, fragment);
-  if (!made) return null;
-  const u: Program["u"] = {};
-  for (let i = gl.getProgramParameter(made, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
-    const name = gl.getActiveUniform(made, i)!.name;
-    u[name] = gl.getUniformLocation(made, name);
-  }
-  return { program: made, u };
 }
 
 export class NetworkPainter {
@@ -244,17 +228,16 @@ export class NetworkPainter {
   readonly #given: WebGLBuffer;
   #givenBytes = 0;
   readonly #givenArray: WebGLVertexArrayObject;
-  readonly #held = new Map<NetworkSketch, Held>();
+  readonly #sketches = new Map<NetworkSketch, Uploaded>();
+  readonly #uploads = new Uploads();
   /** Per sketch, whether links of a stroke run along each other, where nodes stood unzoomed. */
   readonly #overlaps = new WeakMap<NetworkSketch, { revision: string; overlaps: boolean }>();
-  readonly #painted = new Map<object, Set<Held>>();
-  #bytes = 0;
 
   static create(gpu: Gpu): NetworkPainter | null {
     const gl = gpu.gl;
-    const links = program(gl, LINK_VERTEX, LINK_FRAGMENT);
-    const composite = program(gl, COMPOSITE_VERTEX, COMPOSITE_FRAGMENT);
-    const nodes = program(gl, NODE_VERTEX, NODE_FRAGMENT);
+    const links = link(gl, LINK_VERTEX, LINK_FRAGMENT);
+    const composite = link(gl, COMPOSITE_VERTEX, COMPOSITE_FRAGMENT);
+    const nodes = link(gl, NODE_VERTEX, NODE_FRAGMENT);
     return links && composite && nodes ? new NetworkPainter(gpu, links, composite, nodes) : null;
   }
 
@@ -275,7 +258,7 @@ export class NetworkPainter {
   }
 
   get bytes(): number {
-    return this.#bytes + this.#mask.width * this.#mask.height + this.#givenBytes;
+    return this.#uploads.bytes + this.#mask.width * this.#mask.height + this.#givenBytes;
   }
 
   /**
@@ -306,16 +289,9 @@ export class NetworkPainter {
     if (this.#overlap(mark)) return false;
     const held = this.#hold(context, mark);
     this.#place(held, mark);
-    held.owners.add(owner);
-    const painted = this.#painted.get(owner) ?? new Set();
-    this.#painted.set(owner, painted.add(held));
+    this.#uploads.paint(held, owner);
 
-    const canvas = this.#gpu.canvas;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    gl.viewport(0, 0, width, height);
+    this.#gpu.resize(width, height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
@@ -358,7 +334,7 @@ export class NetworkPainter {
     gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
     context.imageSmoothingEnabled = false;
-    context.drawImage(canvas, x0 / ratio, y0 / ratio, width / ratio, height / ratio);
+    context.drawImage(this.#gpu.canvas, x0 / ratio, y0 / ratio, width / ratio, height / ratio);
     return true;
   }
 
@@ -372,7 +348,7 @@ export class NetworkPainter {
     context: CanvasRenderingContext2D,
     mark: NetworkGeometry,
     stroke: LinkStroke,
-    held: Held,
+    held: Uploaded,
     view: (p: Program) => void,
     target: { x0: number; y0: number; width: number; height: number; ratio: number },
     direct: boolean,
@@ -497,7 +473,7 @@ export class NetworkPainter {
   }
 
   /** Uploads where the nodes are, unless they are where they were uploaded. */
-  #place(held: Held, mark: NetworkGeometry): void {
+  #place(held: Uploaded, mark: NetworkGeometry): void {
     const { at } = mark;
     if (held.revision === mark.revision) return;
     const staged = held.staged;
@@ -509,9 +485,9 @@ export class NetworkPainter {
   }
 
   /** What `mark`'s sketch holds on the GPU, uploaded the first time it is drawn. */
-  #hold(context: CanvasRenderingContext2D, mark: NetworkGeometry): Held {
+  #hold(context: CanvasRenderingContext2D, mark: NetworkGeometry): Uploaded {
     const { sketch } = mark;
-    const kept = this.#held.get(sketch);
+    const kept = this.#sketches.get(sketch);
     if (kept) return kept;
     const gl = this.#gpu.gl;
     const { tips, nodes, radii } = sketch;
@@ -530,12 +506,7 @@ export class NetworkPainter {
       at += run.count;
     }
     const uploaded = [ends, tips, order, radii, fills];
-    const buffers = uploaded.map((data) => {
-      const buffer = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      return buffer;
-    });
+    const buffers = uploaded.map((data) => bufferOf(gl, data));
     const array = (attributes: number[]) => {
       const made = gl.createVertexArray()!;
       gl.bindVertexArray(made);
@@ -555,7 +526,7 @@ export class NetworkPainter {
     const staged = new Float32Array(ROW * rows * 2);
     let bytes = staged.byteLength;
     for (const data of uploaded) bytes += data.byteLength;
-    const held: Held = {
+    const held: Uploaded = {
       links: array([0, 1]),
       nodes: array([0, 1, 2]),
       buffers,
@@ -565,37 +536,28 @@ export class NetworkPainter {
       bytes,
       owners: new Set(),
     };
-    this.#held.set(sketch, held);
-    this.#bytes += bytes;
-    return held;
+    this.#sketches.set(sketch, held);
+    return this.#uploads.hold(held, () => this.#remove(sketch, held));
   }
 
   endFrame(owner: object): void {
-    const painted = this.#painted.get(owner);
-    for (const [sketch, held] of this.#held) {
-      if (!held.owners.has(owner) || painted?.has(held)) continue;
-      held.owners.delete(owner);
-      if (held.owners.size === 0) this.#discard(sketch, held);
-    }
-    this.#painted.delete(owner);
+    this.#uploads.endFrame(owner);
   }
 
   release(owner: object): void {
-    this.#painted.delete(owner);
-    this.endFrame(owner);
+    this.#uploads.release(owner);
   }
 
-  #discard(sketch: NetworkSketch, held: Held): void {
+  #remove(sketch: NetworkSketch, held: Uploaded): void {
     const gl = this.#gpu.gl;
     for (const buffer of held.buffers) gl.deleteBuffer(buffer);
     gl.deleteVertexArray(held.links);
     gl.deleteVertexArray(held.nodes);
     gl.deleteTexture(held.places);
-    this.#held.delete(sketch);
-    this.#bytes -= held.bytes;
+    this.#sketches.delete(sketch);
     // With the last network goes the mask's memory; the next one grows it again.
     const mask = this.#mask;
-    if (this.#held.size === 0) {
+    if (this.#sketches.size === 0) {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, mask.texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, null);

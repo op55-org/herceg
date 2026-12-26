@@ -34,7 +34,6 @@ export function fillLayers(
   bases: readonly Float64Array[],
   positions?: NumericArray,
   totals?: Float64Array,
-  location = "bar stack",
 ): number[] {
   const length = tops[0]?.length ?? 0;
   for (let p = 0; p < length; p++) {
@@ -42,11 +41,11 @@ export function fillLayers(
     for (let l = 0; l < tops.length; l++) {
       const top = tops[l]!;
       if (positions && !Number.isFinite(positions[p]!)) top[p] = Number.NaN;
-      if (top[p]! < 0) requireContribution(top[p]!, `${location} "fill" layer ${l} row ${p}`);
+      if (top[p]! < 0) requireContribution(top[p]!, `bar stack "fill" layer ${l} row ${p}`);
       if (Number.isFinite(top[p]!)) total += top[p]!;
     }
     if (!Number.isFinite(total))
-      throw new RangeError(`${location}: total exceeds finite numeric range; rescale the values`);
+      throw new RangeError("bar stack: total exceeds finite numeric range; rescale the values");
     if (totals) totals[p] = total;
     let below = 0;
     for (let l = 0; l < tops.length; l++) {
@@ -198,12 +197,13 @@ export function offsetLayers(
 export function stackInspection(this: Mark, scene: DrawnScene, entry: InspectedMark): void {
   const axis = this.tooltip === "y" ? "x" : "y";
   const { locale } = scene.frame;
+  const right = scene.others.find(({ scale }) => scale === "yRight");
   const percent = shareFormatter(locale);
   const write: Formatter & { readonly own?: boolean } = offAxis(this.bound, axis)
     ? (entry.formats?.[axis] ?? scene.formatValue)
     : axis === "x"
       ? scene.formatX
-      : (scene.right?.marks.has(this) ? scene.right : scene).formatY;
+      : (right?.marks.has(this) ? right : scene).formatY;
   // Normalization changes units: a field's inherited writing cannot write
   // shares. Keep explicit overrides (including {}) and other marks' writers.
   entry.formats = {

@@ -101,14 +101,18 @@ beforeAll(() => {
   restoreSource = () => Object.defineProperty(HTMLImageElement.prototype, "src", source);
 });
 afterAll(() => restoreSource?.());
-/** The tile service's requests the browser made (whatever asked), from `since` on. */
+/**
+ * What the browser asked for (whatever asked) from the time `since` on. By
+ * when each request started, not by how many there were: one an earlier test
+ * left is listed once answered, among those that started around it.
+ */
+const resources = (since = 0) =>
+  performance.getEntriesByType("resource").filter(({ startTime }) => startTime >= since);
+/** The requests of `resources` for the tile service. */
 const requests = (kind = "", since = 0) =>
-  performance
-    .getEntriesByType("resource")
-    .slice(since)
+  resources(since)
     .map(({ name }) => new URL(name).pathname)
     .filter((path) => path.startsWith(`/tiles/${kind}`));
-const resources = () => performance.getEntriesByType("resource").length;
 
 /** The pixel of the chart's canvas at (x, y) of its root. */
 function canvasPixel(chart: Chart, x: number, y: number): number[] {
@@ -289,6 +293,7 @@ describe("a mounted chart with a basemap", () => {
       })),
     });
     const ring = { fillOpacity: 0, stroke: "#ff00ff", strokeWidth: 4 };
+    const since = performance.now();
     const chart = mount({
       marks: [
         geopoint(table(POINTS), { longitude: "lon", latitude: "lat", radius: RADIUS, ...ring }),
@@ -305,7 +310,6 @@ describe("a mounted chart with a basemap", () => {
       basemap,
       renderer: "canvas",
     });
-    const since = resources();
     await chart.ready;
     // Where a longitude and latitude are drawn, from the two points: Web
     // Mercator is linear in cells of tiles, east of the antimeridian
@@ -484,7 +488,7 @@ describe("a mounted chart with a basemap", () => {
     async () => {
       const errors: ChartError[] = [];
       const heard: ChartError[] = [];
-      const since = resources();
+      const since = performance.now();
       const chart = mount({
         marks: [shops()],
         basemap: { ...basemap, tiles: "/tiles/missing/{z}/{x}/{y}.png" },
@@ -967,7 +971,7 @@ describe("a mounted chart with a basemap", () => {
   contractTest(
     "basemap.budget",
     async () => {
-      const since = resources();
+      const since = performance.now();
       const errors: ChartError[] = [];
       const chart = mount(
         { marks: [shops()], basemap, onError: (error) => errors.push(error) },
@@ -1002,17 +1006,14 @@ describe("a mounted chart with a basemap", () => {
   contractTest(
     "basemap.requests.opt-in",
     async () => {
-      const since = resources();
+      const since = performance.now();
       const plain = mount({ marks: [shops()] });
       const lines = mount({
         marks: [line(table({ x: [0, 1, 2], y: [1, 3, 2] }), { x: "x", y: "y" })],
       });
       await Promise.all([plain.ready, lines.ready]);
       await wait(200);
-      const named = performance
-        .getEntriesByType("resource")
-        .slice(since)
-        .map(({ name }) => name);
+      const named = resources(since).map(({ name }) => name);
       expect(named.filter((name) => /\/tiles\/|tile-layer/.test(name))).toEqual([]);
       // Given one, the chart loads it.
       plain.update({ basemap });

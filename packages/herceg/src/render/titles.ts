@@ -111,11 +111,19 @@ const SHAPED: ReadonlySet<string> = /* @__PURE__ */ new Set([
  */
 export function untitled(mark: Mark, index: number): string | undefined {
   const { type } = mark.spec;
-  if (UNTITLED.has(type)) return undefined;
-  if (TITLED.has(type)) return undefined;
+  if (UNTITLED.has(type) || TITLED.has(type)) return undefined;
   const nouns = [...TITLED.values()];
   const list = `${nouns.slice(0, -1).join(", ")}, and ${nouns.at(-1)}`;
   return `"title" goes on ${list}, and marks[${index}] (${type}) is none of them`;
+}
+
+/** Refuses titles on what the chart draws. */
+function refuse(problem: string): never {
+  throw new ChartError({
+    code: "unsupported",
+    path: "tooltip",
+    message: `chart tooltip: ${problem}`,
+  });
 }
 
 /** Markup after a geometry's own: its titled targets (see `SvgContext.titles`). */
@@ -145,20 +153,19 @@ export function titlesOf(
     model.writers = writers;
   }
   const after = new Map<Geometry, string>();
+  /** Writes `markup` after `geometry`'s. */
+  const add = (geometry: Geometry, markup: string) => {
+    after.set(geometry, (after.get(geometry) ?? "") + markup);
+  };
   let count = 0;
   /** Counts `more` targets, refusing past the budget. */
   const counted = (more: number) => {
     count += more;
     if (count > budget)
-      throw new ChartError({
-        code: "unsupported",
-        path: "tooltip",
-        message: `chart tooltip: titles in SVG go on at most ${budget} items, and this chart draws more; draw fewer, or export without titles`,
-      });
+      refuse(
+        `titles in SVG go on at most ${budget} items, and this chart draws more; draw fewer, or export without titles`,
+      );
   };
-  /** An invisible target, `element` with `attributes` (and `inside` it, its shapes), titled `title`. */
-  const markup = (element: string, attributes: string, title: string, inside = "") =>
-    `<${element}${attributes} fill="none" pointer-events="all"><title>${escapeXml(title)}</title>${inside}</${element}>`;
   const chart = { x: 0, y: 0, width: scene.width, height: scene.height };
   const marks = model.config.marks as readonly Mark[];
   /** The index among the chart's marks of the mark `drawn` records. */
@@ -209,11 +216,9 @@ export function titlesOf(
       if (geometry.kind !== "point" && geometry.kind !== "rect") continue;
       const items = geometry as PointGeometry | RectGeometry;
       if ((items as PointGeometry).cloud)
-        throw new ChartError({
-          code: "unsupported",
-          path: "tooltip",
-          message: `chart tooltip: a series of ${(items as PointGeometry).cloud!.end} points is drawn on the GPU, whose points have no titles in SVG; draw fewer, or export without titles`,
-        });
+        refuse(
+          `a series of ${(items as PointGeometry).cloud!.end} points is drawn on the GPU, whose points have no titles in SVG; draw fewer, or export without titles`,
+        );
       if (!items.rows) continue;
       counted(items.count);
       titled.push([items, owner]);
@@ -235,7 +240,7 @@ export function titlesOf(
           titleOf(titleAt(owner, positionOf.get(items.rows![i]!)!), headed),
         );
       }
-      after.set(items, (after.get(items) ?? "") + out);
+      add(items, out);
     }
     for (const owner of observations) {
       const last = lastOf.get(owner) ?? lastLit.get(owner)!;
@@ -251,14 +256,11 @@ export function titlesOf(
         const at = point.points[0];
         if (!at || !inside(at.px, at.py, box)) continue;
         counted(1);
-        out[owner.lit?.[rowOf(owner.s, k)] ?? 0] += markup(
-          "circle",
-          ` cx="${n(at.px)}" cy="${n(at.py)}" r="${OBSERVATION}"`,
-          titleOf(point, headed),
-        );
+        out[owner.lit?.[rowOf(owner.s, k)] ?? 0] +=
+          `<circle cx="${n(at.px)}" cy="${n(at.py)}" r="${OBSERVATION}" fill="none" pointer-events="all"><title>${escapeXml(titleOf(point, headed))}</title></circle>`;
       }
-      after.set(last, (after.get(last) ?? "") + out[0]);
-      after.set(lit, (after.get(lit) ?? "") + out[1]);
+      add(last, out[0]!);
+      add(lit, out[1]!);
     }
     // Cells have exact shapes even when their drawing is one raster image:
     // each read as the tooltip reads it (a heatmap's combined series), its
@@ -282,7 +284,7 @@ export function titlesOf(
           counted(1);
           out += targetMarkup(pieces(), titleOf(point, headed, placed));
         });
-      after.set(last, (after.get(last) ?? "") + out);
+      add(last, out);
     }
   }
   // Marks drawing items of several shapes: each item's, read through the
@@ -316,7 +318,7 @@ export function titlesOf(
       const text = texts.get(id);
       if (text === undefined) continue;
       counted(1);
-      after.set(geometry, (after.get(geometry) ?? "") + targetMarkup(pieces, text));
+      add(geometry, targetMarkup(pieces, text));
     }
   }
   // Layout marks' items, read as their tooltips read them, after the
@@ -329,10 +331,7 @@ export function titlesOf(
       const point = model.inspectItem(item.key, key);
       if (point?.axis !== "item") continue;
       counted(1);
-      after.set(
-        geometry,
-        (after.get(geometry) ?? "") + targetMarkup(pieces, titleOf(point, headed)),
-      );
+      add(geometry, targetMarkup(pieces, titleOf(point, headed)));
     }
   }
   return { scene, titles: (mark) => after.get(mark) };
@@ -367,11 +366,9 @@ function refuseMerged(mark: Mark, index: number, drawn: DrawnMark, shown: readon
   const keys = new Set(shown.map((s) => s.key));
   for (const s of drawn.series)
     if (keys.has(s.key) && candlesMerge(mark as unknown as CandlestickMark, s, drawn.frame))
-      throw new ChartError({
-        code: "unsupported",
-        path: "tooltip",
-        message: `chart tooltip: marks[${index}] (candlestick) draws more candles${drawn.panel ? ` in panel ${JSON.stringify(drawn.panel)}` : ""} than its plot has pixel columns, so each column stands for several, which a title cannot name; widen the chart, draw fewer candles, or export without tooltip`,
-      });
+      refuse(
+        `marks[${index}] (candlestick) draws more candles${drawn.panel ? ` in panel ${JSON.stringify(drawn.panel)}` : ""} than its plot has pixel columns, so each column stands for several, which a title cannot name; widen the chart, draw fewer candles, or export without tooltip`,
+      );
 }
 
 /** 0, 1, ..., `count` - 1. */

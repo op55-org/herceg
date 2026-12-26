@@ -15,6 +15,7 @@ import type { Table } from "../data/table.ts";
 import type { PanelDrawing } from "../layout/placer.ts";
 import type { DrawnMark } from "../marks/drawn.ts";
 import type { MovedNodes } from "../marks/graph.ts";
+import { layerRuns } from "../marks/layer-runs.ts";
 import {
   copiesOf,
   drawnHidden,
@@ -134,7 +135,7 @@ interface ItemState {
   /**
    * The node a tree is drilled into, as set and then as drawn, and the
    * path to it: a node the data lost gives way to its nearest ancestor
-   * that remains, which `reconciled` reports once.
+   * that remains, which the frame reports once (`reconciled`).
    */
   root: DrillRoot;
   reconciled: DrillRoot | undefined;
@@ -695,16 +696,12 @@ export class ItemViews {
   }
 
   /**
-   * Reports each camera once per frame; reentrant setters remain pending for
-   * the next frame. A camera options replaced reports `revision`, the
-   * frame's, taken before any listener counts another change.
+   * Takes the cameras' pending reports, and gives what makes them: each
+   * camera once per frame, reentrant setters pending for the next frame.
+   * A camera options replaced reports `revision`, the frame's, taken
+   * before any listener counts another change.
    */
-  finishCameras(revision?: number): void {
-    this.#takeCameras(revision)();
-  }
-
-  /** Takes the cameras' pending reports (see `finishCameras`); reports them when called. */
-  #takeCameras(revision?: number): () => void {
+  #takeCameras(revision: number): () => void {
     const changes = [...this.#states].flatMap(([key, state]) => {
       const camera = state.camera;
       if (!camera?.pending) return [];
@@ -767,11 +764,6 @@ export class ItemViews {
       slot.loading = loading;
       this.#controls.set(kind, slot);
     }
-  }
-
-  /** The controls of a family: undefined while loading or not asked for, null when they failed to load. */
-  controls(kind: LayoutControls["kind"]): Controls | null | undefined {
-    return this.#controls.get(kind)?.controls;
   }
 
   /** Ends the controls' gestures changing state `name` (see `Controls.end`). */
@@ -1027,7 +1019,7 @@ export class ItemViews {
     frame: ItemFrame,
     { rows, layerRows, fitRows }: Partial<PanelItem>,
     key: string,
-    decorations: readonly Decoration[] = [],
+    decorations: readonly Decoration[],
     gaps?: { row?: number | undefined; column?: number | undefined },
   ): Panel {
     const state = this.#state(key);
@@ -1407,18 +1399,6 @@ export class ItemViews {
     return this.#state(this.#owner("drill", panel, "getDrillRoot").state).root;
   }
 
-  /** A drill root the data changed since last asked (a node it lost), once, with its scope. */
-  reconciled(): ItemChanges["drill"] | undefined {
-    for (const view of this.#views) {
-      const state = this.#states.get(view.state);
-      const root = state?.reconciled;
-      if (!root) continue;
-      state.reconciled = undefined;
-      return { ...root, ...this.#scope(view) };
-    }
-    return undefined;
-  }
-
   /**
    * Takes a frame's reconciled roots and cameras, before any listener runs,
    * and gives what reports them (before the frame's hover and render
@@ -1795,10 +1775,9 @@ export class ItemViews {
     const view =
       panel !== undefined
         ? this.#view(panel)
-        : this.#views.find(
-            ({ key, plot }) =>
-              !this.#named || (inside(plot, px, py) && !this.#model.coveredAt(key, px, py)),
-          );
+        : this.#named
+          ? this.#model.panelAt(this.#views, px, py)
+          : this.#views[0];
     if (!view) return undefined;
     const pick = this.transitionItems?.get(view.key);
     const item = pick
@@ -1843,21 +1822,11 @@ export class ItemViews {
       const ranges: { start: number; end: number; offset: number }[] = [];
       let count = 0;
       let at = -1;
-      for (let start = 0; start < result.count; ) {
-        const layer = result.item(start).layer;
-        let low = start + 1;
-        let high = result.count;
-        while (low < high) {
-          const middle = (low + high) >>> 1;
-          if (result.item(middle).layer === layer) low = middle + 1;
-          else high = middle;
-        }
-        if (this.#inspectable(view, layer)) {
-          ranges.push({ start, end: low, offset: count });
-          if (current >= start && current < low) at = count + current - start;
-          count += low - start;
-        }
-        start = low;
+      for (const { layer, start, end } of layerRuns(result)) {
+        if (!this.#inspectable(view, layer)) continue;
+        ranges.push({ start, end, offset: count });
+        if (current >= start && current < end) at = count + current - start;
+        count += end - start;
       }
       if (count === 0) return undefined;
       const from = at >= 0 ? at : step > 0 ? -1 : count;
@@ -2051,8 +2020,4 @@ function ascending(range: readonly [number, number] | null): readonly [number, n
 
 function same(a: readonly [number, number] | null, b: readonly [number, number] | null): boolean {
   return a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);
-}
-
-function inside(plot: Rect, px: number, py: number): boolean {
-  return px >= plot.x && px <= plot.x + plot.width && py >= plot.y && py <= plot.y + plot.height;
 }

@@ -64,8 +64,6 @@ export interface ItemTarget {
  * fast, never in it: a hint can change while the item stays the same.
  */
 export interface ItemHint {
-  /** A row item of a table kept in order: its order value, to search for. */
-  readonly orderValue?: number;
   /** The generation its identity is from. */
   readonly generation?: number;
 }
@@ -109,8 +107,6 @@ export interface ItemResolver {
    * so a replaced table's rows are other items), generation, and identity.
    */
   keyOfRow(mark: MarkKey, row: ItemRow): string;
-  /** An aggregate's or layout item's: the mark's key, its parts (value field, facet values), then its names. */
-  keyOfGroup(mark: MarkKey, parts: readonly KeyPart[], names: readonly KeyPart[]): string;
   /**
    * The positions now of `table`'s rows the key names, ascending, of the
    * rows its mark draws (a view's): its row, every row sharing its name, or
@@ -179,7 +175,6 @@ export function itemResolver(
       parts.push(...(name ?? [ROW, tokenOf(table), table.generation, table.identity(position)]));
       return JSON.stringify(parts);
     },
-    keyOfGroup: groupKey,
     rowsOf(itemKey, table) {
       const parts = JSON.parse(itemKey) as KeyPart[];
       const mark = byKey.get(parts[0] as MarkKey);

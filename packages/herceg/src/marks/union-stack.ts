@@ -3,14 +3,15 @@
 // table streams. Areas of several fields sharing rows stack row by row
 // (RowStack in stack.ts) instead.
 
+import { bisect, lowerBound, upperBound } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { MovingRows } from "../data/ordered.ts";
-import { lowerBound, type Table, upperBound } from "../data/table.ts";
-import { MinMaxIndex, type RangeIndex } from "../lod/minmax-index.ts";
+import type { Table } from "../data/table.ts";
+import { MinMaxIndex } from "../lod/minmax-index.ts";
 import type { AreaStack, StackGaps, StackOrder, StackSupport } from "../spec/spec.ts";
 import type { MarkRows } from "./rows.ts";
 import type { LayerEdges } from "./series.ts";
-import { capacityFor, makeRoom, shrunk } from "./stack.ts";
+import { capacityFor, liveIndex, makeRoom, shrunk } from "./stack.ts";
 import { offsetLayers } from "./stack-offset.ts";
 import { INDEXED_POINTS } from "./trace.ts";
 
@@ -306,10 +307,14 @@ export class UnionStack {
 
   /** Bytes the stack's buffers hold: its edges, its rows' tops and bases, and indexes not counted. */
   get byteLength(): number {
-    let bytes = this.#rowTotals?.byteLength ?? 0;
-    for (const buffer of [...this.#rowTops, ...this.#rowBases, ...this.#buffers])
-      bytes += buffer.byteLength;
+    let bytes = 0;
+    for (const buffer of [...this.#rowBuffers, ...this.#buffers]) bytes += buffer.byteLength;
     return bytes;
+  }
+
+  /** The buffers of rows' edges: their tops, then their bases, then a filled stack's totals. */
+  get #rowBuffers(): Float64Array[] {
+    return [...this.#rowTops, ...this.#rowBases, ...(this.#rowTotals ? [this.#rowTotals] : [])];
   }
 
   /** Lets go of every buffer; the next update stacks every row again. */
@@ -354,8 +359,7 @@ export class UnionStack {
       this.#rowBases = Array.from({ length: columns }, () => new Float64Array(capacity));
       this.#rowTotals = this.#mode === "fill" ? new Float64Array(capacity) : undefined;
     }
-    for (const buffer of [...this.#rowTops, ...this.#rowBases]) buffer.fill(Number.NaN, 0, length);
-    this.#rowTotals?.fill(Number.NaN, 0, length);
+    for (const buffer of this.#rowBuffers) buffer.fill(Number.NaN, 0, length);
     this.#rowStart = 0;
     this.#stackAll(x, y, orders, reuse);
     this.#remember(table, shown);
@@ -481,25 +485,17 @@ export class UnionStack {
   #followRows(dropped: number, kept: number, length: number) {
     this.#rowStart += dropped;
     const columns = this.#rowTops.length;
-    const buffers = [
-      ...this.#rowTops,
-      ...this.#rowBases,
-      ...(this.#rowTotals ? [this.#rowTotals] : []),
-    ];
+    const buffers = this.#rowBuffers;
     const room =
       shrunk(buffers, this.#rowStart, kept, length - kept) ??
       makeRoom(buffers, this.#rowStart, kept, length - kept);
     if (room) {
       this.#rowTops = room.slice(0, columns);
       this.#rowBases = room.slice(columns, 2 * columns);
-      if (this.#rowTotals) this.#rowTotals = room[2 * columns]!;
+      this.#rowTotals = room[2 * columns];
       this.#rowStart = 0;
     }
-    for (const buffer of [
-      ...this.#rowTops,
-      ...this.#rowBases,
-      ...(this.#rowTotals ? [this.#rowTotals] : []),
-    ])
+    for (const buffer of room ?? buffers)
       buffer.fill(Number.NaN, this.#rowStart + kept, this.#rowStart + length);
   }
 
@@ -797,6 +793,8 @@ export class UnionStack {
     const shown = this.#shown;
     const view = (buffer: Float64Array) => buffer.subarray(start, end);
     if (indexed) indexed = this.#indexes();
+    const live = (index: MinMaxIndex, buffer: Float64Array) =>
+      liveIndex(index, buffer, this.#start, this.#length);
     const x = view(this.#buffers[0]!);
     let l = 0;
     return layers.map((layer): LayerEdges | undefined => {
@@ -809,8 +807,8 @@ export class UnionStack {
           : undefined;
       const indexes = indexed
         ? {
-            top: this.#view(this.#topIndexes![l]!, top),
-            bottom: bottom && this.#view(this.#bottomIndexes![this.#shifted ? l : l - 1]!, bottom),
+            top: live(this.#topIndexes![l]!, top),
+            bottom: bottom && live(this.#bottomIndexes![this.#shifted ? l : l - 1]!, bottom),
           }
         : undefined;
       const order = this.#layerOrder.indexOf(l);
@@ -836,21 +834,6 @@ export class UnionStack {
       .slice(1 + shown, 2 * shown + Number(this.#shifted))
       .map((buffer) => new MinMaxIndex(buffer, end));
     return true;
-  }
-
-  /** An index over a whole buffer, answering by live position instead of buffer position. */
-  #view(index: MinMaxIndex, buffer: Float64Array): RangeIndex {
-    const start = this.#start;
-    return {
-      length: this.#length,
-      gapShare: index.gapShare,
-      query: (_values, from, to, out) => {
-        index.query(buffer, start + from, start + to, out);
-        if (out.low >= 0) out.low -= start;
-        if (out.high >= 0) out.high -= start;
-        return out;
-      },
-    };
   }
 }
 
@@ -881,15 +864,10 @@ function between(
 
 /** The first position in `order` whose x is at least `value` (past it, with `after`). */
 function rowBound(x: NumericArray, order: Uint32Array, value: number, after: boolean): number {
-  let lo = 0;
-  let hi = order.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    const at = x[order[mid]!]!;
-    if (at < value || (after && at === value)) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
+  return bisect(order.length, (k) => {
+    const at = x[order[k]!]!;
+    return at < value || (after && at === value);
+  });
 }
 
 /** Whether buffers of `capacity` suit `length` entries: room enough, and not four times too much. */

@@ -11,22 +11,19 @@ import { pie } from "../../src/marks/pie.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AxisGuide, Panel } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { headersOf } from "../helpers/guides.ts";
-import { panelSeries } from "../helpers/scales.ts";
+import { groupOn, panelSeries, scaleOn } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const axis = (panel: Panel, orient: AxisGuide["side"]) => panel.axes.find((a) => a.side === orient);
 
@@ -51,9 +48,9 @@ describe("right axes in facets", () => {
       yRight: { title: "requests" },
     });
     const [n, s] = model.panels();
-    expect(n!.yRight!.domain).toEqual(s!.yRight!.domain);
-    expect(n!.yRight!.domain[1]).toBeGreaterThanOrEqual(30_000);
-    expect([n!.yRightGroup, s!.yRightGroup]).toEqual(["", ""]);
+    expect(scaleOn(n!, "yRight")!.domain).toEqual(scaleOn(s!, "yRight")!.domain);
+    expect(scaleOn(n!, "yRight")!.domain[1]).toBeGreaterThanOrEqual(30_000);
+    expect([groupOn(n!, "yRight"), groupOn(s!, "yRight")]).toEqual(["", ""]);
     // Two panels in a row: the left labels go beside the first, the right ones beside the last.
     const [left, right] = scene.panels;
     expect(axis(left!, "left")).toBeDefined();
@@ -73,9 +70,9 @@ describe("right axes in facets", () => {
     for (const scopes of [{ yRight: { scope: "panel" } }, { y: { scope: "panel" } }] as const) {
       const { model, scene } = build({ marks: both(), facet: facet("region"), ...scopes });
       const [n, s] = model.panels();
-      expect(n!.yRight!.domain[1]).toBeLessThan(10_000);
-      expect(s!.yRight!.domain[1]).toBeGreaterThanOrEqual(30_000);
-      expect(n!.yRightGroup).not.toBe(s!.yRightGroup);
+      expect(scaleOn(n!, "yRight")!.domain[1]).toBeLessThan(10_000);
+      expect(scaleOn(s!, "yRight")!.domain[1]).toBeGreaterThanOrEqual(30_000);
+      expect(groupOn(n!, "yRight")).not.toBe(groupOn(s!, "yRight"));
       expect(scene.panels.map((p) => axis(p, "right")?.ticks.length ?? 0)).toEqual([
         expect.any(Number),
         expect.any(Number),
@@ -104,7 +101,7 @@ describe("right axes in facets", () => {
       yRight: { scope: "chart" },
       y: { scope: "panel" },
     }).model.panels();
-    expect(shared[0]!.yRight!.domain).toEqual(shared[1]!.yRight!.domain);
+    expect(scaleOn(shared[0]!, "yRight")!.domain).toEqual(scaleOn(shared[1]!, "yRight")!.domain);
     expect(shared[0]!.y.domain).not.toEqual(shared[1]!.y.domain);
   });
 
@@ -123,9 +120,9 @@ describe("right axes in facets", () => {
     });
     const rows = build(config("row"));
     const [na, nb, sa, sb] = rows.model.panels();
-    expect(na!.yRight!.domain).toEqual(nb!.yRight!.domain);
-    expect(sa!.yRight!.domain).toEqual(sb!.yRight!.domain);
-    expect(na!.yRight!.domain).not.toEqual(sa!.yRight!.domain);
+    expect(scaleOn(na!, "yRight")!.domain).toEqual(scaleOn(nb!, "yRight")!.domain);
+    expect(scaleOn(sa!, "yRight")!.domain).toEqual(scaleOn(sb!, "yRight")!.domain);
+    expect(scaleOn(na!, "yRight")!.domain).not.toEqual(scaleOn(sa!, "yRight")!.domain);
     // Labels beside each row's last panel; the row's header beyond them.
     const panelsDrawn = rows.scene.panels;
     expect(panelsDrawn.map((p) => axis(p, "right") !== undefined)).toEqual([
@@ -142,8 +139,10 @@ describe("right axes in facets", () => {
     expect(header.x).toBeGreaterThan(labels.edge + 8 + widest);
     expect(header.x).toBeLessThan(600);
     const columns = build(config("column")).model.panels();
-    expect(columns[0]!.yRight!.domain).toEqual(columns[2]!.yRight!.domain);
-    expect(columns[0]!.yRight!.domain).not.toEqual(columns[1]!.yRight!.domain);
+    expect(scaleOn(columns[0]!, "yRight")!.domain).toEqual(scaleOn(columns[2]!, "yRight")!.domain);
+    expect(scaleOn(columns[0]!, "yRight")!.domain).not.toEqual(
+      scaleOn(columns[1]!, "yRight")!.domain,
+    );
   });
 
   it("zoom right scales of their own, each panel's, apart from the left", () => {
@@ -154,11 +153,11 @@ describe("right axes in facets", () => {
       interaction: { zoom: "xy" },
     }).model;
     const [first, second] = own.panels();
-    const kept = second!.yRight!.domain;
+    const kept = scaleOn(second!, "yRight")!.domain;
     setViewport(own, { yRight: [0, 1000] }, first!.key);
     own.scene(estimateText);
-    expect(own.panels()[0]!.yRight!.domain).toEqual([0, 1000]);
-    expect(own.panels()[1]!.yRight!.domain).toEqual(kept);
+    expect(scaleOn(own.panels()[0]!, "yRight")!.domain).toEqual([0, 1000]);
+    expect(scaleOn(own.panels()[1]!, "yRight")!.domain).toEqual(kept);
     // Without marks placing values on the right, there is no right scale to zoom.
     for (const extra of [[], [rule({ x: 0.5, axis: "right" })]]) {
       const { scene } = build({
@@ -172,7 +171,7 @@ describe("right axes in facets", () => {
     const { model } = build({ marks: both(), facet: facet("region") });
     setViewport(model, { y: [0, 20], yRight: [0, 5000] });
     model.scene(estimateText);
-    expect(model.panels().map((p) => p.yRight!.domain)).toEqual([
+    expect(model.panels().map((p) => scaleOn(p, "yRight")!.domain)).toEqual([
       [0, 5000],
       [0, 5000],
     ]);
@@ -194,12 +193,17 @@ describe("right axes in facets", () => {
       yRight: { scope: "panel" },
     });
     const s = model.panels()[1]!;
-    const inspection = model.inspect(s.x.map(1), s.yRight!.map(20_000), "nearest", "S")!;
+    const inspection = model.inspect(
+      s.x.map(1),
+      scaleOn(s, "yRight")!.map(20_000),
+      "nearest",
+      "S",
+    )!;
     expect(inspection.panel).toBe("S");
     expect(inspection.points.map(({ label, text }) => [label, text])).toEqual([
       ["requests", "20,000"],
     ]);
-    expect(model.yRightFormat("S")!(12_345)).toBe("12,345");
+    expect(s.axes.get("yRight")!.format(12_345)).toBe("12,345");
     expect(describeChart(model)).toContain("ms (left axis)");
   });
 });
@@ -227,9 +231,8 @@ describe("right axes in subplots", () => {
       yRight: { grid: false },
     });
     const [latency, errors] = model.panels();
-    expect(latency!.yRight!.type).toBe("log");
-    expect(errors!.yRight).toBeUndefined();
-    expect(errors!.yRightGroup).toBe("");
+    expect(scaleOn(latency!, "yRight")!.type).toBe("log");
+    expect(scaleOn(errors!, "yRight")).toBeUndefined();
     const [a, b] = scene.panels;
     expect(axis(a!, "right")!.title!.text).toBe("requests");
     // A subplot's right title is beside its own plot.
@@ -250,7 +253,7 @@ describe("right axes in subplots", () => {
     expect(axis(a!, "left")).toBeDefined();
     expect(axis(b!, "left")).toBeUndefined();
     expect(axis(b!, "right")!.ticks.length).toBeGreaterThan(0);
-    const right = model.panels()[1]!.yRight!;
+    const right = scaleOn(model.panels()[1]!, "yRight")!;
     expect(gridAt(b!, "y").length).toBeGreaterThan(0);
     for (const y of gridAt(b!, "y")) expect(right.invert(y)).toBeGreaterThanOrEqual(0);
   });
@@ -267,16 +270,16 @@ describe("right axes in subplots", () => {
     });
     const { model } = build(config());
     const [a, b, c] = model.panels();
-    expect(a!.yRight!.domain).toEqual(b!.yRight!.domain);
-    expect(a!.yRightGroup).toBe(b!.yRightGroup);
-    expect(c!.yRight).toBeUndefined();
+    expect(scaleOn(a!, "yRight")!.domain).toEqual(scaleOn(b!, "yRight")!.domain);
+    expect(groupOn(a!, "yRight")).toBe(groupOn(b!, "yRight"));
+    expect(scaleOn(c!, "yRight")).toBeUndefined();
     expect(() => build(config({ type: "log" }))).toThrow(
       "panels[1].yRight: shares a right y scale with others but differs",
     );
     // By default, as `y.scope` says: here each panel's own.
     const { yRight: _, ...unscoped } = config();
     const own = build(unscoped).model.panels();
-    expect(own[0]!.yRight!.domain).not.toEqual(own[1]!.yRight!.domain);
+    expect(scaleOn(own[0]!, "yRight")!.domain).not.toEqual(scaleOn(own[1]!, "yRight")!.domain);
   });
 
   it("fit each subplot's own log axes, on either side, to the values they can place", () => {
@@ -293,7 +296,7 @@ describe("right axes in subplots", () => {
       ]),
     });
     const [a, b] = model.panels();
-    for (const scale of [a!.y, b!.y, b!.yRight!]) {
+    for (const scale of [a!.y, b!.y, scaleOn(b!, "yRight")!]) {
       expect(scale.type).toBe("log");
       expect(Math.min(...scale.domain)).toBeGreaterThan(0);
       expect(Math.max(...scale.domain)).toBeGreaterThanOrEqual(10);
@@ -315,7 +318,7 @@ describe("right axes in subplots", () => {
     expect(axis(b!, "left")).toBeUndefined();
     expect(axis(b!, "right")!.ticks.length).toBeGreaterThan(0);
     expect(gridAt(b!, "y").length).toBe(axis(b!, "right")!.ticks.length);
-    expect(model.panels()[1]!.yRight!.domain[1]).toBeGreaterThanOrEqual(3000);
+    expect(scaleOn(model.panels()[1]!, "yRight")!.domain[1]).toBeGreaterThanOrEqual(3000);
   });
 
   it("agree on a shared scale only among the panels that have its axis", () => {
@@ -349,7 +352,7 @@ describe("right axes in subplots", () => {
           ...scopes,
         });
         const b = model.panels().find(({ key }) => key === "b")!;
-        expect((scopes.y ? b.y : b.yRight!).type).toBe("time");
+        expect((scopes.y ? b.y : scaleOn(b, "yRight")!).type).toBe("time");
       }
     }
   });
@@ -400,7 +403,9 @@ describe("right axes in panels from specs", () => {
     // Every property is known: none is refused as unknown.
     const { config } = loadSpec(spec, [], { unknown: "error" });
     const { model } = build(config);
-    expect(model.panels()[0]!.yRight!.domain).not.toEqual(model.panels()[1]!.yRight!.domain);
+    expect(scaleOn(model.panels()[0]!, "yRight")!.domain).not.toEqual(
+      scaleOn(model.panels()[1]!, "yRight")!.domain,
+    );
     expect(renderToSVG({ ...config, width: 600, height: 300 })).toContain(">requests</text>");
     const subplots = loadSpec(
       {
@@ -411,6 +416,6 @@ describe("right axes in panels from specs", () => {
       [],
       { unknown: "error" },
     );
-    expect(build(subplots.config).model.panels()[0]!.yRight!.type).toBe("log");
+    expect(scaleOn(build(subplots.config).model.panels()[0]!, "yRight")!.type).toBe("log");
   });
 });

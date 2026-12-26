@@ -6279,6 +6279,7 @@
       "additionalProperties": false
     },
     "LineSpec": {
+      "description": "Lines through (x, y), along x, or along y with `orient: \"y\"` (or a category y). Several value fields (y, or x along y) or a series field give several lines. A category position places points at its bands' centers, in band order.",
       "type": "object",
       "properties": {
         "type": { "title": "Type", "const": "line" },

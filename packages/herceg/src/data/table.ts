@@ -1,4 +1,5 @@
 import { MinMaxIndex, type RangeIndex } from "../lod/minmax-index.ts";
+import { lowerBound } from "./bisect.ts";
 import {
   type CategoryColumn,
   type CategoryInput,
@@ -1097,40 +1098,6 @@ export function positiveExtent(
     }
   }
   return hi > 0 ? [lo, hi] : undefined;
-}
-
-/** First index whose value is >= `target` in an ascending array. */
-export function lowerBound(
-  values: ArrayLike<number>,
-  target: number,
-  start = 0,
-  end = values.length,
-): number {
-  let lo = start;
-  let hi = end;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (values[mid]! < target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/** First index whose value is > `target` in an ascending array. */
-export function upperBound(
-  values: ArrayLike<number>,
-  target: number,
-  start = 0,
-  end = values.length,
-): number {
-  let lo = start;
-  let hi = end;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (values[mid]! <= target) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }
 
 /**

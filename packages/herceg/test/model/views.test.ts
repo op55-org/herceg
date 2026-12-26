@@ -101,16 +101,4 @@ describe("marks over row views", () => {
     });
     expect(repeated.scene.panels).toHaveLength(2);
   });
-
-  it("refuse a view of another table", async () => {
-    const { PointMark } = await import("../../src/marks/point.ts");
-    expect(
-      () =>
-        new PointMark(
-          { type: "point", x: "size", y: "ms" },
-          requests as never,
-          rowView(table({ ms: [1], size: [1] })) as never,
-        ),
-    ).toThrow("point: the view must be of the mark's table");
-  });
 });

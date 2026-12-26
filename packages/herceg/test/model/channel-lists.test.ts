@@ -19,25 +19,17 @@ import { custom } from "../../src/marks/custom.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { region } from "../../src/marks/region.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LineGeometry, PointGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { keysOf, legendOf } from "../helpers/guides.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(600, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const marksOf = <G>(scene: Scene, kind: string) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind) as G[];

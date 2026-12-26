@@ -5,9 +5,9 @@
 // The picker (model/pick.ts) loads this module and hands it to them in
 // each query (`PickQuery.lookups`): charts that never pick never load it.
 // What it reads of a mark's module that the chart already has is handed
-// in by the mark (its `PickKit`s below), and what it reads series with by
-// the picker (`LookupKit`), so that this chunk shares no module with the
-// chart's.
+// in by the mark (the `…Picking` types below), and what it reads series
+// with by the picker (`PickKit`), so that this chunk shares no module with the
+// chart's but the geometry of shapes (marks/shapes.ts).
 
 import { groupKey, type KeyPart } from "../model/items.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -17,20 +17,27 @@ import type { CandlePicking, CandlestickMark, Merged } from "./candlestick.ts";
 import type { ContourMark, ContourPicking } from "./contour.ts";
 import type { DistributionMark } from "./distribution.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
+import type { PickKit } from "./drawn-parts.ts";
 import type { ErrorBarMark, ErrorBarPicking } from "./errorbar.ts";
 import type { HeatmapMark, HeatmapPicking, ResolvedAxis } from "./heatmap.ts";
-import type { AxisCells } from "./heatmap-cells.ts";
 import type { HexbinMark } from "./hexbin.ts";
 import type { Histogram2DMark } from "./histogram2d.ts";
 import type { Frame, Hit, Mark } from "./mark.ts";
 import type { RugMark } from "./rug.ts";
-import type { placeAt, rowOf, Series } from "./series.ts";
-
-/** What lookups read series with, handed in by the picker (see `PickKit`). */
-export interface LookupKit {
-  rowOf: typeof rowOf;
-  placeAt: typeof placeAt;
-}
+import type { Series } from "./series.ts";
+import {
+  boxOf,
+  clipBox,
+  cut,
+  cutEdges,
+  distanceToCut,
+  distanceToSegment,
+  edgesOf,
+  inside,
+  paintedLater,
+  union,
+  within,
+} from "./shapes.ts";
 
 /** How a mark's own lookup reads the point it found (see `pickedHit`). */
 interface HitReading {
@@ -42,15 +49,13 @@ interface HitReading {
     position: number,
   ): { parts: readonly KeyPart[]; names: readonly KeyPart[] } | undefined;
   /**
-   * A lookup to use instead of `pick`, for marks whose `pick` finds
-   * otherwise than picking does: reaching less far than `query.slop` or
-   * measuring strokes' middles (contours), ranking ties apart from paint
-   * order (error bars, rugs), choosing by span before shape (violins),
-   * measuring what the mark's clip keeps.
+   * Finds the point otherwise than the tooltip's lookup (`Mark.pick`)
+   * does, which reaches less far than `query.slop` or measures strokes'
+   * middles (contours), ranks ties apart from paint order (error bars,
+   * rugs), chooses by span before shape (violins), or reads past the
+   * mark's clip.
    */
-  lookup?:
-    | ((series: readonly Series[], px: number, py: number, frame: Frame) => Hit | undefined)
-    | undefined;
+  lookup(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined;
   /**
    * Whether the mark's shapes are fills (cells, bands): one holding the
    * query covers what is painted under the mark, one beside it counts only
@@ -66,15 +71,13 @@ const covers = new WeakMap<DrawnMark, Rect[] | undefined>();
 const merging = new WeakMap<DrawnMark, Map<Series, boolean>>();
 
 /** The lookups of marks with their own, reading series with `kit`. */
-export function lookups(kit: LookupKit) {
-  const { rowOf, placeAt } = kit;
-
+export function lookups({ rowOf }: PickKit) {
   /**
-   * The item `mark` finds at `query` through its own lookup (`pick`): the
-   * row of the point hit or, with `group`, the aggregate it is; its drawn
-   * bounds; its distance as the lookup gives it, within `query.slop`: a
-   * candidate, or of fills (`HitReading.fills`) the one holding the query
-   * or beside it.
+   * The item `mark` finds at `query` through its own lookup: the row of
+   * the point hit or, with `group`, the aggregate it is; its drawn bounds;
+   * its distance as the lookup gives it, within `query.slop`: a candidate,
+   * or of fills (`HitReading.fills`) the one holding the query or beside
+   * it.
    */
   function pickedHit(
     mark: Mark,
@@ -83,16 +86,14 @@ export function lookups(kit: LookupKit) {
     reading: HitReading,
   ): PickResult | undefined {
     const { frame } = drawn;
-    if (!frame || !mark.pick) return undefined;
+    if (!frame) return undefined;
     // What tooltips look among: series shown, with rows (the query's only, if it names one).
     const shown = drawn.series.filter(
       (s) => !frame.hidden.has(s.key) && s.length > 0 && (query.series ?? s.key) === s.key,
     );
     const hit = query.owner
       ? { ...query.owner, distance: 0 }
-      : reading.lookup
-        ? reading.lookup(shown, query.x, query.y, frame)
-        : mark.pick(shown, query.x, query.y, frame);
+      : reading.lookup(shown, query.x, query.y, frame);
     if (!hit) return undefined;
     const { series, position, distance } = hit;
     // Lookups find the nearest, however far; a pick reaches `slop` past a shape.
@@ -128,6 +129,41 @@ export function lookups(kit: LookupKit) {
     if (!reading.fills) return item && { candidate: item };
     // A fill covers what is under it whether or not it stands for an item.
     return distance === 0 ? { fill: item ?? null } : item && { beside: item };
+  }
+
+  /**
+   * Finds the cell a mark drew at a query: the one under it, where some of
+   * it is drawn there (not only its edge, a neighbor's), else the nearest
+   * of those `near` visits, each with its box. `cell` bounds a cell, and
+   * `cover` is what the mark's drawing covers.
+   */
+  function nearestCell(
+    mark: HeatmapMark | Histogram2DMark,
+    cover: readonly Rect[],
+    reach: number,
+    cell: (s: Series, position: number, frame: Frame) => Rect | undefined,
+    near: (
+      s: Series,
+      frame: Frame,
+      visit: (position: number, box: Rect | undefined) => void,
+    ) => void,
+  ): HitReading["lookup"] {
+    return (series, px, py, frame) => {
+      const s = series[0];
+      if (!s) return undefined;
+      const shown = coverNear(cover, px, py, reach);
+      const off = (box: Rect | undefined) =>
+        box ? distanceToCover(box, shown, px, py) : Number.POSITIVE_INFINITY;
+      const under = mark.pick(series, px, py, frame);
+      if (under && off(cell(s, under.position, frame)) === 0) return under;
+      let best: Hit | undefined;
+      near(s, frame, (position, box) => {
+        const distance = off(box);
+        if (distance < (best?.distance ?? Number.POSITIVE_INFINITY))
+          best = { series: s, position, distance };
+      });
+      return best;
+    };
   }
 
   return {
@@ -417,37 +453,33 @@ export function lookups(kit: LookupKit) {
               ? null
               : key;
       };
-      // Along each axis: its band, or its cell's span.
-      const span = (s: Series, row: number, axis: "x" | "y", scale: PositionScale) => {
-        const resolved = mark.resolve(s, axis, scale);
-        if (resolved.cells) return mark.edges(resolved, scale, resolved.ordinals[row]!);
-        const center = scale.map(placeAt(s, axis, row));
-        const half = Math.abs(scale.bandwidth ?? 0) / 2;
-        return [center - half, center + half] as const;
+      /** The box of band or cell `c` across and `r` down. */
+      const boxAt = (across: ResolvedAxis, down: ResolvedAxis, c: number, r: number, at: Frame) => {
+        const [x0, x1] = mark.edges(across, at.x, c);
+        const [y0, y1] = mark.edges(down, at.y, r);
+        return boxOf(x0, y0, x1, y1);
       };
       const cell = (s: Series, position: number, frame: Frame) => {
         const row = rowOf(s, position);
-        const [x0, x1] = span(s, row, "x", frame.x);
-        const [y0, y1] = span(s, row, "y", frame.y);
-        return boxOf(x0, y0, x1, y1);
+        const across = mark.resolve(s, "x", frame.x);
+        const down = mark.resolve(s, "y", frame.y);
+        return boxAt(across, down, across.ordinals[row]!, down.ordinals[row]!, frame);
       };
-      /** The bands or cells along an axis within `reach` of a pixel. */
+      /** The bands or cells along an axis within reach of a pixel. */
       const cellsNear = (
         axis: ResolvedAxis,
         scale: PositionScale,
         pixel: number,
-        reach: number,
       ): { from: number; to: number; only?: Set<number> } | undefined => {
-        // Half a pixel more, so cells at the reach's very end are not lost to rounding.
-        const [a, b] = [scale.invert(pixel - reach - 0.5), scale.invert(pixel + reach + 0.5)];
+        const [a, b] = valuesNear(scale, pixel, query.slop);
         if (axis.cells) {
-          const [from, to] = axis.cells.reaching(Math.min(a, b), Math.max(a, b));
+          const [from, to] = axis.cells.reaching(a, b);
           return from <= to ? { from, to } : undefined;
         }
         const count = scale.categories?.length ?? 0;
         const only = new Set<number>();
-        const [from, to] = [Math.round(Math.min(a, b)), Math.round(Math.max(a, b))];
-        for (let place = Math.max(0, from); place <= Math.min(count - 1, to); place++) {
+        const to = Math.min(count - 1, Math.round(b));
+        for (let place = Math.max(0, Math.round(a)); place <= to; place++) {
           const band = bandOf(axis.places, place);
           if (band >= 0) only.add(band);
         }
@@ -458,21 +490,12 @@ export function lookups(kit: LookupKit) {
       const cover = drawn.frame && cellsCover(drawn, mark.spec.clip);
       if (!cover) return undefined;
       return pickedHit(mark, drawn, query, {
-        lookup: (series, px, py, frame) => {
-          const s = series[0];
-          if (!s) return undefined;
-          const near = coverNear(cover, px, py, query.slop);
-          // The cell under it, where some of it is drawn there (not only its
-          // edge, a neighbor's), before those around it.
-          const under = mark.pick(series, px, py, frame);
-          if (under && distanceToCover(cell(s, under.position, frame), near, px, py) === 0)
-            return under;
+        lookup: nearestCell(mark, cover, query.slop, cell, (s, frame, visit) => {
           const across = mark.resolve(s, "x", frame.x);
           const down = mark.resolve(s, "y", frame.y);
-          const columns = cellsNear(across, frame.x, px, query.slop);
-          const lines = cellsNear(down, frame.y, py, query.slop);
-          if (!columns || !lines) return undefined;
-          let best: Hit | undefined;
+          const columns = cellsNear(across, frame.x, query.x);
+          const lines = cellsNear(down, frame.y, query.y);
+          if (!columns || !lines) return;
           const cells = mark.cellsOf(s, across, down);
           cells.index.forEachIn(
             columns.from,
@@ -482,16 +505,11 @@ export function lookups(kit: LookupKit) {
             (c, r, position) => {
               if (columns.only?.has(c) === false || lines.only?.has(r) === false) return;
               // Cells drawn without paint (at or below zero on a log ramp) are not near.
-              if (!mark.drawsCell(cells, position)) return;
-              const [x0, x1] = mark.edges(across, frame.x, c);
-              const [y0, y1] = mark.edges(down, frame.y, r);
-              const distance = distanceToCover(boxOf(x0, y0, x1, y1), near, px, py);
-              if (distance < (best?.distance ?? Number.POSITIVE_INFINITY))
-                best = { series: s, position, distance };
+              if (mark.drawsCell(cells, position))
+                visit(position, boxAt(across, down, c, r, frame));
             },
           );
-          return best;
-        },
+        }),
         bounds: (s, position, frame) => coverOf(cell(s, position, frame), cover),
         fills: true,
         group: (s, position) => {
@@ -530,42 +548,16 @@ export function lookups(kit: LookupKit) {
       const cover = drawn.frame && cellsCover(drawn, mark.spec.clip);
       if (!cover) return undefined;
       return pickedHit(mark, drawn, query, {
-        lookup: (series, px, py, frame) => {
-          const s = series[0];
-          const cells = s && mark.cellsOf(s);
-          if (!cells) return undefined;
-          const near = coverNear(cover, px, py, query.slop);
-          // The cell under it, where some of it is drawn there (not only its
-          // edge, a neighbor's), before those around it.
-          const under = mark.pick(series, px, py, frame);
-          const drawnCell = under && cell(s, under.position, frame);
-          if (drawnCell && distanceToCover(drawnCell, near, px, py) === 0) return under;
-          const reaching = (axis: AxisCells, scale: PositionScale, pixel: number) => {
-            // Half a pixel more, so cells at the reach's very end are not lost to rounding.
-            const [a, b] = [
-              scale.invert(pixel - query.slop - 0.5),
-              scale.invert(pixel + query.slop + 0.5),
-            ];
-            return axis.reaching(Math.min(a, b), Math.max(a, b));
-          };
-          const [c0, c1] = reaching(cells.xCells, frame.x, px);
-          const [r0, r1] = reaching(cells.yCells, frame.y, py);
-          let best: Hit | undefined;
-          cells.index.forEachIn(c0, c1, r0, r1, (c, r, position) => {
+        lookup: nearestCell(mark, cover, query.slop, cell, (s, frame, visit) => {
+          const cells = mark.cellsOf(s);
+          if (!cells) return;
+          const [c0, c1] = cells.xCells.reaching(...valuesNear(frame.x, query.x, query.slop));
+          const [r0, r1] = cells.yCells.reaching(...valuesNear(frame.y, query.y, query.slop));
+          cells.index.forEachIn(c0, c1, r0, r1, (_c, _r, position) => {
             // Cells drawn without paint (at or below zero on a log ramp) are not near.
-            if (!mark.drawsCell(s, position)) return;
-            const box = boxOf(
-              frame.x.map(cells.xEdges[c]!),
-              frame.y.map(cells.yEdges[r]!),
-              frame.x.map(cells.xEdges[c + 1]!),
-              frame.y.map(cells.yEdges[r + 1]!),
-            );
-            const distance = distanceToCover(box, near, px, py);
-            if (distance < (best?.distance ?? Number.POSITIVE_INFINITY))
-              best = { series: s, position, distance };
+            if (mark.drawsCell(s, position)) visit(position, cell(s, position, frame));
           });
-          return best;
-        },
+        }),
         bounds: (s, position, frame) => {
           const drawnCell = cell(s, position, frame);
           return drawnCell && coverOf(drawnCell, cover);
@@ -972,17 +964,6 @@ function shapeBox(
     : boxOf(center - wide, from, center + wide, to);
 }
 
-/** The box around two boxes, where there are two. */
-export function union(a: Rect | undefined, b: Rect | undefined): Rect | undefined {
-  if (!a || !b) return a ?? b;
-  return boxOf(
-    Math.min(a.x, b.x),
-    Math.min(a.y, b.y),
-    Math.max(a.x + a.width, b.x + b.width),
-    Math.max(a.y + a.height, b.y + b.height),
-  );
-}
-
 /**
  * What a cell mark's drawing covers: the rasters it drew (the cells the
  * plot shows) and rectangles (a highlight's cells) outside them, each cut
@@ -1015,6 +996,15 @@ function cellsCover(drawn: DrawnMark, clip: Clip | undefined): Rect[] | undefine
 }
 
 /**
+ * The least and greatest value `scale` places within `reach` of a pixel, and
+ * half a pixel more, so that cells at its very end are not lost to rounding.
+ */
+function valuesNear(scale: PositionScale, pixel: number, reach: number): [number, number] {
+  const [a, b] = [scale.invert(pixel - reach - 0.5), scale.invert(pixel + reach + 0.5)];
+  return a <= b ? [a, b] : [b, a];
+}
+
+/**
  * Of a drawing's cover, the rectangles within `reach` of a pixel, which
  * alone can hold what is drawn of a cell there: a highlight draws one
  * rectangle per cell.
@@ -1042,106 +1032,12 @@ function coverOf(rect: Readonly<Rect>, cover: readonly Rect[]): Rect | undefined
   return bounds;
 }
 
-// Box geometry as marks/shapes.ts measures it: copies, so that this chunk
-// shares no module with the chart (see the top); a module both import
-// would load with the chart, the picking-only parts of it too.
-
-/** The box with corners at two points, in either order. */
-export function boxOf(x0: number, y0: number, x1: number, y1: number): Rect {
-  return {
-    x: Math.min(x0, x1),
-    y: Math.min(y0, y1),
-    width: Math.abs(x1 - x0),
-    height: Math.abs(y1 - y0),
-  };
-}
-
-/** What a mark's drawing is cut to: the chart with a `clip` of "chart" or false, else the plot. */
-export function clipBox(clip: Clip | undefined, frame: Frame): Readonly<Rect> {
-  const cut = clip ?? frame.clip;
-  return cut === "chart" || cut === false ? (frame.chart ?? frame.plot) : (frame.cut ?? frame.plot);
-}
-
-/** Whether a point is in a box, edges included. */
-export function inside(box: Readonly<Rect>, x: number, y: number): boolean {
-  return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
-}
-
-/** Whether a box is wholly in another. */
-export function within(rect: Readonly<Rect>, box: Readonly<Rect>): boolean {
-  return (
-    rect.x >= box.x &&
-    rect.y >= box.y &&
-    rect.x + rect.width <= box.x + box.width &&
-    rect.y + rect.height <= box.y + box.height
-  );
-}
-
-/**
- * A box by its left, top, right, and bottom edges: where one is far off, the
- * other still says exactly where it is, as an origin and a width would not.
- */
-export type Edges = [left: number, top: number, right: number, bottom: number];
-
-/** The edges of the box around points (x, y in turn). */
-export function edgesOf(points: ArrayLike<number>): Edges {
-  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (let m = 0; m < points.length; m += 2) {
-    [x0, x1] = [Math.min(x0, points[m]!), Math.max(x1, points[m]!)];
-    [y0, y1] = [Math.min(y0, points[m + 1]!), Math.max(y1, points[m + 1]!)];
-  }
-  return [x0, y0, x1, y1];
-}
-
-/** The part inside `box` of the box these edges bound; undefined where none of it is (or only an edge). */
-export function cutEdges([left, top, right, bottom]: Edges, box: Readonly<Rect>): Rect | undefined {
-  const x0 = Math.max(left, box.x);
-  const y0 = Math.max(top, box.y);
-  const x1 = Math.min(right, box.x + box.width);
-  const y1 = Math.min(bottom, box.y + box.height);
-  return x0 < x1 && y0 < y1 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : undefined;
-}
-
-/** The part of `rect` inside `box`; undefined where none of it is (or only an edge). */
-export function cut(
-  { x, y, width, height }: Readonly<Rect>,
-  box: Readonly<Rect>,
-): Rect | undefined {
-  return cutEdges([x, y, x + width, y + height], box);
-}
-
-/** The bounds of a disk's part inside `shown`; undefined where none of it is. */
-export function glyphBox(x: number, y: number, r: number, shown: Readonly<Rect>): Rect | undefined {
-  // How far the center is from the clip across each axis, and so how far
-  // the disk reaches along the other where it meets the clip.
-  const dx = Math.max(0, shown.x - x, x - shown.x - shown.width);
-  const dy = Math.max(0, shown.y - y, y - shown.y - shown.height);
-  if (!(dx * dx + dy * dy < r * r)) return undefined;
-  const [across, down] = [Math.sqrt(r * r - dy * dy), Math.sqrt(r * r - dx * dx)];
-  return cut({ x: x - across, y: y - down, width: 2 * across, height: 2 * down }, shown);
-}
-
-/** How far a point is from the part of `rect` inside `box`; Infinity where none is. */
-export function distanceToCut(
-  rect: Readonly<Rect>,
-  box: Readonly<Rect>,
-  x: number,
-  y: number,
-): number {
-  const kept = cut(rect, box);
-  if (!kept) return Number.POSITIVE_INFINITY;
-  return Math.hypot(
-    Math.max(0, kept.x - x, x - kept.x - kept.width),
-    Math.max(0, kept.y - y, y - kept.y - kept.height),
-  );
-}
-
 /**
  * The part of a convex polygon (x, y in turn) inside `box`, clipped edge by
  * edge (Sutherland–Hodgman), as x, y in turn; fewer than three points where
  * none of it is.
  */
-export function clipConvex(points: ArrayLike<number>, box: Readonly<Rect>): number[] {
+function clipConvex(points: ArrayLike<number>, box: Readonly<Rect>): number[] {
   let out = Array.from(points);
   // Each side: the axis it is across, where, and the way in from it.
   for (const [axis, at, way] of [
@@ -1175,29 +1071,4 @@ export function clipConvex(points: ArrayLike<number>, box: Readonly<Rect>): numb
  */
 export function clippedBox(points: ArrayLike<number>, box: Readonly<Rect>): Rect | undefined {
   return cutEdges(edgesOf(clipConvex(points, box)), box);
-}
-
-/** How far a point is from the segment between two others. */
-export function distanceToSegment(
-  px: number,
-  py: number,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-): number {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const squared = dx * dx + dy * dy;
-  const t = squared > 0 ? Math.min(1, Math.max(0, ((px - x0) * dx + (py - y0) * dy) / squared)) : 0;
-  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
-}
-
-/**
- * Whether paint order `a` comes after `b`, each a list compared in turn
- * (a highlight's selected rows over the others, then series, then position).
- */
-export function paintedLater(a: readonly number[], b: readonly number[]): boolean {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
-  return false;
 }

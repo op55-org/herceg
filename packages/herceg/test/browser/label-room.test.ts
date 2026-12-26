@@ -4,17 +4,17 @@
 // shortened to it as the browser measures them, in SVG and Canvas alike;
 // and static SVG, measured as the browser measures, draws what the live
 // chart draws. Names are shortened again as faces loaded later measure them.
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import { type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { prepareFonts } from "../../src/fonts.ts";
 import { line } from "../../src/marks/line.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LabelsGeometry, Scene, TextItem } from "../../src/scene/scene.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { mounting, sceneOf } from "./mounted.ts";
 
 const MINUTE = 60_000;
 const minutes = Float64Array.from({ length: 30 }, (_, k) => k * MINUTE);
@@ -51,28 +51,8 @@ const options = (
   marks: [line(metrics, { x: "time", y: [...names], labels: LABELS })],
 });
 
-const charts: Chart[] = [];
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
+const mount = mounting(WIDTH, HEIGHT);
 
-async function mount(config: ChartOptions): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${WIDTH}px;height:${HEIGHT}px`;
-  document.body.append(host);
-  const chart = createChart(host, config);
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
 const namesOf = (scene: Scene): TextItem[] =>
   scene.panels[0]!.marks.filter((g): g is LabelsGeometry => g.kind === "labels").flatMap((g) => [
     ...g.items,

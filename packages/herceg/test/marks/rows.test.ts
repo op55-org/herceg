@@ -1,9 +1,9 @@
 // Marks read their tables only through rowsOf: given a provider of some of
-// a table's rows, each draws what it draws over a table of those rows alone,
-// so series, domains, bins, bands, slots, cells, and summaries read no row
-// around it.
+// a table's rows, in any order and changing at any time, they draw what they
+// draw over a table of those rows alone. views.test.ts checks that of every
+// mark over row views; here, of what marks keep between drawings.
 import { describe, expect, it, vi } from "vitest";
-import { encodedCategory, time } from "../../src/data/column.ts";
+import { encodedCategory } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
@@ -11,23 +11,18 @@ import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
-import { candlestick } from "../../src/marks/candlestick.ts";
-import { custom } from "../../src/marks/custom.ts";
-import { errorbar } from "../../src/marks/errorbar.ts";
-import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
-import type { ChartMark, Mark } from "../../src/marks/mark.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { extentAt, type MarkRows, rowsOf } from "../../src/marks/rows.ts";
-import { rug } from "../../src/marks/rug.ts";
-import { violin } from "../../src/marks/violin.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
+import { drawn, KEPT, rowsAt } from "../helpers/kept-rows.ts";
 
 /** The rows the provider gives marks of each table registered here, each set under a number of its own. */
 const provided = vi.hoisted(() => new WeakMap<object, Uint32Array>());
@@ -49,52 +44,6 @@ vi.mock("../../src/marks/rows.ts", async (importOriginal) => {
   };
 });
 
-const DAY = 86_400_000;
-const january = Date.UTC(2024, 0, 1);
-
-/**
- * Rows 1 and 5 hold the extremes of every number field, the only rows of
- * region X, host z, and February, and the closest positions; the provider
- * leaves them out.
- */
-const ROWS = {
-  t: [1, 1.5, 3, 5, 7, 7.2, 9, 11],
-  v: [5, 100, 7, 3, 9, -50, 4, 6],
-  w: [1, 40, 3, 4, 5, 0.1, 7, 8],
-  low: [4, 90, 6, 2, 8, -60, 3, 5],
-  high: [6, 110, 8, 4, 10, -40, 5, 7],
-  day: [0, 40, 2, 3, 5, 45, 9, 12].map((d) => january + d * DAY),
-  region: ["N", "X", "S", "N", "S", "X", "E", "N"],
-  host: ["a", "z", "b", "a", "b", "z", "a", "b"],
-};
-const KEPT = [0, 2, 3, 4, 6, 7];
-
-/**
- * A table of the rows at `positions`, or of every row. Categories keep
- * every value in their dictionaries: colors follow dictionaries, not rows,
- * so a value has one color whatever rows show it.
- */
-function rowsAt(positions?: readonly number[]): Table<Schema> {
-  const at = <T>(values: readonly T[]) => (positions ? positions.map((i) => values[i]!) : values);
-  const categories = (values: readonly string[]) => {
-    const dictionary = [...new Set(values)];
-    return encodedCategory(
-      Int32Array.from(at(values), (value) => dictionary.indexOf(value)),
-      dictionary,
-    );
-  };
-  return table({
-    t: at(ROWS.t),
-    v: at(ROWS.v),
-    w: at(ROWS.w),
-    low: at(ROWS.low),
-    high: at(ROWS.high),
-    day: time(at(ROWS.day)),
-    region: categories(ROWS.region),
-    host: categories(ROWS.host),
-  }) as unknown as Table<Schema>;
-}
-
 /** A table of every row, whose marks the provider gives the kept rows. */
 function provider(): Table<Schema> {
   const whole = rowsAt();
@@ -102,67 +51,7 @@ function provider(): Table<Schema> {
   return whole;
 }
 
-/** What a chart of the mark draws and says: its static SVG and its description. */
-function drawn(mark: ChartMark) {
-  const options = { marks: [mark], width: 480, height: 320, locale: "en-US", timeZone: "UTC" };
-  const model = new ChartModel(options);
-  model.setSize(480, 320, 1);
-  // Each render numbers its ids anew; elements apart, so failures show which differ.
-  const svg = renderToSVG(options)
-    .replace(/herceg-svg-\d+/g, "herceg-svg")
-    .split("><");
-  return { svg, description: describeChart(model) };
-}
-
-const marks: [string, (data: Table<Schema>) => ChartMark][] = [
-  ["line", (data) => line(data, { x: "t", y: "v", series: "host" })],
-  ["area", (data) => area(data, { x: "t", y: "v" })],
-  ["range area", (data) => area(data, { x: "t", y1: "low", y2: "high" })],
-  [
-    "range areas by series",
-    (data) => area(data, { x: "t", y1: "low", y2: "high", series: "host" }),
-  ],
-  ["areas of fields", (data) => area(data, { x: "t", y: ["low", "high"] })],
-  ["bars in bands", (data) => bar(data, { x: "region", y: "v" })],
-  ["bars at numbers", (data) => bar(data, { x: "t", y: "w" })],
-  ["stacked bars", (data) => bar(data, { x: "region", y: ["w", "high"], stack: true })],
-  [
-    "bars stacked by series",
-    (data) => bar(data, { x: "region", y: "w", series: "host", stack: true }),
-  ],
-  ["points", (data) => point(data, { x: "t", y: "v", size: "w", color: "low" })],
-  ["points in bands", (data) => point(data, { x: "region", y: "v", fillOpacity: "w" })],
-  ["histogram", (data) => histogram(data, { x: "v", series: "host" })],
-  ["2D histogram", (data) => histogram(data, { x: "t", y: "v" })],
-  ["box plot", (data) => boxplot(data, { x: "region", y: "v", series: "host" })],
-  ["violin", (data) => violin(data, { x: "region", y: "v" })],
-  ["error bars", (data) => errorbar(data, { x: "t", y1: "low", y2: "high" })],
-  [
-    "candlestick",
-    (data) => candlestick(data, { x: "t", open: "v", high: "high", low: "low", close: "v" }),
-  ],
-  ["heatmap of bands", (data) => heatmap(data, { x: "region", y: "host", color: "v" })],
-  ["heatmap of cells", (data) => heatmap(data, { x: "t", y: "w", color: "v" })],
-  ["calendar", (data) => heatmap(data, { date: "day", color: "v" })],
-  ["rug", (data) => rug(data, { x: "v", series: "host" })],
-  ["custom", (data) => custom(data, { x: "t", y: ["low", "high"], series: false, draw() {} })],
-];
-
 describe("marks' rows", () => {
-  it.each(marks)("a %s reads only the rows the provider gives", (_, make) => {
-    const subset = drawn(make(rowsAt(KEPT)));
-    expect(drawn(make(provider()))).toEqual(subset);
-  });
-
-  it.each(marks)("a %s draws a provider's new rows, though its table is unchanged", (_, make) => {
-    const whole = provider();
-    const mark = make(whole);
-    drawn(mark);
-    const others = [1, 2, 5, 6];
-    provided.set(whole, Uint32Array.from(others));
-    expect(drawn(mark)).toEqual(drawn(make(rowsAt(others))));
-  });
-
   it("stacks by series a provider's new rows of the same categories and series", () => {
     const whole = provider();
     const make = (data: Table<Schema>) =>
@@ -554,12 +443,6 @@ describe("marks' rows", () => {
     expect([...read]).toEqual([0]);
   });
 
-  it("a provider's rows differ from the table's, so each case tests something", () => {
-    for (const [name, make] of marks) {
-      expect(drawn(make(rowsAt())).svg, name).not.toEqual(drawn(make(rowsAt(KEPT))).svg);
-    }
-  });
-
   it("give a table's rows without a copy, and the same answer while they are unchanged", () => {
     const data = table({ t: [1, 2, 3], v: [4, 5, 6] });
     const first = rowsOf(data, undefined);
@@ -611,13 +494,5 @@ describe("marks' rows", () => {
     const make = (data: Table<Schema> | RowView<Schema>) =>
       point(data, { x: "region", y: "v", size: "w", color: "low", fillOpacity: "high" });
     expect(drawn(make(view))).toEqual(drawn(make(rowsAt(KEPT))));
-  });
-
-  it("are what every series mark gives as its rows", () => {
-    const data = provider();
-    for (const [name, make] of marks) {
-      const mark = make(data) as unknown as Mark;
-      expect(Array.from(mark.rows?.().positions ?? []), name).toEqual(KEPT);
-    }
   });
 });

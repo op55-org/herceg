@@ -2,8 +2,8 @@
 // from the field's distinct values and their edges from the data alone, so
 // zooming and panning never move them.
 
+import { lowerBound, upperBound } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
-import { lowerBound, upperBound } from "../data/table.ts";
 import type { CellIndex } from "../lod/cell-index.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { usableDomain } from "../model/axis.ts";

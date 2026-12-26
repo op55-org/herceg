@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { boxStats } from "../../src/data/quantile.ts";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { AxisInspection } from "../../src/model/model.ts";
 import type { PointGeometry, RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { panelSeries, yScale } from "../helpers/scales.ts";
 
@@ -32,11 +32,7 @@ const latency = table({
   ms: [10, 20, 30, 40, 50, 5, 6, 7, 8, 9, 10, 11, 100],
 });
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const geometry = <T>(scene: Scene, kind: string) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind) as T[];

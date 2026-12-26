@@ -3,77 +3,51 @@
 // read once per scene in row order, so the drawn rows are the reading order
 // and need no sort.
 
-import {
-  type CategoryField,
-  type NumberField,
-  type NumericField,
-  positiveExtent,
-  type Schema,
-  type Table,
-} from "../data/table.ts";
+import { indexIn } from "../data/bisect.ts";
+import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { formatNumber } from "../format/format.ts";
-import { ItemViews } from "../model/item-views.ts";
+import { ScreenGrid } from "../lod/screen-grid.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
-import type { ChartConfig } from "../model/model.ts";
 import { POINT3D_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import {
-  checkColorScale,
-  checkRamp,
+  checkRampOptions,
   isOpaqueColor,
-  rampOf,
-  SequentialScale,
+  rampScale,
+  type SequentialScale,
 } from "../scale/color.ts";
 import type { PointBatch3D } from "../scene/scene.ts";
 import type { ColorType, Frozen, Point3DSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { View } from "../three/camera.ts";
-import { ScreenGrid } from "../three/hit.ts";
+import { settlePairs, tableMark } from "./build.ts";
 import { pointColor } from "./colored.ts";
 import type { CssColor, ItemKeyed } from "./encoding.ts";
-import {
-  type ItemSources,
-  type LayoutFrame,
-  type LayoutItem,
-  type LayoutMark,
-  type LayoutResult,
-  memberKeys,
-  ownOr,
-  withSeries,
-} from "./layout-mark.ts";
+import { groupKey, RowsLayer3D } from "./layer3d.ts";
+import { type LayoutItem, ownOr, withSeries } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
-import { definedFields } from "./line.ts";
 import {
   type ColorRamp,
-  checkItemKey,
-  frozen,
   type GlyphKey,
   type LegendScale,
-  type MARK,
   requireField,
   type TableMark,
 } from "./mark.ts";
 import {
-  type AxisData,
   axesKey,
-  checkDepthOrder,
   type FaceFrame3D,
   type Frame3D,
-  findRow,
   type Hit3D,
   type Items3D,
   identityIn,
   inBox,
   inFront,
-  joinLayers3D,
-  type Layer3D,
   PerChart,
   type Placed3D,
-  valueWriters,
 } from "./plot3d.ts";
-import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { scaleRamp } from "./ramp-legend.ts";
+import { toneExtent } from "./rows.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface Point3DOptions<S extends Schema> extends ItemKeyed<S> {
   /** Number or time fields: each point's position; z is vertical. */
@@ -121,14 +95,6 @@ const LEGEND_RADIUS = 4.5;
 /** Pointer reach past a point's edge, in pixels, as on the CPU (three/faces.ts). */
 const REACH = 3;
 
-/** A set of points in the legend: a category of `series`, or every point. */
-interface Group {
-  label: string;
-  category: string | undefined;
-  /** The category's code; -1 without `series`. */
-  code: number;
-}
-
 /** The rows a layer draws, in row order, for one chart's axes and series shown. */
 interface Reading {
   key: string;
@@ -149,46 +115,24 @@ interface Screen {
 const readings = new PerChart<Reading>();
 const screens = new PerChart<Screen>();
 
-export class Point3DMark implements Layer3D {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly rowItems = true;
-  readonly views = ItemViews;
-  readonly dimensions = 3;
-  /** As given, but for its series field: see `withSeries`. */
-  readonly spec: Frozen<Point3DSpec & { readonly series?: string }>;
-  readonly table: Table;
-  readonly measure: string;
-  readonly identity: ItemSources | undefined;
-  readonly #fields: readonly [string, string, string];
-  #held: { version: number; groups: readonly Group[] } | undefined;
+export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: string }> {
   /** Each row's color index for GPU painters, for the table version, shown series, and colors in `key`. */
   #cloudStyle: { key: string; style: Uint8Array } | undefined;
   /** A number `color`, colored on a continuous scale. */
   readonly #toneField: string | undefined;
-  /** The table's rows as of its version, which keep the color's extent above zero. */
-  #rows: MarkRows | undefined;
   /** The fill of every point: `fill`, or a color `color` gives. */
   readonly #fill: string | undefined;
 
   constructor(input: Point3DSpec, table: Table) {
-    checkDepthOrder(input, "point3d");
     // A category color names the series, as on points along axes.
-    this.spec = frozen(withSeries(input, table)) as Frozen<Point3DSpec & { series?: string }>;
-    checkTooltip(table, this.spec.tooltip, "point3d");
-    checkItemKey(table, this.spec.itemKey, "point3d");
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    for (const axis of ["x", "y", "z"] as const)
-      requireField(table, spec[axis], ["number", "time"], `point3d ${axis}`);
-    if (spec.series !== undefined) requireField(table, spec.series, ["category"], "point3d series");
+    super(withSeries(input, table), table, "Points");
+    const { spec } = this;
     if (spec.labelField !== undefined)
       requireField(table, spec.labelField, ["category"], "point3d labelField");
     const color = pointColor(spec, table, "3D points");
     this.#toneField = color.tone;
     this.#fill = color.fill;
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "point3d colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "point3d", spec.colorType);
+    checkRampOptions(spec);
     if (spec.radius !== undefined && !(spec.radius > 0 && Number.isFinite(spec.radius)))
       throw new RangeError(
         `point3d radius: expected a positive number of pixels; received ${spec.radius}`,
@@ -197,72 +141,18 @@ export class Point3DMark implements Layer3D {
       throw new RangeError(
         `point3d fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
       );
-    this.table = table;
-    this.#fields = [spec.x, spec.y, spec.z];
-    this.measure = spec.label ?? "Points";
-    // Groups of a series field stand for its values, as series of it do.
-    this.identity =
-      this.spec.series === undefined
-        ? undefined
-        : { field: this.spec.series, ...memberKeys("series") };
-  }
-
-  join(
-    marks: readonly LayoutMark[],
-    config: ChartConfig,
-    indices?: readonly number[],
-    panel?: string,
-  ): LayoutMark {
-    return joinLayers3D(marks, config, indices, panel);
-  }
-
-  /** Charts draw 3D layers through `join`; drawn alone, a layer takes the default options. */
-  draw(frame: LayoutFrame): LayoutResult {
-    return joinLayers3D([this], { marks: [this] }).draw(frame);
-  }
-
-  axisData(k: number, log: boolean): AxisData {
-    const field = this.#fields[k]!;
-    const kind = this.table.kind(field as never) === "time" ? "time" : "number";
-    const extent = log
-      ? positiveExtent(this.table.numbers(field as never))
-      : this.table.extent(field as never);
-    return { field, kind, extent };
   }
 
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     if (this.#toneField === undefined) return undefined;
-    const domain = spec.colorDomain ?? this.#extent(this.#toneField);
-    if (!domain) return undefined;
-    const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    const ramp = rampOf(spec.colors, fallback, paint, "point3d colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+    const domain = spec.colorDomain ?? toneExtent(this.table, this.#toneField, spec.colorType);
+    return rampScale(spec, domain, theme, paint);
   }
 
-  /** The extent of the color's values: on a log ramp, of those above zero. */
-  #extent(field: string): readonly [number, number] | undefined {
-    if (this.spec.colorType !== "log") return this.table.extent(field as never);
-    this.#rows = rowsOf(this.table, this.#rows);
-    return positiveExtentAt(this.#rows, field);
-  }
-
-  /**
-   * The categories of `series` rows hold, as legend groups (one group
-   * without `series`), found once per table version.
-   */
-  #groups(): readonly Group[] {
-    const { spec, table } = this;
-    if (spec.series === undefined) return [{ label: this.measure, category: undefined, code: -1 }];
-    if (this.#held?.version === table.version) return this.#held.groups;
-    const { codes, dictionary } = table.categories(spec.series as never);
-    const held = new Uint8Array(dictionary.length);
-    for (let row = 0; row < table.length; row++) if (codes[row]! >= 0) held[codes[row]!] = 1;
-    const groups = dictionary.flatMap((category, code) =>
-      held[code] ? [{ label: category, category, code }] : [],
-    );
-    this.#held = { version: table.version, groups };
-    return groups;
+  /** The values of a number `color`. */
+  #tones() {
+    return this.#toneField === undefined ? undefined : this.table.numbers(this.#toneField);
   }
 
   legend(
@@ -273,7 +163,7 @@ export class Point3DMark implements Layer3D {
   ): LegendEntry[] {
     const glyph = symbolPath("circle", 0, 0, LEGEND_RADIUS);
     const muted = this.#toneField !== undefined;
-    return this.#groups().map(({ label, category }) => {
+    return this.groups().map(({ label, category }) => {
       const key = groupKey(id, category);
       const fill = ownOr(muted ? theme.muted : this.#fill, color(key), paint, "point3d fill");
       return { key, label, color: fill, glyph };
@@ -294,9 +184,7 @@ export class Point3DMark implements Layer3D {
 
   scales(theme: Theme, _locale: unknown, paint: PaintReader): [ColorRamp[], GlyphKey[]] {
     const scale = this.#scale(theme, paint);
-    if (!scale) return [[], []];
-    const { domain, midpoint, type } = scale;
-    return [[{ stops: scale.legendStops(), domain, midpoint, type, title: this.spec.color! }], []];
+    return [scale ? [scaleRamp(scale, this.spec.color!)] : [], []];
   }
 
   /**
@@ -307,33 +195,25 @@ export class Point3DMark implements Layer3D {
   batch(frame: Frame3D): PointBatch3D | undefined {
     const { spec, table } = this;
     if ((spec.fillOpacity ?? 1) < 1) return undefined;
-    const { theme, paint, hidden, id } = frame;
+    const { theme, paint, id } = frame;
     const scale = this.#scale(theme, paint);
-    const groups = this.#groups();
-    const fills = groups.map((group) =>
+    const fills = this.groups().map((group) =>
       ownOr(this.#fill, frame.color(groupKey(id, group.category)), paint, "point3d fill"),
     );
-    const shown = groups.map((group) => !hidden.has(groupKey(id, group.category)));
     const palette = this.#toneField === undefined ? fills : (scale?.colors() ?? []);
     if (palette.length > 255 || !palette.every(isOpaqueColor)) return undefined;
     // Rows' colors are indices, which the colors themselves do not change.
-    const key = `${table.version}|${shown.join()}|${palette.length}`;
+    const key = `${this.shownKey(frame)}|${palette.length}`;
     let style = this.#cloudStyle?.key === key ? this.#cloudStyle.style : undefined;
     if (!style) {
       style = new Uint8Array(table.length).fill(255);
-      const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
-      const codes = series?.codes;
-      // Each code's group, or -1 for codes no row holds.
-      const groupOf = new Int32Array(series ? series.dictionary.length : 1).fill(-1);
-      groups.forEach((group, g) => {
-        groupOf[Math.max(0, group.code)] = g;
-      });
-      const tones =
-        this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
+      const groupOf = this.shownGroups(frame);
+      const codes = this.categories()?.codes;
+      const tones = this.#tones();
       for (let row = 0; row < table.length; row++) {
         const code = codes ? codes[row]! : 0;
         const g = code >= 0 ? groupOf[code]! : -1;
-        if (g < 0 || !shown[g]) continue;
+        if (g < 0) continue;
         if (!tones) style[row] = g;
         else if (scale) {
           const tone = scale.index(tones[row]!);
@@ -342,12 +222,12 @@ export class Point3DMark implements Layer3D {
       }
       this.#cloudStyle = { key, style };
     }
-    const [x, y, z] = this.#fields.map((field) => table.numbers(field as never));
+    const [x, y, z] = this.columns();
     return {
       kind: "points",
-      x: x!,
-      y: y!,
-      z: z!,
+      x,
+      y,
+      z,
       version: table.version,
       style,
       palette,
@@ -361,35 +241,25 @@ export class Point3DMark implements Layer3D {
    * series shown, so turning the camera finds nothing again.
    */
   #reading(frame: Frame3D): Reading {
-    const { spec, table } = this;
-    const { axes, hidden, id } = frame;
-    const groups = this.#groups();
-    const shown = groups.map((group) => !hidden.has(groupKey(id, group.category)));
-    const key = `${table.version}|${shown.join()}|${axesKey(axes)}`;
+    const key = `${this.shownKey(frame)}|${axesKey(frame.axes)}`;
     const held = readings.get(frame);
     if (held?.key === key) return held;
-    const n = table.length;
-    const [xs, ys, zs] = this.#fields.map((field) => table.numbers(field as never));
-    const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
-    const codes = series?.codes;
-    // Whether each series code (0 standing for every row without `series`) is shown.
-    const showsCode = new Uint8Array(series ? series.dictionary.length : 1);
-    groups.forEach((group, g) => {
-      if (shown[g]) showsCode[Math.max(0, group.code)] = 1;
-    });
+    const groupOf = this.shownGroups(frame);
+    const n = this.table.length;
+    const [xs, ys, zs] = this.columns();
+    const codes = this.categories()?.codes;
     // Points colored by a field need a value to color by: above zero, on a log ramp.
-    const tones =
-      this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
-    const least = spec.colorType === "log" ? 0 : -Infinity;
+    const tones = this.#tones();
+    const least = this.spec.colorType === "log" ? 0 : -Infinity;
     const rows = held && held.rows.length >= n ? held.rows : new Uint32Array(Math.ceil(n * 1.25));
-    const [ax, ay, az] = axes;
+    const [ax, ay, az] = frame.axes;
     let count = 0;
     for (let row = 0; row < n; row++) {
       const code = codes ? codes[row]! : 0;
-      if (code < 0 || !showsCode[code]) continue;
+      if (code < 0 || groupOf[code]! < 0) continue;
       if (tones && !(tones[row]! > least && tones[row]! < Infinity)) continue;
       // Points outside the box (or without a place on it) are not drawn.
-      if (!inBox(ax.place(xs![row]!), ay.place(ys![row]!), az.place(zs![row]!))) continue;
+      if (!inBox(ax.place(xs[row]!), ay.place(ys[row]!), az.place(zs[row]!))) continue;
       rows[count++] = row;
     }
     return readings.set(frame, { key, rows, count });
@@ -405,7 +275,7 @@ export class Point3DMark implements Layer3D {
     let screen = screens.get(frame);
     if (!screen || screen.reading !== reading || !screen.view.same(view)) {
       const { rows, count } = reading;
-      const [xs, ys, zs] = this.#fields.map((field) => this.table.numbers(field as never));
+      const [xs, ys, zs] = this.columns();
       const [ax, ay, az] = axes;
       const x = new Float32Array(count);
       const y = new Float32Array(count);
@@ -413,13 +283,7 @@ export class Point3DMark implements Layer3D {
       const out = new Float64Array(2);
       for (let i = 0; i < count; i++) {
         const row = rows[i]!;
-        depth[i] = view.project(
-          ax.place(xs![row]!),
-          ay.place(ys![row]!),
-          az.place(zs![row]!),
-          out,
-          0,
-        );
+        depth[i] = view.project(ax.place(xs[row]!), ay.place(ys[row]!), az.place(zs[row]!), out, 0);
         x[i] = out[0]!;
         y[i] = out[1]!;
       }
@@ -445,12 +309,11 @@ export class Point3DMark implements Layer3D {
     const { spec, table } = this;
     const { axes, view, id, theme, paint } = frame;
     const { rows, count } = this.#reading(frame);
-    const [xs, ys, zs] = this.#fields.map((field) => table.numbers(field as never));
+    const [xs, ys] = this.columns();
     const names =
       spec.labelField === undefined ? undefined : table.categories(spec.labelField as never);
-    const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
-    const tones =
-      this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
+    const series = this.categories();
+    const tones = this.#tones();
     const scale = this.#scale(theme, paint);
     const offset = table.rowOffset;
     const radius = spec.radius ?? RADIUS;
@@ -464,32 +327,19 @@ export class Point3DMark implements Layer3D {
     const [nameText, groupText] = [spec.labelField, spec.series].map((field) =>
       field === undefined ? undefined : fieldText?.value(field),
     );
-    const write = valueWriters(frame, table, this.#fields);
+    const placeAt = this.placeReader(frame);
     const item = (i: number): LayoutItem => {
       const row = rows[i]!;
-      const values = [xs![row]!, ys![row]!, zs![row]!];
-      const parts = values.map(
-        (value, k) => `${axes[k]!.title || axes[k]!.name} ${write[k]!(value)}`,
-      );
-      const data: Record<string, number | string> = {};
-      this.#fields.forEach((field, k) => {
-        data[field] = values[k]!;
-      });
+      const { z, text, values } = placeAt(row);
       if (tones) {
-        parts.push(`${spec.color} ${formatNumber(tones[row]!, frame.locale)}`);
-        data[spec.color!] = tones[row]!;
+        text.push(`${spec.color} ${formatNumber(tones[row]!, frame.locale)}`);
+        values[spec.color!] = tones[row]!;
       }
       const name = category(names, row);
       const group = category(series, row);
-      if (name !== undefined) data[spec.labelField!] = name;
-      if (group !== undefined) data[spec.series!] = group;
-      view.project(
-        axes[0].place(values[0]!),
-        axes[1].place(values[1]!),
-        axes[2].place(values[2]!),
-        out,
-        0,
-      );
+      if (name !== undefined) values[spec.labelField!] = name;
+      if (group !== undefined) values[spec.series!] = group;
+      view.project(axes[0].place(xs[row]!), axes[1].place(ys[row]!), axes[2].place(z), out, 0);
       const [px, py] = [Math.fround(out[0]!), Math.fround(out[1]!)];
       return {
         key: JSON.stringify([id, table.identity(row)]),
@@ -501,13 +351,13 @@ export class Point3DMark implements Layer3D {
           tones && scale
             ? scale.color(tones[row]!)
             : ownOr(this.#fill, frame.color(groupKey(id, group)), paint, "point3d fill"),
-        value: values[2]!,
-        text: parts.join(", "),
+        value: z,
+        text: text.join(", "),
         px,
         py,
         outline: symbolPath("circle", px, py, radius + 2),
         measure: this.measure,
-        values: data,
+        values,
         row,
       };
     };
@@ -518,7 +368,7 @@ export class Point3DMark implements Layer3D {
         const identity = identityIn(key, id);
         return identity === undefined
           ? -1
-          : findRow(rows, count, table.positionOf(identity, table.generation));
+          : indexIn(rows, table.positionOf(identity, table.generation), count);
       },
       summary: () => {
         if (count === 0) return "3D chart with no points to show.";
@@ -527,30 +377,29 @@ export class Point3DMark implements Layer3D {
           : 1;
         const what = `${count} ${count === 1 ? "point" : "points"}${series ? ` in ${groups} series` : ""}`;
         const colored = tones ? `, colored by ${spec.color}` : "";
-        return `${what} at ${this.#fields.join(", ")}${colored}.`;
+        return `${what} at ${this.fields.join(", ")}${colored}.`;
       },
     };
   }
 
   place(frame: FaceFrame3D): Placed3D {
     const { view, axes, faces, rank, theme, paint, id } = frame;
-    const { spec, table } = this;
+    const { spec } = this;
     const { rows, count } = this.#reading(frame);
-    const [xs, ys, zs] = this.#fields.map((field) => table.numbers(field as never));
+    const [xs, ys, zs] = this.columns();
     const radius = spec.radius ?? RADIUS;
     const opacity = spec.fillOpacity ?? 1;
     // Each series' style, or with `color` each ramp entry's or palette color's.
     const scale = this.#scale(theme, paint);
-    const tones =
-      this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
+    const tones = this.#tones();
     const ramp = scale && tones ? scale.colors() : undefined;
     const rampStyles = ramp && new Int32Array(ramp.length).fill(-1);
-    const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
+    const series = this.categories();
     const codes = series?.codes;
     // Each series code's style (the code 0 stands for every row without `series`).
     const styleOfCode = new Int32Array(series ? series.dictionary.length : 1).fill(-1);
     if (!ramp)
-      for (const group of this.#groups()) {
+      for (const group of this.groups()) {
         const fill = ownOr(
           this.#fill,
           frame.color(groupKey(id, group.category)),
@@ -572,9 +421,9 @@ export class Point3DMark implements Layer3D {
           rampStyles![tone] = style;
         }
       } else style = styleOfCode[codes ? codes[row]! : 0]!;
-      const u = ax.place(xs![row]!);
-      const v = ay.place(ys![row]!);
-      const w = az.place(zs![row]!);
+      const u = ax.place(xs[row]!);
+      const v = ay.place(ys[row]!);
+      const w = az.place(zs[row]!);
       const depth = view.project(u, v, w, out, 0);
       faces.begin();
       faces.corner(faces.vertex(out[0]!, out[1]!, depth));
@@ -583,18 +432,13 @@ export class Point3DMark implements Layer3D {
     let items: Items3D | undefined;
     return {
       itemOfFace: (row) => {
-        const at = findRow(rows, count, row);
+        const at = indexIn(rows, row, count);
         if (at < 0) return undefined;
         items ??= this.items(frame);
         return items.item(at);
       },
     };
   }
-}
-
-/** The legend and color key of a set of points. */
-function groupKey(id: string | number, series: string | undefined): string {
-  return JSON.stringify({ mark: id, series });
 }
 
 /**
@@ -609,38 +453,5 @@ export function point3d<S extends Schema>(
   table: Table<S>,
   options: Point3DOptions<S>,
 ): TableMark<Frozen<Point3DSpec>, S> {
-  refuseUnknown("point3d", options, POINT3D_NAMES);
-  const spec: Point3DSpec = {
-    type: "point3d",
-    x: options.x,
-    y: options.y,
-    z: options.z,
-    ...definedFields(options, [
-      "tooltip",
-      "series",
-      "labelField",
-      "radius",
-      "color",
-      "colorMidpoint",
-      "colorType",
-      "fill",
-      "fillOpacity",
-      "label",
-      "panel",
-      "id",
-      "itemKey",
-    ]),
-  };
-  if (options.colors) spec.colors = [...options.colors];
-  if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new Point3DMark(spec, table as unknown as Table) as unknown as TableMark<
-      Frozen<Point3DSpec>,
-      S
-    >,
-    "point3d",
-    options,
-  );
+  return tableMark(Point3DMark, "point3d", POINT3D_NAMES, table, options, settlePairs);
 }

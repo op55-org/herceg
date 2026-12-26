@@ -172,7 +172,7 @@ describe("inspected items", () => {
       { mark: 0, markId: "share", key: '["share","a"]', label: "a", row: undefined },
     ]);
     const tree = build({ marks: [treemap(shares, { path: ["kind"], value: "n" })] });
-    const key = tree.stepItem(undefined, 1)!;
+    const key = tree.items!.stepItem(undefined, 1)!;
     expect(identities(tree.inspectItem(key))![0]!.row).toBeUndefined();
   });
 
@@ -221,9 +221,11 @@ describe("inspected items", () => {
   it("give the row of a gauge's value: the last finite one", () => {
     const cpu = table({ cpu: [40, 55, Number.NaN] });
     const model = build({ marks: [gauge(cpu, { value: "cpu" })] });
-    expect(identities(model.inspectItem(model.stepItem(undefined, 1)!))![0]!.row).toBe(1);
+    expect(identities(model.inspectItem(model.items!.stepItem(undefined, 1)!))![0]!.row).toBe(1);
     const empty = build({ marks: [gauge(table({ cpu: [Number.NaN] }), { value: "cpu" })] });
-    expect(identities(empty.inspectItem(empty.stepItem(undefined, 1)!))![0]!.row).toBeUndefined();
+    expect(
+      identities(empty.inspectItem(empty.items!.stepItem(undefined, 1)!))![0]!.row,
+    ).toBeUndefined();
   });
 
   it("give the row each radar point's value comes from", () => {

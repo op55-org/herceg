@@ -37,8 +37,6 @@ export interface Traced {
   readonly areas: Float64Array;
   /** Each line's or ring's box in grid units: least u, least v, greatest u, greatest v. */
   readonly boxes: Float32Array;
-  /** Each line's whether it closes on itself; rings always do. */
-  readonly closed: Uint8Array;
 }
 
 /** Cells per side of the blocks traversal skips when a threshold misses them. */
@@ -120,11 +118,6 @@ export class GridTracer {
         if (high > this.#blockMax[b]!) this.#blockMax[b] = high;
       }
     }
-  }
-
-  /** Whether the grid has a cell of four values, which anything can be traced in. */
-  get empty(): boolean {
-    return this.#blockMin.every((v) => v === Infinity);
   }
 
   /**
@@ -253,7 +246,7 @@ export class GridTracer {
       const a = values[j * nx + i]!;
       const b = values[horizontalEdge ? j * nx + i + 1 : (j + 1) * nx + i]!;
       // Where the edge's values pass the threshold, from its first end.
-      const f = Math.min(1, Math.max(0, fraction(t, a, b)));
+      const f = Math.min(1, Math.max(0, crossingAt(t, a, b)));
       out[at] = horizontalEdge ? i + f : i;
       out[at + 1] = horizontalEdge ? j : j + f;
     });
@@ -265,7 +258,7 @@ export class GridTracer {
  * range of doubles apart overflow; halves of them do not, though halving
  * loses the tiniest (subnormal) values, so they are taken only then.
  */
-function fraction(t: number, a: number, b: number): number {
+export function crossingAt(t: number, a: number, b: number): number {
   const f = (t - a) / (b - a);
   return Number.isFinite(t - a) && Number.isFinite(b - a) ? f : (t / 2 - a / 2) / (b / 2 - a / 2);
 }
@@ -533,7 +526,6 @@ class TracedBuilder {
   #starts: number[] = [];
   #areas: number[] = [];
   #boxes: number[] = [];
-  #closed: number[] = [];
   #begun = 0;
 
   begin(): void {
@@ -591,7 +583,6 @@ class TracedBuilder {
     this.#starts.push(from);
     this.#areas.push(closes ? area : 0);
     this.#boxes.push(minU, minV, maxU, maxV);
-    this.#closed.push(closes ? 1 : 0);
   }
 
   done(): Traced {
@@ -600,7 +591,6 @@ class TracedBuilder {
       starts: Uint32Array.from([...this.#starts, this.#count]),
       areas: Float64Array.from(this.#areas),
       boxes: Float32Array.from(this.#boxes),
-      closed: Uint8Array.from(this.#closed),
     };
   }
 }

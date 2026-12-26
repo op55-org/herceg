@@ -9,15 +9,15 @@ import type { ChangeCause } from "../model/model.ts";
 import type { Scene } from "../scene/scene.ts";
 import type { CameraSpec } from "../spec/spec.ts";
 import { type Camera, MAX_ZOOM, MIN_ZOOM } from "../three/camera.ts";
-import type { Controls as ChartControls, ControlsHost } from "./controls.ts";
+import {
+  type Controls as ChartControls,
+  type ControlsHost,
+  DRAG_THRESHOLD,
+  listens,
+  wheelPixels,
+} from "./controls.ts";
 import { RESET_GLYPH, Toolbar, toolbars } from "./toolbar.ts";
 
-/**
- * Pixels a press moves before it turns the chart, as before it brushes or
- * pans (brush.ts); not imported, which would split brush.ts out of the
- * chart's bundle into a chunk of its own.
- */
-const DRAG_THRESHOLD = 3;
 /** Degrees the camera turns per pixel dragged. */
 const DRAGGED = 0.4;
 /** Degrees per key press or button click. */
@@ -99,15 +99,8 @@ export class Controls implements ChartControls {
     const x = ((event.clientX - rect.left) * this.#host.model.width) / rect.width;
     const y = ((event.clientY - rect.top) * this.#host.model.height) / rect.height;
     const { model } = this.#host;
-    return this.#panels().find(
-      ({ key, plot }) =>
-        model.items?.alone ||
-        (x >= plot.x &&
-          x <= plot.x + plot.width &&
-          y >= plot.y &&
-          y <= plot.y + plot.height &&
-          !model.coveredAt(key, x, y)),
-    )?.key;
+    const panels = this.#panels();
+    return (model.items?.alone ? panels[0] : model.panelAt(panels, x, y))?.key;
   }
 
   draw(scene: Scene): void {
@@ -188,14 +181,7 @@ export class Controls implements ChartControls {
 
   #listen(): void {
     const root = this.#root;
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      handler: (event: HTMLElementEventMap[K]) => void,
-      options?: AddEventListenerOptions,
-    ) => {
-      root.addEventListener(type, handler, options);
-      this.#stop.push(() => root.removeEventListener(type, handler, options));
-    };
+    const on = listens(root, this.#stop);
     on("pointerdown", (event) => {
       const panel = this.#at(event);
       const from = panel === undefined ? undefined : this.#host.chart.getCamera({ panel });
@@ -253,10 +239,8 @@ export class Controls implements ChartControls {
             )?.action;
         if (action?.type !== "zoom") return;
         event.preventDefault();
-        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-        const delta =
-          (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * unit;
-        this.#turn({ zoom: magnify(camera!, Math.exp(-delta * 0.002)) }, false, panel!, "wheel");
+        const zoom = magnify(camera!, Math.exp(-wheelPixels(event).along * 0.002));
+        this.#turn({ zoom }, false, panel!, "wheel");
       },
       { passive: false },
     );

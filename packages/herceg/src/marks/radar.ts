@@ -1,6 +1,7 @@
+import { heldCodes } from "../data/held-codes.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { plainLabels } from "../draw/labels.ts";
 import { lineDrawing } from "../draw/line.ts";
 import { SvgPath } from "../draw/markup.ts";
 import { pointDrawing } from "../draw/point.ts";
@@ -12,11 +13,10 @@ import { fitTickLabels, placeSpokeLabels, type SpokeLabel } from "../layout/rada
 import { oneLineText } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import type { CompiledFeatures } from "../model/features.ts";
-import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
 import { RADAR_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import { linearTicks, niceDomain } from "../scale/ticks.ts";
 import type {
   Geometry,
@@ -26,10 +26,12 @@ import type {
   ShapesGeometry,
   TextGeometry,
 } from "../scene/scene.ts";
-import type { CellReduce, Frozen, MarkTooltipSpec, RadarSpec } from "../spec/spec.ts";
+import type { CellReduce, Frozen, RadarSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { specOf } from "./build.ts";
 import {
+  drawnEmpty,
   hiddenBy,
   type ItemSources,
   type LayoutFrame,
@@ -42,16 +44,15 @@ import {
 } from "./layout-mark.ts";
 import {
   CATEGORY,
-  frozen,
   keepsMissing,
-  type MARK,
   type MarkKey,
   MISSING_TEXT,
   requireField,
   type TableMark,
 } from "./mark.ts";
 import { refuseValues } from "./still.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { TableLayoutMark } from "./table-layout.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export type RadarOptions<S extends Schema> = (
   | {
@@ -152,12 +153,7 @@ interface Drawn {
   polygons: { series: number; from: number; to: number }[];
 }
 
-export class RadarMark implements LayoutMark {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly views = ItemViews;
-  readonly spec: Frozen<RadarSpec>;
-  readonly table: Table;
+export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark {
   readonly measure: string;
   readonly measureField: string | undefined;
   readonly identity: ItemSources;
@@ -172,9 +168,8 @@ export class RadarMark implements LayoutMark {
   readonly #read = new Map<Keep, RowsCache<Values>>();
 
   constructor(input: RadarSpec, table: Table) {
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
+    super(input, table);
+    const { spec } = this;
     const long = spec.category !== undefined || spec.value !== undefined;
     if (long === (spec.fields !== undefined) || (long && !(spec.category && spec.value)))
       throw new Error(
@@ -196,7 +191,6 @@ export class RadarMark implements LayoutMark {
       throw new Error(
         `radar reduce: expected "last", "mean", "sum", "min", or "max"; received ${JSON.stringify(spec.reduce)}`,
       );
-    checkTooltip(table, spec.tooltip, "radar");
     const [lo, hi] = spec.domain ?? [0, 1];
     if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo < hi))
       throw new RangeError(
@@ -205,7 +199,6 @@ export class RadarMark implements LayoutMark {
     const opacity = spec.fillOpacity ?? 0.15;
     if (!(opacity >= 0 && opacity <= 1))
       throw new RangeError(`radar fillOpacity: expected a number from 0 to 1; received ${opacity}`);
-    this.table = table;
     this.measure = spec.label ?? spec.value ?? "Value";
     // A label of its own names it, not a field.
     this.measureField = spec.label === undefined ? spec.value : undefined;
@@ -487,17 +480,7 @@ export class RadarMark implements LayoutMark {
     for (const anchor of ["start", "middle", "end"] as const) {
       const placed = labeled.labels.filter((label) => label.anchor === anchor);
       if (placed.length === 0) continue;
-      geometry.push({
-        kind: "text",
-        draw: textDrawing,
-        key: `radar-spokes-${anchor}`,
-        fill: theme.text,
-        anchor,
-        halo: undefined,
-        coords: Float32Array.from(placed.flatMap(({ x, y }) => [x, y])),
-        labels: placed.map(({ text }) => text),
-        count: placed.length,
-      } as TextGeometry);
+      geometry.push(plainLabels(`radar-spokes-${anchor}`, placed, theme.text, anchor));
     }
 
     const { entries, owners, at } = drawn;
@@ -746,17 +729,8 @@ export class RadarMark implements LayoutMark {
       .map((v, i) => ({ text: texts[i]!, x: place.cx + 4, y: place.cy - place.distance(v) }))
       .reverse();
     const fitted = fitTickLabels(ticks, spokeLabels, frame.bounds, frame.measure, font, lineHeight);
-    return {
-      kind: "text",
-      draw: textDrawing,
-      key: "radar-ticks",
-      fill: frame.theme.muted,
-      anchor: "start",
-      halo: labelHalo(this.spec.halo, frame),
-      coords: Float32Array.from(fitted.flatMap(({ x, y }) => [x, y])),
-      labels: fitted.map(({ text }) => text),
-      count: fitted.length,
-    };
+    const halo = labelHalo(this.spec.halo, frame);
+    return plainLabels("radar-ticks", fitted, frame.theme.muted, "start", halo);
   }
 
   /** What a radar of too few or too many spokes draws: nothing, and a sentence saying why. */
@@ -769,14 +743,7 @@ export class RadarMark implements LayoutMark {
           ? `Radar of ${what}, with ${count(spokes, "spoke", "spokes")}: too few to draw (a radar needs 3).`
           : `Radar of ${what}, with ${spokes} spokes: too many to draw (a radar draws at most ${MAX_SPOKES}).`;
     return {
-      geometry: [],
-      itemAt: () => undefined,
-      count: 0,
-      item: () => {
-        throw new RangeError("radar has no items");
-      },
-      indexOf: () => -1,
-      summary: () => why,
+      ...drawnEmpty(why),
       // A radar of a polygon's spokes draws them all, or none.
       omissions: () =>
         series === 0 || spokes === 0 ? [] : [{ reason: "limit", unit: "spoke", count: spokes }],
@@ -866,19 +833,13 @@ const KEEPS: readonly Keep[] = [
  */
 function used(table: Table, field: string, keep: boolean): Used {
   const { codes, dictionary } = table.categories(field);
-  const held = new Uint8Array(dictionary.length);
-  let lacking = false;
-  for (let row = 0; row < table.length; row++)
-    if (codes[row]! >= 0) held[codes[row]!] = 1;
-    else lacking = true;
+  const held = heldCodes(codes, dictionary.length);
+  const names: (string | null)[] = held.map((code) => dictionary[code]!);
   const place = new Int32Array(dictionary.length).fill(-1);
-  const names: (string | null)[] = [];
-  for (let code = 0; code < dictionary.length; code++) {
-    if (!held[code]) continue;
-    place[code] = names.length;
-    names.push(dictionary[code]!);
-  }
-  const missing = keep && lacking ? names.push(null) - 1 : -1;
+  held.forEach((code, i) => {
+    place[code] = i;
+  });
+  const missing = keep && codes.some((code) => code < 0) ? names.push(null) - 1 : -1;
   return { codes, names, place, missing };
 }
 
@@ -925,26 +886,11 @@ export function radar<S extends Schema>(
   table: Table<S>,
   options: RadarOptions<S>,
 ): TableMark<Frozen<RadarSpec>, S> {
-  refuseUnknown("radar", options, RADAR_NAMES);
-  const spec: RadarSpec = { type: "radar" };
-  if (options.fields !== undefined) spec.fields = [...options.fields];
-  else {
-    spec.category = options.category;
-    spec.value = options.value;
-  }
-  if (options.series !== undefined) spec.series = options.series;
-  if (options.color !== undefined) spec.color = options.color;
-  if (options.reduce !== undefined) spec.reduce = options.reduce;
-  if (options.domain !== undefined) spec.domain = [options.domain[0], options.domain[1]];
-  if (options.fillOpacity !== undefined) spec.fillOpacity = options.fillOpacity;
-  if (options.points !== undefined) spec.points = options.points;
-  if (options.label !== undefined) spec.label = options.label;
-  if (options.halo !== undefined) spec.halo = options.halo;
-  if (options.tooltip !== undefined) spec.tooltip = options.tooltip as MarkTooltipSpec;
-  if (options.id !== undefined) spec.id = options.id;
-  if (options.panel !== undefined) spec.panel = options.panel;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
+  // Fields are the spokes themselves: a category and a value given too are dropped.
+  const other = options.fields === undefined ? ["fields"] : ["category", "value"];
+  const spec = specOf<RadarSpec>("radar", RADAR_NAMES, options, table, other);
+  const { domain } = spec;
+  if (domain !== undefined) spec.domain = [domain[0], domain[1]];
   return made(
     new RadarMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<RadarSpec>, S>,
     "radar",

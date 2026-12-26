@@ -7,7 +7,6 @@ import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures, type MarkFeatures } from "../model/features.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { AREA_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { AreaGeometry, Geometry } from "../scene/scene.ts";
 import type { StackGroup } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -25,7 +24,7 @@ import type {
   SymbolName,
 } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
-import { dodgeGroup, STILL } from "./dodge.ts";
+import { tableMark } from "./build.ts";
 import type {
   AreaLabels,
   Condition,
@@ -38,22 +37,16 @@ import type {
   SeriesEncodings,
   SeriesName,
 } from "./encoding.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
   type Bands,
   buildSeries,
   CATEGORY,
-  categoryBands,
-  categoryIndices,
-  checkItemKey,
   checkOption,
   type Dodging,
   type Frame,
-  frozen,
   keepsMissing,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -66,7 +59,6 @@ import {
   SeriesSplitter,
   seriesOf,
   type TableMark,
-  valueKind,
 } from "./mark.ts";
 import {
   bandOrder,
@@ -80,8 +72,7 @@ import {
   untranspose,
   withBands,
 } from "./orient.ts";
-import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { bindRows, type RowBindings } from "./row-bindings.ts";
 import {
   isSortedSubset,
   type LayerEdges,
@@ -94,7 +85,7 @@ import {
 } from "./series.ts";
 import { RowStack } from "./stack.ts";
 import { offsetLayers, stackError, stackInspection, stackPointText } from "./stack-offset.ts";
-import { checkTooltip, type MarkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip, SeriesTooltip } from "./tooltip-fields.ts";
 import {
   curveLayers,
   curveRows,
@@ -106,6 +97,7 @@ import {
   tracePath,
   unionExtent,
 } from "./trace.ts";
+import { TracedMark } from "./traced-mark.ts";
 import { type StackLayer, type StackRules, stackedRows, UnionStack } from "./union-stack.ts";
 
 interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
@@ -281,12 +273,6 @@ export type AreaOptions<S extends Schema> = AreaCommon<S> &
       })
   );
 
-/**
- * Why an area spec has none or more than one of its forms (`x` and `y`;
- * `x`, `y1`, and `y2`; or `y`, `x1`, and `x2`), or options its form does
- * not take (`stack.gaps` without a series field, `dodge` without
- * series, or stacked), if it does.
- */
 /** How layers of an area stack: how they pile (`mode`), their order, what gaps count as, and where it stands. */
 interface Stacking {
   mode: AreaStack | undefined;
@@ -317,6 +303,12 @@ export function stackingOf(stack: AreaStack | StackSpec | Frozen<StackSpec> | un
   };
 }
 
+/**
+ * Why an area spec has none or more than one of its forms (`x` and `y`;
+ * `x`, `y1`, and `y2`; or `y`, `x1`, and `x2`), or options its form does
+ * not take (`stack.gaps` without a series field, `dodge` without
+ * series, or stacked), if it does.
+ */
 export function areaFormError(spec: {
   x?: unknown;
   y?: unknown;
@@ -381,16 +373,10 @@ const FEATURES = [
   "labels",
 ] as const;
 
-export class AreaMark implements Mark<Frozen<AreaSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<AreaSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
-  readonly tooltip: "x" | "y";
+export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSpec>> {
   readonly pointText?: (s: Series, row: number, format: AxisFormat) => string;
   readonly formatInspection?: typeof stackInspection;
-  readonly #roles: Roles;
+  protected readonly roles: Roles;
   /** Undefined for a band between two fields. */
   readonly #split: SeriesSplitter | undefined;
   /** For bands split by a series field. */
@@ -436,13 +422,8 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   readonly #stacking: Stacking;
 
   constructor(input: AreaSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "area");
-    checkItemKey(table, this.spec.itemKey, "area");
-    // Read from the copy: the caller may change what it passed.
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     this.#stacking = stackingOf(spec.stack as AreaStack | StackSpec | undefined);
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "area series");
     const series = seriesOf(spec, table, "fill");
@@ -474,7 +455,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         requireField(table, fields[edge] as string, NUMERIC, `area ${edge}`);
       const values = [fields[edges[0]] as string, fields[edges[1]] as string];
       const banded = table.kind(position) === "category";
-      this.#roles = { orient, position, values, banded };
+      this.roles = { orient, position, values, banded };
       // Bands over categories run in band order, which their series sort by.
       if (series !== undefined)
         this.#bandSplit = new SeriesSplitter(
@@ -486,7 +467,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         );
     } else {
       const roles = rolesOf(table, "area", fields.x!, fields.y!, spec.orient);
-      this.#roles = roles;
+      this.roles = roles;
       // Areas over categories run in band order, which their series sort by.
       const position = roles.banded ? undefined : roles.position;
       this.#split = new SeriesSplitter(
@@ -497,8 +478,8 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         spec.label,
       );
     }
-    const paired = !edges && series !== undefined && this.#roles.values.length > 1;
-    const axis = this.#roles.orient === "x" ? "y" : "x";
+    const paired = !edges && series !== undefined && this.roles.values.length > 1;
+    const axis = this.roles.orient === "x" ? "y" : "x";
     const { groupBy } = this.#stacking;
     if (groupBy !== undefined) {
       checkOption(
@@ -536,24 +517,13 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         );
     this.identity = {
       field: series,
-      values: this.#roles.values,
-      pairs: pairsOf(spec, "area", axis, edges ? undefined : series, this.#roles.values),
+      values: this.roles.values,
+      pairs: pairsOf(spec, "area", axis, edges ? undefined : series, this.roles.values),
     };
     // A band's two fields bound one item.
-    this.wide = !edges && this.#roles.values.length > 1;
-    const group = dodgeGroup(spec.dodge, "area");
-    if (spec.dodge && series === undefined && !this.wide && group === undefined)
-      throw new Error("area dodge: places series side by side; give a series field");
-    const { orient, banded } = this.#roles;
-    if (spec.dodge && !banded)
-      throw new Error(
-        `area dodge: places series side by side in the bands of a category ${orient}; give a category field as ${orient}, or drop dodge`,
-      );
-    // Its slots are the feature compiler's to read (band-slots.ts).
-    this.dodging = spec.dodge
-      ? { along: orient, owner: false, group, apart: series !== undefined || this.wide, lazy: true }
-      : undefined;
-    this.tooltip = orient;
+    this.wide = !edges && this.roles.values.length > 1;
+    this.dodging = this.dodgingOf(series !== undefined || this.wide);
+    const { orient } = this.roles;
     if (this.#stacking.mode === "fill") {
       this.pointText = (s, row, format) => stackPointText(s, row, orient, format);
       this.formatInspection = stackInspection;
@@ -562,29 +532,6 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     if (!this.#split)
       this.pointText = (s, row, format) => rangeText(s, row, orient === "y", format);
     this.zero = edges ? undefined : orient === "x" ? "y" : "x";
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
-  }
-
-  get along(): "x" | "y" {
-    return this.#roles.orient;
-  }
-
-  channelKind(axis: "x" | "y") {
-    if (offAxis(this.bound, axis)) return undefined;
-    const { orient, position, values } = this.#roles;
-    return axis === orient ? this.table.kind(position) : valueKind(this.table, values);
-  }
-
-  bands(axis: "x" | "y", context: BandContext) {
-    const { orient, position, banded } = this.#roles;
-    return banded && axis === orient ? categoryBands(this.rows(), position, context) : undefined;
   }
 
   series(
@@ -596,12 +543,9 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     split = false,
   ) {
     const { spec, table } = this;
-    const { orient, position, values, banded } = this.#roles;
+    const { orient, position, values, banded } = this.roles;
     this.#features = context?.features?.of(this);
-    // A category position is each row's band index on the chart's axis.
-    const positions = banded
-      ? categoryIndices(this.rows(), position, orient, bands[orient]?.keys ?? [], context)
-      : table.numbers(position as never);
+    const positions = this.positions(bands, context);
     let series: Series[];
     // A color in CSS syntax the mark draws itself; the feature compiler, others.
     const fill = spec.fill ?? (this.featured ? undefined : ownColor(spec.color, table));
@@ -756,7 +700,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
         viewed ? stackedRows(rows) : this.table,
         series.map((s, i) => (shown[i] ? s.values : undefined)),
         shown.map(Number).join(""),
-        this.#roles.banded && typeof this.#stacking.mode === "string"
+        this.roles.banded && typeof this.#stacking.mode === "string"
           ? Float64Array.from(positions, (p) => (p < 0 ? Number.NaN : p))
           : positions,
         places,
@@ -778,7 +722,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
    * `sorted` out from them).
    */
   #stand(s: Series, tops: NumericArray, bases: NumericArray | undefined): void {
-    if (this.#roles.orient === "x") [s.y, s.y0] = [tops, bases];
+    if (this.roles.orient === "x") [s.y, s.y0] = [tops, bases];
     else [s.x, s.x0, s.sorted] = [tops, bases, false];
   }
 
@@ -864,7 +808,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     places: object | undefined,
     missing: boolean,
   ): void {
-    const fields = this.#roles.values;
+    const fields = this.roles.values;
     const values = fields.map((field) => {
       const column = this.table.numbers(field as never);
       const of = series.filter((s) => s.pair!.field === field);
@@ -896,7 +840,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       viewed ? stackedRows(rows) : this.table,
       values,
       series.map((s) => Number(!hidden.has(s.key))).join(""),
-      this.#roles.banded && offset
+      this.roles.banded && offset
         ? Float64Array.from(positions, (p) => (p < 0 ? Number.NaN : p))
         : positions,
       places,
@@ -911,9 +855,9 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
   }
 
   xExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
-    if (this.#stacking.mode === "fill" && this.#roles.orient === "y" && !log)
+    if (this.#stacking.mode === "fill" && this.roles.orient === "y" && !log)
       return [0, 1] as [number, number];
-    if (this.#roles.orient === "x") return unionExtent(series.map((s) => xExtent(s, log)));
+    if (this.roles.orient === "x") return unionExtent(series.map((s) => xExtent(s, log)));
     // Areas along y fill across x from their bases (zero, a stack's, or a
     // band's low edge); a stack's layers reach as far as their edges.
     return unionExtent(
@@ -934,7 +878,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
 
   yExtent(series: readonly Series[], x0: number, x1: number, log: boolean, breaks?: Breaks) {
     // Along y, positions span what they span, whatever x shows.
-    if (this.#roles.orient === "y")
+    if (this.roles.orient === "y")
       return unionExtent(
         series.map((s) =>
           s.edges ? valuesExtent(s.edges.x, undefined, log) : positionsExtent(s, log),
@@ -976,13 +920,13 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     )
       return;
     const first = panels.find((series) => series.length > 0)?.[0];
-    const positions = first?.[this.#roles.orient];
+    const positions = first?.[this.roles.orient];
     const signature = panels
       .map((series) => series.map((s) => Number(!hidden.has(s.key))).join(""))
       .join(";");
     const rows = panels.flatMap((series) => series.map((s) => s.rows));
     const rules = this.#unioned ? this.#rules() : undefined;
-    const fields = this.#roles.values;
+    const fields = this.roles.values;
     // A field's rows keep their tops and bases in arrays of its own; a stack its totals.
     const fieldOf = (s: Series) => (s.pair ? fields.indexOf(s.pair.field) : 0);
     const totalsOf = (s: Series) =>
@@ -1023,7 +967,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       for (const base of stacks.bases) base.fill(Number.NaN);
       for (const totals of stacks.totals ?? []) totals.fill(Number.NaN);
       if (this.#unioned) {
-        const x = positions ?? table.numbers(this.#roles.position as never);
+        const x = positions ?? table.numbers(this.roles.position as never);
         stacks.edges = panels.map((series) => {
           const edges: (LayerEdges | undefined)[] = [];
           for (const stack of this.#stacksOf([...series]).values()) {
@@ -1066,7 +1010,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
             stacks.bases,
             this.#stacking.mode!,
             this.#stacking.order,
-            source[this.#roles.orient],
+            source[this.roles.orient],
             stacks.totals?.[0],
             "area stack",
             kept ?? source.rows,
@@ -1096,7 +1040,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
    */
   alongside(s: Series, anchor: Series, position: number): number | undefined {
     if (!s.edges || s.edges.x !== anchor.edges?.x) return undefined;
-    const along = this.#roles.orient;
+    const along = this.roles.orient;
     const sorted = (t: Series) => (along === "x" ? t.sorted : (t.ySorted ?? false));
     const at = anchor[along][rowOf(anchor, position)]!;
     const atOf = (t: Series, k: number) => t[along][rowOf(t, k)]!;
@@ -1113,7 +1057,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
 
   geometry(series: readonly Series[], frame: Frame): Geometry[] {
     const { spec } = this;
-    const { orient } = this.#roles;
+    const { orient } = this.roles;
     const stacked = Boolean(this.#stacking.mode);
     const band = this.#split === undefined;
     const fillOpacity = spec.fillOpacity ?? (stacked ? 0.85 : band ? 0.2 : 0.25);
@@ -1195,7 +1139,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
     const linear = view.x.type !== "log" && !log;
     for (const [i, s] of drawn.entries()) {
       // A dodged series stands at its share of the bands.
-      const at = this.dodging ? traceFrame(frame, orient, this.#shift(visible[i]!, frame)) : view;
+      const at = this.dodging ? traceFrame(frame, orient, this.shift(visible[i]!, frame)) : view;
       // Areas filled to zero read their field's index, and long stacks their
       // own; bands scan, as do a panel's copies of its points, renumbered.
       const { edges } = visible[i]!;
@@ -1237,41 +1181,9 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
    * the rows a break hides when `hides` says.
    */
   #traced(s: Series, frame: Frame, hides: boolean): Series {
-    const { orient, banded } = this.#roles;
+    const { orient } = this.roles;
     if (s.edges) return traceSeries(edgeSeries(s, s.edges, orient), frame, orient, true, hides);
-    // Rows over categories are in band order.
-    const sorted = banded || (orient === "x" ? s.sorted : (s.ySorted ?? false));
-    return traceSeries(s, frame, orient, sorted, hides);
-  }
-
-  /** How far a dodged series stands from its bands' centers, in pixels (parts in their wholes' slots). */
-  #shift(s: Series, frame: Frame): number {
-    return (this.dodging && frame.features?.share(this, s, frame).center) || 0;
-  }
-
-  /** Where a dodged series' points are drawn, from their bands' centers. */
-  displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    if (!this.dodging) return STILL;
-    const shift = this.#shift(s, frame);
-    return this.#roles.orient === "x" ? [shift, 0] : [0, shift];
-  }
-
-  /**
-   * Labels following its series (`labels`) are placed as drawn
-   * (marks/features/labels.ts), and keep what they take then, but for a
-   * fixed `room`, which they keep from their options before anything is drawn.
-   */
-  get roomPlaced(): boolean {
-    return this.spec.labels !== undefined && typeof this.spec.labels.place?.room !== "number";
-  }
-
-  room(...[, , , features]: Parameters<NonNullable<Mark["room"]>>): [number, number] {
-    return features?.of(this)?.room?.() ?? [0, 0];
-  }
-
-  /** Dodged series stand within their bands: at most half a band off along x. */
-  maxDisplacement(_s: Series, frame: Frame): number {
-    return this.dodging && this.#roles.orient === "x" ? Math.abs(frame.x.bandwidth ?? 0) / 2 : 0;
+    return traceSeries(s, frame, orient, this.inOrder(s), hides);
   }
 
   /**
@@ -1293,7 +1205,7 @@ export class AreaMark implements Mark<Frozen<AreaSpec>> {
       upper.whole = false;
       if (lower) lower.whole = false;
     }
-    if (this.#roles.orient === "y") {
+    if (this.roles.orient === "y") {
       if (!lower) {
         lower = frame.polyline(s.key, "baseline");
         lower.reset();
@@ -1434,61 +1346,6 @@ export function area<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: AreaOptions<S>,
 ): TableMark<Frozen<AreaSpec>, S> {
-  refuseUnknown("area", options, AREA_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const { x, y } = options;
   // Every option is kept, so the mark refuses forms mixed by casts or JavaScript.
-  const spec = {
-    type: "area",
-    ...definedFields(options, [
-      "tooltip",
-      "orient",
-      "y1",
-      "y2",
-      "x1",
-      "x2",
-      "series",
-      "dodge",
-      "stack",
-
-      "fill",
-      "fillOpacity",
-      "line",
-      "stroke",
-      "strokeWidth",
-      "color",
-      ...FEATURES,
-      "curve",
-      "label",
-      "pairNames",
-      "legend",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "itemKey",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-    ]),
-    // Lists of fields are copied; a field or a coordinate is kept as given.
-    ...(x !== undefined && { x: Array.isArray(x) ? [...x] : x }),
-    ...(y !== undefined && { y: Array.isArray(y) ? [...y] : y }),
-  } as unknown as AreaSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new AreaMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<AreaSpec>, S>,
-    "area",
-    options,
-  );
+  return tableMark(AreaMark, "area", AREA_NAMES, data, options);
 }

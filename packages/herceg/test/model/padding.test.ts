@@ -7,7 +7,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { type ChartConfig, ChartModel, type DrawnRange } from "../../src/model/model.ts";
 import { NAVIGATOR_PANEL, rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -75,7 +75,7 @@ describe("padding given", () => {
     const x = xScale(model)!;
     expect(x.domain[0]).toBeCloseTo(-1, 9);
     expect(x.domain[1]).toBeCloseTo(11, 9);
-    const ticks = model.panels()[0]!.plans.x.ticks;
+    const ticks = model.panels()[0]!.axes.get("x")!.plan.ticks;
     expect(Math.min(...ticks)).toBe(0);
     expect(Math.max(...ticks)).toBe(10);
     // On a log axis, in log space: 1 to 100 widened by a tenth of two decades.
@@ -234,13 +234,11 @@ describe("padding given", () => {
     ] as const) {
       const { model, scene } = build({ marks: [plain()], x: { padding: x }, y: { padding: y } });
       const drawn = { x: xScale(model)!.domain, y: yScale(model)!.domain };
-      const { plans } = model.panels()[0]!;
-      model.setTransitionDomains({
-        x: drawn.x as [number, number],
-        y: drawn.y as [number, number],
-        yRight: null,
-        ticks: { x: plans.x.within!, y: plans.y.within!, yRight: null },
+      const playing = (["x", "y"] as const).map((axis): [string, DrawnRange] => {
+        const { plan } = model.panels()[0]!.axes.get(axis)!;
+        return [axis, { range: drawn[axis] as [number, number], ticks: plan.within }];
       });
+      model.setTransitionDomains(new Map(playing));
       const moving = model.scene(estimateText);
       expect(xScale(model)!.domain).toEqual(drawn.x);
       expect(yScale(model)!.domain).toEqual(drawn.y);

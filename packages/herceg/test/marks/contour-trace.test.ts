@@ -176,8 +176,7 @@ describe("contour tracing", () => {
     ]);
     const lines = new GridTracer(peak).lines(1);
     expect(count(lines)).toBe(1);
-    expect(lines.closed[0]).toBe(1);
-    // Oriented with the values above on the left: counterclockwise around the peak.
+    // Closed, oriented with the values above on the left: counterclockwise around the peak.
     expect(lines.areas[0]).toBeGreaterThan(0);
     const slope = grid([
       [0, 1, 2],
@@ -185,7 +184,7 @@ describe("contour tracing", () => {
     ]);
     const open = new GridTracer(slope).lines(1.5);
     expect(count(open)).toBe(1);
-    expect(open.closed[0]).toBe(0);
+    expect(open.areas[0]).toBe(0);
     expect(pointsOf(open, 0)).toEqual([
       [1.5, 1],
       [1.5, 0],
@@ -304,6 +303,6 @@ describe("contour tracing", () => {
     ]);
     expect(count(new GridTracer(field).rings(1))).toBe(0);
     expect(count(new GridTracer(field).lines(1))).toBe(0);
-    expect(new GridTracer(grid([[1]])).empty).toBe(true);
+    expect(count(new GridTracer(grid([[1]])).rings(0))).toBe(0);
   });
 });

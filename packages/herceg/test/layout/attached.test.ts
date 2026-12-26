@@ -11,7 +11,6 @@ import {
 } from "../../src/layout/attached.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
-import type { Attachment } from "../../src/marks/attachments.ts";
 import { labelPaint } from "../../src/marks/labels.ts";
 import { line } from "../../src/marks/line.ts";
 import type { Frame, MarkKey } from "../../src/marks/mark.ts";
@@ -52,19 +51,15 @@ const frame = {
   paint: (value: string) => value,
 } as unknown as Frame;
 
-let n = 0;
 function label(
   x: number,
   y: number,
   text: string,
   style: TextStyle = {},
   place: AttachedLabel["place"] = {},
-  visible = true,
 ): AttachedLabel {
-  const at: Attachment = { panel: "", mark: 0, series: `s${n}`, row: 0, value: 0, x, y, visible };
   return {
-    key: `s${n++}`,
-    at,
+    at: { x, y },
     text,
     paint: labelPaint(theme, "#333333", style),
     place,
@@ -208,16 +203,6 @@ describe("attached labels", () => {
     const [a, b] = itemsOf(geometry).map(boxOf);
     expect(b!.y - (a!.y + a!.height)).toBeGreaterThanOrEqual(6 - 1e-9);
     expect(room[1]).toBe(Math.ceil(estimateText("a", itemsOf(geometry)[0]!.paint.css) + 3));
-  });
-
-  contractTest("label.attached.hidden", () => {
-    const { geometry, room } = placeAttached(
-      [label(340, 60, "Hidden", {}, { outside: true }, false)],
-      frame,
-      "labels",
-    );
-    expect(geometry).toEqual([]);
-    expect(room).toEqual([0, 0]);
   });
 });
 

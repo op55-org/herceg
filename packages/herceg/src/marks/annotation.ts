@@ -36,8 +36,6 @@ import {
   requireField,
 } from "./mark.ts";
 
-/** Kinds of fields places on a scale read: values, and categories in their bands. */
-
 /** Fields whose values can be drawn as text: categories and numbers. */
 export type TextField<S extends Schema> = string extends keyof S
   ? string

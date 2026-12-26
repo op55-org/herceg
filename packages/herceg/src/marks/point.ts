@@ -9,22 +9,21 @@ import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { PointChannel, PointChannels, PointLooks } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
-import { type Nearest, settle } from "../model/nearest.ts";
+import type { Nearest } from "../model/nearest.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { POINT_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import {
   checkColorField,
-  checkColorScale,
-  checkRamp,
+  checkRampOptions,
   fraction,
   isOpaqueColor,
-  rampOf,
+  rampDomain,
+  rampScale,
   refuseRamp,
-  SequentialScale,
+  type SequentialScale,
 } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import { linearTicks } from "../scale/ticks.ts";
 import {
   CLOUD_POINTS,
   MOVING_POINTS,
@@ -39,6 +38,7 @@ import { ChartError } from "../spec/errors.ts";
 import type { Clip, ColorType, Dodge, Frozen, PointSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
+import { dropEmpty, settlePairs, sourceOf, specOf } from "./build.ts";
 import { dodgeGroup, jitterOf, type Slot, STILL, WHOLE } from "./dodge.ts";
 import type {
   Channel,
@@ -53,7 +53,6 @@ import type {
 } from "./encoding.ts";
 import { withoutHidden } from "./hidden.ts";
 import { legendParts } from "./legend-parts.ts";
-import { definedFields } from "./line.ts";
 import {
   ANY_KIND,
   type AxisFormat,
@@ -64,15 +63,11 @@ import {
   buildSeries,
   CATEGORY,
   type ColorRamp,
-  checkItemKey,
   type Dodging,
   type Frame,
   fieldBands,
-  frozen,
   type GlyphKey,
-  type Hit,
   type LegendScale,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -86,11 +81,14 @@ import {
   seriesOf,
   type TableMark,
 } from "./mark.ts";
+import { scaleRamp } from "./ramp-legend.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
-import { extentAt, isRowView, type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
+import { extentAt, positiveExtentAt } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { placeAt, rowOf, type Series, valueAt, visibleRange, xExtent, yExtent } from "./series.ts";
+import { radiusScale, sizeKey } from "./size-key.ts";
 import { offsetOf, Swarms } from "./swarm.ts";
-import { checkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
+import type { SeriesTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
 /**
@@ -303,14 +301,10 @@ interface Encoding {
 /** Stream identities of clouds by table, x field, and y field, shared by every chart drawing them. */
 const streamKeys = new WeakMap<Table, Map<string, Map<string, object>>>();
 
-export class PointMark implements Mark<Frozen<PointSpec>> {
-  declare readonly [MARK]: true;
+export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointSpec>> {
   readonly clearDomain = clearDomain;
-  readonly spec: Frozen<PointSpec>;
-  readonly table: Table<Schema>;
   readonly identity: MarkSources;
   readonly legendScales: readonly LegendScale[];
-  readonly view: RowView | undefined;
   readonly tooltip = "point";
   /** Channels the feature compiler reads per row colors, sizes, and shapes points through (see model/features.ts). */
   readonly featured: boolean = false;
@@ -347,8 +341,6 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   readonly #ringWidth: number;
   /** How far each of SYMBOLS reaches per unit of radius. */
   readonly #reaches = SYMBOLS.map(symbolReach);
-  /** The field splitting series: `series`, or a category `color` field (see `seriesOf`). */
-  readonly #series: string | undefined;
   readonly dodging: Dodging | undefined;
   /** The banded axis points spread along (dodge, jitter, swarm). */
   readonly #spread: { axis: "x" | "y" } | undefined;
@@ -359,15 +351,8 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     // Well formed first, as the validator checks a spec before what it draws.
     const sizeForm = pointSizeForm(input);
     if (sizeForm) throw new ChartError({ code: "invalid-option", ...sizeForm });
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "point");
-    checkItemKey(table, this.spec.itemKey, "point");
-    // Read from the copy: the caller may change what it passed.
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    if (view && view.source !== table)
-      throw new Error("point: the view must be of the mark's table");
-    this.view = view;
     const { fields, bound } = bindRows(spec, table, "point", ["x", "y"]);
     this.bound = bound;
     const position = fields as { x: string; y: string };
@@ -377,7 +362,6 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "point series");
     // A category color names the series, as on lines and bars.
     const series = seriesOf(spec as PointSpec as never, table, "fill");
-    this.#series = series;
     this.#banded = {
       x: table.kind(position.x) === "category",
       y: table.kind(position.y) === "category",
@@ -433,8 +417,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
           ? `"${color.given}" is a category field, colored by the theme's palette`
           : "a ramp colors a number field",
       );
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "point colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "point", spec.colorType);
+    checkRampOptions(spec);
     if (this.#toneField !== undefined)
       checkColorField(
         spec.colorType,
@@ -507,14 +490,6 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     // Outlines reach half their width past the shape, along the axes it is placed on.
     const extent = radius * this.#reaches[SYMBOLS.indexOf(this.#symbol)]! + this.#ringWidth / 2;
     this.inset = size.compiled || symbol.compiled ? undefined : { x: extent, y: extent };
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   channelKind(axis: "x" | "y") {
@@ -828,20 +803,11 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     return out;
   }
 
-  /**
-   * Radius of a value of the `size` field: areas grow linearly within `radiusRange`
-   * from zero, or from the least value when some are negative.
-   */
+  /** Radius of a value of the `size` field, by area within `radiusRange`. */
   #radiusScale(): ((value: number) => number) | undefined {
     if (this.#sizeField === undefined) return undefined;
     const extent = extentAt(this.rows(), this.#sizeField);
-    const [lo, hi] = extent ? (extent[0] >= 0 ? [0, extent[1]] : extent) : [0, 0];
-    const [r0, r1] = this.spec.radiusRange ?? RADIUS_RANGE;
-    return (value) => {
-      if (!Number.isFinite(value)) return Number.NaN;
-      const t = Math.min(1, Math.max(0, fraction(value, lo, hi)));
-      return Math.sqrt(r0 * r0 + (r1 * r1 - r0 * r0) * t);
-    };
+    return radiusScale(extent, this.spec.radiusRange ?? RADIUS_RANGE);
   }
 
   /** The display of `field` among a chart's (`fields`), where they give it one. */
@@ -864,18 +830,11 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     if (this.#toneField === undefined) return undefined;
     const tones = fields?.tones(this.table, this.#toneField, spec, theme.muted, paint);
     if (tones) return tones;
-    const log = spec.colorType === "log";
-    const extent = (log ? positiveExtentAt : extentAt)(this.rows(), this.#toneField);
-    const tone = this.#shown(this.#toneField, fields);
-    // A log ramp spans values above zero: a display's bound at or below zero bounds nothing.
-    const bound = (end: number | undefined) => (log && !(end! > 0) ? undefined : end);
-    const domain =
-      spec.colorDomain ??
-      (extent && ([bound(tone?.min) ?? extent[0], bound(tone?.max) ?? extent[1]] as const));
-    if (!domain) return undefined;
-    const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    const ramp = rampOf(spec.colors, fallback, paint, "point colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+    const read = spec.colorType === "log" ? positiveExtentAt : extentAt;
+    const extent = read(this.rows(), this.#toneField);
+    const shown = this.#shown(this.#toneField, fields);
+    const domain = spec.colorDomain ?? (extent && rampDomain(spec, shown, () => extent));
+    return rampScale(spec, domain, theme, paint);
   }
 
   /** The scale's colors, kept while the scale's ramp, domain, and midpoint are unchanged. */
@@ -902,16 +861,7 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     const shown = scale && "legend" in scale ? scale.legend : undefined;
     const ramps: ColorRamp[] =
       scale && !("legend" in scale)
-        ? [
-            {
-              stops: scale.legendStops(),
-              domain: scale.domain,
-              midpoint: scale.midpoint,
-              type: scale.type,
-              title: tone?.label ?? this.#toneField!,
-              field: tone,
-            },
-          ]
+        ? [scaleRamp(scale, tone?.label ?? this.#toneField!, tone)]
         : [];
     const parts = legendParts(ramps, this.#glyphKeys(series, format));
     return shown ? [shown, ...parts] : parts;
@@ -954,26 +904,9 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
     const radius = this.#radiusScale();
     const extent = this.#sizeField !== undefined && extentAt(this.rows(), this.#sizeField);
     if (radius && extent) {
-      // Round values nearest a quarter, half, and all of the way from the
-      // smallest size's value (zero, or the least) to the largest's.
-      const [lo, hi] = extent[0] >= 0 ? [0, extent[1]] : extent;
-      const ticks = linearTicks(extent[0], extent[1], 5).filter((v) => !(lo === 0 && v === 0));
-      const nearest = (target: number) =>
-        ticks.reduce(
-          (a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a),
-          ticks.at(-1) ?? extent[1],
-        );
-      const values = [...new Set([0.25, 0.5, 1].map((f) => nearest(lo + (hi - lo) * f)))];
       const size = this.#shown(this.#sizeField, series[0]!.fields);
       const write = size?.writer(undefined, format) ?? format;
-      out.push({
-        title: size?.label ?? this.#sizeField!,
-        channel: "size",
-        entries: values.map((value) => {
-          const r = radius(value);
-          return { label: write(value), glyph: symbolPath("circle", 0, 0, r), r };
-        }),
-      });
+      out.push(sizeKey(size?.label ?? this.#sizeField!, extent, radius, write, false));
     }
     // Keys of the values channels map through scales, from the feature compiler.
     out.push(...(looksOf(series)?.keys ?? []));
@@ -1239,16 +1172,11 @@ export class PointMark implements Mark<Frozen<PointSpec>> {
   }
 
   /**
-   * Nearest drawn point to a pixel position, through a grid index per series.
-   * The index covers every visible point (not only those kept by sampling),
-   * so the tooltip reports a real row. Of points tying with the nearest,
-   * the one painted over the others (see `Nearest`).
+   * Hands `found` each drawn point within its limit of a pixel position, in
+   * paint order, through a grid index per series. The index covers every
+   * visible point (not only those kept by sampling), so the tooltip reports
+   * a real row.
    */
-  pick(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined {
-    return settle((found) => this.nearby(series, px, py, frame, found));
-  }
-
-  /** Hands `found` each drawn point within its limit of a pixel position, in paint order. */
   nearby(series: readonly Series[], px: number, py: number, frame: Frame, found: Nearest): void {
     let indexes = this.#indexes.get(frame);
     if (!indexes) {
@@ -1495,80 +1423,29 @@ function buildIndex(
 }
 
 /**
- * Points at (x, y): scatter plots.
+ * Points at (x, y): scatter plots. Over a `RowView`, the points of the
+ * view's rows only, read from its table without a copy, and following the
+ * view as it changes.
  *
  * ```ts
  * point(cars, { x: "weight", y: "mpg", series: "origin" })
  * ```
  */
-/**
- * Points at x and y. Over a `RowView`, the points of the view's rows only,
- * read from its table without a copy, and following the view as it changes.
- */
 export function point<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: PointOptions<S>,
 ): TableMark<Frozen<PointSpec>, S> {
-  refuseUnknown("point", options, POINT_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
+  const [table, view] = sourceOf(data);
   // A radius or a size, as the options' types allow; the mark refuses both from others.
-  const spec = {
-    type: "point",
-    x: options.x,
-    y: options.y,
-    ...definedFields(options, [
-      "tooltip",
-      "series",
-      "itemKey",
-      "radius",
-      "size",
-      "fill",
-      "fillOpacity",
-      "stroke",
-      "strokeWidth",
-      "color",
-      "colorMidpoint",
-      "colorType",
-      "sampling",
-      "dodge",
-      "swarm",
-      "zIndex",
-      "pick",
-      "inspect",
-      "encode",
-      "label",
-      "legend",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-    ]),
-    ...(options.radiusRange && {
-      radiusRange: [options.radiusRange[0], options.radiusRange[1]] as const,
-    }),
-  } as unknown as PointSpec;
+  const spec = specOf<PointSpec>("point", POINT_NAMES, options, table);
+  settlePairs(spec);
+  dropEmpty("jitter")(spec);
   // Specs name symbol fields as { field }, so a reader never mistakes one for a shape.
   const { symbol } = options;
-  if (typeof symbol === "object") spec.symbol = symbol as ChannelSpec<SymbolName>;
-  else if (symbol !== undefined)
-    spec.symbol =
-      SYMBOLS.includes(symbol as SymbolName) || !table.has(symbol) ? symbol : { field: symbol };
-  if (options.colors) spec.colors = [...options.colors];
-  if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
-  if (options.jitter) spec.jitter = { ...options.jitter };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
+  if (typeof symbol === "string" && !SYMBOLS.includes(symbol as SymbolName) && table.has(symbol))
+    spec.symbol = { field: symbol };
   return made(
-    new PointMark(
-      spec,
-      table as unknown as Table,
-      view as unknown as RowView | undefined,
-    ) as unknown as TableMark<Frozen<PointSpec>, S>,
+    new PointMark(spec, table, view) as unknown as TableMark<Frozen<PointSpec>, S>,
     "point",
     options,
   );

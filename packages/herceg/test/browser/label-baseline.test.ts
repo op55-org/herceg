@@ -11,11 +11,12 @@ import { line } from "../../src/marks/line.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LabelsGeometry, Scene, TextItem } from "../../src/scene/scene.ts";
 import type { LabelStyle } from "../../src/spec/spec.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { sceneOf } from "./mounted.ts";
+import { pageOf, runsOf } from "./pdf.ts";
 
 const WIDTH = 480;
 const HEIGHT = 300;
@@ -41,9 +42,6 @@ async function mount(options: ChartOptions): Promise<Chart> {
   chart.render();
   return chart;
 }
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
 
 /** The alphabetic text items of the scene's labels: what "baseline" places. */
 const placed = (scene: Scene): TextItem[] =>
@@ -237,7 +235,7 @@ describe("text placed by its baseline", () => {
       expect(svg(renderToSVG({ ...chosen, width: WIDTH, height: HEIGHT }, { measureText }))).toBe(
         svg(chart.toSVG()),
       );
-      const content = await pdfContent(renderToPDF(chart));
+      const content = await pageOf(renderToPDF(chart));
       for (const item of placed(sceneOf(chart))) {
         const first = item.text.split("\n")[0]!;
         expect(runsOf(content, first).some(([, y]) => Math.abs(y - item.y) < 0.02)).toBe(true);
@@ -245,21 +243,3 @@ describe("text placed by its baseline", () => {
     }
   });
 });
-
-/** A PDF's first content stream, inflated. */
-async function pdfContent(pdf: Uint8Array): Promise<string> {
-  const text = new TextDecoder("latin1").decode(pdf);
-  const at = text.indexOf("stream\n") + 7;
-  const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
-  return new Response(out).text();
-}
-
-/** Where a PDF starts each run of `text` it writes upright: the text matrix's origin. */
-function runsOf(content: string, text: string): [number, number][] {
-  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`1 0 0 -1 ([\\d.-]+) ([\\d.-]+) Tm \\(${escaped}\\) Tj`, "g");
-  return [...content.matchAll(pattern)].map(([, x, y]) => [Number(x), Number(y)]);
-}

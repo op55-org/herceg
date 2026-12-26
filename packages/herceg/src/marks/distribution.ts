@@ -36,11 +36,9 @@ import {
   type Dodging,
   type Frame,
   fieldBands,
-  frozen,
   type Hit,
   keepsMissing,
   keyOwner,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -56,6 +54,7 @@ import {
 } from "./mark.ts";
 import type { Grid } from "./rank-trees.ts";
 import { type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { Following } from "./summary-following.ts";
@@ -228,14 +227,10 @@ const NO_KEYS: readonly string[] = [];
  * panel summarizes its own rows.
  */
 export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | ViolinSpec, G>
+  extends RowsMark<T>
   implements Mark<Frozen<T>>
 {
-  declare readonly [MARK]: true;
   readonly clearDomain = clearDomain;
-  readonly spec: Frozen<T>;
-  readonly table: Table;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
   readonly summarizes = "values";
@@ -285,8 +280,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   readonly #selected = new WeakMap<Series, Summary<G>>();
 
   constructor(input: T, table: Table, axes?: { x: string; y: string }, view?: RowView) {
-    this.spec = frozen(colored(input, table, "fill"));
-    // Read from the copy: the caller may change what it passed.
+    super(colored(input, table, "fill"), table, view);
     const spec = this.spec;
     const type = spec.type;
     const x = axes?.x ?? spec.x!;
@@ -303,8 +297,6 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     this.value = this.horizontal ? x : y;
     requireField(table, this.value, NUMERIC, `${type} ${this.horizontal ? "x" : "y"}`);
     if (spec.series !== undefined) requireField(table, spec.series, CATEGORY, `${type} series`);
-    this.table = table;
-    this.view = view;
     this.tooltip = this.horizontal ? "y" : "x";
     // Shapes stand for their series field's values, or for the value field.
     this.identity = { field: spec.series, values: [this.value] };
@@ -365,13 +357,13 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     return this.#summaries.get(series.values)!;
   }
 
-  /** Resolved groups eligible for drawing and navigation; by default, every summary row. */
   /** How a series' values are written: its axis' format, through its value field's display. */
   protected valueFormat(series: Series | undefined, format: AxisFormat): (value: number) => string {
     const axis = this.horizontal ? format.x : format.y;
     return series?.write?.(axis) ?? axis;
   }
 
+  /** Resolved groups eligible for drawing and navigation; by default, every summary row. */
   protected drawnSeries(series: Series[]): Series[] {
     return series;
   }
@@ -962,14 +954,6 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     return Number.isFinite(this.table.numbers(this.value as never)[row]!);
   }
 
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
-  }
-
   channelKind(axis: "x" | "y") {
     return axis === (this.horizontal ? "y" : "x")
       ? "category"
@@ -1146,6 +1130,18 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       this.horizontal ? (frame.y.bandwidth ?? 0) : (frame.x.bandwidth ?? 0),
     );
     return { offset: center, share: width };
+  }
+
+  /** The groups of a series with a place on the category axis, and their pixels there. */
+  protected *placed(s: Series, frame: Frame): Generator<readonly [row: number, center: number]> {
+    const along = this.horizontal ? frame.y : frame.x;
+    for (let k = 0; k < s.length; k++) {
+      const row = rowOf(s, k);
+      // A panel's own categories are read at their places.
+      const position = placeAt(s, this.horizontal ? "y" : "x", row);
+      const center = position < 0 ? Number.NaN : along.map(position);
+      if (Number.isFinite(center)) yield [row, center];
+    }
   }
 
   /** Where a group's shape is drawn, off its category's center, for inspection. */

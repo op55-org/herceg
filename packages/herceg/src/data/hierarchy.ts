@@ -244,27 +244,24 @@ export function subtreeValues(
   return values;
 }
 
-/**
- * The part of `tree` with a value in `values`: the root and every node whose
- * value is positive (so are its ancestors', values being subtree totals),
- * as a tree of its own, its nodes and their children in `tree`'s order,
- * with their values; `index` gives each node of `tree` its node there, or
- * -1, and `nodes` each node there its node of `tree`. The part maps no
- * rows (`nodeOfRow` is empty).
- */
-export function pruneHierarchy(
+/** Some nodes of a tree as a tree of its own, which maps no rows (`nodeOfRow` is empty). */
+export interface HierarchyPart {
+  tree: Hierarchy;
+  values: Float64Array;
+  /** Each node of the whole tree's node here, or -1. */
+  index: Int32Array;
+  /** Each node here's node of the whole tree. */
+  nodes: Int32Array;
+}
+
+/** The nodes `kept` of `tree`, their root first, with their values; `index` holds their places there. */
+function partOf(
   tree: Hierarchy,
   values: Float64Array,
-): { tree: Hierarchy; values: Float64Array; index: Int32Array; nodes: Int32Array } {
-  const index = new Int32Array(tree.size).fill(-1);
-  const kept = [0];
-  index[0] = 0;
-  for (let node = 1; node < tree.size; node++) {
-    if (!(values[node]! > 0)) continue;
-    index[node] = kept.length;
-    kept.push(node);
-  }
-  const parent = Int32Array.from(kept, (node) => (node === 0 ? -1 : index[tree.parent[node]!]!));
+  kept: readonly number[],
+  index: Int32Array,
+): HierarchyPart {
+  const parent = Int32Array.from(kept, (node, i) => (i === 0 ? -1 : index[tree.parent[node]!]!));
   const names = kept.map((node) => tree.names[node]!);
   return {
     tree: link(parent, names, new Int32Array(0)),
@@ -275,16 +272,24 @@ export function pruneHierarchy(
 }
 
 /**
- * The subtree under `root` as a tree of its own, `root` its node 0 (with
- * its name), its nodes and their children in `tree`'s order, with their
- * values; `index` gives each node of `tree` its node there, or -1, and
- * `nodes` each node there its node of `tree`. The subtree maps no rows.
+ * The part of `tree` with a value in `values`: the root and every node whose
+ * value is positive (so are its ancestors', values being subtree totals),
+ * its nodes and their children in `tree`'s order.
  */
-export function subtreeOf(
-  tree: Hierarchy,
-  values: Float64Array,
-  root: number,
-): { tree: Hierarchy; values: Float64Array; index: Int32Array; nodes: Int32Array } {
+export function pruneHierarchy(tree: Hierarchy, values: Float64Array): HierarchyPart {
+  const index = new Int32Array(tree.size).fill(-1);
+  const kept = [0];
+  index[0] = 0;
+  for (let node = 1; node < tree.size; node++) {
+    if (!(values[node]! > 0)) continue;
+    index[node] = kept.length;
+    kept.push(node);
+  }
+  return partOf(tree, values, kept, index);
+}
+
+/** The subtree under `root`, its nodes and their children in `tree`'s order. */
+export function subtreeOf(tree: Hierarchy, values: Float64Array, root: number): HierarchyPart {
   const index = new Int32Array(tree.size).fill(-1);
   const kept = [root];
   index[root] = 0;
@@ -295,14 +300,7 @@ export function subtreeOf(
     index[node] = kept.length;
     kept.push(node);
   }
-  const parent = Int32Array.from(kept, (node, i) => (i === 0 ? -1 : index[tree.parent[node]!]!));
-  const names = kept.map((node) => tree.names[node]!);
-  return {
-    tree: link(parent, names, new Int32Array(0)),
-    values: Float64Array.from(kept, (node) => values[node]!),
-    index,
-    nodes: Int32Array.from(kept),
-  };
+  return partOf(tree, values, kept, index);
 }
 
 /** Whether each node of `tree` is `root` or under it, 1 or 0. */

@@ -6,7 +6,7 @@ import type { Polyline } from "../../src/lod/polyline.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   AreaGeometry,
@@ -18,9 +18,10 @@ import type {
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec, ViolinSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
-import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+import { panelSeries, scaleOn, xScale, yScale } from "../helpers/scales.ts";
 import legacyViolins from "./fixtures/violin-legacy.json";
 
 const data = () =>
@@ -29,11 +30,7 @@ const data = () =>
     s: ["first", "first", "second", "second", "first", "first", "second", "second"],
     v: [1, 3, 2, 4, 5, 7, 6, 8],
   });
-function build(config: ChartConfig, width = 600) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 function extent(path: Polyline, axis: number, run = 0) {
   const coords = Array.from(
     { length: path.runEnd(run) - path.starts[run]! },
@@ -294,7 +291,7 @@ describe("violin options", () => {
           });
           const panel = model.panels()[0]!;
           const along = horizontal ? panel.y : panel.x;
-          const across = horizontal ? panel.x : right ? panel.yRight! : panel.y;
+          const across = horizontal ? panel.x : right ? scaleOn(panel, "yRight")! : panel.y;
           const center = along.map(0);
           const dots = scene.panels[0]!.marks.filter((m) => m.kind === "point") as PointGeometry[];
           for (const [i, label] of [

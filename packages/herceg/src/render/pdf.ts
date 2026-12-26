@@ -44,8 +44,6 @@ import { type DocumentInfo, language, literal, num, PdfPage, PdfWriter } from ".
 import type { PdfFontResolver } from "./pdf-font-embed.ts";
 import { encodeText, type PdfFont, standardFont, textWidth } from "./pdf-fonts.ts";
 
-/** Bézier control distance for a quarter circle of radius 1. */
-
 /** Most pixels a heatmap image grows to when its cells are repeated (as many as heatmaps have cells). */
 const MAX_IMAGE_PIXELS = 4_194_304;
 
@@ -245,6 +243,13 @@ function paint(page: PdfPage, path: PathBuilder, style: PaintStyle): void {
   page.write("Q\n");
 }
 
+/** Boxes as one path. */
+function paintBoxes(page: PdfPage, boxes: readonly Rect[], style: PaintStyle): void {
+  const path = new PathBuilder();
+  for (const { x, y, width, height } of boxes) path.rect(x, y, width, height);
+  paint(page, path, style);
+}
+
 /** Cells as rectangles at their edges (see draw/raster.ts), those of one color filled as one path. */
 function paintCells(page: PdfPage, { count, boxes, colors }: RasterCells): void {
   const paths = new Map<number, PathBuilder>();
@@ -414,18 +419,16 @@ function paintEncoded(page: PdfPage, mark: PointGeometry): void {
   const fillOf = (i: number) =>
     mark.colors ? mark.colors.palette[mark.colors.index[i]!]! : mark.fill;
   if (mark.opaque && !mark.ring) {
-    const groups = new Map<number, number[]>();
+    const paths = new Map<number, PathBuilder>();
     for (let i = 0; i < mark.count; i++) {
-      const tone = mark.colors ? mark.colors.index[i]! : 0;
-      const group = groups.get(tone);
-      if (group) group.push(i);
-      else groups.set(tone, [i]);
+      const tone = mark.colors?.index[i] ?? 0;
+      const path = paths.get(tone) ?? new PathBuilder();
+      point(i, path);
+      paths.set(tone, path);
     }
-    for (const tone of [...groups.keys()].sort((a, b) => a - b)) {
-      const path = new PathBuilder();
-      const group = groups.get(tone)!;
-      for (const i of group) point(i, path);
-      paint(page, path, { fill: fillOf(group[0]!), fillOpacity: mark.fillOpacity });
+    for (const [tone, path] of [...paths].sort(([a], [b]) => a - b)) {
+      const fill = mark.colors ? mark.colors.palette[tone]! : mark.fill;
+      paint(page, path, { fill, fillOpacity: mark.fillOpacity });
     }
     return;
   }
@@ -895,13 +898,10 @@ export function drawPdfPage(scene: Scene, page: PdfPage, locale?: string): PdfPa
   // colors (named ones among them).
   const rgb = cssColor(theme.text);
   const ink = rgb ? `rgb(${rgb.slice(0, 3).map(Math.round).join(", ")})` : theme.text;
-  if (theme.background !== "transparent" || isLightColor(ink)) {
-    const background = new PathBuilder();
-    background.rect(0, 0, width, height);
-    paint(page, background, { fill: surface({ ...theme, text: ink }) });
-  }
-
+  const paper = { fill: surface({ ...theme, text: ink }) };
   const chart = { x: 0, y: 0, width, height };
+  if (theme.background !== "transparent" || isLightColor(ink)) paintBoxes(page, [chart], paper);
+
   const cut = (boxes: readonly Rect[]) => {
     page.write("q ");
     for (const box of boxes)
@@ -926,16 +926,8 @@ export function drawPdfPage(scene: Scene, page: PdfPage, locale?: string): PdfPa
   // an inset sits in its parent's plot, clear of its axes.
   for (const panel of scene.painted ?? scene.panels) {
     const { plot, visible, keep, cover, frame } = panel;
-    if (cover && theme.background !== "transparent") {
-      const box = new PathBuilder();
-      box.rect(cover.x, cover.y, cover.width, cover.height);
-      paint(page, box, { fill: surface({ ...theme, text: ink }) });
-    }
-    if (frame?.fill) {
-      const back = new PathBuilder();
-      for (const { x, y, width, height } of visible ?? [plot]) back.rect(x, y, width, height);
-      paint(page, back, { fill: frame.fill });
-    }
+    if (cover && theme.background !== "transparent") paintBoxes(page, [cover], paper);
+    if (frame?.fill) paintBoxes(page, visible ?? [plot], { fill: frame.fill });
     // Entries one after another cut alike share one cut.
     let open: string | undefined;
     const to = (clip: string | undefined, boxes?: readonly Rect[]) => {
@@ -962,11 +954,8 @@ export function drawPdfPage(scene: Scene, page: PdfPage, locale?: string): PdfPa
   }
   for (const { plot, frame, axes } of scene.panels) {
     for (const axis of axes) paintItems(page, axis.items);
-    if (frame?.stroke) {
-      const border = new PathBuilder();
-      border.rect(plot.x, plot.y, plot.width, plot.height);
-      paint(page, border, { stroke: frame.stroke, strokeWidth: frame.strokeWidth });
-    }
+    if (frame?.stroke)
+      paintBoxes(page, [plot], { stroke: frame.stroke, strokeWidth: frame.strokeWidth });
   }
   for (const guide of scene.guides) paintItems(page, guide.items);
 

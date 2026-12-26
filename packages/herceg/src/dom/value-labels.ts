@@ -14,7 +14,17 @@
 import type { MeasureText } from "../layout/text.ts";
 import type { LabelItems, LabelsGeometry, TextGeometry, TextItem } from "../scene/scene.ts";
 import type { MovingBars } from "./value-bars.ts";
-import { type Axis, type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
+import { movedBy } from "./value-items.ts";
+import {
+  type Axis,
+  before,
+  blend,
+  COMES,
+  type Moving,
+  matchNames,
+  nameless,
+  type ScaleMotion,
+} from "./value-motion.ts";
 
 type Labeled = TextGeometry | LabelsGeometry;
 
@@ -81,62 +91,28 @@ export function copyLabels(mark: Labeled): ShownLabels {
   };
 }
 
-/**
- * Labels moving: the new scene's labels of one geometry (`kept` of them),
- * then labels going, each with its place at both ends (x and y
- * alternating) and the numbers it writes where it counts.
- */
-export interface MovingLabels {
-  /** The geometry's place among its panel's; -1 for labels of a geometry that went, drawn after the panel's geometry. */
+/** One geometry's labels moving: the new scene's, then labels going. */
+export interface MovingLabels extends Moving {
+  readonly kind: "labels";
+  /** The geometry's place among its panel's; -1 for labels of a geometry that went. */
   index: number;
   mark: Labeled;
-  /** The y scale the labels are on. */
-  side: Axis;
-  kept: number;
-  count: number;
+  names: readonly (string | number)[];
+  /** Each label's place at both ends (x and y alternating). */
   from: Float32Array;
   to: Float32Array;
-  /** How many numbers each label writes. */
-  stride: number;
   /**
    * Per label, each of its numbers at both ends where it counts; where it
    * does not, the number it shows at both (NaN for none), which frames keep.
    */
   values: Float64Array;
-  /** Per label, whether one of its numbers counts between two: frames write it again. */
-  counting: boolean[];
-  write: LabelItems["write"];
-  /** Labels going: their texts or items, and the new scene's labels' items (labels geometry). */
-  texts: readonly string[];
-  items: readonly (readonly TextItem[])[];
-  names: (string | number)[];
-  /** A frame's places and numbers (`stride` per label). */
-  at: Float32Array;
-  numbers: Float64Array;
-  /** Bars' labels: how far each one's place is past where its text starts (NaN: not known). */
-  offsets: Float32Array;
-  /**
-   * Per label, whether a frame drew it by its number's shape: kept, it
-   * goes on counting, so laid out, though its number stays, until the
-   * scene; going, its items keep that layout.
-   */
-  shaped: boolean[];
 }
 
-/** Each name's place (its set, and its place in it) among sets of names, and names given to more than one. */
-function index(sets: readonly (readonly (string | number)[])[]): {
-  at: Map<string | number, [set: number, i: number]>;
-  shared: Set<string | number>;
-} {
-  const at = new Map<string | number, [number, number]>();
-  const shared = new Set<string | number>();
-  sets.forEach((names, set) => {
-    names.forEach((name, i) => {
-      if (at.has(name)) shared.add(name);
-      else at.set(name, [set, i]);
-    });
-  });
-  return { at, shared };
+/** A label as drawn: which of which geometry's. */
+interface ShownLabel {
+  labels: ShownLabels;
+  i: number;
+  name: string | number;
 }
 
 /** How a label's text is anchored: its geometry's, as recorded, or its first item's. */
@@ -144,15 +120,40 @@ function anchorOf(mark: Labeled, items: readonly TextItem[] | undefined): string
   return mark.kind === "text" ? mark.anchor : (mark.named?.anchor ?? items?.[0]?.anchor);
 }
 
-/** A label's name made of its row identity (scene.ts NAMELESS). */
-const nameless = (name: string | number) => typeof name === "string" && name[0] === "\u0000";
+/**
+ * Where a label at (lx, ly) of bar `b` in `here` (parts of `MovingBars`)
+ * stands in `there`, the bar's other end: moved across with the bar's
+ * middle, and along it as far as it is between its root and tip (inside
+ * it), or as far past its tip.
+ */
+function follow(
+  { horizontal }: MovingBars,
+  b: number,
+  here: Float32Array,
+  there: Float32Array,
+  lx: number,
+  ly: number,
+): [number, number] {
+  const [across, along] = horizontal ? [ly, lx] : [lx, ly];
+  const [root, tip] = [here[b * 4 + 2]!, here[b * 4 + 3]!];
+  const [otherRoot, otherTip] = [there[b * 4 + 2]!, there[b * 4 + 3]!];
+  const length = tip - root;
+  const past = length === 0 ? along !== tip : (along - tip) * length > 0;
+  const moved = past
+    ? otherTip + (along - tip)
+    : otherRoot + (length === 0 ? 0 : (along - root) / length) * (otherTip - otherRoot);
+  const middle = (parts: Float32Array) => parts[b * 4]! + parts[b * 4 + 1]! / 2;
+  const placed = across + middle(there) - middle(here);
+  return horizontal ? [moved, placed] : [placed, moved];
+}
 
 /**
  * How the labels of one mark, or one bar series (labels whose `of` names
  * it), move: `shown`, their geometries as drawn, to `next`, the new scene's
  * (with their places among the panel's geometry), on scales moving as `x`
- * and `y` do, counting numbers measured with `count` (by their shapes,
- * `shapeOf`). Bars' labels without a match follow their bar in `bars`.
+ * and `y` (the y scale `side`) do, counting numbers measured with `count`
+ * (by their shapes, `shapeOf`). Bars' labels without a match follow their
+ * bar in `bars`.
  */
 export function moveLabels(
   shown: readonly ShownLabels[],
@@ -162,305 +163,213 @@ export function moveLabels(
   side: Axis,
   bars: MovingBars | undefined,
   count: MeasureText,
-): { moving: MovingLabels[]; moves: boolean } {
-  const nextLabels = next.map(({ mark }) => mark.named!);
-  const was = index(shown.map((labels) => labels.names));
-  const is = index(nextLabels.map((labels) => labels.names));
-  const target = nextLabels[0];
-  const shared = (name: string | number) => was.shared.has(name) || is.shared.has(name);
-  // Names of rows match labels of the same table generation only.
-  const match = (name: string | number) => {
-    const found = shared(name) ? undefined : was.at.get(name);
-    const labels = found && shown[found[0]]!;
-    return labels &&
-      nameless(name) &&
-      (labels.table !== target?.table || labels.generation !== target?.generation)
-      ? undefined
-      : found;
-  };
-  // A bar's motion by its name: how far its middle and its tip move. Labels
-  // coming find their bar among the new scene's, labels going among those
-  // going, by their names in the old scene (names of rows of another
+): MovingLabels[] {
+  const old = shown.flatMap((labels) =>
+    labels.names.map((name, i): ShownLabel => ({ labels, i, name })),
+  );
+  const target = next[0]?.mark.named;
+  const { source, exits } = matchNames(
+    old.map(({ name }) => name),
+    next.flatMap(({ mark }) => mark.named!.names),
+    // Names of rows match labels of the same table generation only.
+    (name, i) => {
+      const { table, generation } = old[i]!.labels;
+      return nameless(name) && (table !== target!.table || generation !== target!.generation);
+    },
+  );
+  // Labels coming find their bar among the new scene's, labels going among
+  // those going, by their names in the old scene (names of rows of another
   // generation may name others in the new one).
-  const barsKept = (bars?.names.length ?? 0) - (bars?.left.length ?? 0);
-  const barsComing = new Map<string | number, number>();
-  const barsGoing = new Map<string | number, number>();
-  bars?.names.forEach((name, b) => {
-    if (b < barsKept) barsComing.set(name, b);
-  });
-  bars?.left.forEach((name, e) => {
-    barsGoing.set(name, barsKept + e);
-  });
-  /**
-   * Where a label at (lx, ly) of the bar named `name` (one coming; with
-   * `sign` -1, one going) stands at the bar's other end: moved across with
-   * its middle, and along it as far as it is between the bar's root and tip
-   * (inside it), or as far past its tip.
-   */
-  const follow = (
-    name: string | number,
-    sign: number,
-    lx: number,
-    ly: number,
-  ): [number, number] | undefined => {
-    const b = (sign > 0 ? barsComing : barsGoing).get(name);
-    if (b === undefined) return undefined;
-    const [here, there] = sign > 0 ? [bars!.to, bars!.from] : [bars!.from, bars!.to];
-    const standing = bars!.place === "x";
-    const [across, along] = standing ? [lx, ly] : [ly, lx];
-    const [root, tip] = [here[b * 4 + 2]!, here[b * 4 + 3]!];
-    const [otherRoot, otherTip] = [there[b * 4 + 2]!, there[b * 4 + 3]!];
-    const length = tip - root;
-    const past = length === 0 ? along !== tip : (along - tip) * length > 0;
-    const moved = past
-      ? otherTip + (along - tip)
-      : otherRoot + (length === 0 ? 0 : (along - root) / length) * (otherTip - otherRoot);
-    const middle = (p: Float32Array) => p[b * 4]! + p[b * 4 + 1]! / 2;
-    const placed = across + middle(there) - middle(here);
-    return standing ? [placed, moved] : [moved, placed];
-  };
-  const matched = new Set<string>();
-  const moving: MovingLabels[] = [];
-  let moves = false;
-  const make = (index: number, mark: Labeled, count: number, kept: number): MovingLabels => {
-    const stride = mark.named!.fields?.length ?? 1;
+  const kept = (bars?.names.length ?? 0) - (bars?.left.length ?? 0);
+  const barsHere = new Map(bars?.names.slice(0, kept).map((name, b) => [name, b]));
+  const barsGoing = new Map(bars?.left.map((name, e) => [name, kept + e]));
+  // Only labels that follow a bar out go, drawn in their geometry where the
+  // new scene has it, else in one of their own; others go at once.
+  const going = new Map<string, ShownLabel[]>();
+  for (const e of exits) {
+    const label = old[e]!;
+    const { key } = label.labels.mark;
+    if (barsGoing.has(label.name)) going.set(key, [...(going.get(key) ?? []), label]);
+  }
+
+  /** One geometry's labels: `matches`, per label, what it was among `old`; then `leaving`, those going. */
+  const move = (
+    index: number,
+    mark: Labeled,
+    matches: Int32Array,
+    leaving: readonly ShownLabel[],
+  ): MovingLabels => {
+    const labels = mark.named!;
+    const kept = matches.length;
+    const total = kept + leaving.length;
+    // How many numbers each label writes.
+    const stride = labels.fields?.length ?? 1;
+    const names = labels.names.slice(0, kept);
+    const from = new Float32Array(total * 2);
+    const to = new Float32Array(total * 2);
+    const values = new Float64Array(total * stride * 2).fill(Number.NaN);
+    // Bars' labels: how far each one's place is past where its text starts (NaN: not known).
+    const offsets = new Float32Array(total).fill(Number.NaN);
+    // Whether frames write a label again, as one of its numbers counts.
+    const writes = new Array<boolean>(total).fill(false);
+    // Whether a frame drew it by its number's shape: kept, it goes on
+    // counting, so laid out, though its number stays, until the scene;
+    // going, its items keep that layout.
+    const shaped = new Array<boolean>(total).fill(false);
+    // Labels going: their texts; and all labels' items (labels geometry).
+    const texts: string[] = [];
+    const items: (readonly TextItem[])[] =
+      mark.kind === "labels" ? itemsOf(mark).slice(0, kept) : [];
+    const places = mark.kind === "text" ? mark.coords : labels.at!;
+    let moves = leaving.length > 0;
+    matches.forEach((m, i) => {
+      const [px, py] = [places[i * 2]!, places[i * 2 + 1]!];
+      to[i * 2] = px;
+      to[i * 2 + 1] = py;
+      offsets[i] = px - (labels.starts?.[i] ?? Number.NaN);
+      if (m < 0) {
+        moves = true;
+        for (let k = i * stride; k < (i + 1) * stride; k++)
+          values[k * 2] = values[k * 2 + 1] = labels.values?.[k] ?? Number.NaN;
+        // With its bar, or at once where its values are on the scales before.
+        const b = m === COMES ? barsHere.get(names[i]!) : undefined;
+        const start =
+          b === undefined
+            ? [before(x, px), before(y, py)]
+            : follow(bars!, b, bars!.to, bars!.from, px, py);
+        from.set(start, i * 2);
+        return;
+      }
+      const { labels: was, i: j } = old[m]!;
+      const numbers = was.fields?.length ?? 1;
+      let counts = false;
+      let changes = false;
+      for (let k = 0; k < stride; k++) {
+        // A number counts from the old label's at its place among its
+        // numbers, of the same field; only finite numbers at both ends
+        // count, others show the new one.
+        const a =
+          was.fields?.[k] === labels.fields?.[k]
+            ? (was.values?.[j * numbers + k] ?? Number.NaN)
+            : Number.NaN;
+        const b = labels.values?.[i * stride + k] ?? Number.NaN;
+        const moves = Number.isFinite(a) && Number.isFinite(b) && !!labels.write;
+        values[(i * stride + k) * 2] = moves ? a : b;
+        values[(i * stride + k) * 2 + 1] = b;
+        counts ||= moves;
+        // (Zeros of either sign are written apart.)
+        changes ||= moves && !Object.is(a, b);
+      }
+      shaped[i] = changes || (counts && !!was.mark.named?.shaped?.[j]);
+      writes[i] = shaped[i]!;
+      // Frames lay a label out by its number's shape as it counts: its
+      // text starts as far before its place as they write it. (Bars'
+      // labels tell it, of one number each, from `values[i * 2]` to the next.)
+      const written = writes[i] && labels.offset;
+      if (written) offsets[i] = written(i, values[i * 2 + 1]!, count);
+      from[i * 2] = was.at[j * 2]!;
+      from[i * 2 + 1] = was.at[j * 2 + 1]!;
+      // Anchored otherwise now (moving inside or outside its bar), its text
+      // starts where it did, before its place by as much as frames write it.
+      if (anchorOf(was.mark, was.items?.[j]) !== anchorOf(mark, items[i])) {
+        const start =
+          (was.starts?.[j] ?? Number.NaN) +
+          (written ? written(i, values[i * 2]!, count) : offsets[i]!);
+        if (Number.isFinite(start)) from[i * 2] = start;
+      }
+      moves ||= changes || from[i * 2] !== px || from[i * 2 + 1] !== py;
+    });
+    // (Labels going are bars', of one number each.)
+    leaving.forEach(({ labels: was, i, name }, e) => {
+      const k = kept + e;
+      const b = barsGoing.get(name)!;
+      const [px, py] = [was.at[i * 2]!, was.at[i * 2 + 1]!];
+      from.set([px, py], k * 2);
+      to.set(follow(bars!, b, bars!.from, bars!.to, px, py), k * 2);
+      // Named in frames as its bar is.
+      names.push(bars!.names[b]!);
+      values[k * 2] = values[k * 2 + 1] = was.values?.[i] ?? Number.NaN;
+      offsets[k] = px - (was.starts?.[i] ?? Number.NaN);
+      if (was.texts) texts[k] = was.texts[i]!;
+      if (was.items) items[k] = was.items[i]!;
+      shaped[k] = !!was.mark.named?.shaped?.[i];
+    });
+    // A frame's places and numbers (`stride` per label).
+    const at = new Float32Array(total * 2);
+    const numbers = new Float64Array(total * stride);
+    const { write, stayInside } = labels;
+    // Bars' labels are cut to the plot as they come and go past its end (scenes leave out those outside it).
+    const clip = labels.of !== undefined && mark.clip === undefined ? "plot" : mark.clip;
     return {
+      kind: "labels",
+      moves,
       index,
       mark,
-      side,
-      kept,
-      count,
-      from: new Float32Array(count * 2),
-      to: new Float32Array(count * 2),
-      stride,
-      values: new Float64Array(count * stride * 2).fill(Number.NaN),
-      counting: [],
-      write: kept > 0 ? mark.named!.write : undefined,
-      texts: [],
-      items: [],
-      names: [],
-      at: new Float32Array(count * 2),
-      numbers: new Float64Array(count * stride),
-      offsets: new Float32Array(count).fill(Number.NaN),
-      shaped: [],
-    };
-  };
-  // Labels going, by the geometry they were drawn in.
-  const going = new Map<ShownLabels, number[]>();
-  const leave = (labels: ShownLabels, i: number) => {
-    const list = going.get(labels) ?? [];
-    list.push(i);
-    going.set(labels, list);
-  };
-  for (const { index: at, mark } of next) {
-    const labels = mark.named!;
-    const kept = labels.names.length;
-    const record = make(at, mark, kept, kept);
-    const { stride, values } = record;
-    const places = mark.kind === "text" ? mark.coords : labels.at!;
-    const place = (i: number) => [places[i * 2]!, places[i * 2 + 1]!] as const;
-    if (mark.kind === "labels") record.items = itemsOf(mark);
-    for (let i = 0; i < kept; i++) {
-      const name = labels.names[i]!;
-      record.names.push(name);
-      const [px, py] = place(i);
-      record.to[i * 2] = px!;
-      record.to[i * 2 + 1] = py!;
-      record.offsets[i] = px! - (labels.starts?.[i] ?? Number.NaN);
-      const found = match(name);
-      if (found) {
-        const [set, j] = found;
-        const old = shown[set]!;
-        matched.add(`${set}:${j}`);
-        const was = old.fields?.length ?? 1;
-        let counts = false;
-        let changes = false;
-        for (let k = 0; k < stride; k++) {
-          // A number counts from the old label's at its place among its
-          // numbers, of the same field; only finite numbers at both ends
-          // count, others show the new one.
-          const a =
-            old.fields?.[k] === labels.fields?.[k]
-              ? (old.values?.[j * was + k] ?? Number.NaN)
-              : Number.NaN;
-          const b = labels.values?.[i * stride + k] ?? Number.NaN;
-          const moves = Number.isFinite(a) && Number.isFinite(b) && !!labels.write;
-          values[(i * stride + k) * 2] = moves ? a : b;
-          values[(i * stride + k) * 2 + 1] = b;
-          counts ||= moves;
-          // (Zeros of either sign are written apart.)
-          changes ||= moves && !Object.is(a, b);
-        }
-        // (A frame's record of them is its own, never written again.)
-        record.shaped[i] = counts && !!old.mark.named?.shaped?.[j];
-        record.counting[i] = changes;
-        // Frames lay a label out by its number's shape as it counts: its
-        // text starts as far before its place as they write it. (Bars'
-        // labels tell it, of one number each, from `values[i * 2]` to the next.)
-        const written = (changes || record.shaped[i]) && labels.offset;
-        if (written) record.offsets[i] = written(i, values[i * 2 + 1]!, count);
-        record.from[i * 2] = old.at[j * 2]!;
-        record.from[i * 2 + 1] = old.at[j * 2 + 1]!;
-        // Anchored otherwise now (moving inside or outside its bar), its text
-        // starts where it did, before its place by as much as frames write it.
-        if (anchorOf(old.mark, old.items?.[j]) !== anchorOf(mark, record.items[i])) {
-          const start =
-            (old.starts?.[j] ?? Number.NaN) +
-            (written ? written(i, values[i * 2]!, count) : record.offsets[i]!);
-          if (Number.isFinite(start)) record.from[i * 2] = start;
-        }
-        moves ||= changes || record.from[i * 2] !== px || record.from[i * 2 + 1] !== py;
-        continue;
-      }
-      moves = true;
-      for (let k = i * stride; k < (i + 1) * stride; k++)
-        values[k * 2] = values[k * 2 + 1] = labels.values?.[k] ?? Number.NaN;
-      // With its bar, or at once where its values are on the scales before.
-      const by = shared(name) ? undefined : follow(name, 1, px!, py!);
-      record.from[i * 2] = by ? by[0] : before(x, px!);
-      record.from[i * 2 + 1] = by ? by[1] : before(y, py!);
-    }
-    moving.push(record);
-  }
-  shown.forEach((labels, s) => {
-    for (let i = 0; i < labels.count; i++) {
-      const name = labels.names[i]!;
-      if (matched.has(`${s}:${i}`) || shared(name)) continue;
-      // Only labels that follow a bar out go; others go at once.
-      if (barsGoing.has(name)) leave(labels, i);
-    }
-  });
-  // (Labels going are bars', of one number each.)
-  for (const [labels, exits] of going) {
-    moves = true;
-    // Drawn in their geometry where the new scene has it, else in one of their own.
-    const host = moving.find(({ mark }) => mark.key === labels.mark.key);
-    const kept = host?.kept ?? 0;
-    const record = host ?? make(-1, labels.mark, 0, 0);
-    const count = kept + exits.length;
-    const grow = (array: Float32Array) => {
-      const bigger = new Float32Array(count * 2);
-      bigger.set(array.subarray(0, kept * 2));
-      return bigger;
-    };
-    const values = new Float64Array(count * 2).fill(Number.NaN);
-    values.set(record.values.subarray(0, kept * 2));
-    const offsets = new Float32Array(count).fill(Number.NaN);
-    offsets.set(record.offsets.subarray(0, kept));
-    Object.assign(record, {
-      count,
-      from: grow(record.from),
-      to: grow(record.to),
+      names,
+      from,
+      to,
       values,
-      at: new Float32Array(count * 2),
-      numbers: new Float64Array(count),
-      offsets,
-    });
-    const texts: string[] = [...record.texts];
-    const items: (readonly TextItem[])[] = [...record.items];
-    exits.forEach((i, e) => {
-      const k = kept + e;
-      const [fx, fy] = [labels.at[i * 2]!, labels.at[i * 2 + 1]!];
-      const [tx, ty] = follow(labels.names[i]!, -1, fx, fy)!;
-      record.from[k * 2] = fx;
-      record.from[k * 2 + 1] = fy;
-      record.to[k * 2] = tx;
-      record.to[k * 2 + 1] = ty;
-      // Named in frames as its bar is.
-      record.names.push(bars!.names[barsGoing.get(labels.names[i]!)!]!);
-      values[k * 2] = values[k * 2 + 1] = labels.values?.[i] ?? Number.NaN;
-      offsets[k] = fx - (labels.starts?.[i] ?? Number.NaN);
-      if (labels.texts) texts[k] = labels.texts[i]!;
-      if (labels.items) items[k] = labels.items[i]!;
-      record.shaped[k] = !!labels.mark.named?.shaped?.[i];
-    });
-    record.texts = texts;
-    record.items = items;
-    if (!host) moving.push(record);
-  }
-  return { moving, moves };
-}
-
-/**
- * The labels at eased progress `t`, placed on the frame's scales `x` and
- * `y`, counting numbers measured with `measure` (by their shapes, `shapeOf`).
- */
-export function labelsAt(
-  moving: MovingLabels,
-  t: number,
-  x: Blend,
-  y: Blend,
-  measure: MeasureText,
-): Labeled {
-  const { mark, kept, count, from, to, stride, values, at, numbers, write } = moving;
-  for (let i = 0; i < count; i++) {
-    at[i * 2] = blend(x, from[i * 2]!, to[i * 2]!);
-    at[i * 2 + 1] = blend(y, from[i * 2 + 1]!, to[i * 2 + 1]!);
-  }
-  // Each end as it is (and a number that does not count, an infinity among
-  // them, always), and between them a blend that stays within its ends.
-  for (let k = 0; k < count * stride; k++) {
-    const a = values[k * 2]!;
-    const b = values[k * 2 + 1]!;
-    numbers[k] = t <= 0 ? a : t >= 1 || Object.is(a, b) ? b : a * (1 - t) + b * t;
-  }
-  // Labels whose numbers change count, and those a frame before drew by
-  // their shapes; labels going keep their items, laid out as they were.
-  const shaped: boolean[] = [];
-  const counts = (i: number) => {
-    const writes = i < kept && !!write && (moving.counting[i] || !!moving.shaped[i]);
-    shaped[i] = writes || !!moving.shaped[i];
-    return writes;
+      draw({ t, blends, count: measure }, put) {
+        const [across, up] = [blends.get("x")!, blends.get(side)!];
+        for (let i = 0; i < total; i++) {
+          at[i * 2] = blend(across, from[i * 2]!, to[i * 2]!);
+          at[i * 2 + 1] = blend(up, from[i * 2 + 1]!, to[i * 2 + 1]!);
+        }
+        // Each end as it is (and a number that does not count, an infinity among
+        // them, always), and between them a blend that stays within its ends.
+        for (let k = 0; k < total * stride; k++) {
+          const a = values[k * 2]!;
+          const b = values[k * 2 + 1]!;
+          numbers[k] = t <= 0 ? a : t >= 1 || Object.is(a, b) ? b : a * (1 - t) + b * t;
+        }
+        const record: LabelItems = { ...labels, names, values: numbers, shaped };
+        if (record.starts)
+          record.starts = Float32Array.from(offsets, (offset, i) => at[i * 2]! - offset);
+        // Text labels stay inside the chart, as their scene keeps them: those
+        // written again by what they write, others by their scene's blocks.
+        if (mark.kind === "text") {
+          const drawn = Array.from({ length: total }, (_, i) => {
+            if (writes[i]) return write!(i, numbers, at, measure) as string;
+            if (i >= kept) return texts[i]!;
+            stayInside?.(i, at);
+            return mark.labels[i]!;
+          });
+          const frame: TextGeometry = {
+            ...mark,
+            coords: at,
+            labels: drawn,
+            count: total,
+            named: record,
+            clip,
+          };
+          put(index, frame);
+          return;
+        }
+        // Each label's items move by its place, or are written again at it as it counts.
+        const drawn = Array.from({ length: total }, (_, i) => {
+          if (writes[i]) return write!(i, numbers, at, measure) as readonly TextItem[];
+          if (i < kept) stayInside?.(i, at);
+          const own = i < kept ? places : from;
+          const [dx, dy] = [at[i * 2]! - own[i * 2]!, at[i * 2 + 1]! - own[i * 2 + 1]!];
+          return items[i]!.map((item) => movedBy(item, dx, dy));
+        });
+        record.at = at;
+        record.owners = Uint32Array.from(drawn.flatMap((made, i) => made.map(() => i)));
+        const frame: LabelsGeometry = { ...mark, items: drawn.flat(), named: record, clip };
+        put(index, frame);
+      },
+    };
   };
-  // Text labels stay inside the chart, as their scene keeps them: those
-  // written again by what they write, others by their scene's blocks.
-  const { stayInside } = mark.named!;
-  const record: LabelItems = { ...mark.named!, names: moving.names, values: numbers, shaped };
-  if (record.starts)
-    record.starts = Float32Array.from(moving.offsets, (offset, i) => at[i * 2]! - offset);
-  // Bars' labels are cut to the plot as they come and go past its end (scenes leave out those outside it).
-  const clip = record.of !== undefined && mark.clip === undefined ? "plot" : mark.clip;
-  if (mark.kind === "text") {
-    const labels = Array.from({ length: count }, (_, i) => {
-      if (counts(i)) return write!(i, numbers, at, measure) as string;
-      if (i >= kept) return moving.texts[i]!;
-      stayInside?.(i, at);
-      return mark.labels[i]!;
-    });
-    return { ...mark, coords: at, labels, count, named: record, clip };
-  }
-  // Each label's items move by its place, or are written again at it as it counts.
-  const owners: number[] = [];
-  const items: TextItem[] = [];
-  const own = mark.named!.at!;
-  for (let i = 0; i < count; i++) {
-    let made: readonly TextItem[];
-    if (counts(i)) made = write!(i, numbers, at, measure) as readonly TextItem[];
-    else {
-      if (i < kept) stayInside?.(i, at);
-      const [dx, dy] = [
-        at[i * 2]! - (i < kept ? own[i * 2]! : from[i * 2]!),
-        at[i * 2 + 1]! - (i < kept ? own[i * 2 + 1]! : from[i * 2 + 1]!),
-      ];
-      made = moving.items[i]!.map((item) => moved(item, dx, dy));
-    }
-    for (const item of made) {
-      items.push(item);
-      owners.push(i);
-    }
-  }
-  record.at = at;
-  record.owners = Uint32Array.from(owners);
-  return { ...mark, items, named: record, clip };
-}
 
-/** `item` moved by (`dx`, `dy`), with its box. */
-function moved(item: TextItem, dx: number, dy: number): TextItem {
-  const { box } = item;
-  return {
-    ...item,
-    x: item.x + dx,
-    y: item.y + dy,
-    box: box && { ...box, x: box.x + dx, y: box.y + dy },
-  };
+  let first = 0;
+  const moving = next.map(({ index, mark }) => {
+    const matches = source.subarray(first, first + mark.named!.names.length);
+    first += matches.length;
+    const leaving = going.get(mark.key) ?? [];
+    going.delete(mark.key);
+    return move(index, mark, matches, leaving);
+  });
+  for (const leaving of going.values())
+    moving.push(move(-1, leaving[0]!.labels.mark, new Int32Array(0), leaving));
+  return moving;
 }

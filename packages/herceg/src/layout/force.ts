@@ -20,7 +20,7 @@
 // a large network can spread over animation frames; however it is split,
 // it ends where one uninterrupted run does.
 
-import { type Adjacency, componentsOf, packComponents } from "./components.ts";
+import { adjacencyOf, componentsOf, packComponents } from "./components.ts";
 import { pivotMdsSteps } from "./pivot-mds.ts";
 
 /** Links between nodes, by node index. */
@@ -294,25 +294,6 @@ function* arrangeApart(
       positions[node * 2] = apart[node * 2]! - bx + ax;
       positions[node * 2 + 1] = apart[node * 2 + 1]! - by + ay;
     }
-}
-
-/** Neighbors per node, from the springs. */
-function adjacencyOf(n: number, { source, target }: Springs): Adjacency {
-  const starts = new Int32Array(n + 1);
-  for (let link = 0; link < source.length; link++) {
-    starts[source[link]! + 1]!++;
-    starts[target[link]! + 1]!++;
-  }
-  for (let i = 0; i < n; i++) starts[i + 1]! += starts[i]!;
-  const neighbors = new Int32Array(starts[n]!);
-  const fill = starts.slice(0, n);
-  for (let link = 0; link < source.length; link++) {
-    const s = source[link]!;
-    const t = target[link]!;
-    neighbors[fill[s]!++] = t;
-    neighbors[fill[t]!++] = s;
-  }
-  return { starts, neighbors };
 }
 
 /** A tiny random offset, as d3's `jiggle`, from a linear congruential generator seeded with 1. */

@@ -215,7 +215,7 @@ describe("TileCache", () => {
     cache.demand([tile("a", LIGHT)]);
     cache.start();
     settle("light/a", true);
-    expect(cache.loaded(LIGHT)).toBe(true);
+    expect(cache.stopped(LIGHT)).toBe(false);
     cache.demand([tile("b", DARK)]);
     cache.start();
     expect(asked).toEqual(["dark/a", "light/a"]);

@@ -50,3 +50,35 @@ export const textDrawing: Drawing<TextGeometry> = {
 
 /** Labels in styles of their own, as positioned text items (boxes, fonts, sizes). */
 export const labelsDrawing = labelsDrawingOf(textItemMarkup);
+
+/** A label in plain text, and the point it is at. */
+export interface PlainLabel {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * `labels` in plain text of one color (`fill`), as geometry keyed `key`:
+ * each starting, centered, or ending at its x, and centered on its y, with
+ * the halo given.
+ */
+export function plainLabels(
+  key: string,
+  labels: readonly PlainLabel[],
+  fill: string,
+  anchor: TextGeometry["anchor"],
+  halo?: TextGeometry["halo"],
+): TextGeometry {
+  return {
+    kind: "text",
+    draw: textDrawing,
+    key,
+    fill,
+    anchor,
+    halo,
+    coords: Float32Array.from(labels.flatMap(({ x, y }) => [x, y])),
+    labels: labels.map(({ text }) => text),
+    count: labels.length,
+  };
+}

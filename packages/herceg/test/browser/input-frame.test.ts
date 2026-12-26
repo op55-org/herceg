@@ -286,7 +286,7 @@ describe("input before drawing", () => {
     for (let loading = chart.loading; loading; loading = chart.loading) await loading;
     const model = modelOf(chart);
     const place = () => {
-      const { px, py } = model.inspectItem(model.stepItem(undefined, 1)!)!.points[0]!;
+      const { px, py } = model.inspectItem(model.items!.stepItem(undefined, 1)!)!.points[0]!;
       return [Math.round(px), Math.round(py)] as const;
     };
     const [x, y] = place();

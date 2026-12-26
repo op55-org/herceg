@@ -8,6 +8,7 @@ import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.
 import { line } from "../../src/marks/line.ts";
 import type { Inspection } from "../../src/model/model.ts";
 import { dateTimes } from "./helpers.ts";
+import { boxOf, hover, press, rowsOf } from "./tooltips.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -31,28 +32,6 @@ async function mount(options: ChartOptions): Promise<Chart> {
   return chart;
 }
 
-function hover(chart: Chart, x: number) {
-  const { plot } = chart.getPanels()[0]!;
-  const rect = chart.root.getBoundingClientRect();
-  const px = chart.toPixel(x, { axis: "x" })!;
-  chart.root.dispatchEvent(
-    new PointerEvent("pointermove", {
-      bubbles: true,
-      clientX: rect.left + px,
-      clientY: rect.top + plot.y + plot.height / 2,
-    }),
-  );
-  chart.render();
-}
-
-const box = (chart: Chart) =>
-  [...chart.root.querySelectorAll<HTMLElement>('div[aria-hidden="true"]')].find(
-    (div) => div.style.display === "block",
-  );
-const rows = (chart: Chart) => [...(box(chart)?.children ?? [])].map((row) => row.textContent);
-const key = (chart: Chart, name: string) =>
-  chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
-
 const requests = () =>
   table({ t: [0, 1, 2], p99: [210, 304, 250], requests: [9_800, 12_480, 11_020] });
 
@@ -69,13 +48,13 @@ describe("the tooltip", () => {
       y: { tooltipFormat: { style: "unit", unit: "millisecond" } },
     });
     hover(chart, 1);
-    expect(rows(chart)).toEqual(["1", "p99304 ms", "Requests12,480"]);
+    expect(rowsOf(chart)).toEqual(["1", "p99304 ms", "Requests12,480"]);
     // A field's row has no swatch of its own: it is part of the point above.
-    const [, point, field] = box(chart)!.children as unknown as HTMLElement[];
+    const [, point, field] = boxOf(chart)!.children as unknown as HTMLElement[];
     const swatch = (row: HTMLElement) => (row.firstChild as HTMLElement).style.background;
     expect(swatch(point!)).not.toBe("none");
     expect(swatch(field!)).toBe("none");
-    key(chart, "ArrowRight");
+    press(chart, "ArrowRight");
     expect(chart.root.querySelector("[aria-live]")!.textContent).toBe(
       "p99: 210 ms at 0, Requests: 9,800",
     );
@@ -99,10 +78,10 @@ describe("the tooltip", () => {
       y: { format: { notation: "compact" } },
     });
     hover(chart, start + hour);
-    expect(rows(chart).map(dateTimes)).toEqual(["Jan 19, 2026, 01:00:00", "v48,210.46"]);
+    expect(rowsOf(chart).map(dateTimes)).toEqual(["Jan 19, 2026, 01:00:00", "v48,210.46"]);
     expect(chart.formatValue(48_210.4567, { axis: "y" })).toBe("48,210.46");
-    key(chart, "ArrowRight");
-    key(chart, "ArrowRight");
+    press(chart, "ArrowRight");
+    press(chart, "ArrowRight");
     expect(dateTimes(chart.root.querySelector("[aria-live]")!.textContent!)).toBe(
       "48,210.46 at Jan 19, 2026, 01:00:00",
     );
@@ -113,7 +92,7 @@ describe("the tooltip", () => {
       marks: [line(requests(), { x: "t", y: "p99" })],
       y: { tooltipFormat: (value) => (value === 304 ? "" : `${value} ms`) },
     });
-    const value = () => box(chart)!.children[1]!.lastElementChild as HTMLElement;
+    const value = () => boxOf(chart)!.children[1]!.lastElementChild as HTMLElement;
     hover(chart, 0);
     const node = value().firstChild;
     expect([value().textContent, value().hidden]).toEqual(["210 ms", false]);
@@ -121,7 +100,7 @@ describe("the tooltip", () => {
     expect([value().textContent, value().hidden]).toEqual(["250 ms", false]);
     expect(value().firstChild).toBe(node);
     hover(chart, 1);
-    expect(rows(chart)).toEqual(["1", "p99"]);
+    expect(rowsOf(chart)).toEqual(["1", "p99"]);
     expect(value().hidden).toBe(true);
     hover(chart, 0);
     expect([value().textContent, value().hidden]).toEqual(["210 ms", false]);
@@ -133,7 +112,7 @@ describe("the tooltip", () => {
       marks: [line(requests(), { x: "t", y: "p99", tooltip: { fields: ["requests"] } })],
     });
     hover(chart, 1);
-    const [header, , field] = box(chart)!.children as unknown as HTMLElement[];
+    const [header, , field] = boxOf(chart)!.children as unknown as HTMLElement[];
     const [swatch, label] = [...field!.children] as HTMLElement[];
     expect(swatch!.style.background).toBe("rgb(198, 40, 40)");
     // Muted, as the header: the swatch is the value's, not a series'.
@@ -141,7 +120,7 @@ describe("the tooltip", () => {
     hover(chart, 0);
     // A value without a display color has no swatch.
     expect(
-      ((box(chart)!.children[2] as HTMLElement).firstChild as HTMLElement).style.background,
+      ((boxOf(chart)!.children[2] as HTMLElement).firstChild as HTMLElement).style.background,
     ).toBe("none");
   });
 
@@ -152,7 +131,7 @@ describe("the tooltip", () => {
       marks: [line(requests(), { x: "t", y: ["p99", "requests"] })],
     });
     hover(chart, 1);
-    const [, point] = box(chart)!.children as unknown as HTMLElement[];
+    const [, point] = boxOf(chart)!.children as unknown as HTMLElement[];
     const label = point!.children[1] as HTMLElement;
     const range = document.createRange();
     range.selectNodeContents(label);
@@ -170,8 +149,8 @@ describe("the tooltip", () => {
     });
     hover(chart, 1);
     // Text is never parsed as markup.
-    expect(box(chart)!.textContent).toBe("<b>304</b>");
-    expect(box(chart)!.querySelector("b")).toBeNull();
+    expect(boxOf(chart)!.textContent).toBe("<b>304</b>");
+    expect(boxOf(chart)!.querySelector("b")).toBeNull();
     // Called when what the tooltip is at changes, not on every move.
     hover(chart, 1);
     expect(seen).toHaveLength(1);
@@ -179,20 +158,20 @@ describe("the tooltip", () => {
     expect(seen.map((inspection) => inspection.value)).toEqual([1, 2]);
     // The crosshair stays, and the keyboard reads its point.
     expect(chart.root.querySelector("svg line")!.getAttribute("visibility")).toBe("visible");
-    key(chart, "ArrowRight");
+    press(chart, "ArrowRight");
     expect(chart.root.querySelector("[aria-live]")!.textContent).toBe("p99: 210 at 0");
 
     const node = document.createElement("strong");
     node.textContent = "own";
     chart.update({ renderTooltip: (inspection) => (inspection.value === 2 ? node : null) });
     hover(chart, 2);
-    expect(box(chart)!.firstElementChild).toBe(node);
+    expect(boxOf(chart)!.firstElementChild).toBe(node);
     // Null shows the built-in content.
     hover(chart, 0);
-    expect(rows(chart)).toEqual(["0", "p99210"]);
+    expect(rowsOf(chart)).toEqual(["0", "p99210"]);
     chart.update({ renderTooltip: undefined });
     hover(chart, 2);
-    expect(rows(chart)).toEqual(["2", "p99250"]);
+    expect(rowsOf(chart)).toEqual(["2", "p99250"]);
   });
 
   it("empties its hidden box once the options or data its content was made for are replaced", async () => {
@@ -214,7 +193,7 @@ describe("the tooltip", () => {
     const shown = button();
     expect(shown).not.toBeNull();
     leave();
-    expect(box(chart)).toBeUndefined();
+    expect(boxOf(chart)).toBeUndefined();
     // Back where it was, nothing replaced since: the same content, not asked for again.
     hover(chart, 1);
     expect(button()).toBe(shown);
@@ -240,11 +219,11 @@ describe("the tooltip", () => {
       renderTooltip: (inspection) => `on ${data.value("host", inspection.points[0]!.row!)}`,
     });
     hover(chart, 1);
-    expect(box(chart)!.textContent).toBe("on b");
+    expect(boxOf(chart)!.textContent).toBe("on b");
     // The same times and values, of other hosts: the inspection reads as before.
     data.reset({ t: [0, 1, 2], p99: [210, 304, 250], host: ["x", "y", "z"] });
     chart.render();
-    expect(box(chart)!.textContent).toBe("on y");
+    expect(boxOf(chart)!.textContent).toBe("on y");
   });
 
   it("never asks for content of an inspection whose data a hover listener changed", async () => {
@@ -261,7 +240,7 @@ describe("the tooltip", () => {
     });
     hover(chart, 2);
     chart.render();
-    expect(box(chart)!.textContent).toBe("on a");
+    expect(boxOf(chart)!.textContent).toBe("on a");
   });
 
   it("leaves the tooltip to a frame a hover listener drew", async () => {
@@ -278,7 +257,7 @@ describe("the tooltip", () => {
       chart.render();
     });
     hover(chart, 2);
-    expect(box(chart)!.textContent).not.toBe("on c");
+    expect(boxOf(chart)!.textContent).not.toBe("on c");
   });
 
   it("never asks for content of an inspection whose data an edge listener changed", async () => {
@@ -289,14 +268,14 @@ describe("the tooltip", () => {
       renderTooltip: (inspection) => `on ${data.value("host", inspection.points[0]!.row!)}`,
     });
     hover(chart, 2);
-    expect(box(chart)!.textContent).toBe("on c");
+    expect(boxOf(chart)!.textContent).toBe("on c");
     // A view near the end: its listener drops row 2 before the tooltip would read it.
     const stop = chart.on("edge", () => data.reset({ t: [0], p99: [210], host: ["a"] }));
     chart.setViewport([1, 2]);
     chart.render();
     stop();
     chart.render();
-    expect(box(chart)?.textContent ?? "").not.toBe("on c");
+    expect(boxOf(chart)?.textContent ?? "").not.toBe("on c");
   });
 
   it("keeps a fragment's content, asking for it again only when what it is at changes", async () => {
@@ -313,9 +292,9 @@ describe("the tooltip", () => {
     });
     hover(chart, 1);
     hover(chart, 1);
-    expect([box(chart)!.textContent, calls]).toEqual(["at 1", 1]);
+    expect([boxOf(chart)!.textContent, calls]).toEqual(["at 1", 1]);
     hover(chart, 2);
-    expect([box(chart)!.textContent, calls]).toEqual(["at 2", 2]);
+    expect([boxOf(chart)!.textContent, calls]).toEqual(["at 2", 2]);
   });
 
   it("loads nothing into a chart destroyed meanwhile, and stops watching its box on destroy", async () => {
@@ -362,7 +341,7 @@ describe("the tooltip", () => {
       renderTooltip: () => "a long piece of content of the application's own",
     });
     hover(chart, 2);
-    const tip = box(chart)!.getBoundingClientRect();
+    const tip = boxOf(chart)!.getBoundingClientRect();
     const root = chart.root.getBoundingClientRect();
     expect(tip.width).toBeGreaterThan(100);
     expect(tip.right).toBeLessThanOrEqual(root.right);

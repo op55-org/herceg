@@ -20,14 +20,12 @@ import { NO_PAGE } from "../../src/render/fallbacks.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import { gridLines } from "../../src/scene/grid.ts";
 import type { Panel, Rect, Scene, TextItem } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { drawnLines } from "../helpers/guides.ts";
+import { groupOn } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 800, height = 600) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(800, 600);
 
 const data = table({
   t: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -498,7 +496,7 @@ describe("insets", () => {
       [10, 10],
       [-1, 10],
     ] as const;
-    const owner = { scales: [model.instance(`x ${main.xGroup}`)], panels: ["main"] };
+    const owner = { scales: [model.instance(`x ${groupOn(main, "x")}`)], panels: ["main"] };
     const rows = brushedRows(
       model,
       spread as unknown as Table,
@@ -693,13 +691,13 @@ describe("insets", () => {
       const [main, zoom] = model.panels();
       expect(zoom!.x.domain).toEqual([2, 4]);
       expect(main!.x.domain[0]).toBeLessThanOrEqual(0);
-      expect(main!.xGroup).not.toBe(zoom!.xGroup);
+      expect(groupOn(main!, "x")).not.toBe(groupOn(zoom!, "x"));
     }
     // The chart's x keeps its name, so a view without a panel zooms it and not the inset.
     const { model } = build({ marks, panels: zoomed(), x: { scope: "chart" } });
     const [main, zoom] = model.panels();
-    expect(main!.xGroup).toBe("");
-    expect(zoom!.xGroup).not.toBe("");
+    expect(groupOn(main!, "x")).toBe("");
+    expect(groupOn(zoom!, "x")).not.toBe("");
   });
 
   it("draw an indicator of their ranges on the parent, with connectors", () => {

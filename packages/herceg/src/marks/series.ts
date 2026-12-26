@@ -505,7 +505,7 @@ function outsideAt(
 }
 
 /** [min, max] of x values a scale can place; with `log`, only positive ones. */
-export function xExtent(series: Series, log = false): [number, number] | undefined {
+export function xExtent(series: Series, log: boolean): [number, number] | undefined {
   let min = Infinity;
   let max = -Infinity;
   if (series.sorted && series.length > 0 && !log) {
@@ -530,28 +530,6 @@ export function xExtent(series: Series, log = false): [number, number] | undefin
     }
   }
   return min <= max ? [min, max] : undefined;
-}
-
-/** Position of the point whose x is nearest `value`, or -1 for an empty series. */
-export function nearestPosition(series: Series, value: number): number {
-  if (series.length === 0) return -1;
-  if (series.sorted) {
-    const after = Math.min(lowerPosition(series, value), series.length - 1);
-    const before = Math.max(0, after - 1);
-    return Math.abs(xAt(series, before) - value) <= Math.abs(xAt(series, after) - value)
-      ? before
-      : after;
-  }
-  let best = -1;
-  let bestDistance = Infinity;
-  for (let k = 0; k < series.length; k++) {
-    const distance = Math.abs(xAt(series, k) - value);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = k;
-    }
-  }
-  return best;
 }
 
 /** Caches a computation until the table changes. */

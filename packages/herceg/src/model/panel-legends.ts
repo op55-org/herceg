@@ -28,13 +28,8 @@ export interface OwnedEntry {
 
 /** What a panel of subplots draws, as its legends list it. */
 interface PanelTargets {
-  /** The keys of its series (or a layout mark's items), by their entries' keys. */
+  /** The keys of its series (or a layout mark's items), by their entries' keys, which toggle them there. */
   members: Map<string, string[]>;
-  /**
-   * What each entry toggles there, by its key: what its series stand for,
-   * or a series' own key where it stands for nothing (the entry's key).
-   */
-  targets: Map<string, readonly string[]>;
   /** The marks drawing each entry's series there. */
   marks: Map<string, (string | number)[]>;
   /** Every mark drawn there (a map's layers too) but marks of every panel, which are the chart's legend's alone. */
@@ -143,19 +138,14 @@ export class PanelLegends {
     const everywhere = new Set<string | number>();
     split?.keys.forEach((key, p) => {
       const members = new Map<string, string[]>();
-      const targets = new Map<string, readonly string[]>();
       const marks = new Map<string, (string | number)[]>();
       const drawn = new Set<string | number>();
       const parts = new Set<string>();
       const also: OwnedEntry[] = [];
-      // An entry toggles what its series stand for, where they stand for
-      // something, in the panel, as the chart's toggle it in the chart:
-      // their identity's key, which another spec of the same values keeps.
       const add = (entry: string, key: string, mark: string | number) => {
         const list = members.get(entry);
         if (list) list.push(key);
         else members.set(entry, [key]);
-        targets.set(entry, [entry]);
         own(entry, mark);
       };
       const own = (entry: string, mark: string | number) => {
@@ -166,7 +156,7 @@ export class PanelLegends {
       // it owns beside those drawing them.
       const domains = (mark: ChartMark, owner: string | number) => {
         for (const key of content.features?.domainKeys(mark) ?? [])
-          if (targets.has(key)) own(key, owner);
+          if (members.has(key)) own(key, owner);
           else add(key, key, owner);
       };
       const item = split.items?.[p];
@@ -210,7 +200,6 @@ export class PanelLegends {
       });
       this.#panels.set(key, {
         members,
-        targets,
         marks,
         drawn,
         parts,
@@ -269,7 +258,7 @@ export class PanelLegends {
     const listed = {
       entries: entries.filter(
         ({ key }) =>
-          own.targets.has(key) &&
+          own.members.has(key) &&
           shows(
             own.marks.get(key)!.map((mark) => ({ mark, channel: "series" })),
             key,
@@ -317,7 +306,7 @@ export class PanelLegends {
     };
     return {
       entries: entries.filter(({ key }) =>
-        left(key, this.#owners.get(key), (p) => p.targets.has(key)),
+        left(key, this.#owners.get(key), (p) => p.members.has(key)),
       ),
       parts: parts.filter(({ key }) => {
         const marks = this.#partsOf.get(key)?.owners.map(({ mark }) => mark) ?? [];
@@ -326,17 +315,12 @@ export class PanelLegends {
     };
   }
 
-  /**
-   * How panel `panel`'s legend toggles its entries: what each names there
-   * (`targets`), and the marks drawn there, whose looks its swatches draw.
-   */
+  /** What swatches of panel `panel`'s legend draw the looks of: the marks drawn there, and their items. */
   shown(panel: string): {
-    targets: ReadonlyMap<string, readonly string[]>;
     drawn: ReadonlySet<string | number>;
     also: readonly OwnedEntry[];
   } {
-    const own = this.#panels.get(panel)!;
-    return { targets: own.targets, drawn: own.drawn, also: own.also };
+    return this.#panels.get(panel)!;
   }
 
   /** Each layout mark's items drawn in a panel: the panel, their identity's key, and their own keys. */

@@ -595,12 +595,6 @@ function paints({ tokens, roles: resolved }: ResolvedTokens): Theme {
 /** The built-in themes, resolved. */
 export const LIGHT: Theme = /* @__PURE__ */ resolveTheme("light");
 export const DARK: Theme = /* @__PURE__ */ resolveTheme("dark");
-export const HIGH_CONTRAST: Theme = /* @__PURE__ */ resolveTheme("high-contrast");
-export const HIGH_CONTRAST_DARK: Theme = /* @__PURE__ */ resolveTheme("high-contrast-dark");
-
-export function paletteColor(theme: Theme, index: number): string {
-  return theme.palette[index % theme.palette.length]!;
-}
 
 /**
  * What text in a plot filled with `fill` is drawn on, where that is not the

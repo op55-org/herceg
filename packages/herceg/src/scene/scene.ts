@@ -894,8 +894,6 @@ export interface PieSlices {
   items: readonly PieSlice[];
   /** Each slice's end, as a fraction of the turn clockwise from the top. */
   ends: Float64Array;
-  cx: number;
-  cy: number;
   /** Outer radius, in pixels. */
   r: number;
   /** Whether labels are drawn beside the slices. */

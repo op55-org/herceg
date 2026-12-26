@@ -5,19 +5,16 @@ import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AreaGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(600, 350, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 350);
 const edges = (model: ChartModel, horizontal = false) =>
   model.series().map((s) => ({
     top: Array.from(horizontal ? s.x : s.y),

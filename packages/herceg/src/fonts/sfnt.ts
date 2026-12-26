@@ -1,3 +1,4 @@
+import { bisect } from "../data/bisect.ts";
 import { FontReader, fontError } from "./binary.ts";
 
 /**
@@ -319,32 +320,21 @@ function readCmap(
     }
   }
   const glyph = (code: number): number => {
+    // The first group, then segment, ending at the code or after it.
     if (full) {
-      let lo = 0;
-      let hi = groups;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        const at = 16 + mid * 12;
-        if (code < full.u32(at)) hi = mid;
-        else if (code > full.u32(at + 4)) lo = mid + 1;
-        else return full.u32(at + 8) + code - full.u32(at);
-      }
+      const group = bisect(groups, (i) => full.u32(16 + i * 12 + 4) < code);
+      const at = 16 + group * 12;
+      if (group < groups && code >= full.u32(at)) return full.u32(at + 8) + code - full.u32(at);
     }
     if (!bmp || code > 65535) return 0;
-    let lo = 0;
-    let hi = segments;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (bmp.u16(14 + mid * 2) < code) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo === segments || code < bmp.u16(16 + segments * 2 + lo * 2)) return 0;
-    const delta = bmp.i16(16 + segments * 4 + lo * 2);
-    const rangeAt = 16 + segments * 6 + lo * 2;
+    const segment = bisect(segments, (i) => bmp.u16(14 + i * 2) < code);
+    if (segment === segments) return 0;
+    const start = bmp.u16(16 + segments * 2 + segment * 2);
+    if (code < start) return 0;
+    const delta = bmp.i16(16 + segments * 4 + segment * 2);
+    const rangeAt = 16 + segments * 6 + segment * 2;
     const range = bmp.u16(rangeAt);
-    let glyph = range
-      ? bmp.u16(rangeAt + range + (code - bmp.u16(16 + segments * 2 + lo * 2)) * 2)
-      : code;
+    let glyph = range ? bmp.u16(rangeAt + range + (code - start) * 2) : code;
     if (!range || glyph) glyph = (glyph + delta) & 65535;
     if (glyph >= glyphCount) fontError("cmap references a missing glyph");
     return glyph;

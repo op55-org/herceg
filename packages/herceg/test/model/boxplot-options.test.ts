@@ -21,7 +21,7 @@ import type {
 import { checkSpec, validateSpec } from "../../src/spec/validate.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
-import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
+import { panelSeries, scaleOn, xScale, yScale } from "../helpers/scales.ts";
 import legacyBoxes from "./fixtures/boxplot-legacy.json";
 
 const fields = { low: "lo", q1: "p25", median: "p50", q3: "p75", high: "hi" } as const;
@@ -97,7 +97,7 @@ describe("box plot options", () => {
       );
       const { model, marks } = build({ marks: [mark] });
       const panel = model.panels()[0]!;
-      const scale = horizontal ? panel.x : panel.yRight!;
+      const scale = horizontal ? panel.x : scaleOn(panel, "yRight")!;
       const rect = marks.find((m) => m.kind === "rect") as RectGeometry;
       expect(rect.count).toBe(1);
       const [x, y, w, h] = rect.rects;

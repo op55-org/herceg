@@ -1,12 +1,10 @@
 // Which scale of a drawn panel is which: the built-in ones (x, y, yRight)
-// and the value axes of `yAxes` by name. Code loaded apart from the chart
-// (the interaction controller, value transitions) takes these in its kit
-// rather than importing them, which would split this module into a chunk
-// of its own; and it imports only types, so the model stays in the
-// chart's first chunk.
+// and the value axes of `yAxes` by name. The interaction controller, loaded
+// apart from the chart, takes these in its kit rather than importing them,
+// which would split this module into a chunk of its own.
 
-import type { PositionScale } from "../scale/scale.ts";
-import type { DrawnPanel, ScaleInstance } from "./model.ts";
+import type { DrawnAxes, DrawnAxis, DrawnPanel, ScaleInstance } from "./model.ts";
+import { isScaleName } from "./scales.ts";
 
 /**
  * The key of an instance of a scale among the views and instances a model
@@ -14,36 +12,7 @@ import type { DrawnPanel, ScaleInstance } from "./model.ts";
  * of `yAxes`, whose name may hold anything, as JSON.
  */
 export function viewKey(scale: string, instance: string): string {
-  return scale === "x" || scale === "y" || scale === "yRight"
-    ? `${scale} ${instance}`
-    : JSON.stringify([scale, instance]);
-}
-
-/**
- * The instance of scale `scale` panel `panel` draws with (as `instanceOf`
- * names it), undefined for a value axis it draws nothing along.
- */
-export function groupIn(panel: DrawnPanel, scale: string): string | undefined {
-  return scale === "x"
-    ? panel.xGroup
-    : scale === "y"
-      ? panel.drawsY
-        ? panel.yGroup
-        : undefined
-      : scale === "yRight"
-        ? panel.yRight && panel.yRightGroup
-        : panel.yAxes?.get(scale)?.group;
-}
-
-/** The scale of `scale` in panel `panel`: none for a value axis it draws nothing along. */
-export function scaleIn(panel: DrawnPanel | undefined, scale: string): PositionScale | undefined {
-  return scale === "x" || scale === "yRight"
-    ? panel?.[scale]
-    : scale === "y"
-      ? panel?.drawsY
-        ? panel.y
-        : undefined
-      : panel?.yAxes?.get(scale)?.scale;
+  return isScaleName(scale) ? `${scale} ${instance}` : JSON.stringify([scale, instance]);
 }
 
 /**
@@ -51,7 +20,7 @@ export function scaleIn(panel: DrawnPanel | undefined, scale: string): PositionS
  * axis draws there with it); as it is for none, or one it does not draw.
  */
 export function withY<T extends DrawnPanel>(panel: T, scale: string | undefined): T {
-  const y = scale === undefined ? undefined : scaleIn(panel, scale);
+  const y = scale === undefined ? undefined : panel.axes.get(scale)?.plan.scale;
   return y && y !== panel.y ? { ...panel, y } : panel;
 }
 
@@ -62,7 +31,20 @@ export function verticalOf(
   return owner?.scales.find(({ scale }) => scale !== "x")?.scale;
 }
 
-/** The value axis panel `panel.y` is of: "y", else "yRight", else the first of `yAxes` it draws along. */
-export function primaryOf(panel: DrawnPanel): string {
-  return panel.drawsY ? "y" : panel.yRight ? "yRight" : (panel.yAxes?.keys().next().value ?? "y");
+/** Something of each axis a panel has, as the API gives it: those of `yAxes` by name, where it has any. */
+export interface ByAxis<T> {
+  x: T;
+  y?: T;
+  yRight?: T;
+  yAxes?: Record<string, T>;
+}
+
+/** What `read` gives for each of `axes`. */
+export function byAxis<T>(axes: DrawnAxes, read: (axis: DrawnAxis, scale: string) => T): ByAxis<T> {
+  const all = Array.from(axes, ([scale, axis]) => [scale, read(axis, scale)] as const);
+  const named = all.filter(([scale]) => !isScaleName(scale));
+  return {
+    ...(Object.fromEntries(all.filter(([scale]) => isScaleName(scale))) as unknown as ByAxis<T>),
+    ...(named.length > 0 && { yAxes: Object.fromEntries(named) }),
+  };
 }

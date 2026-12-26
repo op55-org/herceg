@@ -8,7 +8,7 @@ import { keyOwner, type Mark, seriesKey } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import type { Series } from "../../src/marks/series.ts";
-import { itemResolver } from "../../src/model/items.ts";
+import { groupKey, itemResolver } from "../../src/model/items.ts";
 
 const series = (mark: string | number, source: string) =>
   ({ key: seriesKey(mark, source) }) as Series;
@@ -273,7 +273,7 @@ describe("item keys", () => {
     const rows = metrics();
     const mark = point(rows, { id: "dots", x: "t", y: "auth" }) as unknown as Mark;
     const items = itemResolver([{ mark, key: "dots" }]);
-    expect(items.keyOfGroup("dots", ["auth"], [[0, 10]])).toBe('["dots","auth",[0,10]]');
+    expect(groupKey("dots", ["auth"], [[0, 10]])).toBe('["dots","auth",[0,10]]');
     expect(items.keyOfReference({ mark: "dots", item: ["b"] })).toBe('["dots","b"]');
     expect(items.keyOfReference({ mark: "lines", item: ["b"] })).toBeUndefined();
     // Groups name rows through their marks' groupsOf: none without it.

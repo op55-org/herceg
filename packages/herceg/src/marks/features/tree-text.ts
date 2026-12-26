@@ -117,15 +117,7 @@ export function treeText(kit: FeatureKit): TreeText {
 const oneLine = (text: string) => (text.includes("\n") ? text.replaceAll("\n", " ") : text);
 
 /** One part's writer (see `ContentWriter`). */
-type PartWriter = (
-  view: TreeView,
-  node: number,
-  value: number,
-  row: () => number | undefined,
-  locale: string | undefined,
-  text?: ItemText,
-  amount?: (value: number) => string,
-) => string;
+type PartWriter = (...item: Parameters<ContentWriter>) => string;
 
 function writer(
   kit: FeatureKit,
@@ -203,9 +195,5 @@ function writer(
           : oneLine(String(read));
     };
   });
-  return (view, node, value, row, locale, text, amount) =>
-    writers.map((write, i) => ({
-      text: write(view, node, value, row, locale, text, amount),
-      style: styles[i],
-    }));
+  return (...item) => writers.map((write, i) => ({ text: write(...item), style: styles[i] }));
 }

@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GridIndex } from "../../src/lod/grid-index.ts";
-
-function seeded(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
+import { seeded } from "../helpers/random.ts";
 
 /** The nearest point `index` finds, narrowing its search to the nearest so far. */
 function nearest(index: GridIndex, x: number, y: number, limit = Infinity) {

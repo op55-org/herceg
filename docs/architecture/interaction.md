@@ -551,8 +551,8 @@ the view, and the selection, each on one of the chart's scales.
 - **Endpoints.** A channel's endpoint is a scale instance (`#endpoint`):
   the named panel's, else the one every panel shares. A chart without one
   shares and receives no views or selections on that channel. Along y it
-  is the panel's first value axis (`primaryOf`: y, else yRight, else the
-  first of `yAxes` the panel draws). A message on y or yRight carries the
+  is the panel's first value axis (`DrawnPanel.primary`: y, else yRight,
+  else the first of `yAxes` the panel draws). A message on y or yRight carries the
   value alone, and a member applies it where its first value axis is y or
   yRight; one on one of `yAxes` names it (`yAxis`) with its scale type,
   and a member applies it only where its own first value axis has that

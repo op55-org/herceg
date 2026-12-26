@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { bandwidthOf } from "../../src/data/density.ts";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import type { Polyline } from "../../src/lod/polyline.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { AxisInspection } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
@@ -18,6 +17,7 @@ import type {
   SegmentGeometry,
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { panelSeries, xScale, yScale } from "../helpers/scales.ts";
 
@@ -30,11 +30,7 @@ const latency = table({
   ms: [10, 20, 30, 40, 50, 5, 6, 7, 8, 9, 10, 11, 100],
 });
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const geometry = <T>(scene: Scene, kind: string) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind) as T[];

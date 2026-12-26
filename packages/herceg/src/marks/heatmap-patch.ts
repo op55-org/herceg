@@ -53,15 +53,19 @@ export function countCells(cells: AxisCells): Uint32Array {
   return counts;
 }
 
-/** The index of `value` among ascending distinct `values`, or -1. */
-function indexIn(values: Float64Array, value: number): number {
-  let [lo, hi] = [0, values.length];
+/**
+ * The index of `value` among ascending distinct `values`, from `start` up to
+ * `end`, or -1. The searches here are this module's own, not
+ * data/bisect.ts's, for the reason `HeatmapKit` gives.
+ */
+function indexIn(values: ArrayLike<number>, value: number, start = 0, end = values.length): number {
+  let [lo, hi] = [start, end];
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
     if (values[mid]! < value) lo = mid + 1;
     else hi = mid;
   }
-  return lo < values.length && values[lo] === value ? lo : -1;
+  return lo < end && values[lo] === value ? lo : -1;
 }
 
 /**
@@ -92,31 +96,25 @@ export function patchAxis(
   if (change.reset || change.inserted || before.breaks || old.length - dropped !== kept)
     return undefined;
   const spans = spansOf(change, kept, [field]);
-  let moved = appended;
-  for (let i = 0; i < spans.length; i += 2) moved += spans[i + 1]! - spans[i]!;
-  if (dropped + moved > n * MOST) return undefined;
+  if (dropped + appended + rowsIn(spans) > n * MOST) return undefined;
   const left = counts.slice();
   const leave = (k: number) => {
     const c = old[k]!;
     if (c >= 0) left[c]!--;
   };
   for (let k = 0; k < dropped; k++) leave(k);
-  for (let i = 0; i < spans.length; i += 2)
-    for (let p = spans[i]!; p < spans[i + 1]!; p++) leave(p + dropped);
+  eachIn(spans, (p) => leave(p + dropped));
   // Values that came: each row's, and those no cell has.
   const values = before.values;
   const fresh: number[] = [];
-  const arrive = (p: number) => {
+  eachChanged(spans, kept, n, (p) => {
     // As `distinct` reads them: zero of either sign is one value.
     const v = column[p]! + 0;
     if (!Number.isFinite(v)) return;
     const c = indexIn(values, v);
     if (c >= 0) left[c]!++;
     else fresh.push(v);
-  };
-  for (let i = 0; i < spans.length; i += 2)
-    for (let p = spans[i]!; p < spans[i + 1]!; p++) arrive(p);
-  for (let p = kept; p < n; p++) arrive(p);
+  });
   fresh.sort((a, b) => a - b);
   // The distinct values now, ascending: the cells kept, merged with those that came.
   const remap = new Int32Array(values.length).fill(-1);
@@ -144,35 +142,21 @@ export function patchAxis(
   for (let c = 0; c < values.length; c++) if (remap[c]! >= 0) tally[remap[c]!] = left[c]!;
   const isNew = new Uint8Array(distinctValues.length);
   for (const c of added) isNew[c] = 1;
-  // Rows kept keep their cells, renumbered. When the values kept stay in
-  // one run, as when a window slides on, that is a copy and a subtraction
-  // (a row whose value left was updated, and is placed below).
-  let shift = Number.NaN;
-  for (let c = 0; c < remap.length; c++) {
-    if (remap[c]! < 0) continue;
-    if (Number.isNaN(shift)) shift = c - remap[c]!;
-    else if (c - remap[c]! !== shift) {
-      shift = Number.NaN;
-      break;
-    }
-  }
+  // Rows kept keep their cells, renumbered where that changes any (a row
+  // whose value left was updated, and is placed below).
   cells.set(old.subarray(dropped, dropped + kept));
-  if (Number.isNaN(shift))
+  if (remap.some((now, c) => now >= 0 && now !== c))
     for (let p = 0; p < kept; p++) {
       const c = cells[p]!;
       if (c >= 0) cells[p] = remap[c]!;
     }
-  else if (shift !== 0) for (let p = 0; p < kept; p++) if (cells[p]! >= 0) cells[p]! -= shift;
   // Rows that came or moved, found among the values now; cells new to them counted.
-  const place = (p: number) => {
+  eachChanged(spans, kept, n, (p) => {
     const v = column[p]! + 0;
     const c = Number.isFinite(v) ? indexIn(distinctValues, v) : -1;
     cells[p] = c;
     if (c >= 0 && isNew[c]) tally[c]!++;
-  };
-  for (let i = 0; i < spans.length; i += 2)
-    for (let p = spans[i]!; p < spans[i + 1]!; p++) place(p);
-  for (let p = kept; p < n; p++) place(p);
+  });
   kit.work.axesPatched++;
   return { cells: kit.cellsAt(distinctValues, cells, step, time, undefined, name), counts: tally };
 }
@@ -195,6 +179,30 @@ export function spansOf(change: Changes, kept: number, fields?: readonly string[
     else out.push(start, end);
   }
   return out;
+}
+
+/** How many positions `spans` (`spansOf`') hold. */
+function rowsIn(spans: readonly number[]): number {
+  let rows = 0;
+  for (let i = 0; i < spans.length; i += 2) rows += spans[i + 1]! - spans[i]!;
+  return rows;
+}
+
+/** Visits each position in `spans` (`spansOf`'). */
+function eachIn(spans: readonly number[], visit: (p: number) => void): void {
+  for (let i = 0; i < spans.length; i += 2)
+    for (let p = spans[i]!; p < spans[i + 1]!; p++) visit(p);
+}
+
+/** Visits each position updated (in `spans`) or appended (from `kept` to `n`). */
+function eachChanged(
+  spans: readonly number[],
+  kept: number,
+  n: number,
+  visit: (p: number) => void,
+): void {
+  eachIn(spans, visit);
+  for (let p = kept; p < n; p++) visit(p);
 }
 
 /** Whether position `p` is in one of `spans` (`spansOf`'). */
@@ -291,9 +299,8 @@ export function patchCells(
     now.values === before.values
   )
     return { ...before, version, damage: new Int32Array(0), from: before.version };
-  let updated = 0;
-  for (let i = 0; i < spans.length; i += 2) updated += spans[i + 1]! - spans[i]!;
-  if (dropped + appended + updated > Math.max(n, before.values.length) * MOST) return undefined;
+  if (dropped + appended + rowsIn(spans) > Math.max(n, before.values.length) * MOST)
+    return undefined;
   const old = before.index;
   // Cells touched, in the numbering before and now; each mapped to the other where it is in both.
   const touchedBefore = new Set<number>();
@@ -319,24 +326,14 @@ export function patchCells(
     if (at >= 0) touchedBefore.add(at);
   };
   for (let k = 0; k < dropped; k++) touchBefore(k);
-  for (let i = 0; i < spans.length; i += 2)
-    for (let p = spans[i]!; p < spans[i + 1]!; p++) {
-      touchBefore(p + dropped);
-      touchNow(p);
-    }
-  for (let p = kept; p < n; p++) touchNow(p);
+  eachIn(spans, (p) => touchBefore(p + dropped));
+  eachChanged(spans, kept, n, touchNow);
   // Whether a position holds a value in the grid: before, as the index found it; now, by its values.
   const heldBefore = (k: number) => {
     if (keyBefore(before.x[k]!, before.y[k]!) < 0) return false;
     if (!old.order) return k < old.length;
     const [from, to] = old.runOf(before.x[k]!, before.y[k]!);
-    let [lo, hi] = [from, to];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (old.order[mid]! < k) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo < to && old.order[lo] === k;
+    return indexIn(old.order, k, from, to) >= 0;
   };
   const holds = (p: number) => keyNow(now.x[p]!, now.y[p]!) >= 0 && Number.isFinite(now.values[p]!);
   // The index: unchanged in order when only values changed and each row
@@ -350,9 +347,9 @@ export function patchCells(
   else {
     const stay = remaining(old, dropped, (p) => within(spans, p), spans.length > 0);
     const fresh: number[] = [];
-    for (let i = 0; i < spans.length; i += 2)
-      for (let p = spans[i]!; p < spans[i + 1]!; p++) if (holds(p)) fresh.push(p);
-    for (let p = kept; p < n; p++) if (holds(p)) fresh.push(p);
+    eachChanged(spans, kept, n, (p) => {
+      if (holds(p)) fresh.push(p);
+    });
     order = merged(stay, fresh, now.x, now.y);
   }
   const index = new kit.CellIndex(now.x, now.y, now.values, columns, lines, undefined, order);

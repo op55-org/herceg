@@ -10,7 +10,7 @@
 // midpoint to a group standing apart. Drawing, picking, inspection,
 // selections, and highlights read one plan per scale.
 
-import { lowerBound, upperBound } from "../data/table.ts";
+import { lowerBound, upperBound } from "../data/bisect.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Mark } from "./mark.ts";
 import { FILL, MAX_WIDTH } from "./slots.ts";
@@ -173,7 +173,8 @@ export function planColumns(
 export function inColumns(columns: Columns, center: number): boolean {
   const { runs } = columns;
   if (runs.length === 0) return false;
-  // The last run starting at or before the center.
+  // The last run starting at or before the center: its own search, plain
+  // enough to be inlined, as every bar makes it.
   let lo = 0;
   let hi = runs.length / 2;
   while (lo < hi) {
@@ -209,7 +210,6 @@ const STRIDE = 6;
  */
 export class ColumnRanges {
   readonly #cells: Float64Array;
-  #used = false;
 
   constructor(cells: Float64Array, count: number) {
     this.#cells = cells;
@@ -218,10 +218,6 @@ export class ColumnRanges {
 
   static size(count: number): number {
     return count * 2 * STRIDE;
-  }
-
-  get used(): boolean {
-    return this.#used;
   }
 
   /** Adds the bar of `row` in `column`, from `root` to `tip` pixels. */
@@ -240,7 +236,6 @@ export class ColumnRanges {
     }
     cells[i] = root;
     cells[i + 5] = count + 1;
-    this.#used = true;
   }
 
   /**

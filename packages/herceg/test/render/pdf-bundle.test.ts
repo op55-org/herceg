@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
+import { modulesOf } from "../helpers/bundle.ts";
 
 const fontModules = [
   "fonts/registry.ts",
@@ -11,82 +12,39 @@ const fontModules = [
   "render/pdf-font-subset.ts",
 ];
 
-it.each(["pdf.ts", "from-spec.ts"])(
-  "%s excludes embedded font code from plain PDF exports",
-  async (entry) => {
-    const path = resolve(import.meta.dirname, "../../src", entry);
-    const result = await build({
-      stdin: {
-        resolveDir: import.meta.dirname,
-        contents: `export { ${entry === "pdf.ts" ? "renderToPDF" : "specToPDF"} } from ${JSON.stringify(path)};`,
-      },
-      bundle: true,
-      format: "esm",
-      target: "es2022",
-      outdir: "out",
-      splitting: true,
-      write: false,
-      metafile: true,
-    });
-    const included = Object.values(result.metafile!.outputs).flatMap((output) =>
-      Object.entries(output.inputs)
-        .filter(([, input]) => input.bytesInOutput > 0)
-        .map(([path]) => path),
-    );
-    for (const name of fontModules)
-      expect(
-        included.some((path) => path.endsWith(name)),
-        name,
-      ).toBe(false);
-  },
-);
-
-it("prepareFonts includes the parser and subsetter when embedded fonts are requested", async () => {
-  const path = resolve(import.meta.dirname, "../../src/pdf.ts");
-  const fonts = resolve(import.meta.dirname, "../../src/fonts.ts");
+/** Whether what exports `names`, by the source file of each, holds code of a module. */
+async function bundled(names: Record<string, string>) {
+  const src = resolve(import.meta.dirname, "../../src");
   const result = await build({
     stdin: {
-      resolveDir: import.meta.dirname,
-      contents: `export { renderToPDF } from ${JSON.stringify(path)}; export { prepareFonts } from ${JSON.stringify(fonts)};`,
+      resolveDir: src,
+      contents: Object.entries(names)
+        .map(([name, file]) => `export { ${name} } from "./${file}";`)
+        .join("\n"),
     },
     bundle: true,
     format: "esm",
     target: "es2022",
+    outdir: "out",
+    splitting: true,
     write: false,
     metafile: true,
   });
-  const included = Object.values(result.metafile!.outputs).flatMap((output) =>
-    Object.entries(output.inputs)
-      .filter(([, input]) => input.bytesInOutput > 0)
-      .map(([path]) => path),
-  );
-  for (const name of fontModules)
-    expect(
-      included.some((path) => path.endsWith(name)),
-      name,
-    ).toBe(true);
+  const { outputs } = result.metafile;
+  const modules = Object.keys(outputs).flatMap((path) => modulesOf(outputs, path));
+  return (module: string) => modules.some((path) => path.endsWith(module));
+}
+
+it.each([
+  ["renderToPDF", "pdf.ts"],
+  ["specToPDF", "from-spec.ts"],
+])("%s holds no embedded-font code, though it sizes paper", async (name, file) => {
+  const has = await bundled({ [name]: file });
+  expect(has("render/pdf-paper.ts")).toBe(true);
+  for (const module of fontModules) expect(has(module), module).toBe(false);
 });
 
-it("renderToPDF includes paper sizing without retaining unused embedded-font code", async () => {
-  const path = resolve(import.meta.dirname, "../../src/pdf.ts");
-  const result = await build({
-    stdin: {
-      resolveDir: import.meta.dirname,
-      contents: `export { renderToPDF } from ${JSON.stringify(path)};`,
-    },
-    bundle: true,
-    format: "esm",
-    target: "es2022",
-    write: false,
-    metafile: true,
-  });
-  const included = Object.entries(Object.values(result.metafile!.outputs)[0]!.inputs)
-    .filter(([, input]) => input.bytesInOutput > 0)
-    .map(([path]) => path);
-  expect(included.some((path) => path.endsWith("render/pdf-paper.ts"))).toBe(true);
-  for (const name of fontModules)
-    expect(
-      included.some((path) => path.endsWith(name)),
-      name,
-    ).toBe(false);
+it("prepareFonts includes the parser and subsetter when embedded fonts are requested", async () => {
+  const has = await bundled({ renderToPDF: "pdf.ts", prepareFonts: "fonts.ts" });
+  for (const module of fontModules) expect(has(module), module).toBe(true);
 });

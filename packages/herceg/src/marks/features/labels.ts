@@ -185,17 +185,7 @@ export function followingLabels(
     const text = content(anchor.row, s.label, anchor.value, time, field);
     if (!text) continue;
     labels.push({
-      key: `${s.key}|${at}`,
-      at: {
-        panel: frame.panel ?? "",
-        mark: following.index,
-        series: s.key,
-        row: anchor.row,
-        value: anchor.value,
-        x: anchor.x,
-        y: anchor.y,
-        visible: true,
-      },
+      at: { x: anchor.x, y: anchor.y },
       text,
       parts: content.styled?.(anchor.row, s.label, anchor.value, time, paint, frame, field),
       paint,

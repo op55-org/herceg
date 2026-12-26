@@ -395,7 +395,7 @@ describe("tick layers", () => {
       marks: [line(data, { x: "x", y: "v" })],
       guides: [axis({ scale: "x", ticks: 2, layers: [{ id: "minor", ticks: 20, labels: false }] })],
     });
-    expect(model.panels()[0]!.plans.x.ticks).toEqual([0, 50, 100]);
+    expect(model.panels()[0]!.axes.get("x")!.plan.ticks).toEqual([0, 50, 100]);
     const bottom = sideOf(model.scene(estimateText), "bottom")!;
     const marked = new Set(segments(bottom).flatMap((s) => s.coords.filter((_, k) => k % 4 === 0)));
     expect(marked.size).toBeGreaterThan(15);

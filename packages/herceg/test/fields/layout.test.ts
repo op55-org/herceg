@@ -25,32 +25,18 @@ import { TreeData } from "../../src/marks/tree-data.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { LabelsGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { keysOf, legendOf, rampsOf } from "../helpers/guides.ts";
+import { itemsOf } from "../helpers/keyboard.ts";
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config }, undefined, staticCompilers());
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400, { compiled: true });
 
-/** Every item, in keyboard order. */
-function items(model: ChartModel): ItemInspection[] {
-  const out: ItemInspection[] = [];
-  let key = model.stepItem(undefined, 1);
-  while (key !== undefined && !out.some((item) => item.key === key)) {
-    out.push(model.inspectItem(key) as ItemInspection);
-    key = model.stepItem(key, 1);
-  }
-  return out;
-}
-
-const labels = (model: ChartModel) => items(model).map((item) => item.points[0]!.label);
+const labels = (model: ChartModel) => itemsOf(model).map((item) => item.points[0]!.label);
 /** Legend entries: the raw value each stands for (its identity's), and its label. */
 const entries = (scene: Scene) =>
   legendOf(scene).map((entry) => [(JSON.parse(entry.key) as { value: string }).value, entry.label]);
@@ -104,7 +90,7 @@ describe("pie slices through the displays", () => {
       marks: [pie(data, { category: "name", value: "value" })],
       fields: { value: { format: { style: "percent", maximumFractionDigits: 1 } } },
     });
-    expect(items(model).map((item) => item.points[0]!.text)).toEqual([
+    expect(itemsOf(model).map((item) => item.points[0]!.text)).toEqual([
       "100% (99.996%)",
       "0% (0.004%)",
     ]);
@@ -119,7 +105,7 @@ describe("pie slices through the displays", () => {
       ["as", "Asia"],
       ["am", "Americas"],
     ]);
-    const [europe] = items(model);
+    const [europe] = itemsOf(model);
     expect(europe!.key).toBe('[0,"eu"]');
     expect(europe!.label).toBe("Revenue");
     expect(europe!.points[0]).toMatchObject({ label: "Europe", text: "$60,000 (60%)" });
@@ -247,7 +233,7 @@ describe("layout marks' legends through the displays", () => {
 
 describe("what layout marks' values measure", () => {
   it("label a field they measure, never a name of their own", () => {
-    const heading = (config: ChartConfig) => items(build(config).model)[0]!.label;
+    const heading = (config: ChartConfig) => itemsOf(build(config).model)[0]!.label;
     const counted = table({ region: ["eu", "as"], Count: [1, 2] });
     const fields = { Count: { label: "Tally" }, score: { label: "Score" } };
     expect(heading({ marks: [pie(counted, { category: "region" })], fields })).toBe("Count");
@@ -282,8 +268,8 @@ describe("funnels through the displays", () => {
       },
     });
     expect(labels(model)).toEqual(["Visited", "Signed up", "Paid"]);
-    expect(items(model)[0]!.key).toBe('[0,"v"]');
-    expect(items(model)[0]!.points[0]!.text).toMatch(/^1k\b/);
+    expect(itemsOf(model)[0]!.key).toBe('[0,"v"]');
+    expect(itemsOf(model)[0]!.points[0]!.text).toMatch(/^1k\b/);
     expect(model.layoutSummary()).toContain("Users");
   });
 });
@@ -294,7 +280,7 @@ describe("trees through the displays", () => {
 
   it("name each level's nodes through its own field, keyed by raw paths", () => {
     const { model, scene } = build({ marks: [tree()], fields });
-    const all = items(model);
+    const all = itemsOf(model);
     const france = all.find((item) => item.key === '[0,"eu","fr"]')!;
     expect(france.points[0]!.label).toBe("Europe / France");
     expect(france.points[0]!.text).toMatch(/^\$40,000 /);
@@ -408,7 +394,7 @@ describe("Sankey diagrams and networks through the displays", () => {
       marks: [sankey(flows(), { source: "from", target: "to", value: "amount" })],
       fields: names,
     });
-    const all = items(model);
+    const all = itemsOf(model);
     expect(all.map((item) => item.points[0]!.label)).toEqual(
       expect.arrayContaining(["Coal", "Power", "Coal → Power"]),
     );
@@ -461,10 +447,10 @@ describe("Sankey diagrams and networks through the displays", () => {
       ["d", "Data"],
       ["s", "Sales"],
     ]);
-    const ana = items(model).find((item) => item.key === '[0,"a"]')!;
+    const ana = itemsOf(model).find((item) => item.key === '[0,"a"]')!;
     expect(ana.points[0]!.label).toBe("Ana");
     expect(ana.points[0]!.text).toContain("Team Data");
-    const link = items(model).find((item) => item.key === '[0,"a","b"]')!;
+    const link = itemsOf(model).find((item) => item.key === '[0,"a","b"]')!;
     expect(link.points[0]!.label).toBe("Ana — Bo");
     expect(link.points[0]!.text).toMatch(/^mentors: /);
   });
@@ -512,7 +498,7 @@ describe("maps through the displays", () => {
       marks: [geoshape(fromGeoJSON(world()), { labelField: "name", color: "gdp" })],
       fields: shown,
     });
-    const [adria] = items(model);
+    const [adria] = itemsOf(model);
     expect(adria!.points[0]).toMatchObject({ label: "Adria", text: "$1,500" });
     expect(adria!.label).toBe("GDP");
     expect(rampsOf(scene)[0]!.title!.text).toBe("GDP");
@@ -638,7 +624,7 @@ describe("maps through the displays", () => {
         people: { label: "Population", format: { number: "~s" } },
       },
     });
-    const all = items(model);
+    const all = itemsOf(model);
     expect(all.map((item) => item.points[0]!.label)).toEqual(["Paris", "Rome"]);
     expect(all[0]!.points[0]!.text).toBe("2.1M");
     expect(all[0]!.label).toBe("Population");
@@ -681,7 +667,7 @@ describe("radars through the displays", () => {
       ["b", "Bo"],
     ]);
     expect(drawn(scene)).toEqual(expect.arrayContaining(["Speed", "Power", "Range"]));
-    const [first] = items(model);
+    const [first] = itemsOf(model);
     expect(first!.points[0]).toMatchObject({ label: "Ana" });
     expect(first!.points[0]!.text).toBe("Speed: 80% (of 0% to 100%)");
     expect(describeChart(model)).toContain("Radar of Score by Skill");

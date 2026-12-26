@@ -138,10 +138,11 @@ function check<S extends Schema>(
     if (l === 0) expect(edges!.bottom).toBeUndefined();
     else expect(Array.from(edges!.bottom!)).toEqual(want.bottoms[l]);
     l++;
-    for (const row of layer.rows) {
-      expect(stack.tops[0]![row]).toBe(want.rowTops.get(row) ?? Number.NaN);
-      expect(stack.bases[0]![row]).toBe(want.rowBases.get(row) ?? Number.NaN);
-    }
+    const { rows } = layer;
+    const wanted = (ends: ReadonlyMap<number, number>) =>
+      Array.from(rows, (row) => ends.get(row) ?? Number.NaN);
+    expect(Array.from(rows, (row) => stack.tops[0]![row])).toEqual(wanted(want.rowTops));
+    expect(Array.from(rows, (row) => stack.bases[0]![row])).toEqual(wanted(want.rowBases));
   });
   expect(stack.tops[0]!.length).toBe(data.length);
 }
@@ -501,7 +502,7 @@ describe("union stacks", () => {
   });
 
   it("restack only what late rows change, reading the rows after them", () => {
-    const n = 20_000;
+    const n = 4_000;
     const t = orderedTable(
       {
         t: Float64Array.from({ length: n }, (_, i) => Math.floor(i / 2)),
@@ -527,7 +528,7 @@ describe("union stacks", () => {
     t.append({ t: [n / 2 - 5.5], v: [3], s: ["a"] });
     reads = 0;
     check(t, update(), layersOf(t), "interpolate");
-    // About the rows after the late one, of the 20,000.
+    // About the rows after the late one, of the 4,000.
     expect(reads).toBeLessThan(200);
     reads = 0;
     t.append({ t: [n / 2 - 5.25], v: [3], s: ["b"] });

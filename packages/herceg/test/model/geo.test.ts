@@ -9,12 +9,14 @@ import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import { ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { PointGeometry, PolygonGeometry, Scene } from "../../src/scene/scene.ts";
 import { LIGHT, surface } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { keysOf, legendOf, rampsOf } from "../helpers/guides.ts";
+import { itemsOf } from "../helpers/keyboard.ts";
 
 /** A square [lon, lat] ring, closed. */
 const ring = (x: number, y: number, s: number) => [
@@ -40,11 +42,7 @@ const countries = (): FeatureCollection => ({
   })),
 });
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const polygons = (scene: Scene) =>
   scene.panels[0]!.marks.find((m) => m.kind === "polygons") as PolygonGeometry;
@@ -59,17 +57,6 @@ function refusal(make: () => unknown): unknown {
     return error;
   }
   return undefined;
-}
-
-/** Every item, in keyboard order. */
-function items(model: ChartModel): ItemInspection[] {
-  const out: ItemInspection[] = [];
-  let key = model.stepItem(undefined, 1);
-  while (key !== undefined && !out.some((item) => item.key === key)) {
-    out.push(model.inspectItem(key) as ItemInspection);
-    key = model.stepItem(key, 1);
-  }
-  return out;
 }
 
 /** The pixel of a longitude and latitude in a scene of an equirectangular map fitted to `box`. */
@@ -98,7 +85,7 @@ describe("geoshape", () => {
     expect(shapes.colors[0]).toBe(LIGHT.grid);
     expect(rampsOf(scene)).toHaveLength(1);
     expect(rampsOf(scene)[0]!.title.text).toBe("gdp");
-    const read = items(model);
+    const read = itemsOf(model);
     expect(read.map((item) => item.points[0]!.label)).toEqual(["Ada", "Bel", "Cor", "Dun"]);
     expect(read[1]!.label).toBe("gdp");
     expect(read[1]!.points[0]!.text).toBe("40");
@@ -172,7 +159,7 @@ describe("geoshape", () => {
     });
     const { model, scene } = build({ marks: [geoshape(visits, { labelField: "place" })] });
     expect(polygons(scene).shapes).toHaveLength(2);
-    expect(items(model).map((item) => item.points[0]!.label)).toEqual(["Ada again", "Bel"]);
+    expect(itemsOf(model).map((item) => item.points[0]!.label)).toEqual(["Ada again", "Bel"]);
     expect(model.layoutSummary()).toBe("Map of 2 regions.");
   });
 
@@ -269,7 +256,7 @@ describe("geopoint", () => {
     model.hidden.add(legendOf(scene)[1]!.key);
     const shown = points(model.scene(estimateText));
     expect(shown.map((p) => p.count)).toEqual([1]);
-    expect(items(model)).toHaveLength(1);
+    expect(itemsOf(model)).toHaveLength(1);
   });
 
   it("draw the largest first across series, and pick the smaller on top", () => {
@@ -336,7 +323,7 @@ describe("geopoint", () => {
       ["capital", LIGHT.palette[0]],
       ["town", LIGHT.palette[1]],
     ]);
-    expect(items(model).map(({ points: [point] }) => point!.color)).toContain(LIGHT.palette[0]);
+    expect(itemsOf(model).map(({ points: [point] }) => point!.color)).toContain(LIGHT.palette[0]);
     expect(() =>
       geopoint(cities(), { longitude: "lon", latitude: "lat", color: "kind", series: false }),
     ).toThrow('geopoint color: "kind" holds categories, which color map points by series');
@@ -350,7 +337,7 @@ describe("geopoint", () => {
     for (const color of ["tomato", "#ff00ff", "var(--accent)"] as const) {
       const { scene, model } = build({ marks: [geopoint(cities(), { ...at, color })] });
       expect(points(scene)[0]!.fill).toBe(color);
-      expect(items(model)[0]!.points[0]!.color).toBe(color);
+      expect(itemsOf(model)[0]!.points[0]!.color).toBe(color);
       expect(keysOf(scene)).toEqual([]);
     }
     // A fill wins over it, as it does over a field.
@@ -415,8 +402,8 @@ describe("geopoint", () => {
       projection: "mercator",
       marks: [geopoint(places, { longitude: "lon", latitude: "lat" })],
     });
-    expect(items(model)).toHaveLength(1);
-    expect(items(model)[0]!.points[0]!.text).toBe("0° N, 0° E");
+    expect(itemsOf(model)).toHaveLength(1);
+    expect(itemsOf(model)[0]!.points[0]!.text).toBe("0° N, 0° E");
     expect(model.layoutSummary()).toBe("1 point on the map.");
   });
 });
@@ -433,7 +420,7 @@ describe("maps", () => {
       ],
     });
     expect(scene.panels[0]!.marks.map((m) => m.kind)).toEqual(["polygons", "point"]);
-    const read = items(model);
+    const read = itemsOf(model);
     expect(read.map((item) => item.points[0]!.label)).toEqual(["Ada", "Bel", "Cor", "Dun", "Port"]);
     expect(read[4]!.label).toBe("size");
     // The point is above the region it lies in.
@@ -522,7 +509,7 @@ describe("maps", () => {
         geopoint(places, { id: "ports", longitude: "lon", latitude: "lat", labelField: "name" }),
       ],
     });
-    const [ada, , , , port] = items(model);
+    const [ada, , , , port] = itemsOf(model);
     for (const [item, mark, markId] of [
       [ada!, 1, "regions"],
       [port!, 3, "ports"],

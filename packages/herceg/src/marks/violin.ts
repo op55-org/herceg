@@ -9,7 +9,6 @@ import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { VIOLIN_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type {
   AreaGeometry,
@@ -21,6 +20,7 @@ import type {
 } from "../scene/scene.ts";
 import type { Frozen, ViolinBandwidth, ViolinSpec } from "../spec/spec.ts";
 import { surface } from "../theme.ts";
+import { tableMark } from "./build.ts";
 import {
   DistributionMark,
   type DistributionOptions,
@@ -30,7 +30,6 @@ import {
   type Summary,
 } from "./distribution.ts";
 import { drawingRows } from "./drawn.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   checkOption,
@@ -40,7 +39,6 @@ import {
   type TableMark,
 } from "./mark.ts";
 import type { Grid } from "./rank-trees.ts";
-import { isRowView } from "./rows.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { boxOf, distanceToCut, distanceToDisc, distanceToStroke } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
@@ -545,7 +543,6 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     const out: (AreaGeometry | LineGeometry | SegmentGeometry | RectGeometry | PointGeometry)[] =
       [];
     const horizontal = this.horizontal;
-    const along = horizontal ? frame.y : frame.x;
     const across = horizontal ? frame.x : frame.y;
     const fillOpacity = this.spec.fillOpacity ?? 0.25;
     const split = this.spec.split ?? false;
@@ -591,13 +588,8 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
       };
       // Points given along the category and across it, as x and y.
       const at = (a: number, c: number) => (horizontal ? [c, a] : [a, c]) as [number, number];
-      for (let k = 0; k < s.length; k++) {
-        const row = rowOf(s, k);
-        // A panel's own categories are read at their places.
-        const position = placeAt(s, horizontal ? "y" : "x", row);
-        if (position < 0) continue;
-        const center = along.map(position) + middle;
-        if (!ok(center)) continue;
+      for (const [row, place] of this.placed(s, frame)) {
+        const center = place + middle;
         const shape = shapes[row]!;
         const density = shape.density;
         if (density) {
@@ -837,52 +829,7 @@ export function violin<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: ViolinOptions<S>,
 ): TableMark<Frozen<ViolinSpec>, S> {
-  refuseUnknown("violin", options, VIOLIN_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec: ViolinSpec = {
-    type: "violin",
-    x: options.x,
-    y: options.y,
-    ...definedFields(options, [
-      "series",
-      "dodge",
-      "color",
-      "bandwidth",
-      "cut",
-      "gridSize",
-      "densityNorm",
-      "commonNorm",
-      "split",
-      "inner",
-      "fill",
-      "fillOpacity",
-      "label",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-    ]),
-  };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new ViolinMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<ViolinSpec>, S>,
-    "violin",
-    options,
-  );
+  return tableMark(ViolinMark, "violin", VIOLIN_NAMES, data, options);
 }
 
 /** Whether `value` is a finite number above 0. */

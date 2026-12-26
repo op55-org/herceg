@@ -7,7 +7,6 @@
 import { expect } from "vitest";
 import { type Table, table } from "../../../src/data/table.ts";
 import { estimateText } from "../../../src/layout/text.ts";
-import { GPU_WORK, graph } from "../../../src/marks/graph.ts";
 import { line3d } from "../../../src/marks/line3d.ts";
 import type { ChartMark } from "../../../src/marks/mark.ts";
 import { point } from "../../../src/marks/point.ts";
@@ -18,37 +17,8 @@ import { markColors, nearColor } from "../../contracts/matrix.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { modelOf } from "../helpers.ts";
 import { webGL2Problem } from "../webgl.ts";
+import { chains, spiral } from "./gpu-data.ts";
 import { canvasPixels, mount, sceneOf } from "./mount.ts";
-
-/** `n` rows of x, y, and z along a spiral. */
-function spiral(n: number): Table {
-  const i = Float64Array.from({ length: n }, (_, k) => k);
-  return table({
-    x: i.map((k) => Math.cos(k / 500) * (1 + k / n)),
-    y: i.map((k) => Math.sin(k / 500) * (1 + k / n)),
-    z: i.map((k) => k / n),
-  }) as unknown as Table;
-}
-
-/** Chains of the GPU painter's threshold: n² nodes and n(n - 1) links, each a twentieth. */
-const CHAINS = Math.ceil(Math.sqrt(GPU_WORK / 1.05));
-
-/** `n` chains of `n` nodes, in layers: a grid of nodes apart, so their color shows. */
-function chains(n: number): ChartMark {
-  const source: string[] = [];
-  const target: string[] = [];
-  for (let c = 0; c < n; c++)
-    for (let k = 0; k + 1 < n; k++) {
-      source.push(`n${c}-${k}`);
-      target.push(`n${c}-${k + 1}`);
-    }
-  return graph(table({ source, target }), {
-    source: "source",
-    target: "target",
-    layout: "layered",
-    labels: false,
-  }) as ChartMark;
-}
 
 /** A z field on an n by n grid. */
 function grid(n: number): Table {
@@ -101,4 +71,4 @@ contractTest("rendering.gpu.surface", () =>
   expectOnGpu(surface(grid(120), { x: "x", y: "y", z: "z" }), "3d"),
 );
 
-contractTest("rendering.gpu.networks", () => expectOnGpu(chains(CHAINS), "network"));
+contractTest("rendering.gpu.networks", () => expectOnGpu(chains(), "network"));

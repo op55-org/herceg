@@ -7,7 +7,7 @@
 
 import { isOpaqueColor } from "../scale/color.ts";
 import type { Drawing, FaceGeometry, FaceStyle, SvgElement } from "../scene/scene.ts";
-import { markupOf, n, type PathSink } from "./markup.ts";
+import { markupOf, n, type PathSink, SvgPath } from "./markup.ts";
 
 /** Faces per path at most: Chrome fills a path of thousands of arcs slower than many short ones. */
 const RUN = 64;
@@ -111,17 +111,7 @@ export function traceOutline(sink: FaceSink, mark: FaceGeometry, f: number): voi
 }
 
 /** Builds SVG path data of faces. */
-class SvgFaces implements FaceSink {
-  d = "";
-  moveTo(x: number, y: number): void {
-    this.d += `M${n(x)} ${n(y)}`;
-  }
-  lineTo(x: number, y: number): void {
-    this.d += `L${n(x)} ${n(y)}`;
-  }
-  closePath(): void {
-    this.d += "Z";
-  }
+class SvgFaces extends SvgPath implements FaceSink {
   disc(x: number, y: number, r: number): void {
     // Across twice the radius as written (see draw/symbols.ts).
     const rr = n(r);

@@ -14,9 +14,8 @@ import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import type {
   LineGeometry,
   PointGeometry,
@@ -25,17 +24,10 @@ import type {
   SegmentGeometry,
 } from "../../src/scene/scene.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
-function build(config: ChartConfig, width = 480, height = 300) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(480, 300, { compiled: true });
 
 const rects = (scene: Scene, panel = 0) =>
   scene.panels[panel]!.marks.filter((g): g is RectGeometry => g.kind === "rect");

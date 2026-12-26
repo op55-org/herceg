@@ -6,13 +6,12 @@ import {
   type LabelledMark,
   type LabelPlacement,
   type LabelRequest,
-  placePanel,
   shiftWithin,
 } from "../layout/placer.ts";
 import { lineCount } from "../layout/text.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { TEXT_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import { type Geometry, type LabelItems, NAMELESS, type Rect } from "../scene/scene.ts";
 import type { LabelLayoutSpec, MarkAnchorSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -33,6 +32,8 @@ import {
   readsTable,
   type TextField,
 } from "./annotation.ts";
+import { AnnotationMark } from "./annotation-mark.ts";
+import { specOf } from "./build.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { ItemKeyed, LabelPartOf } from "./encoding.ts";
 import type { ContentWriter } from "./features/content.ts";
@@ -47,14 +48,11 @@ import {
   plainText,
   textGeometry,
 } from "./labels.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type ChartMark,
   checkOptionalItemKey,
   type Frame,
-  frozen,
-  type MARK,
   type Mark,
   type MarkKey,
   type RowParts,
@@ -242,30 +240,25 @@ export type TextDataOptions<S extends Schema> = TextStyle &
  * without a clip, left out while their point in data is out of view; meant
  * for annotations, not for labeling every point of a large series.
  */
-export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<TextSpec>;
-  readonly tooltip = "x";
+export class TextMark
+  extends AnnotationMark<TextSpec>
+  implements Mark<Frozen<TextSpec>>, LabelledMark
+{
   readonly featured: boolean;
-  readonly domainFallback: boolean;
-  readonly #data: AnnotationData;
+  protected readonly data: AnnotationData;
   /** The row of each label its text geometry drew (see `partOf`). */
   readonly #drawnRows = new WeakMap<Geometry, Uint32Array>();
   /** Its labels as last asked for by the panel's placer (see `labelRequests`). */
   #asked:
     | { frame: Frame; key: MarkKey; rows: RowParts | undefined; labels: TextLabels }
     | undefined;
-  readonly placer = placePanel;
-  readonly labelLayout: Mark["labelLayout"];
   /** Its place on each axis: `at`'s, or the short forms'. */
   readonly #x: Frozen<AnnotationPosition>;
   readonly #y: Frozen<AnnotationPosition>;
 
   constructor(input: TextSpec, table?: Table) {
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    this.domainFallback = spec.contributeDomain !== true;
+    super(input);
+    const { spec } = this;
     if (spec.at && (spec.x !== undefined || spec.y !== undefined))
       throw new Error("text at: a place, or its short forms x and y, not both; drop at or x and y");
     // Text following a layout item is at edges of its box (see `itemPlaces`).
@@ -294,7 +287,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
       own && align && verticalAlign
         ? { ...own, style: { align, verticalAlign, ...own.style } }
         : own;
-    this.#data = new AnnotationData(
+    this.data = new AnnotationData(
       table,
       from ? { "from.x": x, "from.y": y } : spec.at ? { "at.x": x, "at.y": y } : { x, y },
       label,
@@ -304,9 +297,8 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
         y: scaleOfAxis(spec.axis),
       },
     );
-    this.labelLayout = this.#data.layout;
     // Rows a constant annotation does not read have no items to name.
-    checkOptionalItemKey(this.#data.table, this.spec.itemKey, "text");
+    checkOptionalItemKey(this.data.table, this.spec.itemKey, "text");
     // Labels of patterns and parts, and labels placed by their baseline, need the feature compiler.
     this.featured =
       lazyFormat(label?.format) ||
@@ -314,26 +306,8 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
       label?.style?.verticalAlign === "baseline";
   }
 
-  get table(): Table | undefined {
-    return this.#data.table;
-  }
-
-  channelKind(axis: "x" | "y") {
-    return this.#data.kind(axis === "x" ? this.#x : this.#y);
-  }
-
-  series() {
-    return [];
-  }
-
-  labelEntries(
-    key: MarkKey,
-    locale: string | undefined,
-    rows?: RowParts,
-    pattern?: (format: object, locale: string | undefined, path: string) => Formatter,
-  ) {
-    const data = this.#data;
-    return data.entries(key, locale, rows, data.writer(locale, pattern));
+  protected places(axis: "x" | "y"): readonly Frozen<AnnotationPosition>[] {
+    return [axis === "x" ? this.#x : this.#y];
   }
 
   describe(
@@ -342,7 +316,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     rows?: RowParts,
     frames?: readonly Frame[],
   ): string | undefined {
-    const data = this.#data;
+    const data = this.data;
     const x = data.place(this.#x);
     const y = data.place(this.#y);
     return data.summary(
@@ -371,23 +345,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     );
   }
 
-  xExtent(_series: unknown, log: boolean, _breaks?: unknown, rows?: RowParts) {
-    return this.#data.extent([this.#x], log, undefined, rows);
-  }
-
-  get scaled() {
-    return this.#data.scaled;
-  }
-
-  get follows() {
-    return this.#data.follows;
-  }
-
-  scaleExtent(name: string, axis: "x" | "y", log: boolean, rows?: RowParts) {
-    return this.#data.extent([axis === "x" ? this.#x : this.#y], log, undefined, rows, name);
-  }
-
-  yExtent(
+  override yExtent(
     _series: unknown,
     x0: number,
     x1: number,
@@ -396,15 +354,15 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     rows?: RowParts,
   ) {
     // Only labels inside the x view count toward y.
-    const x = this.#data.place(this.#x);
-    if (x.kind !== "value" || x.scale) return this.#data.extent([this.#y], log, undefined, rows);
+    const x = this.data.place(this.#x);
+    if (x.kind !== "value" || x.scale) return this.data.extent([this.#y], log, undefined, rows);
     const lo = Math.min(x0, x1);
     const hi = Math.max(x0, x1);
     const inView = (i: number) => {
-      const value = this.#data.value(x, i);
+      const value = this.data.value(x, i);
       return value >= lo && value <= hi;
     };
-    return this.#data.extent([this.#y], log, inView, rows);
+    return this.data.extent([this.#y], log, inView, rows);
   }
 
   /** Its labels are rows (of its table, or of its places given alone); its leaders are no item's. */
@@ -437,7 +395,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     const labels = this.#labels(frame, key, panelRows);
     // Asked for none, it is not asked to draw: keep no frame.
     this.#asked = labels.items.length > 0 ? { frame, key, rows: panelRows, labels } : undefined;
-    return labels.items.map((item, index) => this.#request(labels, item, index, key));
+    return labels.items.map((item) => this.#request(labels, item));
   }
 
   /** Its labels at their placements, in request order, with leaders from those placed far. */
@@ -474,7 +432,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
    * label of the panel naming no group gives way.
    */
   #placed(frame: Frame): boolean {
-    const { overlap, group } = this.#data.layout;
+    const { overlap, group } = this.data.layout;
     return overlap !== "show" || group !== undefined || !!frame.placedGroups?.has(undefined);
   }
 
@@ -484,8 +442,8 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
    * by ring (the first ring near), and the box it stays in when moving: the
    * plot, or the chart for a point outside it.
    */
-  #request(labels: TextLabels, item: TextItemLabel, index: number, key: MarkKey): LabelRequest {
-    const { group, overlap, priority, leader } = this.#data.layout;
+  #request(labels: TextLabels, item: TextItemLabel): LabelRequest {
+    const { group, overlap, priority, leader } = this.data.layout;
     const { cx, cy, px, py, width } = item;
     const reach = width / 2 + labels.room;
     const tall = labels.halfOf(item);
@@ -496,8 +454,6 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
     const { plot } = labels;
     const inPlot = holds(plot, px, py);
     return {
-      mark: key,
-      index,
       group,
       overlap,
       priority,
@@ -531,10 +487,10 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
    */
   #labels(frame: Frame, key: MarkKey, panelRows: RowParts | undefined): TextLabels {
     // What the legend hides of it goes undrawn.
-    const rows = this.#data.shown(frame.hidden, key, panelRows);
+    const rows = this.data.shown(frame.hidden, key, panelRows);
     const { spec } = this;
     const { plot, theme } = frame;
-    const data = this.#data;
+    const data = this.data;
     const x = data.place(this.#x);
     const y = data.place(this.#y);
     const label = data.label!;
@@ -720,7 +676,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
           `${id}|leaders`,
           leaders,
           paint.color,
-          this.#data.layout.look,
+          this.data.layout.look,
           frame,
           "text label.leader",
         ),
@@ -817,7 +773,7 @@ export class TextMark implements Mark<Frozen<TextSpec>>, LabelledMark {
    */
   #named(rows: readonly number[], content: ContentWriter | undefined): LabelItems {
     const { table } = this;
-    const field = this.#data.label?.field;
+    const field = this.data.label?.field;
     const name = table
       ? this.spec.itemKey !== undefined
         ? namesBy(table, this.spec.itemKey)
@@ -933,7 +889,6 @@ export function text<S extends Schema>(
 ): ChartMark<Frozen<TextSpec>> {
   const table = second ? (first as Table<S>) : undefined;
   const options = (second ?? first) as TextDataOptions<S>;
-  refuseUnknown("text", options, TEXT_NAMES);
   // A position's places are coordinates in specs: values and fields tagged.
   const tagged = (place: PlaceOption<string, string>) => {
     const value = position(place);
@@ -943,29 +898,12 @@ export function text<S extends Schema>(
         ? { field: value }
         : value;
   };
-  const at = options.at && { x: tagged(options.at.x), y: tagged(options.at.y) };
-  const spec = {
-    type: "text",
-    ...definedFields({ ...options, x: position(options.x), y: position(options.y), at }, [
-      "halo",
-      "id",
-      "itemKey",
-      "x",
-      "y",
-      "at",
-      "from",
-      "label",
-      "contributeDomain",
-      "legend",
-      "zIndex",
-      "pick",
-      "inspect",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-    ]),
-  } as unknown as TextSpec;
+  const spec = specOf<TextSpec>("text", TEXT_NAMES, {
+    ...options,
+    x: position(options.x),
+    y: position(options.y),
+    at: options.at && { x: tagged(options.at.x), y: tagged(options.at.y) },
+  });
   // Text following a mark's series reads that mark's rows.
   const { from } = spec;
   if (from && !("item" in from)) return made(new FollowingTextMark(spec), "text", options);

@@ -8,6 +8,8 @@
 // in the data are holes in the surface. Cells are colored by the mean of
 // their corners' values and shaded by how they face a light.
 
+import { bisect, indexIn } from "../data/bisect.ts";
+import { heldCodes } from "../data/held-codes.ts";
 import { matrixOf } from "../data/matrix.ts";
 import {
   type NumberField,
@@ -18,48 +20,36 @@ import {
 } from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { formatNumber } from "../format/format.ts";
-import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
-import type { ChartConfig } from "../model/model.ts";
 import { SURFACE_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
-import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/color.ts";
 import type { TriangleBatch3D } from "../scene/scene.ts";
 import type { ColorType, Frozen, SurfaceSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { clipToBox } from "../three/clip.ts";
 import { monotone, rayInBox, walkGrid } from "../three/hit.ts";
 import { crossing, Traversal } from "../three/traversal.ts";
-import type { LayoutFrame, LayoutItem, LayoutMark, LayoutResult } from "./layout-mark.ts";
+import { settlePairs, tableMark } from "./build.ts";
+import { Layer3DMark } from "./layer3d.ts";
+import type { LayoutItem } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
-import { definedFields } from "./line.ts";
-import {
-  type ColorRamp,
-  frozen,
-  type GlyphKey,
-  type MARK,
-  requireField,
-  type TableMark,
-} from "./mark.ts";
+import { type ColorRamp, type GlyphKey, requireField, type TableMark } from "./mark.ts";
 import {
   type AxisData,
   axesKey,
-  checkDepthOrder,
   type FaceFrame3D,
   type Frame3D,
-  findRow,
   type Hit3D,
   type Items3D,
   identityIn,
   inBox,
-  joinLayers3D,
-  type Layer3D,
   PerChart,
   type Placed3D,
   type Ranker,
   valueWriters,
 } from "./plot3d.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { scaleRamp } from "./ramp-legend.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface SurfaceOptions<S extends Schema> {
   /** Number, time, or category fields: each row's grid column and row. */
@@ -206,13 +196,7 @@ const readings = new PerChart<Reading>();
 const scratches = new PerChart<Scratch>();
 const meshes = new PerChart<Mesh>();
 
-export class SurfaceMark implements Layer3D {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly views = ItemViews;
-  readonly dimensions = 3;
-  readonly spec: Frozen<SurfaceSpec>;
-  readonly table: Table;
+export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
   readonly measure: string;
   #grid: Grid | undefined;
   #domain: { version: number; extent: readonly [number, number] | undefined } | undefined;
@@ -220,38 +204,20 @@ export class SurfaceMark implements Layer3D {
   #shaded: { key: string; bytes: Uint8Array } | undefined;
 
   constructor(input: SurfaceSpec, table: Table) {
-    checkDepthOrder(input, "surface");
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
+    super(input, table);
+    const { spec } = this;
     requireField(table, spec.x, ["number", "time", "category"], "surface x");
     requireField(table, spec.y, ["number", "time", "category"], "surface y");
     requireField(table, spec.z, ["number"], "surface z");
     if (spec.color !== undefined) requireField(table, spec.color, ["number"], "surface color");
-    checkTooltip(table, spec.tooltip, "surface");
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "surface colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "surface", spec.colorType);
+    checkRampOptions(spec);
     if (spec.fillOpacity !== undefined && !(spec.fillOpacity >= 0 && spec.fillOpacity <= 1))
       throw new RangeError(
         `surface fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
       );
-    this.table = table;
     this.measure = spec.label ?? "Surface";
     // A table that cannot make a grid is a mistake now, not at the first draw.
     if (table.length > 0) this.#build();
-  }
-
-  join(
-    marks: readonly LayoutMark[],
-    config: ChartConfig,
-    indices?: readonly number[],
-    panel?: string,
-  ): LayoutMark {
-    return joinLayers3D(marks, config, indices, panel);
-  }
-
-  draw(frame: LayoutFrame): LayoutResult {
-    return joinLayers3D([this], { marks: [this] }).draw(frame);
   }
 
   #build(): Grid {
@@ -357,10 +323,7 @@ export class SurfaceMark implements Layer3D {
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     const domain = spec.colorDomain ?? this.#toneDomain();
-    if (!domain) return undefined;
-    const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    const ramp = rampOf(spec.colors, fallback, paint, "surface colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+    return rampScale(spec, domain, theme, paint);
   }
 
   /** Surfaces have no legend entries; their colors have a color legend. */
@@ -378,10 +341,7 @@ export class SurfaceMark implements Layer3D {
 
   scales(theme: Theme, _locale: unknown, paint: PaintReader): [ColorRamp[], GlyphKey[]] {
     const scale = this.#scale(theme, paint);
-    if (!scale) return [[], []];
-    const { domain, midpoint, type } = scale;
-    const title = this.spec.color ?? this.spec.z;
-    return [[{ stops: scale.legendStops(), domain, midpoint, type, title }], []];
+    return [scale ? [scaleRamp(scale, this.spec.color ?? this.spec.z)] : [], []];
   }
 
   /**
@@ -513,10 +473,7 @@ export class SurfaceMark implements Layer3D {
       const painted = new Uint8Array(nx * ny);
       for (let j = 0; drawable && j + 1 < ny; j++)
         for (let i = 0; i + 1 < nx; i++) {
-          const a = j * nx + i;
-          let m = 0;
-          for (const p of [a, a + 1, a + nx + 1, a + nx])
-            if (!Number.isNaN(w[p]!)) corners[m++] = p;
+          const m = cornersOf(w, nx, j * nx + i, corners);
           if (m >= 3 && Number.isFinite(this.#cellTone(grid, tones, corners, m)))
             for (let k = 0; k < m; k++) painted[corners[k]!] = 1;
         }
@@ -621,8 +578,7 @@ export class SurfaceMark implements Layer3D {
     for (let j = 0; j + 1 < ny; j++)
       for (let i = 0; i + 1 < nx; i++) {
         const a = j * nx + i;
-        let m = 0;
-        for (const p of [a, a + 1, a + nx + 1, a + nx]) if (!Number.isNaN(w[p]!)) corners[m++] = p;
+        const m = cornersOf(w, nx, a, corners);
         if (m < 3) continue;
         const tone = this.#cellTone(grid, tones, corners, m);
         if (!Number.isFinite(tone)) continue;
@@ -884,8 +840,7 @@ export class SurfaceMark implements Layer3D {
     for (let j = 0; scale && j + 1 < ny; j++) {
       for (let i = 0; i + 1 < nx; i++) {
         const a = j * nx + i;
-        let m = 0;
-        for (const p of [a, a + 1, a + nx + 1, a + nx]) if (!Number.isNaN(w[p]!)) corners[m++] = p;
+        const m = cornersOf(w, nx, a, corners);
         // Three corners make one triangle.
         if (m < 3) continue;
         let inside = true;
@@ -1025,7 +980,7 @@ export class SurfaceMark implements Layer3D {
         row,
       };
     };
-    const find = (p: number) => (readable ? findRow(readable, count, p) : p < count ? p : -1);
+    const find = (p: number) => (readable ? indexIn(readable, p, count) : p < count ? p : -1);
     return {
       count,
       item: itemOf,
@@ -1086,11 +1041,21 @@ export class SurfaceMark implements Layer3D {
 }
 
 /**
- * The normal of a cell of `m` corners at `box` (x, y, z each, in the box's
- * units), written to `out` as a unit vector (zero for a degenerate cell):
- * across the diagonals of a quad, or along two sides of a triangle.
+ * The corners with a height of the cell whose first grid point is `a`, in a
+ * grid of `nx` columns: written to `corners`, counterclockwise, and how many.
  */
-function cellNormal(box: Float64Array, m: number, out: Float64Array): void {
+function cornersOf(w: Float64Array, nx: number, a: number, corners: Int32Array): number {
+  let m = 0;
+  for (const p of [a, a + 1, a + nx + 1, a + nx]) if (!Number.isNaN(w[p]!)) corners[m++] = p;
+  return m;
+}
+
+/**
+ * A vector across a cell of `m` corners at `box` (x, y, z each, in the
+ * box's units), written to `out`, and its length: the cross product of the
+ * diagonals of a quad, or of two sides of a triangle.
+ */
+function crossOf(box: Float64Array, m: number, out: Float64Array): number {
   const [p, q, r, t] = m === 4 ? [0, 1, 2, 3] : [0, 0, 1, 2];
   const ax = box[r * 3]! - box[p * 3]!;
   const ay = box[r * 3 + 1]! - box[p * 3 + 1]!;
@@ -1098,14 +1063,17 @@ function cellNormal(box: Float64Array, m: number, out: Float64Array): void {
   const bx = box[t * 3]! - box[q * 3]!;
   const by = box[t * 3 + 1]! - box[q * 3 + 1]!;
   const bz = box[t * 3 + 2]! - box[q * 3 + 2]!;
-  const x = ay * bz - az * by;
-  const y = az * bx - ax * bz;
-  const z = ax * by - ay * bx;
-  const length = Math.hypot(x, y, z);
+  out[0] = ay * bz - az * by;
+  out[1] = az * bx - ax * bz;
+  out[2] = ax * by - ay * bx;
+  return Math.hypot(out[0]!, out[1]!, out[2]!);
+}
+
+/** The normal of a cell, written to `out` as a unit vector: zero for a degenerate cell. */
+function cellNormal(box: Float64Array, m: number, out: Float64Array): void {
+  const length = crossOf(box, m, out);
   const ok = length > 0 && Number.isFinite(length);
-  out[0] = ok ? x / length : 0;
-  out[1] = ok ? y / length : 0;
-  out[2] = ok ? z / length : 0;
+  for (let k = 0; k < 3; k++) out[k] = ok ? out[k]! / length : 0;
 }
 
 /** A surface's items, and the item a cell shows. */
@@ -1114,24 +1082,13 @@ interface SurfaceItems extends Items3D {
   itemOfCell(a: number, px: number, py: number): LayoutItem | undefined;
 }
 
-/**
- * The shading step of a cell of `m` corners at `box` (x, y, z each, in the
- * box's units): how squarely it faces `light`, either side, across the
- * diagonals of a quad or along two sides of a triangle.
- */
+const across = new Float64Array(3);
+
+/** The shading step of a cell: how squarely it faces `light`, either side. */
 function shadeLevel(box: Float64Array, m: number, light: readonly number[]): number {
-  const [p, q, r, t] = m === 4 ? [0, 1, 2, 3] : [0, 0, 1, 2];
-  const ax = box[r * 3]! - box[p * 3]!;
-  const ay = box[r * 3 + 1]! - box[p * 3 + 1]!;
-  const az = box[r * 3 + 2]! - box[p * 3 + 2]!;
-  const bx = box[t * 3]! - box[q * 3]!;
-  const by = box[t * 3 + 1]! - box[q * 3 + 1]!;
-  const bz = box[t * 3 + 2]! - box[q * 3 + 2]!;
-  const crossX = ay * bz - az * by;
-  const crossY = az * bx - ax * bz;
-  const crossZ = ax * by - ay * bx;
-  const length = Math.hypot(crossX, crossY, crossZ);
-  const facing = Math.abs(crossX * light[0]! + crossY * light[1]! + crossZ * light[2]!) / length;
+  const length = crossOf(box, m, across);
+  const facing =
+    Math.abs(across[0]! * light[0]! + across[1]! * light[1]! + across[2]! * light[2]!) / length;
   return Number.isFinite(facing) ? Math.round(facing * (LEVELS - 1)) : LEVELS - 1;
 }
 
@@ -1161,15 +1118,12 @@ function gridAxis(
 ): { values: Float64Array; names: readonly string[] | undefined; index(row: number): number } {
   if (table.kind(field as never) === "category") {
     const { codes, dictionary } = table.categories(field as never);
-    const held = new Uint8Array(dictionary.length);
-    for (let row = 0; row < table.length; row++) if (codes[row]! >= 0) held[codes[row]!] = 1;
-    const place = new Int32Array(dictionary.length).fill(-1);
-    const names: string[] = [];
-    for (let code = 0; code < dictionary.length; code++) {
-      if (!held[code]) continue;
-      place[code] = names.length;
-      names.push(dictionary[code]!);
-    }
+    const held = heldCodes(codes, dictionary.length);
+    const names = held.map((code) => dictionary[code]!);
+    const place = new Int32Array(dictionary.length);
+    held.forEach((code, i) => {
+      place[code] = i;
+    });
     return {
       values: Float64Array.from(names, (_, i) => i),
       names,
@@ -1206,14 +1160,8 @@ function gridAxis(
     index(row) {
       const value = numbers[row]!;
       if (!Number.isFinite(value)) return -1;
-      let lo = 0;
-      let hi = values.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (values[mid]! < value) lo = mid + 1;
-        else hi = mid;
-      }
-      return values[lo] === value ? lo : -1;
+      const at = bisect(distinct, (k) => values[k]! < value);
+      return values[at] === value ? at : -1;
     },
   };
 }
@@ -1278,35 +1226,5 @@ export function surface<S extends Schema>(
   table: Table<S>,
   options: SurfaceOptions<S>,
 ): TableMark<Frozen<SurfaceSpec>, S> {
-  refuseUnknown("surface", options, SURFACE_NAMES);
-  const spec: SurfaceSpec = {
-    type: "surface",
-    x: options.x,
-    y: options.y,
-    z: options.z,
-    ...definedFields(options, [
-      "color",
-      "colorMidpoint",
-      "colorType",
-      "fillOpacity",
-      "shading",
-      "wireframe",
-      "label",
-      "tooltip",
-      "panel",
-      "id",
-    ]),
-  };
-  if (options.colors) spec.colors = [...options.colors];
-  if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new SurfaceMark(spec, table as unknown as Table) as unknown as TableMark<
-      Frozen<SurfaceSpec>,
-      S
-    >,
-    "surface",
-    options,
-  );
+  return tableMark(SurfaceMark, "surface", SURFACE_NAMES, table, options, settlePairs);
 }

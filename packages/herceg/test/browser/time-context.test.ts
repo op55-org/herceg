@@ -1,40 +1,20 @@
 // A time axis' first label, written whole, as the page measures it: the
 // live chart (SVG and Canvas) and static SVG measured as the page measures
 // draw the same labels, and the first says its year and day.
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { timeValueFormatter } from "../../src/format/format.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { Scene } from "../../src/scene/scene.ts";
+import { mounting, sceneOf } from "./mounted.ts";
 
-const charts: Chart[] = [];
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
+const mount = mounting();
 
-async function mount(config: ChartOptions, width: number, height: number): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
-  document.body.append(host);
-  const chart = createChart(host, config);
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
 const xLabels = (scene: Scene) =>
   scene.panels[0]!.axes.find(({ side }) => side === "bottom")!.ticks.map(({ label }) => label);
 

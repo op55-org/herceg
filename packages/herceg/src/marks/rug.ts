@@ -1,3 +1,4 @@
+import { bisect } from "../data/bisect.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, Schema, Table } from "../data/table.ts";
 import { segmentDrawing } from "../draw/segments.ts";
@@ -6,25 +7,21 @@ import { clearDomain } from "../model/clearance.ts";
 import type { Tally } from "../model/omissions.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { RUG_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { SegmentGeometry } from "../scene/scene.ts";
 import type { Clip, Frozen, RugSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
+import { tableMark } from "./build.ts";
 import { colored } from "./colored.ts";
 import { type DrawnMark, drawingRows, type PickQuery, type PickResult } from "./drawn.ts";
 import type { CssColor, ItemKeyed, SeriesName } from "./encoding.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
   type Bands,
   buildSeries,
   CATEGORY,
-  checkItemKey,
   type Frame,
-  frozen,
   type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -37,11 +34,11 @@ import {
   type SummaryContext,
   type TableMark,
 } from "./mark.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { lowerPosition, rowOf, type Series, xExtent } from "./series.ts";
 import { boxOf, clipBox, distanceToCut, paintedLater } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 import { otherAxis } from "./value-axis.ts";
 
@@ -89,12 +86,7 @@ export type RugOptions<S extends Schema> = RugStyle<S> &
   );
 
 /** Packed ticks, one per observation, at the plot edge. */
-export class RugMark implements Mark<Frozen<RugSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<RugSpec>;
-  readonly table: Table;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
+export class RugMark extends RowsMark<RugSpec> implements Mark<Frozen<RugSpec>> {
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
   /**
@@ -111,11 +103,7 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
   readonly #positive = new WeakMap<Series, boolean>();
 
   constructor(input: RugSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(colored(input, table, "stroke"));
-    checkTooltip(table, this.spec.tooltip, "rug");
-    checkItemKey(table, this.spec.itemKey, "rug");
-    this.table = table;
-    this.view = view;
+    super(colored(input, table, "stroke"), table, view);
     const spec = this.spec;
     if ((spec.x !== undefined) === (spec.y !== undefined))
       throw new TypeError("rug: needs exactly one of x and y");
@@ -149,14 +137,6 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
       spec.label,
     );
     this.identity = { field: spec.series, values: [this.#field] };
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   channelKind(axis: "x" | "y") {
@@ -327,13 +307,7 @@ export class RugMark implements Mark<Frozen<RugSpec>> {
     series.forEach((s, i) => {
       if (frame.hidden.has(s.key)) return;
       const first = lowerPosition(s, lo);
-      let low = first;
-      let last = s.length;
-      while (low < last) {
-        const mid = (low + last) >>> 1;
-        if (s.values[rowOf(s, mid)]! <= hi) low = mid + 1;
-        else last = mid;
-      }
+      const last = first + bisect(s.length - first, (k) => s.values[rowOf(s, first + k)]! <= hi);
       const after = Math.min(last, Math.max(first, lowerPosition(s, scale.invert(pointer))));
       const consider = (k: number): boolean => {
         const row = rowOf(s, k);
@@ -451,45 +425,5 @@ export function rug<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: RugOptions<S>,
 ): TableMark<Frozen<RugSpec>, S> {
-  refuseUnknown("rug", options, RUG_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec = {
-    type: "rug",
-    ...definedFields(options as Partial<Record<keyof RugSpec, unknown>>, [
-      "tooltip",
-      "x",
-      "y",
-      "series",
-      "color",
-      "length",
-      "side",
-      "stroke",
-      "strokeWidth",
-      "label",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "itemKey",
-    ]),
-  } as RugSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  return made(
-    new RugMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<RugSpec>, S>,
-    "rug",
-    options,
-  );
+  return tableMark(RugMark, "rug", RUG_NAMES, data, options);
 }

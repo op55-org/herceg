@@ -5,6 +5,7 @@
 import type { ItemInfo } from "../marks/layout-mark.ts";
 import type { DrillRoot } from "../marks/tree-data.ts";
 import type {
+  DrawnAxis,
   DrawnPanel,
   Inspection,
   InspectionMode,
@@ -14,8 +15,8 @@ import type {
 } from "../model/model.ts";
 import type { OmissionReport } from "../model/omissions.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
+import { byAxis } from "../model/value-axes.ts";
 import type { SvgSizing } from "../render/svg.ts";
-import type { PositionScale } from "../scale/scale.ts";
 import type { PlotRect } from "../scene/scene.ts";
 import type { CameraSpec, CursorShowSpec } from "../spec/spec.ts";
 import type {
@@ -489,24 +490,13 @@ export interface Chart {
 
 /** A snapshot of a panel of the last scene. */
 export function panelInfo(panel: DrawnPanel): PanelInfo {
-  const { key, label, plot, x, y, yGroup, yRight, yRightGroup, drawsY, yAxes } = panel;
-  return {
-    key,
-    label,
-    plot: { ...plot },
-    x: axisInfo(x, panel.xGroup, x.type !== "band"),
-    // A panel drawing nothing along the left y axis has no instance of it.
-    y: drawsY ? axisInfo(y, yGroup, y.type !== "band") : undefined,
-    yRight: yRight && axisInfo(yRight, yRightGroup, yRight.type !== "band"),
-    ...(yAxes && {
-      yAxes: Object.fromEntries(
-        [...yAxes].map(([name, { scale, group }]) => [name, axisInfo(scale, group, true)]),
-      ),
-    }),
-  };
+  const { key, label, plot, axes } = panel;
+  const { x, y, yRight, yAxes } = byAxis(axes, axisInfo);
+  // Axes it lacks are there as undefined, so that a snapshot spread over another leaves none of its axes.
+  return { key, label, plot: { ...plot }, x, y, yRight, ...(yAxes && { yAxes }) };
 }
 
-function axisInfo(scale: PositionScale, instance: string, canSetViewport: boolean): AxisInfo {
+function axisInfo({ plan: { scale }, group }: DrawnAxis): AxisInfo {
   return {
     type: scale.type,
     domain: [...scale.domain],
@@ -514,7 +504,7 @@ function axisInfo(scale: PositionScale, instance: string, canSetViewport: boolea
     // Category lists are kept while they are unchanged, never changed in place.
     categories: scale.categories,
     bandwidth: Math.abs(scale.bandwidth ?? 0),
-    instance,
-    canSetViewport,
+    instance: group,
+    canSetViewport: scale.type !== "band",
   };
 }

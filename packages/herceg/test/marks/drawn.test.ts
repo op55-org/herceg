@@ -38,6 +38,7 @@ import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { itemResolver } from "../../src/model/items.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { settle } from "../../src/model/nearest.ts";
 import { pickLayout as pickItem } from "../../src/model/pick.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -441,8 +442,9 @@ describe("drawn-mark records", () => {
     ).toMatchObject({ kind: "row", position: 1 });
     // Nothing past the reach of a shape, though a tooltip's lookup finds the nearest.
     const above = { x: q.x.map(2), y: q.y.map(4) - 20, slop: 4, lookups };
+    const { series, frame } = candles.records[0]!;
     expect(
-      candle.pick!(candles.records[0]!.series, above.x, above.y, candles.records[0]!.frame!),
+      settle((found) => candle.nearby!(series, above.x, above.y, frame!, found)),
     ).toBeDefined();
     expect(lookedUp(candle, candles.records[0]!, above)).toBeUndefined();
     expect(

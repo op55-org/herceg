@@ -11,22 +11,14 @@ import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
+import type { AxisInspection, ChartConfig } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { guidesOf } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { readKeys } from "../helpers/keyboard.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(480, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(480, 300, { compiled: true });
 
 /** Novi's table: two teams, two regions, revenue and cost. */
 const sales = () =>

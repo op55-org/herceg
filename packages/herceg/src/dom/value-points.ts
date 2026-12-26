@@ -6,11 +6,17 @@
 // on the frame's scales.
 
 import type { PointGeometry, PointItems } from "../scene/scene.ts";
-import { type Axis, after, type Blend, before, blend, type ScaleMotion } from "./value-motion.ts";
-
-/** A new point's match: none, so it grows from nothing, or none it may have, so it shows at once. */
-const COMES = -1;
-const AT_ONCE = -2;
+import {
+  AT_ONCE,
+  type Axis,
+  after,
+  before,
+  blendPoints,
+  COMES,
+  type Moving,
+  matchNames,
+  type ScaleMotion,
+} from "./value-motion.ts";
 
 /** One series' points as drawn, owned: centers, rows, and what they encode. */
 export interface ShownPoints {
@@ -51,12 +57,7 @@ function pointsOf(mark: PointGeometry, own: boolean): ShownPoints | undefined {
     kind: "points",
     count,
     coords: take(mark.coords, count * 2)!,
-    ids:
-      items.ids instanceof Float64Array
-        ? take(items.ids)!
-        : own
-          ? items.ids.slice(0, count)
-          : items.ids,
+    ids: items.ids instanceof Float64Array ? take(items.ids)! : items.ids.slice(0, count),
     key: items.key,
     table: items.table,
     generation: items.generation,
@@ -71,32 +72,19 @@ function pointsOf(mark: PointGeometry, own: boolean): ShownPoints | undefined {
 }
 
 /**
- * One series' points moving, those of the new scene in its order, then those
- * that went: per point its center before and after (x, y), and its radius,
- * color, and opacity before and after where they change.
+ * One series' points moving: those of the new scene in its order, then those
+ * that went.
  */
-export interface MovingPoints {
-  /** The geometry's place among its panel's. */
-  index: number;
+export interface MovingPoints extends Moving {
+  readonly kind: "points";
   mark: PointGeometry;
-  /** The y scale the points are on. */
-  side: Axis;
   count: number;
-  from: Float32Array;
-  to: Float32Array;
-  /** Before and after per point, side by side. */
-  radii: Float32Array | undefined;
-  tones: Float32Array | undefined;
-  opacities: Float32Array | undefined;
-  /** What a frame draws: centers, and radii, colors, opacities, and shapes where they vary. */
-  out: Pick<PointGeometry, "coords" | "radii" | "colors" | "opacities" | "symbols">;
-  /** Each point's key in frames, which a change arriving then moves on from. */
-  items: PointItems;
 }
 
 /**
- * How `shown` moves to `mark`, its series in the new scene, along scales
- * moving as `x` and `y` do; undefined when its points cannot be matched to
+ * How `shown` moves to `mark`, its series in the new scene, at `index`
+ * among its panel's geometry, along scales moving as `x` and `y` (the y
+ * scale `side`) do; undefined when its points cannot be matched to
  * their identity (a different key, an unkeyed reset, a cloud, sampled points) or
  * show them otherwise (other encodings or shapes). Points of rows that came
  * grow from nothing, and of rows that went shrink to nothing, where those
@@ -110,7 +98,7 @@ export function movePoints(
   x: ScaleMotion,
   y: ScaleMotion,
   budget: number,
-): { moving: MovingPoints; moves: boolean } | undefined {
+): MovingPoints | undefined {
   const next = pointsOf(mark, false);
   if (
     !next ||
@@ -122,38 +110,18 @@ export function movePoints(
     !samePalette(next.palette, shown.palette)
   )
     return undefined;
-  const was = indexOf(shown);
-  const is = indexOf(next);
   // Keys missing or shared at either end match nothing, and their points show at once.
-  const shared = was.shared.size + is.shared.size > 0;
-  const unique = (key: number | string | undefined): key is number | string =>
-    validKey(key) && !(shared && (was.shared.has(key) || is.shared.has(key)));
-  // Each new point's match among those shown: its index, COMES, or AT_ONCE.
-  const source = new Int32Array(next.count).fill(AT_ONCE);
-  const taken = new Uint8Array(shown.count);
-  let enters = 0;
-  for (let j = 0; j < next.count; j++) {
-    const key = next.ids[j];
-    if (!unique(key)) continue;
-    const i = was.at.get(key);
-    if (i === undefined) {
-      source[j] = COMES;
-      enters++;
-    } else {
-      source[j] = i;
-      taken[i] = 1;
-    }
-  }
-  let exits = 0;
-  for (let i = 0; i < shown.count; i++) if (!taken[i] && unique(shown.ids[i])) exits++;
-  const count = next.count + exits;
+  const { source, exits } = matchNames(shown.ids, next.ids);
+  const count = next.count + exits.length;
   if (count > budget) return undefined;
+  // Each point's center before and after (x, y).
   const from = new Float32Array(count * 2);
   const to = new Float32Array(count * 2);
-  // Points that come or go change size, whether or not their sizes are encoded,
-  // as do those of a frame where points came or went.
-  const radii =
-    next.radii || shown.radii || enters > 0 || exits > 0 ? new Float32Array(count * 2) : undefined;
+  // Its radius, color, and opacity before and after, side by side, where
+  // they change. Points that come or go change size, whether or not their
+  // sizes are encoded, as do those of a frame where points came or went.
+  const turnover = exits.length > 0 || source.includes(COMES);
+  const radii = next.radii || shown.radii || turnover ? new Float32Array(count * 2) : undefined;
   const tones = next.tones && new Float32Array(count * 2);
   const opacities = next.opacities && new Float32Array(count * 2);
   const symbols = next.symbols && new Uint8ClampedArray(count);
@@ -192,11 +160,9 @@ export function movePoints(
     if (tones) tones[j * 2] = shown.tones![i]!;
     if (opacities) opacities[j * 2] = shown.opacities![i]!;
   }
-  let k = next.count;
-  for (let i = 0; i < shown.count; i++) {
-    const key = shown.ids[i];
-    if (taken[i] || !unique(key)) continue;
-    ids[k] = key as never;
+  exits.forEach((i, e) => {
+    const k = next.count + e;
+    ids[k] = shown.ids[i] as never;
     // To nothing, where its values are on the scales after.
     const px = shown.coords[i * 2]!;
     const py = shown.coords[i * 2 + 1]!;
@@ -208,23 +174,19 @@ export function movePoints(
     if (tones) tones[k * 2] = tones[k * 2 + 1] = shown.tones![i]!;
     if (opacities) opacities[k * 2] = opacities[k * 2 + 1] = shown.opacities![i]!;
     if (symbols) symbols[k] = shown.symbols![i]!;
-    k++;
-  }
-  const differs = (pairs: ArrayLike<number> | undefined) => {
-    if (!pairs) return false;
-    for (let p = 0; p < pairs.length; p += 2) if (pairs[p] !== pairs[p + 1]) return true;
-    return false;
-  };
+  });
+  const differs = (pairs: Float32Array | undefined) =>
+    pairs?.some((value, p) => p % 2 === 0 && value !== pairs[p + 1]) ?? false;
   const moves =
-    enters > 0 ||
-    exits > 0 ||
+    turnover ||
     x.moves ||
     y.moves ||
     from.some((value, p) => value !== to[p]) ||
     differs(radii) ||
     differs(tones) ||
     differs(opacities);
-  const out: MovingPoints["out"] = {
+  // What a frame draws: centers, and radii, colors, opacities, and shapes where they vary.
+  const out = {
     coords: new Float32Array(count * 2),
     radii: radii && new Float32Array(count),
     colors: tones && {
@@ -236,24 +198,37 @@ export function movePoints(
     symbols,
   };
   const items = { ...mark.items!, ids } as PointItems;
-  const moving = { index, mark, side, count, from, to, radii, tones, opacities, out, items };
-  return { moving, moves };
+  return {
+    kind: "points",
+    moves,
+    mark,
+    count,
+    draw({ t, blends }, put) {
+      blendPoints(blends.get("x")!, blends.get(side)!, from, to, out.coords);
+      const most = radii ? mix(radii, t, out.radii!) : 0;
+      const radius = Math.max(mark.radius, most);
+      // Colors move along the scale's ramp.
+      if (tones) mix(tones, t, out.colors!.index, true);
+      if (opacities) mix(opacities, t, out.opacities!);
+      const frame: PointGeometry = { ...mark, ...out, count, radius, items };
+      put(index, frame);
+    },
+  };
 }
 
-/** Each key's point, and the keys of more than one point, which match nothing. */
-function indexOf(points: ShownPoints): {
-  at: Map<number | string, number>;
-  shared: Set<number | string>;
-} {
-  const at = new Map<number | string, number>();
-  const shared = new Set<number | string>();
-  for (let i = 0; i < points.count; i++) {
-    const key = points.ids[i];
-    if (!validKey(key)) continue;
-    if (at.has(key)) shared.add(key);
-    else at.set(key, i);
+/**
+ * What is at `t` between each two of `pairs`, side by side, into `out`,
+ * rounded where asked (`whole`); the greatest of them. Apart from the
+ * frame's closure, so its loop reads only locals.
+ */
+function mix(pairs: Float32Array, t: number, out: Float32Array, whole = false): number {
+  let most = 0;
+  for (let i = 0; i < out.length; i++) {
+    const value = pairs[i * 2]! + (pairs[i * 2 + 1]! - pairs[i * 2]!) * t;
+    out[i] = whole ? Math.round(value) : value;
+    if (value > most) most = value;
   }
-  return { at, shared };
+  return most;
 }
 
 /** Explicit keys supersede row identity; neither side can silently change its key. */
@@ -268,41 +243,8 @@ function sameIdentity(a: ShownPoints, b: ShownPoints): boolean {
   return a.table === b.table && a.generation === b.generation;
 }
 
-function validKey(key: number | string | undefined): key is number | string {
-  return typeof key === "string" || (typeof key === "number" && Number.isFinite(key));
-}
-
 /** Colors of two continuous scales, alike when their colors are, whatever their domains. */
 function samePalette(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (!a || !b) return a === b;
   return a === b || (a.length === b.length && a.every((color, i) => color === b[i]));
-}
-
-/** The points at eased progress `t`, with the frame's x and y scales. */
-export function pointsAt(moving: MovingPoints, t: number, x: Blend, y: Blend): PointGeometry {
-  const { mark, count, from, to, radii, tones, opacities, out } = moving;
-  const coords = out.coords;
-  for (let i = 0; i < count * 2; i += 2) {
-    coords[i] = blend(x, from[i]!, to[i]!);
-    coords[i + 1] = blend(y, from[i + 1]!, to[i + 1]!);
-  }
-  let radius = mark.radius;
-  if (radii) {
-    for (let i = 0; i < count; i++) {
-      const r = radii[i * 2]! + (radii[i * 2 + 1]! - radii[i * 2]!) * t;
-      out.radii![i] = r;
-      if (r > radius) radius = r;
-    }
-  }
-  if (tones) {
-    // Colors move along the scale's ramp.
-    const index = out.colors!.index;
-    for (let i = 0; i < count; i++)
-      index[i] = Math.round(tones[i * 2]! + (tones[i * 2 + 1]! - tones[i * 2]!) * t);
-  }
-  if (opacities) {
-    for (let i = 0; i < count; i++)
-      out.opacities![i] = opacities[i * 2]! + (opacities[i * 2 + 1]! - opacities[i * 2]!) * t;
-  }
-  return { ...mark, ...out, count, radius, items: moving.items };
 }

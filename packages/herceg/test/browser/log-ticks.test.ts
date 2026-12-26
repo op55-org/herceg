@@ -1,50 +1,22 @@
 // Log axes' ticks in a browser: live SVG and Canvas charts draw the labelled
 // ticks' text alone, and static SVG and PDF draw what the live chart does.
 import "./interactive.ts";
-import { afterEach, describe, expect } from "vitest";
+import { describe, expect } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { line } from "../../src/marks/line.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { mounting } from "./mounted.ts";
+import { pageOf, textsOf } from "./pdf.ts";
 
-const charts: Chart[] = [];
+/** The labels a PDF writes, in order: its text's ×, as its fonts encode it, written so. */
+const labelsIn = async (pdf: Uint8Array) =>
+  textsOf(await pageOf(pdf)).map((text) => text.replaceAll("\\327", "×"));
 
-/** The lines of a PDF's first content stream. */
-async function inflate(pdf: Uint8Array): Promise<string[]> {
-  const text = new TextDecoder("latin1").decode(pdf);
-  const at = text.indexOf("stream\n") + 7;
-  const bytes = pdf.slice(at, text.indexOf("\nendstream", at));
-  const out = new Blob([bytes as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream("deflate"));
-  return (await new Response(out).text()).split("\n");
-}
-
-/** The text a PDF content stream writes, in order. */
-const written = (lines: string[]) =>
-  lines.flatMap((line) => /\((.*)\) Tj/.exec(line)?.[1]?.replaceAll("\\327", "×") ?? []);
-
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
-
-async function mount(options: ChartOptions, width: number, height: number): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px`;
-  document.body.append(host);
-  const chart = createChart(host, options);
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
+const mount = mounting();
 
 // Study B1's axis: a fixed domain [1/k, k], d3's count, and the "×" format.
 const k = 6.54;
@@ -91,7 +63,7 @@ describe("log ticks", () => {
           renderToPDF({ ...options, width: 928, height: 600 }),
           renderToPDF(chart),
         ])
-          expect(written(await inflate(pdf))).toEqual(texts);
+          expect(await labelsIn(pdf)).toEqual(texts);
       }
     },
     "draw static SVG and PDF as the live SVG and Canvas charts label log ticks",

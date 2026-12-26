@@ -25,8 +25,6 @@ const plot = { x: 0, y: 0, width: 100, height: 50 };
 
 function request(fields: Partial<LabelRequest>): LabelRequest {
   return {
-    mark: 0,
-    index: 0,
     group: undefined,
     overlap: "show",
     priority: 0,
@@ -104,9 +102,9 @@ describe("rule and region labels", () => {
       const labelled = mark as unknown as Mark & LabelledMark;
       const requests = labelled.labelRequests(frame, index);
       expect(requests).toHaveLength(2);
-      expect(requests.map((r: LabelRequest) => [r.mark, r.index, r.overlap, r.priority])).toEqual([
-        [index, 0, "show", 0],
-        [index, 1, "show", 0],
+      expect(requests.map((r: LabelRequest) => [r.overlap, r.priority])).toEqual([
+        ["show", 0],
+        ["show", 0],
       ]);
       // Drawn from the placer's placements, they are what the chart draws.
       const drawn = labelled.drawLabels(frame, index, undefined, placeLabels(requests, []));

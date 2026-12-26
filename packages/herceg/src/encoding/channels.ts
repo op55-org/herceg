@@ -338,17 +338,16 @@ export function compileChannel<V>(
           : `${path}.field: field "${spec.field}" holds numbers, which ${name} reads through a channel scale (a scale of the ${owner}'s with a range) or as they are (scale: { type: "identity" }); give scale, or a category field`,
       );
     }
-    const numbers = NUMBERS.includes(name);
-    if (typeof given === "object" || !table?.has(spec.field)) {
-      const field = categoryField(
-        table,
-        spec.field,
-        `${path}.field`,
-        numbers && typeof given === "object" ? "number" : "category",
-        owner,
-      );
-      if (typeof given === "object") return { kind: "identity", field, numbers };
-    }
+    /** The field, which must hold `kind` values. */
+    const holding = (kind: "category" | "number") =>
+      categoryField(table, spec.field, `${path}.field`, kind, owner);
+    const asIs = (): Channel<V> => {
+      const numbers = NUMBERS.includes(name);
+      return { kind: "identity", field: holding(numbers ? "number" : "category"), numbers };
+    };
+    if (typeof given === "object") return asIs();
+    // One the table lacks is refused before its scale is looked up.
+    if (!table?.has(spec.field)) holding("category");
     const named = scales(given ?? scale, `${path}.scale`, spec.field);
     if (named instanceof ChannelScale) {
       if (table?.kind(spec.field) === "category")
@@ -359,10 +358,7 @@ export function compileChannel<V>(
           { code: "field-type" },
         );
       // Times map as their epoch milliseconds.
-      const field =
-        table?.kind(spec.field) === "time"
-          ? spec.field
-          : categoryField(table, spec.field, `${path}.field`, "number", owner);
+      const field = table?.kind(spec.field) === "time" ? spec.field : holding("number");
       // Its outputs at the domain's ends are what the channel draws.
       named.spec.range.forEach((output, i) => {
         check(output, `${owner} ${scalePath(named.name)}.range[${i}] (read by ${path})`);
@@ -370,17 +366,8 @@ export function compileChannel<V>(
       const fraction = name === "opacity" || name === "fillOpacity";
       return { kind: "scaled", field, scale: named, limits: [0, fraction ? 1 : Infinity] };
     }
-    if (named === IDENTITY) {
-      const field = categoryField(
-        table,
-        spec.field,
-        `${path}.field`,
-        numbers ? "number" : "category",
-        owner,
-      );
-      return { kind: "identity", field, numbers };
-    }
-    const field = categoryField(table, spec.field, `${path}.field`, "category", owner);
+    if (named === IDENTITY) return asIs();
+    const field = holding("category");
     checkOutputs(named, check, path, owner);
     if (named.name !== unread) named.read(table!, field);
     return { kind: "field", field, scale: named, missing: scales.keeps?.(field) };
@@ -509,6 +496,11 @@ export function rowReader<V>(
       at: (row) => (channel.when(row) ? 1 : 0),
       output: (row) => (channel.when(row) ? channel.then : channel.otherwise),
     };
+  // Rows by their `key`, numbered as looks where they are counted.
+  const keyed = (key: (row: number) => number, output: RowReader<V>["output"]): RowReader<V> => ({
+    ...(counted ? numbered(key, drawn, table.length) : { count: 0, at: key }),
+    output,
+  });
   if (channel.kind === "list") {
     // Values an entry's scale leaves unmapped give no output, so the next entry is read.
     const readers = channel.entries.map((entry, i) =>
@@ -533,8 +525,7 @@ export function rowReader<V>(
       }
       return id;
     };
-    if (!counted) return { count: 0, at: key, output };
-    return { ...numbered(key, drawn, table.length), output };
+    return keyed(key, output);
   }
   if (channel.kind === "scaled") {
     const values = table.numbers(channel.field as never);
@@ -546,8 +537,7 @@ export function rowReader<V>(
     const key = step
       ? (row: number) => step(values[row]!)
       : (row: number) => (output(row) as number | undefined) ?? Number.NaN;
-    if (!counted) return { count: 0, at: key, output };
-    return { ...numbered(key, drawn, table.length), output };
+    return keyed(key, output);
   }
   if (channel.kind === "display") {
     const values = table.numbers(channel.field as never);
@@ -563,9 +553,8 @@ export function rowReader<V>(
       if (Number.isNaN(value)) return undefined;
       return checked(check, value as V, `${path}.field (row ${table.identity(row)})`);
     };
-    if (!counted) return { count: 0, at: (row) => values[row]!, output };
     // By value: outputs are checked as rows ask for them.
-    return { ...numbered((row) => values[row]!, drawn, table.length), output };
+    return keyed((row) => values[row]!, output);
   }
   const { codes, dictionary } = table.categories(channel.field as never);
   // Each value's output, as rows first ask for it.

@@ -40,7 +40,7 @@ const axisOf = (scene: Scene, side: AxisGuide["side"]) =>
   scene.panels[0]!.axes.find((axis) => axis.side === side)!;
 const labels = (scene: Scene, side: AxisGuide["side"] = "bottom") =>
   axisOf(scene, side).ticks.map((tick) => tick.label);
-const xTicks = (model: ChartModel) => model.panels()[0]!.plans.x.ticks;
+const xTicks = (model: ChartModel) => model.panels()[0]!.axes.get("x")!.plan.ticks;
 
 describe("ticks every so often", () => {
   it("steps through the calendar in the chart's time zone", () => {

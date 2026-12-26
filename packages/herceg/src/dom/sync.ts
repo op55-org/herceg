@@ -6,6 +6,7 @@
 // charts in frames of their own (static notebook outputs) take part through
 // a relay (relay.ts).
 
+import { isScaleName } from "../model/scales.ts";
 import type { Snap, SyncSpec } from "../spec/spec.ts";
 
 /** What charts share: the cursor's position, the x (or y) range in view, and the selection. */
@@ -37,9 +38,7 @@ export interface NamedY {
 
 /** `value` on scale `scale` (of type `type`) as sync carries it. */
 export function yMessage(value: unknown, scale: string, type: string | undefined): unknown {
-  return scale === "x" || scale === "y" || scale === "yRight"
-    ? value
-    : { yAxis: scale, type, value };
+  return isScaleName(scale) ? value : { yAxis: scale, type, value };
 }
 
 /** A message's value axis of `yAxes` and what it carries; undefined for a bare value. */

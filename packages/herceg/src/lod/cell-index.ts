@@ -168,8 +168,9 @@ export class CellIndex {
 
   /**
    * Calls `visit` with each cell of columns `c0` to `c1` in rows `r0` to
-   * `r1` holding positions, and the entries [from, to) of its positions,
-   * in cell order, as `forEachIn` finds them.
+   * `r1` holding positions, and the entries [from, to) of its positions, in
+   * cell order: binary searches pass over the empty cells and rows between,
+   * so a sparse grid costs what its cells there do.
    */
   forEachRunIn(
     c0: number,
@@ -184,6 +185,7 @@ export class CellIndex {
       const c = this.x[row]!;
       const r = this.y[row]!;
       if (r > r1) return;
+      // Before the columns, or past them: on to the columns in this row or the next.
       if (c < c0 || c > c1) {
         i = this.#past(c0 - 1, c < c0 ? r : r + 1);
         continue;
@@ -231,12 +233,7 @@ export class CellIndex {
     return this.find(this.x[first]!, r);
   }
 
-  /**
-   * Calls `visit` with each cell of columns `c0` to `c1` in rows `r0` to
-   * `r1` holding positions, and the position drawn in it (its last), in
-   * cell order: binary searches pass over the empty cells and rows between,
-   * so a sparse grid costs what its cells there do.
-   */
+  /** Calls `visit` as `forEachRunIn` does, with the position drawn in each cell: its last. */
   forEachIn(
     c0: number,
     c1: number,
@@ -244,21 +241,7 @@ export class CellIndex {
     r1: number,
     visit: (c: number, r: number, position: number) => void,
   ): void {
-    const n = this.length;
-    for (let i = this.#past(c0 - 1, r0); i < n; ) {
-      const row = this.rowOf(this.positionAt(i));
-      const c = this.x[row]!;
-      const r = this.y[row]!;
-      if (r > r1) return;
-      // Before the columns, or past them: on to the columns in this row or the next.
-      if (c < c0 || c > c1) {
-        i = this.#past(c0 - 1, c < c0 ? r : r + 1);
-        continue;
-      }
-      const end = this.#past(c, r);
-      visit(c, r, this.positionAt(end - 1));
-      i = end;
-    }
+    this.forEachRunIn(c0, c1, r0, r1, (c, r, _, to) => visit(c, r, this.positionAt(to - 1)));
   }
 
   /** The position of the entry at `i` in cell order. */
@@ -274,6 +257,7 @@ export class CellIndex {
   /** How many entries come at or before cell (c, r), comparing by row, then column. */
   #past(c: number, r: number): number {
     const { x, y } = this;
+    // Its own search: drawing and picking make one for every cell they visit.
     let lo = 0;
     let hi = this.length;
     while (lo < hi) {

@@ -1250,6 +1250,12 @@ function faded(draw: Drawing<Geometry>, fraction: number): Drawing<Geometry> {
   return copy;
 }
 
+/** Whether a line's or markers' copy draws anything: a series' with selected rows does. */
+function drawsSome(geometry: Geometry): boolean {
+  if (geometry.kind === "line") return (geometry as LineGeometry).path.count > 0;
+  return geometry.kind !== "point" || (geometry as PointGeometry).count > 0;
+}
+
 /**
  * Selected rows' values drawn over their series dimmed (where spans cannot
  * say what is selected), at the opacity that, over the dimmed drawing in
@@ -1259,12 +1265,6 @@ function faded(draw: Drawing<Geometry>, fraction: number): Drawing<Geometry> {
  * drawn apart, an area of no fill (`outlineOf`), so each is drawn at its
  * own alpha.
  */
-/** Whether a line's or markers' copy draws anything: a series' with selected rows does. */
-function drawsSome(geometry: Geometry): boolean {
-  if (geometry.kind === "line") return (geometry as LineGeometry).path.count > 0;
-  return geometry.kind !== "point" || (geometry as PointGeometry).count > 0;
-}
-
 function over(kit: HighlightKit, geometry: Geometry): Geometry[] {
   const DIM = kit.dim;
   const at = (a: number) => (a >= 1 ? 1 : ((1 - DIM) * a) / (1 - DIM * a));

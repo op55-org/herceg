@@ -312,7 +312,7 @@ with have no italics.
 
 | Part | Does |
 | --- | --- |
-| `fonts/truetype.ts` | Validates static sfnt TrueType `glyf` faces and cmap formats 4 and 12, with table and glyph bounds and composite-cycle checks. |
+| `fonts/sfnt.ts` | Validates static sfnt faces, with TrueType `glyf` or CFF outlines, and cmap formats 4 and 12, with table bounds, and glyph bounds and composite-cycle checks for `glyf`. |
 | `render/pdf-font-subset.ts` | Rebuilds `glyf`, `loca`, `hmtx`, `cmap`, names, checksums, and headers after drawing, keeping `.notdef` and composite components. |
 | Prepared fonts | Snapshot sources and fallback lists, borrow bytes read-only, parse each face once (family cache bounded at 256 entries). Each document owns its CID maps and subsets. |
 | Writer | FontFile2 with Type0/CIDFontType2, Identity-H, `/W`, an explicit CIDToGIDMap, and ToUnicode maps to the original scalars and sequences. Descriptor flags classify the embedded repertoire against Adobe's standard Latin set. |

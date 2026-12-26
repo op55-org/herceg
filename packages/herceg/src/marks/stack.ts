@@ -100,6 +100,25 @@ export function shrunk<T extends Buffer>(
   return buffers.map((buffer) => moved(buffer, start, length, smaller));
 }
 
+/** An index over a whole buffer, answering by the positions of its `length` live values from `start` on. */
+export function liveIndex(
+  index: MinMaxIndex,
+  buffer: Float64Array,
+  start: number,
+  length: number,
+): RangeIndex {
+  return {
+    length,
+    gapShare: index.gapShare,
+    query: (_values, from, to, out) => {
+      index.query(buffer, start + from, start + to, out);
+      if (out.low >= 0) out.low -= start;
+      if (out.high >= 0) out.high -= start;
+      return out;
+    },
+  };
+}
+
 /**
  * Stacked layers of fields sharing a table's rows, kept current as the
  * table streams: appended rows are stacked on their own and dropped rows
@@ -233,6 +252,8 @@ export class RowStack {
     }
     this.#places = places;
     const view = (buffer: Float64Array) => buffer.subarray(this.#start, this.#start + this.#length);
+    const live = (index: MinMaxIndex, buffer: Float64Array) =>
+      liveIndex(index, buffer, this.#start, this.#length);
     const first = this.#kind === "area" && !this.#offset ? 0 : -1;
     return {
       order: this.#layerOrder,
@@ -241,8 +262,8 @@ export class RowStack {
       bases: this.#bases.map((buffer, i) => (i === first ? undefined : view(buffer))),
       indexes: this.#indexes()
         ? this.#tops.map((top, l) => ({
-            top: this.#view(this.#topIndexes![l]!, top),
-            bottom: l === first ? undefined : this.#view(this.#baseIndexes![l]!, this.#bases[l]!),
+            top: live(this.#topIndexes![l]!, top),
+            bottom: l === first ? undefined : live(this.#baseIndexes![l]!, this.#bases[l]!),
           }))
         : undefined,
     };
@@ -259,21 +280,6 @@ export class RowStack {
     this.#topIndexes ??= this.#tops.map((buffer) => new MinMaxIndex(buffer, end));
     this.#baseIndexes ??= this.#bases.map((buffer) => new MinMaxIndex(buffer, end));
     return true;
-  }
-
-  /** An index over a whole buffer, answering by live row instead of buffer position. */
-  #view(index: MinMaxIndex, buffer: Float64Array): RangeIndex {
-    const start = this.#start;
-    return {
-      length: this.#length,
-      gapShare: index.gapShare,
-      query: (_values, from, to, out) => {
-        index.query(buffer, start + from, start + to, out);
-        if (out.low >= 0) out.low -= start;
-        if (out.high >= 0) out.high -= start;
-        return out;
-      },
-    };
   }
 
   #rebuild(

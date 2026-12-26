@@ -64,45 +64,43 @@ export function misfit(
   value: unknown,
 ): { at: string; problem(subject: string): string } | undefined {
   if (value === undefined || value === false) return undefined;
-  const problem = (at: string, fix: (subject: string) => string) => ({ at, problem: fix });
+  const problem = (at: string, fix: string) => ({
+    at,
+    problem: (subject: string) => `${subject}; ${fix}`,
+  });
   if (setting === "format") {
-    if (kind === "category")
-      return problem("", (s) => `${s}; formats are for numbers and times; drop format`);
+    if (kind === "category") return problem("", "formats are for numbers and times; drop format");
     if (!writes(value as object, kind))
-      return problem("", (s) =>
-        kind === "time" ? `${s}; give { time } or Intl date options` : `${s}; give a number format`,
+      return problem(
+        "",
+        kind === "time" ? "give { time } or Intl date options" : "give a number format",
       );
   }
   if ((setting === "min" || setting === "max") && kind !== "number")
-    return problem("", (s) => `${s}; bounds are for numbers; drop ${setting}`);
+    return problem("", `bounds are for numbers; drop ${setting}`);
   if (setting === "includeMissingCategory" && kind !== "category")
-    return problem(
-      "",
-      (s) => `${s}; only categories take a missing category; drop includeMissingCategory`,
-    );
+    return problem("", "only categories take a missing category; drop includeMissingCategory");
   if (setting === "expectMissing" && kind === "category")
     return problem(
       "",
-      (s) =>
-        `${s}; only numbers and times expect missing values; give a category's a place with includeMissingCategory, or drop expectMissing`,
+      "only numbers and times expect missing values; give a category's a place with includeMissingCategory, or drop expectMissing",
     );
   if (setting === "thresholds" && kind !== "number")
     return problem(
       "",
-      (s) =>
-        `${s}; thresholds are for number fields; ${kind === "category" ? "color categories with mappings" : "drop thresholds"}`,
+      `thresholds are for number fields; ${kind === "category" ? "color categories with mappings" : "drop thresholds"}`,
     );
   if (setting === "mappings")
     for (const [i, mapping] of (value as readonly Record<string, unknown>[]).entries()) {
       if (mapping.between !== undefined && kind === "category")
-        return problem(`[${i}].between`, (s) => `${s}; map them by value or regex`);
+        return problem(`[${i}].between`, "map them by value or regex");
       if (mapping.regex !== undefined && kind !== "category")
-        return problem(`[${i}].regex`, (s) => `${s}; map them by value or between`);
+        return problem(`[${i}].regex`, "map them by value or between");
       const text = kind === "category";
       if (mapping.value !== undefined && (typeof mapping.value === "string") !== text)
         return problem(
           `[${i}].value`,
-          (s) => `${s}; expected ${text ? "text" : "a number"}; received ${shown(mapping.value)}`,
+          `expected ${text ? "text" : "a number"}; received ${shown(mapping.value)}`,
         );
     }
   return undefined;
@@ -194,10 +192,7 @@ export function checkDisplay(display: unknown, at: string, kit: FormatKit, rule:
         "text",
         "color",
       ]);
-      if (text === undefined && color === undefined)
-        throw new Error(`${where}: give text, color, or both`);
-      if (text !== undefined && typeof text !== "string") expected(`${where}.text`, "text", text);
-      if (color !== undefined) checkColor(color, `${where}.color`);
+      checkTextOrColor(text, color, where);
     } else if (key === "link") {
       const { url, text } = settingsOf(value, where, "{ url, text }", ["url", "text"]);
       if (typeof url !== "string") checkParts(url, `${where}.url`);
@@ -245,6 +240,14 @@ export function checkFormat(format: unknown, at: string, kit: FormatKit): void {
   }
 }
 
+/** Checks what a mapping or `missing` writes in place of a value: a text, a color, or both. */
+function checkTextOrColor(text: unknown, color: unknown, where: string): void {
+  if (text === undefined && color === undefined)
+    throw new Error(`${where}: give text, color, or both`);
+  if (text !== undefined && typeof text !== "string") expected(`${where}.text`, "text", text);
+  if (color !== undefined) checkColor(color, `${where}.color`);
+}
+
 function checkMappings(mappings: unknown, at: string): void {
   if (!Array.isArray(mappings)) expected(at, "a list of mappings", mappings);
   mappings.forEach((mapping: unknown, i) => {
@@ -257,10 +260,7 @@ function checkMappings(mappings: unknown, at: string): void {
     );
     if ([value, between, regex].filter((way) => way !== undefined).length !== 1)
       throw new Error(`${where}: a mapping matches by value, between, or regex; give one`);
-    if (text === undefined && color === undefined)
-      throw new Error(`${where}: give text, color, or both`);
-    if (text !== undefined && typeof text !== "string") expected(`${where}.text`, "text", text);
-    if (color !== undefined) checkColor(color, `${where}.color`);
+    checkTextOrColor(text, color, where);
     if (value !== undefined && typeof value !== "string" && !Number.isFinite(value))
       expected(`${where}.value`, "text or a number", value);
     const problem =

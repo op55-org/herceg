@@ -21,6 +21,7 @@ import type { LineGeometry, PointGeometry, RasterGeometry } from "../../src/scen
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { keysOf, legendOf, rampsOf } from "../helpers/guides.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
@@ -29,15 +30,7 @@ import { setViewport } from "../helpers/views.ts";
 const legendShape = (symbol: SymbolName) =>
   symbolPath(symbol, 0, 0, Math.min(4.5, 6 / symbolReach(symbol)));
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const points = (config: ChartConfig) =>
   build(config).scene.panels[0]!.marks.filter((m): m is PointGeometry => m.kind === "point");

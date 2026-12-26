@@ -22,6 +22,7 @@ import { renderToSVG } from "../../src/render/static.ts";
 import type { PolygonGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { rampsOf } from "../helpers/guides.ts";
 import { cellOf, positionOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
@@ -31,11 +32,7 @@ import { setViewport } from "../helpers/views.ts";
 
 checkOmissionParity();
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 /** Each drawn hexagon's center and value, by series. */
 const cells = (model: ChartModel) =>
@@ -76,6 +73,22 @@ describe("hexagonal bins", () => {
       [2, 2, -3],
       [1, 1, 8],
     ]);
+    // An extent whose ranges are getters of its class leaves the same row out.
+    class Bounds {
+      get x() {
+        return grid.extent.x;
+      }
+      get y() {
+        return grid.extent.y;
+      }
+    }
+    const { bins } = grid;
+    const read = hexbin(data, { x: "x", y: "y", bins, extent: new Bounds() });
+    expect(cells(build({ marks: [read] }).model)[0]).toEqual(of());
+    // So does a range that writes itself wider in JSON.
+    const x = Object.assign([0, 4] as [number, number], { toJSON: () => [0, 10] });
+    const own = hexbin(data, { x: "x", y: "y", bins, extent: { x, y: [0, 4] } });
+    expect(cells(build({ marks: [own] }).model)[0]).toEqual(of());
     expect(of({ op: "mean", field: "v" })).toEqual([
       [2, 2, -3],
       [1, 1, 4],
@@ -481,8 +494,6 @@ describe("hexagonal bins with a selection", () => {
     const { model } = build({ marks: [mark] });
     const s = model.series()[0]!;
     expect(Array.from(mark.members(s, 0)!)).toEqual([0, 1, 2]);
-    const counted = mark.summarized(s, 0);
-    expect([0, 1, 2].map(counted)).toEqual([true, true, true]);
   });
 
   for (const faceted of [false, true])

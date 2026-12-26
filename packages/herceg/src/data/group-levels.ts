@@ -379,11 +379,11 @@ export class GroupLevel {
   }
 
   get byteLength(): number {
-    let bytes = this.parents.byteLength + this.rows.byteLength + 2 * this.stale.byteLength;
-    bytes += this.ranks.byteLength;
-    for (const arrays of [this.running, this.low, this.error, this.overflowed, this.finite])
+    const { parents, rows, ranks, stale } = this;
+    const { running, low, error, overflowed, finite, winners } = this;
+    let bytes = parents.byteLength + rows.byteLength + ranks.byteLength + 2 * stale.byteLength;
+    for (const arrays of [running, low, error, overflowed, finite, winners])
       for (const array of arrays) bytes += array?.byteLength ?? 0;
-    for (const winners of this.winners) bytes += winners?.byteLength ?? 0;
     return bytes;
   }
 
@@ -443,20 +443,10 @@ export class GroupLevel {
     this.values = [];
     this.keys = [];
     this.ids = [];
-    this.parents = new Int32Array(0);
-    this.rows = new Float64Array(0);
-    this.ranks = new Float64Array(0);
     this.nextRank = 0;
     this.lastRank = -1;
-    this.running = this.running.map(() => new Float64Array(0));
-    this.low = this.low.map((low) => low && new Float64Array(0));
-    this.error = this.error.map((error) => error && new Float64Array(0));
-    this.overflowed = this.overflowed.map((overflowed) => overflowed && new Uint8Array(0));
-    this.finite = this.finite.map((finite) => finite && new Float64Array(0));
-    this.winners = this.winners.map((winners) => winners && new Float64Array(0));
-    this.stale = new Uint8Array(0);
-    this.#marked = new Uint8Array(0);
     this.staleCount = 0;
+    this.#reserve(0);
   }
 
   /**
@@ -943,17 +933,13 @@ export class GroupLevel {
         : changed.filter((group) => group < old).sort((a, b) => a - b);
       const count = groups ? groups.length : old;
       aggregates.forEach(({ name, labels }, k) => {
-        const current: (group: number) => unknown = labels
-          ? (group) => table.value(name, group)
-          : (
-              (column) => (group: number) =>
-                column[group]
-            )(table.numbers(name));
+        const numbers = labels ? null : table.numbers(name);
         // Runs of changed groups, as start and end pairs.
         const runs: number[] = [];
         for (let i = 0; i < count; i++) {
           const group = groups ? groups[i]! : i;
-          if (Object.is(this.value(k, group), current(group))) continue;
+          const written = numbers ? numbers[group] : table.value(name, group);
+          if (Object.is(this.value(k, group), written)) continue;
           const last = runs.length - 1;
           if (last > 0 && group - runs[last]! <= GAP) runs[last] = group + 1;
           else runs.push(group, group + 1);

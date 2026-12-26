@@ -15,20 +15,20 @@ import type { NodeMoves } from "../marks/graph.ts";
 import type { Fingers, PinchStep } from "../model/item-views.ts";
 import type { ChangeCause } from "../model/model.ts";
 import type { Scene } from "../scene/scene.ts";
-import { type Controls as ChartControls, type ControlsHost, PointerOwnership } from "./controls.ts";
+import {
+  type Controls as ChartControls,
+  type ControlsHost,
+  DRAG_THRESHOLD,
+  listens,
+  PointerOwnership,
+  WAYS,
+} from "./controls.ts";
 import { LayoutFrames } from "./layout-frames.ts";
-import { DRAG_THRESHOLD, Controls as PlaneControls } from "./map-controls.ts";
+import { Controls as PlaneControls } from "./map-controls.ts";
 import { RESET_GLYPH } from "./toolbar.ts";
 
 /** Pixels a key press moves a node. */
 const STEP = 10;
-
-const WAYS: Record<string, [number, number, string]> = {
-  ArrowLeft: [-1, 0, "left"],
-  ArrowRight: [1, 0, "right"],
-  ArrowUp: [0, -1, "up"],
-  ArrowDown: [0, 1, "down"],
-};
 
 export class Controls implements ChartControls {
   readonly #host: ControlsHost;
@@ -177,27 +177,13 @@ export class Controls implements ChartControls {
   /** The panel drawing a network that holds a pixel of the chart. */
   #panelAt(x: number, y: number): string | undefined {
     const { model } = this.#host;
-    return model.items?.panels.find(
-      ({ key, plot, result }) =>
-        result.moves &&
-        x >= plot.x &&
-        x <= plot.x + plot.width &&
-        y >= plot.y &&
-        y <= plot.y + plot.height &&
-        !model.coveredAt(key, x, y),
-    )?.key;
+    const networks = model.items?.panels.filter(({ result }) => result.moves) ?? [];
+    return model.panelAt(networks, x, y)?.key;
   }
 
   #listen(): void {
     const root = this.#root;
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      handler: (event: HTMLElementEventMap[K]) => void,
-      options?: AddEventListenerOptions,
-    ) => {
-      root.addEventListener(type, handler, options);
-      this.#stop.push(() => root.removeEventListener(type, handler, options));
-    };
+    const on = listens(root, this.#stop);
     on("pointerdown", (event) => {
       if (this.#press) return;
       if (this.#navigation.contains(event.target) || !this.#host.onPlot(event.target)) return;

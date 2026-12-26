@@ -11,7 +11,7 @@
 
 import type { NumericArray } from "../data/column.ts";
 import { labelHalo } from "../draw/label-halo.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { plainLabels } from "../draw/labels.ts";
 import { escapeXml, n } from "../draw/markup.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
 import type { PanelDrawing } from "../layout/placer.ts";
@@ -50,7 +50,7 @@ import {
 } from "./axis.ts";
 import type { CompiledFeatures } from "./features.ts";
 import type { InspectedMark, Inspector, MarkSeries } from "./inspect.ts";
-import type { ChartConfig, ChartModel, RangeSource } from "./model.ts";
+import type { ChartConfig, ChartModel, DrawnAxes, RangeSource } from "./model.ts";
 import { overviewBars } from "./navigator-bars.ts";
 import { domainEnds } from "./scales.ts";
 
@@ -107,16 +107,14 @@ export interface DrawnStrip {
   target: string | undefined;
 }
 
-/**
- * A panel of the scene as the strip reads it: its marks there, its frames,
- * and the names of the y scales it shares with others (see `DrawnPanel`).
- */
+/** A panel of the scene as the strip reads it: its marks there, its frames, and its axes. */
 export interface StripSource {
   readonly key: string;
   /** Its place among the scene's panels, whose settings it reads. */
   readonly index: number;
+  readonly axes: DrawnAxes;
+  /** The instance of y the panel shares, whether or not it draws along y. */
   readonly yGroup: string;
-  readonly yRightGroup: string;
   readonly inspector: Inspector;
 }
 
@@ -354,24 +352,23 @@ export class Navigator {
    */
   panel(
     owner: Owner & { readonly height: number },
-    views: readonly (Omit<StripSource, "index"> & {
-      readonly xGroup: string;
-      readonly plans: { readonly x: AxisPlan };
-    })[],
+    views: readonly Omit<StripSource, "index">[],
     xKeys: readonly string[],
     plans: (h: number) => XPlan,
     contexts: readonly AxisContext[],
     room: number,
-    lift = 0,
+    lift: number,
   ): Panel | undefined {
     const { target } = this;
-    const xGroup = target === undefined ? "" : views.find(({ key }) => key === target)?.xGroup;
+    const xOf = ({ axes }: Pick<StripSource, "axes">) => axes.get("x")!;
+    const of = views.find(({ key }) => key === target);
+    const xGroup = target === undefined ? "" : of && xOf(of).group;
     const h = xGroup === undefined ? -1 : xKeys.indexOf(xGroup);
     if (h < 0) return undefined;
     const plan = plans(h);
     const context = contexts[h]!;
     const sources = views.flatMap((view, index) =>
-      view.xGroup === xGroup ? [{ ...view, index }] : [],
+      xOf(view).group === xGroup ? [{ ...view, index }] : [],
     );
     let state = states.get(owner);
     if (!state) {
@@ -425,12 +422,10 @@ export class Navigator {
       strip,
       frame.pixelRatio,
       // Facet values that come and go, and the y scales panels share.
-      sources.map(({ key, yGroup, yRightGroup, inspector }) => [
+      sources.map(({ key, yGroup, axes }) => [
         key,
         yGroup,
-        yRightGroup,
-        inspector.frame.y.type,
-        inspector.rightFrame?.y.type,
+        ...Array.from(axes, ([scale, { group, plan }]) => [scale, group, plan.scale.type]),
       ]),
       // What each mark hides as drawn in its panel: the sets (most marks
       // share one), then which each mark draws with.
@@ -465,8 +460,8 @@ export class Navigator {
     // off, as view-padding.ts's `unpadded` does: importing that here would
     // put it in a chunk of its own wherever the navigator loads lazily
     // (herceg/web), which the controller's chunk then waits for.
-    const plotsX = sources[0]!.plans.x;
-    const padding = plotsX?.context?.padding;
+    const plotsX = xOf(sources[0]!).plan;
+    const padding = plotsX.context?.padding;
     state.drawn = {
       plot: strip,
       rail: scale,
@@ -699,14 +694,10 @@ function overview(
   const layout = config.facet ?? config.panels;
   // The y scale of a panel's marks on a value axis is its group's, whose
   // panels agree on its settings (the value axes of `yAxes` taking y's
-  // groups, keyed with their name whole: a name may hold a space).
+  // groups).
   const groupOf = (axis: string, at: number) => {
-    const { yGroup, yRightGroup } = sources[at]!;
-    return axis === "y"
-      ? `y ${yGroup}`
-      : axis === "yRight"
-        ? `yRight ${yRightGroup}`
-        : JSON.stringify([axis, yGroup]);
+    const { axes, yGroup } = sources[at]!;
+    return JSON.stringify([axis, axis === "yRight" ? (axes.get(axis)?.group ?? "") : yGroup]);
   };
   const groups = new Map<string, { y: PositionScale; seen: Set<Series> }>();
   const frameOf = (d: Drawn) => drawnFrame(sources, d);
@@ -725,20 +716,14 @@ function overview(
     const group = groupOf(axis, at);
     let found = groups.get(group);
     if (!found) {
-      const { inspector } = sources[at]!;
+      const { axes, inspector } = sources[at]!;
       // Each mark's series as its panel shows or hides them.
       const among = drawn.flatMap((other) =>
         groupOf(scaleOfAxis(other.entry.mark.spec.axis), other.at) === group
           ? [{ ...other.entry, hidden: frameOf(other).hidden }]
           : [],
       );
-      const type =
-        (axis === "y"
-          ? inspector.frame
-          : axis === "yRight"
-            ? inspector.rightFrame
-            : frameOf(drawnMark)
-        )?.y.type ?? "linear";
+      const { type } = axes.get(axis)?.plan.scale ?? inspector.frame.y;
       const chart =
         axis === "y" || axis === "yRight"
           ? config[axis]
@@ -977,18 +962,14 @@ function stripTicks(
   const y = strip.y + half + 2;
   return {
     grid,
-    labels: {
-      kind: "text",
-      draw: textDrawing,
-      key: "navigator-labels",
-      fill: theme.muted,
-      anchor: "start",
+    labels: plainLabels(
+      "navigator-labels",
+      shown.map(({ at, label }) => ({ text: label, x: at + 4, y })),
+      theme.muted,
+      "start",
       // The strip is outside the plot, on the chart's surface.
-      halo: labelHalo(halo, { ...frame, surface: undefined }),
-      coords: Float32Array.from(shown.flatMap(({ at }) => [at + 4, y])),
-      labels: shown.map(({ label }) => label),
-      count: shown.length,
-    },
+      labelHalo(halo, { ...frame, surface: undefined }),
+    ),
   };
 }
 

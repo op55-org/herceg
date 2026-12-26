@@ -17,6 +17,7 @@ import type {
   RollingSpec,
   TransformSpec,
 } from "../spec/spec.ts";
+import { bisect } from "./bisect.ts";
 import type { ContributorLink, Measure } from "./contributor-records.ts";
 import type { DerivedRecord, FanIn, Rows, Trace } from "./derive.ts";
 import { measured } from "./group-lineage.ts";
@@ -55,11 +56,10 @@ export function releaseDerived(record: DerivedRecord): void {
   record.followed.read = false;
 }
 
-/** Links of each derivation; what stretches and layers of a trace work out once. */
+/** Links of each derivation; what stretches of a trace work out once. */
 const made = /* @__PURE__ */ new WeakMap<DerivedRecord, readonly ContributorLink[]>();
 const inverses = /* @__PURE__ */ new WeakMap<Stretch, Int32Array>();
 const ordered = /* @__PURE__ */ new WeakMap<Stretch, boolean>();
-const maskings = /* @__PURE__ */ new WeakMap<Layer, Map<string | undefined, Uint8Array | null>>();
 
 /** The trace of the derivation's last computation, recorded now if none is: its links are read. */
 function traceOf(record: DerivedRecord): Tracer {
@@ -85,6 +85,13 @@ function madeBy(transforms: readonly TransformSpec[]): Set<string> {
     if ("bin" in step && step.end !== undefined) made.add(step.end);
   }
   return made;
+}
+
+/** A step whose rows read several of the rows before it. */
+type FanInStep = Extract<TransformSpec, { aggregate: unknown } | { rolling: unknown }>;
+
+function isFanIn(step: TransformSpec): step is FanInStep {
+  return "aggregate" in step || "rolling" in step;
 }
 
 /** Operations that read the finite values of their field; first and last take the value at the end, missing or not. */
@@ -136,84 +143,49 @@ function masksOf(rows: Rows, fields: readonly string[]): Map<string, Uint8Array 
   return masks;
 }
 
-/** A fan-in step's record: each input row's group (an aggregate's output row, a rolling window's group). */
-type Layer =
-  | {
-      kind: "aggregate";
-      group: Int32Array;
-      lists: Lists;
-      specs: readonly AggregateSpec[];
-      masks: Map<string, Uint8Array | null>;
-    }
-  | {
-      kind: "rolling";
-      group: Int32Array;
-      lists: Lists;
-      /** Each row's place among its group's rows. */
-      rank: Int32Array;
-      size: number;
-      specs: readonly RollingSpec[];
-      masks: Map<string, Uint8Array | null>;
-    };
+/** A fan-in step's record. */
+interface Layer {
+  /** Each input row's group (an aggregate's output row, a rolling window's group). */
+  group: Int32Array;
+  lists: Lists;
+  /** Each row's place among its group's rows, for rolling windows. */
+  rank?: Int32Array;
+  masks: Map<string, Uint8Array | null>;
+}
 
-/** A stretch of steps keeping rows one for one: each row's row below (null: the same one), and the fields it made. */
+/** A stretch of steps keeping rows one for one: each row's row below (null: the same one). */
 interface Stretch {
   from: Int32Array | null;
   /** Rows below. */
   rows: number;
-  made: Set<string>;
 }
 
 /** Records, as a derivation runs, where each row came from. */
 class Tracer implements Trace {
   readonly stretches: Stretch[] = [];
   readonly layers: Layer[] = [];
-  /** Fields the current stretch made. */
-  #made = new Set<string>();
   #below: number;
 
   constructor(rows: number) {
     this.#below = rows;
   }
 
-  made(field: string) {
-    this.#made.add(field);
-  }
-
   layer(rows: Rows, fanIn: FanIn) {
     this.#close(rows);
     const { group, groups } = fanIn;
     const lists = listsOf(group, groups);
-    if (fanIn.kind === "aggregate") {
-      const fields = fanIn.specs.flatMap((spec) =>
-        FINITE.has(spec.op) && spec.field !== undefined ? [spec.field] : [],
-      );
-      this.layers.push({
-        kind: "aggregate",
-        group,
-        lists,
-        specs: fanIn.specs,
-        masks: masksOf(rows, fields),
-      });
-    } else {
+    const fields: string[] = [];
+    for (const { op, field } of fanIn.specs)
+      if (field !== undefined && FINITE.has(op)) fields.push(field);
+    const layer: Layer = { group, lists, masks: masksOf(rows, fields) };
+    if (fanIn.kind === "rolling") {
       const rank = new Int32Array(rows.length);
       for (let g = 0; g < groups; g++)
         for (let k = lists.start[g]!; k < lists.start[g + 1]!; k++)
           rank[lists.list[k]!] = k - lists.start[g]!;
-      const masks = masksOf(
-        rows,
-        fanIn.specs.map(({ field }) => field),
-      );
-      this.layers.push({
-        kind: "rolling",
-        group,
-        lists,
-        rank,
-        size: fanIn.size,
-        specs: fanIn.specs,
-        masks,
-      });
+      layer.rank = rank;
     }
+    this.layers.push(layer);
     // Rows above an aggregate are its groups; a rolling window keeps its rows.
     this.#below = fanIn.kind === "aggregate" ? fanIn.groups : rows.length;
   }
@@ -226,12 +198,7 @@ class Tracer implements Trace {
     const ids = rows.ids!;
     let same = rows.length === this.#below;
     for (let i = 0; i < rows.length && same; i++) same = ids[i] === i;
-    this.stretches.push({
-      from: same ? null : Int32Array.from(ids),
-      rows: this.#below,
-      made: this.#made,
-    });
-    this.#made = new Set();
+    this.stretches.push({ from: same ? null : Int32Array.from(ids), rows: this.#below });
   }
 
   /** Bytes it holds. */
@@ -240,7 +207,7 @@ class Tracer implements Trace {
     for (const { from } of this.stretches) bytes += from?.byteLength ?? 0;
     for (const layer of this.layers) {
       bytes += layer.group.byteLength + layer.lists.start.byteLength + layer.lists.list.byteLength;
-      if (layer.kind === "rolling") bytes += layer.rank.byteLength;
+      bytes += layer.rank?.byteLength ?? 0;
       for (const mask of layer.masks.values()) bytes += mask?.byteLength ?? 0;
     }
     return bytes;
@@ -271,13 +238,8 @@ function stretchLink(
       ordered.set(data, ascending);
     }
     if (ascending) {
-      let [lo, hi] = [0, count];
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (from[mid]! < row) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo < count && from[lo] === row ? lo : -1;
+      const at = bisect(count, (t) => from[t]! < row);
+      return at < count && from[at] === row ? at : -1;
     }
     let inverse = inverses.get(data);
     if (!inverse) {
@@ -287,6 +249,20 @@ function stretchLink(
     }
     return inverse[row] ?? -1;
   };
+  return gatherLink(made, rows, targets, rowOf, targetAt);
+}
+
+/**
+ * The link of rows kept one for one: `rowOf` a target's row and `targetAt`
+ * a row's target, -1 for none; `made` are the fields not the rows' own.
+ */
+function gatherLink(
+  made: ReadonlySet<string>,
+  rows: () => number,
+  targets: () => number,
+  rowOf: (target: number) => number,
+  targetAt: (row: number) => number,
+): ContributorLink {
   const passes = (field: string | undefined) =>
     field === undefined || made.has(field) ? undefined : field;
   return {
@@ -298,22 +274,28 @@ function stretchLink(
     },
     single: true,
     partition: true,
-    contributors: (target, visit) => visit(rowOf(target)),
+    contributors: (target, visit) => {
+      const row = rowOf(target);
+      if (row >= 0) visit(row);
+    },
     targetsOf: (row, visit) => {
       const target = targetAt(row);
       if (target >= 0) visit(target);
     },
     targetAt,
-    count: () => 1,
+    count: (target) => (rowOf(target) >= 0 ? 1 : 0),
     classOf: () => null,
     operandOf: passes,
     passes,
     measureOf: () => undefined,
     incidences: (visit) => {
       const count = targets();
-      for (let t = 0; t < count; t++) visit(rowOf(t), t);
+      for (let target = 0; target < count; target++) {
+        const row = rowOf(target);
+        if (row >= 0) visit(row, target);
+      }
     },
-    // The rows below are the trace's, and the inverses counted with it.
+    // What it reads is its producer's, or counted with the trace.
     byteLength: 0,
   };
 }
@@ -323,30 +305,23 @@ function stretchLink(
  * group's rows, of step `step`, through `layer()` of the trace.
  */
 function layerLink(
-  step: Extract<TransformSpec, { aggregate: unknown } | { rolling: unknown }>,
+  step: FanInStep,
   layer: () => Layer,
   rows: () => number,
   targets: () => number,
 ): ContributorLink {
-  // Looked up per row: by name, and each field's mask once per trace.
+  // Looked up per row, by name.
   const specs = new Map<string, AggregateSpec | RollingSpec>();
   for (const s of "aggregate" in step ? step.aggregate : step.rolling) specs.set(s.as, s);
   const spec = (field: string | undefined) => (field === undefined ? undefined : specs.get(field));
+  /** Of a result reading a field's finite values: that field. */
+  const finite = new Map<string | undefined, string>();
+  for (const { as, op, field } of specs.values())
+    if (field !== undefined && FINITE.has(op)) finite.set(as, field);
   /** The mask of rows `field` reads, null for every row. */
   const maskOf = (data: Layer, field: string | undefined) => {
-    let masks = maskings.get(data);
-    if (!masks) {
-      masks = new Map();
-      maskings.set(data, masks);
-    }
-    let mask = masks.get(field);
-    if (mask === undefined) {
-      const of = spec(field);
-      mask =
-        of?.field === undefined || !FINITE.has(of.op) ? null : (data.masks.get(of.field) ?? null);
-      masks.set(field, mask);
-    }
-    return mask;
+    const read = finite.get(field);
+    return read === undefined ? null : (data.masks.get(read) ?? null);
   };
   const operandOf = (field: string | undefined) => {
     const of = spec(field);
@@ -391,10 +366,7 @@ function layerLink(
         for (let k = start[target]!; k < start[target + 1]!; k++) count += mask[list[k]!]!;
         return count;
       },
-      classOf: (field) => {
-        const of = spec(field);
-        return of?.field !== undefined && FINITE.has(of.op) ? of.field : null;
-      },
+      classOf: (field) => finite.get(field) ?? null,
       operandOf,
       passes: () => undefined,
       measureOf: (field): Measure | undefined => {
@@ -429,26 +401,26 @@ function layerLink(
     partition: false,
     contributors: (target, visit, field) => {
       if (!windowed(field)) return visit(target);
-      const data = layer() as Extract<Layer, { kind: "rolling" }>;
-      const { group, rank } = data;
+      const data = layer();
       const { start, list } = data.lists;
       const mask = maskOf(data, field);
-      const base = start[group[target]!]!;
-      for (let k = base + Math.max(0, rank[target]! - size + 1); k <= base + rank[target]!; k++) {
+      const base = start[data.group[target]!]!;
+      const rank = data.rank![target]!;
+      for (let k = base + Math.max(0, rank - size + 1); k <= base + rank; k++) {
         const row = list[k]!;
         if (!mask || mask[row]) visit(row);
       }
     },
     targetsOf: (row, visit, field) => {
       if (!windowed(field)) return visit(row);
-      const data = layer() as Extract<Layer, { kind: "rolling" }>;
-      const { group, rank } = data;
+      const data = layer();
       const { start, list } = data.lists;
       const mask = maskOf(data, field);
       if (mask && !mask[row]) return;
-      const g = group[row]!;
-      const end = Math.min(start[g + 1]!, start[g]! + rank[row]! + size);
-      for (let k = start[g]! + rank[row]!; k < end; k++) visit(list[k]!);
+      const g = data.group[row]!;
+      const from = start[g]! + data.rank![row]!;
+      const end = Math.min(start[g + 1]!, from + size);
+      for (let k = from; k < end; k++) visit(list[k]!);
     },
     targetAt: (row, field) => (windowed(field) ? -1 : row),
     count: (target, field) => {
@@ -482,8 +454,7 @@ function traceEstimate(transforms: readonly TransformSpec[], sizes: readonly num
   transforms.forEach((step, i) => {
     if ("filter" in step) moved = true;
     if ("sort" in step) sorted = true;
-    const fanIn = "aggregate" in step || "rolling" in step;
-    if (!fanIn) return;
+    if (!isFanIn(step)) return;
     const [rows, made] = [sizes[i] ?? 0, sizes[i + 1] ?? 0];
     bytes += stretch(rows);
     [moved, sorted] = [false, false];
@@ -508,21 +479,8 @@ function traceEstimate(transforms: readonly TransformSpec[], sizes: readonly num
  */
 function shapeLinks(record: DerivedRecord): ContributorLink[] {
   const { transforms, followed } = record;
-  /** Each stretch: whether it leaves out or moves rows, and the fields it makes. */
-  const stretches: { moves: boolean; made: Set<string> }[] = [{ moves: false, made: new Set() }];
   /** The fan-in steps, by their index among the steps. */
-  const fanIns: number[] = [];
-  transforms.forEach((step, i) => {
-    const stretch = stretches.at(-1)!;
-    if ("filter" in step || "sort" in step) stretch.moves = true;
-    if ("calculate" in step) stretch.made.add(step.as);
-    if ("bin" in step) stretch.made.add(step.as ?? step.bin);
-    if ("bin" in step && step.end !== undefined) stretch.made.add(step.end);
-    if ("aggregate" in step || "rolling" in step) {
-      fanIns.push(i);
-      stretches.push({ moves: false, made: new Set() });
-    }
-  });
+  const fanIns = [...transforms.keys()].filter((i) => isFanIn(transforms[i]!));
   // Rows entering stretch k (a layer's output, or the source's), and leaving it.
   const below = (k: number) => {
     followed.sync();
@@ -533,9 +491,10 @@ function shapeLinks(record: DerivedRecord): ContributorLink[] {
     return k === fanIns.length ? record.length() : (followed.sizes[fanIns[k]!] ?? 0);
   };
   const links: ContributorLink[] = [];
-  for (let k = stretches.length - 1; k >= 0; k--) {
-    const { moves, made } = stretches[k]!;
-    if (moves || made.size > 0)
+  for (let k = fanIns.length; k >= 0; k--) {
+    const steps = transforms.slice(k === 0 ? 0 : fanIns[k - 1]! + 1, fanIns[k]);
+    const made = madeBy(steps);
+    if (made.size > 0 || steps.some((step) => "filter" in step || "sort" in step))
       links.push(
         stretchLink(
           () => traceOf(record).stretches[k]!,
@@ -545,28 +504,13 @@ function shapeLinks(record: DerivedRecord): ContributorLink[] {
         ),
       );
     if (k === 0) continue;
-    const step = transforms[fanIns[k - 1]!] as Extract<
-      TransformSpec,
-      { aggregate: unknown } | { rolling: unknown }
-    >;
+    const step = transforms[fanIns[k - 1]!] as FanInStep;
     links.push(
       layerLink(
         step,
         () => traceOf(record).layers[k - 1]!,
         () => above(k - 1),
         () => below(k),
-      ),
-    );
-  }
-  if (links.length === 0) {
-    // Steps that move no row (calculations alone) are a gather's; kept for a link to stand.
-    const { made } = stretches[0]!;
-    links.push(
-      stretchLink(
-        () => traceOf(record).stretches[0]!,
-        made,
-        () => below(0),
-        () => above(0),
       ),
     );
   }
@@ -580,54 +524,17 @@ function shapeLinks(record: DerivedRecord): ContributorLink[] {
  */
 function gather(record: DerivedRecord): ContributorLink {
   const { source, length, slots } = record;
-  const made = madeBy(record.transforms);
   const targetAt = (row: number) => {
     const { ids, idStart } = slots();
     const slot = source.rowOffset + row;
-    let [lo, hi] = [idStart, idStart + length()];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (ids[mid]! < slot) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo < idStart + length() && ids[lo] === slot ? lo - idStart : -1;
+    const count = length();
+    const at = bisect(count, (target) => ids[idStart + target]! < slot);
+    return at < count && ids[idStart + at] === slot ? at : -1;
   };
   const rowOf = (target: number) => {
     const { ids, idStart } = slots();
     const row = ids[idStart + target]! - source.rowOffset;
     return row >= 0 && row < source.length ? row : -1;
   };
-  const passes = (field: string | undefined) =>
-    field === undefined || made.has(field) ? undefined : field;
-  return {
-    get rows() {
-      return source.length;
-    },
-    get targets() {
-      return length();
-    },
-    single: true,
-    partition: true,
-    contributors: (target, visit) => {
-      const row = rowOf(target);
-      if (row >= 0) visit(row);
-    },
-    targetsOf: (row, visit) => {
-      const target = targetAt(row);
-      if (target >= 0) visit(target);
-    },
-    targetAt,
-    count: (target) => (rowOf(target) >= 0 ? 1 : 0),
-    classOf: () => null,
-    operandOf: passes,
-    passes,
-    measureOf: () => undefined,
-    incidences: (visit) => {
-      for (let target = 0; target < length(); target++) {
-        const row = rowOf(target);
-        if (row >= 0) visit(row, target);
-      }
-    },
-    byteLength: 0,
-  };
+  return gatherLink(madeBy(record.transforms), () => source.length, length, rowOf, targetAt);
 }

@@ -7,8 +7,8 @@
 // lists its rows through a packed next-row chain, so a click on it names
 // exactly its rows without a pass over the table.
 
+import { indexIn } from "../data/bisect.ts";
 import { changesSince } from "../data/changes.ts";
-import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { polygonsDrawing } from "../draw/polygons.ts";
@@ -16,20 +16,19 @@ import { formatNumber } from "../format/format.ts";
 import { CellIndex } from "../lod/cell-index.ts";
 import { usableDomain } from "../model/axis.ts";
 import type { KeyPart } from "../model/items.ts";
-import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
 import { HEXBIN_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
-import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, PolygonGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Clip, ColorType, Frozen, HexbinSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { dropEmpty, settleRamp, tableMark } from "./build.ts";
+import { CountedCellsMark } from "./counted-cells.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { stepCell } from "./heatmap-cells.ts";
-import { heatmapUpdates } from "./heatmap-updates.ts";
 import {
   HEX_CORNERS,
   type HexGrid,
@@ -42,15 +41,11 @@ import {
   sameHexGrid,
 } from "./hexbin-grid.ts";
 import { hexBins, hexbinFormError, hexSpanProblem } from "./hexbin-input.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
   type CellRows,
   type Frame,
-  frozen,
-  type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   NUMERIC,
@@ -61,11 +56,9 @@ import {
   seriesKey,
   type TableMark,
 } from "./mark.ts";
-import { rampLegend } from "./ramp-legend.ts";
-import { ascending, isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { ascending } from "./rows.ts";
 import type { Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
-import { inNoPanel } from "./summary-losses.ts";
 
 /** Hexagonal bins of x and y, colored by their rows' count or a field's sum or mean. */
 export interface HexbinOptions<S extends Schema> extends SelectionLooks {
@@ -187,11 +180,6 @@ interface Picked {
   all: Float64Array;
 }
 
-/** What selections hold of each series' cells, by membership, then by the cells. */
-const picks = new WeakMap<Uint8Array, WeakMap<Cells, Picked>>();
-/** Cells as selections are counted in them, by the cells. */
-const cellRows = new WeakMap<Cells, CellRows>();
-
 /** What the hexagons were last drawn as, for frames that draw them again unchanged. */
 interface Drawn {
   inputs: readonly unknown[];
@@ -206,17 +194,6 @@ function measureName(spec: Frozen<HexbinSpec>): string {
   return `${aggregate.op === "sum" ? "Sum" : "Mean"} of ${aggregate.field}`;
 }
 
-/** Whether ascending `rows` holds `row`. */
-function hasRow(rows: Uint32Array, row: number): boolean {
-  let [lo, hi] = [0, rows.length];
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]! < row) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo < rows.length && rows[lo] === row;
-}
-
 /**
  * Hexagonal bins. The grid covers `extent`, or the rows' x and y ranges
  * (with facets, those of the panels sharing each axis' scale); each row
@@ -225,45 +202,22 @@ function hasRow(rows: Uint32Array, row: number): boolean {
  * not drawn and have no tooltip; tooltips name a hexagon's center, what it
  * shows, and its rows, and clicks select exactly its rows.
  */
-export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<HexbinSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
-  readonly tooltip = "cell";
-  readonly legendScales = ["ramp"] as const;
-  readonly summarizes = "counts";
-  readonly inNoPanel = inNoPanel;
-  readonly bandPadding = 0;
-  /** Automatic domains end at the hexagons' edges rather than at round values. */
-  readonly tight = true;
+export class HexbinMark
+  extends CountedCellsMark<HexbinSpec, Cells, Picked>
+  implements Mark<Frozen<HexbinSpec>>
+{
+  protected readonly shapes = "hexagons";
   readonly #bins: readonly [number, number];
   /** The aggregated field, for sum and mean. */
   readonly #field: string | undefined;
   /** The whole table's cells, as of its rows' revision. */
   #whole: { revision: string; series: Series } | undefined;
-  readonly #panels = new WeakMap<
-    Uint32Array,
-    { revision: string; rows: readonly Uint32Array[]; groups: string; series: Series[] }
-  >();
-  /** Each series' cells, by its values, which only it holds. */
-  readonly #cells = new WeakMap<NumericArray, Cells>();
-  /** The panels' series counted for a split chart's roster series, which legends read. */
-  readonly #rosters = new WeakMap<Series, Series[]>();
-  /** What the selection drawn with each series holds of its cells, for tooltips. */
-  readonly #selected = new WeakMap<Series, Picked>();
-  /** The selection last drawn: a selection of other bytes is a change. */
-  #drawnSelection: Uint8Array | undefined;
   /** The hexagons last drawn, by series. */
   readonly #drawn = new WeakMap<Series, Drawn>();
-  #rows: MarkRows | undefined;
 
   constructor(input: HexbinSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(input);
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const problem = hexbinFormError(spec as unknown as Record<string, unknown>);
     if (problem)
       throw new ChartError({
@@ -278,18 +232,11 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     if (this.#field !== undefined)
       requireField(table, this.#field, ["number"], "hexbin aggregate.field");
     this.#bins = hexBins(spec.bins);
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "hexbin colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "hexbin", spec.colorType);
+    checkRampOptions(spec);
   }
 
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
-  }
-
-  channelKind(axis: "x" | "y") {
-    return this.table.kind(this.spec[axis]);
+  protected get label(): string {
+    return measureName(this.spec);
   }
 
   series(
@@ -334,45 +281,28 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     context: BandContext,
     yGroupOf: readonly number[] = xGroupOf,
   ): Series[][] {
-    const { revision } = this.rows();
     const groups = `${xGroupOf.join()}|${yGroupOf.join()}`;
-    const cached = this.#panels.get(rows[0]!);
-    const id = roster[0]!.key;
-    if (
-      cached?.revision === revision &&
-      cached.groups === groups &&
-      cached.rows.length === rows.length &&
-      cached.rows.every((r, p) => r === rows[p]) &&
-      cached.series[0]?.key === id
-    ) {
-      this.#rosters.set(roster[0]!, cached.series);
-      return cached.series.map((s) => [s]);
-    }
-    const xRanges: Bounds[] = [];
-    const yRanges: Bounds[] = [];
-    rows.forEach((panel, p) => {
-      const range = this.#bounds(panel, 0, panel.length);
-      const [gx, gy] = [xGroupOf[p]!, yGroupOf[p]!];
-      xRanges[gx] = joined(xRanges[gx], range);
-      yRanges[gy] = joined(yRanges[gy], range);
+    return this.split(roster, rows, groups, () => {
+      const xRanges: Bounds[] = [];
+      const yRanges: Bounds[] = [];
+      rows.forEach((panel, p) => {
+        const range = this.#bounds(panel, 0, panel.length);
+        const [gx, gy] = [xGroupOf[p]!, yGroupOf[p]!];
+        xRanges[gx] = joined(xRanges[gx], range);
+        yRanges[gy] = joined(yRanges[gy], range);
+      });
+      const grids = this.#gridOver(xRanges, yRanges);
+      const scale = { lo: Infinity, hi: -Infinity };
+      return rows.map((panel, p) => {
+        const counted = this.#count(grids[xGroupOf[p]!]![yGroupOf[p]!], ascending(panel));
+        return this.#series(
+          roster[0]!.key,
+          this.#cellsOf(counted, scale),
+          context.theme,
+          context.paint,
+        );
+      });
     });
-    const grids = this.#gridOver(xRanges, yRanges);
-    const scale = { lo: Infinity, hi: -Infinity };
-    const series = rows.map((panel, p) =>
-      this.#series(
-        id,
-        this.#cellsOf(this.#count(grids[xGroupOf[p]!]![yGroupOf[p]!], ascending(panel)), scale),
-        context.theme,
-        context.paint,
-      ),
-    );
-    this.#panels.set(rows[0]!, { revision, rows, groups, series });
-    this.#rosters.set(roster[0]!, series);
-    return series.map((s) => [s]);
-  }
-
-  #numbers(field: string): NumericArray {
-    return this.table.numbers(field as never);
   }
 
   /**
@@ -384,9 +314,9 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     // An extent given along both axes places the grid, whatever the rows' ranges.
     if (this.spec.extent?.x && this.spec.extent.y)
       return { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
-    const xs = this.#numbers(this.spec.x);
-    const ys = this.#numbers(this.spec.y);
-    const values = this.#field === undefined ? undefined : this.#numbers(this.#field);
+    const xs = this.numbers(this.spec.x);
+    const ys = this.numbers(this.spec.y);
+    const values = this.numbers(this.#field);
     const [xa, xb] = this.spec.extent?.x ?? [-Infinity, Infinity];
     const [ya, yb] = this.spec.extent?.y ?? [-Infinity, Infinity];
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
@@ -472,9 +402,9 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
    * their cells; without a grid, counts only what is missing.
    */
   #classify(counted: Counted, from: number, to: number): void {
-    const xs = this.#numbers(this.spec.x);
-    const ys = this.#numbers(this.spec.y);
-    const values = this.#field === undefined ? undefined : this.#numbers(this.#field);
+    const xs = this.numbers(this.spec.x);
+    const ys = this.numbers(this.spec.y);
+    const values = this.numbers(this.#field);
     const { grid, counts, sums, heads, tails, of, bounds } = counted;
     if (grid && counted.next.length < to) {
       // Room for the inputs to come, as a table grows.
@@ -590,31 +520,7 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     const y = new Float64Array(count);
     const values = cells ? cells.values : new Float64Array(0);
     for (let k = 0; k < count; k++) [x[k], y[k]] = hexCenter(cells!.counted.grid!, cells!.cell[k]!);
-    const s: Series = {
-      key,
-      label: measureName(this.spec),
-      color: this.#ramp(theme, paint).at(-1)!,
-      x,
-      y,
-      y0: undefined,
-      values,
-      range: false,
-      rows: undefined,
-      length: count,
-      sorted: false,
-    };
-    if (cells) this.#cells.set(values, cells);
-    return s;
-  }
-
-  #ramp(theme: Theme, paint: PaintReader): readonly string[] {
-    const fallback = this.spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    return rampOf(this.spec.colors, fallback, paint, "hexbin colors");
-  }
-
-  /** The cells a series of this mark draws. */
-  cellsOf(s: Series): Cells | undefined {
-    return this.#cells.get(s.values);
+    return this.seriesOf(key, cells, x, y, values, theme, paint);
   }
 
   /**
@@ -622,12 +528,12 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
    * linear ramp) or the least value to the greatest. On a log ramp every
    * drawn cell is above zero.
    */
-  #colorScale(
+  protected colorScale(
     cells: Cells | undefined,
     theme: Theme,
     paint: PaintReader,
   ): SequentialScale | undefined {
-    const { colorDomain, colorMidpoint, colorType } = this.spec;
+    const { colorDomain, colorType } = this.spec;
     let domain = colorDomain;
     if (!domain && cells && cells.scale.lo <= cells.scale.hi) {
       const { lo, hi } = cells.scale;
@@ -639,77 +545,27 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
             ? [lo, hi]
             : usableDomain([lo, hi], type);
     }
-    return (
-      domain && new SequentialScale(domain, this.#ramp(theme, paint), colorMidpoint, colorType)
-    );
+    return rampScale(this.spec, domain, theme, paint);
   }
 
-  /** The cells' legend: a ramp the panels share, named through a split chart's roster. */
-  legends(
-    series: readonly Series[],
-    theme: Theme,
-    _format: unknown,
-    paint: PaintReader,
-  ): LegendPart[] {
-    const s = series[0];
-    if (!s) return [];
-    const panels = this.#rosters.get(s);
-    const cells = this.cellsOf(s) ?? (panels?.[0] && this.cellsOf(panels[0]));
-    const scale = this.#colorScale(cells, theme, paint);
-    if (!scale) return [];
-    const { domain, midpoint, type } = scale;
-    const title = measureName(this.spec);
-    return [rampLegend({ stops: scale.legendStops(), domain, title, midpoint, type })];
-  }
-
-  /** Cells are colored by what they measure, so the legend shows the ramp instead of series. */
-  legendEntry(): false {
-    return false;
-  }
-
-  xExtent(series: readonly Series[], log: boolean) {
-    return this.#extent(series, "x", log);
-  }
-
-  yExtent(series: readonly Series[], _x0: number, _x1: number, log: boolean) {
-    return this.#extent(series, "y", log);
-  }
-
-  /** What every panel's grid covers along an axis: its extent and the edge hexagons past it. */
-  #extent(
-    series: readonly Series[],
-    axis: "x" | "y",
-    log: boolean,
-  ): readonly [number, number] | undefined {
-    if (log)
-      throw new Error(
-        `hexbin ${axis}: hexagons cannot go on a log ${axis} axis yet; use a linear one`,
-      );
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const s of series) {
-      const cells = this.cellsOf(s);
-      if (!cells || s.length === 0) continue;
-      const grid = cells.counted.grid!;
-      // Edge hexagons reach half a cell past the extent across, and a third of a row down.
-      const [from, to, reach] =
-        axis === "x" ? [grid.x0, grid.x1, grid.dx / 2] : [grid.y0, grid.y1, grid.dy / 3];
-      lo = Math.min(lo, from - reach);
-      hi = Math.max(hi, to + reach);
-    }
-    return lo <= hi ? ([lo, hi] as const) : undefined;
+  /** What the grid covers along an axis: its extent and the edge hexagons past it. */
+  protected covers(s: Series, axis: "x" | "y"): readonly [number, number] | undefined {
+    if (s.length === 0) return undefined;
+    const grid = this.cellsOf(s)!.counted.grid!;
+    // Edge hexagons reach half a cell past the extent across, and a third of a row down.
+    return axis === "x"
+      ? [grid.x0 - grid.dx / 2, grid.x1 + grid.dx / 2]
+      : [grid.y0 - grid.dy / 3, grid.y1 + grid.dy / 3];
   }
 
   geometry(series: readonly Series[], frame: Frame): Geometry[] {
     // Hexagons show new values at once: their colors do not move.
     refuseValues(frame.keyed, this.spec.type);
-    const s = series[0];
     // Series are kept between scenes: drawn so, no selection is drawn with it.
-    if (s) this.#selected.delete(s);
-    const cells = s && this.cellsOf(s);
-    if (!s || !cells || s.length === 0 || frame.hidden.has(s.key)) return [];
-    const colors = this.#colorScale(cells, frame.theme, frame.paint);
-    if (!colors) return [];
+    if (series[0]) this.selected.delete(series[0]);
+    const shown = this.shown(series, frame);
+    if (!shown) return [];
+    const { s, cells, colors } = shown;
     if (frame.x.breaks)
       throw new Error("hexbin x: hexagons cannot leave out time breaks yet; drop x.breaks");
     const { x, y } = frame;
@@ -811,14 +667,12 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
    * its rows they are.
    */
   selectedGeometry(series: readonly Series[], frame: Frame, drawing: SelectionDrawing): Geometry[] {
-    const s = series[0];
-    const cells = s && this.cellsOf(s);
-    if (!s || !cells || s.length === 0 || frame.hidden.has(s.key)) return [];
-    const colors = this.#colorScale(cells, frame.theme, frame.paint);
-    if (!colors) return [];
+    const drawn = this.shown(series, frame);
+    if (!drawn) return [];
+    const { s, cells, colors } = drawn;
     const whole = this.geometry(series, frame).flatMap(drawing.dim);
     const picked = this.#picked(cells, drawing);
-    this.#selected.set(s, picked);
+    this.selected.set(s, picked);
     const shown = this.#hexagons(
       s,
       cells,
@@ -830,53 +684,30 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     return [...whole, ...shown.map(drawing.shown)];
   }
 
-  /**
-   * How many of each cell's rows the selection holds, and how many it has,
-   * kept while the selection and the cells are the same: for a store's
-   * selection by what changed in it, once what follows changes has loaded
-   * (`cellCounts`); else through each cell's rows.
-   */
+  /** How many of each cell's rows the selection holds, through each cell's rows; and how many it has. */
   #picked(cells: Cells, drawing: SelectionDrawing): Picked {
-    const { selected } = drawing;
-    let byCells = picks.get(selected);
-    if (!byCells) {
-      byCells = new WeakMap();
-      picks.set(selected, byCells);
-    }
-    const known = byCells.get(cells);
-    if (known) return known;
-    const count = cells.cell.length;
-    const picked = { rows: new Float64Array(count), all: new Float64Array(count) };
-    const rows = this.#cellRows(cells);
-    const { membership } = drawing;
-    const drawn = this.#drawnSelection;
-    this.#drawnSelection = selected;
-    const updates = membership && heatmapUpdates(drawn !== undefined && drawn !== selected);
-    for (let k = 0; k < count; k++) picked.all[k] = cells.counted.counts[cells.cell[k]!]!;
-    if (updates) {
-      const counts = updates.cellCounts(rows, membership!, selected);
-      for (let k = 0; k < count; k++) picked.rows[k] = counts[k]!;
-    } else
-      rows.forEach((at, row) => {
-        if (selected[row] === 1) picked.rows[at]!++;
+    return this.heldOf(cells, drawing, false, ({ forEach }, counts) => {
+      const all = Float64Array.from(cells.cell, (cell) => cells.counted.counts[cell]!);
+      if (counts) return { rows: Float64Array.from(counts), all };
+      const rows = new Float64Array(all.length);
+      forEach((at, row) => {
+        if (drawing.selected[row] === 1) rows[at]!++;
       });
-    byCells.set(cells, picked);
-    return picked;
+      return { rows, all };
+    });
   }
 
   /** The cells as a selection's rows are counted in them: each drawn cell's rows, through its chain. */
-  #cellRows(cells: Cells): CellRows {
-    const known = cellRows.get(cells);
-    if (known) return known;
+  protected countedRows(cells: Cells): CellRows {
     const { counted } = cells;
-    const xs = this.#numbers(this.spec.x);
-    const ys = this.#numbers(this.spec.y);
-    const values = this.#field === undefined ? undefined : this.#numbers(this.#field);
-    const made: CellRows = {
+    const xs = this.numbers(this.spec.x);
+    const ys = this.numbers(this.spec.y);
+    const values = this.numbers(this.#field);
+    return {
       key: cells,
       count: cells.cell.length,
       cellOf: (row) => {
-        if (!counted.grid || (counted.of && !hasRow(counted.of, row))) return -1;
+        if (!counted.grid || (counted.of && indexIn(counted.of, row) < 0)) return -1;
         if (values && !Number.isFinite(values[row]!)) return -1;
         const c = hexCellOf(counted.grid, xs[row]!, ys[row]!);
         return c < 0 ? -1 : cells.positionOf[c]!;
@@ -885,8 +716,6 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
         for (let k = 0; k < cells.cell.length; k++) this.#members(cells, k, (row) => visit(k, row));
       },
     };
-    cellRows.set(cells, made);
-    return made;
   }
 
   /** Visits the rows of drawn cell `position`, ascending. */
@@ -913,27 +742,12 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     return out;
   }
 
-  /** Whether a row counts in the cell at `position`: its x and y in the cell, and any aggregated value. */
-  summarized(s: Series, position: number): (row: number) => boolean {
-    const cells = this.cellsOf(s)!;
-    const rows = this.#cellRows(cells);
-    return (row) => rows.cellOf(row) === position;
-  }
-
   /**
    * Its cells are found under the pointer where their hexagons are drawn,
    * else the nearest within reach (marks/lookups.ts).
    */
   pickItem(drawn: DrawnMark, query: PickQuery): PickResult | undefined {
     return query.lookups.hexbin(this, drawn, query);
-  }
-
-  /** The cell under a pixel: the hexagon holding it, if it is drawn. */
-  pick(series: readonly Series[], px: number, py: number, frame: Frame): Hit | undefined {
-    const s = series[0];
-    if (!s || frame.hidden.has(s.key)) return undefined;
-    const position = this.binAt(s, px, py, frame);
-    return position < 0 ? undefined : { series: s, position, distance: 0 };
   }
 
   /** The position of the cell of `s` drawn under a pixel, or -1. Clicks read it. */
@@ -999,18 +813,6 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     return [[grid.x0, grid.x1], [grid.y0, grid.y1], grid.nx, grid.ny, lattice, i, j];
   }
 
-  /** A cell's center, where its marker sits and lassos find it. */
-  pointAnchor(s: Series, row: number, frame: Frame): readonly [number, number] | undefined {
-    const px = frame.x.map(s.x[row]!);
-    const py = frame.y.map(s.y[row]!);
-    return Number.isFinite(px) && Number.isFinite(py) ? [px, py] : undefined;
-  }
-
-  /** The color a cell is drawn in. */
-  pointColor(s: Series, row: number, theme: Theme, paint: PaintReader): string {
-    return this.#colorScale(this.cellsOf(s), theme, paint)?.color(s.values[row]!) ?? s.color;
-  }
-
   /** A cell's center, by field. */
   pointLabel(s: Series, row: number, format: AxisFormat): string {
     return `${this.spec.x} ${format.x(s.x[row]!)}, ${this.spec.y} ${format.y(s.y[row]!)}`;
@@ -1027,7 +829,7 @@ export class HexbinMark implements Mark<Frozen<HexbinSpec>> {
     const rows = (n: number) => `${f(n)} ${n === 1 ? "row" : "rows"}`;
     const text =
       this.#field === undefined ? f(s.values[row]!) : `${f(s.values[row]!)} from ${rows(all)}`;
-    const picked = this.#selected.get(s);
+    const picked = this.selected.get(s);
     return picked ? `${text}; ${f(picked.rows[row]!)} of ${rows(all)} selected` : text;
   }
 
@@ -1127,6 +929,23 @@ function joined(a: Bounds | undefined, b: Bounds): Bounds {
   };
 }
 
+const dropUnset = /* @__PURE__ */ dropEmpty("extent", "aggregate");
+
+/**
+ * Leaves out what is given as null, and copies the bins and the extent,
+ * whose ranges are read by name, wherever its object has them.
+ */
+function settle(spec: HexbinSpec): void {
+  settleRamp(spec);
+  dropUnset(spec);
+  const { bins, extent } = spec;
+  if (bins !== undefined && typeof bins !== "number") spec.bins = { ...bins };
+  if (!extent) return;
+  const { x, y } = extent;
+  const copy = (range: readonly [number, number]) => [...range] as [number, number];
+  spec.extent = { ...(x && { x: copy(x) }), ...(y && { y: copy(y) }) };
+}
+
 /**
  * Hexagonal bins of a table's `x` and `y`, or of a view's rows: each
  * hexagon colored by its rows' count, or a number field's sum or mean.
@@ -1135,50 +954,5 @@ export function hexbin<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HexbinOptions<S>,
 ): TableMark<Frozen<HexbinSpec>, S> {
-  refuseUnknown("hexbin", options, HEXBIN_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec = {
-    type: "hexbin",
-    ...definedFields(options, [
-      "x",
-      "y",
-      "minCount",
-      "colorMidpoint",
-      "colorType",
-      "label",
-      "legend",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-    ]),
-  } as HexbinSpec;
-  const { bins, extent, aggregate, colors, colorDomain } = options;
-  if (bins !== undefined) spec.bins = typeof bins === "number" ? bins : { ...bins };
-  if (extent) {
-    spec.extent = {};
-    if (extent.x) spec.extent.x = [...extent.x] as [number, number];
-    if (extent.y) spec.extent.y = [...extent.y] as [number, number];
-  }
-  if (aggregate) spec.aggregate = { ...aggregate } as NonNullable<HexbinSpec["aggregate"]>;
-  if (colors) spec.colors = [...colors];
-  if (colorDomain) spec.colorDomain = [...colorDomain];
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new HexbinMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<HexbinSpec>, S>,
-    "hexbin",
-    options,
-  );
+  return tableMark(HexbinMark, "hexbin", HEXBIN_NAMES, data, options, settle);
 }

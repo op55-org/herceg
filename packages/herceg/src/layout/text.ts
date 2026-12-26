@@ -389,8 +389,6 @@ export function lineCount(text: string): number {
 /** Text broken into lines at "\n", and how far they reach. */
 export interface TextLines {
   readonly lines: readonly string[];
-  /** Each line's width in pixels. */
-  readonly widths: readonly number[];
   /** The widest line's width. */
   readonly width: number;
   /** The lines' height: their count times the paint's line height. */
@@ -400,8 +398,8 @@ export interface TextLines {
 /** `text` in lines as `paint` sets it, each measured with `measure`. */
 export function textLines(text: string, paint: TextPaint, measure: MeasureText): TextLines {
   const lines = text.split("\n");
-  const widths = lines.map((line) => measure(line, paint.css));
-  return { lines, widths, width: Math.max(...widths), height: lines.length * paint.lineHeight };
+  const width = Math.max(...lines.map((line) => measure(line, paint.css)));
+  return { lines, width, height: lines.length * paint.lineHeight };
 }
 
 /**

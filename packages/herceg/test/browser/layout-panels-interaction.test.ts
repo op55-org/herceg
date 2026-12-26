@@ -81,13 +81,13 @@ function heard<K extends keyof ChartEvents>(chart: Chart, type: K): ChartEvents[
 /** The item of `panel` drawn as `label`, in keyboard order. */
 function itemNamed(chart: Chart, panel: string, label: string): ItemInspection {
   const model = modelOf(chart);
-  let key = model.stepItem(undefined, 1, panel);
+  let key = model.items?.stepItem(undefined, 1, panel);
   const seen = new Set<string>();
   while (key !== undefined && !seen.has(key)) {
     seen.add(key);
     const item = model.inspectItem(key, panel) as ItemInspection;
     if (item.points[0]!.label === label) return item;
-    key = model.stepItem(key, 1, panel);
+    key = model.items?.stepItem(key, 1, panel);
   }
   throw new Error(`No item ${label} in panel ${panel}`);
 }

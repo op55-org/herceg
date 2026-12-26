@@ -5,6 +5,7 @@
 // Tracing (contour-trace.ts) runs once per grid and thresholds; recoloring,
 // zooming, and panning only project what it traced.
 
+import { upperBound } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import { type Matrix, matrixOf } from "../data/matrix.ts";
 import {
@@ -22,19 +23,24 @@ import { formatNumber } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { CONTOUR_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
-import { checkColorScale, checkRamp, rampOf, SequentialScale } from "../scale/color.ts";
+import { checkRampOptions, rampDomain, rampScale, type SequentialScale } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { linearTicks, niceDomain, tickStep } from "../scale/ticks.ts";
 import type { LineGeometry, PolygonGeometry, Rect } from "../scene/scene.ts";
 import type { Clip, ColorType, ContourSpec, Frozen } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { settleRamp, tableMark } from "./build.ts";
 import { contourFormError } from "./contour-input.ts";
-import { bandRings, GridTracer, type ScalarGrid, type Traced } from "./contour-trace.ts";
+import {
+  bandRings,
+  crossingAt,
+  GridTracer,
+  type ScalarGrid,
+  type Traced,
+} from "./contour-trace.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { distinct } from "./heatmap-cells.ts";
 import { keyLegend } from "./legend-parts.ts";
-import { definedFields } from "./line.ts";
 import {
   type BandContext,
   type Frame,
@@ -52,7 +58,7 @@ import {
   seriesKey,
   type TableMark,
 } from "./mark.ts";
-import { rampLegend } from "./ramp-legend.ts";
+import { rampLegend, scaleRamp } from "./ramp-legend.ts";
 import type { Series } from "./series.ts";
 import { clipSegment, distanceToStroke } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
@@ -209,8 +215,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     const form = contourFormError(spec);
     if (form) throw new TypeError(form);
     checkThresholds(spec.thresholds, spec.colorType === "log");
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "contour colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "contour", spec.colorType);
+    checkRampOptions(spec);
     if (
       spec.strokeWidth !== undefined &&
       !(spec.strokeWidth >= 0 && Number.isFinite(spec.strokeWidth))
@@ -510,18 +515,8 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     paint: PaintReader,
     shown: ShownField | undefined,
   ): SequentialScale | undefined {
-    const { spec } = this;
-    const extent = this.#valueExtent();
-    // A log ramp spans values above zero: a display's bound at or below zero bounds nothing.
-    const bound = (end: number | undefined) =>
-      spec.colorType === "log" && !(end! > 0) ? undefined : end;
-    const [lo, hi] = [bound(shown?.min) ?? extent?.[0], bound(shown?.max) ?? extent?.[1]];
-    const domain =
-      spec.colorDomain ?? (lo === undefined || hi === undefined ? undefined : ([lo, hi] as const));
-    if (!domain) return undefined;
-    const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    const ramp = rampOf(spec.colors, fallback, paint, "contour colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+    const domain = rampDomain(this.spec, shown, () => this.#valueExtent());
+    return rampScale(this.spec, domain, theme, paint);
   }
 
   /** Contours are colored by value: the legend lists the bands, or the lines of the ramp. */
@@ -554,15 +549,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     const levels = this.#levels();
     const colorbar: LegendPart["colorbar"] = this.filled
       ? { kind: "steps", title, levels, colors: series.map((s) => s.color), field, type }
-      : scale &&
-        rampLegend({
-          stops: scale.legendStops(),
-          domain: scale.domain,
-          title,
-          midpoint: scale.midpoint,
-          type,
-          field,
-        }).colorbar;
+      : scale && rampLegend(scaleRamp(scale, title, field)).colorbar;
     return [{ ...key, colorbar }];
   }
 
@@ -1097,14 +1084,8 @@ function along(positions: Float64Array, u: number): number {
 function gridUnit(positions: Float64Array, value: number): number {
   const last = positions.length - 1;
   if (!(last >= 1) || !Number.isFinite(value)) return Number.NaN;
-  let lo = 0;
-  let hi = last;
-  while (hi - lo > 1) {
-    const middle = (lo + hi) >> 1;
-    if (positions[middle]! <= value) lo = middle;
-    else hi = middle;
-  }
-  return lo + (value - positions[lo]!) / (positions[lo + 1]! - positions[lo]!);
+  const at = upperBound(positions, value, 1, last) - 1;
+  return at + (value - positions[at]!) / (positions[at + 1]! - positions[at]!);
 }
 
 /** The range of grid units the values `[a, b]` span, a unit wider on each side. */
@@ -1197,7 +1178,7 @@ function bandAnchor(contours: Contours, p: number): [number, number] | undefined
     // The band along the edge, between the thresholds' crossings, where the rings put them.
     const base = horizontal ? i : j;
     const place = (t: number) =>
-      Math.fround(base + Math.min(1, Math.max(0, fractionOf(t, a, b)))) - base;
+      Math.fround(base + Math.min(1, Math.max(0, crossingAt(t, a, b)))) - base;
     const [start, end] = [place(low), place(high)];
     const at = horizontal ? u - i : v - j;
     if (at !== start && at !== end) continue;
@@ -1222,12 +1203,6 @@ function bandAnchor(contours: Contours, p: number): [number, number] | undefined
   contours.index ??= new BlockIndex(contours);
   for (const { point } of outer) if (contours.index.region(point[0], point[1]) === p) return point;
   return sideAnchor(contours, p);
-}
-
-/** How far from `a` to `b` the value `t` is, as the tracer places crossings. */
-function fractionOf(t: number, a: number, b: number): number {
-  const f = (t - a) / (b - a);
-  return Number.isFinite(t - a) && Number.isFinite(b - a) ? f : (t / 2 - a / 2) / (b / 2 - a / 2);
 }
 
 /**
@@ -1538,45 +1513,11 @@ export function contour<S extends Schema>(
   table: Table<S>,
   options: ContourOptions<S>,
 ): TableMark<Frozen<ContourSpec>, S> {
-  refuseUnknown("contour", options, CONTOUR_NAMES);
-  const spec: ContourSpec = {
-    type: "contour",
-    ...definedFields(options, [
-      "x",
-      "y",
-      "color",
-      "variant",
-      "colorMidpoint",
-      "colorType",
-      "stroke",
-      "strokeWidth",
-      "fillOpacity",
-      "label",
-      "legend",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-    ]),
+  const settle = (spec: ContourSpec) => {
+    settleRamp(spec);
+    if (typeof spec.thresholds === "object") spec.thresholds = [...spec.thresholds];
   };
-  const { thresholds, colors, colorDomain } = options;
-  if (thresholds !== undefined)
-    spec.thresholds = typeof thresholds === "number" ? thresholds : [...thresholds];
-  if (colors) spec.colors = [...colors];
-  if (colorDomain) spec.colorDomain = [...colorDomain];
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new ContourMark(spec, table as unknown as Table) as unknown as TableMark<
-      Frozen<ContourSpec>,
-      S
-    >,
-    "contour",
-    options,
-  );
+  return tableMark(ContourMark, "contour", CONTOUR_NAMES, table, options, settle);
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

@@ -4,7 +4,6 @@ import { table } from "../../src/data/table.ts";
 import { areaPath } from "../../src/draw/area.ts";
 import { labelHalo } from "../../src/draw/label-halo.ts";
 import { timeTickLabels, wholeFirst } from "../../src/format/format.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { funnel } from "../../src/marks/funnel.ts";
@@ -15,7 +14,6 @@ import { region } from "../../src/marks/region.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { text } from "../../src/marks/text.ts";
 import { planAxis, valueFormatter } from "../../src/model/axis.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -23,12 +21,9 @@ import { TimeScale } from "../../src/scale/time.ts";
 import type { AreaGeometry, LineGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 
-function build(config: ChartConfig, width = 600) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const data = table({ category: ["A", "B", "C"], value: [10, 20, 30] });
 const flows = table({ source: ["A", "B"], target: ["B", "C"], value: [10, 5] });

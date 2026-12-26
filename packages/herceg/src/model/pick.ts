@@ -21,19 +21,12 @@
 import type { Table } from "../data/table.ts";
 import type { ruleDrawing } from "../draw/rule.ts";
 import type { DrawnMark, DrawnPart, PickedItem, PickQuery, PickResult } from "../marks/drawn.ts";
-import { type PartKit, type PartReader, partReader } from "../marks/drawn-parts.ts";
+import { type PartReader, type PickKit, partReader } from "../marks/drawn-parts.ts";
 import type { LayoutItem, LayoutMark } from "../marks/layout-mark.ts";
-import {
-  boxOf,
-  clipBox,
-  cut,
-  inside,
-  type LookupKit,
-  type Lookups,
-  lookups,
-} from "../marks/lookups.ts";
+import { type Lookups, lookups } from "../marks/lookups.ts";
 import type { Frame, Mark, MarkKey } from "../marks/mark.ts";
-import type { placeAt, Series } from "../marks/series.ts";
+import type { Series } from "../marks/series.ts";
+import { boxOf, clipBox, cut, inside } from "../marks/shapes.ts";
 
 import type {
   AreaGeometry,
@@ -55,17 +48,12 @@ import type { Nearest } from "./nearest.ts";
 // Item anchors read drawn records as picking does (dom/anchor-items.ts).
 export { madeIn, rowsOfDrawn } from "../marks/drawn.ts";
 export { ascends, partReader } from "../marks/drawn-parts.ts";
-export { clipBox } from "../marks/lookups.ts";
+export { clipBox } from "../marks/shapes.ts";
 export { itemResolver } from "./items.ts";
 // Events name what was picked by its item key, which loads with picking.
 export { provenanceOf, rowsOfItem } from "./provenance.ts";
 
 import type { ChartModel } from "./model.ts";
-
-/** What picking reads series with, handed in (see the top). */
-export interface PickKit extends PartKit, LookupKit {
-  placeAt: typeof placeAt;
-}
 
 /** The item picked: its mark, its record, and what it is. */
 export interface Picked {

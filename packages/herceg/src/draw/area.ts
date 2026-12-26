@@ -2,28 +2,31 @@ import type { AreaGeometry, Drawing, SvgElement } from "../scene/scene.ts";
 import { dotAt, hasIsolated, traceLine, traceRun } from "./line.ts";
 import { markupOf, type PathSink, SvgPath } from "./markup.ts";
 
-/** Adds an area's outline to `sink`: per run, the top edge, then the bottom edge back. */
-export function traceArea(sink: PathSink, area: AreaGeometry): void {
+/** Adds the outline of an area's run `run` to `sink`: the top edge, then the bottom edge back. */
+export function traceAreaRun(sink: PathSink, area: AreaGeometry, run: number): void {
   const { upper, lower } = area;
   const u = upper.coords;
-  for (let run = 0; run < upper.starts.length; run++) {
-    const start = upper.starts[run]!;
-    const end = upper.runEnd(run);
-    if (end - start < 2) continue;
-    sink.moveTo(u[start * 2]!, u[start * 2 + 1]!);
-    traceRun(sink, upper, start, end, true);
-    if (lower && run < lower.starts.length) {
-      const l = lower.coords;
-      const lowerStart = lower.starts[run]!;
-      const lowerEnd = lower.runEnd(run);
-      sink.lineTo(l[(lowerEnd - 1) * 2]!, l[(lowerEnd - 1) * 2 + 1]!);
-      traceRun(sink, lower, lowerStart, lowerEnd, false);
-    } else {
-      sink.lineTo(u[(end - 1) * 2]!, area.baseline);
-      sink.lineTo(u[start * 2]!, area.baseline);
-    }
-    sink.closePath();
+  const start = upper.starts[run]!;
+  const end = upper.runEnd(run);
+  sink.moveTo(u[start * 2]!, u[start * 2 + 1]!);
+  traceRun(sink, upper, start, end, true);
+  if (lower && run < lower.starts.length) {
+    const l = lower.coords;
+    const lowerEnd = lower.runEnd(run);
+    sink.lineTo(l[(lowerEnd - 1) * 2]!, l[(lowerEnd - 1) * 2 + 1]!);
+    traceRun(sink, lower, lower.starts[run]!, lowerEnd, false);
+  } else {
+    sink.lineTo(u[(end - 1) * 2]!, area.baseline);
+    sink.lineTo(u[start * 2]!, area.baseline);
   }
+  sink.closePath();
+}
+
+/** Adds the outlines of an area's runs of two points or more to `sink`. */
+export function traceArea(sink: PathSink, area: AreaGeometry): void {
+  const { upper } = area;
+  for (let run = 0; run < upper.starts.length; run++)
+    if (upper.runEnd(run) - upper.starts[run]! >= 2) traceAreaRun(sink, area, run);
 }
 
 /** Closed outline of an area, as SVG path data. */

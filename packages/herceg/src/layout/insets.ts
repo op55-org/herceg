@@ -119,59 +119,34 @@ function anchorShare(anchor: InsetAnchor, axis: "x" | "y"): number {
 }
 
 /**
- * Where a line across `visible` (the rectangles `uncovered` leaves of
- * `plot`, in rows) is wholly in it: a line at `at` along y (or x), `half`
- * wide each way, as spans along it.
+ * Where a line across `plot` at `at` along `along` (a vertical line at an
+ * x, a horizontal one at a y), `half` wide each way, is wholly clear of
+ * `covers`: spans along it.
  */
 export function clearSpans(
-  visible: readonly Rect[],
+  covers: readonly Rect[],
   plot: Rect,
   along: "x" | "y",
   at: number,
   half: number,
 ): [number, number][] {
-  // Horizontal lines (at a y) lie along rows; vertical ones cross them,
-  // each where its stroke, within the plot, is in a rectangle.
-  if (along === "x") {
-    const from = Math.max(at - half, plot.x);
-    const to = Math.min(at + half, plot.x + plot.width);
-    const out: [number, number][] = [];
-    for (const r of visible)
-      if (r.x <= from && to <= r.x + r.width) {
-        const last = out[out.length - 1];
-        if (last && Math.abs(last[1] - r.y) < 1e-9) last[1] = r.y + r.height;
-        else out.push([r.y, r.y + r.height]);
-      }
-    return out;
+  const vertical = along === "x";
+  // A box's sides across the line, then along it.
+  const sides = ({ x, y, width, height }: Rect) =>
+    vertical ? [x, x + width, y, y + height] : [y, y + height, x, x + width];
+  const [low, high, start, end] = sides(plot) as [number, number, number, number];
+  const [from, to] = [Math.max(at - half, low), Math.min(at + half, high)];
+  const spans: [number, number][] = [];
+  let next = start;
+  for (const [a, b, first, last] of covers.map(sides).sort((c, d) => c[2]! - d[2]!)) {
+    // Covers beside the stroke within the plot leave it whole.
+    if (!(a! < to && b! > from)) continue;
+    const until = Math.min(first!, end);
+    if (until > next) spans.push([next, until]);
+    next = Math.max(next, last!);
   }
-  // Of each row the line's stroke crosses in the plot, the spans of its
-  // rectangles; the line is where all have one, and nowhere where a row
-  // has none (an inset across the plot).
-  const lo = Math.max(at - half, plot.y);
-  const hi = Math.min(at + half, plot.y + plot.height);
-  const rows = new Map<number, { end: number; spans: [number, number][] }>();
-  for (const r of visible)
-    if (r.y < hi && r.y + r.height > lo) {
-      const row = rows.get(r.y) ?? { end: r.y + r.height, spans: [] };
-      row.spans.push([r.x, r.x + r.width]);
-      rows.set(r.y, row);
-    }
-  let reach = lo;
-  for (const [y, { end }] of [...rows].sort(([a], [b]) => a - b)) {
-    if (y > reach + 1e-9) return [];
-    reach = Math.max(reach, end);
-  }
-  if (reach < hi - 1e-9) return [];
-  let out: [number, number][] | undefined;
-  for (const { spans } of rows.values())
-    out = out
-      ? out.flatMap(([a, b]) =>
-          spans.flatMap(([c, d]): [number, number][] =>
-            Math.max(a, c) < Math.min(b, d) ? [[Math.max(a, c), Math.min(b, d)]] : [],
-          ),
-        )
-      : spans;
-  return out ?? [];
+  if (next < end) spans.push([next, end]);
+  return spans;
 }
 
 /**

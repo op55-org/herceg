@@ -15,29 +15,21 @@ import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { AreaGeometry, RectGeometry, Scene, SegmentGeometry } from "../../src/scene/scene.ts";
 import { guidesOf } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
-import { panelSeries } from "../helpers/scales.ts";
+import { groupOn, panelSeries } from "../helpers/scales.ts";
 
 checkOmissionParity();
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400, { compiled: true });
 
 // Panels hold different products, so a product's band index differs from
 // panel to panel and one index names different products: N has b and d, S
@@ -489,7 +481,7 @@ describe("categories resolved per panel", () => {
     // One list for every panel, as before.
     expect(lists.every((list) => list === lists[0])).toBe(true);
     expect(barsOf(model, scene, 2).map((b) => b.category)).toEqual(["c", "d"]);
-    expect(model.panels().map((p) => p.xGroup)).toEqual(["", "", ""]);
+    expect(model.panels().map((p) => groupOn(p, "x"))).toEqual(["", "", ""]);
   });
 
   it.each([
@@ -527,7 +519,8 @@ describe("categories resolved per panel", () => {
     // Panels sharing a scale share one list, and only they do.
     const panels = model.panels();
     for (const a of panels)
-      for (const b of panels) expect(a.x.categories === b.x.categories).toBe(a.xGroup === b.xGroup);
+      for (const b of panels)
+        expect(a.x.categories === b.x.categories).toBe(groupOn(a, "x") === groupOn(b, "x"));
     for (const [i, list] of expected.entries())
       for (const b of barsOf(model, scene, i)) expect(list).toContain(b.category);
   });
@@ -895,8 +888,8 @@ describe("categories resolved per panel", () => {
     ]);
     // N's categories, and so its scale's name, stay; S's change.
     expect(panel("N").x.categories).toBe(n.x.categories);
-    expect(panel("N").xGroup).toBe(n.xGroup);
-    expect(panel("S").xGroup).not.toBe(s.xGroup);
+    expect(groupOn(panel("N"), "x")).toBe(groupOn(n, "x"));
+    expect(groupOn(panel("S"), "x")).not.toBe(groupOn(s, "x"));
     // A row dropped from the front takes N's a with it (and S comes first).
     data.append({ region: ["S"], product: ["b"], units: [5] });
     model.scene(estimateText);
@@ -906,13 +899,13 @@ describe("categories resolved per panel", () => {
     const before = panel("S");
     data.replace(0, { units: [9] });
     model.scene(estimateText);
-    expect(panel("S").xGroup).toBe(before.xGroup);
+    expect(groupOn(panel("S"), "x")).toBe(groupOn(before, "x"));
     expect(panel("S").x.categories).toBe(before.x.categories);
     // N leaving the data (and S taking its place) leaves S's scale as it was.
     data.append({ region: ["S", "S"], product: ["d", "b"], units: [6, 7] });
     model.scene(estimateText);
     expect(model.panels().map((p) => p.key)).toEqual(["S"]);
-    expect(panel("S").xGroup).toBe(before.xGroup);
+    expect(groupOn(panel("S"), "x")).toBe(groupOn(before, "x"));
     expect(panel("S").x.categories).toBe(before.x.categories);
   });
 
@@ -947,7 +940,7 @@ describe("categories resolved per panel", () => {
       '["S","p"]',
       '["S","q"]',
     ]);
-    expect(panel('["N","p"]').xGroup).toBe(before.xGroup);
+    expect(groupOn(panel('["N","p"]'), "x")).toBe(groupOn(before, "x"));
     expect(panel('["N","p"]').x.categories).toBe(before.x.categories);
   });
 

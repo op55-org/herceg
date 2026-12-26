@@ -7,25 +7,16 @@ import { describe, expect, it } from "vitest";
 import { type Table, table } from "../../src/data/table.ts";
 import { ChannelScale } from "../../src/encoding/channel-scales.ts";
 import { rowReader } from "../../src/encoding/channels.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import type { LineGeometry, PointGeometry, RectGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(600, 300, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 300, { compiled: true });
 
 const drawn = <G>(config: ChartConfig, kind: string) =>
   build(config).scene.panels[0]!.marks.filter((m) => m.kind === kind) as G[];

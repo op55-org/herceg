@@ -34,9 +34,6 @@ import { LabelBoxes, segmentMeetsBox, segmentsMeet } from "./label-boxes.ts";
  * inside.
  */
 export interface LabelRequest {
-  readonly mark: MarkKey;
-  /** The mark's own index of the label, to draw its placement back. */
-  readonly index: number;
   /** Labels of marks naming one group are placed together; undefined: the panel's labels naming none. */
   readonly group: string | undefined;
   readonly overlap: Overlap;
@@ -138,25 +135,7 @@ export interface PanelDrawing {
 /** Places a panel's labels once its marks are drawn, adding them to the marks' geometry. */
 export interface PlacePanel {
   (drawings: readonly PanelDrawing[], features: CompiledFeatures | undefined): void;
-  /** Collects the groups that give way in a panel or navigator strip. */
-  readonly groups: PanelGroups;
-  /** Prepares the collector once per configuration; all-show charts need none. */
-  prepareGroups(marks: readonly Mark[]): PanelGroups | undefined;
-}
-
-/** A prepared collector of the groups whose labels give way in a panel. */
-export type PanelGroups = (
-  marks: readonly { readonly mark: Mark }[],
-  members?: readonly unknown[],
-) => ReadonlySet<string | undefined> | undefined;
-
-function prepareGroups(marks: readonly Mark[]): PanelGroups | undefined {
-  return marks.some((mark) => {
-    const layout = mark.labelLayout;
-    return layout !== undefined && layout.overlap !== "show";
-  })
-    ? placedGroups
-    : undefined;
+  readonly groups: typeof placedGroups;
 }
 
 /**
@@ -192,33 +171,26 @@ export const placePanel: PlacePanel = Object.assign(
     const obstacles = features?.labels?.(drawings) ?? [];
     const requests: LabelRequest[] = [];
     const asked: [drawing: PanelDrawing, from: number, to: number][] = [];
-    let drawn: [found: Found, from: number][] | undefined;
-    let indexed: Map<Mark, PanelDrawing[]> | undefined;
+    const drawn: [found: Found, from: number][] = [];
+    const own = drawnByMark(drawings);
     for (const drawing of drawings) {
       const mark = drawing.of as Mark & Partial<LabelledMark>;
       if (!mark.labelRequests) {
         // A mark drawn more than once (a navigator's strip draws one a
         // facet) asks for all its labels at its first drawing, in its turns.
-        if (!drawing.frame.placedGroups) continue;
-        const layout = mark.labelLayout;
-        if (!layout || !drawing.frame.placedGroups.has(layout.group)) continue;
-        indexed ??= indexDrawn(drawings);
-        const own = indexed.get(mark);
-        if (!own) continue;
-        indexed.delete(mark);
+        const among = own.get(mark);
+        if (!among) continue;
+        own.delete(mark);
         const from = requests.length;
-        const found = foundIn(own, layout, requests);
-        if (found?.hides) {
-          drawn ??= [];
-          drawn.push([found, from]);
-        }
+        const found = foundIn(among, mark.labelLayout!, requests);
+        if (found?.hides) drawn.push([found, from]);
         continue;
       }
-      const own = mark.labelRequests(drawing.frame, drawing.mark, drawing.rows);
-      if (own.length === 0) continue;
-      asked.push([drawing, requests.length, requests.length + own.length]);
+      const from = requests.length;
       // One at a time: a mark may ask for more labels than a call takes arguments.
-      for (const request of own) requests.push(request);
+      for (const request of mark.labelRequests(drawing.frame, drawing.mark, drawing.rows))
+        requests.push(request);
+      if (requests.length > from) asked.push([drawing, from, requests.length]);
     }
     if (requests.length === 0) return;
     const placements = placeLabels(requests, obstacles);
@@ -231,23 +203,23 @@ export const placePanel: PlacePanel = Object.assign(
       );
       for (const g of labels) drawing.geometry.push(g);
     }
-    if (drawn) for (const [found, from] of drawn) leaveOut(found, placements, from);
+    for (const [found, from] of drawn) leaveOut(found, placements, from);
   },
-  { groups: placedGroups, prepareGroups },
+  { groups: placedGroups },
 );
 
-/** Index only drawings whose already drawn labels take part in placement. */
-function indexDrawn(drawings: readonly PanelDrawing[]): Map<Mark, PanelDrawing[]> {
-  const indexed = new Map<Mark, PanelDrawing[]>();
+/** The drawings of each mark that drew its labels as it drew itself, where its group is placed. */
+function drawnByMark(drawings: readonly PanelDrawing[]): Map<Mark, PanelDrawing[]> {
+  const byMark = new Map<Mark, PanelDrawing[]>();
   for (const drawing of drawings) {
-    if (!drawing.frame.placedGroups) continue;
+    const { placedGroups } = drawing.frame;
+    if (!placedGroups) continue;
     const mark = drawing.of as Mark & Partial<LabelledMark>;
-    if (mark.labelRequests) continue;
     const layout = mark.labelLayout;
-    if (!layout || !drawing.frame.placedGroups.has(layout.group)) continue;
-    (indexed.get(mark) ?? indexed.set(mark, []).get(mark)!).push(drawing);
+    if (mark.labelRequests || !layout || !placedGroups.has(layout.group)) continue;
+    (byMark.get(mark) ?? byMark.set(mark, []).get(mark)!).push(drawing);
   }
-  return indexed;
+  return byMark;
 }
 
 /**
@@ -270,7 +242,6 @@ function foundIn(
   requests: LabelRequest[],
 ): Found | undefined {
   let sources: Found["sources"] | undefined;
-  const key = drawings[0]!.mark;
   for (const { geometry } of drawings) {
     geometry.forEach((g, at) => {
       const source = drawnLabels.get(madeIn(g, 0)[0]);
@@ -284,11 +255,9 @@ function foundIn(
   for (const source of sources.keys())
     for (let k = 0; k < source.turns.length; k++) labels.push([source, k]);
   labels.sort(([a, i], [b, j]) => a.turns[i]! - b.turns[j]!);
-  labels.forEach(([{ boxes }, k], index) => {
+  labels.forEach(([{ boxes }, k]) => {
     const at = k * 4;
     requests.push({
-      mark: key,
-      index,
       group: layout.group,
       overlap: layout.overlap,
       priority: layout.priority,
@@ -349,8 +318,8 @@ interface Group {
   tight: boolean;
   moving: boolean;
   readonly boxes: LabelBoxes;
-  points: LabelBoxes | undefined;
-  shared: Map<string, number> | undefined;
+  readonly points: LabelBoxes;
+  readonly shared: Map<string, number>;
   readonly leaders: number[];
 }
 
@@ -370,8 +339,8 @@ export const placeLabels: PlaceLabels = (requests, obstacles) => {
         tight: false,
         moving: false,
         boxes: new LabelBoxes(),
-        points: undefined,
-        shared: undefined,
+        points: new LabelBoxes(),
+        shared: new Map(),
         leaders: [],
       };
       groups.set(request.group, group);
@@ -387,8 +356,6 @@ export const placeLabels: PlaceLabels = (requests, obstacles) => {
     const { point } = request;
     const group = groupOf[i]!;
     if (!point || !group.moving) return;
-    group.points ??= new LabelBoxes();
-    group.shared ??= new Map();
     const { x, y, size } = point;
     const at = `${Math.round(x * 2)} ${Math.round(y * 2)}`;
     let index = group.shared.get(at);
@@ -401,10 +368,7 @@ export const placeLabels: PlaceLabels = (requests, obstacles) => {
   const fixed = new LabelBoxes();
   for (const { x, y, width, height } of obstacles) fixed.add(x, y, x + width, y + height);
   // Labels that show are where they are, for every other label to keep off.
-  const firsts = requests.map((request) => {
-    const places = held(request);
-    return places.length === 1 ? places[0]! : places[chosen(request)]!;
-  });
+  const firsts = requests.map((request) => held(request)[chosen(request)]!);
   requests.forEach((request, i) => {
     if (request.overlap !== "show") return;
     const at = firsts[i]!;
@@ -429,7 +393,7 @@ export const placeLabels: PlaceLabels = (requests, obstacles) => {
     // Labels before points: in a crowded plot labels refuse most places,
     // and there are fewer of them to check.
     if (group.boxes.hits(x0, y0, x1, y1) || fixed.hits(x0, y0, x1, y1)) return false;
-    if (moved && group.points?.hits(x0, y0, x1, y1, pointOf[i])) return false;
+    if (moved && group.points.hits(x0, y0, x1, y1, pointOf[i])) return false;
     return !meetsLeader(group.leaders, (sx, sy, ex, ey) =>
       segmentMeetsBox(sx, sy, ex, ey, x0, y0, x1, y1),
     );
@@ -473,8 +437,11 @@ export const placeLabels: PlaceLabels = (requests, obstacles) => {
     }
     if (request.overlap !== "move") continue;
     const first = chosen(request);
-    const others = request.places.length > 1 ? held(request).filter((_, k) => k !== first) : [];
-    if (others.some((place) => moveTo(i, place))) continue;
+    if (
+      request.places.length > 1 &&
+      held(request).some((place, k) => k !== first && moveTo(i, place))
+    )
+      continue;
     const { moves } = request;
     if (!moves) continue;
     let k = 0;
@@ -493,8 +460,7 @@ type Leader = readonly [number, number, number, number];
 
 /** A placement at offset `at` of a request's anchor, with its leader. */
 function placed(at: Offset, leader?: Leader): LabelPlacement {
-  const moved = at.dx !== 0 || at.dy !== 0;
-  return leader ? { dx: at.dx, dy: at.dy, moved, leader } : { dx: at.dx, dy: at.dy, moved };
+  return { dx: at.dx, dy: at.dy, moved: at.dx !== 0 || at.dy !== 0, leader };
 }
 
 /** The box of `request`'s block at offset `at`: x0, y0, x1, y1. */
@@ -574,7 +540,7 @@ function leaderTo(
   const sx = from.x + ((ex - from.x) / length) * from.size;
   const sy = from.y + ((ey - from.y) / length) * from.size;
   if (group.boxes.crosses(sx, sy, ex, ey) || fixed.crosses(sx, sy, ex, ey)) return undefined;
-  if (group.points?.crosses(sx, sy, ex, ey, point)) return undefined;
+  if (group.points.crosses(sx, sy, ex, ey, point)) return undefined;
   if (meetsLeader(group.leaders, (ax, ay, bx, by) => segmentsMeet(sx, sy, ex, ey, ax, ay, bx, by)))
     return undefined;
   return [sx, sy, ex, ey];

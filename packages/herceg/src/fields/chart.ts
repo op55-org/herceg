@@ -41,8 +41,6 @@ export interface ShownField {
   readonly kind: DisplayedKind;
   /** Its label, else its name. */
   readonly label: string;
-  /** Whether its displays give it a label. */
-  readonly labeled: boolean;
   readonly description: string | undefined;
   readonly min: number | undefined;
   readonly max: number | undefined;
@@ -165,18 +163,10 @@ export interface ChartFields {
    */
   named(name: string): ShownField | undefined;
   /**
-   * A legend key of the display colors of number field `name` of `table`
-   * (see `colorKey`), its colors read by `paint`; undefined where its
+   * The legend part of the display colors of number field `name` of `table`
+   * (see `colorKey`), its colors read by `paint`: a key of glyphs as every
+   * mark's keys are drawn (marks/key-legend.ts); undefined where its
    * display gives none.
-   */
-  colorKey(
-    table: Table | RowView | undefined,
-    name: string,
-    paint: (color: string) => string,
-  ): GlyphKey | undefined;
-  /**
-   * The legend part of `colorKey`'s key: a key of glyphs as every mark's
-   * keys are drawn (marks/key-legend.ts).
    */
   colorLegend(
     table: Table | RowView | undefined,
@@ -328,7 +318,6 @@ export function chartFields(
       field: name,
       kind,
       label: label ?? name,
-      labeled: label !== undefined,
       description: display.description,
       min: display.min,
       max: display.max,
@@ -402,10 +391,6 @@ export function chartFields(
     named: (name) => {
       if (!unbound.has(name)) unbound.set(name, shown(undefined, name));
       return unbound.get(name);
-    },
-    colorKey: (table, name, paint) => {
-      const field = of(table, name);
-      return field?.values && colorKey(field, displays.get(field)!, field.amount(numbers), paint);
     },
     colorLegend: (table, name, paint) => {
       const field = of(table, name);

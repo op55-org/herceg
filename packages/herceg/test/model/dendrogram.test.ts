@@ -11,12 +11,13 @@ import type { Frame } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { BandScale, LinearScale } from "../../src/scale/scale.ts";
 import type { AxisGuide, SegmentGeometry } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { clustermap } from "../fixtures/clustermap.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { stopsOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
@@ -29,11 +30,7 @@ const options = {
   height: "height",
   leaves: ["a", "b", "c", "d"],
 } as const;
-function build(config: ChartConfig, width = 800, height = 600) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(800, 600);
 const segments = (marks: readonly { kind: string }[]) =>
   marks.find((m) => m.kind === "segments") as SegmentGeometry;
 const coords = (mark: SegmentGeometry) => Array.from(mark.coords.subarray(0, mark.count * 4));

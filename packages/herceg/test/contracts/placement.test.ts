@@ -249,11 +249,11 @@ function shownIn(model: ChartModel, panel: string) {
       ? `${label.slice(0, -String(row + 1).length)}#`
       : label;
   const items: string[] = [];
-  for (let key = model.stepItem(undefined, 1, panel); key !== undefined; ) {
+  for (let key = model.items?.stepItem(undefined, 1, panel); key !== undefined; ) {
     const points = model.inspectItem(key, panel)?.points ?? [];
     const told = points.map(({ label, row, text, value }) => [unnumbered(label, row), text, value]);
     items.push(JSON.stringify(told));
-    const next = model.stepItem(key, 1, panel);
+    const next = model.items?.stepItem(key, 1, panel);
     key = next === key ? undefined : next;
   }
   return {

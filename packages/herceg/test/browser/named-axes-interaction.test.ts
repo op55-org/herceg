@@ -638,6 +638,38 @@ describe("brushing a chart of three value axes", () => {
     expect(chart.selectionOwner!.scales.map(({ scale }) => scale)).toEqual(["x", "rate"]);
   });
 
+  it("ends a brush whose panel's value axes change place or instance under it, not one drawn again", async () => {
+    const parts = panels([{ id: "a" }, { id: "b" }]);
+    const axes = (names: readonly string[], scope: "chart" | "panel" = "panel") =>
+      names.map((name) => ({ name, place: { side: "right" as const }, scope }));
+    const chart = await mount(
+      novi({
+        panels: parts,
+        interaction: { brush: "x" },
+        yAxes: axes(["orders", "rate"]),
+        marks: ["a", "b"].flatMap((panel) => [
+          line(months, { x: "month", y: "orders", axis: "orders", panel }),
+          line(months, { x: "month", y: "rate", axis: "rate", panel }),
+        ]),
+      }),
+      host(640, 480),
+    );
+    const brushed = (change?: Partial<ChartOptions>) => {
+      chart.select(null);
+      pointer(chart, "pointerdown", ...within(chart, "a", 0.2, 0.5));
+      pointer(chart, "pointermove", ...within(chart, "a", 0.5, 0.5));
+      if (change) chart.update(change);
+      chart.render();
+      pointer(chart, "pointermove", ...within(chart, "a", 0.8, 0.5));
+      pointer(chart, "pointerup", ...within(chart, "a", 0.8, 0.5));
+      return chart.selection !== null;
+    };
+    expect(brushed()).toBe(true);
+    expect(brushed({ title: "Drawn again" })).toBe(true);
+    expect(brushed({ yAxes: axes(["rate", "orders"]) })).toBe(false);
+    expect(brushed({ yAxes: axes(["rate", "orders"], "chart") })).toBe(false);
+  });
+
   it("announces a brush on the rate where only the rate is drawn in the rate's format", async () => {
     const chart = await mount(
       novi({

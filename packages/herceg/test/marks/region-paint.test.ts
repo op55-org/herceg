@@ -3,26 +3,17 @@
 // and faded by share, drawn and picked in row order.
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { estimateText } from "../../src/layout/text.ts";
 import { region } from "../../src/marks/region.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { Picker } from "../../src/model/pick.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { pickKit } from "../helpers/picker.ts";
 
-function build(config: ChartConfig) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(640, 400, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(640, 400, { compiled: true });
 
 const MARKETS = ["Auburn", "Birmingham", "Evansville", "Fresno"];
 const SEGMENTS = ["Veg", "Berry", "Nut", "Fruit", "Grain", "Herb"];

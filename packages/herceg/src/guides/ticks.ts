@@ -29,6 +29,7 @@ const UNIT_MS: Record<TimeUnit, number> = {
   quarter: 90 * DAY,
   year: 365 * DAY,
 };
+const UNITS = Object.keys(UNIT_MS) as TimeUnit[];
 
 /** Where an axis' settings are, for messages: its ticks' and format's paths. */
 export interface SettingPaths {
@@ -482,18 +483,6 @@ function stepper(step: number, anchor: number, breaks: AxisBreaks | undefined): 
   return generate;
 }
 
-const UNITS: readonly TimeUnit[] = [
-  "millisecond",
-  "second",
-  "minute",
-  "hour",
-  "day",
-  "week",
-  "month",
-  "quarter",
-  "year",
-];
-
 /** Why ticks of quarters, which are calendar quarters, take no fiscal year, and what does. */
 export const FISCAL_QUARTERS =
   'quarters start in January; for fiscal quarters step by "3 months" with fiscal, and write them with format: { time: "Q%q %Y", fiscal }';
@@ -614,23 +603,19 @@ function calendarTicks(
     for (let y = Math.floor(from / step) * step; year(y) <= last; y += step) add(year(y));
     return out;
   }
-  // Days within the month, and months within the year, starting again at
+  // Months within the year, or days within the month, starting again at
   // each of its starts.
-  const parent = PARENT[unit]!;
+  const months = unit === "month";
   const startOf = (wall: number, by: number) => {
+    if (months) return utcDate(yearOf(wall) + by, shift, 1);
     const date = new Date(wall);
-    if (parent === "month") return utcDate(date.getUTCFullYear(), date.getUTCMonth() + by, 1);
-    if (parent === "year") return utcDate(yearOf(wall) + by, shift, 1);
-    const size = UNIT_MS[parent];
-    return (Math.floor(wall / size) + by) * size;
+    return utcDate(date.getUTCFullYear(), date.getUTCMonth() + by, 1);
   };
   for (let start = startOf(first, 0); start <= last; start = startOf(start, 1)) {
     const end = startOf(start, 1);
+    const year = new Date(start).getUTCFullYear();
     for (let k = 0; ; k += step) {
-      const wall =
-        parent === "year"
-          ? utcDate(new Date(start).getUTCFullYear(), shift + k, 1)
-          : start + k * UNIT_MS[unit];
+      const wall = months ? utcDate(year, shift + k, 1) : start + k * DAY;
       if (wall >= end) break;
       add(wall);
     }

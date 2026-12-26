@@ -23,14 +23,11 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { setViewport } from "../helpers/views.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const of = <K extends MarkGeometry["kind"]>(scene: Scene, kind: K) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind) as Extract<MarkGeometry, { kind: K }>[];

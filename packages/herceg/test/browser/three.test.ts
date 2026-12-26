@@ -159,7 +159,8 @@ describe("3D charts", () => {
     const chart = await mount();
     const clicks: (string | undefined)[] = [];
     chart.on("click", ({ inspection }) => clicks.push(inspection?.points[0]?.text));
-    const first = modelOf(chart).inspectItem(modelOf(chart).stepItem(undefined, 1)!)!.points[0]!;
+    const first = modelOf(chart).inspectItem(modelOf(chart).items!.stepItem(undefined, 1)!)!
+      .points[0]!;
     at(chart, "pointermove", first.px + 1, first.py);
     await frame();
     expect(chart.root.textContent).toContain("x 0, y 3, z 0");
@@ -336,7 +337,8 @@ describe("3D charts", () => {
     expect(faces.batches).toBeDefined();
     const canvas = chart.root.querySelector("canvas")!;
     const ratio = canvas.width / chart.root.clientWidth;
-    const first = modelOf(chart).inspectItem(modelOf(chart).stepItem(undefined, 1)!)!.points[0]!;
+    const first = modelOf(chart).inspectItem(modelOf(chart).items!.stepItem(undefined, 1)!)!
+      .points[0]!;
     // The frontmost point under the first one's center is drawn there.
     const pixel = canvas
       .getContext("2d")!
@@ -369,8 +371,9 @@ describe("3D charts", () => {
         const ratio = canvas.width / chart.root.clientWidth;
         const context = canvas.getContext("2d")!;
         for (const step of [1, 2, 3]) {
-          const { px, py } = modelOf(chart).inspectItem(modelOf(chart).stepItem(undefined, step)!)!
-            .points[0]!;
+          const { px, py } = modelOf(chart).inspectItem(
+            modelOf(chart).items!.stepItem(undefined, step)!,
+          )!.points[0]!;
           const [r, , , a] = context.getImageData(
             Math.round(px * ratio),
             Math.round(py * ratio),
@@ -520,8 +523,9 @@ describe("3D charts", () => {
     const canvas = chart.root.querySelector("canvas")!;
     expect(canvas).not.toBeNull();
     const ratio = canvas.width / chart.root.clientWidth;
-    const first = modelOf(chart).inspectItem(modelOf(chart).stepItem(undefined, 40 * n + 40)!)!
-      .points[0]!;
+    const first = modelOf(chart).inspectItem(
+      modelOf(chart).items!.stepItem(undefined, 40 * n + 40)!,
+    )!.points[0]!;
     const pixel = canvas
       .getContext("2d")!
       .getImageData(Math.round(first.px * ratio), Math.round(first.py * ratio), 1, 1).data;

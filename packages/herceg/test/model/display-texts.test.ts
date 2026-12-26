@@ -131,11 +131,11 @@ function modelTexts(config: ChartConfig): string[] {
         const found = model.inspect(plot.x + (plot.width * i) / 10, plot.y + plot.height * fy);
         if (found) out.push(describeInspection(found), headingSaid(found));
       }
-  let item = model.stepItem(undefined, 1);
+  let item = model.items?.stepItem(undefined, 1);
   for (let k = 0; item && k < 12; k++) {
     const found = model.inspectItem(item);
     if (found) out.push(describeInspection(found), headingSaid(found));
-    item = model.stepItem(item, 1);
+    item = model.items?.stepItem(item, 1);
   }
   return out;
 }

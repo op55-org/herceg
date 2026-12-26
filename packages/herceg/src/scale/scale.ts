@@ -253,12 +253,6 @@ export class BandScale implements PositionScale {
     return (pixel - this.map(0)) / this.step;
   }
 
-  /** Band index under a pixel, or -1 between or outside bands' slots. */
-  index(pixel: number): number {
-    const index = Math.round(this.invert(pixel));
-    return index >= 0 && index < this.categories.length ? index : -1;
-  }
-
   /** Every k-th band, so at most about `count` ticks. */
   ticks(count: number): number[] {
     const every = Math.max(1, Math.ceil(this.categories.length / Math.max(1, count)));

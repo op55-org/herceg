@@ -1,3 +1,4 @@
+import { bisect } from "../data/bisect.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import {
   ArcPath,
@@ -8,65 +9,29 @@ import {
   sectorShareRadius,
   traceSector,
 } from "../draw/arc.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { plainLabels } from "../draw/labels.ts";
 import { segmentDrawing } from "../draw/segments.ts";
-import type { ItemText } from "../fields/chart.ts";
-import { formatNumber } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import { ELBOW, placePieLabels, RUN } from "../layout/pie-labels.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
-import type { CompiledFeatures } from "../model/features.ts";
-import { ItemViews } from "../model/item-views.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
-import type { LegendEntry } from "../model/legend.ts";
-import type { RowsCoverage } from "../model/lineage-kit.ts";
-import type { Membership } from "../model/memberships.ts";
 import { PIE_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
-import type {
-  ArcGeometry,
-  Geometry,
-  PieSlice,
-  SegmentGeometry,
-  TextGeometry,
-} from "../scene/scene.ts";
-import type { Frozen, MarkTooltipSpec, PieSpec } from "../spec/spec.ts";
-import type { PaintReader, Theme } from "../theme.ts";
+import type { ArcGeometry, Geometry, PieSlice, SegmentGeometry } from "../scene/scene.ts";
+import type { Frozen, PieSpec } from "../spec/spec.ts";
+import { tableMark } from "./build.ts";
+import { type CategoryItem, CategoryMark } from "./category-mark.ts";
 import { refuseColor } from "./colored.ts";
 import {
-  type HeldItems,
-  heldCoverage,
-  heldItems,
-  heldText,
-  hiddenBy,
-  holdRow,
   type ItemInfo,
   type ItemSources,
   type LayoutFrame,
   type LayoutItem,
-  type LayoutMark,
   type LayoutResult,
   positive,
-  RowsCache,
-  SelectionCache,
-  SoleRows,
   secondOf,
-  sizedOmissions,
 } from "./layout-mark.ts";
-import {
-  CATEGORY,
-  DIM,
-  frozen,
-  keepsMissing,
-  type MARK,
-  type MarkKey,
-  requireField,
-  type TableMark,
-} from "./mark.ts";
-import type { CountedRows } from "./selected-counts.ts";
-import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
-import { type Followers, Following } from "./summary-following.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { DIM, type TableMark } from "./mark.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface PieOptions<S extends Schema> {
   /** Category field: a slice per value. */
@@ -92,251 +57,30 @@ const TAU = 2 * Math.PI;
 /** Space between neighboring slices, in pixels. */
 const GAP = 2;
 
-/** A slice, and its category's code. */
-interface Slice extends PieSlice {
-  readonly code: number;
-}
-
-export class PieMark implements LayoutMark {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly views = ItemViews;
-  readonly publishes = true;
-  readonly spec: Frozen<PieSpec>;
-  readonly table: Table;
-  readonly measure: string;
-  readonly measureField: string | undefined;
-  readonly identity: ItemSources;
-  /** Clicks select a slice's rows, and a selection of them is drawn as a share of each slice. */
-  readonly selects = true;
-  /** Totals per category code, of all rows and of each facet panel's. */
-  readonly #totals = new RowsCache<Float64Array>();
-  /** What highlighted selections hold of each category. */
-  readonly #held = new SelectionCache<HeldItems>();
-  /** Once a store's selection changes, its rows are counted by what changed. */
-  readonly #following = new Following();
-
-  readonly summaryBudget = SUMMARY_BUDGET;
-  /** Each row's item and each item's counts, kept once a store selection changes (see `countedBytes`). */
-  selectionIndexes(): number {
-    const items = this.table.categories(this.spec.category).dictionary.length + 1;
-    return countedBytes(this.table.length, items);
-  }
-  /** The one row each category's slice stands for, of all rows and of each facet panel's. */
-  readonly #soles = new RowsCache<SoleRows>();
-
-  /**
-   * What the slice keyed `key` groups by: its category (null, the missing
-   * category's), and with a value, rows of a positive one.
-   */
-  groupsOf(key: string): ProvenanceGroup[] {
-    const { category, value } = this.spec;
-    return [
-      { field: category, value: (JSON.parse(key) as (string | null)[])[1]! },
-      ...positive(value),
-    ];
-  }
+export class PieMark extends CategoryMark<PieSpec> {
+  // Slices stand for their category field's values, as series of it do.
+  readonly identity: ItemSources = { field: this.spec.category, read: secondOf };
+  protected readonly order = "value";
+  protected readonly everyRow = false;
 
   constructor(input: PieSpec, table: Table) {
-    this.spec = frozen(input);
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    requireField(table, spec.category, CATEGORY, "pie category");
-    if (spec.value !== undefined) requireField(table, spec.value, ["number"], "pie value");
-    checkTooltip(table, spec.tooltip, "pie");
-    const inner = spec.innerRadius ?? 0;
+    super(input, table);
+    const inner = this.spec.innerRadius ?? 0;
     if (!(inner >= 0 && inner < 1)) {
       throw new RangeError(`pie innerRadius: expected at least 0 and below 1; received ${inner}`);
     }
-    this.table = table;
-    this.measure = spec.value ?? "Count";
-    this.measureField = spec.value;
-    // Slices stand for their category field's values, as series of it do.
-    this.identity = { field: spec.category, read: secondOf };
   }
 
-  /**
-   * The sum of the value (or the row count) per category code over `rows`
-   * (all rows by default), and past the codes, of rows missing a category,
-   * whose slice the chart draws where it keeps them; negative, missing, and
-   * infinite values count as 0.
-   */
-  #sums(rows: Uint32Array | undefined): Float64Array {
-    const table = this.table;
-    return this.#totals.get(table, rows, () => {
-      const { dictionary } = table.categories(this.spec.category);
-      const sums = new Float64Array(dictionary.length + 1);
-      this.#eachRow(rows, (_row, code, value) => {
-        sums[code]! += value;
-      });
-      return sums;
-    });
-  }
-
-  /**
-   * Each category's rows as counted items. Made apart from what holds a
-   * selection: the visitor is kept with the mark, and keeps what its scope
-   * holds.
-   */
-  #counted(followers: Followers): CountedRows {
-    const table = this.table;
-    const { codes, dictionary } = table.categories(this.spec.category);
-    const values = this.spec.value === undefined ? undefined : table.numbers(this.spec.value);
-    return followers.countedRows(
-      this,
-      table.version,
-      dictionary.length + 1,
-      (visit) => this.#eachRow(undefined, (row, code) => visit(code, row), codes, values),
-      values && ((position) => values[position]!),
-    );
-  }
-
-  /**
-   * What `selected` holds of each category's rows among `rows` (all rows by
-   * default): how many of them, their sum, and how many rows the category
-   * counts, those its sum counts.
-   */
-  #heldOf(
-    selected: Uint8Array,
-    rows: Uint32Array | undefined,
-    covered: RowsCoverage | undefined,
-    membership: Membership | undefined,
-    owner: object | undefined,
-  ): HeldItems {
-    // Of the whole table's slices; facet panels' are counted by a pass (selected-counts.ts).
-    const followed = covered || rows ? undefined : this.#following.of(owner, selected, membership);
-    if (followed) {
-      const table = this.table;
-      const items = this.#counted(followed.followers);
-      const counts = followed.followers.selectedCounts(items, followed.membership, selected);
-      return {
-        rows: counts.rows,
-        sums: counts.weights,
-        of: followed.followers.wholeOf(items, table.length).rows,
-        measured: true,
-        channel: followed.membership.channel,
-      };
-    }
-    return this.#held.get(selected, rows, () => {
-      const { codes, dictionary } = this.table.categories(this.spec.category);
-      const values =
-        this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value);
-      const held = heldItems(dictionary.length + 1, covered, this.spec.value, membership?.channel);
-      this.#eachRow(
-        rows,
-        (row, code, value) => holdRow(held, code, row, value, selected, covered, this.spec.value),
-        codes,
-        values,
-      );
-      return held;
-    });
-  }
-
-  /**
-   * Calls `each` with every row among `rows` (all rows by default) a slice
-   * counts, its code (a row missing a category, the dictionary's length),
-   * and its value.
-   */
-  #eachRow(
-    rows: Uint32Array | undefined,
-    each: (row: number, code: number, value: number) => void,
-    codes = this.table.categories(this.spec.category).codes,
-    values = this.spec.value === undefined ? undefined : this.table.numbers(this.spec.value),
-  ): void {
-    const count = rows ? rows.length : this.table.length;
-    const missing = this.table.categories(this.spec.category).dictionary.length;
-    for (let k = 0; k < count; k++) {
-      const row = rows ? rows[k]! : k;
-      const code = codes[row]!;
-      const value = values ? values[row]! : 1;
-      if (value > 0 && value < Number.POSITIVE_INFINITY)
-        each(row, code < 0 ? missing : code, value);
-    }
-  }
-
-  /** The one row each category's slice stands for among `rows` (all rows by default), of those it sums. */
-  #solesOf(rows: Uint32Array | undefined): SoleRows {
-    return this.#soles.get(this.table, rows, () => {
-      const { codes, dictionary } = this.table.categories(this.spec.category);
-      const soles = new SoleRows(dictionary.length + 1);
-      this.#eachRow(rows, (row, code) => soles.add(code, row), codes);
-      return soles;
-    });
-  }
-
-  /**
-   * Every category with rows among `rows` (all rows by default), in slice
-   * order, keyed by the category and labeled as `name` writes it (its
-   * display, where the chart has field displays); with `keep`, the missing
-   * category's too, keyed by null, after the others unless sorted by value.
-   */
-  #slices(
-    id: string | number,
-    keep: boolean,
-    rows?: Uint32Array,
-    name?: (value: string | null) => string,
-  ): Slice[] {
-    const sums = this.#sums(rows);
-    const { dictionary } = this.table.categories(this.spec.category);
-    const slices: Slice[] = [];
-    for (let code = 0; code < dictionary.length + +keep; code++) {
-      // A category whose sum overflows a double has no slice.
-      if (!(sums[code]! > 0 && sums[code]! < Number.POSITIVE_INFINITY)) continue;
-      const value = dictionary[code] ?? null;
-      slices.push({
-        key: JSON.stringify([id, value]),
-        label: name?.(value) ?? value ?? "–",
-        value: sums[code]!,
-        code,
-      });
-    }
-    if ((this.spec.sort ?? "value") === "value") slices.sort((a, b) => b.value - a.value);
-    return slices;
-  }
-
-  legend(
-    id: string | number,
-    color: (key: string) => string,
-    _theme?: Theme,
-    _paint?: PaintReader,
-    features?: Pick<CompiledFeatures, "fields">,
-  ): LegendEntry[] {
-    return this.#slices(id, this.#keeps(features)).map(({ key, label }) => ({
-      key,
-      label,
-      color: color(key),
-    }));
-  }
-
-  /** Rows of a category the legend hides with its item. */
-  hides(
-    hidden: ReadonlySet<string>,
-    id: MarkKey,
-    features?: Pick<CompiledFeatures, "fields">,
-  ): ((row: number) => boolean) | undefined {
-    return hiddenBy(this.table, this.spec.category, hidden, id, this.#keeps(features));
-  }
-
-  /** Whether the chart of `features` keeps the category field's missing category (see `keepsMissing`). */
-  #keeps(features: Pick<CompiledFeatures, "fields"> | undefined): boolean {
-    return keepsMissing(features, this.table, this.spec.category);
+  /** What the slice keyed `key` groups by: its category, and with a value, rows of a positive one. */
+  override groupsOf(key: string): ProvenanceGroup[] {
+    return [...super.groupsOf(key), ...positive(this.spec.value)];
   }
 
   draw(frame: LayoutFrame): LayoutResult {
-    const { bounds, theme, measure, hidden, locale } = frame;
+    const { bounds, theme, measure } = frame;
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
-    // Names and sums as the fields' displays write them, where the chart has any.
-    const fieldText = frame.features?.fields?.items(this.table);
-    const { value } = this.spec;
-    const amount = fieldText?.amount(value) ?? ((sum: number) => formatNumber(sum, locale));
-    const keep = this.#keeps(frame.features);
-    const slices = this.#slices(
-      frame.id,
-      keep,
-      frame.rows,
-      fieldText?.value(this.spec.category),
-    ).filter(({ key }) => !hidden.has(key));
+    const { items: slices, held, amount, what, selection, result } = this.read(frame);
     // Each slice's share, through fractions of the largest, so a total of
     // huge values does not overflow.
     const largest = Math.max(0, ...slices.map(({ value }) => value));
@@ -385,17 +129,7 @@ export class PieMark implements LayoutMark {
     };
     // With a selection highlighted, each slice's selected share is drawn out
     // from its inner edge, covering that share of its area, the rest dimmed.
-    const selected = frame.selected?.(this.table);
-    const held =
-      selected &&
-      this.#heldOf(
-        selected,
-        frame.rows,
-        frame.covered?.(this.table),
-        frame.membership?.(this.table),
-        frame.owner,
-      );
-    const heldShare = (slice: Slice) => held!.sums[slice.code]! / slice.value;
+    const heldShare = (slice: CategoryItem) => held!.sums[slice.code]! / slice.value;
     const geometry = draw(slices, ends, r, labeled);
     if (held) {
       const [whole] = geometry.splice(0, 1) as [ArcGeometry];
@@ -441,8 +175,6 @@ export class PieMark implements LayoutMark {
       (geometry[0] as ArcGeometry).slices = {
         items: slices,
         ends,
-        cx,
-        cy,
         r,
         labeled,
         draw,
@@ -450,7 +182,7 @@ export class PieMark implements LayoutMark {
       };
     let listed: ItemInfo[] | undefined;
 
-    const percent = shareFormatter(locale);
+    const percent = shareFormatter(frame.locale);
     const middle = (r0 + r) / 2 || r * 0.6;
     const items: LayoutItem[] = [];
     const itemOf = (i: number): LayoutItem => {
@@ -462,45 +194,19 @@ export class PieMark implements LayoutMark {
       const outline = new ArcPath();
       traceSector(outline, cx, cy, r0, r, a0, a1, gap);
       const mid = (a0 + a1) / 2;
-      const { code } = slice;
+      const { text, coverage } = selection(slice);
       items[i] = {
         key: slice.key,
         label: slice.label,
-        names: [secondOf(slice.key)!],
+        names: [slice.name],
         color: frame.color(slice.key),
         value: slice.value,
-        text: `${amount(slice.value)} (${percent(share(slice.value))})${
-          held
-            ? heldText(
-                held.rows[code]!,
-                held.of[code]!,
-                value === undefined || !held.measured
-                  ? undefined
-                  : {
-                      field: fieldText?.label(value) ?? value,
-                      held: held.sums[code]!,
-                      of: slice.value,
-                    },
-                (count) => formatNumber(count, locale),
-                amount,
-              )
-            : ""
-        }`,
+        text: `${amount(slice.value)} (${percent(share(slice.value))})${text}`,
         px: cx + middle * Math.cos(mid),
         py: cy + middle * Math.sin(mid),
         outline: outline.d,
+        ...(coverage && { coverage }),
       };
-      const coverage =
-        held &&
-        heldCoverage(
-          held,
-          held.rows[code]!,
-          held.of[code]!,
-          value === undefined
-            ? undefined
-            : { field: value, held: held.sums[code]!, of: slice.value },
-        );
-      if (coverage) items[i]!.coverage = coverage;
       return items[i]!;
     };
     return {
@@ -515,50 +221,21 @@ export class PieMark implements LayoutMark {
         // The fraction of the turn from the top, clockwise.
         let fraction = (Math.atan2(py - cy, px - cx) - START) / TAU;
         fraction -= Math.floor(fraction);
-        let lo = 0;
-        let hi = slices.length - 1;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (ends[mid]! > fraction) hi = mid;
-          else lo = mid + 1;
-        }
+        const at = bisect(slices.length - 1, (k) => ends[k]! <= fraction);
         // As drawn: not in the gaps between slices, nor in slices too thin to show.
-        const a0 = angle(lo > 0 ? ends[lo - 1]! : 0);
-        const a1 = angle(ends[lo]!);
-        return inSector(px, py, cx, cy, r0, r, a0, a1, gap) ? itemOf(lo) : undefined;
+        const a0 = angle(at > 0 ? ends[at - 1]! : 0);
+        const a1 = angle(ends[at]!);
+        return inSector(px, py, cx, cy, r0, r, a0, a1, gap) ? itemOf(at) : undefined;
       },
-      count: slices.length,
       item: itemOf,
-      indexOf: (key) => slices.findIndex((slice) => slice.key === key),
-      rowsOf: (key, table, hold) => {
-        const slice = table === this.table ? slices.find((s) => s.key === key) : undefined;
-        if (!slice) return undefined;
-        const rows: number[] = [];
-        this.#eachRow(frame.rows, (row, at) => {
-          if (at !== slice.code) return;
-          hold?.(1);
-          rows.push(row);
-        });
-        return rows;
-      },
-      holdsRows: (key, table) => table === this.table && slices.some((s) => s.key === key),
-      soleRow: (key, table) => {
-        const slice = table === this.table ? slices.find((s) => s.key === key) : undefined;
-        return slice && this.#solesOf(frame.rows).of(slice.code);
-      },
-      summary: () => this.#summary(slices, largest * relative, share, percent, amount, fieldText),
-      omissions: () => {
-        const sums = this.#sums(frame.rows);
-        const { dictionary } = this.table.categories(this.spec.category);
-        return sizedOmissions(
-          this.table,
-          this.spec.category,
-          this.spec.value,
-          frame.rows,
-          (code) => hidden.has(JSON.stringify([frame.id, dictionary[code] ?? null])),
-          (code) => sums[code] === Number.POSITIVE_INFINITY,
-          keep,
-        );
+      ...result,
+      summary: () => {
+        if (slices.length === 0) return `Pie of ${what}, with nothing to show.`;
+        const top = [...slices]
+          .sort((a, b) => b.value - a.value)
+          .slice(0, 3)
+          .map(({ label, value }) => `${label} ${percent(share(value))}`);
+        return `Pie of ${what}: ${slices.length} ${slices.length === 1 ? "slice" : "slices"} totaling ${amount(largest * relative)}. Largest: ${top.join(", ")}.`;
       },
     };
   }
@@ -643,46 +320,14 @@ export class PieMark implements LayoutMark {
     for (const anchor of ["start", "end"] as const) {
       const which = sides[anchor];
       if (which.length === 0) continue;
-      const coords = new Float32Array(which.length * 2);
-      const labels = which.map((i, k) => {
+      const labels = which.map((i) => {
         const { x, y, index } = placed[i]!;
-        coords[k * 2] = x;
-        coords[k * 2 + 1] = y;
         const room = anchor === "start" ? bounds.x + bounds.width - x : x - bounds.x;
-        return fitText(oneLineText(slices[index]!.label), room, measure, font);
+        return { x, y, text: fitText(oneLineText(slices[index]!.label), room, measure, font) };
       });
-      geometry.push({
-        kind: "text",
-        draw: textDrawing,
-        key: `pie-labels-${anchor}`,
-        fill: theme.text,
-        anchor,
-        halo: undefined,
-        coords,
-        labels,
-        count: which.length,
-      } as TextGeometry);
+      geometry.push(plainLabels(`pie-labels-${anchor}`, labels, theme.text, anchor));
     }
     return geometry;
-  }
-
-  #summary(
-    slices: readonly PieSlice[],
-    total: number,
-    share: (value: number) => number,
-    percent: (value: number) => string,
-    amount: (value: number) => string,
-    text: ItemText | undefined,
-  ): string {
-    const label = (field: string) => text?.label(field) ?? field;
-    const { category, value } = this.spec;
-    const what = value ? `${label(value)} by ${label(category)}` : label(category);
-    if (slices.length === 0) return `Pie of ${what}, with nothing to show.`;
-    const largest = [...slices]
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 3)
-      .map(({ label, value }) => `${label} ${percent(share(value))}`);
-    return `Pie of ${what}: ${slices.length} ${slices.length === 1 ? "slice" : "slices"} totaling ${amount(total)}. Largest: ${largest.join(", ")}.`;
   }
 }
 
@@ -701,20 +346,5 @@ export function pie<S extends Schema>(
   options: PieOptions<S>,
 ): TableMark<Frozen<PieSpec>, S> {
   refuseColor(options, "pie");
-  refuseUnknown("pie", options, PIE_NAMES);
-  const spec: PieSpec = { type: "pie", category: options.category };
-  if (options.value !== undefined) spec.value = options.value;
-  if (options.innerRadius !== undefined) spec.innerRadius = options.innerRadius;
-  if (options.sort !== undefined) spec.sort = options.sort;
-  if (options.labels !== undefined) spec.labels = options.labels;
-  if (options.tooltip !== undefined) spec.tooltip = options.tooltip as MarkTooltipSpec;
-  if (options.id !== undefined) spec.id = options.id;
-  if (options.panel !== undefined) spec.panel = options.panel;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new PieMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<PieSpec>, S>,
-    "pie",
-    options,
-  );
+  return tableMark(PieMark, "pie", PIE_NAMES, table, options);
 }

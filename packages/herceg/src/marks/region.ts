@@ -8,14 +8,13 @@ import {
   type LabelledMark,
   type LabelPlacement,
   type LabelRequest,
-  placePanel,
   slidesAlong,
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures, RowPaint } from "../model/features.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { REGION_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, LabelsGeometry, RectGeometry } from "../scene/scene.ts";
 import type { LabelLayoutSpec, LabelPlaceSpec } from "../spec/encoding.ts";
@@ -45,6 +44,8 @@ import {
   type TextField,
   thresholdPlace,
 } from "./annotation.ts";
+import { AnnotationMark } from "./annotation-mark.ts";
+import { specOf } from "./build.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { ItemKeyed, RowChannels, RowColorChannels } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
@@ -59,17 +60,14 @@ import {
   plainText,
   textGeometry,
 } from "./labels.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type ChartMark,
   checkOption,
   checkOptionalItemKey,
   type Frame,
-  frozen,
   isPixels,
   isSides,
-  type MARK,
   type Mark,
   type MarkKey,
   painted,
@@ -193,20 +191,19 @@ export function regionFormError(spec: {
  * and y2 across its width, or rectangles with both. Their values count
  * toward the axes' domains when they say so (`contributeDomain`).
  */
-export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<RegionSpec>;
-  readonly tooltip = "x";
+export class RegionMark
+  extends AnnotationMark<RegionSpec>
+  implements Mark<Frozen<RegionSpec>>, LabelledMark
+{
   readonly featured: boolean;
-  readonly domainFallback: boolean;
   readonly thresholds: AtThresholds | undefined;
-  readonly #data: AnnotationData;
+  protected readonly data: AnnotationData;
   /** Its places as its data reads them: at thresholds, the bands' columns. */
   readonly #positions: Readonly<
     Record<"x1" | "x2" | "y1" | "y2", Frozen<AnnotationPosition> | undefined>
   >;
   /** Its items in a chart of compiled features (see `itemsIn`). */
-  readonly #items: (features: CompiledFeatures | undefined) => Items;
+  protected override readonly items: (features: CompiledFeatures | undefined) => Items;
   /** The rows each geometry drawn draws, by item (see `partOf`). */
   readonly #drawnRows = new WeakMap<Geometry, Uint32Array>();
   /** At thresholds, the step of each region or label a geometry drew (see `partOf`). */
@@ -220,8 +217,6 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
   #kept:
     | { frame: Frame; key: MarkKey; rows: RowParts | undefined; labels: RegionLabel[] }
     | undefined;
-  readonly placer = placePanel;
-  readonly labelLayout: Mark["labelLayout"];
 
   constructor(input: RegionSpec, table?: Table) {
     // Outlines well formed first, as the validator checks a spec before what it draws.
@@ -253,11 +248,9 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     const problem = regionFormError(input);
     if (problem) throw new Error(problem);
     const [held, stepped] = thresholdPlace(input, "region");
-    this.spec = frozen(held);
+    super(held);
     this.thresholds = stepped;
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
-    this.domainFallback = spec.contributeDomain !== true;
+    const { spec } = this;
     const label = labelOf(spec.label);
     // Typed callers cannot give one; others are told why.
     if (label?.place?.room !== undefined)
@@ -294,11 +287,10 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
       );
     // Without the chart's steps, it has none.
     const none = new Float64Array(0);
-    this.#data = data(stepped && { from: none, to: none });
-    this.labelLayout = this.#data.label ? this.#data.layout : undefined;
-    this.#items = itemsIn(this, this.#data, !!stepped, true, data);
+    this.data = data(stepped && { from: none, to: none });
+    this.items = itemsIn(this, this.data, !!stepped, true, data);
     // Rows a constant annotation does not read have no items to name.
-    checkOptionalItemKey(this.#data.table, this.spec.itemKey, "region");
+    checkOptionalItemKey(this.data.table, this.spec.itemKey, "region");
     this.#plain = label !== undefined && !label.style && !label.place && !label.format;
     this.featured =
       lazyFormat(label?.format) ||
@@ -308,15 +300,6 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
       label?.style?.verticalAlign === "baseline";
   }
 
-  get table(): Table | undefined {
-    return this.#data.table;
-  }
-
-  channelKind(axis: "x" | "y") {
-    const [a, b] = this.#pair(axis);
-    return this.#data.kind(a) ?? this.#data.kind(b);
-  }
-
   describe(
     format: AxisFormat,
     locale: string | undefined,
@@ -324,9 +307,9 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     frames?: readonly Frame[],
     features?: CompiledFeatures,
   ): string | undefined {
-    const data = this.#items(frames?.[0]?.features ?? features).data;
-    const x = this.#places("x", data);
-    const y = this.#places("y", data);
+    const data = this.items(frames?.[0]?.features ?? features).data;
+    const x = this.#placed("x", data);
+    const y = this.#placed("y", data);
     const starts = this.thresholds && (this.spec.x === undefined ? y : x)?.[0];
     // Places that are not values or categories (fractions, pixels) say
     // nothing of where the region is; bands at thresholds open at an end
@@ -368,49 +351,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     );
   }
 
-  series() {
-    return [];
-  }
-
-  labelEntries(
-    key: MarkKey,
-    locale: string | undefined,
-    rows?: RowParts,
-    pattern?: (format: object, locale: string | undefined, path: string) => Formatter,
-  ) {
-    const data = this.#data;
-    return data.entries(key, locale, rows, data.writer(locale, pattern));
-  }
-
-  xExtent(
-    _series: unknown,
-    log: boolean,
-    _breaks?: unknown,
-    rows?: RowParts,
-    features?: CompiledFeatures,
-  ) {
-    return this.#items(features).data.extent(this.#pair("x"), log, undefined, rows);
-  }
-
-  get scaled() {
-    return this.#data.scaled;
-  }
-
-  get follows() {
-    return this.#data.follows;
-  }
-
-  scaleExtent(
-    name: string,
-    axis: "x" | "y",
-    log: boolean,
-    rows?: RowParts,
-    features?: CompiledFeatures,
-  ) {
-    return this.#items(features).data.extent(this.#pair(axis), log, undefined, rows, name);
-  }
-
-  yExtent(
+  override yExtent(
     _series: unknown,
     x0: number,
     x1: number,
@@ -419,9 +360,9 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     rows?: RowParts,
     features?: CompiledFeatures,
   ) {
-    const data = this.#items(features).data;
-    const x = this.#places("x", data);
-    if (!x) return data.extent(this.#pair("y"), log, undefined, rows);
+    const data = this.items(features).data;
+    const x = this.#placed("x", data);
+    if (!x) return data.extent(this.places("y"), log, undefined, rows);
     // Regions that also span x count toward y only where they overlap the view.
     const lo = Math.min(x0, x1);
     const hi = Math.max(x0, x1);
@@ -434,20 +375,20 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
       const q = edge(x[1], i, lo);
       return Math.max(p, q) >= lo && Math.min(p, q) <= hi;
     };
-    return data.extent(this.#pair("y"), log, overlaps, rows);
+    return data.extent(this.places("y"), log, overlaps, rows);
   }
 
   /** Its regions; the panel's placer places their labels (`labelRequests`). */
   geometry(_series: unknown, frame: Frame, key: MarkKey, panelRows?: RowParts): Geometry[] {
     const { fills, labels } = this.#regions(frame, key, panelRows);
     // The panel's placer asks for their labels next.
-    this.#kept = this.#data.label ? { frame, key, rows: panelRows, labels } : undefined;
+    this.#kept = this.data.label ? { frame, key, rows: panelRows, labels } : undefined;
     return fills;
   }
 
   /** Its labels, for a panel's placer (see `LabelledMark`). */
   labelRequests(frame: Frame, key: MarkKey, panelRows?: RowParts): readonly LabelRequest[] {
-    if (!this.#data.label) return [];
+    if (!this.data.label) return [];
     const labels = this.#labelsIn(frame, key, panelRows);
     // Asked for none, it is not asked to draw: let the frame go.
     if (labels.length === 0) this.#kept = undefined;
@@ -488,12 +429,12 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     panelRows: RowParts | undefined,
   ): { fills: RectGeometry[]; labels: RegionLabel[] } {
     // What the legend hides of it goes undrawn.
-    const { data, keys, colors } = this.#items(frame.features);
+    const { data, keys, colors } = this.items(frame.features);
     const rows = data.shown(frame.hidden, key, panelRows);
     const { plot, theme } = frame;
     const id = seriesKey(key, "region");
-    const xs = this.#places("x", data);
-    const ys = this.#places("y", data);
+    const xs = this.#placed("x", data);
+    const ys = this.#placed("y", data);
     // At thresholds, a band's label writes the step it starts at.
     const starts = this.thresholds && (this.spec.x === undefined ? ys : xs)![0];
     const label = data.label;
@@ -580,9 +521,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
           // Its box stays inside the region's where the visible part is too small for it.
           const block = grown(labelBox(label, paint, frame.measure), reach);
           const request: LabelRequest = {
-            mark: key,
-            index: labels.length,
-            ...this.#data.layout,
+            ...this.data.layout,
             leader: false,
             anchor: { x: block.x, y: block.y },
             block: { width: block.width, height: block.height },
@@ -590,7 +529,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
             // Moved labels slide along their side, within its visible part.
             moves: slidesAlong(along, block),
             bounds:
-              this.#data.layout.overlap === "move"
+              this.data.layout.overlap === "move"
                 ? along === "x"
                   ? { ...box, x: across[0], width: across[1] - across[0] }
                   : { ...box, y: down[0], height: down[1] - down[0] }
@@ -631,7 +570,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
 
   /** The labels' paint: the theme's text in their style. */
   #paint(frame: Frame): TextPaint {
-    const style = this.#data.label?.style;
+    const style = this.data.label?.style;
     return labelPaint(
       frame.theme,
       frame.theme.text,
@@ -659,7 +598,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     const { theme } = frame;
     const paint = this.#paint(frame);
     const labelKey = seriesKey(key, "region label");
-    const halo = this.#data.label?.style?.halo ?? this.spec.halo;
+    const halo = this.data.label?.style?.halo ?? this.spec.halo;
     const owners: number[] = [];
     const geometry =
       !frame.features?.of(this)?.content?.styled && (this.#plain || plainText(paint, theme))
@@ -680,7 +619,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
         ? Uint32Array.from(owners, (k) => rows[k]!)
         : Uint32Array.from(rows);
     this.#drawnRows.set(geometry, drawn);
-    const keys = this.#items(frame.features).keys;
+    const keys = this.items(frame.features).keys;
     if (keys) this.#stepKeys.set(geometry, stepsOf(keys, drawn));
     return [geometry];
   }
@@ -732,7 +671,7 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     parts: PartText | undefined,
     baseline: Baseline | undefined,
   ): PlacedLabel {
-    const place: Frozen<LabelPlaceSpec> = this.#data.label?.place ?? {};
+    const place: Frozen<LabelPlaceSpec> = this.data.label?.place ?? {};
     const side = place.side ?? "top";
     const attachment = place.attachment ?? "start";
     const gap = PADDING + (place.offset ?? 0);
@@ -847,15 +786,15 @@ export class RegionMark implements Mark<Frozen<RegionSpec>>, LabelledMark {
     return end > start ? [start, end, (low >= min ? 1 : 0) | (high <= max ? 2 : 0)] : undefined;
   }
 
-  #pair(
+  protected places(
     axis: "x" | "y",
   ): [Frozen<AnnotationPosition> | undefined, Frozen<AnnotationPosition> | undefined] {
     const p = this.#positions;
     return axis === "x" ? [p.x1, p.x2] : [p.y1, p.y2];
   }
 
-  #places(axis: "x" | "y", data: AnnotationData): [Place, Place] | undefined {
-    const [a, b] = this.#pair(axis);
+  #placed(axis: "x" | "y", data: AnnotationData): [Place, Place] | undefined {
+    const [a, b] = this.places(axis);
     return a === undefined || b === undefined ? undefined : [data.place(a), data.place(b)];
   }
 }
@@ -887,46 +826,13 @@ export function region<S extends Schema>(
 ): ChartMark<Frozen<RegionSpec>> {
   const table = second ? (first as Table<S>) : undefined;
   const options = (second ?? first) as RegionDataOptions<S>;
-  refuseUnknown("region", options, REGION_NAMES);
-  const spec = {
-    type: "region",
-    ...definedFields(
-      {
-        ...options,
-        x1: position(options.x1),
-        x2: position(options.x2),
-        y1: position(options.y1),
-        y2: position(options.y2),
-      },
-      [
-        "halo",
-        "id",
-        "itemKey",
-        "x",
-        "y",
-        "x1",
-        "x2",
-        "y1",
-        "y2",
-        "fill",
-        "fillOpacity",
-        "stroke",
-        "strokeWidth",
-        "strokeSides",
-        "label",
-        "contributeDomain",
-        "legend",
-        "zIndex",
-        "pick",
-        "inspect",
-        "axis",
-        "facet",
-        "panel",
-        "clip",
-        "encode",
-      ],
-    ),
-  } as unknown as RegionSpec;
+  const spec = specOf<RegionSpec>("region", REGION_NAMES, {
+    ...options,
+    x1: position(options.x1),
+    x2: position(options.x2),
+    y1: position(options.y1),
+    y2: position(options.y2),
+  });
   if (
     table?.name !== undefined &&
     readsTable([spec.x1, spec.x2, spec.y1, spec.y2], spec.label, spec.encode)

@@ -28,7 +28,7 @@ import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { ArcGeometry, ShapesGeometry, TextShape } from "../../src/scene/scene.ts";
 import { resolveTheme } from "../../src/theme.ts";
-import { xScale, yRightScale, yScale } from "../helpers/scales.ts";
+import { scaleOn, xScale, yRightScale, yScale } from "../helpers/scales.ts";
 import { brushOf } from "../helpers/selections.ts";
 import { brief } from "../helpers/views.ts";
 import { loaded, pointAt } from "./charts.ts";
@@ -163,48 +163,51 @@ describe("mounting", () => {
     expect(() => data.append({ t: [1e6], s0: [1], s1: [2] })).not.toThrow();
   });
 
+  const sales = () =>
+    table({
+      region: ["Europe", "Europe", "Asia"],
+      city: ["Paris", "Lyon", "Tokyo"],
+      revenue: [40, 10, 50],
+    });
+  /** Charts with controls of their own, whose listeners end with them. */
+  const controlled = [
+    {
+      with: "a legend",
+      controls: ['[aria-label="Legend"] button'],
+      make: () => createChart(host, { marks: [line(series(20), { x: "t", y: ["s0", "s1"] })] }),
+    },
+    {
+      with: "a range navigator",
+      controls: ['[role="slider"]'],
+      // Firefox's baseline interpreter keeps one navigator chart of a page
+      // (the fourth made, in these tests' runs), its elements kept or not:
+      // which one depends on what ran before. With the JIT off it goes.
+      skip: server.browser === "firefox",
+      make: () =>
+        createChart(host, {
+          marks: [line(series(200, 1), { x: "t", y: "s0" })],
+          navigator: rangeNavigator(),
+          interaction: { zoom: true },
+        }),
+    },
+    {
+      with: "a tree's breadcrumbs and toolbar",
+      controls: ["nav button", '[role="toolbar"] button'],
+      make: () => {
+        const chart = createChart(host, {
+          marks: [treemap(sales(), { path: ["region", "city"], value: "revenue" })],
+          interaction: { zoom: true },
+        });
+        chart.setDrillRoot(["Europe"]);
+        return chart;
+      },
+    },
+  ];
+
   // WebKit keeps every element of a destroyed chart's tree for a stale
   // pointer to one of them on the stack: none of them may hold the chart.
   describe("lets go of itself once destroyed, though the page keeps its elements", () => {
-    const sales = () =>
-      table({
-        region: ["Europe", "Europe", "Asia"],
-        city: ["Paris", "Lyon", "Tokyo"],
-        revenue: [40, 10, 50],
-      });
-    it.for([
-      {
-        with: "a legend",
-        controls: ['[aria-label="Legend"] button'],
-        make: () => createChart(host, { marks: [line(series(20), { x: "t", y: ["s0", "s1"] })] }),
-      },
-      {
-        with: "a range navigator",
-        controls: ['[role="slider"]'],
-        // Firefox's baseline interpreter keeps one navigator chart of a page
-        // (the fourth made, in these tests' runs), its elements kept or not:
-        // which one depends on what ran before. With the JIT off it goes.
-        skip: server.browser === "firefox",
-        make: () =>
-          createChart(host, {
-            marks: [line(series(200, 1), { x: "t", y: "s0" })],
-            navigator: rangeNavigator(),
-            interaction: { zoom: true },
-          }),
-      },
-      {
-        with: "a tree's breadcrumbs and toolbar",
-        controls: ["nav button", '[role="toolbar"] button'],
-        make: () => {
-          const chart = createChart(host, {
-            marks: [treemap(sales(), { path: ["region", "city"], value: "revenue" })],
-            interaction: { zoom: true },
-          });
-          chart.setDrillRoot(["Europe"]);
-          return chart;
-        },
-      },
-    ])("with $with", async ({ controls, make, skip = false }, context) => {
+    it.for(controlled)("with $with", async ({ controls, make, skip = false }, context) => {
       if (skip) context.skip("Firefox's baseline interpreter keeps a navigator chart");
       // Made in a function of its own, so that nothing on the stack holds the chart.
       const { chart, elements } = await (async () => {
@@ -222,6 +225,25 @@ describe("mounting", () => {
       // The controls were among what the page kept.
       for (const selector of controls)
         expect(elements.some((element) => element.matches(selector))).toBe(true);
+    });
+  });
+
+  // An error made as listeners end holds the functions that ended them, and
+  // all they close over, for as long as the chart holds it.
+  describe("lets go of what destroyed it, though the page keeps the chart", () => {
+    it.for(controlled)("with $with", async ({ make }) => {
+      const { chart, component } = await (async () => {
+        const chart = make();
+        await chart.loading;
+        await frame();
+        const component = { chart, unmount: () => component.chart.destroy() };
+        component.unmount();
+        return { chart, component: new WeakRef(component) };
+      })();
+      await collectUntilGone([component]);
+      const holders = await whatHolds([component]);
+      expect(component.deref(), holders).toBeUndefined();
+      expect(chart.root.isConnected).toBe(false);
     });
   });
 
@@ -2017,16 +2039,16 @@ describe("zooming and brushing in two dimensions", () => {
     const before = modelOf(chart).panels()[0]!;
     // Pointer events carry whole pixels.
     const [px, py] = center(chart).map(Math.round) as [number, number];
-    const under = [before.x.invert(px), before.y.invert(py), before.yRight!.invert(py)];
+    const under = [before.x.invert(px), before.y.invert(py), scaleOn(before, "yRight")!.invert(py)];
     at(chart, "wheel", px, py);
     chart.render();
     const after = modelOf(chart).panels()[0]!;
     // The values under the pointer stay there, on every axis.
     expect(after.x.map(under[0]!)).toBeCloseTo(px, 6);
     expect(after.y.map(under[1]!)).toBeCloseTo(py, 6);
-    expect(after.yRight!.map(under[2]!)).toBeCloseTo(py, 6);
+    expect(scaleOn(after, "yRight")!.map(under[2]!)).toBeCloseTo(py, 6);
     expect(after.x.map(2)).toBeGreaterThan(after.x.map(8));
-    expect(after.yRight!.map(20)).toBeLessThan(after.yRight!.map(80));
+    expect(scaleOn(after, "yRight")!.map(20)).toBeLessThan(scaleOn(after, "yRight")!.map(80));
     chart.destroy();
   });
 
@@ -2307,7 +2329,8 @@ describe("radars", () => {
     shown.on("hover", ({ inspection }) => hovers.push(inspection?.points[0]?.text));
     shown.on("click", ({ inspection }) => clicks.push(inspection?.points[0]?.label));
     // Ana's speed, the first value.
-    const first = modelOf(shown).inspectItem(modelOf(shown).stepItem(undefined, 1)!)!.points[0]!;
+    const first = modelOf(shown).inspectItem(modelOf(shown).items!.stepItem(undefined, 1)!)!
+      .points[0]!;
     const rect = shown.root.getBoundingClientRect();
     const at = (type: string, px: number, py: number) =>
       shown.root.dispatchEvent(
@@ -2337,8 +2360,9 @@ describe("radars", () => {
     });
     const canvas = painted.root.querySelector("canvas")!;
     const ratio = canvas.width / painted.root.clientWidth;
-    const { px, py } = modelOf(painted).inspectItem(modelOf(painted).stepItem(undefined, 1)!)!
-      .points[0]!;
+    const { px, py } = modelOf(painted).inspectItem(
+      modelOf(painted).items!.stepItem(undefined, 1)!,
+    )!.points[0]!;
     const pixel = canvas
       .getContext("2d")!
       .getImageData(Math.round(px * ratio), Math.round(py * ratio), 1, 1).data;

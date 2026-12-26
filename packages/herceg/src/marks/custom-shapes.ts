@@ -14,6 +14,7 @@
 
 import { tracePath } from "../draw/svg-path.ts";
 import type { MeasureText } from "../layout/text.ts";
+import { ScreenGrid } from "../lod/screen-grid.ts";
 import type { PathShape, Rect, TextShape } from "../scene/scene.ts";
 
 /** Pixels a flattened curve may be off its true course. */
@@ -275,29 +276,16 @@ export class ShapeIndex {
   readonly #font: string;
   readonly #size: number;
   readonly #measure: MeasureText;
-  /** Where queries are: boxes past it are filed in no grid cell. */
-  readonly #bounds: Readonly<Rect> | undefined;
+  /** Where queries are: items past it are not filed in the grid. */
+  readonly #bounds: Readonly<Rect>;
   /** x, y, width, height of each group, once asked; NaN for a group drawing nothing. */
   #boxes: Float64Array | undefined;
-  /** With many groups: the groups each grid cell's area holds, by cell, and those too large to file. */
-  #grid:
-    | {
-        x: number;
-        y: number;
-        /** A cell's side, in pixels. */
-        cell: number;
-        columns: number;
-        rows: number;
-        offsets: Int32Array;
-        groups: Int32Array;
-        large: number[];
-      }
-    | undefined;
+  /** With many groups: the grid their boxes are filed in. */
+  #grid: ScreenGrid | undefined;
 
   /**
    * `bounds` is where the pointer may find items (the plot and a plot's
-   * size around it): items drawn far past it are left out of the grid, so
-   * that they neither stretch its cells nor its memory.
+   * size around it), which the grid covers.
    */
   constructor(
     shapes: readonly (PathShape | TextShape)[],
@@ -305,7 +293,7 @@ export class ShapeIndex {
     font: string,
     size: number,
     measure: MeasureText,
-    bounds?: Readonly<Rect>,
+    bounds: Readonly<Rect>,
   ) {
     this.#shapes = shapes;
     this.#groups = groups;
@@ -363,21 +351,8 @@ export class ShapeIndex {
     const grid = this.#gridOf();
     if (!grid) for (let g = this.#groups.length - 1; g >= 0; g--) groups.push(g);
     else {
-      const seen = new Set<number>(grid.large);
-      // The cells the query's reach covers, those at the grid's edges for a
-      // query past them (boxes there may reach it; the exact test decides).
-      const { cell: side, columns, rows } = grid;
-      const clamp = (v: number, last: number) => Math.min(last, Math.max(0, Math.floor(v / side)));
-      const c0 = clamp(x - reach - grid.x, columns - 1);
-      const c1 = clamp(x + reach - grid.x, columns - 1);
-      const r0 = clamp(y - reach - grid.y, rows - 1);
-      const r1 = clamp(y + reach - grid.y, rows - 1);
-      for (let r = r0; r <= r1; r++)
-        for (let c = c0; c <= c1; c++) {
-          const cell = r * grid.columns + c;
-          for (let k = grid.offsets[cell]!; k < grid.offsets[cell + 1]!; k++)
-            seen.add(grid.groups[k]!);
-        }
+      const seen = new Set<number>();
+      grid.near(x, y, reach, (group) => seen.add(group));
       groups = [...seen].sort((a, b) => b - a);
     }
     let near: Found | undefined;
@@ -448,70 +423,37 @@ export class ShapeIndex {
     return boxes;
   }
 
-  #gridOf() {
-    if (this.#groups.length <= INDEXED) return undefined;
+  #gridOf(): ScreenGrid | undefined {
+    const groups = this.#groups;
+    if (groups.length <= INDEXED) return undefined;
     if (this.#grid) return this.#grid;
-    const boxes = this.#boxesOf();
-    const count = this.#groups.length;
+    const { x: left, y: top, width, height } = this.#bounds;
+    // Its cells cover what items take of the bounds.
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let g = 0; g < count; g++) {
-      const x = boxes[g * 4]!;
-      if (Number.isNaN(x)) continue;
-      const y = boxes[g * 4 + 1]!;
-      [x0, y0] = [Math.min(x0, x), Math.min(y0, y)];
-      [x1, y1] = [Math.max(x1, x + boxes[g * 4 + 2]!), Math.max(y1, y + boxes[g * 4 + 3]!)];
+    for (let g = 0; g < groups.length; g++) {
+      const box = this.box(g);
+      if (!box) continue;
+      [x0, y0] = [Math.min(x0, box.x), Math.min(y0, box.y)];
+      [x1, y1] = [Math.max(x1, box.x + box.width), Math.max(y1, box.y + box.height)];
     }
-    // Within the bounds queries are in.
-    const bounds = this.#bounds;
-    if (bounds) {
-      [x0, y0] = [Math.max(x0, bounds.x), Math.max(y0, bounds.y)];
-      [x1, y1] = [Math.min(x1, bounds.x + bounds.width), Math.min(y1, bounds.y + bounds.height)];
-    }
-    if (x0 > x1 || y0 > y1) [x0, y0, x1, y1] = [0, 0, 0, 0];
-    // Cells cover every box within them.
-    const cell = Math.max(CELL, (x1 - x0) / GRID, (y1 - y0) / GRID);
-    const columns = Math.min(GRID, Math.max(1, Math.ceil((x1 - x0) / cell)));
-    const rows = Math.min(GRID, Math.max(1, Math.ceil((y1 - y0) / cell)));
-    const cellOf = (v: number, last: number) => Math.min(last, Math.max(0, Math.floor(v / cell)));
-    // The cells a group's box spans: undefined for one too large to file,
-    // which every query looks at; null for one drawing nothing or past the bounds.
-    const spans = (g: number): [number, number, number, number] | undefined | null => {
-      const x = boxes[g * 4]!;
-      if (Number.isNaN(x)) return null;
-      const y = boxes[g * 4 + 1]!;
-      if (
-        bounds &&
-        (x > bounds.x + bounds.width ||
-          y > bounds.y + bounds.height ||
-          x + boxes[g * 4 + 2]! < bounds.x ||
-          y + boxes[g * 4 + 3]! < bounds.y)
-      )
-        return null;
-      const c0 = cellOf(x - x0, columns - 1);
-      const c1 = cellOf(x + boxes[g * 4 + 2]! - x0, columns - 1);
-      const r0 = cellOf(y - y0, rows - 1);
-      const r1 = cellOf(y + boxes[g * 4 + 3]! - y0, rows - 1);
-      return (c1 - c0 + 1) * (r1 - r0 + 1) > SPREAD ? undefined : [c0, c1, r0, r1];
-    };
-    const offsets = new Int32Array(columns * rows + 1);
-    const large: number[] = [];
-    for (let g = 0; g < count; g++) {
-      const at = spans(g);
-      if (at === undefined) large.push(g);
-      if (!at) continue;
-      for (let r = at[2]; r <= at[3]; r++)
-        for (let c = at[0]; c <= at[1]; c++) offsets[r * columns + c + 1]!++;
-    }
-    for (let i = 1; i < offsets.length; i++) offsets[i]! += offsets[i - 1]!;
-    const groups = new Int32Array(offsets[offsets.length - 1]!);
-    const filled = offsets.slice(0, -1);
-    for (let g = 0; g < count; g++) {
-      const at = spans(g);
-      if (!at) continue;
-      for (let r = at[2]; r <= at[3]; r++)
-        for (let c = at[0]; c <= at[1]; c++) groups[filled[r * columns + c]!++] = g;
-    }
-    this.#grid = { x: x0, y: y0, cell, columns, rows, offsets, groups, large };
+    [x0, y0] = [Math.max(x0, left), Math.max(y0, top)];
+    const across = Math.max(0, Math.min(x1, left + width) - x0);
+    const down = Math.max(0, Math.min(y1, top + height) - y0);
+    this.#grid = new ScreenGrid(
+      { x: x0, y: y0, width: across, height: down },
+      groups.length,
+      (filer) => {
+        for (let g = 0; g < groups.length; g++) {
+          const box = this.box(g);
+          if (!box) continue;
+          const [x1, y1] = [box.x + box.width, box.y + box.height];
+          if (box.x <= left + width && box.y <= top + height && x1 >= left && y1 >= top)
+            filer.box(g, box.x, box.y, x1, y1);
+        }
+      },
+      Math.max(CELL, across / GRID, down / GRID),
+      SPREAD,
+    );
     return this.#grid;
   }
 }

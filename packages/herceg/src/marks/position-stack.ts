@@ -3,6 +3,7 @@
 // Each value column keeps its own boundaries; layers can share a position
 // in one stack or name independent stack groups. Row views stack in bar.ts.
 
+import { lowerBound } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { Table } from "../data/table.ts";
 import { capacityFor, makeRoom, shrunk } from "./stack.ts";
@@ -321,7 +322,7 @@ export class PositionStack {
     }
     layers.forEach(({ rows, column = 0 }, l) => {
       const layer = this.#ints[column * 3 + 1]!;
-      for (let k = lowerRow(rows, from); k < rows.length; k++) layer[start + rows[k]!] = l;
+      for (let k = lowerBound(rows, from); k < rows.length; k++) layer[start + rows[k]!] = l;
     });
     const groups = layers.map(({ group = "" }) => {
       let ids = this.#ids.get(group);
@@ -550,16 +551,4 @@ export class PositionStack {
     this.#tail = grow(this.#tail, Float64Array);
     this.#listed = grow(this.#listed, Uint8Array);
   }
-}
-
-/** The first index of `rows` (ascending) at least `row`. */
-function lowerRow(rows: Uint32Array, row: number): number {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]! < row) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }

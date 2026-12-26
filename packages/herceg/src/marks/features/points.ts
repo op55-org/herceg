@@ -29,7 +29,7 @@ import type { PaintReader, Theme } from "../../theme.ts";
 import type { GlyphKey } from "../mark.ts";
 import type { MarkRows } from "../rows.ts";
 import type { Series } from "../series.ts";
-import { displayFields, outputCheck, seriesTail } from "./channels.ts";
+import { displayFields, outputCheck, readsSeries, seriesTail } from "./channels.ts";
 import { sourceOf } from "./identity.ts";
 import { markerPath } from "./markers.ts";
 import { keyedFields } from "./row-styles.ts";
@@ -133,11 +133,7 @@ export class PointStyles {
     // rows; a list's rows its other entries, and its series its tail.
     const [byRow, tail] = seriesTail(color?.channel, series);
     const bySeries =
-      !tail &&
-      color &&
-      (color.channel.kind === "value" ||
-        color.channel.kind === "series" ||
-        (color.channel.kind === "field" && color.channel.field === series));
+      !tail && color && (color.channel.kind === "value" || readsSeries(color.channel, series));
     this.#color = bySeries || !byRow ? undefined : color && { ...color, channel: byRow };
     this.#seriesColor = bySeries ? color.channel : tail;
     // A list of the tail alone colors series as the tail alone does.

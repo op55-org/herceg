@@ -5,11 +5,12 @@ import { estimateText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import type { ItemInspection } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { ArcGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 const sales = table({
@@ -17,11 +18,7 @@ const sales = table({
   revenue: [30, 10, 40, 10, 10, -5],
 });
 
-function build(config: ChartConfig, width = 400, height = 300) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(400, 300);
 
 const arcs = (scene: Scene) =>
   scene.panels[0]!.marks.find((m): m is ArcGeometry => m.kind === "arc")!;
@@ -102,11 +99,11 @@ describe("pie", () => {
     expect(labels.map((m) => m.anchor).sort()).toEqual(["end", "start"]);
     // The keyboard steps through slices' item keys, in the legend's order.
     const keys = legendOf(scene).map((entry) => JSON.stringify([0, entry.label]));
-    expect(model.stepItem(undefined, 1)).toBe(keys[0]);
-    expect(model.stepItem(undefined, -1)).toBe(keys[3]);
-    expect(model.stepItem(keys[1], 1)).toBe(keys[2]);
-    expect(model.stepItem(keys[3], 1)).toBe(keys[3]);
-    expect(model.stepItem(keys[2], Number.NEGATIVE_INFINITY)).toBe(keys[0]);
+    expect(model.items?.stepItem(undefined, 1)).toBe(keys[0]);
+    expect(model.items?.stepItem(undefined, -1)).toBe(keys[3]);
+    expect(model.items?.stepItem(keys[1], 1)).toBe(keys[2]);
+    expect(model.items?.stepItem(keys[3], 1)).toBe(keys[3]);
+    expect(model.items?.stepItem(keys[2], Number.NEGATIVE_INFINITY)).toBe(keys[0]);
     // Too small a chart has no room for labels; the pie keeps the room.
     const small = build({ marks: [pie(sales, { category: "region" })] }, 120, 90).scene;
     expect(small.panels[0]!.marks.some((m) => m.kind === "text")).toBe(false);

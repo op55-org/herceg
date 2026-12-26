@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { HitGrid } from "../../src/layout/hit-grid.ts";
+import { finish, HitGrid } from "../../src/layout/hit-grid.ts";
+
+/** A grid of `count` items, each placed by `visit`, made at once. */
+const indexed = (...of: Parameters<typeof HitGrid.steps>) => finish(HitGrid.steps(...of));
 
 describe("network picking candidates", () => {
   it.each([32.1, 0.1])(
@@ -7,7 +10,7 @@ describe("network picking candidates", () => {
     (height) => {
       const bounds = { x: 0, y: 0, width: 100, height };
       const y = height - 0.05;
-      const grid = HitGrid.of(bounds, 1, (grid, i, add) => grid.segment(i, 0, y, 100, y, 4.5, add));
+      const grid = indexed(bounds, 1, (grid, i, add) => grid.segment(i, 0, y, 100, y, 4.5, add));
       expect([...grid.at(50, y)]).toEqual([0]);
       expect([...grid.at(100, height)]).toEqual([0]);
     },
@@ -38,7 +41,7 @@ describe("network picking candidates", () => {
         [x - 100, y + height - 0.05, x + width + 100, y + height - 0.05],
         [x + width - 0.05, y - 100, x + width - 0.05, y + height + 100],
       );
-      const grid = HitGrid.of(bounds, segments.length, (grid, i, add) => {
+      const grid = indexed(bounds, segments.length, (grid, i, add) => {
         const [ax, ay, bx, by] = segments[i]!;
         grid.segment(i, ax!, ay!, bx!, by!, reach, add);
       });
@@ -90,7 +93,7 @@ describe("network picking candidates", () => {
     );
     segments.push([200, 200, 200, 200], [-1e9, 50, 1e9, 50], [60, -1e9, 60, 1e9]);
     const bounds = { x: 10, y: 20, width: 400, height: 300 };
-    const grid = HitGrid.of(bounds, segments.length, (grid, i, add) => {
+    const grid = indexed(bounds, segments.length, (grid, i, add) => {
       const [ax, ay, bx, by] = segments[i]!;
       grid.segment(i, ax!, ay!, bx!, by!, 7, add);
     });
@@ -129,14 +132,13 @@ describe("network picking candidates", () => {
       if (i % 2) grid.segment(i, ax, ay, bx, by, 5, add);
       else grid.box(i, Math.min(ax, bx), ay, Math.max(ax, bx), ay + 6, add);
     };
-    const whole = HitGrid.of(bounds, count, visit);
+    const whole = indexed(bounds, count, visit);
     const steps = HitGrid.steps(bounds, count, visit);
     let taken = 0;
     let step = steps.next();
     for (; !step.done; step = steps.next()) taken++;
     expect(taken).toBeGreaterThan(2);
     const stepped = step.value;
-    expect(stepped.byteLength).toBe(whole.byteLength);
     for (let y = 0; y < 480; y += 7)
       for (let x = 0; x < 640; x += 11) expect([...stepped.at(x, y)]).toEqual([...whole.at(x, y)]);
   });

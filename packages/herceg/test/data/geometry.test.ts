@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { derive } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
-import { type GeometrySet, geometry, geometryBytes } from "../../src/data/geometry.ts";
+import { type GeometrySet, geometry } from "../../src/data/geometry.ts";
 import { table } from "../../src/data/table.ts";
 
 /** Three squares, the second with a hole and the third of two parts. */
@@ -33,7 +33,6 @@ describe("geometry columns", () => {
     expect(t.value("shape", 1)).toBe(1);
     // Rows hold 4 bytes each; the shapes are counted once, wherever they are shared.
     expect(t.byteLength).toBe(3 * 4 + 3 * 4);
-    expect(geometryBytes(shapes)).toBe(20 * 16 + (6 + 5 + 4) * 4);
   });
 
   it("take codes, with -1 for rows without a shape", () => {

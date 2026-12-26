@@ -6,6 +6,7 @@
 // dashboard's panels): it shows the rows its own filter and every channel
 // it follows leave, and filters again as those channels change.
 
+import { bisect, indexIn } from "./bisect.ts";
 import { Expr } from "./expr.ts";
 import { compileExpression, type Expression } from "./expression.ts";
 import { rowComparator, type SortKey } from "./order.ts";
@@ -230,13 +231,8 @@ export class RowView<S extends Schema = Schema> {
     if (!indices) return position;
     // Sorted views order by the keys, then by position: a total order to search by.
     const compare = this.#sort.length > 0 ? this.#comparator() : (a: number, b: number) => a - b;
-    let [lo, hi] = [0, length];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (compare(indices[mid]!, position) < 0) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo < length && indices[lo] === position ? lo : -1;
+    const at = bisect(length, (i) => compare(indices[i]!, position) < 0);
+    return at < length && indices[at] === position ? at : -1;
   }
 
   /** Changes the filter, sort, and channels followed; the restriction stays. */
@@ -583,7 +579,7 @@ export class RowView<S extends Schema = Schema> {
     let kept = 0;
     for (let i = 0; i < this.#length; i++) {
       const row = indices[i]!;
-      if (row < first || row > last || !(marked ? marked[row - first] : contains(rows, row)))
+      if (row < first || row > last || !(marked ? marked[row - first] : indexIn(rows, row) >= 0))
         indices[kept++] = row;
     }
     this.#length = kept;
@@ -703,17 +699,6 @@ function and<S extends Schema>(
   for (const selection of chosen)
     if (selection.kind === "predicate") all.push(selection.expression);
   return all.length <= 1 ? all[0] : ["and", ...all];
-}
-
-/** Whether ascending `values` hold `value`. */
-function contains(values: Uint32Array, value: number): boolean {
-  let [lo, hi] = [0, values.length];
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (values[mid]! < value) lo = mid + 1;
-    else hi = mid;
-  }
-  return values[lo] === value;
 }
 
 /** Capacity for `length` positions, with room to grow. */

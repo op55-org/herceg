@@ -75,7 +75,7 @@ export class TileCache<T> {
   /** Demands made so far: the current one's number. */
   #demands = 0;
 
-  constructor(load: TileLoader<T>, events: TileEvents, limits: TileLimits = TILE_LIMITS) {
+  constructor(load: TileLoader<T>, events: TileEvents, limits: TileLimits) {
     this.#load = load;
     this.#events = events;
     this.#limits = limits;
@@ -165,11 +165,6 @@ export class TileCache<T> {
   /** Whether tiles of `template` are asked for no more (see `TileEvents.stopped`). */
   stopped(template: string): boolean {
     return !!this.#templates.get(template)?.stopped;
-  }
-
-  /** Whether any tile of `template` has loaded. */
-  loaded(template: string): boolean {
-    return !!this.#templates.get(template)?.loaded;
   }
 
   /** Lets go of every tile and what is known of every template: loads stop, and their calls are ignored. */

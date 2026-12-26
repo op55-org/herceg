@@ -9,12 +9,13 @@ import { point } from "../../src/marks/point.ts";
 import { rowOf } from "../../src/marks/series.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { RasterGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ScaleScope } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { rampsOf } from "../helpers/guides.ts";
 import { cellOf, positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
@@ -22,11 +23,7 @@ import { panelSeries } from "../helpers/scales.ts";
 
 checkOmissionParity();
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 // The chart's hours are b, a, c, d and hosts p, q. N's cells are (b, p),
 // twice and once without a value, and (d, q); S's (a, q), (c, p), and (b, p)

@@ -32,6 +32,7 @@ import { legendMembers } from "../model/legend.ts";
 import {
   type ChartConfig,
   ChartModel,
+  type DrawnAxis,
   type DrawnPanel,
   type Inspection,
   SCALES,
@@ -43,9 +44,10 @@ import type { NavigatorControls } from "../model/navigator.ts";
 import { earliest } from "../model/nearest.ts";
 import type { OmissionReport } from "../model/omissions.ts";
 import type { RowLink, RowSelectionChange } from "../model/row-selection.ts";
+import { isScaleName } from "../model/scales.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import { titleText } from "../model/titles.ts";
-import { groupIn, primaryOf, scaleIn, verticalOf, viewKey, withY } from "../model/value-axes.ts";
+import { verticalOf, viewKey, withY } from "../model/value-axes.ts";
 import { viewReport } from "../model/view-report.ts";
 import { CHART_NAMES } from "../options/names.ts";
 import { type ChartCheck, REFUSAL, refuseUnknown } from "../options/refuse.ts";
@@ -92,7 +94,6 @@ import {
   type PanelTarget,
   type PanelVisibility,
   type ScaleView,
-  type Unextended,
 } from "./events.ts";
 import {
   type AxisTarget,
@@ -263,9 +264,6 @@ const NAVIGATION_KEYS = [
 /** What the controller shares with charts (see `InteractionKit`), and anchors with picking. */
 export const KIT: InteractionKit = {
   svgElement,
-  groupIn,
-  primaryOf,
-  scaleIn,
   verticalOf,
   viewKey,
   withY,
@@ -377,6 +375,25 @@ function cloudsIn(scene: Scene): number {
 
 const HIDDEN_TEXT =
   "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
+
+/** Runs steps in order: one a running step asks for waits until those before it are done. */
+class Turns {
+  #waiting: (() => void)[] | undefined;
+
+  run(step: () => void): void {
+    if (this.#waiting) {
+      this.#waiting.push(step);
+      return;
+    }
+    const steps = [step];
+    this.#waiting = steps;
+    try {
+      for (let k = 0; k < steps.length; k++) steps[k]!();
+    } finally {
+      this.#waiting = undefined;
+    }
+  }
+}
 
 /** Gives an element its size in CSS pixels. */
 function sized({ style }: HTMLElement, width: number, height: number): void {
@@ -539,9 +556,10 @@ export class MountedChart implements Chart, ExportsScene {
         // A view along y is of the panel's first value axis, which must be the one it was shared from.
         if (scale === "y" && !takesY(at, named)) return;
         this.#settle();
-        const axis = at && scale === "y" ? primaryOf(at) : scale;
+        const axis = at && scale === "y" ? at.primary : scale;
+        const instance = at?.axes.get(axis)?.group ?? "";
         this.#changeView(
-          () => this.#model.setView(axis, (at && groupIn(at, axis)) ?? "", value as Range | null),
+          () => this.#model.setView(axis, instance, value as Range | null),
           "sync",
           panel,
         );
@@ -617,8 +635,8 @@ export class MountedChart implements Chart, ExportsScene {
   #panelsCause: ChangeCause = "options";
   /** How many times the selection changed: a report taken before a change is not made after it. */
   #selectionChanges = 0;
-  /** Frames' reports being made, in order: a frame a listener draws reports after them. */
-  #finishing: (() => void)[] | undefined;
+  /** Frames' reports, in order: a frame a listener draws reports after them. */
+  readonly #finishing = new Turns();
   /** Inside `#changeView`, whose end reports the change. */
   #changingView = false;
   /**
@@ -636,8 +654,8 @@ export class MountedChart implements Chart, ExportsScene {
   #reports: (() => void)[] | undefined = [];
   /** Counts the changes of view reported (`ViewportEvent.viewRevision`). */
   #viewRevision = 0;
-  /** Viewport events a listener's changes made, waiting for the one being delivered to reach every listener. */
-  #viewQueue: Unextended<ChartEvents["viewport"]>[] | undefined;
+  /** Viewport events, in order: a listener's own change is reported once the one it heard reached every listener. */
+  readonly #viewing = new Turns();
   readonly #cleanup: (() => void)[] = [];
   /** Subscriptions to the tables the marks read, the row views some show, and custom marks. */
   readonly #sources = new Map<Table | RowView | Mark, () => void>();
@@ -848,17 +866,11 @@ export class MountedChart implements Chart, ExportsScene {
           this.#controllerLoading.catch(() => {});
         }
       } else {
-        const loading = new Promise<void>((resolve) => {
+        const drawn = new Promise<void>((resolve) => {
           if (document.visibilityState === "hidden") resolve();
           else requestAnimationFrame(() => setTimeout(resolve));
-        })
-          .then(() => this.#loadController())
-          .then(() => {
-            if (this.#controllerLoading === loading) this.#controllerLoading = undefined;
-          });
-        // `loading` reports a failure; unread, it is no unhandled rejection.
-        loading.catch(() => {});
-        this.#controllerLoading = loading;
+        });
+        this.#awaitController(drawn.then(() => this.#loadController()));
       }
     } catch (error) {
       // Nothing returns a handle to the caller, so undo everything here.
@@ -960,11 +972,7 @@ export class MountedChart implements Chart, ExportsScene {
     if (!this.#controller && this.#held === null) {
       this.#held = [];
       this.#attaching = undefined;
-      const loading: Promise<void> = this.#loadController().then(() => {
-        if (this.#controllerLoading === loading) this.#controllerLoading = undefined;
-      });
-      loading.catch(() => {});
-      this.#controllerLoading = loading;
+      this.#awaitController(this.#loadController());
     }
     this.#snapshotMeasure = undefined;
     // The page was just read; a change it had is in the theme now.
@@ -1289,12 +1297,11 @@ export class MountedChart implements Chart, ExportsScene {
     if (options.broadcast !== false && channel?.scale === axis) {
       // Along y, it is on the value axis of the channel's panel the chart shares.
       const at = axis === "y" ? this.#endpoint(channel) : undefined;
-      const y = at && primaryOf(at);
       broadcast(
         "cursor",
         channel.group,
         this.#member,
-        y ? yMessage(value, y, scaleIn(at, y)?.type) : value,
+        at ? yMessage(value, at.primary, at.y.type) : value,
       );
     }
   }
@@ -1386,7 +1393,7 @@ export class MountedChart implements Chart, ExportsScene {
     // What a selection of other instances (an inset's, another facet's) was or is is the chart's alone.
     const shares = (owner: SelectionOwner | null) =>
       !owner?.plane &&
-      owner?.scales.every((scale) => !!at && scale.instance === groupIn(at, scale.scale));
+      owner?.scales.every(({ scale, instance }) => at?.axes.get(scale)?.group === instance);
     if (!channel || !at || plane || this.#reports) return;
     if (shares(this.#owner)) {
       // A selection along y says the value axis it is of, where that is one of `yAxes`.
@@ -1397,7 +1404,7 @@ export class MountedChart implements Chart, ExportsScene {
         "selection",
         channel.group,
         this.#member,
-        alongY ? yMessage(encoded, yScale, scaleIn(at, yScale)?.type) : encoded,
+        alongY ? yMessage(encoded, yScale, at.axes.get(yScale)?.plan.scale.type) : encoded,
       );
     }
     // One taking the place of the channel's (items, series, another panel's brush) clears what the charts show.
@@ -1487,7 +1494,7 @@ export class MountedChart implements Chart, ExportsScene {
     const vertical =
       given.yScale ??
       (at
-        ? primaryOf(at)
+        ? at.primary
         : (["y", "yRight", ...(model.config.yAxes ?? []).map(({ name }) => name)].find((scale) =>
             drawn.includes(scale),
           ) ?? "y"));
@@ -1500,7 +1507,7 @@ export class MountedChart implements Chart, ExportsScene {
       plane ??
       this.#ownerOf(
         scales.map((scale) =>
-          viewKey(scale, (at && groupIn(at, scale)) ?? model.instanceOf(scale, at?.key, "select")!),
+          viewKey(scale, at?.axes.get(scale)?.group ?? model.instanceOf(scale, at?.key, "select")!),
         ),
       );
     const panel = at ?? model.panels().find(({ key }) => owner.panels.includes(key));
@@ -1511,7 +1518,7 @@ export class MountedChart implements Chart, ExportsScene {
     const next: BrushSelection = {
       kind: "brush",
       x: fit(given.x, panel?.x),
-      y: fit(given.y, scaleIn(panel, vertical)),
+      y: fit(given.y, panel?.axes.get(vertical)?.plan.scale),
       lasso: given.lasso,
       ...(typeof own === "string" && { panel: own }),
       // One along y on a value axis of `yAxes` names it.
@@ -1713,29 +1720,20 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   toPixel(value: number, { panel, axis }: AxisTarget): number | undefined {
-    const scale = this.#scaleIn(panel, axis, "toPixel");
+    const scale = this.#axisIn(panel, axis, "toPixel")?.plan.scale;
     if (!scale || !Number.isFinite(value) || scale.breaks?.hides(value)) return undefined;
     return finite(scale.map(value));
   }
 
   fromPixel(pixel: number, { panel, axis }: AxisTarget): number | undefined {
-    const scale = this.#scaleIn(panel, axis, "fromPixel");
+    const scale = this.#axisIn(panel, axis, "fromPixel")?.plan.scale;
     return scale && Number.isFinite(pixel) ? finite(scale.invert(pixel)) : undefined;
   }
 
   formatValue(value: number, { panel, axis }: AxisTarget): string | undefined {
-    const drawn = this.#panelOf(panel);
-    if (!drawn || !this.#scaleIn(panel, axis, "formatValue") || !Number.isFinite(value))
-      return undefined;
-    const model = this.#model;
+    const drawn = this.#panelOf(panel) && this.#axisIn(panel, axis, "formatValue");
     // As the panel's tooltips write values: category axes give "" past their categories.
-    const format =
-      axis === "x" || axis === "y"
-        ? model.formatsOf(undefined, drawn.key)[axis as "x" | "y"]
-        : axis === "yRight"
-          ? model.yRightFormat(drawn.key)
-          : drawn.yAxes?.get(axis)?.format;
-    return format?.(value) || undefined;
+    return (Number.isFinite(value) && drawn?.format(value)) || undefined;
   }
 
   inspect(x: number, y: number, { panel, mode }: InspectOptions = {}): Inspection | undefined {
@@ -1745,15 +1743,14 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   /**
-   * The scale of `axis` in the panel of the last frame named `panel` (see
+   * Axis `axis` of the panel of the last frame named `panel` (see
    * `#panelOf`), none where it has no such axis; throws, as `where`, for a
    * value axis the chart's `yAxes` does not declare.
    */
-  #scaleIn(panel: string | undefined, axis: string, where: string): PositionScale | undefined {
+  #axisIn(panel: string | undefined, axis: string, where: string): DrawnAxis | undefined {
     const drawn = this.#panelOf(panel);
-    if (axis !== "x" && axis !== "y" && axis !== "yRight")
-      this.#model.instanceOf(axis, undefined, where, false);
-    return scaleIn(drawn, axis);
+    if (!isScaleName(axis)) this.#model.instanceOf(axis, undefined, where, false);
+    return drawn?.axes.get(axis);
   }
 
   /**
@@ -2249,22 +2246,7 @@ export class MountedChart implements Chart, ExportsScene {
       if (rendered) this.#events.emit("render", { revision: shown });
       if (lacking && reported !== null) this.#report(lacking);
     };
-    this.#inTurn(report);
-  }
-
-  /** Runs `report` once the reports being made are out: a frame a listener draws reports after them. */
-  #inTurn(report: () => void): void {
-    if (this.#finishing) {
-      this.#finishing.push(report);
-      return;
-    }
-    const queue = [report];
-    this.#finishing = queue;
-    try {
-      for (let k = 0; k < queue.length; k++) queue[k]!();
-    } finally {
-      this.#finishing = undefined;
-    }
+    this.#finishing.run(report);
   }
 
   /**
@@ -2275,7 +2257,7 @@ export class MountedChart implements Chart, ExportsScene {
   #read(): (() => void) | undefined {
     if (this.#dirty || this.#pageChanged) return undefined;
     const report = this.#controller?.read();
-    return report && (() => this.#inTurn(report));
+    return report && (() => this.#finishing.run(report));
   }
 
   /**
@@ -2405,14 +2387,15 @@ export class MountedChart implements Chart, ExportsScene {
     const channel = this.#channels.viewport;
     const at = channel && this.#endpoint(channel);
     if (!at) return;
-    const scale = channel.scale === "x" ? "x" : primaryOf(at);
-    const key = viewKey(scale, groupIn(at, scale)!);
+    const scale = channel.scale === "x" ? "x" : at.primary;
+    const { group, plan } = at.axes.get(scale)!;
+    const key = viewKey(scale, group);
     if (changed.includes(key))
       broadcast(
         "viewport",
         channel.group,
         this.#member,
-        yMessage(this.#model.views().get(key) ?? null, scale, scaleIn(at, scale)?.type),
+        yMessage(this.#model.views().get(key) ?? null, scale, plan.scale.type),
       );
   }
 
@@ -2431,32 +2414,14 @@ export class MountedChart implements Chart, ExportsScene {
     revision = this.#revision,
   ): void {
     if (changed.length === 0 && retired.length === 0 && !plane) return;
-    this.#deliver({
+    const event = {
       viewRevision: ++this.#viewRevision,
       revision,
       cause,
       ...(panel !== undefined && { panel }),
       ...viewReport(this.#model, changed, retired, plane),
-    });
-  }
-
-  /**
-   * Delivers a viewport event once those before it reached every listener:
-   * a listener's own change is reported after the one it heard.
-   */
-  #deliver(event: Unextended<ChartEvents["viewport"]>): void {
-    if (this.#viewQueue) {
-      this.#viewQueue.push(event);
-      return;
-    }
-    const queue = [event];
-    this.#viewQueue = queue;
-    try {
-      for (let next = queue.shift(); next; next = queue.shift())
-        this.#events.emit("viewport", next);
-    } finally {
-      this.#viewQueue = undefined;
-    }
+    };
+    this.#viewing.run(() => this.#events.emit("viewport", event));
   }
 
   /**
@@ -2469,9 +2434,10 @@ export class MountedChart implements Chart, ExportsScene {
   #endpoint({ panel, scale }: ChannelOf): DrawnPanel | undefined {
     const panels = this.#model.panels();
     if (panel !== undefined) return panels.find(({ key }) => key === panel);
-    const along = panels.filter((drawn) => scale === "y" || drawn.xGroup === "");
+    const shared = ({ axes }: DrawnPanel, axis: string) => axes.get(axis)!.group === "";
+    const along = panels.filter((drawn) => scale === "y" || shared(drawn, "x"));
     const y = (left: boolean) =>
-      along.find((drawn) => drawn.drawsY === left && groupIn(drawn, primaryOf(drawn)) === "");
+      along.find((drawn) => (drawn.primary === "y") === left && shared(drawn, drawn.primary));
     return scale === "x"
       ? along[0]
       : (y(true) ?? y(false) ?? (scale === "y" ? undefined : along[0]));
@@ -2866,7 +2832,7 @@ export class MountedChart implements Chart, ExportsScene {
     if (animation?.playing) {
       const plan = () => {
         this.#sceneOf(measure, cloudsAllowed);
-        return this.#model.panels()[0];
+        return this.#model.panels()[0]?.axes;
       };
       if (animation.step(plan, this.#drawTime)) this.#invalidate(false);
     }
@@ -2974,7 +2940,7 @@ export class MountedChart implements Chart, ExportsScene {
       !(cloudsIn(this.#scene) & 3);
     // What is on screen: no scene is drawn until the next frame. A chart
     // without panels of axes may move its plane.
-    const from = panels[0];
+    const from = panels[0]?.axes;
     this.#settle();
     // The transition starts before the change reports itself, so viewport
     // listeners that draw, stream data, or change options end it as usual.
@@ -3070,16 +3036,7 @@ export class MountedChart implements Chart, ExportsScene {
       ) {
         const box = this.root.getBoundingClientRect();
         const [x, y] = [event.clientX - box.left, event.clientY - box.top];
-        key = this.#model
-          .allPanels()
-          .find(
-            ({ key, plot }) =>
-              x >= plot.x &&
-              x <= plot.x + plot.width &&
-              y >= plot.y &&
-              y <= plot.y + plot.height &&
-              !this.#model.coveredAt(key, x, y),
-          )?.key;
+        key = this.#model.panelAt(this.#model.allPanels(), x, y)?.key;
       }
       const { pan, zoom, brush, bindings } = this.#model.interactionOf(key) ?? {};
       const panning = pan ?? zoom;
@@ -3138,6 +3095,16 @@ export class MountedChart implements Chart, ExportsScene {
       this.root.addEventListener(type, hold);
       this.#cleanup.push(() => this.root.removeEventListener(type, hold));
     }
+  }
+
+  /** Has `loading` wait for the controller to attach; it rejects where `attached` does. */
+  #awaitController(attached: Promise<void>): void {
+    const loading = attached.then(() => {
+      if (this.#controllerLoading === loading) this.#controllerLoading = undefined;
+    });
+    // `loading` reports a failure; unread, it is no unhandled rejection.
+    loading.catch(() => {});
+    this.#controllerLoading = loading;
   }
 
   /** Imports the controller, once, and attaches it when it arrives. */
@@ -3250,17 +3217,18 @@ export class MountedChart implements Chart, ExportsScene {
         // A channel naming a panel carries the cursor over the panels drawing
         // its scale only: along y, its first value axis, which the value is on.
         const at = channel.panel === undefined ? panel : this.#endpoint(channel);
-        const scale = at && channel.scale === "y" ? primaryOf(at) : "x";
+        const scale = at && channel.scale === "y" ? at.primary : "x";
+        const drawn = at?.axes.get(scale);
         const same =
-          at &&
+          drawn &&
           panel &&
-          (scale === "x" || primaryOf(panel) === scale) &&
-          groupIn(panel, scale) === groupIn(at, scale);
+          (scale === "x" || panel.primary === scale) &&
+          panel.axes.get(scale)!.group === drawn.group;
         broadcast(
           "cursor",
           channel.group,
           this.#member,
-          same && value !== null ? yMessage(value, scale, scaleIn(at, scale)?.type) : null,
+          same && value !== null ? yMessage(value, scale, drawn.plan.scale.type) : null,
         );
       },
       cursor: () => this.#cursor,
@@ -3336,8 +3304,6 @@ export class MountedChart implements Chart, ExportsScene {
               monotonePolyline,
               measure: (text: string, font: string) => this.#measure()(text, font),
               shapeOf,
-              scaleIn,
-              primaryOf,
             },
             () => this.#animation,
           ),
@@ -3398,9 +3364,9 @@ export class MountedChart implements Chart, ExportsScene {
  * value axis, which must be that one, and of its type.
  */
 function takesY(at: DrawnPanel | undefined, named: NamedY | undefined): boolean {
-  const first = at && primaryOf(at);
+  const first = at?.primary;
   return named
-    ? first === named.yAxis && scaleIn(at, first)?.type === named.type
+    ? first === named.yAxis && at?.y.type === named.type
     : first === undefined || first === "y" || first === "yRight";
 }
 

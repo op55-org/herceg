@@ -6,6 +6,8 @@
 // row's slots, ascending, and their positions), found by binary search
 // within the row and built again whenever combinations are added.
 
+import { bisect } from "./bisect.ts";
+
 /** Entries a dense index holds at most, with room: 4 MiB. */
 export const DENSE_ENTRIES = 2 ** 20;
 
@@ -162,12 +164,9 @@ class SparseIndex implements CrosstabIndex {
     const starts = this.#starts;
     if (row + 1 >= starts.length) return -1;
     const slots = this.#slots;
-    let [lo, hi] = [starts[row]!, starts[row + 1]!];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (slots[mid]! < slot) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo < starts[row + 1]! && slots[lo] === slot ? this.#positions[lo]! : -1;
+    const start = starts[row]!;
+    const count = starts[row + 1]! - start;
+    const at = bisect(count, (k) => slots[start + k]! < slot);
+    return at < count && slots[start + at] === slot ? this.#positions[start + at]! : -1;
   }
 }

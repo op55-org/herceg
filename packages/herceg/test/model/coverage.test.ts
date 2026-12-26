@@ -2,7 +2,7 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { count, mean, sum } from "../../src/data/aggregations.ts";
-import { type ContributorRelation, relationTo } from "../../src/data/contributors.ts";
+import { relationTo } from "../../src/data/contributors.ts";
 import { deriveTable } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
@@ -239,53 +239,6 @@ describe("coverage", () => {
     expect(byV.total(0)).not.toBe(byW.total(0));
   });
 
-  it("shares coverage groups between targets with the same contributors", () => {
-    // A packed relation, as Express's are: a group per source row, and targets naming theirs.
-    const source = untyped({ x: [1, 2, 3, 4, 5, 6] });
-    const groupOfRow = Int32Array.of(0, 0, 1, 1, 1, -1);
-    const groupOfTarget = Int32Array.of(0, 0, 0, 1, 1);
-    const members = (g: number) => [...groupOfRow.keys()].filter((p) => groupOfRow[p] === g);
-    const packed: ContributorRelation = {
-      source,
-      target: untyped({ y: [0, 0, 0, 0, 0] }),
-      revision: 0,
-      layout: 0,
-      targets: 5,
-      groups: 2,
-      groupOf: (t) => groupOfTarget[t]!,
-      partition: true,
-      single: false,
-      contributors: (t, visit) => members(groupOfTarget[t]!).forEach(visit),
-      targetsOf: (p, visit) => {
-        for (let t = 0; t < 5; t++) if (groupOfTarget[t] === groupOfRow[p]) visit(t);
-      },
-      representative: (g) => groupOfTarget.indexOf(g),
-      groupAt: (p) => groupOfRow[p]!,
-      count: (t) => members(groupOfTarget[t]!).length,
-      classOf: () => null,
-      operandOf: () => undefined,
-      measureOf: () => undefined,
-      incidences: (visit) => {
-        for (let p = 0; p < 6; p++) if (groupOfRow[p]! >= 0) visit(p, groupOfRow[p]!);
-      },
-      removed: () => false,
-      retain: () => {},
-      byteLength: 0,
-      estimate: () => 0,
-      owned: 0,
-      hold: () => () => {},
-    };
-    const store = selectionStore(source);
-    store.set("c", selectRows(new RowSet(source).addAll([0, 3])));
-    const coverage = coverageOf(packed, undefined, store, "c");
-    expect([0, 1, 2, 3, 4].map((t) => coverage.selected(t))).toEqual([1, 1, 1, 1, 1]);
-    const before = coverageWork.incidences;
-    // A toggle of one row updates one group's counter, which every target reads.
-    store.set("c", selectRows(new RowSet(source).addAll([0, 3, 4])));
-    expect([0, 1, 2, 3, 4].map((t) => coverage.selected(t))).toEqual([1, 1, 1, 2, 2]);
-    expect(coverageWork.incidences - before).toBe(1);
-  });
-
   it("read targets of one source row each from the membership, at once as one by one", () => {
     const source = salesOf(60, 4);
     const kept = deriveTable(source, [{ filter: [">=", ["field", "x"], 4] }]);
@@ -300,59 +253,6 @@ describe("coverage", () => {
     expect(each).toEqual(each.map((_, t) => [coverage.selected(t), coverage.total(t)]));
     expect(each.some(([selected]) => selected === 1)).toBe(true);
     expect(each.some(([selected]) => selected === 0)).toBe(true);
-  });
-
-  it("counts a coverage group again by one of its targets", () => {
-    // Targets 0 and 1 share group 0, target 2 is group 1; field "f" reads x's finite values.
-    const source = untyped({ x: [1, 2, 3, 4, 5, 6] });
-    const groupOfRow = Int32Array.of(0, 0, 1, 1, 1, -1);
-    const groupOfTarget = Int32Array.of(0, 0, 1);
-    const reads = (p: number, field?: string) =>
-      groupOfRow[p]! >= 0 && (field !== "f" || Number.isFinite(source.numbers("x")[p]!));
-    const packed: ContributorRelation = {
-      source,
-      target: untyped({ y: [0, 0, 0] }),
-      revision: 0,
-      layout: 0,
-      targets: 3,
-      groups: 2,
-      groupOf: (t) => groupOfTarget[t]!,
-      representative: (g) => groupOfTarget.indexOf(g),
-      partition: true,
-      single: false,
-      contributors: (t, visit, field) => {
-        for (let p = 0; p < 6; p++)
-          if (groupOfRow[p] === groupOfTarget[t] && reads(p, field)) visit(p);
-      },
-      targetsOf: (p, visit, field) => {
-        for (let t = 0; t < 3; t++)
-          if (groupOfTarget[t] === groupOfRow[p] && reads(p, field)) visit(t);
-      },
-      groupAt: (p, field) => (reads(p, field) ? groupOfRow[p]! : -1),
-      count: () => 0,
-      classOf: (field) => (field === "f" ? "x" : null),
-      operandOf: (field) => (field === "f" ? "x" : undefined),
-      measureOf: () => undefined,
-      incidences: (visit, field) => {
-        for (let p = 0; p < 6; p++) if (reads(p, field)) visit(p, groupOfRow[p]!);
-      },
-      removed: () => false,
-      retain: () => {},
-      byteLength: 0,
-      estimate: () => 0,
-      owned: 0,
-      hold: () => () => {},
-    };
-    const store = selectionStore(source);
-    store.set("c", selectRows(new RowSet(source).addAll([0, 1, 2])));
-    const coverage = coverageOf(packed, "f", store, "c");
-    expect([2].map((t) => [coverage.selected(t), coverage.total(t)])).toEqual([[1, 3]]);
-    // Row 3's x goes missing: group 1, read through target 2, has two rows, one selected.
-    source.set("x", 3, Number.NaN);
-    expect([0, 2].map((t) => [coverage.selected(t), coverage.total(t)])).toEqual([
-      [2, 2],
-      [1, 2],
-    ]);
   });
 
   it("counts groups appended since, from zero", () => {
@@ -1096,7 +996,7 @@ describe("disposal", () => {
     relation.contributors(0, (p) => visited.push(p));
     expect(visited).toEqual([]);
     expect(relation.count(0)).toBe(0);
-    expect(relation.groupAt(0)).toBe(-1);
+    expect(relation.targetAt(0)).toBe(-1);
   });
 });
 

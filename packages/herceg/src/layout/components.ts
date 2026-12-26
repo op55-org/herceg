@@ -6,6 +6,27 @@ export interface Adjacency {
   neighbors: Int32Array;
 }
 
+/** The neighbors of `n` nodes from the links between them, whichever way each runs. */
+export function adjacencyOf(
+  n: number,
+  { source, target }: { readonly source: ArrayLike<number>; readonly target: ArrayLike<number> },
+): Adjacency {
+  const starts = new Int32Array(n + 1);
+  for (let link = 0; link < source.length; link++) {
+    starts[source[link]! + 1]!++;
+    starts[target[link]! + 1]!++;
+  }
+  for (let i = 0; i < n; i++) starts[i + 1]! += starts[i]!;
+  const neighbors = new Int32Array(starts[n]!);
+  const fill = starts.slice(0, n);
+  for (let link = 0; link < source.length; link++) {
+    const [s, t] = [source[link]!, target[link]!];
+    neighbors[fill[s]!++] = t;
+    neighbors[fill[t]!++] = s;
+  }
+  return { starts, neighbors };
+}
+
 /**
  * Connected components, largest first (ties in the order of their first
  * nodes), each listing its nodes in breadth-first order from its

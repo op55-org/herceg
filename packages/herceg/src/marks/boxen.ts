@@ -2,25 +2,17 @@ import { type LetterDepth, letterDepth, letterValues } from "../data/letter-valu
 import { type BoxStats, quantile, rankAt, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
-import { pointDrawing } from "../draw/point.ts";
 import { rectDrawing } from "../draw/rect.ts";
-import { segmentDrawing } from "../draw/segments.ts";
 import { BOXEN_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { PointGeometry, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
 import type { BoxenSpec, Frozen } from "../spec/spec.ts";
 import { boxenOptionError } from "./boxen-input.ts";
-import {
-  DistributionMark,
-  type DistributionOptions,
-  type Stat,
-  type Summary,
-} from "./distribution.ts";
+import { BoxesMark, BoxPen } from "./boxes.ts";
+import { tableMark } from "./build.ts";
+import type { DistributionOptions, Stat, Summary } from "./distribution.ts";
 import { drawingRows } from "./drawn.ts";
-import { definedFields } from "./line.ts";
 import { type AxisFormat, type Frame, rowBuffer, type TableMark } from "./mark.ts";
-import { isRowView } from "./rows.ts";
-import { placeAt, rowOf, type Series } from "./series.ts";
+import { rowOf, type Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
 
 export type BoxenOptions<S extends Schema> = DistributionOptions<S> &
@@ -28,8 +20,6 @@ export type BoxenOptions<S extends Schema> = DistributionOptions<S> &
 
 /** How much of its slot the quartile box takes across its category. */
 const WIDTH = 0.8;
-/** Radius of outliers' dots, in pixels. */
-const RADIUS = 2.5;
 /** The defaults of `outlierProportion` and `trustAlpha`, Seaborn's. */
 const PROPORTION = 0.007;
 const ALPHA = 0.05;
@@ -52,19 +42,17 @@ type LetterStats = BoxStats & { letters: Letters };
  * each level out narrower and lighter, a line at the median, and dots at
  * the values beyond the outermost boxes.
  */
-export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
-  /** Its medians paint over its boxes: picked by what it draws (see `Mark.pickDrawn`). */
-  readonly pickDrawn = true;
-  readonly inset: { readonly x: number; readonly y: number };
-  protected readonly noun = ["box", "boxes"] as const;
+export class BoxenMark extends BoxesMark<BoxenSpec, Letters> {
   protected readonly width = WIDTH;
 
   constructor(spec: BoxenSpec, table: Table, view?: RowView) {
     const problem = boxenOptionError(spec);
     if (problem) throw new TypeError(problem);
     super(spec, table, undefined, view);
-    const room = spec.outliers === false ? 0 : RADIUS + 1;
-    this.inset = this.horizontal ? { x: room, y: 0 } : { x: 0, y: room };
+  }
+
+  protected outliersOf(letters: Letters): readonly number[] {
+    return letters.outliers;
   }
 
   protected override groupStats(sorted: Sorted): LetterStats {
@@ -120,13 +108,13 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
     add: (...values: number[]) => void,
   ): void {
     const group = groups[row]!;
-    const { values, outliers } = group;
+    const { values } = group;
     const widths = this.#widths(group);
     for (let i = 0; i + 1 < values.length; i++) {
       if (widths[i]! > 0) add(values[i]!, values[i + 1]!);
     }
     add(stats.median[row]!);
-    if (this.spec.outliers !== false) for (const value of outliers) add(value);
+    for (const value of this.dotted(group)) add(value);
   }
 
   /**
@@ -163,11 +151,8 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
   ): (RectGeometry | SegmentGeometry | PointGeometry)[] {
     refuseValues(frame.keyed, this.spec.type);
     const out: (RectGeometry | SegmentGeometry | PointGeometry)[] = [];
-    const horizontal = this.horizontal;
-    const along = horizontal ? frame.y : frame.x;
-    const across = horizontal ? frame.x : frame.y;
+    const across = this.horizontal ? frame.x : frame.y;
     const fillOpacity = this.spec.fillOpacity ?? 0.7;
-    const outliers = this.spec.outliers !== false;
     for (const [s, { offset, share }] of this.placements(series, frame)) {
       // A series without groups in a panel draws nothing there, but keeps its slot.
       if (s.length === 0) continue;
@@ -179,39 +164,22 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
         const letters = groups[rowOf(s, k)]!;
         levels = Math.max(levels, letters.k);
         boxes += 2 * letters.k - 1;
-        if (outliers) dots += letters.outliers.length;
+        dots += this.dotted(letters).length;
       }
-      // A level's boxes across the groups, filled lighter the farther out they are.
+      // A level's boxes across the groups, filled lighter the farther out
+      // they are, and the summary row each draws, which picking names.
       const rects = Array.from({ length: levels }, (_, depth) =>
         frame.floats(s.key, `level${depth}`, s.length * 2 * 4),
       );
-      const counts = new Array<number>(levels).fill(0);
-      const lines = frame.floats(s.key, "lines", (boxes * 4 + s.length) * 4);
-      const coords = frame.floats(s.key, "outliers", dots * 2);
-      // The summary row each box, segment, and dot draws, which picking names.
       const rectRows = Array.from({ length: levels }, (_, depth) =>
         rowBuffer(frame, s.key, `level${depth}-rows`, s.length * 2),
       );
-      const lineRows = rowBuffer(frame, s.key, "line-rows", boxes * 4 + s.length);
-      const dotRows = rowBuffer(frame, s.key, "outlier-rows", dots);
-      let segments = 0;
-      let row = 0;
-      dots = 0;
-      // Points given along the category and across it, as x and y.
-      const segment = (a0: number, c0: number, a1: number, c1: number) => {
-        lineRows[segments] = row;
-        const at = segments++ * 4;
-        if (horizontal) lines.set([c0, a0, c1, a1], at);
-        else lines.set([a0, c0, a1, c1], at);
-      };
+      const counts = new Array<number>(levels).fill(0);
+      const pen = new BoxPen(frame, s, this.horizontal, boxes * 4 + s.length, dots);
       const full = share * WIDTH * this.partWidth(s);
-      for (let k = 0; k < s.length; k++) {
-        row = rowOf(s, k);
-        // A panel's own categories are read at their places.
-        const position = placeAt(s, horizontal ? "y" : "x", row);
-        if (position < 0) continue;
-        const center = along.map(position) + offset;
-        if (!Number.isFinite(center)) continue;
+      for (const [row, place] of this.placed(s, frame)) {
+        pen.row = row;
+        const center = place + offset;
         const letters = groups[row]!;
         const widths = this.#widths(letters);
         const { k: depth, values } = letters;
@@ -224,28 +192,12 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
           if (!Number.isFinite(p0) || !Number.isFinite(p1) || !(width > 0)) continue;
           // Outer levels of groups with fewer levels than the deepest are lighter too.
           const level = (i < depth ? i : 2 * depth - 2 - i) + levels - depth;
-          const [c0, c1] = [Math.min(p0, p1), Math.max(p0, p1)];
-          const [a0, a1] = [center - width / 2, center + width / 2];
           rectRows[level]![counts[level]!] = row;
-          const at = counts[level]!++ * 4;
-          if (horizontal) rects[level]!.set([c0, a0, c1 - c0, a1 - a0], at);
-          else rects[level]!.set([a0, c0, a1 - a0, c1 - c0], at);
-          segment(a0, c0, a1, c0);
-          segment(a0, c1, a1, c1);
-          segment(a0, c0, a0, c1);
-          segment(a1, c0, a1, c1);
+          pen.box(rects[level]!, counts[level]!++, center - width / 2, center + width / 2, p0, p1);
         }
         const pm = across.map(stats.median[row]!);
-        if (Number.isFinite(pm)) segment(center - full / 2, pm, center + full / 2, pm);
-        if (!outliers) continue;
-        for (const value of letters.outliers) {
-          const c = across.map(value);
-          if (!Number.isFinite(c)) continue;
-          dotRows[dots] = row;
-          coords[dots * 2] = horizontal ? c : center;
-          coords[dots * 2 + 1] = horizontal ? center : c;
-          dots++;
-        }
+        if (Number.isFinite(pm)) pen.line(center - full / 2, pm, center + full / 2, pm);
+        for (const value of this.dotted(letters)) pen.dot(center, across.map(value));
       }
       for (let level = 0; level < levels; level++)
         out.push(
@@ -263,59 +215,9 @@ export class BoxenMark extends DistributionMark<BoxenSpec, Letters> {
             rectRows[level]!,
           ),
         );
-      out.push(
-        drawingRows<SegmentGeometry>(
-          {
-            kind: "segments",
-            draw: segmentDrawing,
-            key: `${s.key}|lines`,
-            stroke: s.color,
-            strokeWidth: 1,
-            coords: lines,
-            count: segments,
-          },
-          lineRows,
-        ),
-        drawingRows<PointGeometry>(
-          {
-            kind: "point",
-            draw: pointDrawing,
-            key: `${s.key}|outliers`,
-            fill: s.color,
-            fillOpacity: 0.75,
-            opaque: false,
-            radius: RADIUS,
-            symbol: "circle",
-            coords,
-            count: dots,
-          },
-          dotRows,
-        ),
-      );
+      out.push(...pen.geometry(1));
     }
     return out;
-  }
-
-  /** From the outermost box (or outlier drawn) to the other. */
-  span(series: Series, row: number): readonly [number, number] {
-    const { stats, groups } = this.summaryOf(series);
-    const low = stats.low[row]!;
-    const high = stats.high[row]!;
-    if (this.spec.outliers === false) return [low, high];
-    const { outliers } = groups[row]!;
-    return [Math.min(low, outliers[0] ?? low), Math.max(high, outliers.at(-1) ?? high)];
-  }
-
-  /** Outlier dots at an end of the span reach their radius past it. */
-  override paintedPast(series: Series, row: number): readonly [number, number, number] {
-    if (this.spec.outliers === false) return [1, 1, 0];
-    const { outliers } = this.summaryOf(series).groups[row]!;
-    const [low, high] = this.span(series, row);
-    return [
-      outliers[0] === low ? RADIUS : 1,
-      outliers.at(-1) === high ? RADIUS : 1,
-      outliers.length > 0 ? RADIUS : 0,
-    ];
   }
 
   /** A group's median, quartiles, letter values, and counts, formatted as its value axis formats values. */
@@ -342,48 +244,5 @@ export function boxen<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BoxenOptions<S>,
 ): TableMark<Frozen<BoxenSpec>, S> {
-  refuseUnknown("boxen", options, BOXEN_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec: BoxenSpec = {
-    type: "boxen",
-    x: options.x,
-    y: options.y,
-    ...definedFields(options, [
-      "series",
-      "dodge",
-      "color",
-      "depth",
-      "outlierProportion",
-      "trustAlpha",
-      "widthMethod",
-      "outliers",
-      "fill",
-      "fillOpacity",
-      "label",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-    ]),
-  };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new BoxenMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<BoxenSpec>, S>,
-    "boxen",
-    options,
-  );
+  return tableMark(BoxenMark, "boxen", BOXEN_NAMES, data, options);
 }

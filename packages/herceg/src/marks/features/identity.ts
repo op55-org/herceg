@@ -27,8 +27,6 @@ export interface MarkScope {
   readonly option?: string | undefined;
   /** What the colors of rows follow, for marks coloring rows by another field. */
   readonly rows?: string | undefined;
-  /** What marks dodging by the same field place series by. */
-  readonly partition?: string | undefined;
   /** The series stand for their names through a scale (`{ series: true, scale }`). */
   readonly named?: boolean | undefined;
   /** The field whose values color the series or rows, which a declared scale reads. */
@@ -158,7 +156,7 @@ function scopeOf(
   const channel = painted && !named ? undefined : paint;
   // Colors an identity scale reads stand for nothing: the series keep their own.
   if (typeof channel?.scale === "object" || (channel?.scale && !prefixOf(channel.scale)))
-    return { color: own, partition: field === undefined ? undefined : own, field };
+    return { color: own, field };
   const color =
     named || painted || (primary && encode?.[primary]) || flat ? undefined : (spec.color as string);
   const scale = (channel?.scale as string | undefined) ?? (declared ? "color" : undefined);
@@ -176,14 +174,12 @@ function scopeOf(
   const scaled = scale === undefined ? undefined : prefixOf(scale);
   const colored =
     channel?.field ?? (color !== undefined && mark.table.has(color) ? color : undefined);
-  const partition = channel?.series ? scaled : field === undefined ? undefined : own;
   if (colored === undefined || colored === field) {
     const named = channel?.series;
     return {
       color: scaled ?? own,
       scale,
       option,
-      partition,
       named,
       field: named ? undefined : field,
     };
@@ -191,8 +187,8 @@ function scopeOf(
   // Lines and areas take one color per series; other marks color each row.
   const connected = mark.spec.type === "line" || mark.spec.type === "area";
   return connected
-    ? { color: scaled ?? by(colored), scale, option, partition, field: colored }
-    : { color: own, rows: scaled ?? by(colored), partition, field: colored };
+    ? { color: scaled ?? by(colored), scale, option, field: colored }
+    : { color: own, rows: scaled ?? by(colored), field: colored };
 }
 
 /**

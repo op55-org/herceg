@@ -20,7 +20,7 @@ export const MARK_AXES = ["left", "right"] as const;
  */
 export function markAxisProblem(
   value: unknown,
-  declared: readonly string[] = [],
+  declared: readonly string[],
 ): readonly ["invalid-option" | "unknown-reference", string] | undefined {
   if (
     value === undefined ||

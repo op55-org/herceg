@@ -1,5 +1,5 @@
 // The index of custom marks' items by their shapes (marks/custom-shapes.ts).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { estimateText } from "../../src/layout/text.ts";
 import { ShapeIndex } from "../../src/marks/custom-shapes.ts";
 import type { PathShape } from "../../src/scene/scene.ts";
@@ -13,10 +13,7 @@ const square = (x: number, y: number, side = 10): PathShape => ({
   dash: undefined,
 });
 
-const indexOf = (
-  shapes: PathShape[],
-  bounds?: { x: number; y: number; width: number; height: number },
-) =>
+const indexOf = (shapes: PathShape[], bounds = { x: -1000, y: -1000, width: 3000, height: 3000 }) =>
   new ShapeIndex(
     shapes,
     shapes.map((_, i) => ({ start: i, end: i + 1 })),
@@ -38,17 +35,62 @@ describe("the shapes index", () => {
   });
 
   it("finds items through its grid whatever the boxes' extent", () => {
-    // Over 256 items, one drawn far off the plot, the rest near the origin.
+    // Over 256 items: one from far off the plot across it, the rest near the origin.
     const shapes = [
-      square(-100_000, 0),
+      { ...square(0, 0), d: "M-100000 0H1000V10H-100000Z" },
       ...Array.from({ length: 300 }, (_, i) =>
         square(100 + (i % 20) * 12, 100 + Math.floor(i / 20) * 12),
       ),
     ];
     const index = indexOf(shapes);
     expect(at(index.find(105, 105, 0))?.group).toBe(1);
-    expect(at(index.find(-99_995, 5, 0))?.group).toBe(0);
-    expect(index.find(5_000, 5, 4)).toBeUndefined();
+    expect(at(index.find(-500, 5, 0))?.group).toBe(0);
+    expect(index.find(1500, 5, 4)).toBeUndefined();
+  });
+
+  it("file large items in no cell, in a grid of bounded sides, the last painted still found", () => {
+    // What typed arrays its grid makes, by length.
+    const made: number[] = [];
+    const Plain = Uint32Array;
+    vi.stubGlobal(
+      "Uint32Array",
+      class extends Plain {
+        constructor(...given: [number]) {
+          super(...given);
+          if (typeof given[0] === "number") made.push(given[0]);
+        }
+      },
+    );
+    try {
+      // Large and dense: cells sized by density (24 pixels) would file each in about 100.
+      const count = 2000;
+      const dense = indexOf(
+        Array.from({ length: count }, (_, i) => square(i % 150, i % 7, 234)),
+        { x: -400, y: -250, width: 1200, height: 750 },
+      );
+      expect(at(dense.find(160, 100, 0))?.group).toBe(count - 1);
+      expect(made.length).toBeGreaterThan(0);
+      expect(Math.max(...made)).toBeLessThanOrEqual(64 * count);
+      made.length = 0;
+      // Bounds of any size take about a thousand cells a side.
+      const wide = indexOf(
+        Array.from({ length: 300 }, (_, i) => square(i * 3000, i * 3000)),
+        { x: 0, y: 0, width: 1e6, height: 1e6 },
+      );
+      expect(at(wide.find(3005, 3005, 0))?.group).toBe(1);
+      expect(Math.max(...made)).toBeLessThanOrEqual(1025 ** 2 + 1);
+      made.length = 0;
+      // Items close together take the cells they are in, however large the bounds.
+      const close = indexOf(
+        Array.from({ length: 257 }, () => square(6000, 4000)),
+        { x: 0, y: 0, width: 12_000, height: 9000 },
+      );
+      expect(at(close.find(6005, 4005, 0))?.group).toBe(256);
+      expect(close.find(100, 100, 4)).toBeUndefined();
+      expect(Math.max(...made)).toBeLessThanOrEqual(257);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keep boxes that enclose the shapes, far off or at fractions of a pixel", () => {

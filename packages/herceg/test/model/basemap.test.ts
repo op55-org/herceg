@@ -17,6 +17,7 @@ import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import type { PointGeometry, Scene } from "../../src/scene/scene.ts";
 import type { BasemapSpec } from "../../src/spec/spec.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 const basemap: BasemapSpec = {
@@ -46,11 +47,7 @@ const regions = (): FeatureCollection => ({
   })),
 });
 
-function build(config: ChartConfig, width = 480, height = 320) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(480, 320);
 const refusal = (make: () => unknown) => {
   try {
     make();

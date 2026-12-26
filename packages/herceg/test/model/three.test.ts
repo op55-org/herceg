@@ -20,34 +20,16 @@ import type { FaceGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts
 import { LIGHT } from "../../src/theme.ts";
 import { View } from "../../src/three/camera.ts";
 import { FaceIndex } from "../../src/three/faces.ts";
+import { building } from "../helpers/build.ts";
+import { field } from "../helpers/fields.ts";
 import { legendOf, rampsOf } from "../helpers/guides.ts";
 
-function build(config: ChartConfig, width = 500, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(500, 400);
 
 const faces = (scene: Scene) =>
   scene.panels[0]!.marks.find((m) => m.kind === "faces") as FaceGeometry;
 const texts = (scene: Scene, key: string) =>
   (scene.panels[0]!.marks.find((m) => m.key === key) as TextGeometry).labels;
-
-/** A height field on an n by n grid over [-2, 2]: rows in grid order. */
-function field(n: number, height: (x: number, y: number) => number) {
-  const x: number[] = [];
-  const y: number[] = [];
-  const z: number[] = [];
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const a = (i / (n - 1)) * 4 - 2;
-      const b = (j / (n - 1)) * 4 - 2;
-      x.push(a);
-      y.push(b);
-      z.push(height(a, b));
-    }
-  return table({ x, y, z });
-}
 
 const clusters = table({
   x: [0, 1, 2, 3, 4, 5],
@@ -96,12 +78,12 @@ describe("3D scatter", () => {
     const { model } = build({
       marks: [point3d(clusters, { x: "x", y: "y", z: "z", series: "group" })],
     });
-    const first = model.stepItem(undefined, 1)!;
+    const first = model.items!.stepItem(undefined, 1)!;
     const item = model.inspectItem(first) as ItemInspection;
     expect(JSON.parse(first)).toEqual([0, 0]);
     expect(item.points[0]).toMatchObject({ label: "a", text: "x 0, y 5, z 0" });
     expect(item.values).toEqual({ x: 0, y: 5, z: 0, group: "a" });
-    expect(model.stepItem(first, 5)).toBe(JSON.stringify([0, 5]));
+    expect(model.items?.stepItem(first, 5)).toBe(JSON.stringify([0, 5]));
     expect(model.layoutSummary()).toMatch(
       /^6 points in 3 series at x, y, z\. Axes: x from 0 to 5;/,
     );
@@ -111,7 +93,7 @@ describe("3D scatter", () => {
     const stream = table({ x: [0, 1, 2], y: [0, 1, 2], z: [0, 1, 2] });
     const mark = point3d(stream, { x: "x", y: "y", z: "z" });
     const { model } = build({ marks: [mark] });
-    const key = model.stepItem(undefined, 1)!;
+    const key = model.items!.stepItem(undefined, 1)!;
     stream.dropFirst(1);
     stream.append({ x: [3], y: [3], z: [3] });
     model.scene(estimateText);
@@ -133,7 +115,7 @@ describe("3D scatter", () => {
     const item = (key: unknown[]) => model.inspectItem(JSON.stringify(key)) as ItemInspection;
     expect(item(["a", 1]).values).toEqual({ x: 1, y: 1, z: 1 });
     expect(item(["b", 0]).values).toEqual({ x: 2, y: 2, z: 2 });
-    expect(model.stepItem(JSON.stringify(["a", 1]), 1)).toBe(JSON.stringify(["b", 0]));
+    expect(model.items?.stepItem(JSON.stringify(["a", 1]), 1)).toBe(JSON.stringify(["b", 0]));
     // One mark drawn twice is two layers, each with its own points.
     const twice = point3d(b, { x: "x", y: "y", z: "z" });
     const { model: again } = build({ marks: [twice, twice] });
@@ -189,7 +171,7 @@ describe("3D scatter", () => {
     );
     expect(fills).toEqual(new Set(LIGHT.palette.slice(0, 3)));
     expect(legendOf(scene).map(({ label }) => label)).toEqual(["a", "b", "c"]);
-    const first = model.inspectItem(model.stepItem(undefined, 1)!) as ItemInspection;
+    const first = model.inspectItem(model.items!.stepItem(undefined, 1)!) as ItemInspection;
     expect(first.points[0]).toMatchObject({ color: LIGHT.palette[0] });
     expect(() =>
       point3d(clusters, { x: "x", y: "y", z: "z", color: "group", series: false }),
@@ -204,7 +186,7 @@ describe("3D scatter", () => {
       expect(
         new Set(Array.from(mark.style.subarray(0, mark.count), (s) => mark.styles[s]!.fill)),
       ).toEqual(new Set([color]));
-      const first = model.inspectItem(model.stepItem(undefined, 1)!) as ItemInspection;
+      const first = model.inspectItem(model.items!.stepItem(undefined, 1)!) as ItemInspection;
       expect(first.points[0]).toMatchObject({ color });
     }
     // A fill wins over it, as it does over a field.
@@ -290,9 +272,9 @@ describe("surfaces", () => {
     const data = table({ x: [0, 1, 0, 1, 0], y: [0, 0, 1, 1, 0], z: [1, 2, 3, 4, 9] });
     const { model } = build({ marks: [surface(data, { x: "x", y: "y", z: "z" })] });
     const values = [];
-    for (let key = model.stepItem(undefined, 1); key; ) {
+    for (let key = model.items?.stepItem(undefined, 1); key; ) {
       values.push(model.inspectItem(key)!.value);
-      const next = model.stepItem(key, 1);
+      const next = model.items?.stepItem(key, 1);
       key = next === key ? undefined : next;
     }
     expect(values).toEqual([9, 2, 3, 4]);
@@ -327,9 +309,9 @@ describe("surfaces", () => {
       const { scene, model } = build({ marks: [surface(data, { x: "x", y: "y", z: "z" })] });
       const mark = faces(scene);
       const values = [];
-      for (let key = model.stepItem(undefined, 1); key; ) {
+      for (let key = model.items?.stepItem(undefined, 1); key; ) {
         values.push(model.inspectItem(key)!.points[0]!.text);
-        const next = model.stepItem(key, 1);
+        const next = model.items?.stepItem(key, 1);
         key = next === key ? undefined : next;
       }
       return [Array.from(mark.vertices), Array.from(mark.corners), Array.from(mark.style), values];
@@ -370,7 +352,7 @@ describe("surfaces", () => {
     });
     const { scene, model } = build({ marks: [surface(data, { x: "m", y: "y", z: "z" })] });
     expect(texts(scene, "box-ticks")).toEqual(expect.arrayContaining(["Jan", "Feb"]));
-    const item = model.inspectItem(model.stepItem(undefined, 1)!) as ItemInspection;
+    const item = model.inspectItem(model.items!.stepItem(undefined, 1)!) as ItemInspection;
     expect(item.points[0]!.text).toBe("m Jan, y 0, z 1");
   });
 
@@ -771,7 +753,7 @@ describe("points and surfaces", () => {
       /2 by 2 grid points, 4 with values, none of them in the box\. Highest 0 at/,
     );
     // The keyboard reads its corners too, as the pointer does.
-    const first = model.stepItem(undefined, 1)!;
+    const first = model.items!.stepItem(undefined, 1)!;
     expect(model.inspectItem(first)!.points[0]!.text).toMatch(/^x -2, y -2, z 0/);
     const key = (model.inspect(...center(model, scene)) as ItemInspection).key;
     expect(model.inspectItem(key)).toBeDefined();

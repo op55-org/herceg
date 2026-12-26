@@ -732,7 +732,7 @@ describe("inspection of a derived aggregate's statistics", () => {
     );
     store.set("c", selectWhere(col("day").le(2)));
     geometry();
-    const key = model.stepItem(undefined, 1)!;
+    const key = model.items!.stepItem(undefined, 1)!;
     const [item] = model.inspectItem(key)!.points;
     expect(item!.coverage).toEqual({
       selected: 2,

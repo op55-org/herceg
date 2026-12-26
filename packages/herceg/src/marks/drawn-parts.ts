@@ -2,7 +2,7 @@
 // that bars and points record per primitive, a point cloud's positions,
 // and through marks' own `partOf`, traces, groups, and annotations' rows.
 // Pickers load this module; charts that draw without one never do. What it
-// reads series and traces with is the chart's code, handed in (`PartKit`),
+// reads series and traces with is the chart's code, handed in (`PickKit`),
 // so that a picker's chunk imports none of the chart's modules.
 
 import type { Table } from "../data/table.ts";
@@ -21,8 +21,8 @@ import {
 import type { Frame, Mark } from "./mark.ts";
 import type { placeAt, rowOf, Series } from "./series.ts";
 
-/** The chart's code parts are read with, handed in (see the top). */
-export interface PartKit {
+/** The chart's code pickers read series with, handed in (see the top). */
+export interface PickKit {
   rowOf: typeof rowOf;
   placeAt: typeof placeAt;
 }
@@ -71,7 +71,7 @@ export function ascends(rows: Uint32Array, length: number): boolean {
 }
 
 /** A `PartReader` reading with `kit`. */
-export function partReader(kit: PartKit): PartReader {
+export function partReader(kit: PickKit): PartReader {
   const { rowOf, placeAt } = kit;
   const partOf: PartOf = (mark, drawn, g, painted, at) => {
     if (!drawn.geometry[g] || !(painted >= 0)) return undefined;
@@ -150,7 +150,6 @@ export function partReader(kit: PartKit): PartReader {
     group(drawn, keyParts, names, point) {
       return { kind: "group", key: groupKey(drawn.mark, keyParts, names), point };
     },
-    trace: tracePart,
   };
 
   /** Where table row `row` is in `s`, or -1: by binary search where its rows ascend. */

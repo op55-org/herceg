@@ -186,8 +186,8 @@ describe("titles on layout marks and cells", () => {
       expect(untargeted(titled), name).toBe(plain);
       // As the chart inspects each item: every item it reads is titled.
       const read: string[] = [];
-      for (let key = model.stepItem(undefined, 1); key && !read.includes(key); )
-        [read[read.length], key] = [key, model.stepItem(key, 1)];
+      for (let key = model.items?.stepItem(undefined, 1); key && !read.includes(key); )
+        [read[read.length], key] = [key, model.items?.stepItem(key, 1)];
       expect(read, name).toHaveLength(expected.length);
     }
   });
@@ -391,10 +391,15 @@ describe("titles on layout marks and cells", () => {
     const ring = render({ marks: [sunburst(sales, tree)] }, (model) =>
       model.items!.setDrillRoot(["S"]),
     );
-    const root = ring.model.inspectItem(ring.model.stepItem(undefined, 1)!) as ItemInspection;
+    const root = ring.model.inspectItem(
+      ring.model.items!.stepItem(undefined, 1)!,
+    ) as ItemInspection;
     expect(root.points[0]!.label).toBe("S");
     expect(targets(ring.titled)[0]).toContain(` d="${root.outline}"`);
-    for (const key of [ring.model.stepItem(root.key, 1)!, ring.model.stepItem(root.key, 2)!])
+    for (const key of [
+      ring.model.items!.stepItem(root.key, 1)!,
+      ring.model.items!.stepItem(root.key, 2)!,
+    ])
       expect(ring.titled).toContain(
         ` d="${(ring.model.inspectItem(key) as ItemInspection).outline}"`,
       );

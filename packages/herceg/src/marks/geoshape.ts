@@ -3,6 +3,7 @@
 // with a palette color per value, or with one fill.
 
 import type { FieldKind } from "../data/column.ts";
+import { heldCodes } from "../data/held-codes.ts";
 import type { CategoryField, GeometryField, NumberField, Schema, Table } from "../data/table.ts";
 import { movedPolygonPath, polygonsDrawing, roomPolygonPath } from "../draw/polygons.ts";
 import type { ChartFields } from "../fields/chart.ts";
@@ -11,51 +12,39 @@ import type { GeoExtent, PixelShape } from "../geo/project.ts";
 import { extendExtent } from "../geo/project.ts";
 import { anchorOf, ShapeIndex, showsIn, visibleAnchor } from "../geo/shape-index.ts";
 import { boxOfCodes, pixelShape, planeAnchor, planeBoxOf } from "../geo/shapes.ts";
-import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
-import type { ChartConfig } from "../model/model.ts";
 import { Tally } from "../model/omissions.ts";
 import { GEOSHAPE_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
-import {
-  checkColorScale,
-  checkRamp,
-  isClearColor,
-  rampOf,
-  SequentialScale,
-} from "../scale/color.ts";
+import { checkRampOptions, isClearColor, rampScale, type SequentialScale } from "../scale/color.ts";
 import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
+import { settlePairs, tableMark } from "./build.ts";
 import type { ItemKeyed } from "./encoding.ts";
-import { type GeoLayer, joinLayers, type MapFrame } from "./geo.ts";
+import type { GeoLayer, MapFrame } from "./geo.ts";
+import { GeoLayerMark } from "./geo-layer.ts";
 import {
   type ItemPaint,
   type ItemSources,
-  insidePolygon,
-  type LayoutFrame,
   type LayoutItem,
-  type LayoutMark,
   type LayoutResult,
   memberKeys,
 } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
-import { definedFields } from "./line.ts";
-import { cut } from "./lookups.ts";
 import {
   type ColorRamp,
-  checkItemKey,
   DIM,
-  frozen,
   type GlyphKey,
   type LegendScale,
-  type MARK,
   painted,
   requireField,
   type TableMark,
 } from "./mark.ts";
-import { type MarkRows, positiveExtentAt, rowsOf } from "./rows.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import { insidePolygon } from "./polygon.ts";
+import { scaleRamp } from "./ramp-legend.ts";
+import { toneExtent } from "./rows.ts";
+import { cut, inside } from "./shapes.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 
 export interface GeoShapeOptions<S extends Schema> extends ItemKeyed<S> {
   /** False leaves this layer out of inspection and SVG titles. */
@@ -113,28 +102,19 @@ const STROKE_WIDTH = 0.75;
 const LISTED = 8;
 
 /**
- * One draw's regions: the rows drawn, in order, and their shapes and fills;
- * shapes are where `move` puts them, for a map zoomed or panned.
+ * One draw's regions: the rows drawn, in order, their shapes as projected,
+ * and the index of each one's fill.
  */
 interface Drawn {
   rows: number[];
   shapes: PixelShape[];
   colorIndex: Uint32Array;
-  colors: string[];
-  move: ShapeTransform | undefined;
 }
 
 /** Pixels of rounding a shape drawn may reach past its plane box, which holds its curved edges. */
 const CURVE_REACH = 2;
 
-export class GeoShapeMark implements GeoLayer {
-  declare readonly [MARK]: true;
-  readonly layout = true;
-  readonly rowItems = true;
-  readonly views = ItemViews;
-  readonly geo = true;
-  readonly spec: Frozen<GeoShapeSpec>;
-  readonly table: Table;
+export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer {
   readonly measure: string;
   readonly measureField: string | undefined;
   readonly identity: ItemSources | undefined;
@@ -143,15 +123,10 @@ export class GeoShapeMark implements GeoLayer {
   readonly field: string;
   /** How `color` colors regions: by number, by category, or not at all. */
   readonly #colorKind: FieldKind | undefined;
-  /** The table's rows as of its version, which keep the color's extent above zero. */
-  #rows: MarkRows | undefined;
 
   constructor(input: GeoShapeSpec, table: Table) {
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "geoshape");
-    checkItemKey(table, this.spec.itemKey, "geoshape");
-    // Read from the copy: the caller may change what it passed.
-    const spec = this.spec;
+    super(input, table);
+    const { spec } = this;
     const geometries = table.fields().filter((field) => table.kind(field) === "geometry");
     const field = spec.geometry ?? (geometries.length === 1 ? geometries[0] : undefined);
     if (field === undefined)
@@ -177,8 +152,7 @@ export class GeoShapeMark implements GeoLayer {
       throw new Error(
         "geoshape colors: colors, colorDomain, colorMidpoint, and colorType need a number color field; drop them",
       );
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "geoshape colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "geoshape", spec.colorType);
+    checkRampOptions(spec);
     if (spec.fillOpacity !== undefined && !(spec.fillOpacity >= 0 && spec.fillOpacity <= 1))
       throw new RangeError(
         `geoshape fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
@@ -186,7 +160,6 @@ export class GeoShapeMark implements GeoLayer {
     const width = spec.strokeWidth ?? STROKE_WIDTH;
     if (!(width >= 0 && Number.isFinite(width)))
       throw new RangeError(`geoshape strokeWidth: expected 0 or more pixels; received ${width}`);
-    this.table = table;
     this.field = field;
     this.measure = spec.color ?? spec.label ?? "Region";
     this.measureField = spec.color;
@@ -198,45 +171,19 @@ export class GeoShapeMark implements GeoLayer {
     this.reach = width / 2;
   }
 
-  join(
-    marks: readonly LayoutMark[],
-    config: ChartConfig,
-    indices?: readonly number[],
-    panel?: string,
-  ): LayoutMark {
-    return joinLayers(marks, config, indices, panel);
-  }
-
-  /** Charts draw maps' layers through `join`; drawn alone, a layer takes the default projection. */
-  draw(frame: LayoutFrame): LayoutResult {
-    return joinLayers([this]).draw(frame);
-  }
-
   /** The continuous scale of a number `color`, with the current data. */
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     if (this.#colorKind !== "number") return undefined;
-    const domain = spec.colorDomain ?? this.#extent();
-    if (!domain) return undefined;
-    const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    const ramp = rampOf(spec.colors, fallback, paint, "geoshape colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
-  }
-
-  /** The extent of the color's values: on a log ramp, of those above zero. */
-  #extent(): readonly [number, number] | undefined {
-    if (this.spec.colorType !== "log") return this.table.extent(this.spec.color as never);
-    this.#rows = rowsOf(this.table, this.#rows);
-    return positiveExtentAt(this.#rows, this.spec.color!);
+    const domain = spec.colorDomain ?? toneExtent(this.table, spec.color!, spec.colorType);
+    return rampScale(spec, domain, theme, paint);
   }
 
   /** The categories of a category `color` that rows hold, in dictionary order. */
   #categories(): string[] {
     if (this.#colorKind !== "category") return [];
     const { codes, dictionary } = this.table.categories(this.spec.color as never);
-    const present = new Uint8Array(dictionary.length);
-    for (const code of codes) if (code >= 0) present[code] = 1;
-    return dictionary.filter((_, code) => present[code]);
+    return heldCodes(codes, dictionary.length).map((code) => dictionary[code]!);
   }
 
   legend(id: string | number, color: (key: string) => string): LegendEntry[] {
@@ -272,11 +219,9 @@ export class GeoShapeMark implements GeoLayer {
   ): [ColorRamp[], GlyphKey[]] {
     const scale = this.#scale(theme, paint);
     if (!scale) return [[], []];
-    const { domain, midpoint, type } = scale;
     // Titled by its field's label, its values in its format.
     const field = fields?.of(this.table, this.spec.color!);
-    const title = field?.label ?? this.spec.color!;
-    return [[{ stops: scale.legendStops(), domain, midpoint, type, title, field }], []];
+    return [[scaleRamp(scale, field?.label ?? this.spec.color!, field)], []];
   }
 
   extent(into: GeoExtent, rows?: Uint32Array): void {
@@ -338,7 +283,7 @@ export class GeoShapeMark implements GeoLayer {
           return colors.length - 1;
         })
       : undefined;
-    const drawn: Drawn = { rows: [], shapes: [], colorIndex: new Uint32Array(0), colors, move };
+    const drawn: Drawn = { rows: [], shapes: [], colorIndex: new Uint32Array(0) };
     const fills: number[] = [];
     // A log ramp draws regions above zero, and those without a value only
     // beside some: without a ramp it has none.
@@ -449,12 +394,7 @@ export class GeoShapeMark implements GeoLayer {
       const [ax, ay] = anchorOf(shape);
       let [px, py] = move ? [move.x + move.k * ax, move.y + move.k * ay] : [ax, ay];
       // A region shown in part has its tooltip in that part.
-      const inRoom =
-        px >= bounds.x &&
-        px <= bounds.x + bounds.width &&
-        py >= bounds.y &&
-        py <= bounds.y + bounds.height;
-      if (!inRoom) [px, py] = visibleAnchor(shape, move, bounds) ?? [px, py];
+      if (!inside(bounds, px, py)) [px, py] = visibleAnchor(shape, move, bounds) ?? [px, py];
       return {
         key: JSON.stringify([id, row]),
         label: nameOf(row),
@@ -675,38 +615,5 @@ export function geoshape<S extends Schema>(
   table: Table<S>,
   options: GeoShapeOptions<S> = {},
 ): TableMark<Frozen<GeoShapeSpec>, S> {
-  refuseUnknown("geoshape", options, GEOSHAPE_NAMES);
-  const spec: GeoShapeSpec = {
-    type: "geoshape",
-    ...definedFields(options, [
-      "tooltip",
-      "inspect",
-      "geometry",
-      "labelField",
-      "color",
-      "colorMidpoint",
-      "colorType",
-      "fill",
-      "fillOpacity",
-      "stroke",
-      "strokeWidth",
-      "label",
-      "id",
-      "itemKey",
-      "facet",
-      "panel",
-    ]),
-  };
-  if (options.colors) spec.colors = [...options.colors];
-  if (options.colorDomain) spec.colorDomain = [options.colorDomain[0], options.colorDomain[1]];
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new GeoShapeMark(spec, table as unknown as Table) as unknown as TableMark<
-      Frozen<GeoShapeSpec>,
-      S
-    >,
-    "geoshape",
-    options,
-  );
+  return tableMark(GeoShapeMark, "geoshape", GEOSHAPE_NAMES, table, options, settlePairs);
 }

@@ -3,12 +3,12 @@
 // sum of the source's field, what the selected ones measure. It follows the
 // channel's membership (memberships.ts) by its changes: rows that left and
 // joined, appended and dropped, and values edited in place change the
-// counts of the groups they feed, and nothing else is read. A new relation
+// counts of the targets they feed, and nothing else is read. A new relation
 // revision or target layout, or a membership that cannot say what changed,
 // counts every incidence again once.
 //
-// A row that left is taken from the group it was counted in. One still in
-// the table is found there again (its group changes only with the
+// A row that left is taken from the target it was counted in. One still in
+// the table is found there again (its target changes only with the
 // relation's revision); one dropped is found in what its producer
 // remembered as it dropped it (groups and totals, which follow drops). A
 // relation that is no partition, or whose producers cannot say, counts
@@ -18,8 +18,9 @@ import { addCompensated } from "../data/compensated.ts";
 import type { Measure, MeasureOp, Removed } from "../data/contributor-records.ts";
 import type { ContributorRelation } from "../data/contributors.ts";
 import { quantile } from "../data/quantile.ts";
+import { dropsRows } from "../data/removal-log.ts";
 import type { SelectionStore } from "../data/selection.ts";
-import type { Schema, Table } from "../data/table.ts";
+import type { Schema } from "../data/table.ts";
 import type {
   MembershipChanges,
   MembershipCursor,
@@ -106,10 +107,10 @@ export function coverageOf<S extends Schema>(
 
 /**
  * A statistic of the selected contributors other than a count or sum (a
- * mean reads the sums), kept per coverage group: an extreme moved by the
- * rows that join and leave, worked out again from the group's selected
+ * mean reads the sums), kept per target: an extreme moved by the
+ * rows that join and leave, worked out again from the target's selected
  * contributors once its last copy leaves; the others worked out again for
- * the groups a change touched, when read.
+ * the targets a change touched, when read.
  */
 interface Statistic {
   readonly op: MeasureOp;
@@ -118,7 +119,7 @@ interface Statistic {
   values: Float64Array;
   /** Of an extreme: how many selected contributors hold it. */
   copies: Uint32Array;
-  /** Groups whose value is worked out again when read. */
+  /** Targets whose value is worked out again when read. */
   stale: Uint8Array;
 }
 
@@ -199,11 +200,6 @@ export class Coverage {
     };
   }
 
-  /** Whether readers hold it (`hold`) or it holds what it built after a read without one. */
-  get held(): boolean {
-    return this.#held.releases !== null;
-  }
-
   /** Takes what it reads through: its relation's links and its membership's history. */
   #take() {
     if (this.#held.releases) return;
@@ -262,7 +258,7 @@ export class Coverage {
     );
   }
 
-  /** Coverage groups its counts have room for. */
+  /** Targets its counts have room for. */
   get room(): number {
     return this.#selected.length;
   }
@@ -276,7 +272,7 @@ export class Coverage {
   selected(target: number): number {
     this.#sync();
     if (this.#direct) return this.#directly(target, true);
-    return this.#selected[this.relation.groupOf(target)] ?? 0;
+    return this.#selected[target] ?? 0;
   }
 
   /**
@@ -291,10 +287,10 @@ export class Coverage {
         selected: (target) => this.#directly(target, true),
         total: (target) => this.#directly(target, false),
       };
-    const [selected, total, relation] = [this.#selected, this.#total, this.relation];
+    const [selected, total] = [this.#selected, this.#total];
     return {
-      selected: (target) => selected[relation.groupOf(target)] ?? 0,
-      total: (target) => total[relation.groupOf(target)] ?? 0,
+      selected: (target) => selected[target] ?? 0,
+      total: (target) => total[target] ?? 0,
     };
   }
 
@@ -302,7 +298,7 @@ export class Coverage {
   total(target: number): number {
     this.#sync();
     if (this.#direct) return this.#directly(target, false);
-    return this.#total[this.relation.groupOf(target)] ?? 0;
+    return this.#total[target] ?? 0;
   }
 
   state(target: number): CoverageState {
@@ -367,42 +363,41 @@ export class Coverage {
     if (selected === 0)
       return { field, selected: op === "distinct" ? 0 : Number.NaN, total: whole };
     if (selected >= this.total(target)) return { field, selected: whole, total: whole };
-    const group = relation.groupOf(target);
     if (op === "sum" || op === "mean") {
       const sums = this.#sums!;
-      const sum = sums.high[group]! + sums.low[group]!;
+      const sum = sums.high[target]! + sums.low[target]!;
       return { field, selected: op === "sum" ? sum : sum / selected, total: whole };
     }
-    return { field, selected: this.#statistic(measure, group), total: whole };
+    return { field, selected: this.#statistic(measure, target), total: whole };
   }
 
   /**
-   * A statistic's value of a group's selected contributors: kept where no
+   * A statistic's value of a target's selected contributors: kept where no
    * change touched it since it was worked out, else worked out again from
    * them, in the aggregate's order (as its producer reads its rows).
    */
-  #statistic(measure: Measure, group: number): number {
+  #statistic(measure: Measure, target: number): number {
     const key = `${measure.op} ${measure.field}`;
     let statistic = this.#statistics.get(key);
     if (!statistic) {
-      const groups = this.#selected.length;
+      const targets = this.#selected.length;
       statistic = {
         op: measure.op,
         field: measure.field!,
-        values: new Float64Array(groups),
-        copies: new Uint32Array(groups),
-        stale: new Uint8Array(groups).fill(1),
+        values: new Float64Array(targets),
+        copies: new Uint32Array(targets),
+        stale: new Uint8Array(targets).fill(1),
       };
       this.#statistics.set(key, statistic);
     }
-    if (!statistic.stale[group]) return statistic.values[group]!;
+    if (!statistic.stale[target]) return statistic.values[target]!;
     const relation = this.relation;
     const bytes = this.membership.selected;
     const values = relation.source.numbers(statistic.field as never);
     const picked: number[] = [];
     let read = 0;
     relation.contributors(
-      relation.representative(group),
+      target,
       (position) => {
         read++;
         if (bytes[position]) picked.push(values[position]!);
@@ -411,43 +406,43 @@ export class Coverage {
     );
     coverageWork.incidences += read;
     const [value, copies] = statisticOf(statistic.op, picked);
-    statistic.values[group] = value;
-    statistic.copies[group] = copies;
-    statistic.stale[group] = 0;
+    statistic.values[target] = value;
+    statistic.copies[target] = copies;
+    statistic.stale[target] = 0;
     return value;
   }
 
   /**
-   * Moves the statistics of a group a row joined or left (`sign`), of
+   * Moves the statistics of a target a row joined or left (`sign`), of
    * value `value` of the field the coverage counts: extremes by the row,
    * the others worked out again when read.
    */
-  #moved(group: number, sign: 1 | -1, value: (field: string) => number) {
+  #moved(target: number, sign: 1 | -1, value: (field: string) => number) {
     for (const statistic of this.#statistics.values()) {
-      if (statistic.stale[group]) continue;
+      if (statistic.stale[target]) continue;
       const { op, values, copies } = statistic;
       if (op !== "min" && op !== "max") {
-        statistic.stale[group] = 1;
+        statistic.stale[target] = 1;
         continue;
       }
       const v = value(statistic.field);
-      const extreme = values[group]!;
+      const extreme = values[target]!;
       if (sign > 0) {
-        if (this.#selected[group] === 1 || (op === "min" ? v < extreme : v > extreme)) {
-          values[group] = v;
-          copies[group] = 1;
-        } else if (v === extreme) copies[group]!++;
-      } else if (this.#selected[group] === 0) {
-        values[group] = Number.NaN;
-        copies[group] = 0;
-      } else if (v === extreme && --copies[group]! === 0) statistic.stale[group] = 1;
+        if (this.#selected[target] === 1 || (op === "min" ? v < extreme : v > extreme)) {
+          values[target] = v;
+          copies[target] = 1;
+        } else if (v === extreme) copies[target]!++;
+      } else if (this.#selected[target] === 0) {
+        values[target] = Number.NaN;
+        copies[target] = 0;
+      } else if (v === extreme && --copies[target]! === 0) statistic.stale[target] = 1;
     }
   }
 
   /** Contributions below zero among `target`'s contributors, for its measured field; 0 without sums. */
   negatives(target: number): number {
     this.#sync();
-    return this.#sums?.negatives[this.relation.groupOf(target)] ?? 0;
+    return this.#sums?.negatives[target] ?? 0;
   }
 
   /** Of a target standing for one source row: whether it is selected (`selected`), or there (else). */
@@ -500,31 +495,31 @@ export class Coverage {
     const field = this.field;
     // Rows dropped from now on are remembered for the counts to take away.
     const source = relation.source;
-    if (relation.partition && dropping(source)) relation.retain();
-    const groups = relation.groups;
-    const selected = new Uint32Array(groups);
-    const total = new Uint32Array(groups);
+    if (relation.partition && dropsRows(source)) relation.retain();
+    const targets = relation.targets;
+    const selected = new Uint32Array(targets);
+    const total = new Uint32Array(targets);
     const summing = this.#summing;
     const sums: Sums | null =
       summing === undefined
         ? null
         : {
             field: summing,
-            high: new Float64Array(groups),
-            low: new Float64Array(groups),
-            error: new Float64Array(groups),
-            negatives: new Uint32Array(groups),
+            high: new Float64Array(targets),
+            low: new Float64Array(targets),
+            error: new Float64Array(targets),
+            negatives: new Uint32Array(targets),
           };
     const values = sums ? source.numbers(sums.field as never) : null;
     const bytes = this.membership.selected;
     let read = 0;
-    relation.incidences((position, group) => {
+    relation.incidences((position, target) => {
       read++;
-      total[group]!++;
-      if (sums && values![position]! < 0) sums.negatives[group]!++;
+      total[target]!++;
+      if (sums && values![position]! < 0) sums.negatives[target]!++;
       if (!bytes[position]) return;
-      selected[group]!++;
-      if (sums) addCompensated(sums.high, sums.low, sums.error, group, values![position]!);
+      selected[target]!++;
+      if (sums) addCompensated(sums.high, sums.low, sums.error, target, values![position]!);
     }, field);
     coverageWork.incidences += read;
     coverageWork.rebuilds++;
@@ -533,9 +528,9 @@ export class Coverage {
     this.#sums = sums;
     // Statistics are worked out again when read.
     for (const statistic of this.#statistics.values()) {
-      statistic.values = new Float64Array(groups);
-      statistic.copies = new Uint32Array(groups);
-      statistic.stale = new Uint8Array(groups).fill(1);
+      statistic.values = new Float64Array(targets);
+      statistic.copies = new Uint32Array(targets);
+      statistic.stale = new Uint8Array(targets).fill(1);
     }
     this.#counted = this.membership.revision;
     this.#cursor = this.#historyNow()?.cursor() ?? null;
@@ -563,8 +558,8 @@ export class Coverage {
     // What they remember of rows edited before they went is not what was counted.
     if (delta.droppedEdited && reads(delta.fields)) return false;
     const source = relation.source;
-    // Groups appended since (a new key) start at zero.
-    if (relation.groups > this.#selected.length) this.#grow(relation.groups);
+    // Targets appended since (a new key) start at zero.
+    if (relation.targets > this.#selected.length) this.#grow(relation.targets);
     const selected = this.#selected;
     const total = this.#total;
     const sums = this.#sums;
@@ -579,24 +574,43 @@ export class Coverage {
       if (sums && out.value < 0) sums.negatives[out.target]!--;
     }
     const kept = from.length - dropped;
-    /** Groups whose sums changed, to check their accuracy. */
+    /** Targets whose sums changed, to check their accuracy. */
     const summed = new Set<number>();
     const statistics = this.#statistics.size > 0;
     /**
-     * Changes a group's selected count, sum, and statistics by a row of
+     * Changes a target's selected count, sum, and statistics by a row of
      * value `value` (the summed field's), at `position` (-1 for a row
      * dropped, whose value of the field counted is `value`).
      */
-    const pick = (group: number, sign: 1 | -1, value: number, position: number) => {
+    const pick = (target: number, sign: 1 | -1, value: number, position: number) => {
       read++;
-      selected[group]! += sign;
+      selected[target]! += sign;
       if (statistics)
-        this.#moved(group, sign, (name) =>
+        this.#moved(target, sign, (name) =>
           position < 0 ? value : source.numbers(name as never)[position]!,
         );
       if (!sums) return;
-      addCompensated(sums.high, sums.low, sums.error, group, sign * value);
-      summed.add(group);
+      addCompensated(sums.high, sums.low, sums.error, target, sign * value);
+      summed.add(target);
+    };
+    /** Picks a source row still in the table in the targets it counts in: every row a brush moves over. */
+    const move = (position: number, sign: 1 | -1) => {
+      const value = values ? values[position]! : 0;
+      if (partition) {
+        const target = relation.targetAt(position, field);
+        if (target >= 0) pick(target, sign, value, position);
+      } else relation.targetsOf(position, (target) => pick(target, sign, value, position), field);
+    };
+    /** Visits the targets a source row counts in, of the contributors `field` reads. */
+    const eachTarget = (
+      position: number,
+      field: string | undefined,
+      visit: (target: number) => void,
+    ) => {
+      if (partition) {
+        const target = relation.targetAt(position, field);
+        if (target >= 0) visit(target);
+      } else relation.targetsOf(position, visit, field);
     };
     for (let i = 0; i < left.length; i++) {
       const at = left[i]!;
@@ -605,88 +619,58 @@ export class Coverage {
         if (out.target >= 0) pick(out.target, -1, out.value, -1);
         continue;
       }
-      const position = at - dropped;
-      const value = values ? values[position]! : 0;
-      if (partition) {
-        const group = relation.groupAt(position, field);
-        if (group >= 0) pick(group, -1, value, position);
-      } else
-        relation.targetsOf(
-          position,
-          (target) => pick(relation.groupOf(target), -1, value, position),
-          field,
-        );
+      move(at - dropped, -1);
     }
     // Rows appended join the totals, whether selected or not.
-    for (let position = kept; position < to.length; position++) {
-      const add = (group: number) => {
+    for (let position = kept; position < to.length; position++)
+      eachTarget(position, field, (target) => {
         read++;
-        total[group]!++;
-        if (sums && values![position]! < 0) sums.negatives[group]!++;
-      };
-      if (partition) {
-        const group = relation.groupAt(position, field);
-        if (group >= 0) add(group);
-      } else relation.targetsOf(position, (target) => add(relation.groupOf(target)), field);
-    }
-    for (let i = 0; i < joined.length; i++) {
-      const position = joined[i]!;
-      const value = values ? values[position]! : 0;
-      if (partition) {
-        const group = relation.groupAt(position, field);
-        if (group >= 0) pick(group, 1, value, position);
-      } else
-        relation.targetsOf(
-          position,
-          (target) => pick(relation.groupOf(target), 1, value, position),
-          field,
-        );
-    }
+        total[target]!++;
+        if (sums && values![position]! < 0) sums.negatives[target]!++;
+      });
+    for (let i = 0; i < joined.length; i++) move(joined[i]!, 1);
     coverageWork.incidences += read;
-    // Values edited in place: their groups, wherever they belong now, are counted again.
+    // Values edited in place: their targets, wherever they belong now, are counted again.
     if (updated && reads(delta.fields)) {
       const dirty = new Set<number>();
-      for (let position = updated.start; position < updated.end; position++) {
-        if (partition) {
-          const group = relation.groupAt(position);
-          if (group >= 0) dirty.add(group);
-        } else relation.targetsOf(position, (target) => dirty.add(relation.groupOf(target)));
-      }
-      for (const group of dirty) this.#recount(group);
+      for (let position = updated.start; position < updated.end; position++)
+        eachTarget(position, undefined, (target) => dirty.add(target));
+      for (const target of dirty) this.#recount(target);
     }
     // Sums that lost their accuracy, values cancelling, are summed again.
-    for (const group of summed) this.#settle(group);
+    for (const target of summed) this.#settle(target);
     return true;
   }
 
-  /** Counts a group again from its contributors (its first target's, which every target of it shares). */
-  #recount(group: number) {
+  /** Counts a target again from its contributors. */
+  #recount(target: number) {
     const relation = this.relation;
     const bytes = this.membership.selected;
     const sums = this.#sums;
     const values = sums ? relation.source.numbers(sums.field as never) : null;
     let [selected, total] = [0, 0];
-    if (sums) sums.high[group] = sums.low[group] = sums.error[group] = sums.negatives[group] = 0;
+    if (sums)
+      sums.high[target] = sums.low[target] = sums.error[target] = sums.negatives[target] = 0;
     relation.contributors(
-      relation.representative(group),
+      target,
       (position) => {
         total++;
-        if (sums && values![position]! < 0) sums.negatives[group]!++;
+        if (sums && values![position]! < 0) sums.negatives[target]!++;
         if (!bytes[position]) return;
         selected++;
-        if (sums) addCompensated(sums.high, sums.low, sums.error, group, values![position]!);
+        if (sums) addCompensated(sums.high, sums.low, sums.error, target, values![position]!);
       },
       this.field,
     );
     coverageWork.incidences += total;
-    this.#selected[group] = selected;
-    this.#total[group] = total;
-    for (const statistic of this.#statistics.values()) statistic.stale[group] = 1;
+    this.#selected[target] = selected;
+    this.#total[target] = total;
+    for (const statistic of this.#statistics.values()) statistic.stale[target] = 1;
   }
 
-  /** Room for `groups` coverage groups, the counts kept and new groups at zero. */
-  #grow(groups: number) {
-    const room = Math.max(groups, this.#selected.length + (this.#selected.length >> 1));
+  /** Room for `targets`, the counts kept and new targets at zero. */
+  #grow(targets: number) {
+    const room = Math.max(targets, this.#selected.length + (this.#selected.length >> 1));
     const grown = <T extends Uint32Array | Float64Array>(array: T): T => {
       const next = new (array.constructor as new (length: number) => T)(room);
       next.set(array);
@@ -711,18 +695,18 @@ export class Coverage {
     }
   }
 
-  /** Sums a group's selected values again where its compensated sum may be off by more than an ulp. */
-  #settle(group: number) {
+  /** Sums a target's selected values again where its compensated sum may be off by more than an ulp. */
+  #settle(target: number) {
     const sums = this.#sums!;
-    const sum = sums.high[group]! + sums.low[group]!;
-    const error = sums.error[group]!;
+    const sum = sums.high[target]! + sums.low[target]!;
+    const error = sums.error[target]!;
     if (error === 0 || error <= 2 ** -52 * Math.abs(sum)) return;
-    this.#recount(group);
+    this.#recount(target);
   }
 }
 
 /**
- * A statistic of `values` (a group's selected contributors' values, in the
+ * A statistic of `values` (a target's selected contributors' values, in the
  * aggregate's order) as derived tables compute it (data/derive.ts): linear
  * quantiles, sample deviations, distinct finite values, the first and last
  * value; with, for extremes, how many values hold the extreme.
@@ -753,11 +737,6 @@ function statisticOf(op: MeasureOp, values: number[]): [value: number, copies: n
   }
   const p = op === "median" ? 0.5 : op === "q1" ? 0.25 : 0.75;
   return [quantile(Float64Array.from(values).sort(), p), 0];
-}
-
-/** Whether a table drops rows from its front: it keeps at most `maxRows`, or has dropped some. */
-function dropping(table: Table): boolean {
-  return table.maxRows !== Number.POSITIVE_INFINITY || table.rowOffset > 0;
 }
 
 /** Bytes lineage keeps for a binding, as `lineageCost` counts them. */
@@ -807,7 +786,7 @@ export function lineageCost<S extends Schema>(
   let built = membership.byteLength + history + relation.byteLength;
   let counts = 0;
   const classes = new Map<string | null, boolean>();
-  /** Statistics kept besides counts and sums: 13 B a group each (a value, its copies, a mark). */
+  /** Statistics kept besides counts and sums: 13 B a target each (a value, its copies, a mark). */
   let statistics = 0;
   for (const field of fields) {
     const key = relation.classOf(field);
@@ -816,21 +795,21 @@ export function lineageCost<S extends Schema>(
     classes.set(key, (classes.get(key) ?? false) || summed);
     if (measure && !summed && measure.op !== "count") statistics++;
   }
-  const groups = relation.groups;
+  const targets = relation.targets;
   const made = coverages.get(relation)?.get(store)?.get(channel);
   for (const [key, summed] of classes) {
     const coverage = made?.get(key)?.deref();
     const held = coverage?.byteLength ?? 0;
     // A coverage of the class others made keeps the sums it was asked for.
     const sums = summed || coverage?.sums === true;
-    // Groups past the counts' room move them, at the next read, to half again as many.
+    // Targets past the counts' room move them, at the next read, to half again as many.
     const room = coverage?.room ?? 0;
-    const slots = room > 0 && groups > room ? Math.max(groups, room + (room >> 1)) : groups;
+    const slots = room > 0 && targets > room ? Math.max(targets, room + (room >> 1)) : targets;
     const bytes = relation.single && key === null ? 0 : slots * (8 + (sums ? 28 : 0));
     counts += Math.max(bytes, held);
     built += held;
   }
-  counts += 13 * statistics * relation.groups;
+  counts += 13 * statistics * relation.targets;
   const required = membershipBytes + linkBytes + counts;
   return {
     required,

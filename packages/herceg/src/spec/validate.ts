@@ -137,7 +137,6 @@ import {
   type PanelSpec,
   type PanelTitleSpec,
   type PlotStyle,
-  type ProjectionName,
   type ProjectionSpec,
   type RowSelectionSpec,
   type ScaleLimitsSpec,
@@ -216,13 +215,18 @@ function inSpec(path: string): string | undefined {
 }
 
 /**
- * An error a check at `path` delegated to, whose message names its place
- * itself, given the path as checks walk the spec (see `refusal`).
+ * What `check` gives, which checks what is at `path` for other callers
+ * too: its error, whose message names its place itself, given the path as
+ * checks walk the spec (see `refusal`).
  */
-function delegated(path: string, error: unknown): ChartError {
-  const refused = refusal(path, "");
-  refused.message = (error as Error).message.replace(/^spec\./, "");
-  return refused;
+function delegating<T>(path: string, check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    const refused = refusal(path, "");
+    refused.message = (error as Error).message.replace(/^spec\./, "");
+    throw refused;
+  }
 }
 
 function fail(path: string, expected: string, value: unknown): never {
@@ -248,164 +252,210 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const string: Check = (v, path) => {
-  if (typeof v !== "string") fail(path, "a string", v);
-};
-const field: Check = (v, path) => {
-  if (typeof v !== "string") fail(path, "a field name", v);
-};
-const integer: Check = (v, path) => {
-  if (!Number.isInteger(v)) fail(path, "a whole number", v);
-};
+/** Refuses what is not an object. */
+function object(v: unknown, path: string): asserts v is Record<string, unknown> {
+  if (!isRecord(v)) fail(path, "an object", v);
+}
+
+/** Checks values `test` allows, refusing others as not `expected`. */
+function matching(expected: string, test: (value: unknown) => boolean): Check {
+  return (v, path) => {
+    if (!test(v)) fail(path, expected, v);
+  };
+}
+
+/** Checks numbers `test` allows. */
+function numberThat(expected: string, test: (value: number) => boolean): Check {
+  return matching(expected, (v) => typeof v === "number" && test(v));
+}
+
+/** Checks one of `values`. */
+function oneOf(...values: readonly (string | number)[]): Check {
+  return matching(either(values.map((x) => JSON.stringify(x))), (v) =>
+    values.includes(v as string),
+  );
+}
+
+/** Checks lists of at least `least` entries, each entry by `each`. */
+function listOf(expected: string, each: Check, least = 0): Check {
+  return (v, path) => {
+    if (!Array.isArray(v) || v.length < least) fail(path, expected, v);
+    for (const [i, item] of v.entries()) each(item, `${path}[${i}]`);
+  };
+}
+
+/** Checks objects of the properties of `T`, those of `keys` required. */
+function objectOf<T = Record<string, unknown>>(
+  checks: NoInfer<ChecksOf<T>>,
+  keys: readonly NoInfer<AllKeys<T>>[] = [],
+  expected = "an object",
+): Check {
+  return (v, path) => {
+    if (!isRecord(v)) fail(path, expected, v);
+    checkProperties(v, path, keys as readonly string[], checks);
+  };
+}
+
+/** The path of what `name` names in the object at `path`, whose names may be any text. */
+const quoted = (path: string, name: string) => `${path}[${JSON.stringify(name)}]`;
+
+/** Checks objects of any names, what each names by `each`, at its path as `at` writes it. */
+function recordOf(
+  each: Check,
+  at: (path: string, name: string) => string = (path, name) => `${path}.${name}`,
+): Check {
+  return (v, path) => {
+    object(v, path);
+    for (const [name, item] of Object.entries(v)) each(item, at(path, name));
+  };
+}
+
+/** Checks objects of several forms, `key` saying which, by that form's check. */
+function formBy(key: "kind" | "type", forms: Readonly<Record<string, Check>>): Check {
+  const known = oneOf(...Object.keys(forms));
+  return (v, path) => {
+    object(v, path);
+    known(v[key], `${path}.${key}`);
+    forms[v[key] as string]!(v, path);
+  };
+}
+
+/** Allows `values` as they are, and checks others by `check`. */
+function allowing(check: Check, ...values: readonly unknown[]): Check {
+  return (v, path) => {
+    if (!values.includes(v)) check(v, path);
+  };
+}
+
+/** Leaves a value to checks elsewhere. */
+const unchecked: Check = () => {};
+
+/** Checks text by `text` (any, by default), and other values by `other`. */
+function textOr(other: Check, text = unchecked): Check {
+  return (v, path) => (typeof v === "string" ? text : other)(v, path);
+}
+
+/** Checks numbers by `number`, and other values by `other`. */
+function numberOr(number: Check, other: Check): Check {
+  return (v, path) => (typeof v === "number" ? number : other)(v, path);
+}
+
+/** Checks objects by `record`, and other values by `other`. */
+function recordOr(record: Check, other: Check): Check {
+  return (v, path) => (isRecord(v) ? record : other)(v, path);
+}
+
+/** Refuses what `problemOf` finds wrong, saying it. */
+function without(problemOf: (value: unknown) => string | undefined): Check {
+  return (v, path) => {
+    const problem = problemOf(v);
+    if (problem) throw refusal(path, problem);
+  };
+}
+
+const isText = (v: unknown): v is string => typeof v === "string";
+/** Whether `v` names a category, null the missing one. */
+const isCategory = (v: unknown): v is string | null => v === null || isText(v);
+const isPair = (v: unknown): v is [number, number] =>
+  Array.isArray(v) && v.length === 2 && v.every((x) => Number.isFinite(x));
+
+const string = matching("a string", isText);
+const field = matching("a field name", isText);
+const integer = matching("a whole number", Number.isInteger);
+const boolean = matching("true or false", (v) => typeof v === "boolean");
+/** `true`, as flags of parts are. */
+const yes = matching("true", (v) => v === true);
+const array = matching("an array", Array.isArray);
+/** Text of at least a character. */
+const written = (expected: string) => matching(expected, (v) => isText(v) && v !== "");
+const finite = matching("a finite number", Number.isFinite);
+const positive = numberThat("a positive number", (v) => v > 0 && Number.isFinite(v));
+const width = numberThat("a number of at least 0", (v) => v >= 0 && Number.isFinite(v));
+const count = numberThat("a whole number of at least 1", (v) => Number.isInteger(v) && v >= 1);
+const fromZero = (v: number) => Number.isInteger(v) && v >= 0;
+const wholeFromZero = numberThat("a whole number from 0", fromZero);
+const fraction = numberThat("a number from 0 to 1", (v) => v >= 0 && v <= 1);
+/** A number strictly between 0 and 1. */
+const share = numberThat("a number between 0 and 1", (v) => v > 0 && v < 1);
+/** A turn: degrees from -90 (reading up) to 90 (reading down). */
+const angle = numberThat("degrees from -90 to 90", (v) => v >= -90 && v <= 90);
+/** Two finite numbers, the first below the second. */
+const range = matching("two finite numbers, ascending", (v) => isPair(v) && v[0] < v[1]);
+/** A constant position or a field name. */
+const position = matching(
+  "a finite number or a field name",
+  (v) => isText(v) || Number.isFinite(v),
+);
+
 /** A series field, or false for none: lines, areas, and bars infer one from a `color` field. */
-const seriesField: Check = (v, path) => {
-  if (typeof v !== "string" && v !== false) fail(path, "a field name, or false", v);
-};
+const seriesField = matching("a field name, or false", (v) => isText(v) || v === false);
 const fields: Check = (v, path) => {
-  if (Array.isArray(v)) {
-    if (v.length === 0) fail(path, "at least one field name", v);
-    for (const [i, item] of v.entries()) field(item, `${path}[${i}]`);
-  } else {
-    field(v, path);
-  }
-};
-const boolean: Check = (v, path) => {
-  if (typeof v !== "boolean") fail(path, "true or false", v);
+  if (Array.isArray(v)) listOf("at least one field name", field, 1)(v, path);
+  else field(v, path);
 };
 /** Where a mark stands in the bands beside other marks: true, false, or `{ group }` (see `Dodge`). */
-const dodge: Check = (v, path) => {
-  if (typeof v === "boolean") return;
-  if (!isRecord(v)) fail(path, "true, false, or { group }", v);
-  checkProperties(v, path, ["group"], {
-    group: (g, at) => {
-      if (typeof g !== "string" || g === "") fail(at, 'a name, such as "sales"', g);
-    },
-  });
-};
+const dodge = allowing(
+  objectOf({ group: written('a name, such as "sales"') }, ["group"], "true, false, or { group }"),
+  true,
+  false,
+);
 /** An overlap group's name, which labels naming it share in their panel. */
-const groupName: Check = (v, path) => {
-  if (typeof v !== "string" || v === "") fail(path, "a group's name", v);
-};
-const finite: Check = (v, path) => {
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(path, "a finite number", v);
-};
-const positive: Check = (v, path) => {
-  if (typeof v !== "number" || !(v > 0) || !Number.isFinite(v)) fail(path, "a positive number", v);
-};
+const groupName = written("a group's name");
 /** A violin's bandwidth: a positive number, or `{ method, adjust }` (see `ViolinBandwidth`). */
-const violinBandwidth: Check = (v, path) => {
-  if (typeof v === "number") return positive(v, path);
-  if (!isRecord(v)) fail(path, "a positive number or { method, adjust }", v);
-  properties(v, path, {
-    method: (m, at) => {
-      if (typeof m === "number") positive(m, at);
-      else oneOf("nrd0", "scott", "silverman")(m, at);
-    },
-    adjust: positive,
-  } satisfies ChecksOf<ViolinBandwidth>);
-};
+const violinBandwidth = numberOr(
+  positive,
+  objectOf<ViolinBandwidth>(
+    { method: numberOr(positive, oneOf("nrd0", "scott", "silverman")), adjust: positive },
+    [],
+    "a positive number or { method, adjust }",
+  ),
+);
 /** Grid lines: true or false, or { zIndex }, where they are painted among the marks. */
-const grid: Check = (v, path) => {
-  if (typeof v === "boolean") return;
-  if (!isRecord(v)) fail(path, "true, false, or { zIndex }", v);
-  properties(v, path, { zIndex: finite } satisfies ChecksOf<GridLinesSpec>);
-};
-const count: Check = (v, path) => {
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1)
-    fail(path, "a whole number of at least 1", v);
-};
+const grid = allowing(
+  objectOf<GridLinesSpec>({ zIndex: finite }, [], "true, false, or { zIndex }"),
+  true,
+  false,
+);
+const strings = listOf("an array of strings", string);
 /** Colors as a list, or a scheme's name (resolved when the spec is loaded). */
-const ramp: Check = (v, path) => {
-  if (typeof v === "string") return;
-  strings(v, path);
-};
-/** Two finite numbers, the first below the second. */
-const range: Check = (v, path) => {
-  if (
-    !Array.isArray(v) ||
-    v.length !== 2 ||
-    !v.every((x) => typeof x === "number" && Number.isFinite(x)) ||
-    !(v[0] < v[1])
-  )
-    fail(path, "two finite numbers, ascending", v);
-};
-/** A constant position or a field name. */
-const position: Check = (v, path) => {
-  if (typeof v !== "string" && (typeof v !== "number" || !Number.isFinite(v)))
-    fail(path, "a finite number or a field name", v);
-};
-const width: Check = (v, path) => {
-  if (typeof v !== "number" || !(v >= 0) || !Number.isFinite(v))
-    fail(path, "a number of at least 0", v);
-};
+const ramp = textOr(strings);
 /** Pixels as a length: `{ px }`, 0 or more. */
-const pixels: Check = (v, path) => {
-  if (!isRecord(v)) fail(path, "{ px }, a length in pixels", v);
-  checkProperties(v, path, ["px"], { px: width });
-};
+const pixels = objectOf({ px: width }, ["px"], "{ px }, a length in pixels");
 /** Room a scale keeps around its data: "auto", a share of its domain, or `{ px }`. */
-const padding: Check = (v, path) => {
-  if (v === "auto") return;
-  if (typeof v === "number") {
-    if (!(v >= 0 && v < 0.5)) fail(path, "a share of the domain from 0 up to 0.5, not 0.5", v);
-    return;
-  }
-  if (!isRecord(v)) fail(path, '"auto", a share of the domain from 0 up to 0.5, or { px }', v);
-  pixels(v, path);
-};
-const fraction: Check = (v, path) => {
-  if (typeof v !== "number" || !(v >= 0 && v <= 1)) fail(path, "a number from 0 to 1", v);
-};
-/** A number strictly between 0 and 1. */
-const share: Check = (v, path) => {
-  if (typeof v !== "number" || !(v > 0 && v < 1)) fail(path, "a number between 0 and 1", v);
-};
-const strings: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "an array of strings", v);
-  for (const [i, item] of v.entries()) string(item, `${path}[${i}]`);
-};
+const padding = allowing(
+  numberOr(
+    numberThat("a share of the domain from 0 up to 0.5, not 0.5", (v) => v >= 0 && v < 0.5),
+    objectOf({ px: width }, ["px"], '"auto", a share of the domain from 0 up to 0.5, or { px }'),
+  ),
+  "auto",
+);
+/** A theme's colors: at least `least` of them, `many` in words. */
+function colorList(least: number, many: string): Check {
+  return (v, path) => {
+    strings(v, path);
+    if ((v as string[]).length < least) throw refusal(path, `expected at least ${many}`);
+  };
+}
 /** A theme's color ramp, which needs two stops to run between. */
-const tokenRamp: Check = (value, at) => {
-  strings(value, at);
-  if ((value as string[]).length < 2) throw refusal(at, "expected at least two colors");
-};
+const tokenRamp = colorList(2, "two colors");
 /** Values naming categories, null their missing one (a legend target's). */
-const stringsOrNull: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "an array of strings and null", v);
-  for (const [i, item] of v.entries())
-    if (item !== null && typeof item !== "string") fail(`${path}[${i}]`, "a string or null", item);
-};
-const numbers: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "an array of numbers", v);
-  for (const [i, item] of v.entries()) finite(item, `${path}[${i}]`);
-};
-const dash: Check = (v, path) => {
-  if (typeof v === "string") oneOf("-", "--", ":", "-.")(v, path);
-  else numbers(v, path);
-};
+const stringsOrNull = listOf(
+  "an array of strings and null",
+  matching("a string or null", isCategory),
+);
+const numbers = listOf("an array of numbers", finite);
+const dash = textOr(numbers, oneOf("-", "--", ":", "-."));
 /** Rows by position: a buffer index, or a list of whole numbers from 0. */
-const positions: Check = (v, path) => {
-  if (typeof v === "number") {
-    if (!Number.isInteger(v) || v < 0) fail(path, "a buffer index or a list of row positions", v);
-    return;
-  }
-  if (!Array.isArray(v)) fail(path, "a buffer index or a list of row positions", v);
-  for (const [i, item] of v.entries())
-    if (!Number.isInteger(item) || item < 0)
-      fail(`${path}[${i}]`, "a row position, 0 or more", item);
-};
-const object: Check = (v, path) => {
-  if (!isRecord(v)) fail(path, "an object", v);
-};
+const positions = numberOr(
+  numberThat("a buffer index or a list of row positions", fromZero),
+  listOf(
+    "a buffer index or a list of row positions",
+    numberThat("a row position, 0 or more", fromZero),
+  ),
+);
 
 /** Days of the week as specs name them. */
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-
-function oneOf(...values: readonly string[]): Check {
-  return (v, path) => {
-    if (!values.includes(v as string)) fail(path, either(values.map((x) => JSON.stringify(x))), v);
-  };
-}
 
 /**
  * Checks the listed properties of `value` that are present, and notes any
@@ -476,90 +526,79 @@ function checkProperties(
 }
 
 /** `pan` and `zoom`: on, off, or the axes they act on. */
-const axesPreset: Check = (v, path) => {
-  if (typeof v !== "boolean" && v !== "x" && v !== "y" && v !== "xy")
-    fail(path, 'true, false, "x", "y", or "xy"', v);
-};
-const modifiers: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "a list of keys held", v);
-  for (const [i, key] of v.entries()) oneOf("shift", "ctrl", "alt", "meta")(key, `${path}[${i}]`);
+const axesPreset = matching('true, false, "x", "y", or "xy"', (v) =>
+  [true, false, "x", "y", "xy"].includes(v as string),
+);
+const modifiers = listOf("a list of keys held", oneOf("shift", "ctrl", "alt", "meta"));
+
+/** What each gesture takes, and the actions it can perform (see `BindingSpec`). */
+const GESTURES: Record<
+  string,
+  { checks: Record<string, Check>; required?: readonly string[]; actions: readonly string[] }
+> = {
+  wheel: {
+    checks: { axis: oneOf("x", "y"), modifiers, focused: boolean },
+    actions: ["pan", "zoom", "pageScroll", "editBrush"],
+  },
+  drag: {
+    checks: { button: oneOf(0, 1, 2), pointer: oneOf("mouse", "touch", "pen"), modifiers },
+    actions: ["pan", "brush", "pageScroll", "cursor", "orbit", "moveItem", "editBrush"],
+  },
+  pinch: { checks: {}, actions: ["zoom", "pageScroll"] },
+  key: {
+    checks: { key: string, modifiers },
+    required: ["key"],
+    actions: ["pan", "zoom", "reset", "clearBrush"],
+  },
+  doubleClick: { checks: { modifiers }, actions: ["zoom", "reset", "clearBrush"] },
 };
 
-/** The actions each gesture can perform (see `BindingSpec`). */
-const ACTIONS: Record<string, readonly string[]> = {
-  wheel: ["pan", "zoom", "pageScroll", "editBrush"],
-  drag: ["pan", "brush", "pageScroll", "cursor", "orbit", "moveItem", "editBrush"],
-  pinch: ["zoom", "pageScroll"],
-  key: ["pan", "zoom", "reset", "clearBrush"],
-  doubleClick: ["zoom", "reset", "clearBrush"],
+const brushShape = oneOf("x", "y", "xy", "lasso");
+
+/** What the actions with settings take. */
+const ACTIONS: Record<string, Record<string, Check>> = {
+  pan: {
+    axes: oneOf("x", "y", "xy"),
+    step: matching("two fractions of the view, across and up", isPair),
+  },
+  zoom: { axes: oneOf("x", "y", "xy"), factor: positive },
+  brush: { shape: brushShape, zoom: boolean },
 };
 
 const binding: Check = (v, path) => {
   object(v, path);
-  const b = v as Record<string, unknown>;
-  required(b, path, ["gesture", "action"], ["gesture", "action"]);
-  properties(b, path, { gesture: object, action: object });
-  const gesture = b.gesture as Record<string, unknown>;
+  checkProperties(v, path, ["gesture", "action"], { gesture: object, action: object });
+  const gesture = v.gesture as Record<string, unknown>;
   const type = gesture.type as string;
-  const takes = ACTIONS[type];
-  if (!takes) fail(`${path}.gesture.type`, either(Object.keys(ACTIONS).map((t) => `"${t}"`)), type);
-  const checks: Record<string, Record<string, Check>> = {
-    wheel: { axis: oneOf("x", "y"), modifiers, focused: boolean },
-    drag: { button: oneOfNumbers(0, 1, 2), pointer: oneOf("mouse", "touch", "pen"), modifiers },
-    pinch: {},
-    key: { key: string, modifiers },
-    doubleClick: { modifiers },
-  };
-  checkProperties(gesture, `${path}.gesture`, type === "key" ? ["key"] : [], {
+  const takes = GESTURES[type];
+  if (!takes)
+    fail(`${path}.gesture.type`, either(Object.keys(GESTURES).map((t) => `"${t}"`)), type);
+  checkProperties(gesture, `${path}.gesture`, takes.required ?? [], {
     type: string,
-    ...checks[type],
+    ...takes.checks,
   });
-  const action = b.action as Record<string, unknown>;
+  const action = v.action as Record<string, unknown>;
   const kind = action.type as string;
-  if (!takes.includes(kind))
+  if (!takes.actions.includes(kind))
     fail(
       `${path}.action.type`,
-      `an action a ${type} gesture performs: ${either(takes.map((t) => `"${t}"`))}`,
+      `an action a ${type} gesture performs: ${either(takes.actions.map((t) => `"${t}"`))}`,
       kind,
     );
-  const step: Check = (s, at) => {
-    if (!Array.isArray(s) || s.length !== 2 || !s.every((x) => Number.isFinite(x)))
-      fail(at, "two fractions of the view, across and up", s);
-  };
-  const actionChecks: Record<string, Record<string, Check>> = {
-    pan: { axes: oneOf("x", "y", "xy"), step },
-    zoom: { axes: oneOf("x", "y", "xy"), factor: positive },
-    brush: { shape: oneOf("x", "y", "xy", "lasso"), zoom: boolean },
-  };
-  properties(action, `${path}.action`, { type: string, ...actionChecks[kind] });
+  properties(action, `${path}.action`, { type: string, ...ACTIONS[kind] });
 };
 
-function oneOfNumbers(...values: readonly number[]): Check {
-  return (v, path) => {
-    if (!values.includes(v as number)) fail(path, either(values.map(String)), v);
-  };
-}
-
-const scaleLimits: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    extent: (e, at) => {
-      const end = (x: unknown) => x === null || (typeof x === "number" && Number.isFinite(x));
-      if (
-        !Array.isArray(e) ||
-        e.length !== 2 ||
-        !e.every(end) ||
-        (e[0] !== null && e[1] !== null && !(e[0] < e[1]))
-      )
-        fail(at, "two finite numbers, ascending, either of them null for no end", e);
-    },
-    edge: (e, at) => {
-      if (typeof e === "boolean") return;
-      object(e, at);
-      properties(e as Record<string, unknown>, at, { threshold: width, hysteresis: width });
-    },
-  } satisfies ChecksOf<ScaleLimitsSpec>);
-};
+const scaleLimits = objectOf<ScaleLimitsSpec>({
+  extent: matching(
+    "two finite numbers, ascending, either of them null for no end",
+    (e) =>
+      Array.isArray(e) &&
+      e.length === 2 &&
+      e.every((x) => x === null || Number.isFinite(x)) &&
+      (e[0] === null || e[1] === null || e[0] < e[1]),
+  ),
+  edge: allowing(objectOf({ threshold: width, hysteresis: width }), true, false),
+});
 
 /** How each series is read along an axis (see `Snap`). */
 const SNAPS = ["shared", "each", "previous", "next"] as const;
@@ -609,230 +648,141 @@ const cursorShow = {
   tooltip: boolean,
 } satisfies ChecksOf<CursorShowSpec>;
 
-function syncChannel(cursor: boolean, ...scales: readonly string[]): Check {
-  return (v, path) => {
-    if (typeof v === "string") return;
-    object(v, path);
-    checkProperties(v as Record<string, unknown>, path, ["group"], {
-      group: string,
-      scale: oneOf(...scales),
-      panel: string,
-      ...(cursor && cursorShow),
-    });
-  };
+/** A channel charts share a state through: its group's name, or the group with what it shares. */
+function syncChannel(scales: readonly string[], shows?: Record<string, Check>): Check {
+  return textOr(
+    objectOf({ group: string, scale: oneOf(...scales), panel: string, ...shows }, ["group"]),
+  );
 }
 
-const brushShape = oneOf("x", "y", "xy", "lasso");
-
 /** A range of a selection or a view: two finite numbers, or null for none. */
-const ends: Check = (v, path) => {
-  if (v === null) return;
-  if (!Array.isArray(v) || v.length !== 2 || !v.every((x) => Number.isFinite(x)))
-    fail(path, "two finite numbers, or null", v);
-};
+const ends = matching("two finite numbers, or null", (v) => v === null || isPair(v));
+
+/** A category's name, or null for the missing one. */
+const categoryName = matching("a string, or null", isCategory);
 
 /** A pair of a value field and a series field's value, by its parts (`SeriesPair`). */
-const seriesPair: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["field", "value"], {
-    field: string,
-    value: (value: unknown, at: string) => {
-      if (value !== null && typeof value !== "string") fail(at, "a string, or null", value);
-    },
-  } satisfies ChecksOf<SeriesPair>);
-};
+const seriesPair = objectOf<SeriesPair>({ field: string, value: categoryName }, ["field", "value"]);
 
 /**
  * A part of an item's name after its mark's (`ItemPart`): a field's
  * missing category is `{ missing }` alone.
  */
-const itemPart: Check = (v, path) => {
-  if (isRecord(v))
-    checkProperties(v, path, ["missing"], {
-      missing: string,
-    } satisfies ChecksOf<MissingCategory>);
-  else if (!isItemPart(v)) fail(path, ITEM_PART, v);
-};
+const itemPart = recordOr(
+  objectOf<MissingCategory>({ missing: string }, ["missing"]),
+  matching(ITEM_PART, isItemPart),
+);
 
 /** A series reference's name (`SeriesReference.series`): null for the series of rows missing its category; a pair, its two parts. */
-const seriesReferenced: Check = (name, path) => {
-  if (isRecord(name)) seriesPair(name, path);
-  else if (name !== null && typeof name !== "string")
-    fail(path, "a string, null, or a pair { field, value }", name);
-};
+const seriesReferenced = recordOr(
+  seriesPair,
+  matching("a string, null, or a pair { field, value }", isCategory),
+);
 
 /** An item reference's name (`ItemReference.item`): the parts of its key after its mark's. */
-const itemReferenced: Check = (parts, path) => {
-  if (!Array.isArray(parts)) fail(path, "the parts of the item's name after its mark's", parts);
-  for (const [k, part] of parts.entries()) itemPart(part, `${path}[${k}]`);
-};
+const itemReferenced = listOf("the parts of the item's name after its mark's", itemPart);
 
 /** A list of keys, or of references to a mark's items or series (`ItemReference`, `SeriesReference`). */
-function keysOr(reference: "item" | "series"): Check {
-  return (v, path) => {
-    if (!Array.isArray(v)) fail(path, `a list of keys, or of { mark, ${reference} }`, v);
-    for (const [i, entry] of v.entries()) {
-      const at = `${path}[${i}]`;
-      if (typeof entry === "string") continue;
-      object(entry, at);
-      checkProperties(entry as Record<string, unknown>, at, ["mark", reference], {
-        mark: string,
-        [reference]: reference === "series" ? seriesReferenced : itemReferenced,
-      });
-    }
-  };
+function keysOr(reference: "item" | "series", name: Check): Check {
+  return listOf(
+    `a list of keys, or of { mark, ${reference} }`,
+    textOr(objectOf({ mark: string, [reference]: name }, ["mark", reference])),
+  );
 }
 
 /**
  * `interaction.clickable`: true, false, or rules, each by its shape; the
  * marks they name are checked with the marks (see `checkChart`).
  */
-const clickable: Check = (v, path) => {
-  if (typeof v === "boolean") return;
-  if (!Array.isArray(v))
-    fail(path, "true, false, or a list of rules { mark, item, series, where }", v);
-  for (const [i, rule] of v.entries()) {
-    const at = `${path}[${i}]`;
-    object(rule, at);
-    checkProperties(rule as Record<string, unknown>, at, ["mark"], {
-      mark: string,
-      item: itemReferenced,
-      series: seriesReferenced,
-      where: expression,
-      table: oneOf("nodes", "links"),
-    } satisfies ChecksOf<ClickableRule>);
-  }
-};
+const clickable = allowing(
+  listOf(
+    "true, false, or a list of rules { mark, item, series, where }",
+    objectOf<ClickableRule>(
+      {
+        mark: string,
+        item: itemReferenced,
+        series: seriesReferenced,
+        where: expression,
+        table: oneOf("nodes", "links"),
+      },
+      ["mark"],
+    ),
+  ),
+  true,
+  false,
+);
 
 /** The chart's selection (`ChartSelection`), or null for none. */
-const selection: Check = (v, path) => {
-  if (v === null) return;
-  object(v, path);
-  const kind = (v as { kind?: unknown }).kind;
-  if (kind !== "brush" && kind !== "items" && kind !== "series")
-    fail(`${path}.kind`, '"brush", "items", or "series"', kind);
-  const checks: Record<string, Record<string, Check>> = {
-    brush: {
+const selection = allowing(
+  formBy("kind", {
+    brush: objectOf({
+      kind: string,
       x: ends,
       y: ends,
-      lasso: (l, at) => {
-        if (l === null) return;
-        if (!Array.isArray(l)) fail(at, "a list of [x, y] pairs, or null", l);
-        for (const [i, point] of l.entries()) ends(point, `${at}[${i}]`);
-      },
+      lasso: allowing(listOf("a list of [x, y] pairs, or null", ends), null),
       panel: string,
       yScale: string,
-    },
-    items: { items: keysOr("item") },
-    series: { series: keysOr("series") },
-  };
-  checkProperties(
-    v as Record<string, unknown>,
-    path,
-    kind === "brush" ? ["kind"] : ["kind", kind],
-    {
-      kind: string,
-      ...checks[kind],
-    },
-  );
-};
+    }),
+    items: objectOf({ kind: string, items: keysOr("item", itemReferenced) }, ["items"]),
+    series: objectOf({ kind: string, series: keysOr("series", seriesReferenced) }, ["series"]),
+  }),
+  null,
+);
 
 /** A state of the chart's, or one per panel (`{ panels }`), each as `each` checks it. */
 function scoped(each: Check): Check {
-  return (v, path) => {
-    if (isRecord(v) && "panels" in v) {
-      checkProperties(v, path, ["panels"], {
-        panels: (p, at) => {
-          object(p, at);
-          for (const [key, state] of Object.entries(p as Record<string, unknown>))
-            each(state, `${at}.${key}`);
-        },
-      });
-    } else each(v, path);
-  };
+  const panels = objectOf({ panels: recordOf(each) }, ["panels"]);
+  return (v, path) => (isRecord(v) && "panels" in v ? panels : each)(v, path);
 }
 
 /** A view (`ViewState`): a range per axis, or null where not zoomed. */
-const view: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    x: ends,
-    y: ends,
-    yRight: ends,
-    yAxes: (axes, at) => {
-      object(axes, at);
-      for (const [name, range] of Object.entries(axes as object))
-        ends(range, `${at}[${JSON.stringify(name)}]`);
-    },
-  });
-};
+const view = objectOf({ x: ends, y: ends, yRight: ends, yAxes: recordOf(ends, quoted) });
 
 /** What is hidden (`VisibilityState`). */
-const visibility: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["hidden"], {
+const visibility = objectOf(
+  {
     hidden: strings,
-    panels: (p, at) => {
-      object(p, at);
-      for (const [key, own] of Object.entries(p as Record<string, unknown>)) {
-        object(own, `${at}.${key}`);
-        checkProperties(own as Record<string, unknown>, `${at}.${key}`, ["hidden", "shown"], {
-          hidden: strings,
-          shown: strings,
-        });
-      }
-    },
-  });
-};
+    panels: recordOf(objectOf({ hidden: strings, shown: strings }, ["hidden", "shown"])),
+  },
+  ["hidden"],
+);
 
 /** A drill root: an item key, names from the top (null a missing value's), or null. */
-const drillRoot: Check = (v, path) => {
-  if (v !== null && typeof v !== "string") stringsOrNull(v, path);
-};
+const drillRoot = allowing(textOr(stringsOrNull), null);
 
+const brushOptions = objectOf<BrushOptions>(
+  { shape: brushShape, edit: boolean, clear: allowing(oneOf("click", "double-click"), false) },
+  ["shape"],
+);
 /** A brush: its shape, or its shape with its settings (`BrushOptions`). */
-const brush: Check = (v, path) => {
-  if (typeof v === "string") return brushShape(v, path);
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["shape"], {
-    shape: brushShape,
-    edit: boolean,
-    clear: (c, at) => {
-      if (c !== false) oneOf("click", "double-click")(c, at);
-    },
-  } satisfies ChecksOf<BrushOptions>);
+const brush = textOr((v, path) => {
+  brushOptions(v, path);
   const { shape, edit } = v as BrushOptions;
   if (shape === "lasso" && edit)
     throw refusal(`${path}.edit`, "lassos are not moved or resized; drop edit");
-};
+}, brushShape);
 
 /** What a chart's `interaction` and a panel's own check alike: all but `sync` and `select`, the chart's. */
 const interactionChecks = {
   pan: axesPreset,
   zoom: axesPreset,
   brush,
-  bindings: (v, at) => {
-    if (!Array.isArray(v)) fail(at, "a list of bindings", v);
-    for (const [k, item] of v.entries()) binding(item, `${at}[${k}]`);
-  },
-  limits: (v, at) => {
-    object(v, at);
-    properties(v as Record<string, unknown>, at, {
-      x: scaleLimits,
-      y: scaleLimits,
-      yRight: scaleLimits,
-      // Those of the chart's `yAxes`, by name.
-      yAxes: (named, path) => {
-        object(named, path);
-        for (const [name, limits] of Object.entries(named as Record<string, unknown>)) {
-          const to = `${path}[${JSON.stringify(name)}]`;
-          if (!declaredAxes.includes(name))
-            throw refusal(to, undeclaredProblem(name, declaredAxes), "unknown-reference");
-          scaleLimits(limits, to);
-        }
-      },
-    } satisfies ChecksOf<ViewLimitsSpec>);
-  },
+  bindings: listOf("a list of bindings", binding),
+  limits: objectOf<ViewLimitsSpec>({
+    x: scaleLimits,
+    y: scaleLimits,
+    yRight: scaleLimits,
+    // Those of the chart's `yAxes`, by name.
+    yAxes: (named, path) => {
+      object(named, path);
+      for (const [name, limits] of Object.entries(named)) {
+        const to = quoted(path, name);
+        if (!declaredAxes.includes(name))
+          throw refusal(to, undeclaredProblem(name, declaredAxes), "unknown-reference");
+        scaleLimits(limits, to);
+      }
+    },
+  }),
   rotate: boolean,
   drag: boolean,
 } satisfies ChecksOf<PanelInteractionSpec>;
@@ -840,13 +790,13 @@ const interactionChecks = {
 const curve = oneOf("linear", "step", "step-before", "step-after", "monotone");
 
 /** A portable expression: a literal, or an array of an operator and its operands. */
-const expression: Check = (v, path) => {
+function expression(v: unknown, path: string): void {
   if (v === null || typeof v === "number" || typeof v === "string" || typeof v === "boolean")
     return;
   if (!Array.isArray(v) || typeof v[0] !== "string")
     fail(path, 'an expression: a literal or ["operator", ...operands]', v);
   for (let i = 1; i < v.length; i++) expression(v[i], `${path}[${i}]`);
-};
+}
 
 const AGGREGATE_OPS = [
   "count",
@@ -867,35 +817,30 @@ const ROLLING_OPS = ["count", "sum", "mean", "min", "max", "stdev"] as const;
 
 /** A list of operations, each `{ op, field?, as }`. */
 function operations(ops: readonly string[], needsField: boolean): Check {
-  return (v, path) => {
-    if (!Array.isArray(v)) fail(path, "a list of operations", v);
-    for (const [i, item] of v.entries()) {
-      const at = `${path}[${i}]`;
-      object(item, at);
-      const operation = item as Record<string, unknown>;
-      // A table holds several values as missing: `only` tells them apart where groups keep it.
-      if (operation.op === "only")
-        throw refusal(
-          `${at}.op`,
-          '"only" is not one derived tables compute; give the rows to groups or totals, which tell several values from none',
-        );
-      checkProperties(operation, at, needsField ? ["op", "field", "as"] : ["op", "as"], {
-        op: oneOf(...ops),
-        field,
-        as: field,
-      });
-    }
-  };
+  const operation = objectOf(
+    { op: oneOf(...ops), field, as: field },
+    needsField ? ["op", "field", "as"] : ["op", "as"],
+  );
+  return listOf("a list of operations", (v, path) => {
+    // A table holds several values as missing: `only` tells them apart where groups keep it.
+    if (isRecord(v) && v.op === "only")
+      throw refusal(
+        `${path}.op`,
+        '"only" is not one derived tables compute; give the rows to groups or totals, which tell several values from none',
+      );
+    operation(v, path);
+  });
 }
 
+const binSteps = objectOf(
+  { step: positive, start: finite },
+  ["step"],
+  "a bin count, { step, start }, or a list of edges",
+);
 /** Bins along one axis: a count, `{ step, start }`, or edges. */
 const binSpec: Check = (v, path) => {
-  if (typeof v === "number" || Array.isArray(v)) {
-    checkBins(v, path);
-    return;
-  }
-  if (!isRecord(v)) fail(path, "a bin count, { step, start }, or a list of edges", v);
-  checkProperties(v, path, ["step"], { step: positive, start: finite });
+  if (typeof v === "number" || Array.isArray(v)) checkBins(v, path);
+  else binSteps(v, path);
 };
 
 /** The keys a transform of each kind takes. */
@@ -921,64 +866,40 @@ const TRANSFORMS: Record<string, { required: string[]; checks: Record<string, Ch
 const GROUP_OPS = ["count", "sum", "mean", "min", "max", "first", "last", "only"];
 
 /** Groups' or totals' aggregates (`kind`), by the names of the fields they make. */
-const groupOps =
-  (kind: "groups" | "totals"): Check =>
-  (v, path) => {
-    object(v, path);
-    for (const [name, item] of Object.entries(v as Record<string, unknown>)) {
-      const at = `${path}.${name}`;
-      object(item, at);
-      const { op } = item as Record<string, unknown>;
-      if (
-        typeof op === "string" &&
-        (AGGREGATE_OPS as readonly string[]).includes(op) &&
-        !GROUP_OPS.includes(op)
-      )
-        throw refusal(
-          `${at}.op`,
-          `"${op}" is not one ${kind} keep; use ${either(GROUP_OPS)}, or a derived table's aggregate`,
-        );
-      checkProperties(
-        item as Record<string, unknown>,
-        at,
-        op === "count" ? ["op"] : ["op", "field"],
-        {
-          op: oneOf(...GROUP_OPS),
-          field,
-        } satisfies ChecksOf<GroupOpSpec>,
+function groupOps(kind: "groups" | "totals"): Check {
+  const checks = { op: oneOf(...GROUP_OPS), field } satisfies ChecksOf<GroupOpSpec>;
+  return recordOf((item, at) => {
+    object(item, at);
+    const { op } = item;
+    if (isText(op) && (AGGREGATE_OPS as readonly string[]).includes(op) && !GROUP_OPS.includes(op))
+      throw refusal(
+        `${at}.op`,
+        `"${op}" is not one ${kind} keep; use ${either(GROUP_OPS)}, or a derived table's aggregate`,
       );
-    }
-  };
+    checkProperties(item, at, op === "count" ? ["op"] : ["op", "field"], checks);
+  });
+}
 
+const viewChannels = objectOf<ViewSelectionSpec>({ channels: strings, excluding: textOr(strings) });
 /** A view's channels: listed, or all but those excluded. */
 const viewSelection: Check = (v, path) => {
-  object(v, path);
-  const selection = v as Record<string, unknown>;
-  if (selection.channels !== undefined && selection.excluding !== undefined)
+  if (isRecord(v) && v.channels !== undefined && v.excluding !== undefined)
     throw refusal(path, "give channels or excluding, not both");
-  properties(selection, path, {
-    channels: strings,
-    excluding: (e, at) => (typeof e === "string" ? undefined : strings(e, at)),
-  } satisfies ChecksOf<ViewSelectionSpec>);
+  viewChannels(v, path);
 };
 
 /** The steps of a derived table. */
-const transforms: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "a list of transforms", v);
-  for (const [i, item] of v.entries()) {
-    const at = `${path}[${i}]`;
-    object(item, at);
-    const step = item as Record<string, unknown>;
-    const kind = Object.keys(TRANSFORMS).find((name) => step[name] !== undefined);
-    if (!kind) fail(at, `a transform (${Object.keys(TRANSFORMS).join(", ")})`, item);
-    const { required: keys, checks } = TRANSFORMS[kind]!;
-    required(step, at, keys, Object.keys(checks));
-    // A step naming two transforms is ambiguous; other keys are unknown.
-    const other = Object.keys(step).find((key) => key !== kind && Object.hasOwn(TRANSFORMS, key));
-    if (other) throw refusal(`${at}.${other}`, `a step is one transform, here ${kind}`);
-    properties(step, at, checks);
-  }
-};
+const transforms = listOf("a list of transforms", (step, at) => {
+  object(step, at);
+  const kind = Object.keys(TRANSFORMS).find((name) => step[name] !== undefined);
+  if (!kind) fail(at, `a transform (${Object.keys(TRANSFORMS).join(", ")})`, step);
+  const { required: keys, checks } = TRANSFORMS[kind]!;
+  required(step, at, keys, Object.keys(checks));
+  // A step naming two transforms is ambiguous; other keys are unknown.
+  const other = Object.keys(step).find((key) => key !== kind && Object.hasOwn(TRANSFORMS, key));
+  if (other) throw refusal(`${at}.${other}`, `a step is one transform, here ${kind}`);
+  properties(step, at, checks);
+});
 
 /** Options only number or only date formatting reads, to tell which a format is for. */
 const NUMBER_FORMAT =
@@ -990,12 +911,12 @@ const TIME_FORMAT =
 function format(type: unknown): Check {
   return (v, path) => {
     object(v, path);
-    if ("fiscal" in (v as object))
+    if ("fiscal" in v)
       throw refusal(
         `${path}.fiscal`,
         'Intl options write no fiscal year; give { time: "%Y Q%q" } with fiscal, or drop fiscal',
       );
-    const keys = Object.keys(v as object);
+    const keys = Object.keys(v);
     const time =
       type === "time" || (type === undefined && keys.some((key) => TIME_FORMAT.test(key)));
     const number =
@@ -1012,8 +933,7 @@ function format(type: unknown): Check {
       ...(type !== "linear" && type !== "log" ? TIME_OPTIONS : []),
       ...(type !== "time" ? NUMBER_OPTIONS : []),
     ];
-    for (const key of keys)
-      if (!known.includes(key)) unknownPaths?.push({ path: inSpec(`${path}.${key}`)!, known, key });
+    properties(v, path, {}, known);
   };
 }
 
@@ -1071,33 +991,31 @@ function axisChecks(spec: Record<string, unknown>): ChecksOf<AxisSpec> {
   };
 }
 
+const roomBounds = objectOf({ min: width, max: width });
 /** Pixels a guide takes beside the plots (`Room`): a fixed room, or `{ min, max }` with min no more than max. */
-const room: Check = (v, path) => {
-  if (typeof v === "number") return width(v, path);
-  object(v, path);
-  properties(v as Record<string, unknown>, path, { min: width, max: width });
+const room = numberOr(width, (v, path) => {
+  roomBounds(v, path);
   const { min = 0, max = Number.POSITIVE_INFINITY } = v as { min?: number; max?: number };
   if (min > max)
     throw refusal(
       path,
       `expected finite pixels of at least 0, or { min, max } with min no more than max; received { min: ${min}, max: ${max} }`,
     );
-};
+});
 
 /**
  * Where an axis of x, y, or yRight goes, a short form's or a guide's
  * (`place`): `{ side }`, one of `sides`, as `rule` says.
  */
 function axisPlace(sides: readonly string[], rule: string): Check {
-  return (v, path) => {
-    object(v, path);
-    checkProperties(v as Record<string, unknown>, path, ["side"], {
-      side: (side, at) => {
-        if (!sides.includes(side as string))
-          throw refusal(at, `${rule}; received ${describe(side)}`);
-      },
-    });
-  };
+  return objectOf(
+    {
+      side: without((side) =>
+        sides.includes(side as string) ? undefined : `${rule}; received ${describe(side)}`,
+      ),
+    },
+    ["side"],
+  );
 }
 const RIGHT_AXIS = "the right y axis is on the right";
 const AXIS_PLACES: Record<string, Check> = {
@@ -1110,6 +1028,15 @@ const AXIS_PLACES: Record<string, Check> = {
 function noFunction(v: unknown, path: string, instead: string): void {
   if (typeof v === "function") throw refusal(path, `a function cannot be in a spec; ${instead}`);
 }
+
+/** A list of the values an axis draws ticks at. */
+const tickValues = listOf(
+  "a list of values",
+  matching(
+    "a finite number, epoch milliseconds, or a category",
+    (v) => isText(v) || Number.isFinite(v),
+  ),
+);
 
 /**
  * Which ticks an axis of `type` draws: a count, `{ count, finest }`,
@@ -1130,28 +1057,12 @@ function ticks(type: unknown): Check {
       if (conflict) throw refusal(...conflict);
       return properties(v, path, {
         count: positive,
-        finest: (finest, at) => {
-          try {
-            checkFinest(finest, type as AxisType | undefined, at);
-          } catch (error) {
-            throw delegated(at, error);
-          }
-        },
+        finest: (finest, at) =>
+          delegating(at, () => checkFinest(finest, type as AxisType | undefined, at)),
       });
     }
     if ("count" in v) return checkProperties(v, path, ["count"], { count: positive });
-    if ("values" in v)
-      return checkProperties(v, path, ["values"], {
-        values: (list, at) => {
-          if (!Array.isArray(list)) fail(at, "a list of values", list);
-          list.forEach((value, i) => {
-            if (
-              !(typeof value === "string" || (typeof value === "number" && Number.isFinite(value)))
-            )
-              fail(`${at}[${i}]`, "a finite number, epoch milliseconds, or a category", value);
-          });
-        },
-      });
+    if ("values" in v) return checkProperties(v, path, ["values"], { values: tickValues });
     if (!("every" in v)) fail(path, "an object with count, finest, every, or values", v);
     const every = v.every;
     const calendar = typeof every === "string" || (isRecord(every) && "unit" in every);
@@ -1175,11 +1086,7 @@ function ticks(type: unknown): Check {
         if (isRecord(e)) checkProperties(e, at, ["unit"], { unit: string, step: count });
         else if (typeof e !== "string")
           fail(at, 'a number, a time interval such as "6 hours", or { milliseconds }', e);
-        try {
-          calendarInterval(e as string, at);
-        } catch (error) {
-          throw delegated(at, error);
-        }
+        delegating(at, () => calendarInterval(e as string, at));
       },
       anchor: (a, at) => {
         finite(a, at);
@@ -1206,27 +1113,21 @@ function ticks(type: unknown): Check {
 }
 
 /** A fiscal year: the month it starts in, and the year it is named by. */
-const fiscal: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["start"], {
-    start: (s, at) => {
-      if (!(Number.isInteger(s) && (s as number) >= 1 && (s as number) <= 12))
-        fail(at, "a month from 1 to 12", s);
-    },
+const fiscal = objectOf(
+  {
+    start: numberThat("a month from 1 to 12", (s) => Number.isInteger(s) && s >= 1 && s <= 12),
     name: oneOf("end", "start"),
-  });
-};
+  },
+  ["start"],
+);
 
-/** The writer of a format checks the values of its settings (format/patterns.ts, format/units.ts). */
-const written: Check = () => {};
-
-/** Each format form's settings. */
+/** Each format form's settings, whose values its writer checks (format/patterns.ts, format/units.ts). */
 const FORMATS: Record<string, Record<string, Check>> = {
-  number: { number: written, prefix: written, suffix: written },
-  time: { time: written, fiscal },
-  duration: { duration: written, maxUnits: written, decimals: written },
-  si: { si: written, decimals: written },
-  binary: { binary: written, decimals: written },
+  number: { number: unchecked, prefix: unchecked, suffix: unchecked },
+  time: { time: unchecked, fiscal },
+  duration: { duration: unchecked, maxUnits: unchecked, decimals: unchecked },
+  si: { si: unchecked, decimals: unchecked },
+  binary: { binary: unchecked, decimals: unchecked },
 };
 
 /**
@@ -1240,12 +1141,7 @@ function axisFormat(type: unknown): Check {
   return (v, path) => {
     noFunction(v, path, 'give Intl options, { number: ",.2f" }, or { time: "%H:%M" }');
     if (!isRecord(v)) return intl(v, path);
-    let form: string;
-    try {
-      form = formOf(v, path);
-    } catch (error) {
-      throw delegated(path, error);
-    }
+    const form = delegating(path, () => formOf(v, path));
     if (form === "intl") return intl(v, path);
     properties(v, path, FORMATS[form]!);
     if (form === "time" && (type === "linear" || type === "log"))
@@ -1254,137 +1150,108 @@ function axisFormat(type: unknown): Check {
       fail(`${path}.${form}`, '{ time: "..." } or Intl date options on a time axis', v[form]);
     // The writer reads the form's own settings; others are noted as unknown.
     const own = Object.fromEntries(Object.keys(FORMATS[form]!).map((key) => [key, v[key]]));
-    try {
-      formatWriter(GUIDE_KIT, own, form === "time", "UTC", undefined, path);
-    } catch (error) {
-      throw delegated(path, error);
-    }
+    delegating(path, () => formatWriter(GUIDE_KIT, own, form === "time", "UTC", undefined, path));
   };
 }
 
-/** A setting a field display may reset with `false`, else checked by `check`. */
-function orFalse(check: Check): Check {
-  return (v, path) => {
-    if (v !== false) check(v, path);
-  };
-}
-
-/** A part of a link: text, `{ field }`, or `{ value: true }`. */
-const linkPart: Check = (v, path) => {
-  if (typeof v === "string") return;
-  object(v, path);
-  const part = v as Record<string, unknown>;
-  if ((part.field === undefined) === (part.value === undefined))
-    throw refusal(path, "a part is text, { field }, or { value: true }; give one");
-  properties(part, path, {
-    field,
-    value: (x, at) => {
-      if (x !== true) fail(at, "true", x);
-    },
-  });
-};
-const linkParts: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "a list of parts", v);
-  for (const [i, part] of v.entries()) linkPart(part, `${path}[${i}]`);
-};
+const linkFields = objectOf({ field, value: yes });
+/** A link's parts: text, `{ field }`, or `{ value: true }` each. */
+const linkParts = listOf(
+  "a list of parts",
+  textOr((part, path) => {
+    object(part, path);
+    if ((part.field === undefined) === (part.value === undefined))
+      throw refusal(path, "a part is text, { field }, or { value: true }; give one");
+    linkFields(part, path);
+  }),
+);
 
 /** A color fields give values: text, which surfaces read as CSS. */
-const displayColor: Check = (v, path) => {
-  if (typeof v !== "string" || v === "") fail(path, "a color", v);
+const displayColor = written("a color");
+/** A regular expression's text. */
+const regex: Check = (v, path) => {
+  string(v, path);
+  without(regexProblem as (value: unknown) => string | undefined)(v, path);
 };
 
+const mapping = objectOf<ValueMapping>({
+  value: matching("text or a finite number", (v) => isText(v) || Number.isFinite(v)),
+  between: without(rangeProblem),
+  regex,
+  text: string,
+  color: displayColor,
+});
 /** Mappings of values to text and colors: each by value, by a range, or by a regular expression. */
-const valueMappings: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "a list of mappings", v);
-  for (const [i, item] of v.entries()) {
-    const at = `${path}[${i}]`;
-    object(item, at);
-    const mapping = item as Record<string, unknown>;
-    if (["value", "between", "regex"].filter((key) => mapping[key] !== undefined).length !== 1)
-      throw refusal(at, "a mapping matches by value, between, or regex; give one");
-    if (mapping.text === undefined && mapping.color === undefined)
-      throw refusal(at, "give text, color, or both");
-    checkProperties(mapping, at, [], {
-      value: (x, p) => {
-        if (typeof x !== "string" && !Number.isFinite(x)) fail(p, "text or a finite number", x);
-      },
-      between: (x, p) => {
-        const problem = rangeProblem(x);
-        if (problem) throw refusal(p, problem);
-      },
-      regex: (x, p) => {
-        string(x, p);
-        const problem = regexProblem(x as string);
-        if (problem) throw refusal(p, problem);
-      },
-      text: string,
-      color: displayColor,
-    } satisfies ChecksOf<ValueMapping>);
-  }
-};
+const valueMappings = listOf("a list of mappings", (v, at) => {
+  object(v, at);
+  if (["value", "between", "regex"].filter((key) => v[key] !== undefined).length !== 1)
+    throw refusal(at, "a mapping matches by value, between, or regex; give one");
+  if (v.text === undefined && v.color === undefined) throw refusal(at, "give text, color, or both");
+  mapping(v, at);
+});
 
+const thresholdStep = objectOf<ThresholdStep>({ value: finite, color: displayColor }, [
+  "value",
+  "color",
+]);
 /** Thresholds: steps ascending by value, each with a color; a mode and a base color. */
-const thresholds: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["steps"], {
+const thresholds = objectOf<Thresholds>(
+  {
     mode: oneOf("absolute", "percent"),
     base: displayColor,
     steps: (list, at) => {
       if (!Array.isArray(list) || list.length === 0)
         fail(at, "a list of steps, { value, color } each", list);
-      for (const [i, item] of list.entries()) {
-        const where = `${at}[${i}]`;
-        object(item, where);
-        const step = item as Record<string, unknown>;
-        checkProperties(step, where, ["value", "color"], {
-          value: finite,
-          color: displayColor,
-        } satisfies ChecksOf<ThresholdStep>);
-        const previous = i > 0 ? (list[i - 1] as { value: number }).value : undefined;
-        if (previous !== undefined && !((step.value as number) > previous))
+      for (const [i, step] of list.entries()) {
+        thresholdStep(step, `${at}[${i}]`);
+        const previous = list[i - 1]?.value;
+        if (previous !== undefined && !(step.value > previous))
           throw refusal(
-            `${where}.value`,
+            `${at}[${i}].value`,
             `steps ascend; ${step.value} follows ${previous}; order the steps by value`,
           );
       }
     },
-  } satisfies ChecksOf<Thresholds>);
-};
+  },
+  ["steps"],
+);
 
+const missingLook = objectOf<MissingDisplay>({ text: string, color: displayColor });
 /** How missing values show: text, or text and a color. */
-const missingDisplay: Check = (v, path) => {
-  if (typeof v === "string") return;
+const missingDisplay = textOr((v, path) => {
   object(v, path);
-  const shown = v as Record<string, unknown>;
-  if (shown.text === undefined && shown.color === undefined)
+  if (v.text === undefined && v.color === undefined)
     throw refusal(path, "give text, color, or both");
-  properties(shown, path, { text: string, color: displayColor } satisfies ChecksOf<MissingDisplay>);
-};
+  missingLook(v, path);
+});
 
-/** A field display's settings. */
+/** A field display's settings, which `false` resets. */
 const DISPLAY: ChecksOf<FieldDisplay> = {
-  label: orFalse(string),
-  description: orFalse(string),
-  missing: orFalse(missingDisplay),
-  several: orFalse(string),
-  format: orFalse(axisFormat(undefined)),
-  min: orFalse(finite),
-  max: orFalse(finite),
-  mappings: orFalse(valueMappings),
-  thresholds: orFalse(thresholds),
+  label: allowing(string, false),
+  description: allowing(string, false),
+  missing: allowing(missingDisplay, false),
+  several: allowing(string, false),
+  format: allowing(axisFormat(undefined), false),
+  min: allowing(finite, false),
+  max: allowing(finite, false),
+  mappings: allowing(valueMappings, false),
+  thresholds: allowing(thresholds, false),
   includeMissingCategory: boolean,
   expectMissing: boolean,
-  link: orFalse((v, path) => {
-    object(v, path);
-    checkProperties(v as Record<string, unknown>, path, ["url"], {
-      url: (url, at) => {
-        if (typeof url !== "string") linkParts(url, at);
-        const problem = urlProblem(url as string | readonly unknown[]);
-        if (problem) throw refusal(at, problem);
+  link: allowing(
+    objectOf<FieldLink>(
+      {
+        url: (url, at) => {
+          if (typeof url !== "string") linkParts(url, at);
+          const problem = urlProblem(url as string | readonly unknown[]);
+          if (problem) throw refusal(at, problem);
+        },
+        text: linkParts,
       },
-      text: linkParts,
-    } satisfies ChecksOf<FieldLink>);
-  }),
+      ["url"],
+    ),
+    false,
+  ),
 };
 
 /** Refuses a display giving bounds out of order. */
@@ -1393,130 +1260,95 @@ function bounded({ min, max }: FieldDisplay, path: string): void {
     throw refusal(`${path}.min`, `${min} is not below max ${max}; give min below max`);
 }
 
+const fieldKind = oneOf(...KINDS);
+const fieldKinds = listOf("at least one kind", fieldKind, 1);
+const matchedBy = objectOf({
+  field: fields,
+  regex,
+  kind: (v, path) => (Array.isArray(v) ? fieldKinds : fieldKind)(v, path),
+  table: string,
+});
 /** Which fields a rule applies to: a name, or names, a regular expression, kinds, and a table's name. */
-const fieldMatch: Check = (v, path) => {
-  if (typeof v === "string") return;
+const fieldMatch = textOr((v, path) => {
   object(v, path);
-  if (Object.keys(v as object).length === 0)
+  if (Object.keys(v).length === 0)
     throw refusal(path, "{} matches every field; drop match for that");
-  properties(v as Record<string, unknown>, path, {
-    field: fields,
-    regex: (x, at) => {
-      string(x, at);
-      const problem = regexProblem(x as string);
-      if (problem) throw refusal(at, problem);
-    },
-    kind: (x, at) => {
-      const kind = oneOf(...KINDS);
-      if (!Array.isArray(x)) return kind(x, at);
-      if (x.length === 0) fail(at, "at least one kind", x);
-      for (const [i, one] of x.entries()) kind(one, `${at}[${i}]`);
-    },
-    table: string,
-  });
-};
+  matchedBy(v, path);
+});
 
+const displaysByName = recordOf(
+  (display, at) => {
+    object(display, at);
+    properties(display, at, DISPLAY);
+    bounded(display as FieldDisplay, at);
+  },
+  (path, name) => `${path}${keyPath(name)}`,
+);
+const fieldRule = objectOf<FieldRuleSpec>({ match: fieldMatch, ...DISPLAY });
+const fieldRules = listOf("a list of rules", (rule, at) => {
+  object(rule, at);
+  fieldRule(rule, at);
+  bounded(rule as FieldDisplay, at);
+  const { match } = rule as { match?: FieldRuleSpec["match"] };
+  if (typeof match === "object" && match.kind !== undefined && match.field === undefined)
+    delegating(at, () => checkKinds(rule, [match.kind!].flat() as DisplayedKind[], at));
+});
 /**
  * Field displays: by field name, or rules in order. A rule matching kinds
  * and naming no field refuses settings none of its kinds takes; what
  * needs the data (a named field's kind) is checked where charts read it.
  */
-const fieldDisplays: Check = (v, path) => {
-  if (!Array.isArray(v)) {
-    object(v, path);
-    for (const [name, display] of Object.entries(v as object)) {
-      const at = `${path}${keyPath(name)}`;
-      object(display, at);
-      properties(display as Record<string, unknown>, at, DISPLAY);
-      bounded(display as FieldDisplay, at);
-    }
-    return;
-  }
-  for (const [i, item] of v.entries()) {
-    const at = `${path}[${i}]`;
-    object(item, at);
-    const rule = item as Record<string, unknown>;
-    properties(rule, at, { match: fieldMatch, ...DISPLAY } satisfies ChecksOf<FieldRuleSpec>);
-    bounded(rule as FieldDisplay, at);
-    const match = rule.match as
-      | { field?: unknown; kind?: DisplayedKind | DisplayedKind[] }
-      | undefined;
-    if (typeof match === "object" && match.kind !== undefined && match.field === undefined)
-      try {
-        checkKinds(rule, typeof match.kind === "string" ? [match.kind] : match.kind, at);
-      } catch (error) {
-        throw delegated(at, error);
-      }
-  }
-};
+const fieldDisplays: Check = (v, path) => (Array.isArray(v) ? fieldRules : displaysByName)(v, path);
 
 /** Tick marks: their direction and length. */
-const tickMark: Check = (v, path) => {
-  if (v === false) return;
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    direction: oneOf("out", "in", "cross"),
-    length: width,
-  } satisfies ChecksOf<TickMarkSpec>);
-};
-
-/** A turn of labels: degrees from -90 (reading up) to 90 (reading down). */
-const angle: Check = (v, path) => {
-  if (typeof v !== "number" || !(v >= -90 && v <= 90)) fail(path, "degrees from -90 to 90", v);
-};
+const tickMark = allowing(
+  objectOf<TickMarkSpec>({ direction: oneOf("out", "in", "cross"), length: width }),
+  false,
+);
 
 /**
  * Tick labels: rotation, overlap policy, row, priority, repeats, context, and ends
  * (a colorbar's are refused as its guide is compiled, with inside and gap).
  */
-const tickLabels: Check = (v, path) => {
-  if (v === false) return;
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
+const tickLabels = allowing(
+  objectOf<AxisLabelsSpec>({
     ends: oneOf("room", "hide"),
-    rotation: (r, at) => {
-      if (typeof r === "number") return angle(r, at);
-      object(r, at);
-      checkProperties(r as Record<string, unknown>, at, ["candidates"], {
-        candidates: (c, where) => {
-          if (!Array.isArray(c) || c.length === 0) fail(where, "a list of angles", c);
-          for (const [i, turn] of c.entries()) angle(turn, `${where}[${i}]`);
-        },
-      });
-    },
+    rotation: numberOr(
+      angle,
+      objectOf({ candidates: listOf("a list of angles", angle, 1) }, ["candidates"]),
+    ),
     overlap: oneOf("show", "hide", "stagger", "wrap"),
-    row: (r, at) => {
-      if (!Number.isInteger(r) || (r as number) < 0) fail(at, "a row: 0, 1, 2, ...", r);
-    },
+    row: numberThat("a row: 0, 1, 2, ...", fromZero),
     priority: finite,
     duplicates: oneOf("hide", "show"),
     context: boolean,
     inside: boolean,
     gap: width,
-  } satisfies ChecksOf<AxisLabelsSpec>);
-};
+  }),
+  false,
+);
 
 /**
  * Which panels share a scale: a name, the rows or columns of a layout
  * grid, or panels by id (checked against the layout as panels load).
  */
-const scope: Check = (v, path) => {
-  if (typeof v === "string") return oneOf("chart", "panel", "row", "column")(v, path);
-  if (!isRecord(v))
-    fail(path, '"chart", "panel", "row", "column", { layout, by }, or { panels }', v);
-  if ("panels" in v) return checkProperties(v, path, ["panels"], { panels: strings });
-  checkProperties(v, path, ["layout", "by"], { layout: string, by: oneOf("row", "column") });
-};
+const scope = textOr(
+  (v, path) => {
+    if (!isRecord(v))
+      fail(path, '"chart", "panel", "row", "column", { layout, by }, or { panels }', v);
+    if ("panels" in v) return checkProperties(v, path, ["panels"], { panels: strings });
+    checkProperties(v, path, ["layout", "by"], { layout: string, by: oneOf("row", "column") });
+  },
+  oneOf("chart", "panel", "row", "column"),
+);
 /** Where panels sharing a scale label it. */
 const labelRepeat = oneOf("outer", "all");
-
 /**
  * A y axis (`chart`, the chart's y or yRight, whose scale panels may share),
  * or a panel's or a 3D chart's axis.
  */
-function anyAxis(v: unknown, path: string, chart: boolean): void {
-  object(v, path);
-  const spec = v as Record<string, unknown>;
+function anyAxis(spec: unknown, path: string, chart: boolean): void {
+  object(spec, path);
   // Only the x axis has breaks: refuse them elsewhere rather than ignore them.
   if (spec.breaks !== undefined)
     fail(`${path}.breaks`, "breaks on the chart's x axis only", spec.breaks);
@@ -1559,9 +1391,9 @@ const chartAxis: Check = (v, path) => anyAxis(v, path, true);
 /** The chart's y: a y axis, on the left or with `place` on the right. */
 const yAxis: Check = (v, path) => {
   object(v, path);
-  const { place, ...rest } = v as Record<string, unknown>;
+  const { place, ...rest } = v;
   if (place !== undefined) AXIS_PLACES.y!(place, `${path}.place`);
-  anyAxis(rest, path, true);
+  chartAxis(rest, path);
 };
 
 /**
@@ -1573,10 +1405,9 @@ function namedYAxes(v: unknown, path: string, scales: unknown): void {
   if (!Array.isArray(v))
     fail(path, 'a list of value axes, such as [{ name: "rate", place: { side: "right" } }]', v);
   const before = new Map<string, [number, string]>();
-  for (const [k, item] of v.entries()) {
+  for (const [k, spec] of (v as unknown[]).entries()) {
     const at = `${path}[${k}]`;
-    object(item, at);
-    const spec = item as Record<string, unknown>;
+    object(spec, at);
     // Bands are y's and yRight's: a named axis measures numbers or times.
     const { order: _, ...checks } = axisChecks(spec);
     checkProperties(spec, at, ["name", "place"], {
@@ -1599,8 +1430,8 @@ function namedYAxes(v: unknown, path: string, scales: unknown): void {
 /** A panel's own settings of the chart's `yAxes`, by name: a panel axis' each, but where it goes and whether panels share it. */
 const panelYAxes: Check = (v, path) => {
   object(v, path);
-  for (const [name, own] of Object.entries(v as Record<string, unknown>)) {
-    const at = `${path}[${JSON.stringify(name)}]`;
+  for (const [name, own] of Object.entries(v)) {
+    const at = quoted(path, name);
     const k = declaredAxes.indexOf(name);
     if (k < 0) throw refusal(at, undeclaredProblem(name, declaredAxes), "unknown-reference");
     for (const key of CHART_KEYS)
@@ -1610,9 +1441,9 @@ const panelYAxes: Check = (v, path) => {
   }
 };
 
-const xAxis: Check = (v, path) => {
-  object(v, path);
-  const spec = v as Record<string, unknown>;
+const seamSettings = allowing(objectOf({ minSpacing: positive }), true, false);
+const xAxis: Check = (spec, path) => {
+  object(spec, path);
   properties(spec, path, {
     ...axisChecks(spec),
     place: AXIS_PLACES.x!,
@@ -1628,10 +1459,7 @@ const xAxis: Check = (v, path) => {
       }
     },
     seams: (v, at) => {
-      if (typeof v !== "boolean") {
-        object(v, at);
-        properties(v as Record<string, unknown>, at, { minSpacing: positive });
-      }
+      seamSettings(v, at);
       if (v !== false && spec.breaks === undefined)
         fail(at, "time-axis breaks when seams are enabled", v);
     },
@@ -1641,59 +1469,48 @@ const xAxis: Check = (v, path) => {
 const THEMES = ["light", "dark", "high-contrast", "high-contrast-dark", "auto"];
 
 /** Space around a box: one number of pixels, or one per side. */
-const insets: Check = (v, path) => {
-  if (typeof v === "number") return width(v, path);
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    top: width,
-    right: width,
-    bottom: width,
-    left: width,
-  });
-};
+const insets = numberOr(width, objectOf({ top: width, right: width, bottom: width, left: width }));
 
-const halo: Check = (v, path) => {
-  if (v === false || v === "auto") return;
-  if (!isRecord(v)) fail(path, '"auto", false, or an object with a color', v);
-  checkProperties(v, path, ["color"], { color: string, width, opacity: fraction });
-};
+const halo = allowing(
+  objectOf(
+    { color: string, width, opacity: fraction },
+    ["color"],
+    '"auto", false, or an object with a color',
+  ),
+  "auto",
+  false,
+);
 
-const textBox: Check = (v, path) => {
-  if (v === false) return;
-  if (!isRecord(v)) fail(path, "false or an object with fill", v);
-  checkProperties(v, path, ["fill"], {
-    fill: string,
-    stroke: string,
-    strokeWidth: width,
-    radius: width,
-  } satisfies ChecksOf<TextBox>);
-};
+const textBox = allowing(
+  objectOf<TextBox>(
+    { fill: string, stroke: string, strokeWidth: width, radius: width },
+    ["fill"],
+    "false or an object with fill",
+  ),
+  false,
+);
 
-/** A font weight: a whole number from 1 to 1000. */
-const weight: Check = (w, at) => {
-  if (typeof w !== "number" || !Number.isInteger(w) || w < 1 || w > 1000)
-    fail(at, "a whole number from 1 to 1000, such as 400 or 600", w);
-};
+const weight = numberThat(
+  "a whole number from 1 to 1000, such as 400 or 600",
+  (w) => Number.isInteger(w) && w >= 1 && w <= 1000,
+);
 
 /** A text style, its `verticalAlign` checked by `verticalAlign`. */
 function textStyleOf(verticalAlign: Check): Check {
-  return (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, {
-      font: string,
-      fontSize: positive,
-      fontWeight: weight,
-      fontStyle: oneOf("normal", "italic"),
-      color: string,
-      opacity: fraction,
-      lineHeight: positive,
-      align: oneOf("start", "center", "end"),
-      verticalAlign,
-      halo,
-      background: textBox,
-      padding: insets,
-    } satisfies ChecksOf<LabelStyle>);
-  };
+  return objectOf<LabelStyle>({
+    font: string,
+    fontSize: positive,
+    fontWeight: weight,
+    fontStyle: oneOf("normal", "italic"),
+    color: string,
+    opacity: fraction,
+    lineHeight: positive,
+    align: oneOf("start", "center", "end"),
+    verticalAlign,
+    halo,
+    background: textBox,
+    padding: insets,
+  });
 }
 
 const ALIGNS = ["top", "middle", "bottom"];
@@ -1717,22 +1534,15 @@ const strokeChecks = {
   dash,
   opacity: fraction,
 } satisfies ChecksOf<StrokeStyle>;
+const strokeStyle = objectOf<StrokeStyle>(strokeChecks);
 
-const strokeStyle: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, strokeChecks);
-};
-
-/** A fill and an outline: the brush's paint. */
-const paintStyle: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    ...strokeChecks,
-    fill: string,
-    fillOpacity: fraction,
-    strokeOpacity: fraction,
-  } satisfies ChecksOf<PaintStyle>);
-};
+/** A fill and an outline. */
+const paintChecks = {
+  ...strokeChecks,
+  fill: string,
+  fillOpacity: fraction,
+  strokeOpacity: fraction,
+} satisfies ChecksOf<PaintStyle>;
 
 /** The checks of each style role. */
 const ROLES = {
@@ -1743,307 +1553,248 @@ const ROLES = {
   tickLabel: roleText('tick labels align "top", "middle", or "bottom" at their ticks'),
   legendLabel: roleStyle,
   legendTitle: roleStyle,
-  plot: (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, {
-      fill: string,
-      stroke: string,
-      strokeWidth: width,
-    } satisfies ChecksOf<PlotStyle>);
-  },
+  plot: objectOf<PlotStyle>({ fill: string, stroke: string, strokeWidth: width }),
   grid: strokeStyle,
   axisLine: strokeStyle,
   tick: strokeStyle,
   crosshair: strokeStyle,
   inspectionOutline: strokeStyle,
-  brush: paintStyle,
-  line: (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, { strokeWidth: positive });
-  },
-  bar: (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, { radius: width });
-  },
-  tooltip: (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, { fill: string, stroke: string });
-  },
+  brush: objectOf<PaintStyle>(paintChecks),
+  line: objectOf({ strokeWidth: positive }),
+  bar: objectOf({ radius: width }),
+  tooltip: objectOf({ fill: string, stroke: string }),
 } satisfies ChecksOf<StyleRoles>;
 
 /** Styles of `roles` only: a guide's or a panel's, which style what it draws. */
-function rolesOf<K extends keyof StyleRoles>(roles: readonly K[]): Check {
-  const checks = Object.fromEntries(roles.map((role) => [role, ROLES[role]])) as Record<K, Check>;
-  return (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, checks);
-  };
+function rolesOf(...roles: readonly (keyof StyleRoles)[]): Check {
+  return objectOf(Object.fromEntries(roles.map((role) => [role, ROLES[role]])));
 }
 
 const AXIS_ROLES = ["axisLine", "tick", "tickLabel", "axisTitle", "grid"] as const;
-const axisStyle = rolesOf(AXIS_ROLES);
+const axisStyle = rolesOf(...AXIS_ROLES);
 
-const theme: Check = (v, path) => {
-  if (typeof v === "string") return oneOf(...THEMES)(v, path);
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
+const theme = textOr(
+  objectOf<ThemeSpec>({
     extends: oneOf(...THEMES),
-    tokens: (t, at) => {
-      object(t, at);
-      properties(t as Record<string, unknown>, at, {
-        background: string,
-        text: string,
-        muted: string,
-        grid: string,
-        axis: string,
-        palette: (value, at) => {
-          strings(value, at);
-          if (!(value as string[]).length) throw refusal(at, "expected at least one color");
-        },
-        sequential: tokenRamp,
-        diverging: tokenRamp,
-        rise: string,
-        fall: string,
-      } satisfies ChecksOf<ThemeTokens>);
-    },
-    style: (r, at) => {
-      object(r, at);
-      properties(r as Record<string, unknown>, at, ROLES);
-    },
-  } satisfies ChecksOf<ThemeSpec>);
-};
+    tokens: objectOf<ThemeTokens>({
+      background: string,
+      text: string,
+      muted: string,
+      grid: string,
+      axis: string,
+      palette: colorList(1, "one color"),
+      sequential: tokenRamp,
+      diverging: tokenRamp,
+      rise: string,
+      fall: string,
+    }),
+    style: objectOf<StyleRoles>(ROLES),
+  }),
+  oneOf(...THEMES),
+);
 
 const sides = oneOf("top", "right", "bottom", "left");
+const sidesListed = listOf('a list of sides, such as ["top", "bottom"]', sides);
 /** Sides of a rectangle, each once, such as those of its outline that are drawn. */
 const sideList: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, 'a list of sides, such as ["top", "bottom"]', v);
-  for (const [i, side] of v.entries()) sides(side, `${path}[${i}]`);
-  if (new Set(v).size !== v.length) fail(path, "each side once", v);
+  sidesListed(v, path);
+  if (new Set(v as string[]).size !== (v as string[]).length) fail(path, "each side once", v);
 };
 
+/** Where something stands inside a plot: at a corner, or the middle of a side. */
+const insideAt = oneOf(
+  "top-left",
+  "top",
+  "top-right",
+  "right",
+  "bottom-right",
+  "bottom",
+  "bottom-left",
+  "left",
+);
+const placeScope = { scope: oneOf("chart", "panel"), panel: string };
+const insidePlace = objectOf<InsidePlace>({ inside: insideAt, inset: width, ...placeScope });
+const sidePlace = objectOf<SidePlace>(
+  { side: sides, align: oneOf("start", "center", "end"), offset: width, ...placeScope },
+  ["side"],
+);
 /** Where a guide goes: on a side outside the plots, or inside a plot. */
 const place: Check = (v, path) => {
   object(v, path);
-  const spec = v as Record<string, unknown>;
-  const where = { scope: oneOf("chart", "panel"), panel: string };
-  if (spec.inside !== undefined) {
-    if (spec.side !== undefined) fail(path, "side or inside, not both", v);
-    properties(spec, path, {
-      inside: oneOf(
-        "top-left",
-        "top",
-        "top-right",
-        "right",
-        "bottom-right",
-        "bottom",
-        "bottom-left",
-        "left",
-      ),
-      inset: width,
-      ...where,
-    } satisfies ChecksOf<InsidePlace>);
-    return;
-  }
-  checkProperties(spec, path, ["side"], {
-    side: sides,
-    align: oneOf("start", "center", "end"),
-    offset: width,
-    ...where,
-  } satisfies ChecksOf<SidePlace>);
+  if (v.inside === undefined) return sidePlace(v, path);
+  if (v.side !== undefined) fail(path, "side or inside, not both", v);
+  insidePlace(v, path);
 };
 
 /** A chart's title: its text, or its text with its place and style. */
-const title: Check = (v, path) => {
-  if (typeof v === "string") return;
-  if (!isRecord(v)) fail(path, "a string or an object with text", v);
-  checkProperties(v, path, ["text"], {
-    text: string,
-    maxLines: count,
-    place: (p, at) => {
-      object(p, at);
-      checkProperties(p as Record<string, unknown>, at, ["side"], {
-        side: oneOf("top", "bottom"),
-      });
+const title = textOr(
+  objectOf<TitleSpec>(
+    {
+      text: string,
+      maxLines: count,
+      place: objectOf({ side: oneOf("top", "bottom") }, ["side"]),
+      style: textStyle,
     },
-    style: textStyle,
-  } satisfies ChecksOf<TitleSpec>);
-};
+    ["text"],
+    "a string or an object with text",
+  ),
+);
 
-const panelTitle: Check = (v, path) => {
-  if (typeof v === "string") return;
-  if (!isRecord(v)) fail(path, "a string or an object with text", v);
-  checkProperties(v, path, ["text"], {
-    text: string,
-    style: textStyle,
-  } satisfies ChecksOf<PanelTitleSpec>);
-};
+/** A panel's or a legend's title: its text, or its text and style. */
+const styledText = textOr(
+  objectOf<PanelTitleSpec>(
+    { text: string, style: textStyle },
+    ["text"],
+    "a string or an object with text",
+  ),
+);
 
-const legend: Check = (v, path) => {
-  if (typeof v === "boolean") return;
-  if (!isRecord(v)) fail(path, "true, false, or an object", v);
-  properties(v, path, legendOptions(v, path) satisfies ChecksOf<LegendSpec>);
-};
-
-/** A legend's title: its text, or its text and style. */
-const legendTitle: Check = (v, path) => {
-  if (typeof v === "string") return;
-  if (!isRecord(v)) fail(path, "a string or an object with text", v);
-  checkProperties(v, path, ["text"], { text: string, style: textStyle });
-};
+const legend = allowing(
+  (v, path) => {
+    if (!isRecord(v)) fail(path, "true, false, or an object", v);
+    properties(v, path, legendOptions(v, path) satisfies ChecksOf<LegendSpec>);
+  },
+  true,
+  false,
+);
 
 /**
  * A scale a guide shows (a mark's, by its id and the channel, or one of
  * the chart's `scales` by name) or, where `whole`, a mark whole by its id.
  */
 function reference(whole: boolean): Check {
+  const checks = {
+    mark: string,
+    channel: oneOf("series", "color", "size", "symbol"),
+    scale: string,
+  } satisfies ChecksOf<LegendInclude>;
   return (v, path) => {
     object(v, path);
-    const ref = v as Record<string, unknown>;
-    const named = "scale" in ref;
-    if (named && ("mark" in ref || "channel" in ref))
+    const named = "scale" in v;
+    if (named && ("mark" in v || "channel" in v))
       fail(path, "a mark's scale, { mark, channel }, or a scale's name, { scale }; not both", v);
     const required = named
       ? ["scale"]
-      : whole && !("channel" in ref)
+      : whole && !("channel" in v)
         ? ["mark"]
         : ["mark", "channel"];
-    checkProperties(ref, path, required, {
-      mark: string,
-      channel: oneOf("series", "color", "size", "symbol"),
-      scale: string,
-    } satisfies ChecksOf<LegendInclude>);
+    checkProperties(v, path, required, checks);
   };
 }
 const scaleRef = reference(false);
 
+/** The shapes points and markers take. */
+const symbolName = oneOf(
+  "circle",
+  "square",
+  "triangle",
+  "diamond",
+  "cross",
+  "star",
+  "wye",
+  "triangle-down",
+  "x",
+);
+
 /** A legend entry's swatch: a line, a box, a symbol, or several. */
-const swatch: Check = (v, path) => {
+const swatch: Check = formBy("type", {
+  line: objectOf({ type: string, stroke: string, strokeWidth: width, dash, opacity: fraction }, [
+    "stroke",
+  ]),
+  rect: objectOf({ type: string, fill: string, stroke: string, opacity: fraction }, ["fill"]),
+  symbol: objectOf(
+    {
+      type: string,
+      symbol: symbolName,
+      fill: string,
+      stroke: string,
+      size: positive,
+      opacity: fraction,
+    },
+    ["fill"],
+  ),
+  composite: objectOf(
+    { type: string, parts: listOf("a list of swatches", (part, at) => swatch(part, at), 1) },
+    ["parts"],
+  ),
+});
+
+const markSample = objectOf({ mark: string }, ["mark"]);
+/** The values a scale's target names, pairs by their parts. */
+const scaleValues = listOf(
+  "an array of values",
+  recordOr(seriesPair, matching("a string, null, or a pair { field, value }", isCategory)),
+);
+/** What an entry stands for: a mark, or its rows of some values, or a scale's values. */
+const legendTarget: Check = (v, path) => {
   object(v, path);
-  const spec = v as Record<string, unknown>;
-  const opacity = { opacity: fraction };
-  switch (spec.type) {
-    case "line":
-      return checkProperties(spec, path, ["stroke"], {
-        type: string,
-        stroke: string,
-        strokeWidth: width,
-        dash,
-        ...opacity,
-      });
-    case "rect":
-      return checkProperties(spec, path, ["fill"], {
-        type: string,
-        fill: string,
-        stroke: string,
-        ...opacity,
-      });
-    case "symbol":
-      return checkProperties(spec, path, ["fill"], {
-        type: string,
-        symbol: symbolName,
-        fill: string,
-        stroke: string,
-        size: positive,
-        ...opacity,
-      });
-    case "composite":
-      return checkProperties(spec, path, ["parts"], {
-        type: string,
-        parts: (parts, at) => {
-          if (!Array.isArray(parts) || parts.length === 0) fail(at, "a list of swatches", parts);
-          for (const [i, part] of parts.entries()) swatch(part, `${at}[${i}]`);
-        },
-      });
-    default:
-      fail(`${path}.type`, '"line", "rect", "symbol", or "composite"', spec.type);
-  }
+  const scaled = "scale" in v;
+  if (scaled && ("mark" in v || "field" in v))
+    fail(
+      path,
+      "a mark's rows, { mark, field, values }, or a scale's, { scale, values }; not both",
+      v,
+    );
+  const keys = scaled
+    ? ["scale", "values"]
+    : "field" in v || "values" in v
+      ? ["mark", "field", "values"]
+      : ["mark"];
+  checkProperties(v, path, keys, {
+    mark: string,
+    field,
+    values: scaled ? scaleValues : stringsOrNull,
+    scale: string,
+  } satisfies ChecksOf<LegendTarget>);
 };
 
 /** A legend entry of your own. */
 const legendEntry: Check = (v, path) => {
   object(v, path);
-  const spec = v as Record<string, unknown>;
-  checkProperties(spec, path, ["key", "label"], {
+  checkProperties(v, path, ["key", "label"], {
     key: string,
     label: string,
     swatch,
     sample: (s, at) => {
-      object(s, at);
-      checkProperties(s as Record<string, unknown>, at, ["mark"], { mark: string });
-      if (spec.swatch !== undefined) fail(at, "a swatch or a sample, not both", s);
+      markSample(s, at);
+      if (v.swatch !== undefined) fail(at, "a swatch or a sample, not both", s);
     },
-    targets: (t, at) => {
-      if (!Array.isArray(t)) fail(at, "a list of targets, such as { mark }", t);
-      for (const [i, target] of t.entries()) {
-        const where = `${at}[${i}]`;
-        object(target, where);
-        const spec = target as Record<string, unknown>;
-        if ("scale" in spec && ("mark" in spec || "field" in spec))
-          fail(
-            where,
-            "a mark's rows, { mark, field, values }, or a scale's, { scale, values }; not both",
-            target,
-          );
-        checkProperties(
-          spec,
-          where,
-          "scale" in spec
-            ? ["scale", "values"]
-            : "field" in spec || "values" in spec
-              ? ["mark", "field", "values"]
-              : ["mark"],
-          {
-            mark: string,
-            field,
-            values:
-              "scale" in spec
-                ? (list, at) => {
-                    // A scale's values name pairs by their parts, too.
-                    if (!Array.isArray(list)) fail(at, "an array of values", list);
-                    for (const [k, value] of list.entries())
-                      if (isRecord(value)) seriesPair(value, `${at}[${k}]`);
-                      else if (value !== null && typeof value !== "string")
-                        fail(`${at}[${k}]`, "a string, null, or a pair { field, value }", value);
-                  }
-                : stringsOrNull,
-            scale: string,
-          } satisfies ChecksOf<LegendTarget>,
-        );
-      }
-    },
+    targets: listOf("a list of targets, such as { mark }", legendTarget),
   } satisfies ChecksOf<LegendEntrySpec>);
 };
+
+/** What a legend includes or excludes: scales and marks. */
+const references = listOf("a list of scales or marks, such as { mark, channel }", reference(true));
 
 /** The checks of a legend's layout options, as the short form and legend guides take them. */
 function legendOptions(spec: Record<string, unknown>, path: string) {
   if (spec.columns !== undefined && spec.rows !== undefined)
     fail(`${path}.rows`, "columns or rows, not both", spec.rows);
+  const inside = isRecord(spec.place) && "inside" in spec.place;
   return {
     place,
     columns: count,
     rows: count,
     order: oneOf("row", "column"),
-    title: legendTitle,
+    title: styledText,
     include: references,
     exclude: references,
     entries: (v: unknown, at: string) => {
-      if (!Array.isArray(v)) fail(at, "a list of entries", v);
       const keys = new Set<unknown>();
-      for (const [i, entry] of v.entries()) {
-        legendEntry(entry, `${at}[${i}]`);
-        const key = (entry as LegendEntrySpec).key;
-        if (keys.has(key)) fail(`${at}[${i}].key`, "a key no other entry has", key);
+      listOf("a list of entries", (entry, where) => {
+        legendEntry(entry, where);
+        const { key } = entry as LegendEntrySpec;
+        if (keys.has(key)) fail(`${where}.key`, "a key no other entry has", key);
         keys.add(key);
-      }
+      })(v, at);
     },
     swatches: oneOf("mark"),
     room: (v: unknown, at: string) => {
-      if (isRecord(spec.place) && "inside" in spec.place)
-        throw refusal(at, "a legend inside a plot takes no room; place it on a side");
+      if (inside) throw refusal(at, "a legend inside a plot takes no room; place it on a side");
       room(v, at);
     },
     maxShare: (v: unknown, at: string) => {
-      if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1)
+      if (typeof v !== "number" || !(v > 0 && v <= 1))
         throw refusal(
           at,
           "expected a finite number greater than 0 and at most 1; give a share such as 1 / 3",
@@ -2052,19 +1803,35 @@ function legendOptions(spec: Record<string, unknown>, path: string) {
         throw refusal(at, "cannot be combined with room; drop room or maxShare");
       if (
         spec.panel !== undefined ||
-        (isRecord(spec.place) && ("inside" in spec.place || spec.place.scope === "panel"))
+        inside ||
+        (isRecord(spec.place) && spec.place.scope === "panel")
       )
         throw refusal(
           at,
           "a limit applies to a legend beside the whole chart; drop maxShare, or place the legend beside the chart",
         );
     },
-    style: rolesOf(["legendLabel", "legendTitle", "tickLabel"]),
-    action: (v: unknown, at: string) => {
-      if (v !== false) oneOf("hide", "select")(v, at);
-    },
+    style: rolesOf("legendLabel", "legendTitle", "tickLabel"),
+    action: allowing(oneOf("hide", "select"), false),
   };
 }
+
+const colorbar = objectOf<ColorbarSpec>({
+  type: string,
+  id: string,
+  scale: scaleRef,
+  place,
+  title: styledText,
+  ticks: ticks("linear"),
+  format: axisFormat("linear"),
+  tick: tickMark,
+  labels: tickLabels,
+  layers: tickLayers("linear"),
+  length: positive,
+  thickness: positive,
+  show: boolean,
+  style: rolesOf("tick", "tickLabel", "legendTitle"),
+});
 
 /**
  * The chart's guides: axes, legends, and colorbars, each with an id no
@@ -2074,12 +1841,9 @@ function legendOptions(spec: Record<string, unknown>, path: string) {
  */
 function guideList(typeOf: (scale: string) => [type: unknown, named?: boolean]): Check {
   return (v, path) => {
-    if (!Array.isArray(v)) fail(path, "a list of guides", v);
     const ids = new Set<unknown>();
-    for (const [i, item] of v.entries()) {
-      const at = `${path}[${i}]`;
-      object(item, at);
-      const guide = item as Record<string, unknown>;
+    listOf("a list of guides", (guide, at) => {
+      object(guide, at);
       if (guide.id !== undefined) {
         if (ids.has(guide.id)) fail(`${at}.id`, "an id no other guide has", guide.id);
         ids.add(guide.id);
@@ -2098,34 +1862,15 @@ function guideList(typeOf: (scale: string) => [type: unknown, named?: boolean]):
       else if (guide.type === "colorbar") {
         if ("room" in guide)
           throw refusal(`${at}.room`, "colorbars take their own room; drop room");
-        properties(guide, at, {
-          type: string,
-          id: string,
-          scale: scaleRef,
-          place,
-          title: legendTitle,
-          ticks: ticks("linear"),
-          format: axisFormat("linear"),
-          tick: tickMark,
-          labels: tickLabels,
-          layers: tickLayers("linear"),
-          length: positive,
-          thickness: positive,
-          show: boolean,
-          style: rolesOf(["tick", "tickLabel", "legendTitle"]),
-        } satisfies ChecksOf<ColorbarSpec>);
+        colorbar(guide, at);
       } else fail(`${at}.type`, '"axis", "legend", or "colorbar"', guide.type);
-    }
+    })(v, path);
   };
 }
 
-const include = reference(true);
-
-/** What a legend includes or excludes: scales and marks. */
-const references = (v: unknown, at: string) => {
-  if (!Array.isArray(v)) fail(at, "a list of scales or marks, such as { mark, channel }", v);
-  for (const [i, ref] of v.entries()) include(ref, `${at}[${i}]`);
-};
+/** The types of position scales. */
+const POSITION_TYPES: readonly unknown[] = ["linear", "log", "time"];
+const onSide = objectOf({ side: sides }, ["side"]);
 
 /** An axis guide: its scale, side, ticks and their layers, and look. */
 function axisGuide(
@@ -2139,25 +1884,17 @@ function axisGuide(
   // A position scale of the chart's own, which has no side of its own; a
   // value axis of `yAxes` has its declared one.
   const own = !named && !["x", "y", "yRight"].includes(scale as string);
-  if (own && typeof scale === "string" && ["linear", "log", "time"].includes(type as string))
+  if (own && typeof scale === "string" && POSITION_TYPES.includes(type))
     required(guide, path, ["place"], Object.keys(guide));
   checkProperties(guide, path, ["scale"], {
     type: string,
     id: string,
-    scale: (v, at) => {
+    scale: matching(
+      '"x", "y", "yRight", a value axis of yAxes, or a position scale of the chart\'s scales',
       // A name, before the scale it names is looked up.
-      if (typeof v !== "string" || (own && !["linear", "log", "time"].includes(type as string)))
-        fail(
-          at,
-          '"x", "y", "yRight", a value axis of yAxes, or a position scale of the chart\'s scales',
-          v,
-        );
-    },
-    place: (p, at) => {
-      if (!own) return AXIS_PLACES[named ? "y" : (scale as string)]!(p, at);
-      object(p, at);
-      checkProperties(p as Record<string, unknown>, at, ["side"], { side: sides });
-    },
+      (v) => isText(v) && !(own && !POSITION_TYPES.includes(type)),
+    ),
+    place: own ? onSide : AXIS_PLACES[named ? "y" : (scale as string)]!,
     title: axisTitle,
     ticks: ticks(type),
     format: axisFormat(type),
@@ -2174,163 +1911,119 @@ function axisGuide(
 }
 
 /** A row or column of a layout grid: a weight, a weight with a least size, or pixels. */
-const track: Check = (v, path) => {
-  if (typeof v === "number") return positive(v, path);
+const track = numberOr(positive, (v, path) => {
   if (!isRecord(v)) fail(path, "a weight, { weight, min }, or { px }", v);
   if ("px" in v) return checkProperties(v, path, ["px"], { px: positive });
   checkProperties(v, path, ["weight"], { weight: positive, min: width });
-};
-const tracks: Check = (v, path) => {
-  if (!Array.isArray(v) || v.length === 0) fail(path, "a list of tracks", v);
-  for (const [i, item] of v.entries()) track(item, `${path}[${i}]`);
-};
-const wholeFromZero: Check = (v, path) => {
-  if (!Number.isInteger(v) || (v as number) < 0) fail(path, "a whole number from 0", v);
-};
+});
+const tracks = listOf("a list of tracks", track, 1);
 const insetSize: Check = (v, path) => {
   if (!isRecord(v)) fail(path, "{ fraction } or { px }", v);
   if ("px" in v) return checkProperties(v, path, ["px"], { px: positive });
   checkProperties(v, path, ["fraction"], {
-    fraction: (f, at) => {
-      if (typeof f !== "number" || !(f > 0 && f <= 1)) fail(at, "a fraction above 0, at most 1", f);
-    },
+    fraction: numberThat("a fraction above 0, at most 1", (f) => f > 0 && f <= 1),
   });
 };
-/** Where an inset goes: inside its parent's plot, or with an anchor at a position of fractions or pixels. */
-const insetPlace: Check = (v, path) => {
-  object(v, path);
-  const spec = v as Record<string, unknown>;
-  if (spec.inside !== undefined)
-    return checkProperties(spec, path, ["inside"], {
-      inside: oneOf(
-        "top-left",
-        "top",
-        "top-right",
-        "right",
-        "bottom-right",
-        "bottom",
-        "bottom-left",
-        "left",
-      ),
-      inset: width,
-    });
-  const coordinate: Check = (c, at) => {
-    if (!isRecord(c) || !("fraction" in c || "px" in c))
-      fail(at, "{ fraction } or { px }, of the plot or the chart", c);
-    const frame = oneOf("plot", "chart");
-    if ("px" in c) return checkProperties(c, at, ["px"], { px: finite, frame, offset: finite });
-    checkProperties(c, at, ["fraction"], { fraction: finite, frame, offset: finite });
-  };
-  checkProperties(spec, path, ["at"], {
-    at: (p, at) => {
-      object(p, at);
-      checkProperties(p as Record<string, unknown>, at, ["x", "y"], {
-        x: coordinate,
-        y: coordinate,
-      });
-    },
+/** A place across a plot or the chart: a fraction of it, or pixels. */
+const insetCoordinate: Check = (v, path) => {
+  if (!isRecord(v) || !("fraction" in v || "px" in v))
+    fail(path, "{ fraction } or { px }, of the plot or the chart", v);
+  const unit = "px" in v ? "px" : "fraction";
+  checkProperties(v, path, [unit], {
+    [unit]: finite,
+    frame: oneOf("plot", "chart"),
+    offset: finite,
+  });
+};
+const insetInside = objectOf({ inside: insideAt, inset: width }, ["inside"]);
+const insetAnchored = objectOf(
+  {
+    at: objectOf({ x: insetCoordinate, y: insetCoordinate }, ["x", "y"]),
     anchor: oneOf("top-left", "top-right", "bottom-left", "bottom-right", "center"),
-  });
-};
-const insetList: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "a list of insets", v);
-  for (const [i, item] of v.entries()) {
-    const at = `${path}[${i}]`;
-    object(item, at);
-    checkProperties(item as Record<string, unknown>, at, ["panel"], {
+  },
+  ["at"],
+);
+/** Where an inset goes: inside its parent's plot, or with an anchor at a position of fractions or pixels. */
+const insetPlace: Check = (v, path) =>
+  (isRecord(v) && v.inside !== undefined ? insetInside : insetAnchored)(v, path);
+const insetList: Check = listOf(
+  "a list of insets",
+  objectOf<InsetSpec>(
+    {
       panel: string,
       place: insetPlace,
       width: insetSize,
       height: insetSize,
-      indicator: (d, where) => {
-        if (typeof d === "boolean") return;
-        object(d, where);
-        properties(d as Record<string, unknown>, where, {
-          connectors: boolean,
-          style: strokeStyle,
-        } satisfies ChecksOf<InsetIndicatorSpec>);
-      },
-      insets: insetList,
-    } satisfies ChecksOf<InsetSpec>);
-  }
-};
+      indicator: allowing(
+        objectOf<InsetIndicatorSpec>({ connectors: boolean, style: strokeStyle }),
+        true,
+        false,
+      ),
+      insets: (v, path) => insetList(v, path),
+    },
+    ["panel"],
+  ),
+);
+
+/** Pixels between rows and between columns: one for both, or each its own. */
+const layoutGap = numberOr(width, objectOf({ row: width, column: width }));
 /** A layout: a grid of cells, or one panel with its insets. */
-const layoutNode: Check = (v, path) => {
-  object(v, path);
-  const node = v as Record<string, unknown>;
-  if (node.type === "panel")
-    return checkProperties(node, path, ["panel"], {
-      type: string,
-      panel: string,
-      insets: insetList,
-    } satisfies ChecksOf<PanelLayoutSpec>);
-  if (node.type !== "grid") fail(`${path}.type`, '"grid" or "panel"', node.type);
-  properties(node, path, {
+const layoutNode: Check = formBy("type", {
+  grid: objectOf<GridLayoutSpec>({
     type: string,
     id: string,
     rows: tracks,
     columns: tracks,
-    cells: (c, at) => {
-      if (!Array.isArray(c)) fail(at, "a list of cells", c);
-      for (const [i, cell] of c.entries()) {
-        object(cell, `${at}[${i}]`);
-        checkProperties(
-          cell as Record<string, unknown>,
-          `${at}[${i}]`,
-          ["row", "column", "content"],
-          {
-            row: wholeFromZero,
-            column: wholeFromZero,
-            rowSpan: count,
-            columnSpan: count,
-            content: layoutNode,
-          } satisfies ChecksOf<LayoutCellSpec>,
-        );
-      }
-    },
+    cells: listOf(
+      "a list of cells",
+      objectOf<LayoutCellSpec>(
+        {
+          row: wholeFromZero,
+          column: wholeFromZero,
+          rowSpan: count,
+          columnSpan: count,
+          content: (v, path) => layoutNode(v, path),
+        },
+        ["row", "column", "content"],
+      ),
+    ),
     gap: layoutGap,
-  } satisfies ChecksOf<GridLayoutSpec>);
-};
-
-/** Pixels between rows and between columns: one for both, or each its own. */
-const layoutGap: Check = (g, at) => {
-  if (typeof g === "number") return width(g, at);
-  object(g, at);
-  properties(g as Record<string, unknown>, at, { row: width, column: width });
-};
+  }),
+  panel: objectOf<PanelLayoutSpec>({ type: string, panel: string, insets: insetList }, ["panel"]),
+});
 
 /** An axis' or colorbar's tick layers on a scale of `type`, each with an id of its own. */
 function tickLayers(type: unknown): Check {
-  return (v, at) => {
-    if (!Array.isArray(v)) fail(at, "a list of tick layers", v);
+  const layer = objectOf<AxisLayerSpec>(
+    {
+      id: string,
+      ticks: ticks(type),
+      format: axisFormat(type),
+      tick: tickMark,
+      labels: tickLabels,
+      style: rolesOf("tick", "tickLabel"),
+    },
+    ["id"],
+  );
+  return (v, path) => {
     const ids = new Set<unknown>(["major"]);
-    for (const [i, layer] of v.entries()) {
-      const where = `${at}[${i}]`;
-      object(layer, where);
-      checkProperties(layer as Record<string, unknown>, where, ["id"], {
-        id: string,
-        ticks: ticks(type),
-        format: axisFormat(type),
-        tick: tickMark,
-        labels: tickLabels,
-        style: rolesOf(["tick", "tickLabel"]),
-      } satisfies ChecksOf<AxisLayerSpec>);
-      const id = (layer as { id: unknown }).id;
+    listOf("a list of tick layers", (item, at) => {
+      layer(item, at);
+      const { id } = item as { id: unknown };
       if (ids.has(id))
         fail(
-          `${where}.id`,
+          `${at}.id`,
           id === "major" ? 'a name other than "major", the own ticks' : "a name no other layer has",
           id,
         );
       ids.add(id);
-    }
+    })(v, path);
   };
 }
 
 /** A position scale's settings in `scales`. */
-const scaleSettings: Check = (v, path) => {
-  object(v, path);
-  const spec = v as Record<string, unknown>;
+const scaleSettings: Check = (spec, path) => {
+  object(spec, path);
   properties(spec, path, {
     type: oneOf("linear", "log", "time"),
     domain: positionDomain(spec.type),
@@ -2343,6 +2036,25 @@ const scaleSettings: Check = (v, path) => {
   } satisfies ChecksOf<ScaleSpec>);
 };
 
+const channelSettings = objectOf<ChannelScaleSpec>({
+  type: string,
+  domain: (d, p) => {
+    numbers(d, p);
+    if ((d as unknown[]).length !== 2 || (d as number[])[0] === (d as number[])[1])
+      fail(p, "two different numbers", d);
+  },
+  range: (r, p) => {
+    if (!Array.isArray(r)) fail(p, "two numbers, or two or more colors", r);
+    if (typeof r[0] === "number") {
+      numbers(r, p);
+      if (r.length !== 2) fail(p, "two numbers", r);
+    } else {
+      strings(r, p);
+      if (r.length < 2) fail(p, "two or more colors", r);
+    }
+  },
+  clamp: boolean,
+});
 /**
  * A channel scale in `scales`: a continuous map of numbers onto widths,
  * opacities, sizes, or colors (`range`), as the feature compiler checks
@@ -2350,26 +2062,57 @@ const scaleSettings: Check = (v, path) => {
  */
 const channelScale: Check = (v, path) => {
   oneOf("linear", "log", "sqrt")((v as { type?: unknown }).type, `${path}.type`);
-  properties(v as Record<string, unknown>, path, {
-    type: oneOf("linear", "log", "sqrt"),
-    domain: (d, p) => {
-      numbers(d, p);
-      if ((d as unknown[]).length !== 2 || (d as number[])[0] === (d as number[])[1])
-        fail(p, "two different numbers", d);
-    },
-    range: (r, p) => {
-      if (!Array.isArray(r)) fail(p, "two numbers, or two or more colors", r);
-      if (typeof r[0] === "number") {
-        numbers(r, p);
-        if (r.length !== 2) fail(p, "two numbers", r);
-      } else {
-        strings(r, p);
-        if (r.length < 2) fail(p, "two or more colors", r);
-      }
-    },
-    clamp: boolean,
-  } satisfies ChecksOf<ChannelScaleSpec>);
+  channelSettings(v, path);
 };
+
+/** Categories in order: text, and null for the missing category's place (see `includeMissingCategory`). */
+const categories = listOf("an array of categories", matching("text, or null", isCategory));
+
+/** What a scale of categories gives one: a color, a shape, a dash, or a number. */
+const ordinalOutput: Check = (v, path) => {
+  if (Array.isArray(v)) numbers(v, path);
+  else if (typeof v !== "string" && typeof v !== "number")
+    fail(path, "a color, a shape, a dash, or a number", v);
+};
+const outputsByName = recordOf(ordinalOutput, (path, name) => `${path}.${JSON.stringify(name)}`);
+/** Outputs as entries, which name pairs by their parts, as a record's keys cannot. */
+const outputEntries: Check = (v, path) => {
+  const seen = new Map<string, number>();
+  for (const [i, entry] of (v as unknown[]).entries()) {
+    const at = `${path}[${i}]`;
+    if (!Array.isArray(entry) || entry.length !== 2)
+      fail(at, 'a [value, output] entry, such as ["North", "#4269ad"]', entry);
+    const [value, given] = entry as [unknown, unknown];
+    if (value === null)
+      throw refusal(
+        `${at}[0]`,
+        "null names no category; place the missing category with null in domain, or give its field's display a missing color",
+      );
+    recordOr(seriesPair, matching("a category, or a pair { field, value }", isText))(
+      value,
+      `${at}[0]`,
+    );
+    ordinalOutput(given, `${at}[1]`);
+    const key = ordinalKey(value as OrdinalValue);
+    const first = seen.get(key);
+    if (first !== undefined)
+      throw refusal(
+        `${at}[0]`,
+        `this value already has an output at map[${first}]; give it one output`,
+      );
+    seen.set(key, i);
+  }
+};
+const ordinalSettings = objectOf<OrdinalScaleSpec>({
+  type: string,
+  scope: oneOf("chart", "panel"),
+  domain: listOf(
+    "an array of categories",
+    recordOr(seriesPair, matching("text, null, or a pair { field, value }", isCategory)),
+  ),
+  map: (m, at) => (Array.isArray(m) ? outputEntries : outputsByName)(m, at),
+  unknown: ordinalOutput,
+});
 
 /**
  * A scale of the chart's own: of categories ("ordinal"), of values that
@@ -2378,204 +2121,64 @@ const channelScale: Check = (v, path) => {
  */
 const namedScale: Check = (v, path) => {
   object(v, path);
-  if ("range" in (v as object)) return channelScale(v, path);
-  const { type } = v as { type?: unknown };
+  if ("range" in v) return channelScale(v, path);
+  const { type } = v;
   if (type === "sqrt")
     throw refusal(
       `${path}.range`,
       'required, as a "sqrt" scale maps numbers onto a channel; give range, its outputs at the domain\'s ends',
     );
   if (type === "identity")
-    return checkProperties(v as Record<string, unknown>, path, ["type"], {
-      type: string,
-    } satisfies ChecksOf<IdentityScaleSpec>);
+    return properties(v, path, { type: string } satisfies ChecksOf<IdentityScaleSpec>);
   if (type === "linear" || type === "log" || type === "time") return scaleSettings(v, path);
-  ordinalScale(v, path);
+  if (type !== "ordinal")
+    fail(
+      `${path}.type`,
+      '"ordinal", "identity", a position scale\'s "linear", "log", or "time", or with a range a channel scale\'s "linear", "log", or "sqrt"',
+      type,
+    );
+  ordinalSettings(v, path);
 };
-
-/** Categories in order: text, and null for the missing category's place (see `includeMissingCategory`). */
-const categories: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "an array of categories", v);
-  for (const [i, item] of (v as unknown[]).entries())
-    if (typeof item !== "string" && item !== null) fail(`${path}[${i}]`, "text, or null", item);
-};
-
-/** A scale of categories in `scales`: its domain, fixed outputs, and output for others. */
-const ordinalScale: Check = (v, path) => {
-  object(v, path);
-  const output: Check = (o, at) => {
-    if (typeof o !== "string" && typeof o !== "number" && !Array.isArray(o))
-      fail(at, "a color, a shape, a dash, or a number", o);
-    if (Array.isArray(o)) numbers(o, at);
-  };
-  const type = (t: unknown, at: string) => {
-    if (t !== "ordinal")
-      fail(
-        at,
-        '"ordinal", "identity", a position scale\'s "linear", "log", or "time", or with a range a channel scale\'s "linear", "log", or "sqrt"',
-        t,
-      );
-  };
-  type((v as { type?: unknown }).type, `${path}.type`);
-  properties(v as Record<string, unknown>, path, {
-    type,
-    scope: oneOf("chart", "panel"),
-    domain: (d, at) => {
-      if (!Array.isArray(d)) fail(at, "an array of categories", d);
-      for (const [i, item] of d.entries())
-        if (isRecord(item)) seriesPair(item, `${at}[${i}]`);
-        else if (typeof item !== "string" && item !== null)
-          fail(`${at}[${i}]`, "text, null, or a pair { field, value }", item);
-    },
-    map: (m, at) => {
-      if (!Array.isArray(m)) {
-        object(m, at);
-        for (const [key, value] of Object.entries(m as Record<string, unknown>))
-          output(value, `${at}.${JSON.stringify(key)}`);
-        return;
-      }
-      // Entries name pairs by their parts, which a record's keys cannot.
-      const seen = new Map<string, number>();
-      for (const [i, entry] of m.entries()) {
-        const where = `${at}[${i}]`;
-        if (!Array.isArray(entry) || entry.length !== 2)
-          fail(where, 'a [value, output] entry, such as ["North", "#4269ad"]', entry);
-        const [value, given] = entry as [unknown, unknown];
-        if (value === null)
-          throw refusal(
-            `${where}[0]`,
-            "null names no category; place the missing category with null in domain, or give its field's display a missing color",
-          );
-        if (isRecord(value)) seriesPair(value, `${where}[0]`);
-        else if (typeof value !== "string")
-          fail(`${where}[0]`, "a category, or a pair { field, value }", value);
-        output(given, `${where}[1]`);
-        const key = ordinalKey(value as OrdinalValue);
-        const first = seen.get(key);
-        if (first !== undefined)
-          throw refusal(
-            `${where}[0]`,
-            `this value already has an output at map[${first}]; give it one output`,
-          );
-        seen.set(key, i);
-      }
-    },
-    unknown: output,
-  } satisfies ChecksOf<OrdinalScaleSpec>);
-};
-
-/** A tree's fields: a path of category fields, or node and parent fields. */
-/** What treemaps and sunbursts both take: the tree, its paint, its levels, and its breadcrumbs. */
-function hierarchyChecks(): Record<
-  | "path"
-  | "node"
-  | "parent"
-  | "value"
-  | "panel"
-  | "tooltip"
-  | "color"
-  | "leaf"
-  | "branch"
-  | "fillOpacity"
-  | "sort"
-  | "levels"
-  | "breadcrumbs",
-  Check
-> {
-  const look: Check = (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, {
-      fill: string,
-      fillOpacity: fraction,
-      opacity: fraction,
-    } satisfies ChecksOf<TreeLook>);
-  };
-  return {
-    panel: string,
-    tooltip: tooltipOf(true, false),
-    path: (v, path) => {
-      if (!Array.isArray(v) || v.length === 0) fail(path, "a list of at least one field", v);
-      for (const [i, item] of (v as unknown[]).entries()) field(item, `${path}[${i}]`);
-    },
-    node: field,
-    parent: field,
-    value: field,
-    color: field,
-    leaf: look,
-    branch: look,
-    fillOpacity: (v, path) => {
-      if (typeof v === "number") return fraction(v, path);
-      if (!isRecord(v)) fail(path, "a number from 0 to 1, or { measure, range }", v);
-      for (const key of ["measure", "range"])
-        if (v[key] === undefined) throw missing(path, key, undefined);
-      properties(v, path, {
-        measure: oneOf("share", "value", "depth"),
-        range: (r, at) => {
-          if (!Array.isArray(r) || r.length !== 2)
-            fail(at, "[from, to], two numbers from 0 to 1", r);
-          for (const [i, x] of (r as unknown[]).entries()) fraction(x, `${at}[${i}]`);
-        },
-      });
-    },
-    sort: oneOf("value", "input"),
-    levels: count,
-    breadcrumbs: boolean,
-  };
-}
 
 /** A tree's labels: true, false, or what they say and how, with the placement its kind takes. */
 function treeLabels(placement: Record<string, Check>): Check {
-  return (v, path) => {
-    if (typeof v === "boolean") return;
-    object(v, path);
-    const l = v as Record<string, unknown>;
-    if (l.overlap !== undefined)
-      throw refusal(`${path}.overlap`, "names show where they fit; drop overlap");
-    properties(l, path, { ...placement, content: labelContent, style: textStyle });
-    for (const [i, part] of (Array.isArray(l.content) ? l.content : []).entries()) {
-      if (isRecord(part) && "series" in part)
-        throw refusal(
-          `${path}.content[${i}]`,
-          "names a series, and tree items are none; give text, a field, or the value",
-        );
-      if (isRecord(part) && "label" in part)
-        throw refusal(
-          `${path}.content[${i}]`,
-          "tree items' names are their fields' values; give text, a field, or the value",
-        );
-    }
-  };
+  return allowing(
+    (l, path) => {
+      object(l, path);
+      if (l.overlap !== undefined)
+        throw refusal(`${path}.overlap`, "names show where they fit; drop overlap");
+      properties(l, path, { ...placement, content: labelContent, style: textStyle });
+      for (const [i, part] of (Array.isArray(l.content) ? l.content : []).entries()) {
+        if (isRecord(part) && "series" in part)
+          throw refusal(
+            `${path}.content[${i}]`,
+            "names a series, and tree items are none; give text, a field, or the value",
+          );
+        if (isRecord(part) && "label" in part)
+          throw refusal(
+            `${path}.content[${i}]`,
+            "tree items' names are their fields' values; give text, a field, or the value",
+          );
+      }
+    },
+    true,
+    false,
+  );
 }
 
 /** Properties `mark` checks for every mark. */
 type CommonKey = "type" | "data" | "id";
 
 /** Placement properties of the marks whose specs have them. */
-// A mark's value axis is checked with the chart's yAxes before the rest (see `mark`).
-const markAxis: Check = () => {};
 const repeat = oneOf("repeat");
 /** What a mark's drawing is cut to. */
-const clip: Check = (v, path) => {
-  if (v !== "plot" && v !== "chart" && v !== false) fail(path, '"plot", "chart", or false', v);
-};
-/**
- * Where a mark draws. Heatmaps, contours, and 2D histograms take `axis`
- * here though their specs leave it out, so that their marks refuse the
- * right axis with why.
- */
+const clip = matching('"plot", "chart", or false', (v) =>
+  ["plot", "chart", false].includes(v as string),
+);
 /** A mark's look where a selection holds it, or does not (`selected`, `unselected`). */
-const look: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    ...strokeChecks,
-    fill: string,
-    fillOpacity: fraction,
-    strokeOpacity: fraction,
-    radius: positive,
-  } satisfies ChecksOf<Look>);
-};
-const placement = {
-  axis: markAxis,
+const look = objectOf<Look>({ ...paintChecks, radius: positive });
+/** Where any mark placed in panels draws. */
+const drawnIn = {
   facet: repeat,
   panel: string,
   clip,
@@ -2583,6 +2186,13 @@ const placement = {
   pick: boolean,
   inspect: boolean,
 };
+/**
+ * Where a mark on axes draws. Heatmaps, contours, and 2D histograms take
+ * `axis` here though their specs leave it out, so that their marks refuse
+ * the right axis with why. It is checked with the chart's `yAxes` before
+ * the rest (see `mark`).
+ */
+const placement = { axis: unchecked, ...drawnIn };
 /** Looks of marks drawing rows, items, and series a selection holds (annotations draw none). */
 const looks = { selected: look, unselected: look, partial: look };
 /**
@@ -2591,9 +2201,7 @@ const looks = { selected: look, unselected: look, partial: look };
  */
 const depthOrder = { zIndex: finite };
 /** A mark's `legend`: only `false`, which leaves it out of the legends. */
-const legended: Check = (v, path) => {
-  if (v !== false) fail(path, "false, which leaves the mark out of the legends", v);
-};
+const legended = matching("false, which leaves the mark out of the legends", (v) => v === false);
 
 /** A total's format: a number format. */
 const totalFormat: Check = (f, at) => {
@@ -2610,148 +2218,120 @@ const totalFormat: Check = (f, at) => {
  * `{ path: true }` too (`tree`), and series marks' tooltips a reading's
  * `total` (`totals`).
  */
-const tooltipOf =
-  (tree: boolean, totals: boolean): Check =>
-  (v, path) => {
-    object(v, path);
-    const parts: Check = (list, at) => {
-      if (!Array.isArray(list) || list.length === 0) return labelContent(list, at);
-      for (const [i, part] of list.entries()) {
-        const one = `${at}[${i}]`;
-        if (!isRecord(part) || !("path" in part)) labelPart(part, one);
-        else if (!tree)
-          throw refusal(
-            `${one}.path`,
-            "only treemaps' and sunbursts' nodes have levels; give { series: true } or { field }",
-          );
-        else properties(part, one, { path: yes, separator: string, style: partStyle });
-      }
-    };
-    properties(v as Record<string, unknown>, path, {
-      content: parts,
-      heading: (h, at) => {
-        if (h === false)
-          throw refusal(
-            at,
-            "no heading is the chart's choice; give heading: false to the chart's tooltip",
-          );
-        parts(h, at);
-      },
-      total: (t, at) => {
-        if (!totals)
-          throw refusal(
-            at,
-            "only lines, filled areas, bars, and points total their points; drop total",
-          );
-        if (t === true) return;
-        if (!isRecord(t)) fail(at, "true, or { label, format }", t);
-        properties(t, at, { label: string, format: totalFormat });
-      },
-      fields: (list, at) => {
-        if (!Array.isArray(list)) fail(at, "an array of fields", list);
-        list.forEach((entry, i) => {
-          if (typeof entry === "string") return;
-          if (!isRecord(entry)) fail(`${at}[${i}]`, "a field name or an object", entry);
-          checkProperties(entry, `${at}[${i}]`, ["field"], {
-            field,
-            label: string,
-            format: axisFormat(undefined),
-          });
-        });
-      },
-    });
-  };
-const tooltip = tooltipOf(false, false);
-const seriesTooltip = tooltipOf(false, true);
+function tooltipOf(tree: boolean, totals: boolean): Check {
+  const pathPart = objectOf({ path: yes, separator: string, style: partStyle });
+  const parts = listOf(
+    LABEL_PARTS,
+    (part, at) => {
+      if (!isRecord(part) || !("path" in part)) return labelPart(part, at);
+      if (!tree)
+        throw refusal(
+          `${at}.path`,
+          "only treemaps' and sunbursts' nodes have levels; give { series: true } or { field }",
+        );
+      pathPart(part, at);
+    },
+    1,
+  );
+  const total = allowing(
+    objectOf({ label: string, format: totalFormat }, [], "true, or { label, format }"),
+    true,
+  );
+  return objectOf({
+    content: parts,
+    heading: (h, at) => {
+      if (h === false)
+        throw refusal(
+          at,
+          "no heading is the chart's choice; give heading: false to the chart's tooltip",
+        );
+      parts(h, at);
+    },
+    total: (t, at) => {
+      if (!totals)
+        throw refusal(
+          at,
+          "only lines, filled areas, bars, and points total their points; drop total",
+        );
+      total(t, at);
+    },
+    fields: listOf(
+      "an array of fields",
+      textOr(
+        objectOf(
+          { field, label: string, format: axisFormat(undefined) },
+          ["field"],
+          "a field name or an object",
+        ),
+      ),
+    ),
+  });
+}
 
 /** A coordinate's share of a frame, or its pixels: a number, or a number field's `{ field }`. */
-const amount: Check = (v, path) => {
-  if (!isRecord(v)) return finite(v, path);
-  checkProperties(v, path, ["field"], { field });
-};
+const amount = recordOr(objectOf({ field }, ["field"]), finite);
 
+const coordinateSettings = objectOf({
+  data: matching("a number or a category's value", (d) => isText(d) || Number.isFinite(d)),
+  field,
+  fraction: amount,
+  px: amount,
+  scale: string,
+  frame: oneOf("plot", "chart"),
+  offset: finite,
+});
 /**
  * A coordinate: a value on a scale, a field, a fraction of a frame, or
  * pixels (each a constant or a field's), with an offset.
  */
 const coordinate: Check = (v, path) => {
   object(v, path);
-  const c = v as Record<string, unknown>;
-  const kind = ["data", "field", "fraction", "px"].filter((key) => key in c);
+  const kind = ["data", "field", "fraction", "px"].filter((key) => key in v);
   if (kind.length !== 1)
     fail(path, "one of { data }, { field }, { fraction }, or { px }, with an offset", v);
-  const frame = oneOf("plot", "chart");
-  properties(c, path, {
-    data: (d, at) => {
-      if (typeof d !== "string" && !(typeof d === "number" && Number.isFinite(d)))
-        fail(at, "a number or a category's value", d);
-    },
-    field,
-    fraction: amount,
-    px: amount,
-    scale: string,
-    frame,
-    offset: finite,
-  });
-  if ((kind[0] === "data" || kind[0] === "field") && "frame" in c)
-    fail(`${path}.frame`, "absent for values on a scale", c.frame);
-  if ((kind[0] === "fraction" || kind[0] === "px") && "scale" in c)
-    fail(`${path}.scale`, "absent for fractions and pixels", c.scale);
+  coordinateSettings(v, path);
+  const scaled = kind[0] === "data" || kind[0] === "field";
+  if (scaled && "frame" in v) fail(`${path}.frame`, "absent for values on a scale", v.frame);
+  if (!scaled && "scale" in v) fail(`${path}.scale`, "absent for fractions and pixels", v.scale);
 };
 
 /** A layout item's names from the top: category values, or a category field's `{ field }`. */
-const itemNames: Check = (v, path) => {
-  if (!Array.isArray(v) || v.length === 0)
-    fail(path, 'a list of names from the top, such as ["Europe", { field: "country" }]', v);
-  for (const [i, name] of v.entries()) {
-    if (typeof name === "string") continue;
-    if (!isRecord(name)) fail(`${path}[${i}]`, "a name, or { field }", name);
-    checkProperties(name, `${path}[${i}]`, ["field"], { field });
-  }
-};
-
-/** An item of a layout mark: the mark's id and the item's names. */
-const itemRef: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["mark", "item"], {
-    mark: string,
-    item: itemNames,
-  } satisfies ChecksOf<ItemRef>);
-};
+const itemNames = listOf(
+  'a list of names from the top, such as ["Europe", { field: "country" }]',
+  textOr(objectOf({ field }, ["field"], "a name, or { field }")),
+  1,
+);
 
 /** A place on a layout item's box along an axis: its start, middle, or end, with an offset. */
-const itemCoordinate: Check = (v, path) => {
-  checkProperties(v as Record<string, unknown>, path, ["item"], {
-    item: itemRef,
+const itemCoordinate = objectOf<ItemCoordinate>(
+  {
+    // The mark's id and the item's names.
+    item: objectOf<ItemRef>({ mark: string, item: itemNames }, ["mark", "item"]),
     at: oneOf("start", "center", "end"),
     offset: finite,
-  } satisfies ChecksOf<ItemCoordinate>);
-};
+  },
+  ["item"],
+);
 
 /** A coordinate, or a place on a layout item's box. */
 const annotationCoordinate: Check = (v, path) =>
-  isRecord(v) && "item" in v ? itemCoordinate(v, path) : coordinate(v, path);
+  (isRecord(v) && "item" in v ? itemCoordinate : coordinate)(v, path);
 
 /** An annotation's place along an axis: a value, a field's name, a coordinate, or a place on an item. */
-const annotationPlace: Check = (v, path) =>
-  isRecord(v) ? annotationCoordinate(v, path) : position(v, path);
+const annotationPlace = recordOr(annotationCoordinate, position);
 
 /** A place at each step of a field's thresholds: the field, and the table whose field it is. */
-const thresholdPlace: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["thresholds"], {
-    thresholds: field,
-    table: string,
-  } satisfies ChecksOf<ThresholdPlace>);
-};
+const thresholdPlace = objectOf<ThresholdPlace>({ thresholds: field, table: string }, [
+  "thresholds",
+]);
 
 /** A rule's place: an annotation's, or at a field's thresholds. */
 const rulePlace: Check = (v, path) =>
-  isRecord(v) && "thresholds" in v ? thresholdPlace(v, path) : annotationPlace(v, path);
+  (isRecord(v) && "thresholds" in v ? thresholdPlace : annotationPlace)(v, path);
 
 /** Text following a layout item: the mark, the item's names, an anchor of its box, and an offset. */
-const itemAnchor: Check = (v, path) => {
-  checkProperties(v as Record<string, unknown>, path, ["mark", "item", "at"], {
+const itemAnchor = objectOf<ItemAnchor>(
+  {
     mark: string,
     item: itemNames,
     at: oneOf(
@@ -2765,12 +2345,10 @@ const itemAnchor: Check = (v, path) => {
       "bottom",
       "bottom-right",
     ),
-    offset: (o, at) => {
-      object(o, at);
-      properties(o as Record<string, unknown>, at, { x: finite, y: finite });
-    },
-  } satisfies ChecksOf<ItemAnchor>);
-};
+    offset: objectOf({ x: finite, y: finite }),
+  },
+  ["mark", "item", "at"],
+);
 
 /** What a label's place holds: along what it labels, outside the plot or not, its offset. */
 const PLACE = {
@@ -2782,10 +2360,7 @@ const PLACE = {
 } satisfies ChecksOf<LabelPlaceSpec>;
 
 /** Where a label goes beside what it labels. */
-const labelPlace: Check = (p, at) => {
-  object(p, at);
-  properties(p as Record<string, unknown>, at, PLACE);
-};
+const labelPlace = objectOf<LabelPlaceSpec>(PLACE);
 
 /** Refuses a `room` of labels that keep none: outside the plot with `reserve: false`, or inside it. */
 function trackRoom(place: Record<string, unknown>, at: string): void {
@@ -2799,17 +2374,24 @@ function trackRoom(place: Record<string, unknown>, at: string): void {
 /** Where a label of a side track goes (series labels, rules'): as `labelPlace`, with a room outside the plot. */
 const trackLabelPlace: Check = (p, at) => {
   object(p, at);
-  trackRoom(p as Record<string, unknown>, at);
-  properties(p as Record<string, unknown>, at, {
-    ...PLACE,
-    room,
-  } satisfies ChecksOf<TrackLabelPlaceSpec>);
+  trackRoom(p, at);
+  properties(p, at, { ...PLACE, room } satisfies ChecksOf<TrackLabelPlaceSpec>);
 };
 
+/** What a label's block has once, which its parts' styles leave to it. */
+const PART_BLOCK = [
+  "halo",
+  "background",
+  "padding",
+  "align",
+  "verticalAlign",
+  "lineHeight",
+  "font",
+];
+
 /** A part's look over its label's: the block's halo, box, and alignment are refused. */
-const partStyle: Check = (v, path) => {
-  object(v, path);
-  const style = v as Record<string, unknown>;
+const partStyle: Check = (style, path) => {
+  object(style, path);
   for (const key of PART_BLOCK)
     if (key in style)
       throw refusal(
@@ -2825,29 +2407,11 @@ const partStyle: Check = (v, path) => {
   } satisfies ChecksOf<PartStyle>);
 };
 
-/** What a label's block has once, which its parts' styles leave to it. */
-const PART_BLOCK = [
-  "halo",
-  "background",
-  "padding",
-  "align",
-  "verticalAlign",
-  "lineHeight",
-  "font",
-];
-
 /** A part of a label's text: literal text, a field's value, the series' name, the value, or a field's label. */
-/** `true`, as flags of parts are. */
-const yes: Check = (t, at) => {
-  if (t !== true) fail(at, "true", t);
-};
-
-const labelPart: Check = (v, path) => {
-  if (typeof v === "string") return;
-  object(v, path);
-  const part = v as Record<string, unknown>;
+const labelPart = textOr((part, path) => {
+  object(part, path);
   if (["field", "series", "value", "label"].filter((key) => key in part).length !== 1)
-    fail(path, "text, { field }, { series: true }, { value: true }, or { label }", v);
+    fail(path, "text, { field }, { series: true }, { value: true }, or { label }", part);
   properties(part, path, {
     field,
     series: yes,
@@ -2862,97 +2426,83 @@ const labelPart: Check = (v, path) => {
       `no format: ${"series" in part ? "a series' name" : "a field's label"} is written as it is`,
       part.format,
     );
-};
+});
 
+/** What a label's text made of parts is. */
+const LABEL_PARTS = 'a list of parts, such as ["Peak: ", { value: true }]';
+/** A label's text made of parts, at least one. */
+const labelContent = listOf(LABEL_PARTS, labelPart, 1);
+const tooltip = tooltipOf(false, false);
+const seriesTooltip = tooltipOf(false, true);
+
+const namePart = objectOf<Exclude<NamePart, string>>({
+  series: yes,
+  field,
+  label: field,
+  seriesPart: oneOf("field", "series"),
+});
 /**
  * A series mark's name: text, or parts: literal text, `{ series: true }`,
  * a field's value (`{ field }`), or a field's label (`{ label }`). Which
  * fields a name reads is checked where charts draw it.
  */
-const seriesName: Check = (v, path) => {
-  if (typeof v === "string") return;
-  if (!Array.isArray(v) || v.length === 0)
-    fail(path, 'text, or a list of parts, such as [{ series: true }, " p99"]', v);
-  for (const [i, part] of v.entries()) {
-    const at = `${path}[${i}]`;
-    if (typeof part === "string") continue;
-    object(part, at);
-    const keys = Object.keys(part as object);
-    if ("value" in (part as object))
-      throw refusal(
-        at,
-        "a series' name has no value; use { series: true }, { field }, or { label }",
-      );
-    for (const look of ["style", "format"])
-      if (keys.includes(look))
+const seriesName = textOr(
+  listOf(
+    'text, or a list of parts, such as [{ series: true }, " p99"]',
+    textOr((part, at) => {
+      object(part, at);
+      const keys = Object.keys(part);
+      if ("value" in part)
         throw refusal(
-          `${at}.${look}`,
-          `a name is written in the legend's and tooltip's look; drop ${look}`,
+          at,
+          "a series' name has no value; use { series: true }, { field }, or { label }",
         );
-    if (keys.length !== 1 || !["series", "field", "label", "seriesPart"].includes(keys[0]!))
-      fail(at, "text, { series: true }, { field }, { label }, or { seriesPart }", part);
-    properties(part as Record<string, unknown>, at, {
-      series: (t, p) => {
-        if (t !== true) fail(p, "true", t);
-      },
-      field,
-      label: field,
-      seriesPart: oneOf("field", "series"),
-    } satisfies ChecksOf<Exclude<NamePart, string>>);
-  }
-};
+      for (const look of ["style", "format"])
+        if (keys.includes(look))
+          throw refusal(
+            `${at}.${look}`,
+            `a name is written in the legend's and tooltip's look; drop ${look}`,
+          );
+      if (keys.length !== 1 || !["series", "field", "label", "seriesPart"].includes(keys[0]!))
+        fail(at, "text, { series: true }, { field }, { label }, or { seriesPart }", part);
+      namePart(part, at);
+    }),
+    1,
+  ),
+);
 
+const pairName = objectOf<PairName>({ field, value: categoryName, name: string }, [
+  "field",
+  "value",
+  "name",
+]);
 /**
  * Pairs' names of their own: each pair by its parts, once. Which value
  * fields a mark has is checked where charts draw it.
  */
 const pairNames: Check = (v, path) => {
-  if (!Array.isArray(v))
-    fail(
-      path,
-      'a list of names, such as [{ field: "cost", value: "South", name: "Southern costs" }]',
-      v,
-    );
-  const seen = new Map<string, number>();
-  for (const [i, entry] of v.entries()) {
-    const at = `${path}[${i}]`;
-    object(entry, at);
-    const named = entry as Record<string, unknown>;
-    checkProperties(named, at, ["field", "value", "name"], {
-      field,
-      value: (value: unknown, where: string) => {
-        if (value !== null && typeof value !== "string") fail(where, "a string, or null", value);
-      },
-      name: string,
-    } satisfies ChecksOf<PairName>);
-    const key = ordinalKey(named as unknown as SeriesPair);
-    const first = seen.get(key);
-    if (first !== undefined)
-      throw refusal(at, `this pair already has a name at pairNames[${first}]; give it one name`);
-    seen.set(key, i);
-  }
+  const seen = new Map<string, string>();
+  listOf(
+    'a list of names, such as [{ field: "cost", value: "South", name: "Southern costs" }]',
+    (named, at) => {
+      pairName(named, at);
+      const key = ordinalKey(named as SeriesPair);
+      const first = seen.get(key);
+      if (first !== undefined)
+        throw refusal(at, `this pair already has a name at pairNames${first}; give it one name`);
+      seen.set(key, at.slice(path.length));
+    },
+  )(v, path);
 };
 
 /** An axis' title: text, or text and fields' labels (`{ label }`). */
-const axisTitle: Check = (v, path) => {
-  if (typeof v === "string") return;
-  if (!Array.isArray(v) || v.length === 0)
-    fail(path, 'text, or a list of parts, such as [{ label: "p99" }, " (ms)"]', v);
-  for (const [i, part] of v.entries()) {
-    if (typeof part === "string") continue;
-    object(part, `${path}[${i}]`);
-    checkProperties(part as Record<string, unknown>, `${path}[${i}]`, ["label"], {
-      label: field,
-    } satisfies ChecksOf<Exclude<TitlePart, string>>);
-  }
-};
-
-/** A label's text made of parts, at least one. */
-const labelContent: Check = (v, path) => {
-  if (!Array.isArray(v) || v.length === 0)
-    fail(path, 'a list of parts, such as ["Peak: ", { value: true }]', v);
-  for (const [i, part] of v.entries()) labelPart(part, `${path}[${i}]`);
-};
+const axisTitle = textOr(
+  listOf(
+    'text, or a list of parts, such as [{ label: "p99" }, " (ms)"]',
+    textOr(objectOf<Exclude<TitlePart, string>>({ label: field }, ["label"])),
+    1,
+  ),
+);
 
 /** Text written with `content` has a format for each part, and none of its own. */
 function contentAlone(l: Record<string, unknown>, path: string): void {
@@ -2961,9 +2511,8 @@ function contentAlone(l: Record<string, unknown>, path: string): void {
 }
 
 /** Where text following a series puts its label: outside the plot or not, and its offset. */
-const textLabelPlace: Check = (p, at) => {
-  object(p, at);
-  const place = p as Record<string, unknown>;
+const textLabelPlace: Check = (place, at) => {
+  object(place, at);
   for (const option of ["attachment", "side"])
     if (place[option] !== undefined)
       throw refusal(
@@ -2987,9 +2536,7 @@ const labelOverlap: Check = (v, path) => {
 };
 
 /** A leader from a moved label to what it labels: true, false, or its look. */
-const labelLeader: Check = (v, path) => {
-  if (typeof v !== "boolean") strokeStyle(v, path);
-};
+const labelLeader = allowing(strokeStyle, true, false);
 
 /** Leaders join labels that move to what they label: refused for others ("show" by default). */
 function movesWithLeader(l: Record<string, unknown>, path: string, fallback: string): void {
@@ -3006,46 +2553,46 @@ function movesWithLeader(l: Record<string, unknown>, path: string, fallback: str
  * style, place; how it keeps apart, "show" or `overlap` by default).
  */
 function labelOf(place: Check, overlap = "show"): Check {
-  return (v, path) => {
-    if (typeof v === "string") return;
-    object(v, path);
-    const l = v as Record<string, unknown>;
+  const settings = objectOf<LabelSpec>({
+    text: string,
+    field,
+    content: labelContent,
+    format: axisFormat(undefined),
+    style: labelStyle,
+    place,
+    overlap: labelOverlap,
+    overlapGroup: groupName,
+    leader: labelLeader,
+    priority: finite,
+  });
+  return textOr((l, path) => {
+    object(l, path);
     if (["text", "field", "content"].filter((key) => key in l).length !== 1)
-      fail(path, "a label with one of text, field, and content", v);
+      fail(path, "a label with one of text, field, and content", l);
     contentAlone(l, path);
-    properties(l, path, {
-      text: string,
-      field,
-      content: labelContent,
-      format: axisFormat(undefined),
-      style: labelStyle,
-      place,
-      overlap: labelOverlap,
-      overlapGroup: groupName,
-      leader: labelLeader,
-      priority: finite,
-    } satisfies ChecksOf<LabelSpec>);
+    settings(l, path);
     movesWithLeader(l, path, overlap);
-  };
+  });
 }
 
 const label = labelOf(labelPlace);
 /** A rule's label: its place a track's. */
 const ruleLabel = labelOf(trackLabelPlace);
 
+const movingLabel = labelOf(textLabelPlace, "move");
 /** Text following a series: placed with series labels, which move by default and meet across marks. */
 const followingLabel: Check = (v, path) => {
-  if (typeof v === "object" && v !== null && "overlapGroup" in v)
+  if (isRecord(v) && "overlapGroup" in v)
     throw refusal(
       `${path}.overlapGroup`,
       "series labels already keep apart across marks; drop overlapGroup",
     );
-  labelOf(textLabelPlace, "move")(v, path);
+  movingLabel(v, path);
 };
 
 /** A region's label: leaders and rooms are refused, as its labels slide along their side. */
 const regionLabel: Check = (v, path) => {
-  if (typeof v === "object" && v !== null && "leader" in v)
+  if (isRecord(v) && "leader" in v)
     throw refusal(
       `${path}.leader`,
       "region labels slide along their side and draw none; drop leader",
@@ -3062,9 +2609,8 @@ const bandEdge = oneOf("y1", "y2", "x1", "x2");
 
 /** Labels following each series of a line, or with `edge`, of an area's band. */
 function seriesLabels(band: boolean): Check {
-  return (v, path) => {
-    object(v, path);
-    const spec = v as Record<string, unknown>;
+  return (spec, path) => {
+    object(spec, path);
     if (!band && "edge" in spec)
       fail(`${path}.edge`, "no edge: a line's labels follow the line", spec.edge);
     if (spec.overlapGroup !== undefined)
@@ -3087,51 +2633,33 @@ function seriesLabels(band: boolean): Check {
 }
 
 /** A place on another mark's series: its id, where along each series, and a band's edge. */
-const markAnchor: Check = (v, path) => {
-  object(v, path);
-  checkProperties(v as Record<string, unknown>, path, ["mark", "at"], {
-    mark: string,
-    at: labelAt,
-    edge: bandEdge,
-  } satisfies ChecksOf<MarkAnchorSpec>);
-};
+const markAnchor = objectOf<MarkAnchorSpec>({ mark: string, at: labelAt, edge: bandEdge }, [
+  "mark",
+  "at",
+]);
 
 /**
  * A coordinate a mark of rows places each row by: a field's, or a number
  * field's share or pixels. One place for every row is a rule's or text's.
  */
-const rowCoordinate: Check = (v, path) => {
-  coordinate(v, path);
-  const c = v as Record<string, unknown>;
-  for (const key of ["data", "fraction", "px"])
+const rowCoordinate: Check = (c, path) => {
+  object(c, path);
+  coordinate(c, path);
+  if ("data" in c)
+    fail(
+      path,
+      "{ field }, { fraction: { field } }, or { px: { field } }: each row is placed by its own value",
+      c,
+    );
+  for (const key of ["fraction", "px"])
     if (key in c && !isRecord(c[key]))
-      fail(
-        key === "data" ? path : `${path}.${key}`,
-        key === "data"
-          ? "{ field }, { fraction: { field } }, or { px: { field } }: each row is placed by its own value"
-          : "{ field }: each row is placed by its own value",
-        key === "data" ? v : c[key],
-      );
+      fail(`${path}.${key}`, "{ field }: each row is placed by its own value", c[key]);
 };
 
 /** A mark's place for each row along an axis: a field's name, or a coordinate a field gives. */
-const rowPosition: Check = (v, path) => (isRecord(v) ? rowCoordinate(v, path) : field(v, path));
+const rowPosition = recordOr(rowCoordinate, field);
 /** As `rowPosition`, or several fields drawn side by side. */
-const rowPositions: Check = (v, path) => (isRecord(v) ? rowCoordinate(v, path) : fields(v, path));
-
-/** The shapes points and markers take. */
-const SYMBOL_NAMES = [
-  "circle",
-  "square",
-  "triangle",
-  "diamond",
-  "cross",
-  "star",
-  "wye",
-  "triangle-down",
-  "x",
-];
-const symbolName = oneOf(...SYMBOL_NAMES);
+const rowPositions = recordOr(rowCoordinate, fields);
 
 /** Why heatmaps take no channels, as the mark refuses them too. */
 const HEATMAP_ENCODE =
@@ -3149,22 +2677,19 @@ const CHANNEL_VALUES = {
   opacity: fraction,
 } satisfies ChecksOf<EncodingsSpec>;
 
+const rowRank = numberThat("a whole number of rows from 1", (n) => Number.isInteger(n) && n >= 1);
 /**
  * A rank test: `{ top: n, field }` or `{ bottom: n, field }`, n a whole
  * number from 1.
  */
-const rankTest: Check = (v, path) => {
-  const r = v as Record<string, unknown>;
+const rankTest: Check = (r, path) => {
+  object(r, path);
   if ("top" in r && "bottom" in r)
     throw refusal(path, "a rank test takes top or bottom, not both; drop one");
   if (!("top" in r || "bottom" in r))
-    fail(path, "an expression, or a rank test ({ top, field } or { bottom, field })", v);
+    fail(path, "an expression, or a rank test ({ top, field } or { bottom, field })", r);
   const side = "top" in r ? "top" : "bottom";
-  const n = (count: unknown, at: string) => {
-    if (!(typeof count === "number" && Number.isInteger(count) && count >= 1))
-      throw refusal(at, `expected a whole number of rows from 1; received ${describe(count)}`);
-  };
-  checkProperties(r, path, [side, "field"], { [side]: n, field });
+  checkProperties(r, path, [side, "field"], { [side]: rowRank, field });
 };
 
 /**
@@ -3177,90 +2702,93 @@ function channel(value: Check): Check {
   const one = entry(value);
   return (v, path) => {
     if (!Array.isArray(v)) return one(v, path);
-    if (v.length === 0) fail(path, "a channel, or channels tried in order", v);
-    for (const [i, c] of v.entries()) {
-      if (Array.isArray(c))
-        throw refusal(
-          `${path}[${i}]`,
-          "expected a channel; a list's entries are channels, so give them in one list",
-        );
-      one(c, `${path}[${i}]`);
-      const before = v[i - 1] as Record<string, unknown> | undefined;
-      if (
-        before &&
-        ("value" in before ||
-          "series" in before ||
-          (before.condition as { otherwise?: unknown } | undefined)?.otherwise !== undefined)
-      )
-        throw refusal(
-          `${path}[${i}]`,
-          "the channel before it always gives an output (a constant, the series' names, or a condition with otherwise); move it first, or drop it",
-        );
-    }
+    /** Whether the channel before always gives an output, so that none after it is read. */
+    let settled = false;
+    listOf(
+      "a channel, or channels tried in order",
+      (c, at) => {
+        if (Array.isArray(c))
+          throw refusal(
+            at,
+            "expected a channel; a list's entries are channels, so give them in one list",
+          );
+        one(c, at);
+        if (settled)
+          throw refusal(
+            at,
+            "the channel before it always gives an output (a constant, the series' names, or a condition with otherwise); move it first, or drop it",
+          );
+        const given = c as { condition?: { otherwise?: unknown } };
+        settled = "value" in given || "series" in given || given.condition?.otherwise !== undefined;
+      },
+      1,
+    )(v, path);
   };
 }
 
+const fieldChannel = objectOf(
+  {
+    field,
+    scale: textOr(
+      objectOf({ type: oneOf("identity") }, ["type"], 'a scale\'s name, or { type: "identity" }'),
+    ),
+  },
+  ["field"],
+);
+const seriesChannel = objectOf(
+  { series: matching("true, the series' names through a scale", (s) => s === true), scale: string },
+  ["series"],
+);
+
 /** One channel of a list, or a channel alone (see `channel`). */
 function entry(value: Check): Check {
-  return (v, path) => {
-    object(v, path);
-    const c = v as Record<string, unknown>;
-    if ("field" in c)
-      checkProperties(c, path, ["field"], {
-        field,
-        scale: (s, at) => {
-          if (typeof s === "string") return;
-          if (!isRecord(s)) fail(at, 'a scale\'s name, or { type: "identity" }', s);
-          checkProperties(s, at, ["type"], { type: oneOf("identity") });
+  const constant = objectOf({ value }, ["value"]);
+  const conditional = objectOf(
+    {
+      condition: objectOf(
+        {
+          // An expression over the row, or a rank test.
+          when: recordOr(rankTest, expression),
+          // A condition's branch, not a promise's: specs hold no functions.
+          // biome-ignore lint/suspicious/noThenProperty: the spec's name for the branch.
+          then: value,
+          otherwise: value,
         },
-      });
-    else if ("series" in c) {
-      checkProperties(c, path, ["series"], {
-        series: (s, at) => {
-          if (s !== true) fail(at, "true, the series' names through a scale", s);
-        },
-        scale: string,
-      });
+        ["when", "then"],
+      ),
+    },
+    ["condition"],
+  );
+  return (c, path) => {
+    object(c, path);
+    if ("field" in c) return fieldChannel(c, path);
+    if ("series" in c) {
+      seriesChannel(c, path);
       // As the feature compiler refuses it (encoding/channels.ts).
       if (c.scale === undefined)
         throw refusal(
           `${path}.scale`,
           "required, as the channel names series through a scale; give scale, the name of one of the chart's scales",
         );
-    } else if ("value" in c) checkProperties(c, path, ["value"], { value });
-    else if ("condition" in c)
-      checkProperties(c, path, ["condition"], {
-        condition: (w, at) => {
-          object(w, at);
-          checkProperties(w as Record<string, unknown>, at, ["when", "then"], {
-            // An expression over the row, or a rank test.
-            when: (test, here) => (isRecord(test) ? rankTest : expression)(test, here),
-            // A condition's branch, not a promise's: specs hold no functions.
-            // biome-ignore lint/suspicious/noThenProperty: the spec's name for the branch.
-            then: value,
-            otherwise: value,
-          });
-        },
-      });
-    else {
-      // `{ fiel: "kind" }` is a field misspelled, which the error names.
-      const typo = misspelling(c, "field", ["scale"]);
-      if (typo !== undefined) throw missing(path, "field", typo);
-      fail(
-        path,
-        "{ field }, { series: true }, { value }, { condition: { when, then, otherwise? } }, or a list of them",
-        v,
-      );
+      return;
     }
+    if ("value" in c) return constant(c, path);
+    if ("condition" in c) return conditional(c, path);
+    // `{ fiel: "kind" }` is a field misspelled, which the error names.
+    const typo = misspelling(c, "field", ["scale"]);
+    if (typo !== undefined) throw missing(path, "field", typo);
+    fail(
+      path,
+      "{ field }, { series: true }, { value }, { condition: { when, then, otherwise? } }, or a list of them",
+      c,
+    );
   };
 }
 
+const seriesPart = objectOf({ seriesPart: oneOf("field", "series") }, ["seriesPart"]);
 /** A color by a part of the series' pairs (`SeriesPartSpec`), or a channel as `check` takes it. */
 function seriesPartOr(check: Check): Check {
-  return (v, path) =>
-    isRecord(v) && "seriesPart" in v
-      ? checkProperties(v, path, ["seriesPart"], { seriesPart: oneOf("field", "series") })
-      : check(v, path);
+  return (v, path) => (isRecord(v) && "seriesPart" in v ? seriesPart : check)(v, path);
 }
 
 /** Refuses a channel (or a list's entry) reading series' names, where each row reads its own: `why`. */
@@ -3290,13 +2818,13 @@ function encodings(
     object(v, path);
     // Marks without series (regions) read no series' names.
     if (seriesless)
-      for (const [name, given] of Object.entries(v as Record<string, unknown>))
+      for (const [name, given] of Object.entries(v))
         byRow(
           given,
           `${path}.${name}`,
           "regions have no series whose names it could read; give a field, a value, or a condition",
         );
-    properties(v as Record<string, unknown>, path, checks);
+    properties(v, path, checks);
   };
 }
 
@@ -3309,105 +2837,133 @@ const segmentEnds: Check = (v, path) => {
 
 /** A segment's width: pixels or a row's channel, for the whole segment or `{ from, to }`. */
 const segmentWidth: Check = (v, path) => {
-  const one: Check = (w, at) => {
-    if (typeof w === "number") return width(w, at);
-    byRow(w, at, "each row has a width of its own; give a field, a value, or a condition");
-    channel(width)(w, at);
-  };
-  if (isRecord(v) && ("from" in v || "to" in v))
-    return checkProperties(v, path, ["from", "to"], { from: one, to: one });
-  one(v, path);
+  const ends = isRecord(v) && ("from" in v || "to" in v);
+  (ends ? segmentWidths : oneWidth)(v, path);
 };
+const widthChannel = channel(width);
+const oneWidth = numberOr(width, (w, at) => {
+  byRow(w, at, "each row has a width of its own; give a field, a value, or a condition");
+  widthChannel(w, at);
+});
+const segmentWidths = objectOf({ from: oneWidth, to: oneWidth }, ["from", "to"]);
 
 const segmentEncodings = encodings(MARK_CHANNELS.segment!.encode);
 
+const CAPS: Record<string, Check> = {
+  dot: objectOf({ radius: width }),
+  arrow: objectOf({ length: width, width }),
+};
 /** What a segment draws at one end. */
 const segmentCap: Check = (v, path) => {
   // A name, or an object of one of them.
   const [form, ...others] = isRecord(v) ? Object.keys(v) : [v];
   if (others.length > 0 || (form !== "dot" && form !== "arrow"))
     fail(path, '"dot", "arrow", { dot }, or { arrow }', v);
-  if (!isRecord(v)) return;
-  const at = `${path}.${form}`;
-  object(v[form], at);
-  properties(
-    v[form] as Record<string, unknown>,
-    at,
-    form === "dot" ? { radius: width } : { length: width, width },
-  );
+  if (isRecord(v)) CAPS[form]!(v[form], `${path}.${form}`);
 };
 
-const markerStyle: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    symbol: symbolName,
-    radius: positive,
-    fill: string,
-    stroke: string,
-    strokeWidth: width,
-    opacity: fraction,
-  } satisfies ChecksOf<MarkerStyle>);
+const markerStyle = objectOf<MarkerStyle>({
+  symbol: symbolName,
+  radius: positive,
+  fill: string,
+  stroke: string,
+  strokeWidth: width,
+  opacity: fraction,
+});
+
+const stylesByValue = objectOf<StyleMapSpec>(
+  {
+    field,
+    map: recordOf(
+      objectOf<SeriesStyle>({ ...paintChecks, marker: markerStyle }),
+      (path, name) => `${path}.${JSON.stringify(name)}`,
+    ),
+  },
+  ["map"],
+);
+
+/** Bars' `style`: looks by value; and lines' and areas', with their markers'. */
+const barStyle = objectOf({ by: stylesByValue });
+const lineStyle = objectOf<MarkStyleSpec>({ by: stylesByValue, marker: markerStyle });
+
+const continuity = objectOf<ContinuitySpec>({
+  defined: expression,
+  maxGap: numberOr(width, objectOf({ milliseconds: width }, ["milliseconds"])),
+  breakBy: textOr(
+    objectOf({ field }, ["field"]),
+    oneOf("minute", "hour", "day", "week", "month", "quarter", "year"),
+  ),
+});
+
+const markers = allowing(symbolName, true, false);
+
+const treeLook = objectOf<TreeLook>({ fill: string, fillOpacity: fraction, opacity: fraction });
+/** What treemaps and sunbursts both take: the tree, its paint, its levels, and its breadcrumbs. */
+const hierarchy = {
+  panel: string,
+  tooltip: tooltipOf(true, false),
+  path: listOf("a list of at least one field", field, 1),
+  node: field,
+  parent: field,
+  value: field,
+  color: field,
+  leaf: treeLook,
+  branch: treeLook,
+  fillOpacity: numberOr(fraction, (v, path) => {
+    if (!isRecord(v)) fail(path, "a number from 0 to 1, or { measure, range }", v);
+    required(v, path, ["measure", "range"]);
+    properties(v, path, {
+      measure: oneOf("share", "value", "depth"),
+      range: (r, at) => {
+        if (!Array.isArray(r) || r.length !== 2) fail(at, "[from, to], two numbers from 0 to 1", r);
+        for (const [i, x] of (r as unknown[]).entries()) fraction(x, `${at}[${i}]`);
+      },
+    });
+  }),
+  sort: oneOf("value", "input"),
+  levels: count,
+  breadcrumbs: boolean,
 };
 
-const seriesStyle: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    ...strokeChecks,
-    fill: string,
-    fillOpacity: fraction,
-    strokeOpacity: fraction,
-    marker: markerStyle,
-  } satisfies ChecksOf<SeriesStyle>);
+/** What marks placed along axes take, whatever they draw. */
+const plotted = { ...placement, ...looks, legend: legended };
+
+/** How marks color a number field. */
+const ramped = {
+  colors: ramp,
+  colorDomain: range,
+  colorMidpoint: finite,
+  colorType: oneOf("linear", "log"),
 };
 
-/**
- * A mark's `style`, of the parts `parts` it has, and with `by` looks by
- * value; marks of one look (text) refuse those.
- */
-function markStyle(by: boolean, ...parts: readonly Exclude<keyof MarkStyleSpec, "by">[]): Check {
-  const checks: Record<string, Check> = {
-    by: (v, path) => {
-      if (!by)
-        throw refusal(path, "this mark draws one look, not looks by value; drop by", "unsupported");
-      object(v, path);
-      checkProperties(v as Record<string, unknown>, path, ["map"], {
-        field,
-        map: (m, at) => {
-          object(m, at);
-          for (const [key, style] of Object.entries(m as Record<string, unknown>))
-            seriesStyle(style, `${at}.${JSON.stringify(key)}`);
-        },
-      } satisfies ChecksOf<StyleMapSpec>);
-    },
-  };
-  for (const part of parts) checks[part] = part === "marker" ? markerStyle : strokeStyle;
-  return (v, path) => {
-    object(v, path);
-    properties(v as Record<string, unknown>, path, checks);
-  };
+/** Checks a channel of values `value` checks, and other values by `other`. */
+function valuesOr(value: Check, other: Check): Check {
+  const values = channel(value);
+  return (v, path) => (typeof v === "object" && v !== null ? values : other)(v, path);
 }
 
-const continuity: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    defined: expression,
-    maxGap: (g, at) => {
-      if (typeof g === "number") return width(g, at);
-      object(g, at);
-      checkProperties(g as Record<string, unknown>, at, ["milliseconds"], { milliseconds: width });
-    },
-    breakBy: (b, at) => {
-      if (typeof b === "string")
-        return oneOf("minute", "hour", "day", "week", "month", "quarter", "year")(b, at);
-      object(b, at);
-      checkProperties(b as Record<string, unknown>, at, ["field"], { field });
-    },
-  } satisfies ChecksOf<ContinuitySpec>);
-};
-
-const markers: Check = (v, path) => {
-  if (typeof v !== "boolean") symbolName(v, path);
-};
+const symbolChannel = channel(symbolName);
+const barStack = objectOf<BarStackSpec>({
+  offset: oneOf("zero", "fill"),
+  groupBy: oneOf("field", "series"),
+});
+const barLabels = objectOf<BarLabelsSpec>({
+  overlap: oneOf("show", "hide"),
+  overlapGroup: groupName,
+  priority: finite,
+  field,
+  content: labelContent,
+  format: axisFormat(undefined),
+  style: textStyle,
+  minLength: width,
+  place: objectOf<BarLabelPlaceSpec>({
+    attachment: oneOf("start", "center", "end"),
+    outside: boolean,
+    offset: width,
+  }),
+});
+const axisBins = objectOf({ x: binSpec, y: binSpec });
+const gaugeBand = objectOf({ to: finite, color: string }, ["to"]);
 
 /**
  * The properties each mark takes, typed against its spec so that adding a
@@ -3426,9 +2982,7 @@ const MARKS: MarkChecks = {
     checks: {
       itemKey: field,
       tooltip: seriesTooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: rowPositions,
       y: rowPositions,
       orient: oneOf("x", "y"),
@@ -3445,7 +2999,7 @@ const MARKS: MarkChecks = {
       labels: seriesLabels(false),
       color: string,
       encode: encodings(MARK_CHANNELS.line!.encode, false, true),
-      style: markStyle(true, "marker"),
+      style: lineStyle,
       markers,
       continuity,
       where: expression,
@@ -3456,9 +3010,7 @@ const MARKS: MarkChecks = {
     checks: {
       itemKey: field,
       tooltip: seriesTooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: rowPositions,
       y: rowPositions,
       y1: rowPosition,
@@ -3468,23 +3020,22 @@ const MARKS: MarkChecks = {
       orient: oneOf("x", "y"),
       series: seriesField,
       dodge,
-      stack: (v, path) => {
-        if (isRecord(v)) {
-          properties(v, path, {
-            offset: oneOf("zero", "fill", "center", "wiggle"),
-            order: oneOf("input", "inside-out"),
-            gaps: oneOf("zero", "interpolate"),
-            support: oneOf("union", "intersection"),
-            groupBy: oneOf("field", "series"),
-          } satisfies ChecksOf<StackSpec>);
-          return;
-        }
-        if (typeof v !== "boolean" && v !== "fill" && v !== "center" && v !== "wiggle")
-          throw refusal(
-            path,
-            'expected true, false, "fill", "center", "wiggle", or { offset, order, gaps, support, groupBy }; choose a supported stack',
-          );
-      },
+      stack: recordOr(
+        objectOf<StackSpec>({
+          offset: oneOf("zero", "fill", "center", "wiggle"),
+          order: oneOf("input", "inside-out"),
+          gaps: oneOf("zero", "interpolate"),
+          support: oneOf("union", "intersection"),
+          groupBy: oneOf("field", "series"),
+        }),
+        (v, path) => {
+          if (![true, false, "fill", "center", "wiggle"].includes(v as string))
+            throw refusal(
+              path,
+              'expected true, false, "fill", "center", "wiggle", or { offset, order, gaps, support, groupBy }; choose a supported stack',
+            );
+        },
+      ),
       fill: string,
       fillOpacity: fraction,
       line: boolean,
@@ -3498,7 +3049,7 @@ const MARKS: MarkChecks = {
       labels: seriesLabels(true),
       color: string,
       encode: encodings(MARK_CHANNELS.area!.encode, false, true),
-      style: markStyle(true, "marker"),
+      style: lineStyle,
       markers,
       continuity,
       where: expression,
@@ -3507,12 +3058,7 @@ const MARKS: MarkChecks = {
   dendrogram: {
     required: ["first", "second", "height", "leaves"],
     checks: {
-      facet: repeat,
-      panel: string,
-      clip,
-      zIndex: finite,
-      pick: boolean,
-      inspect: boolean,
+      ...drawnIn,
       first: field,
       second: field,
       height: field,
@@ -3582,15 +3128,9 @@ const MARKS: MarkChecks = {
       ...placement,
       x: annotationPlace,
       y: annotationPlace,
-      at: (v, path) => {
-        object(v, path);
-        checkProperties(v as Record<string, unknown>, path, ["x", "y"], {
-          x: annotationCoordinate,
-          y: annotationCoordinate,
-        });
-      },
+      at: objectOf({ x: annotationCoordinate, y: annotationCoordinate }, ["x", "y"]),
       // A series' place, or with `item`, a layout item's.
-      from: (v, path) => (isRecord(v) && "item" in v ? itemAnchor(v, path) : markAnchor(v, path)),
+      from: (v, path) => (isRecord(v) && "item" in v ? itemAnchor : markAnchor)(v, path),
       label: labelOf(textLabelPlace),
       contributeDomain: boolean,
       legend: boolean,
@@ -3602,30 +3142,26 @@ const MARKS: MarkChecks = {
       itemKey: field,
       halo,
       tooltip: seriesTooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: rowPositions,
       y: rowPositions,
       orient: oneOf("x", "y"),
       series: seriesField,
-      stack: (v, path) => {
-        if (isRecord(v)) {
+      stack: recordOr(
+        (v, path) => {
           for (const part of ["order", "gaps", "support"])
-            if (part in v)
+            if (part in (v as object))
               throw refusal(`${path}.${part}`, `bars stack at their positions; drop ${part}`);
-          properties(v, path, {
-            offset: oneOf("zero", "fill"),
-            groupBy: oneOf("field", "series"),
-          } satisfies ChecksOf<BarStackSpec>);
-          return;
-        }
-        if (typeof v !== "boolean" && v !== "fill")
-          throw refusal(
-            path,
-            'expected true, false, "fill", or { offset, groupBy }; use an area for "center" or "wiggle"',
-          );
-      },
+          barStack(v, path);
+        },
+        (v, path) => {
+          if (![true, false, "fill"].includes(v as string))
+            throw refusal(
+              path,
+              'expected true, false, "fill", or { offset, groupBy }; use an area for "center" or "wiggle"',
+            );
+        },
+      ),
       dodge,
       fill: string,
       fillOpacity: fraction,
@@ -3639,97 +3175,64 @@ const MARKS: MarkChecks = {
       opacity: fraction,
       color: string,
       encode: encodings(MARK_CHANNELS.bar!.encode, false, true),
-      style: markStyle(true),
+      style: barStyle,
       label: seriesName,
       pairNames,
-      labels: (v, path) => {
-        if (typeof v === "boolean") return;
-        object(v, path);
-        const l = v as Record<string, unknown>;
-        if ("content" in l && "field" in l)
-          fail(`${path}.field`, "no field beside content: give it as a part, { field }", l.field);
-        contentAlone(l, path);
-        if (l.leader !== undefined)
-          throw refusal(
-            `${path}.leader`,
-            "bar labels stay at their bars and draw none; drop leader",
-          );
-        if (l.overlap === "move")
-          throw refusal(
-            `${path}.overlap`,
-            'bar labels fit at their bar or are left out; use "show" or "hide"',
-          );
-        properties(l, path, {
-          overlap: oneOf("show", "hide"),
-          overlapGroup: groupName,
-          priority: finite,
-          field,
-          content: labelContent,
-          format: axisFormat(undefined),
-          style: textStyle,
-          minLength: width,
-          place: (p, at) => {
-            object(p, at);
-            properties(p as Record<string, unknown>, at, {
-              attachment: oneOf("start", "center", "end"),
-              outside: boolean,
-              offset: width,
-            } satisfies ChecksOf<BarLabelPlaceSpec>);
-          },
-        } satisfies ChecksOf<BarLabelsSpec>);
-      },
+      labels: allowing(
+        (l, path) => {
+          object(l, path);
+          if ("content" in l && "field" in l)
+            fail(`${path}.field`, "no field beside content: give it as a part, { field }", l.field);
+          contentAlone(l, path);
+          if (l.leader !== undefined)
+            throw refusal(
+              `${path}.leader`,
+              "bar labels stay at their bars and draw none; drop leader",
+            );
+          if (l.overlap === "move")
+            throw refusal(
+              `${path}.overlap`,
+              'bar labels fit at their bar or are left out; use "show" or "hide"',
+            );
+          barLabels(l, path);
+        },
+        true,
+        false,
+      ),
     },
   },
   point: {
     required: ["x", "y"],
     checks: {
       tooltip: seriesTooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: rowPosition,
       y: rowPosition,
       series: seriesField,
       itemKey: field,
       radius: positive,
-      size: (v, path) =>
-        typeof v === "object" && v !== null ? channel(width)(v, path) : field(v, path),
+      size: valuesOr(width, field),
       radiusRange: range,
       fill: string,
-      fillOpacity: (v, path) =>
-        typeof v === "string"
-          ? field(v, path)
-          : typeof v === "object" && v !== null
-            ? channel(fraction)(v, path)
-            : fraction(v, path),
+      fillOpacity: textOr(valuesOr(fraction, fraction), field),
       stroke: string,
       strokeWidth: width,
-      color: (v, path) =>
-        typeof v === "object" && v !== null ? channel(string)(v, path) : field(v, path),
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
-      symbol: (v, path) => {
-        if (typeof v === "string") return;
-        if (Array.isArray(v)) return channel(symbolName)(v, path);
-        if (!isRecord(v)) fail(path, 'a shape\'s name or { field: "..." }', v);
-        // An object of none of a channel's forms is a symbol field's, `{ field }`.
-        if (!["field", "series", "value", "condition"].some((key) => key in v))
-          throw missing(path, "field", misspelling(v, "field", ["scale"]));
-        channel(symbolName)(v, path);
-      },
+      color: valuesOr(string, field),
+      ...ramped,
+      symbol: textOr((v, path) => {
+        if (!Array.isArray(v)) {
+          if (!isRecord(v)) fail(path, 'a shape\'s name or { field: "..." }', v);
+          // An object of none of a channel's forms is a symbol field's, `{ field }`.
+          if (!["field", "series", "value", "condition"].some((key) => key in v))
+            throw missing(path, "field", misspelling(v, "field", ["scale"]));
+        }
+        symbolChannel(v, path);
+      }),
       encode: encodings(MARK_CHANNELS.point!.encode),
       sampling: oneOf("none", "pixel"),
       label: seriesName,
       dodge,
-      jitter: (v, path) => {
-        object(v, path);
-        checkProperties(v as Record<string, unknown>, path, ["width"], {
-          width: fraction,
-          seed: integer,
-        });
-      },
+      jitter: objectOf({ width: fraction, seed: integer }, ["width"]),
       swarm: boolean,
     },
   },
@@ -3737,81 +3240,50 @@ const MARKS: MarkChecks = {
     required: [],
     checks: {
       color: string,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
-      bins: (v, path) => {
-        if (!perAxisBins(v)) return binSpec(v, path);
-        properties(v as Record<string, unknown>, path, { x: binSpec, y: binSpec });
-      },
+      bins: (v, path) => (perAxisBins(v) ? axisBins : binSpec)(v, path),
       series: field,
       weight: field,
       normalize: oneOf("count", "frequency", "probability", "percent", "density"),
-      stack: (v, path) => {
-        if (typeof v !== "boolean" && v !== "fill") fail(path, 'true, false, or "fill"', v);
-      },
+      stack: matching('true, false, or "fill"', (v) => [true, false, "fill"].includes(v as string)),
       commonNorm: boolean,
       cumulative: boolean,
       dodge: boolean,
       element: oneOf("bars", "step", "poly"),
       fill: string,
       fillOpacity: fraction,
-      shrink: (v, path) => {
-        if (typeof v !== "number" || !(v > 0 && v <= 1))
-          fail(path, "a share of the bin above 0, up to 1", v);
-      },
+      shrink: numberThat("a share of the bin above 0, up to 1", (v) => v > 0 && v <= 1),
       outline: boolean,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
-      threshold: (v, path) => {
-        if (v !== false && (typeof v !== "number" || !(v >= 0) || !Number.isFinite(v)))
-          fail(path, "a number of at least 0, or false", v);
-      },
+      ...ramped,
+      threshold: matching(
+        "a number of at least 0, or false",
+        (v) => v === false || (Number.isFinite(v) && (v as number) >= 0),
+      ),
       label: seriesName,
     },
   },
   hexbin: {
     required: ["x", "y"],
     checks: {
-      facet: placement.facet,
-      panel: string,
-      clip: placement.clip,
-      zIndex: finite,
-      pick: boolean,
-      inspect: boolean,
+      ...drawnIn,
       ...looks,
       legend: legended,
       x: field,
       y: field,
-      bins: (v, path) => {
-        if (typeof v === "number") return count(v, path);
-        object(v, path);
-        properties(v as Record<string, unknown>, path, { x: count, y: count });
-      },
-      extent: (v, path) => {
-        object(v, path);
-        properties(v as Record<string, unknown>, path, { x: range, y: range });
-      },
-      aggregate: (v, path) => {
-        object(v, path);
-        properties(v as Record<string, unknown>, path, { op: string, field });
-      },
+      bins: numberOr(count, objectOf({ x: count, y: count })),
+      extent: objectOf({ x: range, y: range }),
+      aggregate: objectOf({ op: string, field }),
       minCount: count,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       label: string,
     },
   },
   treemap: {
     required: [],
     checks: {
-      ...hierarchyChecks(),
+      ...hierarchy,
       labels: treeLabels({
         at: oneOf("top-left", "center"),
         parents: boolean,
@@ -3826,22 +3298,17 @@ const MARKS: MarkChecks = {
   sunburst: {
     required: [],
     checks: {
-      ...hierarchyChecks(),
+      ...hierarchy,
       labels: treeLabels({
         rotation: oneOf("horizontal", "radial"),
-        minAngle: (v, at) => {
-          if (typeof v !== "number" || !(v >= 0 && v <= 360)) fail(at, "degrees from 0 to 360", v);
-        },
+        minAngle: numberThat("degrees from 0 to 360", (v) => v >= 0 && v <= 360),
       }),
-      innerRadius: (v, path) => {
-        if (typeof v !== "number" || !(v >= 0 && v < 1)) fail(path, "at least 0 and below 1", v);
-      },
+      innerRadius: numberThat("at least 0 and below 1", (v) => v >= 0 && v < 1),
       center: boolean,
-      gap: (v, path) => {
-        if (typeof v === "number") return width(v, path);
-        if (!isRecord(v)) fail(path, "pixels, or { angular, radial }", v);
-        properties(v, path, { angular: width, radial: width });
-      },
+      gap: numberOr(
+        width,
+        objectOf({ angular: width, radial: width }, [], "pixels, or { angular, radial }"),
+      ),
     },
   },
   sankey: {
@@ -3872,19 +3339,14 @@ const MARKS: MarkChecks = {
       color: field,
       size: field,
       labels: boolean,
-      layout: (v, path) => {
-        const types = oneOf("force", "circular", "layered");
-        if (typeof v === "string") return types(v, path);
-        object(v, path);
-        const layout = v as Record<string, unknown>;
-        types(layout.type, `${path}.type`);
-        checkProperties(layout, path, ["type"], {
-          type: string,
-          ...(layout.type === "force" && { settle: boolean }),
-          ...(layout.type === "circular" && { sort: oneOf("degree", "input", "name") }),
-          ...(layout.type === "layered" && { direction: oneOf("down", "right", "up", "left") }),
-        });
-      },
+      layout: textOr(
+        formBy("type", {
+          force: objectOf({ type: string, settle: boolean }),
+          circular: objectOf({ type: string, sort: oneOf("degree", "input", "name") }),
+          layered: objectOf({ type: string, direction: oneOf("down", "right", "up", "left") }),
+        }),
+        oneOf("force", "circular", "layered"),
+      ),
       panel: string,
     },
   },
@@ -3894,10 +3356,7 @@ const MARKS: MarkChecks = {
       panel: string,
       category: field,
       value: field,
-      innerRadius: (v, path) => {
-        if (typeof v !== "number" || !(v >= 0 && v < 1))
-          fail(path, "a fraction at least 0 and below 1", v);
-      },
+      innerRadius: numberThat("a fraction at least 0 and below 1", (v) => v >= 0 && v < 1),
       sort: oneOf("value", "input"),
       labels: boolean,
       tooltip,
@@ -3911,19 +3370,15 @@ const MARKS: MarkChecks = {
       min: finite,
       max: finite,
       bands: (v, path) => {
-        if (!Array.isArray(v)) fail(path, "a list of bands", v);
         // Bands must also lie within the dial, which the mark checks.
         let previous = Number.NEGATIVE_INFINITY;
-        for (const [i, item] of v.entries()) {
-          const at = `${path}[${i}]`;
-          object(item, at);
-          const band = item as Record<string, unknown>;
-          checkProperties(band, at, ["to"], { to: finite, color: string });
-          const to = band.to as number;
+        listOf("a list of bands", (band, at) => {
+          gaugeBand(band, at);
+          const { to } = band as { to: number };
           if (!(to > previous))
             fail(`${at}.to`, `an end above the previous band's (${previous})`, to);
           previous = to;
-        }
+        })(v, path);
       },
       label: string,
       format: axisFormat("linear"),
@@ -3951,10 +3406,7 @@ const MARKS: MarkChecks = {
       panel: string,
       category: field,
       value: field,
-      fields: (v, path) => {
-        if (!Array.isArray(v)) fail(path, "a list of field names", v);
-        for (const [i, item] of v.entries()) field(item, `${path}[${i}]`);
-      },
+      fields: listOf("a list of field names", field),
       series: field,
       reduce: oneOf("last", "mean", "sum", "min", "max"),
       domain: range,
@@ -3968,9 +3420,7 @@ const MARKS: MarkChecks = {
     required: [],
     checks: {
       color: string,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
       low: field,
@@ -3979,11 +3429,10 @@ const MARKS: MarkChecks = {
       q3: field,
       high: field,
       count: field,
-      whiskers: (v, path) => {
-        if (v === "tukey" || v === "range") return;
-        if (typeof v !== "number" || !Number.isFinite(v) || v < 0)
-          fail(path, '"tukey", "range", or a finite nonnegative IQR multiple', v);
-      },
+      whiskers: matching(
+        '"tukey", "range", or a finite nonnegative IQR multiple',
+        (v) => v === "tukey" || v === "range" || (Number.isFinite(v) && (v as number) >= 0),
+      ),
       notch: boolean,
       outliers: boolean,
       series: field,
@@ -3997,18 +3446,21 @@ const MARKS: MarkChecks = {
     required: ["x", "y"],
     checks: {
       color: string,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
       series: field,
       dodge,
-      depth: (v, path) => {
-        if (["tukey", "proportion", "trustworthy", "full"].includes(v as string)) return;
-        if (typeof v !== "number" || !Number.isInteger(v) || v < 1)
-          fail(path, '"tukey", "proportion", "trustworthy", "full", or a whole number from 1', v);
-      },
+      depth: allowing(
+        numberThat(
+          '"tukey", "proportion", "trustworthy", "full", or a whole number from 1',
+          (v) => Number.isInteger(v) && v >= 1,
+        ),
+        "tukey",
+        "proportion",
+        "trustworthy",
+        "full",
+      ),
       outlierProportion: share,
       trustAlpha: share,
       widthMethod: oneOf("exponential", "linear", "area"),
@@ -4022,9 +3474,7 @@ const MARKS: MarkChecks = {
     required: ["x", "y"],
     checks: {
       color: string,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
       series: field,
@@ -4033,10 +3483,10 @@ const MARKS: MarkChecks = {
       inner: oneOf("box", "quartiles", "none"),
       bandwidth: violinBandwidth,
       cut: width,
-      gridSize: (v, path) => {
-        if (!Number.isInteger(v) || (v as number) < 2 || (v as number) > 512)
-          fail(path, "a whole number from 2 to 512", v);
-      },
+      gridSize: numberThat(
+        "a whole number from 2 to 512",
+        (v) => Number.isInteger(v) && v >= 2 && v <= 512,
+      ),
       densityNorm: oneOf("width", "area", "count"),
       commonNorm: boolean,
       fill: string,
@@ -4049,9 +3499,7 @@ const MARKS: MarkChecks = {
     checks: {
       itemKey: field,
       tooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       open: field,
       high: field,
@@ -4068,9 +3516,7 @@ const MARKS: MarkChecks = {
     checks: {
       itemKey: field,
       tooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
       orient: oneOf("x", "y"),
@@ -4079,13 +3525,11 @@ const MARKS: MarkChecks = {
       fall: string,
       totalColor: string,
       connectors: boolean,
-      labels: (v, path) => {
-        if (typeof v === "boolean") return;
-        object(v, path);
-        properties(v as Record<string, unknown>, path, {
-          value: oneOf("step", "total", "both"),
-        } satisfies ChecksOf<WaterfallLabelsSpec>);
-      },
+      labels: allowing(
+        objectOf<WaterfallLabelsSpec>({ value: oneOf("step", "total", "both") }),
+        true,
+        false,
+      ),
       label: string,
     },
   },
@@ -4095,9 +3539,7 @@ const MARKS: MarkChecks = {
       itemKey: field,
       color: string,
       tooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
       series: field,
@@ -4121,10 +3563,7 @@ const MARKS: MarkChecks = {
       series: field,
       label: seriesName,
       width: segmentWidth,
-      caps: (v, path) => {
-        object(v, path);
-        properties(v as Record<string, unknown>, path, { from: segmentCap, to: segmentCap });
-      },
+      caps: objectOf({ from: segmentCap, to: segmentCap }),
       // Opacity is each row's, as its width is; colors may name the series'.
       encode: (v, path) => {
         if (isRecord(v))
@@ -4143,9 +3582,7 @@ const MARKS: MarkChecks = {
       itemKey: field,
       color: string,
       tooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: rowPosition,
       y: rowPosition,
       x1: rowPosition,
@@ -4171,10 +3608,7 @@ const MARKS: MarkChecks = {
       geometry: field,
       labelField: field,
       color: field,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       fill: string,
       fillOpacity: fraction,
       stroke: string,
@@ -4198,10 +3632,7 @@ const MARKS: MarkChecks = {
       size: field,
       radiusRange: range,
       color: field,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       fill: string,
       fillOpacity: fraction,
       stroke: string,
@@ -4215,9 +3646,7 @@ const MARKS: MarkChecks = {
     required: ["color"],
     checks: {
       tooltip,
-      ...placement,
-      ...looks,
-      legend: legended,
+      ...plotted,
       x: field,
       y: field,
       x1: field,
@@ -4232,15 +3661,9 @@ const MARKS: MarkChecks = {
       yStep: positive,
       xBanded: boolean,
       yBanded: boolean,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       reduce: oneOf("last", "mean", "sum", "min", "max"),
-      sampling: (v, path) => {
-        object(v, path);
-        properties(v as Record<string, unknown>, path, { reduce: oneOf("mean", "max", "min") });
-      },
+      sampling: objectOf({ reduce: oneOf("mean", "max", "min") }),
       label: string,
       // Channels read rows; a cell reduces several.
       encode: (_v, path) => {
@@ -4265,10 +3688,7 @@ const MARKS: MarkChecks = {
             fail(`${path}[${i}]`, `a value above ${list[i - 1]}, the one before`, list[i]);
       },
       variant: oneOf("lines", "bands"),
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       stroke: string,
       strokeWidth: width,
       fillOpacity: fraction,
@@ -4289,10 +3709,7 @@ const MARKS: MarkChecks = {
       labelField: field,
       radius: positive,
       color: field,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       fill: string,
       fillOpacity: fraction,
       label: string,
@@ -4323,10 +3740,7 @@ const MARKS: MarkChecks = {
       y: field,
       z: field,
       color: field,
-      colors: ramp,
-      colorDomain: range,
-      colorMidpoint: finite,
-      colorType: oneOf("linear", "log"),
+      ...ramped,
       fillOpacity: fraction,
       shading: boolean,
       wireframe: boolean,
@@ -4336,82 +3750,65 @@ const MARKS: MarkChecks = {
   },
 };
 
-const camera: Check = (v, path) => {
-  object(v, path);
-  properties(v as Record<string, unknown>, path, {
-    azimuth: finite,
-    elevation: (e, at) => {
-      if (typeof e !== "number" || !(e >= -90 && e <= 90)) fail(at, "degrees from -90 to 90", e);
-    },
-    zoom: (z, at) => {
-      if (typeof z !== "number" || !(z >= 0.5 && z <= 10)) fail(at, "a number from 0.5 to 10", z);
-    },
-    perspective: boolean,
-  } satisfies ChecksOf<CameraSpec>);
-};
+const camera = objectOf<CameraSpec>({
+  azimuth: finite,
+  elevation: angle,
+  zoom: numberThat("a number from 0.5 to 10", (z) => z >= 0.5 && z <= 10),
+  perspective: boolean,
+});
 
 /** Three positive numbers: the relative lengths of a 3D box's sides. */
-const boxAspect: Check = (v, path) => {
-  if (
-    !Array.isArray(v) ||
-    v.length !== 3 ||
-    !v.every((x) => typeof x === "number" && x > 0 && Number.isFinite(x))
-  )
-    fail(path, "three positive numbers", v);
-};
+const boxAspect = matching(
+  "three positive numbers",
+  (v) => Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && x > 0),
+);
 
-const PROJECTIONS = [
+const projectionType = oneOf(
   "equal-earth",
   "natural-earth",
   "mercator",
   "equirectangular",
   "conic-equal-area",
-] as const;
+);
 /** A longitude, latitude pair: within ±540 and ±90 degrees, as geometry is. */
-const lonLat: Check = (v, path) => {
-  if (
-    !Array.isArray(v) ||
-    v.length !== 2 ||
-    !v.every((x) => typeof x === "number" && Number.isFinite(x)) ||
-    !(Math.abs(v[0]) <= 540 && Math.abs(v[1]) <= 90)
-  )
-    fail(path, "[longitude, latitude] in degrees", v);
-};
-const projection: Check = (v, path) => {
-  if (typeof v === "string") return oneOf(...PROJECTIONS)(v, path);
-  object(v, path);
-  const spec = v as Record<string, unknown>;
-  checkProperties(spec, path, ["type"], {
-    type: oneOf(...PROJECTIONS),
-    centralMeridian: finite,
-    parallels: (p, at) => {
-      range(p, at);
-      if (!(p as number[]).every((x) => Math.abs(x) <= 90))
-        fail(at, "two latitudes from -90 to 90", p);
+const lonLat = matching(
+  "[longitude, latitude] in degrees",
+  (v) => isPair(v) && Math.abs(v[0]) <= 540 && Math.abs(v[1]) <= 90,
+);
+const projection = textOr(
+  objectOf<ProjectionSpec>(
+    {
+      type: projectionType,
+      centralMeridian: finite,
+      parallels: (p, at) => {
+        range(p, at);
+        if (!(p as number[]).every((x) => Math.abs(x) <= 90))
+          fail(at, "two latitudes from -90 to 90", p);
+      },
+      fit: allowing(
+        (f, at) => {
+          if (!Array.isArray(f) || f.length !== 2)
+            fail(at, '"data", "world", or [[west, south], [east, north]]', f);
+          lonLat(f[0], `${at}[0]`);
+          lonLat(f[1], `${at}[1]`);
+          const [[west, south], [east, north]] = f as [number[], number[]];
+          if (!(south! < north!)) fail(`${at}[1][1]`, "a north above the south", north);
+          if (west === east) fail(`${at}[1][0]`, "an east apart from the west", east);
+        },
+        "data",
+        "world",
+      ),
     },
-    fit: (f, at) => {
-      if (f === "data" || f === "world") return;
-      if (!Array.isArray(f) || f.length !== 2)
-        fail(at, '"data", "world", or [[west, south], [east, north]]', f);
-      lonLat(f[0], `${at}[0]`);
-      lonLat(f[1], `${at}[1]`);
-      const [[west, south], [east, north]] = f as [number[], number[]];
-      if (!(south! < north!)) fail(`${at}[1][1]`, "a north above the south", north);
-      if (west === east) fail(`${at}[1][0]`, "an east apart from the west", east);
-    },
-  } satisfies ChecksOf<ProjectionSpec>);
-};
+    ["type"],
+  ),
+  projectionType,
+);
 
 /** A buffer index into the buffers delivered with the spec. */
-const bufferIndex: Check = (v, path) => {
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 0) fail(path, "a buffer index", v);
-};
+const bufferIndex = numberThat("a buffer index", fromZero);
 /** A buffer index, or the values as a JSON array. */
 const bufferOrArray: Check = (v, path) => {
   if (!Array.isArray(v)) bufferIndex(v, path);
-};
-const array: Check = (v, path) => {
-  if (!Array.isArray(v)) fail(path, "an array", v);
 };
 
 /** The forms of column objects: their required properties and checks. */
@@ -4459,21 +3856,21 @@ const COLUMN_KEYS = [
 const column: Check = (v, path) => {
   if (Array.isArray(v)) return;
   object(v, path);
-  const spec = v as Record<string, unknown>;
+  const { type } = v;
   const form =
-    spec.type === "category" || spec.type === "geometry"
-      ? COLUMNS[spec.type]
-      : spec.type === "time" && spec.values !== undefined
+    type === "category" || type === "geometry"
+      ? COLUMNS[type]
+      : type === "time" && v.values !== undefined
         ? COLUMNS.values
-        : spec.type === "number" || spec.type === "time"
+        : type === "number" || type === "time"
           ? COLUMNS.binary
           : undefined;
   if (!form) {
-    const typo = spec.type === undefined ? misspelling(spec, "type", COLUMN_KEYS) : undefined;
+    const typo = type === undefined ? misspelling(v, "type", COLUMN_KEYS) : undefined;
     if (typo !== undefined) throw missing(path, "type", typo);
-    fail(`${path}.type`, '"number", "time", "category", or "geometry"', spec.type);
+    fail(`${path}.type`, '"number", "time", "category", or "geometry"', type);
   }
-  checkProperties(spec, path, form.required, form.checks);
+  checkProperties(v, path, form.required, form.checks);
 };
 
 /** Why a point's size is in no single form: a constant radius and a size field both. */
@@ -4575,9 +3972,8 @@ function logRamp(spec: Record<string, unknown>, path: string): void {
   }
 }
 
-const mark: Check = (v, path) => {
-  object(v, path);
-  const spec = v as Record<string, unknown>;
+const mark: Check = (spec, path) => {
+  object(spec, path);
   const kind: { required: readonly string[]; checks: Record<string, Check> } | undefined =
     Object.hasOwn(MARKS, spec.type as string) ? MARKS[spec.type as MarkSpec["type"]] : undefined;
   if (!kind)
@@ -4865,9 +4261,303 @@ function writer(generator: unknown): string | undefined {
   return `${name}${typeof version === "string" ? ` ${version}` : ""}${typeof language === "string" ? ` (${language})` : ""}`;
 }
 
-function checkChart(spec: unknown): asserts spec is ChartSpec {
-  object(spec, "spec");
-  const chart = spec as Record<string, unknown>;
+/** Tables made of another's rows (`source`), by what makes them. */
+const MADE: Record<"view" | "groups" | "totals" | "transform", Check> = {
+  view: objectOf<ViewSpec>(
+    {
+      source: string,
+      view: objectOf<ViewSpec["view"]>({
+        filter: expression,
+        sort: listOf(
+          "a list of sort keys",
+          objectOf({ field, order: oneOf("ascending", "descending") }, ["field"]),
+        ),
+        selection: viewSelection,
+      }),
+    },
+    ["view"],
+  ),
+  groups: objectOf<GroupsSpec>(
+    {
+      source: string,
+      groups: (groups, where) => {
+        object(groups, where);
+        checkProperties(groups, where, ["by"], {
+          // A list, as groupRows takes: one field is ["region"].
+          by: (v, path) => {
+            if (!Array.isArray(v)) fail(path, "a list of field names", v);
+            fields(v, path);
+          },
+          ops: groupOps("groups"),
+          level: (level, path) => {
+            field(level, path);
+            const by = [groups.by].flat() as string[];
+            if (!by.includes(level as string))
+              throw refusal(
+                path,
+                `"${level}" is not one of by (${by.map((f) => `"${f}"`).join(", ")}); name one of them`,
+              );
+          },
+        } satisfies ChecksOf<GroupsSpec["groups"]>);
+      },
+    },
+    ["groups"],
+  ),
+  totals: objectOf<TotalsSpec>(
+    {
+      source: string,
+      totals: objectOf<TotalsSpec["totals"]>(
+        {
+          ops: (ops, path) => {
+            groupOps("totals")(ops, path);
+            if (Object.keys(ops as object).length === 0)
+              fail(path, 'at least one aggregate, such as { n: { op: "count" } }', ops);
+          },
+        },
+        ["ops"],
+      ),
+    },
+    ["totals"],
+  ),
+  transform: objectOf<DerivedSpec>({ source: string, transform: transforms }, ["transform"]),
+};
+
+/** The chart's tables, by name: their columns, or how they are made of another's rows. */
+const data: Check = (tables, path) => {
+  object(tables, path);
+  for (const [name, table] of Object.entries(tables)) {
+    const at = `${path}.${name}`;
+    object(table, at);
+    if (table.source !== undefined) {
+      const made = (["view", "groups", "totals"] as const).find((key) => table[key] !== undefined);
+      MADE[made ?? "transform"](table, at);
+      continue;
+    }
+    required(table, at, ["columns"], ["columns", "matrix", "origin", "orderBy", "maxRows"]);
+    object(table.columns, `${at}.columns`);
+    const names = Object.keys(table.columns);
+    const columnName: Check = (v, where) => {
+      field(v, where);
+      if (!names.includes(v as string))
+        fail(where, `a column of the table (${names.map((f) => `"${f}"`).join(", ")})`, v);
+    };
+    properties(table, at, {
+      columns: unchecked,
+      orderBy: columnName,
+      maxRows: count,
+      origin: matching(
+        "the name of another table in data",
+        (v) => isText(v) && Object.hasOwn(tables, v) && v !== name,
+      ),
+      matrix: objectOf({ x: columnName, y: columnName }, ["x", "y"]),
+    } satisfies ChecksOf<ColumnsSpec>);
+    recordOf(column)(table.columns, `${at}.columns`);
+  }
+};
+
+const panel = objectOf<PanelSpec>(
+  {
+    id: string,
+    title: styledText,
+    style: rolesOf("plot", "panelTitle", ...AXIS_ROLES),
+    camera,
+    x: axis,
+    y: axis,
+    yRight: axis,
+    yAxes: panelYAxes,
+    interaction: objectOf<PanelInteractionSpec>(interactionChecks),
+  },
+  ["id"],
+);
+const panels: Check = (v, path) => {
+  const ids = new Set<string>();
+  listOf("a list of panels", (item, at) => {
+    panel(item, at);
+    const { id } = item as PanelSpec;
+    if (id === "" || id === "*") fail(`${at}.id`, 'a name other than "" and "*"', id);
+    if (ids.has(id)) fail(`${at}.id`, "a name no other panel has", id);
+    ids.add(id);
+  })(v, path);
+};
+
+const facet: Check = (spec, path) => {
+  object(spec, path);
+  const spacing = { header: boolean, gap: layoutGap };
+  if ("field" in spec) {
+    properties(spec, path, {
+      field,
+      columns: count,
+      ...spacing,
+    } satisfies ChecksOf<WrappedFacetSpec>);
+    if ("row" in spec || "column" in spec)
+      fail(path, "a field to wrap, or row and column fields, not both", spec);
+    return;
+  }
+  properties(spec, path, {
+    row: field,
+    column: field,
+    ...spacing,
+  } satisfies ChecksOf<GridFacetSpec>);
+  if (spec.row === undefined && spec.column === undefined)
+    fail(path, "a field, or a row or column field", spec);
+  // A grid's columns are its column field's values.
+  if ("columns" in spec)
+    fail(`${path}.columns`, "absent in a grid of row and column fields", spec.columns);
+};
+
+const tooltipSettings = objectOf<TooltipSpec>({
+  axisLabels: boolean,
+  pin: allowing(oneOf("click"), false),
+  heading: (v, at) => {
+    if (v !== false)
+      throw refusal(
+        at,
+        "the chart's tooltip takes false (no heading); give parts to a mark's tooltip",
+      );
+  },
+});
+
+const interaction = objectOf<InteractionSpec>({
+  ...interactionChecks,
+  toolbar: boolean,
+  clickable,
+  select: allowing(oneOf("items", "series"), false),
+  sync: textOr(
+    objectOf<SyncSpec>({
+      cursor: syncChannel(["x", "y"], cursorShow),
+      viewport: syncChannel(["x", "y"]),
+      selection: syncChannel(["x", "y", "xy"]),
+      panels: allowing(objectOf<CursorShowSpec>(cursorShow), true, false),
+    }),
+  ),
+});
+
+const navigator = allowing(
+  objectOf<NavigatorSpec>({
+    height: numberThat(
+      "a height of at least 16 pixels",
+      (h) => h >= 16 && h < Number.POSITIVE_INFINITY,
+    ),
+    marks: (m, at) => {
+      strings(m, at);
+      (m as string[]).forEach((id, i, ids) => {
+        if (ids.indexOf(id) !== i) fail(`${at}[${i}]`, "a mark id not listed before", id);
+      });
+    },
+    halo,
+    panel: string,
+  }),
+  true,
+  false,
+);
+
+const alignGroup: Check = (g, at) => {
+  if (typeof g !== "string" || g === "")
+    throw refusal(
+      at,
+      `expected a name; received ${describe(g)}; name the group the charts share, such as "ops"`,
+    );
+};
+const alignment = objectOf<AlignSpec>(
+  {
+    group: alignGroup,
+    sides: (v, at) => {
+      if (!Array.isArray(v) || v.length === 0)
+        fail(at, 'a list of "left", "right", "top", or "bottom"', v);
+      v.forEach((side, i) => {
+        if (!["left", "right", "top", "bottom"].includes(side))
+          throw refusal(
+            `${at}[${i}]`,
+            `expected "left", "right", "top", or "bottom"; received ${describe(side)}; name the plot's edges, not its axes`,
+          );
+        if (v.indexOf(side) !== i) throw refusal(at, `names "${side}" twice; list each side once`);
+      });
+    },
+  },
+  ["group"],
+);
+
+const animation = allowing(
+  objectOf<AnimationSpec>({
+    duration: numberThat("milliseconds, at least 0", (v) => v >= 0 && Number.isFinite(v)),
+    values: boolean,
+    easing: oneOf("cubic-out", "linear", "cubic-in-out"),
+  }),
+  true,
+  false,
+);
+
+const rowBinding = objectOf<RowSelectionSpec>(
+  {
+    data: string,
+    channel: written("a channel's name"),
+    events: (e, at) => {
+      strings(e, at);
+      for (const [i, gesture] of (e as string[]).entries())
+        oneOf("brush", "lasso", "click")(gesture, `${at}[${i}]`);
+    },
+    effect: oneOf("highlight", "none"),
+    live: boolean,
+    budget: positive,
+    selection: formBy("kind", {
+      predicate: objectOf({ kind: string, expression }, ["expression"]),
+      rows: objectOf({ kind: string, rows: positions }, ["rows"]),
+    }),
+  },
+  ["channel"],
+);
+const rowBindings = listOf("a binding or a list of them", rowBinding, 1);
+
+/** The default scales of categories: what series and category fields read unnamed. */
+const CATEGORY_SCALES = ["color", "symbol", "dash"];
+/** The chart's `scales`, by name: those of x, y, and yRight, which `chart`'s short forms set too, and its own. */
+function scales(v: unknown, path: string, chart: Record<string, unknown>): void {
+  object(v, path);
+  for (const [name, scale] of Object.entries(v)) {
+    if (scale === undefined) continue;
+    // A name that is not an identifier stays whole: `scales["p.99"]`.
+    const at = /^[A-Za-z_$][\w$]*$/.test(name) ? `${path}.${name}` : quoted(path, name);
+    if (CATEGORY_SCALES.includes(name) && isRecord(scale) && "range" in scale)
+      throw refusal(
+        at,
+        `"${name}" is the scale marks read categories through by default, which a scale with a range does not map; give the channel scale another name, and name it in encode`,
+      );
+    if (!["x", "y", "yRight"].includes(name)) {
+      namedScale(scale, at);
+      continue;
+    }
+    scaleSettings(scale, at);
+    // The band order is one setting, which the short form and the scale cannot both give.
+    const short = chart[name] as Record<string, unknown> | undefined;
+    const { order, domain } = scale as Record<string, unknown>;
+    if (order !== undefined && short?.domain !== undefined)
+      throw refusal(
+        `${at}.order`,
+        `"rows" orders bands by the rows, and ${name}.domain lists them; give one`,
+      );
+    if (domain !== undefined && short?.order !== undefined)
+      throw refusal(
+        `${name}.order`,
+        `"rows" orders bands by the rows, and ${at}.domain lists them; give one`,
+      );
+  }
+}
+
+/** A 3D chart's z axis, along its box and in the theme's look. */
+const zAxis: Check = (v, path) => {
+  if (isRecord(v) && v.style !== undefined)
+    fail(`${path}.style`, "no style on a 3D chart's axes, which take the theme's", v.style);
+  for (const option of ["place", "room"])
+    if (isRecord(v) && v[option] !== undefined)
+      throw refusal(
+        `${path}.${option}`,
+        `a 3D chart's axes are drawn along its box; drop ${option}`,
+      );
+  axis(v, path);
+};
+
+function checkChart(chart: unknown): asserts chart is ChartSpec {
+  object(chart, "spec");
   // Later versions may mean what this herceg cannot draw, so they are
   // refused, whatever the handling of unknown properties.
   const version = chart.version;
@@ -4881,404 +4571,70 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
   }
   if (version !== undefined && version !== SPEC_VERSION)
     fail("version", `${SPEC_VERSION}, the version this herceg reads`, version);
-  if (!Array.isArray(chart.marks)) fail("marks", "an array of marks", chart.marks);
   declaredAxes = Array.isArray(chart.yAxes)
     ? chart.yAxes.flatMap((axis) =>
         isRecord(axis) && typeof axis.name === "string" ? [axis.name] : [],
       )
     : [];
-  for (const [i, item] of chart.marks.entries()) mark(item, `marks[${i}]`);
+  listOf("an array of marks", mark)(chart.marks, "marks");
   properties(
     chart,
     "spec",
     {
       // Editors' and writers' notes, which change nothing drawn.
       $schema: string,
-      generator: (v, path) => {
-        object(v, path);
-        checkProperties(v as Record<string, unknown>, path, ["name"], {
-          name: string,
-          version: string,
-          language: string,
-        } satisfies ChecksOf<GeneratorSpec>);
-      },
+      generator: objectOf<GeneratorSpec>({ name: string, version: string, language: string }, [
+        "name",
+      ]),
       title,
       description: string,
       omissionCaption: boolean,
       width: positive,
       height: positive,
-      data: (data, path) => {
-        object(data, path);
-        for (const [name, table] of Object.entries(data as Record<string, unknown>)) {
-          const at = `${path}.${name}`;
-          object(table, at);
-          const entry = table as Record<string, unknown>;
-          if (entry.source !== undefined && entry.view !== undefined) {
-            checkProperties(entry, at, ["view"], {
-              source: string,
-              view: (v, where) => {
-                object(v, where);
-                properties(v as Record<string, unknown>, where, {
-                  filter: expression,
-                  sort: (keys, path) => {
-                    if (!Array.isArray(keys)) fail(path, "a list of sort keys", keys);
-                    for (const [i, key] of keys.entries()) {
-                      object(key, `${path}[${i}]`);
-                      checkProperties(key as Record<string, unknown>, `${path}[${i}]`, ["field"], {
-                        field,
-                        order: oneOf("ascending", "descending"),
-                      });
-                    }
-                  },
-                  selection: viewSelection,
-                } satisfies ChecksOf<ViewSpec["view"]>);
-              },
-            } satisfies ChecksOf<ViewSpec>);
-          } else if (entry.source !== undefined && entry.groups !== undefined) {
-            checkProperties(entry, at, ["groups"], {
-              source: string,
-              groups: (g, where) => {
-                object(g, where);
-                const groups = g as Record<string, unknown>;
-                checkProperties(groups, where, ["by"], {
-                  // A list, as groupRows takes: one field is ["region"].
-                  by: (by, path) => {
-                    if (!Array.isArray(by)) fail(path, "a list of field names", by);
-                    fields(by, path);
-                  },
-                  ops: groupOps("groups"),
-                  level: (level, path) => {
-                    field(level, path);
-                    const by = [groups.by].flat() as string[];
-                    if (!by.includes(level as string))
-                      throw refusal(
-                        path,
-                        `"${level}" is not one of by (${by.map((f) => `"${f}"`).join(", ")}); name one of them`,
-                      );
-                  },
-                } satisfies ChecksOf<GroupsSpec["groups"]>);
-              },
-            } satisfies ChecksOf<GroupsSpec>);
-          } else if (entry.source !== undefined && entry.totals !== undefined) {
-            checkProperties(entry, at, ["totals"], {
-              source: string,
-              totals: (t, where) => {
-                object(t, where);
-                checkProperties(t as Record<string, unknown>, where, ["ops"], {
-                  ops: (ops, path) => {
-                    groupOps("totals")(ops, path);
-                    if (Object.keys(ops as object).length === 0)
-                      fail(path, 'at least one aggregate, such as { n: { op: "count" } }', ops);
-                  },
-                } satisfies ChecksOf<TotalsSpec["totals"]>);
-              },
-            } satisfies ChecksOf<TotalsSpec>);
-          } else if (entry.source !== undefined) {
-            checkProperties(entry, at, ["transform"], {
-              source: string,
-              transform: transforms,
-            } satisfies ChecksOf<DerivedSpec>);
-          } else {
-            required(entry, at, ["columns"], ["columns", "matrix", "origin", "orderBy", "maxRows"]);
-            object(entry.columns, `${at}.columns`);
-            const fields = Object.keys(entry.columns as object);
-            properties(entry, at, {
-              columns: () => {},
-              orderBy: (v, where) => {
-                field(v, where);
-                if (!fields.includes(v as string))
-                  fail(
-                    where,
-                    `a column of the table (${fields.map((f) => `"${f}"`).join(", ")})`,
-                    v,
-                  );
-              },
-              maxRows: count,
-              origin: (v, where) => {
-                if (typeof v !== "string" || !Object.hasOwn(data as object, v) || v === name)
-                  fail(where, "the name of another table in data", v);
-              },
-              matrix: (m, where) => {
-                object(m, where);
-                const coordinate: Check = (v, path) => {
-                  field(v, path);
-                  if (!fields.includes(v as string))
-                    fail(
-                      path,
-                      `a column of the table (${fields.map((f) => `"${f}"`).join(", ")})`,
-                      v,
-                    );
-                };
-                checkProperties(m as Record<string, unknown>, where, ["x", "y"], {
-                  x: coordinate,
-                  y: coordinate,
-                });
-              },
-            } satisfies ChecksOf<ColumnsSpec>);
-            for (const [name, values] of Object.entries(entry.columns as object))
-              column(values, `${at}.columns.${name}`);
-          }
-        }
-      },
+      data,
       x: xAxis,
       y: yAxis,
       yRight: chartAxis,
       yAxes: (v, path) => namedYAxes(v, path, chart.scales),
-      panels: (p, path) => {
-        if (!Array.isArray(p)) fail(path, "a list of panels", p);
-        const ids = new Set<string>();
-        for (const [i, item] of p.entries()) {
-          const at = `${path}[${i}]`;
-          object(item, at);
-          const panel = item as Record<string, unknown>;
-          checkProperties(panel, at, ["id"], {
-            id: string,
-            title: panelTitle,
-            style: rolesOf(["plot", "panelTitle", ...AXIS_ROLES]),
-            camera,
-            x: axis,
-            y: axis,
-            yRight: axis,
-            yAxes: panelYAxes,
-            interaction: (v, at) => {
-              object(v, at);
-              properties(v as Record<string, unknown>, at, interactionChecks);
-            },
-          } satisfies ChecksOf<PanelSpec>);
-          const id = panel.id as string;
-          if (id === "" || id === "*") fail(`${at}.id`, 'a name other than "" and "*"', id);
-          if (ids.has(id)) fail(`${at}.id`, "a name no other panel has", id);
-          ids.add(id);
-        }
-      },
+      panels,
       layout: layoutNode,
-      facet: (f, path) => {
-        object(f, path);
-        const spec = f as Record<string, unknown>;
-        const spacing = { header: boolean, gap: layoutGap };
-        if ("field" in spec) {
-          properties(spec, path, {
-            field,
-            columns: count,
-            ...spacing,
-          } satisfies ChecksOf<WrappedFacetSpec>);
-          if ("row" in spec || "column" in spec)
-            fail(path, "a field to wrap, or row and column fields, not both", f);
-          return;
-        }
-        properties(spec, path, {
-          row: field,
-          column: field,
-          ...spacing,
-        } satisfies ChecksOf<GridFacetSpec>);
-        if (spec.row === undefined && spec.column === undefined)
-          fail(path, "a field, or a row or column field", f);
-        // A grid's columns are its column field's values.
-        if ("columns" in spec)
-          fail(`${path}.columns`, "absent in a grid of row and column fields", spec.columns);
-      },
+      facet,
       legend,
-      scales: (v, path) => {
-        object(v, path);
-        for (const [name, scale] of Object.entries(v as Record<string, unknown>)) {
-          if (scale === undefined) continue;
-          // A name that is not an identifier stays whole: `scales["p.99"]`.
-          const at = /^[A-Za-z_$][\w$]*$/.test(name)
-            ? `${path}.${name}`
-            : `${path}[${JSON.stringify(name)}]`;
-          // The default scales map categories: what series and category fields read unnamed.
-          if (
-            ["color", "symbol", "dash"].includes(name) &&
-            typeof scale === "object" &&
-            scale !== null &&
-            "range" in scale
-          )
-            throw refusal(
-              at,
-              `"${name}" is the scale marks read categories through by default, which a scale with a range does not map; give the channel scale another name, and name it in encode`,
-            );
-          if (!["x", "y", "yRight"].includes(name)) {
-            namedScale(scale, at);
-            continue;
-          }
-          scaleSettings(scale, at);
-          // The band order is one setting, which the short form and the scale cannot both give.
-          const short = chart[name as "x"] as Record<string, unknown> | undefined;
-          const { order, domain } = scale as Record<string, unknown>;
-          if (order !== undefined && short?.domain !== undefined)
-            throw refusal(
-              `${at}.order`,
-              `"rows" orders bands by the rows, and ${name}.domain lists them; give one`,
-            );
-          if (domain !== undefined && short?.order !== undefined)
-            throw refusal(
-              `${name}.order`,
-              `"rows" orders bands by the rows, and ${at}.domain lists them; give one`,
-            );
-        }
-      },
+      scales: (v, path) => scales(v, path, chart),
       guides: guideList((scale) => {
-        const name = scale as "x" | "y" | "yRight";
-        const scales = chart.scales as Record<string, { type?: unknown } | undefined> | undefined;
         const declared = Array.isArray(chart.yAxes)
           ? (chart.yAxes as { name?: unknown; type?: unknown }[]).find(
               (axis) => axis?.name === scale,
             )
           : undefined;
         if (declared) return [declared.type, true];
-        const short = ["x", "y", "yRight"].includes(name) ? chart[name] : undefined;
-        return [scales?.[name]?.type ?? (short as { type?: unknown } | undefined)?.type];
+        const own = chart.scales as Record<string, { type?: unknown } | undefined> | undefined;
+        const short = ["x", "y", "yRight"].includes(scale) ? chart[scale] : undefined;
+        return [own?.[scale]?.type ?? (short as { type?: unknown } | undefined)?.type];
       }),
       padding: insets,
       inspection,
-      tooltip: (t, path) => {
-        if (typeof t === "boolean") return;
-        object(t, path);
-        const { mode } = t as { mode?: unknown };
-        if (mode !== undefined)
-          throw refusal(
-            `${path}.mode`,
-            `the mode is the inspection's; use inspection: { mode: ${typeof mode === "string" ? JSON.stringify(mode) : '"nearest-x"'} }`,
-          );
-        properties(t as Record<string, unknown>, path, {
-          axisLabels: boolean,
-          pin: (v, at) => {
-            if (v !== false) oneOf("click")(v, at);
-          },
-          heading: (v, at) => {
-            if (v !== false)
-              throw refusal(
-                at,
-                "the chart's tooltip takes false (no heading); give parts to a mark's tooltip",
-              );
-          },
-        } satisfies ChecksOf<TooltipSpec>);
-        if ((t as TooltipSpec).pin && chart.inspection === false)
-          throw refusal(`${path}.pin`, "pins what the pointer inspects; drop inspection: false");
-      },
-      interaction: (i, path) => {
-        object(i, path);
-        properties(i as Record<string, unknown>, path, {
-          ...interactionChecks,
-          toolbar: boolean,
-          clickable,
-          select: (v, at) => {
-            if (v !== false) oneOf("items", "series")(v, at);
-          },
-          sync: (v, at) => {
-            if (typeof v === "string") return;
-            object(v, at);
-            properties(v as Record<string, unknown>, at, {
-              cursor: syncChannel(true, "x", "y"),
-              viewport: syncChannel(false, "x", "y"),
-              selection: syncChannel(false, "x", "y", "xy"),
-              panels: (p, path) => {
-                if (typeof p === "boolean") return;
-                object(p, path);
-                properties(p as Record<string, unknown>, path, cursorShow);
-              },
-            } satisfies ChecksOf<SyncSpec>);
-          },
-        } satisfies ChecksOf<InteractionSpec>);
-      },
-      navigator: (v, path) => {
-        if (typeof v === "boolean") return;
-        object(v, path);
-        properties(v as Record<string, unknown>, path, {
-          height: (h, at) => {
-            if (typeof h !== "number" || !(h >= 16) || !Number.isFinite(h))
-              fail(at, "a height of at least 16 pixels", h);
-          },
-          marks: (m, at) => {
-            strings(m, at);
-            const ids = m as string[];
-            ids.forEach((id, i) => {
-              if (ids.indexOf(id) !== i) fail(`${at}[${i}]`, "a mark id not listed before", id);
-            });
-          },
-          halo,
-          panel: string,
-        } satisfies ChecksOf<NavigatorSpec>);
-      },
-      align: (a, path) => {
-        const group = (g: unknown, at: string) => {
-          if (typeof g !== "string" || g === "")
+      tooltip: allowing(
+        (t, path) => {
+          object(t, path);
+          const { mode } = t;
+          if (mode !== undefined)
             throw refusal(
-              at,
-              `expected a name; received ${describe(g)}; name the group the charts share, such as "ops"`,
+              `${path}.mode`,
+              `the mode is the inspection's; use inspection: { mode: ${typeof mode === "string" ? JSON.stringify(mode) : '"nearest-x"'} }`,
             );
-        };
-        if (typeof a === "string") return group(a, `${path}.group`);
-        object(a, path);
-        checkProperties(a as Record<string, unknown>, path, ["group"], {
-          group,
-          sides: (v, at) => {
-            if (!Array.isArray(v) || v.length === 0)
-              fail(at, 'a list of "left", "right", "top", or "bottom"', v);
-            v.forEach((side, i) => {
-              if (!["left", "right", "top", "bottom"].includes(side))
-                throw refusal(
-                  `${at}[${i}]`,
-                  `expected "left", "right", "top", or "bottom"; received ${describe(side)}; name the plot's edges, not its axes`,
-                );
-              if (v.indexOf(side) !== i)
-                throw refusal(at, `names "${side}" twice; list each side once`);
-            });
-          },
-        } satisfies ChecksOf<AlignSpec>);
-      },
-      animation: (a, path) => {
-        if (typeof a === "boolean") return;
-        object(a, path);
-        properties(a as Record<string, unknown>, path, {
-          duration: (v, at) => {
-            if (typeof v !== "number" || !(v >= 0) || !Number.isFinite(v))
-              fail(at, "milliseconds, at least 0", v);
-          },
-          values: boolean,
-          easing: oneOf("cubic-out", "linear", "cubic-in-out"),
-        } satisfies ChecksOf<AnimationSpec>);
-      },
-      rowSelection: (v, path) => {
-        const bindings = Array.isArray(v) ? v : [v];
-        if (bindings.length === 0) fail(path, "a binding or a list of them", v);
-        bindings.forEach((binding, i) => {
-          const at = Array.isArray(v) ? `${path}[${i}]` : path;
-          object(binding, at);
-          const b = binding as Record<string, unknown>;
-          checkProperties(b, at, ["channel"], {
-            data: string,
-            channel: (c, where) => {
-              if (typeof c !== "string" || c === "") fail(where, "a channel's name", c);
-            },
-            events: (e, where) => {
-              strings(e, where);
-              const gesture = oneOf("brush", "lasso", "click");
-              for (const [k, event] of (e as string[]).entries()) gesture(event, `${where}[${k}]`);
-            },
-            effect: oneOf("highlight", "none"),
-            live: boolean,
-            budget: positive,
-            selection: (selection, where) => {
-              object(selection, where);
-              const kind = (selection as { kind?: unknown }).kind;
-              const checks: Record<string, Check> | undefined =
-                kind === "rows"
-                  ? { kind: string, rows: positions }
-                  : kind === "predicate"
-                    ? { kind: string, expression }
-                    : undefined;
-              if (!checks) fail(`${where}.kind`, '"predicate" or "rows"', kind);
-              checkProperties(
-                selection as Record<string, unknown>,
-                where,
-                kind === "rows" ? ["rows"] : ["expression"],
-                checks,
-              );
-            },
-          } satisfies ChecksOf<RowSelectionSpec>);
-        });
-      },
+          tooltipSettings(t, path);
+          if (t.pin && chart.inspection === false)
+            throw refusal(`${path}.pin`, "pins what the pointer inspects; drop inspection: false");
+        },
+        true,
+        false,
+      ),
+      interaction,
+      navigator,
+      align: textOr(alignment, (a, path) => alignGroup(a, `${path}.group`)),
+      animation,
+      rowSelection: (v, path) => (Array.isArray(v) ? rowBindings : rowBinding)(v, path),
       renderer: oneOf("auto", "svg", "canvas"),
       theme,
       locale: string,
@@ -5291,17 +4647,7 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
         );
         if (problem) throw refusal(problem.path, problem.problem);
       },
-      z: (v, path) => {
-        if (isRecord(v) && v.style !== undefined)
-          fail(`${path}.style`, "no style on a 3D chart's axes, which take the theme's", v.style);
-        for (const option of ["place", "room"])
-          if (isRecord(v) && v[option] !== undefined)
-            throw refusal(
-              `${path}.${option}`,
-              `a 3D chart's axes are drawn along its box; drop ${option}`,
-            );
-        axis(v, path);
-      },
+      z: zAxis,
       camera,
       boxAspect,
       selection,
@@ -5312,11 +4658,17 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
     } satisfies ChecksOf<Omit<ChartSpec, "marks" | "version">>,
     ["marks", "version"],
   );
-  for (const [i, item] of (chart.marks as Record<string, unknown>[]).entries()) {
+  checkTogether(chart as unknown as ChartSpec);
+}
+
+/** Refuses what no option is wrong in alone: what a chart's marks, panels, and other options say between them. */
+function checkTogether(chart: ChartSpec): void {
+  const { marks, panels = [], guides = [], interaction } = chart;
+  for (const [i, item] of marks.entries()) {
     if (item.type === "violin" && item.split === true && item.series === undefined)
       fail(`marks[${i}].split`, "a series field for split violins", item.split);
     // Centered labels, stacked bars' by default, take no offset.
-    const place = item.type === "bar" && (item.labels as BarLabelsSpec | undefined)?.place;
+    const place = item.type === "bar" && isRecord(item.labels) && item.labels.place;
     if (
       place &&
       place.offset !== undefined &&
@@ -5327,19 +4679,17 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
         'centered labels, stacked bars\' by default, take no offset; attach them at "start" or "end"',
       );
     if (item.type === "heatmap")
-      for (const axis of ["x", "y"])
+      for (const axis of ["x", "y"] as const)
         if (item[`${axis}Step`] !== undefined && item[`${axis}Banded`] === true)
           fail(`marks[${i}].${axis}Step`, `no ${axis}Step with ${axis}Banded`, item[`${axis}Step`]);
   }
   // A short form's side is one guide's: the guides may not list another there.
   for (const scale of ["x", "y"] as const) {
-    const side = (chart[scale] as { place?: { side?: string } } | undefined)?.place?.side;
+    const side = chart[scale]?.place?.side;
     const home = scale === "x" ? "bottom" : "left";
     if (
       side !== undefined &&
-      (
-        (chart.guides ?? []) as { type?: unknown; scale?: unknown; place?: { side?: unknown } }[]
-      ).some(
+      guides.some(
         (guide) =>
           guide.type === "axis" && guide.scale === scale && (guide.place?.side ?? home) === side,
       )
@@ -5350,18 +4700,12 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       );
   }
   // Dragging moves a network's nodes; a chart of other marks has none.
-  const interaction = chart.interaction as { drag?: unknown } | undefined;
-  if (
-    interaction?.drag === true &&
-    !(chart.marks as Record<string, unknown>[]).some(({ type }) => type === "graph")
-  )
+  if (interaction?.drag === true && !marks.some(({ type }) => type === "graph"))
     fail("interaction.drag", "a spec with a graph mark, whose nodes dragging moves", true);
-  for (const [i, panel] of ((chart.panels ?? []) as PanelSpec[]).entries())
+  for (const [i, { id, interaction }] of panels.entries())
     if (
-      panel.interaction?.drag === true &&
-      !(chart.marks as Record<string, unknown>[]).some(
-        (mark) => mark.type === "graph" && (mark.panel === panel.id || mark.panel === "*"),
-      )
+      interaction?.drag === true &&
+      !marks.some((mark) => mark.type === "graph" && (mark.panel === id || mark.panel === "*"))
     )
       fail(
         `panels[${i}].interaction.drag`,
@@ -5370,43 +4714,39 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       );
   // Clickable rules name marks by id; a network's `where` says which of its
   // tables it reads, and other marks have one.
-  const rules = (chart.interaction as InteractionSpec | undefined)?.clickable;
-  for (const [i, rule] of (Array.isArray(rules) ? rules : []).entries()) {
+  const rules = interaction?.clickable;
+  for (const [i, rule] of (Array.isArray(rules) ? (rules as ClickableRule[]) : []).entries()) {
     const path = `interaction.clickable[${i}]`;
-    const mark = (chart.marks as Record<string, unknown>[]).find(({ id }) => id === rule.mark);
+    const mark = marks.find(({ id }) => id === rule.mark);
     if (!mark)
       throw refusal(
         `${path}.mark`,
         `no mark has id ${JSON.stringify(rule.mark)}; give the id of one of the marks`,
         "unknown-reference",
       );
-    const problem = tableProblem(rule, mark.type === "graph", mark.nodes !== undefined);
+    const problem = tableProblem(
+      rule,
+      mark.type === "graph",
+      "nodes" in mark && mark.nodes !== undefined,
+    );
     if (problem) throw refusal(`${path}.table`, problem);
   }
   // Gestures bound twice, keys the keyboard cursor takes, and brushes that
   // zoom where they select rows, as charts refuse them.
   const rows = [chart.rowSelection ?? []].flat() as RowSelectionSpec[];
   const brushesRows = rows.some(({ events }) => !events || events.includes("brush"));
-  const bind = (settings: InteractionConfig | undefined, path: string) => {
-    try {
-      if (settings) new Bindings(settings, brushesRows, path);
-    } catch (error) {
-      throw delegated(path, error);
-    }
-  };
-  bind(chart.interaction as InteractionSpec | undefined, "interaction");
+  const bind = (settings: InteractionConfig | undefined, path: string) =>
+    delegating(path, () => settings && new Bindings(settings, brushesRows, path));
+  bind(interaction, "interaction");
   // A subplot's own settings, over the chart's, as charts compile them.
-  for (const [i, panel] of ((chart.panels ?? []) as PanelSpec[]).entries())
+  for (const [i, panel] of panels.entries())
     bind(
-      panel.interaction &&
-        panelInteraction(chart.interaction as InteractionSpec, panel.interaction),
+      panel.interaction && panelInteraction(interaction, panel.interaction),
       `panels[${i}].interaction`,
     );
   // A projection places maps' marks, and a street map goes under them; a
   // chart of other marks has nothing to project.
-  const mapped = (chart.marks as Record<string, unknown>[]).some(
-    ({ type }) => type === "geoshape" || type === "geopoint",
-  );
+  const mapped = marks.some(({ type }) => type === "geoshape" || type === "geopoint");
   if (chart.projection !== undefined && !mapped)
     fail(
       "projection",
@@ -5420,22 +4760,19 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
         "a street map goes under maps, and the spec has none; add geoshape or geopoint marks, or remove basemap",
       );
     // Tiles are Web Mercator's: a map under them is drawn in it.
-    const projected = chart.projection as ProjectionName | ProjectionSpec | undefined;
-    const type = typeof projected === "string" ? projected : projected?.type;
+    const { projection } = chart;
+    const type = typeof projection === "string" ? projection : projection?.type;
     if (type !== undefined && type !== "mercator")
       throw refusal("projection", MERCATOR_ONLY, "unsupported");
   }
   // A 3D chart's options mean nothing to other charts, which an older
   // reader might draw without them.
-  const threeD = (chart.marks as Record<string, unknown>[]).some(
+  const solid = marks.find(
     ({ type }) => type === "point3d" || type === "line3d" || type === "surface",
   );
-  for (const name of ["z", "camera", "boxAspect"])
-    if (chart[name] !== undefined && !threeD)
+  for (const name of ["z", "camera", "boxAspect"] as const)
+    if (chart[name] !== undefined && !solid)
       fail(name, "a spec with point3d, line3d, or surface marks", chart[name]);
-  const solid = (chart.marks as Record<string, unknown>[]).find(
-    ({ type }) => type === "point3d" || type === "line3d" || type === "surface",
-  );
   if (chart.facet !== undefined && solid)
     throw refusal(
       "facet",
@@ -5443,20 +4780,18 @@ function checkChart(spec: unknown): asserts spec is ChartSpec {
       "unsupported",
     );
   // Marks name panels the chart has; with panels, every mark names one.
-  const panels = chart.panels as { id: string }[] | undefined;
   const unpanelled = "the chart has no panels; drop it";
-  if (chart.layout !== undefined && !panels) throw refusal("layout", unpanelled);
-  if (chart.facet !== undefined && panels)
+  if (chart.layout !== undefined && !chart.panels) throw refusal("layout", unpanelled);
+  if (chart.facet !== undefined && chart.panels)
     throw refusal(
       "facet",
       "a chart with panels cannot also split into facets; put each group's marks in a panel of the layout, or facet a chart of its own",
       "unsupported",
     );
-  const ids = new Set(panels?.map(({ id }) => id));
-  for (const [i, item] of (chart.marks as Record<string, unknown>[]).entries()) {
-    const panel = item.panel;
-    if (!panels && panel !== undefined) throw refusal(`marks[${i}].panel`, unpanelled);
-    if (panels && panel !== "*" && !ids.has(panel as string))
+  const ids = new Set<unknown>(panels.map(({ id }) => id));
+  for (const [i, { panel }] of marks.entries()) {
+    if (!chart.panels && panel !== undefined) throw refusal(`marks[${i}].panel`, unpanelled);
+    if (chart.panels && panel !== "*" && !ids.has(panel))
       fail(`marks[${i}].panel`, `"*" or the id of one of the panels`, panel);
   }
 }

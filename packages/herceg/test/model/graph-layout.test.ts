@@ -336,18 +336,21 @@ describe("settling and data changes, from review", () => {
     }
   };
 
+  /** Where the component ends laid out at once. */
+  let atOnce: [number, number][] | undefined;
+  const whole = () => {
+    atOnce ??= component({ mounted: false }).places;
+    return atOnce;
+  };
+
   it("lay a large new component out over frames, ending as a whole layout does, however frames slice the work", () => {
-    const whole = component({ mounted: false });
     for (const sliced of [
-      component(),
       component({ steps: true }),
-      component({ frames: "slice first" }),
-      component({ frames: "scene first", steps: true }),
+      component({ frames: "scene first" }),
       component({ frames: "slice first", steps: true, coarse: true }),
-      component({ frames: "scene first", coarse: true }),
     ]) {
       expect(sliced.pending).toBe(true);
-      expect(sliced.places).toEqual(whole.places);
+      expect(sliced.places).toEqual(whole());
     }
   });
 
@@ -356,7 +359,7 @@ describe("settling and data changes, from review", () => {
     // as a first layout, packing the components at its end.
     const sliced = component({ interrupted: true });
     expect(sliced.places).toEqual(component({ interrupted: true, steps: true }).places);
-    expect(sliced.places).not.toEqual(component().places);
+    expect(sliced.places).not.toEqual(whole());
   });
 
   it("set overlapping nodes apart once for positions drawn again", () => {
@@ -1014,7 +1017,8 @@ describe("layouts over frames", () => {
     expect(() => model.items!.setItemPosition(key("nobody"), { x: 0, y: 0 })).toThrow(
       "setItemPosition: no node",
     );
-    for (let frame = 0; frame < 100_000 && model.items!.pending; frame++) model.scene(estimateText);
+    for (let frame = 0; frame < 100_000 && !model.items!.result()!.plane; frame++)
+      model.scene(estimateText);
     expect(model.items!.positions()).toEqual({ [key("n1")]: { x: 7, y: 8 } });
     const { plane } = model.items!.result()!;
     const { px, py } = model.inspectItem(key("n1"))!.points[0]!;

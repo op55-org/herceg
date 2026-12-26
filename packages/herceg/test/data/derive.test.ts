@@ -262,6 +262,25 @@ describe("transforms", () => {
     expect([copied.kind("copy"), copied.kind("later")]).toEqual(["number", "number"]);
   });
 
+  it("numbers calculated labels as they first appear, missing ones none, recalculated too", () => {
+    const t = table({ v: [5, 1, 5, 9, 1] });
+    const label = when(col("v").gt(8), null, when(col("v").gt(4), "high", "low"));
+    const labelled = derive(t).calculate("label", label).table();
+    const read = () => {
+      const { codes, dictionary } = labelled.categories("label");
+      return [[...codes].slice(0, labelled.length), [...dictionary]];
+    };
+    expect(read()).toEqual([
+      [0, 1, 0, -1, 1],
+      ["high", "low"],
+    ]);
+    t.reset({ v: [1, 9, 5] });
+    expect(read()).toEqual([
+      [0, -1, 1],
+      ["low", "high"],
+    ]);
+  });
+
   it("filters and calculates", () => {
     const warm = derive(readings)
       .filter(col("temp").gt(12))

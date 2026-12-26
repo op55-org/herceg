@@ -3,9 +3,10 @@ import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { treemap } from "../../src/marks/treemap.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import type { ItemInspection } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { ArcGeometry, RectGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 const sales = table({
@@ -14,11 +15,7 @@ const sales = table({
   revenue: [30, 10, 40, 15, 5],
 });
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const marks = <K extends string>(scene: Scene, kind: K) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind);
@@ -29,7 +26,9 @@ for (const mark of [treemap, sunburst]) {
     const config = { marks: [mark(data, { path: ["name"], value: "value" })] };
     const { model } = build(config);
     expect(
-      [1, 2].map((step) => model.inspectItem(model.stepItem(undefined, step)!)!.points[0]!.text),
+      [1, 2].map(
+        (step) => model.inspectItem(model.items!.stepItem(undefined, step)!)!.points[0]!.text,
+      ),
     ).toEqual(["99,996 (99.996%)", "4 (0.004%)"]);
     expect(model.layoutSummary()).toContain("Largest: Large 99.996%, Small 0.004%.");
   });
@@ -63,10 +62,10 @@ describe("treemap", () => {
     expect([hit.axis, hit.points[0]!.label, hit.value]).toEqual(["item", "Asia / Japan", 40]);
     expect(hit.points[0]!.text).toBe("40 (40%)");
     const keys: string[] = [];
-    let key = model.stepItem(undefined, 1);
+    let key = model.items?.stepItem(undefined, 1);
     while (key && !keys.includes(key)) {
       keys.push(key);
-      key = model.stepItem(key, 1);
+      key = model.items?.stepItem(key, 1);
     }
     expect(keys.map((k) => JSON.parse(k).slice(1).join("/"))).toEqual([
       "Asia",
@@ -116,9 +115,9 @@ describe("tree navigation", () => {
     );
     const visited: string[] = [];
     for (
-      let key = model.stepItem(undefined, 1);
+      let key = model.items?.stepItem(undefined, 1);
       key && !visited.includes(key);
-      key = model.stepItem(key, 1)
+      key = model.items?.stepItem(key, 1)
     )
       visited.push(key);
     for (const key of visited) expect(model.inspectItem(key)?.axis).toBe("item");
@@ -128,10 +127,10 @@ describe("tree navigation", () => {
     const ids = Array.from({ length: n }, (_, i) => `n${i}`);
     const chain = table({ id: ids, up: [null, ...ids.slice(0, -1)] });
     const deep = build({ marks: [treemap(chain, { node: "id", parent: "up" })] }).model;
-    expect(() => deep.stepItem(undefined, Number.POSITIVE_INFINITY)).not.toThrow();
+    expect(() => deep.items?.stepItem(undefined, Number.POSITIVE_INFINITY)).not.toThrow();
     const wide = table({ g: Array.from({ length: n }, () => "all"), leaf: ids });
     const fan = build({ marks: [treemap(wide, { path: ["g", "leaf"] })] }).model;
-    expect(() => fan.stepItem(undefined, Number.POSITIVE_INFINITY)).not.toThrow();
+    expect(() => fan.items?.stepItem(undefined, Number.POSITIVE_INFINITY)).not.toThrow();
   });
 });
 

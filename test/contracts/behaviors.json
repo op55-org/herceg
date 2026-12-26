@@ -277,7 +277,6 @@
     "jointplot.own-chart.python": "python",
     "label.attached.align": "herceg-unit",
     "label.attached.halo": "herceg-unit",
-    "label.attached.hidden": "herceg-unit",
     "label.attached.inside": "herceg-unit",
     "label.attached.outside": "herceg-unit",
     "label.attached.room.cells": "herceg-unit",

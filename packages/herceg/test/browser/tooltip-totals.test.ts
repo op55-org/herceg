@@ -12,6 +12,7 @@ import { sunburst } from "../../src/marks/sunburst.ts";
 import type { AxisInspection, Inspection } from "../../src/model/model.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { modelOf } from "./helpers.ts";
+import { boxOf, press, said } from "./tooltips.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -58,19 +59,8 @@ const at = (chart: Chart, x: number, type?: string) => {
   return point(chart, chart.toPixel(x, { axis: "x" })!, plot.y + plot.height / 2, type);
 };
 
-const box = (chart: Chart) =>
-  [...chart.root.children].find(
-    (child): child is HTMLDivElement =>
-      child instanceof HTMLDivElement &&
-      child.style.padding === "8px 10px" &&
-      child.style.display === "block",
-  );
 /** The box's rows, its heading first where it has one. */
-const rows = (chart: Chart) => [...(box(chart)?.children ?? [])] as HTMLElement[];
-const key = (chart: Chart, name: string) =>
-  chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
-const said = (chart: Chart) => chart.root.querySelector("[aria-live]")!.textContent;
-
+const rows = (chart: Chart) => [...(boxOf(chart)?.children ?? [])] as HTMLElement[];
 /** Three regions' revenue over three days. */
 const revenue = () =>
   table({
@@ -163,7 +153,7 @@ describe("tooltip totals", () => {
       await at(chart, 1);
       expect(hovered.at(-1)).toMatchObject({ totals: [total] });
       expect(told.at(-1)).toMatchObject({ totals: [total] });
-      expect(box(chart)!.textContent).toBe("All: 250");
+      expect(boxOf(chart)!.textContent).toBe("All: 250");
       await at(chart, 1, "pointerdown");
       await at(chart, 1, "pointerup");
       expect(clicked.at(-1)).toMatchObject({ totals: [total] });
@@ -181,10 +171,10 @@ describe("tooltip totals", () => {
         ],
       });
       chart.root.focus();
-      key(chart, "ArrowRight");
+      press(chart, "ArrowRight");
       for (let loading = chart.loading; loading; loading = chart.loading) await loading;
       chart.render();
-      key(chart, "i");
+      press(chart, "i");
       expect(said(chart)).toBe(
         "6 series at 1: north 100; south 80; west 70; Total 250; north 10; south 8; west 7",
       );

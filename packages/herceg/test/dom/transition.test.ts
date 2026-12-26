@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { domainsAt, durationOf, type Transition, ViewAnimation } from "../../src/dom/transition.ts";
-import type { ChartModel, DrawnPanel, ViewDomains } from "../../src/model/model.ts";
+import type { ChartModel, DrawnAxes, DrawnAxis, ViewDomains } from "../../src/model/model.ts";
 import { ChartError } from "../../src/spec/errors.ts";
 import type { AnimationSpec, Easing } from "../../src/spec/spec.ts";
 
@@ -28,9 +28,22 @@ function easingOf(animation: boolean | AnimationSpec | undefined, told: string[]
   return new ViewAnimation(model, null, (error) => told.push(error.message), ChartError).easing();
 }
 
-const transition = (domains: ViewDomains, log = false, ease = easingOf(undefined)): Transition => ({
+/** Axes drawn over `domains`, by scale; with `log`, y logarithmic. */
+const axesOf = (domains: Record<string, readonly [number, number]>, log = false): DrawnAxes =>
+  new Map(
+    Object.entries(domains).map(([name, domain]): [string, DrawnAxis] => {
+      const scale = { type: log && name === "y" ? "log" : "linear", domain };
+      return [name, { plan: { scale }, group: "" } as unknown as DrawnAxis];
+    }),
+  );
+
+/** The range `domains` give each axis. */
+const rangesOf = (domains: ViewDomains) =>
+  Object.fromEntries([...domains].map(([name, { range }]) => [name, range]));
+
+const transition = (axes: DrawnAxes, ease = easingOf(undefined)): Transition => ({
   batch: { frame: 0, costs: new Map() },
-  axes: { domains, log: { x: false, y: log, yRight: false } },
+  axes,
   planes: undefined,
   to: undefined,
   start: 0,
@@ -96,44 +109,36 @@ describe("view transitions", () => {
   });
 
   it("ease out from the start to the end without overshooting", () => {
-    const moving = transition({ x: [0, 100], y: [0, 10], yRight: null });
-    const to = { x: [50, 60], y: [0, 20], yRight: null } as const;
-    expect(domainsAt(moving, to, 0)).toEqual({ x: [0, 100], y: [0, 10], yRight: null });
+    const from = axesOf({ x: [0, 100], y: [0, 10] });
+    const moving = transition(from);
+    const to = axesOf({ x: [50, 60], y: [0, 20] });
+    const xAt = (of: Transition, elapsed: number) => domainsAt(of, to, elapsed).get("x")!.range;
+    expect(rangesOf(domainsAt(moving, to, 0))).toEqual({ x: [0, 100], y: [0, 10] });
     // Cubic ease-out: seven eighths of the way at half time.
-    const half = domainsAt(moving, to, 100);
-    expect(half.x![0]).toBeCloseTo(43.75);
-    expect(half.x![1]).toBeCloseTo(65);
+    const half = xAt(moving, 100);
+    expect(half[0]).toBeCloseTo(43.75);
+    expect(half[1]).toBeCloseTo(65);
     let previous = 0;
     for (let elapsed = 0; elapsed <= 300; elapsed += 10) {
-      const [lo] = domainsAt(moving, to, elapsed).x!;
+      const [lo] = xAt(moving, elapsed);
       expect(lo).toBeGreaterThanOrEqual(previous);
       expect(lo).toBeLessThanOrEqual(50);
       previous = lo;
     }
-    expect(domainsAt(moving, to, 500).x).toEqual([50, 60]);
+    expect(xAt(moving, 500)).toEqual([50, 60]);
     // A linear transition is half way at half time; cubic in-out too, slower at first.
-    const even = transition(
-      { x: [0, 100], y: [0, 10], yRight: null },
-      false,
-      easingOf({ easing: "linear" }),
-    );
-    expect(domainsAt(even, to, 100).x).toEqual([25, 80]);
-    expect(domainsAt(even, to, 50).x).toEqual([12.5, 90]);
-    const d3 = transition(
-      { x: [0, 100], y: [0, 10], yRight: null },
-      false,
-      easingOf({ easing: "cubic-in-out" }),
-    );
-    expect(domainsAt(d3, to, 100).x).toEqual([25, 80]);
-    expect(domainsAt(d3, to, 50).x![0]).toBeCloseTo(3.125);
+    const even = transition(from, easingOf({ easing: "linear" }));
+    expect(xAt(even, 100)).toEqual([25, 80]);
+    expect(xAt(even, 50)).toEqual([12.5, 90]);
+    const d3 = transition(from, easingOf({ easing: "cubic-in-out" }));
+    expect(xAt(d3, 100)).toEqual([25, 80]);
+    expect(xAt(d3, 50)[0]).toBeCloseTo(3.125);
   });
 
   it("start with the chart's easing", () => {
     // A frame of its own: no batch of another test's.
     clock.frames++;
-    const scale = (domain: number[]) => ({ type: "linear", domain }) as unknown as DrawnPanel["x"];
-    const plans = { x: {}, y: {} } as DrawnPanel["plans"];
-    const panel = { x: scale([0, 100]), y: scale([0, 10]), plans } as DrawnPanel;
+    const axes = axesOf({ x: [0, 100], y: [0, 10] });
     const set: unknown[] = [];
     const moving = new ViewAnimation(
       {
@@ -145,12 +150,12 @@ describe("view transitions", () => {
       ChartError,
     );
     const now = vi.spyOn(performance, "now").mockReturnValue(0);
-    expect(moving.start(panel, { duration: 200, easing: "linear" }, 1)).toBe(true);
+    expect(moving.start(axes, { duration: 200, easing: "linear" }, 1)).toBe(true);
     clock.frames++;
     now.mockReturnValue(100);
-    const to = () => ({ x: scale([50, 60]), y: scale([0, 20]), plans }) as DrawnPanel;
+    const to = () => axesOf({ x: [50, 60], y: [0, 20] });
     expect(moving.step(to, 1)).toBe(true);
-    expect((set.at(-1) as ViewDomains).x).toEqual([25, 80]);
+    expect(rangesOf(set.at(-1) as ViewDomains).x).toEqual([25, 80]);
     now.mockRestore();
   });
 
@@ -177,13 +182,14 @@ describe("view transitions", () => {
   });
 
   it("move log axes evenly in log space, and snap axes they cannot move", () => {
-    const moving = transition({ x: [0, 1], y: [1, 10], yRight: null }, true);
-    const at = domainsAt(moving, { x: [0, 1], y: [1, 1000], yRight: [5, 6] }, 100);
-    expect(at.y![1]).toBeCloseTo(10 ** 2.75);
+    const moving = transition(axesOf({ x: [0, 1], y: [1, 10] }, true));
+    const at = domainsAt(moving, axesOf({ x: [0, 1], y: [1, 1000], yRight: [5, 6] }, true), 100);
+    expect(at.get("y")!.range[1]).toBeCloseTo(10 ** 2.75);
     // A right axis appearing has nothing to move from.
-    expect(at.yRight).toEqual([5, 6]);
-    const unusable = transition({ x: [0, 1], y: [0, 10], yRight: null }, true);
-    expect(domainsAt(unusable, { x: [0, 1], y: [1, 100], yRight: null }, 100).y).toEqual([1, 100]);
+    expect(at.get("yRight")!.range).toEqual([5, 6]);
+    const unusable = transition(axesOf({ x: [0, 1], y: [0, 10] }, true));
+    const to = axesOf({ x: [0, 1], y: [1, 100] }, true);
+    expect(domainsAt(unusable, to, 100).get("y")!.range).toEqual([1, 100]);
   });
 
   it("never leave out work twice, within other work left out or beside it", async () => {
@@ -213,18 +219,16 @@ describe("view transitions", () => {
     const left = () => clock.left.reduce((sum, ms) => sum + ms, 0);
     let time = 1000;
     vi.spyOn(performance, "now").mockImplementation(() => time);
-    const scale = (domain: number[]) => ({ type: "linear", domain }) as unknown as DrawnPanel["x"];
-    const plans = { x: {}, y: {} } as DrawnPanel["plans"];
-    const panel = { x: scale([0, 100]), y: scale([0, 10]), plans } as DrawnPanel;
+    const axes = axesOf({ x: [0, 100], y: [0, 10] });
     // Planning builds the scene of the view asked for: here, 30 ms.
     const plan = () => {
       time += 30;
-      return { x: scale([20, 40]), y: scale([0, 5]), plans } as DrawnPanel;
+      return axesOf({ x: [20, 40], y: [0, 5] });
     };
     const model = { config: {}, setTransitionDomains() {} } as unknown as ChartModel;
     const animation = new Fresh(model, null, () => {}, ChartError);
     clock.frames++;
-    expect(animation.start(panel, true, 1)).toBe(true);
+    expect(animation.start(axes, true, 1)).toBe(true);
     expect(animation.step(plan, 1)).toBe(true);
     expect(left()).toBe(30);
     // The chart's own frames never counted it; slow ones still end it.
@@ -236,7 +240,7 @@ describe("view transitions", () => {
     // A plan whose view jumps at once (here, after a slow page frame) is not left out.
     clock.frames++;
     clock.page = 12;
-    expect(animation.start(panel, true, 1)).toBe(true);
+    expect(animation.start(axes, true, 1)).toBe(true);
     expect(animation.step(plan, 1)).toBe(false);
     expect(left()).toBe(30);
     clock.page = 0;
@@ -246,14 +250,12 @@ describe("view transitions", () => {
 
   it("count each chart once toward the first frame of the charts moving together", () => {
     const model = { config: {}, setTransitionDomains() {} } as unknown as ChartModel;
-    const scale = (domain: number[]) => ({ type: "linear", domain }) as unknown as DrawnPanel["x"];
-    const plans = { x: {}, y: {} } as DrawnPanel["plans"];
-    const panel = { x: scale([0, 100]), y: scale([0, 10]), plans } as DrawnPanel;
-    const plan = () => ({ x: scale([20, 40]), y: scale([0, 5]), plans }) as DrawnPanel;
+    const axes = axesOf({ x: [0, 100], y: [0, 10] });
+    const plan = () => axesOf({ x: [20, 40], y: [0, 5] });
     const animation = new ViewAnimation(model, null, () => {}, ChartError);
     // Asked for twice before a frame, a 3 ms chart still plans one view and draws one frame.
-    expect(animation.start(panel, true, 3)).toBe(true);
-    expect(animation.start(panel, true, 3)).toBe(true);
+    expect(animation.start(axes, true, 3)).toBe(true);
+    expect(animation.start(axes, true, 3)).toBe(true);
     expect(animation.step(plan, 3)).toBe(true);
     // Three such charts moving together would take 18 ms: all jump, whichever
     // draws first.
@@ -264,7 +266,7 @@ describe("view transitions", () => {
       new ViewAnimation(model, null, () => {}, ChartError),
       new ViewAnimation(model, null, () => {}, ChartError),
     ];
-    for (const each of together) each.start(panel, true, 3);
+    for (const each of together) each.start(axes, true, 3);
     expect(together.map((each) => each.step(plan, 3))).toEqual([false, false, false]);
     expect(durationOf({ duration: Number.POSITIVE_INFINITY })).toBe(0);
   });

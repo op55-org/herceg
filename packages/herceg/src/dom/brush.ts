@@ -88,7 +88,6 @@ export class Brush {
     this.#overlay = overlay;
   }
 
-  /** Whether a drag draws, moves, or resizes the brush. */
   /** The brush's shape. */
   get mode(): BrushSpec {
     return this.#mode;
@@ -99,6 +98,7 @@ export class Brush {
     this.#mode = (typeof brush === "object" ? brush.shape : brush) ?? "x";
   }
 
+  /** Whether a drag draws, moves, or resizes the brush. */
   get dragging(): boolean {
     return this.#drag !== null || this.#edit !== null;
   }
@@ -333,27 +333,23 @@ function selectionOf(
   partial = false,
 ): BrushSelection | null {
   const { x, y } = panel;
-  const [first] = points;
-  const last = points[points.length - 1]!;
-  if (!first) return null;
-  const big = (a: number, b: number) => partial || Math.abs(a - b) >= DRAG_THRESHOLD;
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const along = {
-    x: () => normalize(x, x.invert(Math.min(...xs)), x.invert(Math.max(...xs))),
-    y: () => normalize(y, y.invert(Math.min(...ys)), y.invert(Math.max(...ys))),
+  const range = (scale: PositionScale, axis: 0 | 1) => {
+    const places = points.map((point) => point[axis]);
+    const [a, b] = [Math.min(...places), Math.max(...places)];
+    return partial || b - a >= DRAG_THRESHOLD
+      ? normalize(scale, scale.invert(a), scale.invert(b))
+      : null;
   };
-  if (mode === "x")
-    return big(first[0], last[0]) ? { kind: "brush", x: along.x(), y: null, lasso: null } : null;
-  if (mode === "y")
-    return big(first[1], last[1]) ? { kind: "brush", x: null, y: along.y(), lasso: null } : null;
-  if (!big(Math.min(...xs), Math.max(...xs)) || !big(Math.min(...ys), Math.max(...ys))) return null;
-  if (mode === "xy") return { kind: "brush", x: along.x(), y: along.y(), lasso: null };
+  const along = {
+    x: mode === "y" ? null : range(x, 0),
+    y: mode === "x" ? null : range(y, 1),
+  };
+  if ((mode !== "y" && !along.x) || (mode !== "x" && !along.y)) return null;
+  if (mode !== "lasso") return { kind: "brush", ...along, lasso: null };
   if (points.length < 3 && !partial) return null;
   return {
     kind: "brush",
-    x: along.x(),
-    y: along.y(),
+    ...along,
     lasso: points.map(([px, py]) => [x.invert(px), y.invert(py)] as const),
   };
 }
@@ -370,22 +366,9 @@ function outlineOf(selection: BrushSelection, panel: BrushPanel, settled: boolea
       .join("")}Z`;
   }
   // A settled selection on a category axis covers its categories' slots.
-  const span = (
-    scale: PositionScale,
-    range: readonly [number, number] | null,
-    lo: number,
-    hi: number,
-  ) => {
-    if (!range) return [lo, hi] as const;
-    const half = settled && scale.type === "band" ? Math.abs(scale.map(1) - scale.map(0)) / 2 : 0;
-    const ends = [scale.map(range[0]), scale.map(range[1])];
-    return [
-      Math.max(lo, Math.min(...ends) - half),
-      Math.min(hi, Math.max(...ends) + half),
-    ] as const;
-  };
-  const [x0, x1] = span(x, selection.x, plot.x, plot.x + plot.width);
-  const [y0, y1] = span(y, selection.y, plot.y, plot.y + plot.height);
+  const [a, b, c, d] = pixelEnds(selection, panel, settled) as [number, number, number, number];
+  const [x0, y0] = clamp(Math.min(a, b), Math.min(c, d), plot);
+  const [x1, y1] = clamp(Math.max(a, b), Math.max(c, d), plot);
   if (!(x1 > x0 && y1 > y0)) return "";
   return `M${x0.toFixed(1)} ${y0.toFixed(1)}H${x1.toFixed(1)}V${y1.toFixed(1)}H${x0.toFixed(1)}Z`;
 }

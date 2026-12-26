@@ -6,12 +6,11 @@ import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures } from "../model/features.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { LINE_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import type { Geometry, LineGeometry } from "../scene/scene.ts";
 import type { Clip, Curve, Dash, Dodge, Frozen, LineSpec, SymbolName } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { dashPattern } from "../style/dash.ts";
-import { dodgeGroup, STILL } from "./dodge.ts";
+import { tableMark } from "./build.ts";
 import type {
   Condition,
   Continuity,
@@ -29,13 +28,8 @@ import {
   type Bands,
   buildSeries,
   CATEGORY,
-  categoryBands,
-  categoryIndices,
-  checkItemKey,
   type Dodging,
   type Frame,
-  frozen,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -46,7 +40,6 @@ import {
   SeriesSplitter,
   seriesOf,
   type TableMark,
-  valueKind,
 } from "./mark.ts";
 import {
   bandOrder,
@@ -57,11 +50,11 @@ import {
   traceSeries,
   untranspose,
 } from "./orient.ts";
-import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
-import { isRowView, type MarkRows, rowsOf } from "./rows.ts";
+import { bindRows, type RowBindings } from "./row-bindings.ts";
 import { type Series, xExtent, yExtent } from "./series.ts";
-import { checkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
+import type { SeriesTooltip } from "./tooltip-fields.ts";
 import { IndexUse, tracePath, unionExtent } from "./trace.ts";
+import { TracedMark } from "./traced-mark.ts";
 
 interface LineStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
@@ -193,89 +186,36 @@ const FEATURES = [
   "labels",
 ] as const;
 
-export class LineMark implements Mark<Frozen<LineSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<LineSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
-  readonly tooltip: "x" | "y";
+export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSpec>> {
   readonly featured: boolean;
   readonly identity: MarkSources;
   readonly wide: boolean;
   readonly bound: RowBindings | undefined;
-  readonly #roles: Roles;
+  protected readonly roles: Roles;
   readonly #split: SeriesSplitter;
   readonly #indexes = new IndexUse();
   readonly dodging: Dodging | undefined;
 
   constructor(input: LineSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "line");
-    checkItemKey(table, this.spec.itemKey, "line");
-    // Read from the copy: the caller may change what it passed.
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const { fields, bound } = bindRows(spec, table, "line", ["x", "y"]);
     this.bound = bound;
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "line series");
     const series = seriesOf(spec, table, "stroke");
     this.featured = asksFeatures(spec, FEATURES, table, series);
     const roles = rolesOf(table, "line", fields.x!, fields.y!, spec.orient);
-    this.#roles = roles;
-    this.tooltip = roles.orient;
+    this.roles = roles;
     this.identity = {
       field: series,
       values: roles.values,
       pairs: pairsOf(spec, "line", roles.orient === "x" ? "y" : "x", series, roles.values),
     };
     this.wide = roles.values.length > 1;
-    const group = dodgeGroup(spec.dodge, "line");
-    if (spec.dodge) {
-      if (!roles.banded)
-        throw new Error(
-          `line dodge: places series side by side in the bands of a category ${roles.orient}; give a category field as ${roles.orient}, or drop dodge`,
-        );
-      if (series === undefined && !this.wide && group === undefined)
-        throw new Error("line dodge: places series side by side; give a series field");
-    }
-    // Its slots are the feature compiler's to read (band-slots.ts).
-    this.dodging = spec.dodge
-      ? {
-          along: roles.orient,
-          owner: false,
-          group,
-          apart: series !== undefined || this.wide,
-          lazy: true,
-        }
-      : undefined;
+    this.dodging = this.dodgingOf(series !== undefined || this.wide);
     // Lines over categories run in band order, which their series sort by.
     const position = roles.banded ? undefined : roles.position;
     this.#split = new SeriesSplitter(() => this.rows(), position, roles.values, series, spec.label);
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
-  }
-
-  get along(): "x" | "y" {
-    return this.#roles.orient;
-  }
-
-  channelKind(axis: "x" | "y") {
-    if (offAxis(this.bound, axis)) return undefined;
-    const { orient, position, values } = this.#roles;
-    return axis === orient ? this.table.kind(position) : valueKind(this.table, values);
-  }
-
-  bands(axis: "x" | "y", context: BandContext) {
-    const { orient, position, banded } = this.#roles;
-    return banded && axis === orient ? categoryBands(this.rows(), position, context) : undefined;
   }
 
   series(
@@ -286,11 +226,8 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     context?: BandContext,
   ) {
     const { table } = this;
-    const { orient, position, banded } = this.#roles;
-    // A category position is each row's band index on the chart's axis.
-    const positions = banded
-      ? categoryIndices(this.rows(), position, orient, bands[orient]?.keys ?? [], context)
-      : table.numbers(position as never);
+    const { orient, banded } = this.roles;
+    const positions = this.positions(bands, context);
     const series = buildSeries(
       table,
       this.#split.sources(context),
@@ -320,7 +257,7 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
     // Along y, x holds values: those its features draw (see
     // model/features.ts). Positions span all rows, so that a streaming
     // window's domain does not jump with its last rows' values.
-    const along = this.#roles.orient === "y";
+    const along = this.roles.orient === "y";
     return unionExtent(
       series.map((s) =>
         along && s.features?.across ? s.features.across(s, s.x, log, breaks) : xExtent(s, log),
@@ -329,7 +266,7 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
   }
 
   yExtent(series: readonly Series[], x0: number, x1: number, log: boolean, breaks?: Breaks) {
-    if (this.#roles.orient === "y") return unionExtent(series.map((s) => positionsExtent(s, log)));
+    if (this.roles.orient === "y") return unionExtent(series.map((s) => positionsExtent(s, log)));
     // Curves at the view's edges are measured where they are drawn.
     const curved = this.spec.curve === "monotone";
     return unionExtent(
@@ -367,47 +304,15 @@ export class LineMark implements Mark<Frozen<LineSpec>> {
    * are, on a frame with x and y swapped for lines along y.
    */
   #trace(s: Series, frame: Frame): Polyline {
-    const { orient, banded } = this.#roles;
-    const shift = this.#shift(s, frame);
+    const { orient } = this.roles;
+    const shift = this.shift(s, frame);
     const view = traceFrame(frame, orient, shift);
-    // Rows over categories are in band order.
-    const sorted = banded || (orient === "x" ? s.sorted : (s.ySorted ?? false));
-    const traced = traceSeries(s, frame, orient, sorted);
+    const traced = traceSeries(s, frame, orient, this.inOrder(s));
     const linear = view.x.type !== "log" && view.y.type !== "log";
     const index = this.#indexes.index(this.table, traced, frame.owner, linear);
     const path = tracePath(traced, traced.y, view, "line", this.spec.curve, index);
     if (orient === "y") untranspose(path);
     return path;
-  }
-
-  /** How far a dodged series stands from its bands' centers, in pixels (parts in their wholes' slots). */
-  #shift(s: Series, frame: Frame): number {
-    return (this.dodging && frame.features?.share(this, s, frame).center) || 0;
-  }
-
-  /** Where a dodged series' points are drawn, from their bands' centers. */
-  displace(s: Series, _row: number, frame: Frame): readonly [number, number] {
-    if (!this.dodging) return STILL;
-    const shift = this.#shift(s, frame);
-    return this.#roles.orient === "x" ? [shift, 0] : [0, shift];
-  }
-
-  /**
-   * Labels following its series (`labels`) are placed as drawn
-   * (marks/features/labels.ts), and keep what they take then, but for a
-   * fixed `room`, which they keep from their options before anything is drawn.
-   */
-  get roomPlaced(): boolean {
-    return this.spec.labels !== undefined && typeof this.spec.labels.place?.room !== "number";
-  }
-
-  room(...[, , , features]: Parameters<NonNullable<Mark["room"]>>): [number, number] {
-    return features?.of(this)?.room?.() ?? [0, 0];
-  }
-
-  /** Dodged series stand within their bands: at most half a band off along x. */
-  maxDisplacement(_s: Series, frame: Frame): number {
-    return this.dodging && this.#roles.orient === "x" ? Math.abs(frame.x.bandwidth ?? 0) / 2 : 0;
   }
 }
 
@@ -425,62 +330,5 @@ export function line<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: LineOptions<S>,
 ): TableMark<Frozen<LineSpec>, S> {
-  refuseUnknown("line", options, LINE_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const spec: LineSpec = {
-    type: "line",
-    ...definedFields(options, [
-      "x",
-      "y",
-      "tooltip",
-      "orient",
-      "series",
-      "dodge",
-      "stroke",
-      "strokeWidth",
-      "dash",
-      "curve",
-      "label",
-      "pairNames",
-      "legend",
-      "id",
-      "itemKey",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "color",
-      "zIndex",
-      "pick",
-      "inspect",
-      "selected",
-      "unselected",
-      "partial",
-      ...FEATURES,
-    ]),
-  } as LineSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new LineMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<LineSpec>, S>,
-    "line",
-    options,
-  );
-}
-
-/** Copies only the options that are set, so specs stay free of undefined. */
-export function definedFields<T extends object, K extends keyof T>(
-  source: T,
-  keys: readonly K[],
-): Pick<T, K> {
-  const out = {} as Pick<T, K>;
-  for (const key of keys) {
-    if (source[key] !== undefined) out[key] = source[key];
-  }
-  return out;
+  return tableMark(LineMark, "line", LINE_NAMES, data, options);
 }

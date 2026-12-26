@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
+import { panelInfo } from "../../src/dom/handle.ts";
 import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis as axisGuide } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -939,53 +940,6 @@ describe("named value axes", () => {
     expect(withEmpty.scene.panels[0]!.plot).toEqual(two.scene.panels[0]!.plot);
   });
 
-  it("leave charts without yAxes on y's and yRight's own path, building no lookup by name", () => {
-    // The keys of every map a scene of `config` builds from entries, and its panels' plans.
-    const scened = (config: ChartConfig) => {
-      const { model } = build(config);
-      const keys: unknown[] = [];
-      const Native = globalThis.Map;
-      globalThis.Map = class<K, V> extends Native<K, V> {
-        constructor(entries?: Iterable<readonly [K, V]> | null) {
-          const list = entries ? [...entries] : [];
-          keys.push(...list.map(([key]) => key));
-          super(list);
-        }
-      } as MapConstructor;
-      try {
-        model.setSize(600, 320, 1);
-        model.scene(estimateText);
-      } finally {
-        globalThis.Map = Native;
-      }
-      return { keys, plans: model.panels().map(({ plans }) => plans) };
-    };
-    const valueAxes = (keys: unknown[]) =>
-      keys.filter((key) => ["y", "yRight", "rate"].includes(key as string));
-    const twoMarks = [
-      bar(months, { x: "month", y: "revenue" }),
-      line(months, { x: "month", y: "orders", axis: "right" }),
-    ];
-    const lengths: number[] = [];
-    for (const config of [
-      { marks: [bar(months, { x: "month", y: "revenue" })] },
-      { marks: twoMarks },
-      // The guide compiler loaded, as for axes the guides list.
-      { marks: twoMarks, guides: [axisGuide({ scale: "yRight", grid: true })] },
-      { marks: twoMarks, facet: facet("month", { columns: 2 }) },
-    ] as ChartConfig[]) {
-      const { keys, plans } = scened(config);
-      expect(valueAxes(keys)).toEqual([]);
-      expect(plans.map(({ named }) => named)).toEqual(plans.map(() => undefined));
-      lengths.push(plans.length);
-    }
-    expect(lengths).toEqual([1, 1, 1, 4]);
-    // Declaring one builds them.
-    const { keys, plans } = scened(novi());
-    expect(valueAxes(keys)).toContain("rate");
-    expect([...plans[0]!.named!.keys()]).toEqual(["rate"]);
-  });
-
   it("leave guides that stack nothing without the rooms stacks read, and captions without omitted axes", () => {
     // What the guides are asked: each `beside`'s rooms, and how often the
     // omitted axes are read (the caption asks for their text).
@@ -1203,5 +1157,33 @@ describe("named value axes refuse", () => {
     ).toThrow(
       /chart panels\[0\]\.yAxes\["rate"\]\.place: a value axis' place is the chart's; give it on the chart's yAxes\[0\]/,
     );
+  });
+});
+
+describe("snapshots of panels", () => {
+  it("name x, y, and yRight whether or not a panel has them, and yAxes only where it has any", () => {
+    const infoOf = (config: ChartConfig) => panelInfo(build(config).model.panels()[0]!);
+    const on = (axis?: "right" | "rate") => ({
+      marks: [line(months, { x: "month", y: "orders", ...(axis && { axis }) })],
+      ...(axis === "rate" && {
+        yAxes: [{ name: "rate", place: { side: "right" as const } }],
+      }),
+    });
+    const always = ["key", "label", "plot", "x", "y", "yRight"];
+    const left = infoOf(on());
+    expect(Object.keys(left)).toEqual(always);
+    expect([left.y?.type, left.yRight]).toEqual(["linear", undefined]);
+    const right = infoOf(on("right"));
+    expect(Object.keys(right)).toEqual(always);
+    expect([right.y, right.yRight?.type]).toEqual([undefined, "linear"]);
+    const named = infoOf(on("rate"));
+    expect(Object.keys(named)).toEqual([...always, "yAxes"]);
+    expect([named.y, named.yRight, named.yAxes?.rate?.type]).toEqual([
+      undefined,
+      undefined,
+      "linear",
+    ]);
+    // Over a snapshot with a right axis, one without leaves none.
+    expect({ ...right, ...left }.yRight).toBeUndefined();
   });
 });

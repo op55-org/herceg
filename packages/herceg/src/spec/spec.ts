@@ -1858,7 +1858,6 @@ export interface TreeTooltipSpec extends Omit<MarkTooltipSpec, "content" | "head
 /** Any mark's tooltip, as code reading every mark's takes it. */
 export type AnyTooltipSpec = TreeTooltipSpec & Pick<SeriesTooltipSpec, "total">;
 
-/** Marks whose points are rows of their table, so that tooltips can show more of the row. */
 /**
  * Marks whose items are rows: what names each row's item (a line's or
  * point's observation, a bar, an annotation's row), so that selections,
@@ -1902,12 +1901,6 @@ export type Dash = readonly number[] | "-" | "--" | ":" | "-.";
 export type Orient = "x" | "y";
 
 /**
- * Lines through (x, y), along x, or along y with `orient: "y"` (or a
- * category y). Several value fields (y, or x along y) or a series field
- * give several lines. A category position places points at its bands'
- * centers, in band order.
- */
-/**
  * A name of its own for the series of a pair of a value field and a series
  * field's value (`SeriesPair`), of a mark of several value fields split by
  * a series field: legends, tooltips, the keyboard, and descriptions write
@@ -1921,6 +1914,12 @@ export interface PairName {
   name: string;
 }
 
+/**
+ * Lines through (x, y), along x, or along y with `orient: "y"` (or a
+ * category y). Several value fields (y, or x along y) or a series field
+ * give several lines. A category position places points at its bands'
+ * centers, in band order.
+ */
 export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
   type: "line";
   /**

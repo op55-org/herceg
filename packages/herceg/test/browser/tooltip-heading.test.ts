@@ -5,8 +5,6 @@
 // the place.
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { encodedCategory, time } from "../../src/data/column.ts";
-import { orderedTable } from "../../src/data/ordered.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import { Tooltip } from "../../src/dom/tooltip.ts";
@@ -18,6 +16,17 @@ import { facet } from "../../src/model/facet.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { modelOf } from "./helpers.ts";
+import {
+  boxesOf,
+  boxOf,
+  observations,
+  pointAt,
+  press,
+  ROW,
+  rowsOf,
+  START,
+  said,
+} from "./tooltips.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -40,51 +49,24 @@ async function mount(options: ChartOptions): Promise<Chart> {
   return chart;
 }
 
-/** Moves the pointer to pixel (`px`, `py`) of the chart and draws. */
-function point(chart: Chart, px: number, py: number) {
-  const rect = chart.root.getBoundingClientRect();
-  chart.root.dispatchEvent(
-    new PointerEvent("pointermove", {
-      bubbles: true,
-      clientX: rect.left + px,
-      clientY: rect.top + py,
-    }),
-  );
-  chart.render();
-}
-
 /** Points at value (`x`, `y`) of the chart's axes. */
 const at = (chart: Chart, x: number, y: number) =>
-  point(chart, chart.toPixel(x, { axis: "x" })!, chart.toPixel(y, { axis: "y" })!);
+  pointAt(chart, chart.toPixel(x, { axis: "x" })!, chart.toPixel(y, { axis: "y" })!);
 
 /** Where a layout mark's item labelled `label` is read, in pixels of the chart. */
 function itemAt(chart: Chart, label: string): [number, number] {
   const model = modelOf(chart);
-  let key = model.stepItem(undefined, 1);
+  let key = model.items?.stepItem(undefined, 1);
   const seen = new Set<string>();
   while (key !== undefined && !seen.has(key)) {
     seen.add(key);
     const [found] = model.inspectItem(key)!.points;
     if (found!.label === label) return [found!.px, found!.py];
-    key = model.stepItem(key, 1);
+    key = model.items?.stepItem(key, 1);
   }
   throw new Error(`No item ${label}`);
 }
 
-/** The tooltip boxes shown, the chart's own first (pinned ones take the focus, not aria-hidden). */
-const boxes = (chart: Chart) =>
-  [...chart.root.children].filter(
-    (child): child is HTMLDivElement =>
-      child instanceof HTMLDivElement &&
-      child.style.padding === "8px 10px" &&
-      child.style.display === "block",
-  );
-const box = (chart: Chart) => boxes(chart)[0];
-/** The box's rows as text, its heading first where it has one. */
-const rows = (chart: Chart) => [...(box(chart)?.children ?? [])].map((row) => row.textContent);
-const key = (chart: Chart, name: string) =>
-  chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
-const said = (chart: Chart) => chart.root.querySelector("[aria-live]")!.textContent;
 const texts = (runs: readonly { text: string }[] | undefined) =>
   runs?.map((run) => run.text).join("");
 
@@ -125,36 +107,6 @@ function comets(tooltip: CometTooltip) {
 
 const CONTENT = [{ series: true }, ": ", { field: "start" }, " – ", { field: "end" }] as const;
 
-const SERIES = ["pump-a", "pump-b", "flow"] as const;
-const start = Date.UTC(2026, 9, 1, 11, 42, 7, 318);
-/** A7's observations: every series in one ordered table, each at its own times. */
-function observations() {
-  const times: number[] = [];
-  const codes: number[] = [];
-  const values: number[] = [];
-  for (let i = 0; i < 20; i++)
-    for (const [s] of SERIES.entries()) {
-      times.push(start + i * 1_000 + s * 40);
-      codes.push(s);
-      values.push(100 * (s + 1) + i + 0.31);
-    }
-  return orderedTable(
-    {
-      time: time(Float64Array.from(times)),
-      series: encodedCategory(Int32Array.from(codes), SERIES),
-      value: Float64Array.from(values),
-    },
-    { orderBy: "time" },
-  );
-}
-const ROW = [
-  { series: true },
-  " ",
-  { value: true, format: { number: ".1f" } },
-  " ",
-  { field: "time", format: { time: "%H:%M:%S.%L" } },
-] as const;
-
 describe("tooltip headings", () => {
   contractTest(
     "tooltip.heading.mark.engine",
@@ -177,8 +129,8 @@ describe("tooltip headings", () => {
       });
       at(chart, 30, 2);
       // The comet read alone is headed by its own id, its row below.
-      expect(rows(chart)).toEqual(["C-13 (fx)", "fx: 30 – 45"]);
-      const heading = box(chart)!.children[0] as HTMLElement;
+      expect(rowsOf(chart)).toEqual(["C-13 (fx)", "fx: 30 – 45"]);
+      const heading = boxOf(chart)!.children[0] as HTMLElement;
       const runs = [...heading.children] as HTMLElement[];
       expect(runs.map((run) => run.textContent)).toEqual(["C-13", " (", "fx", ")"]);
       expect(runs[0]!.style.fontWeight).toBe("600");
@@ -210,19 +162,19 @@ describe("tooltip headings", () => {
         ],
       });
       const { plot } = chart.getPanels()[0]!;
-      point(chart, chart.toPixel(start + 5_000, { axis: "x" })!, plot.y + plot.height / 2);
-      expect(rows(chart)).toEqual([
+      pointAt(chart, chart.toPixel(START + 5_000, { axis: "x" })!, plot.y + plot.height / 2);
+      expect(rowsOf(chart)).toEqual([
         "pump-a 105.3 11:42:12.318",
         "pump-b 205.3 11:42:12.358",
         "flow 305.3 11:42:12.398",
       ]);
       // The rows follow at once: the box's first child is a point's row.
-      expect(box(chart)!.children[0]!.children).toHaveLength(2);
+      expect(boxOf(chart)!.children[0]!.children).toHaveLength(2);
       // The keyboard's tooltip has none either; its announcement keeps the place.
       chart.root.focus();
-      key(chart, "ArrowRight");
+      press(chart, "ArrowRight");
       chart.render();
-      expect(rows(chart)[0]).toBe("pump-a 100.3 11:42:07.318");
+      expect(rowsOf(chart)[0]).toBe("pump-a 100.3 11:42:07.318");
       expect(said(chart)).toMatch(/^pump-a 100\.3 11:42:07\.318 at Oct 1, 2026/);
       // Items, and a mark's heading: the chart's false wins.
       const sales = table({ region: ["Europe", "Asia"], units: [4, 5] });
@@ -240,9 +192,9 @@ describe("tooltip headings", () => {
       });
       for (let loading = chart.loading; loading; loading = chart.loading) await loading;
       chart.render();
-      point(chart, ...itemAt(chart, "Europe"));
-      expect(rows(chart)).toHaveLength(1);
-      expect(rows(chart)[0]).toContain("Europe");
+      pointAt(chart, ...itemAt(chart, "Europe"));
+      expect(rowsOf(chart)).toHaveLength(1);
+      expect(rowsOf(chart)[0]).toContain("Europe");
     },
     "leaves every tooltip's heading out with the chart's heading: false, as A7 asks: shared, keyboard, and items",
   );
@@ -267,10 +219,10 @@ describe("tooltip headings", () => {
         ],
       });
       const { plot } = chart.getPanels()[0]!;
-      const x = chart.toPixel(start + 5_000, { axis: "x" })!;
-      point(chart, x, plot.y + plot.height / 2);
+      const x = chart.toPixel(START + 5_000, { axis: "x" })!;
+      pointAt(chart, x, plot.y + plot.height / 2);
       // Several points keep the place.
-      const [place, ...lines] = rows(chart);
+      const [place, ...lines] = rowsOf(chart);
       expect(place).toMatch(/^Oct 1, 2026/);
       expect(lines).toHaveLength(3);
       // One series read alone is headed by its own heading: the legend hides the others.
@@ -280,8 +232,8 @@ describe("tooltip headings", () => {
         false,
       );
       chart.render();
-      point(chart, x, plot.y + plot.height / 2);
-      expect(rows(chart)).toEqual(["pump-a at 11:42:12.318", "pump-a 105.3 11:42:12.318"]);
+      pointAt(chart, x, plot.y + plot.height / 2);
+      expect(rowsOf(chart)).toEqual(["pump-a at 11:42:12.318", "pump-a 105.3 11:42:12.318"]);
     },
     "keeps the place over several points, and heads one series read alone by its own heading",
   );
@@ -299,11 +251,11 @@ describe("tooltip headings", () => {
       const chart = await mount(options);
       chart.pin({ item: { mark: "comets", item: ["C-13"] } });
       chart.render();
-      expect(rows(chart)).toEqual(["C-13 forecast", "fx: 30 – 45"]);
+      expect(rowsOf(chart)).toEqual(["C-13 forecast", "fx: 30 – 45"]);
       // The chart's false: the pinned tooltip has no heading either.
       chart.update({ ...options, tooltip: { pin: "click", heading: false } });
       chart.render();
-      expect(rows(chart)).toEqual(["fx: 30 – 45"]);
+      expect(rowsOf(chart)).toEqual(["fx: 30 – 45"]);
     },
     "heads a pinned item's tooltip by its own heading, and none with the chart's false",
   );
@@ -318,10 +270,10 @@ describe("tooltip headings", () => {
         marks: [comets({ heading: [{ field: "id" }, " forecast"] })],
       });
       chart.root.focus();
-      key(chart, "ArrowRight");
+      press(chart, "ArrowRight");
       chart.render();
       // The keyboard's tooltip is headed by the comet's own heading ...
-      const [heading] = rows(chart);
+      const [heading] = rowsOf(chart);
       expect(heading).toMatch(/^C-1[234] forecast$/);
       // ... and its announcement says it before the comet, and keeps the place.
       expect(said(chart)).toMatch(/^C-1[234] forecast\. .* at /);
@@ -352,10 +304,10 @@ describe("tooltip headings", () => {
       ],
     });
     chart.root.focus();
-    key(chart, "ArrowRight");
+    press(chart, "ArrowRight");
     chart.render();
     expect(said(chart)).toBe("A-1. one: 10 at a");
-    key(chart, "ArrowRight");
+    press(chart, "ArrowRight");
     chart.render();
     expect(said(chart)).toBe("B-1. 30 at b");
   });
@@ -372,12 +324,12 @@ describe("tooltip headings", () => {
       ],
     });
     chart.root.focus();
-    key(chart, "ArrowRight");
+    press(chart, "ArrowRight");
     chart.render();
-    const [heading] = rows(chart);
+    const [heading] = rowsOf(chart);
     expect(said(chart)).toBe(`units. ${heading}`);
     // The same words again are told apart by a space.
-    key(chart, "i");
+    press(chart, "i");
     expect(said(chart)!.trim()).toBe(`units. ${heading}`);
   });
 
@@ -393,9 +345,9 @@ describe("tooltip headings", () => {
         }),
       ],
     });
-    point(chart, ...itemAt(chart, "Asia"));
-    expect(rows(chart)[0]).toBe("Asia sales");
-    const runs = [...box(chart)!.children[0]!.children] as HTMLElement[];
+    pointAt(chart, ...itemAt(chart, "Asia"));
+    expect(rowsOf(chart)[0]).toBe("Asia sales");
+    const runs = [...boxOf(chart)!.children[0]!.children] as HTMLElement[];
     expect(runs[0]!.style.fontWeight).toBe("600");
   });
 
@@ -422,8 +374,8 @@ describe("tooltip headings", () => {
       ],
     });
     const [north] = chart.getPanels();
-    point(chart, chart.toPixel(1, { axis: "x", panel: north!.key })!, north!.plot.y + 10);
-    const shown = boxes(chart);
+    pointAt(chart, chart.toPixel(1, { axis: "x", panel: north!.key })!, north!.plot.y + 10);
+    const shown = boxesOf(chart);
     expect(shown.map((div) => div.children[0]!.textContent).sort()).toEqual([
       "north at 1",
       "south at 1",
@@ -451,8 +403,8 @@ describe("tooltip headings", () => {
       marks: [line(sites, { x: "t", y: "v", tooltip: { heading: [{ field: "site" }] } })],
     });
     const [north] = chart.getPanels();
-    point(chart, chart.toPixel(1, { axis: "x", panel: north!.key })!, north!.plot.y + 10);
-    const shown = boxes(chart);
+    pointAt(chart, chart.toPixel(1, { axis: "x", panel: north!.key })!, north!.plot.y + 10);
+    const shown = boxesOf(chart);
     expect(shown.map((div) => div.children[0]?.textContent)).toEqual(["south"]);
     expect(shown[0]!.textContent).not.toContain("the application's");
   });
@@ -468,7 +420,7 @@ describe("tooltip headings", () => {
     });
     chart.on("hover", ({ inspection }) => read.push(texts(inspection?.points[0]?.heading)));
     at(chart, 50, 3);
-    expect(box(chart)!.textContent).toBe("own: C-14");
+    expect(boxOf(chart)!.textContent).toBe("own: C-14");
     expect(read).toContain("C-14");
   });
 

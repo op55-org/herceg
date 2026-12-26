@@ -23,7 +23,6 @@ import type { LegendPart } from "../model/legend.ts";
 import { type Nearest, TIE } from "../model/nearest.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { BAR_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
 import { alphaOf } from "../scale/alpha.ts";
 import { contrastingText } from "../scale/color.ts";
 import { LinearScale, LogScale, type PositionScale } from "../scale/scale.ts";
@@ -56,6 +55,7 @@ import {
   RANGE_OPACITY,
   sharedPositions,
 } from "./bar-columns.ts";
+import { tableMark } from "./build.ts";
 import { BandShares, dodgeGroup, type Slot, STILL } from "./dodge.ts";
 import type { DrawnMark, DrawnPart, PartBuilders } from "./drawn.ts";
 import type {
@@ -73,7 +73,6 @@ import type { PartText } from "./features/part-text.ts";
 import { withoutHidden } from "./hidden.ts";
 import { namesBy } from "./item-names.ts";
 import { paintedReach } from "./labels.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -82,16 +81,13 @@ import {
   bandIndices,
   buildSeries,
   CATEGORY,
-  checkItemKey,
   checkOption,
   type Dodging,
   type Frame,
   fieldBands,
-  frozen,
   isPixels,
   isSides,
   type LegendScale,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -109,7 +105,8 @@ import {
 } from "./mark.ts";
 import { PositionStack } from "./position-stack.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
-import { isRowView, type MarkRows, MarkRowsCache, rowsOf } from "./rows.ts";
+import { MarkRowsCache } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { lowerPosition, rowOf, type Series, visibleRange, xExtent, yExtent } from "./series.ts";
 import { Slots } from "./slots.ts";
 import { RowStack, type StackedLayers } from "./stack.ts";
@@ -121,7 +118,7 @@ import {
   stackPointText,
   stackShare,
 } from "./stack-offset.ts";
-import { checkTooltip, type SeriesTooltip } from "./tooltip-fields.ts";
+import type { SeriesTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
 interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
@@ -331,14 +328,9 @@ const FEATURES = ["encode", "style"];
 /** What value labels are asked for: `labels`' settings, and whether their format is a pattern. */
 type LabelOptions = Frozen<BarLabelsSpec> & { pattern: boolean };
 
-export class BarMark implements Mark<Frozen<BarSpec>> {
-  declare readonly [MARK]: true;
+export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> {
   /** Room automatic padding keeps for bars of a width of their own (see `Mark.inset`). */
   readonly inset: { x: number; y: number } | undefined;
-  readonly spec: Frozen<BarSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
   readonly zero: "x" | "y";
   readonly tooltip: "x" | "y";
   readonly pointText?: (s: Series, row: number, format: AxisFormat) => string;
@@ -424,13 +416,8 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
         'sides, such as ["top"]',
         strokeSides,
       );
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "bar");
-    checkItemKey(table, this.spec.itemKey, "bar");
-    // Read from the copy: the caller may change what it passed.
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const sides = spec.strokeSides && sideMask(spec.strokeSides);
     this.#sides = sides === ALL_SIDES ? undefined : sides;
     const problem = stackError(spec.stack, false);
@@ -658,14 +645,6 @@ export class BarMark implements Mark<Frozen<BarSpec>> {
       (this.#categorical && spec.dodge !== false) || asked
         ? { along: this.along, owner: true, group, apart }
         : undefined;
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   /** The stack a series stands in: every series' one, or its pair's value field's or series value's. */
@@ -2549,62 +2528,5 @@ export function bar<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: BarOptions<S>,
 ): TableMark<Frozen<BarSpec>, S> {
-  refuseUnknown("bar", options, BAR_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  // Lists of fields are copied; a field or a coordinate is kept as given.
-  const fields = <T>(value: T | readonly string[]) => (Array.isArray(value) ? [...value] : value);
-  const spec: BarSpec = {
-    type: "bar",
-    x: fields(options.x),
-    y: fields(options.y),
-    ...definedFields(options, [
-      "orient",
-      "tooltip",
-      "series",
-      "stack",
-      "dodge",
-      "fill",
-      "fillOpacity",
-      "stroke",
-      "strokeWidth",
-      "strokeOpacity",
-      "dash",
-      "strokeSides",
-      "outline",
-      "width",
-      "zIndex",
-      "pick",
-      "inspect",
-      "opacity",
-      "label",
-      "pairNames",
-      "legend",
-      "labels",
-      "halo",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-      "itemKey",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "color",
-      "encode",
-      "style",
-    ]),
-  } as BarSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new BarMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<BarSpec>, S>,
-    "bar",
-    options,
-  );
+  return tableMark(BarMark, "bar", BAR_NAMES, data, options);
 }

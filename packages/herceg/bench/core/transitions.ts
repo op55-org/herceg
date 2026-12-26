@@ -3,15 +3,7 @@
 import { category } from "../../src/data/column.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { keepCustom } from "../../src/dom/value-custom.ts";
-import {
-  followedOf,
-  frameAt,
-  MOVING_ITEMS,
-  plan,
-  positionsOf,
-  sidesOf,
-  snapshot,
-} from "../../src/dom/value-transition.ts";
+import { frameAt, MOVING_ITEMS, plan, rolesOf, snapshot } from "../../src/dom/value-transition.ts";
 import { estimateText, type MeasureText, shapeOf } from "../../src/layout/text.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -22,7 +14,6 @@ import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { cometPath, measure, pageMeasurer } from "./shared.ts";
 
@@ -49,8 +40,6 @@ export async function run(): Promise<void> {
         monotonePolyline,
         measure: measureText,
         shapeOf,
-        scaleIn,
-        primaryOf,
       };
       model.setSize(960, height, 1);
       const drawn = model.scene(measureText);
@@ -64,17 +53,7 @@ export async function run(): Promise<void> {
       edit(true);
       const next = model.scene(measureText);
       const { config } = model;
-      const planned = () =>
-        plan(
-          shown,
-          next,
-          model.panels(),
-          250,
-          builders,
-          sidesOf(config),
-          followedOf(config),
-          positionsOf(config),
-        );
+      const planned = () => plan(shown, next, model.panels(), 250, builders, rolesOf(config));
       measure(`value transition, ${name}: plan`, planned, { warmup: 10, samples: 40 });
       const tween = planned()!;
       // Each sample a frame at another time, as frames are: their values are

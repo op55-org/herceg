@@ -14,7 +14,7 @@ import type { Histogram2DMark } from "../marks/histogram2d.ts";
 import type { Frame, Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
 import type { Geometry, LineGeometry, PolygonGeometry, RasterGeometry } from "../scene/scene.ts";
-import { type Box, lineRunPieces, outline, type Piece } from "./item-targets.ts";
+import { type Box, grown, lineRunPieces, outline, type Piece, take } from "./item-targets.ts";
 
 /**
  * A cell's target: its position in its series, the box it covers, and
@@ -272,13 +272,3 @@ function contours(
     });
   }
 }
-
-/** Widens `box` to hold (x, y). */
-function take(box: Box, x: number, y: number): void {
-  box[0] = Math.min(box[0], x);
-  box[1] = Math.min(box[1], y);
-  box[2] = Math.max(box[2], x);
-  box[3] = Math.max(box[3], y);
-}
-
-const grown = ([x0, y0, x1, y1]: Box, by: number): Box => [x0 - by, y0 - by, x1 + by, y1 + by];

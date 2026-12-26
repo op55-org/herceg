@@ -3,14 +3,13 @@
 // the CPU, on the canvas. Its own file, so that its page never made a painter.
 
 import { beforeAll, expect } from "vitest";
-import { type Table, table } from "../../../src/data/table.ts";
-import { GPU_WORK, graph } from "../../../src/marks/graph.ts";
 import type { ChartMark } from "../../../src/marks/mark.ts";
 import { point } from "../../../src/marks/point.ts";
 import { point3d } from "../../../src/marks/point3d.ts";
 import { cloudPainter } from "../../../src/render/webgl.ts";
 import { markColors, nearColor } from "../../contracts/matrix.ts";
 import { contractTest } from "../../helpers/contracts.ts";
+import { chains, spiral } from "./gpu-data.ts";
 import { canvasPixels, mount, sceneOf } from "./mount.ts";
 
 beforeAll(() => {
@@ -22,35 +21,6 @@ beforeAll(() => {
     } as never;
   }
 });
-
-function spiral(n: number): Table {
-  const i = Float64Array.from({ length: n }, (_, k) => k);
-  return table({
-    x: i.map((k) => Math.cos(k / 500) * (1 + k / n)),
-    y: i.map((k) => Math.sin(k / 500) * (1 + k / n)),
-    z: i.map((k) => k / n),
-  }) as unknown as Table;
-}
-
-/** Chains of the GPU painter's threshold: n² nodes and n(n - 1) links, each a twentieth. */
-const CHAINS = Math.ceil(Math.sqrt(GPU_WORK / 1.05));
-
-/** `n` chains of `n` nodes, in layers: a grid of nodes apart, so their color shows. */
-function chains(n: number): ChartMark {
-  const source: string[] = [];
-  const target: string[] = [];
-  for (let c = 0; c < n; c++)
-    for (let k = 0; k + 1 < n; k++) {
-      source.push(`n${c}-${k}`);
-      target.push(`n${c}-${k + 1}`);
-    }
-  return graph(table({ source, target }), {
-    source: "source",
-    target: "target",
-    layout: "layered",
-    labels: false,
-  }) as ChartMark;
-}
 
 /**
  * Mounts a chart of `mark` without WebGL2, its loading given `settle`
@@ -78,9 +48,4 @@ contractTest("rendering.gpu.fallback.3d", () =>
 // and draws in about a second on CI's runners, and has taken 8.5 s there
 // while other files' work loaded them (WebKit, its files one at a time
 // there, 3.7 s): past mount's 5 s, it has 30 s to settle and 40 to pass.
-contractTest(
-  "rendering.gpu.fallback.networks",
-  () => expectOnCpu(chains(CHAINS), 30),
-  undefined,
-  40_000,
-);
+contractTest("rendering.gpu.fallback.networks", () => expectOnCpu(chains(), 30), undefined, 40_000);

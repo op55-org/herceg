@@ -4,6 +4,7 @@
 // pixels, so it is laid out again for each panel's scales; the order of
 // the rows by value is kept while the data stays the same.
 
+import { indexIn } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { Slot } from "./dodge.ts";
 import type { Frame } from "./mark.ts";
@@ -163,14 +164,8 @@ export interface Layout {
 export function offsetOf(layout: Layout, row: number): number {
   const { rows, offsets } = layout;
   if (!rows) return offsets[row] ?? 0;
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]! < row) lo = mid + 1;
-    else hi = mid;
-  }
-  return rows[lo] === row ? offsets[lo]! : 0;
+  const at = indexIn(rows, row);
+  return at < 0 ? 0 : offsets[at]!;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { CategoryField, NumberField, ReadonlyTableOf, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import { n } from "../draw/markup.ts";
 import { networkDrawing } from "../draw/network.ts";
 import { pointDrawing } from "../draw/point.ts";
@@ -16,7 +16,7 @@ import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { GRAPH_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
 import type {
   Geometry,
@@ -28,15 +28,15 @@ import type {
   Rect,
   SegmentGeometry,
   ShapesGeometry,
-  TextGeometry,
 } from "../scene/scene.ts";
 import type { Frozen, GraphLayout, GraphSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
+import { specOf } from "./build.ts";
 import {
+  drawnEmpty,
   type HoldRows,
   type ItemSources,
-  insidePolygon,
   type LayoutControls,
   type LayoutFrame,
   type LayoutItem,
@@ -61,7 +61,8 @@ import {
   NodePositions,
   pairKey,
 } from "./node-positions.ts";
-import { distanceToSegment } from "./shapes.ts";
+import { insidePolygon } from "./polygon.ts";
+import { distanceToSegment, inside } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
 
 export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
@@ -836,7 +837,7 @@ export class GraphMark implements LayoutMark {
     if (refused) {
       if (slot.current) this.#picking.delete(slot.current);
       // Moves of nodes the network has stay for when it is drawn again.
-      return { ...nothing(refused), moves: this.#unplaced(whole, frame.id) };
+      return { ...drawnEmpty(`${refused}.`), moves: this.#unplaced(whole, frame.id) };
     }
     let places = slot.current;
     if (places?.owner !== frame.id) slot.current = places = new NodePositions(frame.id);
@@ -852,8 +853,8 @@ export class GraphMark implements LayoutMark {
       // Links spanning more layers than a layered layout routes.
       this.#picking.delete(places);
       return {
-        ...nothing(
-          `N${describeNetwork(whole).slice(1)}: too many layers between linked nodes to route (${places.failure}); use another layout, or filter the links`,
+        ...drawnEmpty(
+          `N${describeNetwork(whole).slice(1)}: too many layers between linked nodes to route (${places.failure}); use another layout, or filter the links.`,
         ),
         moves: this.#unplaced(whole, frame.id),
       };
@@ -862,7 +863,7 @@ export class GraphMark implements LayoutMark {
       this.#picking.delete(places);
       // Nodes can be moved already (moves restored as a chart mounts), though not dragged.
       return {
-        ...nothing(`Arranging the ${describeNetwork(whole)}`),
+        ...drawnEmpty(`Arranging the ${describeNetwork(whole)}.`),
         pending: true,
         moves: this.#unplaced(whole, frame.id),
       };
@@ -1458,15 +1459,7 @@ export class GraphMark implements LayoutMark {
       geometry,
       plane,
       itemAt(px, py) {
-        if (
-          !(
-            px >= bounds.x &&
-            px <= bounds.x + bounds.width &&
-            py >= bounds.y &&
-            py <= bounds.y + bounds.height
-          )
-        )
-          return undefined;
+        if (!inside(bounds, px, py)) return undefined;
         const [qx, qy] = toBase(px, py);
         // The node drawn on top of those under the pointer, else the one
         // whose edge is nearest, within reach.
@@ -1615,14 +1608,7 @@ export class GraphMark implements LayoutMark {
         for (const node of nodes) {
           const px = x(node),
             py = y(node);
-          if (
-            px >= bounds.x &&
-            px <= bounds.x + bounds.width &&
-            py >= bounds.y &&
-            py <= bounds.y + bounds.height &&
-            insidePolygon(polygon, px, py) &&
-            shows(px, py)
-          )
+          if (inside(bounds, px, py) && insidePolygon(polygon, px, py) && shows(px, py))
             held[node] = 1;
         }
         const { codes, dictionary } = table.categories(this.spec.node!);
@@ -1932,10 +1918,7 @@ export class GraphMark implements LayoutMark {
       }
       return true;
     };
-    const sides = {
-      start: { coords: [] as number[], labels: [] as string[] },
-      end: { coords: [] as number[], labels: [] as string[] },
-    };
+    const sides = { start: [] as PlainLabel[], end: [] as PlainLabel[] };
     const right = bounds.x + bounds.width;
     for (const node of candidates) {
       const x = at[node * 2]!;
@@ -1963,25 +1946,14 @@ export class GraphMark implements LayoutMark {
       if (!anchor) continue;
       const [left, end] = anchor === "start" ? [after, after + width] : [before - width, before];
       placed.push(left, top, end, bottom);
-      sides[anchor].coords.push(anchor === "start" ? after : before, y);
-      sides[anchor].labels.push(text);
+      sides[anchor].push({ text, x: anchor === "start" ? after : before, y });
     }
+    // Labels lie over links and other nodes; the halo keeps them readable.
+    const halo = labelHalo(this.spec.halo, frame);
     return (["start", "end"] as const)
-      .filter((anchor) => sides[anchor].labels.length > 0)
-      .map(
-        (anchor) =>
-          ({
-            kind: "text",
-            draw: textDrawing,
-            key: `graph-labels-${anchor}`,
-            fill: theme.text,
-            anchor,
-            // Labels lie over links and other nodes; the halo keeps them readable.
-            halo: labelHalo(this.spec.halo, frame),
-            coords: Float32Array.from(sides[anchor].coords),
-            labels: sides[anchor].labels,
-            count: sides[anchor].labels.length,
-          }) as TextGeometry,
+      .filter((anchor) => sides[anchor].length > 0)
+      .map((anchor) =>
+        plainLabels(`graph-labels-${anchor}`, sides[anchor], theme.text, anchor, halo),
       );
   }
 
@@ -2026,8 +1998,7 @@ export class GraphMark implements LayoutMark {
       }
       return false;
     };
-    const coords: number[] = [];
-    const labels: string[] = [];
+    const labels: PlainLabel[] = [];
     for (const link of candidates) {
       const r = route(link);
       const [mx, my] = r.middle();
@@ -2045,23 +2016,11 @@ export class GraphMark implements LayoutMark {
       if (box[0] < bounds.x || box[2] > bounds.x + bounds.width) continue;
       if (box[1] < bounds.y || box[3] > bounds.y + bounds.height || covers(...box)) continue;
       placed.push(...box);
-      coords.push(mx, my);
-      labels.push(text);
+      labels.push({ text, x: mx, y: my });
     }
     if (labels.length === 0) return [];
-    return [
-      {
-        kind: "text",
-        draw: textDrawing,
-        key: "graph-link-labels",
-        fill: theme.text,
-        anchor: "middle",
-        halo: labelHalo(this.spec.halo, frame),
-        coords: Float32Array.from(coords),
-        labels,
-        count: labels.length,
-      } as TextGeometry,
-    ];
+    const halo = labelHalo(this.spec.halo, frame);
+    return [plainLabels("graph-link-labels", labels, theme.text, "middle", halo)];
   }
 
   #summary(
@@ -2508,20 +2467,6 @@ function layoutOf(layout: GraphLayout | undefined): NetworkLayout {
   return { type, settle: given.settle !== false };
 }
 
-/** What a network draws when it cannot be drawn: nothing, and a sentence saying why. */
-function nothing(why: string): LayoutResult {
-  return {
-    geometry: [],
-    itemAt: () => undefined,
-    count: 0,
-    item: () => {
-      throw new RangeError("graph has no items");
-    },
-    indexOf: () => -1,
-    summary: () => `${why}.`,
-  };
-}
-
 function ringWidth(radius: number): number {
   return Math.min(RING, radius * 0.35);
 }
@@ -2584,25 +2529,13 @@ export function graph<S extends Schema, N extends Schema = Schema>(
   links: Table<S>,
   options: GraphOptions<S, N>,
 ): TableMark<Frozen<GraphSpec>, S> & { readonly nodes: ReadonlyTableOf<N> | undefined } {
-  refuseUnknown("graph", options, GRAPH_NAMES);
-  const spec: GraphSpec = { type: "graph", source: options.source, target: options.target };
-  if (options.value !== undefined) spec.value = options.value;
-  if (options.directed !== undefined) spec.directed = options.directed;
-  if (options.linkLabelField !== undefined) spec.linkLabelField = options.linkLabelField;
-  if (options.nodes !== undefined) {
-    if (options.nodes.name !== undefined) spec.nodes = options.nodes.name;
-    spec.node = options.node;
-    if (options.color !== undefined) spec.color = options.color;
-    if (options.size !== undefined) spec.size = options.size;
-  }
-  if (options.labels !== undefined) spec.labels = options.labels;
-  if (options.halo !== undefined) spec.halo = options.halo;
-  if (options.layout !== undefined) spec.layout = options.layout;
-  if (options.id !== undefined) spec.id = options.id;
-  if (options.panel !== undefined) spec.panel = options.panel;
-  if (links.name !== undefined) spec.data = links.name;
+  const { nodes } = options;
+  // Specs name the nodes' table, and their fields only with it.
+  const other = nodes === undefined ? ["nodes", "node", "color", "size"] : ["nodes"];
+  const spec = specOf<GraphSpec>("graph", GRAPH_NAMES, options, links, other);
+  if (nodes?.name !== undefined) spec.nodes = nodes.name;
   // Field names were checked against S and N above; marks work on the erased schemas.
-  const mark = new GraphMark(spec, links as unknown as Table, options.nodes as unknown as Table);
+  const mark = new GraphMark(spec, links as unknown as Table, nodes as unknown as Table);
   // Too large a network is a mistake when written. Marks loaded from specs
   // (a live chart's snapshot after rows streamed in, say) draw nothing and
   // say why instead, as growth while drawn does, so later changes can bring

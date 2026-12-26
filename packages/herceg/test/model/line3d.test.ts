@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { category } from "../../src/data/column.ts";
+import { category, encodedCategory } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { Line3DMark, line3d } from "../../src/marks/line3d.ts";
@@ -42,9 +42,9 @@ function segments(mark: FaceGeometry): number[][] {
 
 const keys = (model: ChartModel) => {
   const out: number[] = [];
-  for (let key = model.stepItem(undefined, 1); key; ) {
+  for (let key = model.items?.stepItem(undefined, 1); key; ) {
     out.push(JSON.parse(key)[1]);
-    const next = model.stepItem(key, 1);
+    const next = model.items?.stepItem(key, 1);
     if (next === key) break;
     key = next;
   }
@@ -221,6 +221,58 @@ describe("3D lines for GPU painters", () => {
     expect(batch.palette).toHaveLength(2);
   });
 
+  it("index a field's categories when rows or series shown change, not as the camera turns", () => {
+    const n = 30_000;
+    // Far more categories than rows hold.
+    const dictionary = Array.from({ length: 5003 }, (_, i) => `s${i}`);
+    const data = table({
+      x: Float64Array.from({ length: n }, (_, i) => Math.cos(i)),
+      y: Float64Array.from({ length: n }, (_, i) => Math.sin(i)),
+      z: Float64Array.from({ length: n }, (_, i) => i / n),
+      path: encodedCategory(
+        Int32Array.from({ length: n }, (_, i) => i % 2),
+        dictionary,
+      ),
+    });
+    const places = { x: "x", y: "y", z: "z" } as const;
+    const made: number[] = [];
+    const Plain = Int32Array;
+    for (const mark of [
+      line3d(data, { ...places, series: "path" }),
+      point3d(data, { ...places, color: "path" }),
+    ]) {
+      const { model, scene } = build({ marks: [mark] }, true);
+      expect(facesOfBatch(scene)).toBeDefined();
+      vi.stubGlobal(
+        "Int32Array",
+        class extends Plain {
+          constructor(...given: [number]) {
+            super(...given);
+            if (typeof given[0] === "number") made.push(given[0]);
+          }
+        },
+      );
+      try {
+        const indexes = (draw: () => void) => {
+          made.length = 0;
+          draw();
+          model.scene(estimateText, true);
+          return made.filter((length) => length === dictionary.length).length;
+        };
+        expect(
+          indexes(() => model.setCamera({ azimuth: 40 })),
+          mark.spec.type,
+        ).toBe(0);
+        expect(
+          indexes(() => data.set("z", 0, 0.5)),
+          mark.spec.type,
+        ).toBeGreaterThan(0);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  });
+
   it("cut segments reaching far past the box before float32 would lose them", () => {
     for (const reach of [1e8, 1e16, 1e40]) {
       // Ends far out on either side, at 0 and 1 in y and z.
@@ -240,7 +292,7 @@ describe("3D lines for GPU painters", () => {
       expect(positions[1]).toBeCloseTo(0, 5);
       expect(positions[5]).toBeCloseTo(0, 5);
       expect([style[0], style[1]]).toEqual([0, 255]);
-      for (const value of positions) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+      expect(positions.every((value) => Math.abs(value) <= 1)).toBe(true);
     }
   });
 

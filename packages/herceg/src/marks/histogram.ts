@@ -12,14 +12,7 @@ import {
 } from "../data/bins.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
-import {
-  type CategoryField,
-  type NumberField,
-  type NumericField,
-  type Schema,
-  type Table,
-  upperBound,
-} from "../data/table.ts";
+import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import { lineDrawing } from "../draw/line.ts";
 import { rectDrawing } from "../draw/rect.ts";
@@ -28,7 +21,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { HISTOGRAM_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { calendarEdges } from "../scale/time.ts";
 import {
@@ -47,23 +40,21 @@ import type {
   HistogramSpec,
 } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
+import { settleRamp, sourceOf, specOf } from "./build.ts";
 import { colored } from "./colored.ts";
 import { BandShares, STILL } from "./dodge.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
 import { markKey } from "./hidden.ts";
-import { histogramFormError } from "./histogram-input.ts";
+import { BARS_ONLY, CELLS_ONLY, histogramFormError } from "./histogram-input.ts";
 import { binGroup, Histogram2DMark, type Histogram2DOptions, weighed } from "./histogram2d.ts";
-import { definedFields } from "./line.ts";
 import {
   type AxisFormat,
   type BandContext,
   CATEGORY,
   type Frame,
-  frozen,
   keepsMissing,
   keyOwner,
-  type MARK,
   type Mark,
   type MarkKey,
   type MarkSources,
@@ -81,7 +72,8 @@ import {
   type TimeSettings,
   timeKey,
 } from "./mark.ts";
-import { isRowView, type MarkRows, rowAt, rowCount, rowsOf } from "./rows.ts";
+import { type MarkRows, rowAt, rowCount } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import type { CountedParts } from "./selected-counts.ts";
 import type { Series } from "./series.ts";
 import { stackInspection } from "./stack-offset.ts";
@@ -266,12 +258,10 @@ interface PanelCounts {
  * panel counts its own rows, in bins chosen from the rows of the panels
  * sharing its binned axis scale.
  */
-export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<Histogram1DSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
+export class HistogramMark
+  extends RowsMark<Histogram1DSpec>
+  implements Mark<Frozen<Histogram1DSpec>>
+{
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
   readonly formatInspection?: typeof stackInspection;
@@ -319,11 +309,8 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   readonly #flats = new WeakMap<NumericArray, Uint8Array>();
 
   constructor(input: Histogram1DSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(colored(input, table, "fill"));
-    // Read from the copy: the caller may change what it passed.
+    super(colored(input, table, "fill"), table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const problem = histogramFormError(spec);
     if (problem) throw new TypeError(problem);
     this.#horizontal = spec.y !== undefined;
@@ -346,14 +333,6 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     );
     this.identity = { field: spec.series, values: [this.#field] };
     if (spec.dodge) this.#shares = new BandShares();
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   channelKind(axis: "x" | "y") {
@@ -869,6 +848,14 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     }
   }
 
+  /** A series' bins as outlines read them: their tops, bases, and centers, and the edges between them. */
+  #outlined(s: Series) {
+    const { edges } = this.#binsOf(s);
+    return this.#horizontal
+      ? { tops: s.x, bases: s.x0, centers: s.y, edges }
+      : { tops: s.y, bases: s.y0, centers: s.x, edges };
+  }
+
   /**
    * A series' bins as an area: its top stepping across each bin (`step`),
    * or through the bins' centers, down to zero or the series below it,
@@ -884,15 +871,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     const horizontal = this.#horizontal;
     const along = horizontal ? frame.y : frame.x;
     const across = horizontal ? frame.x : frame.y;
-    const tops = horizontal ? s.x : s.y;
-    const bases = horizontal ? s.x0 : s.y0;
-    const centers = horizontal ? s.y : s.x;
-    const { edges } = this.#binsOf(s);
+    const { tops, bases, centers, edges } = this.#outlined(s);
     const low = this.#base(across);
-    const at = (value: number) => {
-      const pixel = across.map(value);
-      return Number.isFinite(pixel) ? pixel : low;
-    };
+    const at = (value: number) => finiteOr(across.map(value), low);
     const upper = frame.polyline(s.key, "upper");
     const lower = frame.polyline(s.key, "lower");
     upper.reset();
@@ -988,16 +969,10 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     const horizontal = this.#horizontal;
     const [along, across] = horizontal ? [frame.y, frame.x] : [frame.x, frame.y];
     const [pa, pc] = horizontal ? [py, px] : [px, py];
-    const tops = horizontal ? s.x : s.y;
-    const bases = horizontal ? s.x0 : s.y0;
-    const centers = horizontal ? s.y : s.x;
-    const { edges } = this.#binsOf(s);
+    const { tops, bases, centers, edges } = this.#outlined(s);
     // As `#outline` draws them.
     const low = this.#base(across);
-    const at = (value: number) => {
-      const pixel = across.map(value);
-      return Number.isFinite(pixel) ? pixel : low;
-    };
+    const at = (value: number) => finiteOr(across.map(value), low);
     for (let b = 0; b + 1 < s.length; b++) {
       const [from, to] = [along.map(centers[b]!), along.map(centers[b + 1]!)];
       if (!(pa >= Math.min(from, to) && pa <= Math.max(from, to))) continue;
@@ -1046,7 +1021,7 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
     if (!(Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(tip))) return undefined;
     const zero = this.#base(across);
     const root = bases ? across.map(bases[bin]!) : zero;
-    const base = Number.isFinite(root) ? root : zero;
+    const base = finiteOr(root, zero);
     const { start, share } = this.#bar(s, a, b);
     const rect = horizontal
       ? ([Math.min(tip, base), start, Math.abs(base - tip), share] as const)
@@ -1129,15 +1104,9 @@ export class HistogramMark implements Mark<Frozen<Histogram1DSpec>> {
   summaries(series: Series): ((row: number) => number) | undefined {
     if (this.spec.cumulative) return undefined;
     const { edges } = this.#binsOf(series);
-    const last = edges.length - 2;
     const values = this.table.numbers(this.#field as never);
     const counts = this.#counts(series);
-    return (row) => {
-      const value = values[row]!;
-      if (!(counts(row) && value >= edges[0]! && value <= edges[last + 1]!)) return -1;
-      // From a bin's left edge up to its right one, the last bin's included.
-      return Math.min(upperBound(edges, value) - 1, last);
-    };
+    return (row) => (counts(row) ? binOf(edges, values[row]!) : -1);
   }
 
   /** Whether a bin of `series` may count a row: of its series, with a usable weight. */
@@ -1674,96 +1643,28 @@ export function histogram<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HistogramOptions<S>,
 ): TableMark<Frozen<HistogramSpec>, S> {
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
+  const [table, view] = sourceOf(data);
   const both = options.x !== undefined && options.y !== undefined;
   // Options of bars a 2D histogram does not take are refused with what to do instead.
   const problem = both && histogramFormError(options as unknown as Record<string, unknown>);
   if (problem) throw new TypeError(problem);
-  refuseUnknown("histogram", options, HISTOGRAM_NAMES);
-  if (both) {
-    const spec = {
-      type: "histogram",
-      ...definedFields(options as Histogram2DOptions<S>, [
-        "x",
-        "y",
-        "bins",
-        "weight",
-        "normalize",
-        "colorMidpoint",
-        "colorType",
-        "threshold",
-        "label",
-        "legend",
-        "facet",
-        "panel",
-        "clip",
-        "zIndex",
-        "pick",
-        "inspect",
-        "id",
-        "selected",
-        "unselected",
-        "partial",
-      ]),
-    } as Histogram2DSpec;
-    const { colors, colorDomain } = options as Histogram2DOptions<S>;
-    if (colors) spec.colors = [...colors];
-    if (colorDomain) spec.colorDomain = [...colorDomain];
-    if (table.name !== undefined) spec.data = table.name;
-    return made(
-      new Histogram2DMark(
-        spec,
-        table as unknown as Table,
-        view as RowView | undefined,
-      ) as unknown as TableMark<Frozen<HistogramSpec>, S>,
-      "histogram",
-      options,
-    );
-  }
-  const spec = {
-    type: "histogram",
-    ...definedFields(options as Histogram1DOptions<S>, [
-      "x",
-      "y",
-      "bins",
-      "series",
-      "color",
-      "weight",
-      "normalize",
-      "stack",
-      "commonNorm",
-      "cumulative",
-      "dodge",
-      "element",
-      "fill",
-      "fillOpacity",
-      "shrink",
-      "outline",
-      "label",
-      "legend",
-      "axis",
-      "facet",
-      "panel",
-      "clip",
-      "zIndex",
-      "pick",
-      "inspect",
-      "id",
-      "selected",
-      "unselected",
-      "partial",
-    ]),
-  } as unknown as Histogram1DSpec;
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
+  // Bars drop the options of cells, and cells those of bars and the axis they need not name.
+  const other = both ? ["axis", ...BARS_ONLY] : CELLS_ONLY;
+  const spec = specOf<HistogramSpec>("histogram", HISTOGRAM_NAMES, options, table, other);
+  settleRamp(spec as Histogram2DSpec);
   return made(
-    new HistogramMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<HistogramSpec>, S>,
+    (both
+      ? new Histogram2DMark(spec as Histogram2DSpec, table, view)
+      : new HistogramMark(spec as Histogram1DSpec, table, view)) as unknown as TableMark<
+      Frozen<HistogramSpec>,
+      S
+    >,
     "histogram",
     options,
   );
+}
+
+/** A pixel, or `other` for a value its axis has no place for. */
+function finiteOr(pixel: number, other: number): number {
+  return Number.isFinite(pixel) ? pixel : other;
 }

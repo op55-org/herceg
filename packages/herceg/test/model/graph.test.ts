@@ -6,13 +6,15 @@ import { GraphMark, graph, MAX_LINKS, MAX_NODES } from "../../src/marks/graph.ts
 import { tablesOf } from "../../src/marks/layout-mark.ts";
 import { line } from "../../src/marks/line.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel, ItemInspection } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { PointGeometry, Scene, SegmentGeometry, TextGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { DARK, LIGHT, surface } from "../../src/theme.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
+import { itemsOf } from "../helpers/keyboard.ts";
 
 // Two teams joined through Ana. Bo and Ana talk both ways (one link of 5).
 // Left out: a link from Ana to herself, a row without a target, and, when
@@ -42,11 +44,7 @@ const people = () =>
     followers: [900, 100, 400, 50, 300, 200, 10],
   });
 
-function build(config: ChartConfig, width = 600, height = 400) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(600, 400);
 
 const teams = (options: { value?: "messages"; size?: "followers" } = {}) =>
   graph(links(), {
@@ -79,18 +77,8 @@ const linksOf = (scene: Scene) =>
 const labels = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is TextGeometry => m.kind === "text");
 
-/** Every item, in keyboard order. */
-function items(model: ChartModel): ItemInspection[] {
-  const out: ItemInspection[] = [];
-  let key = model.stepItem(undefined, 1);
-  while (key !== undefined && !out.some((item) => item.key === key)) {
-    out.push(model.inspectItem(key) as ItemInspection);
-    key = model.stepItem(key, 1);
-  }
-  return out;
-}
 const read = (model: ChartModel) =>
-  items(model).map(({ points: [item] }) => `${item!.label}: ${item!.text}`);
+  itemsOf(model).map(({ points: [item] }) => `${item!.label}: ${item!.text}`);
 
 describe("graph", () => {
   it("draws a circle per node in its group's color, ringed, over a path per kind of link", () => {
@@ -135,7 +123,7 @@ describe("graph", () => {
       "Dee — Fay: 1",
       "Ana — Dee: 1",
     ]);
-    const [first] = items(model);
+    const [first] = itemsOf(model);
     expect([first!.axis, first!.label, first!.value]).toEqual(["item", "Links", 3]);
     // Links are found by their names either way round.
     expect((model.inspectItem(JSON.stringify([0, "Bo", "Ana"])) as ItemInspection).key).toBe(
@@ -359,7 +347,7 @@ describe("graph", () => {
     const blank = build({ marks: [graph(empty, { source: "from", target: "to" })] });
     expect(nodesOf(blank.scene)).toEqual([]);
     expect(blank.model.inspect(300, 200)).toBeUndefined();
-    expect(blank.model.stepItem(undefined, 1)).toBeUndefined();
+    expect(blank.model.items?.stepItem(undefined, 1)).toBeUndefined();
     expect(describeChart(blank.model)).toBe("Network with nothing to show.");
 
     const many = (n: number) =>

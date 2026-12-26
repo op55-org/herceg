@@ -415,7 +415,7 @@ describe("lining up", () => {
     chart.model.scene(estimateText);
     expect(chart.model.aligned!.needs[0]).toBe(own);
     // Passing through the far left rows, whose end labels are wider.
-    chart.model.setTransitionDomains({ x: [rows[0]!, 49], y: null, yRight: null });
+    chart.model.setTransitionDomains(new Map([["x", { range: [rows[0]!, 49] }]]));
     chart.model.scene(estimateText);
     expect(chart.model.aligned!.needs[0]).toBe(own);
     chart.model.setTransitionDomains(null);
@@ -506,7 +506,7 @@ describe("layouts of cells", () => {
     cells.model.scene(estimateText);
     const grown = cells.model.aligned!.needs[0]!;
     expect(grown).toBeGreaterThan(cells.margins[0]! - 1);
-    cells.model.setTransitionDomains({ x: [0, 49], y: null, yRight: null });
+    cells.model.setTransitionDomains(new Map([["x", { range: [0, 49] }]]));
     cells.model.alignFloors = [grown + 80, 0, 0, 0];
     cells.model.scene(estimateText);
     expect(cells.model.aligned!.needs[0]).toBe(grown);

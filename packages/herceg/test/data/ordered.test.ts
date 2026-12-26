@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
@@ -191,6 +191,15 @@ describe("orderedTable()", () => {
     expect(times(t)).toEqual([8, 9]);
     t.append({ t: [8.5], v: [0] });
     expect(identities(t)).toEqual([4, 0]);
+  });
+
+  it("resets without reading the categories it had", () => {
+    const t = orderedTable({ t: [2, 1], k: ["a", "b"] }, { orderBy: "t" });
+    const read = vi.spyOn(t, "categories");
+    t.reset({ t: [4, 3], k: ["c", "d"] });
+    expect(read).not.toHaveBeenCalled();
+    expect([t.value("k", 0), t.value("k", 1)]).toEqual(["d", "c"]);
+    expect(t.categories("k").dictionary).not.toContain("a");
   });
 
   it("says from where rows moved or changed since a version", () => {

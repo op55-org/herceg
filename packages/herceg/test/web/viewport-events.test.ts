@@ -48,18 +48,9 @@ const scalesOf = ({ spec }: Case) => [
   ...AXES,
   ...((spec as { yAxes?: { name: string }[] }).yAxes ?? []).map(({ name }) => name),
 ];
-/** The instance of `scale` `panel` draws, or undefined where it draws no value axis of that name. */
-const groupOf = (panel: DrawnPanel, scale: string) =>
-  scale === "x"
-    ? panel.xGroup
-    : scale === "y"
-      ? panel.yGroup
-      : scale === "yRight"
-        ? panel.yRightGroup
-        : panel.yAxes?.get(scale)?.group;
 /** Whether `panel` draws `scale` as times. */
 const timeIn = (panel: DrawnPanel, scale: string) =>
-  (isAxis(scale) ? panel[scale] : panel.yAxes?.get(scale)?.scale)?.type === "time";
+  panel.axes.get(scale)?.plan.scale.type === "time";
 const keys = (value: object) => Object.keys(value).sort();
 const isRange = (value: unknown) =>
   value === null ||
@@ -196,13 +187,13 @@ describe("the viewport events fixture", () => {
 
 /**
  * The panels drawing each instance of a scale, by the name the engine
- * gives it (`DrawnPanel.xGroup` and the others), in reading order.
+ * gives it (`DrawnAxis.group`), in reading order.
  */
 function instancesOf(panels: readonly DrawnPanel[], scale: string) {
   const found = new Map<string, string[]>();
   for (const panel of panels) {
-    const group = groupOf(panel, scale);
-    if ((scale === "yRight" && !panel.yRight) || group === undefined) continue;
+    const group = panel.axes.get(scale)?.group;
+    if (group === undefined) continue;
     found.set(group, [...(found.get(group) ?? []), panel.key]);
   }
   return found;
@@ -281,7 +272,7 @@ function checkViews(
   expect(event.views.map(({ panel }) => panel)).toEqual(affected);
   for (const view of event.views as PanelViewportPayload[]) {
     const panel = panels.find(({ key }) => key === view.panel)!;
-    const drawsNamed = [...(panel.yAxes?.keys() ?? [])];
+    const drawsNamed = [...panel.axes.keys()].filter((scale) => !isAxis(scale));
     expect(keys(view)).toEqual(
       keys({ panel: 0, time: 0, x: 0, y: 0, yRight: 0, ...(drawsNamed.length && { yAxes: 0 }) }),
     );
@@ -291,7 +282,7 @@ function checkViews(
       const range = isAxis(scale) ? view[scale] : view.yAxes?.[scale];
       if (!isAxis(scale) && !drawsNamed.includes(scale)) continue;
       expect(isRange(range)).toBe(true);
-      if (scale === "yRight" && !panel.yRight) expect(view.yRight).toBeNull();
+      if (scale === "yRight" && !panel.axes.has(scale)) expect(view.yRight).toBeNull();
       const changed = event.scales.find(
         ({ scale: of, panels: at }) => of === scale && at.includes(view.panel),
       );

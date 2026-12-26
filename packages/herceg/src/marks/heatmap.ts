@@ -1,3 +1,4 @@
+import { bisect } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
 import {
@@ -8,7 +9,6 @@ import {
   type TimeField,
   untold,
 } from "../data/table.ts";
-import { rasterDrawing } from "../draw/raster.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import type { DisplayTones } from "../fields/colors.ts";
 import { CellIndex } from "../lod/cell-index.ts";
@@ -17,20 +17,22 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Tally } from "../model/omissions.ts";
 import { HEATMAP_NAMES } from "../options/names.ts";
-import { made, refuseUnknown } from "../options/refuse.ts";
+import { made } from "../options/refuse.ts";
 import {
   checkColorField,
-  checkColorScale,
-  checkRamp,
+  checkRampOptions,
+  rampDomain,
   rampOf,
-  SequentialScale,
+  rampScale,
+  type SequentialScale,
 } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { WEEKDAY_NAMES } from "../scale/time.ts";
-import type { Geometry, RasterCells, RasterGeometry } from "../scene/scene.ts";
+import type { Geometry, RasterGeometry } from "../scene/scene.ts";
 import type { CellReduce, Clip, ColorType, Frozen, HeatmapSpec, Weekday } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { dropEmpty, settleRamp, sourceOf, specOf } from "./build.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { type Calendar, type CalendarLayout, placeCalendar } from "./heatmap-calendar.ts";
 import {
@@ -45,9 +47,16 @@ import {
 import type { ImagePixels, PatchedImage } from "./heatmap-image-patch.ts";
 import { heatmapFormError } from "./heatmap-input.ts";
 import type { CellsState, FollowedCells, HeatmapKit } from "./heatmap-patch.ts";
-import { cellShapes, ImageSource, paint, rasterAxes } from "./heatmap-raster.ts";
+import {
+  cellRaster,
+  cellShapes,
+  type ImageSource,
+  paint,
+  rasterAxes,
+  sameInputs,
+  sourceIn,
+} from "./heatmap-raster.ts";
 import { heatmapUpdates, heatmapWork } from "./heatmap-updates.ts";
-import { definedFields } from "./line.ts";
 import {
   ANY_KIND,
   type AxisFormat,
@@ -58,9 +67,7 @@ import {
   type CellRows,
   type Frame,
   fieldBands,
-  frozen,
   type Hit,
-  type MARK,
   type Mark,
   type MarkKey,
   NUMERIC,
@@ -71,18 +78,11 @@ import {
   seriesKey,
   type TableMark,
 } from "./mark.ts";
-import { rampLegend } from "./ramp-legend.ts";
-import {
-  extentAt,
-  isRowView,
-  type MarkRows,
-  numbersAt,
-  positiveExtentAt,
-  rowCount,
-  rowsOf,
-} from "./rows.ts";
+import { rampLegend, scaleRamp } from "./ramp-legend.ts";
+import { extentAt, type MarkRows, numbersAt, positiveExtentAt, rowCount } from "./rows.ts";
+import { RowsMark } from "./rows-mark.ts";
 import { type BandPlaces, placeAt, rowOf, type Series } from "./series.ts";
-import { checkTooltip, type MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
 interface HeatmapCommon<S extends Schema> extends SelectionLooks {
@@ -255,6 +255,20 @@ interface CalendarOptions<S extends Schema> {
 export type HeatmapOptions<S extends Schema> = HeatmapCommon<S> &
   (GridOptions<S> | CalendarOptions<S>);
 
+/** Options of one form alone: a date laid out as a calendar, or cells placed along x and y. */
+const CALENDAR_ONLY = ["calendar", "weekStart"] as const;
+const GRID_ONLY = [
+  "x",
+  "y",
+  "x1",
+  "x2",
+  "y1",
+  "y2",
+  "xStep",
+  "yStep",
+  "xBanded",
+  "yBanded",
+] as const;
 const WEEK_STARTS: readonly string[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const REDUCERS: readonly string[] = ["last", "mean", "sum", "min", "max"];
 const SAMPLERS: readonly string[] = ["mean", "max", "min"];
@@ -264,14 +278,13 @@ interface Painted {
   inputs: readonly unknown[];
   /** What its pixels are of besides the cells and where the axes put them. */
   look: readonly unknown[];
-  image: readonly [number, number, number, number, number, number];
+  /** What draws it, copied for each frame. */
+  raster: RasterGeometry;
   source: ImageSource;
   /** Where its cells are along each axis, for cells kept between versions. */
   where: ImagePixels | undefined;
   /** The version of the cells it was painted from (`CellsState`), NaN for cells not kept. */
   version: number;
-  /** Its cells as rectangles, where few enough (`cellShapes`), found when first asked for. */
-  cells: () => RasterCells | undefined;
 }
 
 /**
@@ -283,12 +296,7 @@ interface Painted {
  * device pixels, and found under the pointer through an index of the rows
  * by cell.
  */
-export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
-  declare readonly [MARK]: true;
-  readonly spec: Frozen<HeatmapSpec>;
-  readonly table: Table<Schema>;
-  /** The view of `table` whose rows the mark draws, when it draws only some (see `rowsOf`). */
-  readonly view: RowView | undefined;
+export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<HeatmapSpec>> {
   readonly tooltip = "cell";
   readonly legendScales = ["ramp"] as const;
   readonly bandPadding = 0;
@@ -373,12 +381,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   #drawnSelection: Uint8Array | undefined;
 
   constructor(input: HeatmapSpec, table: Table<Schema>, view?: RowView) {
-    this.spec = frozen(input);
-    checkTooltip(table, this.spec.tooltip, "heatmap");
-    // Read from the copy: the caller may change what it passed.
+    super(input, table, view);
     const spec = this.spec;
-    this.table = table;
-    this.view = view;
     const form = heatmapFormError(spec);
     if (form) throw new TypeError(form);
     if (spec.date === undefined) {
@@ -410,8 +414,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       this.#layout = { calendar, weekStart };
     }
     requireField(table, spec.color, NUMERIC, "heatmap color");
-    if (Array.isArray(spec.colors)) checkRamp(spec.colors, "heatmap colors", true);
-    checkColorScale(spec.colorDomain, spec.colorMidpoint, "heatmap", spec.colorType);
+    checkRampOptions(spec);
     checkColorField(spec.colorType, table.kind(spec.color as never), spec.color, "heatmap");
     if (spec.reduce !== undefined && !REDUCERS.includes(spec.reduce)) {
       throw new TypeError(
@@ -455,14 +458,6 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
   /** The field placing cells along an axis: `x` or `y` (or the cells' left or bottom edges), or a calendar's date. */
   #field(axis: "x" | "y"): string {
     return this.spec.date ?? this.spec[axis] ?? this.spec[`${axis}1`]!;
-  }
-
-  #rows: MarkRows | undefined;
-
-  /** What the mark reads of its table now (see marks/rows.ts). */
-  rows(): MarkRows {
-    this.#rows = rowsOf(this.view ?? this.table, this.#rows);
-    return this.#rows;
   }
 
   /** Band axes for categories, banded fields, and calendar days; number and time axes otherwise. */
@@ -918,9 +913,8 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     if ("legend" in scale) return scale.legend ? [scale.legend] : [];
     const field = this.#toneOf(series[0]!);
     const title = this.spec.label ?? field?.label ?? this.spec.color;
-    const { domain, midpoint, type } = scale;
     // Cells' sums are written as the field's values are.
-    return [rampLegend({ stops: scale.legendStops(), domain, title, midpoint, field, type })];
+    return [rampLegend(scaleRamp(scale, title, field))];
   }
 
   /**
@@ -959,23 +953,9 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         ? undefined
         : s.fields?.tones(this.table, spec.color, spec, undefined, paint);
     if (tones) return tones;
-    const tone = spec.reduce === "sum" ? undefined : this.#toneOf(s);
-    // A log ramp spans values above zero: a display's bound at or below zero bounds nothing.
-    const bound = (end: number | undefined) =>
-      spec.colorType === "log" && !(end! > 0) ? undefined : end;
-    let [lo, hi] = [bound(tone?.min), bound(tone?.max)];
-    // The values' extent only where it sets an end: a change of one value
-    // under a fixed domain reads no other.
-    if (!spec.colorDomain && (lo === undefined || hi === undefined)) {
-      const extent = this.#valueExtent(s);
-      [lo, hi] = [lo ?? extent?.[0], hi ?? extent?.[1]];
-    }
-    const domain =
-      spec.colorDomain ?? (lo === undefined || hi === undefined ? undefined : [lo, hi]);
-    if (!domain) return undefined;
-    const fallback = spec.colorMidpoint === undefined ? theme.sequential : theme.diverging;
-    const ramp = rampOf(spec.colors, fallback, paint, "heatmap colors");
-    return new SequentialScale(domain, ramp, spec.colorMidpoint, spec.colorType);
+    const shown = spec.reduce === "sum" ? undefined : this.#toneOf(s);
+    const domain = rampDomain(spec, shown, () => this.#valueExtent(s));
+    return rampScale(spec, domain, theme, paint);
   }
 
   /**
@@ -1240,12 +1220,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         const k = this.#runAt(runs, row);
         if (k < 0) return -1;
         const [from, to] = index.runOf(index.x[row]!, index.y[row]!);
-        let [lo, hi] = [from, to];
-        while (lo < hi) {
-          const mid = (lo + hi) >>> 1;
-          if (index.rowOf(index.positionAt(mid)) < row) lo = mid + 1;
-          else hi = mid;
-        }
+        const lo = from + bisect(to - from, (i) => index.rowOf(index.positionAt(from + i)) < row);
         return lo < to && index.rowOf(index.positionAt(lo)) === row ? k : -1;
       },
       forEach: (visit) => {
@@ -1266,12 +1241,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
     const { index, columns, lines, last } = runs;
     const c = index.x[row]!;
     const r = index.y[row]!;
-    let [lo, hi] = [0, last.length];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (lines[mid]! < r || (lines[mid] === r && columns[mid]! < c)) lo = mid + 1;
-      else hi = mid;
-    }
+    const lo = bisect(last.length, (k) => lines[k]! < r || (lines[k] === r && columns[k]! < c));
     return lo < last.length && lines[lo] === r && columns[lo] === c ? lo : -1;
   }
 
@@ -1356,10 +1326,7 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
       const count = across.size * down.size;
       pixels = frame.bytes(key, "raster", count * 4);
       const known = painted.get(pixels.buffer);
-      const source =
-        known?.source.columns === across.size && known.source.rows === down.size
-          ? known.source
-          : new ImageSource(pixels, across.size, down.size);
+      const source = sourceIn(pixels, known?.source, across, down);
       // Where the image puts cells kept between versions, for a later change to patch.
       const updates = state && heatmapUpdates();
       const where = updates && {
@@ -1408,42 +1375,21 @@ export class HeatmapMark implements Mark<Frozen<HeatmapSpec>> {
         heatmapWork.pixels += count;
         source.changed();
       }
-      let shapes: RasterCells | null | undefined;
       const edges = (axis: "x" | "y", cell: number) =>
         axis === "x" ? this.edges(acrossAxis, x, cell) : this.edges(downAxis, y, cell);
       last = {
         inputs,
         look,
-        image: [across.from, across.to, across.size, down.from, down.to, down.size],
+        raster: cellRaster(key, source, across, down, () =>
+          cellShapes(indexOf(), values, edges, colors, plot),
+        ),
         source,
         where,
         version: state?.version ?? Number.NaN,
-        cells: () => {
-          if (shapes === undefined)
-            shapes = cellShapes(indexOf(), values, edges, colors, plot) ?? null;
-          return shapes ?? undefined;
-        },
       };
       painted.set(pixels.buffer, last);
     }
-    const [x0, x1, columns, y0, y1, rows] = last.image;
-    const { source } = last;
-    return [
-      {
-        kind: "raster",
-        draw: rasterDrawing,
-        key,
-        x: x0,
-        y: y0,
-        width: x1 - x0,
-        height: y1 - y0,
-        columns,
-        rows,
-        pixels: source.pixels,
-        source,
-        cells: last.cells,
-      },
-    ];
+    return [{ ...last.raster }];
   }
 
   /**
@@ -1815,7 +1761,7 @@ const positiveCellExtents = /* @__PURE__ */ new WeakMap<
  * The least and greatest value of `cells` (rows combined: one value per
  * cell); with `positive`, of those above zero, which a log ramp spans.
  */
-function extentOfCells(cells: CombinedCells, positive = false): readonly [number, number] | null {
+function extentOfCells(cells: CombinedCells, positive: boolean): readonly [number, number] | null {
   const known = positive ? positiveCellExtents : cellExtents;
   let extent = known.get(cells);
   if (extent === undefined) {
@@ -1898,10 +1844,6 @@ const KIT: HeatmapKit = {
   work: heatmapWork,
 };
 
-function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolean {
-  return a.length === b.length && a.every((value, i) => value === b[i]);
-}
-
 /**
  * How many chart bands an axis of `count` bands reaches, from the first:
  * past the greatest a panel's own categories place (the last, but in rows' order).
@@ -1924,65 +1866,14 @@ export function heatmap<S extends Schema>(
   data: Table<S> | RowView<S>,
   options: HeatmapOptions<S>,
 ): TableMark<Frozen<HeatmapSpec>, S> {
-  refuseUnknown("heatmap", options, HEATMAP_NAMES);
-  const view = isRowView(data) ? data : undefined;
-  const table = view ? view.source : (data as Table<S>);
-  const shared = definedFields(options, [
-    "tooltip",
-    "label",
-    "legend",
-    "id",
-    "selected",
-    "unselected",
-    "partial",
-    "facet",
-    "panel",
-    "clip",
-    "zIndex",
-    "pick",
-    "inspect",
-    "colorMidpoint",
-    "colorType",
-    "reduce",
-  ]);
-  let spec: HeatmapSpec;
-  if (options.date !== undefined) {
-    const { date, color } = options;
-    spec = { type: "heatmap", date, color, ...shared };
-    Object.assign(spec, definedFields(options, ["calendar", "weekStart"]));
-  } else {
-    const grid = options as HeatmapCommon<S> & GridOptions<S>;
-    const placement = definedFields(grid, [
-      "x",
-      "y",
-      "x1",
-      "x2",
-      "y1",
-      "y2",
-      "xStep",
-      "yStep",
-      "xBanded",
-      "yBanded",
-    ]);
-    spec = {
-      type: "heatmap",
-      color: grid.color,
-      ...shared,
-      // Typed as the first form; the options' types allow only whole forms.
-      ...(placement as { x: string; y: string }),
-    };
-  }
-  if (options.colors) spec.colors = [...options.colors];
-  if (options.colorDomain) spec.colorDomain = [...options.colorDomain];
-  if (options.sampling) spec.sampling = { ...options.sampling };
-  if (table.name !== undefined) spec.data = table.name;
-  // Field names were checked against S above; marks work on the erased schema.
+  const [table, view] = sourceOf(data);
+  // A calendar's options or a grid's, whichever form it is; the other's are dropped.
+  const other = options.date === undefined ? CALENDAR_ONLY : GRID_ONLY;
+  const spec = specOf<HeatmapSpec>("heatmap", HEATMAP_NAMES, options, table, other);
+  settleRamp(spec);
+  dropEmpty("sampling")(spec);
   return made(
-    new HeatmapMark(
-      spec,
-      table as unknown as Table,
-      view as RowView | undefined,
-    ) as unknown as TableMark<Frozen<HeatmapSpec>, S>,
+    new HeatmapMark(spec, table, view) as unknown as TableMark<Frozen<HeatmapSpec>, S>,
     "heatmap",
     options,
   );

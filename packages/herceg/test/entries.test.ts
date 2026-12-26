@@ -27,7 +27,7 @@ describe("entries", () => {
   });
 
   it.each([
-    ["herceg", root, [...INTERNAL, "geometryBytes"]],
+    ["herceg", root, INTERNAL],
     ["herceg/spec", spec, [...INTERNAL, "visibilityState", "restoreVisibility"]],
     ["herceg/layout", layout, INTERNAL],
     ["herceg/web", web, [...INTERNAL, ...SERIALIZERS]],

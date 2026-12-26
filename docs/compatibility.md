@@ -296,8 +296,6 @@ construction, versioned in its own right, or diagnostics:
   `_listening`). Python and the widget's script come from one package.
 - **The Streamlit component's wire format and payload extras.** One
   package again.
-- **The live update envelope and the numbering between Python and the
-  browser.** They are not exported.
 - **The SSR snapshot format.** It belongs to its exact release.
 - **`herceg/internal`.** It belongs to its exact release.
 - **Undocumented attributes, CSS, and markup:** the other

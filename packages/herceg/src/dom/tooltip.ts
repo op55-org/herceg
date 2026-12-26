@@ -64,6 +64,16 @@ export class Tooltip {
       "position:absolute;left:0;top:0;pointer-events:none;display:none;white-space:nowrap;padding:8px 10px;border-radius:8px;line-height:1.4;z-index:1;font-variant-numeric:tabular-nums;text-align:start";
   }
 
+  /** Paints the box as `theme` says. */
+  paint(theme: Theme): void {
+    const { style } = this.element;
+    style.background = theme.style.tooltip.fill;
+    style.color = theme.text;
+    style.border = `1px solid ${theme.style.tooltip.stroke}`;
+    style.boxShadow = "0 1px 2px rgba(16, 24, 40, 0.06), 0 6px 16px rgba(16, 24, 40, 0.12)";
+    style.font = `${theme.fontSize}px ${theme.font}`;
+  }
+
   /**
    * Shows `inspection` under `heading` beside `pointer`, within `bounds`;
    * the point at index `own` (the keyboard cursor's) has its label in bold.
@@ -82,12 +92,7 @@ export class Tooltip {
     // is written: rebuilding them costs Firefox about 2 ms per move.
     if (theme !== this.#theme) {
       this.#theme = theme;
-      element.style.background = theme.style.tooltip.fill;
-      element.style.color = theme.text;
-      element.style.border = `1px solid ${theme.style.tooltip.stroke}`;
-      element.style.boxShadow =
-        "0 1px 2px rgba(16, 24, 40, 0.06), 0 6px 16px rgba(16, 24, 40, 0.12)";
-      element.style.font = `${theme.fontSize}px ${theme.font}`;
+      this.paint(theme);
       element.replaceChildren();
       this.#colors = [];
     }

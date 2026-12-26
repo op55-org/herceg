@@ -8,11 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import {
-  followedOf,
   frameAt,
   plan,
-  positionsOf,
-  sidesOf,
+  rolesOf,
   snapshot,
   type Tween,
   ValueAnimation,
@@ -25,12 +23,12 @@ import { text } from "../../src/marks/text.ts";
 import { planAxis } from "../../src/model/axis.ts";
 import { axisGuide } from "../../src/model/axis-guide.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 import type { LabelsGeometry, Scene, TextGeometry, TextItem } from "../../src/scene/scene.ts";
 import type { BarLabelsSpec } from "../../src/spec/spec.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { movesOf } from "../helpers/value-moves.ts";
 
 vi.mock("../../src/dom/scheduler.ts", () => ({
   frameCount: () => 0,
@@ -114,20 +112,9 @@ function change(
     monotonePolyline,
     measure: spy,
     shapeOf,
-    scaleIn,
-    primaryOf,
   };
   const { config } = model;
-  const tween = plan(
-    shown,
-    scene,
-    model.panels(),
-    200,
-    builders,
-    sidesOf(config),
-    followedOf(config),
-    positionsOf(config),
-  )!;
+  const tween = plan(shown, scene, model.panels(), 200, builders, rolesOf(config))!;
   expect(tween).toBeDefined();
   return { tween, scenes };
 }
@@ -512,7 +499,7 @@ describe("counting labels' frames", () => {
     });
     const { tween } = change(model, () => data.reset(rows([90_000, 80_000, 70_000])), spy, seen);
     // Bars move; their labels move with them, not written again.
-    expect(tween.panels[0]!.labels[0]!.values.every(Number.isNaN)).toBe(true);
+    expect(movesOf(tween.panels[0]!, "labels")[0]!.values.every(Number.isNaN)).toBe(true);
     // A text mark of words alone, its values unchanged, makes no transition.
     const notes = table({ x: [1, 2], y: [1, 2], note: category(["a", "b"]) });
     const words = new ChartModel(
@@ -535,8 +522,6 @@ describe("counting labels' frames", () => {
         monotonePolyline,
         measure: proportional,
         shapeOf,
-        scaleIn,
-        primaryOf,
       }),
     ).toBeUndefined();
   });
@@ -556,8 +541,6 @@ describe("counting labels' frames", () => {
       monotonePolyline,
       measure: proportional,
       shapeOf,
-      scaleIn,
-      primaryOf,
     };
     const animation = new ValueAnimation(model, null, model.scene(proportional), builders);
     const reset = { dropped: 0, appended: 0, updated: null, fields: [], reset: true };
@@ -627,8 +610,6 @@ describe("counting labels' frames", () => {
       monotonePolyline,
       measure: proportional,
       shapeOf,
-      scaleIn,
-      primaryOf,
     };
     const animation = new ValueAnimation(model, null, model.scene(proportional), builders);
     const reset = { dropped: 0, appended: 0, updated: null, fields: [], reset: true };
@@ -1059,8 +1040,6 @@ describe("text labels of parts in a value transition's frames", () => {
       monotonePolyline,
       measure: proportional,
       shapeOf,
-      scaleIn,
-      primaryOf,
     };
     const { config } = after;
     const tween = plan(
@@ -1069,9 +1048,7 @@ describe("text labels of parts in a value transition's frames", () => {
       after.panels(),
       200,
       builders,
-      sidesOf(config),
-      followedOf(config),
-      positionsOf(config),
+      rolesOf(config),
     )!;
     const frame = frameAt(tween, 100);
     // b and a at each other's places show the new scene's numbers; c counts at its own.
@@ -1172,8 +1149,6 @@ describe("text labels of parts in a value transition's frames", () => {
         monotonePolyline,
         measure: proportional,
         shapeOf,
-        scaleIn,
-        primaryOf,
       };
       const animation = new ValueAnimation(model, null, model.scene(proportional), builders);
       const reset = { dropped: 0, appended: 0, updated: null, fields: [], reset: true };

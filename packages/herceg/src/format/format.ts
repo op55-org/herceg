@@ -94,14 +94,14 @@ export function numberTickLabels(
 }
 
 /** Readable default for a single value, such as in a tooltip. */
-export function formatNumber(value: number, locale?: string, percent?: boolean): string {
+export function formatNumber(value: number, locale?: string): string {
   if (!Number.isFinite(value)) return String(value);
-  const options: NumberFormat =
+  return numberFormatter(
     Math.abs(value) >= 1 || value === 0
       ? { maximumFractionDigits: 2 }
-      : { maximumSignificantDigits: 3 };
-  if (percent) options.style = "percent";
-  return numberFormatter(options, locale)(value);
+      : { maximumSignificantDigits: 3 },
+    locale,
+  )(value);
 }
 
 /** Full timestamps, to the second, as grid cells and tooltips show them. */

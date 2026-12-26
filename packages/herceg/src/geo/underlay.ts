@@ -29,12 +29,12 @@ export class LazyUnderlay implements MountedUnderlay {
       if (wanted)
         this.#load().then(
           ({ underlay }) => {
-            if (asked !== this.#asked || this.#disposed) return;
+            if (asked !== this.#asked) return;
             this.#layer = underlay(this.#host);
             this.#host.invalidate();
           },
           (error) => {
-            if (asked === this.#asked && !this.#disposed) this.#host.report(error);
+            if (asked === this.#asked) this.#host.report(error);
           },
         );
     }

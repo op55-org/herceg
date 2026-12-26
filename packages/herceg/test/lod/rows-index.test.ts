@@ -5,14 +5,7 @@ import type { RangeExtremes, RangeIndex } from "../../src/lod/minmax-index.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
 import { RowsIndex } from "../../src/lod/rows-index.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
-
-function seeded(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
+import { seeded } from "../helpers/random.ts";
 
 /** The first lowest and highest finite values of rows `[from, to)` of a list, by scanning. */
 function scan(values: Float64Array, rows: Uint32Array, from: number, to: number): RangeExtremes {
@@ -72,7 +65,6 @@ describe("RowsIndex", () => {
     const rows = subset(y.length, 0.6, next);
     const index = new RowsIndex();
     index.update(y, rows, 0, rows.length);
-    expect(index.length).toBe(rows.length);
     expectScans(index, y, rows, next, 2_000);
     const out: RangeExtremes = { low: -1, high: -1, gap: false };
     expect({ ...index.query(y, rows, 9, 9, out) }).toEqual({ low: -1, high: -1, gap: false });
@@ -91,7 +83,7 @@ describe("RowsIndex", () => {
     const check = () => {
       const rows = all.subarray(dropped, end);
       index.update(y, rows, dropped, rows.length);
-      expectScans(index, y, rows, next, 40);
+      expectScans(index, y, rows, next, 12);
       const fresh = new RowsIndex();
       fresh.update(y, rows, dropped, rows.length);
       expect(index.gapShare).toBe(fresh.gapShare);

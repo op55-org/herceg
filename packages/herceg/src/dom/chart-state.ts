@@ -536,13 +536,7 @@ export class ChartState {
     const all = model.allPanels();
     const shared = model
       .panels()
-      .every(
-        (p) =>
-          p.xGroup === "" &&
-          p.yGroup === "" &&
-          p.yRightGroup === "" &&
-          [...(p.yAxes?.values() ?? [])].every(({ group }) => group === ""),
-      );
+      .every((p) => p.yGroup === "" && [...p.axes.values()].every(({ group }) => group === ""));
     return shared && all.length === model.panels().length
       ? model.getViewport()
       : {

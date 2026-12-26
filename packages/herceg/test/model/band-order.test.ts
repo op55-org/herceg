@@ -30,16 +30,13 @@ import type { AreaGeometry, LineGeometry, RectGeometry, Scene } from "../../src/
 import type { ChartError } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
+import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { cellOf, positionOf, readKeys, stopsOf } from "../helpers/keyboard.ts";
 import { pickKit } from "../helpers/picker.ts";
 import { xScale } from "../helpers/scales.ts";
 
-function build(config: ChartConfig, width = 600, height = 300) {
-  const model = new ChartModel({ locale: "en-US", timeZone: "UTC", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building();
 
 const REGIONS = ["North", "South", "East", "West"];
 

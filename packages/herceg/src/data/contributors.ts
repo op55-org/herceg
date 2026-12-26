@@ -21,8 +21,8 @@ import { totalsLinks, totalsRemoved } from "./totals-links.ts";
 
 /**
  * The rows of `source` (the bound ancestor) behind each row of `target`:
- * a query, its storage the producers'. Targets are `target`'s rows; each is
- * its own coverage group. `field` names a target field where the rows its
+ * a query, its storage the producers'. Targets are `target`'s rows.
+ * `field` names a target field where the rows its
  * value reads differ from the target's rows (an aggregate reads its field's
  * finite values); left out, it asks for the target's rows.
  */
@@ -34,12 +34,7 @@ export interface ContributorRelation {
   /** Moves whenever targets are renumbered (a groups' table compacted, a table reset or dropping rows). */
   readonly layout: number;
   readonly targets: number;
-  /** Coverage groups: targets with the same contributors share one (packed relations; one each here). */
-  readonly groups: number;
-  groupOf(target: number): number;
-  /** A target of coverage group `group`: every target of a group has the same contributors. */
-  representative(group: number): number;
-  /** Each source row feeds at most one coverage group. */
+  /** Each source row feeds at most one target. */
   readonly partition: boolean;
   /** Each target stands for exactly one source row, and each row for at most one target, for fields of class null. */
   readonly single: boolean;
@@ -47,8 +42,8 @@ export interface ContributorRelation {
   contributors(target: number, visit: (position: number) => void, field?: string): void;
   /** Visits each target a source position feeds, once each. */
   targetsOf(position: number, visit: (target: number) => void, field?: string): void;
-  /** Of a partition: the coverage group a source position feeds, or -1. */
-  groupAt(position: number, field?: string): number;
+  /** Of a partition: the target a source position feeds, or -1. */
+  targetAt(position: number, field?: string): number;
   count(target: number, field?: string): number;
   /** Names the contributors `field` reads, so fields reading the same rows share counts (null: the target's rows). */
   classOf(field?: string): string | null;
@@ -56,8 +51,8 @@ export interface ContributorRelation {
   operandOf(field?: string): string | undefined;
   /** What `field` measures of the source's rows (see `Measure`); none for a category. */
   measureOf(field: string): Measure | undefined;
-  /** Visits every (source position, coverage group) pair once. */
-  incidences(visit: (position: number, group: number) => void, field?: string): void;
+  /** Visits every (source position, target) pair once. */
+  incidences(visit: (position: number, target: number) => void, field?: string): void;
   /**
    * What the source row dropped at `slot` fed, for relations whose one
    * producer follows drops (groups, totals over the source or a view of
@@ -311,18 +306,6 @@ class Chain implements ContributorRelation {
     return this.#current().targets;
   }
 
-  get groups(): number {
-    return this.targets;
-  }
-
-  groupOf(target: number): number {
-    return target;
-  }
-
-  representative(group: number): number {
-    return group;
-  }
-
   get partition(): boolean {
     this.#catchUp();
     return this.#current().partition;
@@ -343,7 +326,7 @@ class Chain implements ContributorRelation {
     this.#current().targetsOf(position, visit, field);
   }
 
-  groupAt(position: number, field?: string): number {
+  targetAt(position: number, field?: string): number {
     this.#sync();
     return this.#current().targetAt(position, field);
   }
@@ -371,7 +354,7 @@ class Chain implements ContributorRelation {
     return this.#current().measureOf(field);
   }
 
-  incidences(visit: (position: number, group: number) => void, field?: string): void {
+  incidences(visit: (position: number, target: number) => void, field?: string): void {
     this.#sync();
     const link = this.#current();
     if (link.incidences) {

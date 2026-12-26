@@ -71,16 +71,6 @@ export function geometryOf(set: GeometrySet, codes?: Int32Array): GeometryInput 
   };
 }
 
-/** Bytes of a set's arrays, which tables sharing it hold once. */
-export function geometryBytes(set: GeometrySet): number {
-  return (
-    set.coordinates.byteLength +
-    set.ringOffsets.byteLength +
-    set.polygonOffsets.byteLength +
-    set.geometryOffsets.byteLength
-  );
-}
-
 /** Throws a RangeError unless every value is a whole number from -1 to `count` - 1. */
 function checkCodes(values: ArrayLike<unknown>, count: number): void {
   for (let i = 0; i < values.length; i++) {

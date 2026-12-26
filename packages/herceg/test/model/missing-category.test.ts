@@ -23,11 +23,11 @@ import { point } from "../../src/marks/point.ts";
 import { rowOf } from "../../src/marks/series.ts";
 import { facet } from "../../src/model/facet.ts";
 import { itemResolver } from "../../src/model/items.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
 import type { ArcGeometry, PointGeometry, RectGeometry, Scene } from "../../src/scene/scene.ts";
+import { building } from "../helpers/build.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { panelSeries } from "../helpers/scales.ts";
@@ -37,15 +37,7 @@ checkOmissionParity();
 const size = { width: 480, height: 300 };
 const desc = (svg: string) => svg.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] ?? "";
 
-function build(config: ChartConfig, width = 480, height = 300) {
-  const model = new ChartModel(
-    { locale: "en-US", timeZone: "UTC", ...config },
-    undefined,
-    staticCompilers(),
-  );
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(480, 300, { compiled: true });
 
 /** The SVG of `options`, its description, and its one report. */
 function reported(options: Omit<StaticOptions, "width" | "height">) {

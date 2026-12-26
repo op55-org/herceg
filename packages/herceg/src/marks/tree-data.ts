@@ -18,7 +18,7 @@ import {
   underNode,
 } from "../data/hierarchy.ts";
 import type { Table } from "../data/table.ts";
-import { textDrawing } from "../draw/labels.ts";
+import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import type { ItemText } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { fitText, oneLineText } from "../layout/text.ts";
@@ -34,6 +34,7 @@ import type { Rect, TextGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import {
   type HoldRows,
+  heldCoverage,
   heldText,
   type LayoutControls,
   type LayoutFrame,
@@ -288,6 +289,11 @@ export class TreeData {
     this.#keep = levels?.includes("1") ? levels : "";
   }
 
+  /** Each row's node and each node's counts, as following a selection keeps them (see `countedBytes`). */
+  selectionIndexes(): number {
+    return countedBytes(this.table.length, this.view().tree.size);
+  }
+
   /**
    * The tree the table describes, each node's total, and each node's
    * top-level ancestor, rebuilt when the table changes; with `rows` (a facet
@@ -295,11 +301,6 @@ export class TreeData {
    * so each panel keeps only its own nodes. Nodes keep their names, and so
    * their keys, in every part.
    */
-  /** Each row's node and each node's counts, as following a selection keeps them (see `countedBytes`). */
-  selectionIndexes(): number {
-    return countedBytes(this.table.length, this.view().tree.size);
-  }
-
   view(rows?: Uint32Array, keep = this.#keep): TreeView {
     const table = this.table;
     const made = this.#wholeOf(keep);
@@ -391,7 +392,8 @@ export class TreeData {
    * the top-level node they are under. With `rows` (a facet panel's), the
    * part of it those rows give a value: only its root where they give none.
    */
-  drilled(root: number, rows?: Uint32Array, keep = this.#keep): TreeView {
+  drilled(root: number, rows?: Uint32Array): TreeView {
+    const keep = this.#keep;
     const whole = this.view(undefined, keep);
     const version = this.table.version;
     const kept = rows ? this.#drilledParts.get(rows) : this.#drilled;
@@ -716,12 +718,13 @@ export class TreeData {
     const y = bounds.y + height / 2;
     let x = bounds.x;
     const crumbs: (Rect & { key: string | null; label: string })[] = [];
-    const parts = { past: [] as [number, string][], current: [] as [number, string][] };
+    const past: PlainLabel[] = [];
+    const current: PlainLabel[] = [];
     shown.forEach(({ steps, text: full }, k) => {
       const text = fitText(full, rooms[k]!, measure, font);
       const width = measure(text, font);
       const last = k === shown.length - 1;
-      (last ? parts.current : parts.past).push([x, text]);
+      (last ? current : past).push({ text, x, y });
       // The fold's steps each have a crumb over it, the nearest on top.
       for (const node of steps)
         crumbs.push({
@@ -734,25 +737,15 @@ export class TreeData {
         });
       x += width;
       if (!last) {
-        parts.past.push([x, SEPARATOR]);
+        past.push({ text: SEPARATOR, x, y });
         x += separator;
       }
     });
-    const text = (key: string, fill: string, labels: [number, string][]): TextGeometry => ({
-      kind: "text",
-      draw: textDrawing,
-      key,
-      fill,
-      anchor: "start",
-      halo: undefined,
-      coords: Float32Array.from(labels.flatMap(([at]) => [at, y])),
-      labels: labels.map(([, label]) => label),
-      count: labels.length,
-    });
+    const base = `${JSON.stringify(id)}-path`;
     return {
       geometry: [
-        text(`${JSON.stringify(id)}-path`, theme.muted, parts.past),
-        text(`${JSON.stringify(id)}-path-current`, theme.text, parts.current),
+        plainLabels(base, past, theme.muted, "start"),
+        plainLabels(`${base}-current`, current, theme.text, "start"),
       ].filter((geometry) => geometry.count > 0),
       height,
       crumbs,
@@ -877,23 +870,9 @@ export class TreeData {
       weights && ((position) => addedWeight(weights[position]!)),
     );
     const counts = followers.selectedCounts(items, membership, selected);
-    const hits = Int32Array.from(counts.rows);
     const rows = Int32Array.from(followers.wholeOf(items, this.table.length).rows);
-    const values = counts.weights.slice();
-    for (let at = tree.size - 1; at > 0; at--) {
-      const node = tree.order[at]!;
-      const parent = tree.parent[node]!;
-      hits[parent]! += hits[node]!;
-      rows[parent]! += rows[node]!;
-      values[parent]! += values[node]!;
-    }
-    const nodes = view.nodes;
-    const of = (array: Int32Array) =>
-      nodes ? Int32Array.from(nodes, (node) => array[node]!) : array;
     return {
-      hits: of(hits),
-      rows: of(rows),
-      values: nodes ? Float64Array.from(nodes, (node) => values[node]!) : values,
+      ...totalled(tree, view.nodes, Int32Array.from(counts.rows), rows, counts.weights.slice()),
       of: view.values,
       measured: true,
       channel: membership.channel,
@@ -902,19 +881,14 @@ export class TreeData {
 
   /** What `held` says of node `node` for inspection (`LayoutItem.coverage`); undefined without a store channel's. */
   coverageOf(held: Held | undefined, node: number): InspectedCoverage | undefined {
-    if (held?.channel === undefined) return undefined;
-    const [selected, total] = [held.hits[node]!, held.rows[node]!];
-    const value = this.#value;
-    return {
-      selected,
-      total,
-      state: selected === 0 ? "none" : selected >= total ? "all" : "partial",
-      ...(value !== undefined &&
-        held.measured && {
-          measure: { field: value, selected: held.values[node]!, total: held.of[node]! },
-        }),
-      channel: held.channel,
-    };
+    if (!held) return undefined;
+    const field = this.#value;
+    return heldCoverage(
+      held,
+      held.hits[node]!,
+      held.rows[node]!,
+      field === undefined ? undefined : { field, held: held.values[node]!, of: held.of[node]! },
+    );
   }
 
   /** What `selected` holds of each node of `view`, the rows of the color groups `off` hides left out. */
@@ -951,21 +925,7 @@ export class TreeData {
       hits[node]!++;
       values[node]! += addedWeight(weight);
     });
-    for (let at = tree.size - 1; at > 0; at--) {
-      const node = tree.order[at]!;
-      const parent = tree.parent[node]!;
-      hits[parent]! += hits[node]!;
-      rows[parent]! += rows[node]!;
-      values[parent]! += values[node]!;
-    }
-    if (!view.nodes) return { hits, rows, values, measured };
-    const nodes = view.nodes;
-    return {
-      hits: Int32Array.from(nodes, (node) => hits[node]!),
-      rows: Int32Array.from(nodes, (node) => rows[node]!),
-      values: Float64Array.from(nodes, (node) => values[node]!),
-      measured,
-    };
+    return { ...totalled(tree, view.nodes, hits, rows, values), measured };
   }
 
   /** The share of a node that the selection `held` describes holds: of its total. */
@@ -1070,7 +1030,6 @@ export class TreeData {
   }
 }
 
-/** Calls `each` with every row of the table `view` counts: its rows, or all `length` of them. */
 /** Counts of rows left out, none yet. */
 function noLosses(): TreeLosses {
   return { outside: 0, missing: undefined, negative: undefined };
@@ -1103,6 +1062,7 @@ function groupLosses(lost: TreeLosses, group: Int32Array, groups: number): Group
   };
 }
 
+/** Calls `each` with every row of the table `view` counts: its rows, or all `length` of them. */
 function eachRow(view: TreeView, length: number, each: (row: number) => void): void {
   if (view.rows) for (const row of view.rows) each(row);
   else for (let row = 0; row < length; row++) each(row);
@@ -1198,4 +1158,31 @@ function shares(widths: readonly number[], room: number): number[] {
     left -= rooms[i]!;
   }
   return rooms;
+}
+
+/**
+ * What each node of a tree holds of its own, given in `hits`, `rows`, and
+ * `values`, with all its descendants hold: of the nodes a part of the tree
+ * has (`nodes`), or of every one.
+ */
+function totalled(
+  tree: Hierarchy,
+  nodes: Int32Array | undefined,
+  hits: Int32Array,
+  rows: Int32Array,
+  values: Float64Array,
+): Pick<Held, "hits" | "rows" | "values"> {
+  for (let at = tree.size - 1; at > 0; at--) {
+    const node = tree.order[at]!;
+    const parent = tree.parent[node]!;
+    hits[parent]! += hits[node]!;
+    rows[parent]! += rows[node]!;
+    values[parent]! += values[node]!;
+  }
+  if (!nodes) return { hits, rows, values };
+  return {
+    hits: Int32Array.from(nodes, (node) => hits[node]!),
+    rows: Int32Array.from(nodes, (node) => rows[node]!),
+    values: Float64Array.from(nodes, (node) => values[node]!),
+  };
 }

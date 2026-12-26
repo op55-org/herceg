@@ -5,7 +5,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
 import { radar } from "../../src/marks/radar.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
+import { ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type {
   LineGeometry,
@@ -15,6 +15,7 @@ import type {
   TextGeometry,
 } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 
 // Long: a row per player and skill. Bo's later speed replaces the first.
@@ -32,11 +33,7 @@ const players = table({
   stamina: [7, 2],
 });
 
-function build(config: ChartConfig, width = 400, height = 300) {
-  const model = new ChartModel({ locale: "en-US", ...config });
-  model.setSize(width, height, 1);
-  return { model, scene: model.scene(estimateText) };
-}
+const build = building(400, 300);
 
 const marks = <G>(scene: Scene, kind: string) =>
   scene.panels[0]!.marks.filter((m) => m.kind === kind) as G[];
@@ -51,10 +48,10 @@ const runs = (mark: LineGeometry) =>
 /** Every item's key, in keyboard order. */
 function keys(model: ChartModel): string[] {
   const out: string[] = [];
-  let key = model.stepItem(undefined, 1);
+  let key = model.items?.stepItem(undefined, 1);
   while (key && !out.includes(key)) {
     out.push(key);
-    key = model.stepItem(key, 1);
+    key = model.items?.stepItem(key, 1);
   }
   return out;
 }

@@ -275,16 +275,16 @@ describe("maps in SVG exports", () => {
       }
       expect(model.items!.step("ArrowLeft", cursor, "", false)?.key).toBe(keys[0]);
       expect(model.items!.step("End", cursor, "", false)?.key).toBe(keys.at(-1));
-      expect(model.stepItem(undefined, 2)).toBe(keys[1]);
-      expect(model.stepItem(undefined, -2)).toBe(keys.at(-2));
+      expect(model.items?.stepItem(undefined, 2)).toBe(keys[1]);
+      expect(model.items?.stepItem(undefined, -2)).toBe(keys.at(-2));
       expect(model.inspectItem(result.item(0).key)).toBeUndefined();
       const { px, py } = enabled[0]!;
       expect(model.inspect(px, py)?.points[0]?.mark).toBe(3);
       expect(withPicker(model).picker!(px, py)?.key).toBe(4);
 
       const disabled = draw({ marks: [layer(false), layer(false)] });
-      expect(disabled.model.stepItem(undefined, 1)).toBeUndefined();
-      expect(disabled.model.stepItem(undefined, -Infinity)).toBeUndefined();
+      expect(disabled.model.items?.stepItem(undefined, 1)).toBeUndefined();
+      expect(disabled.model.items?.stepItem(undefined, -Infinity)).toBeUndefined();
       expect(disabled.model.inspect(px, py)).toBeUndefined();
       expect(disabled.model.items!.step("Home", null, "", false)?.key).toBe("");
     },

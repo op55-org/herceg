@@ -8,6 +8,7 @@ import { surface } from "../../src/marks/surface.ts";
 import { cloudPainter } from "../../src/render/webgl.ts";
 import type { FaceGeometry, Rect } from "../../src/scene/scene.ts";
 import { FaceIndex } from "../../src/three/faces.ts";
+import { field, hills } from "../helpers/fields.ts";
 import { collectUntilGone, modelOf, whatHolds } from "./helpers.ts";
 import { hasWebGL2 } from "./webgl.ts";
 
@@ -34,23 +35,6 @@ afterEach(() => {
 });
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-/** A height field on an n by n grid over [-2, 2], rows in grid order: enough cells for the GPU from n = 102. */
-function field(n: number, height: (x: number, y: number) => number) {
-  const x = new Float64Array(n * n);
-  const y = new Float64Array(n * n);
-  const z = new Float64Array(n * n);
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const k = j * n + i;
-      x[k] = (i / (n - 1)) * 4 - 2;
-      y[k] = (j / (n - 1)) * 4 - 2;
-      z[k] = height(x[k]!, y[k]!);
-    }
-  return table({ x, y, z });
-}
-
-const hills = (x: number, y: number) => Math.sin(x * 1.3) * Math.cos(y) + 0.3 * x;
 
 /** Text measured as the chart measures it, so scenes made again lay out as drawn. */
 const measure = canvasMeasurer(document.createElement("canvas").getContext("2d")!);
@@ -413,7 +397,7 @@ describe.skipIf(!hasWebGL2())("3D charts on the GPU", () => {
       await frame();
       const model = modelOf(mounted);
       expect(model.inspect(320, 260)).toBeDefined();
-      expect(model.inspectItem(model.stepItem(undefined, 1)!)).toBeDefined();
+      expect(model.inspectItem(model.items!.stepItem(undefined, 1)!)).toBeDefined();
       expect(model.layoutSummary()).toMatch(/110 by 110 grid points/);
       // Turning it and reading it made none.
       expect(made.length).toBe(arrays);

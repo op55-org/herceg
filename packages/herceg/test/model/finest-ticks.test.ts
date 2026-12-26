@@ -11,7 +11,7 @@ import { bar } from "../../src/marks/bar.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { type ChartConfig, ChartModel, type DrawnRange } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
@@ -47,7 +47,7 @@ const ticksOf = (scene: Scene, side: AxisGuide["side"] = "bottom") => {
   return { values: ticks.map((t) => t.value), labels: ticks.map((t) => t.label) };
 };
 const domainOf = (model: ChartModel, scale: "x" | "y" = "x") =>
-  model.panels()[0]!.plans[scale]!.scale.domain;
+  model.panels()[0]!.axes.get(scale)!.plan.scale.domain;
 
 /** The x labels of a static SVG, as Novi reads them: the texts centered under their ticks. */
 const xLabels = (svg: string) =>
@@ -557,12 +557,8 @@ describe("a lone instant", () => {
     // A playing view is no longer fitted: it ticks its displayed domain.
     const { model } = build({ marks: [lineOf([utc(2025)])] }, 900);
     const [lo, hi] = domainOf(model);
-    model.setTransitionDomains({
-      x: [lo!, hi!],
-      y: null,
-      yRight: null,
-      ticks: { x: [utc(2025), utc(2025)], y: null, yRight: null },
-    });
+    const playing: DrawnRange = { range: [lo!, hi!], ticks: [utc(2025), utc(2025)] };
+    model.setTransitionDomains(new Map([["x", playing]]));
     const fixed = build(
       {
         x: { domain: [lo!, hi!] },
@@ -593,7 +589,9 @@ describe("a lone instant", () => {
     for (const [from, to] of asked) expect(to).toBeGreaterThan(from);
     // Each plan says where its ticks were chosen, which transitions move between.
     const within = (x: ChartConfig["x"]) =>
-      build({ x, marks: [lineOf([at])] }, 900).model.panels()[0]!.plans.x.within;
+      build({ x, marks: [lineOf([at])] }, 900)
+        .model.panels()[0]!
+        .axes.get("x")!.plan.within;
     expect(within({})).toEqual([at, at]);
     const values = within({ ticks: { values: [at - 1_800_000, at, at + 1_800_000] } })!;
     expect(values[1]! - values[0]!).toBeGreaterThan(3_600_000);

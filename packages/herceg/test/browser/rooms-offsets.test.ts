@@ -1,51 +1,30 @@
 // Bars' labels at their offset and legends in their rooms in a browser,
 // with its fonts: live SVG and Canvas draw the same scene, and static SVG
 // measured as the browser measures draws what the live chart draws.
-import { afterEach, expect } from "vitest";
+import { expect } from "vitest";
 import { table } from "../../src/data/table.ts";
-import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
+import type { Chart, ChartOptions } from "../../src/dom/chart.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
-import { EXPORT_SCENE, type ExportsScene } from "../../src/render/export-scene.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import {
   guidesOf,
   type LegendGuide,
   type RectGeometry,
-  type Scene,
   type TextGeometry,
 } from "../../src/scene/scene.ts";
 import type { Side } from "../../src/spec/place.ts";
 import { cssFont } from "../../src/style/style.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { mounting, sceneOf } from "./mounted.ts";
 
 const WIDTH = 600;
 const HEIGHT = 360;
 
-const charts: Chart[] = [];
-afterEach(() => {
-  for (const chart of charts.splice(0)) {
-    const host = chart.root.parentElement;
-    chart.destroy();
-    host?.remove();
-  }
-});
+const mount = mounting(WIDTH, HEIGHT);
 
-async function mount(config: ChartOptions): Promise<Chart> {
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:0;top:0;width:${WIDTH}px;height:${HEIGHT}px`;
-  document.body.append(host);
-  const chart = createChart(host, config);
-  charts.push(chart);
-  await chart.loading;
-  chart.render();
-  return chart;
-}
-
-const sceneOf = (chart: Chart): Scene =>
-  (chart as unknown as ExportsScene)[EXPORT_SCENE]((scene) => scene);
 /** Static SVG as the live chart's, but for generated ids. */
 const svg = (text: string) => text.replace(/herceg-(svg-)?\d+-(export-)?/g, "");
 

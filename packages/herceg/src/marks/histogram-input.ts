@@ -1,10 +1,10 @@
 // What a histogram spec may combine, checked before a mark is made: by the
-import { otherAxis } from "./value-axis.ts";
-
 // marks, and by spec validation (spec/validate.ts) without them.
 
+import { otherAxis } from "./value-axis.ts";
+
 /** Options of bars that 2D histograms, whose cells count pairs, have no use for. */
-const BARS_ONLY = [
+export const BARS_ONLY = [
   "series",
   "color",
   "stack",
@@ -19,7 +19,13 @@ const BARS_ONLY = [
 ] as const;
 
 /** Options of 2D histograms' color scale. */
-const CELLS_ONLY = ["colors", "colorDomain", "colorMidpoint", "colorType", "threshold"] as const;
+export const CELLS_ONLY = [
+  "colors",
+  "colorDomain",
+  "colorMidpoint",
+  "colorType",
+  "threshold",
+] as const;
 
 const NORMALIZE = ["count", "frequency", "probability", "percent", "density"];
 

@@ -1,7 +1,7 @@
 // Coordinates on screen: values on named scales, shares of frames, pixels,
 // and offsets, mixed per axis.
 import { describe, expect, it } from "vitest";
-import { coordinateAt, type PositionContext, positionAt } from "../../src/layout/position.ts";
+import { coordinateAt, type PositionContext } from "../../src/layout/position.ts";
 
 const context: PositionContext = {
   plot: { x: 40, y: 10, width: 200, height: 100 },
@@ -47,17 +47,5 @@ describe("coordinateAt", () => {
   it("moves the result by its offset in pixels, right and down", () => {
     expect(coordinateAt({ data: 5, offset: -6 }, "x", context)).toBe(134);
     expect(coordinateAt({ fraction: 1, offset: 4 }, "y", context)).toBe(14);
-  });
-});
-
-describe("positionAt", () => {
-  it("mixes kinds per axis: a data y at a share of the plot's width", () => {
-    expect(positionAt({ x: { fraction: 0.02 }, y: { data: 0.5, offset: -6 } }, context)).toEqual({
-      x: 44,
-      y: 54,
-    });
-    expect(
-      positionAt({ x: { data: "z", scale: "site" }, y: { data: 1 } }, context),
-    ).toBeUndefined();
   });
 });

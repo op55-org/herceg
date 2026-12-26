@@ -21,7 +21,15 @@ import type { Rect, Scene } from "../scene/scene.ts";
 import type { BrushSelection } from "../spec/state.ts";
 import type { Theme } from "../theme.ts";
 import { Brush, type BrushPanel } from "./brush.ts";
-import { type Controls as ChartControls, type ControlsHost, PointerOwnership } from "./controls.ts";
+import {
+  type Controls as ChartControls,
+  type ControlsHost,
+  DRAG_THRESHOLD,
+  listens,
+  PointerOwnership,
+  WAYS,
+  wheelPixels,
+} from "./controls.ts";
 import { type Press, RESET_GLYPH, type ToolButton, Toolbar, toolbars } from "./toolbar.ts";
 
 /** Magnification per key press or button click. */
@@ -33,13 +41,6 @@ const PAN = 1 / 8;
  * times its scale; a view set beyond either is left there.
  */
 const MAX_ZOOM = 256;
-
-/**
- * Pixels a press moves before it pans or lassos, as before it brushes
- * (brushed.ts); not imported from there, which would split brushed.ts out
- * of the chart's bundle into a chunk of its own.
- */
-export const DRAG_THRESHOLD = 3;
 
 let lassos = 0;
 
@@ -426,17 +427,8 @@ export class Controls implements ChartControls {
   #pan(panel: string, dx: number, dy: number, way: string): void {
     const view = this.#view(panel);
     if (!view) return;
-    const { x, y } = view;
-    const shift = (domain: readonly [number, number], by: number) =>
-      [domain[0] + by, domain[1] + by] as const;
-    const [x0, x1] = x;
-    const [y0, y1] = y;
-    // Follow screen directions whether the plane's y increases up (maps) or down (networks).
-    this.#show(
-      panel,
-      shift(x, dx * PAN * (x1 - x0)),
-      shift(y, dy * PAN * (y1 - y0) * Math.sign(view.plane.y.range[1] - view.plane.y.range[0])),
-    );
+    const { width, height } = this.#brushPanel({ key: panel, plane: view.plane }).plot;
+    this.#panBy(panel, dx * PAN * width, dy * PAN * height, view);
     this.#say(`Moved ${way}.`);
   }
 
@@ -458,9 +450,8 @@ export class Controls implements ChartControls {
     return action?.type === "pageScroll" ? undefined : action;
   }
 
-  /** Shows what lies `dx` pixels right and `dy` down of what panel `panel` shows. */
-  #panBy(panel: string, dx: number, dy: number): void {
-    const view = this.#view(panel);
+  /** Shows what lies `dx` pixels right and `dy` down of `view`, by default what panel `panel` shows. */
+  #panBy(panel: string, dx: number, dy: number, view = this.#view(panel)): void {
     if (!view) return;
     const [left, right] = view.plane.x.range;
     const [bottom, top] = view.plane.y.range;
@@ -491,14 +482,7 @@ export class Controls implements ChartControls {
 
   #listen(): void {
     const root = this.#root;
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      handler: (event: HTMLElementEventMap[K]) => void,
-      options?: AddEventListenerOptions,
-    ) => {
-      root.addEventListener(type, handler, options);
-      this.#stop.push(() => root.removeEventListener(type, handler, options));
-    };
+    const on = listens(root, this.#stop);
     on(
       "wheel",
       (event) => {
@@ -512,13 +496,11 @@ export class Controls implements ChartControls {
             .match("wheel", event, ({ type }) => type !== "orbit", this.#host.focused())?.action;
         if (action?.type !== "zoom" && action?.type !== "pan") return;
         event.preventDefault();
-        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-        const [dx, dy] = [event.deltaX * unit, event.deltaY * unit];
-        const along = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+        const { across, down, along } = wheelPixels(event);
         if (action.type === "zoom") this.#zoomBy(panel!.key, Math.exp(-along * 0.002), at, false);
         else if (action.axes === "y") this.#panBy(panel!.key, 0, along);
         else if (action.axes === "x") this.#panBy(panel!.key, along, 0);
-        else this.#panBy(panel!.key, dx, dy);
+        else this.#panBy(panel!.key, across, down);
       },
       { passive: false },
     );
@@ -559,14 +541,9 @@ export class Controls implements ChartControls {
       if (press.mode === "pan") {
         // From the view when the drag started, so the point pressed stays under the pointer.
         const { view, axes } = press;
-        const [left, right] = view.plane.x.range;
-        const perPixel = (view.x[1] - view.x[0]) / (right - left);
-        const dx = axes.includes("x") ? (press.x - x) * perPixel : 0;
-        const dy = axes.includes("y")
-          ? ((press.y - y) * (view.y[1] - view.y[0])) /
-            (view.plane.y.range[1] - view.plane.y.range[0])
-          : 0;
-        this.#show(press.panel, [view.x[0] + dx, view.x[1] + dx], [view.y[0] + dy, view.y[1] + dy]);
+        const dx = axes.includes("x") ? press.x - x : 0;
+        const dy = axes.includes("y") ? press.y - y : 0;
+        this.#panBy(press.panel, dx, dy, view);
         return;
       }
       const brush = this.#brush;
@@ -647,15 +624,9 @@ export class Controls implements ChartControls {
     const action = this.#host.bindings(panel).match("key", event, this.#clears)?.action;
     const { zooms, pans } = this.#can(panel);
     if (!(action || ((zooms || pans) && !event.altKey))) return;
-    const steps: Record<string, [number, number, string]> = {
-      ArrowLeft: [-1, 0, "left"],
-      ArrowRight: [1, 0, "right"],
-      ArrowUp: [0, -1, "up"],
-      ArrowDown: [0, 1, "down"],
-    };
     // Shift alone: with Ctrl, ⌘, or Alt, the arrows are the page's (or a node's, with Alt).
     const plain = !(event.altKey || event.ctrlKey || event.metaKey);
-    const step = event.shiftKey && plain && pans ? steps[event.key] : undefined;
+    const step = event.shiftKey && plain && pans ? WAYS[event.key] : undefined;
     if (action?.type === "clearBrush") this.#clear("keyboard");
     else if (action?.type === "zoom") this.#zoomBy(panel!, action.factor ?? ZOOM);
     else if (action?.type === "reset") this.#reset(panel!, true);

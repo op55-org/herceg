@@ -7,12 +7,10 @@ import { type RowView, rowView } from "../../src/data/row-view.ts";
 import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { keepCustom, type ShownCustom } from "../../src/dom/value-custom.ts";
 import {
-  followedOf,
   frameAt,
   MOVING_ITEMS,
   plan,
-  positionsOf,
-  sidesOf,
+  rolesOf,
   snapshot,
   type Tween,
 } from "../../src/dom/value-transition.ts";
@@ -29,7 +27,6 @@ import { axisGuide } from "../../src/model/axis-guide.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
-import { primaryOf, scaleIn } from "../../src/model/value-axes.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import type { PathShape, Scene, ShapesGeometry } from "../../src/scene/scene.ts";
 import { plotCuts } from "../../src/scene/scene.ts";
@@ -52,8 +49,6 @@ const BUILDERS = {
   monotonePolyline,
   measure: estimateText,
   shapeOf,
-  scaleIn,
-  primaryOf,
 };
 
 /** A chart model drawn at 600 x 300 that animates values. */
@@ -80,9 +75,7 @@ function change(model: ChartModel, edit: () => void): Tween | undefined {
     model.panels(),
     200,
     BUILDERS,
-    sidesOf(model.config),
-    followedOf(model.config),
-    positionsOf(model.config),
+    rolesOf(model.config),
   );
   if (tween) tween.ease = (t) => t;
   return tween;
@@ -194,9 +187,7 @@ describe("custom marks changing values", () => {
       model.panels(),
       200,
       BUILDERS,
-      sidesOf(model.config),
-      followedOf(model.config),
-      positionsOf(model.config),
+      rolesOf(model.config),
     )!;
     expect(next).toBeDefined();
     next.ease = (t) => t;
@@ -809,9 +800,7 @@ describe("segments changing values", () => {
       model.panels(),
       200,
       BUILDERS,
-      sidesOf(model.config),
-      followedOf(model.config),
-      positionsOf(model.config),
+      rolesOf(model.config),
     )!;
     expect(next).toBeDefined();
     check(frameAt(next, 0));

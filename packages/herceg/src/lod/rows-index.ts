@@ -50,11 +50,6 @@ export class RowsIndex {
   #gaps = 0;
   #levels: Level[] = [];
 
-  /** Rows covered. */
-  get length(): number {
-    return this.#end - this.#dropped;
-  }
-
   /** Bytes the summaries take, with their room to grow. */
   get byteLength(): number {
     let bytes = 0;

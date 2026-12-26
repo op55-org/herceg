@@ -218,10 +218,8 @@ export interface DrawnScene {
   marks: InspectedMark[];
   /** The frame of marks on the left y axis; its x scale is every mark's. */
   frame: Frame;
-  /** The right y axis and the marks on it, when any are. */
-  right?: (YAxisView & { marks: ReadonlySet<Mark> }) | undefined;
-  /** The value axes of `yAxes` and the marks on each, in their order, when the chart has any. */
-  named?: readonly (YAxisView & { marks: ReadonlySet<Mark> })[] | undefined;
+  /** The value axes other than y, the right one before those of `yAxes`, and the marks on each. */
+  others: readonly (YAxisView & { marks: ReadonlySet<Mark> })[];
   mode: InspectionMode;
   /** Which point of each series an inspection along an axis reads (see `Snap`). */
   snap?: Snap | undefined;
@@ -275,30 +273,16 @@ export class Inspector {
   /** The marks whose tooltips total a reading, once the writers are here. */
   readonly #totaled: TotaledMark[] = [];
   readonly #left: YAxisView;
-  readonly #right: DrawnScene["right"];
-  readonly #named: DrawnScene["named"];
+  readonly #others: DrawnScene["others"];
 
   get frame(): Frame {
     return this.#frame;
-  }
-
-  get formatX(): Formatter {
-    return this.#formatX;
   }
 
   get formatValue(): Formatter {
     return this.#formatValue;
   }
 
-  /** The frame of marks on the right y axis, when any are. */
-  get rightFrame(): Frame | undefined {
-    return this.#right?.frame;
-  }
-
-  /** How values of the right y axis are formatted, when marks are on it. */
-  get formatRight(): Formatter | undefined {
-    return this.#right?.formatY;
-  }
   /** The scene entry owning each series, including its mark and chart index. */
   readonly #ownerOf = new Map<Series, ReadableMark>();
   /** The marks in the order the panel paints them (see scene/paint.ts), which picking follows. */
@@ -317,8 +301,7 @@ export class Inspector {
     this.#writer = scene.writer;
     this.#coverage = scene.coverage;
     this.#left = { frame: scene.frame, formatY: scene.formatY };
-    this.#right = scene.right;
-    this.#named = scene.named;
+    this.#others = scene.others;
     this.marks = scene.marks.map((entry) => {
       const axis = this.axisOf(entry.mark);
       const frame = entry.frame ?? axis.frame;
@@ -392,7 +375,7 @@ export class Inspector {
     // Values along y compare within one y axis: the left one, else the
     // first with series of the right one and those of `yAxes`.
     let yAxis = this.#left;
-    if (axis === "y" && (this.#right || this.#named)) {
+    if (axis === "y" && this.#others.length > 0) {
       yAxis = this.firstY(series.map((s) => this.#ownerOf.get(s)!));
       series = series.filter((s) => this.#ownerOf.get(s)!.axis === yAxis);
     }
@@ -634,9 +617,7 @@ export class Inspector {
 
   /** The y axis a mark is on. */
   axisOf(mark: Mark | undefined): YAxisView {
-    if (!mark) return this.#left;
-    if (this.#right?.marks.has(mark)) return this.#right;
-    return this.#named?.find(({ marks }) => marks.has(mark)) ?? this.#left;
+    return (mark && this.#others.find(({ marks }) => marks.has(mark))) ?? this.#left;
   }
 
   /**
@@ -645,8 +626,8 @@ export class Inspector {
    * any; the left one for none.
    */
   firstY(owners: readonly { readonly axis: YAxisView }[]): YAxisView {
-    const axes = [this.#left, this.#right, ...(this.#named ?? [])];
-    return axes.find((axis) => axis && owners.some((owner) => owner.axis === axis)) ?? this.#left;
+    const axes = [this.#left, ...this.#others];
+    return axes.find((axis) => owners.some((owner) => owner.axis === axis)) ?? this.#left;
   }
 
   /**
