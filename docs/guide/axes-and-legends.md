@@ -1056,7 +1056,7 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
 | `entries` | Entries of your own: `{ key, label, swatch? \| sample?: { mark }, targets? }`. A `swatch` is a `line`, `rect`, `symbol`, or `composite`; `targets` (`{ mark }`, `{ mark, field, values }`, `{ scale, values }`, a scale's pairs as `{ field, value }`) are what it hides, `null` among values the rows missing one ([Missing categories](fields.md#missing-categories)); entries without targets explain. |
 | `swatches` | `"mark"`: swatches that look like the marks (dash, width, markers, fill, symbol). |
 | `room` | The pixels it takes on its side in place of what its entries measure (above or below the plots its height, beside them its width), so plots line up whether a legend wraps or not (`room: 30`), or bounds on what they measure (`{ min: 40 }`; Python `room=(40, None)`), as an [axis'](#axes) `room`. The gap and `place.offset` come on top. Refused inside a plot. |
-| `maxShare` (Python `max_share`) | Opt-in largest share of the chart's remaining height for top/bottom, or width for left/right, for a legend beside the whole chart. A finite number greater than 0 and at most 1; `1 / 3` allows a third. If the legend's full measured depth **plus its gap and `place.offset`** exceeds that share, both its drawing and track are omitted. Equality fits. Refused with explicit `room`, inside placement, panel scope, or a panel's or inset's own legend. |
+| `maxShare` (Python `max_share`) | Opt-in largest share of the chart's remaining height for top/bottom, or width for left/right, for a legend beside the whole chart. A finite number greater than 0 and at most 1; `1 / 3` allows a third. If the legend's full measured depth **plus its gap and `place.offset`** exceeds that share, both its drawing and track are omitted; one with a color ramp above or below the plots goes on fewer lines first. Equality fits. Refused with explicit `room`, inside placement, panel scope, or a panel's or inset's own legend. |
 | `style` | `legendLabel`, `legendTitle`, `tickLabel`. |
 | `action` | What clicking an entry does: `"hide"` (default) hides and shows it; `"select"` [selects its series](interaction.md#selections) (Shift adds); `false`, nothing of the chart's own (`click` reports it). |
 | `panel` | A [panel's own legend](layout.md#panels-legends). |
@@ -1094,6 +1094,40 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
   and hidden by their entries.
 - Color scales show a ramp, sizes a key of round values, and category
   colors or symbols a key, below the series entries.
+- **A ramp fits the width it has.**
+  - Above and below the plots, its title, low value, ramp, and high value
+    stand on one line, the ramp 120 px wide, or down to 60 in a narrower
+    chart. Where that has no room, the title goes over the rest, then the
+    values under the ramp's ends. Panels too short for those lines, or a
+    `maxShare` they exceed, keep it on one: the ramp down to 40 px, then the
+    title shortened. Where the values have no room beside that ramp, only the
+    title is left out. If that is still too tall, `maxShare` leaves the legend
+    out; without it, the legend goes on one line past its width.
+  - Beside the plots it is stacked so at every width, on at most half the
+    width of the chart, or of the panel it is beside. Where the plots are too
+    short for the legend, the title goes over the values with a shorter ramp
+    between them, then all of it on one line. Where the values have no room
+    beside a ramp, the title is left out and they stay under it. The legend
+    passes half the width only as far as its values need, the title shortened
+    to what they leave. A chart too short for that cuts the legend off at its
+    bottom, or with `maxShare` leaves it out: place it above or below the
+    plots there. A row of panels grows for a legend on one line, not for
+    more.
+  - Beside subplots or a facet whose panels lack width, the chart's legend is
+    narrower by that much, down to 40 px, while its values fit the height;
+    several share it, the outermost narrowed first. Where that is not enough,
+    those with `maxShare` are left out one at a time; without it the chart is
+    refused as too small.
+  - Inside a plot it goes on fewer lines the same way where the legend is
+    taller than the plot, on at most the plot's width. In a plot too small
+    for that, the legend keeps its corner on one line and runs past the plot.
+  - A title wider than its room is shortened with an ellipsis; the
+    description keeps it whole, also where the legend leaves it out.
+  - Values are never shortened. One wider than its room breaks into lines:
+    after a word, before its unit or exponent, after a separator of its
+    digits ("100,000," over "000"), whichever fits last, and where the room
+    ends when it has none. A sign stays with the first digits, and a fraction
+    of one or two with the last, when they fit.
 - Legends on one side stack in `guides` order, the first nearest the plots.
 - **Spacing.** A legend on a side stands 8 px from the plots, or what
   stands beside them (16 px beside a left or right side with explicit

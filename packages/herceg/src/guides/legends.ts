@@ -222,6 +222,30 @@ function checkLayout(
 }
 
 /**
+ * `measured`, for its share to leave out where no form of it fits its room:
+ * in rows it stays in the width they wrap at, whatever its height; a column
+ * takes the width it needs for less, and endless where none is low enough.
+ */
+function sharing(measured: MeasuredLegend | undefined, plan: Plan): MeasuredLegend | undefined {
+  const again = measured?.again;
+  if (!again) return measured;
+  const { side } = plan.place as SidePlace;
+  if (side === "top" || side === "bottom")
+    return { ...measured, again: (height) => again(height, undefined, 0) };
+  return {
+    ...measured,
+    again(height) {
+      const width = Number.POSITIVE_INFINITY;
+      const low = (legend: MeasuredLegend) => legend.height <= height + 0.01;
+      const fitted = again(height);
+      if (low(fitted)) return fitted;
+      const wider = again(height, undefined, width);
+      return low(wider) ? wider : { ...wider, width };
+    },
+  };
+}
+
+/**
  * `measured` as its side's tracks take it: as deep as its room holds it
  * (above or below the plots its height, beside them its width), drawn
  * whole at the chart's side of its room. Tracks below and right of the
@@ -229,7 +253,8 @@ function checkLayout(
  * short of its room; above and left, a legend deeper than its room already
  * reaches toward the plots.
  */
-function inRoom(measured: MeasuredLegend | undefined, { place, options, path }: Plan) {
+function inRoom(measured: MeasuredLegend | undefined, plan: Plan): MeasuredLegend | undefined {
+  const { place, options, path } = plan;
   const room = roomOf(options.room, path);
   if (!measured || !room) return measured;
   // A room inside a plot is refused (see checkRoom).
@@ -239,6 +264,7 @@ function inRoom(measured: MeasuredLegend | undefined, { place, options, path }: 
   const shift = side === "bottom" || side === "right" ? held - measured[depth] : 0;
   return {
     ...measured,
+    again: measured.again && ((...room) => inRoom(measured.again!(...room), plan)!),
     [depth]: held,
     place: (x: number, y: number, surface?: string) =>
       depth === "width"
@@ -923,8 +949,9 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
             (k) =>
               k !== "place" && k !== "style" && k !== "room" && k !== "maxShare" && k !== "exclude",
           );
+        const flowing = flow(plan.place);
         const measured = plain
-          ? kit.measureLegends({ ...content, entries, parts, hidden }, text, flow(plan.place))
+          ? kit.measureLegends({ ...content, entries, parts, hidden }, text, flowing)
           : measureLegend(
               kit,
               plan,
@@ -939,7 +966,7 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
                     .map(({ entry }) => entry) ?? content.also,
               },
               text,
-              flow(plan.place),
+              flowing,
               marks.filter(({ mark }) => {
                 const place = places.get(mark)!;
                 return (!shown || shown.drawn.has(place)) && looks(plan, place);
@@ -959,7 +986,12 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
           legend: {
             key: plan.key,
             place: plan.place,
-            measured: inRoom(measured, plan),
+            measured:
+              options.maxShare === undefined
+                ? inRoom(measured, plan)
+                : measured?.again && flowing.omits?.()
+                  ? undefined
+                  : sharing(measured, plan),
             maxShare: options.maxShare,
             notes,
           },
@@ -1203,7 +1235,7 @@ function measureLegend(
   // The parts (color ramps, keys) flow under the entries, each as its flow items say.
   const out: LegendOut = { guides: [], finish: [] };
   // Keys' entries take the legend's grid too, under their titles; ramps flow.
-  const itemsOf = content.parts.map((part) => ({ part, items: part.items(text, out) }));
+  const itemsOf = content.parts.map((part) => ({ part, items: part.items(text, out, flow) }));
   const partItems = itemsOf.flatMap(({ items }) => items);
   const partRows = grid
     ? itemsOf.flatMap(({ part, items }) =>
@@ -1224,7 +1256,7 @@ function measureLegend(
   );
   const height = blocks.reduce((sum, h) => sum + h, (blocks.length - 1) * ROW_GAP);
   if (rows.length === 0 && partItems.length === 0) return undefined;
-  return {
+  const measured: MeasuredLegend & { explained: string[] } = {
     width,
     height,
     explained: rows.filter((row) => row.targets.length === 0).map((row) => row.label),
@@ -1311,6 +1343,10 @@ function measureLegend(
       return guides;
     },
   };
+  out.fit?.(measured, flow, (flow) =>
+    measureLegend(kit, plan, content, shared, flow, marks, theme, own),
+  );
+  return measured;
 }
 
 /**

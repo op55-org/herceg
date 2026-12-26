@@ -75,17 +75,41 @@ What stands outside the plots asks for room along a side: a `TrackRequest`
 (`layout/tracks.ts`) names who asks, the side, its thickness, and the gap
 after it, and `stackTracks` stacks each side's requests inward from the
 edge. `model.#furniture` makes the title's and legends' requests
-(`Furniture`).
+(`Furniture`): first those above and below the plots, then, for the height
+between them, those beside.
 
 - Without `padding`, edges are the automatic spacing; with it, edges are
   that whitespace. Tick lengths and label gaps stay in both.
 - A legend's place is a side (`SidePlace`) or inside a plot
   (`InsidePlace`). Legends above or below wrap in rows
-  (`model/legend.ts`, `measureLegends`); inside legends take no room. A
-  legend's `room` is the guide compiler's: it hands the model the
-  measured legend as deep as its room holds it, drawn at its side's edge
-  of its track (`inRoom`), so tracks and panels' legends need no rule of
-  their own.
+  (`model/legend.ts`, `measureLegends`); inside legends take no room.
+  `LegendFlow` tells a legend's parts the width rows wrap at, or for a
+  column the widest an item may be (`room`): beside the plots half the
+  width of the chart, or of the cell of the panel it is beside
+  (`PanelPlacement.flow`). A color ramp lays out its lines by it, and lets
+  the legend it is in be measured again, `shortened` a step at a time,
+  where that is taller than its room (`MeasuredLegend.again`, set by
+  `LegendOut.fit`; `marks/ramp-legend.ts`): than the height between the
+  tracks above and below the plots, or than the plot it is inside or
+  beside, once that is placed. A shortened one is at most as wide as leaves
+  the plots 64 pixels (`widest`), or beside a subplot as wide as the values
+  need, as its column takes room from others. Subplots' rows are at least
+  as tall as the legends beside them on one line, and those above and below
+  a subplot go on one where the rows have no room for more
+  (`model/cells.ts`). Legends without ramps are measured once. A legend's
+  `room` option is the guide compiler's: it hands the model the measured
+  legend as deep as its room holds it, drawn at its side's edge of its
+  track (`inRoom`), so tracks and panels' legends need no rule of their
+  own.
+- Panels short of room are refused, unless a legend of the whole chart has a
+  ramp, which can take less (`LentRoom`, `model/panel-layout.ts`). They are
+  then placed as if they had the pixels they lack, once their axes gave way,
+  and the scene is laid out again with the legends beside them that much
+  narrower in all, each in stack order giving what it can in a form that
+  fits its height (`LegendFlow.lend`), or those above and below as short as
+  they go. Where three layouts do not do, one legend that `maxShare` limits
+  goes, and the rest are asked anew. A chart keeps what its legends gave
+  while its size and configuration stay, as it keeps margins.
 - Axis room, tick planning, and widening margins for labels at the plot's
   ends are monotonic passes bounded by a quarter of the chart's width.
   Margins grow freely, so streaming data does not move the plot back and
@@ -315,10 +339,11 @@ the model's `lacks` adds state only the compiler's legends read
   between a facet's columns shrinks to what its labels need; then value
   axes. An axis writes its names alike in every panel, so the outer ones
   shorten too. Subplots then need no more than the model's own axes would.
-  What the guides ask past that refuses no facets: where nothing gives way
-  any more, `uniformPlacement` sets columns as close as the model's labels
-  let them, and rows too short for labels of several lines are as tall as a
-  line each needs (`linesGiving`); labels then reach over the panel beside.
+  What the guides ask past that refuses no facets: where nothing gives way any
+  more, nor a legend of the chart (`LentRoom`), `uniformPlacement` sets
+  columns as close as the model's labels let them, and rows too short for
+  labels of several lines are as tall as a line each needs (`linesGiving`);
+  labels then reach over the panel beside.
 - **Kept margins.** Margins across and column gaps only grow from scene to
   scene, so plots hold still while data streams, whatever names pass. They
   start anew, at what the scene needs, in three cases: where keeping them

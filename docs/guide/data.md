@@ -124,7 +124,8 @@ Herceg never guesses a field's kind from its name or magnitudes.
   places on it holds times. Bar lengths and histogram counts stay numbers.
   Set `type: "linear"` on the axis to read times as plain numbers.
 - **Categories.** Numbers that name things (years, status codes, ids) are
-  categories with `category()`. Colors and legend order follow the
+  categories with `category()` ([Numbers as
+  categories](#numbers-as-categories)). Colors and legend order follow the
   dictionary order (see [Styling](styling.md#colors-follow-what-series-stand-for)).
 - **Empty columns.** An empty array carries no element type at run time,
   whatever its TypeScript type, so `[]` (and an array of only missing
@@ -135,6 +136,43 @@ Herceg never guesses a field's kind from its name or magnitudes.
   empty array makes a number column, so start text with category([])`.
   Specs read a JSON `[]` the same way; an empty category column is
   `{ "type": "category", "codes": [], "dictionary": [] }`.
+
+### Numbers as categories
+
+An axis gives a band to each value of a category field, and a continuous
+scale to numbers. Where numbers name rows (shifts, machines, years), say so
+in the table, and each gets a band of its own, in every mark whose `x` or
+`y` takes categories, such as bars, segments, and heatmaps:
+
+```ts
+import { bar, category, createChart, table } from "herceg";
+
+const shifts = table({ shift: category([10, 2, 1]), hours: [4, 6, 8] });
+createChart(element, {
+  marks: [bar(shifts, { x: "hours", y: "shift" })],
+  y: { domain: ["1", "2", "10"] },
+  fields: [{ match: "shift", mappings: [{ regex: "^(.*)$", text: "Shift $1" }] }],
+});
+```
+
+```python
+import pandas as pd
+
+shifts = pd.DataFrame({"shift": [10, 2, 1], "hours": [4, 6, 8]})
+shifts["shift"] = shifts["shift"].astype("category")
+hg.bar(shifts, x="hours", y="shift", fields=[
+    hg.FieldDisplay(match="shift", mappings=[hg.Mapping(regex="^(.*)$", text="Shift $1")])
+])
+```
+
+- **Order.** Bands stand in the order values first appear; the axis'
+  `domain` gives another, naming values as `String` writes them. pandas'
+  categories come in ascending order, so they need no domain.
+- **Words.** The values are text from then on: `mappings` of the field's
+  [display](fields.md#mappings) word them on the axis and in tooltips, and
+  a number `format` is refused.
+- **In a [spec](export.md#charts-from-specs)**, the column is
+  `{ "type": "category", "codes": [0, 1, 2], "dictionary": ["10", "2", "1"] }`.
 
 ## Changing data and streaming
 

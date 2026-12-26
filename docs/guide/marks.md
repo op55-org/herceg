@@ -459,7 +459,9 @@ hg.bar(sales, x="month", y="units", labels=hg.BarLabels(place=hg.LabelPlace(outs
   marks on one category axis stand side by side, as the series of one mark
   do ([below](#marks-sharing-a-band)).
 - **Orientation.** A category `y` makes horizontal bars, which default to
-  `"nearest-y"` tooltips. Categories on a y axis run top to bottom.
+  `"nearest-y"` tooltips. Categories on a y axis run top to bottom; numbers
+  that name bands (years, ids) are [made categories in the
+  table](data.md#numbers-as-categories).
   `orient: "y"` stands bars on any y (a number or time field, such as
   ranks, which a domain such as `[9.5, -0.5]` runs top to bottom), and
   `orient: "x"` on any x; the other axis' fields are the lengths, in
@@ -791,7 +793,7 @@ size the chart with `hg.Chart(width=...)`.
 
 | Option | Means |
 | --- | --- |
-| `x`, `y` | A field (number, time, or category) for both ends, or `[from, to]`, a pair of number or time fields. Both ends count toward the axes' domains; a category places rows in its bands. |
+| `x`, `y` | A field (number, time, or category) for both ends, or `[from, to]`, a pair of number or time fields. Both ends count toward the axes' domains; a category places rows in its bands (lanes named by numbers: [numbers as categories](data.md#numbers-as-categories)). |
 | `series`, `color` | A category field making a series per value (`color` colors them too, and must name the same field as `series` where both are given), or a CSS color for every segment. |
 | `width` | Pixels across, or a channel giving each row's: a field through a scale, a value, a condition, or a list of them. `{ from, to }` tapers linearly between the body's ends; one width draws it straight. By default, a line's width. A row a channel gives no width is not drawn. |
 | `caps` | `{ from, to }`, each `"dot"` (radius 3), `"arrow"` (10 px long, 8 px across its base), `{ dot: { radius } }`, or `{ arrow: { length, width } }`; nothing by default. A head's tip is at its end, and the body runs to the head's base. |

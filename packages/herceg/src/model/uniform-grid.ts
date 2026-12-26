@@ -11,19 +11,32 @@ import { EDGE, GAP } from "./legend.ts";
 import {
   columnGap,
   type HorizontalPlacement,
+  type HorizontalPlacing,
+  type LentRoom,
   layoutFailed,
   leastHeight,
   leastOf,
   linesGiving,
   type PanelGrid,
   type PanelPlacement,
+  type Refuse,
+  refuse,
   rowGap,
   trackSizes,
+  type VerticalPlacement,
+  type VerticalPlacing,
   yReachOf,
 } from "./panel-layout.ts";
 
 /** Pixels between the last column's right y labels and a grid's row headers beside it. */
 export const HEADER_GAP = 4;
+
+/** What a chart's facet keeps from one placement to the next. */
+export interface GridState {
+  readonly lent: LentRoom;
+  /** Where margins started in a scene laid out again for its legends' room, which is not to grow from its first try's. */
+  from?: Pick<HorizontalPlacing, "keep" | "kept"> | undefined;
+}
 
 /**
  * The placement of `count` panels in `grid`, refusing panels too small with
@@ -34,24 +47,54 @@ export const HEADER_GAP = 4;
  * plots beside them goes first, where that leaves every plot `LEAST_PLOT`
  * wide. Where labels have no space otherwise, and nothing beside them gives
  * way, rows and columns stand as close as they would without, and labels
- * that take more reach over the panels beside.
+ * that take more reach over the panels beside. Legends that can give
+ * panels room do so before that (see `LentRoom`).
  */
-export function uniformPlacement(grid: PanelGrid, count: number, remedy: string): PanelPlacement {
+export function uniformPlacement(
+  grid: PanelGrid,
+  count: number,
+  remedy: string,
+  state: GridState,
+): PanelPlacement {
+  const { lent, from } = state;
+  state.from = undefined;
+  lent.start();
+  let started = from;
   const { columns } = grid;
   const placement = placementIn(grid, count, remedy);
   return {
     ...placement,
-    vertical: linesGiving(placement.vertical),
-    horizontal(h) {
-      const { beside, sides, kept } = h;
-      if (!beside || h.keep === "frozen") return placement.horizontal(h);
+    vertical: linesGiving(placement.vertical, lent),
+    horizontal(given) {
+      started = (given.keep === "grow" && from) || given;
+      const { keep, kept } = started;
+      const h = { ...given, keep, kept };
+      const { beside, sides, floors } = h;
+      const last = h.final ? lent.refuse("x", floors) : refuse;
+      if (!beside || keep === "frozen") return placement.horizontal(h, last);
       const { between, space } = beside;
-      const place = (left: number, right: number, across = kept) =>
-        placement.horizontal({
-          ...h,
-          beside: { ...beside, between: [left, right] },
-          kept: across,
-        });
+      const place = (left: number, right: number, refusing = refuse, across = kept) =>
+        placement.horizontal(
+          { ...h, beside: { ...beside, between: [left, right] }, kept: across },
+          refusing,
+        );
+      // The model's own labels, and axes elsewhere as wide as in the margins.
+      const near = (after: boolean) => {
+        const side = sides[after ? 1 : 0];
+        const drawn = (after ? beside.after : beside.before).some(
+          (axis, i) => axis && i % columns !== (after ? columns - 1 : 0),
+        );
+        return (
+          (side.own ? columnGap(side.labeled, after, columns, side.room, 0) : 0) +
+          (drawn ? beside[after ? "right" : "left"] : 0)
+        );
+      };
+      const closer = [near(false), near(true)] as const;
+      // The gap kept may be a wider one.
+      const closest = () => place(...closer, last, { ...kept, columnGap: 0 });
+      const lends = lent.lends(floors);
+      // All that follows was tried, and only legends may give way.
+      if (h.final) return lends ? place(...between, last) : closest();
       const spaced = () => place(between[0] + space[0], between[1] + space[1]);
       let refused: unknown;
       const attempt = (placing: () => HorizontalPlacement) => {
@@ -72,26 +115,29 @@ export function uniformPlacement(grid: PanelGrid, count: number, remedy: string)
       const close = whitespace ? attempt(() => place(...between)) : undefined;
       if (close && (!placed || narrowest(close) >= LEAST_PLOT)) return close;
       if (placed) return spaced();
-      if (beside.gives) throw refused;
-      // The model's own labels, and axes elsewhere as wide as in the margins.
-      const near = (after: boolean) => {
-        const side = sides[after ? 1 : 0];
-        const drawn = (after ? beside.after : beside.before).some(
-          (axis, i) => axis && i % columns !== (after ? columns - 1 : 0),
-        );
-        return (
-          (side.own ? columnGap(side.labeled, after, columns, side.room, 0) : 0) +
-          (drawn ? beside[after ? "right" : "left"] : 0)
-        );
-      };
-      const closer = [near(false), near(true)] as const;
-      // The gap kept may be a wider one.
-      return attempt(() => place(...closer)) ?? place(...closer, { ...kept, columnGap: 0 });
+      if (beside.gives || lends) throw refused;
+      return attempt(() => place(...closer)) ?? closest();
+    },
+
+    flow: (place, _start, _end, fresh) => lent.flow(place, fresh),
+
+    again() {
+      if (!lent.again()) return false;
+      state.from = started;
+      return true;
     },
   };
 }
 
-function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlacement {
+/** The placement of a grid's panels as they are asked for, refused by what each call says. */
+function placementIn(
+  grid: PanelGrid,
+  count: number,
+  remedy: string,
+): Omit<PanelPlacement, "vertical" | "horizontal" | "flow" | "again"> & {
+  vertical(v: VerticalPlacing, refuse: Refuse): VerticalPlacement;
+  horizontal(h: HorizontalPlacing, refuse: Refuse): HorizontalPlacement;
+} {
   const { columns, rows, header, columnHeader, rowHeader } = grid;
   const rowOf = (i: number) => Math.floor(i / columns);
   // What placing the panels found, for their titles.
@@ -135,7 +181,7 @@ function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlace
       );
     },
 
-    vertical(v) {
+    vertical(v, refuse) {
       top = v.top;
       // Rows of panels leave room between them for what goes there (see
       // `rowGap`), and for both rows' y label boxes reaching into it, past
@@ -172,7 +218,17 @@ function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlace
           : 0);
       free -= strip;
       bottom = v.height - v.head.lift - strip - (v.head.auto("bottom") ? 2 : 0);
-      rowHeights = trackSizes(free, rows, grid.rowWeights, count, columns, v.room, remedy, least);
+      rowHeights = trackSizes(
+        free,
+        rows,
+        grid.rowWeights,
+        count,
+        columns,
+        v.room,
+        remedy,
+        least,
+        refuse,
+      );
       if (count === 1) rowHeights = rowHeights.map((h) => Math.max(10, h));
       const plotTop = top + first + columnHeader + header;
       const ys: number[] = [];
@@ -187,7 +243,7 @@ function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlace
       return { ys, hs, top: plotTop, strip };
     },
 
-    horizontal(h) {
+    horizontal(h, refuse) {
       const { width, head, kept, keep, beside } = h;
       const edgeRoom = Math.floor(width / 4);
       const [leftSide, rightSide] = h.sides;
@@ -264,6 +320,8 @@ function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlace
         (i) => i % columns,
         (i) => wide[i]!,
       );
+      // How far columns short of room reach past the chart (see `LentRoom`).
+      let past = 0;
       const layoutColumns = () => {
         const free = width - left - right - (columns - 1) * gapAcross;
         widths = trackSizes(
@@ -275,7 +333,9 @@ function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlace
           h.room,
           remedy,
           least,
+          refuse,
         );
+        past = widths.reduce((sum, w) => sum + w, 0) - free;
         if (count === 1) widths = widths.map((w) => Math.max(10, w));
         // Where each column starts, from `left`; equal columns a whole step apart.
         offsets = widths.map((_, c) => (weighted ? 0 : c * (widths[0]! + gapAcross)));
@@ -326,7 +386,7 @@ function placementIn(grid: PanelGrid, count: number, remedy: string): PanelPlace
               overflowRight,
               lastEnd +
                 offsets[column]! -
-                (width - head.outerInset[1] - (head.auto("right") ? 2 : 0)),
+                (width + past - head.outerInset[1] - (head.auto("right") ? 2 : 0)),
             );
         }
         if (!labeled) break;

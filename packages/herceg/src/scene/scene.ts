@@ -1459,8 +1459,8 @@ export interface LegendGuide extends GuideBase {
 }
 
 /**
- * The legend of a continuous color scale, on one row: title, low label,
- * color ramp, high label. Positions are left edges; `y` is the row's middle.
+ * The legend of a continuous color scale: its title, low and high values,
+ * and color ramp, on one line or stacked (see marks/ramp-legend.ts).
  */
 export interface RampGuide extends GuideBase {
   readonly kind: "ramp";
@@ -1471,11 +1471,10 @@ export interface RampGuide extends GuideBase {
    * middle spread over the ramp up to it, the rest beyond.
    */
   readonly middle: number | undefined;
-  readonly y: number;
-  readonly title: { text: string; x: number };
-  readonly low: { text: string; x: number };
-  readonly high: { text: string; x: number };
-  readonly ramp: { x: number; width: number };
+  /** What it says, whole; its items draw it where and as it fits, but a blank title. */
+  readonly title: { text: string };
+  readonly low: { text: string };
+  readonly high: { text: string };
   /**
    * SVG markup of its ramp item, which the shared writer leaves to the
    * marks with color ramps (see marks/legend-parts.ts) so other charts do

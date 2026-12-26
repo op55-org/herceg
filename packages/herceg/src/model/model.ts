@@ -1492,10 +1492,11 @@ export class ChartModel {
   /** What lays the chart out in panels, if anything does. */
   get #panels(): PanelLayout | undefined {
     const { facet, panels } = this.#config;
-    // What a chart's subplots placed goes with them.
-    if (!panels) this.#placed = undefined;
-    else if (this.#placed?.[0] !== panels) this.#placed = [panels, panels.forChart?.() ?? panels];
-    return facet ?? this.#placed?.[1];
+    const layout: PanelLayout | undefined = facet ?? panels;
+    // What a chart's panels placed goes with them.
+    if (!layout) this.#placed = undefined;
+    else if (this.#placed?.[0] !== layout) this.#placed = [layout, layout.forChart()];
+    return this.#placed?.[1];
   }
 
   /** An axis' context, with how the guide compiler plans its ticks where it does. */
@@ -3323,7 +3324,7 @@ export class ChartModel {
     // Panels from left to right at `across`, an alignment group's floors (or
     // none): the margins to keep, what the chart needs with floors, and how
     // wide its narrowest plot would be.
-    const placeAcross = (across: readonly number[] | undefined) => {
+    const placeAcross = (across: readonly number[] | undefined, final = false) => {
       const placedX = placement?.horizontal({
         width,
         head,
@@ -3348,6 +3349,7 @@ export class ChartModel {
         widens,
         ends: reachOf,
         plan: planColumns,
+        final,
         room: this,
       });
       if (placedX) {
@@ -3427,13 +3429,11 @@ export class ChartModel {
     const tooNarrow = (placed: ReturnType<typeof placeAcross>) =>
       placed.narrowest < 10 && placed.needX?.some((need, s) => acrossFloors[s]! > need);
     const horizontal = holding("wide", () => {
-      let failed: unknown;
       const attempt = () => {
         try {
           return placeAcross(floors);
         } catch (error) {
           if (!(error instanceof ChartError && error.code === "layout-failed")) throw error;
-          failed = error;
           return undefined;
         }
       };
@@ -3462,7 +3462,7 @@ export class ChartModel {
         }
         placed = attempt();
       }
-      if (!placed) throw failed;
+      placed ??= placeAcross(floors, true);
       // A floor may keep all the room an axis would give back. Try it
       // in the finished placement: even with both outer margins pinned,
       // labels between columns can still cost the narrowest plot width.
@@ -3677,12 +3677,11 @@ export class ChartModel {
     const all: (ItemPanel & { items: boolean })[] = [];
     const draw = this.highlight ?? this.looks ?? geometryOf;
     // Axes the guides list deeper with the panels' own x plans, or with y
-    // labels reaching further as planned (once), or legends beside panels
-    // wrapped wider than their plots took (twice, by when the plots hold
-    // them): lay out again. Both are asked, so that
+    // labels reaching further as planned (once), or legends that are to take
+    // other room for the panels: lay out again. Both are asked, so that
     // laying out again for one has what the other knows.
-    const rewrapped = again.legends ?? 0;
-    const relegend = rewrapped < 2 && !!placement?.again?.();
+    const relaid = again.legends ?? 0;
+    const relegend = !!placement?.again(relaid);
     const reaxis =
       !again.axes && !!placing && !guided.fits(placing, (i) => xPlanOf(xGroupAt[i]!, i));
     // Labels planned in lines have the guides lay out their axes from now on.
@@ -3691,7 +3690,7 @@ export class ChartModel {
       return this.#sceneOf(measure, clouds, {
         ...again,
         axes: again.axes || reaxis,
-        legends: rewrapped + (relegend ? 1 : 0),
+        legends: relegend ? relaid + 1 : relaid,
       });
     // What marks' labels placed as they are drawn take in each panel.
     const rooms = this.#placing ? new Map<string, readonly [number, number]>() : undefined;
@@ -4115,11 +4114,10 @@ export class ChartModel {
     // Legends inside plots go over the content panels, not the navigator's
     // strip; those beside a subplot beside its plot.
     const inside = this.#inside(head, panels);
-    head.beside.forEach(({ panel, measured }, k) => {
+    head.beside.forEach(({ panel }, k) => {
       // A legend beside a panel stands outside its whole room, credit included.
       const i = split.keys.indexOf(panel);
-      const { x, y } = placement!.beside!(k, { ...panels[i]!.plot, height: plotHs[i]! });
-      inside.push(...measured.place(x, y));
+      inside.push(...placement!.beside!(k, { ...panels[i]!.plot, height: plotHs[i]! }));
     });
     const stripPanel =
       strip &&
@@ -4299,26 +4297,28 @@ export class ChartModel {
       read: styles.read,
       paint: this.#readings.color,
     };
+    const same = this.#layoutKey === `${width}x${height}`;
     // Rows across the chart above or below the plots (or a subplot's); a
     // column beside or in them.
-    const flow = (place: Place): LegendFlow => ({
-      wrap:
-        "side" in place && across(place.side)
-          ? (place.scope === "panel" &&
-              placement?.span?.(
-                place.panel,
-                contentLeft,
-                contentRight,
-                // Floors that moved start the legends' wrap anew, as they
-                // do the chart's horizontal margins.
-                this.#layoutKey !== `${width}x${height}` ||
-                  (this.alignFloors ?? NO_FLOORS)[0] !== this.#yieldedFloors[0] ||
-                  (this.alignFloors ?? NO_FLOORS)[1] !== this.#yieldedFloors[1],
-              )) ||
-            room
-          : undefined,
-      align: ("align" in place && place.align) || "start",
-    });
+    const flow = (place: Place): LegendFlow => {
+      const { side, align } = place as Partial<SidePlace>;
+      return {
+        wrap: across(side) ? room : undefined,
+        // Beside the plots, which keep the other half; in one, the legend is measured again.
+        room: room / 2,
+        align,
+        ...placement?.flow(
+          place,
+          contentLeft,
+          contentRight,
+          // Floors that moved start the legends' wrap anew, as they
+          // do the chart's horizontal margins.
+          !same ||
+            (this.alignFloors ?? NO_FLOORS)[0] !== this.#yieldedFloors[0] ||
+            (this.alignFloors ?? NO_FLOORS)[1] !== this.#yieldedFloors[1],
+        ),
+      };
+    };
     const place: Place = (typeof legend === "object" && legend.place) || { side: "top" };
     const legends: PlacedLegend[] = this.#compiled?.legends?.(
       content,
@@ -4343,90 +4343,89 @@ export class ChartModel {
       },
     ];
 
-    // The title and the legends stack along their sides, outermost first: on
-    // top the title, then the legends; below, the title under them.
-    const requests: TrackRequest[] = [];
-    // The omission caption, outermost below: the room its last layout took (see `scene`).
-    const caption = this.#caption;
-    if (config.omissionCaption && caption.room > 0)
-      requests.push({ key: "caption", side: "bottom", size: caption.room, gap: 8 });
-    if (title) requests.push({ key: "title", side: titleSide, size: titleHeight, gap: 8 });
     // Legends beside one subplot take room beside it (see `PanelPlacement`);
     // a facet's or one panel's sides are the chart's. Those `guides` lists
     // stack nearest the plots in its order, the automatic legend (first)
-    // outside them.
+    // outside them: `stacked` has the outermost first.
     const beside: Furniture["beside"] = [];
-    const listed: TrackRequest[] = [];
+    const stacked: PlacedLegend[] = [];
     for (const legend of legends) {
-      const { key, place, measured, maxShare } = legend;
-      if (measured && "side" in place) {
-        if (place.scope === "panel") {
-          if (!config.panels)
-            throw new Error(
-              'chart legend.place.scope: a legend on a side goes beside the whole chart; drop scope, or place it inside a panel with "inside"',
-            );
-          beside.push({ panel: place.panel ?? config.panels.list[0]!.id, place, measured });
-          continue;
-        }
-        const along = across(place.side);
-        const depth = along ? measured.height : measured.width;
-        const gap = (along || auto(place.side) ? 8 : 16) + (place.offset ?? 0);
-        (key === "legend" ? requests : listed).push({
-          key,
-          side: place.side,
-          size: depth,
-          gap,
-          maxShare,
-        });
-      }
+      const { place, measured } = legend;
+      if (!measured || !("side" in place)) continue;
+      if (place.scope !== "panel") stacked.splice(stacked[0]?.key === "legend" ? 1 : 0, 0, legend);
+      else if (config.panels)
+        beside.push({ panel: place.panel ?? config.panels.list[0]!.id, place, measured });
+      else
+        throw new Error(
+          'chart legend.place.scope: a legend on a side goes beside the whole chart; drop scope, or place it inside a panel with "inside"',
+        );
     }
-    requests.push(...listed.reverse());
+
+    // The title and the legends stack along their sides, outermost first: on
+    // top the title, then the legends; below, the title under them.
+    const topEdge = auto("top")
+      ? title && titleSide === "top"
+        ? 6
+        : Math.ceil(theme.fontSize / 2) + 2
+      : pt;
+    const bottomEdge = height - (auto("bottom") ? 4 : pb);
+    const tracks = new Map<string, number>();
+    let edges = { top: topEdge, bottom: bottomEdge, left: contentLeft, right: contentRight };
+    const stack = (request: TrackRequest) => {
+      ({ edges } = stackTracks([request], edges, tracks));
+    };
+    // The omission caption, outermost below: the room its last layout took (see `scene`).
+    const caption = this.#caption;
+    if (config.omissionCaption && caption.room > 0)
+      stack({ key: "caption", side: "bottom", size: caption.room, gap: 8 });
+    if (title) stack({ key: "title", side: titleSide, size: titleHeight, gap: 8 });
+    // Legends in `rows` above and below the plots, or beside them, each as it
+    // best fits the height it may have.
+    const stand = (rows: boolean, height = 0) => {
+      for (const legend of stacked) {
+        const { key, maxShare } = legend;
+        const { side, offset = 0 } = legend.place as SidePlace;
+        if (across(side) !== rows) continue;
+        const gap = (rows || auto(side) ? 8 : 16) + offset;
+        const most = rows ? (maxShare ?? 1) * (edges.bottom - edges.top) - gap : height;
+        const measured = legend.measured!.again?.(most) ?? legend.measured!;
+        legend.measured = measured;
+        const size = rows ? measured.height : measured.width;
+        stack({ key, side, size, gap, maxShare });
+      }
+    };
+    stand(true);
+    let { top } = edges;
+    // With explicit padding, y labels reaching above the plots get room of
+    // their own; labels in boxes get the room their boxes reach further.
+    if (!auto("top") && top === topEdge && yLabels) top += Math.ceil(theme.fontSize / 2);
+    if (yLabels) top += yOver;
+    const floor = edges.bottom;
+    // Sides padding leaves out are 0 in it.
+    const lift = floor < bottomEdge ? height - floor : pb;
+    // Those beside the plots fit the height the others leave.
+    stand(false, floor - top);
+    caption.at = [contentLeft, tracks.get("caption") ?? 0, contentRight - contentLeft];
     // Marks' labels outside the plots (rules' names, labels following
     // series) take room innermost, beside the y axes, in tracks that only
     // grow while the chart's size and settings stay, as margins do, so
     // labels that follow streaming data do not move the plots back and forth.
-    const same = this.#layoutKey === `${width}x${height}`;
     if (!same) {
       this.#placedRooms = new Map(this.#placedLast);
       this.#placedFresh = true;
     }
     const outside = this.#outsideRoom(marks, measure, same ? this.#labelRoom : [0, 0]);
     this.#labelRoom = outside;
-    outside.forEach((size, i) => {
-      if (size)
-        requests.push({
-          key: `labels${i}`,
-          side: i ? "right" : "left",
-          size,
-          gap: auto(i ? "right" : "left") ? 0 : GAP,
-        });
-    });
-    const bottomEdge = height - (auto("bottom") ? 4 : pb);
-    const { tracks, edges } = stackTracks(requests, {
-      top: auto("top")
-        ? title && titleSide === "top"
-          ? 6
-          : Math.ceil(theme.fontSize / 2) + 2
-        : pt,
-      bottom: bottomEdge,
-      left: contentLeft,
-      right: contentRight,
-    });
-    // Only allocated title and legend tracks count, marks' labels' tracks apart.
-    const sides = new Set(
-      requests.filter((r) => tracks.has(r.key) && !r.key.startsWith("labels")).map((r) => r.side),
-    );
-    caption.at = [contentLeft, tracks.get("caption") ?? 0, contentRight - contentLeft];
-    let { top } = edges;
-    // With explicit padding, y labels reaching above the plots get room of
-    // their own; labels in boxes get the room their boxes reach further.
-    if (!auto("top") && !sides.has("top") && yLabels) top += Math.ceil(theme.fontSize / 2);
-    if (yLabels) top += yOver;
-    const floor = edges.bottom;
-    // Sides padding leaves out are 0 in it.
-    const lift = floor < bottomEdge ? height - floor : pb;
-    const left = sides.has("left") || outside[0] ? edges.left : pl;
-    const right = sides.has("right") || outside[1] ? width - edges.right : pr;
+    // Padding's and legends' room, left and right, and that with the labels'.
+    const outerInset = [
+      edges.left === contentLeft ? pl : edges.left,
+      edges.right === contentRight ? pr : width - edges.right,
+    ] as const;
+    const [left, right] = outside.map((size, i) =>
+      size
+        ? (i ? width - edges.right : edges.left) + size + (auto(i ? "right" : "left") ? 0 : GAP)
+        : outerInset[i]!,
+    ) as [number, number];
     if (title) {
       // In the chart's width, at its start (the default), center, or end;
       // `y` is the middle of the title's room.
@@ -4486,11 +4485,7 @@ export class ChartModel {
       lift,
       left,
       right,
-      // Where the marks' labels' tracks start, or without them the panels' room.
-      outerInset: [
-        sides.has("left") ? (tracks.get("labels0") ?? edges.left) : pl,
-        sides.has("right") ? width - (tracks.get("labels1") ?? edges.right) - outside[1] : pr,
-      ],
+      outerInset,
       box: {
         x: (auto("left") ? EDGE : 0) + left,
         y: top,
@@ -4511,7 +4506,8 @@ export class ChartModel {
   #inside(head: Furniture, panels: readonly Panel[]): Guide[] {
     if (panels.length === 0) return [];
     const plots = panels.map(({ plot }) => plot);
-    return head.inside.flatMap(({ place, measured }) => {
+    return head.inside.flatMap((legend) => {
+      const { place } = legend;
       let box: Rect;
       let surface: string | undefined;
       if (place.scope === "chart") {
@@ -4530,7 +4526,7 @@ export class ChartModel {
         box = panel.plot;
         surface = plotSurface(panel.frame?.fill);
       }
-      return insideBox([{ place, measured }], box, surface);
+      return insideBox(legend, box, surface);
     });
   }
 
@@ -4563,7 +4559,9 @@ export class ChartModel {
     const room = {
       guides,
       box,
-      inside: inside.length ? (at: Rect) => insideBox(inside, at, under) : undefined,
+      inside: inside.length
+        ? (at: Rect) => inside.flatMap((legend) => insideBox(legend, at, under))
+        : undefined,
     };
     const scene = items.scene(room, mark, marks, {
       theme,
@@ -5196,12 +5194,17 @@ interface Furniture {
   box: Rect;
 }
 
-/** Legends inside `box`, drawn on `surface`, each at its place's corner or edge. */
-function insideBox(legends: Furniture["inside"], box: Rect, surface?: string): Guide[] {
-  return legends.flatMap(({ place, measured }) => {
-    const { x, y } = insideAt(place.inside, box, measured.width, measured.height, place.inset ?? 8);
-    return measured.place(x, y, surface);
-  });
+/** A legend inside `box`, drawn on `surface`, at its place's corner or edge, as it best fits there. */
+function insideBox(
+  { place, measured }: Furniture["inside"][number],
+  box: Rect,
+  surface?: string,
+): Guide[] {
+  const inset = place.inset ?? 8;
+  const width = Math.max(0, box.width - 2 * inset);
+  const fitted = measured.again?.(box.height - 2 * inset, width) ?? measured;
+  const { x, y } = insideAt(place.inside, box, fitted.width, fitted.height, inset);
+  return fitted.place(x, y, surface);
 }
 
 /**
@@ -5243,7 +5246,7 @@ function drawnReach(drawn: readonly { of: Mark; geometry: readonly Geometry[] }[
 }
 
 /** Whether a side runs across the chart, above or below the plots. */
-function across(side: Side): boolean {
+function across(side: Side | undefined): boolean {
   return side === "top" || side === "bottom";
 }
 

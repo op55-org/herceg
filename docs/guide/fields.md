@@ -64,7 +64,7 @@ by name, regular expression, kind, and table.
 | `description` | A sentence about the field, for surfaces that describe fields. |
 | `format` | How values are written, in any [format](axes-and-legends.md#formats) form: number forms for number fields, time forms for times. Categories take none. |
 | `min`, `max` | A number field's bounds, for surfaces that show a value against them (gauges, color ramps, grids' bar cells). Never an axis' domain. |
-| `missing` | The text of missing values (null, NaN, and missing times): "–" by default; or `{ text, color }`, either or both. |
+| `missing` | The text of missing values (null, NaN, and missing times): "–" by default, "no data" for a map region's value; or `{ text, color }`, either or both. |
 | `includeMissingCategory` | `true`: a category field's rows missing a value take a category of their own (see [Missing categories](#missing-categories)). |
 | `expectMissing` | `true`: a number or time field's missing values are expected, empty places that charts do not count as left out (see [Expected missing values](#expected-missing-values)). |
 | `several` | The text of several different values where one is asked for: a grid's cell of an [`only`](data.md#row-groups) whose rows hold different values ("Several values" by default). Charts read tables, which hold several values as missing, and write `missing`. |
@@ -129,11 +129,15 @@ takes no format, and is written as numbers are by default.
 
 Every surface writes a value in the same order:
 
-1. A missing value is written as `missing` ("–" by default).
+1. A missing value is written as `missing` ("–" by default, "no data" for
+   a map region's value).
 2. Otherwise, the first mapping that matches the value gives its text.
 3. Otherwise, the format writes it; without one, numbers are written as
    charts write numbers, times as dates with times of day, and categories
    as they are.
+
+These are the words for values. The sentences a chart writes itself (its
+description, keyboard announcements) are in English.
 
 ## Missing categories
 

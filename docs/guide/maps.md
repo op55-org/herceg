@@ -357,6 +357,18 @@ hg.Chart(countries, zoom=True, brush="lasso",
   labels and formats too). The
   pointer finds the last-drawn point within 3 px, else the last-drawn region
   containing it (holes excluded).
+- **No data.** A region without a value takes the mark's `fill`, and reads
+  "no data". The [`missing`](fields.md#how-a-value-is-written) text of its
+  color field says it in other words: for one field (`match: "gdp"`), or
+  every number field.
+
+  ```ts
+  fields: [{ match: { kind: "number" }, missing: "keine Daten" }]
+  ```
+
+  ```python
+  fields=[hg.FieldDisplay(match=hg.Match(kind="number"), missing="keine Daten")]
+  ```
 - The description summarizes each layer: the regions' value range with the
   highest and lowest, and the points' count and largest.
 - Regions are projected once per projection and fit, so changing values,

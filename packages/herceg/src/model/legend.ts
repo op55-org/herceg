@@ -197,10 +197,11 @@ export interface LegendPart {
   /** Starts a row of its own; the model puts such parts after those that do not. */
   readonly breaks?: boolean;
   /**
-   * The part's items in the legend's rows; it adds the guide it draws to
-   * `out`, and what finishes it once every item is placed.
+   * The part's items in the legend's rows, each no wider than `flow` says
+   * where it can be; it adds the guide it draws to `out`, and what finishes
+   * it once every item is placed.
    */
-  items(text: LegendText, out: LegendOut): LegendFlowItem[];
+  items(text: LegendText, out: LegendOut, flow: LegendFlow): LegendFlowItem[];
   /** A sentence for the chart's description, since legends are drawn and hidden from assistive technology. */
   describe(locale: string | undefined): string;
 }
@@ -256,13 +257,23 @@ export type ColorbarScale =
 export interface LegendOut {
   guides: Guide[];
   finish: (() => void)[];
+  /**
+   * Set by parts laid out by the room a legend has (color ramps): gives the
+   * legend, `measured` as `flow` says, what fits it to its room (see
+   * `MeasuredLegend.again`), which has `measure` measure it otherwise.
+   */
+  fit?: (
+    measured: MeasuredLegend,
+    flow: LegendFlow,
+    measure: (flow: LegendFlow) => MeasuredLegend | undefined,
+  ) => void;
 }
 
 /** One thing in a row: its size, and what to do once its row is known. */
 export interface LegendFlowItem {
   width: number;
   height: number;
-  /** Space after the item, when another follows on its row. */
+  /** Space after the item, when another follows on its row; infinite where none may. */
   gap: number;
   /** Starts a new row. */
   breaks?: boolean;
@@ -275,16 +286,45 @@ export const HIDDEN = 0.4;
 
 /** How the legend's items flow: rows wrapping at a width, or one item per row. */
 export interface LegendFlow {
-  /** The width rows wrap at; undefined for one item per row. */
-  wrap: number | undefined;
-  /** Where a row shorter than the legend goes in its width. */
-  align: Align;
+  /** The width rows wrap at, and the widest an item may be; undefined for a column, one item per row. */
+  wrap?: number | undefined;
+  /** The widest an item of a column should be: beside the plots half the width, inside one its own. */
+  room: number;
+  /** The widest a shortened one may be where it has to: by default, what leaves a plot its least, and in rows any width. */
+  widest?: number | undefined;
+  /** The steps an item is shortened by in a legend too tall for its room: none by default. */
+  shortened?: number | undefined;
+  /**
+   * Fits a legend that can take less room to what the chart's panels are
+   * short of (see `LentRoom`): `measured`, or what `within` has it be in
+   * less width where that fits `height`.
+   */
+  lend?:
+    | ((
+        measured: MeasuredLegend,
+        height: number,
+        within: (width: number) => MeasuredLegend,
+      ) => MeasuredLegend)
+    | undefined;
+  /** Asked for a legend that can take less room and a share limits: whether that did not do, so that it is left out. */
+  omits?: (() => boolean) | undefined;
+  /** Whether an item takes all its room, as one narrowed for the panels does. */
+  whole?: boolean | undefined;
+  /** Where a row shorter than the legend goes in its width: its start by default. */
+  align?: Align | undefined;
 }
 
 /** A legend measured, to be placed once where it goes is known. */
 export interface MeasuredLegend {
   width: number;
   height: number;
+  /**
+   * The legend as it best fits `height` (at its lowest for 0), where its
+   * parts are laid out by the room it has (see `LegendOut.fit`): in the
+   * width it flows in, or a column in `width`, and at most `widest` for
+   * what needs more.
+   */
+  again?: ((height: number, width?: number, widest?: number) => MeasuredLegend) | undefined;
   /**
    * Places the legend with its top left corner at (x, y), drawn on
    * `surface` (for halos) when that is not the one it was measured for.
@@ -316,12 +356,12 @@ export function measureLegends(
     place: (x, y) => legend.push({ ...entry, hidden: content.hidden.has(entry.key), x, y }),
   }));
   const out: LegendOut = { guides: [], finish: [] };
-  for (const part of content.parts) items.push(...part.items(text, out));
+  for (const part of content.parts) items.push(...part.items(text, out, flow));
   if (items.length === 0) return undefined;
   const rows = arrange(items, flow.wrap);
   const width = Math.max(...rows.map((row) => row.width));
   const height = rows.reduce((sum, row) => sum + row.height + 4, -4);
-  return {
+  const measured: MeasuredLegend = {
     width,
     height,
     place(x, y, surface) {
@@ -352,6 +392,8 @@ export function measureLegends(
       return out.guides;
     },
   };
+  out.fit?.(measured, flow, (flow) => measureLegends(content, text, flow));
+  return measured;
 }
 
 /** A row of items, as wide as they are with their gaps and as tall as the tallest. */

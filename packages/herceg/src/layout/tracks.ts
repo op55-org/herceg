@@ -21,14 +21,15 @@ export interface TrackRequest {
  * Stacks `requests` on each side inward from that side's edge in `edges`
  * (measured from the chart's top for top and bottom, from its left for
  * left and right), in the order given. Returns each track's top edge (top
- * and bottom tracks) or left edge (left and right ones), and each side's
- * edge after its tracks, where the panels' room begins.
+ * and bottom tracks) or left edge (left and right ones), added to
+ * `tracks`, and each side's edge after its tracks, where the panels' room
+ * begins.
  */
 export function stackTracks(
   requests: readonly TrackRequest[],
   edges: Readonly<Record<Side, number>>,
-): { tracks: ReadonlyMap<string, number>; edges: Record<Side, number> } {
-  const tracks = new Map<string, number>();
+  tracks: Map<string, number> = new Map(),
+): { tracks: Map<string, number>; edges: Record<Side, number> } {
   const at = { ...edges };
   for (const { key, side, size, gap, maxShare } of requests) {
     if (

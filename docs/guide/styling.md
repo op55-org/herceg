@@ -147,10 +147,25 @@ hg.scatter(stations, x="lon", y="lat", color="anomaly", colors="rdbu", color_mid
 
 | Option | Means |
 | --- | --- |
-| `colors` | A ramp of `#rgb` or `#rrggbb` colors, low to high, or a named scheme. Default: the theme's `sequential` (or `diverging` with a midpoint). |
+| `colors` | A ramp of `#rgb` or `#rrggbb` colors, low to high, or a named scheme. A color may be a [CSS variable](#css-variables), its fallback such a color and its value in the page any opaque one. Default: the theme's `sequential` (or `diverging` with a midpoint). |
 | `colorDomain` | The values at the ramp's ends; others are clamped. |
 | `colorMidpoint` | The value at the ramp's middle color, each side on its own half. A midpoint outside the data widens the scale; with `colorDomain`, it must lie inside. |
 | `colorType` | `"linear"` (default), or `"log"`: values placed by their logarithm, for values spanning decades. |
+
+A ramp whose faint end is the surface it is drawn on fades into it. A
+variable follows the page's color, light or dark, which is that surface
+where the plot has no background, or the same variable for one:
+
+```ts
+contour(field, { x: "x", y: "y", color: "density", colors: ["var(--card, #ffffff)", "#08306b"] });
+```
+
+```python
+hg.contour(field, x="x", y="y", color="density", colors=["var(--card, #ffffff)", "#08306b"])
+```
+
+Exports of a chart on a page (`toSVG()`, `toPNG()`) keep the page's color.
+Output rendered from options, without a page, takes the fallback.
 
 A log ramp colors values above zero only. On `[1, 100]`, 10 takes the
 ramp's middle color, in every renderer and export, and a colorbar ticks

@@ -41,6 +41,7 @@ import {
   headerGuides,
   instanceIn,
   type LayoutConfig,
+  LentRoom,
   type PanelAxis,
   PanelBands,
   type PanelChart,
@@ -54,7 +55,7 @@ import {
 } from "./panel-layout.ts";
 import { listedCategories, type ScaledConfig, type Scopes, scopesOf } from "./scales.ts";
 import { STATE_SCOPES } from "./state-scopes.ts";
-import { HEADER_GAP, uniformPlacement } from "./uniform-grid.ts";
+import { type GridState, HEADER_GAP, uniformPlacement } from "./uniform-grid.ts";
 
 export interface FacetOptions extends FacetLayoutSpec {
   /** Panels per row; by default about as many columns as rows. */
@@ -106,6 +107,7 @@ export class Facet implements PanelLayout {
   /** Whether panels have headers naming them, and the gaps given between them. */
   readonly header: boolean;
   readonly gap: { row?: number | undefined; column?: number | undefined };
+  readonly #placed: GridState = { lent: new LentRoom() };
 
   constructor(spec: FacetSpec) {
     const { header = true, gap } = spec;
@@ -355,9 +357,16 @@ export class Facet implements PanelLayout {
     );
   }
 
+  /** The facet as one chart draws it, keeping apart what its legends gave the panels. */
+  forChart(): Facet {
+    const { field, columns, row, column, header, gap } = this;
+    const by = field === undefined ? { row, column } : { field, columns };
+    return new Facet({ ...by, header, gap } as FacetSpec);
+  }
+
   /** Panels go in a uniform grid (see `uniformPlacement`). */
   placement(split: PanelSplit, grid: PanelGrid): PanelPlacement {
-    return uniformPlacement(grid, split.keys.length, this.remedy);
+    return uniformPlacement(grid, split.keys.length, this.remedy, this.#placed);
   }
 
   /** How a split's panels are placed, with headers as tall as their values' lines. */

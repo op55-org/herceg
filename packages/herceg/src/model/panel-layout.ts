@@ -35,16 +35,16 @@ import {
 import { type BandPlaces, rowOf, type Series } from "../marks/series.ts";
 import { scaleOfAxis } from "../marks/value-axis.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import type { HeaderGuide, Panel, Rect } from "../scene/scene.ts";
+import type { Guide, HeaderGuide, Panel, Rect } from "../scene/scene.ts";
 import { ChartError, type ChartErrorCode } from "../spec/errors.ts";
-import type { Side } from "../spec/place.ts";
+import type { Place, Side } from "../spec/place.ts";
 import type { ChartSpec, ScaleScope, XAxisSpec } from "../spec/spec.ts";
 import { haloOf, type TextPaint } from "../style/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import type { AxisType } from "./axis.ts";
 import type { AxesState, CompiledAxes } from "./guides.ts";
 import type { MarkSeries } from "./inspect.ts";
-import { GAP } from "./legend.ts";
+import { GAP, type LegendFlow, type MeasuredLegend } from "./legend.ts";
 import type { DrawnPanel, InteractionConfig, ScaleInstance } from "./model.ts";
 import type { Navigator } from "./navigator.ts";
 import {
@@ -269,25 +269,19 @@ export function yReachOf(v: VerticalPlacing, i: number, automatic = false): numb
   return most;
 }
 
+/** What `placing` finds, or undefined where that does not fit the chart's size. */
+export function attempt<T>(placing: () => T): T | undefined {
+  try {
+    return placing();
+  } catch (error) {
+    if (!layoutFailed(error)) throw error;
+    return undefined;
+  }
+}
+
 /** Whether `error` says that what the chart must draw does not fit its size. */
 export function layoutFailed(error: unknown): boolean {
   return error instanceof ChartError && error.code === "layout-failed";
-}
-
-/**
- * `place`, but where rows have no space for y labels of several lines, as
- * tall as a line each needs: labels then reach over the rows beside.
- */
-export function linesGiving(place: PanelPlacement["vertical"]): PanelPlacement["vertical"] {
-  return (v) => {
-    const { guided } = v;
-    try {
-      return place(v);
-    } catch (error) {
-      if (!guided || !layoutFailed(error)) throw error;
-      return place({ ...v, guided: { ...guided, reach: guided.line } });
-    }
-  };
 }
 
 /**
@@ -305,6 +299,131 @@ export function labelReach(paint: TextPaint): number {
         (haloOf(paint.halo, "")?.width ?? 0) / 2 - Math.min(top, bottom),
       ),
   );
+}
+
+/** What placing panels does where they are `lack` pixels short: throws `error`, or returns to have them placed as if they had those. */
+export type Refuse = (error: ChartError, lack: number) => void;
+
+/** Refuses panels short of any room. */
+export const refuse: Refuse = (error) => {
+  throw error;
+};
+
+/** The least width a legend keeps of what it gives panels: a short ramp's. */
+const LEAST_LENDER = 40;
+
+/**
+ * What the chart's own legends that can take less room (those with color
+ * ramps) give panels short of it, as one chart draws them. Such panels are
+ * placed as if they had the pixels they lack, and the scene is laid out
+ * again, a few times at most: with the legends beside them that much
+ * narrower together, each in turn giving what it can, and those above and
+ * below as short as they go in their width, then past it. Where that does
+ * not do, those a share limits are left out: beside the panels one more
+ * every third time, those nearest the plots first, as shares do, and the
+ * rest are asked anew. What legends gave stays while the layout does, as
+ * margins do.
+ */
+export class LentRoom {
+  /** How many times panels asked for room, and for how many pixels across and down. */
+  times = 0;
+  #asked = { x: 0, y: 0 };
+  /** Whether legends above and below gave what they can in their width. */
+  #low = false;
+  /** What the panels being placed lack, and whether a legend can give any. */
+  #lack = { x: 0, y: 0 };
+  #lender = false;
+  /** Of the pixels asked for across, those the legends fitted so far did not give. */
+  #left = 0;
+  /** How many legends beside the panels may be left out, as far as they are measured. */
+  #optional = 0;
+
+  /** Starts a placement. */
+  start(): void {
+    this.#lack = { x: 0, y: 0 };
+    this.#lender = false;
+    this.#left = this.#asked.x;
+    this.#optional = 0;
+  }
+
+  /** Has legends take what they do by themselves. */
+  #reset(): void {
+    this.times = 0;
+    this.#asked = { x: 0, y: 0 };
+    this.#low = false;
+    this.#left = 0;
+  }
+
+  /** How a legend at `place` flows, in a layout placed anew (`fresh`) or as it was. */
+  flow(place: Place, fresh: boolean): Partial<LegendFlow> | undefined {
+    if (fresh) this.#reset();
+    if (!("side" in place)) return undefined;
+    const beside = place.side === "left" || place.side === "right";
+    return {
+      ...(!beside &&
+        this.#asked.y && {
+          shortened: Number.POSITIVE_INFINITY,
+          widest: this.#low ? undefined : 0,
+        }),
+      omits: () => (beside ? this.#optional++ < Math.floor(this.times / 3) : this.#low),
+      lend: (measured, height, within) => {
+        this.#lender = true;
+        if (!beside || !this.#left) return measured;
+        const narrowed = within(Math.max(LEAST_LENDER, measured.width - this.#left));
+        if (narrowed.height > height + 0.01) return measured;
+        this.#left -= measured.width - narrowed.width;
+        return narrowed;
+      },
+    };
+  }
+
+  /** Whether legends may give panels more room; an alignment group's floors are refused first. */
+  lends(floors: readonly number[] | undefined): boolean {
+    return this.#lender && this.times < 3 * this.#optional + 2 && !floors?.some(Boolean);
+  }
+
+  /** Refuses panels short along `axis`, unless legends may give them what they lack. */
+  refuse(axis: "x" | "y", floors: readonly number[] | undefined): Refuse {
+    return (error, lack) => {
+      if (!this.lends(floors)) {
+        this.#reset();
+        throw error;
+      }
+      this.#lack[axis] = Math.max(this.#lack[axis], lack);
+    };
+  }
+
+  /** Whether the panels placed lack room, so that the scene is to be laid out again. */
+  again(): boolean {
+    const { x, y } = this.#lack;
+    if (!x && !y) return false;
+    this.#low ||= y > 0 && this.#asked.y > 0;
+    this.times++;
+    // Without another legend, the rest are asked anew.
+    this.#asked = { x: this.times % 3 ? this.#asked.x + x : 0, y: this.#asked.y + y };
+    return true;
+  }
+}
+
+/**
+ * `place`, but where rows have no space for y labels of several lines, as
+ * tall as a line each needs: labels then reach over the rows beside. Legends
+ * that can give rows room do so before that; `again` says it is the second
+ * try, for which `place` may start where its first ended.
+ */
+export function linesGiving(
+  place: (v: VerticalPlacing, refuse: Refuse, again?: boolean) => VerticalPlacement,
+  lent: LentRoom,
+): PanelPlacement["vertical"] {
+  return (v) => {
+    const { guided, floors } = v;
+    const last = lent.refuse("y", floors);
+    if (!guided || lent.lends(floors)) return place(v, last);
+    return (
+      attempt(() => place(v, refuse)) ??
+      place({ ...v, guided: { ...guided, reach: guided.line } }, last, true)
+    );
+  };
 }
 
 /** Refuses `panels` in rows of `columns` that do not fit `room`, saying what to do: `remedy`. */
@@ -368,7 +487,7 @@ export function leastHeight(
 
 /**
  * `free` pixels shared by `count` rows or columns of `panels` in rows of
- * `columns`, equally or by `weights` (see `sharesOf`); throws when one of
+ * `columns`, equally or by `weights` (see `sharesOf`); refuses when one of
  * several panels would be smaller than its track's `least` (see `leastDown`).
  */
 export function trackSizes(
@@ -380,12 +499,14 @@ export function trackSizes(
   room: PanelRoom,
   remedy: string,
   least: readonly number[],
+  refuse: Refuse,
 ): number[] {
   const { shares, total } = sharesOf(count, weights);
   const sizes = shares.map((share) => (free * share) / total);
-  if (panels > 1 && sizes.some((size, k) => size < least[k]!))
-    throw tooSmall(panels, columns, room, remedy);
-  return sizes;
+  if (panels === 1 || sizes.every((size, k) => size >= least[k]!)) return sizes;
+  const needed = Math.max(...shares.map((share, k) => (least[k]! * total) / share));
+  refuse(tooSmall(panels, columns, room, remedy), needed - free);
+  return shares.map((share) => (needed * share) / total);
 }
 
 /** The chart options a layout checks; the x axis as panels read it, breaks aside. */
@@ -506,7 +627,7 @@ export interface VerticalPlacing {
   readonly room: PanelRoom;
 }
 
-/** A legend beside one subplot: its key, where it goes beside it, and how large the legend is. */
+/** A legend beside one subplot: its key, where it goes beside it, and the legend before it is fitted there. */
 export interface PanelLegend {
   readonly panel: string;
   readonly place: {
@@ -514,7 +635,7 @@ export interface PanelLegend {
     readonly align?: "start" | "center" | "end" | undefined;
     readonly offset?: number | undefined;
   };
-  readonly measured: { readonly width: number; readonly height: number };
+  readonly measured: MeasuredLegend;
 }
 
 /** Where panels' plots are from top to bottom, the first plot's top, and the room a navigator's strip takes. */
@@ -578,6 +699,8 @@ export interface HorizontalPlacing {
   ends(i: number, width: number): readonly [number, number] | undefined;
   /** Plans the x scales for plots `widths` wide (by panel), starting at `left`. */
   plan(left: number, widths: readonly number[]): void;
+  /** Whether the axes beside the plots gave way already, so that panels short of room ask the chart's legends for it. */
+  readonly final: boolean;
   /** The chart's size, for errors. */
   readonly room: PanelRoom;
 }
@@ -643,23 +766,27 @@ export interface PanelPlacement {
   /** Whether panel `i` is at the start (with `end`, the end) of the panels along x. */
   edge(i: number, end: boolean): boolean;
   /**
-   * What legends above and below panel `panel`'s plot (the first panel's
-   * without one) wrap at, in a chart whose panels go from `start` to `end`:
-   * the width the last scene's wrapped at, or for a layout placed anew
-   * (`fresh`, at another size or configuration) a guess no narrower than
-   * the plot will be.
+   * How a legend at `place` flows, in a chart whose panels go from `start`
+   * to `end`, where that is not by the chart's width alone: one of a panel
+   * (the first one without a name) by the panel's. Above and below its
+   * plot, by what the last scene's legends there wrapped at, or for a
+   * layout placed anew (`fresh`, at another size or configuration) a guess
+   * no narrower than the plot will be. Left and right of it, by that guess
+   * in every scene, so that a legend measured by it takes the same room in
+   * each. Those of the whole chart, by what they give its panels (see
+   * `LentRoom`).
    */
-  span?(panel: string | undefined, start: number, end: number, fresh: boolean): number;
+  flow(place: Place, start: number, end: number, fresh: boolean): Partial<LegendFlow> | undefined;
   /**
-   * Once placed across, whether a width `span` gave this scene is wider
-   * than the plot took, so that the scene is laid out again with the
-   * plots' widths.
+   * Once placed across, whether the scene is to be laid out again, as it
+   * was `times` before: a panel's legend flowed in a width its plot did not
+   * take, or the panels lack room the chart's legends may give them.
    */
-  again?(): boolean;
+  again(times: number): boolean;
   /** Whether a parent's plot shrank inside its room and its insets need placing again. */
   refitInsets?(panels: readonly Panel[]): boolean;
-  /** Where the `k`th legend `VerticalPlacing.beside` listed goes: its top left corner, beside its panel's `plot`. */
-  beside?(k: number, plot: Rect): { x: number; y: number };
+  /** The `k`th legend `VerticalPlacing.beside` listed, as it fits beside its panel's `plot`, placed there. */
+  beside?(k: number, plot: Rect): Guide[];
   /**
    * Moves `beyond`, where what stands beside panel `i`'s `plot` ends on its
    * left and right (its y axes, as drawn), out past what the layout puts
@@ -794,7 +921,7 @@ export interface PanelLayout {
   /** Where the panels of a scene go (a facet's uniform grid, or subplots' layout of cells). */
   placement(split: PanelSplit, grid: PanelGrid): PanelPlacement;
   /** The layout as one chart draws it, keeping what that chart's scenes placed apart from others'. */
-  forChart?(): PanelLayout;
+  forChart(): PanelLayout;
   /** Restores the panels' own margin history if the chart refuses its group's floors. */
   saveMargins?(): () => void;
   /**

@@ -13,13 +13,17 @@ import type { Rect } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { Side } from "../spec/place.ts";
 import type { ListedPlacing } from "./guides.ts";
-import { EDGE, GAP } from "./legend.ts";
+import { EDGE, GAP, type MeasuredLegend } from "./legend.ts";
 import {
+  attempt,
   type Keep,
+  LentRoom,
   leastOf,
   linesGiving,
   type PanelGrid,
   type PanelPlacement,
+  type Refuse,
+  refuse,
   yReachOf,
 } from "./panel-layout.ts";
 
@@ -40,6 +44,16 @@ interface Kept {
 interface Spans {
   outer: Float64Array;
   plot: Float64Array;
+}
+
+/** A legend beside a panel. */
+interface Beside {
+  readonly index: number;
+  readonly side: Side;
+  readonly align: "start" | "center" | "end";
+  readonly offset: number;
+  /** As it best fits, once the panels are placed down. */
+  measured: MeasuredLegend;
 }
 
 /**
@@ -65,14 +79,7 @@ export class Cells {
    * room each panel's plot keeps above for them, below for its x labels,
    * and above for the axes the guides list there.
    */
-  #beside: {
-    index: number;
-    side: Side;
-    align: "start" | "center" | "end";
-    offset: number;
-    width: number;
-    height: number;
-  }[] = [];
+  #beside: Beside[] = [];
   #lifts = new Float64Array(0);
   #under: readonly number[] = [];
   #over: readonly number[] = [];
@@ -84,6 +91,8 @@ export class Cells {
   #widths = new Map<number, number>();
   /** With insets, the last scene's panels' keys and boxes in the order they are drawn (see `coveredAt`). */
   #painted: readonly { key: string; cover: Rect | undefined }[] = [];
+  /** What the chart's legends give the panels. */
+  readonly #lent = new LentRoom();
 
   constructor(layout: CompiledLayout, titled: readonly boolean[]) {
     this.#layout = layout;
@@ -105,6 +114,7 @@ export class Cells {
   placement(grid: PanelGrid): PanelPlacement {
     const layout = this.#layout;
     this.#handed = [];
+    this.#lent.start();
     // What earlier scenes kept, for a scene laid out again (see `again`),
     // and whether this one starts anew (at another size).
     const kept = { ...this.#kept };
@@ -118,6 +128,8 @@ export class Cells {
     // panels, outermost.
     let axes = [before, after];
     let legends = { left: new Float64Array(count), right: new Float64Array(count) };
+    // The panels' cells before anything beside their plots is known, which `span` goes by.
+    let guessed: Float64Array | undefined;
     const labels = (
       along: "x" | "y",
       after: boolean,
@@ -142,7 +154,7 @@ export class Cells {
     return {
       labels,
 
-      vertical: linesGiving((v) => {
+      vertical: linesGiving((v, last, again) => {
         // A new width can shorten or remove a strip. Do not reject an
         // inset against the old one before measuring its parent again.
         if (v.keep === "reset" && !v.refittingInsets) this.#strips.clear();
@@ -175,39 +187,72 @@ export class Cells {
             side: place.side,
             align: place.align ?? "start",
             offset: place.offset ?? 0,
-            width: measured.width,
-            height: measured.height,
+            measured,
           };
         });
-        this.#lifts = new Float64Array(count);
-        for (const { index, side, height, offset } of this.#beside) {
-          if (side === "top") this.#lifts[index]! += height + LEGEND_GAP + offset;
-          if (side === "bottom") below[index]! += height + LEGEND_GAP + offset;
-        }
-        for (let i = 0; i < count; i++) above[i]! += this.#lifts[i]!;
         // A plot is at least as tall as its y labels need (see `leastOf`),
-        // and the legends beside it.
+        // and the legends beside it at their lowest.
         const tall = Float64Array.from(layout.order, (_, i) => leastOf(v, i).down);
-        for (const { index, side, height } of this.#beside)
-          if (side === "left" || side === "right") tall[index] = Math.max(tall[index]!, height);
+        // Columns take room from others for what is wider in a legend than half of theirs.
+        const fitted = (
+          measured: MeasuredLegend,
+          height: number,
+          widest = Number.POSITIVE_INFINITY,
+        ) => measured.again?.(height, undefined, widest) ?? measured;
+        const rows = this.#beside.filter(({ side }) => side === "top" || side === "bottom");
+        const columns = this.#beside.filter((legend) => !rows.includes(legend));
+        for (const { index, measured } of columns)
+          tall[index] = Math.max(tall[index]!, fitted(measured, 0).height);
         const bottom = v.height - v.head.lift - (v.head.auto("bottom") ? 2 : 0);
-        const least = leastLength(layout, "y", { before: above, after: below, least: tall });
-        const strip = v.navigator ? v.navigator.room(bottom - v.top, least) : 0;
-        // An alignment group's floors are least room above the first row's
-        // plots and under the last's, beyond the layout's own.
-        const under = v.height - (bottom - strip);
         const { floors } = v;
-        const { plot } = this.#place(
-          "y",
-          v.top,
-          bottom - strip,
-          above,
-          below,
-          v.keep,
-          v.height,
-          tall,
-          floors && [Math.max(0, floors[0] - v.top), Math.max(0, floors[1] - under)],
-        );
+        let strip = 0;
+        let under = 0;
+        const placeRows = (refuse: Refuse) => {
+          const lifts = new Float64Array(count);
+          const after = below.slice();
+          for (const { index, side, measured, offset } of rows)
+            (side === "top" ? lifts : after)[index]! += measured.height + LEGEND_GAP + offset;
+          this.#lifts = lifts;
+          const before = above.map((room, i) => room + lifts[i]!);
+          const least = leastLength(layout, "y", { before, after, least: tall });
+          strip = v.navigator ? v.navigator.room(bottom - v.top, least) : 0;
+          // An alignment group's floors are least room above the first row's
+          // plots and under the last's, beyond the layout's own.
+          under = v.height - (bottom - strip);
+          return this.#place(
+            "y",
+            v.top,
+            bottom - strip,
+            before,
+            after,
+            v.keep,
+            v.height,
+            tall,
+            floors && [Math.max(0, floors[0] - v.top), Math.max(0, floors[1] - under)],
+            refuse,
+          );
+        };
+        // Panels without room for the legends above and below them have these
+        // as short as they go in their width, then on one line past it.
+        const whole = rows.map(({ measured }) => measured);
+        const shortened = (refuse: Refuse, widest?: number) => {
+          rows.forEach((row, k) => {
+            row.measured = fitted(whole[k]!, 0, widest);
+          });
+          return placeRows(refuse);
+        };
+        const spans = !whole.some((measured) => measured.again)
+          ? placeRows(last)
+          : ((again
+              ? undefined
+              : (attempt(() => placeRows(refuse)) ?? attempt(() => shortened(refuse, 0)))) ??
+            shortened(last));
+        const { plot } = spans;
+        // Beside the plots so placed, the legends fit their heights.
+        for (const column of columns) {
+          const { index, measured } = column;
+          column.measured = fitted(measured, plot[2 * index + 1]! - plot[2 * index]!);
+        }
         const ys: number[] = [];
         const hs: number[] = [];
         for (let i = 0; i < count; i++) {
@@ -222,7 +267,7 @@ export class Cells {
             v.keep !== "frozen" && m > floors[s]! + 0.5 ? m : (s ? under : v.top) + this.#own[s]!,
           );
         return { ys, hs, top: drawn[0]!, strip, needs };
-      }),
+      }, this.#lent),
 
       horizontal: (h) => {
         const { head } = h;
@@ -250,9 +295,9 @@ export class Cells {
         axes = [before.slice(), after.slice()];
         // Legends beside a panel take room there, beyond its y labels and titles.
         legends = { left: new Float64Array(count), right: new Float64Array(count) };
-        for (const { index, side, width, offset } of this.#beside) {
-          if (side === "left") legends.left[index]! += width + 2 * LEGEND_GAP + offset;
-          if (side === "right") legends.right[index]! += width + 2 * LEGEND_GAP + offset;
+        for (const { index, side, measured, offset } of this.#beside) {
+          if (side === "left") legends.left[index]! += measured.width + 2 * LEGEND_GAP + offset;
+          if (side === "right") legends.right[index]! += measured.width + 2 * LEGEND_GAP + offset;
         }
         for (let i = 0; i < count; i++) {
           before[i]! += legends.left[i]!;
@@ -277,7 +322,18 @@ export class Cells {
           floors &&
           ([Math.max(0, floors[0] - start), Math.max(0, floors[1] - (h.width - end))] as const);
         const place = () => {
-          spans = this.#place("x", start, end, before, after, h.keep, h.width, wide, least);
+          spans = this.#place(
+            "x",
+            start,
+            end,
+            before,
+            after,
+            h.keep,
+            h.width,
+            wide,
+            least,
+            h.final ? this.#lent.refuse("x", floors) : refuse,
+          );
           for (let i = 0; i < count; i++) {
             xs[i] = spans.plot[2 * i]!;
             ws[i] = Math.max(1, spans.plot[2 * i + 1]! - spans.plot[2 * i]!);
@@ -346,19 +402,40 @@ export class Cells {
 
       edge: (i, end) => this.edge(i, end),
 
-      span: (panel, start, end, fresh) => {
+      flow: (place, start, end, fresh) => {
+        if (!("side" in place) || place.scope !== "panel") return this.#lent.flow(place, fresh);
+        const i = place.panel === undefined ? 0 : layout.order.indexOf(place.panel);
+        guessed ??= this.#estimate(start, end);
+        const cells = guessed;
+        if (place.side === "left" || place.side === "right") {
+          // An inset is as wide as its settings say, on a plot as wide as its parent's cell.
+          const width = (i: number): number => {
+            const { inset, parent } = layout.places[i] ?? {};
+            if (!inset) return cells[2 * i + 1]! - cells[2 * i]!;
+            const at = insetSpan(inset.spec, "x", 0, width(parent!), start, end, inset.path);
+            return at[1] - at[0];
+          };
+          return { room: (width(i) || end - start) / 2 };
+        }
         // What the last scene of the layout as it is wrapped at; anew, a
         // guess no narrower than the plot will be (its cell, or the chart
         // for an inset), so that the legend is no taller than it will be.
-        const i = panel === undefined ? 0 : layout.order.indexOf(panel);
         const kept = fresh ? undefined : this.#widths.get(i);
-        const guess = this.#estimate(start, end);
-        const width = kept ?? (guess[2 * i + 1]! - guess[2 * i]! || end - start);
+        const width = kept ?? (cells[2 * i + 1]! - cells[2 * i]! || end - start);
         this.#handed.push([i, width]);
-        return width;
+        return { wrap: width };
       },
 
-      again: () => {
+      again: (times) => {
+        // Laid out again, the room this scene's first try kept goes: back to
+        // what earlier scenes kept, or none for a scene starting anew.
+        const restore = () => {
+          this.#kept = reset ? {} : kept;
+          return true;
+        };
+        if (this.#lent.again()) return restore();
+        // The plots hold legends wrapped again twice.
+        if (times > this.#lent.times + 1) return false;
         const { plot } = this.#spans.x!;
         const handed = this.#handed;
         this.#handed = [];
@@ -369,10 +446,7 @@ export class Cells {
         this.#widths = new Map(
           handed.map(([i, width]) => [i, over ? Math.min(width, actual(i)) : width]),
         );
-        // Laid out again, the room this scene's first try kept goes: back to
-        // what earlier scenes kept, or none for a scene starting anew.
-        if (over) this.#kept = reset ? {} : kept;
-        return over;
+        return over && restore();
       },
 
       refitInsets: (panels) => {
@@ -389,7 +463,8 @@ export class Cells {
       },
 
       beside: (k, plot) => {
-        const { index, side, align, offset, width, height } = this.#beside[k]!;
+        const { index, side, align, offset, measured } = this.#beside[k]!;
+        const { width, height } = measured;
         const across = side === "top" || side === "bottom";
         // Each further from the plot than the legends of its side before it,
         // and where its `align` says along the plot. Beside the plot, those
@@ -397,7 +472,7 @@ export class Cells {
         let [nearer, farther] = [0, 0];
         this.#beside.forEach((other, j) => {
           if (other.index !== index || other.side !== side || j === k) return;
-          const size = (across ? other.height : other.width) + LEGEND_GAP + other.offset;
+          const size = other.measured[across ? "height" : "width"] + LEGEND_GAP + other.offset;
           if (j < k) nearer += size;
           else farther += size;
         });
@@ -406,10 +481,17 @@ export class Cells {
         const y = plot.y + share * (plot.height - height);
         const bottom = plot.y + plot.height + this.#under[index]!;
         if (side === "top")
-          return { x, y: plot.y - this.#over[index]! - LEGEND_GAP - offset - height - nearer };
-        if (side === "bottom") return { x, y: bottom + LEGEND_GAP + offset + nearer };
-        if (side === "left") return { x: plot.x - before[index]! + LEGEND_GAP + farther, y };
-        return { x: plot.x + plot.width + after[index]! - LEGEND_GAP - width - farther, y };
+          return measured.place(
+            x,
+            plot.y - this.#over[index]! - LEGEND_GAP - offset - height - nearer,
+          );
+        if (side === "bottom") return measured.place(x, bottom + LEGEND_GAP + offset + nearer);
+        if (side === "left")
+          return measured.place(plot.x - before[index]! + LEGEND_GAP + farther, y);
+        return measured.place(
+          plot.x + plot.width + after[index]! - LEGEND_GAP - width - farther,
+          y,
+        );
       },
 
       finish: (panels, views, chart, theme, ratio, paint) => {
@@ -649,7 +731,7 @@ export class Cells {
    * panels needed in the last scene of this layout stays the least they
    * get, so that plots do not move as labels change while data streams;
    * "frozen" places them as the last scene did. Insets placed on the chart
-   * take its `size` along the axis. Throws when they cannot fit.
+   * take its `size` along the axis. Panels that cannot fit are refused.
    */
   #place(
     axis: "x" | "y",
@@ -660,7 +742,8 @@ export class Cells {
     keep: Keep,
     size: number,
     least: Float64Array,
-    outer?: readonly [number, number],
+    outer: readonly [number, number] | undefined,
+    refuse: Refuse,
   ): Spans {
     const key = `${start} ${end}`;
     const kept = this.#kept[axis];
@@ -689,12 +772,12 @@ export class Cells {
       outer = [Math.max(outer[0], this.#own[0]!), Math.max(outer[1], this.#own[1]!)];
     }
     if (keep === "frozen" && kept && this.#spans[axis]) return this.#spans[axis];
-    const solved = solveAxis(layout, axis, start, end, needs, outer);
+    let solved = solveAxis(layout, axis, start, end, needs, outer);
     const word =
       axis === "x" ? ["width", "wider", "column", "across"] : ["height", "taller", "row", "down"];
     if (isShort(solved)) {
-      const { fixed } = solved;
-      throw new ChartError({
+      const { fixed, needed } = solved;
+      const error = new ChartError({
         code: "layout-failed",
         phase: "layout",
         ...(fixed && { panel: layout.order[fixed.panel] }),
@@ -702,6 +785,11 @@ export class Cells {
           ? `layout: panel "${layout.order[fixed.panel]}" needs a plot of ${Math.ceil(fixed.needed)} px ${word[3]}, and its ${word[2]} gives it ${Math.floor(fixed.size)} px; make the ${word[2]} larger`
           : `layout: needs at least ${Math.ceil(solved.needed)} px of ${word[0]} for its panels' plots, titles, and axes, and has ${Math.floor(end - start)} px; make the chart ${word[1]}, or use fewer fixed tracks, minimum sizes, or guides`,
       });
+      if (fixed) throw error;
+      refuse(error, needed - (end - start));
+      const held = solveAxis(layout, axis, start, start + needed, needs, outer);
+      if (isShort(held)) throw error;
+      solved = held;
     }
     for (const [i, place] of layout.places.entries()) {
       const node = place.inset;
@@ -719,25 +807,28 @@ export class Cells {
       const span = insetSpan(node.spec, axis, first, last, 0, size, node.path);
       // Over its parent's data only: what else the parent and other panels
       // draw (axes, titles, legends, the pointer's marks) stays clear of it.
-      if (span[0] < first - 1e-6 || span[1] > last + 1e-6)
-        throw new ChartError({
-          code: "layout-failed",
-          phase: "layout",
-          path: node.path,
-          panel: layout.order[i],
-          message: `${node.path}: inset "${layout.order[i]}" reaches outside its parent's plot ${word[3]}; place it inside the plot, or make it smaller`,
-        });
+      const past = Math.max(first - span[0], span[1] - last);
+      if (past > 1e-6)
+        refuse(
+          new ChartError({
+            code: "layout-failed",
+            phase: "layout",
+            path: node.path,
+            panel: layout.order[i],
+            message: `${node.path}: inset "${layout.order[i]}" reaches outside its parent's plot ${word[3]}; place it inside the plot, or make it smaller`,
+          }),
+          past,
+        );
       [solved.outer[2 * i], solved.outer[2 * i + 1]] = span;
       solved.plot[2 * i] = span[0] + before[i]!;
       solved.plot[2 * i + 1] = span[1] - after[i]!;
-      const shortest = least[i]!;
-      if (solved.plot[2 * i + 1]! - solved.plot[2 * i]! < shortest - 0.5)
-        throw insetShort(
-          node,
-          layout.order[i]!,
-          word[3]!,
-          span[1] - span[0],
-          before[i]! + after[i]! + shortest,
+      const given = span[1] - span[0];
+      const needed = before[i]! + after[i]! + least[i]!;
+      // A share of its parent's plot grows by that share of what the plot gains.
+      if (given < needed - 0.5)
+        refuse(
+          insetShort(node, layout.order[i]!, word[3]!, given, needed),
+          ((needed - given) * (last - first)) / given,
         );
     }
     this.#kept[axis] = { key, before: before.slice(), after: after.slice() };

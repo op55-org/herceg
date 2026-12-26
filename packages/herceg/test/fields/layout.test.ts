@@ -29,7 +29,7 @@ import type { ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import type { LabelsGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
+import type { LabelsGeometry, Scene, TextGeometry, TextItem } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { keysOf, legendOf, rampsOf } from "../helpers/guides.ts";
 import { itemsOf } from "../helpers/keyboard.ts";
@@ -528,7 +528,8 @@ describe("maps through the displays", () => {
     const written = at(shown);
     expect(written.ramp.title.text).toBe("GDP");
     // Where the subplot's legend puts it: the title, a wider one, starts it.
-    expect([written.ramp.y, written.ramp.title.x]).toEqual([plain.ramp.y, plain.ramp.title.x]);
+    const { x, y } = plain.ramp.items[0] as TextItem;
+    expect(written.ramp.items[0]).toMatchObject({ text: "GDP", x, y });
     expect(written.described).toContain("GDP");
   });
 
