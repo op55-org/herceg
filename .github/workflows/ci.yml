@@ -17,66 +17,74 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # PDF tools for the export tests; Xvfb and Mesa's software GL for
-      # Firefox's WebGL, which runner images do not always carry.
-      - run: >-
-          sudo apt-get update && sudo apt-get install -y qpdf mupdf-tools poppler-utils
-          xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+      # PDF tools for the export tests.
+      - run: sudo apt-get update && sudo apt-get install -y qpdf mupdf-tools poppler-utils
       - run: npm run lint
       - run: npm run test:release
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npm run test:package
-      # Browser tests use the Chrome preinstalled on GitHub's Ubuntu runners,
-      # and Playwright's Firefox and WebKit builds. Those are cached by what
-      # picks them: Playwright's version and the runner's Ubuntu release.
-      - id: playwright
-        run: |
-          echo "version=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_OUTPUT"
-          echo "os=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ steps.playwright.outputs.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      # Downloads only builds missing from the cache; the system packages
-      # they need are installed every run.
-      - id: browsers
-        run: npx playwright install --with-deps firefox webkit
-      # A step per engine, each with its own time limit: one that fails or
-      # hangs is named by its step, and the others still run and report.
-      # They take 5-8.5, 10.5-14, and 9-12 minutes, the slower on busier
-      # runners; each limit is about 1.8 times the slowest.
-      # `timeout` stops the step's whole process group (Playwright then
-      # closes its browsers), which a step's own limit would leave running
-      # into the next step; that limit is the backstop.
-      # Firefox has WebGL only with a display: Xvfb's, drawn by Mesa's
-      # software renderer (llvmpipe), as Chrome draws with SwiftShader.
-      - name: Browser tests in Chrome
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: timeout --verbose --kill-after=1m 15m xvfb-run --auto-servernum npm run test:browser
-        env:
-          HERCEG_BROWSERS: chromium
-        timeout-minutes: 17
-      - name: Browser tests in Firefox
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: timeout --verbose --kill-after=1m 25m xvfb-run --auto-servernum npm run test:browser
-        env:
-          HERCEG_BROWSERS: firefox
-        timeout-minutes: 27
-      - name: Browser tests in WebKit
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: timeout --verbose --kill-after=1m 22m xvfb-run --auto-servernum npm run test:browser
-        env:
-          HERCEG_BROWSERS: webkit
-        timeout-minutes: 24
-      # The suites' reports of every engine, which the contracts job checks.
+      # Its unit suites' reports, which the contracts job checks.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: contracts-check
           path: tmp/contracts/
       - run: npm run bench:size
+
+  # A job per engine, so that the slowest engine, and not their sum, is what
+  # a run waits for. Browser tests use the Chrome preinstalled on GitHub's
+  # Ubuntu runners, and Playwright's Firefox and WebKit builds.
+  browser:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    env:
+      HERCEG_BROWSERS: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Xvfb and Mesa's software GL for Firefox's WebGL, which runner images
+      # do not always carry, and PDF tools for the export tests.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y qpdf mupdf-tools poppler-utils
+          xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
+      # The packages the adapters' tests import.
+      - run: npm run build
+      # Playwright's builds, cached by what picks them: its version and the
+      # runner's Ubuntu release. The system packages they need are installed
+      # every run.
+      - id: playwright
+        if: matrix.engine != 'chromium'
+        run: |
+          echo "version=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_OUTPUT"
+          echo "os=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        if: matrix.engine != 'chromium'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.engine }}-${{ steps.playwright.outputs.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - if: matrix.engine != 'chromium'
+        run: npx playwright install --with-deps ${{ matrix.engine }}
+      # `timeout` stops the step's whole process group (Playwright then
+      # closes its browsers); the step's own limit is the backstop.
+      # Firefox has WebGL only with a display: Xvfb's, drawn by Mesa's
+      # software renderer (llvmpipe), as Chrome draws with SwiftShader.
+      - name: Browser tests in ${{ matrix.engine }}
+        run: timeout --verbose --kill-after=1m 22m xvfb-run --auto-servernum npm run test:browser
+        timeout-minutes: 24
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: contracts-browser-${{ matrix.engine }}
+          path: tmp/contracts/
 
   # The newest Python, with the locked dependencies.
   python:
@@ -98,8 +106,8 @@ jobs:
       - run: npm run build:python
       - run: npm run lint:python
       - run: npm run test:python
-      # Web pages through a running Flask app, in the browsers the check job
-      # uses; Xvfb gives Firefox WebGL for the 3D charts, as there.
+      # Web pages through a running Flask app, in the browsers the browser
+      # jobs use; Xvfb gives Firefox WebGL for the 3D charts, as there.
       - run: sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0
       - id: playwright
         run: |
@@ -175,7 +183,7 @@ jobs:
   # (scripts/check-contracts.mjs), and docs/capabilities.md and .json what
   # that complete run writes.
   contracts:
-    needs: [check, python]
+    needs: [check, browser, python]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

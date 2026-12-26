@@ -159,10 +159,10 @@ tests run in Node for features Playwright lacks in some browsers.
   keeps with it what the functions there close over: a test makes its
   elements in a function outside the closures that hold its data.
 - **Firefox** gets an application data folder of its own (`MOZ_APP_DATA`).
-- **Linux CI** runs browser tests in a step per engine, each with its own
-  time limit, so an engine that hangs is named by its step and the others
-  still report. WebKit's test files run one at a time there (`CI` set), as
-  WebKit on Linux has hung while files ran at once. They run under `xvfb-run` so Firefox has WebGL (Mesa's
+- **Linux CI** runs browser tests in a job per engine, side by side, so an
+  engine that hangs is named by its job and the others still report.
+  WebKit's test files run one at a time there (`CI` set), as WebKit on Linux
+  has hung while files ran at once. They run under `xvfb-run` so Firefox has WebGL (Mesa's
   llvmpipe through `libegl-mesa0`); Chrome uses SwiftShader.
   Firefox and WebKit deliver the mouse at whole CSS pixels at a ratio of 1,
   so tests read values from where a press lands.
@@ -210,7 +210,7 @@ complete run of this exact source, in every browser engine. Suites run
 through `scripts/contracts/run.mjs`, which records reports under
 `tmp/contracts/<revision>-<hash>/`, so a report proves only the source it
 ran on. A browser suite's runs are recorded per engine: a run of some
-engines replaces only their evidence, so CI's steps, one per engine, leave
+engines replaces only their evidence, so CI's jobs, one per engine, leave
 every engine's.
 
 **The API audit** (`scripts/contracts/api.mjs`) compares every option,
