@@ -280,9 +280,38 @@ describe("tooltips of marks that summarize rows", () => {
     );
   });
 
+  it("name facets' bins by the chart's displays too, and none twice", () => {
+    const named = (label: string) => {
+      const marks = [histogram(orders, { x: "total", bins: 1, label })];
+      const model = build({ marks, fields, facet: facet("region") });
+      return [first(model)[0], describeChart(model)];
+    };
+    const [sales, described] = named("Sales");
+    expect(sales).toBe("Sales, Total $0 – $50");
+    expect(described).toContain("Sales: 4 values of Total in 1 bin");
+    expect(named("Total")[0]).toBe("Total $0 – $50");
+  });
+
+  it("read the field that color splits by, and none of a color", () => {
+    const tooltip = { content: [{ field: "region" }] } as const;
+    const by = { color: "region", tooltip } as const;
+    const boxes = { x: "region", y: "total" } as const;
+    for (const mark of [
+      histogram(orders, { x: "total", ...by }),
+      boxplot(orders, { ...boxes, ...by }),
+    ])
+      expect(first(build({ marks: [mark] }))[2]).toBe("West");
+    expect(() => histogram(orders, { x: "total", color: "#f00", tooltip })).toThrow(
+      'histogram tooltip.content[0].field: expected "total"; received "region"',
+    );
+  });
+
   it("leave no punctuation where a name is empty", () => {
     const mark = histogram(orders, { x: "total", bins: 1, label: "" });
-    expect(first(build({ marks: [mark], fields }))[0]).toBe("Total $0 – $50");
+    const model = build({ marks: [mark], fields });
+    expect(first(model)[0]).toBe("Total $0 – $50");
+    expect(describeChart(model)).toContain(" 4 values of Total in 1 bin");
+    expect(describeChart(model)).not.toContain(": 4 values");
     expect(first(build({ marks: [mark], fields: { total: { label: "" } } }))[0]).toBe("0 – 50");
   });
 

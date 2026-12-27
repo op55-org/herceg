@@ -286,11 +286,9 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     const category = [axes?.x ?? input.x, axes?.y ?? input.y].find(
       (field) => field !== undefined && table.has(field) && table.kind(field) === "category",
     );
-    summaryInput(input, type === "violin" ? VIOLIN_MEASURES : BOX_MEASURES, [
-      category,
-      input.series,
-    ]);
-    super(colored(input, table, "fill"), table, view);
+    const read = colored(input, table, "fill");
+    const measures = type === "violin" ? VIOLIN_MEASURES : BOX_MEASURES;
+    super(summaryInput(read, measures, [category, read.series]), table, view);
     const spec = this.spec;
     const x = axes?.x ?? spec.x!;
     const y = axes?.y ?? spec.y!;

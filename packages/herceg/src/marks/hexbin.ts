@@ -183,7 +183,7 @@ interface Cells {
 /** What a selection holds of each drawn cell: its selected rows, and its rows. */
 interface Picked {
   rows: Float64Array;
-  all: Float64Array;
+  all: NumericArray;
 }
 
 /** What the hexagons were last drawn as, for frames that draw them again unchanged. */
@@ -478,7 +478,6 @@ export class HexbinMark
     const positionOf = new Int32Array(counts.length).fill(-1);
     const cells: number[] = [];
     const shown: number[] = [];
-    const held: number[] = [];
     let [inCells, overflowed, nonPositive] = [0, 0, 0];
     for (let c = 0; c < counts.length; c++) {
       const n = counts[c]!;
@@ -496,20 +495,20 @@ export class HexbinMark
       positionOf[c] = cells.length;
       cells.push(c);
       shown.push(value);
-      if (sums) held.push(n);
       inCells += n;
     }
     const cell = Int32Array.from(cells);
     const columns = new Int32Array(cell.length);
     const lines = new Int32Array(cell.length);
     const values = Float64Array.from(shown);
+    const rows = sums ? new Int32Array(cell.length) : values;
     for (let k = 0; k < cell.length; k++) {
+      if (sums) rows[k] = counts[cell[k]!]!;
       [columns[k], lines[k]] = hexPlace(grid!, cell[k]!);
       if (values[k]! < scale.lo) scale.lo = values[k]!;
       if (values[k]! > scale.hi) scale.hi = values[k]!;
     }
     const index = new CellIndex(columns, lines, values, 2 * nx + 1, 2 * ny + 1);
-    const rows = sums ? Int32Array.from(held) : values;
     return {
       counted,
       cell,
@@ -699,7 +698,7 @@ export class HexbinMark
   /** How many of each cell's rows the selection holds, through each cell's rows; and how many it has. */
   #picked(cells: Cells, drawing: SelectionDrawing): Picked {
     return this.heldOf(cells, drawing, false, ({ forEach }, counts) => {
-      const all = Float64Array.from(cells.cell, (cell) => cells.counted.counts[cell]!);
+      const all = cells.rows;
       if (counts) return { rows: Float64Array.from(counts), all };
       const rows = new Float64Array(all.length);
       forEach((at, row) => {

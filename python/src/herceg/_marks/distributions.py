@@ -308,7 +308,7 @@ def histogram(
         "histogram y" if y is not None else "histogram x",
     )
     self._require(table, series, ("category",), "histogram series")
-    self._color_series(table, series, color, "histogram")
+    split = self._color_series(table, series, color, "histogram")
     return self._add(
         {
             "type": "histogram",
@@ -330,7 +330,7 @@ def histogram(
             "outline": outline,
             "label": name_spec(label, "histogram"),
             "tooltip": self._mark_tooltip(
-                table, tooltip, "histogram", named=(x if y is None else y, series)
+                table, tooltip, "histogram", named=(x if y is None else y, split)
             ),
             "legend": _mark_legend(legend, "histogram"),
             "axis": axis,
@@ -955,7 +955,7 @@ def _distribution(
                 tooltip,
                 kind,
                 ("x" if horizontal else "y", spec["median"] if precomputed else values),
-                named=(category, series),
+                named=(category, split),
             ),
             "axis": axis,
             "facet": _mark_facet(facet, kind),

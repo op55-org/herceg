@@ -314,8 +314,8 @@ export class HistogramMark
   readonly #flats = new WeakMap<NumericArray, Uint8Array>();
 
   constructor(input: Histogram1DSpec, table: Table<Schema>, view?: RowView) {
-    summaryInput(input, BIN_MEASURES, [input.y ?? input.x, input.series]);
-    super(colored(input, table, "fill"), table, view);
+    const read = colored(input, table, "fill");
+    super(summaryInput(read, BIN_MEASURES, [input.y ?? input.x, read.series]), table, view);
     const spec = this.spec;
     const problem = histogramFormError(spec);
     if (problem) throw new TypeError(problem);
@@ -387,7 +387,9 @@ export class HistogramMark
     return rows.map((_, p) => {
       const { edges, centers } = bins[groupOf[p]!]!;
       const found = codes.map((code) => counted[p]!.get(code));
-      return this.#bars(roster, edges, centers, found, hidden, ungrouped[p]!);
+      const bars = this.#bars(roster, edges, centers, found, hidden, ungrouped[p]!);
+      for (const s of bars) s.fields = context.features?.fields;
+      return bars;
     });
   }
 
@@ -1142,9 +1144,13 @@ export class HistogramMark
     return fieldWriter(s, this.table, this.#field, this.#horizontal ? format.y : format.x);
   }
 
-  /** Whether its series are named otherwise than by the binned field. */
-  get #named(): boolean {
-    return this.spec.series !== undefined || this.spec.label !== undefined;
+  /** Whether series `s` is named otherwise than by the binned field. */
+  #named(s: Series | undefined): boolean {
+    const { series, label } = this.spec;
+    return (
+      series !== undefined ||
+      (label !== undefined && s?.label !== fieldName(s, this.table, this.#field))
+    );
   }
 
   /** A bin's range by its field ("Total $0 – $20"), after the series' name where the mark gives series or a name. */
@@ -1152,7 +1158,7 @@ export class HistogramMark
     const { from, to } = this.#ends(series, row);
     const along = this.#along(series, format);
     const bin = after(fieldName(series, this.table, this.#field), `${along(from)} – ${along(to)}`);
-    return after(this.#named ? series.label : "", bin, ", ");
+    return after(this.#named(series) ? series.label : "", bin, ", ");
   }
 
   itemReader(series: Series, row: number): ItemReader {
@@ -1222,13 +1228,14 @@ export class HistogramMark
         if (!fullest || counts[bin]! > fullest.count) fullest = { edges, bin, count: counts[bin]! };
     }
     const weight = this.spec.weight && fieldName(parts[0], this.table, this.spec.weight);
-    const binned = this.#named ? fieldName(parts[0], this.table, this.#field) : "";
+    const field = this.#named(parts[0]) && fieldName(parts[0], this.table, this.#field);
+    const binned = field ? ` of ${field}` : "";
     const left =
       outside > 0
         ? `; ${f(outside)} missing${weight === undefined ? "" : ` a value or ${weight}`} or outside the bins`
         : "";
     if (values === 0 || !fullest)
-      return `${name}: no values in bins${this.spec.cumulative ? "; bars are cumulative" : ""}${left}`;
+      return `${after(name, `no values${binned} in bins`, ": ")}${this.spec.cumulative ? "; bars are cumulative" : ""}${left}`;
     const [grid] = grids;
     const count = grid!.length - 1;
     const where =
@@ -1237,8 +1244,7 @@ export class HistogramMark
         : `the bins of ${grids.size} ${this.tooltip} scales`;
     const { edges, bin } = fullest;
     return (
-      `${name}: ${f(values)} ${values === 1 ? "value" : "values"}` +
-      (binned && ` of ${binned}`) +
+      after(name, `${f(values)} ${values === 1 ? "value" : "values"}${binned}`, ": ") +
       (weight === undefined ? "" : `, ${weight} ${f(weighed)} in all,`) +
       ` in ${where} from ` +
       `${along(lo)} to ${along(hi)}; ` +
