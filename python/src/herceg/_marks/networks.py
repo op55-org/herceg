@@ -84,6 +84,7 @@ def graph(
     node_tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A network: a row per link between the nodes named in ``source`` and
@@ -176,6 +177,7 @@ def graph(
             "tooltip": self._mark_tooltip(table, tooltip, "graph"),
             "nodeTooltip": _node_tooltip(self, node_table, node_tooltip, directed is True),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,

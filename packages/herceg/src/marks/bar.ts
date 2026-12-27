@@ -217,6 +217,8 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   legend?: false;
   /** What tooltips show besides the mark's values: fields of the row, its content, a heading, the reading's total. */
   tooltip?: SeriesTooltip<S>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

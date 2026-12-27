@@ -958,6 +958,9 @@ def test_markers_show_in_legends_and_hold_in_panels_and_subsets():
     assert listed == shapes
     spec, _ = hx.lineplot(late, **XY, style="day", series="day", markers=shapes).to_spec()
     assert [guide["swatches"] for guide in spec["guides"]] == ["mark"]
+    # The points are the lines', which the chart's description counts once.
+    plain = hx.lineplot(late, **XY, series="day", markers=True, errorbar=None)
+    assert "Line chart with 3 series." in plain.to_svg()
 
 
 @pytest.mark.parametrize(

@@ -128,6 +128,11 @@ interface RuleStyle<C extends string = never> {
   pick?: boolean;
   /** `false`: tooltips, hover, and the keyboard leave the marks out. */
   inspect?: boolean;
+  /**
+   * What the chart's description says of the rules, in place of its own sentence; `false`:
+   * nothing. For one rule (no field places several), `i` reads it too.
+   */
+  description?: string | false;
   id?: string;
 }
 

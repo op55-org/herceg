@@ -27,12 +27,18 @@ export function describeChart(model: ChartModel): string {
   const parts = [config.description];
   if (model.layout) parts.push(items, ...model.omissionText());
   else {
-    const series = model.series();
+    // Marks with a `description` say that alone, or nothing (`annotationSummaries`).
+    const series = model.series().filter((s) => model.markOf(s)?.spec.description === undefined);
     // Annotations and layout marks describe themselves; the chart kind names the data marks.
     const kinds = [
       ...new Set(
         config.marks
-          .filter((mark) => !isLayoutMark(mark) && !(mark as Mark).describe)
+          .filter(
+            (mark) =>
+              !isLayoutMark(mark) &&
+              !(mark as Mark).describe &&
+              mark.spec.description === undefined,
+          )
           .map((mark) => mark.spec.type),
       ),
     ].join(" and ");

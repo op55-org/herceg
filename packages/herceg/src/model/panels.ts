@@ -826,12 +826,13 @@ export class Panels implements PanelLayout {
   }
 
   annotations(
-    views: readonly AnnotatedPanel[],
+    _views: readonly AnnotatedPanel[],
+    all: readonly AnnotatedPanel[],
     marks: readonly Mark[],
     describe: DescribeAnnotation,
     panel?: string,
   ): string[] {
-    return annotations(views, marks, describe, true, panel);
+    return annotations(all, marks, describe, true, panel);
   }
 
   describe(labels: readonly string[], max: number): string {

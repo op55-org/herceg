@@ -474,8 +474,14 @@ export class Plot3D implements LayoutMark {
         if (box && result.itemAt(box.x + box.width / 2, box.y + box.height / 2)?.key === key)
           return { box };
       },
+      // Layers with a `description` say that in its place. The axes are said
+      // beside either, but not alone where every layer is left out.
       summary: () => {
-        const parts = read().layers.map((layer) => layer.summary());
+        const own = shown.map((i) => this.layers[i]!.spec.description);
+        if (own.every((words) => words === false)) return "";
+        const parts = read()
+          .layers.filter((_, k) => own[k] === undefined)
+          .map((layer) => layer.summary());
         const ranges = axes.flatMap((axis) => {
           // The first and last labels written: a log axis leaves some blank.
           // Times are written whole, as values are, so both ends say their

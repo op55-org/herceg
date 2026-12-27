@@ -4755,8 +4755,8 @@ export class Interaction {
 
   /**
    * `i`: announces every point the keyboard cursor reads, as the tooltip
-   * lists them, each mark's total after its points, again when pressed
-   * again.
+   * lists them, each mark's total after its points, and what the panel's
+   * annotations say of themselves, again when pressed again.
    */
   #readAll(event: KeyboardEvent) {
     if (!(this.#keyboard ?? this.#gone)) return;
@@ -4783,8 +4783,26 @@ export class Interaction {
                 inspection.totals?.find(({ mark }) => mark === point.mark);
               return total ? [said, `${total.label} ${total.text}`] : [said];
             })
+            .concat(this.#annotated(this.#keyboard!.panel))
             .join("; ")}`;
     this.#say(text);
+  }
+
+  /** What the rules, regions, and texts panel `panel` shows at one place say in their `description`. */
+  #annotated(panel: string): string[] {
+    return (this.#host.model.inspectorOf(panel)?.marks ?? []).flatMap(({ mark, index, frame }) => {
+      const { type, id = index, inspect, description } = mark.spec;
+      return description &&
+        ["rule", "region", "text"].includes(type) &&
+        inspect !== false &&
+        // Rows, steps, and series place several.
+        !mark.table &&
+        !mark.thresholds &&
+        !("from" in mark.spec) &&
+        !frame.hidden.has(JSON.stringify({ mark: id }))
+        ? [description]
+        : [];
+    });
   }
 
   /** The keyboard cursor's place in its run of Up and Down (", 2 of 12"); none in a run of one. */

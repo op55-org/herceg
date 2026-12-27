@@ -178,6 +178,8 @@ interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   pick?: boolean;
   /** `false`: tooltips, hover, and the keyboard leave the marks out. */
   inspect?: boolean;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

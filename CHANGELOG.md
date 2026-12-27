@@ -109,7 +109,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
 - **Accessibility.** [Keyboard reading](docs/guide/accessibility.md)
   including cell navigation by row and column, a legend that is one tab
   stop and announces what it hides, high-contrast themes,
-  reduced motion, described figures and grids, and tagged PDF.
+  reduced motion, described figures and grids, and tagged PDF. Any mark
+  can be described [in your own words](docs/guide/accessibility.md#a-marks-own-words),
+  or left out of the description.
   Check [what a chart leaves out](docs/guide/data.md#what-charts-leave-out)
   before drawing (`omissions`, Python `Chart.omissions()`), in a mounted
   chart, in a caption, or in an export report.

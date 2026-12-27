@@ -117,6 +117,8 @@ export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
    * or an object naming one in `type` with its options (see `GraphLayout`).
    */
   layout?: GraphLayout;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   /** With the chart's `panels`, the id of the panel the network has to itself. */
   panel?: string;

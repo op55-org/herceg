@@ -232,8 +232,12 @@ export interface DataDrawContext<S extends Schema> extends DrawContext {
 }
 
 interface CustomBase {
-  /** A sentence for the chart's text alternative, saying what the mark shows. */
-  description?: string;
+  /**
+   * What the mark shows, a sentence of the chart's description, in place of
+   * those of its series; `false`: nothing. Without it, the description says
+   * nothing of a mark without series.
+   */
+  description?: string | false;
   /** The y axis `y` maps to: "left" (default), "right" (`yRight`), or one of `yAxes`. */
   axis?: MarkAxis;
   /** With the chart's `facet`, draw all rows in every panel instead of splitting them. */
@@ -356,6 +360,7 @@ export interface CustomSpec {
     opacity?: RowChannelsSpec<number>;
   };
   legend?: false;
+  description?: string | false;
 }
 
 /** How a custom mark's rows make series: as a line's, a series per y field, a row an item, or none. */
@@ -526,12 +531,11 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
   readonly #split: SeriesSplitter | undefined;
   readonly #draw: CustomDataOptions<Schema>["draw"] | undefined;
   readonly #pointText: CustomDataOptions<Schema>["pointText"];
-  readonly #description: string | undefined;
   /** The built-in mark it draws, if any. */
   readonly #core: CustomCore | undefined;
   /**
-   * A custom mark's own description (its drawing says nothing the chart
-   * can read); a built-in mark's core has none, so the chart names its kind.
+   * A custom mark's drawing says nothing the chart can read, and has no
+   * kind to name; a built-in mark's core is described by its kind.
    */
   readonly describe?: () => string | undefined;
   /** Each chart drawing the mark, told of `redraw()`. */
@@ -564,6 +568,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         "pick",
         "inspect",
         "legend",
+        "description",
       ]),
     };
     if (options.zero !== undefined && options.zero !== "x" && options.zero !== "y")
@@ -663,9 +668,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     checkOptionalItemKey(table, this.spec.itemKey, type);
     this.#draw = options.draw;
     this.#pointText = options.pointText;
-    this.#description = options.description;
     this.#core = core;
-    if (!core) this.describe = () => this.#description;
+    if (!core) this.describe = () => undefined;
     if (layout === "ranges") {
       this.place = (series, row, frame) => this.#placeOf(series, row, frame);
       this.pick = (series, px, py, frame) => this.#pickAt(series, px, py, frame);

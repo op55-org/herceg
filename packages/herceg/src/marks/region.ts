@@ -112,6 +112,11 @@ interface RegionStyle {
   pick?: boolean;
   /** `false`: tooltips, hover, and the keyboard leave the marks out. */
   inspect?: boolean;
+  /**
+   * What the chart's description says of the regions, in place of its own sentence; `false`:
+   * nothing. For one region (no field places several), `i` reads it too.
+   */
+  description?: string | false;
   id?: string;
 }
 

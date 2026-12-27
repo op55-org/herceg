@@ -111,7 +111,7 @@ positions unchanged while the plot clips the excess.
 
 | Option | Means |
 | --- | --- |
-| `type` | `"linear"`, `"log"`, `"time"`. A continuous axis is a time axis when a mark places times on it. |
+| `type` | `"linear"`, `"log"`, `"time"`. A continuous axis is a time axis when a mark places times on it. Categories have no type: an axis shows them where the column holds them, so give numbers that name things as `category(values)` in the table (Python: `astype("category")`), which `domain` orders ([Numbers as categories](data.md#numbers-as-categories)). |
 | `domain` | Fixed ends; on a category axis, the categories in their bands' order ([How bands are ordered](#how-bands-are-ordered)). |
 | `order` | `"rows"`: on a category axis, bands in the order the marks' rows give them, so bars over a view sorted by value are ranked ([In the rows' order](#in-the-rows-order)). |
 | `nice`, `zero` | Round the ends to ticks; include zero (bars' value axes do by default). A time domain of a millisecond or less (one instant, such as a lone bar's) is kept as it is, so one bar has one tick along x and y alike. |

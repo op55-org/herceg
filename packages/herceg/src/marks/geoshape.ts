@@ -88,6 +88,8 @@ export interface GeoShapeOptions<S extends Schema> extends ItemKeyed<S> {
   label?: string;
   /** Fields of the row tooltips show besides the mark's values, such as counts that are not plotted. */
   tooltip?: MarkTooltip<S>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   /**
    * With the chart's `facet`, "repeat" draws all the layer's rows in every

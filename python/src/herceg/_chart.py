@@ -199,6 +199,7 @@ from ._style import (
     _built,
     _choice,
     _flag,
+    axis_type,
     choice_option,
     halo_spec,
     insets,
@@ -556,7 +557,7 @@ class AxisOptions:
                 f"AxisOptions breaks: expected a list of hg.Break; received {shown(self.breaks)}"
             )
         spec = {
-            "type": choice_option(self.type, ("linear", "log", "time"), "AxisOptions type"),
+            "type": axis_type(self.type, "AxisOptions type"),
             "domain": position_domain(self.domain, "AxisOptions domain", self.type),
             "order": band_order(self.order, self.domain, self.type, "AxisOptions order"),
             "title": axis_title_spec(self.title, "AxisOptions title"),
@@ -1390,6 +1391,10 @@ class Chart:
     ``data`` is any table herceg reads (pandas, Polars, or PyArrow tables, a
     mapping of column names to arrays, or a list of records); marks use it
     unless they pass their own ``data``.
+
+    The chart's description, which screen readers read, says what each mark
+    shows. Every mark method takes ``description``: a sentence of your own in
+    place of the mark's, or ``False`` for none, as for a halo under a line.
     """
 
     @_check_method_options

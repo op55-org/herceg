@@ -115,6 +115,8 @@ export type DistributionOptions<S extends Schema> = (
   panel?: string;
   /** `false` leaves the mark out of the chart's legends. */
   legend?: false;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 } & SelectionLooks;
 

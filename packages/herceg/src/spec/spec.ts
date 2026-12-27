@@ -1730,7 +1730,18 @@ export type MarkSpec =
  */
 export type Clip = "plot" | "chart" | false;
 
-interface MarkBase extends SelectionLooks {
+/** What every mark takes besides its data and identity. */
+interface Described {
+  /**
+   * What the chart's description says of the mark, in place of its own
+   * sentences: a sentence, or `false` for nothing, as for a halo or a
+   * border drawn by hand. For a rule, a region, or a text at places no
+   * field gives, the keyboard's `i` reads the sentence too.
+   */
+  description?: string | false;
+}
+
+interface MarkBase extends Described, SelectionLooks {
   /**
    * What the mark's drawing is cut to. Without it, data is cut to the plot,
    * and labels, rules, and text are drawn whole (those of values outside
@@ -2790,7 +2801,7 @@ export interface WaterfallLabelsSpec {
  * of `value` over the category's rows (or their count). Slices hidden
  * through the legend leave the rest to fill the circle.
  */
-export interface PieSpec extends RowTooltip {
+export interface PieSpec extends Described, RowTooltip {
   type: "pie";
   /** Name of the table in `ChartSpec.data`; defaults to the only table. */
   data?: string;
@@ -3093,7 +3104,7 @@ export type TreeLook = Pick<Look, "fill" | "fillOpacity" | "opacity">;
  * while the chart drills it or it is drilled (by default), never
  * (`false`), or always (`true`).
  */
-interface TreePaintStyle {
+interface TreePaintStyle extends Described {
   color?: string;
   leaf?: TreeLook;
   branch?: TreeLook;
@@ -3245,7 +3256,7 @@ export interface GaugeBand {
  * `max`, so appending rows moves it. The dial is a 240-degree arc open at
  * the bottom; bands color ranges of it.
  */
-export interface GaugeSpec extends RowTooltip {
+export interface GaugeSpec extends Described, RowTooltip {
   type: "gauge";
   data?: string;
   id?: string;
@@ -3270,7 +3281,7 @@ export interface GaugeSpec extends RowTooltip {
  * proportion to the sum of `value` over the category's rows (or their
  * count), with faint connectors between neighboring bars.
  */
-export interface FunnelSpec extends RowTooltip {
+export interface FunnelSpec extends Described, RowTooltip {
   /**
    * The outline that keeps the mark's text readable over what it is drawn
    * on: "auto" (the default), false for none, or a color of its own. @default "auto"
@@ -3307,7 +3318,7 @@ export interface FunnelSpec extends RowTooltip {
  * one of the two forms, with 3 to 100 spokes. Every spoke shares one linear
  * scale from the center.
  */
-export interface RadarSpec extends RowTooltip {
+export interface RadarSpec extends Described, RowTooltip {
   /** Constant paint for the polygons' fill, outline, points, and legend swatches. */
   color?: string;
   /**
@@ -3353,7 +3364,7 @@ export interface RadarSpec extends RowTooltip {
  * their count). Rows without a positive, finite value, links from a node to
  * itself, and links that would close a cycle are left out.
  */
-export interface SankeySpec extends RowTooltip {
+export interface SankeySpec extends Described, RowTooltip {
   /**
    * The outline that keeps the mark's text readable over what it is drawn
    * on: "auto" (the default), false for none, or a color of its own. @default "auto"
@@ -3422,7 +3433,7 @@ export interface GraphLabelsSpec {
  * as a loop. Rows without a positive, finite value are left out. A network
  * draws at most 50,000 nodes and 200,000 links.
  */
-export interface GraphSpec extends RowTooltip {
+export interface GraphSpec extends Described, RowTooltip {
   /**
    * The outline that keeps the mark's text readable over what it is drawn
    * on: "auto" (the default), false for none, or a color of its own. @default "auto"
@@ -3487,7 +3498,7 @@ export type ColorType = "linear" | "log";
  * a color per value) or with `fill`. Maps project every geo mark of a chart
  * with the chart's `projection`.
  */
-export interface GeoShapeSpec extends RowTooltip, RowItems {
+export interface GeoShapeSpec extends Described, RowTooltip, RowItems {
   /** False leaves this layer out of inspection and SVG titles. */
   inspect?: boolean;
   type: "geoshape";
@@ -3555,7 +3566,7 @@ export type PointSizeSpec =
  */
 export type GeoPointSpec = GeoPointStyleSpec & PointSizeSpec;
 
-interface GeoPointStyleSpec extends RowTooltip, RowItems {
+interface GeoPointStyleSpec extends Described, RowTooltip, RowItems {
   /** False leaves this layer out of inspection and SVG titles. */
   inspect?: boolean;
   type: "geopoint";
@@ -4109,7 +4120,7 @@ export interface CalendarBorders extends StrokeStyle {
  * Points at (x, y, z) in a 3D chart: number or time fields, z vertical.
  * Points share the chart's box with the chart's other 3D marks.
  */
-export interface Point3DSpec extends RowTooltip, RowItems {
+export interface Point3DSpec extends Described, RowTooltip, RowItems {
   type: "point3d";
   /** The subplot whose 3D box this layer shares. */
   panel?: string;
@@ -4152,7 +4163,7 @@ export interface Point3DSpec extends RowTooltip, RowItems {
  * (or without a place on a log axis) breaks it. Lines share the chart's box
  * with its other 3D marks.
  */
-export interface Line3DSpec extends RowTooltip, RowItems {
+export interface Line3DSpec extends Described, RowTooltip, RowItems {
   type: "line3d";
   /** The subplot whose 3D box this layer shares. */
   panel?: string;
@@ -4177,7 +4188,7 @@ export interface Line3DSpec extends RowTooltip, RowItems {
  * evenly spaced in dictionary order), at the height of `z`. Cells between
  * four grid points with values are drawn; points without a value leave holes.
  */
-export interface SurfaceSpec extends RowTooltip {
+export interface SurfaceSpec extends Described, RowTooltip {
   type: "surface";
   /** The subplot whose 3D box this layer shares. */
   panel?: string;

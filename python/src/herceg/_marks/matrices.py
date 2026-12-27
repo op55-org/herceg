@@ -106,6 +106,7 @@ def heatmap(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A grid of cells colored by the numeric column ``color``: cells at ``x`` and ``y``, or the
@@ -200,6 +201,7 @@ def heatmap(
         "pick": pick,
         **_looks("heatmap", selected, unselected, partial),
         "inspect": inspect,
+        "description": description,
         "id": id,
     }
     if date is not None:
@@ -360,6 +362,7 @@ def contour(
     z_index: float | None = None,
     pick: bool | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Contours of a field sampled on a grid: lines where it crosses each
@@ -445,6 +448,7 @@ def contour(
             "zIndex": z_index,
             "pick": pick,
             "inspect": inspect,
+            "description": description,
             "id": id,
         },
         table,
@@ -470,6 +474,7 @@ def dendrogram(
     z_index: float | None = None,
     pick: bool | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A SciPy-layout linkage tree with leaves on category bands.
@@ -554,6 +559,7 @@ def dendrogram(
             "zIndex": z_index,
             "pick": pick,
             "inspect": inspect,
+            "description": description,
             "id": id,
         },
         table,

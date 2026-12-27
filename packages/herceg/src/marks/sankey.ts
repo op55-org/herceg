@@ -96,6 +96,8 @@ export interface SankeyOptions<S extends Schema> {
   tooltip?: MarkTooltip<S>;
   /** What the tooltips of its nodes write: parts, `{ measure: "in" }` and `"out"` among them. */
   nodeTooltip?: NodeTooltip<Record<never, never>, SankeyMeasure>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   /** With the chart's `panels`, the id of the panel the Sankey diagram has to itself. */
   panel?: string;

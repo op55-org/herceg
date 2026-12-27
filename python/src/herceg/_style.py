@@ -131,6 +131,17 @@ def choice_option(value: Any, choices: Sequence[Any], role: str) -> Any:
     raise ChartError(f"{role}: expected {listed(choices)}; received {shown(value)}")
 
 
+def axis_type(value: Any, role: str) -> Any:
+    """The type of an axis or a position scale; None leaves it to the data."""
+    types = ("linear", "log", "time")
+    if value is None or value in types:
+        return value
+    raise ChartError(
+        f"{role}: expected {listed(types)}; received {shown(value)}; for categories, leave "
+        'type out and give the column as strings or astype("category") (domain orders them)'
+    )
+
+
 _ALIGNS = ("top", "middle", "bottom")
 #: The roles of text every text inherits from, in Python's spelling and the spec's.
 _TEXT_ROLES = frozenset(

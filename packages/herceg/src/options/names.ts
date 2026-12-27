@@ -5,26 +5,26 @@
 import type { Names } from "./refuse.ts";
 
 export const AREA_NAMES: Names = [
-  " axis clip color continuity curve dodge encode facet fill fillOpacity id inspect itemKey label labels legend line markers opacity orient pairNames panel partial pick selected series stack stroke strokeOpacity strokeWidth style tooltip unselected where x x1 x2 y y1 y2 zIndex ",
+  " axis clip color continuity curve description dodge encode facet fill fillOpacity id inspect itemKey label labels legend line markers opacity orient pairNames panel partial pick selected series stack stroke strokeOpacity strokeWidth style tooltip unselected where x x1 x2 y y1 y2 zIndex ",
   "rows",
 ];
 export const AXIS_NAMES: Names = [
   " format grid id labels layers line place repeat room scale show style tick ticks title ",
 ];
 export const BAR_NAMES: Names = [
-  " axis clip color dash dodge encode facet fill fillOpacity halo id inspect itemKey label labels legend opacity orient outline pairNames panel partial pick selected series stack stroke strokeOpacity strokeSides strokeWidth style tooltip unselected width x y zIndex ",
+  " axis clip color dash description dodge encode facet fill fillOpacity halo id inspect itemKey label labels legend opacity orient outline pairNames panel partial pick selected series stack stroke strokeOpacity strokeSides strokeWidth style tooltip unselected width x y zIndex ",
   "rows",
 ];
 export const BOXEN_NAMES: Names = [
-  " axis clip color depth dodge facet fill fillOpacity id inspect label legend outlierProportion outliers panel partial pick selected series tooltip trustAlpha unselected widthMethod x y zIndex ",
+  " axis clip color depth description dodge facet fill fillOpacity id inspect label legend outlierProportion outliers panel partial pick selected series tooltip trustAlpha unselected widthMethod x y zIndex ",
   "rows",
 ];
 export const BOXPLOT_NAMES: Names = [
-  " axis clip color count dodge facet fill fillOpacity high id inspect label legend low median notch outliers panel partial pick q1 q3 selected series tooltip unselected whiskers x y zIndex ",
+  " axis clip color count description dodge facet fill fillOpacity high id inspect label legend low median notch outliers panel partial pick q1 q3 selected series tooltip unselected whiskers x y zIndex ",
   "rows",
 ];
 export const CANDLESTICK_NAMES: Names = [
-  " axis clip close facet fall high id inspect itemKey label legend low open panel partial pick rise selected tooltip unselected variant x zIndex ",
+  " axis clip close description facet fall high id inspect itemKey label legend low open panel partial pick rise selected tooltip unselected variant x zIndex ",
   "rows",
 ];
 export const CHART_NAMES: Names = [
@@ -35,7 +35,7 @@ export const COLORBAR_NAMES: Names = [
   " format id labels layers length place scale show style thickness tick ticks title ",
 ];
 export const CONTOUR_NAMES: Names = [
-  " clip color colorDomain colorMidpoint colorType colors facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds tooltip variant x y zIndex ",
+  " clip color colorDomain colorMidpoint colorType colors description facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds tooltip variant x y zIndex ",
   "table",
 ];
 export const CUSTOM_NAMES: Names = [
@@ -43,118 +43,121 @@ export const CUSTOM_NAMES: Names = [
   "rows",
 ];
 export const DENDROGRAM_NAMES: Names = [
-  " clip facet first height id inspect label leaves panel pick second side stroke strokeWidth zIndex ",
+  " clip description facet first height id inspect label leaves panel pick second side stroke strokeWidth zIndex ",
   "table",
 ];
 export const ERRORBAR_NAMES: Names = [
-  " axis cap clip color dodge facet id inspect itemKey label legend panel partial pick selected series stroke strokeWidth tooltip unselected x x1 x2 xError y y1 y2 yError zIndex ",
+  " axis cap clip color description dodge facet id inspect itemKey label legend panel partial pick selected series stroke strokeWidth tooltip unselected x x1 x2 xError y y1 y2 yError zIndex ",
   "rows",
 ];
 export const FUNNEL_NAMES: Names = [
-  " category color halo id labels panel sort tooltip value ",
+  " category color description halo id labels panel sort tooltip value ",
   "table",
 ];
-export const GAUGE_NAMES: Names = [" bands format id label max min panel tooltip value ", "table"];
+export const GAUGE_NAMES: Names = [
+  " bands description format id label max min panel tooltip value ",
+  "table",
+];
 export const GEOPOINT_NAMES: Names = [
-  " color colorDomain colorMidpoint colorType colors facet fill fillOpacity id inspect itemKey label labelField latitude longitude panel radius radiusRange series size stroke strokeWidth tooltip ",
+  " color colorDomain colorMidpoint colorType colors description facet fill fillOpacity id inspect itemKey label labelField latitude longitude panel radius radiusRange series size stroke strokeWidth tooltip ",
   "table",
 ];
 export const GEOSHAPE_NAMES: Names = [
-  " color colorDomain colorMidpoint colorType colors facet fill fillOpacity geometry id inspect itemKey label labelField panel stroke strokeWidth tooltip ",
+  " color colorDomain colorMidpoint colorType colors description facet fill fillOpacity geometry id inspect itemKey label labelField panel stroke strokeWidth tooltip ",
   "table",
 ];
 export const GRAPH_NAMES: Names = [
-  " color directed halo id labels layout linkLabelField node nodeTooltip nodes panel size source target tooltip value ",
+  " color description directed halo id labels layout linkLabelField node nodeTooltip nodes panel size source target tooltip value ",
   "table",
 ];
 export const HEATMAP_NAMES: Names = [
-  " borders calendar clip color colorDomain colorMidpoint colorType colors date facet gap id inspect label legend orient panel partial pick reduce sampling selected tooltip unselected weekStart x x1 x2 xBanded xStep y y1 y2 yBanded yStep zIndex ",
+  " borders calendar clip color colorDomain colorMidpoint colorType colors date description facet gap id inspect label legend orient panel partial pick reduce sampling selected tooltip unselected weekStart x x1 x2 xBanded xStep y y1 y2 yBanded yStep zIndex ",
   "rows",
 ];
 export const HEXBIN_NAMES: Names = [
-  " aggregate bins clip colorDomain colorMidpoint colorType colors extent facet id inspect label legend minCount panel partial pick selected tooltip unselected x y zIndex ",
+  " aggregate bins clip colorDomain colorMidpoint colorType colors description extent facet id inspect label legend minCount panel partial pick selected tooltip unselected x y zIndex ",
   "rows",
 ];
 export const HISTOGRAM_NAMES: Names = [
-  " axis bins clip color colorDomain colorMidpoint colorType colors commonNorm cumulative dodge element facet fill fillOpacity id inspect label legend normalize outline panel partial pick selected series shrink stack threshold tooltip unselected weight x y zIndex ",
+  " axis bins clip color colorDomain colorMidpoint colorType colors commonNorm cumulative description dodge element facet fill fillOpacity id inspect label legend normalize outline panel partial pick selected series shrink stack threshold tooltip unselected weight x y zIndex ",
   "rows",
 ];
 export const LEGEND_NAMES: Names = [
   " action columns entries exclude id include maxShare order panel place room rows show style swatches title ",
 ];
 export const LINE3D_NAMES: Names = [
-  " id itemKey label panel series stroke strokeWidth tooltip x y z ",
+  " description id itemKey label panel series stroke strokeWidth tooltip x y z ",
   "table",
 ];
 export const LINE_NAMES: Names = [
-  " axis clip color continuity curve dash dodge encode facet id inspect itemKey label labels legend markers opacity orient pairNames panel partial pick selected series stroke strokeOpacity strokeWidth style tooltip unselected where x y zIndex ",
+  " axis clip color continuity curve dash description dodge encode facet id inspect itemKey label labels legend markers opacity orient pairNames panel partial pick selected series stroke strokeOpacity strokeWidth style tooltip unselected where x y zIndex ",
   "rows",
 ];
 export const PDF_NAMES: Names = [
   " fallback fonts language margin missingGlyph orientation pageSize report subject title ",
 ];
 export const PIE_NAMES: Names = [
-  " category id innerRadius labels panel sort tooltip value ",
+  " category description id innerRadius labels panel sort tooltip value ",
   "table",
 ];
 export const POINT3D_NAMES: Names = [
-  " color colorDomain colorMidpoint colorType colors fill fillOpacity id itemKey label labelField panel radius series tooltip x y z ",
+  " color colorDomain colorMidpoint colorType colors description fill fillOpacity id itemKey label labelField panel radius series tooltip x y z ",
   "table",
 ];
 export const POINT_NAMES: Names = [
-  " axis clip color colorDomain colorMidpoint colorType colors dodge encode facet fill fillOpacity id inspect itemKey jitter label legend panel partial pick radius radiusRange sampling selected series size stroke strokeWidth swarm symbol tooltip unselected x y zIndex ",
+  " axis clip color colorDomain colorMidpoint colorType colors description dodge encode facet fill fillOpacity id inspect itemKey jitter label legend panel partial pick radius radiusRange sampling selected series size stroke strokeWidth swarm symbol tooltip unselected x y zIndex ",
   "rows",
 ];
 export const RADAR_NAMES: Names = [
-  " category color domain fields fillOpacity halo id label panel points reduce series tooltip value ",
+  " category color description domain fields fillOpacity halo id label panel points reduce series tooltip value ",
   "table",
 ];
 export const REGION_NAMES: Names = [
-  " axis clip contributeDomain encode facet fill fillOpacity halo id inspect itemKey label legend panel pick stroke strokeSides strokeWidth x x1 x2 y y1 y2 zIndex ",
+  " axis clip contributeDomain description encode facet fill fillOpacity halo id inspect itemKey label legend panel pick stroke strokeSides strokeWidth x x1 x2 y y1 y2 zIndex ",
   "table",
 ];
 export const RUG_NAMES: Names = [
-  " axis clip color facet id inspect itemKey label legend length panel partial pick selected series side stroke strokeWidth tooltip unselected x y zIndex ",
+  " axis clip color description facet id inspect itemKey label legend length panel partial pick selected series side stroke strokeWidth tooltip unselected x y zIndex ",
   "rows",
 ];
 export const RULE_NAMES: Names = [
-  " axis clip contributeDomain dash drag facet id inspect itemKey label legend panel pick span stroke strokeOpacity strokeWidth x y zIndex ",
+  " axis clip contributeDomain dash description drag facet id inspect itemKey label legend panel pick span stroke strokeOpacity strokeWidth x y zIndex ",
   "table",
 ];
 export const SANKEY_NAMES: Names = [
-  " halo id labels nodeTooltip nodeWidth panel sort source target tooltip value ",
+  " description halo id labels nodeTooltip nodeWidth panel sort source target tooltip value ",
   "table",
 ];
 export const SEGMENT_NAMES: Names = [
-  " axis caps clip color dodge encode facet id inspect itemKey label legend pack panel pick series tooltip width x y zIndex ",
+  " axis caps clip color description dodge encode facet id inspect itemKey label legend pack panel pick series tooltip width x y zIndex ",
   "rows",
 ];
 export const SNAPSHOT_NAMES: Names = [" fonts height idPrefix locale timeZone width "];
 export const SUNBURST_NAMES: Names = [
-  " branch breadcrumbs center color fillOpacity gap id innerRadius labels leaf levels node panel parent path sort tooltip value ",
+  " branch breadcrumbs center color description fillOpacity gap id innerRadius labels leaf levels node panel parent path sort tooltip value ",
   "table",
 ];
 export const SURFACE_NAMES: Names = [
-  " color colorDomain colorMidpoint colorType colors fillOpacity id label panel shading tooltip wireframe x y z ",
+  " color colorDomain colorMidpoint colorType colors description fillOpacity id label panel shading tooltip wireframe x y z ",
   "table",
 ];
 export const TEXT_NAMES: Names = [
-  " at axis clip contributeDomain facet from halo id inspect itemKey label legend panel pick x y zIndex ",
+  " at axis clip contributeDomain description facet from halo id inspect itemKey label legend panel pick x y zIndex ",
   "table",
 ];
 export const TREEMAP_NAMES: Names = [
-  " branch breadcrumbs color fillOpacity gap id labels leaf levels node panel parent path sort tile tooltip value ",
+  " branch breadcrumbs color description fillOpacity gap id labels leaf levels node panel parent path sort tile tooltip value ",
   "table",
 ];
 export const TREE_NAMES: Names = [
-  " branch breadcrumbs color direction fillOpacity id labels leaf levels node panel parent path root sort tooltip value ",
+  " branch breadcrumbs color description direction fillOpacity id labels leaf levels node panel parent path root sort tooltip value ",
   "table",
 ];
 export const VIOLIN_NAMES: Names = [
-  " axis bandwidth clip color commonNorm cut densityNorm dodge facet fill fillOpacity gridSize id inner inspect label legend panel partial pick selected series split tooltip unselected x y zIndex ",
+  " axis bandwidth clip color commonNorm cut densityNorm description dodge facet fill fillOpacity gridSize id inner inspect label legend panel partial pick selected series split tooltip unselected x y zIndex ",
   "rows",
 ];
 export const WATERFALL_NAMES: Names = [
-  " axis clip connectors facet fall id inspect itemKey label labels legend measure orient panel partial pick rise selected tooltip totalColor unselected x y zIndex ",
+  " axis clip connectors description facet fall id inspect itemKey label labels legend measure orient panel partial pick rise selected tooltip totalColor unselected x y zIndex ",
   "rows",
 ];

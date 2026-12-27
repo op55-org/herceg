@@ -5,6 +5,7 @@ import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { ChartEvents } from "../../src/dom/events.ts";
+import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
@@ -818,6 +819,36 @@ describe("right axes in panels", () => {
     expect(live.textContent).not.toContain("deploy");
     key(chart, "ArrowDown");
     expect(live.textContent).toMatch(/^b: Rule: outage \(x 2\)\. /);
+    chart.destroy();
+  });
+
+  it("read a goal's own words where a panel's scale would misstate it", async () => {
+    // Shares of a normalized stack beside values: the goal's 0.15 is 15% of either.
+    const chart = createChart(host, {
+      locale: "en-US",
+      marks: [
+        area(traffic, { x: "t", y: "ms", series: "region", stack: "fill", panel: "share" }),
+        line(traffic, { x: "t", y: "ms", panel: "value" }),
+        rule({ y: 0.15, panel: "share", description: "Goal for Conversion: 15%" }),
+        rule({ y: 0.15, panel: "value", description: "Goal for Visits: 15%" }),
+        // A rule for each row has no one sentence to read at a place.
+        rule(traffic, { y: "ms", panel: "value", description: "Levels." }),
+      ],
+      panels: panels([{ id: "share" }, { id: "value" }]),
+    });
+    await chart.loading;
+    const live = chart.root.querySelector("[aria-live]")!;
+    key(chart, "ArrowRight");
+    expect(live.textContent).toMatch(/^share: Goal for Conversion: 15% \S/);
+    key(chart, "i");
+    expect(live.textContent).toMatch(/; Goal for Conversion: 15%$/);
+    key(chart, "ArrowDown");
+    expect(live.textContent).toMatch(/^value: Goal for Visits: 15% Levels\. \S/);
+    key(chart, "i");
+    expect(live.textContent).toMatch(/^1 series at \S+: ms \S+; Goal for Visits: 15%$/);
+    expect(
+      document.getElementById(chart.root.getAttribute("aria-describedby")!)!.textContent,
+    ).toContain("share: Goal for Conversion: 15% value: Goal for Visits: 15% Levels.");
     chart.destroy();
   });
 });

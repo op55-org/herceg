@@ -161,6 +161,8 @@ export interface Histogram2DOptions<S extends Schema> extends SelectionLooks {
   inspect?: boolean;
   /** The subplot to draw in, or "*" for every panel. */
   panel?: string;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   series?: never;
   stack?: never;

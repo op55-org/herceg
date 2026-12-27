@@ -163,6 +163,7 @@ def histogram(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Counts of a number or time field in bins: of ``x`` (vertical bars) or
@@ -259,6 +260,7 @@ def histogram(
                 "pick": pick,
                 **_looks("histogram", selected, unselected, partial),
                 "inspect": inspect,
+                "description": description,
                 "id": id,
             },
             table,
@@ -359,6 +361,7 @@ def histogram(
             "pick": pick,
             **_looks("histogram", selected, unselected, partial),
             "inspect": inspect,
+            "description": description,
             "id": id,
         },
         table,
@@ -425,6 +428,7 @@ def hexbin(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Hexagonal bins of ``x`` and ``y`` (number or time columns): pointy-top
@@ -553,6 +557,7 @@ def hexbin(
             "pick": pick,
             **_looks("hexbin", selected, unselected, partial),
             "inspect": inspect,
+            "description": description,
             "id": id,
         },
         table,
@@ -593,6 +598,7 @@ def boxplot(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Box plots of a number column's values per category.
@@ -685,6 +691,7 @@ def boxplot(
         axis,
         facet,
         panel,
+        description,
         id,
     )
 
@@ -719,6 +726,7 @@ def boxen(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Letter-value ("boxen") plots of a number column's values per category.
@@ -787,6 +795,7 @@ def boxen(
         axis,
         facet,
         panel,
+        description,
         id,
     )
 
@@ -823,6 +832,7 @@ def violin(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Violins of a number column's values per category.
@@ -909,6 +919,7 @@ def violin(
         axis,
         facet,
         panel,
+        description,
         id,
     )
 
@@ -926,6 +937,7 @@ def _distribution(
     axis: MarkAxis | None,
     facet: Literal["repeat"] | None,
     panel: str | None,
+    description: str | Literal[False] | None,
     id: str | None,
 ) -> Chart:
     """Adds a box plot, boxen, or violin mark: a category column on one
@@ -973,6 +985,7 @@ def _distribution(
             "axis": axis,
             "facet": _mark_facet(facet, kind),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,

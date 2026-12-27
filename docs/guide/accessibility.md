@@ -5,6 +5,7 @@ shape it, and how it is tested.
 
 - [What every chart has](#what-every-chart-has)
 - [Keyboard](#keyboard)
+- [A mark's own words](#a-marks-own-words)
 - [Color and motion](#color-and-motion)
 - [Static output](#static-output)
 - [Testing and limits](#testing-and-limits)
@@ -54,7 +55,8 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   later ones."), as `getOmissions()` counts it (see [What charts leave
   out](data.md#what-charts-leave-out)); `omissionCaption: true` shows the
   same under the plot, which is not read again. Python's statistical
-  charts say here what they computed.
+  charts say here what they computed. A mark can [say it in your
+  words](#a-marks-own-words), or nothing.
 - **Values** reached with the keyboard are announced through a polite live
   region: the cursor's series and its value, and on request every series
   the tooltip lists. The tooltip and the drawing itself are hidden from
@@ -91,7 +93,7 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
 | Left, Right | Step through a series; through a layout mark's items (slices, nodes, stages) |
 | Home, End, Page Up, Page Down | Jump within the series |
 | Up, Down | The series drawn next above or below at the cursor's place (left or right for series along y); past the last, the next panel |
-| `i` | Read every series at the cursor's place, as the tooltip lists them |
+| `i` | Read every series at the cursor's place, as the tooltip lists them, then the [words](#a-marks-own-words) of rules, regions, and text at one place |
 | Shift + arrows | Select a range along the axis the keys step along |
 | Enter | Zoom to the selected range where zoom is on; drill into a tree node; otherwise a `click` on the cursor's point (cause `"keyboard"`), which selects it where [`select`](interaction.md#selections) is on and reaches a `click` listener as the pointer's click on it does |
 | Escape | Clear the selection; end a drag |
@@ -176,7 +178,8 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   the row. Empty and hidden cells are skipped; points and cells outside
   a zoomed view are reached too.
 - Arriving in a facet panel or subplot, the cursor names it and reads the
-  annotations that panel alone draws.
+  annotations that panel alone draws, and what its other marks say in
+  their [`description`](#a-marks-own-words).
 - The chart's description says to use the arrow keys, and `i` where it
   has series; this table is where Up and Down are explained.
   [Bindings](interaction.md#bindings) can add keys of your own.
@@ -227,6 +230,42 @@ it.
   application writes (causes `"api"` and `"sync"`).
 - An announcement repeating the last one ends in a no-break space, so it
   is read again.
+
+## A mark's own words
+
+Every mark takes `description`, which the chart's description says in
+place of what it would write of the mark:
+
+```ts
+createChart(element, {
+  marks: [
+    // A halo under the line, which nothing reads, picks, or lists.
+    line(rates, {
+      x: "day", y: "rate", stroke: "white", strokeWidth: 8,
+      pick: false, inspect: false, legend: false, description: false,
+    }),
+    line(rates, { x: "day", y: "rate" }),
+    // The axis would write the goal as 0.15.
+    rule({ y: 0.15, label: "Goal", description: "Goal for conversion: 15%." }),
+  ],
+});
+```
+
+```python
+hg.Chart(rates).line(x="day", y="rate").rule(y=0.15, label="Goal", description="Goal for conversion: 15%.")
+```
+
+- **A sentence** stands for the mark whole, all its series and rows; where
+  facets split the mark, it is said once. It stays while the legend hides
+  the mark, and as the data changes.
+- **`false`** leaves out the mark's type, its count of series, and their
+  sentences. The mark's legend, what it left out of its data, its keyboard
+  stops, native titles, and report items stay; each has an option of its
+  own ([Options marks share](marks.md#options-marks-share)). A 3D chart
+  whose every mark says `false` does not say its axes and camera either.
+- **Rules, regions, and text at one place** are read in those words by `i`
+  too, after the series. Where a field or thresholds place several, only
+  the description says them.
 
 ## Color and motion
 

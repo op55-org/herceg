@@ -40,6 +40,7 @@
         "legend": "A helper's legend is its chart's (HelperOptions), whose one mark is its series.",
         "facet": "A helper's facet is its chart's (HelperOptions): its small multiples.",
         "tooltip": "A helper's tooltip is its chart's (HelperOptions).",
+        "description": "A helper's description is its chart's (HelperOptions), before its one mark's own sentences; a mark's words are Chart's mark methods'.",
         "width": "A helper's width is its chart's (HelperOptions); bars take theirs from Chart.bar."
       }
     },

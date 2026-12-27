@@ -573,6 +573,8 @@ export interface MarkIdentity {
   readonly pick?: boolean | undefined;
   /** `false`: tooltips, hover, and the keyboard leave the mark out (see `MarkBase.inspect`). */
   readonly inspect?: boolean | undefined;
+  /** What the chart's description says of the mark in place of its own sentences; `false`, nothing. */
+  readonly description?: string | false | undefined;
 }
 
 /** A scale of a mark that guides may name (see `Mark.legendScales`). */

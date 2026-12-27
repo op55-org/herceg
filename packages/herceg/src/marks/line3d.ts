@@ -57,6 +57,8 @@ export interface Line3DOptions<S extends Schema> extends ItemKeyed<S> {
   tooltip?: MarkTooltip<S>;
   /** The subplot whose 3D box this layer shares. */
   panel?: string;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

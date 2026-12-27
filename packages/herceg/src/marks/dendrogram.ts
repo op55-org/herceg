@@ -55,6 +55,8 @@ export interface DendrogramOptions<S extends Schema> {
   /** `false`: tooltips, hover, and the keyboard leave the marks out. */
   inspect?: boolean;
   panel?: string;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

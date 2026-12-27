@@ -93,6 +93,11 @@ interface TextStyle {
   inspect?: boolean;
   /** Whether the text's places count toward the axes' domains; false by default. */
   contributeDomain?: boolean;
+  /**
+   * What the chart's description says of the text, in place of its own sentence; `false`:
+   * nothing. For one text (no field places several), `i` reads it too.
+   */
+  description?: string | false;
   id?: string;
 }
 

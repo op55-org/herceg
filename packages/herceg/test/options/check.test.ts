@@ -22,6 +22,7 @@ import {
   table,
   time,
 } from "../../src/index.ts";
+import { panels } from "../../src/model/panels.ts";
 import { checkOptions } from "../../src/options/check.ts";
 import { keys, record } from "../../src/options/misfit.ts";
 import * as NAMES from "../../src/options/names.ts";
@@ -236,6 +237,28 @@ describe("static output", () => {
     expect(
       refusal(() => renderToSVG(loose({ marks, width: 300, height: 200, y2: undefined }))).path,
     ).toBe("y2");
+  });
+
+  it("refuses a type axes do not have wherever an axis is set, saying how categories are given", () => {
+    const marks = [line(t, { x: "x", y: "y" })];
+    const refused = (options: object) =>
+      refusal(() => renderToSVG(loose({ width: 200, height: 100, marks, ...options })));
+    expect(refused({ x: { type: "category" } })).toMatchObject({
+      code: "invalid-option",
+      path: "x.type",
+      message:
+        'renderToSVG x.type: expected "linear", "log", or "time"; received "category"; for categories, leave type out and give the column as category(values) (domain orders them)',
+    });
+    const band = { type: "band" };
+    for (const [path, options] of [
+      ["scales.x.type", { scales: { x: band } }],
+      ["yAxes[0].type", { yAxes: [{ name: "rate", ...band }] }],
+      ["panels[1].y.type", { panels: panels([{ id: "a" }, loose({ id: "b", y: band })]) }],
+    ] as const)
+      expect(refused(options).path).toBe(path);
+    // Other scales have types of their own, whatever their names.
+    const scales = { z: { type: "identity" }, yAxes: { type: "ordinal", map: { type: "red" } } };
+    expect(() => renderToSVG(loose({ width: 200, height: 100, marks, scales }))).not.toThrow();
   });
 
   it("refuses chart settings at any depth", () => {

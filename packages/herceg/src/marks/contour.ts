@@ -124,6 +124,8 @@ export interface ContourOptions<S extends Schema> {
   inspect?: boolean;
   /** The subplot to draw in, or "*" for every panel. */
   panel?: string;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

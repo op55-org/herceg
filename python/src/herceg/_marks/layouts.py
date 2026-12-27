@@ -44,6 +44,7 @@ def pie(
     labels: bool | None = None,
     tooltip: Tooltip | None = None,
     panel: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A pie: a slice per value of ``category``, sized by the sum of
@@ -74,6 +75,7 @@ def pie(
             "labels": _flag(labels, "pie labels"),
             "tooltip": self._mark_tooltip(table, tooltip, "pie"),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,
@@ -93,6 +95,7 @@ def gauge(
     format: Format | dict[str, Any] | None = None,
     tooltip: Tooltip | None = None,
     panel: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A gauge: the last finite value of the ``value`` column on a dial
@@ -144,6 +147,7 @@ def gauge(
             "format": written,
             "tooltip": self._mark_tooltip(table, tooltip, "gauge"),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,
@@ -163,6 +167,7 @@ def funnel(
     tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A funnel: a centered bar per value of ``category``, top to bottom,
@@ -201,6 +206,7 @@ def funnel(
             "labels": _flag(labels, "funnel labels"),
             "tooltip": self._mark_tooltip(table, tooltip, "funnel"),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,
@@ -228,6 +234,7 @@ def treemap(
     breadcrumbs: bool | None = None,
     tooltip: Tooltip | None = None,
     panel: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A treemap: nested rectangles for a tree, each leaf's area its share
@@ -267,6 +274,7 @@ def treemap(
         labels,
         tooltip,
         panel,
+        description,
         id,
         {
             "tile": choice_option(tile, ("squarify", "slice-dice"), "treemap tile"),
@@ -306,6 +314,7 @@ def sunburst(
     breadcrumbs: bool | None = None,
     tooltip: Tooltip | None = None,
     panel: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A sunburst: a tree as rings around a center, each node's angle its
@@ -350,6 +359,7 @@ def sunburst(
         labels,
         tooltip,
         panel,
+        description,
         id,
         {
             "innerRadius": inner_radius,
@@ -389,6 +399,7 @@ def tree(
     breadcrumbs: bool | None = None,
     tooltip: Tooltip | None = None,
     panel: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A tree drawn as branches: a point per node, its area the sum of
@@ -417,6 +428,7 @@ def tree(
         labels,
         tooltip,
         panel,
+        description,
         id,
         {
             "direction": choice_option(
@@ -447,6 +459,7 @@ def _tree(
     labels: Any,
     tooltip: Tooltip | None,
     panel: str | None,
+    description: str | Literal[False] | None,
     id: str | None,
     own: dict[str, Any],
     paint: dict[str, Any],
@@ -509,6 +522,7 @@ def _tree(
             "breadcrumbs": _flag(paint["breadcrumbs"], f"{kind} breadcrumbs"),
             "tooltip": self._mark_tooltip(table, tooltip, kind),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,
@@ -570,6 +584,7 @@ def radar(
     tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A radar: spokes from a center, clockwise from the top, and a polygon
@@ -653,6 +668,7 @@ def radar(
             "label": label,
             "tooltip": self._mark_tooltip(table, tooltip, "radar"),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,
@@ -674,6 +690,7 @@ def sankey(
     node_tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A Sankey diagram: a row per flow, from the node named in ``source``
@@ -724,6 +741,7 @@ def sankey(
                 'such as hg.LabelPart(measure="in")',
             ),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,

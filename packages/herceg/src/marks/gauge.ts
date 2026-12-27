@@ -43,6 +43,8 @@ export interface GaugeOptions<S extends Schema> {
   format?: NumberFormatSpec;
   /** Fields of the row the gauge shows, which its tooltip shows besides the value. */
   tooltip?: MarkTooltip<S>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   /** With the chart's `panels`, the id of the panel the gauge has to itself. */
   panel?: string;

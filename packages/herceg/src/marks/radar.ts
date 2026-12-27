@@ -91,6 +91,8 @@ export type RadarOptions<S extends Schema> = (
   label?: string;
   /** Fields of the row a value is, which tooltips show besides it, such as notes that are not plotted. */
   tooltip?: MarkTooltip<S>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   /** With the chart's `panels`, the id of the panel the radar has to itself. */
   panel?: string;

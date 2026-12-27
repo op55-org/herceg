@@ -639,6 +639,7 @@ class _LineMarkers:
             legend=line_look.get("legend") if self.by_series else False,
             inspect=False,
             pick=False,
+            description=False,
             z_index=(marks.z_index or 0) + 0.01,
             **(marks.supporting(table, paint, "fill") if color is None else {"encode": color}),
         )

@@ -4729,22 +4729,26 @@ export class ChartModel {
   }
 
   /**
-   * Sentences describing marks without series (annotations), as of the last
-   * scene: with facets or panels, as `PanelLayout.annotations` says (of what
-   * `panel` alone draws, when given); in a chart of one panel, every one's.
+   * Sentences describing marks without series (annotations), and what marks
+   * say of themselves (`description`), as of the last scene: with facets or
+   * panels, as `PanelLayout.annotations` says (of what `panel` alone draws,
+   * when given); in a chart of one panel, every one's.
    */
   annotationSummaries(panel?: string): string[] {
+    const marks = this.#config.marks as readonly Mark[];
     const describe = (mark: Mark, view?: string, rows?: RowParts) =>
-      mark.describe?.(
-        this.formatsOf(mark, view),
-        this.#config.locale,
-        rows,
-        this.#items?.framesOf(mark, view),
-        this.#featured,
-      ) ?? [];
+      (mark.spec.description ??
+        mark.describe?.(
+          this.formatsOf(mark, view),
+          this.#config.locale,
+          rows,
+          this.#items?.framesOf(mark, view),
+          this.#featured,
+        )) ||
+      [];
     return (
-      this.#panels?.annotations(this.#views, this.#marks, describe, panel) ??
-      this.#marks.flatMap((mark) => describe(mark))
+      this.#panels?.annotations(this.#views, this.#all, marks, describe, panel) ??
+      marks.flatMap((mark) => describe(mark))
     );
   }
 

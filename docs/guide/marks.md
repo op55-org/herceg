@@ -70,7 +70,15 @@ Most marks take these; where only some do, the row says which, and
 | `clip` | What the drawing is cut to: `"plot"` (data's and regions' default), `"chart"`, or `false` for nothing, so markers at the plot's edge show whole. Rules and text have their own default ([Annotations](#annotations)). The plot's cut reaches past the ends of fitted axes by half the widest stroke the panel's marks draw (lines and their looks along them, outlined areas, bars' outlines, rules cut to the plot, segments' widths and end caps; while values move, the wider of the two scenes'), so a line at its highest value or an outline on the baseline draws whole, and is picked where it shows; a navigator's overview does the same. Ends a `domain` or a zoom sets cut at the plot (as do a position scale of the chart's own with a `domain` that the panel's marks or annotations stand on), as does y while x is zoomed. Markers keep room inside fitted domains instead (an axis' automatic `padding`). |
 | `zIndex` | Paint order ([Styling](styling.md#paint-order)). |
 | `pick: false`, `inspect: false` | Not an event target (clicks pass through to what is under it), and not read by inspection: tooltips, the crosshair, hover events ([Interaction](interaction.md#inspection)). |
+| `description` | What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing ([A mark's own words](accessibility.md#a-marks-own-words)). |
 | `tooltip: { fields, content }` | More of the row in tooltips, and each point's row written as one line of parts ([Interaction](interaction.md#tooltips)); marks that summarize rows (histograms, hexagonal bins, box plots, boxen, violins, contours) take `content` and `heading` alone ([Items that summarize rows](interaction.md#items-that-summarize-rows)), and networks refuse it. |
+
+A decoration drawn with a line, a rule, or another mark along axes (a halo,
+borders by hand) takes `pick: false, inspect: false, description: false`, and
+`legend: false` where it would have an entry. Each does one thing, so a
+target line can let clicks through and still be described. A base map under
+a map's data, whose marks take no `pick`, takes
+`inspect: false, description: false`.
 
 ### Item keys
 
@@ -1564,7 +1572,8 @@ and make series: with one `x` field, the `y` fields, as for `line`;
 otherwise (ranges, such as `x: ["start", "end"]`) one series named by the
 ranged fields, or one per value of `series`. Series get legend entries and
 colors, tooltips, events, keyboard stops, and sentences in the text
-alternative, and split by facet panel. One category field on an axis
+alternative (or the mark's `description` in their place), and split by
+facet panel. One category field on an axis
 places rows in its bands.
 
 ```ts

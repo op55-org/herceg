@@ -368,7 +368,13 @@ export class GeoMap implements LayoutMark {
       }
       return undefined;
     };
-    if (results.length === 1) return { ...results[0]!, plane, itemAt, basemap };
+    // Layers with a `description` say that in its place.
+    const summary = () =>
+      results
+        .filter((_, l) => !hidden[l] && this.layers[l]!.spec.description === undefined)
+        .map((result) => result.summary())
+        .join(" ");
+    if (results.length === 1) return { ...results[0]!, plane, itemAt, basemap, summary };
     // Item positions: each layer's start, then the end of the last.
     const starts = [0];
     for (const result of results) starts.push(starts[starts.length - 1]! + result.count);
@@ -402,11 +408,7 @@ export class GeoMap implements LayoutMark {
             yield { ...paint, index: starts[l]! + paint.index };
       },
       omissions: (layer = 0) => results[layer]?.omissions?.(),
-      summary: () =>
-        results
-          .filter((_, l) => !hidden[l])
-          .map((result) => result.summary())
-          .join(" ") || "Hidden.",
+      summary,
       rowsOf(key, table) {
         for (const result of results) {
           if (result.indexOf(key) >= 0) return result.rowsOf?.(key, table);

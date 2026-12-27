@@ -155,6 +155,11 @@ interface ItemView extends ItemPanel {
   /** Tells these panels from those with marks along axes, among a scene's. */
   items: true;
   result: LayoutResult;
+  /**
+   * Whether the chart's description says the result's summary: not of a mark
+   * with a `description`, nor that one with words of its own is hidden.
+   */
+  told: boolean;
   /** The camera used for this scene, so descriptions follow what was drawn. */
   camera: Camera | undefined;
   /** The mark's index among the chart's marks (a map's or a 3D box's first layer's). */
@@ -1053,10 +1058,9 @@ export class ItemViews {
     // Hidden whole (a map or a 3D box with every layer), it draws nothing,
     // laid out still so that its view and state stay; one of some layers
     // hidden leaves them out itself.
-    const { layers, indices } = mark;
-    const hidden = layers
-      ? layers.every((layer, k) => hiddenWhole(layer, layer.spec.id ?? indices![k]!, frame))
-      : hiddenWhole(mark, id, frame);
+    const { layers = [mark], indices } = mark;
+    const keys = layers.map((layer, k) => layer.spec.id ?? indices?.[k] ?? index);
+    const hidden = layers.every((layer, k) => hiddenWhole(layer, keys[k]!, frame));
     const result = hidden ? drawnHidden(laid) : laid;
     // Of these options and data: what makes its items' rows (see `rowsOfItem`).
     const config = model.config;
@@ -1070,7 +1074,7 @@ export class ItemViews {
           table.version === version && table.generation === generation,
       );
     // A map's layers joined are laid out once, their items keyed by each layer.
-    for (const key of layers ? layers.map((layer, k) => layer.spec.id ?? indices![k]!) : [id]) {
+    for (const key of keys) {
       const panels = this.#laid.get(key) ?? new Map<string, Laid>();
       this.#laid.set(key, panels.set(panel.key, { result: laid, current }));
     }
@@ -1092,6 +1096,10 @@ export class ItemViews {
       plot,
       items: true,
       result,
+      told: hidden
+        ? layers.some(({ spec }) => spec.description === undefined) &&
+          !layers.some(({ spec }) => spec.description)
+        : mark.spec.description === undefined,
       camera,
       index,
       indices,
@@ -1911,10 +1919,14 @@ export class ItemViews {
    * chart's one panel's, or each panel's after its name, up to `max` panels.
    */
   summary(panel?: string, max = Number.POSITIVE_INFINITY): string | undefined {
-    if (panel !== undefined || !this.#named) return this.#view(panel)?.result.summary();
+    const say = (view: ItemView | undefined) => view?.told && view.result.summary();
+    if (panel !== undefined || !this.#named) return say(this.#view(panel)) || undefined;
     const views = this.#views;
-    const parts = views.slice(0, max).map(({ label, result }) => `${label}: ${result.summary()}`);
-    if (views.length > max) parts.push(`${views.length - max} more panels.`);
+    const parts = views.slice(0, max).flatMap((view) => {
+      const text = say(view);
+      return text ? `${view.label}: ${text}` : [];
+    });
+    if (views.length > max && parts.length > 0) parts.push(`${views.length - max} more panels.`);
     return parts.join(" ") || undefined;
   }
 

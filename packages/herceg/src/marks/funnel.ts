@@ -51,6 +51,8 @@ export interface FunnelOptions<S extends Schema> {
   labels?: boolean;
   /** Fields of the row an item is, which tooltips show besides its value where it is one row. */
   tooltip?: MarkTooltip<S>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
   /** With the chart's `panels`, the id of the panel the funnel has to itself. */
   panel?: string;

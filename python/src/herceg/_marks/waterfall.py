@@ -65,6 +65,7 @@ def waterfall(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A waterfall: a running total carried across positions, each row a
@@ -143,6 +144,7 @@ def waterfall(
             **_looks("waterfall", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "waterfall"),
+            "description": description,
             "id": id,
         },
         table,

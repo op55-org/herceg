@@ -1046,17 +1046,21 @@ export interface PanelLayout {
   /** See `annotations`. */
   annotations(
     views: readonly AnnotatedPanel[],
+    all: readonly AnnotatedPanel[],
     marks: readonly Mark[],
     describe: DescribeAnnotation,
     panel?: string,
   ): string[];
 }
 
-/** A panel of the last scene as its annotations' summaries read it: its marks there. */
+/**
+ * A panel of the last scene as its annotations' summaries read it: in
+ * facets, its marks along axes there, with their rows.
+ */
 export interface AnnotatedPanel {
   key: string;
   label: string;
-  inspector: { readonly marks: readonly MarkSeries[] };
+  inspector?: { readonly marks: readonly MarkSeries[] };
 }
 
 /** A mark's sentences, as panel `panel` formats values (the first drawing it without), of `rows`. */
@@ -1066,11 +1070,12 @@ export type DescribeAnnotation = (mark: Mark, panel?: string, rows?: RowParts) =
 const ANNOTATED = 20;
 
 /**
- * Sentences describing annotations (marks with `describe`) in a chart's
- * panels. With `panel`, of what that panel alone draws: its rows of
- * annotations that facets split (`MarkSeries.rows`), and in subplots the
- * annotations naming it. Without, every annotation: what every panel draws
- * once, then what panels draw alone after their names, up to ANNOTATED panels.
+ * Sentences describing annotations (marks with `describe`), and marks with
+ * a `description` of their own, in a chart's panels. With `panel`, of what
+ * that panel alone draws: its rows of annotations that facets split
+ * (`MarkSeries.rows`), and in subplots the marks naming it. Without, every
+ * one: what every panel draws once, then what panels draw alone after their
+ * names, up to ANNOTATED panels.
  */
 export function annotations(
   views: readonly AnnotatedPanel[],
@@ -1080,12 +1085,17 @@ export function annotations(
   panel?: string,
 ): string[] {
   const alone = new Set<Mark>();
-  const own = ({ key, inspector }: AnnotatedPanel) =>
-    inspector.marks.flatMap(({ mark, rows }) => {
-      if (!mark.describe || !(rows || (subplots && mark.spec.panel === key))) return [];
+  const own = ({ key, inspector }: AnnotatedPanel) => {
+    const here: readonly Pick<MarkSeries, "mark" | "rows">[] = subplots
+      ? marks.flatMap((mark) => (mark.spec.panel === key ? [{ mark }] : []))
+      : (inspector?.marks ?? []).filter(({ rows }) => rows);
+    return here.flatMap(({ mark, rows }) => {
+      // A mark's own words are of all its rows, wherever facets split them.
+      if (mark.spec.description === undefined ? !mark.describe : rows) return [];
       alone.add(mark);
       return describe(mark, key, rows);
     });
+  };
   if (panel !== undefined) {
     const view = views.find(({ key }) => key === panel);
     return view ? own(view) : [];

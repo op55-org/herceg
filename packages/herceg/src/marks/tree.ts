@@ -75,6 +75,8 @@ export type TreeOptions<S extends Schema> = (
      * writes its levels in.
      */
     tooltip?: TreeTooltip<S>;
+    /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+    description?: string | false;
     id?: string;
     /** With the chart's `panels`, the id of the panel the tree has to itself. */
     panel?: string;

@@ -4,6 +4,7 @@
 // bundlers make it a chunk of its own rather than move what charts load at
 // once into a chunk the two share.
 
+import { axisTypeProblem } from "./axis-type.ts";
 import { CHART_KEYS, MARK_KEYS } from "./keys.ts";
 import { markAxisProblem } from "./mark-axis.ts";
 import { type Keys, misfit } from "./misfit.ts";
@@ -17,7 +18,7 @@ export { PDF_KEYS, SNAPSHOT_KEYS } from "./keys.ts";
  * refuse.ts `origins`), naming the function that made each; and marks'
  * axes naming no value axis of `whole`, the chart's options as they would
  * be whole (an update's `options` merged into the chart's), whichever of
- * marks and `yAxes` the options hold.
+ * marks and `yAxes` the options hold; and axes' types there are not.
  */
 export function checkChart(
   where: string,
@@ -28,6 +29,7 @@ export function checkChart(
   refusal.refuseUnknown(where, options, refusal.chart);
   checkOptions(where, options, CHART_KEYS, refusal);
   checkAxes(whole, refusal);
+  checkTypes(where, options, refusal);
   const { marks } = options as { marks?: unknown };
   if (!Array.isArray(marks)) return;
   for (const mark of marks) {
@@ -48,6 +50,44 @@ function checkAxes(options: object, refusal: Refusal): void {
     const problem = spec && markAxisProblem(spec.axis, declared);
     if (problem) throw refusal.invalid(spec.type, "axis", problem[1], problem[0]);
   }
+}
+
+type Axis = { type?: unknown } | undefined;
+interface Axes {
+  x?: Axis;
+  y?: Axis;
+  yRight?: Axis;
+}
+/** What of a chart's options holds axes, besides its own `x`, `y`, and `yRight`. */
+interface Given extends Axes {
+  z?: Axis;
+  yAxes?: readonly Axis[];
+  scales?: Axes;
+  panels?: { declared?: readonly (Axes & { yAxes?: Record<string, Axis> })[] };
+}
+
+/** Refuses a type axes do not have: on the chart's axes, its position scales, and its subplots' axes. */
+function checkTypes(where: string, options: Given, refusal: Refusal): void {
+  const check = (at: string, axis: Axis) => {
+    const problem = axisTypeProblem(axis?.type, "category(values)");
+    if (problem) throw refusal.invalid(where, `${at}.type`, problem);
+  };
+  // Of `scales`, those three alone place marks along axes: the others are of any type.
+  const each = (at: string, axes: Axes | undefined) => {
+    for (const name of ["x", "y", "yRight"] as const) check(at + name, axes?.[name]);
+  };
+  const { scales, yAxes, panels, z } = options;
+  each("", options);
+  each("scales.", scales);
+  check("z", z);
+  yAxes?.forEach((axis, i) => {
+    check(`yAxes[${i}]`, axis);
+  });
+  panels?.declared?.forEach((panel, i) => {
+    each(`panels[${i}].`, panel);
+    for (const name in panel.yAxes)
+      check(`panels[${i}].yAxes[${JSON.stringify(name)}]`, panel.yAxes[name]);
+  });
 }
 
 /**

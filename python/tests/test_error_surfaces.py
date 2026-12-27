@@ -608,6 +608,13 @@ def _without_arguments(name: str) -> bool:
     ]
 
 
+def test_every_mark_takes_a_description_of_its_own() -> None:
+    for name, needs in MARKS.items():
+        for description in ("In words.", False):
+            chart = getattr(hg.Chart(DATA), name)(**needs, description=description)
+            assert chart.to_spec()[0]["marks"][0]["description"] == description, name
+
+
 def test_every_public_callable_has_a_valid_call_or_a_reason():
     public = _public()
     called = set(_calls(Path("unused")))

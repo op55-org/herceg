@@ -246,6 +246,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -854,6 +859,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -1286,6 +1296,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "legend": {
           "title": "Legend",
           "description": "`false` leaves the mark's series, color ramps, and keys out of the chart's legends.",
@@ -1492,6 +1507,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -1744,6 +1764,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -3197,6 +3222,11 @@
           "description": "What the field is, in the legend and tooltips; the `color` field's name by default.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -3395,6 +3425,11 @@
         "stroke": { "title": "Stroke", "type": "string" },
         "strokeWidth": { "title": "Stroke width", "type": "number", "minimum": 0 },
         "label": { "title": "Label", "type": "string" },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -3623,6 +3658,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -4036,6 +4076,11 @@
           "description": "With the chart's `panels`, the id of the panel the funnel has to itself.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
       "required": ["type", "category"],
@@ -4094,6 +4139,11 @@
           "title": "Panel",
           "description": "With the chart's `panels`, the id of the panel the gauge has to itself.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
@@ -4200,6 +4250,11 @@
           "title": "Panel",
           "description": "With the chart's `panels`, the id of the panel of the map: layers naming one panel are one map.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "itemKey": {
           "title": "Item key",
@@ -4319,6 +4374,11 @@
           "title": "Panel",
           "description": "With the chart's `panels`, the id of the panel of the map: layers naming one panel are one map.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "itemKey": {
           "title": "Item key",
@@ -4536,6 +4596,11 @@
           "description": "With the chart's `panels`, the id of the panel the network has to itself.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
       "required": ["type", "source", "target"],
@@ -4744,6 +4809,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -4924,6 +4994,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -5159,6 +5234,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -5276,6 +5356,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "legend": {
           "title": "Legend",
@@ -5477,6 +5562,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -6401,6 +6491,11 @@
           "description": "Legend and tooltip name of the path without `series`.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "itemKey": {
           "title": "Item key",
           "description": "A category, number, or time field whose value names each row's item. Without it, an item is its row (a bar: its position); rows sharing a value are one item, and a missing value names the row by its identity.",
@@ -6561,6 +6656,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -7709,6 +7809,11 @@
           "description": "With the chart's `panels`, the id of the panel the pie has to itself.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
       "required": ["type", "category"],
@@ -7807,6 +7912,11 @@
           "title": "Label",
           "description": "Legend and tooltip name of points without `series`.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "itemKey": {
           "title": "Item key",
@@ -8035,6 +8145,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -8277,6 +8392,11 @@
           "description": "With the chart's `panels`, the id of the panel the radar has to itself.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
       "required": ["type"],
@@ -8378,6 +8498,11 @@
               "additionalProperties": false
             }
           ]
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -8899,6 +9024,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -9056,6 +9186,11 @@
           "title": "Label",
           "description": "Text drawn by every rule: constant, or each row's `field`, placed and styled as it says.",
           "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/RuleLabelSpec" }]
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",
@@ -9234,6 +9369,11 @@
           "title": "Panel",
           "description": "With the chart's `panels`, the id of the panel the Sankey diagram has to itself.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
@@ -9572,6 +9712,11 @@
           "additionalProperties": false
         },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -10314,6 +10459,11 @@
           "description": "With the chart's `panels`, the id of the panel the sunburst has to itself.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "color": { "title": "Color", "type": "string" },
         "leaf": { "title": "Leaf", "$ref": "#/$defs/TreeLook" },
         "branch": { "title": "Branch", "$ref": "#/$defs/TreeLook" },
@@ -10406,6 +10556,11 @@
           "title": "Label",
           "description": "What the surface is, in tooltips.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/MarkTooltipSpec" }
       },
@@ -10616,6 +10771,11 @@
         "label": {
           "title": "Label",
           "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/TextLabelSpec" }]
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "data": {
           "title": "Data",
@@ -11711,6 +11871,11 @@
           "description": "With the chart's `panels`, the id of the panel the tree has to itself.",
           "type": "string"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "color": { "title": "Color", "type": "string" },
         "leaf": { "title": "Leaf", "$ref": "#/$defs/TreeLook" },
         "branch": { "title": "Branch", "$ref": "#/$defs/TreeLook" },
@@ -11823,6 +11988,11 @@
           "title": "Panel",
           "description": "With the chart's `panels`, the id of the panel the treemap has to itself.",
           "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "color": { "title": "Color", "type": "string" },
         "leaf": { "title": "Leaf", "$ref": "#/$defs/TreeLook" },
@@ -12145,6 +12315,11 @@
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
         },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
+        },
         "clip": {
           "title": "Clip",
           "description": "What the mark's drawing is cut to. Without it, data is cut to the plot, and labels, rules, and text are drawn whole (those of values outside the plot are left out).",
@@ -12305,6 +12480,11 @@
           "title": "Partial",
           "description": "An item some of whose rows a row selection holds, where no selected part of it can be drawn (a mean of a group bound through lineage, see `rowSelection`'s `lineage`): by default the unselected look, outlined in the item's color at full opacity, 1.5 px wide.",
           "$ref": "#/$defs/Look"
+        },
+        "description": {
+          "title": "Description",
+          "description": "What the chart's description says of the mark, in place of its own sentences: a sentence, or `false` for nothing, as for a halo or a border drawn by hand. For a rule, a region, or a text at places no field gives, the keyboard's `i` reads the sentence too.",
+          "anyOf": [{ "type": "string" }, { "const": false }]
         },
         "clip": {
           "title": "Clip",

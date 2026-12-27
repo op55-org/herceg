@@ -47,6 +47,7 @@ from ._style import (
     _flag,
     _number,
     _spec,
+    axis_type,
     builder_spec,
     built_list,
     built_spec,
@@ -838,7 +839,7 @@ class Scale:
     tooltip_format: Format | Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        choice_option(self.type, ("linear", "log", "time"), "Scale type")
+        axis_type(self.type, "Scale type")
         padding_spec(self.padding, "Scale padding")
         band_order(self.order, self.domain, self.type, "Scale order")
         scope_spec(self.scope, "Scale scope")

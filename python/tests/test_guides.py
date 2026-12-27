@@ -1038,3 +1038,17 @@ def test_time_axes_write_their_first_label_whole_unless_told_not_to():
         hg.ChartError, match=r'^TickLabels context: expected True or False; received "yes"$'
     ):
         hg.TickLabels(context="yes")  # type: ignore[arg-type]
+
+
+def test_an_axis_type_there_is_not_says_how_categories_are_given() -> None:
+    for make, role in (
+        (lambda: hg.Chart(WEEK, x=hg.AxisOptions(type="category")), "AxisOptions"),  # type: ignore[arg-type]
+        (lambda: hg.Scale(type="category"), "Scale"),  # type: ignore[arg-type]
+    ):
+        with pytest.raises(hg.ChartError) as refused:
+            make()
+        assert str(refused.value).endswith(
+            f'{role} type: expected "linear", "log", or "time"; received "category"; for '
+            'categories, leave type out and give the column as strings or astype("category") '
+            "(domain orders them)"
+        )

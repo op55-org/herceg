@@ -74,6 +74,7 @@ def rule(
     pick: bool | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
     drag: bool | None = None,
 ) -> Chart:
@@ -98,6 +99,9 @@ def rule(
     ``item_key`` names a numeric, datetime, or category column whose value
     names each row's item, which selections and transitions follow across
     replaced data.
+    ``description`` is what the chart's description says of the rules in
+    place of its own sentence, ``False`` nothing. Where no column places or
+    labels several, the keyboard's ``i`` reads it too.
     ``drag=True`` lets the pointer move a rule at a number or datetime
     along its axis: a widget's ``on_item_move`` hears where it goes, and
     the rule stays only where your code then puts it with
@@ -166,6 +170,7 @@ def rule(
             "pick": pick,
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "rule"),
+            "description": description,
             "id": id,
             "drag": drag or None,
         },
@@ -202,6 +207,7 @@ def region(
     pick: bool | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Shaded regions: from ``x1`` to ``x2``, from ``y1`` to ``y2``, or both.
@@ -229,6 +235,9 @@ def region(
     ``item_key`` names a numeric, datetime, or category column whose value
     names each row's item, which selections and transitions follow across
     replaced data.
+    ``description`` is what the chart's description says of the regions in
+    place of its own sentence, ``False`` nothing. Where no column places or
+    labels several, the keyboard's ``i`` reads it too.
     """
     if x is not None and y is not None:
         raise ChartError("region: bands at thresholds go along x or along y; give one")
@@ -322,6 +331,7 @@ def region(
             "pick": pick,
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "region"),
+            "description": description,
             "id": id,
         },
         table,
@@ -349,6 +359,7 @@ def text(
     pick: bool | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Text ``label`` at ``(x, y)``, or at ``at``, an ``hg.Position``.
@@ -378,6 +389,9 @@ def text(
     ``item_key`` names a numeric, datetime, or category column whose value
     names each row's item, which selections and transitions follow across
     replaced data.
+    ``description`` is what the chart's description says of the text in
+    place of its own sentence, ``False`` nothing. Where no column places or
+    labels several, the keyboard's ``i`` reads it too.
     """
     anchor: dict[str, Any] | None = None
     on_item = isinstance(from_, ItemAnchor) or (isinstance(from_, Mapping) and "item" in from_)
@@ -454,6 +468,7 @@ def text(
             "pick": pick,
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "text"),
+            "description": description,
             "id": id,
         },
         table,

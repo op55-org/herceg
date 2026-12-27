@@ -440,6 +440,7 @@ export class Facet implements PanelLayout {
 
   annotations(
     views: readonly AnnotatedPanel[],
+    _all: readonly AnnotatedPanel[],
     marks: readonly Mark[],
     describe: DescribeAnnotation,
     panel?: string,

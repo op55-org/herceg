@@ -124,6 +124,8 @@ interface WaterfallStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks 
   legend?: false;
   /** Fields of the row tooltips show besides the mark's values. */
   tooltip?: MarkTooltip<S>;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

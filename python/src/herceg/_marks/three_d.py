@@ -45,6 +45,7 @@ def point_3d(
     tooltip: Tooltip | None = None,
     panel: str | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Points in a 3D chart at the numeric or datetime columns ``x``, ``y``,
@@ -102,6 +103,7 @@ def point_3d(
             "tooltip": self._mark_tooltip(table, tooltip, "point_3d"),
             "panel": panel,
             "itemKey": self._item_key(table, item_key, "point_3d"),
+            "description": description,
             "id": id,
         },
         table,
@@ -123,6 +125,7 @@ def line_3d(
     tooltip: Tooltip | None = None,
     panel: str | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Lines in a 3D chart through the numeric or datetime columns ``x``,
@@ -160,6 +163,7 @@ def line_3d(
             "tooltip": self._mark_tooltip(table, tooltip, "line_3d"),
             "panel": panel,
             "itemKey": self._item_key(table, item_key, "line_3d"),
+            "description": description,
             "id": id,
         },
         table,
@@ -185,6 +189,7 @@ def surface(
     label: str | None = None,
     tooltip: Tooltip | None = None,
     panel: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """A surface in a 3D chart, from a grid of rows or from a matrix.
@@ -242,6 +247,7 @@ def surface(
             "label": label,
             "tooltip": self._mark_tooltip(table, tooltip, "surface"),
             "panel": panel,
+            "description": description,
             "id": id,
         },
         table,

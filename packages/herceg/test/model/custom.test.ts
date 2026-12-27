@@ -112,16 +112,14 @@ describe("custom marks", () => {
   it("describe themselves in the text alternative when given a description", () => {
     const { model } = build({ marks: [wicks] });
     expect(describeChart(model)).toBe("Daily price ranges.");
-    // Series are summarized before the description.
+    // Its own words are in place of its series' sentences.
     const ranges = custom(prices, {
       x: "time",
       y: ["low", "high"],
       description: "Ranges.",
       draw() {},
     });
-    expect(describeChart(build({ marks: [ranges] }).model)).toBe(
-      "low: 3 points, from 9 to 12, last 9. high: 3 points, from 14 to 20, last 20. Ranges.",
-    );
+    expect(describeChart(build({ marks: [ranges] }).model)).toBe("Ranges.");
   });
 
   it("check their fields and cannot be loaded from a spec", () => {

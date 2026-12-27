@@ -308,7 +308,9 @@ describe("loadSpec", () => {
       check({ marks: [{ type: "text", x: { fraction: 2, scale: "y" }, y: 2, label: "a" }] }),
     ).toThrow(/marks\[0\]\.x\.scale: expected absent for fractions and pixels/);
     expect(check({ marks: [null] })).toThrow(/marks\[0\]: expected an object; received null/);
-    expect(check({ x: { type: "polar" }, marks: [] })).toThrow(/x\.type: expected "linear"/);
+    expect(check({ x: { type: "category" }, marks: [] })).toThrow(
+      /^x\.type: expected "linear", .*; for categories, leave type out and give the column as strings/,
+    );
     expect(
       check({
         data: { t: { columns: { v: [1] } } },

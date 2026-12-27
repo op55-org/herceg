@@ -150,6 +150,8 @@ export interface SegmentOptions<S extends Schema> extends ItemKeyed<S> {
   inspect?: boolean;
   /** With the chart's `panels`, the id of the panel to draw in, or "*" for every panel. */
   panel?: string;
+  /** What the chart's description says of the marks, in place of its own words; `false`: none. */
+  description?: string | false;
   id?: string;
 }
 

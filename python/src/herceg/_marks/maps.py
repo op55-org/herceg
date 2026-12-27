@@ -53,6 +53,7 @@ def geoshape(
     tooltip: Tooltip | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Regions of a map: each row's shape, filled by ``color``, a numeric column
@@ -149,6 +150,7 @@ def geoshape(
             "panel": panel,
             "tooltip": self._mark_tooltip(table, tooltip, "geoshape"),
             "itemKey": self._item_key(table, item_key, "geoshape"),
+            "description": description,
             "id": id,
         },
         table,
@@ -182,6 +184,7 @@ def geopoint(
     tooltip: Tooltip | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Points of a map at ``longitude`` and ``latitude`` columns (degrees):
@@ -247,6 +250,7 @@ def geopoint(
             "panel": panel,
             "tooltip": self._mark_tooltip(table, tooltip, "geopoint"),
             "itemKey": self._item_key(table, item_key, "geopoint"),
+            "description": description,
             "id": id,
         },
         table,

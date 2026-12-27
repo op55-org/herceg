@@ -53,6 +53,7 @@ import { tableProblem } from "../model/clickable.ts";
 import { GUIDE_KIT } from "../model/guides.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
+import { axisTypeProblem } from "../options/axis-type.ts";
 import { closest } from "../options/closest.ts";
 import { markAxisProblem } from "../options/mark-axis.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
@@ -982,10 +983,16 @@ function bandOrder(spec: Record<string, unknown>): Check {
   };
 }
 
+/** The type of an axis, or of a position scale. */
+const axisType: Check = (type, path) => {
+  const problem = axisTypeProblem(type, "strings");
+  if (problem) throw refusal(path, problem);
+};
+
 /** The checks of an axis' options. */
 function axisChecks(spec: Record<string, unknown>): ChecksOf<AxisSpec> {
   return {
-    type: oneOf("linear", "log", "time"),
+    type: axisType,
     domain: positionDomain(spec.type),
     order: bandOrder(spec),
     nice: boolean,
@@ -2040,7 +2047,7 @@ function tickLayers(type: unknown): Check {
 const scaleSettings: Check = (spec, path) => {
   object(spec, path);
   properties(spec, path, {
-    type: oneOf("linear", "log", "time"),
+    type: axisType,
     domain: positionDomain(spec.type),
     order: bandOrder(spec),
     nice: boolean,
@@ -2182,7 +2189,7 @@ function treeLabels(placement: Record<string, Check>): Check {
 }
 
 /** Properties `mark` checks for every mark. */
-type CommonKey = "type" | "data" | "id";
+type CommonKey = "type" | "data" | "id" | "description";
 
 /** Placement properties of the marks whose specs have them. */
 const repeat = oneOf("repeat");
@@ -4111,6 +4118,7 @@ const mark: Check = (spec, path) => {
     ...kind.checks,
     data: field,
     id: string,
+    description: allowing(string, false),
     ...(series && { label: followingLabel }),
   };
   required(spec, path, kind.required, [...Object.keys(checks), "type"]);

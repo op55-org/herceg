@@ -173,6 +173,7 @@ def line(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Lines through x and y columns; several value columns or a series column give
@@ -262,6 +263,7 @@ def line(
             **_looks("line", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "line"),
+            "description": description,
             "id": id,
         },
         table,
@@ -313,6 +315,7 @@ def area(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Filled areas: down to zero, stacked, or the band between ``y1`` and ``y2``.
@@ -495,6 +498,7 @@ def area(
             **_looks("area", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "area"),
+            "description": description,
             "id": id,
         },
         table,
@@ -542,6 +546,7 @@ def bar(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Bars: one band per category of x, or bars centered on number or time x.
@@ -756,6 +761,7 @@ def bar(
             **_looks("bar", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "bar"),
+            "description": description,
             "id": id,
         },
         table,
@@ -789,6 +795,7 @@ def rug(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """One tick per observation of exactly one number or time column.
@@ -847,6 +854,7 @@ def rug(
             **_looks("rug", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "rug"),
+            "description": description,
             "id": id,
         },
         table,
@@ -885,6 +893,7 @@ def segment(
     pick: bool | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Segments: each row from one place to another.
@@ -1030,6 +1039,7 @@ def segment(
             "pick": pick,
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "segment"),
+            "description": description,
             "id": id,
         },
         table,
@@ -1069,6 +1079,7 @@ def errorbar(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Error bars at each ``x``, from ``y1`` to ``y2`` or ``y`` ± ``y_error``; or, at each
@@ -1180,6 +1191,7 @@ def errorbar(
             **_looks("errorbar", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "errorbar"),
+            "description": description,
             "id": id,
         },
         table,
@@ -1226,6 +1238,7 @@ def point(
     unselected: Look | Mapping[str, Any] | None = None,
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Scatter points.
@@ -1417,6 +1430,7 @@ def point(
             **_looks("point", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "point"),
+            "description": description,
             "id": id,
         },
         table,
@@ -1450,6 +1464,7 @@ def candlestick(
     partial: Look | Mapping[str, Any] | None = None,
     inspect: bool | None = None,
     item_key: str | None = None,
+    description: str | Literal[False] | None = None,
     id: str | None = None,
 ) -> Chart:
     """Open-high-low-close candles at each ``x``, as for prices.
@@ -1493,6 +1508,7 @@ def candlestick(
             **_looks("candlestick", selected, unselected, partial),
             "inspect": inspect,
             "itemKey": self._item_key(table, item_key, "candlestick"),
+            "description": description,
             "id": id,
         },
         table,

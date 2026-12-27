@@ -90,9 +90,9 @@ describe("architecture", () => {
   // Mounted charts load the full check of options (options/check.ts) once
   // they mount, by the same rule: it is handed what it uses of the chart's
   // code (refuse.ts `REFUSAL`) and imports only its lists, their search,
-  // and the shared check of marks' axis values.
+  // and the shared checks of marks' axis values and of axes' types.
   it("the full check of options imports only types from the chart's modules", () => {
-    const own = ["check.ts", "keys.ts", "misfit.ts", "mark-axis.ts"].map((file) =>
+    const own = ["check.ts", "keys.ts", "misfit.ts", "mark-axis.ts", "axis-type.ts"].map((file) =>
       join(SRC, "options", file),
     );
     for (const file of own)
