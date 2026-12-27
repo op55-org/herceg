@@ -239,7 +239,7 @@ describe("the pointer cursor", () => {
           }),
         ],
       });
-      const entry = chart.root.querySelector<HTMLElement>("button[aria-pressed]")!;
+      const entry = chart.root.querySelector<HTMLElement>('[aria-label="Legend"] button')!;
       expect(getComputedStyle(entry).cursor).toBe("pointer");
     },
     "shows over a legend entry, which toggles its series",
@@ -431,9 +431,9 @@ describe("targets read as an inspecting chart reads them", () => {
 
 /** Toolbars the chart shows: none where `interaction.toolbar` is false. */
 function toolbars(chart: Chart): HTMLElement[] {
-  return [...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]")].filter(
-    (toolbar) => getComputedStyle(toolbar).display !== "none",
-  );
+  return [
+    ...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]:not([aria-label=Legend])"),
+  ].filter((toolbar) => getComputedStyle(toolbar).display !== "none");
 }
 
 const square = (x: number, y: number, s: number) => [

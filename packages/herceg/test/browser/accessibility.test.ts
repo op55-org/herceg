@@ -266,7 +266,7 @@ const press = (chart: Chart, key: string) =>
   chart.root.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 
 describe("the accessibility tree", () => {
-  it("names and describes a chart once, with a legend of toggle buttons", async () => {
+  it("names and describes a chart once, with a legend of buttons that say what they do", async () => {
     const chart = mount({
       title: "Latency",
       marks: [line(metrics, { x: "t", y: ["a", "b"] })],
@@ -274,20 +274,22 @@ describe("the accessibility tree", () => {
       timeZone: "UTC",
     });
     await chart.loading;
+    // The interaction code makes the legend a toolbar as it draws.
+    chart.render();
     const tree = await accessibilityTree();
     expect(tree[0]).toMatch(
       /^figure "Latency" \(Line chart with 2 series\. a: 48 points, .*arrow keys to read values, and i to read every series\.\)$/,
     );
     // The description is read as the figure's, never again as text.
     expect(tree.filter((line) => line.includes("Line chart with"))).toHaveLength(1);
-    expect(tree).toContain('  group "Legend"');
-    expect(tree).toContain('    button "a" (Hide a) pressed=true');
-    expect(tree).toContain('    button "b" (Hide b) pressed=true');
+    expect(tree).toContain('  toolbar "Legend"');
+    expect(tree).toContain('    button "Hide a"');
+    expect(tree).toContain('    button "Hide b"');
     // An empty live region waits for values.
     expect(tree.at(-1)).toBe('  generic "" live=polite atomic=true');
     chart.root.querySelector("button")!.click();
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(await accessibilityTree()).toContain('    button "a" (Show a) pressed=false');
+    expect(await accessibilityTree()).toContain('    button "Show a"');
   });
 
   it("describes a view's rows again when only its query changes", async () => {
@@ -358,7 +360,7 @@ describe("the accessibility tree", () => {
     // The series the cursor is on, named as it arrives.
     expect(tree[live + 1]).toMatch(/^ {4}StaticText "a: 100 at Jan 1, 2026, 00:00"$/);
     // The tooltip shows every series, hidden from assistive technology
-    // (the legend's button "a" is named, its text presentational).
+    // (the legend's button is named, its text presentational).
     expect(tree.filter((line) => line.includes('StaticText "a"'))).toEqual([]);
     press(chart, "ArrowRight");
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -381,12 +383,14 @@ describe("the accessibility tree", () => {
     ] satisfies ChartOptions[]) {
       const chart = mount(options);
       await chart.loading;
+      // The interaction code makes the legend a toolbar as it draws.
+      chart.render();
       const tree = await accessibilityTree();
       // A figure, its legend and buttons, and an empty live region: no canvas, image, or SVG text.
       const roles = new Set(tree.map((line) => line.trim().split(" ")[0]));
       expect(
         [...roles].filter(
-          (role) => !["figure", "group", "button", "StaticText", "generic"].includes(role!),
+          (role) => !["figure", "toolbar", "button", "StaticText", "generic"].includes(role!),
         ),
       ).toEqual([]);
       expect(tree[0]).toMatch(
@@ -510,7 +514,7 @@ describe("text alternatives of legends", () => {
       "Color shows v from -100 to 100, diverging at 0.",
     );
     // A legend with no buttons is not announced as an empty group.
-    expect((await accessibilityTree()).join("\n")).not.toContain('group "Legend"');
+    expect((await accessibilityTree()).join("\n")).not.toMatch(/(group|toolbar) "Legend"/);
     const host = chart.root.parentElement;
     chart.destroy();
     host?.remove();

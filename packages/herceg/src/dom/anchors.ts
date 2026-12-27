@@ -260,7 +260,7 @@ export class Anchors {
     this.#host = host;
     this.layer = host.root.ownerDocument.createElement("div");
     this.layer.style.cssText = "position:absolute;left:0;top:0;width:100%;height:0;z-index:1";
-    host.legend.before(this.layer);
+    host.legend.element.before(this.layer);
   }
 
   /** Anchors `element` (see `anchor`). */

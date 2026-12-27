@@ -94,7 +94,7 @@ describe("a mounted legend's share", () => {
   );
 
   it.each([false, true])(
-    "returns focus to the chart when a focused legend disappears (another=%s)",
+    "hands the focus on when a focused legend disappears: to its series in another, else to the chart (another=%s)",
     async (another) => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px";
@@ -116,7 +116,7 @@ describe("a mounted legend's share", () => {
       expect(document.activeElement).toBe(buttons(chart)[0]);
       resize(chart, 240, 160);
       expect(buttons(chart)).toHaveLength(another ? 2 : 0);
-      expect(document.activeElement).toBe(chart.root);
+      expect(document.activeElement).toBe(another ? buttons(chart)[0] : chart.root);
     },
   );
 
@@ -188,7 +188,7 @@ describe("a mounted legend's share", () => {
           ).toHaveLength(count);
           expect(chart.getHiddenKeys()).toEqual(hidden);
           expect(chart.getLegend()).toEqual(external);
-          if (count) expect(buttons(chart)[0]!.getAttribute("aria-pressed")).toBe("false");
+          if (count) expect(buttons(chart)[0]!.title).toMatch(/^Show /);
         }
         // An external control can show a series while its built-in legend is absent.
         resize(chart, 240, 160);

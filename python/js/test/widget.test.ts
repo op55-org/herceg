@@ -349,7 +349,7 @@ describe("notebook widget", () => {
       [...host!.querySelectorAll("button")].find((b) => b.textContent === label)!;
     button("a").click();
     await frame();
-    expect(button("a").getAttribute("aria-pressed")).toBe("false");
+    expect(button("a").title).toMatch(/^Show /);
     host!.querySelector<HTMLElement>("[tabindex]")!.focus();
     const next = twoHosts(grouped(1, 1));
     model.receive(
@@ -357,8 +357,8 @@ describe("notebook widget", () => {
       next.buffers as DataView[],
     );
     await frame();
-    expect(button("a").getAttribute("aria-pressed")).toBe("false");
-    expect(button("b").getAttribute("aria-pressed")).toBe("true");
+    expect(button("a").title).toMatch(/^Show /);
+    expect(button("b").title).toMatch(/^Hide /);
     expect(document.activeElement).toBe(host!.querySelector("[tabindex]"));
   });
 
@@ -1539,7 +1539,7 @@ describe("widget item interaction", () => {
     expect(host!.querySelectorAll("nav nav")[0]!.textContent).toContain("East");
     // The browser goes back up in panel b, and Python hears of panel b's root.
     host!
-      .querySelectorAll<HTMLButtonElement>('[role="toolbar"]')[1]!
+      .querySelectorAll<HTMLButtonElement>("[role=toolbar]:not([aria-label=Legend])")[1]!
       .querySelector("button")!
       .click();
     await new Promise((resolve) => setTimeout(resolve, 120));

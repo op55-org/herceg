@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 import { rowView } from "../../../src/data/row-view.ts";
 import { table } from "../../../src/data/table.ts";
+import type { BrushSelection } from "../../../src/dom/brushed.ts";
 import type { ChartOptions } from "../../../src/dom/chart.ts";
 import { createGrid } from "../../../src/dom/grid.ts";
 import { createRemoteGrid } from "../../../src/dom/grid-remote.ts";
@@ -12,10 +13,13 @@ import { createGridModel } from "../../../src/grid/model.ts";
 import { createRemoteGridModel } from "../../../src/grid/remote.ts";
 import { GridSourceError } from "../../../src/grid/source.ts";
 import { graph } from "../../../src/marks/graph.ts";
+import { line } from "../../../src/marks/line.ts";
 import { point3d } from "../../../src/marks/point3d.ts";
 import { sunburst } from "../../../src/marks/sunburst.ts";
+import { treemap } from "../../../src/marks/treemap.ts";
+import { rangeNavigator } from "../../../src/model/navigator.ts";
 import { contractTest } from "../../helpers/contracts.ts";
-import { frame, host, mount } from "../interaction/helpers.ts";
+import { frame, host, mount, pointer } from "../interaction/helpers.ts";
 import {
   actionsOf,
   leaveMouse,
@@ -251,6 +255,174 @@ describe("a finger on the toolbar", () => {
     await expect.poll(() => menu.hidden).toBe(true);
     expect(chart.getViewport().x).not.toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+/** That no two of the elements' boxes overlap, by more than a rounded pixel's edge. */
+function expectApart(elements: readonly Element[]): void {
+  const boxes = elements.map((element) => element.getBoundingClientRect());
+  for (const [i, a] of boxes.entries())
+    for (const b of boxes.slice(i + 1))
+      expect(
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.05 &&
+          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.05,
+      ).toBe(false);
+}
+
+describe("a chart's own controls for a finger", () => {
+  it("gives a legend's entries rows of 28 px that touch, in every legend", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `service-${i}`);
+    const data = table({
+      t: [0, 1],
+      ...Object.fromEntries(names.map((name, i) => [name, [i, i + 1]])),
+    });
+    for (const legend of [undefined, { columns: 3 }, { place: { side: "right" } }] as const) {
+      const chart = await mount({
+        width: 390,
+        height: 400,
+        marks: [line(data, { x: "t", y: names as never })],
+        ...(legend && { legend }),
+      } as ChartOptions);
+      const buttons = [...chart.root.querySelectorAll('[aria-label="Legend"] button')];
+      expect(buttons).toHaveLength(12);
+      for (const button of buttons) expect(button.getBoundingClientRect().height).toBe(28);
+      expectApart(buttons);
+    }
+  });
+
+  it("gives the steps of a tree's path 44 px, side by side", async () => {
+    const data = table({ a: ["Asia", "Asia"], b: ["Japan", "India"], c: ["x", "y"], n: [1, 2] });
+    const chart = await mount({
+      width: 390,
+      marks: [treemap(data, { path: ["a", "b", "c"], value: "n" })],
+      interaction: { zoom: true },
+      drillRoot: '[0,"Asia","Japan"]',
+    });
+    const steps = [...chart.root.querySelectorAll("nav button")];
+    expect(steps.map((step) => step.textContent)).toEqual(["All", "Asia"]);
+    for (const step of steps) {
+      const { width, height } = step.getBoundingClientRect();
+      expect(height).toBe(44);
+      expect(width).toBeGreaterThanOrEqual(24);
+    }
+    expectApart(steps);
+  });
+
+  it("gives a range navigator's edges 44 px, and as much to a narrow window between them", async () => {
+    const t = Array.from({ length: 101 }, (_, i) => i);
+    const chart = await mount({
+      width: 390,
+      marks: [line(table({ t, v: t }), { x: "t", y: "v" })],
+      navigator: rangeNavigator(),
+    });
+    const parts = [...chart.root.querySelectorAll("[role=slider]")];
+    const widths = () => parts.map((part) => part.getBoundingClientRect().width);
+    const strip = parts[0]!.parentElement!.getBoundingClientRect();
+    // The whole range: the edges reach inside, not off the strip.
+    const [left, , right] = parts.map((part) => part.getBoundingClientRect());
+    expect([widths()[0], widths()[2]]).toEqual([44, 44]);
+    expect(left!.left).toBeCloseTo(strip.left, 1);
+    expect(right!.right).toBeCloseTo(strip.right, 1);
+    chart.setViewport({ x: [50, 51] });
+    chart.render();
+    for (const width of widths()) expect(width).toBeCloseTo(44, 1);
+    expectApart(parts);
+  });
+
+  it("keeps a navigator's edges and window in reach at either end of a strip the chart cuts", async () => {
+    const t = Array.from({ length: 101 }, (_, i) => i);
+    const chart = await mount({
+      width: 390,
+      height: 300,
+      marks: [line(table({ t, v: t }), { x: "t", y: "v" })],
+      y: { show: false },
+      navigator: rangeNavigator(),
+      padding: 0,
+    });
+    const parts = [...chart.root.querySelectorAll("[role=slider]")];
+    // Which throws for a finger no touch screen made.
+    vi.spyOn(parts[0]!.parentElement!, "setPointerCapture").mockImplementation(() => {});
+    const root = chart.root.getBoundingClientRect();
+    /** Where a finger finds each part, along the chart: its first and last pixel. */
+    const found = () => {
+      const { top, height } = parts[0]!.getBoundingClientRect();
+      const at = Array.from({ length: 390 }, (_, x) =>
+        document.elementFromPoint(root.left + x + 0.5, top + height / 2),
+      );
+      return parts.map((part) => [at.indexOf(part), at.lastIndexOf(part)] as const);
+    };
+    const { left, right, width } = parts[0]!.parentElement!.getBoundingClientRect();
+    expect(Math.max(left - root.left, root.right - right)).toBeLessThan(20);
+    for (const range of [
+      [0, 1],
+      [99, 100],
+    ] as const) {
+      const show = () => {
+        chart.setViewport({ x: [...range] });
+        chart.render();
+      };
+      /** The range after a drag of part `i` by `by` pixels, from the middle of where it is found. */
+      const dragged = (i: number, by: number) => {
+        show();
+        const [from, to] = found()[i]!;
+        const x = (from + to) / 2;
+        const part = parts[i]!;
+        const send = (type: string, clientX: number) =>
+          part.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 9,
+              pointerType: "touch",
+              isPrimary: true,
+              clientX: root.left + clientX,
+            }),
+          );
+        send("pointerdown", x);
+        send("pointermove", x + by);
+        send("pointerup", x + by);
+        return chart.getViewport().x!.map(Math.round);
+      };
+      show();
+      const [first, middle, last] = found().map(([from, to]) => to - from + 1);
+      expect(Math.min(first!, last!)).toBeGreaterThanOrEqual(24);
+      expect(middle).toBeGreaterThanOrEqual(43);
+      // A tenth of the strip, towards its middle, or from the window outwards.
+      const by = (range[0] === 0 ? width : -width) / 10;
+      expect(dragged(1, by)).toEqual(range[0] === 0 ? [10, 11] : [89, 90]);
+      expect(dragged(range[0] === 0 ? 2 : 0, by)).toEqual(range[0] === 0 ? [0, 11] : [89, 100]);
+    }
+  });
+});
+
+describe("a finger on the brush", () => {
+  it("resizes it from 20 px off its edge, and still moves a narrow one by its middle", async () => {
+    const t = Array.from({ length: 101 }, (_, i) => i);
+    const chart = await mount({
+      width: 640,
+      marks: [line(table({ t, v: t }), { x: "t", y: "v" })],
+      interaction: { brush: { shape: "x", edit: true } },
+    });
+    const pixel = (x: number) => chart.toPixel(x, { axis: "x" })!;
+    const finger = { pointerType: "touch", pointerId: 9 };
+    /** The brush over 40 to `end` after a drag of 30 px from pixel `x`, as "start" or "end" moved. */
+    const moved = (end: number, x: number) => {
+      chart.select([40, end]);
+      chart.render();
+      pointer(chart, "pointerdown", x, 200, finger);
+      pointer(chart, "pointermove", x + 30, 200, finger);
+      pointer(chart, "pointerup", x + 30, 200, finger);
+      const { x: range } = chart.selection as BrushSelection;
+      const far = (at: number, was: number) => Math.abs(at - was) > 1;
+      return [far(range![0], 40) && "start", far(range![1], end) && "end"].filter(Boolean);
+    };
+    expect(moved(80, pixel(40) - 20)).toEqual(["start"]);
+    expect(moved(80, pixel(40) + 20)).toEqual(["start"]);
+    expect(moved(80, pixel(80) + 20)).toEqual(["end"]);
+    expect(moved(80, pixel(60))).toEqual(["start", "end"]);
+    // About 30 px wide, less than either edge reaches past it.
+    expect(moved(45, pixel(42.5))).toEqual(["start", "end"]);
+    expect(moved(45, pixel(45) + 5)).toEqual(["end"]);
   });
 });
 

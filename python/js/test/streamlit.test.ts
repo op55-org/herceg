@@ -1165,17 +1165,16 @@ contractTest(
       const chart = listener.mock.instances.at(-1) as MountedChart;
       await chart.loading;
       await frame();
-      const pressed = (label: string) =>
-        [...parent.querySelectorAll("button")]
-          .find((button) => button.textContent === label)
-          ?.getAttribute("aria-pressed");
+      const does = (label: string) =>
+        [...parent.querySelectorAll("button")].find((button) => button.textContent === label)
+          ?.title;
       // The user hides host a in the legend; the app hides q but in panel b.
       [...parent.querySelectorAll("button")].find((button) => button.textContent === "a")!.click();
-      await expect.poll(() => pressed("a")).toBe("false");
+      await expect.poll(() => does("a")).toBe("Show a");
       chart.setVisibility('{"mark":"q"}', false);
       chart.setVisibility('{"mark":"q"}', true, { panel: "b" });
       // Panel b shows all of q, host a too: the legend's a is hidden in some panels only.
-      await expect.poll(() => pressed("a")).toBe("mixed");
+      await expect.poll(() => does("a")).toBe("Show a");
       const state = visibilityState(chart);
       expect(state).toEqual({
         hidden: [JSON.stringify({ field: "host", value: "a" }), '{"mark":"q"}'],
@@ -1186,7 +1185,7 @@ contractTest(
       const next = listener.mock.instances.at(-1) as MountedChart;
       expect(next).not.toBe(chart);
       await expect.poll(() => visibilityState(next)).toEqual(state);
-      await expect.poll(() => pressed("a")).toBe("mixed");
+      await expect.poll(() => does("a")).toBe("Show a");
     } finally {
       listener.mockRestore();
     }

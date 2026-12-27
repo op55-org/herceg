@@ -20,7 +20,8 @@ const places = table({ lon: [2, 151, -74], lat: [49, -34, 41] });
 const position = { longitude: "lon", latitude: "lat" } as const;
 /** A mark whose chart, zooming, has a toolbar of seven buttons; eight with a lasso. */
 export const shops = geopoint(places, position);
-export const toolbarOf = (root: Element) => root.querySelector<HTMLElement>("[role=toolbar]")!;
+export const toolbarOf = (root: Element) =>
+  root.querySelector<HTMLElement>("[role=toolbar]:not([aria-label=Legend])")!;
 /** The button a toolbar too wide for its chart becomes. */
 export const triggerOf = (root: Element) =>
   root.querySelector<HTMLElement>("button[aria-haspopup=menu]")!;
@@ -91,9 +92,9 @@ export async function pressOverMap(press: (element: Element) => Promise<void>): 
     interaction: { zoom: true },
   });
   const map = chart.getPanels().find(({ key }) => key === "map")!.plot;
-  const [toolbar] = [...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]")].filter((one) =>
-    one.getAttribute("aria-label")!.startsWith("View"),
-  );
+  const [toolbar] = [
+    ...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]:not([aria-label=Legend])"),
+  ].filter((one) => one.getAttribute("aria-label")!.startsWith("View"));
   const trigger = triggerOf(toolbar!);
   /** The first action whose middle lies over the map. */
   const over = () => {
@@ -563,7 +564,9 @@ export function toolbarPlaces(size: number): void {
         interaction: { zoom: true },
       });
       const { left, right, bottom } = chart.root.getBoundingClientRect();
-      const toolbars = [...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]")];
+      const toolbars = [
+        ...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]:not([aria-label=Legend])"),
+      ];
       expect(toolbars).toHaveLength(2);
       const own = toolbars[1]!.getBoundingClientRect();
       expect(own.left - left).toBeGreaterThanOrEqual(260 - 120);
@@ -642,7 +645,9 @@ export function toolbarPlaces(size: number): void {
         panels: panels([{ id: "a" }, { id: "b" }], columns(2, [panel("a"), panel("b")])),
         interaction: { zoom: true },
       });
-      const toolbars = [...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]")];
+      const toolbars = [
+        ...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]:not([aria-label=Legend])"),
+      ];
       expect(toolbars).toHaveLength(2);
       for (const toolbar of toolbars) {
         expect(toolbar.getBoundingClientRect().width).toBe(size);
@@ -664,7 +669,9 @@ export function toolbarPlaces(size: number): void {
           interaction: { zoom: true },
         });
         const origin = chart.root.getBoundingClientRect();
-        const toolbars = [...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]")];
+        const toolbars = [
+          ...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]:not([aria-label=Legend])"),
+        ];
         expect(toolbars).toHaveLength(2);
         chart.getPanels().forEach(({ plot }, i) => {
           const box = toolbars[i]!.getBoundingClientRect();

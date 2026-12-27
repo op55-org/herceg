@@ -199,6 +199,8 @@ export interface LayoutFrame {
   root?: readonly string[] | undefined;
   /** The chart drills into trees: they draw the path to their root above them, even at the top. */
   drillable?: boolean | undefined;
+  /** How large what is pressed should be (`ChartModel.touch`): a tree's path is as tall. */
+  touch?: number | undefined;
   /** A network's nodes the chart's user moved (see `Chart.setItemPosition`). */
   moved?: MovedNodes | undefined;
   /**

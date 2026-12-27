@@ -764,16 +764,26 @@ describe("announcements of selections", () => {
     }
   });
 
-  it("leaves a legend's selections to its buttons' pressed state", async () => {
+  it("says once what a press on a legend's entry selected, or hid", async () => {
     const data = table({ t: [0, 1, 2], a: [1, 2, 3], b: [3, 2, 1] });
     const chart = await mount({
       marks: [line(data, { x: "t", y: ["a", "b"] })],
       legend: { action: "select" },
     });
-    const button = chart.root.querySelector<HTMLButtonElement>("button")!;
-    expect(await spoken(chart, () => button.click())).toEqual([]);
-    expect(chart.selection).not.toBeNull();
-    expect(button.getAttribute("aria-pressed")).toBe("true");
+    const [a, b] = chart.root.querySelectorAll<HTMLButtonElement>("button");
+    const shift = () =>
+      b!.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    expect(await spoken(chart, () => a!.click())).toEqual(["a selected."]);
+    expect(await spoken(chart, shift)).toEqual(["b selected. 2 series selected."]);
+    expect(await spoken(chart, shift)).toEqual(["b deselected. 1 series selected."]);
+    expect(await spoken(chart, () => a!.click())).toEqual(["Selection cleared."]);
+    chart.update({ legend: true });
+    chart.render();
+    expect(await spoken(chart, () => a!.click())).toEqual(["a hidden."]);
+    expect(await spoken(chart, () => a!.click())).toEqual(["a shown."]);
+    chart.update({ legend: { action: false } });
+    chart.render();
+    expect(await spoken(chart, () => a!.click())).toEqual([]);
   });
 
   it("says a network's lasso with the rows it wrote", async () => {

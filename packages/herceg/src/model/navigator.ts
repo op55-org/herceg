@@ -132,17 +132,21 @@ interface Drawn {
 /** A chart's model, as the strip reads it. */
 interface Owner {
   readonly config: ChartConfig;
+  /** How large what is pressed should be (`ChartModel.touch`), as of the last scene. */
+  readonly touch: number;
   /** The last scene's panels: a new list for each scene. */
   panels(): readonly object[];
 }
 
 /**
  * Makes the sliders of a chart (dom/navigator.ts), which read its strip as
- * last drawn, undefined once it has none.
+ * last drawn, undefined once it has none, and how large a finger needs them
+ * (0 for a mouse).
  */
 export type MakeControls<C> = (
   chart: C,
   strip: () => DrawnStrip | undefined,
+  touch: () => number,
 ) => {
   dispose(): void;
 };
@@ -556,7 +560,7 @@ export class Navigator {
     };
     handle.loading = load()
       .then(({ controls }) => {
-        if (!disposed) made = controls(chart, strip);
+        if (!disposed) made = controls(chart, strip, () => owner.touch);
       })
       .finally(() => {
         handle.loading = undefined;

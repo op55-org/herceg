@@ -207,7 +207,11 @@ describe("3D charts", () => {
 
   it("have buttons that turn, zoom, and reset the view", async () => {
     const chart = await mount();
-    const buttons = [...chart.root.querySelectorAll<HTMLButtonElement>("[role=toolbar] button")];
+    const buttons = [
+      ...chart.root.querySelectorAll<HTMLButtonElement>(
+        "[role=toolbar]:not([aria-label=Legend]) button",
+      ),
+    ];
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
       "Turn left",
       "Turn right",
@@ -230,7 +234,9 @@ describe("3D charts", () => {
     buttons[6]!.click();
     expect(chart.getCamera()).toEqual(start);
     // Hidden until the pointer or focus is in the chart.
-    const toolbar = chart.root.querySelector<HTMLElement>("[role=toolbar]")!;
+    const toolbar = chart.root.querySelector<HTMLElement>(
+      "[role=toolbar]:not([aria-label=Legend])",
+    )!;
     expect(toolbar.style.opacity).toBe("0");
     buttons[0]!.focus();
     expect(toolbar.style.opacity).toBe("1");
@@ -281,7 +287,7 @@ describe("3D charts", () => {
     // A chart that stops being 3D loses its camera and buttons.
     chart.update({ marks: [line(points, { x: "x", y: "y" })] });
     expect(chart.getCamera()).toBeUndefined();
-    expect(chart.root.querySelector("[role=toolbar]")).toBeNull();
+    expect(chart.root.querySelector("[role=toolbar]:not([aria-label=Legend])")).toBeNull();
     chart.destroy();
   });
 
@@ -405,7 +411,7 @@ describe("3D charts", () => {
     root.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
     );
-    expect(root.querySelector("[role=toolbar]")).toBeNull();
+    expect(root.querySelector("[role=toolbar]:not([aria-label=Legend])")).toBeNull();
   });
 
   it("end a press only with its own pointer, so other pointers make no click", async () => {
@@ -703,7 +709,7 @@ describe("3D subplots", () => {
     });
     const events: { camera: Camera; panels?: readonly string[] }[] = [];
     chart.on("camera", (event) => events.push(event));
-    expect(chart.root.querySelectorAll('[role="toolbar"]')).toHaveLength(2);
+    expect(chart.root.querySelectorAll("[role=toolbar]:not([aria-label=Legend])")).toHaveLength(2);
     const [a, trend] = chart.getPanels();
     const center = (plot: typeof a) =>
       [plot!.plot.x + plot!.plot.width / 2, plot!.plot.y + plot!.plot.height / 2] as const;
@@ -748,7 +754,7 @@ describe("3D subplots", () => {
     expect(chart.getCamera({ panel: "b" })!.azimuth).toBe(60);
     chart.update({ panels: undefined, marks: [line(points, { x: "x", y: "z" })] });
     await chart.loading;
-    expect(chart.root.querySelectorAll('[role="toolbar"]')).toHaveLength(0);
+    expect(chart.root.querySelectorAll("[role=toolbar]:not([aria-label=Legend])")).toHaveLength(0);
     chart.destroy();
   });
 });

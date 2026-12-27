@@ -748,7 +748,7 @@ where a mark has `drag`.
   gives entries of a `"select"` or `false` legend no `targets`, so the
   core legend toggles nothing, and a select legend's entries the series
   they name (`selects`); the controller turns a press into a `series`
-  selection through `host.select` and marks entries `aria-pressed`. The
+  selection through `host.select` and names entries by what a press does. The
   chart's legend notes the entry each click is on before it acts
   (`Legend.clicked`), so a click held while the controller loads is
   reported as that entry even when a listener took the legend away.
@@ -930,7 +930,15 @@ chunk:
   the arithmetic of whether its row fits, and listens for no change: a
   pointer that changes counts from the next scene. The grids' stylesheets
   put the same two constants in a media rule (the column menu's entries,
-  the button of a remote grid's notice).
+  the button of a remote grid's notice). The chart gives its model the size
+  before each scene (`ChartModel.touch`, 0 for a mouse and in static
+  output): a tree's path is as tall, and the navigator's sliders as wide.
+  Legend entries take rows of `TOUCH_ENTRY`, and once the controller is
+  here, reach over the gaps between them: 28 px, where rows of 44 would
+  leave a phone's chart of a dozen long names no plot. An export of a live
+  chart keeps the layout on screen. A brush's edges go by the press itself
+  (`Brush.handleAt`): 22 px for a touch, leaving the middle third of a
+  narrow brush to move it by.
 
 ## Selected rows
 
@@ -1332,7 +1340,21 @@ must test columns the chart sends (a binding's `fields` adds others).
 - The keyboard's tooltip stands at the cursor's own point (`keyedPoint`),
   which a ring marks, its row in bold; at the plot's middle where that
   point is out of view, as for cursors other charts share.
-- Legend entries are buttons with `aria-pressed` in a group named "Legend".
+- Legend entries are buttons in a group named "Legend", named by what a
+  press does and without `aria-pressed`, which VoiceOver reads as
+  "selected", the chart's own word for its selection. The controller makes
+  several a toolbar of one tab stop (`#rove`); until it loads each is a tab
+  stop. The chart itself moves between them (`#legendKey`), before the
+  controller too: an arrow held for it would leave the Enter after it to
+  the entry before. Drawing the legend notes the entry that had the focus
+  (`Legend.focused`), which the controller gives back or hands on where the
+  focus fell to the chart or the page (`#handFocus`).
+- What a press on an entry did is said after the click's listeners
+  (`#sayToggled`, `#decide`), and of presses held while the controller
+  loads, once for each entry. Shift+Tab from a control inside the chart to
+  the chart says its name (`#sayBack`): VoiceOver says nothing of focus that
+  goes to an ancestor. A press, a key, or anything else said first, or the
+  focus leaving, takes its place.
 - Static SVG has `role="img"`, `<title>`, and `<desc>`; PDF alternative
   text is the same summary.
 - `test/browser/accessibility.test.ts` runs axe-core and reads each

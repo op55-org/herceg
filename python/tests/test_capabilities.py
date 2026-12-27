@@ -767,12 +767,9 @@ def prove_toggle(drawn: Drawn) -> None:
     tables = recipe.apart(recipe.rows)
     expect_shown(picture, recipe.places(recipe.rows, tables, recipe.series))
     expect_hidden(drawn.hidden_svg[1], recipe, hidden, shown)
-    # Its entry stays, to show it again: pressed no more.
+    # Its entry stays, to show it again.
     snapshot = drawn.hidden_chart.to_snapshot(id_prefix="express", fonts=FONTS)
-    (button,) = re.findall(
-        r'<button[^>]*title="Show ' + re.escape(hidden) + '"[^>]*>', snapshot["html"]
-    )
-    assert 'aria-pressed="false"' in button
+    assert snapshot["html"].count(f'title="Show {hidden}"') == 1
     # Shown again, it is drawn as before (each export numbers its ids anew).
     again = recipe.chart(visibility=[]).to_svg(fonts=FONTS)
     assert _unnumbered(again) == _unnumbered(svg)

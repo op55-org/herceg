@@ -171,6 +171,8 @@ export interface LegendText {
   value: TextPaint;
   /** The height of a row of the legend. */
   lineHeight: number;
+  /** The least height of a series entry, which is pressed: `TOUCH_ENTRY` for a finger, else 0. */
+  entryHeight: number;
   locale: string | undefined;
   /** What the legend is drawn on, for halos: the chart's background, or a plot's fill. */
   surface: string;
@@ -284,6 +286,13 @@ export interface LegendFlowItem {
 /** Opacity of a hidden series' entry: its swatch's, and its label's share of its paint's. */
 export const HIDDEN = 0.4;
 
+/**
+ * The least height of an entry a finger presses. With the 4 pixels between
+ * rows its button takes too (`Interaction.#rove`), 28: past the 24 that WCAG 2.2 asks for, where
+ * rows of 44 would take half of a phone's chart from a legend of a few rows.
+ */
+export const TOUCH_ENTRY = 24;
+
 /** How the legend's items flow: rows wrapping at a width, or one item per row. */
 export interface LegendFlow {
   /** The width rows wrap at, and the widest an item may be; undefined for a column, one item per row. */
@@ -348,7 +357,7 @@ export function measureLegends(
   const legend: LegendItem[] = [];
   // A row is as tall as the base text's line, or the labels' line and box,
   // and a label's lines after the first.
-  const entryHeight = Math.max(lineHeight, textHeight(label));
+  const entryHeight = Math.max(lineHeight, textHeight(label), text.entryHeight);
   const items: LegendFlowItem[] = content.entries.map((entry) => ({
     width: LEGEND_SWATCH + 6 + textWidth(entry.label, label, measure),
     height: entryHeight + (lineCount(entry.label) - 1) * label.lineHeight,

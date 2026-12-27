@@ -665,13 +665,15 @@ export class TreeData {
    * rooms too narrow for that, every step but the last, or every step);
    * their crumbs lie over it (the nearest on top), so the keyboard and
    * screen readers still reach each. Steps then share the room, each cut to
-   * its part where needed.
+   * its part where needed. For a finger, the strip is as tall as what it
+   * presses, the steps stand further apart, and each crumb reaches to the
+   * next.
    */
   breadcrumbs(id: string | number, view: TreeView, frame: LayoutFrame): Breadcrumbs {
-    const { bounds, theme, measure } = frame;
+    const { bounds, theme, measure, touch = 0 } = frame;
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
-    const height = lineHeight + 6;
+    const height = Math.max(lineHeight + 6, touch);
     const whole = this.view(undefined, view.keep);
     // The whole tree, then the path from the top level down to the view's root.
     const path: number[] = [];
@@ -683,7 +685,9 @@ export class TreeData {
     const labelOf = (node: number | null) => (node === null ? ALL : names[node]!);
     // Steps' names as the strip writes them, on its one line.
     const oneLine = (node: number | null) => oneLineText(labelOf(node));
-    const separator = measure(SEPARATOR, font);
+    const apart = touch && 4;
+    const separator = measure(SEPARATOR, font) + 2 * apart;
+    const reach = touch ? separator / 2 : 2;
     // What the strip shows: "All", the fold of steps 1 to `folded` (none
     // at 0), then the other steps; the parent and the node drilled into
     // are never folded.
@@ -730,14 +734,14 @@ export class TreeData {
         crumbs.push({
           key: node === null ? null : this.keyOf(id, whole, node),
           label: labelOf(node),
-          x: x - 2,
+          x: x - reach,
           y: bounds.y,
-          width: width + 4,
+          width: width + 2 * reach,
           height,
         });
       x += width;
       if (!last) {
-        past.push({ text: SEPARATOR, x, y });
+        past.push({ text: SEPARATOR, x: x + apart, y });
         x += separator;
       }
     });

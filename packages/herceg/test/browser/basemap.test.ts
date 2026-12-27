@@ -696,7 +696,9 @@ describe("a mounted chart with a basemap", () => {
         other.bottom > box.top;
       // The toolbar shows with the pointer over the chart.
       chart.root.dispatchEvent(new PointerEvent("pointerenter", { pointerId: MOUSE }));
-      const toolbar = chart.root.querySelector<HTMLElement>('[role="toolbar"]')!;
+      const toolbar = chart.root.querySelector<HTMLElement>(
+        "[role=toolbar]:not([aria-label=Legend])",
+      )!;
       await expect.poll(() => toolbar.getBoundingClientRect().width).toBeGreaterThan(0);
       expect(overlaps(toolbar.getBoundingClientRect())).toBe(false);
       // The pointer on the shop nearest the credit, which its tooltip would cover.

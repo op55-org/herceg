@@ -405,12 +405,7 @@ describe("layouts in the browser", () => {
     expect(chart.getHiddenKeys({ panel: "a" })).toHaveLength(1);
     expect(chart.getHiddenKeys({ panel: "b" })).toEqual([]);
     expect(chart.getHiddenKeys()).toEqual([]);
-    expect(buttons().map((b) => b.getAttribute("aria-pressed"))).toEqual([
-      "mixed",
-      "true",
-      "false",
-      "true",
-    ]);
+    expect(buttons().map((b) => b.title)).toEqual(["Show eu", "Hide us", "Show eu", "Hide us"]);
     // A mixed entry's click shows its series everywhere, as its title says.
     expect(buttons()[0]!.title).toBe("Show eu");
     expect(heard).toHaveLength(1);
@@ -418,12 +413,7 @@ describe("layouts in the browser", () => {
     buttons()[0]!.click();
     chart.render();
     expect(chart.getHiddenKeys({ panel: "a" })).toEqual([]);
-    expect(buttons().map((b) => b.getAttribute("aria-pressed"))).toEqual([
-      "true",
-      "true",
-      "true",
-      "true",
-    ]);
+    expect(buttons().map((b) => b.title)).toEqual(["Hide eu", "Hide us", "Hide eu", "Hide us"]);
     chart.destroy();
   });
 
@@ -445,7 +435,7 @@ describe("layouts in the browser", () => {
     chart.setVisibility(eu!.key, true, { panel: "b" });
     chart.render();
     expect(chart.getHiddenKeys({ panel: "b" })).toEqual([]);
-    expect(own()[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(own()[0]!.title).toMatch(/^Hide /);
     // Hidden in the chart and shown in b by its legend: not hidden in b.
     chart.setVisibility(eu!.key, false);
     chart.render();

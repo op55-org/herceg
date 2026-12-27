@@ -156,7 +156,7 @@ describe("legend toggles in panels", () => {
       expect(chart.getHiddenKeys({ panel: "a" })).toEqual([]);
       expect(linesByPanel(chart)).toEqual({ a: 2, b: 1 });
       // The chart's entry, mixed, shows it everywhere; again, hides it everywhere.
-      expect(buttons()[1]!.getAttribute("aria-pressed")).toBe("mixed");
+      expect(buttons()[1]!.title).toMatch(/^Show /);
       buttons()[1]!.click();
       chart.render();
       expect(chart.getHiddenKeys({ panel: "b" })).toEqual([]);
@@ -183,7 +183,7 @@ describe("legend toggles in panels", () => {
       chart.render();
       expect(chart.getHiddenKeys()).toEqual([ODD]);
       expect(linesByPanel(chart)).toEqual({ eu: 1, us: 1 });
-      expect(odd.getAttribute("aria-pressed")).toBe("false");
+      expect(odd.title).toMatch(/^Show /);
     },
     "a facet chart's legend toggles a series in every facet panel",
   );

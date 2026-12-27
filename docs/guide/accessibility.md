@@ -59,8 +59,12 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   region: the cursor's series and its value, and on request every series
   the tooltip lists. The tooltip and the drawing itself are hidden from
   assistive technology, so nothing is read twice.
-- **Legend entries** are toggle buttons (`aria-pressed`) in a group named
-  "Legend".
+- **Legend entries** are buttons in a toolbar named "Legend" (a group,
+  where there is one), each named by what pressing it does, which says its
+  state: "Hide auth" while it shows, then "Show auth". In a legend that
+  selects, "Select auth"; "Deselect auth" once it is selected, or "Select
+  only auth" beside others. They are one tab stop, with arrow keys between
+  them ([Keyboard](#keyboard)).
 - **A toolbar** of named buttons (zoom, pan, turn, drill out) appears in
   maps, networks, 3D charts, and trees that drill, while the pointer or
   focus is in the chart. Its buttons are 24 px wide and high, and 44 px
@@ -72,6 +76,10 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   describes the overview and the range in view.
 - **Trees** drilled into show their path as a navigation landmark of
   buttons.
+- **For a finger**, where it is the page's primary pointer, a tree's path
+  and a navigator's window and edges are 44 px too, and a legend's entries
+  28 px: rows of 44 would take half of a phone's chart from a legend of a
+  few rows. A touch takes a brush's edge from 22 px away.
 - **Grids** are ARIA grids, where a totals cell under a column without a
   total takes the column's own name (`noTotalName`); see
   [Grids](grids.md#accessibility).
@@ -91,6 +99,8 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
 | `+`, `-`, `0` | Zoom in, out, and reset |
 | Shift + arrows (3D, maps, networks) | Turn the chart, pan the plane, move the focused node |
 | Space | Select the row at the cursor, with a bound [row selection](interaction.md#selected-rows) |
+| Tab, Shift+Tab | From the chart to its legend and other controls, and back; back on the chart, its name is announced, unless something else is first |
+| Arrows, Home, End (in the legend) | Go to the entry before or after, the first, or the last; Space or Enter presses it |
 
 - **Every series shown is a stop**, whatever the inspection reads; series
   of marks with `inspect: false` are not.
@@ -171,6 +181,11 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   has series; this table is where Up and Down are explained.
   [Bindings](interaction.md#bindings) can add keys of your own.
 
+- **In the legend**, Tab comes back to the entry last focused. The focus
+  stays on its entry as the legend is drawn again; where the entry goes,
+  it moves to the entry beside it, also in a legend made anew, else to the
+  chart. A listener that moves it elsewhere has the last word.
+
 ## Selections
 
 What changes the selection is announced once, through the same polite
@@ -180,7 +195,8 @@ it.
 | Gesture | Said |
 | --- | --- |
 | A click or Enter selecting an item | The item as its mark's tooltip writes it: its `heading` and `content` where the mark has them ("C-12. rates: 21.4 – 22.8 selected."), else its series and place ("api at 10:42 selected."); a slice, node, or other layout item by its name |
-| A click or Enter selecting a series | Its name ("auth selected.") |
+| A click or Enter selecting a series, or a press on a legend's entry that selects it | Its name ("auth selected.") |
+| A press on a legend's entry that hides or shows its series | "auth hidden." or "auth shown." |
 | Shift with a click adding one | The count follows where several are selected ("… selected. 3 items selected.", "2 series selected.") |
 | Shift with a click taking one out | The count left, one included ("C-12 rates: 21.4 – 22.8 deselected. 1 item selected.") |
 | A click, Enter, Escape, or a clear binding emptying the selection | "Selection cleared." |
@@ -205,11 +221,10 @@ it.
 - **Brushes along axes** write a condition, whose rows are not counted:
   counting them would read every row as the brush is released. Lassos and
   brushes over stacks write rows, which are.
-- **Nothing is said** for a legend entry's selection (its button's
-  pressed state says it), a drag's previews, a drag that changed nothing
-  or was cancelled, a wheel step resizing a brush, `chart.select`, and
-  what another chart, a grid, or the application writes (causes `"api"`
-  and `"sync"`).
+- **Nothing is said** for a drag's previews, a drag that changed nothing
+  or was cancelled, a wheel step resizing a brush, `chart.select` and
+  `chart.setVisibility`, and what another chart, a grid, or the
+  application writes (causes `"api"` and `"sync"`).
 - An announcement repeating the last one ends in a no-break space, so it
   is read again.
 
@@ -241,15 +256,15 @@ A and AA, and best practices) over every chart family, both renderers,
 facets, subplots, the four built-in themes, a shown tooltip with the
 keyboard cursor on a point, static SVG, and grids. The same tests read the
 accessibility tree each engine gives screen readers: the figure's name and
-description, legend buttons and states, what the live region says as the
+description, legend buttons, what the live region says as the
 keyboard moves, and grids' headers, rows, levels, and selection.
 
 - Keyboard reading was tried with VoiceOver on macOS, in Safari and
   Chrome, on a chart of twelve lines: each announcement was what the live
-  region says. There, moving back to a chart with Shift+Tab says nothing,
-  a legend button's pressed state is read as "selected", Safari says
-  nothing when Space toggles one, and every legend entry is a tab stop.
-  NVDA, JAWS, and mobile screen readers have not been tried.
+  region says. The legend's names, keys, and announcements, and the name
+  said on moving back to a chart, have been checked in the accessibility
+  tree and the live region, not by ear. NVDA, JAWS, and mobile screen
+  readers have not been tried.
 - PDFs make no PDF/UA conformance claim.
 - Firefox drops the levels of grouped grid rows: it ignores `aria-level` in
   grids that number their rows.

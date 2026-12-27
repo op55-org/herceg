@@ -796,7 +796,7 @@ describe("treemaps and sunbursts", () => {
     expect(order).toEqual(["drill", "render"]);
     expect(chart.getDrillRoot()?.key).toBe('[0,"Europe"]');
     await loading;
-    expect(chart.root.querySelector("[role=toolbar]")).toBeNull();
+    expect(chart.root.querySelector("[role=toolbar]:not([aria-label=Legend])")).toBeNull();
   });
 
   it("starts loading controls when an SVG chart changes from axes to a layout", async () => {

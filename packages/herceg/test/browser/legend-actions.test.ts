@@ -65,12 +65,13 @@ describe("a legend that selects", () => {
     press(chart, "auth");
     expect(chart.selection).toEqual({ kind: "series", series: [AUTH] });
     expect(selections.at(-1)).toMatchObject({ cause: "pointer", phase: "commit" });
-    expect(entry(chart, "auth").getAttribute("aria-pressed")).toBe("true");
-    expect(entry(chart, "api").getAttribute("aria-pressed")).toBe("false");
-    expect(entry(chart, "api").title).toBe("Select api");
+    expect(entry(chart, "auth").ariaLabel).toBe("Deselect auth");
+    expect(entry(chart, "api").ariaLabel).toBe("Select api");
     expect(entry(chart, "api").style.opacity).toBe("0.4");
     press(chart, "api", { shiftKey: true });
     expect(chart.selection).toEqual({ kind: "series", series: [API, AUTH] });
+    // A press keeps one of the two, and says so.
+    expect(entry(chart, "auth").ariaLabel).toBe("Select only auth");
     press(chart, "api", { shiftKey: true });
     expect(chart.selection).toEqual({ kind: "series", series: [AUTH] });
     press(chart, "auth");
@@ -95,7 +96,7 @@ describe("a legend that selects", () => {
     press(chart, "pear");
     const selection = chart.selection;
     expect(selection?.kind === "items" && selection.items).toEqual(['["slices","pear"]']);
-    expect(entry(chart, "pear").getAttribute("aria-pressed")).toBe("true");
+    expect(entry(chart, "pear").ariaLabel).toBe("Deselect pear");
     press(chart, "fig", { shiftKey: true });
     expect(chart.selection).toMatchObject({
       kind: "items",
@@ -115,7 +116,7 @@ describe("a legend that does nothing", () => {
     expect(chart.getHiddenKeys()).toEqual([]);
     expect(visibility).toEqual([]);
     expect(clicks.map(({ target }) => target?.kind)).toEqual(["legendEntry"]);
-    expect(entry(chart, "auth").hasAttribute("aria-pressed")).toBe(false);
+    expect(entry(chart, "auth").ariaLabel).toBe("auth");
   });
 });
 
@@ -170,8 +171,8 @@ describe("paired legend entries", () => {
         } else {
           const states = [...chart.root.querySelectorAll("button")]
             .filter((b) => b.textContent === "a, b, c")
-            .map((b) => b.getAttribute("aria-pressed"));
-          expect(states).toEqual(["false", "true"]);
+            .map((b) => b.title);
+          expect(states).toEqual(["Show a, b, c", "Hide a, b, c"]);
         }
         chart.destroy();
       }
@@ -203,7 +204,7 @@ describe("paired legend entries", () => {
     // The pair "a, b" of "c", which writes "a, b, c" too, arrives shown.
     data.append({ x: ["p"], r: ["c"], a: [2], "a, b": [4] });
     chart.render();
-    expect(entry(chart, "One").getAttribute("aria-pressed")).toBe("false");
+    expect(entry(chart, "One").title).toMatch(/^Show /);
     expect(
       modelOf(chart)
         .series()

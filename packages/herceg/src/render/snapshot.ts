@@ -288,6 +288,10 @@ class ShimElement {
     return this.getAttribute("id") ?? "";
   }
 
+  get title(): string {
+    return this.getAttribute("title") ?? "";
+  }
+
   set title(value: string) {
     this.setAttribute("title", value);
   }
@@ -356,6 +360,11 @@ class ShimElement {
 
   contains(): boolean {
     return false;
+  }
+
+  /** Nothing has the focus on a server. */
+  getRootNode(): { activeElement: null } {
+    return { activeElement: null };
   }
 
   addEventListener(): void {}

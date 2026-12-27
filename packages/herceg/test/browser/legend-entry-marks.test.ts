@@ -101,28 +101,28 @@ describe("an entry of the chart's own naming a mark in a panel", () => {
     const before = drawn(chart);
     expect(before.b).toBeGreaterThan(0);
     // The line's entry in panel a, the mark's own entries, and the chart's.
-    const pressed = () =>
+    const does = () =>
       Object.fromEntries(
-        [...chart.root.querySelectorAll("button[aria-pressed]")].map((b) => [
+        [...chart.root.querySelectorAll('[aria-label="Legend"] button')].map((b) => [
           b.textContent,
-          b.getAttribute("aria-pressed"),
+          b.getAttribute("title")!.split(" ")[0],
         ]),
       );
-    const shown = pressed();
-    expect(Object.values(shown).every((state) => state === "true")).toBe(true);
+    const shown = does();
+    expect(Object.values(shown).every((state) => state === "Hide")).toBe(true);
     const mine = button(chart, "Mine");
     mine.click();
     chart.render();
     expect(chart.getHiddenKeys()).toEqual(['{"mark":"m"}']);
     expect(drawn(chart)).toEqual({ ...before, b: 0 });
     // Every entry of the mark is hidden with it, as a line's series are.
-    const hidden = Object.fromEntries(Object.keys(shown).map((label) => [label, "false"]));
-    expect(pressed()).toEqual({ ...hidden, y: "true" });
+    const hidden = Object.fromEntries(Object.keys(shown).map((label) => [label, "Show"]));
+    expect(does()).toEqual({ ...hidden, y: "Hide" });
     mine.click();
     chart.render();
     expect(chart.getHiddenKeys()).toEqual([]);
     expect(drawn(chart)).toEqual(before);
-    expect(pressed()).toEqual(shown);
+    expect(does()).toEqual(shown);
     expect(events).toEqual([['{"mark":"m"}'], []]);
     chart.destroy();
   });
@@ -152,7 +152,7 @@ describe("an entry naming one layer of a map or a 3D box", () => {
     const mine = button(chart, "Mine");
     mine.click();
     chart.render();
-    expect(mine.getAttribute("aria-pressed")).toBe("false");
+    expect(mine.title).toMatch(/^Show /);
     const after = geometry().map((g) => g.draw.size(g) + ((g as { count?: number }).count ?? 0));
     // Less is drawn, and something still is: the other layer, in the same frame.
     const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
@@ -161,7 +161,7 @@ describe("an entry naming one layer of a map or a 3D box", () => {
     expect(modelOf(chart).items!.summary()).not.toBe("Hidden.");
     mine.click();
     chart.render();
-    expect(mine.getAttribute("aria-pressed")).toBe("true");
+    expect(mine.title).toMatch(/^Hide /);
     expect(geometry().map((g) => g.draw.size(g) + ((g as { count?: number }).count ?? 0))).toEqual(
       before,
     );
@@ -185,19 +185,19 @@ describe("an entry naming a mark whose items are hidden one by one", () => {
       const before = drawn(chart);
       const mine = button(chart, "Mine");
       const own = () =>
-        [...chart.root.querySelectorAll("button[aria-pressed]")].filter((b) => b !== mine);
+        [...chart.root.querySelectorAll('[aria-label="Legend"] button')].filter((b) => b !== mine);
       expect(own().length).toBeGreaterThan(0);
       for (const entry of own()) {
         (entry as HTMLButtonElement).click();
         chart.render();
       }
-      expect(own().every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
-      expect(mine.getAttribute("aria-pressed")).toBe("false");
+      expect(own().every((b) => b.getAttribute("title")!.startsWith("Show"))).toBe(true);
+      expect(mine.title).toMatch(/^Show /);
       mine.click();
       chart.render();
       expect(chart.getHiddenKeys()).toEqual([]);
-      expect(mine.getAttribute("aria-pressed")).toBe("true");
-      expect(own().every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+      expect(mine.title).toMatch(/^Hide /);
+      expect(own().every((b) => b.getAttribute("title")!.startsWith("Hide"))).toBe(true);
       expect(drawn(chart)).toEqual(before);
       chart.destroy();
     },

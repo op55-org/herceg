@@ -405,8 +405,8 @@ latency.legend(place=hg.Place(inside="top-left"))
 - The chart's automatic legend lists what panels' legends leave out
   (`legend: true` keeps every entry there too). Marks drawn in every panel
   (`panel: "*"`) follow the chart's legend only.
-- An entry hidden in some panels and shown in others is drawn half faded
-  (`aria-pressed="mixed"`); its button shows it everywhere.
+- An entry hidden in some panels and shown in others is drawn half faded;
+  its button shows it everywhere.
 
 ## Layout marks in panels
 

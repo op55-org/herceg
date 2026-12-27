@@ -136,7 +136,7 @@ describe("trees in facet panels", () => {
     expect(navs[0]!.getAttribute("aria-hidden")).toBeNull();
     expect(navs[1]!.getAttribute("aria-hidden")).toBe("true");
     expect(navs[1]!.querySelector("button")!.tabIndex).toBe(-1);
-    expect(chart.root.querySelectorAll('[role="toolbar"]')).toHaveLength(1);
+    expect(chart.root.querySelectorAll("[role=toolbar]:not([aria-label=Legend])")).toHaveLength(1);
     // The second panel's "All" goes back for both.
     const all = navs[1]!.querySelector("button")!;
     const box = all.getBoundingClientRect();
@@ -206,7 +206,7 @@ describe("trees in subplots", () => {
     ]);
     expect(chart.getDrillRoot({ panel: "a" })?.key).toBeNull();
     expect(() => chart.getDrillRoot()).toThrow("getDrillRoot: panel is required");
-    const toolbars = [...chart.root.querySelectorAll('[role="toolbar"]')];
+    const toolbars = [...chart.root.querySelectorAll("[role=toolbar]:not([aria-label=Legend])")];
     expect(toolbars.map((toolbar) => toolbar.getAttribute("aria-label"))).toEqual([
       "Tree, First",
       "Tree, Second",
@@ -240,7 +240,7 @@ describe("trees in subplots", () => {
     const drills = heard(chart, "drill");
     await click(chart, ...corner(itemNamed(chart, "b", "Asia")));
     expect(drills).toEqual([]);
-    const toolbars = [...chart.root.querySelectorAll('[role="toolbar"]')];
+    const toolbars = [...chart.root.querySelectorAll("[role=toolbar]:not([aria-label=Legend])")];
     expect(toolbars.map((toolbar) => toolbar.getAttribute("aria-label"))).toEqual(["Tree, First"]);
     await click(chart, ...corner(itemNamed(chart, "a", "Asia")));
     expect(drills.map(({ panels }) => panels)).toEqual([["a"]]);
@@ -330,7 +330,9 @@ describe("planes following their subplot's settings", () => {
     const middle = (p: typeof a) =>
       [p!.plot.x + p!.plot.width / 2, p!.plot.y + p!.plot.height / 2] as const;
     // Only the zooming subplot's toolbar shows, with no lasso toggle.
-    const toolbars = [...chart.root.querySelectorAll<HTMLElement>('[role="toolbar"]')];
+    const toolbars = [
+      ...chart.root.querySelectorAll<HTMLElement>("[role=toolbar]:not([aria-label=Legend])"),
+    ];
     expect(toolbars.map((toolbar) => toolbar.style.display)).toEqual(["flex", "none"]);
     const lassoToggle = toolbars[0]!.querySelector<HTMLElement>('[aria-label="Lasso"]')!;
     expect(lassoToggle.hidden || lassoToggle.style.display === "none").toBe(true);

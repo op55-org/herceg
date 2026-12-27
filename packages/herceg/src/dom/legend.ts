@@ -34,8 +34,11 @@ export interface LegendClick {
 }
 
 /**
- * HTML legend with one toggle button per series. Buttons are kept per series
- * key and updated in place, so keyboard focus survives re-renders.
+ * HTML legend with one button per series, named by what pressing it does.
+ * Buttons are kept per series key and updated in place, so keyboard focus
+ * survives re-renders, and the arrow keys, Home, and End move between them.
+ * The interaction controller makes several one tab stop, a toolbar's; until
+ * it loads, each is a tab stop.
  */
 export class Legend {
   readonly element: HTMLDivElement;
@@ -45,10 +48,11 @@ export class Legend {
    * chart holds until its interaction code loads.
    */
   readonly clicked = new WeakMap<Event, LegendClick>();
+  /** The button drawing the legend took away as it had the focus, until the controller has read it. */
+  focused: Element | null = null;
   readonly #entries: Map<string, Entry>;
   /** The listener of every button's clicks, calling the chart's `toggle`. */
   readonly #onClick: (event: MouseEvent) => void;
-
   /**
    * A new legend, or one taking over the element and entries of a chart's
    * server markup (`adopted`, see dom/adopt.ts). `toggle` hides and shows
@@ -104,13 +108,15 @@ export class Legend {
       legends.flatMap((legend) => legend.entries.map((item) => entryId(legend, item))),
     );
     // Return focus before removing its button, as for content in a tooltip
-    // or anchor that disappears. Retained buttons stay in document order
-    // once the missing ones are gone, without moving their focused node.
+    // or anchor that disappears; the interaction controller hands it on.
+    // Retained buttons stay in document order once the missing ones are gone.
+    const { activeElement } = this.element.getRootNode() as Document | ShadowRoot;
     for (const [key, entry] of this.#entries) {
       if (seen.has(key)) continue;
-      const page = this.element.getRootNode() as Document | ShadowRoot;
-      if (entry.button.contains(page.activeElement))
+      if (entry.button === activeElement) {
+        this.focused = activeElement;
         this.element.parentElement?.focus({ preventScroll: true });
+      }
       entry.button.remove();
       this.#entries.delete(key);
     }
@@ -141,17 +147,22 @@ export class Legend {
         entry.show = item.hidden || !!item.mixed;
         // Rewriting styles every frame would make the browser recompute them.
         const label = legend.label;
-        const shown = `${item.x}|${item.y}|${item.hidden}|${item.mixed}|${item.color}|${item.glyph}|${item.stroke}|${item.label}|${label.css}|${label.color}|${label.opacity}|${labelStyle}|${item.sample && JSON.stringify(item.sample)}`;
+        const shown = `${legend.action}|${item.x}|${item.y}|${item.hidden}|${item.mixed}|${item.color}|${item.glyph}|${item.stroke}|${item.label}|${label.css}|${label.color}|${label.opacity}|${labelStyle}|${item.sample && JSON.stringify(item.sample)}`;
         if (shown !== entry.shown) {
           entry.shown = shown;
-          show(entry, item, label, labelStyle, theme);
+          show(entry, item, legend.action, label, labelStyle, theme);
         }
         const { button } = entry;
         // Keep document (tab) order equal to legend order.
         const expected: Element | null = previous
           ? previous.nextElementSibling
           : this.element.firstElementChild;
-        if (button !== expected) this.element.insertBefore(button, expected);
+        if (button !== expected) {
+          this.element.insertBefore(button, expected);
+          // Moving it took the focus from it; a listener may have given that elsewhere.
+          if (button === activeElement && document.activeElement === document.body)
+            button.focus({ preventScroll: true });
+        }
         previous = button;
       }
     }
@@ -195,6 +206,7 @@ function labelStyles(legend: LegendGuide): [box: string, text: string] {
 function show(
   entry: Entry,
   item: LegendItem,
+  action: LegendGuide["action"],
   paint: TextPaint,
   [box, ink]: [string, string],
   theme: Theme,
@@ -206,10 +218,13 @@ function show(
     entry.text = box ? label.appendChild(label.ownerDocument.createElement("span")) : label;
   }
   const { text } = entry;
-  // Shown in some panels and hidden in others, an entry is pressed in part.
-  button.setAttribute("aria-pressed", item.mixed ? "mixed" : String(!item.hidden));
-  // What a click does: a mixed entry shows its series everywhere.
-  button.title = item.hidden || item.mixed ? `Show ${item.label}` : `Hide ${item.label}`;
+  // Named by what a click does (a mixed entry shows its series everywhere),
+  // which says its state: `aria-pressed` would be read as "selected", the
+  // word for what the chart's selection holds. The controller, which knows
+  // the selection, says what a click on an entry that selects does.
+  const verb = item.hidden || item.mixed ? "Show " : "Hide ";
+  button.title = ((action ?? "hide") === "hide" ? verb : "") + item.label;
+  button.setAttribute("aria-label", button.title);
   button.style.cssText = `position:absolute;left:${item.x}px;top:${item.y}px;transform:translateY(-50%);display:flex;align-items:center;gap:6px;padding:0;border:0;background:none;cursor:pointer;color:${paint.color};font:${paint.css}`;
   // A hidden series' swatch and text fade, as static output draws them; the box does not.
   const fade = item.hidden ? HIDDEN : item.mixed ? (1 + HIDDEN) / 2 : 1;

@@ -443,7 +443,7 @@ nothing are captions.
 own, its identity's, its mark's whole key, a predicate over its rows).
 Within a panel, its legend's settings win by how much a key names, then
 the chart's (`HiddenKeys.hiddenIn`). Entries report what they name as
-drawn (`guides/visibility.ts`): hidden, mixed (`aria-pressed="mixed"`), or
+drawn (`guides/visibility.ts`): hidden, mixed, or
 shown, and showing an entry lets go of everything still hiding any of it
 (`LegendItem.shows`). Rows hidden by value are counted in one pass per
 field for every value a legend names. A layout mark hidden whole keeps its

@@ -165,6 +165,7 @@ import {
   type LegendText,
   type MeasuredLegend,
   measureLegends,
+  TOUCH_ENTRY,
 } from "./legend.ts";
 import type { Navigator, XPlan } from "./navigator.ts";
 import {
@@ -912,6 +913,12 @@ export class ChartModel {
    * records carry: set by the chart that owns the model.
    */
   revision = 0;
+  /**
+   * How large what is pressed should be, in CSS pixels, where the page's
+   * primary pointer is a finger (`TOUCH_SIZE`); 0 elsewhere, and in static
+   * output. Set by the chart that owns the model, before each scene.
+   */
+  touch = 0;
   /** Every mark's series before facets split them, for legends and summaries. */
   #base: MarkSeries[] | undefined;
   /** The last scene's legends of color scales, sizes, and shapes. */
@@ -4292,6 +4299,7 @@ export class ChartModel {
       title: styles.legend("legendTitle"),
       value: styles.legend("tickLabel"),
       lineHeight,
+      entryHeight: this.touch && TOUCH_ENTRY,
       locale: config.locale,
       surface: surface(theme),
       read: styles.read,

@@ -1206,6 +1206,7 @@ function measureLegend(
   const swatch = Math.max(SWATCH, ...rows.map((row) => row.sample?.width ?? 0));
   const entryHeight = Math.max(
     text.lineHeight,
+    text.entryHeight,
     ...rows.map((row) => Math.max(kit.textHeight(text.label, row.label), row.sample?.height ?? 0)),
   );
   const widths = rows.map(

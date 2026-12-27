@@ -942,8 +942,9 @@ middle, Backspace, and 0). The option is the chart's: panels take no
 
 The buttons are 24 px wide and high. Where the page's primary pointer is a
 finger (`(pointer: coarse)`), they and the menu's entries are 44 px; a
-laptop with a trackpad and a touch screen keeps 24 px. A chart takes the
-size as it is drawn. A touch that finds the buttons hidden shows them, and
+laptop with a trackpad and a touch screen keeps 24 px. The chart's other
+controls follow the same rule ([Accessibility](accessibility.md#what-every-chart-has)).
+A chart takes the size as it is drawn. A touch that finds the buttons hidden shows them, and
 the next one presses.
 
 ## Events
@@ -1275,8 +1276,8 @@ chart.point(x="weight", y="mpg", series="origin", id="cars",
 - **Legends.** With `legend: { action: "select" }` (or a guide legend's
   `action`), a legend entry selects the series it names instead of hiding
   them: alone, or with Shift added or removed; a press on the one selected
-  clears. Entries show which are selected (`aria-pressed`) and dim the
-  others. `action: false` makes entries do nothing of the chart's own,
+  clears. Entries dim while others are selected, and their buttons are
+  named by what a press does: "Select", "Select only", or "Deselect". `action: false` makes entries do nothing of the chart's own,
   `click` still reporting them.
 - **Setting it.** `chart.select` takes a selection of any kind; a brush's
   x range alone may be a pair (`chart.select([from, to])`). Items and

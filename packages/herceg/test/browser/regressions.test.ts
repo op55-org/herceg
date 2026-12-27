@@ -191,7 +191,7 @@ describe("runtime regressions", () => {
     button.click();
     chart.render();
     expect(document.activeElement).toBe(button);
-    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.title).toMatch(/^Show /);
     chart.destroy();
   });
 

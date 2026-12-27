@@ -45,6 +45,8 @@ export interface Handle {
 
 /** Pixels from a brush's edge within which a press resizes it rather than moves it. */
 const EDGE = 5;
+/** The same for a finger, which presses 44 pixels: as far outside the edge as inside. */
+const TOUCH_EDGE = 22;
 
 export class Brush {
   /**
@@ -110,7 +112,8 @@ export class Brush {
 
   /**
    * What a press at a pixel of `panel` would move of `selection`: the ends
-   * within a few pixels of it, or inside it, every end; undefined off it,
+   * within a few pixels of it (more for a finger, `touch`, but the middle
+   * third of a narrow brush), or inside it, every end; undefined off it,
    * and for lassos, which are neither moved nor resized.
    */
   handleAt(
@@ -118,20 +121,26 @@ export class Brush {
     py: number,
     selection: BrushSelection,
     panel: BrushPanel,
+    touch: boolean,
   ): Handle | undefined {
     if (selection.lasso) return undefined;
     const [x0, x1, y0, y1] = pixelEnds(selection, panel, true) as [number, number, number, number];
     const [left, right] = [Math.min(x0, x1), Math.max(x0, x1)];
     const [top, bottom] = [Math.min(y0, y1), Math.max(y0, y1)];
-    if (px < left - EDGE || px > right + EDGE || py < top - EDGE || py > bottom + EDGE)
+    const edge = touch ? TOUCH_EDGE : EDGE;
+    if (px < left - edge || px > right + edge || py < top - edge || py > bottom + edge)
       return undefined;
-    const near = (end: number, at: number, ranged: unknown) =>
-      !!ranged && Math.abs(end - at) <= EDGE;
+    const near = (end: number, other: number, at: number, ranged: unknown) => {
+      if (!ranged || Math.abs(end - at) > edge) return false;
+      // On the side of the other end, a finger's reach leaves the middle to move the brush by.
+      const within = (at - end) * (other - end) > 0;
+      return !touch || !within || Math.abs(at - end) <= Math.max(EDGE, Math.abs(other - end) / 3);
+    };
     const handle = {
-      x0: near(x0, px, selection.x),
-      x1: near(x1, px, selection.x),
-      y0: near(y0, py, selection.y),
-      y1: near(y1, py, selection.y),
+      x0: near(x0, x1, px, selection.x),
+      x1: near(x1, x0, px, selection.x),
+      y0: near(y0, y1, py, selection.y),
+      y1: near(y1, y0, py, selection.y),
     };
     const resizes = handle.x0 || handle.x1 || handle.y0 || handle.y1;
     if (resizes) return handle;

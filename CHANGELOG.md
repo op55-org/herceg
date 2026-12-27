@@ -95,7 +95,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   page](docs/guide/interaction.md#swipes-over-maps-and-networks) while two
   zoom and pan the chart.
 - **Accessibility.** [Keyboard reading](docs/guide/accessibility.md)
-  including cell navigation by row and column, high-contrast themes,
+  including cell navigation by row and column, a legend that is one tab
+  stop and announces what it hides, high-contrast themes,
   reduced motion, described figures and grids, and tagged PDF.
   Check [what a chart leaves out](docs/guide/data.md#what-charts-leave-out)
   before drawing (`omissions`, Python `Chart.omissions()`), in a mounted

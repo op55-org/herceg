@@ -1033,6 +1033,7 @@ export class ItemViews {
       membership: model.layoutMembership,
       owner: model,
       drillable: !!model.config.interaction?.zoom,
+      touch: model.touch,
       id,
       bounds: panel.plot,
       rows,

@@ -172,7 +172,7 @@ describe("mounting", () => {
     },
     {
       with: "a tree's breadcrumbs and toolbar",
-      controls: ["nav button", '[role="toolbar"] button'],
+      controls: ["nav button", "[role=toolbar]:not([aria-label=Legend]) button"],
       make: () => {
         const chart = createChart(host, {
           marks: [treemap(sales(), { path: ["region", "city"], value: "revenue" })],
@@ -475,14 +475,14 @@ describe("interaction", () => {
     button("All").click();
     chart.render();
     // The mark hidden whole hides its series, as their entries say.
-    expect(["a", "b", "All"].map((label) => button(label).getAttribute("aria-pressed"))).toEqual([
-      "false",
-      "false",
-      "false",
+    expect(["a", "b", "All"].map((label) => button(label).title)).toEqual([
+      "Show a",
+      "Show b",
+      "Show All",
     ]);
     button("a").click();
     chart.render();
-    expect(button("a").getAttribute("aria-pressed")).toBe("true");
+    expect(button("a").title).toMatch(/^Hide /);
     expect(chart.getHiddenKeys()).not.toContain('{"mark":"p"}');
     chart.destroy();
   });
@@ -498,14 +498,11 @@ describe("interaction", () => {
     chart.setVisibility('{"mark":"p"}', false);
     await chart.loading;
     chart.render();
-    expect(["a", "b"].map((label) => button(label).getAttribute("aria-pressed"))).toEqual([
-      "false",
-      "false",
-    ]);
+    expect(["a", "b"].map((label) => button(label).title)).toEqual(["Show a", "Show b"]);
     // Showing a series shows it, whatever hid it.
     button("a").click();
     chart.render();
-    expect(button("a").getAttribute("aria-pressed")).toBe("true");
+    expect(button("a").title).toMatch(/^Hide /);
     expect(chart.getHiddenKeys()).not.toContain('{"mark":"p"}');
     chart.destroy();
   });
@@ -540,11 +537,11 @@ describe("interaction", () => {
       chart.render();
       const button = () =>
         [...chart.root.querySelectorAll("button")].find((b) => b.textContent === "P at zero")!;
-      expect(button().getAttribute("aria-pressed")).toBe("false");
+      expect(button().title).toMatch(/^Show /);
       // A press keeps q's "a" as what it stands for, every mark's "a", which it lets go of too.
       button().click();
       chart.render();
-      expect(button().getAttribute("aria-pressed")).toBe("true");
+      expect(button().title).toMatch(/^Hide /);
       chart.destroy();
     });
 
@@ -1597,7 +1594,7 @@ describe("networks", () => {
     expect(data!.textContent).toBe("Data");
     sales!.click();
     chart.render();
-    expect(sales!.getAttribute("aria-pressed")).toBe("false");
+    expect(sales!.title).toMatch(/^Show /);
     key("End");
     expect(live.textContent).toBe("n. Bo — Cy: 2");
     expect(modelOf(chart).inspectItem(JSON.stringify([0, "Dee"]))).toBeUndefined();

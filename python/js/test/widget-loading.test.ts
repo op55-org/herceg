@@ -125,9 +125,8 @@ it("restores panels' views and cameras, and keeps what a panel's legend hid, onc
     [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
   button("Quiet").click();
   again.render();
-  const pressed = () =>
-    [button("Quiet"), button("Other")].map((b) => b.getAttribute("aria-pressed"));
-  expect(pressed()).toEqual(["true", "false"]);
+  const does = () => [button("Quiet"), button("Other")].map((b) => b.title);
+  expect(does()).toEqual(["Hide Quiet", "Show Other"]);
   // Python's snapshot holds what this browser reported of it.
   const state = visibilityState(again);
   const reported = await vi.waitFor(() => {
@@ -144,5 +143,5 @@ it("restores panels' views and cameras, and keeps what a panel's legend hid, onc
   expect(third).not.toBe(again);
   await vi.waitFor(() => expect(third.getHiddenKeys()).toEqual([entry!.key]));
   third.render();
-  expect(pressed()).toEqual(["true", "false"]);
+  expect(does()).toEqual(["Hide Quiet", "Show Other"]);
 });

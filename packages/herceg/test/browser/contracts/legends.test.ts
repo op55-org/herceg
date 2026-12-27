@@ -95,7 +95,7 @@ describe("legend.toggle", () => {
       expect(before.paints, "its color is drawn").toContain(first!.color);
       expect(button!.textContent).toBe(first!.label);
       click(chart, button!);
-      expect(button!.getAttribute("aria-pressed")).toBe("false");
+      expect(button!.title).toMatch(/^Show /);
       expect(chart.getHiddenKeys()).toEqual([first!.key]);
       // What it names is drawn no more; what other entries name still is.
       expectLess(cell.row, byPanel(chart)[""], before.drawn);
@@ -104,7 +104,7 @@ describe("legend.toggle", () => {
         expect(hidden).not.toContain(first!.color);
       for (const { color } of others) expect(hidden).toContain(color);
       click(chart, button!);
-      expect(button!.getAttribute("aria-pressed")).toBe("true");
+      expect(button!.title).toMatch(/^Hide /);
       expect(chart.getHiddenKeys()).toEqual([]);
       expect(paintsByPanel(chart)[""]).toEqual(before.paints);
       expect(byPanel(chart)[""]).toBe(before.drawn);

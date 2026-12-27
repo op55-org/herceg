@@ -20,6 +20,8 @@ const OUTSIDE = 10;
 const INSIDE = 4;
 /** The least width of the window's own hit area, between the edges'. */
 const MIDDLE = 6;
+/** The least of an edge's hit area a finger finds on the strip, as WCAG 2.2 asks for. */
+const TOUCH_LEAST = 24;
 /** Steps of the keys, as shares of the strip's width. */
 const STEP = 0.01;
 const PAGE = 0.1;
@@ -54,14 +56,19 @@ interface Drag {
   moved: boolean;
 }
 
-/** Makes the sliders of `chart`, over the strip that `strip` reads. */
-export function controls(chart: Chart, strip: () => DrawnStrip | undefined): Sliders {
-  return new Sliders(chart, strip);
+/** Makes the sliders of `chart`, over the strip that `strip` reads, as wide as `touch` says a finger needs. */
+export function controls(
+  chart: Chart,
+  strip: () => DrawnStrip | undefined,
+  touch: () => number,
+): Sliders {
+  return new Sliders(chart, strip, touch);
 }
 
 export class Sliders {
   readonly #chart: Chart;
   readonly #read: () => DrawnStrip | undefined;
+  readonly #touch: () => number;
   readonly #group: HTMLDivElement;
   readonly #parts: Record<Part, HTMLDivElement>;
   readonly #live: HTMLDivElement;
@@ -75,9 +82,10 @@ export class Sliders {
   /** What the parts' styles and attributes were last set to, by element and name. */
   readonly #set = new WeakMap<Element, Map<string, string>>();
 
-  constructor(chart: Chart, strip: () => DrawnStrip | undefined) {
+  constructor(chart: Chart, strip: () => DrawnStrip | undefined, touch: () => number) {
     this.#chart = chart;
     this.#read = strip;
+    this.#touch = touch;
     const document = chart.root.ownerDocument;
     const div = () => document.createElement("div");
     this.#group = div();
@@ -178,19 +186,35 @@ export class Sliders {
     this.#style(this.#group, "height", `${plot.height}px`);
     // Hit areas side by side: the edges' reach into the window leaves its
     // middle, at least a few pixels wide, to the window, so a narrow one
-    // still pans.
+    // still pans. For a finger each is as wide as it needs: an edge reaches
+    // as far outside as inside, further inside where the strip ends, whose
+    // ends the chart may be cut at: there each keeps a part on the strip.
     const [from, to] = pixels(strip, shown);
-    const inside = Math.max(0, Math.min(INSIDE, (to - from - MIDDLE) / 2));
-    const half = Math.max(MIDDLE, to - from - 2 * inside) / 2;
+    const touch = this.#touch();
+    const least = touch || MIDDLE;
+    const inside = (outside: number) =>
+      Math.min(
+        Math.max(0, (to - from - least) / 2),
+        touch ? touch - Math.min(touch / 2, outside) : INSIDE,
+      );
     const middleX = (from + to) / 2;
+    let first = Math.min(from + inside(from - plot.x), middleX - least / 2);
+    let last = Math.max(to - inside(plot.x + plot.width - to), middleX + least / 2);
+    if (touch) {
+      const edge = Math.min(TOUCH_LEAST, plot.width / 4);
+      const pan = Math.min(touch, plot.width / 2);
+      last = Math.min(last, plot.x + plot.width - edge);
+      first = Math.max(plot.x + edge, Math.min(first, last - pan));
+      last = Math.max(last, first + pan);
+    }
     const { left, window: middle, right } = this.#parts;
     const place = (part: HTMLDivElement, x0: number, x1: number) => {
       this.#style(part, "left", `${x0 - plot.x}px`);
       this.#style(part, "width", `${x1 - x0}px`);
     };
-    place(left, from - OUTSIDE, middleX - half);
-    place(middle, middleX - half, middleX + half);
-    place(right, middleX + half, to + OUTSIDE);
+    place(left, touch ? first - touch : from - OUTSIDE, first);
+    place(middle, first, last);
+    place(right, last, touch ? last + touch : to + OUTSIDE);
     // Each edge names the value at it: on a reversed axis, the left one
     // holds the end. Bounds are where Home and End take each slider.
     const span = spanOf(strip, shown);

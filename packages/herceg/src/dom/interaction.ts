@@ -55,6 +55,7 @@ import type {
   AxisGuide,
   LabelBox,
   LegendGuide,
+  LegendItem,
   PlotRect,
   Scene,
   TextItem,
@@ -85,7 +86,7 @@ import type {
   Target,
 } from "./events.ts";
 import type { CursorPosition } from "./handle.ts";
-import type { LegendClick } from "./legend.ts";
+import type { Legend, LegendClick } from "./legend.ts";
 import { pressed, pressFocus } from "./press-focus.ts";
 import { frameCount, report } from "./scheduler.ts";
 import type { svgElement } from "./svg-layer.ts";
@@ -108,7 +109,8 @@ export { Bindings };
  * Whether an event's target is in a toolbar of the chart on `root` (its
  * controls', any panel's, or one in an anchor), whose menu may lie over
  * another panel's plot; or in such a menu alone (`part`). A chart in a
- * toolbar of the page's is not in one.
+ * toolbar of the page's is not in one. Its legend is one too, which callers
+ * leave out.
  */
 export function onToolbar(
   root: Element,
@@ -206,12 +208,10 @@ export interface InteractionHost {
   overlay(): SVGSVGElement;
   /** The live region, which reads sentences aloud. */
   readonly live: HTMLElement;
-  /** The legend's element, whose presses and clicks are its own. */
-  readonly legend: HTMLElement;
+  /** The legend: its element, whose presses and clicks are its own, the entry each click was on, and its lost focus. */
+  readonly legend: Pick<Legend, "element" | "clicked" | "focused">;
   /** What holds the chart's anchors (dom/anchors.ts), whose input is the application's; undefined before the first. */
   anchors(): HTMLElement | undefined;
-  /** The entry each click on the legend was on, as drawn then (see `Legend.clicked`). */
-  readonly legendClicks: WeakMap<Event, LegendClick>;
   /** What a legend entry of `keys` (its own, or its targets) stands for (see `legendMembers`). */
   members(keys: readonly string[]): { series: string[]; items: string[] };
   /** What a legend entry of `keys` acts on, as references name it. */
@@ -476,6 +476,16 @@ type Compiled = [
 const shapeScales = (shape: BrushSpec): readonly ("x" | "y")[] =>
   shape === "x" ? ["x"] : shape === "y" ? ["y"] : ["x", "y"];
 
+/** An entry of the legends drawn: its legend, its item, and its button. */
+interface DrawnEntry {
+  readonly guide: LegendGuide;
+  readonly item: LegendItem;
+  readonly button: HTMLButtonElement;
+}
+
+/** The focused element of the document or shadow root `root` is in. */
+const activeIn = (root: Element) => (root.getRootNode() as Document | ShadowRoot).activeElement;
+
 /** The opacity of an entry of a legend that selects while others are selected, as hidden entries fade. */
 const HIDDEN_ENTRY = 0.4;
 
@@ -540,8 +550,8 @@ export class Interaction {
   #pointer: { x: number; y: number } | null = null;
   /** Whether the pointer is a touch, which reaches further (see `#slop`). */
   #touch = false;
-  /** The reach of the press being resolved, for what picks for it (see `#pressing`). */
-  #pressReach: number | undefined;
+  /** Whether the press being resolved is a touch, for what picks for it (see `#pressing`). */
+  #pressTouch: boolean | undefined;
   /** The element the pointer last moved over, which says the legend entry it is on. */
   #over: EventTarget | null = null;
   /**
@@ -641,10 +651,16 @@ export class Interaction {
   #pinMode: unknown;
   /** Whether the pinned tooltip takes the keyboard's focus once drawn (pinned from the keyboard). */
   #focusPin = false;
-  /** The legends' actions as last drawn, to restore their entries' states when they change. */
-  #legendActions = "";
   /** The scene and the selection the legends' entries last said. */
   #legendsDrawn: [Scene | undefined, ChartSelection | null] = [undefined, null];
+  /** The legends' entries as last drawn, in order, with their buttons. */
+  #legendEntries: readonly DrawnEntry[] = [];
+  /** The legend entry the Tab key goes to: the last that had the focus. */
+  #legendStop: HTMLButtonElement | undefined;
+  /** Entries that hide clicked in the input being played (see `play`), by panel and key. */
+  #toggled: Map<string, LegendClick> | undefined;
+  /** Waiting to say which chart the focus went back to (see `#sayBack`). */
+  #back: ReturnType<typeof setTimeout> | undefined;
   /** Lets the pin go on a press outside the chart, while one is pinned. */
   #outside: ((event: Event) => void) | undefined;
   /** A press that may be on a rule, and the input after it, waiting for picking to tell; null when none. */
@@ -974,7 +990,7 @@ export class Interaction {
     const shown = selection?.kind === "brush" && owner?.panels.includes(panel.key);
     // It is drawn on its own value axis.
     const on = this.#kit.withY(panel, this.#kit.verticalOf(owner));
-    const handle = shown ? brush?.handleAt(x, y, selection, on) : undefined;
+    const handle = shown ? brush?.handleAt(x, y, selection, on, this.#finger()) : undefined;
     return handle && { brush: brush!, selection: selection as BrushSelection, handle, on };
   }
 
@@ -1434,7 +1450,9 @@ export class Interaction {
     return (
       (!!this.#pin && this.#tooltip.element.contains(target as Node)) ||
       this.#inAnchor(target) ||
-      (this.#host.model.layouts.length > 0 && onToolbar(this.#host.root, target, part))
+      (this.#host.model.layouts.length > 0 &&
+        !this.#host.legend.element.contains(target as Node) &&
+        onToolbar(this.#host.root, target, part))
     );
   }
 
@@ -1722,6 +1740,8 @@ export class Interaction {
     if (held.length === 0) return;
     const controlled = !!this.#host.model.items?.asked().length;
     const rect = this.#host.root.getBoundingClientRect();
+    const toggled = new Map<string, LegendClick>();
+    this.#toggled = toggled;
     for (const event of held) {
       const gesture =
         event instanceof MouseEvent && event.type !== "pointermove" && event.type !== "contextmenu";
@@ -1733,10 +1753,13 @@ export class Interaction {
         continue;
       this.#handlers.get(event.type)?.(event as never);
     }
+    this.#toggled = undefined;
+    this.#sayToggled(toggled.values());
   }
 
   dispose(): void {
     this.#disposed = true;
+    clearTimeout(this.#back);
     this.#watchOutside(false);
     if (this.#host.model.pins === this) this.#host.model.pins = undefined;
     // A rule being dragged no longer holds its place (a mark may outlive its chart).
@@ -1836,7 +1859,12 @@ export class Interaction {
    * finger. A press resolved later reaches as its own pointer did.
    */
   #slop(): number {
-    return this.#pressReach ?? (this.#touch ? 8 : 4);
+    return this.#finger() ? 8 : 4;
+  }
+
+  /** Whether what is picked now is a finger's: the press' being resolved, else the pointer's. */
+  #finger(): boolean {
+    return this.#pressTouch ?? this.#touch;
   }
 
   /**
@@ -1844,12 +1872,12 @@ export class Interaction {
    * leaving the reach of the pointer now as it is.
    */
   #pressing<T>(event: MouseEvent, read: () => T): T {
-    const before = this.#pressReach;
-    this.#pressReach = (event as PointerEvent).pointerType === "touch" ? 8 : 4;
+    const before = this.#pressTouch;
+    this.#pressTouch = (event as PointerEvent).pointerType === "touch";
     try {
       return read();
     } finally {
-      this.#pressReach = before;
+      this.#pressTouch = before;
     }
   }
 
@@ -2043,9 +2071,9 @@ export class Interaction {
     element: EventTarget | null | undefined,
     click?: Event,
   ): LegendClick | null | undefined {
-    const clicked = click && this.#host.legendClicks.get(click);
+    const clicked = click && this.#host.legend.clicked.get(click);
     if (clicked) return clicked;
-    const legend = this.#host.legend;
+    const legend = this.#host.legend.element;
     if (!(element instanceof Node) || !legend.contains(element)) return undefined;
     const button = (element instanceof Element ? element : element.parentElement)?.closest(
       "button",
@@ -2066,13 +2094,12 @@ export class Interaction {
    * A legend entry's `select` action (a legend's own hides): selects the
    * series it names, alone; with `add` (Shift), added to the series
    * selected, or taken out where they all are; pressed again as the only
-   * ones selected, none.
+   * ones selected, none. Returns what says so (see `#decide`), once
+   * listeners of the click have heard of it.
    */
-  #legendSelect(click: MouseEvent, add: boolean, cause: ChangeCause): void {
-    const found = this.#legendItem(click.target, click);
-    if (found?.guide.action !== "select") return;
+  #legendSelect({ item }: LegendClick, add: boolean, cause: ChangeCause): () => void {
     const host = this.#host;
-    const [kind, keys] = this.#legendNames(found.item.selects ?? found.item.key);
+    const [kind, keys] = this.#legendNames(item.selects ?? item.key);
     const held = this.#heldOf(kind);
     const all = keys.length > 0 && keys.every((key) => held.includes(key));
     const next = add
@@ -2083,15 +2110,17 @@ export class Interaction {
         ? []
         : keys;
     const sorted = [...next].sort();
-    host.select(
+    const chosen: ChartSelection | null =
       next.length === 0
         ? null
         : kind === "series"
           ? { kind, series: sorted }
-          : { kind, items: sorted },
-      undefined,
-      cause,
-    );
+          : { kind, items: sorted };
+    const before = host.selection();
+    host.select(chosen, undefined, cause);
+    // Its series are selected together, so the first says whether they are.
+    const [key] = keys;
+    return () => this.#decide(before, undefined, chosen, { series: key, item: key }, item.label);
   }
 
   /** The keys of the series or items the selection holds, where it is of `kind`. */
@@ -2113,49 +2142,114 @@ export class Interaction {
   }
 
   /**
-   * Says what pressing the entries of legends that do not hide does: in a
-   * legend that selects, pressed while their series are selected (and the
-   * others faded while some are); in one that does nothing, nothing.
+   * Makes the legends' entries one tab stop, and says what pressing those of
+   * legends that select does: the one selected alone is let go of, others
+   * are selected, and drawn faded while others than theirs are.
    */
   #legendStates(scene: Scene): void {
     // Frames of the cursor alone change neither the legends nor the selection.
     const selection = this.#host.selection();
-    if (scene === this.#legendsDrawn[0] && selection === this.#legendsDrawn[1]) return;
+    const [last, held] = this.#legendsDrawn;
+    if (scene === last && selection === held) return;
     this.#legendsDrawn = [scene, selection];
-    const legends = scene.guides.filter((guide): guide is LegendGuide => guide.kind === "legend");
-    const actions = JSON.stringify(legends.map(({ action }) => action));
-    const changed = actions !== this.#legendActions;
-    this.#legendActions = actions;
-    if (!changed && !legends.some(({ action }) => action !== undefined && action !== "hide"))
+    const before = this.#legendEntries;
+    if (scene !== last) {
+      // Buttons are in the order of the legends' entries (dom/legend.ts).
+      const buttons = this.#host.legend.element.querySelectorAll("button");
+      this.#legendEntries = scene.guides
+        .filter((guide): guide is LegendGuide => guide.kind === "legend")
+        .flatMap((guide) => guide.entries.map((item) => ({ guide, item })))
+        .map((entry, i) => ({ ...entry, button: buttons[i]! }))
+        .filter(({ button }) => button);
+    }
+    for (const { guide, item, button } of this.#legendEntries) {
+      if (guide.action !== "select") continue;
+      const [kind, keys] = this.#legendNames(item.selects ?? item.key);
+      const chosen = new Set(this.#heldOf(kind));
+      const on = keys.length > 0 && keys.every((key) => chosen.has(key));
+      const verb = !on ? "Select" : chosen.size > keys.length ? "Select only" : "Deselect";
+      button.title = `${verb} ${item.label}`;
+      button.setAttribute("aria-label", button.title);
+      button.style.opacity = chosen.size > 0 && !on ? String(HIDDEN_ENTRY) : "";
+    }
+    if (scene === last) return;
+    this.#handFocus(before);
+    this.#rove();
+  }
+
+  /**
+   * Leaves the Tab key one of the legends' entries, the one with the focus,
+   * last focused, or first, and has a finger's reach over the gaps between
+   * them: half of that beside one, and that between rows (see `TOUCH_ENTRY`).
+   */
+  #rove(): void {
+    const buttons = this.#legendEntries.map(({ button }) => button);
+    const stop =
+      [activeIn(this.#host.root), this.#legendStop].find((one) =>
+        (buttons as unknown[]).includes(one),
+      ) ?? buttons[0];
+    this.#legendStop = stop as HTMLButtonElement | undefined;
+    const { touch } = this.#host.model;
+    const { element } = this.#host.legend;
+    const role = buttons.length > 1 ? "toolbar" : "group";
+    if (element.getAttribute("role") !== role) element.setAttribute("role", role);
+    for (const button of buttons) {
+      const at = button === stop ? 0 : -1;
+      if (button.tabIndex !== at) button.tabIndex = at;
+      // The legend writes its styles anew where an entry changed.
+      const { style } = button;
+      if (!touch !== !style.minHeight)
+        Object.assign(
+          style,
+          touch
+            ? { minHeight: "28px", padding: "0 8px", marginLeft: "-8px" }
+            : { minHeight: "", padding: "0", marginLeft: "" },
+        );
+    }
+  }
+
+  /**
+   * Hands the focus of an entry the legend no longer lists to the one after
+   * it, or before it at the end: in its legend, or another of its panel that
+   * does the same. The chart, or what a listener gave it to, keeps it
+   * otherwise.
+   */
+  #handFocus(before: readonly DrawnEntry[]): void {
+    const { root, legend } = this.#host;
+    const { focused } = legend;
+    legend.focused = null;
+    const guide = before.find(({ button }) => button === focused)?.guide;
+    // Outside the chart's shadow root, only the document knows what has it.
+    const { activeElement, body } = root.ownerDocument;
+    const active = activeIn(root) ?? activeElement;
+    if (!guide || (active !== root && active !== body)) return;
+    const listed = before.filter((entry) => entry.guide.key === guide.key);
+    const at = listed.findIndex(({ button }) => button === focused);
+    // Of guides without ids, a key may be another legend's by now.
+    const now = this.#legendEntries.filter(
+      (entry) =>
+        entry.guide.panel === guide.panel &&
+        (entry.guide.action ?? "hide") === (guide.action ?? "hide"),
+    );
+    for (const { item } of [...listed.slice(at), ...listed.slice(0, at).reverse()]) {
+      const same = now.filter((entry) => entry.item.key === item.key);
+      const next = same.find((entry) => entry.guide.key === guide.key) ?? same[0];
+      if (!next) continue;
+      next.button.focus({ preventScroll: true });
       return;
-    const buttons = this.#host.legend.querySelectorAll("button");
-    let k = 0;
-    for (const { action, entries } of legends)
-      for (const item of entries) {
-        const button = buttons[k++];
-        if (!button) continue;
-        if (action === undefined || action === "hide") {
-          // Hiding again: pressed and titled as the legend draws entries that hide.
-          if (changed) {
-            button.setAttribute("aria-pressed", item.mixed ? "mixed" : String(!item.hidden));
-            button.title = `${item.hidden || item.mixed ? "Show" : "Hide"} ${item.label}`;
-            button.style.opacity = "";
-          }
-          continue;
-        }
-        if (action === false) {
-          button.removeAttribute("aria-pressed");
-          button.removeAttribute("title");
-          button.style.opacity = "";
-          continue;
-        }
-        const [kind, keys] = this.#legendNames(item.selects ?? item.key);
-        const chosen = new Set(this.#heldOf(kind));
-        const on = keys.length > 0 && keys.every((key) => chosen.has(key));
-        button.setAttribute("aria-pressed", String(on));
-        button.title = `${on ? "Deselect" : "Select"} ${item.label}`;
-        button.style.opacity = chosen.size > 0 && !on ? String(HIDDEN_ENTRY) : "";
-      }
+    }
+  }
+
+  /** Says what clicks on entries that hide did: whether each one's series are hidden after them. */
+  #sayToggled(entries: Iterable<LegendClick>): void {
+    if (this.#disposed) return;
+    const { hidden } = this.#host.model;
+    const said = [...entries].map(({ guide, item }) => {
+      const keys = [item.targets ?? item.key].flat();
+      const gone = keys.every((key) => hidden.hiddenIn(key, guide.panel));
+      return `${item.label} ${gone ? "hidden" : "shown"}.`;
+    });
+    if (said.length > 0) this.#say(said.join(" "));
   }
 
   /**
@@ -3259,7 +3353,9 @@ export class Interaction {
         if (event.pointerType !== "touch") root.setPointerCapture?.(event.pointerId);
         return;
       }
-      const action = this.#bindingsIn(panel).match("drag", event, this.#takes(panel, x, y))?.action;
+      const action = this.#pressing(event, () =>
+        this.#bindingsIn(panel).match("drag", event, this.#takes(panel, x, y)),
+      )?.action;
       const type = action?.type;
       const mode =
         type === "pan" || type === "brush" || type === "cursor"
@@ -3376,7 +3472,8 @@ export class Interaction {
     // Double click resets: on a plot, its scales; elsewhere, every one. The
     // legend's buttons keep their clicks.
     on("dblclick", (event) => {
-      if (host.legend.contains(event.target as Node) || this.#onContent(event.target)) return;
+      if (host.legend.element.contains(event.target as Node) || this.#onContent(event.target))
+        return;
       const { x, y } = local(event);
       if (this.#itemsAt(x, y)) return;
       const panel = this.#panelAt(x, y);
@@ -3421,18 +3518,42 @@ export class Interaction {
     on("click", (event) => {
       const click = read?.event === event ? read.click : legendClick(event);
       read = undefined;
+      const entry = this.#legendItem(event.target, event);
+      const action = entry?.guide.action;
       // A legend that selects selects first: the click is reported after.
-      this.#legendSelect(event, event.shiftKey, event.detail === 0 ? "keyboard" : "pointer");
+      const said =
+        action === "select"
+          ? this.#legendSelect(entry!, event.shiftKey, event.detail === 0 ? "keyboard" : "pointer")
+          : undefined;
       // After input still waiting to be read, in order.
       if (click && this.#pending.length) this.#pending.push({ type: "legend", click });
       else if (click) host.events.emit("click", click);
+      said?.();
+      if (!entry || action === "select" || action === false) return;
+      // Clicks held while this loaded have all acted: each entry is said once.
+      if (this.#toggled)
+        this.#toggled.set(JSON.stringify([entry.guide.panel, entry.item.key]), entry);
+      else this.#sayToggled([entry]);
     });
 
     // Keys in an anchor are the application's.
-    on("keydown", (event) => this.#inAnchor(event.target) || this.#key(event));
+    on("keydown", (event) => {
+      // A key pressed since has its own to say.
+      clearTimeout(this.#back);
+      if (event.key === "Tab" && event.shiftKey) this.#sayBack(event.target);
+      if (!this.#inAnchor(event.target)) this.#key(event);
+    });
+    on("focusin", ({ target }) => {
+      if (!host.legend.element.contains(target as Node)) return;
+      this.#legendStop = target as HTMLButtonElement;
+      this.#rove();
+    });
+    for (const type of ["pointerdown", "wheel"] as const)
+      on(type, () => clearTimeout(this.#back), { capture: true, passive: true });
     // Focus moving to the chart's own controls (its legend) keeps the cursor;
     // to an anchor, the application's, it leaves the chart.
     on("focusout", (event) => {
+      if (event.target === root) clearTimeout(this.#back);
       const to = event.relatedTarget;
       if (host.root.contains(to as Node | null) && !this.#inAnchor(to)) return;
       this.#keyboard = this.#gone = null;
@@ -3890,7 +4011,7 @@ export class Interaction {
     const clears =
       !!brush &&
       (settings?.clear ?? "click") === "click" &&
-      !(settings?.edit && panel && this.#brushAt(panel, x, y));
+      !(settings?.edit && panel && this.#pressing(event, () => this.#brushAt(panel, x, y)));
     return () => {
       if (drills) this.#drill(target!, x, y, "pointer");
       const before = host.selection();
@@ -4110,7 +4231,7 @@ export class Interaction {
     before: ChartSelection | null,
     rows?: ClickedRows,
     chosen?: ChartSelection | null,
-    target?: Target,
+    target?: Target | { readonly series: unknown; readonly item: unknown },
     name?: string,
   ): void {
     if (this.#disposed) return;
@@ -4666,6 +4787,23 @@ export class Interaction {
   #say(text: string): void {
     const { live } = this.#host;
     live.textContent = live.textContent === text ? `${text}\u00a0` : text;
+  }
+
+  /**
+   * Shift+Tab out of `target`, a control in the chart (its legend's entry),
+   * to the chart itself: VoiceOver says nothing of a focus that goes to what
+   * holds the element it was on, so the chart says its name. A moment later,
+   * as screen readers drop what is announced while the focus moves, unless
+   * something else is said, pressed, or focused first.
+   */
+  #sayBack(target: EventTarget | null): void {
+    const { root, live } = this.#host;
+    if (target === root) return;
+    const was = live.textContent;
+    this.#back = setTimeout(() => {
+      if (activeIn(root) === root && live.textContent === was)
+        this.#say(root.getAttribute("aria-label")!);
+    }, 100);
   }
 
   /**

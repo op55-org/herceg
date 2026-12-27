@@ -1283,7 +1283,10 @@ describe("a finger on a map or a network", () => {
           async (pressed) => {
             const { x, y } = pageOrigin(pressed);
             // A touch that finds the buttons hidden shows them, and focuses the chart.
-            if (pressed.closest<HTMLElement>("[role=toolbar]")!.style.opacity === "0") {
+            if (
+              pressed.closest<HTMLElement>("[role=toolbar]:not([aria-label=Legend])")!.style
+                .opacity === "0"
+            ) {
               await tap([x + 12, y + 12]);
               await expect.poll(() => document.activeElement).toBe(chart.root);
             }
@@ -1319,7 +1322,9 @@ describe("a finger on a map or a network", () => {
 
     it.each(cases.slice(0, 1))("shows the buttons of a %s with %s at a tap", async (plane, way) => {
       await mount(plane, PAST[way]);
-      const toolbar = chart.root.querySelector<HTMLElement>("[role=toolbar]")!;
+      const toolbar = chart.root.querySelector<HTMLElement>(
+        "[role=toolbar]:not([aria-label=Legend])",
+      )!;
       expect(toolbar.style.opacity).toBe("0");
       const { x, y } = pageOrigin(chart.root);
       await tap([x + BACKGROUND[0], y + BACKGROUND[1]]);

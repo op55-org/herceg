@@ -458,6 +458,8 @@ export class MountedChart implements Chart, ExportsScene {
   /** The fonts measured with, as the page uses them, how, and their faces' loading while pending. */
   #fonts: Fonts | undefined;
   #page: PageFonts | undefined;
+  /** Whether the page's primary pointer is a finger, read as each scene is made. */
+  readonly #coarse: MediaQueryList | undefined;
   #fontsMeasure: MeasureText | undefined;
   #fontsLoading: Promise<void> | undefined;
   #scene: Scene | undefined;
@@ -771,6 +773,9 @@ export class MountedChart implements Chart, ExportsScene {
     this.root.tabIndex = 0;
     this.root.setAttribute("role", "figure");
     this.#svg = new SvgLayer(document, this.#id, adopted?.layer);
+    // `COARSE` and `TOUCH_SIZE` (control-size.ts), not imported: shared with
+    // the code of toolbars, they would leave the chart's bundle for a chunk of their own.
+    this.#coarse = document.defaultView?.matchMedia?.("(pointer: coarse)");
     this.#legend = new Legend(
       document,
       // An entry hidden, or hidden in some panels only, shows its series; one
@@ -2570,6 +2575,7 @@ export class MountedChart implements Chart, ExportsScene {
   #sceneOf(measure: MeasureText, clouds: boolean): Scene {
     // The revision drawn, which its records, `render`, and input events carry.
     this.#model.revision = this.#revision;
+    this.#model.touch = this.#coarse?.matches ? 44 : 0;
     const aligned = this.#aligned;
     this.#model.alignFloors = aligned?.floors();
     const scene = readPage(this.#container, (page) => this.#model.scene(measure, clouds, page));
@@ -3023,6 +3029,7 @@ export class MountedChart implements Chart, ExportsScene {
   #gate(): void {
     const hold = (event: Event): void => {
       const held = this.#held;
+      if (event.type === "keydown") this.#legendKey(event as KeyboardEvent);
       // Input inside an anchor is the application's.
       if (this.#controller || !held || this.#anchors?.layer.contains(event.target as Node)) return;
       this.#loadController().catch(() => {});
@@ -3095,6 +3102,32 @@ export class MountedChart implements Chart, ExportsScene {
       this.root.addEventListener(type, hold);
       this.#cleanup.push(() => this.root.removeEventListener(type, hold));
     }
+  }
+
+  /**
+   * Arrow keys, Home, and End move the focus between the legends' entries:
+   * with or without a controller, so that a key pressed next is on the
+   * entry they went to.
+   */
+  #legendKey(event: KeyboardEvent): void {
+    const { parentElement, previousElementSibling, nextElementSibling } = event.target as Element;
+    const { element } = this.#legend;
+    if (parentElement !== element) return;
+    // In the order of `NAVIGATION_KEYS`: left, right, up, down, Home, End.
+    const to = [
+      previousElementSibling,
+      nextElementSibling,
+      previousElementSibling,
+      nextElementSibling,
+      element.firstElementChild,
+      element.lastElementChild,
+    ][NAVIGATION_KEYS.indexOf(event.key)];
+    const { ctrlKey, altKey, metaKey, shiftKey } = event;
+    // An entry alone leaves the keys to the page.
+    if (to === undefined || !element.children[1] || ctrlKey || altKey || metaKey || shiftKey)
+      return;
+    event.preventDefault();
+    (to as HTMLElement | null)?.focus();
   }
 
   /** Has `loading` wait for the controller to attach; it rejects where `attached` does. */
@@ -3172,8 +3205,7 @@ export class MountedChart implements Chart, ExportsScene {
       model: this.#model,
       overlay: () => this.#svg.overlay(),
       live: this.#live,
-      legend: this.#legend.element,
-      legendClicks: this.#legend.clicked,
+      legend: this.#legend,
       anchors: () => this.#anchors?.layer,
       members: (keys) => this.#members(keys),
       references: (keys) => this.#references(keys),
