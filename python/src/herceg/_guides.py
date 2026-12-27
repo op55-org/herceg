@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypedDict, Union
 
 import numpy as np
 
+from ._colors import RAMP_COLORS, is_ramp_color
 from ._data import _time_ms, duration_ms, listlike
 from ._errors import (
     ChartError,
@@ -969,9 +970,6 @@ class IdentityScale:
         return {"type": "identity"}
 
 
-_HEX = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
-
-
 @refuses
 @dataclass
 class ChannelScale:
@@ -981,13 +979,13 @@ class ChannelScale:
     ``hg.Channel(field="age", scale="fade")``, in ``encode``.
 
     ``range`` is the outputs at the domain's ends: two numbers, or two or
-    more colors (hex, or ``var()``) spread evenly along it. ``domain``
-    defaults to the extent of every column read through the scale, in
-    every mark. ``type`` is ``"linear"``, ``"log"`` (of positive values),
-    or ``"sqrt"`` (of values from 0). Values past the domain extend it,
-    kept within the channel's limits (opacities from 0 to 1), or with
-    ``clamp=True`` take its ends' outputs; colors stay at the ends.
-    Missing values, and values the type cannot take, have no output: the
+    more colors (hex, ``rgb()``, ``"transparent"``, or ``var()``) spread
+    evenly along it. ``domain`` defaults to the extent of every column read
+    through the scale, in every mark. ``type`` is ``"linear"``, ``"log"``
+    (of positive values), or ``"sqrt"`` (of values from 0). Values past the
+    domain extend it, kept within the channel's limits (opacities from 0 to
+    1), or with ``clamp=True`` take its ends' outputs; colors stay at the
+    ends. Missing values, and values the type cannot take, have no output: the
     mark's own paint, or for points, no point."""
 
     _: KW_ONLY
@@ -1005,18 +1003,11 @@ class ChannelScale:
                     "ChannelScale range: a range of numbers is (low, high); "
                     f"received {shown(self.range)}"
                 )
-        elif (
-            not stops
-            or len(stops) < 2
-            or any(
-                # As the engine reads stops: no space around them.
-                not (isinstance(v, str) and (_HEX.fullmatch(v) or re.search(r"\bvar\(", v)))
-                for v in stops
-            )
-        ):
+        elif not stops or len(stops) < 2 or not all(map(is_ramp_color, stops)):
             raise ChartError(
-                "ChannelScale range: expected two numbers, or two or more colors (hex, or "
-                f'var()), such as ("#f7fbff", "#08306b"); received {shown(self.range)}'
+                f"ChannelScale range: expected two numbers, or two or more colors ({RAMP_COLORS}), "
+                'such as ("#f7fbff", "#08306b"); '
+                f"received {shown(self.range)}"
             )
         if self.domain is not None:
             valid = (

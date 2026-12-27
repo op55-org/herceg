@@ -420,10 +420,10 @@ model.update({ scales: { ...scales, heat: { type: "linear", range: ["#ffffff", "
   is refused, and take only `fill` and `color`.
 - **Scales** (`scales`) are the grid's, shared by every channel naming one,
   in columns and rows alike, as a chart's are by its marks: a channel
-  scale is a gradient through hex colors along a number or time field,
-  whose domain, unless given, spans every field read through it over the
-  rows the grid shows (the records and their groups' aggregates together)
-  and grows as rows stream in; a scale of categories colors values by its
+  scale is a gradient through colors (hex, `rgb()`, or `"transparent"`)
+  along a number or time field, whose domain, unless given, spans every
+  field read through it over the rows the grid shows (the records and their
+  groups' aggregates together) and grows as rows stream in; a scale of categories colors values by its
   `map`, else by the theme's palette at the value's place in its domain,
   kept as values come and go. Without a `domain`, such a scale keeps a
   place for every value it has ever seen, so give streams of new

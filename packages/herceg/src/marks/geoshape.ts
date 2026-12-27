@@ -15,7 +15,8 @@ import { boxOfCodes, pixelShape, planeAnchor, planeBoxOf } from "../geo/shapes.t
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import { Tally } from "../model/omissions.ts";
 import { GEOSHAPE_NAMES } from "../options/names.ts";
-import { checkRampOptions, isClearColor, rampScale, type SequentialScale } from "../scale/color.ts";
+import { isClearColor } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/ramp.ts";
 import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
@@ -454,8 +455,11 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
             ? drawn.rows.flatMap((row, i) => (selected[row] === g ? [i] : []))
             : undefined;
           for (const [i, shape] of after.shapes.entries()) {
+            // A ramp's clear end fills its regions still: they have a value to read.
+            const toned = tones && after.colorIndex[i]! > 0;
             const filled =
-              after.fillOpacity > 0 && !isClearColor(after.colors[after.colorIndex[i]!]!);
+              after.fillOpacity > 0 &&
+              (toned || !isClearColor(after.colors[after.colorIndex[i]!]!));
             const width =
               after.strokeOpacity === 0 || isClearColor(after.stroke) ? 0 : after.strokeWidth;
             if (!filled && !(width > 0)) continue;

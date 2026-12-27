@@ -421,7 +421,7 @@ describe("hexagonal bins with a selection", () => {
   it("draw each hexagon's selected share, say it in tooltips, and take fill looks", () => {
     const data = table({ x: [1, 1, 2], y: [1, 1, 2] });
     const looks = {
-      selected: { fill: "#ff0000" },
+      selected: { fill: "#ff000080" },
       unselected: { fill: "#00ff00", fillOpacity: 0.1 },
     };
     const { model, polygons, select } = highlighted(data as unknown as Table, [
@@ -435,7 +435,9 @@ describe("hexagonal bins with a selection", () => {
       ["#00ff00", 0.1],
       ["#00ff00", 0.1],
     ]);
-    expect(fills.filter(([fill]) => fill === "#ff0000")).toEqual([["#ff0000", 1]]);
+    expect(fills.filter(([fill]) => fill === "#ff000080")).toEqual([["#ff000080", 1]]);
+    // Hairlines of translucent colors would outline the hexagons.
+    expect(drawn.every((g) => g.strokeWidth === 0)).toBe(true);
     const [px, py] = [xScale(model)!.map(1), yScale(model)!.map(1)];
     expect(model.inspect(px, py)!.points[0]!.text).toBe("2; 1 of 2 rows selected");
   });

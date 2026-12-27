@@ -312,7 +312,7 @@ function rampMarkup(item: RampItem, id: string): string {
   const stops = item.stops
     .map((color, i) => `<stop offset="${round(item.offsets[i]! * 100)}%" stop-color="${color}"/>`)
     .join("");
-  // Ramps are "#rrggbb" colors, checked as their scales are made.
+  // Stops are colors as ramps take them (`RAMP_STOP`), which hold nothing to escape.
   const along = item.vertical ? ' x1="0" y1="1" x2="0" y2="0"' : "";
   return `<defs><linearGradient id="${id}"${along}>${stops}</linearGradient></defs><rect x="${round(item.x)}" y="${round(item.y)}" width="${round(item.width)}" height="${round(item.height)}" rx="${item.radius}" fill="url(#${id})"/>`;
 }

@@ -1,5 +1,5 @@
 import { symbolPath } from "../draw/symbols.ts";
-import { fraction } from "../scale/color.ts";
+import { fraction } from "../scale/ramp.ts";
 import { linearTicks } from "../scale/ticks.ts";
 import type { GlyphKey } from "./mark.ts";
 

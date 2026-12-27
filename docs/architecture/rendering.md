@@ -466,7 +466,20 @@ a diverging midpoint has an exact middle entry, and under 256, so a point's
 color is one byte. With a midpoint, each side maps onto its half. Named
 schemes are separate exports; only the spec loader holds the table of
 names, so TypeScript charts bundle only the schemes they import. Ramps are
-`#rgb` or `#rrggbb`, checked when the mark or theme is made.
+hex or `rgb()` colors, or `transparent`, a mark's checked when it is made
+and a theme's when a mark reads it. `scale/mix.ts` mixes them, for marks'
+ramps (`scale/ramp.ts`) and channel scales; it imports nothing, so charts
+without ramps carry none of it.
+
+Translucent stops are mixed premultiplied, and the table's alpha reaches
+every renderer: cells' pixels carry it, and other marks' colors are
+`rgba()`. What assumes opaque paint asks the color first: points fill
+one by one rather than color by color, bands and hexagons lose the
+hairline that closes seams, and 3D points leave the GPU. A legend's
+gradient mixes colors through gray, so a translucent ramp gives it eight
+stops from the table between each two of its own; PDF's carries no alpha,
+so there the ramp is an image one pixel high. A cell of no alpha keeps
+color bytes above zero, which tells it from no cell where a look fills it.
 
 Category fields encoding a point's `symbol`, or its `color` through a
 declared "color" scale, take places in a cycle in order of first appearance

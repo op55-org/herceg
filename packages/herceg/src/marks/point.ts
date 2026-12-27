@@ -13,16 +13,15 @@ import type { Nearest } from "../model/nearest.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { POINT_NAMES } from "../options/names.ts";
 import { made } from "../options/refuse.ts";
+import { isOpaqueColor, refuseRamp } from "../scale/color.ts";
 import {
   checkColorField,
   checkRampOptions,
   fraction,
-  isOpaqueColor,
   rampDomain,
   rampScale,
-  refuseRamp,
   type SequentialScale,
-} from "../scale/color.ts";
+} from "../scale/ramp.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import {
   CLOUD_POINTS,
@@ -617,7 +616,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
         encoding.opacity === undefined &&
         !opacityOf &&
         opacity >= 1 &&
-        // A ramp's colors are opaque; display colors may not be.
+        // A ramp's colors, and display colors, may be translucent.
         (encoding.color !== undefined || toneOf
           ? encoding.palette!.every(isOpaqueColor)
           : isOpaqueColor(s.color));

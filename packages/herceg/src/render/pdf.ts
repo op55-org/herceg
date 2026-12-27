@@ -25,6 +25,7 @@ import { SYMBOLS, symbolPath } from "../draw/symbols.ts";
 import { parseFont } from "../layout/text.ts";
 import { isLightColor } from "../scale/color.ts";
 import { cssColor } from "../scale/css-color.ts";
+import { mixInto } from "../scale/mix.ts";
 import { gridLines } from "../scene/grid.ts";
 import { eachPainted, type GridBatch } from "../scene/paint.ts";
 import {
@@ -35,6 +36,7 @@ import {
   type Panel,
   type PointGeometry,
   plotCuts,
+  type RampItem,
   type RasterCells,
   type Rect,
   type Scene,
@@ -864,23 +866,56 @@ function paintItem(page: PdfPage, item: GuideItem): void {
       return;
     }
     case "ramp": {
-      // Ramps are opaque hex colors (checked when the theme or mark is made).
+      const outline = new PathBuilder();
+      outline.roundedRect(item.x, item.y, item.width, item.height, item.radius);
+      const { x, y, width, height } = item;
+      const pixels = translucentStrip(item);
+      if (pixels) {
+        const count = pixels.length / 4;
+        const image = item.vertical ? page.image(1, count, pixels) : page.image(count, 1, pixels);
+        page.write(
+          `q\n${outline.operators}W n ${num(width)} 0 0 ${num(-height)} ${num(x)} ${num(y + height)} cm /${image} Do Q\n`,
+        );
+        return;
+      }
       const stops = item.stops.map((stop): [number, number, number] => {
         const [r, g, b] = color(stop) ?? [0, 0, 0];
         return [r, g, b];
       });
-      const { x, y, width, height } = item;
       // Left to right, or for a vertical colorbar, bottom to top.
       const axis = item.vertical
         ? [x + width / 2, y + height, x + width / 2, y]
         : [x, y + height / 2, x + width, y + height / 2];
       const shading = page.gradient(axis as [number, number, number, number], stops, item.offsets);
-      const outline = new PathBuilder();
-      outline.roundedRect(item.x, item.y, item.width, item.height, item.radius);
       page.write(`q\n${outline.operators}W n /${shading} sh Q\n`);
       return;
     }
   }
+}
+
+/** Pixels a ramp with translucent colors is drawn in. */
+const STRIP = 256;
+
+/**
+ * A ramp with translucent colors as a line of RGBA pixels, from its image's
+ * left or top, since PDF's gradients carry no alpha; undefined for one of
+ * opaque colors.
+ */
+function translucentStrip({ stops, offsets, vertical }: RampItem): Uint8ClampedArray | undefined {
+  const colors = stops.map((stop) => cssColor(stop)!);
+  if (colors.every((color) => color[3] === 1)) return undefined;
+  const pixels = new Uint8ClampedArray(STRIP * 4);
+  let next = 1;
+  for (let i = 0; i < STRIP; i++) {
+    const t = i / (STRIP - 1);
+    while (next < stops.length - 1 && offsets[next]! < t) next++;
+    const [from, to] = [offsets[next - 1]!, offsets[next]!];
+    const share = to > from ? (t - from) / (to - from) : 1;
+    // A vertical ramp rises from the bottom, the image's last row.
+    const at = (vertical ? STRIP - 1 - i : i) * 4;
+    mixInto(pixels, at, colors[next - 1]!, colors[next]!, share);
+  }
+  return pixels;
 }
 
 /** A one-page PDF document of a scene, laid out as the static SVG output. */

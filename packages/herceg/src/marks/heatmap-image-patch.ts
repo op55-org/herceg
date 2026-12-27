@@ -8,7 +8,7 @@
 
 import type { NumericArray } from "../data/column.ts";
 import type { DisplayTones } from "../fields/colors.ts";
-import type { SequentialScale } from "../scale/color.ts";
+import type { SequentialScale } from "../scale/ramp.ts";
 import type { CombinedCells } from "./heatmap.ts";
 import type { CellsState, HeatmapKit } from "./heatmap-patch.ts";
 import type { AxisRaster, ImageSource } from "./heatmap-raster.ts";

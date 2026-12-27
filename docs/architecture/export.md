@@ -230,7 +230,8 @@ canvas.
   about two image pixels per CSS pixel (at most 4,194,304 pixels), because
   some viewers (macOS Preview) smooth images regardless and would blur
   cells together.
-- The color legend's ramp is an axial shading.
+- The color legend's ramp is an axial shading, or with translucent colors,
+  which a shading does not carry, an image of a line of pixels.
 
 **The writer** (`render/pdf-document.ts`, `PdfWriter`) owns objects,
 compressed streams, page and structure references, and font ids. Pages are

@@ -187,7 +187,7 @@ def histogram(
     in each series' color (with ``fill_opacity=0``, outlines only).
 
     A 2D histogram counts the rows whose ``x`` and ``y`` both fall in a
-    bin of each, colored by ``colors`` (a scheme name or hex colors)
+    bin of each, colored by ``colors`` (a scheme name or a list of colors)
     from 0 to the fullest cell, or over ``color_domain``; cells holding
     nothing are left empty, or with ``threshold``, cells measuring at most
     it (``threshold=False`` draws every cell). ``color_type="log"`` places

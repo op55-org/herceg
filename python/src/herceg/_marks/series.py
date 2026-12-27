@@ -1238,7 +1238,7 @@ def point(
     column. ``stroke`` and ``stroke_width`` ring each point, in the
     background color by default. ``color`` colors points by a numeric
     column on ``colors``, a scheme name such as ``"viridis"`` or a list of
-    hex colors, centered on ``color_midpoint`` for diverging schemes, placed
+    colors, centered on ``color_midpoint`` for diverging schemes, placed
     by their logarithm with ``color_type="log"`` (which draws points above
     zero only); or
     by a category column, a value of which has one color in every mark

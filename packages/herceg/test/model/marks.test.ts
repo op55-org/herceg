@@ -787,10 +787,15 @@ describe("heatmap", () => {
   it("rejects colors the raster cannot read", () => {
     expect(() =>
       heatmap(cells, { x: "col", y: "row", color: "v", colors: ["white", "red"] }),
-    ).toThrow(/heatmap colors: expected "#rrggbb" colors; received "white"/);
+    ).toThrow(
+      /heatmap colors: expected a hex color, an rgb\(\) color .*, or "transparent"; received "white"/,
+    );
     expect(() =>
-      build({ theme: { tokens: { sequential: ["#fff", "#0008"] } }, marks: [] }),
-    ).toThrow(/theme.tokens.sequential: expected "#rrggbb" colors; received "#0008"/);
+      build({
+        theme: { tokens: { sequential: ["#fff", "red"] } },
+        marks: [heatmap(cells, { x: "col", y: "row", color: "v" })],
+      }),
+    ).toThrow(/theme.tokens.sequential: expected a hex .*; received "red"/);
   });
 
   it("shows a color legend instead of series entries", () => {

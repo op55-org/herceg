@@ -176,6 +176,27 @@ describe("maps in SVG exports", () => {
     }
   });
 
+  it("titles what a ramp leaves clear, which has a value to read", () => {
+    const colors = ["transparent", "#08306b"];
+    const { titled } = draw({
+      marks: [
+        geoshape(regions, { color: "value", labelField: "name", colors, strokeWidth: 0 }),
+        geopoint(cities, {
+          longitude: "lon",
+          latitude: "lat",
+          color: "customers",
+          labelField: "city",
+          colors,
+          strokeWidth: 0,
+          colorDomain: [340, 900],
+        }),
+      ],
+      locale: "en-US",
+    });
+    // The region, and the three cities.
+    expect(texts(titled)).toHaveLength(4);
+  });
+
   it("leaves out points outside the view, missing positions, and missing shapes, with omission parity", () => {
     const rows = table({ lon: [0, 180, NaN], lat: [0, 0, 0] });
     const marks = [

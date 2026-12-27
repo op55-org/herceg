@@ -18,6 +18,7 @@ import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
+import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -1084,6 +1085,33 @@ describe("themes that follow the page", () => {
       await frame();
       await frame();
       expect(new Set(fills())).toEqual(new Set(["#0000ff"]));
+    } finally {
+      chart.destroy();
+      document.documentElement.classList.remove("night");
+      style.remove();
+    }
+  });
+
+  it("paint 2D histograms again when only their ramp's variables change", async () => {
+    // Heatmaps and hexbins key what they keep by the ramp's colors too.
+    const style = document.createElement("style");
+    style.textContent =
+      ":root { --bin: rgb(255 0 0 / 50%); } :root.night { --bin: rgb(0 0 255 / 50%); }";
+    document.head.append(style);
+    const source = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1] });
+    const chart = createChart(host, {
+      renderer: "svg",
+      legend: false,
+      marks: [histogram(source, { x: "x", y: "y", colors: ["var(--bin)", "var(--bin)"] })],
+    });
+    // Its cells, the only translucent rectangles.
+    const cell = () => host.querySelector("rect[fill-opacity]")?.getAttribute("fill");
+    try {
+      expect(cell()).toBe("#ff0000");
+      document.documentElement.classList.add("night");
+      await frame();
+      await frame();
+      expect(cell()).toBe("#0000ff");
     } finally {
       chart.destroy();
       document.documentElement.classList.remove("night");

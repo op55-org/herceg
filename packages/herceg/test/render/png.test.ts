@@ -1,7 +1,7 @@
 import { crc32, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { encodePng } from "../../src/render/png.ts";
-import { SequentialScale } from "../../src/scale/color.ts";
+import { SequentialScale } from "../../src/scale/ramp.ts";
 
 describe("encodePng", () => {
   it("produces a valid PNG with the original pixels", () => {

@@ -1238,6 +1238,26 @@ describe("renderToPDF", () => {
       255, 255, 255, 0,
     ]);
 
+    // A shading carries no alpha: a ramp that fades in is an image, too, clear at its left.
+    const faded = readPdf(
+      renderToPDF({
+        width: 300,
+        height: 200,
+        marks: [
+          heatmap(table(heatmapGrid(4)), {
+            x: "x",
+            y: "y",
+            color: "v",
+            colors: ["transparent", "#08306b"],
+          }),
+        ],
+      }),
+    );
+    expect(faded.content).toMatch(/W n [\d.]+ 0 0 -10 [\d.]+ [\d.]+ cm \/Im1 Do Q/);
+    const ramp = faded.objects.get(ref(faded.page, "Im1"))!;
+    const fade = faded.objects.get(ref(ramp.dictionary, "SMask"))!.stream!;
+    expect([fade[0], fade[fade.length / 2], fade.at(-1)]).toEqual([0, 128, 255]);
+
     // Cells narrower than a pixel stay one pixel each, up to two per CSS
     // pixel; past that, pixels show blocks of cells.
     const widths = (count: number, rows: number) => {

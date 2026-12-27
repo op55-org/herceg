@@ -227,7 +227,7 @@ function compile(
           path: scalePath(name),
           message: `chart ${scalePath(name)}: "${name}" is the scale marks read categories through by default, which a scale with a range does not map; give the channel scale another name, and name it in encode`,
         });
-      continuous.set(name, new ChannelScale(name, spec));
+      continuous.set(name, new ChannelScale(name, spec, kit.colorChannels));
       continue;
     }
     // Malformed first, for good, as the validator checks a spec before what it draws.

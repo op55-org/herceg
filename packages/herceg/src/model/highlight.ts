@@ -232,7 +232,7 @@ export class Highlighter {
         dimmed: (list) => mark.geometry(parts(list, OFF), own(OFF), key, rows).flatMap(paint.dim),
         lit: (list) => mark.geometry(parts(list, ON), own(ON), key, rows).map(paint.lit),
         dim: paint.dim,
-        shown: paint.lit,
+        shown: (g) => paint.over(g)[0]!,
         squares: kit.squares ?? (() => undefined),
         membership: all.membership,
       };
@@ -1296,6 +1296,22 @@ function over(kit: HighlightKit, geometry: Geometry): Geometry[] {
       } as PointGeometry,
     ];
   }
+  if (geometry.kind === "raster") {
+    // An image of cells, each pixel at its color's own alpha.
+    const raster = geometry as RasterGeometry;
+    if (raster.opaque) return [raster];
+    return [
+      recolored(raster, (out, i) => {
+        out[i + 3] = at(out[i + 3]! / 255) * 255;
+      }),
+    ];
+  }
+  if (geometry.kind === "rect" || geometry.kind === "polygons") {
+    // Cells' squares and hexagons, those of one color in a geometry, filled at its alpha alone.
+    const cells = geometry as RectGeometry | PolygonGeometry;
+    const c = alphaOf("fill" in cells ? cells.fill : cells.colors[0]!);
+    return [c >= 1 || c <= 0 ? cells : { ...cells, fillOpacity: at(c) / c }];
+  }
   if (geometry.kind !== "area") return [geometry];
   const area = geometry as AreaGeometry;
   if (outlined(area)) {
@@ -1488,41 +1504,63 @@ function chosenIn(
   return chosen;
 }
 
-/** Rasters' pixels in a look's fill, by the buffer of the pixels they cover. */
-const fills = new WeakMap<ArrayBufferLike, Uint8ClampedArray<ArrayBuffer>>();
+/** Rasters' pixels in other colors, by the buffer of the pixels they cover. */
+const recolors = new WeakMap<ArrayBufferLike, Uint8ClampedArray<ArrayBuffer>>();
 
 /**
- * A raster's pixels (or its cells' colors) in `color` where they show, as
- * the browser reads the color (as they are without a canvas to read it): a
- * copy, the raster's own left as they are.
+ * A raster whose pixels, and the colors of its cells as rectangles where
+ * it has them, are what `write` makes of each, in place (its RGBA bytes
+ * at `i`): a copy, the raster's own left as they are.
  */
-function filled(
-  pixels: Uint8ClampedArray<ArrayBuffer>,
-  color: string,
-): Uint8ClampedArray<ArrayBuffer> {
+function recolored(
+  raster: RasterGeometry,
+  write: (out: Uint8ClampedArray, i: number) => void,
+): RasterGeometry {
+  const copy = (bytes: Uint8ClampedArray<ArrayBuffer>) => {
+    let out = recolors.get(bytes.buffer);
+    if (out?.length !== bytes.length) {
+      out = new Uint8ClampedArray(bytes.length);
+      recolors.set(bytes.buffer, out);
+    }
+    out.set(bytes);
+    for (let i = 0; i < out.length; i += 4) write(out, i);
+    return out;
+  };
+  const { cells } = raster;
+  return {
+    ...raster,
+    pixels: copy(raster.pixels),
+    cells:
+      cells &&
+      (() => {
+        const shapes = cells();
+        return shapes && { ...shapes, colors: copy(shapes.colors) };
+      }),
+  };
+}
+
+/**
+ * A raster with its cells in `color`, whatever the alpha of their own, as
+ * the browser reads the color (as it is without a canvas to read it).
+ */
+function filled(raster: RasterGeometry, color: string): RasterGeometry {
   const context =
     typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
-  if (!context) return pixels;
+  if (!context) return raster;
   context.fillStyle = color;
   context.fillRect(0, 0, 1, 1);
-  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data as unknown as number[];
-  let out = fills.get(pixels.buffer);
-  if (out?.length !== pixels.length) {
-    out = new Uint8ClampedArray(pixels.length);
-    fills.set(pixels.buffer, out);
-  }
-  for (let i = 0; i < pixels.length; i += 4) {
-    out[i] = r!;
-    out[i + 1] = g!;
-    out[i + 2] = b!;
-    out[i + 3] = (pixels[i + 3]! * a!) / 255;
-  }
-  return out;
+  const paint = context.getImageData(0, 0, 1, 1).data;
+  return recolored(raster, (out, i) => {
+    // Cells of no alpha have bytes above zero too (see `rampBytes`); no cell has none.
+    if (out[i] || out[i + 1] || out[i + 2] || out[i + 3]) out.set(paint, i);
+  });
 }
 
 /** How `mark` draws what a selection holds and what it does not: its looks, else dimmed and as drawn. */
 function paintOf(kit: HighlightKit, mark: Mark, frame: Frame): Paint & { looked: boolean } {
-  const { selected, unselected } = mark.spec as SelectionLooks;
+  const { selected: given, unselected } = mark.spec as SelectionLooks;
+  // A look that changes nothing is none: what it holds shows as the mark's own.
+  const selected = given && Object.values(given).some((v) => v !== undefined) ? given : undefined;
   const lit = selected ? (g: Geometry) => inLook(g, selected, frame) : (g: Geometry) => g;
   return {
     looked: !!(selected || unselected),
@@ -1596,7 +1634,7 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
   } else if (geometry.kind === "polygons") {
     // Polygons (hexagons): every shape in the fill, at the fill opacity; a
     // border in the shapes' own color (hexagons' seam hairline) follows the
-    // fill, and leaves with a fill opacity, where it would outline them.
+    // fill, and leaves where that is translucent, as it would outline them.
     const polygons = geometry as PolygonGeometry;
     const paint = color(fill, "fill");
     const seam = polygons.colors.length === 1 && polygons.stroke === polygons.colors[0];
@@ -1606,24 +1644,15 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
       if (seam) g.stroke = paint;
     }
     set("fillOpacity", fillOpacity);
-    if (seam && fillOpacity !== undefined && stroke === undefined) g.strokeWidth = 0;
+    const alpha = (g.fillOpacity as number) * alphaOf(g.stroke as string);
+    if (seam && alpha < 1 && stroke === undefined) g.strokeWidth = 0;
     set("stroke", color(stroke, "stroke"));
     set("strokeWidth", strokeWidth);
     set("strokeOpacity", strokeOpacity);
   } else if (geometry.kind === "raster") {
-    // An image of cells: in the fill where it shows, faded by the fill opacity.
+    // An image of cells: each in the fill, faded by the fill opacity.
     const paint = color(fill, "fill");
-    const raster = geometry as RasterGeometry;
-    if (paint !== undefined) {
-      g.pixels = filled(raster.pixels, paint);
-      // Its cells as rectangles, where it has them, in the fill too.
-      const { cells } = raster;
-      if (cells)
-        g.cells = () => {
-          const shapes = cells();
-          return shapes && { ...shapes, colors: filled(shapes.colors, paint) };
-        };
-    }
+    if (paint !== undefined) Object.assign(g, filled(geometry as RasterGeometry, paint));
     if (fillOpacity !== undefined)
       (g as Record<string, unknown>).draw = faded(opaque(geometry.draw), fillOpacity);
   } else {

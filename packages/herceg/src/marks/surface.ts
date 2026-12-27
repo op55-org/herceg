@@ -22,7 +22,12 @@ import { symbolPath } from "../draw/symbols.ts";
 import { formatNumber } from "../format/format.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import { SURFACE_NAMES } from "../options/names.ts";
-import { checkRampOptions, rampScale, type SequentialScale } from "../scale/color.ts";
+import {
+  checkRampOptions,
+  rampScale,
+  type SequentialScale,
+  translucentStop,
+} from "../scale/ramp.ts";
 import type { TriangleBatch3D } from "../scene/scene.ts";
 import type { ColorType, Frozen, SurfaceSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
@@ -213,6 +218,7 @@ export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
     requireField(table, spec.z, ["number"], "surface z");
     if (spec.color !== undefined) requireField(table, spec.color, ["number"], "surface color");
     checkRampOptions(spec);
+    if (Array.isArray(spec.colors)) this.#checkOpaque(spec.colors);
     if (spec.fillOpacity !== undefined && !(spec.fillOpacity >= 0 && spec.fillOpacity <= 1))
       throw new RangeError(
         `surface fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
@@ -325,7 +331,18 @@ export class SurfaceMark extends Layer3DMark<SurfaceSpec> {
   #scale(theme: Theme, paint: PaintReader): SequentialScale | undefined {
     const { spec } = this;
     const domain = spec.colorDomain ?? this.#toneDomain();
-    return rampScale(spec, domain, theme, paint);
+    const scale = rampScale(spec, domain, theme, paint);
+    if (scale && !scale.opaque) this.#checkOpaque(scale.stops);
+    return scale;
+  }
+
+  /** Refuses translucent colors, which cells hiding one another cannot show; CSS variables are checked once read. */
+  #checkOpaque(stops: readonly string[]): void {
+    const bad = translucentStop(stops);
+    if (bad !== undefined)
+      throw new TypeError(
+        `surface colors: a surface's colors are opaque; received ${JSON.stringify(bad)}${this.spec.colors ? "" : " from the theme"}; give opaque colors, or fillOpacity to see through all of it`,
+      );
   }
 
   /** Surfaces have no legend entries; their colors have a color legend. */

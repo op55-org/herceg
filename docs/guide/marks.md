@@ -1066,7 +1066,7 @@ hg.Chart(forecasts, scales={
 | Setting | Means |
 | --- | --- |
 | `type` | `"linear"`, `"log"` (positive values), or `"sqrt"` (values from 0). |
-| `range` | The outputs at the domain's ends: two numbers, or two or more colors (hex, or `var()`) spread evenly. |
+| `range` | The outputs at the domain's ends: two numbers, or two or more colors (hex, `rgb()`, `"transparent"`, or `var()`) spread evenly. |
 | `domain` | Optional: by default the extent of every field read through the scale, in every mark, over each mark's rows (hiding series in the legend does not move it). |
 | `clamp` | Inputs past the domain take its ends' outputs; otherwise numbers extend the range (opacities stay from 0 to 1, widths and sizes from 0) and colors stay at the ends. |
 

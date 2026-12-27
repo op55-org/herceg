@@ -24,7 +24,7 @@ import { Picker } from "../../src/model/pick.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG, type StaticOptions } from "../../src/render/static.ts";
-import { SequentialScale } from "../../src/scale/color.ts";
+import { SequentialScale } from "../../src/scale/ramp.ts";
 import {
   type ColorbarGuide,
   guidesOf,

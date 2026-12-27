@@ -162,9 +162,19 @@ def test_region_encode_is_refused_where_it_cannot_read_rows():
 
 
 def test_channel_scale_colors_are_spelled_as_the_engine_reads_them():
-    with pytest.raises(hg.ChartError, match=r"ChannelScale range: expected two numbers"):
-        hg.ChannelScale(range=(" #000000", "#ffffff "))
-    chart = hg.Chart(
-        ROWS, scales={"heat": hg.ChannelScale(range=("#000000", "var(--end, #ffffff)"))}
-    ).point(x="x", y="y", encode=hg.Encodings(color=hg.Channel(field="share", scale="heat")))
-    assert "<svg" in chart.to_svg()
+    for bad in (" #000000", "rgb(. 0 0)", "rgb(1,,2,,3)", "rgb(1 2 3 0.2)", "rgb(1 2% 3)"):
+        with pytest.raises(hg.ChartError, match=r"ChannelScale range: expected two numbers"):
+            hg.ChannelScale(range=(bad, "#ffffff"))
+        with pytest.raises(hg.ChartError, match=r"heatmap colors\[0\]: expected a color a ramp"):
+            hg.heatmap(CELLS, x="start", y="bottom", color="share", colors=[bad, "#ffffff"])
+    stops = ("var(--start, rgb(0 0 0 / 1e-7))", "#0008", "rgb(0 0 0/50%)", "RGBA(0, 0, 0, .5)")
+    stops += ("#ff0000",)
+    chart = hg.Chart(ROWS, scales={"heat": hg.ChannelScale(range=stops)}).point(
+        x="x", y="y", encode=hg.Encodings(color=hg.Channel(field="share", scale="heat"))
+    )
+    assert "#ff0000" in chart.to_svg()
+    # And on a mark's own ramp, whose first color here is clear.
+    cells = hg.heatmap(
+        CELLS, x="start", y="bottom", color="share", colors=["transparent", "#08306b"]
+    )
+    assert 'stop-color="rgba(8, 48, 107, 0.5' in cells.to_svg()

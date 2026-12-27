@@ -23,7 +23,8 @@ import { formatNumber } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { CONTOUR_NAMES } from "../options/names.ts";
-import { checkRampOptions, rampDomain, rampScale, type SequentialScale } from "../scale/color.ts";
+import { isOpaqueColor } from "../scale/color.ts";
+import { checkRampOptions, rampDomain, rampScale, type SequentialScale } from "../scale/ramp.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { linearTicks, niceDomain, tickStep } from "../scale/ticks.ts";
 import type { LineGeometry, PolygonGeometry, Rect } from "../scene/scene.ts";
@@ -658,7 +659,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
           colorIndex: Uint32Array.of(0),
           fillOpacity: this.spec.fillOpacity ?? 1,
           stroke: s.color,
-          strokeWidth: this.edgeWidth(frame),
+          strokeWidth: this.edgeWidth(s, frame),
         });
         continue;
       }
@@ -720,13 +721,13 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   }
 
   /**
-   * How wide what is painted along a band's or line's edges is: opaque
+   * How wide what is painted along the edges of `s`, a band or line, is: opaque
    * bands' outlines, in their own color, which cover the seams
    * antialiasing leaves between neighbors; lines' strokes.
    */
-  edgeWidth(frame: Frame): number {
+  edgeWidth(s: Series, frame: Frame): number {
     if (!this.filled) return this.stroke(frame);
-    return (this.spec.fillOpacity ?? 1) === 1 ? 0.5 : 0;
+    return (this.spec.fillOpacity ?? 1) === 1 && isOpaqueColor(s.color) ? 0.5 : 0;
   }
 
   /**
@@ -790,12 +791,12 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     reach: number,
     clip?: Readonly<Rect>,
   ): Hit | undefined {
-    const half = clip ? this.edgeWidth(frame) / 2 : 0;
     let best: Hit | undefined;
     for (const s of series) {
       const contours = this.contours.get(s.values);
       if (!contours || s.length === 0 || frame.hidden.has(s.key)) continue;
       const { grid } = contours;
+      const half = clip ? this.edgeWidth(s, frame) / 2 : 0;
       const u = gridUnit(grid.xs, frame.x.invert(px));
       const v = gridUnit(grid.ys, frame.y.invert(py));
       contours.index ??= new BlockIndex(contours);

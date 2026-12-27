@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypedDict, TypeVar, cast
 
+from .._colors import RAMP_COLORS, is_ramp_color
 from .._data import listlike
 from .._encoding import dash_spec
 from .._errors import (
@@ -392,6 +393,11 @@ def _colors(colors: str | Sequence[str] | None, role: str) -> str | list[str] | 
     for i, color in enumerate(colors):
         if not isinstance(color, str):
             raise ChartError(f"{role}[{i}]: expected a color; received {shown(color)}")
+        if not is_ramp_color(color):
+            raise ChartError(
+                f"{role}[{i}]: expected a color a ramp takes ({RAMP_COLORS}); "
+                f"received {shown(color)}"
+            )
     return list(colors)
 
 

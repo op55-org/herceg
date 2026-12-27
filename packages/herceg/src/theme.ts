@@ -2,7 +2,7 @@
 // kind of text and line looks), resolved once per configuration into plain
 // values the model and renderers read.
 
-import { checkRamp, HEX, isLightColor } from "./scale/color.ts";
+import { HEX, isLightColor } from "./scale/color.ts";
 import type { ThemeName, ThemeSpec } from "./spec/spec.ts";
 import type { PlotStyle, StyleRoles, ThemeTokens } from "./spec/style.ts";
 import {
@@ -540,8 +540,10 @@ export function resolveTokens(
   // Series take the palette's colors in turn; an empty palette has none to give.
   if (!tokens.palette.length)
     throw new RangeError("theme.tokens.palette: expected at least one color");
-  checkRamp(tokens.sequential, "theme.tokens.sequential");
-  checkRamp(tokens.diverging, "theme.tokens.diverging");
+  // What ramps' colors may be is checked as a mark reads one (`markRamp`).
+  for (const key of ["sequential", "diverging"] as const)
+    if (tokens[key].length < 2)
+      throw new RangeError(`theme.tokens.${key}: expected at least two colors`);
 
   // Role styles: the base theme's, made from the tokens, with the chart's
   // changes property by property, their colors and fonts read as tokens are.

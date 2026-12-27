@@ -1,6 +1,6 @@
 """Which strings are colors, as herceg's renderers read them: for checking a
-mark's ``color``, which names a column or gives a color, as it is added; and
-colors as hex, for ramps, which take hex only."""
+mark's ``color``, which names a column or gives a color, and the colors of a
+ramp, as they are added; and colors as hex, for strips of them."""
 
 from __future__ import annotations
 
@@ -53,6 +53,26 @@ _NAMED = _named(
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 # rgb(), hsl(), and other functions (color-mix(), var()), which SVG passes on.
 _FUNCTION = re.compile(r"[a-zA-Z-]+\(.*\)", re.DOTALL)
+
+_NUMBER = r"(?:\d*\.)?\d+(?:e[+-]?\d+)?"
+# The engine's ``RAMP_STOP`` (scale/mix.ts).
+_RAMP_COLOR = re.compile(
+    r"transparent|#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})"
+    rf"|rgba?\( *{_NUMBER}(%?)(?:"
+    rf"(?: *, *{_NUMBER}\1){{2}}(?: *, *{_NUMBER}%?)?"
+    rf"|(?: +{_NUMBER}\1){{2}}(?: */ *{_NUMBER}%?)?"
+    r") *\)",
+    re.IGNORECASE | re.ASCII,
+)
+#: What ramps take, in messages.
+RAMP_COLORS = 'hex, rgb() such as "rgb(8 48 107 / 50%)", "transparent", or var()'
+
+
+def is_ramp_color(value: Any) -> bool:
+    """Whether ``value`` is a color a ramp takes, or holds a CSS variable, which the page reads."""
+    return isinstance(value, str) and bool(
+        _RAMP_COLOR.fullmatch(value) or re.search(r"\bvar\(", value)
+    )
 
 
 def is_color(value: str) -> bool:

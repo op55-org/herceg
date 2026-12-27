@@ -15,7 +15,7 @@ import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
-import { SequentialScale } from "../../src/scale/color.ts";
+import { SequentialScale } from "../../src/scale/ramp.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";

@@ -355,8 +355,8 @@ stays in `marks/features/channels.ts`.
   (`channelRevision`), so they
   read again only then. Outputs are functions built once per read
   (`numberOutputs`, `colorOutputs`): numbers kept within the channel's
-  limits, colors from a 256-step ramp of the stops (interpolated as
-  `scale/color.ts` does, which the compiler does not import). A missing
+  limits, colors from a 256-step ramp of the stops, mixed as marks' ramps are
+  (`rampBytes`, `scale/mix.ts`). A missing
   output draws the mark's own paint; points leave the row out.
 - **Rows' looks** (`row-styles.ts`): bars, and regions over a table
   (`rowLooks`, `MarkFeatures.rowLooks`), number each row's look; regions
@@ -684,7 +684,8 @@ drops, edits of the fields it reads, a view's changes, and an inferred
 extent the new rows widen count again. Hexagons draw as polygons
 (`draw/polygons.ts`), one geometry per color, whose corners come from
 tables of the lattice's half columns and sixth rows so neighbors share
-them exactly, each stroked in its own color to close antialiasing seams.
+them exactly, each stroked in its own color, where that is opaque, to
+close antialiasing seams.
 A hexagon's item key names its grid (extent and size) and its place on
 it, so a pin finds no other hexagon once the grid is rebuilt otherwise;
 its provenance condition is null, since no condition on `x` and `y` says

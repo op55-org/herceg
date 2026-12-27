@@ -123,6 +123,7 @@ class Source implements RasterSource {
 
 const geometry = (source: RasterSource, pixels = source.pixels): RasterGeometry => ({
   kind: "raster",
+  opaque: true,
   draw: rasterDrawing,
   key: "cells",
   x: 0,

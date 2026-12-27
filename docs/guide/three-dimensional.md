@@ -52,7 +52,7 @@ hg.surface(z=heights, x=eastings, y=northings)  # a 2D array: row i, column j at
   sequential ramp or `colors`, and shaded by a light above and to the left
   (`shading: false` shows colors as the legend reads them).
 - `wireframe: true` draws the grid's lines; `fillOpacity` makes the surface
-  translucent.
+  translucent. Its colors themselves are opaque.
 - **Limits.** At most 1,048,576 grid points (`MAX_GRID_POINTS`), and
   250,000 (`MAX_CPU_GRID_POINTS`) where the CPU draws (exports, SVG, no
   WebGL2, wireframe or translucent surfaces, subplots). Larger ones throw.

@@ -23,7 +23,7 @@ import { formatNumber } from "../format/format.ts";
 import { CellIndex } from "../lod/cell-index.ts";
 import type { ProvenanceGroup } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
-import { checkRampOptions, rampScale, type SequentialScale } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/ramp.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { calendarEdges } from "../scale/time.ts";
 import type { Geometry, RasterGeometry } from "../scene/scene.ts";
@@ -753,6 +753,7 @@ export class Histogram2DMark
       values,
       colors.domain[0],
       colors.domain[1],
+      colors.stops.join(),
       frame.theme,
       ...x.domain,
       ...x.range,
@@ -813,7 +814,7 @@ export class Histogram2DMark
       };
       last = {
         inputs,
-        raster: cellRaster(key, image, across, down, () =>
+        raster: cellRaster(key, image, across, down, colors.opaque, () =>
           cellShapes(indexOf(), values, edges, colors, plot),
         ),
         source: image,

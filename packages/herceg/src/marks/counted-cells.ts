@@ -6,7 +6,7 @@ import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import type { LegendPart } from "../model/legend.ts";
-import { markRamp, type SequentialScale } from "../scale/color.ts";
+import { rampInk, type SequentialScale } from "../scale/ramp.ts";
 import type { HexbinSpec, Histogram2DSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { after, fieldName, fieldWriter } from "./field-text.ts";
@@ -123,7 +123,7 @@ export abstract class CountedCellsMark<
 
   /** A chart's own series of the cells `s` counted: named and written by its displays, in its theme. */
   protected inChart(s: Series, { theme, paint, features }: BandContext): Series {
-    const color = markRamp(this.spec, theme, paint).at(-1)!;
+    const color = rampInk(this.spec, theme, paint);
     const own: Series = { ...s, color, fields: features?.fields };
     own.label = this.labelIn(own);
     return own;

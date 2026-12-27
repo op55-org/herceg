@@ -21,7 +21,7 @@ import type {
   LegendText,
   MeasuredLegend,
 } from "../model/legend.ts";
-import { fraction, type SequentialScale } from "../scale/color.ts";
+import { fraction, type SequentialScale } from "../scale/ramp.ts";
 import { type GuideItem, LEGEND_SWATCH, type RampItem, rampOffsets } from "../scene/scene.ts";
 import type { TextPaint } from "../style/style.ts";
 import type { ColorRamp } from "./mark.ts";

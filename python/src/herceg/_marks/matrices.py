@@ -140,9 +140,10 @@ def heatmap(
     ``hg.derive(...).bin(..., end=...)`` give them; cells of one first
     edge have one second edge, and must not overlap.
 
-    ``colors`` is a scheme name such as ``"viridis"`` or a list of hex
-    colors, low to high; with ``color_midpoint``, the theme's diverging
-    ramp is the default and the midpoint takes its middle color.
+    ``colors`` is a scheme name such as ``"viridis"`` or a list of colors
+    (hex, ``rgb()``, ``"transparent"``, or ``var()``), low to high; with
+    ``color_midpoint``, the theme's diverging ramp is the default and the
+    midpoint takes its middle color.
     ``color_type="log"`` places values by their logarithm: cells at or
     below zero are left without paint (and counted in the chart's
     omissions), and the ramp spans the values above zero. Rows

@@ -123,8 +123,8 @@ export interface IdentityScaleSpec {
  * `scales`: it maps a number field's values onto widths, opacities, sizes
  * (areas), or colors. Its domain is the fields' extent over the rows the
  * marks reading it draw, unless given; `range` is its outputs at the
- * domain's ends: two numbers, or two or more colors ("#rrggbb", a ramp
- * through them, evenly spaced). Inputs past the domain extend it, or with
+ * domain's ends: two numbers, or two or more colors (hex, `rgb()`,
+ * or "transparent": a ramp through them, evenly spaced). Inputs past the domain extend it, or with
  * `clamp` take its ends' outputs; colors stay at their ends. Outputs stay
  * in what the channel takes (opacities from 0 to 1, widths and sizes from
  * 0). Missing values, and values the scale cannot take (a log's zero or

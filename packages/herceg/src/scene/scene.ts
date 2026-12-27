@@ -722,6 +722,8 @@ export interface RasterGeometry extends Geometry {
   columns: number;
   rows: number;
   pixels: Uint8ClampedArray<ArrayBuffer>;
+  /** Whether every cell is drawn opaque, or not at all. */
+  opaque: boolean;
   /**
    * The image these pixels are, as its mark keeps it between frames: while
    * `pixels` are its own, drawings put only what changed since they last

@@ -23,10 +23,10 @@ import {
   checkColorField,
   checkRampOptions,
   rampDomain,
-  rampOf,
+  rampInk,
   rampScale,
   type SequentialScale,
-} from "../scale/color.ts";
+} from "../scale/ramp.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { WEEKDAY_NAMES } from "../scale/time.ts";
 import type { Geometry, RasterGeometry, SegmentGeometry } from "../scene/scene.ts";
@@ -584,8 +584,6 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     const values = table.numbers(spec.color as never);
     const timed = !this.#banded.x && !this.#layout && table.kind(this.#field("x")) === "time";
     this.#breaks = timed ? context.breaks : undefined;
-    // Its color, as tooltips and hover dots show it: the ramp's last, read as the cells' are.
-    const ramp = rampOf(spec.colors, context.theme.sequential, context.paint, "heatmap colors");
     // Band axes place rows by band index; others by their values.
     const position = (axis: "x" | "y") => {
       const keys = bands[axis]?.keys ?? [];
@@ -603,7 +601,8 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     const whole: Series = {
       key: seriesKey(key, "cells"),
       label: spec.label ?? shown?.label ?? spec.color,
-      color: ramp[ramp.length - 1]!,
+      // As tooltips and hover dots show it.
+      color: rampInk(spec, context.theme, context.paint),
       x: position("x"),
       y: position("y"),
       y0: undefined,
@@ -1519,7 +1518,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
         axis === "x" ? this.edges(acrossAxis, x, cell) : this.edges(downAxis, y, cell);
       const smallest = gap && Math.min(this.#smallest(acrossAxis, x), this.#smallest(downAxis, y));
       const drawnGap = smallest - gap >= 2 ? gap : 0;
-      const raster = cellRaster(key, source, across, down, () =>
+      const raster = cellRaster(key, source, across, down, colors.opaque, () =>
         cellShapes(indexOf(), values, edges, colors, plot, drawnGap),
       );
       if (drawnGap && raster.cells?.()) raster.gap = drawnGap;

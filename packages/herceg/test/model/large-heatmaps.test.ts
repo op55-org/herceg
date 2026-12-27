@@ -8,7 +8,7 @@ import { type ChartConfig, ChartModel, STATIC_RASTER_RATIO } from "../../src/mod
 import { renderToPDF } from "../../src/pdf.ts";
 import { measurePdfText } from "../../src/render/pdf-fonts.ts";
 import { renderToSVG } from "../../src/render/static.ts";
-import { SequentialScale } from "../../src/scale/color.ts";
+import { SequentialScale } from "../../src/scale/ramp.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import { xScale, yScale } from "../helpers/scales.ts";

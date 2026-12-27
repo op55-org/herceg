@@ -21,6 +21,8 @@ import { createGrid, type Grid } from "../../src/dom/grid.ts";
 import { createGridModel } from "../../src/grid/model.ts";
 import { area } from "../../src/marks/area.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
+import { heatmap } from "../../src/marks/heatmap.ts";
+import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
@@ -307,6 +309,21 @@ describe("row selection across charts and grids", () => {
         rows: [0, 1, 2, 3],
         at: 1.5,
       },
+      {
+        // Cells' squares, those of cells selected whole as large as they.
+        marks: (t) => [
+          heatmap(t, { x: "x", y: "y", color: "z", colors: [translucent, translucent] }),
+        ],
+        x: [0, 1, 2, 3],
+        rows: [0, 1, 2, 3],
+        at: 1,
+      },
+      {
+        marks: (t) => [hexbin(t, { x: "x", y: "y", bins: 3, colors: [translucent, translucent] })],
+        x: [0, 1, 2, 3],
+        rows: [0, 1, 2, 3],
+        at: 1,
+      },
     ];
     for (const { marks, x, rows, at } of cases) {
       const source = table({ x, y: [1, 1, 1, 1], z: [1, 1, 1, 1] });
@@ -341,6 +358,67 @@ describe("row selection across charts and grids", () => {
       const label = `${marks(source as unknown as Table)[0]!.spec.type} over x ${x}`;
       for (let i = 0; i < 4; i++)
         expect.soft(Math.abs(lit[i]! - plain[i]!), label).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("draw an image of translucent cells as it is, and a look's fill in every cell", async () => {
+    // Too narrow for squares: the first cells clear, the last half opaque.
+    const count = 400;
+    const source = table({
+      x: Float64Array.from({ length: count }, (_, i) => i),
+      y: new Float64Array(count).fill(1),
+      v: Float64Array.from({ length: count }, (_, i) => (i < count / 2 ? 0 : 1)),
+    });
+    // Colors of a ramp, or those a display gives the clear cells, and none the others.
+    const ramp = { colors: ["transparent", "#0000ff80"] };
+    const display = { mappings: [{ value: 0, color: "transparent" }] };
+    const drawn = async (look?: { fill?: string }, displayed = false) => {
+      const store = selectionStore(source);
+      const made = chart({
+        renderer: "canvas",
+        marks: [
+          heatmap(source, {
+            x: "x",
+            y: "y",
+            color: "v",
+            ...(!displayed && ramp),
+            ...(look && { selected: look }),
+          }),
+        ],
+        ...(displayed && { fields: { v: display } }),
+        rowSelection: rowSelection({ store, channel: "focus" }),
+      });
+      await made.loading;
+      made.render();
+      const [panel] = modelOf(made).panels();
+      const canvas = made.root.querySelector("canvas")!;
+      const ratio = canvas.width / made.root.clientWidth;
+      const pixels = () =>
+        [count / 4, (count * 3) / 4].map((at) => {
+          const [px, py] = [panel!.x.map(at), panel!.y.map(1) + 5];
+          const context = canvas.getContext("2d")!;
+          return [
+            ...context.getImageData(Math.round(px * ratio), Math.round(py * ratio), 1, 1).data,
+          ];
+        });
+      const plain = pixels();
+      store.set("focus", selectRows(new RowSet(source).addAll(source.numbers("x"))));
+      made.render();
+      return { plain, lit: pixels() };
+    };
+    // A look that changes nothing is as none.
+    for (const { plain, lit } of [await drawn(), await drawn({})]) {
+      expect(plain[0]).not.toEqual(plain[1]);
+      lit.flat().forEach((v, i) => {
+        expect(Math.abs(v - plain.flat()[i]!)).toBeLessThanOrEqual(2);
+      });
+    }
+    for (const displayed of [false, true]) {
+      const { lit } = await drawn({ fill: "#ff0000" }, displayed);
+      expect(lit).toEqual([
+        [255, 0, 0, 255],
+        [255, 0, 0, 255],
+      ]);
     }
   });
 

@@ -11,7 +11,7 @@ import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import { SequentialScale } from "../../src/scale/color.ts";
+import { SequentialScale } from "../../src/scale/ramp.ts";
 import { viridis } from "../../src/scale/schemes.ts";
 import type { LineGeometry, PointGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -309,7 +309,7 @@ describe("point color by field", () => {
   it("rejects colors it cannot interpolate, and names unresolved schemes", () => {
     expect(() =>
       point(cities, { x: "x", y: "y", color: "growth", colors: ["red", "blue"] }),
-    ).toThrow(/point colors: expected "#rrggbb" colors; received "red"/);
+    ).toThrow(/point colors: expected a hex .*; received "red"/);
     // Specs name schemes; marks built from specs outside loadSpec get no scheme table.
     const named = new PointMark(
       { type: "point", x: "x", y: "y", color: "growth", colors: "viridis" },

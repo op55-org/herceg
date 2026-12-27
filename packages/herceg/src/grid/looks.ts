@@ -36,6 +36,7 @@ import {
 import { Rank } from "../encoding/ranks.ts";
 import { type CompiledFields, type DisplayedField, hasColors } from "../fields/display.ts";
 import type { RowChannels, RowColorChannels } from "../marks/encoding.ts";
+import { colorChannels } from "../scale/color.ts";
 import type {
   ChannelScaleSpec,
   ChannelSpec,
@@ -84,15 +85,15 @@ export interface CellEncodings<S extends Schema = Schema> {
 
 /**
  * A scale of a grid's `scales`: a channel scale (a gradient along a number
- * or time field, through hex colors), a scale of categories (its values'
+ * or time field, through colors), a scale of categories (its values'
  * colors by `map`, else the theme's palette by their place in its domain,
  * else `unknown`), or an identity scale (a field of colors as they are).
  */
 export type GridScale = GridGradient | GridCategories | IdentityScaleSpec;
 
-/** A channel scale of a grid's: a gradient through two or more hex colors. */
+/** A channel scale of a grid's: a gradient through two or more colors. */
 export interface GridGradient extends Omit<ChannelScaleSpec, "range"> {
-  /** Hex colors, two or more. @minItems 2 */
+  /** Two or more colors: hex, `rgb()`, or "transparent". @minItems 2 */
   range: readonly string[];
 }
 
@@ -120,9 +121,6 @@ export type GridScales = Readonly<Record<string, GridScale>>;
  * its palette's color at `n` (cycled), so the model holds no theme.
  */
 const PALETTE = (place: number) => `var(--hg-palette-${place})`;
-
-/** Hex colors, which gradients mix without a page. */
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /**
  * Whether `value` is a CSS color: as the browser parses colors, or without
@@ -548,22 +546,16 @@ export class LookScales {
       // A copy, so a scale object the caller changes and gives again is compared as it was.
       const spec = plain(taken) as GridScale;
       if ("range" in spec) {
-        const problem = channelScaleProblem(spec);
+        const problem = channelScaleProblem(spec, false);
         if (problem)
           throw new TypeError(
             `${at}${problem.at}: expected ${problem.expected}; received ${JSON.stringify(problem.value)}`,
           );
-        (spec.range as readonly unknown[]).forEach((stop, i) => {
-          if (typeof stop === "string" && !HEX.test(stop))
-            throw new TypeError(
-              `${at}.range[${i}]: a gradient mixes hex colors; give "#rrggbb", not ${JSON.stringify(stop)}`,
-            );
-        });
         if (name === "color")
           throw new TypeError(
             `${at}: "color" is the scale category fields are read through by default, which a scale with a range does not map; give the channel scale another name`,
           );
-        this.#channel.set(name, new ChannelScale(name, spec));
+        this.#channel.set(name, new ChannelScale(name, spec, colorChannels));
       } else if (spec.type === "identity") {
         this.#identity.add(name);
       } else if (spec.type === "ordinal") {

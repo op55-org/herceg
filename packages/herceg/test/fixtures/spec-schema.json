@@ -965,13 +965,13 @@
     },
     {
       "id": "colors",
-      "text": "Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are \"#rgb\" or \"#rrggbb\" colors.",
+      "text": "Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are hex or rgb() colors, or \"transparent\"; a surface's are opaque.",
       "matches": [
         "CSS color",
         "colors: expected",
         "Unknown color scheme",
-        "expected \"#rrggbb\" colors",
-        "expected a \"#rrggbb\" color;"
+        "expected a hex color, an rgb",
+        "a surface's colors are opaque"
       ],
       "witnesses": [
         {
@@ -990,6 +990,20 @@
               "y": "v",
               "color": "v",
               "colors": "rainbowish"
+            }
+          ]
+        },
+        {
+          "data": {
+            "data": { "columns": { "x": [0, 1, 0, 1], "y": [0, 0, 1, 1], "z": [1, 2, 3, 4] } }
+          },
+          "marks": [
+            {
+              "type": "surface",
+              "x": "x",
+              "y": "y",
+              "z": "z",
+              "colors": ["transparent", "#08306b"]
             }
           ]
         }

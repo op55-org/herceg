@@ -10,7 +10,7 @@
 import type { NumericArray } from "../data/column.ts";
 import { rasterDrawing } from "../draw/raster.ts";
 import type { CellIndex } from "../lod/cell-index.ts";
-import type { SequentialScale } from "../scale/color.ts";
+import type { SequentialScale } from "../scale/ramp.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { RasterCells, RasterGeometry, RasterPatch, RasterSource } from "../scene/scene.ts";
 import type { ColorType } from "../spec/spec.ts";
@@ -497,7 +497,8 @@ export function sourceIn(
 }
 
 /**
- * What draws the image of `source` over `across` and `down`; its cells as
+ * What draws the image of `source` over `across` and `down`, its colors
+ * `opaque` (see `RasterGeometry`); its cells as
  * rectangles (`shapes`, see `cellShapes`) are found when first asked for.
  */
 export function cellRaster(
@@ -505,6 +506,7 @@ export function cellRaster(
   source: ImageSource,
   across: AxisRaster,
   down: AxisRaster,
+  opaque: boolean,
   shapes: () => RasterCells | undefined,
 ): RasterGeometry {
   let cells: { readonly found: RasterCells | undefined } | undefined;
@@ -519,6 +521,7 @@ export function cellRaster(
     columns: across.size,
     rows: down.size,
     pixels: source.pixels,
+    opaque,
     source,
     cells() {
       cells ??= { found: shapes() };

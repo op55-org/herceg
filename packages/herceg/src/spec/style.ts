@@ -239,7 +239,7 @@ export interface ThemeTokens {
   axis?: string;
   /** Categorical colors in assignment order. @minItems 1 */
   palette?: readonly string[];
-  /** Ramp for continuous color (heatmaps), from low to high values. @minItems 2 */
+  /** Ramp for continuous color (heatmaps), from low to high values; its colors may be translucent. @minItems 2 */
   sequential?: readonly string[];
   /** Ramp for colors on either side of a midpoint, low to high. @minItems 2 */
   diverging?: readonly string[];

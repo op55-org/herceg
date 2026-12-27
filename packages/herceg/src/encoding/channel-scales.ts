@@ -10,12 +10,12 @@
 
 import type { MarkRows } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
+import type { colorChannels } from "../scale/color.ts";
+import { RAMP_COLOR, RAMP_STOP, rampColors, stopChannels } from "../scale/mix.ts";
 import type { ChannelScaleSpec } from "../spec/encoding.ts";
 
 /** Colors a ramp is read at: one more than a byte's last index, so its ends are exact. */
 const STEPS = 256;
-
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /** Where a value lies along the scale's transform: its log, its square root, or itself. */
 type Transform = (value: number) => number;
@@ -44,6 +44,7 @@ export class ChannelScale {
    * colors read), so caches of looks read through the scale read again.
    */
   revision = 0;
+  readonly #channels: typeof colorChannels;
   readonly #transform: Transform;
   readonly #sources: Source[] = [];
   /** The domain's ends along the transform; undefined while no value is valid. */
@@ -52,9 +53,11 @@ export class ChannelScale {
   #ramp: string[] = [];
   #stops = "";
 
-  constructor(name: string, spec: ChannelScaleSpec) {
+  /** Scale `name` as `spec` gives it, its colors read by `channels` (see scale/mix.ts). */
+  constructor(name: string, spec: ChannelScaleSpec, channels: typeof colorChannels) {
     this.name = name;
     this.spec = spec;
+    this.#channels = channels;
     this.colors = typeof spec.range[0] === "string";
     this.#transform = TRANSFORMS[spec.type];
     if (spec.domain) this.#ends = this.#along(spec.domain);
@@ -70,23 +73,23 @@ export class ChannelScale {
    * Brings the domain up to date with the rows its fields' marks draw, and
    * reads a ramp's colors through `paint` (a theme's `PaintReader`, which
    * resolves CSS variables; grids, whose models hold no theme, take them as
-   * they are), checked as color ramps are: "#rgb" or "#rrggbb".
+   * they are), checked as color ramps are (`RAMP_STOP`).
    */
   update(paint: (value: string, path: string) => string, path: string): void {
     let changed = false;
     if (this.colors) {
       const stops = (this.spec.range as readonly string[]).map((stop, i) => {
         const read = paint(stop, `${path}.range[${i}]`);
-        if (!HEX.test(read))
+        if (!RAMP_STOP.test(read))
           throw new TypeError(
-            `${path}.range[${i}]: expected a "#rrggbb" color; received ${JSON.stringify(read)}`,
+            `${path}.range[${i}]: expected ${RAMP_COLOR}; received ${JSON.stringify(read)}`,
           );
         return read;
       });
       const key = stops.join();
       if (key !== this.#stops) {
         this.#stops = key;
-        this.#ramp = ramp(stops);
+        this.#ramp = rampColors(stopChannels(stops, this.#channels), STEPS);
         changed = true;
       }
     }
@@ -215,10 +218,12 @@ export class ChannelScale {
 
 /**
  * Why a channel scale's settings are malformed: the setting (".range[1]")
- * and what it expects, or undefined for none.
+ * and what it expects, or undefined for none. A range's colors may be CSS
+ * variables only where `variables` (a grid reads none).
  */
 export function channelScaleProblem(
   spec: ChannelScaleSpec,
+  variables = true,
 ): { at: string; expected: string; value: unknown } | undefined {
   const { type, domain, range, clamp } = spec as unknown as Record<string, unknown>;
   if (type !== "linear" && type !== "log" && type !== "sqrt")
@@ -235,10 +240,11 @@ export function channelScaleProblem(
       return { at: ".range", expected: "two finite numbers, or colors", value: range };
   } else {
     const bad = range.findIndex(
-      (stop) => typeof stop !== "string" || !(HEX.test(stop) || /\bvar\(/.test(stop)),
+      (stop) =>
+        typeof stop !== "string" || !(RAMP_STOP.test(stop) || (variables && /\bvar\(/.test(stop))),
     );
     if (range.length < 2) return { at: ".range", expected: "at least two colors", value: range };
-    if (bad >= 0) return { at: `.range[${bad}]`, expected: 'a "#rrggbb" color', value: range[bad] };
+    if (bad >= 0) return { at: `.range[${bad}]`, expected: RAMP_COLOR, value: range[bad] };
   }
   if (domain !== undefined) {
     const valid = (v: unknown) =>
@@ -273,26 +279,4 @@ export function wholeTable(table: Table): MarkRows {
 let revisions = 0;
 export function nextRevision(): number {
   return ++revisions;
-}
-
-/** A ramp through `stops`, evenly spaced, as hex colors at STEPS places. */
-function ramp(stops: readonly string[]): string[] {
-  const rgb = stops.map((stop) => {
-    const hex = stop.slice(1);
-    const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
-    const n = Number.parseInt(full, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  });
-  const out: string[] = [];
-  for (let i = 0; i < STEPS; i++) {
-    const position = (i / (STEPS - 1)) * (rgb.length - 1);
-    const index = Math.min(rgb.length - 2, Math.floor(position));
-    const t = position - index;
-    const [a, b] = [rgb[index]!, rgb[index + 1]!];
-    const channel = (c: number) => Math.round(a[c]! + (b[c]! - a[c]!) * t);
-    out.push(
-      `#${((1 << 24) | (channel(0) << 16) | (channel(1) << 8) | channel(2)).toString(16).slice(1)}`,
-    );
-  }
-  return out;
 }

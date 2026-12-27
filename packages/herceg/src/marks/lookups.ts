@@ -305,8 +305,11 @@ export function lookups({ rowOf }: PickKit) {
           );
         if (!shown) return mark.find(series, px, py, frame, reach, clip);
         // A later band's outline may be painted over the region there.
-        const edge = mark.edgeWidth(frame) > 0 && mark.find(series, px, py, frame, distance, clip);
-        const later = edge && series.indexOf(edge.series) > series.indexOf(held.series);
+        const edge = mark.find(series, px, py, frame, distance, clip);
+        const later =
+          edge &&
+          mark.edgeWidth(edge.series, frame) > 0 &&
+          series.indexOf(edge.series) > series.indexOf(held.series);
         return later ? edge : { ...held, distance };
       };
       return pickedHit(mark, drawn, query, {
@@ -318,7 +321,7 @@ export function lookups({ rowOf }: PickKit) {
           const r = contours.parts[position * 2 + 1]! * 4;
           const { xs, ys } = contours.grid;
           // With half what their edges paint past them (so straight lines have an area).
-          const grow = mark.edgeWidth(frame) / 2;
+          const grow = mark.edgeWidth(s, frame) / 2;
           const x0 = x.map(along(xs, boxes[r]!));
           const y0 = y.map(along(ys, boxes[r + 1]!));
           const x1 = x.map(along(xs, boxes[r + 2]!));

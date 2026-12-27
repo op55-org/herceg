@@ -205,7 +205,7 @@ describe("channel scales", () => {
         "chart scales.s.domain: expected two different positive finite numbers; received [0,10]",
       );
       expect(named({ type: "linear", range: ["red", "#ffffff"] }, {})).toThrow(
-        'chart scales.s.range[0]: expected a "#rrggbb" color; received "red"',
+        'chart scales.s.range[0]: expected a hex color, an rgb() color such as "rgb(8 48 107 / 50%)", or "transparent"; received "red"',
       );
       const kinds = table({ x: [0], y: [1], kind: ["a"] });
       expect(() =>

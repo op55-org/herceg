@@ -502,7 +502,7 @@ def heatmap(
     **options: Unpack[HelperOptions],
 ) -> Chart:
     """A heatmap of columns of ``data``, or with a 2D array ``color``, of the matrix (see
-    ``Chart.heatmap``); ``colors`` is a scheme name or a list of hex colors. A calendar's
+    ``Chart.heatmap``); ``colors`` is a scheme name or a list of colors. A calendar's
     weeks start on the chart's ``week_start``, which its week ticks follow too."""
     return _draw(Chart.heatmap, locals())
 

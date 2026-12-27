@@ -386,7 +386,7 @@ describe("points and heatmaps", () => {
     const colors = new Set<string>();
     for (let i = 0; i < raster.pixels.length; i += 4)
       colors.add(Array.from(raster.pixels.subarray(i, i + 4)).join());
-    expect([...colors].sort()).toEqual(["0,0,0,0", "0,0,255,255", "255,0,0,255"]);
+    expect([...colors].sort()).toEqual(["0,0,1,0", "0,0,255,255", "255,0,0,255"]);
   });
 
   /** Each color the heatmap's raster paints, as "r,g,b,a". */

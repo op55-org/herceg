@@ -61,7 +61,7 @@ const VARIABLE = /\bvar\(/;
 /**
  * The environment of output without a page. Colors CSS's syntax writes
  * become hex (or `rgba()`), as a page computes them, so ramps, which take
- * hex, read them, and what parses colors (Canvas, PDF) draws what SVG does;
+ * hex and `rgb()`, read them, and what parses colors (Canvas, PDF) draws what SVG does;
  * others (`color-mix()`, `currentColor`) are left for SVG to read.
  */
 export const NO_PAGE: ThemeEnvironment = {

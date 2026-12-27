@@ -267,13 +267,13 @@ describe("grid looks", () => {
       'grid columns[0].encode.fill.scale: no scale "nope"; the grid\'s scales are "hosts", "heat"',
     );
     expect(refused({ scales: { heat: { type: "linear", range: ["red", "blue"] } } })).toThrow(
-      'grid scales.heat.range[0]: expected a "#rrggbb" color; received "red"',
+      'grid scales.heat.range[0]: expected a hex color, an rgb() color such as "rgb(8 48 107 / 50%)", or "transparent"; received "red"',
     );
     // Charts read variables through their theme; a grid's model has none.
     expect(
       refused({ scales: { heat: { type: "linear", range: ["var(--cold)", "#ff0000"] } } }),
     ).toThrow(
-      'grid scales.heat.range[0]: a gradient mixes hex colors; give "#rrggbb", not "var(--cold)"',
+      'grid scales.heat.range[0]: expected a hex color, an rgb() color such as "rgb(8 48 107 / 50%)", or "transparent"; received "var(--cold)"',
     );
     expect(
       refused({ scales: { color: { type: "linear", range: ["#000000", "#ffffff"] } } }),

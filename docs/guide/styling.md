@@ -147,14 +147,35 @@ hg.scatter(stations, x="lon", y="lat", color="anomaly", colors="rdbu", color_mid
 
 | Option | Means |
 | --- | --- |
-| `colors` | A ramp of `#rgb` or `#rrggbb` colors, low to high, or a named scheme. A color may be a [CSS variable](#css-variables), its fallback such a color and its value in the page any opaque one. Default: the theme's `sequential` (or `diverging` with a midpoint). |
+| `colors` | A ramp of colors, low to high, or a named scheme. A color is hex, `rgb()` as CSS writes it (`"rgb(8 48 107 / 50%)"`, `"rgba(8, 48, 107, 0.5)"`; no signs or `none`), or `"transparent"`; or a [CSS variable](#css-variables), its fallback such a color and its value in the page any one. Default: the theme's `sequential` (or `diverging` with a midpoint). |
 | `colorDomain` | The values at the ramp's ends; others are clamped. |
 | `colorMidpoint` | The value at the ramp's middle color, each side on its own half. A midpoint outside the data widens the scale; with `colorDomain`, it must lie inside. |
 | `colorType` | `"linear"` (default), or `"log"`: values placed by their logarithm, for values spanning decades. |
 
-A ramp whose faint end is the surface it is drawn on fades into it. A
-variable follows the page's color, light or dark, which is that surface
-where the plot has no background, or the same variable for one:
+A ramp that starts at `"transparent"` fades its color in over whatever is
+under the mark: grid lines, a map's land or streets, an image, a page's
+gradient.
+
+```ts
+heatmap(load, { x: "hour", y: "host", color: "cpu", colors: ["transparent", "#08306b"] });
+```
+
+```python
+hg.heatmap(load, x="hour", y="host", color="cpu", colors=["transparent", "#08306b"])
+```
+
+- Colors mix by their alpha, so the fade is blue all the way, never gray.
+- The legend's ramp and the colorbar are drawn over the chart's background,
+  and look as the mark does there.
+- A transparent cell is still a cell: the pointer, clicks, the keyboard,
+  and item reports find it, and a `selected` look's `fill` replaces the
+  color of the selected share of it, as of any cell.
+- Themes' `sequential` and `diverging` and [channel scales](marks.md#channel-scales)
+  take the same colors. 3D surfaces take opaque ones only; their
+  `fillOpacity` sees through the whole surface.
+
+On a plain page, a ramp whose faint end is the page's own color looks the
+same, and follows it, light or dark, through a variable:
 
 ```ts
 contour(field, { x: "x", y: "y", color: "density", colors: ["var(--card, #ffffff)", "#08306b"] });

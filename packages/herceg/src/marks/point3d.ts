@@ -10,12 +10,8 @@ import { formatNumber } from "../format/format.ts";
 import { ScreenGrid } from "../lod/screen-grid.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import { POINT3D_NAMES } from "../options/names.ts";
-import {
-  checkRampOptions,
-  isOpaqueColor,
-  rampScale,
-  type SequentialScale,
-} from "../scale/color.ts";
+import { isOpaqueColor } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/ramp.ts";
 import type { PointBatch3D } from "../scene/scene.ts";
 import type { ColorType, Frozen, Point3DSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";

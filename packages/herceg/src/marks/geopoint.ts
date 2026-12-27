@@ -15,13 +15,8 @@ import type { CompiledFeatures } from "../model/features.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import { Tally } from "../model/omissions.ts";
 import { GEOPOINT_NAMES } from "../options/names.ts";
-import {
-  checkRampOptions,
-  isClearColor,
-  isOpaqueColor,
-  rampScale,
-  type SequentialScale,
-} from "../scale/color.ts";
+import { isClearColor, isOpaqueColor } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/ramp.ts";
 import type { PointGeometry, Rect } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoPointSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
@@ -674,7 +669,9 @@ export class GeoPointMark
           for (let i = 0; i < after.count; i++) {
             const row = drawn.rows[parts?.[g]?.[i] ?? i]!;
             const fill = after.colors?.palette[after.colors.index[i]!] ?? after.fill;
-            const filled = after.fillOpacity > 0 && !isClearColor(fill);
+            // A ramp's clear end fills its points still: they have a value to read.
+            const filled =
+              after.fillOpacity > 0 && ((!!tones && !!after.colors) || !isClearColor(fill));
             const width =
               after.ring && (after.ring.opacity ?? 1) > 0 && !isClearColor(after.ring.color)
                 ? after.ring.width

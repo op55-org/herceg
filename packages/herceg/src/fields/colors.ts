@@ -35,6 +35,8 @@ export interface DisplayTones {
   readonly stops: readonly string[];
   readonly domain: readonly [number, number];
   readonly midpoint: undefined;
+  /** Whether each color is opaque, or transparent. */
+  readonly opaque: boolean;
   index(value: number): number;
   colors(): string[];
   color(value: number): string;
@@ -67,6 +69,7 @@ export function displayTones(
     stops,
     domain: [0, 0],
     midpoint: undefined,
+    opaque: bytes.every((byte, i) => i % 4 < 3 || byte === 0 || byte === 255),
     index,
     colors: () => [...stops],
     color: (value) => stops[Math.max(0, index(value))]!,
@@ -78,10 +81,14 @@ export function displayTones(
   };
 }
 
-/** A color's channels as RGBA bytes; one not read (`transparent`, `color-mix()`), transparent. */
+/**
+ * A color's channels as RGBA bytes; one not read (`transparent`,
+ * `color-mix()`), transparent. Of clear black a byte is above zero, which
+ * tells its cells from no cell (see `rampBytes`).
+ */
 function rgba(color: ReturnType<typeof colorChannels>): [number, number, number, number] {
-  const [r, g, b, a] = color ?? [0, 0, 0, 0];
-  return [Math.round(r), Math.round(g), Math.round(b), Math.round(a * 255)];
+  const [r, g, b, a] = (color ?? [0, 0, 0, 0]).map((v, i) => Math.round(i < 3 ? v : v * 255));
+  return [r!, g!, r || g || b || a ? b! : 1, a!];
 }
 
 /** A stretch of the number line, and whether each end belongs to it. */

@@ -19,7 +19,8 @@ import { usableDomain } from "../model/axis.ts";
 import type { KeyPart } from "../model/items.ts";
 import type { Tally } from "../model/omissions.ts";
 import { HEXBIN_NAMES } from "../options/names.ts";
-import { checkRampOptions, rampScale, type SequentialScale } from "../scale/color.ts";
+import { isOpaqueColor } from "../scale/color.ts";
+import { checkRampOptions, rampScale, type SequentialScale } from "../scale/ramp.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, PolygonGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -665,9 +666,10 @@ export class HexbinMark
         colors: [fill],
         colorIndex: Uint32Array.of(0),
         fillOpacity: 1,
-        // A hairline of each hexagon's own color closes the seams antialiasing leaves between neighbors.
+        // A hairline of each hexagon's own color closes the seams antialiasing leaves between
+        // neighbors; a translucent one would show, darker where it lies over the fill.
         stroke: fill,
-        strokeWidth: 0.5,
+        strokeWidth: isOpaqueColor(fill) ? 0.5 : 0,
       };
     });
   }
