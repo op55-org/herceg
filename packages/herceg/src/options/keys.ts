@@ -703,33 +703,58 @@ export const SANKEY_KEYS: Keys = /* @__PURE__ */ keys(
   _NODE_TOOLTIP,
   _MARK_TOOLTIP,
 );
-const _SEGMENT_CAPS_FROM_ARROW: Keys = /* @__PURE__ */ keys("length width");
-const _SEGMENT_CAPS_FROM_DOT: Keys = /* @__PURE__ */ keys("radius");
+const _BAND_SHARE: Keys = /* @__PURE__ */ keys("band max");
+const _SEGMENT_CAPS_FROM_ARROW: Keys = /* @__PURE__ */ keys("length width*", _BAND_SHARE);
+const _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT: Keys = /* @__PURE__ */ keys("radius");
 const _SEGMENT_CAP: Keys = /* @__PURE__ */ keys(
   "|dot*|arrow*",
-  _SEGMENT_CAPS_FROM_DOT,
+  _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT,
   _SEGMENT_CAPS_FROM_ARROW,
 );
-const _SEGMENT_CAPS: Keys = /* @__PURE__ */ keys("from* to*", _SEGMENT_CAP, _SEGMENT_CAP);
+const _SEGMENT_CAPS_FROM_CONDITION: Keys = /* @__PURE__ */ keys(
+  "otherwise* then* when*",
+  _SEGMENT_CAP,
+  _SEGMENT_CAP,
+  _AREA_ENCODE_COLOR_CONDITION_WHEN,
+);
+const _SEGMENT_CAP_OPTION: Keys = /* @__PURE__ */ keys(
+  "|dot*|arrow*|value*|condition*|field scale*",
+  _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT,
+  _SEGMENT_CAPS_FROM_ARROW,
+  _SEGMENT_CAP,
+  _SEGMENT_CAPS_FROM_CONDITION,
+  _IDENTITY_SCALE_SPEC,
+);
+const _SEGMENT_CAPS: Keys = /* @__PURE__ */ keys(
+  "from* to*",
+  _SEGMENT_CAP_OPTION,
+  _SEGMENT_CAP_OPTION,
+);
 const _SEGMENT_ENCODE: Keys = /* @__PURE__ */ keys(
   "color* opacity*",
   _COLOR_CHANNELS,
   _ROW_CHANNELS,
 );
 const _SEGMENT_WIDTH: Keys = /* @__PURE__ */ keys(
-  "|from* to*|field scale*|value|condition*",
-  _ROW_CHANNELS,
-  _ROW_CHANNELS,
+  "|band max|field scale*|value|condition*",
+  _IDENTITY_SCALE_SPEC,
+  _AREA_ENCODE_COLOR_CONDITION,
+);
+const _SEGMENT_WIDTH_2: Keys = /* @__PURE__ */ keys(
+  "|band max|from* to*|field scale*|value|condition*",
+  _SEGMENT_WIDTH,
+  _SEGMENT_WIDTH,
   _IDENTITY_SCALE_SPEC,
   _AREA_ENCODE_COLOR_CONDITION,
 );
 export const SEGMENT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis caps* clip color encode* facet id inspect itemKey label* legend panel pick series tooltip* width* x y zIndex",
+  "axis caps* clip color dodge* encode* facet id inspect itemKey label* legend pack panel pick series tooltip* width* x y zIndex",
   _SEGMENT_CAPS,
+  _DODGE,
   _SEGMENT_ENCODE,
   _SERIES_NAME,
   _MARK_TOOLTIP,
-  _SEGMENT_WIDTH,
+  _SEGMENT_WIDTH_2,
 );
 const _TREE_LOOK: Keys = /* @__PURE__ */ keys("fill fillOpacity opacity");
 const _TREE_OPACITY: Keys = /* @__PURE__ */ keys("measure range");
@@ -1127,7 +1152,7 @@ const _STYLE_ROLES: Keys = /* @__PURE__ */ keys(
   "axisLine* axisTitle* bar* brush* crosshair* grid* inspectionOutline* legendLabel* legendTitle* line* panelTitle* plot* text* tick* tickLabel* title* tooltip*",
   _STROKE_STYLE,
   _TEXT_STYLE,
-  _SEGMENT_CAPS_FROM_DOT,
+  _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT,
   _PAINT_STYLE,
   _STROKE_STYLE,
   _STROKE_STYLE,

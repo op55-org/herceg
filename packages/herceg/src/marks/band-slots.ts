@@ -2,7 +2,7 @@
 // taking a slot (`Mark.dodging`) stands in a share of every band: owners
 // (bars, box plots) one each, in mark order, marks naming one group
 // (`dodge: { group }`) one together, and companions (dodged points, lines,
-// areas, error bars) the share of the one owner splitting rows by their
+// areas, error bars, segments) the share of the one owner splitting rows by their
 // series field, else one shared by the companions of that field. Within a
 // share, series stand side by side by their field's values, in mark order,
 // then series order, so a companion with only some of the values stands on

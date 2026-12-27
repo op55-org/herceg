@@ -2073,7 +2073,7 @@
         "stroke": "Python's one hg.Encodings serves every mark; a segment, one filled outline per row, refuses stroke (`segment encode: has no stroke channel; give \"color\" or \"opacity\"`)."
       }
     },
-    "settings SegmentWidthSpec hg.Channel": {
+    "settings SegmentWidthSpec hg.BandShare|hg.Channel": {
       "without": {
         "condition": "As mark point python color's."
       },
@@ -2082,14 +2082,27 @@
         "series_part": "As settings ChannelsSpec<number> hg.Channel's."
       }
     },
-    "settings SegmentCap hg.Arrow|hg.Dot": {
-      "spread": {
-        "dot": {
-          "reason": "Python's hg.Dot(radius=...) is the spec's { dot: { radius } }, and \"dot\" its default: the cap's class names its kind."
-        },
-        "arrow": {
-          "reason": "As dot: hg.Arrow(length=..., width=...) is { arrow: { length, width } }."
+    "settings SegmentCapSpec hg.Arrow|hg.Channel|hg.Dot": {
+      "without": {
+        "condition": "As mark point python color's.",
+        "dot": "Python's hg.Dot(radius=...) is the spec's { dot: { radius } }, and \"dot\" its default: the cap's class names its kind.",
+        "arrow": "As dot: hg.Arrow(length=..., width=...) is { arrow: { length, width } }."
+      },
+      "only": {
+        "radius": "As dot: hg.Dot's own.",
+        "length": "As arrow: hg.Arrow's own.",
+        "width": "As arrow: hg.Arrow's own.",
+        "series": "Python's one hg.Channel serves every channel; a segment's caps refuse series (`Caps end: each row has a cap of its own; give a field, a value, or a condition`), as the spec's validator does.",
+        "series_part": "As settings ChannelsSpec<number> hg.Channel's."
+      },
+      "choices": {
+        "value": {
+          "takes": [],
+          "reason": "Python's one hg.Channel takes any channel's constant as its value; hg.Caps refuses what is no cap (`Caps end value: expected \"dot\", \"arrow\", an hg.Dot, or an hg.Arrow`)."
         }
+      },
+      "untyped": {
+        "value": "As its choices: hg.Channel's value is any channel's constant, a segment's hg.Dot or hg.Arrow among them."
       }
     },
     "chart python x title": {

@@ -104,6 +104,13 @@ const ENTRIES = [
     alt: "Candlestick chart of 90 trading days with a volume bar panel underneath.",
   },
   {
+    slug: "timeline",
+    title: "Timeline",
+    about:
+      "Shifts of five people: overlapping ones stand side by side, and those still open end in arrowheads.",
+    alt: "Timeline of one day's shifts in five rows, colored by station; two people have overlapping shifts on lines of their own, and two shifts still open end in arrowheads.",
+  },
+  {
     slug: "waterfall",
     title: "Waterfall",
     about:

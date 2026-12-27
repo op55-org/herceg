@@ -164,6 +164,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA).segment(x=("t", "w"), y="v", width=o),
         {"start": 2.0, "end": 1.0},
     ),
+    "BandShare": (
+        "marks[0].width",
+        lambda o: hg.Chart(DATA).segment(x=("t", "w"), y="s", width=o),
+        {"band": 0.7},
+    ),
     "Caps": ("marks[0].caps", lambda o: hg.Chart(DATA).segment(x=("t", "w"), y="v", caps=o), {}),
     "Dot": (
         "marks[0].caps.from.dot",

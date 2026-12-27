@@ -133,7 +133,7 @@ the generated [capability matrix](../capabilities.md).
   their sectors and drills; treemaps refuse value animation. Custom marks
   move the fields they declare (`x`, `y`, and those `encode` reads); what
   else `draw` reads shows at once. Segments move their ends, widths,
-  colors, and opacities. Bars in columns move their lanes' ranges where
+  colors, and opacities; caps by row and lines change at once. Bars in columns move their lanes' ranges where
   both scenes draw the same columns, and show at once otherwise.
   [Animation](interaction.md#animation)
 - **Everywhere.** Marks on the chart's scales take `clip`, `zIndex`

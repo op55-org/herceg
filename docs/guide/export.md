@@ -81,7 +81,8 @@ data and series keys stay intact.
   half a pixel, as thousands of categories give, so each keeps its place and
   thickness: 5,000 bars take about 160 KB of SVG, 50,000 about 1.7 MB.
   Boxes of box, boxen, and violin plots are written so along both axes, and
-  candles' bodies along x; a notched box, an outline, is not.
+  candles' bodies along x; notched boxes and segments, which are outlines,
+  are not, so segments packed thinner than a tenth of a pixel may not show.
   Lines and areas over sorted x are drawn from the points a canvas draws:
   [a few points](large-data.md#lines-and-areas-level-of-detail) per
   device-pixel column per continuous run, before steps are added.
@@ -690,7 +691,7 @@ schema = hg.spec_schema()  # validate with jsonschema, or any draft 2020-12 vali
 `validateSpec` and `loadSpec` also check what a JSON Schema cannot say,
 listed in the schema's own description too:
 
-- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points and dodged lines need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.
+- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points, dodged lines, packed and dodged segments, and widths as shares of a band need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.
 - A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.
 - A mark's stack.groupBy, encode.color.seriesPart, seriesPart name parts, and pairNames read the pairs of several value fields and a series field, and need both (pairNames name pairs of the mark's own value fields); what is read once per series (a style map's field, a legend entry's field) does not change within one.
 - Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id, and a legend's include and exclude to a channel the mark draws a key or entries by; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.

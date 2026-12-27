@@ -378,6 +378,8 @@ export interface CustomCore {
   }>;
   readonly channels: readonly DrawChannel[];
   readonly declared: CustomRedraw["spec"];
+  /** Draws as a custom mark's `draw` does, from its series shown (the context's, in order) and their frame too. */
+  readonly draw: (context: DataDrawContext<Schema>, shown: readonly Series[], frame: Frame) => void;
   readonly color: string | undefined;
   /** "segment": "300 segments in 300 categories". */
   readonly noun: string;
@@ -522,7 +524,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
   readonly #banded: { readonly x: boolean; readonly y: boolean };
   /** Splits the table into series, when the mark shows any. */
   readonly #split: SeriesSplitter | undefined;
-  readonly #draw: (context: DataDrawContext<Schema>) => void;
+  readonly #draw: CustomDataOptions<Schema>["draw"] | undefined;
   readonly #pointText: CustomDataOptions<Schema>["pointText"];
   readonly #description: string | undefined;
   /** The built-in mark it draws, if any. */
@@ -543,7 +545,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
 
   constructor(
     table: Table | undefined,
-    options: CustomDataOptions<Schema>,
+    options: Partial<CustomDataOptions<Schema>>,
     view?: RowView,
     core?: CustomCore,
   ) {
@@ -1010,7 +1012,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         return selected ? (selected[row] ? "selected" : "unselected") : undefined;
       },
     };
-    this.#draw(context);
+    if (this.#core) this.#core.draw(context, shown, frame);
+    else this.#draw!(context);
     const font = `${theme.fontSize}px ${theme.font}`;
     const geometry: ShapesGeometry = {
       kind: "shapes",
@@ -1273,7 +1276,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
 /** A mark the custom mark's core draws with `options.draw`, as `core` describes it (see `CustomCore`). */
 export function customCore(
   table: Table,
-  options: CustomDataOptions<Schema>,
+  options: Omit<CustomDataOptions<Schema>, "draw">,
   view: RowView | undefined,
   core: CustomCore,
 ): Mark {

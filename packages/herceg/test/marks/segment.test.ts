@@ -14,6 +14,7 @@ import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { n } from "../../src/draw/markup.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { DIM } from "../../src/marks/mark.ts";
 import { segment, segmentOutline } from "../../src/marks/segment.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
@@ -431,6 +432,225 @@ describe("segments", () => {
     expect(text).toContain("metals: 1 segment in 1 category, x from 30 to 80");
   });
 
+  it("draw each row's own caps, given by a condition, a list, a scale of names, or a field of them", () => {
+    const rows = table({
+      id: ["a", "b", "c"],
+      from: [0, 0, 0],
+      to: [50, 60, 70],
+      open: [1, 0, 1],
+      kind: ["planned", "done", null],
+      cap: ["arrow", null, "dot"],
+    });
+    const big = { arrow: { length: 20, width: 12 } } as const;
+    const kinds = { type: "ordinal", map: { planned: "arrow", done: "dot" } } as const;
+    const when = (field: string, value: number) => ({
+      // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
+      condition: { when: ["==", ["field", field], value], then: big },
+    });
+    /** Each row's piece at its end, over the body: how many corners it has (a head's 3, 2 of a dot's), and across. */
+    const capsOf = (to: object) => {
+      const { scene } = build({
+        scales: { kinds },
+        marks: [segment(rows as never, { x: ["from", "to"], y: "id", caps: { to } } as never)],
+      });
+      return (shapesOf(scene)[0]!.shapes as PathShape[]).map(({ d }) => {
+        const [, cap] = subpaths(d);
+        if (!cap) return "none";
+        const [[, top], , bottom] = cap.points as [number[], number[], number[] | undefined];
+        return bottom ? `arrow ${Math.round(bottom[1]! - top!)}` : "dot";
+      });
+    };
+    expect(capsOf(when("open", 1))).toEqual(["arrow 12", "none", "arrow 12"]);
+    expect(capsOf([when("to", 50), { value: "dot" }])).toEqual(["arrow 12", "dot", "dot"]);
+    expect(capsOf({ field: "kind", scale: "kinds" })).toEqual(["arrow 8", "dot", "none"]);
+    expect(capsOf({ field: "cap", scale: { type: "identity" } })).toEqual([
+      "arrow 8",
+      "none",
+      "dot",
+    ]);
+  });
+
+  it("take widths as shares of the band they are in, up to a most, on arrowheads too", () => {
+    const rows = table({ id: ["a", "b"], from: [0, 0], to: [50, 60] });
+    const across = (d: string) =>
+      subpaths(d).map(({ points }) => {
+        const ys = points.map(([, y]) => y!);
+        return Math.max(...ys) - Math.min(...ys);
+      });
+    const drawn = (height: number) => {
+      const { model, scene } = build(
+        {
+          marks: [
+            segment(rows, {
+              x: ["from", "to"],
+              y: "id",
+              width: { from: { band: 0.5 }, to: { band: 0.5, max: 40 } },
+              caps: { to: { arrow: { width: { band: 1, max: 60 } } } },
+            }),
+          ],
+        },
+        600,
+        height,
+      );
+      const [body, head] = across((shapesOf(scene)[0]!.shapes as PathShape[])[0]!.d);
+      return { band: Math.abs(yScale(model)!.bandwidth!), body: body!, head: head! };
+    };
+    const [small, tall] = [drawn(100), drawn(400)];
+    expect(small.band).toBeLessThan(60);
+    expect(small.body).toBeCloseTo(small.band / 2, 0);
+    expect(small.head).toBeCloseTo(small.band, 0);
+    expect(tall.band / 2).toBeGreaterThan(40);
+    expect(tall.body).toBeCloseTo(tall.band / 2, 0);
+    expect(tall.head).toBeCloseTo(60, 0);
+  });
+
+  /** Shifts of two people: Ana's first two overlap, the third starts as the first ends. */
+  const SHIFTS = {
+    who: ["Ana", "Ana", "Ana", "Ben", "Ben", "Ben"],
+    kind: ["day", "night", "day", "day", "night", "day"],
+    from: [0, 5, 10, 90, 40, 40],
+    to: [10, 30, 20, 60, 40, 50],
+  };
+  /** Each row's middle across the bands, as a share of its band from its top (or left), and its thickness, a share too. */
+  const lanes = (config: ChartConfig, mark = 0, hide: readonly string[] = []) => {
+    const { model } = build(config);
+    for (const { key, label } of model.legendEntries())
+      if (hide.includes(label)) model.hidden.add(key);
+    const scene = model.scene(estimateText);
+    const band = yScale(model)!;
+    const height = Math.abs(band.bandwidth!);
+    const [shapes] = scene.panels[0]!.marks.filter(
+      (g): g is ShapesGeometry => g.kind === "shapes",
+    ).slice(mark);
+    return (shapes!.shapes as PathShape[]).map(({ d }) => {
+      const ys = subpaths(d)[0]!.points.map(([, y]) => y!);
+      const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+      const middle = (top + bottom) / 2;
+      const at = [0, 1].find((i) => Math.abs(band.map(i) - middle) < height / 2)!;
+      return [(middle - band.map(at)) / height + 0.5, (bottom - top) / height].map((v) =>
+        Number(v.toFixed(2)),
+      );
+    });
+  };
+
+  contractTest(
+    "segment.pack.lines",
+    () => {
+      const shifts = table(SHIFTS);
+      const packed = (options: object = {}) =>
+        segment(shifts, {
+          x: ["from", "to"],
+          y: "who",
+          pack: true,
+          width: { band: 1 },
+          caps: { from: { dot: { radius: 0 } } },
+          ...options,
+        });
+      const [first, second, middle] = [0.25, 0.75, 0.5].map((at) => [at, 0.5]);
+      // Overlapping rows apart; one starting as another ends in its line. Ben's one
+      // line stands in the middle of his band, his shift of no length drawing nothing.
+      expect(lanes({ marks: [packed()] })).toEqual([first, second, first, middle, middle]);
+      // Zoomed to where nothing overlaps, every row keeps its line.
+      const zoomed = lanes({ x: { domain: [41, 49], nice: false }, marks: [packed()] });
+      expect(zoomed).toEqual([first, second, first, middle, middle]);
+      // A dot of no length takes a line where a row starts with it.
+      const dotted = packed({ caps: { from: "dot" }, width: 2 });
+      expect(lanes({ marks: [dotted] }).map(([at]) => at)).toEqual([
+        0.25, 0.75, 0.25, 0.25, 0.25, 0.75,
+      ]);
+      // A hidden series gives up its lines, and rows given no width take none.
+      const split = packed({ series: "kind" });
+      expect(lanes({ marks: [split] }, 0, ["night"])).toEqual(Array(4).fill([0.5, 1]));
+      const some = packed({
+        // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
+        width: { condition: { when: ["==", ["field", "kind"], "day"], then: 4 } },
+      });
+      expect(lanes({ marks: [some] }).map(([at]) => at)).toEqual(Array(4).fill(0.5));
+      // Nor do rows whose widths paint nothing, without a cap that does.
+      const unseen = table({ who: ["Ana", "Ana"], from: [0, 0], to: [10, 10], w: [0, 6] });
+      const width = { field: "w", scale: { type: "identity" } } as const;
+      const bare = segment(unseen, { x: ["from", "to"], y: "who", pack: true, width });
+      expect(lanes({ marks: [bare] }).map(([at]) => at)).toEqual([0.5]);
+    },
+    "packed segments of a band stand in lines, each in the first free, whatever is in view",
+  );
+
+  contractTest(
+    "segment.dodge.companion",
+    () => {
+      const shifts = table(SHIFTS);
+      const plan = { x: ["from", "to"], y: "who", series: "kind", width: { band: 1 } } as const;
+      const bars = table({
+        who: ["Ana", "Ana", "Ben", "Ben"],
+        kind: ["night", "day", "night", "day"],
+        n: [3, 2, 4, 1],
+      });
+      // Beside bars splitting the same field, on the bars' slots: nights first, as the bars have them.
+      const marks = [
+        bar(bars, { x: "n", y: "who", series: "kind" }),
+        segment(shifts, { ...plan, dodge: true }),
+      ];
+      const [day, night] = [
+        [0.75, 0.5],
+        [0.25, 0.5],
+      ];
+      expect(lanes({ marks })).toEqual([day, day, day, day, night]);
+      // With pack, each series in its half: Ana's days touch, so no half divides.
+      const both = segment(shifts, { ...plan, dodge: true, pack: true });
+      expect(lanes({ marks: [marks[0]!, both] })).toEqual([day, day, day, day, night]);
+      // A row more, over a day of Ana's, halves both halves.
+      const more = table({
+        who: [...SHIFTS.who, "Ana"],
+        kind: [...SHIFTS.kind, "day"],
+        from: [...SHIFTS.from, 2],
+        to: [...SHIFTS.to, 6],
+      });
+      expect(
+        lanes({ marks: [marks[0]!, segment(more, { ...plan, dodge: true, pack: true })] }),
+      ).toEqual([
+        [0.63, 0.25],
+        [0.63, 0.25],
+        [0.75, 0.25],
+        [0.75, 0.25],
+        [0.88, 0.25],
+        [0.25, 0.25],
+      ]);
+      // On a stack, whose series share one slot, the series pack together.
+      const stack = bar(bars, { x: "n", y: "who", series: "kind", stack: true });
+      const over = table({ who: ["Ana", "Ana"], kind: ["day", "night"], from: [1, 1], to: [5, 5] });
+      const companions = segment(over, { ...plan, dodge: true, pack: true });
+      expect(lanes({ marks: [stack, companions] })).toEqual([night, day]);
+    },
+    "dodged segments stand on the slots of the bars splitting the same field",
+  );
+
+  it("are hovered and lassoed where packing puts them, moved once", () => {
+    const shifts = table(SHIFTS);
+    const mark = segment(shifts, { x: ["from", "to"], y: "who", pack: true, width: { band: 1 } });
+    const { model } = build({ x: { domain: [0, 100], nice: false }, marks: [mark] });
+    const [y, x] = [yScale(model)!, xScale(model)!];
+    const quarter = Math.abs(y.bandwidth!) / 4;
+    const [above, below] = [y.map(0) - quarter, y.map(0) + quarter];
+    // Ana's first two shifts overlap at 7: one above the other.
+    expect(model.inspect(x.map(7), above)!.points[0]!.text).toBe("0 – 10");
+    expect(model.inspect(x.map(7), below)!.points[0]!.text).toBe("5 – 30");
+    // What a lasso and the keyboard's ring read is the drawn box's middle.
+    const lassoed = (row: number, py: number) => {
+      const px = x.map((SHIFTS.from[row]! + SHIFTS.to[row]!) / 2);
+      const lasso = [
+        [-3, -3],
+        [3, -3],
+        [3, 3],
+        [-3, 3],
+      ].map(([dx, dy]): [number, number] => [x.invert(px + dx!), y.invert(py + dy!)]);
+      const none = { x: null, y: null };
+      const held = brushedRows(model, shifts as unknown as Table, { ...none, lasso }, null);
+      return held?.kind === "rows" ? [...held.rows.positions()] : [];
+    };
+    expect(lassoed(1, below)).toEqual([1]);
+    expect(lassoed(1, y.map(0))).toEqual([]);
+  });
+
   it("take time fields as ends", () => {
     const day = 86_400_000;
     const rows = table({
@@ -550,8 +770,45 @@ describe("segments refuse", () => {
     expect(make({ width: -2 })).toThrow(
       "segment width: expected a number of at least 0; received -2",
     );
+    expect(make({ width: { band: 0.7 } })).toThrow(
+      "segment width.band: needs x or y to be a category field; give one, or pixels",
+    );
+    const banded = (options: object) => make({ y: "category", ...options });
+    expect(banded({ caps: { to: { arrow: { width: { band: 1.5 } } } } })).toThrow(
+      "segment caps.to.arrow.width.band: expected a number from 0 to 1; received 1.5",
+    );
+    expect(banded({ width: { band: "0.3" } })).toThrow(
+      'segment width.band: expected a number from 0 to 1; received "0.3"',
+    );
     expect(make({ width: { from: 2 } })).toThrow(
       "segment width.to: missing; { from, to } gives the widths at both ends, so give to, or one width for the whole segment",
+    );
+  });
+
+  it("to stand side by side without a category's band, and to dodge without series", () => {
+    expect(make({ pack: true })).toThrow(
+      "segment pack: places rows side by side in the bands of a category; give x or y a category field",
+    );
+    expect(make({ y: "category", pack: "false" })).toThrow(
+      'segment pack: expected true or false; received "false"',
+    );
+    expect(make({ y: "category", dodge: true })).toThrow(
+      "segment dodge: places series side by side; give a series field",
+    );
+  });
+
+  it("caps a channel cannot give", () => {
+    const drawing = (to: object) => () =>
+      build({ scales: SCALES, marks: [make({ caps: { to } })()] });
+    expect(make({ caps: { to: [{ field: "category" }] } })).toThrow(
+      'segment caps.to[0].scale: a field gives caps through a scale of "dot" and "arrow"; name one, or give { type: "identity" }',
+    );
+    // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
+    expect(drawing({ condition: { when: ["==", ["field", "age"], 0], then: "triangle" } })).toThrow(
+      /^segment \(mark 0\) caps\.to\.condition\.then: expected "dot", .*received "triangle"$/,
+    );
+    expect(drawing({ field: "confidence", scale: "widths" })).toThrow(
+      'chart scales.widths.range[0] (read by segment (mark 0) caps.to): expected "dot", "arrow", { dot }, or { arrow }; received 2',
     );
   });
 
@@ -567,6 +824,12 @@ describe("segments refuse", () => {
     );
     expect(load({ x: ["a", "b"], y: "id", caps: { to: { arrow: { width: -8 } } } })).toThrow(
       "marks[0].caps.to.arrow.width: expected a number of at least 0; received -8",
+    );
+    expect(load({ x: ["a", "b"], y: "id", caps: { to: { field: "id" } } })).toThrow(
+      "marks[0].caps.to.scale: a field gives caps through a scale",
+    );
+    expect(load({ x: ["a", "b"], y: "id", width: { band: 2 } })).toThrow(
+      "marks[0].width.band: expected a number from 0 to 1; received 2",
     );
     expect(load({ x: ["a", "b"], y: "id", tooltip: { total: true } })).toThrow(
       "marks[0].tooltip.total: only lines, filled areas, bars, and points total their points; drop total",

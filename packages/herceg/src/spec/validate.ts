@@ -103,6 +103,7 @@ import {
   type AxisLabelsSpec,
   type AxisLayerSpec,
   type AxisSpec,
+  type BandShare,
   type BinaryColumnSpec,
   type BrushOptions,
   type CalendarBorders,
@@ -2902,25 +2903,48 @@ const segmentEnds: Check = (v, path) => {
   fields(v, path);
 };
 
-/** A segment's width: pixels or a row's channel, for the whole segment or `{ from, to }`. */
+const bandShare = objectOf<BandShare>({ band: fraction, max: width }, ["band"]);
+/** Checks shares of a band, and other values by `other`. */
+const shareOr =
+  (other: Check): Check =>
+  (v, path) =>
+    (isRecord(v) && "band" in v ? bandShare : other)(v, path);
+/** A segment's width: pixels, a share of its band, or a row's channel, for the whole segment or `{ from, to }`. */
 const segmentWidth: Check = (v, path) => {
   const ends = isRecord(v) && ("from" in v || "to" in v);
   (ends ? segmentWidths : oneWidth)(v, path);
 };
 const widthChannel = channel(width);
-const oneWidth = numberOr(width, (w, at) => {
-  byRow(w, at, "each row has a width of its own; give a field, a value, or a condition");
-  widthChannel(w, at);
-});
+const oneWidth = numberOr(
+  width,
+  shareOr((w, at) => {
+    byRow(w, at, "each row has a width of its own; give a field, a value, or a condition");
+    widthChannel(w, at);
+  }),
+);
 const segmentWidths = objectOf({ from: oneWidth, to: oneWidth }, ["from", "to"]);
 
 const segmentEncodings = encodings(MARK_CHANNELS.segment!.encode);
 
 const CAPS: Record<string, Check> = {
   dot: objectOf({ radius: width }),
-  arrow: objectOf({ length: width, width }),
+  arrow: objectOf({ length: width, width: shareOr(width) }),
 };
-/** What a segment draws at one end. */
+/** What a segment draws at one end: a cap, or a channel giving each row's. */
+const segmentCapOption: Check = (v, path) => {
+  const listed = Array.isArray(v);
+  if (!listed && !(isRecord(v) && CHANNEL_FORMS.some((form) => form in v)))
+    return segmentCap(v, path);
+  byRow(v, path, "each row has a cap of its own; give a field, a value, or a condition");
+  capChannel(v, path);
+  for (const [i, c] of (listed ? v : [v]).entries())
+    if ("field" in c && c.scale === undefined)
+      throw refusal(
+        `${path}${listed ? `[${i}]` : ""}.scale`,
+        'a field gives caps through a scale of "dot" and "arrow"; name one, or give { type: "identity" }',
+      );
+};
+const CHANNEL_FORMS = ["condition", "value", "field", "series"];
 const segmentCap: Check = (v, path) => {
   // A name, or an object of one of them.
   const [form, ...others] = isRecord(v) ? Object.keys(v) : [v];
@@ -2928,6 +2952,7 @@ const segmentCap: Check = (v, path) => {
     fail(path, '"dot", "arrow", { dot }, or { arrow }', v);
   if (isRecord(v)) CAPS[form]!(v[form], `${path}.${form}`);
 };
+const capChannel = channel(segmentCap);
 
 const markerStyle = objectOf<MarkerStyle>({
   symbol: symbolName,
@@ -3651,7 +3676,9 @@ const MARKS: MarkChecks = {
       series: field,
       label: seriesName,
       width: segmentWidth,
-      caps: objectOf({ from: segmentCap, to: segmentCap }),
+      pack: boolean,
+      dodge,
+      caps: objectOf({ from: segmentCapOption, to: segmentCapOption }),
       // Opacity is each row's, as its width is; colors may name the series'.
       encode: (v, path) => {
         if (isRecord(v))

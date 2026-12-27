@@ -75,6 +75,11 @@ def _literal(value: Any) -> Any:
             'give it to a channel, as hg.when(hg.top(3, "p99"), ...) in encode'
         )
     if isinstance(value, Condition):
+        if value._caps:
+            raise ChartError(
+                "expression: a segment's caps are no values of columns; give the condition "
+                "to hg.Caps"
+            )
         raise ChartError(
             "expression: a condition without otherwise gives no value where it fails; "
             "give otherwise"
@@ -357,17 +362,27 @@ class _Omitted:
 _OMITTED: Any = _Omitted()
 
 
+class Cap:
+    """What a segment draws at an end (``hg.Dot``, ``hg.Arrow``), which a
+    condition may give."""
+
+    def _spec(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+
 class Condition:
     """A channel's condition that is no expression, made by ``hg.when``
-    without ``otherwise`` or on a rank test: ``then`` where the test holds,
-    else ``otherwise``, or without it no output (the next channel of a
-    list, else the mark's fallback). Channels take it; expressions do not."""
+    without ``otherwise``, on a rank test, or giving a segment's caps:
+    ``then`` where the test holds, else ``otherwise``, or without it no
+    output (the next channel of a list, else the mark's fallback). Channels
+    take it; expressions do not."""
 
-    __slots__ = ("_json", "_rank")
+    __slots__ = ("_caps", "_json", "_rank")
 
-    def __init__(self, json: dict[str, Any], rank: bool) -> None:
+    def __init__(self, json: dict[str, Any], rank: bool, caps: bool = False) -> None:
         self._json = json
         self._rank = rank
+        self._caps = caps
 
     def to_json(self) -> dict[str, Any]:
         """The condition as a channel's spec writes it: ``{"when", "then", "otherwise"?}``."""
@@ -381,6 +396,10 @@ class Condition:
 
 
 @overload
+def when(condition: Expr, then: Cap, otherwise: Any) -> Condition: ...
+@overload
+def when(condition: Expr, then: Any, otherwise: Cap) -> Condition: ...
+@overload
 def when(condition: Expr, then: Any, otherwise: Any) -> Expr: ...
 @overload
 def when(condition: Expr | Rank, then: Any) -> Condition: ...
@@ -390,8 +409,9 @@ def when(condition: Expr | Rank, then: Any, otherwise: Any = _OMITTED) -> Expr |
     """``then`` where ``condition`` holds, else ``otherwise``. In a channel,
     ``condition`` may also be a rank test (``hg.top(3, "p99")``), and
     ``otherwise`` may be left out: no output where the condition fails (the
-    next channel of a list, else the mark's fallback). Expressions take
-    neither, as they give every row a value."""
+    next channel of a list, else the mark's fallback); in ``hg.Caps``, the
+    branches may be an ``hg.Dot`` or an ``hg.Arrow``. Expressions take none
+    of these, as they give every row a value."""
     if not isinstance(condition, (Expr, Rank)):
         raise ChartError(
             "when condition: expected an expression that holds or not, such as "
@@ -402,14 +422,21 @@ def when(condition: Expr | Rank, then: Any, otherwise: Any = _OMITTED) -> Expr |
     given = (
         (("then", then),) if otherwise is _OMITTED else (("then", then), ("otherwise", otherwise))
     )
-    branches = [located(name, functools.partial(_literal, value)) for name, value in given]
-    if isinstance(condition, Expr) and otherwise is not _OMITTED:
+    caps = any(isinstance(value, Cap) for _, value in given)
+    branches = [
+        value._spec()
+        if isinstance(value, Cap)
+        else located(name, functools.partial(_literal, value))
+        for name, value in given
+    ]
+    if isinstance(condition, Expr) and otherwise is not _OMITTED and not caps:
         return Expr(["if", _literal(condition), *branches])
     test = condition.to_json() if isinstance(condition, Rank) else condition._json
     names = ("then", "otherwise")
     return Condition(
         {"when": test, **dict(zip(names, branches, strict=False))},
         rank=isinstance(condition, Rank),
+        caps=caps,
     )
 
 

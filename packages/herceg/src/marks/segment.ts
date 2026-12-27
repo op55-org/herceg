@@ -13,23 +13,65 @@ import { n } from "../draw/markup.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { SEGMENT_NAMES } from "../options/names.ts";
 import { made } from "../options/refuse.ts";
-import type { RowChannelsSpec } from "../spec/encoding.ts";
-import type { Frozen, SegmentCap, SegmentSpec, SegmentWidthSpec } from "../spec/spec.ts";
+import type { IdentityScaleSpec, RowChannelsSpec } from "../spec/encoding.ts";
+import type {
+  BandShare,
+  Dodge,
+  Frozen,
+  SegmentCap,
+  SegmentCapSpec,
+  SegmentSpec,
+  SegmentWidthSpec,
+} from "../spec/spec.ts";
 import { sourceOf, specOf } from "./build.ts";
 import { namesColor } from "./colored.ts";
 import {
+  type CustomCore,
   type CustomDataOptions,
   type CustomSeries,
   customCore,
-  type DataDrawContext,
 } from "./custom.ts";
-import type { ColorChannels, CssColor, ItemKeyed, RowChannels, SeriesName } from "./encoding.ts";
+import { dodgeGroup } from "./dodge.ts";
+import type {
+  ColorChannels,
+  CssColor,
+  ItemKeyed,
+  RowChannel,
+  RowChannels,
+  SeriesName,
+} from "./encoding.ts";
 import type { DrawChannel } from "./features/encoded.ts";
-import { CATEGORY, frozen, type Mark, requireField, type TableMark } from "./mark.ts";
+import {
+  CATEGORY,
+  type Dodging,
+  type Frame,
+  frozen,
+  type Mark,
+  requireField,
+  type TableMark,
+} from "./mark.ts";
+import { type Lines, packLines, type Span } from "./pack-lines.ts";
+import type { Series } from "./series.ts";
 import type { MarkTooltip } from "./tooltip-fields.ts";
 
-/** A segment's width in pixels, or a channel giving each row's. */
-export type SegmentWidth<S extends Schema> = number | RowChannels<number, S>;
+/** A segment's width in pixels, as a share of its band, or a channel giving each row's pixels. */
+export type SegmentWidth<S extends Schema> = number | BandShare | RowChannels<number, S>;
+
+/**
+ * A channel giving each row its cap: a condition, a constant, or a
+ * category field through a scale whose outputs are "dot" and "arrow", or
+ * holding those names (`scale: { type: "identity" }`). A row without an
+ * output has no cap.
+ */
+export type SegmentCapChannel<S extends Schema> =
+  | Exclude<RowChannel<SegmentCap, S>, { field: unknown }>
+  | { field: CategoryField<S>; scale: string | IdentityScaleSpec };
+
+/** What one end of a segment draws: a cap, or a channel (or channels tried in order) giving each row's. */
+export type SegmentCapOption<S extends Schema> =
+  | SegmentCap
+  | SegmentCapChannel<S>
+  | readonly SegmentCapChannel<S>[];
 
 /**
  * Segments over a table: each row from its `from` place to its `to`
@@ -55,17 +97,36 @@ export interface SegmentOptions<S extends Schema> extends ItemKeyed<S> {
    * Pixels across, or a channel giving each row's (as `encode.strokeWidth`
    * on other marks): one for the whole segment, or `{ from, to }`,
    * tapering linearly between the body's ends (an arrowhead's base where
-   * an end has one). By default, a line's width. A row a channel gives no
-   * width is not drawn.
+   * an end has one). `{ band: 0.7, max: 28 }` is a share of the band of the
+   * category the segment is in, up to `max` pixels. By default, a line's
+   * width. A row a channel gives no width is not drawn.
    */
   width?: SegmentWidth<S> | { from: SegmentWidth<S>; to: SegmentWidth<S> };
   /**
-   * What each end draws: nothing by default. A segment shorter than its
+   * On a category axis: `true`, rows of a band that overlap along the other
+   * axis stand side by side, each in the first line free where it starts.
+   * Every band divides into as many lines as the busiest needs (hidden
+   * series give up theirs), whatever is in view. A width's share of the
+   * band is then of its line.
+   */
+  pack?: boolean;
+  /**
+   * On a category axis: `true`, with `series`, the series side by side in
+   * each band, on the bars (or box plots) splitting rows by that field;
+   * `{ group }`, in the slot of the marks naming that group (see `Dodge`).
+   * A width's share of the band is then of its series' part, and `pack`
+   * packs each series within its own.
+   */
+  dodge?: Dodge;
+  /**
+   * What each end draws: nothing by default. A channel gives each row its
+   * own (`{ condition: { when: col("open").eq(1), then: "arrow" } }`), and
+   * none where it gives none. A segment shorter than its
    * arrowhead draws the head alone, its base at the other end; two heads
    * longer than the segment together each take half of it; a segment of no
    * length draws its dots and no arrowhead.
    */
-  caps?: { from?: SegmentCap; to?: SegmentCap };
+  caps?: { from?: SegmentCapOption<S>; to?: SegmentCapOption<S> };
   /** Each row's own color (over its series') and opacity (from 0 to 1; by default 1). */
   encode?: { color?: ColorChannels<S>; opacity?: RowChannels<number, S> };
   /** What tooltips show besides the segment's ends: fields of the row, its content, a heading. */
@@ -101,69 +162,89 @@ const ARROW = { length: 10, width: 8 };
 /** `value` as a size in pixels, refused unless it is a number of at least 0. */
 function size(value: unknown, at: string): number {
   if (typeof value === "number" && value >= 0 && value < Infinity) return value;
-  throw new TypeError(
-    `segment ${at}: expected a number of at least 0; received ${JSON.stringify(value)}`,
-  );
+  throw new TypeError(`${at}: expected a number of at least 0; received ${JSON.stringify(value)}`);
 }
 
-/** What a cap draws, its sizes checked. */
-function capOf(cap: Frozen<SegmentCap> | undefined, end: "from" | "to"): Cap {
-  const at = `caps.${end}`;
-  if (cap === undefined) return undefined;
-  const sizes = (given: object, keys: readonly string[], form: string) => {
-    for (const key of Object.keys(given))
-      if (!keys.includes(key))
-        throw new TypeError(
-          `segment ${at}.${form}: expected ${keys.join(" and ")}; received ${JSON.stringify(key)}`,
-        );
-  };
-  if (cap === "dot") return { dot: DOT };
-  if (cap === "arrow") return { arrow: ARROW };
-  const forms = typeof cap === "object" && cap !== null ? Object.keys(cap) : [];
-  if (forms.length === 1 && "dot" in cap! && typeof cap.dot === "object" && cap.dot !== null) {
-    sizes(cap.dot, ["radius"], "dot");
-    const radius = size(cap.dot.radius ?? DOT, `${at}.dot.radius`);
-    return radius > 0 ? { dot: radius } : undefined;
-  }
-  if (
-    forms.length === 1 &&
-    "arrow" in cap! &&
-    typeof cap.arrow === "object" &&
-    cap.arrow !== null
-  ) {
-    sizes(cap.arrow, ["length", "width"], "arrow");
-    const length = size(cap.arrow.length ?? ARROW.length, `${at}.arrow.length`);
-    const width = size(cap.arrow.width ?? ARROW.width, `${at}.arrow.width`);
-    // A head of no area is none: it takes nothing of the segment's length.
-    return length > 0 && width > 0 ? { arrow: { length, width } } : undefined;
-  }
-  throw new TypeError(
-    `segment ${at}: expected "dot", "arrow", { dot }, or { arrow }; received ${JSON.stringify(cap)}`,
-  );
-}
+/** Whether a width is a share of the band. */
+const isShare = (width: unknown): width is Frozen<BandShare> =>
+  typeof width === "object" && width !== null && "band" in width;
+
+const shareOf = (share: Frozen<BandShare>, band: number): number =>
+  Math.min(share.band * band, share.max ?? Infinity);
 
 /**
- * A width at one end: pixels, or the name of the channel the draw reads it
- * by (each different channel once: one width for both ends is one channel).
+ * A constant width's pixels, checked: as given, or its share of a band
+ * `band` pixels wide (undefined where the mark stands in none).
  */
-type Width = number | string | undefined;
+function pixelsOf(width: unknown, at: string, band: number | undefined): number {
+  if (!isShare(width)) return size(width, at);
+  if (!(typeof width.band === "number" && width.band >= 0 && width.band <= 1))
+    throw new TypeError(
+      `${at}.band: expected a number from 0 to 1; received ${JSON.stringify(width.band)}`,
+    );
+  if (band === undefined)
+    throw new TypeError(`${at}.band: needs x or y to be a category field; give one, or pixels`);
+  if (width.max !== undefined) size(width.max, `${at}.max`);
+  return shareOf(width, band);
+}
 
-/** The segment's widths at its ends, and the channels they read. */
-function widthsOf(width: Frozen<SegmentSpec["width"]>, channels: DrawChannel[]): [Width, Width] {
-  if (width === undefined) return [undefined, undefined];
-  const one = (given: Frozen<SegmentWidthSpec>, name: string, path: string): Width => {
-    if (typeof given === "number") return size(given, path);
+/** What a cap draws in a band `band` pixels wide (see `pixelsOf`), its sizes checked. */
+function capOf(cap: unknown, at: string, band: number | undefined): Cap {
+  if (cap === "dot") return { dot: DOT };
+  if (cap === "arrow") return { arrow: ARROW };
+  const [[form, sizes] = [], ...others] =
+    typeof cap === "object" && cap !== null ? Object.entries(cap) : [];
+  if (others.length === 0 && typeof sizes === "object" && sizes !== null) {
+    if (form === "dot") {
+      const radius = size(sizes.radius ?? DOT, `${at}.dot.radius`);
+      return radius > 0 ? { dot: radius } : undefined;
+    }
+    if (form === "arrow") {
+      const length = size(sizes.length ?? ARROW.length, `${at}.arrow.length`);
+      const width = pixelsOf(sizes.width ?? ARROW.width, `${at}.arrow.width`, band);
+      // A head of no area is none: it takes nothing of the segment's length.
+      return length > 0 && width > 0 ? { arrow: { length, width } } : undefined;
+    }
+  }
+  throw new TypeError(
+    `${at}: expected "dot", "arrow", { dot }, or { arrow }; received ${JSON.stringify(cap)}`,
+  );
+}
+
+/** Reads a draw channel by its name, as the core's `encoded` gives it. */
+type Encoded = (name: string, row: number, series?: CustomSeries) => unknown;
+
+/**
+ * What a row takes of an option, in a band `band` pixels wide: the
+ * constant given, or its output of the option's channel.
+ */
+type RowOption<V> = (read: Encoded, row: number, band: number) => V | undefined;
+
+/** An option its rows read through `channel`, one more of `channels`. */
+function reading<V>(channels: DrawChannel[], channel: DrawChannel): RowOption<V> {
+  channels.push(channel);
+  return (read, row) => read(channel.name, row) as V | undefined;
+}
+
+/** The widths at a segment's ends, one option for both where one is given; undefined for a line's width. */
+type Widths = readonly [RowOption<number>, RowOption<number>] | undefined;
+
+function widthsOf(
+  width: Frozen<SegmentSpec["width"]>,
+  channels: DrawChannel[],
+  band: number | undefined,
+): Widths {
+  if (width === undefined) return undefined;
+  const one = (given: Frozen<SegmentWidthSpec>, name: string, path: string): RowOption<number> => {
+    if (typeof given === "number" || isShare(given)) {
+      const pixels = pixelsOf(given, `segment ${path}`, band);
+      return isShare(given) ? (_read, _row, band) => shareOf(given, band) : () => pixels;
+    }
     if (typeof given !== "object" || given === null)
       throw new TypeError(
-        `segment ${path}: expected pixels or a channel; received ${JSON.stringify(given)}`,
+        `segment ${path}: expected pixels, { band }, or a channel; received ${JSON.stringify(given)}`,
       );
-    channels.push({
-      name,
-      output: "strokeWidth",
-      given: given as RowChannelsSpec<number>,
-      path,
-    });
-    return name;
+    return reading(channels, { name, output: "strokeWidth", given, path });
   };
   if (typeof width === "object" && width !== null && ("from" in width || "to" in width)) {
     const ends = width as Frozen<{ from?: SegmentWidthSpec; to?: SegmentWidthSpec }>;
@@ -177,6 +258,40 @@ function widthsOf(width: Frozen<SegmentSpec["width"]>, channels: DrawChannel[]):
   const whole = one(width as Frozen<SegmentWidthSpec>, "width", "width");
   return [whole, whole];
 }
+
+/** The forms of a channel, which no cap has. */
+const CHANNEL_FORMS = ["condition", "value", "field", "series"];
+
+/** What each row draws at an end of the segment; undefined for nothing. */
+function capAt(
+  given: Frozen<SegmentCapSpec> | undefined,
+  end: "from" | "to",
+  channels: DrawChannel[],
+  band: number | undefined,
+): RowOption<Frozen<SegmentCap>> | undefined {
+  const path = `caps.${end}`;
+  if (given === undefined) return undefined;
+  const listed = Array.isArray(given);
+  if (!listed && !CHANNEL_FORMS.some((form) => Object.hasOwn(Object(given), form))) {
+    capOf(given, `segment ${path}`, band);
+    return () => given as Frozen<SegmentCap>;
+  }
+  for (const [i, entry] of (listed ? given : [given]).entries())
+    if ("field" in Object(entry) && entry.scale === undefined)
+      throw new TypeError(
+        `segment ${path}${listed ? `[${i}]` : ""}.scale: a field gives caps through a scale of "dot" and "arrow"; name one, or give { type: "identity" }`,
+      );
+  return reading(channels, {
+    name: path,
+    output: "cap",
+    given: given as RowChannelsSpec<unknown>,
+    path,
+    check: (cap, at) => capOf(cap, at, band),
+  });
+}
+
+/** How far a cap reaches past its end: a dot's radius, an arrowhead's half base. */
+const reachOf = (cap: Cap): number => (!cap ? 0 : "dot" in cap ? cap.dot : cap.arrow.width / 2);
 
 /** A point as path data writes it. */
 const at = (x: number, y: number) => `${n(x)} ${n(y)}`;
@@ -245,31 +360,35 @@ export function segmentOutline(
   return d;
 }
 
-/** Reads a draw channel by its name, as the core's `encoded` gives it. */
-type Encoded = (name: string, row: number, series?: CustomSeries) => string | number | undefined;
+/** How a draw places rows within their bands. */
+interface Placing {
+  /** The axis a category places rows in bands along, if either. */
+  readonly along: "x" | "y" | undefined;
+  readonly pack: boolean;
+  /** A dodged series' part of its bands, in pixels: its center from theirs, and its width. */
+  part(s: Series, frame: Frame): { center: number; width: number } | undefined;
+}
 
 /**
- * The library's draw of segments from a frozen spec: for each row of each
+ * The library's draw of segments from their options: for each row of each
  * series shown, its outline as its item, filled in its color (its own, or
- * its series'), at its opacity. Rows missing a place, an end, or a width
- * a channel gives draw nothing.
+ * its series'), at its opacity, within its band as `placing` says. Rows
+ * missing a place, an end, or a width a channel gives draw nothing, and
+ * take no line.
  */
 function drawOf(
-  spec: Frozen<SegmentSpec>,
   [toX, toY]: readonly [string | undefined, string | undefined],
-  banded: { readonly x: boolean; readonly y: boolean },
-  [width0, width1]: readonly [Width, Width],
+  placing: Placing,
+  widths: Widths,
+  caps: readonly (RowOption<Frozen<SegmentCap>> | undefined)[],
   colored: boolean,
   opaque: boolean,
   ink: { reach: number },
-): (context: DataDrawContext<Schema>) => void {
-  const from = capOf(spec.caps?.from, "from");
-  const to = capOf(spec.caps?.to, "to");
-  // How far a cap reaches past its end: a dot's radius, an arrowhead's half base.
-  const capped = Math.max(
-    ...[from, to].map((cap) => (!cap ? 0 : "dot" in cap ? cap.dot : cap.arrow.width / 2)),
-  );
-  return ({ table, series, x, y, item, path, encoded, theme }) => {
+): CustomCore["draw"] {
+  const { along } = placing;
+  /** Each panel's rows as last packed, which the frames of a value transition to them keep. */
+  const packs = new WeakMap<Frame["plot"], Lines>();
+  return ({ table, series, x, y, bandwidth, item, path, encoded, theme }, shown, frame) => {
     const read = encoded as Encoded;
     ink.reach = 0;
     // The second field of a pair: the frame's values while values move.
@@ -279,33 +398,88 @@ function drawOf(
       toY === undefined ? undefined : table.numbers(toY as never),
     ];
     const line = theme.style.line.strokeWidth;
-    const widthAt = (width: Width, row: number) =>
-      typeof width === "string" ? (read(width, row) as number | undefined) : (width ?? line);
-    for (const s of series) {
-      const [xs, ys] = [ends[0] ?? s.x, ends[1] ?? s.y];
+    /** Where a row's ends are in pixels, in the middle of its band; undefined for a row without an end, or outside every band. */
+    const placeOf = (s: CustomSeries, row: number) => {
+      if (along && !(s[along][row]! >= 0)) return undefined;
+      const x0 = x(s.x[row]!);
+      const y0 = y(s.y[row]!);
+      const x1 = ends[0] ? x(ends[0][row]!) : x0;
+      const y1 = ends[1] ? y(ends[1][row]!) : y0;
+      return Number.isFinite(x0 + y0 + x1 + y1) ? ([x0, y0, x1, y1] as const) : undefined;
+    };
+    /** Reads rows' widths and caps in bands `band` pixels wide; undefined for a row given no width. */
+    const looksIn = (band: number) => {
+      // What each cap given draws: options and conditions give few.
+      const drawn = new Map<unknown, Cap>();
+      const capIn = (cap: RowOption<Frozen<SegmentCap>> | undefined, row: number) => {
+        const given = cap?.(read, row, band);
+        if (given === undefined) return undefined;
+        if (!drawn.has(given)) drawn.set(given, capOf(given, "caps", band));
+        return drawn.get(given);
+      };
+      return (row: number) => {
+        const w0 = widths ? widths[0](read, row, band) : line;
+        const w1 = !widths || widths[1] === widths[0] ? w0 : widths[1](read, row, band);
+        return w0 === undefined || w1 === undefined
+          ? undefined
+          : ([w0, w1, capIn(caps[0], row), capIn(caps[1], row)] as const);
+      };
+    };
+    // Each series' part of its bands, read once: series may share one (a stack's companions).
+    const parts = shown.map(
+      (s) => placing.part(s, frame) ?? { center: 0, width: along ? bandwidth[along] : 0 },
+    );
+    let lines = frame.between && packs.get(frame.plot);
+    if (placing.pack && !lines) {
+      const [across, second] =
+        along === "x" ? (["y", ends[1]!] as const) : (["x", ends[0]!] as const);
+      // A band of any width tells what draws nothing, and so takes no line.
+      const lookOf = looksIn(1);
+      const spans: Span[] = [];
+      series.forEach((s, i) => {
+        const slot = parts.findIndex(({ center }) => center === parts[i]!.center);
+        for (let k = 0; k < s.length; k++) {
+          const row = s.rowAt(k);
+          const look = placeOf(s, row) && lookOf(row);
+          if (!look) continue;
+          const [a, b] = [s[across][row]!, second[row]!];
+          const [w0, w1, from, to] = look;
+          // Of no length, a row draws its dots alone.
+          if (a === b ? [from, to].some((cap) => cap && "dot" in cap) : w0 || w1 || from || to)
+            spans.push({
+              row,
+              group: s[along!][row]! * series.length + slot,
+              start: Math.min(a, b),
+              end: Math.max(a, b),
+            });
+        }
+      });
+      lines = packLines(spans);
+      if (frame.keyed) packs.set(frame.plot, lines);
+    }
+    series.forEach((s, i) => {
+      const { center, width } = parts[i]!;
+      // Of the series' part, or of the row's line in it.
+      const band = width / (lines?.count ?? 1);
+      const lookOf = looksIn(band);
       for (let k = 0; k < s.length; k++) {
         const row = s.rowAt(k);
-        // Rows outside every band are placed nowhere.
-        if ((banded.x && !(s.x[row]! >= 0)) || (banded.y && !(s.y[row]! >= 0))) continue;
-        const [px0, py0, px1, py1] = [x(s.x[row]!), y(s.y[row]!), x(xs[row]!), y(ys[row]!)];
-        const w0 = widthAt(width0, row);
-        const w1 = width1 === width0 ? w0 : widthAt(width1, row);
-        if (
-          !(Number.isFinite(px0) && Number.isFinite(py0) && Number.isFinite(px1)) ||
-          !Number.isFinite(py1) ||
-          w0 === undefined ||
-          w1 === undefined
-        )
-          continue;
-        const d = segmentOutline(px0, py0, px1, py1, w0, w1, from, to);
+        const place = placeOf(s, row);
+        const look = place && lookOf(row);
+        if (!look) continue;
+        const [w0, w1, from, to] = look;
+        const shift = center + band * (lines?.of.get(row) ?? 0);
+        const [dx, dy] = along === "x" ? [shift, 0] : [0, shift];
+        const [px0, py0, px1, py1] = place;
+        const d = segmentOutline(px0 + dx, py0 + dy, px1 + dx, py1 + dy, w0, w1, from, to);
         if (!d) continue;
-        ink.reach = Math.max(ink.reach, w0 / 2, w1 / 2, capped);
+        ink.reach = Math.max(ink.reach, w0 / 2, w1 / 2, reachOf(from), reachOf(to));
         const fill =
           (colored ? (read("color", row, s) as string | undefined) : undefined) ?? s.color;
         const opacity = opaque ? undefined : (read("opacity", row) as number | undefined);
         item(s, row, () => path(d, { fill, opacity }));
       }
-    }
+    });
   };
 }
 
@@ -352,8 +526,14 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
       series = spec.color;
     }
   }
+  const bandedOn = (axis: "x" | "y", fields: readonly string[] | undefined) =>
+    !fields && table.has(spec[axis] as string) && table.kind(spec[axis] as never) === "category";
+  const along = bandedOn("x", xs) ? "x" : bandedOn("y", ys) ? "y" : undefined;
+  // Constants are checked now, in a band of any width; draws read them in theirs.
+  const band = along && 1;
   const channels: DrawChannel[] = [];
-  const widths = widthsOf(spec.width, channels);
+  const widths = widthsOf(spec.width, channels, band);
+  const caps = (["from", "to"] as const).map((end) => capAt(spec.caps?.[end], end, channels, band));
   const { encode } = spec;
   if (encode?.color !== undefined)
     channels.push({ name: "color", output: "color", given: encode.color, path: "encode.color" });
@@ -364,19 +544,36 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
       given: encode.opacity,
       path: "encode.opacity",
     });
-  const banded = (axis: "x" | "y", fields: readonly string[] | undefined) =>
-    !fields && table.has(spec[axis] as string) && table.kind(spec[axis] as never) === "category";
+  if (spec.pack !== undefined && typeof spec.pack !== "boolean")
+    throw new TypeError(
+      `segment pack: expected true or false; received ${JSON.stringify(spec.pack)}`,
+    );
+  const group = dodgeGroup(spec.dodge, "segment");
+  if ((spec.pack || spec.dodge) && !along)
+    throw new Error(
+      `segment ${spec.pack ? "pack" : "dodge"}: places rows side by side in the bands of a category; give x or y a category field`,
+    );
+  if (spec.dodge && series === undefined && group === undefined)
+    throw new Error("segment dodge: places series side by side; give a series field");
+  // Its slots are the feature compiler's to read (band-slots.ts).
+  const dodging: Dodging | undefined = spec.dodge
+    ? { along: along!, owner: false, group, apart: series !== undefined, lazy: true }
+    : undefined;
   const ink = { reach: 0 };
   const draw = drawOf(
-    spec,
     [xs?.[1], ys?.[1]],
-    { x: banded("x", xs), y: banded("y", ys) },
+    {
+      along,
+      pack: !!spec.pack,
+      part: (s, frame) => (dodging ? frame.features?.share(mark, s, frame) : undefined),
+    },
     widths,
+    caps,
     encode?.color !== undefined,
     encode?.opacity === undefined,
     ink,
   );
-  const mark = customCore(
+  const mark: Mark = customCore(
     table,
     {
       x: xs ?? (spec.x as string),
@@ -386,23 +583,26 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
       ...(spec.tooltip && {
         tooltip: spec.tooltip as NonNullable<CustomDataOptions<Schema>["tooltip"]>,
       }),
-      draw,
     },
     view,
     {
       spec: series === spec.series ? spec : frozen({ ...input, series }),
       channels,
-      // Transitions move what the channels read, as a custom mark's encode.
+      draw,
+      // Transitions move what the channels read, as a custom mark's encode;
+      // caps read the new rows alone, so their change leaves the ends moving.
       declared: {
         itemKey: spec.itemKey,
         series,
-        encode: Object.fromEntries(channels.map((c) => [c.name, c.given])),
+        encode: Object.fromEntries(
+          channels.filter((c) => c.output !== "cap").map((c) => [c.name, c.given]),
+        ),
       },
       color,
       noun: "segment",
     },
   );
-  return Object.assign(mark, { inkReach: () => ink.reach });
+  return Object.assign(mark, { inkReach: () => ink.reach, dodging });
 }
 
 /**

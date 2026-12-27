@@ -446,7 +446,7 @@ panels with scales of their own; `scope: "chart"` or no `order` is required.
   the axis of its bands, owner or companion, its group, whether its series
   split its share). Owners (bars, box plots, boxen plots, violins) take a
   share of the band each in mark order, a named group one share, and
-  companions (dodged points, lines, areas, error bars) the share of the one
+  companions (dodged points, lines, areas, error bars, segments) the share of the one
   owner splitting rows by their series field, else one of their field's.
   Within a share, series stand by their partition's values (the identity
   scope of their series field), in mark then series order. The plan is
@@ -454,8 +454,8 @@ panels with scales of their own; `scope: "chart"` or no `order` is required.
   panels share) and band scale, from visibility alone, never rows, and
   looked up by mark and series key, so geometry, picking, inspection,
   selections, labels, and the navigator read one panel's slots. Bars,
-  distributions, and error bars import the planner; lines, areas, and
-  points read it through the feature compiler (`CompiledFeatures.slot`),
+  distributions, and error bars import the planner; lines, areas, points,
+  and segments read it through the feature compiler (`CompiledFeatures.slot`),
   which charts with dodged ones load, so a line chart carries none of it.
   Bar marks on a number or time axis that ask with `dodge` join the same
   plan, which also names a share's peers and how many lanes a column of
@@ -823,7 +823,15 @@ and dots wound alike). Where the core's users differ, code asks
 spec's type: the feature compiler, transitions, highlights, selected rows,
 and tooltip writers. A segment's widths compile as draw channels named
 `from` and `to` (or one `width`), reported as `width.from` and
-`width.to`. Unlike custom marks, segments have a spec, so specs and
+`width.to`; caps given by row as `caps.from` and `caps.to`, whose outputs
+the segment module checks itself (`DrawChannel.check`) and turns into
+sizes once per draw; their fields are left out of what transitions match
+rows by, so a cap changes at once while its row's ends move. Widths as shares of the band are read in the band of
+the frame being drawn. Packed and dodged segments are drawn moved within
+their bands, and what reads their places reads the drawn shapes, so the
+mark has no `displace`: a panel's rows are packed as its scene is drawn
+(`marks/pack-lines.ts`), and the frames of a value transition keep the
+new scene's lines. Unlike custom marks, segments have a spec, so specs and
 Python make them.
 
 ## Layout marks

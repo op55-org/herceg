@@ -47,6 +47,14 @@
           "correctness": { "noUnusedVariables": "off", "noUnusedImports": "off" }
         }
       }
+    },
+    {
+      "includes": ["docs/gallery/**"],
+      "linter": {
+        "rules": {
+          "suspicious": { "noThenProperty": "off" }
+        }
+      }
     }
   ]
 }

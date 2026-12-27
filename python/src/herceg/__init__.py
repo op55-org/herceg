@@ -67,6 +67,7 @@ from ._derive import (
 from ._encoding import (
     SYMBOLS,
     Arrow,
+    BandShare,
     BarLabels,
     CalendarBreak,
     Caps,
@@ -272,6 +273,7 @@ __all__ = [
     "AxisGuide",
     "AxisLabelTarget",
     "AxisOptions",
+    "BandShare",
     "Bandwidth",
     "bar",
     "BarLabels",

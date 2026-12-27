@@ -75,6 +75,57 @@ def test_spec_writes_start_and_end_as_from_and_to():
     }
 
 
+def test_caps_by_row_and_widths_as_shares_of_the_band():
+    head = hg.Arrow(length=12, width=hg.BandShare(1))
+    chart = hg.Chart(DATA).segment(
+        x=("start", "end"),
+        y="id",
+        width=hg.BandShare(0.7, max=28),
+        caps=hg.Caps(
+            start=[hg.when(hg.col("age") > 20, "dot", head)],
+            end=[hg.when(hg.col("confidence") > 0.7, head), hg.Channel(value=hg.Dot(radius=4))],
+        ),
+    )
+    arrow = {"arrow": {"length": 12.0, "width": {"band": 1.0}}}
+    assert mark_of(chart)["width"] == {"band": 0.7, "max": 28.0}
+    assert mark_of(chart)["caps"] == {
+        "from": [
+            {"condition": {"when": [">", ["field", "age"], 20], "then": "dot", "otherwise": arrow}}
+        ],
+        "to": [
+            {"condition": {"when": [">", ["field", "confidence"], 0.7], "then": arrow}},
+            {"value": {"dot": {"radius": 4.0}}},
+        ],
+    }
+    # Drawn, with the columns only the caps read: heads at three ends, dots at the other three.
+    outlines = re.findall(r'<path d="(M[^"]+)" fill="#', chart.to_svg())
+    assert [("a" in outline, outline.count("Z")) for outline in outlines] == [
+        (False, 3),
+        (True, 3),
+        (True, 3),
+    ]
+
+
+def test_pack_and_dodge_stand_rows_side_by_side():
+    shifts = {
+        "who": ["Ana", "Ana"],
+        "kind": ["day", "night"],
+        "start": [0.0, 5.0],
+        "end": [10.0, 30.0],
+    }
+    chart = hg.segment(
+        shifts,
+        x=("start", "end"),
+        y="who",
+        series="kind",
+        pack=True,
+        dodge={"group": "shifts"},
+        width=hg.BandShare(1),
+    )
+    mark = mark_of(chart)
+    assert (mark["pack"], mark["dodge"]) == (True, {"group": "shifts"})
+
+
 def test_helper_takes_the_segments_width_and_the_charts_options():
     chart = hg.segment(
         DATA,
@@ -106,6 +157,60 @@ def test_helper_takes_the_segments_width_and_the_charts_options():
         (
             lambda: hg.Caps(end="triangle"),
             'Caps end: expected "dot", "arrow", an hg.Dot, or an hg.Arrow; received "triangle"',
+        ),
+        (
+            lambda: hg.Caps(end=hg.when(hg.col("age") > 1, "triangle")),
+            'Caps end then: expected "dot", "arrow", an hg.Dot, or an hg.Arrow; received "tri',
+        ),
+        (
+            lambda: hg.Caps(end=[hg.Channel(field="category")]),
+            "Caps end[0] scale: required, as a column gives a cap through a scale",
+        ),
+        (
+            lambda: hg.col("age") + hg.when(hg.col("age") > 1, hg.Arrow(), hg.Dot()),
+            "expression: a segment's caps are no values of columns",
+        ),
+        (
+            lambda: hg.Chart(DATA).segment(
+                x=("start", "end"), y="age", caps=hg.Caps(end=hg.Arrow(width=hg.BandShare(1)))
+            ),
+            "segment caps: an hg.BandShare is of a category's band; give x or y a category "
+            "column, or give pixels",
+        ),
+        (
+            lambda: hg.Chart(DATA).segment(x=("start", "end"), y="age", pack=True),
+            "segment pack: rows stand side by side in a category's bands; give x or y a category "
+            "column",
+        ),
+        (
+            lambda: hg.Chart(DATA).segment(x=("start", "end"), y="id", dodge=True),
+            "segment dodge: places series side by side; give series",
+        ),
+        (
+            lambda: hg.Chart(DATA, scales=SCALES).segment(
+                x=("start", "end"),
+                y="id",
+                caps=hg.Caps(end=[hg.Channel(field="confidence", scale="widths")]),
+            ),
+            "segment caps.end[0].scale: scale 'widths' maps numbers, and a cap is \"dot\" or",
+        ),
+        (
+            lambda: hg.Chart(
+                DATA, scales={"heads": hg.OrdinalScale(map={"energy": "dot", "metals": "circle"})}
+            ).segment(
+                x=("start", "end"),
+                y="id",
+                caps=hg.Caps(start=hg.Channel(field="category", scale="heads")),
+            ),
+            'segment caps.start.scale: scale \'heads\' gives "circle", and a cap is "dot" or',
+        ),
+        (
+            lambda: hg.Chart(DATA).segment(
+                x=("start", "end"),
+                y="id",
+                caps=hg.Caps(end=hg.Channel(field="age", scale=hg.IdentityScale())),
+            ),
+            "segment caps.end.field: column 'age' holds number values; expected category",
         ),
         (
             lambda: hg.Arrow(width=-8),
@@ -159,7 +264,7 @@ def test_helper_takes_the_segments_width_and_the_charts_options():
                 y="id",
                 width=hg.SegmentWidth(start=3, end=hg.when(hg.col("age") > 10, -2, 1)),
             ),
-            "segment width.to.condition.then: expected 0 or more pixels; received -2",
+            "segment width.end.condition.then: expected 0 or more pixels; received -2",
         ),
         (
             lambda: hg.Chart(DATA, scales=SCALES).segment(

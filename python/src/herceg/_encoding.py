@@ -18,7 +18,7 @@ import numpy as np
 
 from ._colors import is_color
 from ._data import _time_ms, duration_ms, listlike
-from ._derive import Condition, Expr
+from ._derive import Cap, Condition, Expr
 from ._errors import (
     ChartError,
     Role,
@@ -188,6 +188,8 @@ class Channel:
         if self.field is not None:
             scale = self.scale._spec() if isinstance(self.scale, IdentityScale) else self.scale
             return {"field": self.field, **({"scale": scale} if scale else {})}
+        if isinstance(self.value, Cap):
+            return {"value": self.value._spec()}
         return {"value": _constant(self.value, "Channel value")}
 
 
@@ -404,7 +406,32 @@ class MarkerStyle:
 
 @refuses
 @dataclass(frozen=True)
-class Dot:
+class BandShare:
+    """A width as a share, ``band`` (from 0 to 1), of the category band a
+    mark stands in, the axis' padding between bands left out, up to ``max``
+    pixels: it follows the chart's size, as a width in pixels does not."""
+
+    band: float
+    _: KW_ONLY
+    max: float | None = None
+
+    def __post_init__(self) -> None:
+        _fraction(self.band, "BandShare band")
+        _checked(self, "BandShare", widths=("max",))
+
+    def _spec(self) -> dict[str, Any]:
+        most = {} if self.max is None else {"max": float(self.max)}
+        return {"band": float(self.band), **most}
+
+
+def _is_share(value: Any) -> bool:
+    """Whether a width is an ``hg.BandShare``, or a dict of its options."""
+    return isinstance(value, BandShare) or (isinstance(value, Mapping) and "band" in value)
+
+
+@refuses
+@dataclass(frozen=True)
+class Dot(Cap):
     """A dot about a segment's end, ``radius`` pixels (3 by default)."""
 
     radius: float | None = None
@@ -418,23 +445,30 @@ class Dot:
 
 @refuses
 @dataclass(frozen=True)
-class Arrow:
+class Arrow(Cap):
     """An arrowhead at a segment's end, its tip at the end: ``length``
     pixels along the segment (10 by default) and ``width`` pixels across its
-    base (8). A segment shorter than its head draws the head alone, its base
-    at the other end; two heads longer than the segment together each take
-    half of it; a segment of no length draws no arrowhead."""
+    base (8), or an ``hg.BandShare`` of the band. A segment shorter than its
+    head draws the head alone, its base at the other end; two heads longer
+    than the segment together each take half of it; a segment of no length
+    draws no arrowhead."""
 
     _: KW_ONLY
     length: float | None = None
-    width: float | None = None
+    width: float | BandShare | Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
-        _checked(self, "Arrow", widths=("length", "width"))
+        self._spec()
 
     def _spec(self) -> dict[str, Any]:
-        sizes = (("length", self.length), ("width", self.width))
-        return {"arrow": {name: float(size) for name, size in sizes if size is not None}}
+        out: dict[str, Any] = {}
+        if self.length is not None:
+            out["length"] = number_spec(self.length, "Arrow length")
+        if _is_share(self.width):
+            out["width"] = built_spec(self.width, BandShare, "Arrow width")
+        elif self.width is not None:
+            out["width"] = number_spec(self.width, "Arrow width")
+        return {"arrow": out}
 
 
 #: What a segment draws at one end.
@@ -446,43 +480,80 @@ SegmentCap = Literal["dot", "arrow"] | Dot | Arrow
 class Caps:
     """What a segment draws at its ``start`` and ``end`` (the spec's
     ``from`` and ``to``): ``"dot"`` or ``"arrow"`` at their default sizes,
-    an ``hg.Dot``, or an ``hg.Arrow``; nothing by default."""
+    an ``hg.Dot``, or an ``hg.Arrow``; nothing by default. A channel gives
+    each row its own, and none where it gives no output:
+    ``hg.when(hg.col("open") == 1, hg.Arrow(length=12))``, an ``hg.Channel``
+    of a category column through an ``hg.OrdinalScale`` mapping to
+    ``"dot"`` and ``"arrow"`` (or an ``hg.IdentityScale()`` for a column of
+    those names), or a list of them tried in order."""
 
     _: KW_ONLY
-    start: SegmentCap | None = None
-    end: SegmentCap | None = None
+    start: SegmentCap | ChannelOption | None = None
+    end: SegmentCap | ChannelOption | None = None
 
     def __post_init__(self) -> None:
-        for name in ("start", "end"):
-            cap = getattr(self, name)
-            if not (cap is None or cap in ("dot", "arrow") or isinstance(cap, (Dot, Arrow))):
-                raise ChartError(
-                    f'Caps {name}: expected "dot", "arrow", an hg.Dot, or an hg.Arrow; '
-                    f"received {shown(cap)}"
-                )
+        self._spec()
 
     def _spec(self) -> dict[str, Any]:
-        out: dict[str, Any] = {}
-        for name, end in (("start", "from"), ("end", "to")):
-            cap = getattr(self, name)
-            if cap is not None:
-                out[end] = cap if isinstance(cap, str) else cap._spec()
-        return out
+        return {
+            end: _cap_option(cap, f"Caps {name}")
+            for name, end in (("start", "from"), ("end", "to"))
+            if (cap := getattr(self, name)) is not None
+        }
 
 
-#: A width of a segment's: pixels, or a channel giving each row's.
-SegmentWidthOption = float | ChannelOption
+def _cap_option(value: Any, role: str) -> Any:
+    """What one end draws as the spec takes it: a cap, or a channel giving each row's."""
+    if isinstance(value, str) or not (
+        isinstance(value, (Channel, Expr, Condition, Mapping)) or listlike(value)
+    ):
+        return _cap(value, role)
+    spec = channel_spec(value, role)
+    for i, entry in enumerate(spec if isinstance(spec, list) else [spec]):
+        at = f"{role}[{i}]" if isinstance(spec, list) else role
+        if "series" in entry:
+            raise ChartError(
+                f"{at}: each row has a cap of its own; give a field, a value, or a condition"
+            )
+        if "field" in entry and "scale" not in entry:
+            raise ChartError(
+                f"{at} scale: required, as a column gives a cap through a scale; name an "
+                'hg.OrdinalScale mapping to "dot" and "arrow", or give hg.IdentityScale() '
+                "for a column of those names"
+            )
+        outputs = entry.get("condition", entry)
+        for name in ("value", "then", "otherwise"):
+            if name in outputs and not isinstance(outputs[name], dict):
+                _cap(outputs[name], f"{at} {name}")
+    return spec
+
+
+def _cap(value: Any, role: str) -> Any:
+    """A cap as the spec takes it."""
+    if isinstance(value, Cap):
+        return value._spec()
+    if isinstance(value, str) and value in ("dot", "arrow"):
+        return value
+    raise ChartError(
+        f'{role}: expected "dot", "arrow", an hg.Dot, or an hg.Arrow; received {shown(value)}'
+    )
+
+
+#: A width of a segment's: pixels, a share of its band, or a channel giving each row's pixels.
+SegmentWidthOption = float | BandShare | ChannelOption
 
 
 def segment_width_spec(value: Any, role: str) -> Any:
-    """A segment's width at one end as the spec takes it: pixels, or a
-    channel of each row's own (not the series' names)."""
+    """A segment's width at one end as the spec takes it: pixels, a share of
+    its band, or a channel of each row's own (not the series' names)."""
+    if _is_share(value):
+        return built_spec(value, BandShare, role)
     if is_number(value) and not isinstance(value, bool):
         return number_spec(value, role)
     channel = isinstance(value, (Channel, Expr, Condition, Mapping)) or listlike(value)
     if not channel or isinstance(value, str):
         raise ChartError(
-            f"{role}: expected pixels or a channel (an hg.Channel or hg.when); "
+            f"{role}: expected pixels, an hg.BandShare, or a channel (an hg.Channel or hg.when); "
             f"received {shown(value)}"
         )
     spec = channel_spec(value, role)
@@ -499,10 +570,10 @@ def segment_width_spec(value: Any, role: str) -> Any:
 @dataclass(frozen=True)
 class SegmentWidth:
     """A segment's width tapering linearly from ``start`` to ``end`` (the
-    spec's ``from`` and ``to``), each pixels or a channel giving each row's
-    (an ``hg.Channel`` through a channel scale, ``hg.when``, or a list of
-    them tried in order). Where an end has an arrowhead, its width is the
-    body's at the head's base."""
+    spec's ``from`` and ``to``), each pixels, an ``hg.BandShare`` of its
+    band, or a channel giving each row's pixels (an ``hg.Channel`` through a
+    channel scale, ``hg.when``, or a list of them tried in order). Where an
+    end has an arrowhead, its width is the body's at the head's base."""
 
     _: KW_ONLY
     start: SegmentWidthOption

@@ -549,6 +549,7 @@ describe("segments changing values", () => {
       end: [40, 50],
       lane: [1, 2],
       confidence: [0, 1],
+      cap: ["dot", "arrow"],
     });
     const model = chart({
       scales: SCALES,
@@ -560,11 +561,14 @@ describe("segments changing values", () => {
           y: "lane",
           itemKey: "id",
           width: { from: { field: "confidence", scale: "widths" }, to: 1 },
-          caps: { from: "dot", to: "arrow" },
+          caps: { from: "dot", to: { field: "cap", scale: { type: "identity" } } },
         }),
       ],
     });
-    const tween = change(model, () => data.replace(0, { end: [60, 20], confidence: [1, 1] }));
+    // A cap changing at once leaves its row's ends moving.
+    const tween = change(model, () =>
+      data.replace(0, { end: [60, 20], confidence: [1, 1], cap: ["arrow", "arrow"] }),
+    );
     expect(tween).toBeDefined();
     const { x, y } = model.panels()[0]!;
     const half = shapes(frameAt(tween!, 100)).shapes as { d: string }[];

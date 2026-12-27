@@ -335,7 +335,7 @@ export interface MarkFeatures {
   listKeys?(): readonly GlyphKey[];
   /**
    * For custom marks: a channel's output for a row of their table (a
-   * color, a width, an opacity) as an item of `series`, undefined where the
+   * color, a width, an opacity, a segment's cap) as an item of `series`, undefined where the
    * row has none or the channel is not given; in a frame between two
    * scenes, continuous channels read `frame`, the frame's values.
    */
@@ -345,7 +345,7 @@ export interface MarkFeatures {
     series?: CustomSeries,
     frame?: ReadonlyTable,
     resolved?: number,
-  ): string | number | undefined;
+  ): unknown;
   /** Numbers and color-ramp steps as drawn, copied only for custom value transitions. */
   copyEncoded?(): ReadonlyMap<string, Float64Array>;
 }

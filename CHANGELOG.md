@@ -64,6 +64,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   with `dodge`, split [several value fields by a series field](docs/guide/marks.md#value-fields-split-by-a-series-field)
   and name each pair, or read a mark's [typed inputs](docs/guide/marks.md#reading-a-marks-inputs).
   Bar values and annotation labels share [overlap groups and priorities](docs/guide/marks.md#labels-that-would-overlap).
+  [Segments](docs/guide/marks.md#segments) give each row its own caps,
+  take widths as a share of their band, and stand side by side where they
+  overlap (`pack`) or by series (`dodge`).
 - **Data.** [Columnar tables](docs/guide/data.md) over typed arrays,
   streaming appends, rolling windows, derived tables, row views, and
   selections shared by charts and grids. Groups, totals, and pivots

@@ -674,6 +674,21 @@ segment(forecasts, {
 });
 segment(forecasts, { x: ["at", "at"], y: ["start", "end"], width: 2, caps: { to: "arrow" } });
 segment(forecasts, { x: "start", y: ["start", "end"], color: "tomato" });
+// Shares of the band, and caps of each row's own.
+segment(forecasts, {
+  x: ["start", "end"],
+  y: "id",
+  width: { band: 0.7, max: 28 },
+  caps: {
+    from: { field: "id", scale: { type: "identity" } },
+    // biome-ignore lint/suspicious/noThenProperty: a condition's branch, as specs name it.
+    to: [{ condition: { when: col("c").gt(0), then: { arrow: { width: { band: 1 } } } } }],
+  },
+});
+// @ts-expect-error a field gives a cap through a scale
+segment(forecasts, { x: ["start", "end"], y: "id", caps: { to: { field: "id" } } });
+// @ts-expect-error numbers give no caps
+segment(forecasts, { x: ["start", "end"], y: "id", caps: { to: { field: "c", scale: "widths" } } });
 // @ts-expect-error Type '"triangle"' is not assignable to type 'SegmentCap | undefined'.
 segment(forecasts, { x: ["start", "end"], y: "id", caps: { to: "triangle" } });
 // @ts-expect-error a pair's fields are numbers or times; a category stands alone

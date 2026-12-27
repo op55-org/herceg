@@ -345,6 +345,24 @@ def _entries(at: str, channel: Any) -> list[tuple[str, Any]]:
     return [(at, channel)]
 
 
+def _segment_channels(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The channels of a segment's widths and caps, by their places in
+    Python's names (``width.start``, ``caps.end``): what is no constant."""
+    names = {"from": "start", "to": "end"}
+    width = spec.get("width")
+    if isinstance(width, dict) and "from" in width:
+        given = {f"width.{names[end]}": value for end, value in width.items()}
+    else:
+        given = {"width": width}
+    given |= {f"caps.{names[end]}": cap for end, cap in (spec.get("caps") or {}).items()}
+    return {
+        at: value
+        for at, value in given.items()
+        if isinstance(value, list)
+        or (isinstance(value, dict) and not {"band", "dot", "arrow"} & set(value))
+    }
+
+
 def _part_fields(label: Any) -> list[tuple[str, Any]]:
     """The columns a label's parts name (``field``, ``label``), by their
     places in its content (``"[1].field"``)."""

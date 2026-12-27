@@ -28,15 +28,16 @@ import { categoryKey, keyedFields } from "./row-styles.ts";
 
 /**
  * A channel a mark's draw reads per row: the name it reads it by (a
- * color's is "color"), the output it gives (checked as that channel's
- * are), the channel as given, and where it is given, as messages name it
- * ("encode.color", "width.from").
+ * color's is "color"), the output it gives, the channel as given, where it
+ * is given, as messages name it ("encode.color", "width.from"), and the
+ * check of outputs that are no channel's of other marks (a segment's caps).
  */
 export interface DrawChannel {
   readonly name: string;
-  readonly output: "color" | "strokeWidth" | "opacity";
+  readonly output: "color" | "strokeWidth" | "opacity" | "cap";
   readonly given: ChannelsSpec<unknown>;
   readonly path: string;
+  readonly check?: Check;
 }
 
 interface Compiled {
@@ -86,7 +87,7 @@ export function encodedChannels(
     series?: CustomSeries,
     frame?: ReadonlyTable,
     resolved?: number,
-  ): string | number | undefined;
+  ): unknown;
   seriesColor(name: string | null, label: string | null | undefined): string | undefined;
   keys(rows: MarkRows): GlyphKey[];
   /** Resolved numbers and color-ramp steps, owned by a value-transition snapshot. */
@@ -97,7 +98,7 @@ export function encodedChannels(
   displayColors: string[] | undefined;
 } {
   const compiled = new Map<string, Compiled>();
-  for (const { name, output, given: channels, path: option } of given) {
+  for (const { name, output, given: channels, path: option, check: own } of given) {
     const at = `${path} ${option}`;
     // Series' outputs are read as the series' colors; widths and opacities are read by row.
     if (output !== "color")
@@ -106,7 +107,7 @@ export function encodedChannels(
           throw new TypeError(
             `${at}${Array.isArray(channels) ? `[${i}]` : ""}: the series' names give each series one ${name}, and ${reader} reads it by row; give a field, a value, or a condition`,
           );
-    const check = outputCheck(output, kit.isColor);
+    const check = output === "cap" ? own! : outputCheck(output, kit.isColor);
     const read = compileChannel(channels as never, table, scales, output, check, at, output);
     // Only colors end in the series' (widths and opacities refuse its names; a field of the series' is read by row).
     const [channel, tail] = output === "color" ? seriesTail(read, series) : [read, undefined];
@@ -185,7 +186,7 @@ export function encodedChannels(
         };
         reads[slot] = read;
       }
-      const out = read.rows.output(row) as string | number | undefined;
+      const out = read.rows.output(row);
       return out === undefined && series && c.tail ? series.color : out;
     },
     seriesColor(name, label) {

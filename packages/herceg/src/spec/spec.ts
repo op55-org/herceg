@@ -16,6 +16,7 @@ import type {
   ChannelsSpec,
   ContinuitySpec,
   EncodingsSpec,
+  IdentityScaleSpec,
   LabelContent,
   LabelLayoutSpec,
   LabelPart,
@@ -25,6 +26,7 @@ import type {
   MarkStyleSpec,
   MeasurePart,
   NameSpec,
+  RankSpec,
   RowChannelsSpec,
   RuleLabelSpec,
   SeriesColorSpec,
@@ -2127,7 +2129,7 @@ export type BarStack = boolean | "fill";
 /**
  * Where a mark stands in the bands of a category axis beside the other
  * marks there: `true`, its series side by side in a slot of its own (or,
- * for points, lines, areas, and error bars, of the one mark whose series
+ * for points, lines, areas, error bars, and segments, of the one mark whose series
  * they describe); `false`, over the whole band, taking no slot; `{ group }`,
  * in one slot with the marks naming the same group, its series by their
  * values beside theirs. Bars on a number or time axis share its positions
@@ -2550,8 +2552,23 @@ export interface SegmentSpec extends Omit<MarkBase, keyof SelectionLooks>, Legen
    * A row a channel gives no width is not drawn.
    */
   width?: SegmentWidthSpec | { from: SegmentWidthSpec; to: SegmentWidthSpec };
-  /** What each end draws: nothing by default. */
-  caps?: { from?: SegmentCap; to?: SegmentCap };
+  /**
+   * On a category axis: `true`, rows of a band that overlap along the other
+   * axis stand side by side, each in the first line free where it starts;
+   * every band divides into as many lines as the busiest needs, whatever is
+   * in view. A width's share of the band is then of its line.
+   */
+  pack?: boolean;
+  /**
+   * On a category axis: `true`, with `series`, the series side by side in
+   * each band, on the bars (or box plots) splitting rows by that field;
+   * `{ group }`, in the slot of the marks naming that group (see `Dodge`).
+   * A width's share of the band is then of its series' part, and `pack`
+   * packs each series within its own.
+   */
+  dodge?: Dodge;
+  /** What each end draws, or a channel giving each row's cap (none where it gives none): nothing by default. */
+  caps?: { from?: SegmentCapSpec; to?: SegmentCapSpec };
   /** Each row's own color (over its series') and opacity (by default 1), read as custom marks read them. */
   encode?: {
     color?: ChannelsSpec<string>;
@@ -2561,13 +2578,41 @@ export interface SegmentSpec extends Omit<MarkBase, keyof SelectionLooks>, Legen
   tooltip?: MarkTooltipSpec;
 }
 
-/** A segment's width in pixels, or a channel giving each row's. @minimum 0 */
-export type SegmentWidthSpec = number | RowChannelsSpec<number>;
+/** A segment's width in pixels, as a share of its band, or a channel giving each row's pixels. @minimum 0 */
+export type SegmentWidthSpec = number | BandShare | RowChannelsSpec<number>;
+
+/**
+ * A width as a share of the category band a mark stands in, the axis'
+ * padding between bands left out, up to `max` pixels.
+ */
+export interface BandShare {
+  /** @minimum 0 @maximum 1 */
+  band: number;
+  /** @minimum 0 */
+  max?: number;
+}
+
+/**
+ * A channel giving each row its cap: a category field through a scale
+ * whose outputs are "dot" and "arrow" (or as they are, with
+ * `{ type: "identity" }`), a constant, or a condition. A row it gives no
+ * cap has none.
+ */
+export type SegmentCapChannelSpec =
+  | { field: Field; scale: string | IdentityScaleSpec }
+  | { value: SegmentCap }
+  | { condition: { when: Expression | RankSpec; then: SegmentCap; otherwise?: SegmentCap } };
+
+/** Cap channels tried in order (see `ChannelsSpec`). @minItems 1 */
+export type SegmentCapChannelList = readonly SegmentCapChannelSpec[];
+
+/** What a segment draws at one end: a cap, or a channel giving each row's. */
+export type SegmentCapSpec = SegmentCap | SegmentCapChannelSpec | SegmentCapChannelList;
 
 /**
  * What a segment draws at one end: a dot about it (`radius` 3 px by
  * default), or an arrowhead whose tip is at it (`length` 10 px along the
- * segment and `width` 8 px across its base by default). A segment shorter
+ * segment and `width` 8 px across its base by default, or a share of its band). A segment shorter
  * than its arrowhead draws the head alone, its base at the other end; two
  * heads longer than the segment together each take half of it; a segment
  * of no length draws its dots and no arrowhead.
@@ -2586,7 +2631,7 @@ export type SegmentCap =
         /** @minimum 0 @default 10 */
         length?: number;
         /** @minimum 0 @default 8 */
-        width?: number;
+        width?: number | BandShare;
       };
     };
 

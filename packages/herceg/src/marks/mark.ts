@@ -307,7 +307,7 @@ export interface Dodging {
   readonly along: "x" | "y";
   /**
    * Owners (bars, box plots) take a slot of their own; companions (dodged
-   * points, lines, areas, error bars) stand on the one owner splitting rows
+   * points, lines, areas, error bars, segments) stand on the one owner splitting rows
    * by their series field, else in a slot of their own.
    */
   readonly owner: boolean;
@@ -315,7 +315,7 @@ export interface Dodging {
   readonly group: string | undefined;
   /** Its series stand side by side in its slot; otherwise each spans it (stacks, split violins). */
   readonly apart: boolean;
-  /** Its slots are read through the feature compiler, which charts then load (lines, areas, points). */
+  /** Its slots are read through the feature compiler, which charts then load (lines, areas, points, segments). */
   readonly lazy?: boolean;
 }
 

@@ -263,4 +263,42 @@ describe("segments in the browser", () => {
     for (const f of frames) expect(dot(f)).toBe(dot(before));
     expect(tip(frames.at(-1)!)).toBeCloseTo(to, 0);
   });
+
+  it("stand side by side as the static SVG draws them, once the slots' code is loaded", async () => {
+    const shifts = table({
+      who: ["Ana", "Ana", "Ben"],
+      kind: ["day", "night", "day"],
+      from: [0, 5, 20],
+      to: [10, 30, 60],
+    });
+    const plan = {
+      ...options("svg"),
+      marks: [
+        segment(shifts, {
+          x: ["from", "to"],
+          y: "who",
+          series: "kind",
+          dodge: true,
+          pack: true,
+          width: { band: 0.8, max: 60 },
+        }),
+      ],
+    };
+    const chart = await mount(plan);
+    const drawn = [...chart.root.querySelectorAll(`[data-kind="shapes"] path`)].map(
+      (p) => p.getAttribute("d")!,
+    );
+    const exported = renderToSVG(
+      { ...plan, width: WIDTH, height: HEIGHT },
+      { measureText: measurer(document) },
+    );
+    expect(drawn).toHaveLength(3);
+    for (const d of drawn) expect(exported).toContain(`d="${d}"`);
+    // Ana's two shifts stand apart.
+    const spans = drawn.map((d) => {
+      const ys = d.match(/ -?[\d.]+/g)!.map(Number);
+      return [Math.min(...ys), Math.max(...ys)] as const;
+    });
+    expect(spans[0]![1]).toBeLessThan(spans[2]![0]);
+  });
 });

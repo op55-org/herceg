@@ -87,6 +87,7 @@ from .common import (
     _other_axis,
     _ramp,
     _range,
+    _segment_channels,
     _sides,
 )
 from .tooltips import Tooltip
@@ -852,6 +853,13 @@ def rug(
     )
 
 
+def _has_band_share(option: Any) -> bool:
+    """Whether a segment's width or caps, as the spec takes them, hold a share of the band."""
+    if isinstance(option, dict):
+        return "band" in option or any(map(_has_band_share, option.values()))
+    return isinstance(option, list) and any(map(_has_band_share, option))
+
+
 @_check_method_options
 def segment(
     self,  # type: Chart
@@ -863,6 +871,8 @@ def segment(
     data: Any = None,
     width: SegmentWidthOption | SegmentWidth | None = None,
     caps: Caps | Mapping[str, Any] | None = None,
+    pack: bool | None = None,
+    dodge: Dodge | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     legend: Literal[False] | None = None,
@@ -884,14 +894,26 @@ def segment(
     numeric or datetime columns; at least one is a pair. Both ends count
     toward the axes' domains. ``width`` is pixels or a channel giving each
     row's (an ``hg.Channel`` through an ``hg.ChannelScale``, or
-    ``hg.when``), or ``hg.SegmentWidth(start=..., end=...)``, tapering
+    ``hg.when``), an ``hg.BandShare(0.7, max=28)`` of the category's band,
+    or ``hg.SegmentWidth(start=..., end=...)``, tapering
     linearly between the body's ends (an arrowhead's base where an end has
     one); a line's width by default, and rows a channel gives no width are
     not drawn. ``caps=hg.Caps(start=..., end=...)`` draws ``"dot"``,
     ``"arrow"``, ``hg.Dot(radius=...)``, or ``hg.Arrow(length=...,
-    width=...)`` at either end: a segment shorter than its arrowhead draws
-    the head alone, two heads longer than it together each take half of
-    it, and a segment of no length draws its dots and no arrowhead.
+    width=...)`` at either end, or a channel giving each row's
+    (``hg.when(hg.col("open") == 1, "arrow")``): a segment shorter than its
+    arrowhead draws the head alone, two heads longer than it together each
+    take half of it, and a segment of no length draws its dots and no
+    arrowhead.
+
+    With a category ``x`` or ``y``, ``pack=True`` stands rows of a band that
+    overlap along the other axis side by side, each in the first line free
+    where it starts; every band divides into as many lines as the busiest
+    needs, whatever is in view. ``dodge=True`` stands the series side by
+    side, on the bars splitting rows by the same column, and
+    ``dodge={"group": name}`` in the slot of the marks naming that group;
+    with both, each series packs within its own part. A width's share of
+    the band is then of the row's line.
 
     A category ``color`` names the series (as ``series`` does); a CSS
     color paints every segment. ``encode=hg.Encodings(color=...,
@@ -950,16 +972,37 @@ def segment(
                 "field, a value, or a condition",
                 path=self._path("segment", python_path(where)),
             )
-    ends = width_spec if isinstance(width_spec, dict) and "from" in width_spec else None
-    widths = {f"width.{end}": ends[end] for end in ("from", "to")} if ends else {}
-    if not ends and isinstance(width_spec, (dict, list)):
-        widths["width"] = width_spec
+    caps_spec = (built_caps._spec() or None) if built_caps is not None else None
+    sized = {"width": width_spec, "caps": caps_spec}
+    pack = _flag(pack, "segment pack")
+    dodge_spec = _dodge(dodge, "segment dodge")
+    if dodge_spec is True and split is None:
+        raise ChartError("segment dodge: places series side by side; give series")
+    if not any(self._kind(table, at) == "category" for at in (x, y) if isinstance(at, str)):
+        if pack or dodge_spec:
+            option = "pack" if pack else "dodge"
+            raise ChartError(
+                f"segment {option}: rows stand side by side in a category's bands; give x or y "
+                "a category column",
+                path=self._path("segment", option),
+            )
+        for option, given in sized.items():
+            if _has_band_share(given):
+                raise ChartError(
+                    f"segment {option}: an hg.BandShare is of a category's band; give x or y a "
+                    "category column, or give pixels",
+                    path=self._path("segment", option),
+                )
     # Widths' constants and branches are pixels, as strokeWidth's are; channels' columns exist
     # (their scales say what values they take, as on other marks).
-    for at, given in widths.items():
+    read = _segment_channels(sized)
+    for at, given in read.items():
         for where, channel in _entries(at, given):
-            self._check_output("strokeWidth", channel, "segment", where)
-    read = {**widths, **{f"encode.{name}": value for name, value in (encoded or {}).items()}}
+            if at.startswith("width"):
+                self._check_output("strokeWidth", channel, "segment", where)
+            else:
+                self._check_cap_channel(table, channel, where)
+    read |= {f"encode.{name}": value for name, value in (encoded or {}).items()}
     for at, given in read.items():
         for where, channel in _entries(at, given):
             if isinstance(channel, dict) and isinstance(channel.get("field"), str):
@@ -973,7 +1016,9 @@ def segment(
             "color": color,
             "label": name_spec(label, "segment"),
             "width": width_spec,
-            "caps": (built_caps._spec() or None) if built_caps is not None else None,
+            "caps": caps_spec,
+            "pack": pack or None,
+            "dodge": dodge_spec or None,
             "encode": encoded,
             "legend": _mark_legend(legend, "segment"),
             "axis": axis,

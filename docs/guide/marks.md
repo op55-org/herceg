@@ -59,7 +59,7 @@ Most marks take these; where only some do, the row says which, and
 | `series` | A category field: a series per value (long format). `false` for none. |
 | `color` | A category field through the chart's color scale, which splits series as `series` does unless `series` is given, or a CSS color (see [Styling](styling.md#colors)). |
 | `stroke`, `fill`, `strokeWidth`, `dash`, `opacity`, `fillOpacity`, `strokeOpacity` | Constant paint; `stroke` and `fill` win over `color`. `opacity` is the whole mark's. |
-| `dodge` | Where a mark stands in each band of a category axis beside the other marks there ([Marks sharing a band](#marks-sharing-a-band)): `true`, its series side by side in a slot of its own (bars and box plots by default; points, lines, areas, and error bars with `true` stand on the bars whose series they describe); `false`, over the whole band, taking no slot; `{ group }` (Python `{"group": name}`), in one slot with the marks naming that group. Bars on a number or time axis share its positions the same way where they ask, with `true` or a group. |
+| `dodge` | Where a mark stands in each band of a category axis beside the other marks there ([Marks sharing a band](#marks-sharing-a-band)): `true`, its series side by side in a slot of its own (bars and box plots by default; points, lines, areas, error bars, and segments with `true` stand on the bars whose series they describe); `false`, over the whole band, taking no slot; `{ group }` (Python `{"group": name}`), in one slot with the marks naming that group. Bars on a number or time axis share its positions the same way where they ask, with `true` or a group. |
 | `stack` | Series piled up at each position: bars, areas, and histograms. |
 | `id` | A name other marks and events refer to. |
 | `itemKey` | A category, number, or time field naming each row's item, on marks whose items are rows (lines, areas, bars, points, rugs, error bars, candlesticks, rules, regions, and text over tables, map layers, 3D points and lines, custom marks) ([Item keys](#item-keys)). Python: `item_key`. |
@@ -531,7 +531,7 @@ labels](interaction.md#counting-labels)).
 
 On a category axis, each mark that takes a slot stands in a share of every
 band beside the others: bars, box plots, boxen plots, and violins by
-default, and points, lines, areas, and error bars with `dodge`. A mark's
+default, and points, lines, areas, error bars, and segments with `dodge`. A mark's
 series split its share by their values; a stack, a split violin, or a mark
 of one series fills it.
 
@@ -563,8 +563,8 @@ dated.bar("date", "orders", axis="right", dodge=True)
   slot. Two marks with the same `series` field still take a share each. A
   mark of several value fields splits its share by field, in field order,
   so a line of `["actual", "target"]` stands on a bar of those fields.
-- **Companions.** Points, lines, areas, and error bars with `dodge: true`
-  stand on the one mark splitting rows by their series field, slot for
+- **Companions.** Points, lines, areas, error bars, and segments with
+  `dodge: true` stand on the one mark splitting rows by their series field, slot for
   slot, even with only some of its values. With no such mark (a
   pointplot's points, intervals, and lines), they share one share; with
   several, each takes its own, and naming a group says which.
@@ -812,10 +812,78 @@ size the chart with `hg.Chart(width=...)`.
 | --- | --- |
 | `x`, `y` | A field (number, time, or category) for both ends, or `[from, to]`, a pair of number or time fields. Both ends count toward the axes' domains; a category places rows in its bands (lanes named by numbers: [numbers as categories](data.md#numbers-as-categories)). |
 | `series`, `color` | A category field making a series per value (`color` colors them too, and must name the same field as `series` where both are given), or a CSS color for every segment. |
-| `width` | Pixels across, or a channel giving each row's: a field through a scale, a value, a condition, or a list of them. `{ from, to }` tapers linearly between the body's ends; one width draws it straight. By default, a line's width. A row a channel gives no width is not drawn. |
-| `caps` | `{ from, to }`, each `"dot"` (radius 3), `"arrow"` (10 px long, 8 px across its base), `{ dot: { radius } }`, or `{ arrow: { length, width } }`; nothing by default. A head's tip is at its end, and the body runs to the head's base. |
+| `width` | Pixels across, or a channel giving each row's: a field through a scale, a value, a condition, or a list of them. `{ from, to }` tapers linearly between the body's ends; one width draws it straight. `{ band: 0.7, max: 28 }` is a share of the band the segment is in, up to `max` pixels, which follows the chart's size (Python: `hg.BandShare(0.7, max=28)`); it needs a category `x` or `y`. By default, a line's width. A row a channel gives no width is not drawn. |
+| `caps` | `{ from, to }`, each `"dot"` (radius 3), `"arrow"` (10 px long, 8 px across its base), `{ dot: { radius } }`, or `{ arrow: { length, width } }`; nothing by default. An arrow's `width` may be a share of the band too. A channel gives each row its own cap, and none where it gives no output ([caps by row](#caps-by-row)). A head's tip is at its end, and the body runs to the head's base. |
+| `pack`, `dodge` | Rows that overlap in a band, or the series, stand side by side ([segments side by side](#segments-side-by-side)). |
 | `encode` | `color` (over the series' color) and `opacity` (0 to 1), read by row through the chart's scales. |
 | `tooltip`, `label`, `legend`, `itemKey`, `clip`, `pick`, `inspect` | As other marks take them. |
+
+### Caps by row
+
+An end of `caps` takes a channel as widths do, giving each row its cap: a
+condition, a list tried in order, or a category field through a scale
+whose outputs are `"dot"` and `"arrow"` (with `{ type: "identity" }`, a
+field of those names). A row without an output has no cap there, so a
+condition needs no `otherwise` for "none".
+
+```ts
+segment(runs, {
+  x: ["start", "end"],
+  y: "lane",
+  width: { band: 0.7, max: 28 },
+  // Runs still open end in a head as wide as their bar.
+  caps: {
+    to: {
+      condition: {
+        when: col("open").eq(1),
+        then: { arrow: { length: 12, width: { band: 0.7, max: 28 } } },
+      },
+    },
+  },
+});
+```
+
+```python
+width = hg.BandShare(0.7, max=28)
+hg.segment(
+    runs, x=("start", "end"), y="lane", width=width,
+    caps=hg.Caps(end=hg.when(hg.col("open") == 1, hg.Arrow(length=12, width=width))),
+)
+```
+
+Caps change at once in a [value animation](interaction.md#animation), as
+conditions do. A field alone gives no cap: name its scale.
+
+### Segments side by side
+
+Rows of one band that overlap cover each other. `pack: true` stands them
+side by side: a person's overlapping shifts, or a machine's jobs.
+
+```ts
+segment(shifts, { x: ["start", "end"], y: "person", pack: true, width: { band: 0.8, max: 24 } });
+segment(plan, { x: ["start", "end"], y: "task", series: "kind", dodge: true, width: { band: 0.8 } });
+```
+
+```python
+hg.segment(shifts, x=("start", "end"), y="person", pack=True, width=hg.BandShare(0.8, max=24))
+```
+
+- **`pack: true`** gives each row, in order of its start, the first line of
+  its band that is free there; one starting as another ends follows it in
+  its line. Every band of a panel divides into as many lines as its busiest
+  band needs, so all segments are equally thick; a band that needs fewer
+  stands its own in its middle. All rows count, not those
+  in view, so zooming moves none to another line; hidden series give up
+  theirs.
+- **`dodge`** stands the series side by side, as companions of the bars that
+  split the same field ([Marks sharing a band](#marks-sharing-a-band)).
+  Rows of one series still cover each other where they overlap; with
+  `pack` too, each series packs within its own part.
+- A width's share of the band is of the row's line, or its series' part.
+  Both need a category `x` or `y`. Where new data moves a row to another
+  line, it is there at once in a value animation.
+
+### How segments draw and read
 
 - **Outline.** Each row is one filled outline: the body, its heads, and its
   dots paint once where they overlap, so a translucent segment has no

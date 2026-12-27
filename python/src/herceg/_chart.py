@@ -176,6 +176,7 @@ from ._marks.common import (
     _check_method_options,
     _entries,
     _range,
+    _segment_channels,
 )
 from ._marks.maps import _JoinedShapes
 from ._marks.networks import remaining_moves
@@ -3830,6 +3831,26 @@ class Chart:
         )
         self._require(table, field, kinds, f"{mark} {option}")
 
+    def _check_cap_channel(self, table: int, channel: dict[str, Any], at: str) -> None:
+        """Refuses a channel of a segment's caps whose column or scale gives
+        none, as the engine would as it draws."""
+        scale = channel.get("scale")
+        named = (self._options.get("scales") or {}).get(scale, {}) if isinstance(scale, str) else {}
+        outputs = named.get("map") or {}
+        given = list(outputs.values()) if isinstance(outputs, Mapping) else [o for _, o in outputs]
+        given += [named["unknown"]] if named.get("unknown") is not None else []
+        wrong = [output for output in given if output not in ("dot", "arrow")]
+        if "range" in named or wrong:
+            problem = "maps numbers" if "range" in named else f"gives {shown(wrong[0])}"
+            raise ChartError(
+                f'segment {at}.scale: scale {scale!r} {problem}, and a cap is "dot" or "arrow"; '
+                "name an hg.OrdinalScale mapping to them, or give hg.IdentityScale() for a "
+                "column of those names",
+                path=self._path("segment", f"{at}.scale"),
+            )
+        self._check_channel_field(table, channel, "segment", at)
+        self._require(table, channel.get("field"), ("category",), f"segment {at}.field")
+
     def _check_point_color(
         self,
         table: int,
@@ -5116,14 +5137,8 @@ def _feature_fields(spec: dict[str, Any]) -> set[str]:
         for key in ("color", "size", "fillOpacity", "symbol")
         if isinstance(spec.get(key), (dict, list))
     ]
-    # A segment's widths: a channel for the whole segment, or each end's.
-    width = spec.get("width") if spec.get("type") == "segment" else None
-    ends = (
-        [width.get("from"), width.get("to")]
-        if isinstance(width, dict) and "from" in width
-        else [width]
-    )
-    channels += [end for end in ends if isinstance(end, (dict, list))]
+    if spec.get("type") == "segment":
+        channels += _segment_channels(spec).values()
     # A list's entries each, and the column a rank test ranks by.
     for _, channel in [entry for given in channels for entry in _entries("", given)]:
         if "field" in channel:

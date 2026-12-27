@@ -210,7 +210,7 @@
   "unsaid": [
     {
       "id": "fields",
-      "text": "Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points and dodged lines need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.",
+      "text": "Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points, dodged lines, packed and dodged segments, and widths as shares of a band need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.",
       "matches": [
         "no field \"",
         "holds (numbers|number values|category values|categories|geometry values)",
@@ -218,6 +218,7 @@
         "is not a field of the path",
         "needs one category position",
         "in the bands of a category",
+        "needs x or y to be a category field",
         "\\.field( \\(row \\d+\\))?: expected",
         "the table has no geometry field",
         "which tree labels do not write"

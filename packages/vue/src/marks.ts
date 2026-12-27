@@ -210,7 +210,12 @@ export const Point = /* @__PURE__ */ markComponent("Point", point, [
 export const Rug = /* @__PURE__ */ markComponent("Rug", rug, ["pick", "inspect"]);
 
 /** Segments: each row from one place to another, with dots or arrowheads at its ends. */
-export const Segment = /* @__PURE__ */ markComponent("Segment", segment, ["pick", "inspect"]);
+export const Segment = /* @__PURE__ */ markComponent("Segment", segment, [
+  "dodge",
+  "pack",
+  "pick",
+  "inspect",
+]);
 
 /** Error bars: `x`, `y1`, `y2` (vertical) or `y`, `x1`, `x2` (horizontal). */
 export const ErrorBar = /* @__PURE__ */ markComponent("ErrorBar", errorbar, [

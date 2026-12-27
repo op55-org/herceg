@@ -1051,6 +1051,8 @@ def segment(
     color: str | None = None,
     width: SegmentWidthOption | SegmentWidth | None = None,
     caps: Caps | Mapping[str, Any] | None = None,
+    pack: bool | None = None,
+    dodge: Dodge | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     label: str | Sequence[str | LabelPart] | None = None,
     axis: MarkAxis | None = None,

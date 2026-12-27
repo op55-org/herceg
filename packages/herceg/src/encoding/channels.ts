@@ -252,7 +252,7 @@ export function predicate(
 }
 
 /** Channels whose values are numbers, which identity scales read from number fields. */
-const NUMBERS: readonly ChannelName[] = ["strokeWidth", "size", "opacity", "fillOpacity"];
+const NUMBERS: readonly string[] = ["strokeWidth", "size", "opacity", "fillOpacity"];
 
 /**
  * Compiles channel `name` of a mark (`path` names it in messages). `check`
@@ -267,7 +267,7 @@ export function compileChannel<V>(
   scale: string,
   check: Check,
   path: string,
-  name: ChannelName = "color",
+  name: ChannelName | "cap" = "color",
   unread?: string,
 ): Channel<V> {
   const { owner = "chart" } = scales;
