@@ -59,14 +59,24 @@ describe("a legend's largest share", () => {
       "Sum of Total, Cancelled",
     ];
     const t = table({ g: names, s: names, v: names.map((_, i) => i + 1) });
-    const at = (legend: NonNullable<ChartConfig["legend"]>) =>
-      scene({ legend, marks: [bar(t, { x: "v", y: "g", series: "s" })] }, 240, 160);
-    const full = at({ place: { side: "top" } });
+    const at = (legend?: NonNullable<ChartConfig["legend"]>) =>
+      scene(
+        {
+          ...(legend !== undefined && { legend }),
+          marks: [bar(t, { x: "v", y: "g", series: "s" })],
+        },
+        240,
+        160,
+      );
+    const full = at({ place: { side: "top" }, maxShare: 1 });
     const omitted = at({ place: { side: "top" }, maxShare: 1 / 3 });
     expect(legends(full)[0]!.entries).toHaveLength(8);
     expect(plot(full).y).toBeGreaterThan(100);
     expect(legends(omitted)).toHaveLength(0);
     expect(plot(omitted)).toEqual(plot(at(false)));
+    // The chart's own legend leaves the plots a third unless told otherwise.
+    expect(plot(at())).toEqual(plot(omitted));
+    expect(legends(at({ room: 130 }))).toHaveLength(1);
   });
 
   contractTest("legend.max-share.threshold", () => {

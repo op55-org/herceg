@@ -597,7 +597,8 @@ export interface LegendOptionsSpec {
    * For a legend beside the whole chart, omit its drawing and track when
    * its full depth, gap, and offset exceed this share of the chart's height
    * (top/bottom) or width (left/right) left before allocating its track.
-   * Equality fits. Not with `room`, panel scope, a panel's or inset's own
+   * Equality fits. By default 2/3 for the chart's own legend above or below
+   * the plots without a `room`, and no limit otherwise. Not with `room`, panel scope, a panel's or inset's own
    * legend, or an inside placement.
    * @exclusiveMinimum 0 @maximum 1
    */

@@ -1058,7 +1058,7 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
 | `entries` | Entries of your own: `{ key, label, swatch? \| sample?: { mark }, targets? }`. A `swatch` is a `line`, `rect`, `symbol`, or `composite`; `targets` (`{ mark }`, `{ mark, field, values }`, `{ scale, values }`, a scale's pairs as `{ field, value }`) are what it hides, `null` among values the rows missing one ([Missing categories](fields.md#missing-categories)); entries without targets explain. |
 | `swatches` | `"mark"`: swatches that look like the marks (dash, width, markers, fill, symbol). |
 | `room` | The pixels it takes on its side in place of what its entries measure (above or below the plots its height, beside them its width), so plots line up whether a legend wraps or not (`room: 30`), or bounds on what they measure (`{ min: 40 }`; Python `room=(40, None)`), as an [axis'](#axes) `room`. The gap and `place.offset` come on top. Refused inside a plot. |
-| `maxShare` (Python `max_share`) | Opt-in largest share of the chart's remaining height for top/bottom, or width for left/right, for a legend beside the whole chart. A finite number greater than 0 and at most 1; `1 / 3` allows a third. If the legend's full measured depth **plus its gap and `place.offset`** exceeds that share, both its drawing and track are omitted; one with a color ramp above or below the plots goes on fewer lines first. Equality fits. Refused with explicit `room`, inside placement, panel scope, or a panel's or inset's own legend. |
+| `maxShare` (Python `max_share`) | The largest share of the chart's remaining height for top/bottom, or width for left/right, that a legend beside the whole chart may take. A finite number greater than 0 and at most 1; `1 / 3` allows a third. By default the chart's own legend takes up to two thirds above or below the plots, so a chart of a hundred series is still a chart, and other legends whatever their entries need. If the legend's full measured depth **plus its gap and `place.offset`** exceeds that share, both its drawing and track are omitted; one with a color ramp above or below the plots goes on fewer lines first. Equality fits. Refused with explicit `room`, inside placement, panel scope, or a panel's or inset's own legend. |
 | `style` | `legendLabel`, `legendTitle`, `tickLabel`. |
 | `action` | What clicking an entry does: `"hide"` (default) hides and shows it; `"select"` [selects its series](interaction.md#selections) (Shift adds); `false`, nothing of the chart's own (`click` reports it). |
 | `panel` | A [panel's own legend](layout.md#panels-legends). |
@@ -1146,7 +1146,7 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
   and over them where it reaches (a misfit shows at once). Give legends
   whose entries vary `{ min }` rather than a fixed room.
 
-For a legend beside the whole chart in a small card, opt in with
+For a legend beside the whole chart in a small card, allow it less with
 `legend: { place: { side: "top" }, maxShare: 1 / 3 }`, or `guides: [legend({ maxShare: 1 / 3 })]`. Python uses
 `legend=hg.LegendOptions(max_share=1/3)` or `guides=[hg.legend(max_share=1/3)]`.
 React, Vue, and Svelte take the chart's `legend` object or `maxShare` on their
@@ -1158,7 +1158,7 @@ Resizing can omit or restore the whole legend, including its live buttons and
 SVG output. Hidden series stay hidden, and `getLegend()` and external
 visibility controls remain available. A disappearing button returns keyboard
 focus to the chart; buttons in legends that stay visible keep their identity
-and focus. Without `maxShare`, legends keep their usual behavior.
+and focus.
 
 ## Colorbars
 

@@ -4392,6 +4392,7 @@ export class ChartModel {
     if (title) stack({ key: "title", side: titleSide, size: titleHeight, gap: 8 });
     // Legends in `rows` above and below the plots, or beside them, each as it
     // best fits the height it may have.
+    const roomed = typeof legend === "object" && legend.room !== undefined;
     const stand = (rows: boolean, height = 0) => {
       for (const legend of stacked) {
         const { key, maxShare } = legend;
@@ -4402,7 +4403,9 @@ export class ChartModel {
         const measured = legend.measured!.again?.(most) ?? legend.measured!;
         legend.measured = measured;
         const size = rows ? measured.height : measured.width;
-        stack({ key, side, size, gap, maxShare });
+        // The chart's own, of however many series, leaves the plots a third.
+        const own = key === "legend" && rows && !roomed ? 2 / 3 : undefined;
+        stack({ key, side, size, gap, maxShare: maxShare ?? own });
       }
     };
     stand(true);

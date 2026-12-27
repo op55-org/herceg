@@ -506,10 +506,14 @@ describe("point color by category", () => {
       y: Array.from({ length: 260 }, (_, i) => i),
       kind: Array.from({ length: 260 }, (_, i) => `k${i}`),
     });
-    const { scene, model } = build({
-      theme: { tokens: { palette: palette } },
-      marks: [point(many, { x: "x", y: "y", series: false, color: "kind" })],
-    });
+    const { scene, model } = build(
+      {
+        theme: { tokens: { palette: palette } },
+        marks: [point(many, { x: "x", y: "y", series: false, color: "kind" })],
+      },
+      600,
+      2000,
+    );
     const [g] = scene.panels[0]!.marks as PointGeometry[];
     expect(g!.colors!.palette).toEqual(palette.slice(0, 260));
     expect(g!.colors!.index).toBeInstanceOf(Float32Array);

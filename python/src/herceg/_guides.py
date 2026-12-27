@@ -1635,7 +1635,9 @@ class LegendOptions:
     its room is drawn whole, toward the plots. ``max_share`` instead omits
     a legend beside the whole chart and its track when its full depth, gap,
     and offset exceed that share of the chart's height (top/bottom) or width
-    (left/right) left before allocating its track. Equality fits. It accepts
+    (left/right) left before allocating its track. Equality fits. By default
+    the chart's own legend takes up to two thirds above or below the plots,
+    and others what their entries need. It accepts
     finite ``0 < max_share <= 1``, without ``room``, panel scope, a panel's or
     inset's own legend, or an inside placement. An omitted legend still holds
     its entries: the automatic legend doesn't take its place."""

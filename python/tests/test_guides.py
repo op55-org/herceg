@@ -538,7 +538,7 @@ def test_legend_max_share_serializes_and_returns_the_plot_room():
         return hg.Chart(data, width=240, height=160, **options).bar(x="v", y="g", series="s")  # type: ignore[arg-type]
 
     without = plot_of(card(legend=False))
-    assert plot_of(card(legend=hg.LegendOptions()))[1] > without[1] + 100
+    assert plot_of(card(legend=hg.LegendOptions(max_share=1)))[1] > without[1] + 100
     for settings in (
         {"legend": hg.LegendOptions(max_share=1 / 3)},
         {"legend": {"max_share": 1 / 3}},

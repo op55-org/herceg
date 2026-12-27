@@ -167,7 +167,7 @@ describe("automatic ticks fitting their labels", () => {
     expect(leastGap(resized.x.ticks)).toBeGreaterThanOrEqual(4);
     // 360 px, a plot of 150 beside the first label written whole: 500 ms
     // meet too; whole seconds, one or two of them.
-    const { scene: small } = build(a6({ padding: { right: 169 } }), 360, 300);
+    const { scene: small } = build(a6({ padding: { right: 160 } }), 360, 300);
     expect(Math.abs(small.panels[0]!.plot.width - 150)).toBeLessThanOrEqual(1);
     const narrow = { x: axisOf(small, "bottom") };
     expect(narrow.x.ticks.length).toBeGreaterThanOrEqual(1);
