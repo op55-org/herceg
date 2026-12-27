@@ -28,6 +28,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import type { Say } from "../model/messages.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
 import type { Rect, TextGeometry } from "../scene/scene.ts";
@@ -153,7 +154,7 @@ export interface Breadcrumbs {
 }
 
 /** Breadcrumbs, and a drawn root, name the whole tree so. */
-export const ALL = "All";
+export const allOf = (say: Say) => say("all", "All");
 const SEPARATOR = " / ";
 /** What steps folded away for want of room are drawn as. */
 const FOLD = "…";
@@ -163,7 +164,12 @@ const POLICIES_KEPT = 4;
 /** Clicks and Enter drill into a tree's nodes with `interaction.zoom`; Backspace goes up. */
 const DRILL: LayoutControls = {
   kind: "drill",
-  hint: "Enter opens the node read, Backspace goes up a level, and 0 shows the whole tree.",
+  hints: (say) => [
+    say(
+      "treeKeys",
+      "Enter opens the node read, Backspace goes up a level, and 0 shows the whole tree.",
+    ),
+  ],
 };
 
 /** A tree's controls: drilling, when `interaction.zoom` is on. */
@@ -682,7 +688,8 @@ export class TreeData {
     const nodes: (number | null)[] = [null, ...path.reverse()];
     // Steps named as the chart's field displays write them, keyed raw.
     const names = this.#names(frame, view.keep);
-    const labelOf = (node: number | null) => (node === null ? ALL : names[node]!);
+    const all = allOf(frame.say);
+    const labelOf = (node: number | null) => (node === null ? all : names[node]!);
     // Steps' names as the strip writes them, on its one line.
     const oneLine = (node: number | null) => oneLineText(labelOf(node));
     const apart = touch && 4;
@@ -692,7 +699,7 @@ export class TreeData {
     // at 0), then the other steps; the parent and the node drilled into
     // are never folded.
     const entries = (folded: number) => [
-      { steps: [null], text: ALL },
+      { steps: [null], text: all },
       ...(folded > 0 ? [{ steps: nodes.slice(1, folded + 1), text: FOLD }] : []),
       ...nodes.slice(folded + 1).map((node) => ({ steps: [node], text: oneLine(node) })),
     ];

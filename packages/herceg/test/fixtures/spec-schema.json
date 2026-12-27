@@ -1320,6 +1320,53 @@
       ]
     },
     {
+      "id": "messages",
+      "text": "A message holds each place its English text has ({name}, {count}), and no other.",
+      "matches": ["the text lacks \\{", "the text has \\{"],
+      "witnesses": [
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v"
+            }
+          ],
+          "messages": {
+            "hide": "Ausblenden"
+          }
+        },
+        {
+          "data": {
+            "data": {
+              "columns": {
+                "t": [0, 1],
+                "v": [1, 2]
+              }
+            }
+          },
+          "marks": [
+            {
+              "type": "line",
+              "x": "t",
+              "y": "v"
+            }
+          ],
+          "messages": {
+            "legend": "{name}"
+          }
+        }
+      ]
+    },
+    {
       "id": "notations",
       "text": "Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).",
       "matches": [

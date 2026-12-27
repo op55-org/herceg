@@ -214,7 +214,7 @@ describe("maps", () => {
     const live = chart.root.querySelector("[aria-live]")!;
     chart.root.focus();
     await userEvent.keyboard("{+}");
-    expect(live.textContent).toBe("Zoom 1.3 times the whole map.");
+    expect(live.textContent).toBe("Zoom 1.3 times the whole view.");
     const zoomed = views.at(-1)!.views[0]!;
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     expect(live.textContent).toBe("Moved right.");
@@ -922,7 +922,7 @@ describe("networks", () => {
     chart.root.focus();
     press(chart, "ArrowRight");
     press(chart, "+");
-    expect(live.textContent).toBe("Zoom 1.3 times the whole network.");
+    expect(live.textContent).toBe("Zoom 1.3 times the whole view.");
     const first = chart.getViewport();
     press(chart, "ArrowDown", true);
     expect(chart.getViewport().y![0]).toBeGreaterThan(first.y![0]);
@@ -1080,7 +1080,7 @@ describe("networks", () => {
     const [x, y] = where(chart, "a");
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     await frame();
-    expect(live.textContent).toBe("Moved a right.");
+    expect(live.textContent).toBe("a: Moved right.");
     expect(where(chart, "a")[0]).toBeCloseTo(x + 10, 0);
     expect(where(chart, "a")[1]).toBeCloseTo(y, 0);
     await userEvent.keyboard("{0}");

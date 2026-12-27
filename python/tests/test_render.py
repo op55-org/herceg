@@ -831,7 +831,7 @@ def test_pdf_document_matches_typescript_with_independent_buffers(tmp_path):
     assert pdf.count(b"/MediaBox [0 0 792 612]") == 2
     assert pdf.count(b"/S /Document") == 1 and pdf.count(b"/S /Figure") == 2
     assert b"/StructParents 0" in pdf and b"/StructParents 1" in pdf
-    assert b"/ParentTreeNextKey 2" in pdf and b"/Lang (en)" in pdf
+    assert b"/ParentTreeNextKey 2" in pdf and b"/Lang (en-US)" in pdf
     assert "Report".encode("utf-16-be").hex().upper().encode() in pdf
     alternatives = re.findall(rb"/Alt <FEFF([0-9A-F]*)>", pdf)
     assert "Latency" in bytes.fromhex(alternatives[0].decode()).decode("utf-16-be")
@@ -946,7 +946,7 @@ def test_single_pdf_metadata_matches_module_sequence_and_paper_options(tmp_path,
     subject = options.get("subject", "Chart description")
     assert b"/Title <FEFF" + title.encode("utf-16-be").hex().upper().encode() + b">" in pdf
     assert b"/Subject <FEFF" + subject.encode("utf-16-be").hex().upper().encode() + b">" in pdf
-    language = options.get("language", "de-DE")
+    language = options.get("language", "en")
     assert f"/Lang ({language})".encode() in pdf
     hg.save(item, tmp_path / "module.pdf", **options)
     item.save(tmp_path / "method.pdf", **options)
@@ -1010,7 +1010,7 @@ def test_pdf_summary_language_uses_catalog_not_chart_locale(
             .startswith("Line chart with 1 series.")
         )
         if language == "fr-FR":
-            assert b"/Lang (en)" in figure
+            assert f"/Lang ({'en-US' if locale == 'en-US' else 'en'})".encode() in figure
         else:
             assert b"/Lang" not in figure
     streams = [

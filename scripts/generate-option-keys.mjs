@@ -264,6 +264,8 @@ class Describer {
       items: [],
       records: [],
     });
+    // Which messages there are, and what each holds, options/messages.ts says.
+    if (this.nameOf(defined, forms) === "ChartMessages") return 0;
     if (records.length > 0) {
       const each = this.settings(records);
       const listed = items.length > 0 ? this.described(items, defined) : 0;

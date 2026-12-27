@@ -7,6 +7,7 @@
 // the keys and gestures stay.
 
 import type { ItemPanel } from "../model/item-views.ts";
+import type { Say } from "../model/messages.ts";
 import type { ChangeCause } from "../model/model.ts";
 import type { Panel, Rect, Scene } from "../scene/scene.ts";
 import type { Theme } from "../theme.ts";
@@ -41,7 +42,8 @@ export function pressOf(detail: number): Press {
 }
 
 export interface ToolButton {
-  label: string;
+  /** Its name now, as the chart's `messages` give it. */
+  label(): string;
   /** SVG path data, drawn in a 16 x 16 box with round caps. */
   glyph: string;
   /** Acts on a press: of the pointer, or of a key (a click with no count). */
@@ -82,13 +84,21 @@ export class Toolbar {
   /** What the open menu was last placed by, to leave it, and its scrolling, alone where that is the same. */
   #placed = "";
 
-  /** A toolbar named `label` in the bottom right corner of `root` (see `place`). */
-  constructor(root: HTMLElement, label: string, tools: readonly ToolButton[]) {
+  readonly #say: () => Say;
+  readonly #name: () => string;
+
+  /**
+   * A toolbar named `name` in the bottom right corner of `root` (see
+   * `place`); names are read again whenever it is placed, as the chart's
+   * `messages`, which `say` writes, may change.
+   */
+  constructor(root: HTMLElement, say: () => Say, name: () => string, tools: readonly ToolButton[]) {
+    this.#say = say;
+    this.#name = name;
     const document = root.ownerDocument;
     this.#coarse = document.defaultView?.matchMedia?.(COARSE);
     this.element = document.createElement("div");
     this.element.setAttribute("role", "toolbar");
-    this.element.setAttribute("aria-label", label);
     const options = { signal: this.#listening.signal };
     const trigger = document.createElement("button");
     this.#trigger = trigger;
@@ -169,8 +179,6 @@ export class Toolbar {
     this.#buttons = tools.map((tool) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.title = tool.label;
-      button.setAttribute("aria-label", tool.label);
       button.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${tool.glyph}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
       // Through the CSSOM: a policy refusing style attributes refuses parsed ones.
       const icon = button.firstChild as SVGSVGElement;
@@ -241,7 +249,7 @@ export class Toolbar {
     this.#compact = compact;
     this.#close();
     for (const { button, tool, icon } of this.#buttons) {
-      button.replaceChildren(compact ? tool.label : icon);
+      button.replaceChildren(compact ? tool.label() : icon);
       button.tabIndex = compact ? -1 : 0;
       if (compact) button.setAttribute("role", tool.pressed ? "menuitemcheckbox" : "menuitem");
       else button.removeAttribute("role");
@@ -293,7 +301,7 @@ export class Toolbar {
     if (spot) {
       this.#collapse(spot.width < row);
       if (this.#compact) {
-        const name = `${this.element.getAttribute("aria-label")} controls`;
+        const name = this.#say()("controls", "{name} controls", { name: this.#name() });
         this.#trigger.setAttribute("aria-label", name);
         this.#menu.setAttribute("aria-label", name);
       }
@@ -363,14 +371,20 @@ export class Toolbar {
     menu.scrollTop = Math.min(top, Math.max(menu.scrollTop, top + height - menu.clientHeight));
   }
 
-  /** Reads toggles' states, and which buttons are left out, again. */
+  /** Reads names, toggles' states, and which buttons are left out, again. */
   refresh(): number {
+    named(this.element, this.#name());
     let count = 0;
     for (const { button, tool } of this.#buttons) {
+      const label = tool.label();
+      if (named(button, label)) {
+        button.title = label;
+        if (this.#compact) button.textContent = label;
+      }
       if (tool.pressed) {
         const pressed = tool.pressed();
         button.setAttribute(this.#compact ? "aria-checked" : "aria-pressed", String(pressed));
-        if (this.#compact) button.textContent = (pressed ? "✓ " : "") + tool.label;
+        if (this.#compact) button.textContent = (pressed ? "✓ " : "") + label;
       }
       const hidden = tool.hidden?.();
       if (!hidden) count++;
@@ -420,6 +434,13 @@ export class Toolbar {
     const { right, bottom } = this.#spot;
     this.element.style.cssText = `position:absolute;right:${right}px;bottom:${bottom}px;display:${shown ? "flex" : "none"};gap:${GAP}px;transition:opacity 120ms;opacity:${this.#visible ? 1 : 0}`;
   }
+}
+
+/** Gives `element` the accessible name `name`: whether it had another. */
+function named(element: HTMLElement, name: string): boolean {
+  if (element.getAttribute("aria-label") === name) return false;
+  element.setAttribute("aria-label", name);
+  return true;
 }
 
 /**

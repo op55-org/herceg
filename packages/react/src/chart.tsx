@@ -434,17 +434,24 @@ function failures(latest: RefObject<Reporting>, setThrown: (error: ChartError) =
     chart: HercegChart | null,
     container: HTMLElement,
     size: { width?: number | undefined; height?: number | undefined },
+    messages: ChartOptions["messages"],
   ) => {
     if (failure && failure.message === refused?.message) return;
     failure?.element.remove();
     failure = undefined;
     if (!refused) return;
     const element = chart
-      ? showFailure(chart.root, refused, true)
-      : showFailure(container, refused, false, {
-          width: size.width ?? (container.getBoundingClientRect().width || 640),
-          height: size.height ?? (container.getBoundingClientRect().height || 320),
-        });
+      ? showFailure(chart.root, refused, true, undefined, messages)
+      : showFailure(
+          container,
+          refused,
+          false,
+          {
+            width: size.width ?? (container.getBoundingClientRect().width || 640),
+            height: size.height ?? (container.getBoundingClientRect().height || 320),
+          },
+          messages,
+        );
     failure = { element, message: refused.message };
     latest.current.onError?.(refused);
   };
@@ -615,7 +622,7 @@ export function Chart({
   // A layout effect, so parents' layout effects and refs see the new props;
   // after the handlers' own, so events an update emits reach the latest.
   useLayoutEffect(() => {
-    failing.show(refused, chart.current, container.current!, props);
+    failing.show(refused, chart.current, container.current!, props, props.messages);
     if (refused) return;
     const last = applied.current;
     // Made in this commit, the chart has what it rendered already.

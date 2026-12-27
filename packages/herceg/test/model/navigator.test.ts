@@ -743,9 +743,7 @@ describe("a navigator's strip under panels", () => {
     expect(rest).toHaveLength(0);
     const xs = xsOf(only!);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(strip.plot.width * 0.8);
-    expect(describeChart(model)).toContain(
-      "it controls the x range the panels share, not the insets' own",
-    );
+    expect(describeChart(model)).toContain("It moves the x range of 1 of 2 panels.");
     // The strip's key is none of the panels', insets' included.
     const named = build(
       {
@@ -869,12 +867,12 @@ describe("a navigator's strip under panels", () => {
     const svg = renderToSVG(options);
     const description = /<desc[^>]*>(.*?)<\/desc>/.exec(svg)![1]!;
     expect(description).toContain("A range navigator shows the whole x range,");
-    expect(description).toContain("it controls every panel&#39;s x range.");
+    expect(description).toContain("It moves the x range of 2 of 2 panels.");
     const pdf = new TextDecoder("latin1").decode(renderToPDF(options));
     expect(pdf).toMatch(/^%PDF-1\.4/);
     const alt = /\/Alt <FEFF([\dA-F]*)>/.exec(pdf)![1]!;
     expect(Buffer.from(alt, "hex").swap16().toString("utf16le")).toContain(
-      "it controls every panel's x range.",
+      "It moves the x range of 2 of 2 panels.",
     );
   });
 });
@@ -940,7 +938,7 @@ describe("a navigator's text alternative", () => {
     setViewport(model, [1, 2]);
     model.scene(estimateText);
     expect(describeChart(model)).toContain(
-      "A range navigator shows the whole x range, with 1 to 2 in view; it controls every panel's x range.",
+      "A range navigator shows the whole x range, with 1 to 2 in view. It moves the x range of 2 of 2 panels.",
     );
     const config = { ...model.config };
     delete config.navigator;

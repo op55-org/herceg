@@ -94,6 +94,9 @@ share.panel("share").pie("region", "revenue", inner_radius=0.6)
   snake_case where TypeScript has camelCase. Their fields are keywords,
   but for a first one or two the guides pass by position, such as a panel's
   id (`hg.Panel("trend", title=...)`) or a pixel count (`hg.Pixels(220)`).
+- **Another language.** `messages={"hide": "{name} ausblenden"}` gives the
+  words a chart writes itself, named as in every language
+  ([A chart's own words](../messages.md)).
 - **Errors** are `hg.ChartError`, raised as early as Python can check
   ([Errors](output.md#errors)).
 

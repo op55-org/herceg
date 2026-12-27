@@ -291,6 +291,34 @@ describe("charts that cannot draw", () => {
       chart.destroy();
     });
 
+    it("are messages' too, whose check loads with the first a chart is given", async () => {
+      forgetChecks();
+      const oops = { other: "oops" } as never;
+      const mark = () => line(data(), { x: "t", y: "v" });
+      // Drawn in English until the check tells what is wrong with them.
+      const cold = createChart(host, {
+        marks: [mark()],
+        messages: { chart: oops, renderFailed: oops },
+      });
+      const refused = "messages.chart: expected text";
+      await expect(cold.ready).rejects.toMatchObject({ path: "messages.chart", message: refused });
+      expect(alert()!.textContent).toBe(`Chart could not be rendered\n${refused}`);
+      cold.destroy();
+
+      // With the rest of the check here, an update brings theirs.
+      forgetChecks();
+      const chart = createChart(host, { marks: [mark()] });
+      await chart.ready;
+      const lacks = "messages.hide: the text lacks {name}; put it where it goes";
+      expect(chart.update({ messages: { hide: "weg" } })).toBe(true);
+      await chart.loading;
+      expect(alert()!.textContent).toBe(`Chart could not be rendered\n${lacks}`);
+      expect(chart.update({ messages: {} })).toBe(true);
+      expect(chart.update({ messages: { hide: "weg" } })).toBe(false);
+      expect(alert()!.textContent).toBe(`Chart update failed; showing previous data.\n${lacks}`);
+      chart.destroy();
+    });
+
     it("are refused at once once it is here, made or updated, in every error mode", async () => {
       await createChart(host, { marks: [line(data(), { x: "t", y: "v" })] }).ready;
       host.replaceChildren();

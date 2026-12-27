@@ -415,8 +415,8 @@ export class RugMark extends RowsMark<RugSpec> implements Mark<Frozen<RugSpec>> 
         high = Math.max(high, value);
       }
     }
-    if (count === 0) return `${name}: no data`;
     const axis = context.format[this.tooltip];
+    if (count === 0) return context.sentence(undefined, axis);
     const format = parts[0]?.write?.(axis) ?? axis;
     return `${name}: ${count} ${count === 1 ? "value" : "values"}, from ${format(low)} to ${format(high)}`;
   }

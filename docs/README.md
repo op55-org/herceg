@@ -22,6 +22,7 @@ what it draws in the [gallery](gallery/README.md).
 | [Styling](guide/styling.md) | Colors, themes, role styles, CSS variables, halos, paint order |
 | [Interaction](guide/interaction.md) | Pan, zoom, brush, bindings, sync, tooltips, events, selected rows, the range navigator, animation, anchors |
 | [Accessibility](guide/accessibility.md) | Keyboard, screen readers, color and motion, static output |
+| [A chart's own words](guide/messages.md) | Legend, keyboard, and toolbar words in the application's language |
 | [Export](guide/export.md) | SVG, images, PDF, fonts, server rendering, specs, payloads |
 | [Large data](guide/large-data.md) | Renderers, level of detail, WebGL points, streaming, many charts |
 | [Grids](guide/grids.md) | Virtualized grids, grouped rows, pivots, remote grids |

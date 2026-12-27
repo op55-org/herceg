@@ -2176,7 +2176,8 @@ their buttons, announcements, placeholders of rows loading, the column
 menu, and controls' accessible names. `messages` gives them in the
 application's voice or language. Every grid model takes it, local,
 pivot, remote, and remote pivot, and the DOM grids and the React, Vue,
-and Svelte components say what their model's say. One type,
+and Svelte components say what their model's say. Charts take theirs as
+[texts with places](messages.md). One type,
 `GridMessages` (from `herceg/grid`, `herceg/grid/pivot`, or
 `herceg/grid/remote`), lists them all, each optional: a word left out
 reads as its English default.

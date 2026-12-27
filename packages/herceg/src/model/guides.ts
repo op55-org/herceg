@@ -91,6 +91,7 @@ import {
   type MeasuredLegend,
   measureLegends,
 } from "./legend.ts";
+import type { Say } from "./messages.ts";
 import type { ChartConfig, DrawnAxes } from "./model.ts";
 import type { MarkOmissions } from "./omissions.ts";
 import type { PanelSplit, YLabelRoom } from "./panel-layout.ts";
@@ -282,6 +283,7 @@ export interface CompiledGuides {
         height: number,
         theme: Theme,
         measure: MeasureText,
+        say: Say,
       ) => CaptionLayout)
     | undefined;
   /**

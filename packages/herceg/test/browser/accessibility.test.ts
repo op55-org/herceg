@@ -278,7 +278,7 @@ describe("the accessibility tree", () => {
     chart.render();
     const tree = await accessibilityTree();
     expect(tree[0]).toMatch(
-      /^figure "Latency" \(Line chart with 2 series\. a: 48 points, .*arrow keys to read values, and i to read every series\.\)$/,
+      /^figure "Latency" \(Line chart with 2 series\. a: 48 points, .*arrow keys to read values\. Press i to read every series\.\)$/,
     );
     // The description is read as the figure's, never again as text.
     expect(tree.filter((line) => line.includes("Line chart with"))).toHaveLength(1);
@@ -317,7 +317,7 @@ describe("the accessibility tree", () => {
     const description = document.getElementById(chart.root.getAttribute("aria-describedby")!)!;
     const initial = await accessibilityTree();
     expect(initial[0]).toContain("A range navigator shows the whole x range,");
-    expect(initial[0]).toContain("it controls every panel's x range.");
+    expect(initial[0]).toContain("It moves the x range of 2 of 2 panels.");
     expect(initial.filter((line) => line.includes("A range navigator"))).toHaveLength(1);
     expect(description.closest("[aria-live]")).toBeNull();
     const live = chart.root.querySelector("[aria-live]")!;
@@ -334,14 +334,14 @@ describe("the accessibility tree", () => {
       .join(" to ");
     await expect
       .poll(() => description.textContent, { timeout: 2000 })
-      .toContain(`with ${formatted} in view;`);
+      .toContain(`with ${formatted} in view.`);
     expect(window.getAttribute("aria-valuetext")).toBe(formatted);
     expect(live.textContent).toBe("");
     expect(navigator.querySelector("[aria-live]")!.textContent).toBe(announced);
     const changed = await accessibilityTree();
-    expect(changed[0]).toContain(`with ${formatted} in view;`);
+    expect(changed[0]).toContain(`with ${formatted} in view.`);
     expect(changed.filter((line) => line.includes("A range navigator"))).toHaveLength(1);
-    expect(chart.toSVG()).toContain(`with ${formatted} in view;`);
+    expect(chart.toSVG()).toContain(`with ${formatted} in view.`);
   });
 
   it("announces the values the keyboard reaches, and only there", async () => {

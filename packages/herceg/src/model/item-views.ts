@@ -1061,7 +1061,7 @@ export class ItemViews {
     const { layers = [mark], indices } = mark;
     const keys = layers.map((layer, k) => layer.spec.id ?? indices?.[k] ?? index);
     const hidden = layers.every((layer, k) => hiddenWhole(layer, keys[k]!, frame));
-    const result = hidden ? drawnHidden(laid) : laid;
+    const result = hidden ? drawnHidden(model.say, laid) : laid;
     // Of these options and data: what makes its items' rows (see `rowsOfItem`).
     const config = model.config;
     const tables = [mark.table, ...(mark.otherTables ?? [])].flatMap((table) =>
@@ -1575,11 +1575,7 @@ export class ItemViews {
 
   /** What the chart's description adds about the keys of its layout marks' controls. */
   get hint(): string | undefined {
-    const hints = new Set(
-      this.asked()
-        .map(({ hint }) => hint)
-        .filter(Boolean),
-    );
+    const hints = new Set(this.asked().flatMap(({ hints }) => hints?.(this.#model.say) ?? []));
     return [...hints].join(" ") || undefined;
   }
 
@@ -1926,7 +1922,11 @@ export class ItemViews {
       const text = say(view);
       return text ? `${view.label}: ${text}` : [];
     });
-    if (views.length > max && parts.length > 0) parts.push(`${views.length - max} more panels.`);
+    const count = views.length - max;
+    if (count > 0 && parts.length > 0)
+      parts.push(
+        `${this.#model.say("morePanels", ["{count} more panel", "{count} more panels"], { count })}.`,
+      );
     return parts.join(" ") || undefined;
   }
 

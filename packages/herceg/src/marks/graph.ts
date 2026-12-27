@@ -242,7 +242,9 @@ export const GPU_WORK = 50_000;
 /** Shift with the arrow keys moves the node read, and 0 puts moved nodes back. */
 const DRAG: LayoutControls = {
   kind: "drag",
-  hint: "Shift with the arrow keys moves the node read, and 0 puts moved nodes back.",
+  hints: (say) => [
+    say("nodeKeys", "Shift with the arrow keys moves the node read, and 0 puts moved nodes back."),
+  ],
 };
 
 /** The tables' nodes and links, rebuilt when either changes. */
@@ -552,16 +554,19 @@ export class GraphMark implements LayoutMark {
   controls(interaction: InteractionConfig | undefined): LayoutControls {
     const { zoom, pan, brush, drag, bindings } = interaction ?? {};
     // Without interaction, the chart still draws the frames a layout takes.
-    if (!zoom && !pan && !brush && !drag && !bindings?.length) return { kind: "layout", hint: "" };
+    if (!zoom && !pan && !brush && !drag && !bindings?.length) return { kind: "layout" };
     const pans = pan ?? zoom;
+    if (!pans) return drag ? DRAG : { kind: "drag" };
     return {
       kind: "drag",
-      hint: pans
-        ? `Shift with the arrow keys pans it, ${zoom ? "plus and minus zoom, " : ""}and 0 shows the whole network.` +
-          (drag ? " Alt with Shift and the arrow keys moves the node read." : "")
-        : drag
-          ? DRAG.hint
-          : "",
+      hints: (say) => [
+        say("panKeys", "Shift with the arrow keys pans it."),
+        ...(zoom ? [say("zoomKeys", "Plus and minus zoom.")] : []),
+        say("networkKeys", "0 shows the whole network."),
+        ...(drag
+          ? [say("nodePanKeys", "Alt with Shift and the arrow keys moves the node read.")]
+          : []),
+      ],
     };
   }
 
@@ -1022,7 +1027,12 @@ export class GraphMark implements LayoutMark {
       this.#picking.delete(places);
       // Nodes can be moved already (moves restored as a chart mounts), though not dragged.
       return {
-        ...drawnEmpty(`Arranging the ${describeNetwork(whole)}.`),
+        ...drawnEmpty(
+          frame.say("arranging", "Arranging the network. Nodes: {nodes}. Links: {links}.", {
+            nodes: whole.names.length,
+            links: whole.source.length,
+          }),
+        ),
         omissions,
         pending: true,
         moves: this.#unplaced(whole, frame.id),

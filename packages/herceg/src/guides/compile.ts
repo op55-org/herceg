@@ -456,10 +456,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
       };
     },
     legends: legends && compiledLegends(kit, legends),
-    caption: config.omissionCaption
-      ? (sentences, marks, layers, width, height, theme, measure) =>
-          layCaption(kit, sentences, marks, layers, width, height, theme, measure)
-      : undefined,
+    caption: config.omissionCaption ? (...args) => layCaption(kit, ...args) : undefined,
     scales: ownScales(kit, read, context, scalePath),
     config: read,
     context,

@@ -14,6 +14,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Long enough for the guide compiler to load while other tests load theirs. */
+const LOADED = { timeout: 10_000 };
+
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 it("restores panels' views and cameras, and keeps what a panel's legend hid, once the panels are known", async () => {
@@ -74,7 +77,7 @@ it("restores panels' views and cameras, and keeps what a panel's legend hid, onc
     panel: "a",
   });
   expect(host.querySelector('[role="alert"]')).toBeNull();
-  await vi.waitFor(() => expect(chart.getViewport({ panel: "a" }).x).toEqual([0.5, 1.5]));
+  await vi.waitFor(() => expect(chart.getViewport({ panel: "a" }).x).toEqual([0.5, 1.5]), LOADED);
   expect(chart.getViewport({ panel: "b" }).x).toEqual([1, 2]);
   expect(model.messages("applied")).toMatchObject([{ request: 1 }]);
   expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -110,10 +113,12 @@ it("restores panels' views and cameras, and keeps what a panel's legend hid, onc
   );
   const again = listener.mock.instances.at(-1) as MountedChart;
   expect(again).not.toBe(chart);
-  await vi.waitFor(() =>
-    expect(again.getHiddenKeys({ panel: "a" })).toEqual(
-      expect.arrayContaining([entry!.key, ...quiet]),
-    ),
+  await vi.waitFor(
+    () =>
+      expect(again.getHiddenKeys({ panel: "a" })).toEqual(
+        expect.arrayContaining([entry!.key, ...quiet]),
+      ),
+    LOADED,
   );
   expect(again.getHiddenKeys()).not.toContain(entry!.key);
   expect(again.getViewport({ panel: "b" }).x).toEqual([1, 2]);
@@ -133,7 +138,7 @@ it("restores panels' views and cameras, and keeps what a panel's legend hid, onc
     const last = model.messages("visibility").at(-1)?.visibility;
     expect(last).toEqual(state);
     return last as typeof state;
-  });
+  }, LOADED);
   model.set("_chart", {
     ...subplots,
     revision: 3,
@@ -141,7 +146,7 @@ it("restores panels' views and cameras, and keeps what a panel's legend hid, onc
   });
   const third = listener.mock.instances.at(-1) as MountedChart;
   expect(third).not.toBe(again);
-  await vi.waitFor(() => expect(third.getHiddenKeys()).toEqual([entry!.key]));
+  await vi.waitFor(() => expect(third.getHiddenKeys()).toEqual([entry!.key]), LOADED);
   third.render();
   expect(does()).toEqual(["Hide Quiet", "Show Other"]);
 });

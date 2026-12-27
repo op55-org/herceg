@@ -18,6 +18,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
+import type { Say } from "../model/messages.ts";
 import type { ChartConfig, InteractionConfig } from "../model/model.ts";
 import type { Omission } from "../model/omissions.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -153,6 +154,7 @@ export interface LayoutFrame {
   /** What the panel draws on, for halos: its plot's fill, or the chart's background when absent. */
   surface?: string | undefined;
   locale: string | undefined;
+  say: Say;
   measure: MeasureText;
   /** The chart's compiled features, when it draws any: its field displays (`fields`) among them. */
   features?: CompiledFeatures | undefined;
@@ -591,8 +593,8 @@ export interface LayoutMark extends ChartMark {
 export interface LayoutControls {
   /** "layout" draws the frames a network's layout takes, for a chart without other controls. */
   kind: "orbit" | "map" | "drill" | "drag" | "layout";
-  /** For the chart's description: what keys do beyond reading items. */
-  hint: string;
+  /** For the chart's description: what keys do beyond reading items, sentences each once in the chart. */
+  hints?(say: Say): string[];
 }
 
 /**
@@ -670,11 +672,12 @@ export function drawnEmpty(why: string): LayoutResult {
  * that showing it again draws it as it was. Its summary says it is hidden.
  */
 export function drawnHidden(
+  say: Say,
   laid: Pick<LayoutResult, "plane" | "basemap" | "drill" | "moves" | "pending"> = {},
 ): LayoutResult {
   const { plane, basemap, drill, moves, pending } = laid;
   return {
-    ...drawnEmpty("Hidden."),
+    ...drawnEmpty(say("markHidden", "Hidden.")),
     // What a mark hidden whole would leave out is not counted: hiding it is a choice.
     omissions: () => [],
     plane,

@@ -11,6 +11,7 @@ import { Toolbar } from "../../src/dom/toolbar.ts";
 import { columns, inset, panel, panels, rows } from "../../src/layout.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { point3d } from "../../src/marks/point3d.ts";
+import { sayIn } from "../../src/model/messages.ts";
 import type { Rect } from "../../src/scene/scene.ts";
 import { LIGHT } from "../../src/theme.ts";
 import { modelOf, pageOrigin, realMouse } from "./helpers.ts";
@@ -131,8 +132,9 @@ function bare(count: number, width: number, height: number): [HTMLElement, Toolb
   root.tabIndex = 0;
   const toolbar = new Toolbar(
     root,
-    "Map",
-    Array.from({ length: count }, (_, i) => ({ label: `Action ${i}`, glyph: "", act() {} })),
+    () => sayIn(undefined, "en-US"),
+    () => "Map",
+    Array.from({ length: count }, (_, i) => ({ label: () => `Action ${i}`, glyph: "", act() {} })),
   );
   toolbar.style(LIGHT);
   return [root, toolbar];

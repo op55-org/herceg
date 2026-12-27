@@ -14,7 +14,6 @@ import type { Table } from "../data/table.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import {
   basemapProblem,
-  DID_NOT_LOAD,
   IN_BASEMAP,
   MERCATOR_ONLY,
   NOT_PROJECTION,
@@ -38,6 +37,7 @@ import { LazyUnderlay } from "../geo/underlay.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
+import type { Say } from "../model/messages.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { colorChannels, isLightColor, luminance } from "../scale/color.ts";
 import { LinearScale } from "../scale/scale.ts";
@@ -75,16 +75,20 @@ export interface MapFrame extends LayoutFrame {
   projected?: Transform | undefined;
 }
 
+const panKeys = (say: Say) => say("panKeys", "Shift with the arrow keys pans it.");
+const zoomKeys = (say: Say) => say("zoomKeys", "Plus and minus zoom.");
+const mapKeys = (say: Say) => say("mapKeys", "0 shows the whole map.");
+
 /** Wheel, drags, keys, and buttons pan and zoom maps; lassos select their rows. */
 const PAN_ZOOM: LayoutControls = {
   kind: "map",
-  hint: "Shift with the arrow keys pans it, plus and minus zoom, and 0 shows the whole map.",
+  hints: (say) => [panKeys(say), zoomKeys(say), mapKeys(say)],
 };
 const PAN: LayoutControls = {
   kind: "map",
-  hint: "Shift with the arrow keys pans it, and 0 shows the whole map.",
+  hints: (say) => [panKeys(say), mapKeys(say)],
 };
-const LASSO: LayoutControls = { kind: "map", hint: "" };
+const LASSO: LayoutControls = { kind: "map" };
 
 /** One layer of a map. */
 export interface GeoLayer extends LayoutMark {
@@ -331,7 +335,7 @@ export class GeoMap implements LayoutMark {
     const hidden = this.layers.map((layer, i) => hiddenWhole(layer, this.#id(i), frame));
     const results = this.layers.map((layer, i) =>
       hidden[i]
-        ? drawnHidden()
+        ? drawnHidden(frame.say)
         : layer.place({
             ...frame,
             bounds,
@@ -436,7 +440,7 @@ export class GeoMap implements LayoutMark {
  * word itself is wider than a line. A licence cannot be ellipsized.
  */
 function creditRoom(
-  { bounds, measure, theme }: LayoutFrame,
+  { bounds, measure, theme, say }: LayoutFrame,
   text: string,
   reach: number,
 ): MapBase["credit"] {
@@ -486,17 +490,17 @@ function creditRoom(
   if (bounds.width < least || height > available) return;
   // Leave room for a failure without moving the marks when it happens.
   // On a tiny card only the credit may fit. It takes priority.
-  const notice = heightOf(DID_NOT_LOAD);
-  if (notice <= available) height = Math.max(height, notice);
+  const notice = say("basemapFailed", "Base map did not load.");
+  const tall = heightOf(notice);
+  if (tall <= available) height = Math.max(height, tall);
   const plot = { ...bounds, height: bounds.height - height };
-  return { plot, strip: { ...bounds, y: plot.y + plot.height, height }, size };
+  return { plot, strip: { ...bounds, y: plot.y + plot.height, height }, size, notice };
 }
 
 /** The geo-owned loading state of one mounted chart. */
 const mountTiles = (host: UnderlayHost): MountedUnderlay => new LazyUnderlay(host, loadTiles);
 
 const TILE_KIT: TileKit = {
-  DID_NOT_LOAD,
   ChartError,
   plotCuts,
   surface,

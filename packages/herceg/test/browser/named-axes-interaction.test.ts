@@ -177,7 +177,7 @@ describe("reading Novi's chart", () => {
       }),
     );
     expect(chart.getOmissions()?.omittedAxes).toEqual(["rate", "right", "left"]);
-    const message = 'Value axes "rate", "right" and "left" omitted for width.';
+    const message = 'Value axes omitted for width: "rate", "right", "left".';
     expect(
       document.getElementById(chart.root.getAttribute("aria-describedby")!)?.textContent,
     ).toContain(message);

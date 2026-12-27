@@ -46,6 +46,7 @@ import type { AxisType } from "./axis.ts";
 import type { AxesState, CompiledAxes } from "./guides.ts";
 import type { MarkSeries } from "./inspect.ts";
 import { GAP, type LegendFlow, type MeasuredLegend } from "./legend.ts";
+import type { Say } from "./messages.ts";
 import type { DrawnPanel, InteractionConfig, ScaleInstance } from "./model.ts";
 import type { Navigator } from "./navigator.ts";
 import {
@@ -186,6 +187,7 @@ export interface PanelChart extends PanelRoom {
   readonly config: ScaledConfig & { readonly marks: readonly ChartMark[] };
   /** The layout marks drawing in panels, as `PanelLayout.check` gave them. */
   readonly layouts: readonly LayoutMark[];
+  readonly say: Say;
 }
 
 /** A chart's size in CSS pixels, which its panels must fit. */
@@ -1042,7 +1044,12 @@ export interface PanelLayout {
     by: readonly number[],
   ): [number, MarkSeries[]][][];
   /** A sentence naming the panels, up to `max` of their labels. */
-  describe(labels: readonly string[], max: number, label?: (field: string) => string): string;
+  describe(
+    labels: readonly string[],
+    max: number,
+    say: Say,
+    label?: (field: string) => string,
+  ): string;
   /** See `annotations`. */
   annotations(
     views: readonly AnnotatedPanel[],
@@ -1107,6 +1114,17 @@ export function annotations(
   if (named.length > ANNOTATED)
     named.splice(ANNOTATED, Infinity, `Annotations in ${named.length - ANNOTATED} more panels.`);
   return [...marks.flatMap((mark) => (alone.has(mark) ? [] : describe(mark))), ...named];
+}
+
+/** Panels' names, at most `max` of them and how many more, joined by `by`. */
+export function namedList(labels: readonly string[], max: number, by: string, say: Say): string {
+  const count = labels.length - max;
+  return [
+    ...labels.slice(0, max),
+    ...(count > 0
+      ? [say("morePanels", ["{count} more panel", "{count} more panels"], { count })]
+      : []),
+  ].join(by);
 }
 
 /**

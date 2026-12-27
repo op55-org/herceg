@@ -118,10 +118,17 @@ def html(spec: dict[str, Any], buffers: list[bytes], *, full_page: bool = True) 
     )
     if not full_page:
         return body
-    given = spec.get("title", "Chart")
+    messages = spec.get("messages") or {}
+    given = spec.get("title", messages.get("chart", "Chart"))
+    # The language a PDF says (herceg/pdf): the locale's where the summary is
+    # in it, and English where it is the chart's own.
+    language = spec.get("locale")
+    if "chartSummary" not in messages and (language or "").split("-")[0].lower() != "en":
+        language = "en"
+    lang = f' lang="{escape_html(language)}"' if language else ""
     title = escape_html(given["text"] if isinstance(given, dict) else given)
     return (
-        '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        f'<!doctype html>\n<html{lang}>\n<head>\n<meta charset="utf-8">\n'
         f"<title>{title}</title>\n"
         "<style>body{margin:0;padding:8px;font-family:system-ui,sans-serif}</style>\n"
         f"</head>\n<body>\n{body}\n</body>\n</html>\n"

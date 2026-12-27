@@ -61,7 +61,6 @@ export interface Underlay {
  * chunk, though only maps with a street map use it (as `HeatmapKit`).
  */
 export interface TileKit {
-  readonly DID_NOT_LOAD: string;
   readonly ChartError: typeof ChartError;
   readonly plotCuts: typeof plotCuts;
   readonly surface: typeof surface;

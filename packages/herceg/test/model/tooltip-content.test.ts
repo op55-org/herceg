@@ -19,6 +19,7 @@ import type { ItemReader, ItemValue } from "../../src/marks/tooltip-fields.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
+import { sayIn } from "../../src/model/messages.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { loadSpec } from "../../src/spec/load.ts";
@@ -176,7 +177,7 @@ describe("tooltip content", () => {
       when: time([start, start + hour]),
       temp: [21.34, 19.87],
     });
-    const write = tooltipWriters("en-US", "UTC", GUIDE_KIT);
+    const write = tooltipWriters("en-US", "UTC", GUIDE_KIT, sayIn(undefined, "en-US"));
     const written = (mark: object, value: number) =>
       texts(write(mark as never, 0, { label: "", value, text: String(value) })?.content);
     const asNumber = { content: [{ value: true, format: { number: ".1f" } }] } as const;
@@ -224,7 +225,7 @@ describe("tooltip content", () => {
       q1: { value: null },
     };
     const item: ItemReader = (read) => says["field" in read ? read.field : read.measure];
-    const write = tooltipWriters("en-US", "UTC", GUIDE_KIT);
+    const write = tooltipWriters("en-US", "UTC", GUIDE_KIT, sayIn(undefined, "en-US"));
     const written = (mark: object, reader?: ItemReader) => {
       const point = { label: "", value: 0, text: "" };
       return texts(write(mark as never, 0, point, reader, ["North"])?.content);

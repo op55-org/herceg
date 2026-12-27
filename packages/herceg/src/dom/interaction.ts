@@ -43,6 +43,7 @@ import {
   stepPoint,
   type Visit,
 } from "../model/keyboard.ts";
+import type { Say } from "../model/messages.ts";
 import type { ChartModel, DrawnAxes, DrawnPanel, Inspection } from "../model/model.ts";
 import type { earliest } from "../model/nearest.ts";
 import type { Picked, Picker } from "../model/pick.ts";
@@ -1322,7 +1323,7 @@ export class Interaction {
       // Its content is read and reached now, as the live region no longer says it.
       element.removeAttribute("aria-hidden");
       element.setAttribute("role", "group");
-      element.setAttribute("aria-label", "Pinned tooltip");
+      element.setAttribute("aria-label", host.model.say("pinnedTooltip", "Pinned tooltip"));
       element.tabIndex = -1;
       this.#focusPin = cause === "keyboard";
     } else {
@@ -1662,6 +1663,11 @@ export class Interaction {
     const mode = options.inspection === false ? false : options.inspection?.mode;
     if (this.#pin && mode !== this.#pinMode) this.#setPin(null, "options");
     this.#pinMode = mode;
+    if (this.#pin)
+      this.#tooltip.element.setAttribute(
+        "aria-label",
+        host.model.say("pinnedTooltip", "Pinned tooltip"),
+      );
     // Labels that failed to load are tried again.
     if (this.#crosshair === null) this.#crosshair = undefined;
     if (typeof options.tooltip === "object" && options.tooltip.axisLabels) this.#loadCrosshair();
@@ -2169,8 +2175,13 @@ export class Interaction {
       const [kind, keys] = this.#legendNames(item.selects ?? item.key);
       const chosen = new Set(this.#heldOf(kind));
       const on = keys.length > 0 && keys.every((key) => chosen.has(key));
-      const verb = !on ? "Select" : chosen.size > keys.length ? "Select only" : "Deselect";
-      button.title = `${verb} ${item.label}`;
+      const { say } = this.#host.model;
+      const name = { name: item.label };
+      button.title = !on
+        ? say("select", "Select {name}", name)
+        : chosen.size > keys.length
+          ? say("selectOnly", "Select only {name}", name)
+          : say("deselect", "Deselect {name}", name);
       button.setAttribute("aria-label", button.title);
       button.style.opacity = chosen.size > 0 && !on ? String(HIDDEN_ENTRY) : "";
     }
@@ -2245,11 +2256,13 @@ export class Interaction {
   /** Says what clicks on entries that hide did: whether each one's series are hidden after them. */
   #sayToggled(entries: Iterable<LegendClick>): void {
     if (this.#disposed) return;
-    const { hidden } = this.#host.model;
+    const { hidden, say } = this.#host.model;
     const said = [...entries].map(({ guide, item }) => {
       const keys = [item.targets ?? item.key].flat();
-      const gone = keys.every((key) => hidden.hiddenIn(key, guide.panel));
-      return `${item.label} ${gone ? "hidden" : "shown"}.`;
+      const name = { name: item.label };
+      return keys.every((key) => hidden.hiddenIn(key, guide.panel))
+        ? say("hidden", "{name} hidden.", name)
+        : say("shown", "{name} shown.", name);
     });
     if (said.length > 0) this.#say(said.join(" "));
   }
@@ -3439,7 +3452,9 @@ export class Interaction {
         const { panel } = press;
         const on = this.#kit.verticalOf(host.owner()) ?? panel.primary;
         const format = { x: this.#formatIn(panel, "x"), y: this.#formatIn(panel, on) };
-        this.#say(describeSelection(selected, format) + (host.rows()?.countBrushed() ?? ""));
+        this.#say(
+          describeSelection(selected, format, host.model.say) + (host.rows()?.countBrushed() ?? ""),
+        );
       }
     });
     // A drag the chart makes of a press (a brush, pan, lasso, node move, or
@@ -3731,7 +3746,7 @@ export class Interaction {
     if (!this.#declares() || this.#enterZooms()) return "";
     const target = this.#keyboardTarget();
     return this.#declared(target) && !this.#drills(target, Number.NaN, Number.NaN)
-      ? " Press Enter to activate."
+      ? ` ${this.#host.model.say("activateKeys", "Press Enter to activate.")}`
       : "";
   }
 
@@ -4198,7 +4213,7 @@ export class Interaction {
         (runsText(point.content) ||
           (own!.axis === "item" || own!.label === point.label
             ? point.label
-            : `${point.label} at ${own!.label}`))
+            : this.#at(point.label, own!.label)))
     );
   }
 
@@ -4244,10 +4259,14 @@ export class Interaction {
     if (this.#disposed) return;
     const host = this.#host;
     const now = host.selection() as { kind: string; series?: unknown[]; items?: unknown[] } | null;
-    const said = rows?.said();
-    if (before && !now && (!said || said === "Selection cleared."))
+    const { say } = host.model;
+    const written = rows?.said();
+    const said = written === null ? say("selectionCleared", "Selection cleared.") : written;
+    if (before && !now && !written)
       this.#say(
-        before.kind === "brush" && host.rows()?.holding() ? "Brush cleared." : "Selection cleared.",
+        before.kind === "brush" && host.rows()?.holding()
+          ? say("brushCleared", "Brush cleared.")
+          : say("selectionCleared", "Selection cleared."),
       );
     else if (chosen === undefined) {
       if (said) this.#say(said);
@@ -4258,13 +4277,25 @@ export class Interaction {
       const held = now.series ?? now.items;
       const n = held?.length ?? 0;
       const on = held?.includes((target as ItemTarget | undefined)?.[series ? "series" : "item"]);
-      const count =
-        !name || !on || n > 1
-          ? ` ${n} ${series ? "series" : n > 1 ? "items" : "item"} selected.`
-          : "";
+      const count = !name || !on || n > 1;
       // A listener's selection of another kind is its own to tell.
       if (held && (!chosen || chosen.kind === now.kind))
-        this.#say(name ? `${name} ${on ? "" : "de"}selected.${count}` : count.slice(1));
+        this.#say(
+          [
+            name &&
+              (on
+                ? say("itemSelected", "{name} selected.", { name })
+                : say("itemDeselected", "{name} deselected.", { name })),
+            count &&
+              (series
+                ? say("seriesSelected", "{count} series selected.", { count: n })
+                : say("itemsSelected", ["{count} item selected.", "{count} items selected."], {
+                    count: n,
+                  })),
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
     }
   }
 
@@ -4541,9 +4572,14 @@ export class Interaction {
       );
       const selection = host.selection();
       const zooms = selection?.kind === "brush" && this.#zooms(selection, to!);
-      const hint = zooms ? " Press Enter to zoom to it." : "";
+      const { say } = model;
+      const hint = zooms ? ` ${say("zoomSelectionKeys", "Press Enter to zoom to it.")}` : "";
+      const start = this.#brushAnchor.label;
+      const selected = say("rangeSelected", "Selected {range}.", {
+        range: say("range", "{start} to {end}", { start, end: own.label }),
+      });
       const rows = host.rows()?.countBrushed() ?? "";
-      live.textContent = `Selected ${this.#brushAnchor.label} to ${own.label}.${rows}${hint} ${live.textContent}`;
+      live.textContent = `${selected}${rows}${hint} ${live.textContent}`;
     } else {
       this.#brushAnchor = null;
     }
@@ -4582,7 +4618,6 @@ export class Interaction {
     if (point && !cell) {
       const rank = ranked ? this.#rank() : "";
       // A series of one place (a box plot's category) is not named twice.
-      const where = own!.label === point.label ? "" : ` at ${own!.label}`;
       const named = from?.panel !== panel || from.key !== key || from.called !== point.label;
       // A row of content is read whole, in place of the name and value,
       // after its point's heading, which a box of several points does not show.
@@ -4594,7 +4629,8 @@ export class Interaction {
             ? namedValue(`${point.label}${rank}`, point.text)
             : point.text
           : `${content}${rank}`;
-      text = `${heading}${row}${where}${fieldsSpoken(point)}`;
+      const read = heading + row;
+      text = (own!.label === point.label ? read : this.#at(read, own!.label)) + fieldsSpoken(point);
     }
     // Arriving in a panel, the cursor names it and the annotations it alone draws.
     if (model.namesPanels && from?.panel !== panel)
@@ -4774,7 +4810,8 @@ export class Interaction {
     const text =
       inspection.axis === "item"
         ? describeInspection(inspection)
-        : `${inspection.points.length} series at ${inspection.label}: ${headingSaid(inspection)}${inspection.points
+        : headingSaid(inspection) +
+          inspection.points
             .flatMap((point, i, points) => {
               const said = `${runsText(point.content) ?? `${point.label} ${point.text}`}${fieldsSpoken(point)}`;
               // A mark's points are listed together; its total closes them.
@@ -4784,8 +4821,16 @@ export class Interaction {
               return total ? [said, `${total.label} ${total.text}`] : [said];
             })
             .concat(this.#annotated(this.#keyboard!.panel))
-            .join("; ")}`;
-    this.#say(text);
+            .join("; ");
+    this.#say(
+      inspection.axis === "item"
+        ? text
+        : this.#host.model.say("allSeriesAt", "{count} series at {place}: {list}", {
+            count: inspection.points.length,
+            place: inspection.label,
+            list: text,
+          }),
+    );
   }
 
   /** What the rules, regions, and texts panel `panel` shows at one place say in their `description`. */
@@ -4808,7 +4853,14 @@ export class Interaction {
   /** The keyboard cursor's place in its run of Up and Down (", 2 of 12"); none in a run of one. */
   #rank(): string {
     const { at = 0, order = [] } = this.#run ?? {};
-    return order.length > 1 ? `, ${at + 1} of ${order.length}` : "";
+    if (order.length < 2) return "";
+    const place = { index: at + 1, count: order.length };
+    return `, ${this.#host.model.say("rank", "{index} of {count}", place)}`;
+  }
+
+  /** What is read, and where along the axis: "api: 42 at 10:42". */
+  #at(reading: string, place: string): string {
+    return this.#host.model.say("at", "{reading} at {place}", { reading, place });
   }
 
   /** Announces `text`, again where it was the last announcement: told apart by a space. */
@@ -4980,13 +5032,17 @@ function same(a: object | null, b: object | null): boolean {
 function describeSelection(
   selection: BrushSelection,
   format: { readonly x: Formatter; readonly y: Formatter },
+  say: Say,
 ): string {
-  if (selection.lasso) return "Selected a freehand region.";
-  const { x, y } = selection;
-  const ranges: string[] = [];
-  if (x) ranges.push(`x from ${format.x(x[0])} to ${format.x(x[1])}`);
-  if (y) ranges.push(`y from ${format.y(y[0])} to ${format.y(y[1])}`);
-  return `Selected ${ranges.join(" and ")}.`;
+  if (selection.lasso) return say("lassoSelected", "Selected a freehand region.");
+  const along = (axis: "x" | "y") => {
+    const [start, end] = selection[axis]?.map(format[axis]) ?? [];
+    return start && say("axisRange", "{axis} from {start} to {end}", { axis, start, end: end! });
+  };
+  const [first, second] = [along("x"), along("y")];
+  const range =
+    first && second ? say("and", "{first} and {second}", { first, second }) : (first ?? second)!;
+  return say("rangeSelected", "Selected {range}.", { range });
 }
 
 /** What a hover read was of: a scene, and the pointer and keyboard cursor then. */

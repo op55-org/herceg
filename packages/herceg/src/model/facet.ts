@@ -26,6 +26,7 @@ import { ChartError } from "../spec/errors.ts";
 import type { FacetLayoutSpec, FacetSpec, ScaleScope } from "../spec/spec.ts";
 import type { TextPaint } from "../style/style.ts";
 import type { MarkSeries } from "./inspect.ts";
+import type { Say } from "./messages.ts";
 import type { Tally } from "./omissions.ts";
 import {
   type AnnotatedPanel,
@@ -42,6 +43,7 @@ import {
   instanceIn,
   type LayoutConfig,
   LentRoom,
+  namedList,
   type PanelAxis,
   PanelBands,
   type PanelChart,
@@ -479,18 +481,20 @@ export class Facet implements PanelLayout {
   describe(
     labels: readonly string[],
     max: number,
+    say: Say,
     label: (field: string) => string = (field) => field,
   ): string {
     const { field, row, column } = this;
-    const by =
+    const rows = row && say("inRows", "{field} in rows", { field: label(row) });
+    const columns = column && say("inColumns", "{field} in columns", { field: label(column) });
+    const fields =
       (field && label(field)) ??
-      [row && `${label(row)} in rows`, column && `${label(column)} in columns`]
-        .filter(Boolean)
-        .join(" and ");
+      (rows && columns
+        ? say("and", "{first} and {second}", { first: rows, second: columns })
+        : (rows ?? columns)!);
     // Grid panels are named by both values, so they are listed apart.
-    const named = labels.slice(0, max).join(field === undefined ? "; " : ", ");
-    const more = labels.length > max ? `, and ${labels.length - max} more` : "";
-    return `Panels by ${by}: ${named}${more}.`;
+    const list = namedList(labels, max, field === undefined ? "; " : ", ", say);
+    return say("panelsBy", "Panels by {fields}: {list}.", { fields, list });
   }
 }
 

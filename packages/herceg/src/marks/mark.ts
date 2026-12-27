@@ -452,8 +452,13 @@ export function rowBuffer(
   return new Uint32Array(floats.buffer, floats.byteOffset, floats.length);
 }
 
+/** What a series' sentence says of its points: how many, over which values, and the last one. */
+export type SummaryFacts = Pick<SeriesFacts, "count" | "min" | "max" | "last">;
+
 /** What a mark's summary sentence is written with. */
 export interface SummaryContext {
+  /** Writes the sentence most series take, in the chart's words; that of a series without data for no facts. */
+  sentence(facts: SummaryFacts | undefined, write: Formatter): string;
   format: AxisFormat;
   locale: string | undefined;
   /**

@@ -719,30 +719,44 @@ describe("renderToPDF", () => {
   );
 
   it.each([false, true])(
-    "sets the language of English summaries (embedded fonts: %s)",
+    "says which language the summary is in (embedded fonts: %s)",
     (embedded) => {
-      for (const locale of ["fr-FR", "en-GB", "EN-gb", undefined]) {
+      const german = { chartSummary: "{kinds}, {count}." };
+      for (const [locale, messages, language] of [
+        ["fr-FR", undefined, "en"],
+        ["fr-FR", { legend: "Légende" }, "en"],
+        ["en-GB", undefined, "en-GB"],
+        ["de-DE", german, "de-DE"],
+        [undefined, undefined, "en"],
+      ] as const) {
         const pdf = readPdf(
           renderToPDF({
             width: 300,
             height: 150,
             ...(locale !== undefined && { locale }),
+            ...(messages && { messages }),
             marks: [line(metrics, { x: "t", y: "api" })],
             theme: { style: { text: { font: "Fixture" } } },
             ...(embedded && { fonts: prepareFonts(embeddedFonts) }),
           }),
         );
-        expect(figureAlt(pdf)).toMatch(/^Line chart with 1 series\./);
-        if (locale) expect(pdf.catalog).toContain(`/Lang (${locale})`);
-        else expect(pdf.catalog).not.toContain("/Lang");
-        if (locale?.toLowerCase() === "en-gb") expect(figureDictionary(pdf)).not.toContain("/Lang");
-        else expect(figureDictionary(pdf)).toContain("/Lang (en)");
+        expect(figureAlt(pdf)).toMatch(/^Line chart/);
+        expect(pdf.catalog).toContain(`/Lang (${language})`);
+        expect(figureDictionary(pdf)).not.toContain("/Lang");
       }
       const empty = readPdf(
         renderToPDF({ width: 100, height: 50, marks: [], title: "Vide", locale: "fr-FR" }),
       );
       expect(figureAlt(empty)).toBe("Vide");
+      expect(empty.catalog).toContain("/Lang (fr-FR)");
       expect(figureDictionary(empty)).not.toContain("/Lang");
+      // Charts of one language make a document of it; others say theirs.
+      const chart = { ...latency, locale: "de-DE", messages: german };
+      expect(readPdf(renderToPDF([chart, chart])).catalog).toContain("/Lang (de-DE)");
+      const mixed = readPdf(renderToPDF([chart, latency]));
+      expect(mixed.catalog).toContain("/Lang (en)");
+      expect(figureDictionary(mixed, 0)).toContain("/Lang (de-DE)");
+      expect(figureDictionary(mixed, 1)).not.toContain("/Lang");
     },
   );
 
@@ -797,8 +811,8 @@ describe("renderToPDF", () => {
       expect(alt).toContain("North");
       expect(alt).toContain("South");
       expect(pdf.content.match(/ re W n\n/g)).toHaveLength(2);
-      expect(pdf.catalog).toContain("/Lang (fr-FR)");
-      expect(figureDictionary(pdf)).toContain("/Lang (en)");
+      expect(pdf.catalog).toContain("/Lang (en)");
+      expect(figureDictionary(pdf)).not.toContain("/Lang");
     },
   );
 
@@ -2223,7 +2237,7 @@ describe("PDF documents", () => {
       expect(specToPDF({ spec, buffers: [] }, settings)).toEqual(specToPDF(spec, settings));
       expect(single.info).toContain(`/Title ${utf16(settings.title ?? chart.title)}`);
       expect(single.info).toContain(`/Subject ${utf16(settings.subject ?? chart.description)}`);
-      expect(single.catalog).toContain(`/Lang (${settings.language ?? chart.locale})`);
+      expect(single.catalog).toContain(`/Lang (${settings.language ?? "en"})`);
       const fromSpec = readPdf(specToPDF(spec, settings));
       expect(fromSpec.info).toBe(single.info);
       expect(fromSpec.catalog.replace(/\d+ 0 R/g, "ref")).toBe(

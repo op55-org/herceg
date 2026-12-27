@@ -859,7 +859,7 @@ describe("a navigator under panels", () => {
     expect(strip.width).toBe(price!.plot.width);
     expect(strip.y).toBeGreaterThan(volume!.plot.y + volume!.plot.height);
     expect(group(chart).getAttribute("aria-description")).toBe(
-      "Shows and moves the x range of all 2 panels",
+      "It moves the x range of 2 of 2 panels.",
     );
     chart.setViewport([100, 300]);
     await frame();
@@ -934,7 +934,7 @@ describe("a navigator under panels", () => {
     expect(strip.x).toBe(views[2]!.plot.x);
     expect(strip.x + strip.width).toBe(views[1]!.plot.x + views[1]!.plot.width);
     expect(group(chart).getAttribute("aria-description")).toBe(
-      "Shows and moves the x range of all 3 panels",
+      "It moves the x range of 3 of 3 panels.",
     );
     chart.setViewport([400, 600]);
     await frame();

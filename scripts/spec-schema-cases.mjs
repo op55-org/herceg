@@ -23,6 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import { root } from "./contracts/source.mjs";
 
 const { validateSpec } = await import(join(root, "packages/herceg/src/spec/validate.ts"));
+const { MESSAGE_PLACES } = await import(join(root, "packages/herceg/src/options/messages.ts"));
 const { loadSpec } = await import(join(root, "packages/herceg/src/spec/load.ts"));
 const { specToSVG } = await import(join(root, "packages/herceg/src/from-spec.ts"));
 
@@ -316,11 +317,11 @@ function sampler(root, text) {
 const DEPTH = 5;
 
 /**
- * `schema` with examples of Intl's codes, which it takes as any string
- * (Intl's TypeScript types), for the sampler to set: a currency and a unit
- * Intl knows, where a column's name would not be one.
+ * `schema` with examples of what it takes as any string, for the sampler to
+ * set where a column's name would not do: a currency and a unit Intl knows
+ * (Intl's TypeScript types), and messages with their places.
  */
-function withIntlCodes(schema) {
+function withExamples(schema) {
   const codes = { currency: "EUR", unit: "kilometer" };
   const copy = structuredClone(schema);
   const visit = (node) => {
@@ -330,6 +331,17 @@ function withIntlCodes(schema) {
     for (const value of Object.values(node)) visit(value);
   };
   visit(copy);
+  const { ChartMessages, PluralMessage } = copy.$defs;
+  for (const [name, places] of Object.entries(MESSAGE_PLACES)) {
+    const text = { type: "string", examples: [places.replace(/\w+/g, "{$&}")] };
+    const { type } = ChartMessages.properties[name];
+    // One with a count, as one text or in plural forms, each with its places.
+    const forms = Object.keys(PluralMessage.properties).map((form) => [form, text]);
+    ChartMessages.properties[name] =
+      type === "string"
+        ? text
+        : { anyOf: [text, { ...PluralMessage, properties: Object.fromEntries(forms) }] };
+  }
   return copy;
 }
 
@@ -478,7 +490,7 @@ function rowChart(rows, row) {
  */
 function probes(schema) {
   const rows = read("test/contracts/fixtures/rows.json");
-  const tools = sampler(withIntlCodes(schema), TEXT);
+  const tools = sampler(withExamples(schema), TEXT);
   const charts = Object.keys(rows.rows)
     .filter((row) => rows.rows[row].mark)
     .map((row) => rowChart(rows, row));

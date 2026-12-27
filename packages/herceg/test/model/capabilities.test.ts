@@ -104,7 +104,7 @@ it("capabilities: a navigator describes the shared x window of facet panels", ()
   setViewport(model, [1, 2]);
   model.scene(estimateText);
   expect(describeChart(model)).toContain(
-    "A range navigator shows the whole x range, with 1 to 2 in view; it controls every panel's x range.",
+    "A range navigator shows the whole x range, with 1 to 2 in view. It moves the x range of 2 of 2 panels.",
   );
 });
 

@@ -266,11 +266,17 @@
     if (!error) return;
     const box = container.getBoundingClientRect();
     const element = current
-      ? showFailure(current.root, error, true)
-      : showFailure(container, error, false, {
-          width: options.width ?? (box.width || 640),
-          height: options.height ?? (box.height || 320),
-        });
+      ? showFailure(current.root, error, true, undefined, options.messages)
+      : showFailure(
+          container,
+          error,
+          false,
+          {
+            width: options.width ?? (box.width || 640),
+            height: options.height ?? (box.height || 320),
+          },
+          options.messages,
+        );
     refusal = { element, message: error.message };
     onerror?.(error);
   }

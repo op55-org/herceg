@@ -50,6 +50,7 @@ import {
 } from "./axis.ts";
 import type { CompiledFeatures } from "./features.ts";
 import type { InspectedMark, Inspector, MarkSeries } from "./inspect.ts";
+import type { Say } from "./messages.ts";
 import type { ChartConfig, ChartModel, DrawnAxes, RangeSource } from "./model.ts";
 import { overviewBars } from "./navigator-bars.ts";
 import { domainEnds } from "./scales.ts";
@@ -134,19 +135,21 @@ interface Owner {
   readonly config: ChartConfig;
   /** How large what is pressed should be (`ChartModel.touch`), as of the last scene. */
   readonly touch: number;
+  readonly say: Say;
   /** The last scene's panels: a new list for each scene. */
   panels(): readonly object[];
 }
 
 /**
  * Makes the sliders of a chart (dom/navigator.ts), which read its strip as
- * last drawn, undefined once it has none, and how large a finger needs them
- * (0 for a mouse).
+ * last drawn, undefined once it has none, how large a finger needs them
+ * (0 for a mouse), and what writes the chart's words.
  */
 export type MakeControls<C> = (
   chart: C,
   strip: () => DrawnStrip | undefined,
   touch: () => number,
+  say: () => Say,
 ) => {
   dispose(): void;
 };
@@ -259,16 +262,28 @@ export class Navigator {
     if (!strip) return undefined;
     const format = model.formatsOf(undefined, strip.panels[0]).x;
     const [start, end] = strip.shown;
-    // Insets, and panels of x scales of their own, keep x ranges of their own.
-    const controls =
-      strip.panels.length === model.panels().length
-        ? strip.panels.length > 1
-          ? "; it controls every panel's x range"
-          : ""
-        : strip.target === undefined
-          ? "; it controls the x range the panels share, not the insets' own"
-          : `; it controls the x range of ${strip.panels.map((key) => model.panels().find((panel) => panel.key === key)?.label || key).join(", ")}`;
-    return `A range navigator shows the whole x range, with ${format(start)} to ${format(end)} in view${controls}.`;
+    const { say } = model;
+    const range = say("range", "{start} to {end}", { start: format(start), end: format(end) });
+    const panels = model.panels();
+    return [
+      say("navigatorSummary", "A range navigator shows the whole x range, with {range} in view.", {
+        range,
+      }),
+      // Insets, and panels of x scales of their own, keep x ranges of their own.
+      strip.target !== undefined && strip.panels.length < panels.length
+        ? say("navigatorTarget", "It moves the x range of {list}.", {
+            list: strip.panels
+              .map((key) => panels.find((panel) => panel.key === key)?.label || key)
+              .join(", "),
+          })
+        : panels.length > 1 &&
+          say("navigatorPanels", "It moves the x range of {count} of {total} panels.", {
+            count: strip.panels.length,
+            total: panels.length,
+          }),
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
 
   /**
@@ -555,7 +570,13 @@ export class Navigator {
     };
     handle.loading = load()
       .then(({ controls }) => {
-        if (!disposed) made = controls(chart, strip, () => owner.touch);
+        if (!disposed)
+          made = controls(
+            chart,
+            strip,
+            () => owner.touch,
+            () => owner.say,
+          );
       })
       .finally(() => {
         handle.loading = undefined;

@@ -57,8 +57,8 @@ export class TileLayer implements Underlay {
   readonly #unwatchFaces: () => void;
   /** Measurements of credits made before a face loaded are made again. */
   #faces = 0;
-  /** Whether the description says the tiles did not load. */
-  #noted: boolean | undefined;
+  /** What the description says of tiles that did not load. */
+  #noted: string | undefined;
   #starting = false;
   #resuming = false;
   #disposed = false;
@@ -149,14 +149,14 @@ export class TileLayer implements Underlay {
     }
     this.#plan(placing, scene.pixelRatio, dark);
     // What failed shows in the credit's place, and the description says it once.
-    let failed = false;
+    let failed: string | undefined;
     for (const panel of placing) {
       const state = this.#panels.get(panel.key)!;
       state.failed = this.#failedIn(state.plan);
-      failed ||= state.failed;
-      const { strip, size } = panel.basemap!.credit!;
+      const { strip, size, notice } = panel.basemap!.credit!;
+      if (state.failed) failed = notice;
       const { credit } = state;
-      const measured = this.#measure(state, scene.theme, strip.width, size);
+      const measured = this.#measure(state, scene.theme, strip.width, size, notice);
       // Check the HTML too: a page's fonts or link styles may need more
       // room. Never show tiles without the whole credit. A failure notice
       // that cannot fit must still let a different source recover.
@@ -174,7 +174,7 @@ export class TileLayer implements Underlay {
     scene.reserved = reserved;
     if (failed !== this.#noted) {
       this.#noted = failed;
-      this.#host.note(failed ? { basemap: this.#kit.DID_NOT_LOAD } : {});
+      this.#host.note(failed ? { basemap: failed } : {});
     }
     for (const [key, state] of this.#panels) {
       if (canvas || !state.plan) {
@@ -363,14 +363,16 @@ export class TileLayer implements Underlay {
     theme: Theme,
     width: number,
     size: number,
+    notice: string,
   ): { width: number; height: number } {
     const source = this.#source!;
     const { text, url } = source.attribution;
+    const failed = state.failed && notice;
     const [color, background] = creditColors(theme, this.#kit);
     const key = JSON.stringify([
       text,
       url,
-      state.failed,
+      failed,
       width,
       theme.font,
       size,
@@ -385,12 +387,10 @@ export class TileLayer implements Underlay {
     credit.style.cssText = `position:absolute;z-index:1;box-sizing:border-box;width:${width}px;padding:1px 4px;white-space:normal;font:${size}px/1.3 ${theme.font};color:${color};background:${background};overflow-wrap:anywhere;pointer-events:none;text-align:start`;
     // Its words are written again only where they change, so a link the
     // keyboard is on stays as the chart resizes or changes theme.
-    const content = JSON.stringify([text, url, state.failed]);
+    const content = JSON.stringify([text, url, failed]);
     if (state.content !== content) {
       state.content = content;
-      credit.replaceChildren(
-        state.failed ? this.#kit.DID_NOT_LOAD : this.#creditContent(text, url),
-      );
+      credit.replaceChildren(failed || this.#creditContent(text, url));
     }
     const measured = { key, width: credit.scrollWidth, height: credit.offsetHeight };
     state.measured = measured;

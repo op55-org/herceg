@@ -814,7 +814,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
    * indices: how many rows are placed, in how many categories, and each
    * value axis' extent over its fields. Others take the chart's.
    */
-  summarize(parts: readonly Series[], name: string, { format }: SummaryContext) {
+  summarize(parts: readonly Series[], name: string, { format, sentence }: SummaryContext) {
     const ranges = this.shapeLayout === "ranges";
     if (!ranges && !this.#banded.y) return undefined;
     const table = this.table!;
@@ -848,7 +848,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
             }
         }
       }
-    if (count === 0) return `${name}: no data`;
+    if (count === 0) return sentence(undefined, format.y);
     let text = `${name}: ${count} ${ranges ? (this.#core?.noun ?? "range") : "point"}${count === 1 ? "" : "s"}`;
     // Categories along y, as points' sentences count them, else along x.
     const { used } = axes[this.#banded.y ? 1 : 0]!;

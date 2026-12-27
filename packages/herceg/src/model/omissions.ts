@@ -18,6 +18,7 @@ import type { Mark } from "../marks/mark.ts";
 import { rowField } from "../marks/row-bindings.ts";
 import type { Series } from "../marks/series.ts";
 import type { PositionScale } from "../scale/scale.ts";
+import type { Say } from "./messages.ts";
 import { plainFacts, scannedFacts } from "./plain-facts.ts";
 
 /**
@@ -120,11 +121,6 @@ export type OmissionReport = Readonly<{
  * ones may be added, so readers should show one they do not know as it is.
  */
 export type OmittedLayer = "basemap";
-
-/** What the caption and the text alternative say of an omitted layer. */
-export const LAYER_SENTENCES: Readonly<Record<OmittedLayer, string>> = {
-  basemap: "Base map omitted.",
-};
 
 /** The order reasons are tested in, and listed in. */
 const REASONS: readonly OmissionReason[] = [
@@ -362,45 +358,48 @@ export function accepts(accepted: Uint8Array, row: number): boolean {
   return fresh;
 }
 
-/** "1 row", "3 flows". */
-export function counted(count: number, unit: OmissionUnit): string {
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+/** "1 row", "3 flows": also written by the caption's short form (guides/caption.ts). */
+function counted(count: number, unit: OmissionUnit, say: Say): string {
+  return say(`${unit}s`, [`{count} ${unit}`, `{count} ${unit}s`], { count });
 }
 
 /**
- * What an omission says, after its count: "missing region", "closing a
- * cycle (3 rows)". A `binned` mark's rows go with their bin, whatever
- * their own values.
+ * Why an omission's observations were left out: "missing region", "closing
+ * a cycle". A `binned` mark's rows go with their bin, whatever their own
+ * values.
  */
-function phrase(omission: Omission, label: (field: string) => string, binned: boolean): string {
-  const { reason, count, field, sourceRows } = omission;
-  const named = field === undefined ? "a value" : label(field);
-  const one = count === 1;
-  const rows = sourceRows ? ` (${counted(sourceRows, "row")})` : "";
+function reasonOf(
+  { reason, field: name }: Omission,
+  label: (field: string) => string,
+  binned: boolean,
+  say: Say,
+): string {
+  const field = name === undefined ? say("aValue", "a value") : label(name);
   switch (reason) {
     case "missing-category":
     case "missing-value":
-      return `missing ${named}`;
+      return say("missingValue", "missing {field}", { field });
     case "non-positive-log":
-      return `${binned ? `in bins of ${named} that start` : `with ${named}`} at or below zero on a log scale`;
+      return binned
+        ? say("binsNotPositive", "in bins of {field} that start at or below zero on a log scale", {
+            field,
+          })
+        : say("notPositive", "with {field} at or below zero on a log scale", { field });
     case "negative":
-      return `with ${named} below zero`;
+      return say("negative", "with {field} below zero", { field });
     case "time-break":
-      return "in axis breaks";
+      return say("inBreaks", "in axis breaks");
     case "replaced":
-      return one ? "replaced by a later one" : "replaced by later ones";
+      return say("replaced", "replaced by later data");
     case "cycle":
-      return `closing ${one ? "a cycle" : "cycles"}${rows}`;
+      return say("cycle", "closing a cycle");
     case "overflow":
-      // Flows and slices summed from rows, or rows (observations) summed into a cell or a point.
-      return omission.unit === "flow" || omission.unit === "slice"
-        ? `${one ? "whose total is" : "whose totals are"} too large to represent${rows}`
-        : "summed into a total too large to represent";
+      return say("overflow", "adding up to a total too large to represent");
     case "limit":
       // A map point's latitude past its projection's, or a radar's spokes.
-      return field === undefined ? "beyond what the mark draws" : `with ${named} beyond the map`;
-    default:
-      return `left out (${reason as string})`;
+      return name === undefined
+        ? say("beyondLimit", "beyond what the mark draws")
+        : say("beyondMap", "with {field} beyond the map", { field });
   }
 }
 
@@ -415,14 +414,23 @@ export function omissionSentences(
   name: (mark: string | number) => string,
   label: (mark: string | number, field: string) => string,
   binned: (mark: string | number) => boolean,
+  say: Say,
 ): string[] {
   const leaving = marks.filter(({ omissions }) => omissions.length > 0);
   return leaving.map(({ mark, omissions }) => {
-    const items = omissions.map(
-      (omission) =>
-        `${counted(omission.count, omission.unit)} ${phrase(omission, (field) => label(mark, field), binned(mark))}${omission.panel === undefined ? "" : ` in ${omission.panel}`}`,
-    );
-    return `Not drawn${leaving.length > 1 ? ` (${name(mark)})` : ""}: ${items.join("; ")}.`;
+    const list = omissions
+      .map((omission) => {
+        const { count, unit, sourceRows, panel } = omission;
+        const reason = reasonOf(omission, (field) => label(mark, field), binned(mark), say);
+        const things = `${say("omitted", "{things} {reason}", { things: counted(count, unit, say), reason })}${sourceRows ? ` (${counted(sourceRows, "row", say)})` : ""}`;
+        return panel === undefined
+          ? things
+          : say("inPanel", "{things} in {panel}", { things, panel });
+      })
+      .join("; ");
+    return leaving.length > 1
+      ? say("notDrawnOf", "Not drawn ({name}): {list}.", { name: name(mark), list })
+      : say("notDrawn", "Not drawn: {list}.", { list });
   });
 }
 

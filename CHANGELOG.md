@@ -106,6 +106,10 @@ as a portable JSON spec. Custom drawing code stays in the application.
   Over a map, a network, or axes that zoom, [one finger can scroll the
   page](docs/guide/interaction.md#swipes-over-maps-and-networks) while two
   zoom and pan the chart.
+- **Other languages.** [`messages`](docs/guide/messages.md) gives the words
+  a chart writes itself (its legend's and toolbars' names, what it reads
+  aloud, its captions) as texts with places and plural forms, the same in
+  specs, every adapter, and Python.
 - **Accessibility.** [Keyboard reading](docs/guide/accessibility.md)
   including cell navigation by row and column, a legend that is one tab
   stop and announces what it hides, high-contrast themes,

@@ -129,7 +129,7 @@ describe("trees in facet panels", () => {
     ]);
     expect(chart.getDrillRoot({ panel: "2023" })?.key).toBe('[0,"Europe"]');
     const live = chart.root.querySelector("[aria-live]")!;
-    expect(live.textContent).toMatch(/^Europe, in every panel\. Treemap of revenue/);
+    expect(live.textContent).toMatch(/^Europe\. In every panel\. Treemap of revenue/);
     // One path the keyboard reaches, and one toolbar for every panel.
     const navs = [...chart.root.querySelectorAll("nav nav")];
     expect(navs).toHaveLength(2);

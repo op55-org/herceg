@@ -52,7 +52,7 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   marks, and others write their own; color scales and size and shape keys
   are described because their legends are drawn. It ends with what the
   marks left out ("Not drawn: 1 row missing region; 2 rows replaced by
-  later ones."), as `getOmissions()` counts it (see [What charts leave
+  later data."), as `getOmissions()` counts it (see [What charts leave
   out](data.md#what-charts-leave-out)); `omissionCaption: true` shows the
   same under the plot, which is not read again. Python's statistical
   charts say here what they computed. A mark can [say it in your
@@ -61,6 +61,9 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
   region: the cursor's series and its value, and on request every series
   the tooltip lists. The tooltip and the drawing itself are hidden from
   assistive technology, so nothing is read twice.
+- **In another language**, `messages` gives the words the chart writes
+  itself: the names of its buttons, what it announces, and the start of
+  its summary ([A chart's own words](messages.md)).
 - **Legend entries** are buttons in a toolbar named "Legend" (a group,
   where there is one), each named by what pressing it does, which says its
   state: "Hide auth" while it shows, then "Show auth". In a legend that
@@ -206,7 +209,7 @@ it.
 | A click or Escape removing a brush while bound rows are still selected (a listener kept or wrote them) | "Brush cleared." |
 | A brush, or Shift with the arrow keys | Its range ("Selected x from 10:00 to 11:00.", "Selected 10:00 to 11:00."), with "Press Enter to zoom to it." where Enter zooms |
 | A lasso, on any chart, map, or network | "Selected a freehand region." |
-| A brush or lasso writing a set of rows to one [bound channel](interaction.md#selected-rows) | Its count follows ("Selected a freehand region. 214 rows.") |
+| A brush or lasso writing a set of rows to one [bound channel](interaction.md#selected-rows) | Its count follows ("Selected a freehand region. 214 rows selected.") |
 | A click or Space selecting bound rows | How many the channel holds, as grids say it ("2 rows selected", "No rows selected") |
 
 - **Once, when the gesture is done.** What is said is decided after the
@@ -286,7 +289,9 @@ hg.Chart(rates).line(x="day", y="rate").rule(y=0.15, label="Goal", description="
 - **PDF** (`renderToPDF`, Python `to_pdf`) is tagged with one Figure for the
   chart, facets and subplots included, whose alternative text is the title
   and summary. Backgrounds and grid lines are artifacts; labels stay in the
-  Figure. The document language comes from `locale`.
+  Figure. The document's language is the summary's: English, or the
+  `locale`'s where [`messages`](messages.md) give `chartSummary`. Labels
+  are marked with the `locale`.
 
 ## Testing and limits
 

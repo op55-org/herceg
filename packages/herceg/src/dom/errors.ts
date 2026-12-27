@@ -5,17 +5,28 @@
 // while it cannot draw (`visibility: hidden`), which hides its drawing from
 // the pointer, the keyboard, and assistive technology.
 
+import { type Say, sayIn } from "../model/messages.ts";
+import type { ChartMessages } from "../spec/messages.ts";
+
+/** What heads the message of a chart that could not draw, or not an update of it (`kept`). */
+export const failureHeading = (say: Say, kept: boolean): string =>
+  kept
+    ? say("updateFailed", "Chart update failed; showing previous data.")
+    : say("renderFailed", "Chart could not be rendered");
+
 /**
  * Shows `error` in `element`, where a chart could not draw: a box filling
  * it (or `size` CSS pixels, where the element has no size of its own), or
  * with `kept`, a banner over the last frame. Returns what it shows, for
- * the caller to remove once the chart draws.
+ * the caller to remove once the chart draws. Its heading is as the
+ * chart's `messages` give it.
  */
 export function showFailure(
   element: HTMLElement | ShadowRoot,
   error: unknown,
   kept = false,
   size?: { width: number; height: number },
+  messages?: ChartMessages,
 ): HTMLElement {
   const shown = element.ownerDocument!.createElement("div");
   shown.setAttribute("role", "alert");
@@ -24,7 +35,7 @@ export function showFailure(
       ? `width:${size.width}px;height:${size.height}px`
       : `position:absolute;inset:0;${kept ? "bottom:auto;max-height:50%" : ""}`
   }`;
-  shown.textContent = `${kept ? "Chart update failed; showing previous data." : "Chart could not be rendered"}\n${
+  shown.textContent = `${failureHeading(sayIn(messages, undefined), kept)}\n${
     error instanceof Error ? error.message : String(error)
   }`;
   element.append(shown);

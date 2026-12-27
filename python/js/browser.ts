@@ -21,7 +21,13 @@ export function render(
     // The stack stays in the console; the page shows the message.
     console.error(error);
     const { width, height } = element.getBoundingClientRect();
-    showFailure(element, error, false, { width: width || 640, height: height || 320 });
+    showFailure(
+      element,
+      error,
+      false,
+      { width: width || 640, height: height || 320 },
+      spec.messages,
+    );
     return undefined;
   }
 }

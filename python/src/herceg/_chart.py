@@ -182,6 +182,7 @@ from ._marks.common import (
 from ._marks.maps import _JoinedShapes
 from ._marks.networks import remaining_moves
 from ._marks.tooltips import Tooltip, check_named
+from ._messages import Messages, messages_spec
 from ._omissions import OmissionReport, ReportedOutput
 from ._rows import RowSelection, SelectionBinding
 from ._rows import bindings as bindings_of
@@ -1216,6 +1217,7 @@ class _SharedButWidth(TypedDict, total=False):
     renderer: Literal["auto", "svg", "canvas"] | None
     theme: ThemeName | Theme | dict[str, Any] | None
     locale: str | None
+    messages: Messages | None
     time_zone: str | None
     week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None
     projection: ProjectionName | Projection | dict[str, Any] | None
@@ -1441,6 +1443,7 @@ class Chart:
         renderer: Literal["auto", "svg", "canvas"] | None = None,
         theme: ThemeName | Theme | dict[str, Any] | None = None,
         locale: str | None = None,
+        messages: Messages | None = None,
         time_zone: str | None = None,
         week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None,
         projection: ProjectionName | Projection | dict[str, Any] | None = None,
@@ -1601,6 +1604,7 @@ class Chart:
             "renderer": renderer,
             "theme": theme,
             "locale": locale,
+            "messages": messages,
             "time_zone": time_zone,
             "week_start": week_start,
             "projection": projection,
@@ -4659,7 +4663,8 @@ OPTIONS = (
     *("inspection", "tooltip"),
     *("zoom", "pan", "brush", "select", "clickable", "bindings", "limits", "sync", "animation"),
     *("renderer", "theme"),
-    *("locale", "time_zone", "week_start", "projection", "basemap", "z", "camera", "box_aspect"),
+    *("locale", "messages", "time_zone", "week_start"),
+    *("projection", "basemap", "z", "camera", "box_aspect"),
     *("rotate", "navigator"),
     *("drag", "toolbar", "align"),
 )
@@ -4914,6 +4919,7 @@ def spec_options(settings: dict[str, Any], table_name: TableName = _any_table) -
         "renderer": settings["renderer"],
         "theme": located("theme", lambda: theme_spec(settings["theme"])),
         "locale": settings["locale"],
+        "messages": located("messages", lambda: messages_spec(settings.get("messages"))),
         "timeZone": settings["time_zone"],
         "weekStart": settings.get("week_start"),
         "projection": located("projection", lambda: _projection(settings.get("projection"))),

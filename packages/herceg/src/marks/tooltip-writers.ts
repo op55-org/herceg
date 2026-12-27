@@ -73,7 +73,7 @@ type PartWriter = (
  * name single values), else as the axis writes values; a normalized
  * stack's over the chart's numbers, as its raw values are.
  */
-export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, report, times) => {
+export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features, report, times) => {
   const numbers = (value: number) => kit.formatNumber(value, locale);
   const formats = new Map<string, Formatter>();
   const fallback = (kind: string): Formatter =>
@@ -320,7 +320,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
         sums.set(stackOf, sum);
       }
       const asked = spec.tooltip!.total!;
-      const label = (asked === true ? undefined : asked.label) ?? "Total";
+      const label = (asked === true ? undefined : asked.label) ?? say("total", "Total");
       for (const { value, count, name } of sums.values()) {
         // A sum past what numbers hold has none to write.
         if (!count || !Number.isFinite(value)) continue;

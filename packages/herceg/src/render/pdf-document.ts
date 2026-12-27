@@ -62,11 +62,13 @@ export interface DocumentInfo {
   subject?: string | undefined;
   /** Text alternative for the chart figure, including its title and summary. */
   alt?: string | undefined;
-  /** BCP 47 language tag of the visible text. */
+  /** BCP 47 language tag of the text alternative, or of the document. */
   language?: string | undefined;
-  /** Language override for the Figure's alternative text. */
-  altLanguage?: string | undefined;
 }
+
+/** Whether tags `a` and `b` are of one language, whatever their regions. */
+export const isLanguage = (a: string | undefined, b: string | undefined): boolean =>
+  a?.split("-", 1).join().toLowerCase() === b?.split("-", 1).join().toLowerCase();
 
 interface Image {
   name: string;
@@ -282,7 +284,7 @@ export class PdfWriter {
   #pages = this.reserve();
   #doc = this.reserve();
   #pageIds: number[] = [];
-  #figures: number[] = [];
+  #figures: { figure: number; page: number; info: DocumentInfo }[] = [];
   #fonts = new Map<PdfFont | PdfFace, number>();
 
   constructor() {
@@ -292,13 +294,8 @@ export class PdfWriter {
 
   add(page: PdfPage, info: DocumentInfo): void {
     const id = page.writeTo(this, this.#fonts, this.#pages, this.#pageIds.length);
-    const figure = this.reserve();
-    this.object(
-      figure,
-      `<< /Type /StructElem /S /Figure /P ${this.#doc} 0 R /Pg ${id} 0 R /K 0 /Alt ${textString(info.alt ?? "")}${language(info.altLanguage)} >>`,
-    );
     this.#pageIds.push(id);
-    this.#figures.push(figure);
+    this.#figures.push({ figure: this.reserve(), page: id, info });
   }
 
   toBytes(info: DocumentInfo = {}): Uint8Array {
@@ -313,6 +310,13 @@ export class PdfWriter {
         );
       else font.write(this, id);
     }
+    for (const { figure, page, info: of } of this.#figures)
+      this.object(
+        figure,
+        // Its language, where the document's is another.
+        `<< /Type /StructElem /S /Figure /P ${this.#doc} 0 R /Pg ${page} 0 R /K 0 /Alt ${textString(of.alt ?? "")}${isLanguage(of.language, info.language) ? "" : language(of.language)} >>`,
+      );
+    const figures = this.#figures.map(({ figure }) => figure);
     const refs = (ids: number[]) => ids.map((id) => `${id} 0 R`).join(" ");
     const count = this.#pageIds.length;
     this.object(
@@ -321,12 +325,9 @@ export class PdfWriter {
     );
     this.object(
       this.#doc,
-      `<< /Type /StructElem /S /Document /P ${structure} 0 R /K [${refs(this.#figures)}] >>`,
+      `<< /Type /StructElem /S /Document /P ${structure} 0 R /K [${refs(figures)}] >>`,
     );
-    this.object(
-      parents,
-      `<< /Nums [${this.#figures.map((id, i) => `${i} [${id} 0 R]`).join(" ")}] >>`,
-    );
+    this.object(parents, `<< /Nums [${figures.map((id, i) => `${i} [${id} 0 R]`).join(" ")}] >>`);
     this.object(this.#pages, `<< /Type /Pages /Kids [${refs(this.#pageIds)}] /Count ${count} >>`);
     this.object(
       catalog,

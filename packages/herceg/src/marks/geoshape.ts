@@ -369,7 +369,8 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
     // Names and values as their fields' displays write them, where the chart has any.
     const fieldText = frame.features?.fields?.items(table);
     const name = fieldText?.value(spec.labelField);
-    const write = fieldText?.value(spec.color, undefined, "no data");
+    const unvalued = frame.say("noData", "no data");
+    const write = fieldText?.value(spec.color, undefined, unvalued);
     const nameOf = (row: number) => {
       const code = names ? names.codes[row]! : -1;
       const named = names?.dictionary[code];
@@ -386,12 +387,12 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
       const shape = drawn.shapes[position]!;
       const value = values ? values[row]! : Number.NaN;
       let text = "";
-      if (values) text = write?.(value) ?? (Number.isFinite(value) ? format(value) : "no data");
+      if (values) text = write?.(value) ?? (Number.isFinite(value) ? format(value) : unvalued);
       else if (categories) {
         const code = categories.codes[row]!;
         text =
           code < 0
-            ? (write?.(null) ?? "no data")
+            ? (write?.(null) ?? unvalued)
             : (write?.(categories.dictionary[code]!) ?? categories.dictionary[code]!);
       }
       const [ax, ay] = anchorOf(shape);

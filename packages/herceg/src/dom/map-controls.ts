@@ -26,8 +26,10 @@ import {
   type ControlsHost,
   DRAG_THRESHOLD,
   listens,
+  movedWay,
   PointerOwnership,
   WAYS,
+  type Way,
   wheelPixels,
 } from "./controls.ts";
 import { type Press, RESET_GLYPH, type ToolButton, Toolbar, toolbars } from "./toolbar.ts";
@@ -127,11 +129,19 @@ export class Controls implements ChartControls {
     const panel = () => this.#planes().find((plane) => plane.state === state)!.key;
     // A subplot's state is its id; facet panels and a chart's one plane take the chart's settings.
     const can = () => this.#can(state || undefined);
-    const pan = (dx: number, dy: number, way: string) => () => this.#pan(panel(), dx, dy, way);
-    const name = this.#family === "map" ? "Map" : "Network";
-    toolbar = new Toolbar(this.#root, state === "" ? name : `${name}, ${label}`, [
+    const pan = (way: Way, glyph: string) => ({
+      label: () => model.say(`pan${way}`, `Pan ${way.toLowerCase()}`),
+      glyph,
+      act: () => this.#pan(panel(), `Arrow${way}`),
+    });
+    const { model } = this.#host;
+    const map = this.#family === "map";
+    const name = () =>
+      (map ? model.say("map", "Map") : model.say("network", "Network")) +
+      (state === "" ? "" : `, ${label}`);
+    toolbar = new Toolbar(this.#root, () => model.say, name, [
       {
-        label: "Lasso",
+        label: () => model.say("lasso", "Lasso"),
         glyph: "M8 3c3 0 5 1.4 5 3.2S11 9.5 8 9.5 3 8 3 6.2 5 3 8 3zM5.5 9 4.5 13",
         act: () => {
           this.#lassoing = !this.#lassoing;
@@ -141,14 +151,25 @@ export class Controls implements ChartControls {
         hidden: () => !can().lassos || !can().zooms,
       },
       ...[
-        { label: "Zoom in", glyph: "M8 4v8M4 8h8", act: () => this.#zoomBy(panel(), ZOOM) },
-        { label: "Zoom out", glyph: "M4 8h8", act: () => this.#zoomBy(panel(), 1 / ZOOM) },
-        { label: "Pan left", glyph: "M10 4 6 8l4 4", act: pan(-1, 0, "left") },
-        { label: "Pan right", glyph: "M6 4l4 4-4 4", act: pan(1, 0, "right") },
-        { label: "Pan up", glyph: "M4 10l4-4 4 4", act: pan(0, -1, "up") },
-        { label: "Pan down", glyph: "M4 6l4 4 4-4", act: pan(0, 1, "down") },
         {
-          label: `Show the whole ${this.#family}`,
+          label: () => model.say("zoomIn", "Zoom in"),
+          glyph: "M8 4v8M4 8h8",
+          act: () => this.#zoomBy(panel(), ZOOM),
+        },
+        {
+          label: () => model.say("zoomOut", "Zoom out"),
+          glyph: "M4 8h8",
+          act: () => this.#zoomBy(panel(), 1 / ZOOM),
+        },
+        pan("Left", "M10 4 6 8l4 4"),
+        pan("Right", "M6 4l4 4-4 4"),
+        pan("Up", "M4 10l4-4 4 4"),
+        pan("Down", "M4 6l4 4 4-4"),
+        {
+          label: () =>
+            map
+              ? model.say("showMap", "Show the whole map")
+              : model.say("showNetwork", "Show the whole network"),
           glyph: RESET_GLYPH,
           act: () => this.#reset(panel(), true),
         },
@@ -415,16 +436,22 @@ export class Controls implements ChartControls {
       zoomed(view.x, plane.x.range, at?.x, to?.x),
       zoomed(view.y, plane.y.range, at?.y, to?.y),
     );
-    if (announce) this.#say(`Zoom ${Math.round(next * 10) / 10} times the whole ${this.#family}.`);
+    if (announce)
+      this.#say(
+        this.#host.model.say("zoomed", "Zoom {factor} times the whole view.", {
+          factor: Math.round(next * 10) / 10,
+        }),
+      );
   }
 
-  /** Pans panel `panel`'s view a step along x and y (in steps of the room's size), and says which way. */
-  #pan(panel: string, dx: number, dy: number, way: string): void {
+  /** Pans panel `panel`'s view a step the way arrow key `key` points, and says which way. */
+  #pan(panel: string, key: string): void {
     const view = this.#view(panel);
     if (!view) return;
+    const [dx, dy, way] = WAYS[key]!;
     const { width, height } = this.#brushPanel({ key: panel, plane: view.plane }).plot;
     this.#panBy(panel, dx * PAN * width, dy * PAN * height, view);
-    this.#say(`Moved ${way}.`);
+    this.#say(movedWay(this.#host.model.say, way));
   }
 
   /**
@@ -457,7 +484,13 @@ export class Controls implements ChartControls {
 
   #reset(panel: string, announce: boolean): void {
     this.#host.model.items?.setView(null, panel, this.#cause);
-    if (announce) this.#say(`Showing the whole ${this.#family}.`);
+    const { say } = this.#host.model;
+    if (announce)
+      this.#say(
+        this.#family === "map"
+          ? say("wholeMap", "Showing the whole map.")
+          : say("wholeNetwork", "Showing the whole network."),
+      );
   }
 
   #say(text: string): void {
@@ -561,8 +594,11 @@ export class Controls implements ChartControls {
         const before = held();
         this.#host.select(selection, press.panel, "pointer");
         // Said where a lasso it did not hold is selected once listeners have run.
+        const { say, rowLink } = this.#host.model;
         if (held() !== before && (chart.selection as BrushSelection | null)?.lasso)
-          this.#say(`Selected a freehand region.${this.#host.model.rowLink?.countBrushed() ?? ""}`);
+          this.#say(
+            say("lassoSelected", "Selected a freehand region.") + (rowLink?.countBrushed() ?? ""),
+          );
       }
       this.#drawLasso();
     });
@@ -591,7 +627,8 @@ export class Controls implements ChartControls {
    */
   #clear(cause: Press): void {
     this.#host.select(null, undefined, cause);
-    if (!this.#host.chart.selection) this.#say("Selection cleared.");
+    if (!this.#host.chart.selection)
+      this.#say(this.#host.model.say("selectionCleared", "Selection cleared."));
   }
 
   /** A binding that clears applies while a lasso is selected; others always. */
@@ -632,7 +669,7 @@ export class Controls implements ChartControls {
         axes.includes("x") ? across * (right - left) : 0,
         axes.includes("y") ? -up * Math.abs(to - from) : 0,
       );
-    } else if (step) this.#pan(panel!, ...step);
+    } else if (step) this.#pan(panel!, event.key);
     // 0 alone, as the toolbar's button does.
     else if (event.key === "0" && plain) this.#reset(panel!, true);
     else return;

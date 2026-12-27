@@ -13,7 +13,7 @@ import { estimateText, fallingBack, type MeasureText } from "../layout/text.ts";
 import { chartDescription } from "../model/describe.ts";
 import { type ChartConfig, ChartModel } from "../model/model.ts";
 import { titleText } from "../model/titles.ts";
-import { checkChart, checkOptions, SNAPSHOT_KEYS } from "../options/check.ts";
+import { checkChart, checkOptions, SNAPSHOT_KEYS } from "../options/check-all.ts";
 import { REFUSAL } from "../options/refuse.ts";
 import { eachPainted } from "../scene/paint.ts";
 import {
@@ -114,7 +114,7 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
     layer.render(scene, { marks: true, encodeRaster, unkerned: fonts !== undefined });
     const legend = new Legend(document as unknown as Document, () => false);
     const legends = guidesOf(scene, "legend");
-    legend.update(legends, scene.theme);
+    legend.update(legends, scene.theme, model.say);
     const root = document.createElement("div");
     root.setAttribute("data-herceg", idPrefix);
     const kerning = fonts ? ";font-kerning:none;font-variant-ligatures:none" : "";
@@ -125,7 +125,7 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
     );
     root.setAttribute("tabindex", "0");
     root.setAttribute("role", "figure");
-    root.setAttribute("aria-label", titleText(options.title) ?? "Chart");
+    root.setAttribute("aria-label", titleText(options.title) ?? model.say("chart", "Chart"));
     root.setAttribute("aria-describedby", `${idPrefix}-description`);
     const description = document.createElement("div");
     description.setAttribute("id", `${idPrefix}-description`);

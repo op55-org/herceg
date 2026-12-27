@@ -28,6 +28,18 @@ copyFileSync(
   join(here, "..", "..", "packages", "herceg", "spec.schema.json"),
   join(out, "spec.schema.json"),
 );
+// The words a chart writes itself, and the places each holds, which the
+// Chart's `messages` are checked by.
+const messages = await esbuild.build({
+  write: false,
+  bundle: true,
+  format: "esm",
+  entryPoints: [join(engine, "options/messages.ts")],
+});
+const { MESSAGE_PLACES } = await import(
+  `data:text/javascript,${encodeURIComponent(messages.outputFiles[0].text)}`
+);
+writeFileSync(join(out, "messages.json"), `${JSON.stringify(MESSAGE_PLACES, null, 2)}\n`);
 // Browsers: a classic script defining `hercegPython.render`, so each chart's
 // HTML can inline it. The WebGL painter is inlined rather than split.
 const browser = await esbuild.build({

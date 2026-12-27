@@ -3,7 +3,7 @@
 
 import type { ChartOptions } from "../dom/chart.ts";
 import type { OmissionReport } from "../model/omissions.ts";
-import { checkChart } from "../options/check.ts";
+import { checkChart } from "../options/check-all.ts";
 import { REFUSAL } from "../options/refuse.ts";
 import { refuseSetting } from "../spec/export.ts";
 import { reportOf } from "./export-scene.ts";

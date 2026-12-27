@@ -305,7 +305,7 @@ describe("announcements of selections", () => {
         for (const p of [...loop.slice(1), loop[0]!]) pointer(chart, "pointermove", ...p);
         pointer(chart, "pointerup", ...loop[0]!);
       });
-      expect(said).toEqual(["Selected a freehand region. 3 rows."]);
+      expect(said).toEqual(["Selected a freehand region. 3 rows selected."]);
       // A brush along x writes a condition: its count is not known, and not counted.
       chart.update({ interaction: { brush: "x" } });
       await settled(chart);
@@ -815,7 +815,7 @@ describe("announcements of selections", () => {
         await realMouse({ type: "move", x: origin.x + px, y: origin.y + py });
       await realMouse({ type: "release", x: origin.x + loop[0][0], y: origin.y + loop[0][1] });
     };
-    expect(await spoken(chart, lasso)).toEqual(["Selected a freehand region. 1 row."]);
+    expect(await spoken(chart, lasso)).toEqual(["Selected a freehand region. 1 row selected."]);
     // The same lasso again selects nothing new: nothing said.
     expect(await spoken(chart, lasso)).toEqual([]);
     // Nor where a listener gives back a copy of the last one in place of another.

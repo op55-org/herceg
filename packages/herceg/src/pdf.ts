@@ -9,7 +9,7 @@ import { describeChart } from "./model/describe.ts";
 import { ChartModel, STATIC_RASTER_RATIO } from "./model/model.ts";
 import type { OmissionReport } from "./model/omissions.ts";
 import { titleText } from "./model/titles.ts";
-import { checkChart, checkOptions, PDF_KEYS } from "./options/check.ts";
+import { checkChart, checkOptions, PDF_KEYS } from "./options/check-all.ts";
 import { REFUSAL } from "./options/refuse.ts";
 import { staticCompilers } from "./render/compilers.ts";
 import {
@@ -22,7 +22,7 @@ import {
 } from "./render/export-scene.ts";
 import { NO_PAGE } from "./render/fallbacks.ts";
 import { drawPdfPage } from "./render/pdf.ts";
-import { type DocumentInfo, PdfWriter } from "./render/pdf-document.ts";
+import { type DocumentInfo, isLanguage, PdfWriter } from "./render/pdf-document.ts";
 import { measurePdfText } from "./render/pdf-fonts.ts";
 import { type PdfPageOptions, paperPage } from "./render/pdf-paper.ts";
 import type { MaybeReported, Reported, StaticOptions, Unreported } from "./render/static.ts";
@@ -128,6 +128,8 @@ export function renderToPDF(
   const writer = new PdfWriter();
   let singleInfo: DocumentInfo | undefined;
   const reports: OmissionReport[] = [];
+  /** The language each chart's summary is in. */
+  const languages: (string | undefined)[] = [];
   const add = (
     scene: Scene,
     model: ChartModel,
@@ -135,21 +137,19 @@ export function renderToPDF(
     revision = 0,
   ) => {
     if (settings.report) reports.push(reportOf(model, revision));
-    const { description, locale } = model.config;
+    const { description, locale, messages } = model.config;
     const title = titleText(model.config.title);
     const summary = describeChart(model);
-    const documentLanguage = settings.language ?? (targets.length > 1 ? "en" : locale);
-    const language = locale ?? documentLanguage;
+    // The summary is in English until `messages` give its first sentence.
+    const translated = messages?.chartSummary !== undefined || isLanguage("en", locale);
     const info: DocumentInfo = {
       title,
       subject: description,
-      language,
+      language: summary && !translated ? "en" : locale,
       alt: [title, summary].filter(Boolean).join(" "),
-      // Generated summaries use English even when visible labels use another locale.
-      altLanguage:
-        summary && documentLanguage?.split("-")[0]?.toLowerCase() !== "en" ? "en" : undefined,
     };
-    writer.add(drawPdfPage(scene, page, language), info);
+    languages.push(info.language);
+    writer.add(drawPdfPage(scene, page, locale ?? settings.language), info);
     if (targets.length === 1) singleInfo = info;
   };
   // A page of static options: laid out when its page is written, or at
@@ -200,7 +200,9 @@ export function renderToPDF(
   const output = writer.toBytes({
     title: settings.title ?? singleInfo?.title,
     subject: settings.subject ?? singleInfo?.subject,
-    language: settings.language ?? singleInfo?.language ?? (targets.length > 1 ? "en" : undefined),
+    language:
+      settings.language ??
+      (languages.every((language) => isLanguage(languages[0], language)) ? languages[0] : "en"),
   });
   return settings.report ? { output, reports } : output;
 }

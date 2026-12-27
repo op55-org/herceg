@@ -55,8 +55,6 @@ export function timeBreaks(rules: readonly TimeBreakSpec[]): TimeBreaks {
 }
 
 export class TimeBreaks {
-  /** Explains omitted time in the chart's accessible description. */
-  readonly description = "The time axis leaves out breaks in time.";
   readonly #spec: TimeBreakSpec[];
   readonly #rules: readonly Rule[];
   /** Resolved per time zone, and kept: a chart rarely changes zones. */

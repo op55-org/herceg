@@ -4,6 +4,7 @@
 
 import type { MeasureText } from "../layout/text.ts";
 import type { CaptionLayout, GuideKit } from "../model/guides.ts";
+import type { Say } from "../model/messages.ts";
 import type { MarkOmissions, OmissionUnit } from "../model/omissions.ts";
 import type { GuideItem } from "../scene/scene.ts";
 import type { Theme } from "../theme.ts";
@@ -28,6 +29,7 @@ export function layCaption(
   height: number,
   theme: Theme,
   measure: MeasureText,
+  say: Say,
 ): CaptionLayout {
   if (sentences.length === 0) return { height: 0, items: () => [] };
   const paint = kit.textPaint([theme.roles.text, { color: theme.muted }]);
@@ -38,7 +40,7 @@ export function layCaption(
   const [, right, , left] = paint.background ? paint.padding : [0, 0, 0, 0];
   const wrap = (text: string) => kit.wrapText(text, width - left - right, measure, paint.css);
   let lines = wrap(sentences.join(" "));
-  if (!fits(lines)) lines = wrap([shortly(marks), ...layers].filter(Boolean).join(" "));
+  if (!fits(lines)) lines = wrap([shortly(marks, say), ...layers].filter(Boolean).join(" "));
   return {
     height: lines.length * lineHeight,
     items: (x, y): GuideItem[] =>
@@ -55,14 +57,16 @@ export function layCaption(
 
 /**
  * What `marks` left out, counted by unit: "Not drawn: 4 rows, 1 flow."
- * (empty where they left out nothing).
- * (Its plurals are written here: a value imported from the omissions
- * module would split it into a chunk of its own, shared with the core.)
+ * (empty where they left out nothing). (Its units are written here: a
+ * value imported from the omissions module would split it into a chunk of
+ * its own, shared with the core.)
  */
-function shortly(marks: readonly MarkOmissions[]): string {
+function shortly(marks: readonly MarkOmissions[], say: Say): string {
   const units = new Map<OmissionUnit, number>();
   for (const { omissions } of marks)
     for (const { unit, count } of omissions) units.set(unit, (units.get(unit) ?? 0) + count);
-  const counts = [...units].map(([unit, count]) => `${count} ${unit}${count === 1 ? "" : "s"}`);
-  return counts.length > 0 ? `Not drawn: ${counts.join(", ")}.` : "";
+  const list = [...units]
+    .map(([unit, count]) => say(`${unit}s`, [`{count} ${unit}`, `{count} ${unit}s`], { count }))
+    .join(", ");
+  return list && say("notDrawn", "Not drawn: {list}.", { list });
 }

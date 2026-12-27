@@ -125,8 +125,9 @@ The long-term target covers the major chart families. Not yet available:
 - Charts and grids tried with screen readers themselves (tests check what
   each browser engine gives them).
 - Tagged PDF beyond the chart-level Figure, toward PDF/UA.
-- Charts' own words (the toolbar's names, keyboard announcements) given
-  by the application, under `messages` as grids take theirs.
+- What each family of charts says about itself (a histogram's or a map's
+  summary) given by the application too, as `messages` gives the words all
+  charts share.
 
 ## Frameworks
 

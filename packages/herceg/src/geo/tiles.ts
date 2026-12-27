@@ -16,8 +16,8 @@ import type { TileSource } from "./basemap.ts";
 /** A map panel's street map as drawn: its source, and the plane as the panel shows it. */
 export interface MapBase {
   readonly source: TileSource;
-  /** The room left above the credit and the strip it takes. Without room for both, no tiles. */
-  readonly credit?: { plot: Rect; strip: Rect; size: number } | undefined;
+  /** The room left above the credit and the strip it takes. Without room for both, no tiles. The strip says `notice` where none came. */
+  readonly credit?: { plot: Rect; strip: Rect; size: number; notice: string } | undefined;
   /**
    * Makes the lazy underlay of a mounted chart, which loads tiles only
    * while its frames contain maps. Static output never calls it.

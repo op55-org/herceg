@@ -167,9 +167,9 @@ import {
   measureLegends,
   TOUCH_ENTRY,
 } from "./legend.ts";
+import { type Say, sayIn } from "./messages.ts";
 import type { Navigator, XPlan } from "./navigator.ts";
 import {
-  LAYER_SENTENCES,
   type MarkOmissions,
   type OmittedLayer,
   omissionSentences,
@@ -782,6 +782,8 @@ export class ChartModel {
    * `lacks`) as they draw without them; scenes made after read them.
    */
   writers: TooltipWriters | undefined;
+  /** Writes the words the chart says itself, in its `messages`. */
+  declare say: Say;
   /** Tells the chart of an option it draws otherwise than asked, drawing on (see `TooltipWriters`); set by a chart. */
   declare report: ((error: Error) => void) | undefined;
   /**
@@ -1073,6 +1075,7 @@ export class ChartModel {
       pairings,
     ];
     this.#config = read;
+    this.say = sayIn(read.messages, read.locale);
     // What was counted of the options before is let go of, with their tables.
     this.#tallied = undefined;
     this.#captionRead = undefined;
@@ -1113,7 +1116,7 @@ export class ChartModel {
 
   /** A scene's tooltip writer in `locale` and `zone`, writing times as `times` does (see `TooltipWriters`). */
   #writer(locale: string | undefined, zone: TimeZone, times?: Formatter) {
-    return this.writers?.(locale, zone, GUIDE_KIT, this.#featured, this.report, times);
+    return this.writers?.(locale, zone, GUIDE_KIT, this.say, this.#featured, this.report, times);
   }
 
   /**
@@ -2064,6 +2067,7 @@ export class ChartModel {
         this.height,
         this.#theme,
         measure,
+        this.say,
       );
       if (laid.height !== caption.room) {
         caption.room = laid.height;
@@ -2129,10 +2133,13 @@ export class ChartModel {
         if (typeof mark === "string") return mark;
         const { type } = marks[mark]!.spec;
         const several = marks.filter(({ spec }) => spec.type === type).length > 1;
-        return several ? `${type} ${mark + 1}` : type;
+        // Kinds without a message of their own (a pie) go by their type.
+        const kind = this.say(type as "line", type);
+        return several ? `${kind} ${mark + 1}` : kind;
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
       (mark) => marks[indexOf(mark)]!.spec.type === "histogram",
+      this.say,
     );
     // The value axes left out for width, as one sentence.
     const axes = this.#omittedText();
@@ -2148,10 +2155,8 @@ export class ChartModel {
 
   #omittedText() {
     if (!this.#yielded.length) return undefined;
-    const names = this.#yielded.map((name) => JSON.stringify(name));
-    const listed =
-      names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    return `Value ${names.length > 1 ? "axes" : "axis"} ${listed} omitted for width.`;
+    const list = this.#yielded.map((name) => JSON.stringify(name)).join(", ");
+    return this.say("axesOmitted", "Value axes omitted for width: {list}.", { list });
   }
 
   /**
@@ -2167,7 +2172,8 @@ export class ChartModel {
   /** What the description (or the `caption`) says of the chart's layers. */
   #layerText(caption: boolean): string[] {
     const live = this.liveLayers;
-    if (!live) return this.omittedLayers().map((layer) => LAYER_SENTENCES[layer]);
+    if (!live)
+      return this.omittedLayers().length ? [this.say("basemapOmitted", "Base map omitted.")] : [];
     return caption ? [] : Object.values(live);
   }
 
@@ -3752,6 +3758,7 @@ export class ChartModel {
           paint: this.#readings.color,
           read: styles.read,
           locale,
+          say: this.say,
           measure,
           hidden: hiddenIn(key),
           color: this.#itemColor,
@@ -4583,6 +4590,7 @@ export class ChartModel {
       read: this.#styles.read,
       surface: under,
       locale,
+      say: this.say,
       measure,
       // A copy, which items found before the next scene still read.
       hidden: this.hidden.snapshot(),

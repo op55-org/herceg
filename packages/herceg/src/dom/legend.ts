@@ -1,4 +1,5 @@
 import { HIDDEN } from "../model/legend.ts";
+import type { Say } from "../model/messages.ts";
 import { itemsMarkup, shapeMarkup } from "../render/svg.ts";
 import type { LegendGuide, LegendItem } from "../scene/scene.ts";
 import type { TextPaint } from "../style/style.ts";
@@ -71,7 +72,6 @@ export class Legend {
   ) {
     this.element = adopted?.element ?? document.createElement("div");
     this.element.setAttribute("role", "group");
-    this.element.setAttribute("aria-label", "Legend");
     // Laid out left to right, as the chart's SVG and its exports are, whatever the page's direction.
     this.element.style.cssText = "position:absolute;left:0;top:0;width:100%;height:0;direction:ltr";
     this.#entries = adopted?.entries ?? new Map();
@@ -103,7 +103,10 @@ export class Legend {
   }
 
   /** Shows the legends' entries, each legend's in its label style; none without legends. */
-  update(legends: readonly LegendGuide[], theme: Theme): void {
+  update(legends: readonly LegendGuide[], theme: Theme, say: Say): void {
+    const called = say("legend", "Legend");
+    if (this.element.getAttribute("aria-label") !== called)
+      this.element.setAttribute("aria-label", called);
     const seen = new Set(
       legends.flatMap((legend) => legend.entries.map((item) => entryId(legend, item))),
     );
@@ -147,10 +150,22 @@ export class Legend {
         entry.show = item.hidden || !!item.mixed;
         // Rewriting styles every frame would make the browser recompute them.
         const label = legend.label;
-        const shown = `${legend.action}|${item.x}|${item.y}|${item.hidden}|${item.mixed}|${item.color}|${item.glyph}|${item.stroke}|${item.label}|${label.css}|${label.color}|${label.opacity}|${labelStyle}|${item.sample && JSON.stringify(item.sample)}`;
+        // Named by what a click does (a mixed entry shows its series
+        // everywhere), which says its state: `aria-pressed` would be read as
+        // "selected", the word for what the chart's selection holds. The
+        // controller, which knows the selection, says what a click on an
+        // entry that selects does.
+        const name = { name: item.label };
+        const title =
+          (legend.action ?? "hide") !== "hide"
+            ? item.label
+            : entry.show
+              ? say("show", "Show {name}", name)
+              : say("hide", "Hide {name}", name);
+        const shown = `${title}|${legend.action}|${item.x}|${item.y}|${item.hidden}|${item.mixed}|${item.color}|${item.glyph}|${item.stroke}|${item.label}|${label.css}|${label.color}|${label.opacity}|${labelStyle}|${item.sample && JSON.stringify(item.sample)}`;
         if (shown !== entry.shown) {
           entry.shown = shown;
-          show(entry, item, legend.action, label, labelStyle, theme);
+          show(entry, item, title, label, labelStyle, theme);
         }
         const { button } = entry;
         // Keep document (tab) order equal to legend order.
@@ -206,7 +221,7 @@ function labelStyles(legend: LegendGuide): [box: string, text: string] {
 function show(
   entry: Entry,
   item: LegendItem,
-  action: LegendGuide["action"],
+  title: string,
   paint: TextPaint,
   [box, ink]: [string, string],
   theme: Theme,
@@ -218,13 +233,8 @@ function show(
     entry.text = box ? label.appendChild(label.ownerDocument.createElement("span")) : label;
   }
   const { text } = entry;
-  // Named by what a click does (a mixed entry shows its series everywhere),
-  // which says its state: `aria-pressed` would be read as "selected", the
-  // word for what the chart's selection holds. The controller, which knows
-  // the selection, says what a click on an entry that selects does.
-  const verb = item.hidden || item.mixed ? "Show " : "Hide ";
-  button.title = ((action ?? "hide") === "hide" ? verb : "") + item.label;
-  button.setAttribute("aria-label", button.title);
+  button.title = title;
+  button.setAttribute("aria-label", title);
   button.style.cssText = `position:absolute;left:${item.x}px;top:${item.y}px;transform:translateY(-50%);display:flex;align-items:center;gap:6px;padding:0;border:0;background:none;cursor:pointer;color:${paint.color};font:${paint.css}`;
   // A hidden series' swatch and text fade, as static output draws them; the box does not.
   const fade = item.hidden ? HIDDEN : item.mixed ? (1 + HIDDEN) / 2 : 1;

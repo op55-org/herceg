@@ -92,9 +92,14 @@ describe("architecture", () => {
   // code (refuse.ts `REFUSAL`) and imports only its lists, their search,
   // and the shared checks of marks' axis values and of axes' types.
   it("the full check of options imports only types from the chart's modules", () => {
-    const own = ["check.ts", "keys.ts", "misfit.ts", "mark-axis.ts", "axis-type.ts"].map((file) =>
-      join(SRC, "options", file),
-    );
+    const own = [
+      "check.ts",
+      "keys.ts",
+      "messages.ts",
+      "misfit.ts",
+      "mark-axis.ts",
+      "axis-type.ts",
+    ].map((file) => join(SRC, "options", file));
     for (const file of own)
       for (const [, path] of readFileSync(file, "utf8").matchAll(
         /^(?:import|export) (?!type )[^;]*?from "([^"]+)"/gm,

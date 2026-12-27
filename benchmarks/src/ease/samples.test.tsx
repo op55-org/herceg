@@ -538,7 +538,7 @@ describe("07: a line of 100,000 points", () => {
   }
   test("herceg", async () => {
     const { elements } = await mount("07-large", "herceg");
-    expect(elements[0]!.textContent).toMatch(/value: 100000 points/);
+    expect(elements[0]!.textContent).toMatch(/value: 100,000 points/);
     // Reduced to the first, lowest, highest, and last point of each pixel column.
     const path = elements[0]!.querySelector('path[fill="none"][stroke="#3266d6"]')!;
     expect(path.getAttribute("d")!.split("L").length).toBeLessThan(5_000);

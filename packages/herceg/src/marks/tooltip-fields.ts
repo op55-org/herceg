@@ -12,6 +12,7 @@ import type { FormatKit } from "../format/patterns.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import type { AxisInspection } from "../model/inspect.ts";
+import type { Say } from "../model/messages.ts";
 import type { PartStyle, PathPart } from "../spec/encoding.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
 import type { AnyTooltipSpec, Frozen, TooltipTotalSpec } from "../spec/spec.ts";
@@ -265,6 +266,7 @@ export type TooltipWriters = (
   locale: string | undefined,
   zone: TimeZone,
   kit: FormatKit & { formatNumber(value: number, locale?: string): string },
+  say: Say,
   features?: Pick<CompiledFeatures, "fields">,
   report?: (error: Error) => void,
   times?: Formatter,

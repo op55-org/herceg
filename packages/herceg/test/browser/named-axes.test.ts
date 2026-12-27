@@ -106,7 +106,7 @@ describe("Novi's chart of three value axes", () => {
     const narrow = await mount(novi({ omissionCaption: true }), 200);
     expect(axesOf(narrow).map(({ scale }) => scale)).toEqual(["x", "y", "yRight"]);
     expect(narrow.getOmissions()?.omittedAxes).toEqual(["rate"]);
-    expect(narrow.root.textContent).toContain('Value axis "rate" omitted for width.');
+    expect(narrow.root.textContent).toContain('Value axes omitted for width: "rate".');
     // Static output reports what the live chart leaves out.
     const sized = { ...novi(), width: 200, height: 320 };
     const { reports } = renderToSVG(sized, { measureText: measurer(document), report: true });

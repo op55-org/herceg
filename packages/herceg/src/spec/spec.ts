@@ -50,6 +50,7 @@ import type {
   TicksSpec,
 } from "./guides.ts";
 import type { LayoutSpec } from "./layout.ts";
+import type { ChartMessages } from "./messages.ts";
 import type {
   AnnotationCoordinate,
   Coordinate,
@@ -76,6 +77,7 @@ export type * from "./encoding.ts";
 export type * from "./fields.ts";
 export type * from "./guides.ts";
 export type * from "./layout.ts";
+export type * from "./messages.ts";
 export type * from "./place.ts";
 export type * from "./style.ts";
 
@@ -276,6 +278,13 @@ export interface ChartSpec extends StateSpec {
   theme?: ThemeName | ThemeSpec;
   /** BCP 47 locale for labels; defaults to the runtime locale. */
   locale?: string;
+  /**
+   * The words the chart writes itself (its legend's and toolbars' names,
+   * what it reads aloud), for an application in another language:
+   * `{ hide: "{name} ausblenden" }`. Those left out stay English, whatever
+   * the `locale`; an update replaces them whole.
+   */
+  messages?: ChartMessages;
   /** "local" (default), "UTC", or an IANA zone for time axes and labels. @default "local" */
   timeZone?: string;
   /**

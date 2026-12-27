@@ -444,7 +444,7 @@ describe("a mounted chart's row selection", () => {
     // As Escape does, which the chart's keys hand on (dom/interaction.ts).
     host.selection = brush([1.5, 3.5]);
     link.brushed(host.selection, null, true, "pointer", 0);
-    expect(link.escape().said()).toBe("Selection cleared.");
+    expect(link.escape().said()).toBeNull();
     expect(store.get("focus")).toBeNull();
     expect(host.cleared).toEqual(["pointer", "keyboard"]);
   });

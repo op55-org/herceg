@@ -1271,7 +1271,7 @@ const _CHART_KEYS_Z: Keys = /* @__PURE__ */ keys(
   _FORMAT,
 );
 export const CHART_KEYS: Keys = /* @__PURE__ */ keys(
-  "align animation* basemap* boxAspect camera* description drillRoot* errorMode facet fields* fonts guides* height inspection* interaction* legend* locale marks navigator omissionCaption onError padding* panels projection* renderTooltip renderer rowSelection scales* selection* theme* timeZone title* tooltip* viewport* visibility* weekStart width x* y* yAxes* yRight* z*",
+  "align animation* basemap* boxAspect camera* description drillRoot* errorMode facet fields* fonts guides* height inspection* interaction* legend* locale marks messages navigator omissionCaption onError padding* panels projection* renderTooltip renderer rowSelection scales* selection* theme* timeZone title* tooltip* viewport* visibility* weekStart width x* y* yAxes* yRight* z*",
   _ANIMATION_SPEC,
   _BASEMAP_SPEC,
   _CAMERA_SPEC,

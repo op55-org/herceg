@@ -28,7 +28,7 @@ import type { ItemInfo, LayoutFrame, LayoutItem, LayoutResult } from "./layout-m
 import { DIM, type TableMark } from "./mark.ts";
 import { refuseValues } from "./still.ts";
 import type { TreeTooltip } from "./tooltip-fields.ts";
-import { ALL, shares } from "./tree-data.ts";
+import { allOf, shares } from "./tree-data.ts";
 import { hasChildren, type TreePaintOptions } from "./tree-paint.ts";
 
 export type TreeOptions<S extends Schema> = (
@@ -438,7 +438,7 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
     const { theme, measure } = frame;
     const whole = node === 0 && root === 0;
     if (labels.styled) {
-      const parts = whole ? [{ text: ALL, style: undefined }] : write(node);
+      const parts = whole ? [{ text: allOf(frame.say), style: undefined }] : write(node);
       if (!parts) return undefined;
       const [padX, padY] = labels.padding(paint);
       const set = (block: PartText): Name => {
@@ -476,7 +476,11 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
         ),
       ],
     });
-    const name = whole ? ALL : node === 0 ? written.prefix.at(-1) : written.tree.names[node];
+    const name = whole
+      ? allOf(frame.say)
+      : node === 0
+        ? written.prefix.at(-1)
+        : written.tree.names[node];
     return set(oneLineText(name!));
   }
 }

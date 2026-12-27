@@ -545,7 +545,7 @@ class Widget {
     view.element.replaceChildren();
     this.#size(view);
     if (!this.#config) {
-      showError(view, this.#error);
+      showError(view, this.#error, undefined);
       return;
     }
     let chart: Chart;
@@ -557,7 +557,7 @@ class Widget {
         onError: (error) => (error.fatal ? this.#refused(error) : console.error(error)),
       });
     } catch (error) {
-      showError(view, error);
+      showError(view, error, this.#config?.messages);
       this.#refused(error);
       return;
     }
@@ -1021,7 +1021,7 @@ class Widget {
       try {
         this.#show(view, event, payload, event === "itemMove", panel);
       } catch (error) {
-        showError(view, error);
+        showError(view, error, this.#config?.messages);
       }
     }
     // The revision tells Python which of its changes this one was made after.
@@ -1192,7 +1192,7 @@ class Widget {
       this.#apply(message, buffers);
     } catch (error) {
       console.error("herceg: could not apply an update from Python", error);
-      for (const view of this.#views) showError(view, error);
+      for (const view of this.#views) showError(view, error, this.#config?.messages);
       this.#refused(error);
       return;
     }
@@ -1638,17 +1638,24 @@ function merged(
 /**
  * Shows what kept a view from drawing, as charts show it: over the chart
  * where one still draws (an update from Python it could not apply), else
- * in its place, at its size.
+ * in its place, at its size. `messages` are those of the chart last
+ * loaded; none for a spec that could not be.
  */
-function showError(view: View, error: unknown) {
+function showError(view: View, error: unknown, messages: ChartOptions["messages"]) {
   view.error?.remove();
   const { element, chart } = view;
   view.error = chart
-    ? showFailure(chart.root, error, true)
-    : showFailure(element, error, false, {
-        width: element.getBoundingClientRect().width || 640,
-        height: element.getBoundingClientRect().height || DEFAULT_HEIGHT,
-      });
+    ? showFailure(chart.root, error, true, undefined, messages)
+    : showFailure(
+        element,
+        error,
+        false,
+        {
+          width: element.getBoundingClientRect().width || 640,
+          height: element.getBoundingClientRect().height || DEFAULT_HEIGHT,
+        },
+        messages,
+      );
 }
 
 /** Sends each kind of message at most every THROTTLE_MS, always ending with the latest. */

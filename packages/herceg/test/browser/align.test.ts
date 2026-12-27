@@ -130,7 +130,7 @@ describe("alignment groups", () => {
       document.getElementById(chart.root.getAttribute("aria-describedby")!)?.textContent;
     const caption = () =>
       [...chart.root.querySelectorAll("svg text")].map((t) => t.textContent).join(" ");
-    const message = 'Value axis "right" omitted for width.';
+    const message = 'Value axes omitted for width: "right".';
     expect(chart.getOmissions()?.omittedAxes).toEqual(["right"]);
     expect(description()).toContain(message);
     expect(caption()).toContain(message);

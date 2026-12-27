@@ -128,7 +128,7 @@ describe("what a chart leaves out", () => {
     const { report, description } = reported({ marks });
     // A zero is a link of nothing.
     expect(report.marks).toEqual([{ mark: 0, omissions }]);
-    expect(description).toContain("2 rows summed into a total too large to represent.");
+    expect(description).toContain("2 rows adding up to a total too large to represent.");
     expect(reported({ marks, facet: facet("day") }).report.marks).toEqual([{ mark: 0, omissions }]);
   });
 
@@ -146,7 +146,7 @@ describe("what a chart leaves out", () => {
     ]);
     expect(description).toContain("2 cells in 2 columns and 1 row");
     expect(description).toContain("Color shows c from 1 to 5.");
-    expect(description).toContain("Not drawn: 1 row replaced by a later one.");
+    expect(description).toContain("Not drawn: 1 row replaced by later data.");
   });
 
   it.each(["last", "mean"] as const)(
@@ -199,7 +199,7 @@ describe("what a chart leaves out", () => {
         { mark: 0, omissions: [{ reason: "replaced", unit: "row", count: 1 }] },
       ]);
       expect(description).toContain("Highest: a 9.");
-      expect(description).toContain("Not drawn: 1 row replaced by a later one.");
+      expect(description).toContain("Not drawn: 1 row replaced by later data.");
     });
   });
 });
@@ -448,7 +448,7 @@ describe("totals too large to represent", () => {
     });
     expect(radarSum.report.marks[0]!.omissions).toEqual([overflow("score")]);
     expect(radarSum.description).toContain(
-      "Not drawn: 2 rows summed into a total too large to represent.",
+      "Not drawn: 2 rows adding up to a total too large to represent.",
     );
     const cells = table({
       x: category(["p", "p", "q"]),

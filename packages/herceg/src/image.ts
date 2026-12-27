@@ -10,7 +10,7 @@ import type { Fonts } from "./fonts/registry.ts";
 import { type Fail, type RasterSource, rasterize } from "./image/raster.ts";
 import { describeChart } from "./model/describe.ts";
 import type { OmissionReport } from "./model/omissions.ts";
-import { checkChart } from "./options/check.ts";
+import { checkChart } from "./options/check-all.ts";
 import { checkCoverage } from "./render/coverage.ts";
 import {
   EXPORT_FONTS,

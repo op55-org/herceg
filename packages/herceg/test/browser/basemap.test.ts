@@ -13,11 +13,11 @@ import { type ChartOptions, createChart, forgetChecks } from "../../src/dom/char
 import type { Chart } from "../../src/dom/handle.ts";
 import { Toolbar } from "../../src/dom/toolbar.ts";
 import { Tooltip } from "../../src/dom/tooltip.ts";
-import { DID_NOT_LOAD } from "../../src/geo/basemap.ts";
 import { renderToImage } from "../../src/image.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { line } from "../../src/marks/line.ts";
+import { sayIn } from "../../src/model/messages.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
@@ -27,6 +27,8 @@ import { cellAt, readTilePixel } from "../fixtures/tile-colors.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { frame, until } from "./frames.ts";
 import { MOUSE, modelOf, passSecond } from "./helpers.ts";
+
+const DID_NOT_LOAD = "Base map did not load.";
 
 const CREDIT = "https://cartographers.test/copyright";
 const basemap: BasemapSpec = {
@@ -835,7 +837,12 @@ describe("a mounted chart with a basemap", () => {
     // Centered on the pointer, it would cover the lower credit; above that, the upper.
     tooltip.place({ x: 20, y: 250 }, { width: 400, height: 400, avoid });
     expect(covers(tooltip.element)).toBe(false);
-    const toolbar = new Toolbar(host, "Map", [{ label: "Zoom in", glyph: "M4 8h8", act() {} }]);
+    const toolbar = new Toolbar(
+      host,
+      () => sayIn(undefined, "en-US"),
+      () => "Map",
+      [{ label: () => "Zoom in", glyph: "M4 8h8", act() {} }],
+    );
     toolbar.shown = true;
     const tall = toolbar.element.offsetHeight;
     expect(tall).toBeGreaterThan(0);

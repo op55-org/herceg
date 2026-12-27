@@ -1,17 +1,24 @@
 import type { Formatter } from "../format/format.ts";
 import { isLayoutMark } from "../marks/layout-mark.ts";
-import type { Mark } from "../marks/mark.ts";
+import type { Mark, SummaryFacts } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
+import type { Say } from "./messages.ts";
 import type { ChartModel } from "./model.ts";
-import type { SeriesFacts } from "./omissions.ts";
 
 const MAX_SERIES = 20;
 
-/** A series' points, range, and last value, over its parts in every panel, as its mark represents them. */
-function summarize(facts: SeriesFacts | undefined, name: string, f: Formatter): string {
-  if (!facts || facts.lastRow < 0) return `${name}: no data`;
+/** A series' points, range, and last value (none for no facts), over its parts in every panel, as its mark represents them. */
+function summarize(facts: SummaryFacts | undefined, name: string, f: Formatter, say: Say): string {
+  if (!facts) return say("seriesEmpty", "{name}: no data", { name });
   const { count, min, max, last } = facts;
-  return `${name}: ${count} ${count === 1 ? "point" : "points"}, from ${f(min)} to ${f(max)}, last ${f(last)}`;
+  return say(
+    "seriesSummary",
+    [
+      "{name}: {count} point, from {min} to {max}, last {last}",
+      "{name}: {count} points, from {min} to {max}, last {last}",
+    ],
+    { name, count, min: f(min), max: f(max), last: f(last) },
+  );
 }
 
 /**
@@ -20,7 +27,7 @@ function summarize(facts: SeriesFacts | undefined, name: string, f: Formatter): 
  * data, so this is what assistive technology reads.
  */
 export function describeChart(model: ChartModel): string {
-  const { config } = model;
+  const { config, say } = model;
   // Layout marks say what they drew: in panels, each after its panel's name.
   const items = model.layoutSummary(undefined, MAX_SERIES);
   // The title is the chart's name, which is read before its description.
@@ -30,7 +37,7 @@ export function describeChart(model: ChartModel): string {
     // Marks with a `description` say that alone, or nothing (`annotationSummaries`).
     const series = model.series().filter((s) => model.markOf(s)?.spec.description === undefined);
     // Annotations and layout marks describe themselves; the chart kind names the data marks.
-    const kinds = [
+    const types = [
       ...new Set(
         config.marks
           .filter(
@@ -39,18 +46,26 @@ export function describeChart(model: ChartModel): string {
               !(mark as Mark).describe &&
               mark.spec.description === undefined,
           )
-          .map((mark) => mark.spec.type),
+          .map((mark) => mark.spec.type as "line"),
       ),
-    ].join(" and ");
-    parts.push(config.x?.breaks?.description);
-    if (kinds) {
-      parts.push(`${kinds[0]!.toUpperCase()}${kinds.slice(1)} chart with ${series.length} series.`);
+    ];
+    const names = types.map((type, i) =>
+      say(type, `${i ? type : type[0]!.toUpperCase() + type.slice(1)} chart`),
+    );
+    const second = names.pop();
+    const first = names.join(", ");
+    if (config.x?.breaks) parts.push(say("timeBreaks", "The time axis leaves out breaks in time."));
+    if (second) {
+      const kinds = first ? say("and", "{first} and {second}", { first, second }) : second;
+      parts.push(
+        say("chartSummary", "{kinds} with {count} series.", { kinds, count: series.length }),
+      );
     }
     const panelLayout = config.facet ?? config.panels;
     if (panelLayout) {
       const panels = model.allPanels().map(({ label }) => label);
       parts.push(
-        panelLayout.describe(panels, MAX_SERIES, (field) => model.fieldLabel(field)),
+        panelLayout.describe(panels, MAX_SERIES, say, (field) => model.fieldLabel(field)),
         items,
       );
     }
@@ -67,7 +82,12 @@ export function describeChart(model: ChartModel): string {
             ? config.yRight
             : config.yAxes?.find(({ name }) => name === axis)
       )?.title as string | undefined;
-      const which = axis === "y" ? "left axis" : axis === "yRight" ? "right axis" : `axis ${axis}`;
+      const which =
+        axis === "y"
+          ? say("leftAxis", "left axis")
+          : axis === "yRight"
+            ? say("rightAxis", "right axis")
+            : say("namedAxis", "axis {name}", { name: axis });
       return `${s.label} (${which}${unit ? `, ${unit}` : ""})`;
     };
     for (const s of series.slice(0, MAX_SERIES)) {
@@ -82,20 +102,25 @@ export function describeChart(model: ChartModel): string {
         : mark?.tooltip === "y"
           ? format.x
           : format.y;
+      const facts = model.factsOf(s);
+      const write = (facts: SummaryFacts | undefined, f: Formatter) =>
+        summarize(facts, name(s), f, say);
       const sentence =
         mark?.summarize?.(drawn, name(s), {
+          sentence: write,
           format,
           locale: config.locale,
           x: scales?.x,
           y: scales?.y,
           bands: model.bands,
-          facts: model.factsOf(s),
-        }) ?? summarize(model.factsOf(s), name(s), s.write?.(along) ?? along);
+          facts,
+        }) ?? write(facts && facts.lastRow >= 0 ? facts : undefined, s.write?.(along) ?? along);
       parts.push(`${sentence}.`);
       // A value field's description follows its first series (parts without text are left out).
       if (!parts.includes(s.about)) parts.push(s.about);
     }
-    if (series.length > MAX_SERIES) parts.push(`${series.length - MAX_SERIES} more series.`);
+    const count = series.length - MAX_SERIES;
+    if (count > 0) parts.push(say("moreSeries", "{count} more series.", { count }));
     parts.push(...model.omissionText());
   }
   // Charts of layout marks have no annotations or navigator.
@@ -114,11 +139,14 @@ export function describeChart(model: ChartModel): string {
  * and `i` where it has series.
  */
 export function chartDescription(model: ChartModel): string {
-  const hint = model.items?.hint;
+  const { say, items } = model;
   const series = model.series().length > 0;
-  const keys =
-    model.items || series
-      ? ` Focus the chart and use the arrow keys to read values${series ? ", and i to read every series" : ""}.`
-      : "";
-  return `${describeChart(model)}${keys}${hint ? ` ${hint}` : ""}`;
+  return [
+    describeChart(model),
+    (items || series) && say("readKeys", "Focus the chart and use the arrow keys to read values."),
+    series && say("readAllKeys", "Press i to read every series."),
+    items?.hint,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

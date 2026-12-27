@@ -314,7 +314,7 @@ export function joinLayers3D(
 /** Dragging turns a 3D chart unless `interaction.rotate` is false, which its controls follow. */
 const ORBIT: LayoutControls = {
   kind: "orbit",
-  hint: "Shift with the arrow keys turns it, and plus and minus zoom.",
+  hints: (say) => [say("viewKeys", "Shift with the arrow keys turns it, and plus and minus zoom.")],
 };
 
 /** A chart's 3D layers, drawn in one box as one layout mark. */

@@ -19,6 +19,8 @@ export { PDF_KEYS, SNAPSHOT_KEYS } from "./keys.ts";
  * axes naming no value axis of `whole`, the chart's options as they would
  * be whole (an update's `options` merged into the chart's), whichever of
  * marks and `yAxes` the options hold; and axes' types there are not.
+ * Messages have a check of their own (messages.ts), which charts given some
+ * load beside this one.
  */
 export function checkChart(
   where: string,

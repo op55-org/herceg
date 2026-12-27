@@ -668,7 +668,7 @@ describe("layouts over frames", () => {
     model.scene(estimateText);
     expect(model.items!.pending).toBe(true);
     expect(model.layoutSummary()).toMatch(
-      /^Arranging the network of 1,500 nodes and \d{1,3}(,\d{3})* links\.$|The nodes are still being arranged\./,
+      /^Arranging the network\. Nodes: 1,500\. Links: \d{1,3}(,\d{3})*\.$|The nodes are still being arranged\./,
     );
     expect(pending).toBeInstanceOf(Promise);
   });

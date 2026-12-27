@@ -56,6 +56,7 @@ import { panelInteraction } from "../model/panel-interaction.ts";
 import { axisTypeProblem } from "../options/axis-type.ts";
 import { closest } from "../options/closest.ts";
 import { markAxisProblem } from "../options/mark-axis.ts";
+import { MESSAGE_PLACES, messageProblem } from "../options/messages.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
 import { VERSION } from "../version.ts";
 import { MARK_CHANNELS } from "./channels.ts";
@@ -111,6 +112,7 @@ import {
   type CameraSpec,
   type CategoryColumnSpec,
   type ChartAxisSpec,
+  type ChartMessages,
   type ChartSpec,
   type ClickableRule,
   type ColorbarSpec,
@@ -4657,6 +4659,23 @@ function scales(v: unknown, path: string, chart: Record<string, unknown>): void 
   }
 }
 
+/** The words the chart writes itself, each holding its places (see options/messages.ts). */
+const messages = objectOf<ChartMessages>(
+  Object.fromEntries(
+    Object.entries(MESSAGE_PLACES).map(([key, places]) => [
+      key,
+      (v: unknown, path: string) => {
+        const [form, problem] = messageProblem(places, v) ?? [];
+        if (problem)
+          throw refusal(
+            form === undefined ? path : form ? `${path}.${form}` : quoted(path, form),
+            problem,
+          );
+      },
+    ]),
+  ) as ChecksOf<ChartMessages>,
+);
+
 /** A 3D chart's z axis, along its box and in the theme's look. */
 const zAxis: Check = (v, path) => {
   if (isRecord(v) && v.style !== undefined)
@@ -4752,6 +4771,7 @@ function checkChart(chart: unknown): asserts chart is ChartSpec {
       renderer: oneOf("auto", "svg", "canvas"),
       theme,
       locale: string,
+      messages,
       timeZone: string,
       weekStart: oneOf(...WEEKDAYS),
       projection,

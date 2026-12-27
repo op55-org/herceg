@@ -1344,6 +1344,11 @@ must test columns the chart sends (a binding's `fields` adds others).
 - The keyboard's tooltip stands at the cursor's own point (`keyedPoint`),
   which a ring marks, its row in bold; at the plot's middle where that
   point is out of view, as for cursors other charts share.
+- Every word the chart says is written where it is said, in English, by the
+  model's `say` (`model/messages.ts`), which takes the chart's own
+  (`messages`) in its place. Toolbars, the legend, and the navigator read
+  their names again with each frame, so an update changes them in place.
+  Nothing compares what is said: a cleared row selection is `null`.
 - Legend entries are buttons in a group named "Legend", named by what a
   press does and without `aria-pressed`, which VoiceOver reads as
   "selected", the chart's own word for its selection. The controller makes

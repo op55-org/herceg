@@ -180,7 +180,7 @@ formats, field displays, and expression trees; no functions or typed arrays.
   against one space-separated string per function (`src/options/names.ts`,
   checked by `src/options/refuse.ts`, which also words every refusal).
   What options hold is checked by the full check (`src/options/check.ts`,
-  with `keys.ts` and `misfit.ts`): at any depth, by form (a calendar
+  with `keys.ts`, `misfit.ts`, and for `messages`, `messages.ts`): at any depth, by form (a calendar
   heatmap takes no `x`; a guide of `type: "axis"` takes an axis' options),
   with records by any name (`scales`) checked by what each holds, and
   settings given as `undefined` inside options left alone (adapters

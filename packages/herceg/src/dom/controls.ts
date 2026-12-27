@@ -11,6 +11,7 @@
 
 import type { Bindings } from "../model/bindings.ts";
 import type { Controls } from "../model/item-views.ts";
+import type { Say } from "../model/messages.ts";
 import type { ChartModel } from "../model/model.ts";
 import type { BrushSelection, normalize } from "./brushed.ts";
 import type { Chart } from "./handle.ts";
@@ -54,13 +55,19 @@ export type { Controls };
  */
 export const DRAG_THRESHOLD = 3;
 
+export type Way = "Left" | "Right" | "Up" | "Down";
+
 /** The arrow keys' ways across and down, and their names. */
-export const WAYS: { readonly [key: string]: readonly [number, number, string] | undefined } = {
-  ArrowLeft: [-1, 0, "left"],
-  ArrowRight: [1, 0, "right"],
-  ArrowUp: [0, -1, "up"],
-  ArrowDown: [0, 1, "down"],
+export const WAYS: { readonly [key: string]: readonly [number, number, Way] | undefined } = {
+  ArrowLeft: [-1, 0, "Left"],
+  ArrowRight: [1, 0, "Right"],
+  ArrowUp: [0, -1, "Up"],
+  ArrowDown: [0, 1, "Down"],
 };
+
+/** What is said of a view or a node moved a step: "Moved left." */
+export const movedWay = (say: Say, way: Way): string =>
+  say(`moved${way}`, `Moved ${way.toLowerCase()}.`);
 
 /** What a turn of the wheel scrolls, in pixels: across, down, and along the way it went further. */
 export function wheelPixels({ deltaMode, deltaX, deltaY }: WheelEvent) {

@@ -449,12 +449,18 @@ export class RowSelection {
       if (!selection || (selection.kind === "rows" && !selection.rows.current)) return [];
       const count = membershipOfBound(bound).count;
       const through = routes.some((route) => route.bound === bound && route.through);
-      const name = (several || through) && table.name !== undefined ? ` of ${table.name}` : "";
-      return [`${count} of ${table.length} ${table.length === 1 ? "row" : "rows"}${name}`];
+      const total = table.length;
+      return (several || through) && table.name !== undefined
+        ? model.say("selectedIn", "{count} of {total} rows of {name} selected.", {
+            count,
+            total,
+            name: table.name,
+          })
+        : model.say("selectedOf", "{count} of {total} rows selected.", { count, total });
     });
     // Routes stopped past their budget say so, of bindings that highlight:
     // one that draws nothing draws the same, its clicks writing the same rows.
-    const text = [held.length > 0 ? `${held.join("; ")} selected.` : ""]
+    const text = held
       .concat(routes.map(({ bound, through }) => (bound.highlight && through?.said) || ""))
       .filter(Boolean)
       .join(" ");
@@ -729,7 +735,7 @@ export class RowLink {
   countBrushed(): string | undefined {
     const [[bound, wrote] = [], other] = this.#brushed;
     return !other && wrote?.kind === "rows" && holds(bound!, wrote)
-      ? ` ${rowsOf(wrote.rows.size)}.`
+      ? ` ${this.#counted(wrote.rows.size)}.`
       : undefined;
   }
 
@@ -988,7 +994,8 @@ export class RowLink {
     if (!on) return false;
     const found = this.#behind(on);
     event.preventDefault();
-    const said = this.#picked(found, modeOf(event), "keyboard").said();
+    let said = this.#picked(found, modeOf(event), "keyboard").said();
+    if (said === null) said = this.#model.say("selectionCleared", "Selection cleared.");
     const live = this.#live;
     if (said) live.textContent = live.textContent === said ? `${said}\u00a0` : said;
     return true;
@@ -1015,26 +1022,33 @@ export class RowLink {
    * What to say of a write, from what each channel clicks write `held`
    * before it, and the found point's channel (`at`; -1 for a clear), as
    * grids say it: how many rows the point's channel holds ("2 rows
-   * selected", "No rows selected"), or "Selection cleared." where it, or
-   * for a clear a channel that held rows, holds none; nothing where it
-   * holds what it held, or a condition a listener wrote.
+   * selected", "No rows selected"), or null where it, or for a clear a
+   * channel that held rows, holds none; nothing where it holds what it
+   * held, or a condition a listener wrote.
    */
-  #said(held: readonly (DataSelection | null)[], at: number): string | undefined {
+  #said(held: readonly (DataSelection | null)[], at: number): string | null | undefined {
     const now = this.#holding();
     const selected = now[at];
     const count = selected?.kind === "rows" && selected.rows.size;
-    let said: string | undefined;
+    let said: string | null | undefined;
     if (at < 0) {
-      if (held.some((was, i) => !empty(was) && empty(now[i]))) said = "Selection cleared.";
+      if (held.some((was, i) => !empty(was) && empty(now[i]))) said = null;
     } else if (selected !== held[at])
       said = !selected
-        ? "Selection cleared."
+        ? null
         : count
-          ? `${rowsOf(count)} selected`
+          ? this.#counted(count)
           : count === 0
-            ? "No rows selected"
+            ? this.#model.say("noneSelected", "No rows selected")
             : undefined;
     return said;
+  }
+
+  /** A count of rows selected, as announcements say it. */
+  #counted(count: number): string {
+    return this.#model.say("selected", ["{count} row selected", "{count} rows selected"], {
+      count,
+    });
   }
 
   /** What each channel clicks write holds now. */
@@ -1223,11 +1237,6 @@ function holds(bound: Bound, wrote: DataSelection | null): boolean {
   return bound.store.get(bound.channel) === wrote;
 }
 
-/** A count of rows, as announcements say it: "1 row", "214 rows". */
-function rowsOf(count: number): string {
-  return `${count} ${count === 1 ? "row" : "rows"}`;
-}
-
 /**
  * What a click or key wrote to the channels clicks write (`rows`, as the
  * `click` event reports them), and what to say of it, asked once the
@@ -1235,7 +1244,8 @@ function rowsOf(count: number): string {
  */
 export interface ClickedRows {
   rows: readonly RowSelectionChange[];
-  said(): string | undefined;
+  /** Null for a selection cleared. */
+  said(): string | null | undefined;
 }
 
 /** Whether a channel holds no rows: nothing, or no rows of a set (a condition may hold any). */

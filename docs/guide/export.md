@@ -429,7 +429,7 @@ chart.save("page.pdf", page_size="Letter", margin=36, title="Report")
 | `orientation` | `"landscape"` rotates a named paper size. |
 | `margin` | Uniform, in points (72 per inch). |
 | `title`, `subject` | Document metadata; for one chart, its title and description by default. |
-| `language` | Document language; the single chart's `locale`, else `"en"`. |
+| `language` | Document language; by default the summaries': `"en"`, or the charts' `locale` where their [`messages`](messages.md) give `chartSummary`. |
 | `fonts`, `fallback`, `missingGlyph` (`missing_glyph`) | [Fonts](#fonts) for the document, subset once across pages. |
 
 - For several views with captions on one page, use
@@ -716,6 +716,7 @@ listed in the schema's own description too:
 - A scale of scales named other than x, y, or yRight gives its type. Its axis guide needs a place.
 - A mark's axis names a value axis the chart has: "left", "right", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes. A mark using a named value axis as its y scale also names it in axis.
 - locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.
+- A message holds each place its English text has ({name}, {count}), and no other.
 - Number patterns (",.2f") and time intervals ("6 hours") are written as herceg reads them; a break's dates ("YYYY-MM-DD") are days of the calendar, "24:00" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).
 - Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, a finest calendar unit, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, a finest step, and tick values) a linear one, or a tree's labels, which write numbers.
 - Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.

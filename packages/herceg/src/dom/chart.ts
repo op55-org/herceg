@@ -29,6 +29,7 @@ import { chartDescription, describeChart } from "../model/describe.ts";
 import { LOADED as compilers, GUIDE_KIT } from "../model/guides.ts";
 import type { PlaneViewChange } from "../model/item-views.ts";
 import { legendMembers } from "../model/legend.ts";
+import { sayIn } from "../model/messages.ts";
 import {
   type ChartConfig,
   ChartModel,
@@ -84,6 +85,7 @@ import type { AnchorHost, Anchors } from "./anchors.ts";
 import type { Brush } from "./brush.ts";
 import { ascending, DRAG_THRESHOLD, normalize } from "./brushed.ts";
 import { ChartState } from "./chart-state.ts";
+import { failureHeading } from "./errors.ts";
 import {
   type Basis,
   type ChangeCause,
@@ -196,6 +198,8 @@ let nextId = 0;
  * once from then on, by name alone before.
  */
 let checkFully: ChartCheck | undefined;
+/** The check of options' messages, which `checkFully` leaves out: loaded for the first options that hold some. */
+let checkMessages: ChartCheck | undefined;
 /**
  * Imports that check from a microtask, off the stack of the chart asking for
  * it: Chrome records the stack of a request while DevTools or a test driver
@@ -204,6 +208,17 @@ let checkFully: ChartCheck | undefined;
  */
 const importCheckModule = () => Promise.resolve().then(() => import("../options/check.ts"));
 let importChecks = importCheckModule;
+
+/** Whether `options` hold messages, whose check is not here. */
+const lacksMessages = (options: object) =>
+  !checkMessages && (options as ChartUpdate).messages !== undefined;
+
+/** Checks `options` with what is loaded of the full check; whether that was all of it. */
+function checkLoaded(options: object, whole?: object): boolean {
+  checkFully?.("", options, REFUSAL, whole);
+  checkMessages?.("", options, REFUSAL);
+  return !!checkFully && !lacksMessages(options);
+}
 
 /** Once loaded, the page's GPU painter can serve a new chart's first frame. */
 let webgl: typeof import("../render/webgl.ts") | undefined;
@@ -337,7 +352,7 @@ export function forgetWriters(load: () => Promise<NonNullable<(typeof compilers)
 export function forgetChecks(
   load: () => Promise<typeof import("../options/check.ts")> = importCheckModule,
 ): void {
-  checkFully = undefined;
+  checkFully = checkMessages = undefined;
   importChecks = load;
 }
 
@@ -1015,12 +1030,8 @@ export class MountedChart implements Chart, ExportsScene {
    * loaded; whether it checked them so.
    */
   #check(options: object, whole?: object): boolean {
-    if (!checkFully) {
-      refuseUnknown("", options, CHART_NAMES);
-      return false;
-    }
-    checkFully("", options, REFUSAL, whole);
-    return true;
+    if (!checkFully) refuseUnknown("", options, CHART_NAMES);
+    return checkLoaded(options, whole);
   }
 
   /**
@@ -1032,16 +1043,20 @@ export class MountedChart implements Chart, ExportsScene {
   #taken(options: object, whole?: object): void {
     this.#unchecked ??= [];
     this.#unchecked.push([options, whole]);
-    if (checkFully) this.#drainChecks();
-    else if (!this.#checking) this.#loadChecks();
+    this.#drainChecks();
   }
 
-  /** Loads the full check of options, and checks what the chart took once it is here. */
-  #loadChecks(): void {
-    this.#checking = importChecks().then(
-      (module) => {
-        checkFully = module.checkChart;
+  /** Loads what is not here of the full check, that of `messages` with it, and checks what the chart took. */
+  #loadChecks(messages: boolean): Promise<void> {
+    return Promise.all([
+      checkFully ?? importChecks().then((module) => module.checkChart),
+      messages && import("../options/messages.ts"),
+    ]).then(
+      ([check, words]) => {
+        checkFully ??= check;
+        if (words) checkMessages ??= words.checkMessages;
         this.#checking = undefined;
+        // An update may have given the first messages meanwhile, whose check loads now.
         this.#drainChecks();
       },
       (error: unknown) => {
@@ -1056,24 +1071,30 @@ export class MountedChart implements Chart, ExportsScene {
 
   /**
    * Checks at every depth the options the chart took before the full check
-   * loaded, in order. What it refuses keeps the chart from drawing until an
-   * update, as options refused when it was made do; or where an update
-   * since left it out, is told, the chart drawing on.
+   * loaded, in order, once what they need of it is here, which else loads
+   * now. What it refuses keeps the chart from drawing until an update, as
+   * options refused when it was made do; or where an update since left it
+   * out, is told, the chart drawing on.
    */
   #drainChecks(): void {
-    if (this.#destroyed || !checkFully) return;
+    if (this.#destroyed) return;
     const taken = this.#unchecked ?? [];
+    const messages = taken.some(([options]) => lacksMessages(options));
+    if (!checkFully || messages) {
+      this.#checking ??= this.#loadChecks(messages);
+      return;
+    }
     this.#unchecked = undefined;
     let refused: unknown;
     for (const [options, whole] of taken)
       try {
-        checkFully("", options, REFUSAL, whole);
+        checkLoaded(options, whole);
       } catch (error) {
         refused ??= error;
       }
     if (refused !== undefined)
       try {
-        checkFully("", this.#options, REFUSAL);
+        checkLoaded(this.#options);
         this.#report(chartError(refused, "validate"));
       } catch (error) {
         // A verdict of its own, which what an update was refused for does not hide.
@@ -1965,6 +1986,7 @@ export class MountedChart implements Chart, ExportsScene {
     // render listeners may export. What the chart took before the full check
     // loaded is checked first, with the export's.
     checkFully ??= check;
+    checkMessages ??= check;
     this.#drainChecks();
     // A chart drawing nothing of its options exports nothing in their place.
     const refusal = this.#refusal ?? this.#compileFailure ?? this.#waits();
@@ -2079,13 +2101,12 @@ export class MountedChart implements Chart, ExportsScene {
         this.root.style.visibility = "hidden";
       }
       // The alert's text shows at once, styled once its module loads (an
-      // error should not wait for code, nor fail with it). Its wording is
-      // dom/errors.ts's `failureText`.
+      // error should not wait for code, nor fail with it).
       const shown = this.root.ownerDocument.createElement("div");
       shown.setAttribute("role", "alert");
       // Where it goes and its size at once, so the chart's room does not change.
       shown.style.cssText = `visibility:visible;position:absolute;inset:0;white-space:pre-line;${kept ? "bottom:auto" : ""}`;
-      shown.textContent = `${kept ? "Chart update failed; showing previous data." : "Chart could not be rendered"}\n${failure.message}`;
+      shown.textContent = `${failureHeading(sayIn(this.#options.messages, undefined), kept)}\n${failure.message}`;
       this.root.append(shown);
       this.#failure = shown;
       import("./failure-style.ts").then(
@@ -2620,7 +2641,10 @@ export class MountedChart implements Chart, ExportsScene {
 
   #applyOptions() {
     const options = this.#options;
-    this.root.setAttribute("aria-label", titleText(options.title) ?? "Chart");
+    this.root.setAttribute(
+      "aria-label",
+      titleText(options.title) ?? this.#model.say("chart", "Chart"),
+    );
     // Re-subscribe to the tables the marks read, to the views of rows they
     // show, and to custom marks, which tell of their drawing changing.
     const sources = new Set<Table | RowView | Mark>(
@@ -2931,7 +2955,7 @@ export class MountedChart implements Chart, ExportsScene {
       unkerned: this.#fonts !== undefined,
       underlay: this.#underlay,
     });
-    this.#legend.update(guidesOf(scene, "legend"), scene.theme);
+    this.#legend.update(guidesOf(scene, "legend"), scene.theme, this.#model.say);
     this.#model.items?.drawControls(scene);
     this.#drawTime = this.#scheduled.cold ? 0 : performance.now() - started;
     this.#scheduled.cold = false;

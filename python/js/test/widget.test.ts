@@ -779,11 +779,13 @@ describe("notebook widget", () => {
   });
 
   it("shows invalid options as an error and keeps the chart", () => {
-    const model = new MockModel({ _chart: snapshot(), _listening: [] });
+    const german = snapshot();
+    german.spec.messages = { updateFailed: "Nicht aktualisiert." };
+    const model = new MockModel({ _chart: german, _listening: [] });
     const [host] = mount(model);
     model.receive({ type: "options", revision: 1, options: { renderer: "paper" } });
     expect(host!.querySelector('[role="alert"]')!.textContent).toMatch(
-      /^Chart update failed; showing previous data\.\n.*renderer/,
+      /^Nicht aktualisiert\.\n.*renderer/,
     );
     expect(figure(host!)).not.toBeNull();
     // The next update that applies takes the banner away.

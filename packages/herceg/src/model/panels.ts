@@ -20,6 +20,7 @@ import type { AxisType } from "./axis.ts";
 import { Cells } from "./cells.ts";
 import type { MarkSeries } from "./inspect.ts";
 import { HiddenKeys, type PanelVisibility } from "./legend.ts";
+import type { Say } from "./messages.ts";
 import type { InteractionConfig } from "./model.ts";
 import { panelInteraction } from "./panel-interaction.ts";
 import {
@@ -36,6 +37,7 @@ import {
   instanceIn,
   type LayoutConfig,
   lowestWithAxes,
+  namedList,
   onAxis,
   ownAxis,
   type PanelAxis,
@@ -594,7 +596,14 @@ export class Panels implements PanelLayout {
       keys: this.list.map(({ id }) => id),
       values: labels.map((label, i) => {
         const parent = this.parentOf(i);
-        return [parent === undefined ? label : `${label}, inset of ${labels[parent]}`];
+        return [
+          parent === undefined
+            ? label
+            : chart.say("insetOf", "{name}, inset of {panel}", {
+                name: label,
+                panel: labels[parent]!,
+              }),
+        ];
       }),
       dimensions: [],
       panels: members.map((drawn, p) =>
@@ -835,10 +844,8 @@ export class Panels implements PanelLayout {
     return annotations(all, marks, describe, true, panel);
   }
 
-  describe(labels: readonly string[], max: number): string {
-    const named = labels.slice(0, max).join(", ");
-    const more = labels.length > max ? `, and ${labels.length - max} more` : "";
-    return `Panels: ${named}${more}.`;
+  describe(labels: readonly string[], max: number, say: Say): string {
+    return say("panels", "Panels: {list}.", { list: namedList(labels, max, ", ", say) });
   }
 }
 

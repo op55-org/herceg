@@ -1160,6 +1160,15 @@ supplied row order; a remote acceptance commits one query with leaf and
 group sorts together. [Manual sorting](guide/grids.md#sorting-and-selecting)
 is available through each framework adapter; its request/acceptance
 latency has not been benchmarked separately.
+The words a chart writes itself (its legend's and toolbars' names,
+announcements, the start of its description) are its `messages`, texts
+with places and plural forms; it brings no translations, and what each
+family says about itself stays English ([A chart's own
+words](guide/messages.md)). ECharts and Plotly.js provide locales to
+register, chosen by one `locale` option, for their toolbars' words and
+dates; ECharts' include its generated ARIA description. Highcharts takes
+its words as `lang` options.
+
 The words a grid writes itself (notices, announcements, the column menu,
 accessible names) are an option of every Herceg grid model, `messages`,
 each a text or a function of its parts. AG Grid translates its own through

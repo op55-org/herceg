@@ -26,18 +26,19 @@ const STEP = 15;
 const ZOOM = 1.25;
 
 /** The buttons, each a change of the camera from the current one; null resets it. */
-const BUTTONS: readonly {
-  label: string;
-  glyph: string;
-  act: (camera: Camera) => CameraSpec | null;
-}[] = [
-  { label: "Turn left", glyph: "M10 4 5 8l5 4", act: (c) => ({ azimuth: c.azimuth - STEP }) },
-  { label: "Turn right", glyph: "M6 4l5 4-5 4", act: (c) => ({ azimuth: c.azimuth + STEP }) },
-  { label: "Tilt up", glyph: "M4 10l4-5 4 5", act: (c) => ({ elevation: tilt(c, STEP) }) },
-  { label: "Tilt down", glyph: "M4 6l4 5 4-5", act: (c) => ({ elevation: tilt(c, -STEP) }) },
-  { label: "Zoom in", glyph: "M8 4v8M4 8h8", act: (c) => ({ zoom: magnify(c, ZOOM) }) },
-  { label: "Zoom out", glyph: "M4 8h8", act: (c) => ({ zoom: magnify(c, 1 / ZOOM) }) },
-  { label: "Reset view", glyph: RESET_GLYPH, act: () => null },
+const BUTTONS: readonly (readonly [
+  key: "turnLeft" | "turnRight" | "tiltUp" | "tiltDown" | "zoomIn" | "zoomOut" | "resetView",
+  english: string,
+  glyph: string,
+  act: (camera: Camera) => CameraSpec | null,
+])[] = [
+  ["turnLeft", "Turn left", "M10 4 5 8l5 4", (c) => ({ azimuth: c.azimuth - STEP })],
+  ["turnRight", "Turn right", "M6 4l5 4-5 4", (c) => ({ azimuth: c.azimuth + STEP })],
+  ["tiltUp", "Tilt up", "M4 10l4-5 4 5", (c) => ({ elevation: tilt(c, STEP) })],
+  ["tiltDown", "Tilt down", "M4 6l4 5 4-5", (c) => ({ elevation: tilt(c, -STEP) })],
+  ["zoomIn", "Zoom in", "M8 4v8M4 8h8", (c) => ({ zoom: magnify(c, ZOOM) })],
+  ["zoomOut", "Zoom out", "M4 8h8", (c) => ({ zoom: magnify(c, 1 / ZOOM) })],
+  ["resetView", "Reset view", RESET_GLYPH, () => null],
 ];
 
 /** An elevation `by` degrees higher, within its range. */
@@ -108,14 +109,20 @@ export class Controls implements ChartControls {
    * apart from where that is drawn, as its buttons outlive the panel, which
    * holds the chart's data and options, and Firefox would keep it for them.
    */
-  #toolbar(state: string, key: string, name: string): Toolbar {
+  #toolbar(state: string, key: string): Toolbar {
+    const { model } = this.#host;
     let toolbar = this.#toolbars.get(state);
     if (toolbar) return toolbar;
     toolbar = new Toolbar(
       this.#root,
-      name,
-      BUTTONS.map(({ label, glyph, act }) => ({
-        label,
+      () => model.say,
+      () => {
+        const name = model.say("view", "View");
+        const panel = this.#panels().find((panel) => panel.key === key);
+        return state === "" ? name : `${name}, ${panel?.label || key}`;
+      },
+      BUTTONS.map(([message, english, glyph, act]) => ({
+        label: () => model.say(message, english),
         glyph,
         act: (cause) => {
           if (!this.#panels().some((panel) => panel.key === key)) return;
@@ -137,10 +144,7 @@ export class Controls implements ChartControls {
         this.#toolbars.delete(state);
       }
     for (const panel of panels) {
-      const { key, state, label } = panel;
-      const name = state === "" ? "View" : `View, ${label || key}`;
-      const toolbar = this.#toolbar(state, key, name);
-      toolbar.element.setAttribute("aria-label", name);
+      const toolbar = this.#toolbar(panel.state, panel.key);
       toolbar.shown = toolbars(this.#host);
       toolbar.place(scene, panel);
       toolbar.style(scene.theme);
@@ -176,8 +180,15 @@ export class Controls implements ChartControls {
 
   /** A sentence saying where `camera` looks from, for the live region. */
   #describe(camera: Camera): string {
-    const zoom = camera.zoom === 1 ? "" : `, zoom ${Math.round(camera.zoom * 100) / 100}`;
-    return `Seen from azimuth ${Math.round(camera.azimuth)}°, elevation ${Math.round(camera.elevation)}°${zoom}.`;
+    return this.#host.model.say(
+      "camera",
+      "Seen from azimuth {azimuth}°, elevation {elevation}°, zoom {zoom}.",
+      {
+        azimuth: Math.round(camera.azimuth),
+        elevation: Math.round(camera.elevation),
+        zoom: Math.round(camera.zoom * 100) / 100,
+      },
+    );
   }
 
   #listen(): void {

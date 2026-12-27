@@ -76,6 +76,7 @@ const optionProps = {
   renderer: String as Option<"renderer">,
   theme: [String, Object] as Option<"theme">,
   locale: String,
+  messages: Object as Option<"messages">,
   timeZone: String,
   weekStart: String as Option<"weekStart">,
   projection: [String, Object] as Option<"projection">,
@@ -423,11 +424,17 @@ export const Chart = defineComponent({
       if (!error) return;
       const box = container.value!.getBoundingClientRect();
       const element = chart.value
-        ? showFailure(chart.value.root, error, true)
-        : showFailure(container.value!, error, false, {
-            width: props.width ?? (box.width || 640),
-            height: props.height ?? (box.height || 320),
-          });
+        ? showFailure(chart.value.root, error, true, undefined, props.messages)
+        : showFailure(
+            container.value!,
+            error,
+            false,
+            {
+              width: props.width ?? (box.width || 640),
+              height: props.height ?? (box.height || 320),
+            },
+            props.messages,
+          );
       refusal = { element, message: error.message };
       emit("error", error);
     }

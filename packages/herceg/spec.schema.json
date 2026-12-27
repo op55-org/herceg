@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:herceg:spec:1",
   "title": "Herceg chart spec",
-  "description": "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.\n\nvalidateSpec and loadSpec also check what this schema cannot say:\n- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points, dodged lines, packed and dodged segments, and widths as shares of a band need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.\n- A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.\n- A mark's stack.groupBy, encode.color.seriesPart, seriesPart name parts, and pairNames read the pairs of several value fields and a series field, and need both (pairNames name pairs of the mark's own value fields); what is read once per series (a style map's field, a legend entry's field) does not change within one.\n- Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id, and a legend's include and exclude to a channel the mark draws a key or entries by; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.\n- Rules and regions at a field's thresholds need the chart's fields to give that field thresholds, in a table the chart's marks read.\n- Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.\n- A layout's cells lie within its rows and columns and do not overlap, and every panel is placed once.\n- A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.\n- Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.\n- Options of a kind of chart need its marks: projection geographic marks; z, camera, and boxAspect 3D marks, whose box takes no zIndex or padding, and whose axes take a count of ticks, Intl formats, and categories in a listed order, not the rows'; drillRoot a tree; a chart's or a panel's drag a graph.\n- Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields, and the fields its nodeTooltip reads, with a nodes table, and what its nodes' links bring in and take out in a directed one; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a clickable rule's table only with where, and only a network's, whose where needs one; a histogram's shrink and outline only for bars. A legend chooses either room or maxShare. A label's overlapGroup needs a nonempty name.\n- Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are hex or rgb() colors, or \"transparent\"; a surface's are opaque.\n- Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\"). The bucket operator takes a calendar unit, such as \"day\".\n- A scale of scales named other than x, y, or yRight gives its type. Its axis guide needs a place.\n- A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes. A mark using a named value axis as its y scale also names it in axis.\n- locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.\n- Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).\n- Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, a finest calendar unit, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, a finest step, and tick values) a linear one, or a tree's labels, which write numbers.\n- Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.\n- A position scale's domain lists categories on an axis of categories alone, and gives two ends on the others: herceg refuses categories on an axis of numbers or times (marks placing numbers there, a heatmap banding numbers, a 3D chart's z, a scale of the chart's own, which gives its type), two ends on an axis of categories, and subplots listing the same categories in two orders; and the rows' order (order: \"rows\") is the band order as a listed domain is, so herceg refuses both on one axis, or one on x and the other on scales.x. A waterfall carries its balances in chart band order, so its position axis refuses rows order in panels with scales of their own.\n- A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.\n- A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}. Tiles need a map layer in Web Mercator, nonblank credit text, a maxZoom at least as large as minZoom, and a fitMaxZoom between the two.\n\nThis schema refuses what validateSpec takes in:\n- A 2D histogram's axis: its type has none, and validateSpec takes \"left\", where it draws anyway.\n- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 \"true\") and a format leaves out what it does not read (a date's options in a number's).\n- A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.\n- An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.",
+  "description": "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.\n\nvalidateSpec and loadSpec also check what this schema cannot say:\n- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points, dodged lines, packed and dodged segments, and widths as shares of a band need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.\n- A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.\n- A mark's stack.groupBy, encode.color.seriesPart, seriesPart name parts, and pairNames read the pairs of several value fields and a series field, and need both (pairNames name pairs of the mark's own value fields); what is read once per series (a style map's field, a legend entry's field) does not change within one.\n- Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id, and a legend's include and exclude to a channel the mark draws a key or entries by; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.\n- Rules and regions at a field's thresholds need the chart's fields to give that field thresholds, in a table the chart's marks read.\n- Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.\n- A layout's cells lie within its rows and columns and do not overlap, and every panel is placed once.\n- A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.\n- Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.\n- Options of a kind of chart need its marks: projection geographic marks; z, camera, and boxAspect 3D marks, whose box takes no zIndex or padding, and whose axes take a count of ticks, Intl formats, and categories in a listed order, not the rows'; drillRoot a tree; a chart's or a panel's drag a graph.\n- Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields, and the fields its nodeTooltip reads, with a nodes table, and what its nodes' links bring in and take out in a directed one; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a clickable rule's table only with where, and only a network's, whose where needs one; a histogram's shrink and outline only for bars. A legend chooses either room or maxShare. A label's overlapGroup needs a nonempty name.\n- Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are hex or rgb() colors, or \"transparent\"; a surface's are opaque.\n- Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\"). The bucket operator takes a calendar unit, such as \"day\".\n- A scale of scales named other than x, y, or yRight gives its type. Its axis guide needs a place.\n- A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes. A mark using a named value axis as its y scale also names it in axis.\n- locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.\n- A message holds each place its English text has ({name}, {count}), and no other.\n- Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).\n- Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, a finest calendar unit, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, a finest step, and tick values) a linear one, or a tree's labels, which write numbers.\n- Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.\n- A position scale's domain lists categories on an axis of categories alone, and gives two ends on the others: herceg refuses categories on an axis of numbers or times (marks placing numbers there, a heatmap banding numbers, a 3D chart's z, a scale of the chart's own, which gives its type), two ends on an axis of categories, and subplots listing the same categories in two orders; and the rows' order (order: \"rows\") is the band order as a listed domain is, so herceg refuses both on one axis, or one on x and the other on scales.x. A waterfall carries its balances in chart band order, so its position axis refuses rows order in panels with scales of their own.\n- A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.\n- A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}. Tiles need a map layer in Web Mercator, nonblank credit text, a maxZoom at least as large as minZoom, and a fitMaxZoom between the two.\n\nThis schema refuses what validateSpec takes in:\n- A 2D histogram's axis: its type has none, and validateSpec takes \"left\", where it draws anyway.\n- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 \"true\") and a format leaves out what it does not read (a date's options in a number's).\n- A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.\n- An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.",
   "$ref": "#/$defs/ChartSpec",
   "$defs": {
     "AggregateOp": {
@@ -2617,6 +2617,506 @@
       },
       "additionalProperties": false
     },
+    "ChartMessages": {
+      "description": "The words a chart writes itself: its legend's and toolbars' names, what it reads aloud, its captions. Each is optional, its English otherwise. `{name}` and the like stand for the parts of a message, each of which a message holds, in any order; numbers and dates in them are written in the chart's `locale`.",
+      "type": "object",
+      "properties": {
+        "chart": {
+          "title": "Chart",
+          "description": "\"Chart\": the accessible name of a chart without a title.",
+          "type": "string"
+        },
+        "renderFailed": {
+          "title": "Render failed",
+          "description": "\"Chart could not be rendered\": the heading of an error shown in the chart's place.",
+          "type": "string"
+        },
+        "updateFailed": {
+          "title": "Update failed",
+          "description": "\"Chart update failed; showing previous data.\": the heading of an error shown over the chart.",
+          "type": "string"
+        },
+        "and": {
+          "title": "And",
+          "description": "\"{first} and {second}\": what joins the kinds of marks, the axes of a selection, and a grid's fields.",
+          "type": "string"
+        },
+        "chartSummary": {
+          "title": "Chart summary",
+          "description": "\"{kinds} with {count} series.\"",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "line": {
+          "title": "Line",
+          "description": "\"Line chart\", and so on: a chart's kinds of marks along axes, also in what the marks leave out.",
+          "type": "string"
+        },
+        "area": { "title": "Area", "type": "string" },
+        "bar": { "title": "Bar", "type": "string" },
+        "point": { "title": "Point", "type": "string" },
+        "rug": { "title": "Rug", "type": "string" },
+        "segment": { "title": "Segment", "type": "string" },
+        "errorbar": { "title": "Errorbar", "type": "string" },
+        "candlestick": { "title": "Candlestick", "type": "string" },
+        "waterfall": { "title": "Waterfall", "type": "string" },
+        "boxplot": { "title": "Boxplot", "type": "string" },
+        "boxen": { "title": "Boxen", "type": "string" },
+        "violin": { "title": "Violin", "type": "string" },
+        "histogram": { "title": "Histogram", "type": "string" },
+        "hexbin": { "title": "Hexbin", "type": "string" },
+        "heatmap": { "title": "Heatmap", "type": "string" },
+        "contour": { "title": "Contour", "type": "string" },
+        "custom": { "title": "Custom", "type": "string" },
+        "timeBreaks": {
+          "title": "Time breaks",
+          "description": "\"The time axis leaves out breaks in time.\"",
+          "type": "string"
+        },
+        "panels": { "title": "Panels", "description": "\"Panels: {list}.\"", "type": "string" },
+        "panelsBy": {
+          "title": "Panels by",
+          "description": "\"Panels by {fields}: {list}.\"",
+          "type": "string"
+        },
+        "inRows": {
+          "title": "In rows",
+          "description": "\"{field} in rows\", \"{field} in columns\": a grid's fields, in `panelsBy`.",
+          "type": "string"
+        },
+        "inColumns": { "title": "In columns", "type": "string" },
+        "insetOf": {
+          "title": "Inset of",
+          "description": "\"{name}, inset of {panel}\": the name of an inset.",
+          "type": "string"
+        },
+        "morePanels": {
+          "title": "More panels",
+          "description": "\"{count} more panels\": what ends a list of them cut short.",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "leftAxis": {
+          "title": "Left axis",
+          "description": "\"left axis\", \"right axis\", \"axis {name}\": which value axis a series is on.",
+          "type": "string"
+        },
+        "rightAxis": { "title": "Right axis", "type": "string" },
+        "namedAxis": { "title": "Named axis", "type": "string" },
+        "seriesSummary": {
+          "title": "Series summary",
+          "description": "\"{name}: {count} points, from {min} to {max}, last {last}\"",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "seriesEmpty": {
+          "title": "Series empty",
+          "description": "\"{name}: no data\"",
+          "type": "string"
+        },
+        "moreSeries": {
+          "title": "More series",
+          "description": "\"{count} more series.\"",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "readKeys": {
+          "title": "Read keys",
+          "description": "\"Focus the chart and use the arrow keys to read values.\"",
+          "type": "string"
+        },
+        "readAllKeys": {
+          "title": "Read all keys",
+          "description": "\"Press i to read every series.\"",
+          "type": "string"
+        },
+        "notDrawn": {
+          "title": "Not drawn",
+          "description": "\"Not drawn: {list}.\"",
+          "type": "string"
+        },
+        "notDrawnOf": {
+          "title": "Not drawn of",
+          "description": "\"Not drawn ({name}): {list}.\": of one mark, where several left something out.",
+          "type": "string"
+        },
+        "omitted": {
+          "title": "Omitted",
+          "description": "\"{things} {reason}\": what one reason left out, \"3 rows missing price\".",
+          "type": "string"
+        },
+        "inPanel": {
+          "title": "In panel",
+          "description": "\"{things} in {panel}\": what one panel left out.",
+          "type": "string"
+        },
+        "rows": {
+          "title": "Rows",
+          "description": "\"{count} rows\", and so on.",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "observations": { "title": "Observations", "$ref": "#/$defs/CountMessage" },
+        "flows": { "title": "Flows", "$ref": "#/$defs/CountMessage" },
+        "slices": { "title": "Slices", "$ref": "#/$defs/CountMessage" },
+        "spokes": { "title": "Spokes", "$ref": "#/$defs/CountMessage" },
+        "missingValue": {
+          "title": "Missing value",
+          "description": "\"missing {field}\"",
+          "type": "string"
+        },
+        "notPositive": {
+          "title": "Not positive",
+          "description": "\"with {field} at or below zero on a log scale\"",
+          "type": "string"
+        },
+        "binsNotPositive": {
+          "title": "Bins not positive",
+          "description": "\"in bins of {field} that start at or below zero on a log scale\"",
+          "type": "string"
+        },
+        "negative": {
+          "title": "Negative",
+          "description": "\"with {field} below zero\"",
+          "type": "string"
+        },
+        "inBreaks": { "title": "In breaks", "description": "\"in axis breaks\"", "type": "string" },
+        "replaced": {
+          "title": "Replaced",
+          "description": "\"replaced by later data\"",
+          "type": "string"
+        },
+        "cycle": { "title": "Cycle", "description": "\"closing a cycle\"", "type": "string" },
+        "overflow": {
+          "title": "Overflow",
+          "description": "\"adding up to a total too large to represent\"",
+          "type": "string"
+        },
+        "beyondLimit": {
+          "title": "Beyond limit",
+          "description": "\"beyond what the mark draws\"",
+          "type": "string"
+        },
+        "beyondMap": {
+          "title": "Beyond map",
+          "description": "\"with {field} beyond the map\"",
+          "type": "string"
+        },
+        "aValue": {
+          "title": "A value",
+          "description": "\"a value\": the {field} of a reason where no field is known.",
+          "type": "string"
+        },
+        "axesOmitted": {
+          "title": "Axes omitted",
+          "description": "\"Value axes omitted for width: {list}.\"",
+          "type": "string"
+        },
+        "basemapOmitted": {
+          "title": "Basemap omitted",
+          "description": "\"Base map omitted.\", \"Base map did not load.\"",
+          "type": "string"
+        },
+        "basemapFailed": { "title": "Basemap failed", "type": "string" },
+        "legend": {
+          "title": "Legend",
+          "description": "\"Legend\": its accessible name.",
+          "type": "string"
+        },
+        "hide": {
+          "title": "Hide",
+          "description": "\"Hide {name}\", \"Show {name}\": its buttons.",
+          "type": "string"
+        },
+        "show": { "title": "Show", "type": "string" },
+        "select": {
+          "title": "Select",
+          "description": "\"Select {name}\", \"Select only {name}\", \"Deselect {name}\": those of a legend that selects.",
+          "type": "string"
+        },
+        "selectOnly": { "title": "Select only", "type": "string" },
+        "deselect": { "title": "Deselect", "type": "string" },
+        "hidden": {
+          "title": "Hidden",
+          "description": "\"{name} hidden.\", \"{name} shown.\": what a press did.",
+          "type": "string"
+        },
+        "shown": { "title": "Shown", "type": "string" },
+        "total": {
+          "title": "Total",
+          "description": "\"Total\": a tooltip's total, where its mark gives no label.",
+          "type": "string"
+        },
+        "noData": {
+          "title": "No data",
+          "description": "\"no data\": a map's region without a value, where its field's display gives no missing text.",
+          "type": "string"
+        },
+        "pinnedTooltip": {
+          "title": "Pinned tooltip",
+          "description": "\"Pinned tooltip\": its accessible name.",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "description": "\"{reading} at {place}\": a reading and where along the axis it is.",
+          "type": "string"
+        },
+        "rank": {
+          "title": "Rank",
+          "description": "\"{index} of {count}\": a series' place among those the arrow keys step through.",
+          "type": "string"
+        },
+        "allSeriesAt": {
+          "title": "All series at",
+          "description": "\"{count} series at {place}: {list}\": every series, read with i.",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "activateKeys": {
+          "title": "Activate keys",
+          "description": "\"Press Enter to activate.\"",
+          "type": "string"
+        },
+        "itemSelected": {
+          "title": "Item selected",
+          "description": "\"{name} selected.\", \"{name} deselected.\"",
+          "type": "string"
+        },
+        "itemDeselected": { "title": "Item deselected", "type": "string" },
+        "seriesSelected": {
+          "title": "Series selected",
+          "description": "\"{count} series selected.\"",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "itemsSelected": {
+          "title": "Items selected",
+          "description": "\"{count} items selected.\"",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "selected": {
+          "title": "Selected",
+          "description": "\"{count} rows selected\": of the table a row selection binds.",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "selectedOf": {
+          "title": "Selected of",
+          "description": "\"{count} of {total} rows selected.\": what a bound selection holds, in the description.",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "selectedIn": {
+          "title": "Selected in",
+          "description": "\"{count} of {total} rows of {name} selected.\", naming the table.",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "noneSelected": {
+          "title": "None selected",
+          "description": "\"No rows selected\"",
+          "type": "string"
+        },
+        "rangeSelected": {
+          "title": "Range selected",
+          "description": "\"Selected {range}.\"",
+          "type": "string"
+        },
+        "range": {
+          "title": "Range",
+          "description": "\"{start} to {end}\": a range, of a selection along one axis or of the navigator.",
+          "type": "string"
+        },
+        "axisRange": {
+          "title": "Axis range",
+          "description": "\"{axis} from {start} to {end}\": the range of one axis, of a selection drawn with the pointer.",
+          "type": "string"
+        },
+        "lassoSelected": {
+          "title": "Lasso selected",
+          "description": "\"Selected a freehand region.\"",
+          "type": "string"
+        },
+        "zoomSelectionKeys": {
+          "title": "Zoom selection keys",
+          "description": "\"Press Enter to zoom to it.\"",
+          "type": "string"
+        },
+        "selectionCleared": {
+          "title": "Selection cleared",
+          "description": "\"Selection cleared.\", \"Brush cleared.\" (while rows stay selected)",
+          "type": "string"
+        },
+        "brushCleared": { "title": "Brush cleared", "type": "string" },
+        "navigator": {
+          "title": "Navigator",
+          "description": "\"Range navigator\": its accessible name.",
+          "type": "string"
+        },
+        "rangeStart": {
+          "title": "Range start",
+          "description": "\"Start of the shown range\", \"Shown range\", \"End of the shown range\": its sliders.",
+          "type": "string"
+        },
+        "rangeShown": { "title": "Range shown", "type": "string" },
+        "rangeEnd": { "title": "Range end", "type": "string" },
+        "showing": {
+          "title": "Showing",
+          "description": "\"Showing {range}.\": the range moved to.",
+          "type": "string"
+        },
+        "navigatorSummary": {
+          "title": "Navigator summary",
+          "description": "\"A range navigator shows the whole x range, with {range} in view.\"",
+          "type": "string"
+        },
+        "navigatorPanels": {
+          "title": "Navigator panels",
+          "description": "\"It moves the x range of {count} of {total} panels.\"",
+          "$ref": "#/$defs/CountMessage"
+        },
+        "navigatorTarget": {
+          "title": "Navigator target",
+          "description": "\"It moves the x range of {list}.\"",
+          "type": "string"
+        },
+        "controls": {
+          "title": "Controls",
+          "description": "\"{name} controls\": the menu a toolbar becomes in a narrow chart.",
+          "type": "string"
+        },
+        "map": {
+          "title": "Map",
+          "description": "\"Map\", \"Network\", \"Tree\", \"View\": the names of toolbars.",
+          "type": "string"
+        },
+        "network": { "title": "Network", "type": "string" },
+        "tree": { "title": "Tree", "type": "string" },
+        "view": { "title": "View", "type": "string" },
+        "lasso": {
+          "title": "Lasso",
+          "description": "\"Lasso\", \"Zoom in\", \"Zoom out\", \"Pan left\", and so on: buttons of maps, networks, and 3D charts.",
+          "type": "string"
+        },
+        "zoomIn": { "title": "Zoom in", "type": "string" },
+        "zoomOut": { "title": "Zoom out", "type": "string" },
+        "panLeft": { "title": "Pan left", "type": "string" },
+        "panRight": { "title": "Pan right", "type": "string" },
+        "panUp": { "title": "Pan up", "type": "string" },
+        "panDown": { "title": "Pan down", "type": "string" },
+        "showMap": {
+          "title": "Show map",
+          "description": "\"Show the whole map\", \"Show the whole network\", \"Show the whole tree\"",
+          "type": "string"
+        },
+        "showNetwork": { "title": "Show network", "type": "string" },
+        "showTree": { "title": "Show tree", "type": "string" },
+        "wholeMap": {
+          "title": "Whole map",
+          "description": "\"Showing the whole map.\", \"Showing the whole network.\", \"The whole tree.\"",
+          "type": "string"
+        },
+        "wholeNetwork": { "title": "Whole network", "type": "string" },
+        "wholeTree": { "title": "Whole tree", "type": "string" },
+        "zoomed": {
+          "title": "Zoomed",
+          "description": "\"Zoom {factor} times the whole view.\"",
+          "type": "string"
+        },
+        "movedLeft": {
+          "title": "Moved left",
+          "description": "\"Moved left.\", and so on: a view panned, or after its name a node moved.",
+          "type": "string"
+        },
+        "movedRight": { "title": "Moved right", "type": "string" },
+        "movedUp": { "title": "Moved up", "type": "string" },
+        "movedDown": { "title": "Moved down", "type": "string" },
+        "nodeMoved": {
+          "title": "Node moved",
+          "description": "\"Moved {name}.\": a node dragged.",
+          "type": "string"
+        },
+        "resetNodes": {
+          "title": "Reset nodes",
+          "description": "\"Put moved nodes back\": a network's button.",
+          "type": "string"
+        },
+        "nodesReset": {
+          "title": "Nodes reset",
+          "description": "\"Put the moved nodes back.\", \"Put {name} back.\"",
+          "type": "string"
+        },
+        "nodeReset": { "title": "Node reset", "type": "string" },
+        "arranging": {
+          "title": "Arranging",
+          "description": "\"Arranging the network. Nodes: {nodes}. Links: {links}.\"",
+          "type": "string"
+        },
+        "levelUp": {
+          "title": "Level up",
+          "description": "\"Up one level\": a drilled tree's button.",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "description": "\"Path\": the accessible name of a tree's breadcrumbs.",
+          "type": "string"
+        },
+        "all": {
+          "title": "All",
+          "description": "\"All\": the first of them, the whole tree.",
+          "type": "string"
+        },
+        "everyPanel": {
+          "title": "Every panel",
+          "description": "\"In every panel.\": facets' trees drill together.",
+          "type": "string"
+        },
+        "markHidden": {
+          "title": "Mark hidden",
+          "description": "\"Hidden.\": a mark hidden whole.",
+          "type": "string"
+        },
+        "turnLeft": {
+          "title": "Turn left",
+          "description": "\"Turn left\", \"Turn right\", \"Tilt up\", \"Tilt down\", \"Reset view\": buttons of a 3D chart.",
+          "type": "string"
+        },
+        "turnRight": { "title": "Turn right", "type": "string" },
+        "tiltUp": { "title": "Tilt up", "type": "string" },
+        "tiltDown": { "title": "Tilt down", "type": "string" },
+        "resetView": { "title": "Reset view", "type": "string" },
+        "camera": {
+          "title": "Camera",
+          "description": "\"Seen from azimuth {azimuth}°, elevation {elevation}°, zoom {zoom}.\"",
+          "type": "string"
+        },
+        "panKeys": {
+          "title": "Pan keys",
+          "description": "\"Shift with the arrow keys pans it.\", \"Plus and minus zoom.\"",
+          "type": "string"
+        },
+        "zoomKeys": { "title": "Zoom keys", "type": "string" },
+        "mapKeys": {
+          "title": "Map keys",
+          "description": "\"0 shows the whole map.\", \"0 shows the whole network.\"",
+          "type": "string"
+        },
+        "networkKeys": { "title": "Network keys", "type": "string" },
+        "nodeKeys": {
+          "title": "Node keys",
+          "description": "\"Shift with the arrow keys moves the node read, and 0 puts moved nodes back.\"",
+          "type": "string"
+        },
+        "nodePanKeys": {
+          "title": "Node pan keys",
+          "description": "\"Alt with Shift and the arrow keys moves the node read.\"",
+          "type": "string"
+        },
+        "treeKeys": {
+          "title": "Tree keys",
+          "description": "\"Enter opens the node read, Backspace goes up a level, and 0 shows the whole tree.\"",
+          "type": "string"
+        },
+        "viewKeys": {
+          "title": "View keys",
+          "description": "\"Shift with the arrow keys turns it, and plus and minus zoom.\"",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "ChartSelection": {
       "description": "A chart's selection: one at a time, of a brush, of items, or of series; each replaces the others.",
       "anyOf": [
@@ -2792,6 +3292,11 @@
           "title": "Locale",
           "description": "BCP 47 locale for labels; defaults to the runtime locale.",
           "type": "string"
+        },
+        "messages": {
+          "title": "Messages",
+          "description": "The words the chart writes itself (its legend's and toolbars' names, what it reads aloud), for an application in another language: `{ hide: \"{name} ausblenden\" }`. Those left out stay English, whatever the `locale`; an update replaces them whole.",
+          "$ref": "#/$defs/ChartMessages"
         },
         "timeZone": {
           "title": "Time zone",
@@ -3330,6 +3835,10 @@
         }
       ],
       "additionalProperties": false
+    },
+    "CountMessage": {
+      "description": "A message with a `{count}`: one text for every count, or one for each form (see `PluralMessage`).",
+      "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/PluralMessage" }]
     },
     "CursorAction": {
       "description": "The cursor follows a drag, which pans nothing (as a touch scrubs along a line).",
@@ -7838,6 +8347,20 @@
         "stroke": { "title": "Stroke", "type": "string" },
         "strokeWidth": { "title": "Stroke width", "type": "number", "minimum": 0 }
       },
+      "additionalProperties": false
+    },
+    "PluralMessage": {
+      "description": "A message counting something in the forms its language counts in, chosen for `{count}` by the rules of the chart's `locale` (`Intl.PluralRules`): `{ one: \"{count} Zeile\", other: \"{count} Zeilen\" }`. A form left out reads as `other`.",
+      "type": "object",
+      "properties": {
+        "zero": { "title": "Zero", "type": "string" },
+        "one": { "title": "One", "type": "string" },
+        "two": { "title": "Two", "type": "string" },
+        "few": { "title": "Few", "type": "string" },
+        "many": { "title": "Many", "type": "string" },
+        "other": { "title": "Other", "type": "string" }
+      },
+      "required": ["other"],
       "additionalProperties": false
     },
     "Point3DSpec": {

@@ -21,6 +21,7 @@
     "sankey nodeTooltip.content.label: refused": "As field.",
     "sankey nodeTooltip.heading.field: refused": "As content's field.",
     "sankey nodeTooltip.heading.label: refused": "As content's field.",
+    "chart messages: unchecked": "The messages are checked by their own list, which knows each one's places too (options/messages.ts); the test of messages (packages/herceg/test/spec/messages.test.ts) refuses an unknown key by it.",
     "chart marks: unchecked": "Marks are built by the mark functions, which check their own options; a chart takes them as built.",
     "chart fields[*].displays: refused": "Of compileFields()'s compiled fields, which the inventory joins with displays by field name; compiled fields are built, and taken as they are.",
     "chart fields[*].displayOf: refused": "As displays.",
@@ -241,6 +242,7 @@
         }
       },
       "untyped": {
+        "messages": "Python takes the messages as a mapping by the same keys, checked by the list of messages and their places herceg's build writes for it.",
         "data": "Python takes each table as a data frame, an Arrow table, NumPy arrays, or a mapping of columns, which it writes as the spec's tables.",
         "facet.gap": "As a layout grid's gap: Python takes the gaps between rows and between columns as a pair, (row, column), where the spec writes { row, column }.",
         "drillRoot": "Python takes one tree's root, as a key or the hg.DrillRoot on_drill reports, which it writes as the key; roots per subplot are not offered yet."
@@ -273,6 +275,7 @@
         }
       },
       "untyped": {
+        "messages": "As the chart's: the widget's update() takes a mapping by the same keys.",
         "navigator": "TypeScript takes navigator()'s Navigator, an instance; the widget's update() takes the hg.Navigator dataclass.",
         "align": "TypeScript takes alignGroup()'s AlignGroup, an instance; the widget's update() takes a group's name or the hg.Align dataclass."
       }

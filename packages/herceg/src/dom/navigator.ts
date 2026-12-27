@@ -8,6 +8,7 @@
 //
 // This module imports no code: what it shared with the chart's own modules
 // would move out of the chart's bundle into a chunk of its own.
+import type { Say } from "../model/messages.ts";
 import type { DrawnStrip } from "../model/navigator.ts";
 import type { Chart } from "./handle.ts";
 
@@ -56,19 +57,21 @@ interface Drag {
   moved: boolean;
 }
 
-/** Makes the sliders of `chart`, over the strip that `strip` reads, as wide as `touch` says a finger needs. */
+/** Makes the sliders of `chart`, over the strip that `strip` reads, as wide as `touch` says a finger needs, named by `say`. */
 export function controls(
   chart: Chart,
   strip: () => DrawnStrip | undefined,
   touch: () => number,
+  say: () => Say,
 ): Sliders {
-  return new Sliders(chart, strip, touch);
+  return new Sliders(chart, strip, touch, say);
 }
 
 export class Sliders {
   readonly #chart: Chart;
   readonly #read: () => DrawnStrip | undefined;
   readonly #touch: () => number;
+  readonly #say: () => Say;
   readonly #group: HTMLDivElement;
   readonly #parts: Record<Part, HTMLDivElement>;
   readonly #live: HTMLDivElement;
@@ -82,7 +85,13 @@ export class Sliders {
   /** What the parts' styles and attributes were last set to, by element and name. */
   readonly #set = new WeakMap<Element, Map<string, string>>();
 
-  constructor(chart: Chart, strip: () => DrawnStrip | undefined, touch: () => number) {
+  constructor(
+    chart: Chart,
+    strip: () => DrawnStrip | undefined,
+    touch: () => number,
+    say: () => Say,
+  ) {
+    this.#say = say;
     this.#chart = chart;
     this.#read = strip;
     this.#touch = touch;
@@ -90,14 +99,12 @@ export class Sliders {
     const div = () => document.createElement("div");
     this.#group = div();
     this.#group.setAttribute("role", "group");
-    this.#group.setAttribute("aria-label", "Range navigator");
     this.#group.style.cssText =
       "position:absolute;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair";
-    const slider = (label: string, cursor: string, z: number) => {
+    const slider = (cursor: string, z: number) => {
       const part = div();
       part.setAttribute("role", "slider");
       part.setAttribute("aria-orientation", "horizontal");
-      part.setAttribute("aria-label", label);
       part.tabIndex = 0;
       // The chart's own, whose focus from a press draws no ring until a key (see press-focus.ts).
       part.setAttribute("data-herceg-focus", "");
@@ -105,9 +112,9 @@ export class Sliders {
       return part;
     };
     this.#parts = {
-      left: slider("Start of the shown range", "ew-resize", 2),
-      window: slider("Shown range", "grab", 1),
-      right: slider("End of the shown range", "ew-resize", 2),
+      left: slider("ew-resize", 2),
+      window: slider("grab", 1),
+      right: slider("ew-resize", 2),
     };
     this.#live = div();
     this.#live.setAttribute("aria-live", "polite");
@@ -153,6 +160,8 @@ export class Sliders {
   /** Places the parts over the strip drawn, and says what they show. */
   #update(): void {
     const strip = this.#strip();
+    const say = this.#say();
+    this.#attribute(this.#group, "aria-label", say("navigator", "Range navigator"));
     this.#attribute(this.#group, "hidden", strip ? null : "");
     if (!strip) {
       // A drag cannot go on over a strip that is not drawn.
@@ -161,12 +170,15 @@ export class Sliders {
     }
     const { plot, shown } = strip;
     // Under several panels, it says what it moves: all of them, or some.
-    const { length } = strip.panels;
-    const all = length === this.#chart.getPanels().length ? "all " : "";
     this.#attribute(
       this.#group,
       "aria-description",
-      length > 1 ? `Shows and moves the x range of ${all}${length} panels` : null,
+      strip.panels.length > 1
+        ? say("navigatorPanels", "It moves the x range of {count} of {total} panels.", {
+            count: strip.panels.length,
+            total: this.#chart.getPanels().length,
+          })
+        : null,
     );
     // A strip that turned around, or changed its scale's type or breaks
     // (the chart did), ends a drag over it: its pixels no longer mean what
@@ -237,10 +249,11 @@ export class Sliders {
       start,
       bound(pan(-Infinity), 0),
       bound(pan(Infinity), 0),
-      `${format(start)} to ${format(end)}`,
+      say("range", "{start} to {end}", { start: format(start), end: format(end) }),
     );
-    this.#attribute(startEdge, "aria-label", "Start of the shown range");
-    this.#attribute(endEdge, "aria-label", "End of the shown range");
+    this.#attribute(startEdge, "aria-label", say("rangeStart", "Start of the shown range"));
+    this.#attribute(middle, "aria-label", say("rangeShown", "Shown range"));
+    this.#attribute(endEdge, "aria-label", say("rangeEnd", "End of the shown range"));
   }
 
   /** A value as the x axis of the strip's first panel writes it, which every panel shares. */
@@ -251,8 +264,11 @@ export class Sliders {
   #announce(): void {
     const strip = this.#strip();
     if (!strip) return;
-    const [start, end] = strip.shown;
-    this.#live.textContent = `Showing ${this.#format(start, strip)} to ${this.#format(end, strip)}.`;
+    const say = this.#say();
+    const [start, end] = strip.shown.map((value) => this.#format(value, strip));
+    this.#live.textContent = say("showing", "Showing {range}.", {
+      range: say("range", "{start} to {end}", { start: start!, end: end! }),
+    });
   }
 
   /** Announces where the window is once keys stop moving it. */

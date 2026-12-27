@@ -1037,7 +1037,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   summarize(
     parts: readonly Series[],
     name: string,
-    { format, bands, x: xScale, y: yScale }: SummaryContext,
+    { format, bands, sentence, x: xScale, y: yScale }: SummaryContext,
   ): string | undefined {
     const { x: bandX, y: bandY } = this.#banded;
     // Points of no encoded field are drawn wherever they are placed.
@@ -1085,12 +1085,11 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       if (partRow >= 0 && (lastRow < 0 || rank(partRow) > rank(lastRow)))
         [last, lastRow] = [partLast, partRow];
     }
-    if (points === 0) return `${name}: no data`;
-    const count = `${points} point${points === 1 ? "" : "s"}`;
+    if (points === 0) return sentence(undefined, format.y);
     // Values as tooltips write them: their field's display over their axis'.
     const value = parts[0]?.write?.(format.y) ?? format.y;
-    if (!bandY)
-      return `${name}: ${count}, from ${value(low)} to ${value(high)}, last ${value(last)}`;
+    if (!bandY) return sentence({ count: points, min: low, max: high, last }, value);
+    const count = `${points} point${points === 1 ? "" : "s"}`;
     const among = `${count} in ${categories} ${categories === 1 ? "category" : "categories"}`;
     const x = parts[0]?.fields?.of(this.table, this.#fields.x)?.over(format.x) ?? format.x;
     return bandX ? `${name}: ${among}` : `${name}: ${among}, x from ${x(low)} to ${x(high)}`;

@@ -180,7 +180,7 @@ describe("3D charts", () => {
     const start = chart.getCamera()!;
     key(chart, "ArrowLeft", true);
     expect(chart.getCamera()!.azimuth).toBe(start.azimuth - 15);
-    expect(live.textContent).toBe("Seen from azimuth -75°, elevation 25°.");
+    expect(live.textContent).toBe("Seen from azimuth -75°, elevation 25°, zoom 1.");
     key(chart, "ArrowUp", true);
     expect(chart.getCamera()!.elevation).toBe(40);
     key(chart, "+");

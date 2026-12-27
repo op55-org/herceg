@@ -20,6 +20,7 @@ import {
   type ControlsHost,
   DRAG_THRESHOLD,
   listens,
+  movedWay,
   PointerOwnership,
   WAYS,
 } from "./controls.ts";
@@ -60,7 +61,7 @@ export class Controls implements ChartControls {
       (event, panel) => this.#onNode(event, panel),
       (panel) => [
         {
-          label: "Put moved nodes back",
+          label: () => host.model.say("resetNodes", "Put moved nodes back"),
           glyph: RESET_GLYPH,
           act: (cause) => this.#reset(panel(), cause),
           hidden: () => !moved(panel()),
@@ -155,14 +156,16 @@ export class Controls implements ChartControls {
   #reset(panel: string, cause: ChangeCause = "pointer"): void {
     const items = this.#host.model.items;
     items?.by(cause, () => items.resetItemPositions(panel));
-    this.#host.announce("Put the moved nodes back.");
+    this.#host.announce(this.#host.model.say("nodesReset", "Put the moved nodes back."));
   }
 
   /** Ends a drag at Escape, saying so. */
   #announceCancel(): void {
     const key = this.#press?.key;
     this.#cancel();
-    if (key !== undefined) this.#host.announce(`Put ${nameOf(key)} back.`);
+    const { model } = this.#host;
+    if (key !== undefined)
+      this.#host.announce(model.say("nodeReset", "Put {name} back.", { name: nameOf(key) }));
   }
 
   /** Ends a drag that did not drop its node: it shows where it was. */
@@ -243,7 +246,8 @@ export class Controls implements ChartControls {
         press.from[1] + y - press.y,
       );
       this.#moveTo(press.panel, press.key, at);
-      this.#host.announce(`Moved ${nameOf(press.key)}.`);
+      const name = nameOf(press.key);
+      this.#host.announce(this.#host.model.say("nodeMoved", "Moved {name}.", { name }));
     });
     const cancel = (event: PointerEvent) => {
       if (event.pointerId === this.#press?.pointer) this.#cancel();
@@ -294,7 +298,7 @@ export class Controls implements ChartControls {
         moves.toLayout(key!, px + way[0] * STEP, py + way[1] * STEP),
         "keyboard",
       );
-      this.#host.announce(`Moved ${nameOf(key!)} ${way[2]}.`);
+      this.#host.announce(`${nameOf(key!)}: ${movedWay(this.#host.model.say, way[2])}`);
     } else if (event.key === "0" && !pans) this.#reset(panel!, "keyboard");
     else return;
     event.preventDefault();

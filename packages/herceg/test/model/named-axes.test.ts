@@ -244,7 +244,7 @@ describe("named value axes", () => {
     expect(axisOf(narrow.scene, "rate")).toBeUndefined();
     expect(axisOf(narrow.scene, "yRight")).toBeDefined();
     expect(narrow.model.omittedAxes()).toEqual(["rate"]);
-    expect(narrow.model.omissionText()).toContain('Value axis "rate" omitted for width.');
+    expect(narrow.model.omissionText()).toContain('Value axes omitted for width: "rate".');
     const [, , rateLine] = narrow.scene.panels[0]!.marks as LineGeometry[];
     expect(rateLine!.path.count).toBe(4);
     // Wide again, it comes back.
@@ -410,7 +410,7 @@ describe("named value axes", () => {
     expect(report.omittedAxes).toEqual(["right"]);
     const svg = renderToSVG(options, { report: true });
     expect(svg.reports).toEqual([report]);
-    expect(svg.output).toContain("Value axis &#34;right&#34; omitted for width.");
+    expect(svg.output).toContain("Value axes omitted for width: &#34;right&#34;.");
   });
 
   it("clear the last axis omissions when a layout mark replaces the chart", () => {
