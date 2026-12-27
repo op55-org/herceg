@@ -139,13 +139,13 @@ def _of_page(
     if str(error).startswith("to_pdf "):
         return error
     if len(charts) == 1:
-        return _of_chart(in_python(error, charts[0]), 0, alone)
+        return _of_chart(in_python(error, [spec for spec, _ in charts[0]._marks]), 0, alone)
     for i, (chart, (spec, buffers)) in enumerate(zip(charts, pages, strict=True)):
         try:
             _render.pdf(spec, buffers, **settings)
         except ChartError as refused:
             if str(refused) == str(error):
-                return _of_chart(in_python(refused, chart), i, alone)
+                return _of_chart(in_python(refused, [spec for spec, _ in chart._marks]), i, alone)
     return error
 
 

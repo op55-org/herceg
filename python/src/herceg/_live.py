@@ -27,6 +27,7 @@ from ._chart import (
     check_axis_limits,
     check_layout_options,
     columns_spec,
+    in_python,
     spec_options,
     table_name,
 )
@@ -352,6 +353,11 @@ class LiveChart:
             return slice(start, len(values))
         order = np.argsort(values, kind="stable")
         return order[start:]
+
+    def in_python(self, error: ChartError) -> ChartError:
+        """What a browser could not draw, named as Python names it, as an
+        export's failure is (``line stroke_width: ...``)."""
+        return in_python(error, self._marks)
 
     def mark_ids(self) -> set[str]:
         """The ids of the marks the chart draws now."""

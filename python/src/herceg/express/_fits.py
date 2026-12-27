@@ -38,7 +38,6 @@ from ._common import (
     keyed_table,
     level_label,
     make_chart,
-    marker_symbol,
     neutral,
     number_column,
     readable,
@@ -56,6 +55,7 @@ from ._common import (
     weights_of,
 )
 from ._forward import Outputs, carry, keys_of, mark_options
+from ._markers import Markers, drawn_as, marker_shapes
 from ._numerics import Estimator
 
 #: Seaborn's ``x_ci``: the ``ci`` level, a standard deviation, a level, or none.
@@ -95,7 +95,7 @@ def regplot(
     fit_reg: bool = True,
     truncate: bool = True,
     grid_size: int = 100,
-    marker: str = "circle",
+    markers: Markers = None,
     z_index: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
     labels: SeriesLabels | Mapping[str, Any] | None = None,
@@ -134,8 +134,10 @@ def regplot(
     None); the fit still uses every row. ``x_partial`` and ``y_partial``
     name columns whose linear effect is removed from ``x`` and ``y``
     first. ``scatter=False`` leaves out the points, ``fit_reg=False`` the
-    fit. ``marker`` is the points' shape: a shape's name (``"square"``), or
-    Matplotlib's code for it, as Seaborn takes it (``"s"``, ``"+"``).
+    fit. ``markers`` is the points' shape: a shape's name (``"square"``) or
+    Matplotlib's code for it (``"s"``, ``"+"``), or shapes that tell the
+    ``series`` apart beside their colors, as ``pointplot`` takes them:
+    ``True``, a list, or a dict by level.
 
     ``z_index``, ``encode``, and ``labels`` go to the fit lines, as
     ``Chart.line`` takes them; the points, estimates, and band take their
@@ -144,9 +146,11 @@ def regplot(
     beside x, y, and the series must have one value per series.
     """
     model = _model(order, logistic, robust, lowess, logx, "regplot")
-    # Circles are the point mark's own shape.
-    shape = marker_symbol(marker, "regplot marker")
-    symbol = None if shape == "circle" else shape
+    if markers is not None and not scatter:
+        raise ChartError(
+            "regplot markers: shapes the points, and scatter=False draws none; drop markers",
+            path="markers",
+        )
     marks = mark_options(
         "regplot",
         z_index=z_index,
@@ -192,6 +196,9 @@ def regplot(
     yc = source.column(y, "regplot y", ("number",))
     variables = variables_of(
         source, "regplot", facet_row, facet_column, series, series_order, axes=[x, y]
+    )
+    symbol, options = drawn_as(
+        marker_shapes(markers, "regplot", series, variables.get(series or "")), series, options
     )
     taken = [x, y, *variables]
     outputs = Outputs(source, marks, taken)

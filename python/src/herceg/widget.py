@@ -202,6 +202,9 @@ class ChartWidget(anywidget.AnyWidget):
         self._select_phase = "commit"
         # What a browser last refused of what Python asked.
         self._error: ChartError | None = None
+        # The first revision whose failure would be news: past the last one
+        # heard, and none before the chart last sent whole, which replaced it.
+        self._failing_from = 0
         names: list[str | StateKey] = [
             *keys,
             "hover",
@@ -656,8 +659,9 @@ class ChartWidget(anywidget.AnyWidget):
 
     @property
     def error(self) -> ChartError | None:
-        """What a browser last refused of what Python asked (a change of view,
-        a selection, keys to hide, an update it could not apply), or None."""
+        """Why the chart last could not be drawn in a browser, or what a
+        browser last refused of what Python asked (a change of view, a
+        selection, keys to hide, an update it could not apply), or None."""
         return self._error
 
     @property
@@ -905,10 +909,12 @@ class ChartWidget(anywidget.AnyWidget):
         self._listen(("visibility", ""), callback, remove)
 
     def on_error(self, callback: Callable[[ChartError], Any], remove: bool = False) -> None:
-        """Calls ``callback(error)`` when a browser refuses what Python asked: a
-        change of view (``set_viewport``), a selection, keys to hide, or an
-        update it could not apply. The call that asked has returned by then,
-        so the error comes here (and to ``error``) instead of being raised."""
+        """Calls ``callback(error)`` when a browser cannot draw the chart, or
+        refuses what Python asked: a change of view (``set_viewport``), a
+        selection, keys to hide, or an update it could not apply. The call
+        that asked has returned by then, so the error comes here (and to
+        ``error``) instead of being raised: once for each change of the
+        chart, however many displays show it."""
         self._listen("error", callback, remove)
 
     def on_drill(
@@ -1149,6 +1155,8 @@ class ChartWidget(anywidget.AnyWidget):
         # The state is built from the current data when it is sent; holding
         # the lock until then keeps a later update from overtaking it.
         with self._lock:
+            if key == "_chart":
+                self._failing_from = max(self._failing_from, self._revision)
             super().send_state(key)
 
     def _push(self, message: Message | None) -> None:
@@ -1157,6 +1165,8 @@ class ChartWidget(anywidget.AnyWidget):
             return
         content, buffers = message
         self._revision += 1
+        if content["type"] == "chart":
+            self._failing_from = self._revision
         self.send({**content, "revision": self._revision}, buffers)
 
     def _set(self, key: StateKey, payload: dict[str, Any] | None) -> None:
@@ -1306,6 +1316,17 @@ class ChartWidget(anywidget.AnyWidget):
                 return
             with self._lock:
                 done = content.get("request")
+                if done is None:
+                    # Every display and browser reports what fails of a chart,
+                    # some of them late.
+                    failed = content.get("revision")
+                    if (
+                        type(failed) is not int
+                        or not self._failing_from <= failed <= self._revision
+                    ):
+                        return
+                    self._failing_from = failed + 1
+                    error = self._live.in_python(error)
                 self._view_requests = [
                     request for request in self._view_requests if request["request"] != done
                 ]

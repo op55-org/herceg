@@ -1,6 +1,7 @@
 // The notebook widget's front end against a stand-in for anywidget's model:
 // what Python sends is applied to the chart, and interaction reaches Python.
 
+import type { ChartErrorInfo } from "herceg/spec";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MountedChart } from "../../../packages/herceg/src/dom/chart.ts";
 import { until } from "../../../packages/herceg/test/browser/frames.ts";
@@ -536,6 +537,41 @@ describe("notebook widget", () => {
         expect(host.querySelector('[role="alert"]')?.textContent).toContain("marks[0].panel");
     },
   );
+
+  it("tells Python of a snapshot it cannot load, first or sent again, and of a draw that fails", () => {
+    const at = (revision: number, options = {}, look = {}): Snapshot => {
+      const made = snapshot(options);
+      const marks = made.spec.marks.map((mark) => ({ ...mark, ...look }));
+      return { ...made, revision, spec: { ...made.spec, marks } };
+    };
+    const model = new MockModel({ _chart: at(0, {}, { panel: "nowhere" }), _listening: [] });
+    mount(model, 2);
+    // After "ready", by which Python knows a chart out of date.
+    expect(model.sent.map(({ type }) => type)).toEqual(["ready", "error"]);
+    // An update of a chart that did not load fails for the same reason.
+    model.receive({ type: "options", revision: 1, options: { title: "Renamed" } });
+    model.set("_chart", at(2, {}, { x: "t".repeat(9999) }));
+    model.set("_chart", at(3));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    model.set("_chart", at(4, { renderer: "canvas" }));
+    const said = model.messages("error").map(({ revision, error }) => {
+      return [revision, (error as ChartErrorInfo).path];
+    });
+    expect(said).toEqual([
+      [0, "marks[0].panel"],
+      [1, "marks[0].panel"],
+      [2, "marks[0].x"],
+      // Each display draws its own, which Python hears once.
+      [4, "renderer"],
+      [4, "renderer"],
+    ]);
+    // An error quoting much of what it refused is sent cut short.
+    const { message } = model.messages("error")[2]!.error as ChartErrorInfo;
+    expect(message).toHaveLength(4001);
+  });
 
   it("changes options in place and removes those set to null", () => {
     const model = new MockModel({ _chart: snapshot(), _listening: [] });

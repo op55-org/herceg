@@ -12,7 +12,7 @@ import numpy as np
 from .._chart import Chart
 from .._data import Column, listlike
 from .._encoding import BarLabels, Channel, Encodings, SeriesLabels
-from .._errors import ChartError, is_number
+from .._errors import ChartError
 from .._guides import LegendGuide
 from .._marks.common import Dash
 from .._marks.series import _BAR_CHANNELS, _LINE_CHANNELS, _POINT_CHANNELS
@@ -65,7 +65,15 @@ from ._common import (
     weights_of,
 )
 from ._forward import MarkOptions, Outputs, carry, keys_of, mark_options
-from ._line_looks import LineLooks, base_width, reads_column, size_semantic, style_semantic
+from ._line_looks import (
+    LineLooks,
+    base_width,
+    line_width,
+    reads_column,
+    size_semantic,
+    style_semantic,
+)
+from ._markers import Markers, drawn_as, marker_shapes
 from ._numerics import ErrorFunction, Estimator
 
 Orient = Literal["v", "h", "x", "y"]
@@ -192,6 +200,7 @@ def pointplot(
     weight: str | None = None,
     units: str | None = None,
     dodge: bool = False,
+    markers: Markers = None,
     linestyles: LineStyle | Sequence[LineStyle] | None = None,
     linestyle: LineStyle | None = None,
     join: bool | None = None,
@@ -206,10 +215,18 @@ def pointplot(
     bars, as ``barplot`` computes them, joined by a line per ``series``
     through the categories in order; ``dodge=True`` places each ``series``
     side by side within each category. A series without an estimate in a
-    category breaks its line there. ``linestyles`` is Matplotlib's style of
-    the lines (``"-"``, ``"--"``, ``":"``, or ``"-."``), or a list of them,
-    one per series level; ``"none"`` (or ``""``) draws none, and
-    ``linestyle`` gives one style for every line.
+    category breaks its line there.
+
+    ``markers`` tells the series apart by the points' shapes too: ``True``
+    gives them the point mark's in turn (circles, squares, triangles, ...),
+    a list one per series level, a dict one by level, and a shape draws
+    every point so. Shapes are the point mark's (``"square"``) or
+    Matplotlib's codes for them (``"s"``).
+
+    ``linestyles`` is Matplotlib's style of the lines (``"-"``, ``"--"``,
+    ``":"``, or ``"-."``), or a list of them, one per series level;
+    ``"none"`` (or ``""``) draws none, and ``linestyle`` gives one style
+    for every line.
 
     ``z_index`` and ``encode`` go to the points, as ``Chart.point`` takes
     them; the lines take their color binding (a column or the series
@@ -237,6 +254,10 @@ def pointplot(
         marks,
     )
     styles = _line_styles(linestyles, linestyle, est.series_labels())
+    shapes = marker_shapes(
+        markers, "pointplot", series, est.variables.get(series or ""), marks.encode
+    )
+    symbol, options = drawn_as(shapes, series, options)
     # Each style drawn has a line mark, of the levels it styles.
     drawn = [style for style in dict.fromkeys(styles) if style not in ("none", "")]
     est.joined_lines = bool(drawn)
@@ -253,7 +274,15 @@ def pointplot(
     xy = (est.value, est.category) if est.horizontal else (est.category, est.value)
     # The points come first: their series, in order, give the legend group its
     # colors and slots, which the lines' marks (one per style) then share.
-    chart.point(*xy, series=series, dodge=spread, radius=4, label=label, **marks.primary())
+    chart.point(
+        *xy,
+        series=series,
+        dodge=spread,
+        radius=4,
+        symbol=symbol,
+        label=label,
+        **marks.primary(),
+    )
     est.error_bars(
         chart, dodge=spread, stroke=neutral(options.get("theme")) if marks.colored else None
     )
@@ -322,6 +351,7 @@ def lineplot(
     size_norm: tuple[float, float] | None = None,
     dashes: bool | Sequence[Any] | Mapping[Any, Any] = True,
     style_order: Sequence[Any] | None = None,
+    markers: Markers = None,
     estimator: Estimator | None = "mean",
     errorbar: ErrorBar = ("ci", 95),
     n_boot: int = 1000,
@@ -357,6 +387,11 @@ def lineplot(
     ``style`` their dashes (``dashes``: Seaborn's own, ``False`` for solid
     lines, or a list or dict of dashes, each ``""`` for solid or lengths on
     and off in line widths, in ``style_order``). A legend shows each.
+
+    ``markers`` draws a point at each value the lines join, in a shape by
+    ``style``, or without one by ``series``: ``True`` for the point mark's
+    shapes in turn, a list or dict of each level's, or one shape for every
+    point, as ``pointplot`` takes them. The legend shows the shapes.
 
     ``z_index``, ``encode``, and ``labels`` go to the lines, as
     ``Chart.line`` takes them; a band takes their color binding (a column
@@ -398,6 +433,21 @@ def lineplot(
     )
     if looks is not None:
         variables = {**variables, **looks.grouping}
+    shaped, shaped_levels = (
+        (style, looks.style.levels)
+        if looks is not None and looks.style is not None
+        else (series, variables.get(series or ""))
+    )
+    shapes = marker_shapes(None if markers is False else markers, "lineplot", shaped, shaped_levels)
+    symbol, options = drawn_as(shapes, shaped, options)
+    width = line_width(host_option(options, "theme"), marks.encode)
+    if looks is not None and looks.size is not None:
+        width = max(looks.size.outputs, default=width)
+    line_markers = (
+        None
+        if shapes is None
+        else _LineMarkers(symbol, shapes, shaped == series, max(4.0, width / 2 + 3))
+    )
     weight_values = weight_column(source, weight, "lineplot", [x, y, *variables])
     ranked = unit_ranks(source, units, "lineplot", [x, y, weight, *variables])
     outputs = Outputs(source, marks, {x, y, *variables})
@@ -441,6 +491,7 @@ def lineplot(
             marks,
             outputs,
             looks,
+            line_markers,
         )
     if units is not None:
         raise ChartError(
@@ -504,7 +555,7 @@ def lineplot(
     )
     chart = make_chart(
         drawn,
-        _with_legends(options, looks, series),
+        _with_legends(options, looks, series, line_markers, marks.encode),
         sentence=sentence,
         palette=palette,
         x_label=x,
@@ -523,6 +574,8 @@ def lineplot(
         if color_encode is not None
         else marks.supporting(drawn, neutral(options.get("theme")))
     )
+    if line_markers is not None:
+        line_markers.draw(chart, xy, series, label, line_look, color_encode, marks, drawn, options)
     if interval is not None and error_style == "band":
         # A band per line, of the line's table: each stands for what its
         # line does, sharing its color, legend entry, and visibility.
@@ -544,6 +597,51 @@ def lineplot(
         "lineplot", sentence, {"estimates": readable(table)}, aggregation.seed, dropped
     )
     return record(chart, stats)
+
+
+@dataclasses.dataclass(frozen=True)
+class _LineMarkers:
+    """The points at the values lineplot's lines join (``markers``): the
+    point mark's ``symbol``, the shapes, whether they follow the series,
+    whose legend entries then show them, and a radius that shows past the
+    widest line."""
+
+    symbol: Any
+    shapes: str | Mapping[str, str]
+    by_series: bool
+    radius: float
+
+    def draw(
+        self,
+        chart: Chart,
+        xy: Mapping[str, Any],
+        series: str | None,
+        label: Any,
+        line_look: Mapping[str, Any],
+        color: Encodings | None,
+        marks: MarkOptions,
+        table: Mapping[str, Column],
+        options: Mapping[str, Any],
+    ) -> None:
+        """Adds the points, ringed in the background's color. They come before
+        the marks they stand on, so that legend entries show their shapes,
+        and are painted just above them. The lines answer for them: hovers,
+        clicks, and the keyboard read each value once."""
+        paint = neutral(options.get("theme"))
+        chart.point(
+            xy["x"],
+            xy["y"],
+            series=series,
+            label=label,
+            radius=self.radius,
+            stroke_width=1,
+            symbol=self.symbol,
+            legend=line_look.get("legend") if self.by_series else False,
+            inspect=False,
+            pick=False,
+            z_index=(marks.z_index or 0) + 0.01,
+            **(marks.supporting(table, paint, "fill") if color is None else {"encode": color}),
+        )
 
 
 def _looks(
@@ -596,18 +694,15 @@ def _looks(
                 f"{'widths' if option == 'size' else 'dashes'}, and so does encode.{channel}; "
                 "give one"
             )
-    width = base_width(theme)
-    # Without size, the lines' width is the caller's constant one, which
-    # their dashes scale with, or the theme's.
-    constant = option_of(None if encode is None else encode.stroke_width, "value")
     return LineLooks(
         series,
         None
         if size_column is None
-        else size_semantic(source, size_column, sizes, size_order, size_norm, width),
+        else size_semantic(source, size_column, sizes, size_order, size_norm, base_width(theme)),
         None if style_column is None else style_semantic(source, style_column, dashes, style_order),
         theme,
-        float(constant) if is_number(constant) and not isinstance(constant, bool) else width,
+        # Which their dashes scale with.
+        line_width(theme, encode),
     )
 
 
@@ -666,7 +761,11 @@ def _primary(marks: MarkOptions, color: Encodings | None) -> dict[str, Any]:
 
 
 def _with_legends(
-    options: Mapping[str, Any], looks: LineLooks | None, series: str | None
+    options: Mapping[str, Any],
+    looks: LineLooks | None,
+    series: str | None,
+    markers: _LineMarkers | None,
+    encode: Encodings | None,
 ) -> Mapping[str, Any]:
     """The chart's options with legends of the lines' widths and dashes,
     and of their series' colors (which those replace), unless the chart
@@ -677,7 +776,14 @@ def _with_legends(
     given = list(options.get("guides") or [])
     # A legend of the caller's own lists the series' colors in its place.
     owned = any(isinstance(guide, LegendGuide) for guide in given)
-    legends = looks.legends(series, legend_option, owned)
+    legends = looks.legends(
+        series,
+        legend_option,
+        owned,
+        markers.shapes if markers else None,
+        markers.radius if markers else 0,
+        encode,
+    )
     return {**options, "guides": [*given, *legends]}
 
 
@@ -698,6 +804,7 @@ def _lines_of_rows(
     marks: MarkOptions,
     outputs: Outputs,
     looks: LineLooks | None,
+    markers: _LineMarkers | None,
 ) -> Chart:
     """lineplot without an estimator: the complete `rows` joined in the
     order of their positions (or as given), with `units` one line per unit
@@ -737,7 +844,7 @@ def _lines_of_rows(
     )
     chart = make_chart(
         drawn,
-        _with_legends(options, looks, series),
+        _with_legends(options, looks, series, markers, marks.encode),
         sentence=sentence,
         palette=palette,
         x_label=position if along == "x" else value,
@@ -746,10 +853,13 @@ def _lines_of_rows(
     xy: dict[str, Any] = (
         {"x": position, "y": value} if along == "x" else {"x": value, "y": position, "orient": "y"}
     )
+    label = None if series or looks is not None else column_name(chart, value)
+    if markers is not None:
+        markers.draw(chart, xy, series, label, line_look, color_encode, marks, drawn, options)
     chart.line(
         **xy,
         series=line_series,
-        label=None if series or looks is not None else column_name(chart, value),
+        label=label,
         **line_look,
         **_primary(marks, color_encode),
     )
@@ -980,8 +1090,12 @@ class _CategoryEstimates:
         return self.aggregation.interval
 
     def series_labels(self) -> Sequence[str]:
-        """The series' levels in order, or one name without series."""
-        return self.variables[self.series].labels if self.series else (self.value,)
+        """The series' levels as the table's column numbers them (a
+        category column's every one, used or not), or one name without series."""
+        if self.series is None:
+            return (self.value,)
+        found = self.variables[self.series]
+        return found.labels if found.dictionary is None else found.dictionary
 
     def joined(self, scope: str | None) -> dict[str, Column]:
         """The estimates with a row for every category of each group (facet

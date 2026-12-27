@@ -45,6 +45,7 @@ from ._common import (
 )
 from ._distributions import bivariate, densities
 from ._fits import BandFailures, check_ci, fit_band
+from ._markers import Markers, drawn_as, marker_shapes
 
 #: Pixels per panel of a pairplot by default, and of a jointplot's whole.
 _PAIR_PANEL = 150
@@ -65,6 +66,7 @@ def pairplot(
     kind: Literal["scatter", "reg", "kde", "hist"] = "scatter",
     diag_kind: Literal["auto", "hist", "kde"] | None = "auto",
     corner: bool = False,
+    markers: Markers = None,
     selected: Look | Mapping[str, Any] | None = None,
     unselected: Look | Mapping[str, Any] | None = None,
     **options: Unpack[HelperOptions],
@@ -93,6 +95,8 @@ def pairplot(
     their own. ``corner=True`` leaves out the grid's upper triangle. Rows
     missing a value are left out of the plots that use it. The chart is 150
     pixels per panel unless ``width`` and ``height`` say otherwise.
+    ``markers`` tells the ``series`` apart by their points' shapes too, as
+    ``pointplot`` takes them, with kinds that draw points.
     ``selected`` and ``unselected`` are the scatter plots' looks
     (``hg.Look``) where a selection holds their points (a brush's rows,
     with ``brush=`` and ``row_selection=``), or does not.
@@ -104,6 +108,7 @@ def pairplot(
             f'pairplot series: kind="{kind}" draws one distribution per plot; '
             'give kind="scatter" or "reg" for series'
         )
+    _check_markers(markers, kind, "pairplot")
     if vars is not None and (x_vars is not None or y_vars is not None):
         given = "x_vars" if x_vars is not None else "y_vars"
         raise ChartError(
@@ -195,6 +200,8 @@ def pairplot(
             )
             panels.append(Panel(id, x=AxisOptions(title=xlab), y=y_axis))
             marks.append((kind, i, j))
+    shapes = marker_shapes(markers, "pairplot", series, variables.get(series or ""))
+    symbol, options = drawn_as(shapes, series, options)
     settings: dict[str, Any] = dict(options)
     settings.setdefault("width", _PAIR_PANEL * len(x_names) + 80)
     settings.setdefault("height", _PAIR_PANEL * len(y_names) + 60)
@@ -248,6 +255,7 @@ def pairplot(
                 ylab,
                 series=series,
                 radius=2,
+                symbol=symbol,
                 panel=id,
                 label=label,
                 selected=selected,
@@ -316,6 +324,14 @@ def pairplot(
         dropped,
     )
     return record(chart, stats)
+
+
+def _check_markers(markers: Markers, kind: str, function: str) -> None:
+    if markers is not None and kind not in ("scatter", "reg"):
+        raise ChartError(
+            f'{function} markers: shapes the points, and kind="{kind}" draws none; drop markers',
+            path="markers",
+        )
 
 
 def _pair_fits(
@@ -429,6 +445,7 @@ def jointplot(
     palette: Sequence[str] | None = None,
     kind: Literal["scatter", "reg", "kde", "hist", "hex"] = "scatter",
     bins: int | str = "auto",
+    markers: Markers = None,
     ratio: float = 5,
     space: float = 0.2,
     marginal_ticks: bool = False,
@@ -456,7 +473,8 @@ def jointplot(
     the same histograms in the strips. The number of hexagons across the x
     extent is the mean of the strips' bin counts, rounded down (Seaborn's
     ``gridsize``), using ``bins`` (``"auto"`` by default) for both strips.
-    ``series`` is refused for ``"kde"``, ``"hist"``, and ``"hex"``.
+    ``series`` is refused for ``"kde"``, ``"hist"``, and ``"hex"``, and so is
+    ``markers``, the points' shapes by ``series``, as ``pointplot`` takes them.
     Rows missing ``x`` or ``y`` are left out of every part, so all three
     show the same rows.
     """
@@ -468,6 +486,7 @@ def jointplot(
             f'jointplot series: kind="{kind}" draws one distribution; '
             'give kind="scatter" or "reg" for series'
         )
+    _check_markers(markers, kind, "jointplot")
     if not (ratio > 0):
         raise ChartError(f"jointplot ratio: expected a positive number; received {shown(ratio)}")
     if not (is_finite(space) and space >= 0):
@@ -496,6 +515,8 @@ def jointplot(
     hidden = AxisOptions(show=False, grid=False)
     # The strips' count or density axes.
     counts = AxisOptions(grid=False) if marginal_ticks else hidden
+    shapes = marker_shapes(markers, "jointplot", series, variables.get(series or ""))
+    symbol, options = drawn_as(shapes, series, options)
     settings: dict[str, Any] = dict(options)
     settings.setdefault("width", _JOINT_SIZE)
     settings.setdefault("height", _JOINT_SIZE)
@@ -556,7 +577,7 @@ def jointplot(
         )
     chart = make_chart(table, settings, sentence=sentence, palette=palette)
     label = None if series else column_name(chart, y)
-    chart.point(x, y, series=series, panel="joint", label=label)
+    chart.point(x, y, series=series, symbol=symbol, panel="joint", label=label)
     tables: dict[str, Mapping[str, np.ndarray]] = {
         "x edges": {"edges": x_edges},
         "y edges": {"edges": y_edges},

@@ -65,10 +65,9 @@ The long-term target covers the major chart families. Not yet available:
 - **3D:** meshes, parametric surfaces, bars and text in 3D, isosurfaces,
   and volumes; translucent and wireframed surfaces on the GPU.
 - **Seaborn parity in `herceg.express`:** the parameters it does not take
-  yet: categorical layout (`width`, `gap`, and `native_scale`),
-  histograms' `common_bins`, and `markers` on `lineplot`'s and
-  `pairplot`'s lines and points. Legends of lines' widths and dashes drawn
-  by the engine for every surface, as it draws points' sizes and shapes
+  yet: categorical layout (`width`, `gap`, and `native_scale`) and
+  histograms' `common_bins`. Legends of lines' widths and dashes drawn by
+  the engine for every surface, as it draws points' sizes and shapes
   (Express draws `lineplot`'s as legends of its own).
 
 ## Axes, legends, and layout

@@ -235,19 +235,19 @@ def test_lineplot_orient_y_estimates_x_at_each_y_as_seaborn():
 # regplot and residplot --------------------------------------------------------------
 
 
-def test_regplot_marker_takes_seaborns_codes_and_herceg_shapes():
+def test_regplot_markers_take_seaborns_codes_and_herceg_shapes():
     for code, shape in (("+", "cross"), ("s", "square"), ("^", "triangle"), ("x", "x")):
-        chart = hx.regplot(TIPS, x="time", y="tip", marker=code, n_boot=20)
+        chart = hx.regplot(TIPS, x="time", y="tip", markers=code, n_boot=20)
         points = chart.to_spec()[0]["marks"][0]
         assert points["type"] == "point" and points["symbol"] == shape
         # The same shape as Matplotlib's marker of that code, filled or drawn.
         ax = sns.regplot(TIPS, x="time", y="tip", marker=code, n_boot=20)
         assert ax.collections[0].get_paths()
     assert "symbol" not in hx.regplot(TIPS, x="time", y="tip", n_boot=20).to_spec()[0]["marks"][0]
-    estimates = hx.regplot(TIPS, x="time", y="tip", x_estimator="mean", marker="D", n_boot=20)
+    estimates = hx.regplot(TIPS, x="time", y="tip", x_estimator="mean", markers="D", n_boot=20)
     assert estimates.to_spec()[0]["marks"][0]["symbol"] == "diamond"
-    with pytest.raises(ValueError, match="regplot marker: expected a shape"):
-        hx.regplot(TIPS, x="time", y="tip", marker="hexagon")
+    with pytest.raises(ValueError, match="regplot markers: expected a shape"):
+        hx.regplot(TIPS, x="time", y="tip", markers="hexagon")
 
 
 def test_residplot_color_paints_points_and_lowess_line_as_seaborn():

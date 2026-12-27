@@ -99,7 +99,7 @@ def drill(event):
 
 live.on_click(drill)
 live.on_edge(lambda edge: print(edge.side, edge.bound))  # near an end of `limits`
-live.on_error(lambda error: print(error))  # what a browser refused
+live.on_error(lambda error: print(error))  # what a browser refused or could not draw
 live.show_cursor(x=when)  # hide_cursor() hides it
 live.pin(value=when, axis="x")  # pins the tooltip there; pin() lets it go
 live.on_pin(lambda pinned: print(pinned))  # clicks with hg.Tooltip(pin="click") too
@@ -133,7 +133,10 @@ live.on_pin(lambda pinned: print(pinned))  # clicks with hg.Tooltip(pin="click")
   that took time never undoes what the user brushed meanwhile; refused, it
   changes nothing and `on_select` hears the selection as it is.
 - `set_viewport` asks every browser showing the widget; what one refuses
-  comes to `on_error` as an `hg.ChartError`.
+  comes to `on_error` as an `hg.ChartError`, and `live.error` keeps the
+  last. So does a chart or an update a browser cannot draw, which shows why
+  in the chart's place: once for each change of the chart, however many
+  outputs show it.
 - **Pins** reach every output and survive redisplay; a pin at an item the
   data removed lets go, and `on_pin` hears so.
 - **Dragged rules** (`chart.rule(y=250, id="threshold", drag=True)`) go

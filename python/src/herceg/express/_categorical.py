@@ -49,6 +49,7 @@ from ._common import (
 )
 from ._distributions import _check_kernel, bandwidth_rule
 from ._forward import MarkOptions, Outputs, carry, mark_options
+from ._markers import Markers, drawn_as, marker_shapes
 from ._numerics import BandwidthMethod
 
 Orient = Literal["v", "h", "x", "y"]
@@ -71,6 +72,7 @@ def stripplot(
     dodge: bool = False,
     seed: int | None = 0,
     radius: float | None = None,
+    markers: Markers = None,
     item_key: str | None = None,
     z_index: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
@@ -87,7 +89,8 @@ def stripplot(
     all. Points keep their places as the chart redraws: each is moved by a
     hash of its row and the seed (``seed``, 0 as the point mark's; None
     draws one and records it), not by a random draw. ``radius`` is the
-    points' radius in pixels. ``z_index``, ``encode``, and ``item_key`` (the
+    points' radius in pixels, and ``markers`` their shapes by ``series``, as
+    ``pointplot`` takes them. ``z_index``, ``encode``, and ``item_key`` (the
     column naming each point) go to the points, as ``Chart.point`` takes
     them, reading any column of the data.
     """
@@ -98,6 +101,10 @@ def stripplot(
     layout = _Categories(
         data, x, y, series, order, series_order, orient, options, "stripplot", marks
     )
+    shapes = marker_shapes(
+        markers, "stripplot", series, layout.variables.get(series or ""), marks.encode
+    )
+    symbol, options = drawn_as(shapes, series, options)
     sentence = f"Points show each {layout.value} for each {layout.category}{by(series)}"
     if spread is not None:
         sentence += (
@@ -115,6 +122,7 @@ def stripplot(
         dodge=dodge and series is not None,
         jitter=spread,
         radius=radius,
+        symbol=symbol,
         label=None if series else column_name(chart, layout.value),
         **marks.primary(),
     )
@@ -141,6 +149,7 @@ def swarmplot(
     dodge: bool = False,
     radius: float = 2.5,
     warn_thresh: float = 0.05,
+    markers: Markers = None,
     item_key: str | None = None,
     z_index: float | None = None,
     encode: Encodings | Mapping[str, Any] | None = None,
@@ -157,7 +166,8 @@ def swarmplot(
     out at the chart's ``width`` and ``height`` (or 640 by 320 pixels) and,
     as Seaborn does, warns when more than ``warn_thresh`` of a category's
     points (0.05) cannot be placed. ``radius`` is the points' radius in
-    pixels. ``z_index``, ``encode``, and ``item_key`` (the column naming each
+    pixels, and ``markers`` their shapes by ``series``, as ``pointplot``
+    takes them. ``z_index``, ``encode``, and ``item_key`` (the column naming each
     point) go to the points, as ``Chart.point`` takes them, reading any
     column of the data.
     """
@@ -175,6 +185,10 @@ def swarmplot(
     layout = _Categories(
         data, x, y, series, order, series_order, orient, options, "swarmplot", marks
     )
+    shapes = marker_shapes(
+        markers, "swarmplot", series, layout.variables.get(series or ""), marks.encode
+    )
+    symbol, options = drawn_as(shapes, series, options)
     spread = dodge and series is not None
     sentence = (
         f"Points show each {layout.value} for each {layout.category}{by(series)}, "
@@ -192,6 +206,7 @@ def swarmplot(
         dodge=spread,
         swarm=True,
         radius=float(radius),
+        symbol=symbol,
         label=None if series else column_name(chart, layout.value),
         **marks.primary(),
     )

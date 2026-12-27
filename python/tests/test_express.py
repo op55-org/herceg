@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from malformed import Converting
 from spec_schema import VALIDATOR
@@ -885,6 +886,108 @@ def test_express_plots_draw_in_a_panel_of_another_chart():
     widget = chart.widget()
     with pytest.raises(ValueError, match="the express plots in panels 'flippers', 'masses'"):
         widget.append({key: values[:1] for key, values in PENGUINS.items()})
+
+
+# Markers ------------------------------------------------------------------------------
+
+TURN = {"thu": "circle", "fri": "square", "sat": "triangle", "sun": "diamond"}
+DAYS = pd.DataFrame({**TIPS, "day": pd.Categorical(TIPS["day"], categories=[*TURN])})
+XY = {"x": "size", "y": "tip"}
+
+
+@pytest.mark.parametrize(
+    ("function", "options", "column", "shapes"),
+    [
+        (hx.lineplot, {**XY, "markers": True}, "day", TURN),
+        (hx.lineplot, {**XY, "markers": True, "estimator": None, "errorbar": None}, "day", TURN),
+        # Shapes follow the style where one is given, as dashes do.
+        (
+            hx.lineplot,
+            {**XY, "style": "sex", "style_order": ["male", "female"], "markers": ["D", "s"]},
+            "sex",
+            {"male": "diamond", "female": "square"},
+        ),
+        (
+            hx.pointplot,
+            {"x": "sex", "y": "tip", "markers": list("os^D"), "series_order": [*TURN][::-1]},
+            "day",
+            {"sun": "circle", "sat": "square", "fri": "triangle", "thu": "diamond"},
+        ),
+        (
+            hx.regplot,
+            {**XY, "markers": dict(TURN, thu="x"), "ci": None},
+            "day",
+            dict(TURN, thu="x"),
+        ),
+        (hx.stripplot, {"x": "sex", "y": "tip", "markers": True}, "day", TURN),
+        (hx.swarmplot, {"x": "sex", "y": "tip", "markers": True, "radius": 1}, "day", TURN),
+        (hx.pairplot, {"vars": ["tip", "bill"], "markers": True}, "day", TURN),
+        (hx.jointplot, {**XY, "markers": True}, "day", TURN),
+    ],
+)
+def test_markers_give_each_level_its_shape(function, options, column, shapes):
+    spec, _ = function(DAYS, series="day", **options).to_spec()
+    [points] = {json.dumps(mark["symbol"]) for mark in spec["marks"] if mark["type"] == "point"}
+    assert json.loads(points) == {"field": column, "scale": "markers"}
+    assert spec["scales"]["markers"]["map"] == shapes
+
+
+def test_markers_show_in_legends_and_hold_in_panels_and_subsets():
+    # Of the days, one is left out: the others keep their shapes, and their lines.
+    late = DAYS[DAYS["day"] != "thu"]
+    chart = hg.Chart(late, width=800)
+    left, right = chart.columns([1, 1])
+    hx.pointplot(late, x="sex", y="tip", series="day", markers=True, panel=left.panel("a"))
+    hx.lineplot(late, x="size", y="tip", series="day", markers=list("Dosx"), panel=right.panel("b"))
+    spec, buffers = chart.to_spec()
+    symbols = [mark["symbol"]["scale"] for mark in spec["marks"] if mark["type"] == "point"]
+    assert [spec["scales"][scale]["map"]["fri"] for scale in symbols] == ["square", "circle"]
+    [line] = [mark for mark in spec["marks"] if mark["type"] == "line" and mark["panel"] == "a"]
+    codes = spec["data"][line["data"]]["columns"]["day"]["codes"]
+    assert set(np.frombuffer(buffers[codes], "<i4")) == {1, 2, 3}
+    # The one legend shows the shapes of the plot drawn first: a square, a triangle, a diamond.
+    drawn = re.findall(r'<path [^>]*\bd="([^"]+Z)"[^>]*/><text [^>]*>(\w+)</text>', chart.to_svg())
+    assert {label: path.count("L") for path, label in drawn} == {"fri": 3, "sat": 2, "sun": 3}
+    assert next(path for path, label in drawn if label == "fri").startswith("M-4 -4")
+    # A style's legend lists the day left out in the shape given for it, and
+    # stands for the series' where they are one column.
+    shapes = dict(TURN, thu="x")
+    spec, _ = hx.lineplot(late, **XY, style="day", markers=shapes).to_spec()
+    [guide] = spec["guides"]
+    listed = {entry["label"]: entry["swatch"]["parts"][1]["symbol"] for entry in guide["entries"]}
+    assert listed == shapes
+    spec, _ = hx.lineplot(late, **XY, style="day", series="day", markers=shapes).to_spec()
+    assert [guide["swatches"] for guide in spec["guides"]] == ["mark"]
+
+
+@pytest.mark.parametrize(
+    ("function", "options", "message"),
+    [
+        (hx.lineplot, {"markers": ["o", "s"]}, "lineplot markers: expected 4 shapes, one per"),
+        (hx.lineplot, {"markers": {"thu": "o"}}, "lineplot markers: gives no shape for 'fri'"),
+        (hx.lineplot, {"markers": ["o"], "series": None}, "markers: .* give series, or one shape"),
+        (hx.regplot, {"markers": "s", "scatter": False}, "scatter=False draws none; drop markers"),
+        (hx.jointplot, {"markers": True, "kind": "hex", "series": None}, 'kind="hex" draws none'),
+        (
+            hx.stripplot,
+            {"markers": "s", "encode": hg.Encodings(symbol=hg.Channel(value="x"))},
+            "stripplot encode: markers= sets the points' shapes",
+        ),
+    ],
+)
+def test_markers_are_refused_where_no_shape_can_be_drawn(function, options, message):
+    with pytest.raises(ValueError, match=message):
+        function(DAYS, **{"x": "size", "y": "tip", "series": "day", **options})
+
+
+def test_a_marker_that_is_no_shape_is_refused_where_it_was_given():
+    for markers, path in (
+        (["o", "oops", "s", "s"], "markers[1]"),
+        (dict(TURN, fri="oops"), "markers.fri"),
+    ):
+        with pytest.raises(hg.ChartError, match="expected a shape") as raised:
+            hx.regplot(DAYS, **XY, series="day", markers=markers)
+        assert raised.value.path == path
 
 
 # Arrangements -------------------------------------------------------------------------

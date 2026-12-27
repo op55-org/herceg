@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 import herceg as hg
+import herceg.express as hx
 from herceg import Inspection
 from herceg._events import (
     AxisLabelTarget,
@@ -514,6 +515,48 @@ def test_what_a_browser_refuses_comes_back_as_an_error():
     assert widget.get_state()["_chart"]["viewportRequests"] == []
     browser.reply({"type": "error", "error": "?"})
     assert len(errors) == 1
+
+
+def test_a_chart_that_cannot_be_drawn_is_told_once_a_revision_and_never_late():
+    widget, browser = live()
+    errors = []
+    widget.on_error(lambda error: errors.append(str(error)))
+
+    def fails(revision, said):
+        info = {"code": "load-failed", "message": said, "phase": "render", "path": said[:20]}
+        browser.reply({"type": "error", "error": info, "origin": "A", "revision": revision})
+        heard, errors[:] = list(errors), []
+        return heard
+
+    said = "marks[0].strokeWidth: no context"
+    assert fails(0, said) == ["line stroke_width: no context"]
+    assert fails(0, said) == []  # another display's, or another browser's
+    widget.update(title="Renamed")
+    widget.update(title="Again")
+    # A slow kernel hears of a change after making the next.
+    assert len(fails(1, said)) == 1
+    assert len(fails(2, said)) == 1
+    assert fails(1, said) == fails(0, said) == fails(2, said) == []
+    for none in (3, -1, 1.5, True, None, [2]):
+        assert fails(none, said) == []
+    # A notebook opened again draws the chart it saved until it has today's.
+    widget.update(title="Once more")
+    widget.update(title="And again")
+    browser.reply({"type": "ready", "revision": 3})
+    assert fails(3, said) == []
+    assert len(fails(4, said)) == 1
+
+
+def test_a_failure_of_an_express_chart_sent_whole_since_is_not_told():
+    rows = {"x": [0, 1], "y": [1.0, 2.0], "g": ["a", "a"]}
+    widget = hx.lineplot(rows, x="x", y="y", style="g", markers=True).widget()
+    browser = Browser(widget)
+    widget.append({**rows, "g": ["b", "b"]})
+    assert browser.last[0]["type"] == "chart"
+    info = {"code": "load-failed", "message": "no context", "phase": "render"}
+    for revision, heard in ((0, False), (1, True)):
+        browser.reply({"type": "error", "error": info, "origin": "A", "revision": revision})
+        assert (widget.error is not None) == heard
 
 
 def test_views_name_each_panel_and_filter_callbacks_by_panel():

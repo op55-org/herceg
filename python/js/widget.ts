@@ -258,6 +258,8 @@ type Range = readonly [number, number];
 const DEFAULT_HEIGHT = 320;
 /** Hover, zoom, and selection reach Python at most this often, the latest last. */
 const THROTTLE_MS = 100;
+/** The most of an error's text Python is sent: a library's may quote data whole. */
+const MAX_MESSAGE = 4000;
 
 class Widget {
   readonly #model: Model;
@@ -328,12 +330,15 @@ class Widget {
       if (!this.#resyncing && snapshot.revision <= this.#revision) return;
       this.#load(snapshot);
       for (const view of this.#views) this.#mount(view, true, true);
+      this.#reportLoad();
     });
     model.on("msg:custom", (message: Update | CursorMessage, buffers: DataView[]) =>
       this.#receive(message, buffers ?? []),
     );
     // Python sends the whole chart again if this one is out of date.
     model.send({ type: "ready", revision: this.#revision });
+    // After that, by which Python knows a failure of a chart out of date.
+    this.#reportLoad();
   }
 
   render(host: HTMLElement): () => void {
@@ -545,9 +550,15 @@ class Widget {
     }
     let chart: Chart;
     try {
-      chart = createChart(view.element, this.#config);
+      chart = createChart(view.element, {
+        ...this.#config,
+        // What fails shows in the chart's place; what does not stop it from
+        // drawing stays in the console, as without a listener.
+        onError: (error) => (error.fatal ? this.#refused(error) : console.error(error)),
+      });
     } catch (error) {
       showError(view, error);
+      this.#refused(error);
       return;
     }
     view.chart = chart;
@@ -813,16 +824,28 @@ class Widget {
     return !!config.panels && statePanels(config, PLANES).includes(panel);
   }
 
+  /** Tells Python of a chart the engine could not load, which each display shows in its place. */
+  #reportLoad() {
+    if (this.#error !== undefined) this.#refused(this.#error);
+  }
+
   /**
    * Tells Python what a chart refused of what it asked (`request`, a change
-   * of view), or of an update: as the engine says it, with its code and path.
+   * of view) or of an update, or why it could not draw: as the engine says
+   * it, with its code and path. Python hears each display and takes what
+   * they say of one `revision` once.
    */
   #refused(error: unknown, request?: number) {
     const info: ChartErrorInfo = errorInfo(chartError(error, "compile"));
+    const { message } = info;
     this.#model.send({
       type: "error",
-      error: info,
+      error:
+        message.length > MAX_MESSAGE
+          ? { ...info, message: `${message.slice(0, MAX_MESSAGE)}…` }
+          : info,
       origin: this.#origin,
+      revision: this.#revision,
       ...(request !== undefined && { request }),
     });
   }
@@ -1240,8 +1263,7 @@ class Widget {
           view.positions.clear();
           this.#mount(view, true);
         }
-        // A chart the engine refuses is shown in each display's place, and Python hears it once.
-        if (this.#error !== undefined) this.#refused(this.#error);
+        this.#reportLoad();
         return;
       case "options":
         // Changes of view asked for before go, as in Python: the options may change the scales.
@@ -1418,6 +1440,8 @@ class Widget {
   }
 
   #table(name: string): Table {
+    // A chart that did not load has no tables: why is what the update fails for.
+    if (this.#error !== undefined) throw this.#error;
     const table = this.#tables.get(name);
     if (!table) throw new Error(`The chart has no table named "${name}"`);
     return table;
@@ -1430,7 +1454,7 @@ class Widget {
       if (value === null) delete next[key];
       else next[key] = value;
     }
-    if (!this.#config) throw new Error("the chart did not load");
+    if (!this.#config) throw this.#error;
     // Checked as loadSpec checks a whole spec, with the same errors, against
     // the chart's marks (a projection needs maps) over the tables it has.
     const { config } = loadSpec({ ...this.#structure, ...next } as unknown as ChartSpec, [], {

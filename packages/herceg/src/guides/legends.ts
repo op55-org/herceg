@@ -1436,17 +1436,13 @@ function derived(
         sample = look;
         continue;
       }
-      const width = Math.max(sample.width, look.width);
-      const height = Math.max(sample.height, look.height);
-      if (!filled(look) && !lined(sample))
-        sample = { width, height, items: [...sample.items, ...look.items] };
-      else if (filled(look) && !filled(sample))
-        sample = { width, height, items: [...look.items, ...sample.items] };
+      if (!filled(look) && !lined(sample)) sample = layered([sample, look]);
+      else if (filled(look) && !filled(sample)) sample = layered([look, sample]);
       else {
         const dx = sample.width + SAMPLE_GAP;
         sample = {
           width: dx + look.width,
-          height,
+          height: Math.max(sample.height, look.height),
           items: [...sample.items, ...look.items.map((item) => moved(item, dx, 0))],
         };
       }
@@ -1667,19 +1663,21 @@ function swatchItems(kit: GuideKit, swatch: SeriesSwatch): Sample {
     }
     case "glyph":
       return glyphSample(swatch.d, swatch.size, swatch.fill, swatch.stroke, swatch.opacity);
-    case "composite": {
-      // Parts over one another, centered on the widest: a line with its marker on it.
-      const parts = swatch.parts.map((part) => swatchItems(kit, part));
-      const width = Math.max(...parts.map((part) => part.width));
-      return {
-        width,
-        height: Math.max(...parts.map((part) => part.height)),
-        items: parts.flatMap((part) =>
-          part.items.map((item) => moved(item, (width - part.width) / 2, 0)),
-        ),
-      };
-    }
+    case "composite":
+      return layered(swatch.parts.map((part) => swatchItems(kit, part)));
   }
+}
+
+/** Samples over one another, centered on the widest: a line with its marker on it. */
+function layered(parts: readonly Sample[]): Sample {
+  const width = Math.max(...parts.map((part) => part.width));
+  return {
+    width,
+    height: Math.max(...parts.map((part) => part.height)),
+    items: parts.flatMap((part) =>
+      part.items.map((item) => moved(item, (width - part.width) / 2, 0)),
+    ),
+  };
 }
 
 /** A shape `d` about (0, 0) as a swatch at least `size` pixels wide and tall. */

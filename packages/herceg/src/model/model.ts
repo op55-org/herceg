@@ -921,6 +921,8 @@ export class ChartModel {
   touch = 0;
   /** Every mark's series before facets split them, for legends and summaries. */
   #base: MarkSeries[] | undefined;
+  /** The mark of each series of `#base`, by key, once one is asked for (see `markOf`). */
+  #owners: Map<string, Mark> | undefined;
   /** The last scene's legends of color scales, sizes, and shapes. */
   #legendParts: readonly LegendPart[] = [];
   /** What the last scene's legends say of entries that explain rather than toggle (see `PlacedLegend.notes`). */
@@ -4118,6 +4120,7 @@ export class ChartModel {
     this.#records = records;
     this.#panelMarks = seriesMarks;
     this.#base = base;
+    this.#owners = undefined;
     // Legends inside plots go over the content panels, not the navigator's
     // strip; those beside a subplot beside its plot.
     const inside = this.#inside(head, panels);
@@ -4772,7 +4775,11 @@ export class ChartModel {
 
   /** The mark a series of the last scene belongs to. */
   markOf(series: Series): Mark | undefined {
-    return this.#base?.find((entry) => entry.series.some((s) => s.key === series.key))?.mark;
+    // Descriptions and the keyboard ask this of every series, so none is searched for.
+    this.#owners ??= new Map(
+      this.#base?.flatMap(({ mark, series }) => series.map((s) => [s.key, mark] as const)),
+    );
+    return this.#owners.get(series.key);
   }
 
   /** The parts of a series drawn in the last scene: one per panel with facets, else itself. */
@@ -5158,7 +5165,7 @@ export class ChartModel {
     this.#drawn = [];
     this.#records = [];
     this.#panelMarks = [];
-    this.#base = undefined;
+    this.#base = this.#owners = undefined;
     this.#splitter = undefined;
   }
 

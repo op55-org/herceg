@@ -20,7 +20,7 @@ from .._guides import LegendEntry, Swatch, legend
 from ._common import (
     Levels,
     Source,
-    _order_label,
+    by_level,
     category_column,
     levels,
     neutral,
@@ -46,6 +46,15 @@ def base_width(theme: Any) -> float:
         return float(own)
     name = theme if isinstance(theme, str) else option_of(theme, "extends")
     return 2.5 if name in ("high-contrast", "high-contrast-dark") else 2.0
+
+
+def line_width(theme: Any, encode: Encodings | None) -> float:
+    """The width in pixels of lines without `size`: the caller's constant
+    one (``encode.stroke_width``), or the theme's."""
+    constant = option_of(None if encode is None else encode.stroke_width, "value")
+    if is_number(constant) and not isinstance(constant, bool):
+        return float(constant)
+    return base_width(theme)
 
 
 def unique_dashes(n: int) -> list[tuple[float, ...]]:
@@ -173,7 +182,7 @@ def size_semantic(
     mapped = found.dictionary if found.dictionary is not None else found.labels
     n = len(mapped)
     if isinstance(sizes, dict):
-        widths = [float(v) for v in _by_level(sizes, data.kind, mapped, "sizes", "width")]
+        widths = [float(v) for v in by_level(sizes, data.kind, mapped, "lineplot sizes", "width")]
     elif isinstance(sizes, list):
         if len(sizes) != n:
             raise ChartError(
@@ -207,7 +216,7 @@ def style_semantic(
     if dashes is False or dashes is None:
         return Semantic(column, found, tuple(mapped), tuple(() for _ in range(n)))
     if isinstance(dashes, Mapping):
-        given = _by_level(dashes, data.kind, mapped, "dashes", "dash")
+        given = by_level(dashes, data.kind, mapped, "lineplot dashes", "dash")
     elif listlike(dashes):
         if len(dashes) != n:
             raise ChartError(
@@ -226,22 +235,6 @@ def style_semantic(
         tuple(mapped),
         tuple(_dash(value, label) for label, value in zip(mapped, given, strict=True)),
     )
-
-
-def _by_level(
-    given: Mapping[Any, Any], kind: str, levels: Sequence[str], option: str, noun: str
-) -> list[Any]:
-    """The value ``sizes`` or ``dashes`` gives each level, from a dict by level."""
-    by_label = {
-        _order_label(key, kind, f"lineplot {option}"): value for key, value in given.items()
-    }
-    missing = [label for label in levels if label not in by_label]
-    if missing:
-        raise ChartError(
-            f"lineplot {option}: gives no {noun} for {', '.join(map(repr, missing))}; "
-            "give one for every level"
-        )
-    return [by_label[label] for label in levels]
 
 
 def _dash(value: Any, label: str) -> tuple[float, ...]:
@@ -382,25 +375,43 @@ class LineLooks:
             )
         return Channel(field=self.series, scale=option_of(channel, "scale"))
 
-    def legends(self, series_title: str | None, given: Any, owned: bool) -> list[Any]:
+    def legends(
+        self,
+        series_title: str | None,
+        given: Any,
+        owned: bool,
+        shapes: str | Mapping[str, str] | None,
+        radius: float,
+        encode: Encodings | None,
+    ) -> list[Any]:
         """Legends of the series' colors (when there are series and the
         caller's guides list no legend of their own), the sizes' widths, and
-        the styles' dashes, top to bottom (legends are listed nearest the
-        plot first), placed and styled as the chart's ``legend`` option says;
-        the series' legend takes its other options too."""
+        the styles' dashes and markers (`shapes`, by style, of `radius`), top
+        to bottom (legends are listed nearest the plot first), placed and
+        styled as the chart's ``legend`` option says; the series' legend takes
+        its other options too."""
         options = _legend_options(given)
         shared = {name: options[name] for name in ("place", "style", "room") if name in options}
         out = []
-        if self.style is not None:
+        # Where series and style are one column, colored by it, one legend
+        # lists it, in the lines' own looks: where size varies those, by shape.
+        color = self.color(encode)
+        one = (
+            self.style is not None
+            and self.style.column == series_title
+            and option_of(color, "field") == series_title
+        )
+        if one and self.size is None:
+            options = {"swatches": "mark", **options}
+        if self.style is not None and not one:
             entries = [
                 LegendEntry(
                     key=f"{self.style.column} {label}",
                     label=label,
-                    swatch=Swatch(
-                        type="line",
-                        stroke=self.stroke,
-                        stroke_width=self.width,
-                        dash=[length * self.width for length in dash],
+                    swatch=self._swatch(
+                        [length * self.width for length in dash],
+                        shapes if isinstance(shapes, str) else (shapes or {}).get(label),
+                        radius,
                     ),
                 )
                 for label, dash in zip(self.style.labels, self.style.outputs, strict=True)
@@ -420,6 +431,14 @@ class LineLooks:
         if series_title is not None and not owned:
             out.append(legend(**{"title": series_title, **options}))
         return out
+
+    def _swatch(self, dash: list[float], shape: Any, radius: float) -> Swatch:
+        """A style's swatch: its line, dashed, under its marker."""
+        line = Swatch(type="line", stroke=self.stroke, stroke_width=self.width, dash=dash)
+        if shape is None:
+            return line
+        marker = Swatch(type="symbol", symbol=shape, fill=self.stroke, size=2 * radius)
+        return Swatch(type="composite", parts=[line, marker])
 
 
 def _legend_options(given: Any) -> dict[str, Any]:

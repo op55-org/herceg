@@ -1347,7 +1347,8 @@ def _output_settings(function: Callable[_P, _R]) -> Callable[_P, _R]:
             try:
                 return hinted(*args, **kwargs)
             except ChartError as error:
-                raise in_python(error, cast(Chart, args[0])) from error.__cause__
+                chart = cast(Chart, args[0])
+                raise in_python(error, [spec for spec, _ in chart._marks]) from error.__cause__
 
     return output
 
@@ -1357,8 +1358,8 @@ def _output_settings(function: Callable[_P, _R]) -> Callable[_P, _R]:
 _SPEC_LOCATION = re.compile(r"(?:marks\[(\d+)\]\.?)?([^:]*): ")
 
 
-def in_python(error: ChartError, chart: Chart) -> ChartError:
-    """The engine's refusal of a chart's spec located as Python's own are:
+def in_python(error: ChartError, marks: Sequence[Mapping[str, Any]]) -> ChartError:
+    """The engine's refusal of the spec of a chart of `marks` located as Python's own are:
     ``marks[1].strokeWidth: ...`` as ``line stroke_width: ...``, and
     ``description: ...`` as ``Chart description: ...``, for a message that
     starts at the path it refuses."""
@@ -1366,11 +1367,10 @@ def in_python(error: ChartError, chart: Chart) -> ChartError:
     if found is None or python_path(found.group(0)[:-2]) != error.path:
         return error
     index, rest = found.groups()
-    kinds = [spec["type"] for spec, _ in chart._marks]
     if index is None:
         where = f"Chart {python_path(rest)}"
-    elif int(index) < len(kinds):
-        where = " ".join(filter(None, (_method(kinds[int(index)]), python_path(rest))))
+    elif int(index) < len(marks):
+        where = " ".join(filter(None, (_method(marks[int(index)]["type"]), python_path(rest))))
     else:
         return error
     return ChartError.from_info(error.info(), f"{where}: {str(error)[found.end() :]}")

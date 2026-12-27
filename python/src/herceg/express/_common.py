@@ -22,9 +22,9 @@ from typing import Any, TypeVar, get_args
 
 import numpy as np
 
-from .._chart import AxisOptions, Chart, HelperOptions, Panel
+from .._chart import AxisOptions, Chart, HelperOptions, Panel, spec_options
 from .._data import Column, Table, _is_missing, _time_ms, listlike
-from .._encoding import SYMBOLS, LabelPart
+from .._encoding import LabelPart
 from .._errors import (
     ChartError,
     Role,
@@ -344,7 +344,7 @@ def _draw_in(
             "or add marks to it with the panel's methods",
             path="panel",
         )
-    token = _HOST.set({name: chart._settings.get(name) for name in ("theme", "legend")})
+    token = _HOST.set({name: chart._settings.get(name) for name in ("theme", "legend", "scales")})
     try:
         made = draw()
     finally:
@@ -366,6 +366,13 @@ def _draw_in(
         given = made._settings.get(axis)
         if getattr(panel, axis) is None and given is not None:
             setattr(panel, axis, given)
+    # Scales the plot made of its own (its markers' shapes), named apart from the chart's.
+    if made._settings.get("scales"):
+        chart._settings["scales"] = {
+            **(chart._settings.get("scales") or {}),
+            **made._settings["scales"],
+        }
+        chart._options = spec_options(chart._settings)
     # Legends the plot made of its own (lineplot's widths and dashes), over the panel.
     for guide in made._settings.get("guides") or ():
         if isinstance(guide, LegendGuide):
@@ -378,43 +385,15 @@ def _draw_in(
 #: The parameters each express function takes by name, beside the chart's options.
 _PARAMETERS: dict[str, frozenset[str]] = {}
 
-#: The theme and legend of the chart a plot is drawn in a panel of, while it is drawn.
+#: The theme, legend, and scales of the chart a plot is drawn in a panel of, while it is drawn.
 _HOST: ContextVar[Mapping[str, Any] | None] = ContextVar("host", default=None)
 
 
 def host_option(options: Mapping[str, Any], name: str) -> Any:
-    """A chart option a plot draws with (``theme``, ``legend``): its chart's,
+    """A chart option a plot draws with (``theme``, ``legend``, ``scales``): its chart's,
     or in a panel of another chart, that chart's."""
     given = options.get(name)
     return given if given is not None else (_HOST.get() or {}).get(name)
-
-
-#: Matplotlib's marker codes Seaborn takes, as the point mark's shapes.
-_MARKERS = {
-    "o": "circle",
-    "s": "square",
-    "^": "triangle",
-    "v": "triangle-down",
-    "D": "diamond",
-    "d": "diamond",
-    "+": "cross",
-    "P": "cross",
-    "x": "x",
-    "X": "x",
-    "*": "star",
-}
-
-
-def marker_symbol(marker: Any, role: str) -> str:
-    """A point's shape from a shape's name or Matplotlib's code for it."""
-    if isinstance(marker, str) and marker in SYMBOLS:
-        return marker
-    if isinstance(marker, str) and marker in _MARKERS:
-        return _MARKERS[marker]
-    raise ChartError(
-        f"{role}: expected a shape ({', '.join(SYMBOLS)}) or Matplotlib's code for one "
-        f"({', '.join(repr(code) for code in _MARKERS)}); received {shown(marker)}"
-    )
 
 
 def series_of_color(series: str | None, color: str, function: str) -> str:
@@ -622,6 +601,8 @@ class Levels:
     labels: tuple[str, ...]
     dictionary: tuple[str, ...] | None = None
     places: np.ndarray | None = None
+    #: The column's kind, by which a level given for one of its values is read.
+    kind: str = "category"
 
     def __len__(self) -> int:
         return len(self.labels)
@@ -680,7 +661,21 @@ def levels(
         if whole and column.kind == "category":
             return Levels(codes, tuple(labels[i] for i in kept), tuple(labels), kept)
         labels = [labels[i] for i in kept]
-    return Levels(codes, tuple(labels))
+    return Levels(codes, tuple(labels), kind=column.kind)
+
+
+def by_level(
+    given: Mapping[Any, Any], kind: str, levels: Sequence[str], role: str, noun: str
+) -> list[Any]:
+    """The value a dict by level gives each of `levels` of a column of
+    `kind`, refused at `role` (``"lineplot dashes"``) without one."""
+    by_label = {_order_label(key, kind, role): value for key, value in given.items()}
+    missing = [label for label in levels if label not in by_label]
+    if missing:
+        raise ChartError(
+            f"{role}: gives no {noun} for {', '.join(map(repr, missing))}; give one for every level"
+        )
+    return [by_label[label] for label in levels]
 
 
 def _order_label(level: Any, kind: str, role: str) -> str:

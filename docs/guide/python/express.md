@@ -9,6 +9,7 @@ Streamlit like any other chart.
 - [Arguments](#arguments)
 - [Estimates and intervals](#estimates-and-intervals)
 - [Lines by size and style](#lines-by-size-and-style)
+- [Shapes by series](#shapes-by-series)
 - [Regression](#regression)
 - [What was computed](#what-was-computed)
 - [Plots in panels](#plots-in-panels)
@@ -154,6 +155,39 @@ widths evenly spaced from the widest. Dashes scale with each line's width,
 as Matplotlib's do. `orient="y"` runs the lines along y, estimating x at
 each y.
 
+## Shapes by series
+
+`markers` tells series apart by shape as well as by color, for print and
+for readers who do not see the colors. `lineplot`, `pointplot`, `regplot`,
+`stripplot`, `swarmplot`, `pairplot`, and `jointplot` take it:
+
+```python
+hx.lineplot(fmri, x="timepoint", y="signal", series="region", markers=True)
+hx.pointplot(tips, x="day", y="tip", series="sex", markers=["circle", "square"])
+hx.pairplot(penguins, series="species", markers={"Adelie": "o", "Chinstrap": "s", "Gentoo": "^"})
+```
+
+| `markers` | Draws |
+| --- | --- |
+| `True` | The [point mark's](../marks.md#points) eight shapes in turn, starting again with a ninth level |
+| A list | A shape per series level, in their order |
+| A dict | A shape by level |
+| One shape | Every point in it |
+
+A shape is a name of the point mark's (`"square"`) or Matplotlib's code for
+one (`"s"`). The legend's entries show the shapes. Like its color, a level's
+shape stays the same when a filter leaves other categories of a pandas
+categorical without rows. So a list or a dict gives a shape to each of the
+column's categories, those without rows too; drop them with pandas'
+`remove_unused_categories()`. `pointplot`'s `linestyles` counts them the
+same.
+
+`lineplot` draws no points without `markers`, and with `style` the shapes
+follow that column, as the dashes do. Where `style` names the series'
+column, one legend shows color, dash, and shape. `kdeplot`, `ecdfplot`, and
+`histplot` draw curves without points of their own, so they take no
+`markers`.
+
 ## Regression
 
 `regplot` fits per series and panel:
@@ -252,13 +286,13 @@ Timings of express charts against Seaborn are in the
 | `x_jitter`, `y_jitter` | Refused |
 | Line `sizes` in points | Widths in pixels |
 | `pairplot(size=)`, Seaborn's old name for `height` | `height`, the whole chart's in pixels |
-| `marker` as Matplotlib's code | A shape's name (`"square"`), or the codes `"o"`, `"s"`, `"^"`, `"v"`, `"D"`, `"d"`, `"+"`, `"P"`, `"x"`, `"X"`, `"*"` |
+| `marker`, `markers` as Matplotlib's codes | `markers`: a shape's name (`"square"`), or the codes `"o"`, `"s"`, `"^"`, `"v"`, `"D"`, `"d"`, `"+"`, `"P"`, `"x"`, `"X"`, `"*"` |
+| `lineplot(markers=)` shapes by `style` only | By `style`, or without one by `series` |
 | Clustermap colors as any Matplotlib color, missing ones white | Hex, CSS names, or RGB tuples from 0 to 1; missing ones leave their cells empty |
 
 Also: `("se", k)` takes the mean only; weights take the mean and `("ci",
 ...)` only; weights and units together are refused (Seaborn ignores
-units). `pointplot` dodges with grouped bars' arithmetic and takes no
-`markers`. Swarms pack about as tightly, not point for point alike.
+units). `pointplot` dodges with grouped bars' arithmetic. Swarms pack about as tightly, not point for point alike.
 `histplot` draws densities over layered series only, and its 2D form
 takes no `series` or `cbar`; with facets, `pthresh` and `pmax` are
 resolved over every panel's cells together. Bivariate `kdeplot`s take no

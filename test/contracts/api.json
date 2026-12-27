@@ -417,6 +417,10 @@
         "orient": {
           "takes": ["h", "v", "x", "y"],
           "reason": "Express takes seaborn's \"h\" and \"v\" beside \"x\" and \"y\", as seaborn's signatures do; the core's marks take \"x\" and \"y\"."
+        },
+        "markers": {
+          "takes": ["*"],
+          "reason": "Express takes Matplotlib's codes for shapes (\"s\", \"^\") beside the core's names, as people moving from seaborn expect, and a list or a dict of them by series."
         }
       }
     },
@@ -466,7 +470,6 @@
         "native_scale": "Not offered yet.",
         "width": "Not offered yet.",
         "gap": "Not offered yet.",
-        "markers": "Not offered yet.",
         "label": "Not offered yet."
       }
     },
@@ -609,6 +612,7 @@
         "marginal_kws": "Keywords for its plots; Express's jointplot takes those it uses (bins, ci, n_boot, seed, filled) by name."
       },
       "only": {
+        "markers": "The points' shapes by series, as Express's other functions drawing points take them (seaborn's passes one marker to Matplotlib).",
         "bins": "Its histograms' bins (seaborn's joint_kws and marginal_kws).",
         "ci": "The regression band's level for kind=\"reg\" (seaborn's joint_kws).",
         "n_boot": "The regression band's resamples for kind=\"reg\" (seaborn's joint_kws).",
@@ -696,6 +700,12 @@
       }
     },
     "express regplot seaborn": {
+      "spelled": {
+        "marker": {
+          "as": "markers",
+          "reason": "Express's one name for points' shapes: it takes one for every point, as seaborn's marker, or a shape by series, as lmplot's markers."
+        }
+      },
       "only": {
         "series": "Points and fits per series, as seaborn's lmplot draws them by hue.",
         "series_order": "The series' order, as seaborn's lmplot takes hue_order.",
@@ -754,6 +764,7 @@
         }
       },
       "only": {
+        "markers": "The points' shapes by series, as Express's other functions drawing points take them (seaborn's passes one marker to Matplotlib).",
         "seed": "The jitter's seed, so that the chart is made again alike (seaborn draws from NumPy's global state).",
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it.",
         "encode": "The marks' encodings (hg.Encodings), as the core's marks take them.",
@@ -773,6 +784,7 @@
         }
       },
       "only": {
+        "markers": "The points' shapes by series, as Express's other functions drawing points take them (seaborn's passes one marker to Matplotlib).",
         "z_index": "The marks' drawing order among the chart's, as the core's marks take it.",
         "encode": "The marks' encodings (hg.Encodings), as the core's marks take them.",
         "item_key": "The column naming each point, as the core's marks take it, so that selections and transitions follow points across replaced data."
