@@ -1539,17 +1539,23 @@ function recolored(
   };
 }
 
-/**
- * A raster with its cells in `color`, whatever the alpha of their own, as
- * the browser reads the color (as it is without a canvas to read it).
- */
-function filled(raster: RasterGeometry, color: string): RasterGeometry {
+/** The RGBA bytes of `color`: of hex and `rgb()` as `read` has them, of others as a canvas does, where there is one. */
+function bytesOf(
+  color: string,
+  read: GuideKit["colorChannels"] | undefined,
+): Uint8ClampedArray | undefined {
+  const channels = read?.(color);
+  if (channels) return Uint8ClampedArray.from(channels, (v, i) => (i < 3 ? v : v * 255));
   const context =
     typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
-  if (!context) return raster;
+  if (!context) return undefined;
   context.fillStyle = color;
   context.fillRect(0, 0, 1, 1);
-  const paint = context.getImageData(0, 0, 1, 1).data;
+  return context.getImageData(0, 0, 1, 1).data;
+}
+
+/** A raster with its cells in the color `paint` (RGBA bytes), whatever the alpha of their own. */
+function filled(raster: RasterGeometry, paint: Uint8ClampedArray): RasterGeometry {
   return recolored(raster, (out, i) => {
     // Cells of no alpha have bytes above zero too (see `rampBytes`); no cell has none.
     if (out[i] || out[i + 1] || out[i + 2] || out[i + 3]) out.set(paint, i);
@@ -1561,10 +1567,11 @@ function paintOf(kit: HighlightKit, mark: Mark, frame: Frame): Paint & { looked:
   const { selected: given, unselected } = mark.spec as SelectionLooks;
   // A look that changes nothing is none: what it holds shows as the mark's own.
   const selected = given && Object.values(given).some((v) => v !== undefined) ? given : undefined;
-  const lit = selected ? (g: Geometry) => inLook(g, selected, frame) : (g: Geometry) => g;
+  const looked = (g: Geometry, look: Look) => inLook(g, look, frame, kit.guides.colorChannels);
+  const lit = selected ? (g: Geometry) => looked(g, selected) : (g: Geometry) => g;
   return {
     looked: !!(selected || unselected),
-    dim: unselected ? (g) => [inLook(g, unselected, frame)] : (g) => dimLayer(kit, g),
+    dim: unselected ? (g) => [looked(g, unselected)] : (g) => dimLayer(kit, g),
     lit,
     over:
       selected || unselected
@@ -1575,9 +1582,15 @@ function paintOf(kit: HighlightKit, mark: Mark, frame: Frame): Paint & { looked:
 
 /**
  * A geometry in a look: the paint the look gives in place of its own
- * (colors read as the mark reads its own), the rest as drawn.
+ * (colors read as the mark reads its own), the rest as drawn. An image's
+ * pixels take a fill whose channels `read` gives, or a canvas.
  */
-export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
+export function inLook(
+  geometry: Geometry,
+  look: Look,
+  frame: Frame,
+  read?: GuideKit["colorChannels"],
+): Geometry {
   const color = (value: string | undefined, part: string) =>
     value === undefined ? undefined : frame.paint(value, `${geometry.kind} ${part}`);
   const { fill, stroke, strokeWidth, dash, opacity, radius } = look;
@@ -1652,7 +1665,8 @@ export function inLook(geometry: Geometry, look: Look, frame: Frame): Geometry {
   } else if (geometry.kind === "raster") {
     // An image of cells: each in the fill, faded by the fill opacity.
     const paint = color(fill, "fill");
-    if (paint !== undefined) Object.assign(g, filled(geometry as RasterGeometry, paint));
+    const bytes = paint && bytesOf(paint, read);
+    if (bytes) Object.assign(g, filled(geometry as RasterGeometry, bytes));
     if (fillOpacity !== undefined)
       (g as Record<string, unknown>).draw = faded(opaque(geometry.draw), fillOpacity);
   } else {

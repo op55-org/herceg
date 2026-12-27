@@ -419,21 +419,27 @@ describe("heatmaps of few cells in static SVG", () => {
     expect(binned).not.toContain("<image");
   });
 
-  it("draw a selection over cells as rectangles: the cells dimmed, and the selected ones lit", () => {
+  it("draw a selection over cells as rectangles: the cells dimmed, or in the unselected look", () => {
     const data = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], v: [1, 2, 3, 4] });
     const store = selectionStore(data);
     store.set("focus", selectRows(new RowSet(data).add(3)));
-    const svg = renderToSVG({
-      width: 300,
-      height: 200,
-      marks: [heatmap(data, { x: "x", y: "y", color: "v" })],
-      rowSelection: rowSelection({ store, channel: "focus" }),
-    });
+    const draw = (look: { unselected?: { fill: string } } = {}) =>
+      renderToSVG({
+        width: 300,
+        height: 200,
+        marks: [heatmap(data, { x: "x", y: "y", color: "v", ...look })],
+        rowSelection: rowSelection({ store, channel: "focus" }),
+      });
+    const svg = draw();
     expect(svg).not.toContain("<image");
     // The whole drawn dimmed, then the selected cell over it.
     expect(svg).toMatch(
       /<g opacity="[\d.]+"><g shape-rendering="crispEdges">(<rect [^>]+\/>){4}<\/g><\/g>/,
     );
+    // Without a canvas to read the look's color.
+    expect(
+      draw({ unselected: { fill: "gainsboro" } }).match(/<rect [^>]+ fill="#dcdcdc"\/>/g),
+    ).toHaveLength(4);
   });
 });
 
