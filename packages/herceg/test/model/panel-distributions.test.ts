@@ -162,24 +162,24 @@ describe("histograms split by facets", () => {
     const inspection = model.inspect(b.x.map(12.5), scene.panels[1]!.plot.y + 5, "nearest-x", "B");
     expect(inspection).toMatchObject({ panel: "B", value: 12.5 });
     expect(inspection!.points.map((p) => [p.label, p.text, p.row])).toEqual([
-      ["s", "10 – 15: 2", undefined],
+      ["s, ms 10 – 15", "2", undefined],
     ]);
     // Each series is a stop; one reads both, which share their bins.
     const stops = stopsOf(model, "A");
     expect(stops.map((s) => s.label)).toEqual(["s", "t"]);
     const read = positionOf(model, stops[0]!.key, 0, "A")!;
     expect(read.points.map((p) => [p.label, p.value])).toEqual([
-      ["s", 2],
-      ["t", 1],
+      ["s, ms 0 – 5", 2],
+      ["t, ms 0 – 5", 1],
     ]);
     expect(stopsOf(model, "B").map((s) => s.label)).toEqual(["s"]);
     // Every panel's counts; the fullest bar of any panel; the bins of both x scales.
     const text = describeChart(model);
     expect(text).toContain(
-      "s: 5 values in the bins of 2 x scales from 0 to 40; the fullest, 0 – 5, holds 2.",
+      "s: 5 values of ms in the bins of 2 x scales from 0 to 40; the fullest, 0 – 5, holds 2.",
     );
     // A's bins reach its value without a series.
-    expect(text).toContain("t: 1 value in 8 bins from 0 to 40; the fullest, 0 – 5, holds 1.");
+    expect(text).toContain("t: 1 value of ms in 8 bins from 0 to 40; the fullest, 0 – 5, holds 1.");
   });
 
   it("load from specs and render statically", () => {

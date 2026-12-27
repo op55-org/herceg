@@ -73,7 +73,7 @@ describe("histogram options", () => {
       expect((horizontal ? yScale(model) : xScale(model))!.type).toBe("time");
       const hit = positionOf(model, stopsOf(model, "")[0]!.key, 0)!;
       expect(hit.axis).toBe(horizontal ? "y" : "x");
-      expect(hit.points[0]!.text).toMatch(/Jan 1.* – .*Jan 2.*: 1$/);
+      expect(hit.points[0]!.label).toMatch(/^t .*Jan 1.* – .*Jan 2/);
       expect(describeChart(model)).toMatch(/from .*Jan 1.* to .*Jan 4/);
     },
   );
@@ -96,7 +96,10 @@ describe("histogram options", () => {
     expect(stopsOf(model, "")).toHaveLength(2);
     const hit = model.inspect(xScale(model)!.map(1), yScale(model)!.map(1))!;
     expect(hit.axis).toBe("y");
-    expect(hit.points.map((p) => p.text)).toEqual(["0 – 2: 2", "0 – 2: 0"]);
+    expect(hit.points.map((p) => `${p.label}: ${p.text}`)).toEqual([
+      "a, v 0 – 2: 2",
+      "b, v 0 – 2: 0",
+    ]);
     expect(hit.points.every((p) => p.row === undefined)).toBe(true);
     expect(positionOf(model, a!.key, 1)!.points.map((p) => p.value)).toEqual([0, 3]);
     const rect = rectangles(scene)[0]!.rects;
@@ -104,7 +107,7 @@ describe("histogram options", () => {
     expect(rect[2]).toBeCloseTo(xScale(model)!.map(2) - xScale(model)!.map(0), 4);
     expect(rect[1]).toBeCloseTo(yScale(model)!.map(2) + 0.5, 4);
     expect(rect[3]).toBeCloseTo(Math.abs(yScale(model)!.map(2) - yScale(model)!.map(0)) - 1, 4);
-    expect(describeChart(model)).toContain("a: 2 values in 2 bins from 0 to 4");
+    expect(describeChart(model)).toContain("a: 2 values of v in 2 bins from 0 to 4");
   });
 
   it.each(["count", "probability", "percent", "density"] as const)(
@@ -136,9 +139,10 @@ describe("histogram options", () => {
         expect(values(model)[1]![1]).toBeCloseTo(0.4 * scale);
       }
       expect([...model.series()[1]!.x0!]).toEqual(values(model)[0]);
-      expect(positionOf(model, model.series()[0]!.key, 1)!.points[0]!.text).toMatch(
-        /^0 – 10: cumulative /,
-      );
+      expect(positionOf(model, model.series()[0]!.key, 1)!.points[0]).toMatchObject({
+        label: expect.stringMatching(/ 0 – 10$/),
+        text: expect.stringMatching(/^cumulative /),
+      });
       expect(describeChart(model)).toContain("bars are cumulative from 0");
     },
   );
@@ -361,7 +365,7 @@ describe("histogram options", () => {
     expect(yScale(model)!.domain).toEqual([0, 1]);
     // An empty bin draws nothing; a series' empty share neither.
     expect(rectangles(scene).map((m) => m.count)).toEqual([2, 2]);
-    expect(positionOf(model, a!.key, 0)!.points[0]!.text).toBe("0 – 1: 33.3% share (1 raw)");
+    expect(positionOf(model, a!.key, 0)!.points[0]!.text).toBe("33.3% share (1 raw)");
     model.hidden.add(b!.key);
     model.scene(estimateText);
     expect([...model.series()[0]!.y]).toEqual([1, 1, Number.NaN, Number.NaN]);

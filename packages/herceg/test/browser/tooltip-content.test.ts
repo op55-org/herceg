@@ -13,10 +13,12 @@ import {
   forgetWriters,
   loadInteraction,
 } from "../../src/dom/chart.ts";
+import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
+import { violin } from "../../src/marks/violin.ts";
 import { LOADED } from "../../src/model/guides.ts";
 import { contractTest } from "../helpers/contracts.ts";
-import { boxOf, hover, observations, press, rowsOf, START, said } from "./tooltips.ts";
+import { boxOf, hover, observations, pointAt, press, rowsOf, START, said } from "./tooltips.ts";
 
 let host: HTMLDivElement;
 const charts: Chart[] = [];
@@ -263,4 +265,46 @@ describe("tooltip content", () => {
     },
     "is what the keyboard reads, arriving and with i",
   );
+
+  it("writes what a bin and a violin hold, by pointer and keyboard", async () => {
+    const orders = table({
+      region: ["West", "West", "West", "East"],
+      total: [10, 12, 14, 30],
+      discount: [1, 1, 1, 7],
+    });
+    const cells = await mount({
+      inspection: { mode: "nearest" },
+      marks: [
+        histogram(orders, {
+          x: "total",
+          y: "discount",
+          bins: { x: [0, 20, 40], y: [0, 5, 10] },
+          tooltip: { heading: [{ field: "total" }], content: [{ measure: "count" }, " orders"] },
+        }),
+      ],
+    });
+    pointAt(cells, cells.toPixel(10, { axis: "x" })!, cells.toPixel(2, { axis: "y" })!);
+    expect(rowsOf(cells)).toEqual(["0 – 20", "3 orders"]);
+    cells.root.focus();
+    press(cells, "ArrowRight");
+    expect(said(cells)).toMatch(/^30\. 20 – 40\. 1 orders/);
+
+    const spread = await mount({
+      inspection: { mode: "nearest" },
+      marks: [
+        violin(orders, {
+          x: "region",
+          y: "total",
+          tooltip: { content: [{ field: "region" }, " around ", { measure: "median" }] },
+        }),
+      ],
+    });
+    // West is the left of two bands.
+    const { plot } = spread.getPanels()[0]!;
+    pointAt(spread, plot.x + plot.width / 4, spread.toPixel(12, { axis: "y" })!);
+    expect(rowsOf(spread)).toEqual(["West", "West around 12"]);
+    spread.root.focus();
+    press(spread, "ArrowRight");
+    expect(said(spread)).toMatch(/^West around 12/);
+  });
 });

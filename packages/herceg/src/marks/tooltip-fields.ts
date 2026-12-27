@@ -297,7 +297,7 @@ export function checkTooltip(
           table!,
           read,
           ANY_KIND,
-          `${mark} tooltip.${list}[${i}].${field ? "field" : "label"}`,
+          `${mark} tooltip.${list}[${i}].${field === undefined ? "label" : "field"}`,
         );
     });
 }

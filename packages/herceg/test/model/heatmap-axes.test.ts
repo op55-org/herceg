@@ -655,7 +655,7 @@ describe("heatmap cells between edges", () => {
     // Unequal cells are painted at the plot's resolution.
     expect(raster.columns).toBe(Math.floor(scene.panels[0]!.plot.width));
     const point = model.inspect(xScale(model)!.map(5), yScale(model)!.map(9))!.points[0]!;
-    expect(point).toMatchObject({ label: "5 – 10", text: "2 – 10: 3", value: 3 });
+    expect(point).toMatchObject({ label: "x0 2 – 10, y0 5 – 10", text: "3", value: 3 });
     // Between the cells: nothing.
     expect(model.inspect(xScale(model)!.map(1), yScale(model)!.map(8))).toBeUndefined();
   });

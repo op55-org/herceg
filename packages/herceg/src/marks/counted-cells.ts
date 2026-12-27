@@ -3,16 +3,21 @@
 // read cell by cell, and drawn with the share of each a selection holds.
 
 import type { NumericArray } from "../data/column.ts";
+import type { RowView } from "../data/row-view.ts";
+import type { Schema, Table } from "../data/table.ts";
 import type { LegendPart } from "../model/legend.ts";
 import { markRamp, type SequentialScale } from "../scale/color.ts";
 import type { HexbinSpec, Histogram2DSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { after, fieldName, fieldWriter } from "./field-text.ts";
 import { heatmapUpdates } from "./heatmap-updates.ts";
-import type { CellRows, Frame, Hit, SelectionDrawing } from "./mark.ts";
+import type { AxisFormat, BandContext, CellRows, Frame, Hit, SelectionDrawing } from "./mark.ts";
 import { rampLegend, scaleRamp } from "./ramp-legend.ts";
 import { RowsMark } from "./rows-mark.ts";
 import type { Series } from "./series.ts";
 import { inNoPanel } from "./summary-losses.ts";
+import { BIN_MEASURES, summaryInput } from "./summary-tooltip.ts";
+import type { ItemReader } from "./tooltip-fields.ts";
 
 /** A facet split's series, as of what they were counted from. */
 interface Split {
@@ -21,6 +26,9 @@ interface Split {
   groups: string;
   series: Series[];
 }
+
+/** Where a cell is along an axis: between a bin's edges, or at a hexagon's middle. */
+export type Place = { readonly from: number; readonly to: number } | { readonly value: number };
 
 /** `Cells` are what a series counted, and `Picked` what a selection holds of them. */
 export abstract class CountedCellsMark<
@@ -51,8 +59,16 @@ export abstract class CountedCellsMark<
   /** The selection last drawn: a selection of other bytes is a change. */
   #drawnSelection: Uint8Array | undefined;
 
-  /** What cells show, as legends and tooltips name it. */
-  protected abstract get label(): string;
+  constructor(input: Spec, table: Table<Schema>, view?: RowView) {
+    super(summaryInput(input, BIN_MEASURES, [input.x, input.y], input.x === input.y), table, view);
+  }
+
+  /** What cells show, as legends and tooltips name it in the chart of `s`. */
+  protected abstract labelIn(s: Series): string;
+  /** Where the cell at `row` of `s` is along an axis. */
+  protected abstract placeOf(s: Series, row: number, axis: "x" | "y"): Place;
+  /** How many rows the cell at `row` of `s` holds. */
+  protected abstract rowsIn(s: Series, row: number): number;
   /** The scale coloring cells: over `colorDomain`, or what `cells`' panels show. */
   protected abstract colorScale(
     cells: Cells | undefined,
@@ -77,21 +93,23 @@ export abstract class CountedCellsMark<
     return field === undefined ? undefined : this.table.numbers(field as never);
   }
 
-  /** The series of `cells` (none yet, for split charts' rosters), keyed `key`, centered at `x` and `y`. */
+  /**
+   * The series of `cells` (none yet, for split charts' rosters), keyed
+   * `key`, centered at `x` and `y`: counted once for every chart drawing
+   * the mark, each of which reads a copy of its own (`inChart`).
+   */
   protected seriesOf(
     key: string,
     cells: Cells | undefined,
     x: NumericArray,
     y: NumericArray,
     values: NumericArray,
-    theme: Theme,
-    paint: PaintReader,
   ): Series {
     if (cells) this.#cells.set(values, cells);
     return {
       key,
-      label: this.label,
-      color: markRamp(this.spec, theme, paint).at(-1)!,
+      label: "",
+      color: "",
       x,
       y,
       y0: undefined,
@@ -103,6 +121,14 @@ export abstract class CountedCellsMark<
     };
   }
 
+  /** A chart's own series of the cells `s` counted: named and written by its displays, in its theme. */
+  protected inChart(s: Series, { theme, paint, features }: BandContext): Series {
+    const color = markRamp(this.spec, theme, paint).at(-1)!;
+    const own: Series = { ...s, color, fields: features?.fields };
+    own.label = this.labelIn(own);
+    return own;
+  }
+
   /** The cells a series of this mark counted. */
   cellsOf(s: Series): Cells | undefined {
     return this.#cells.get(s.values);
@@ -110,12 +136,14 @@ export abstract class CountedCellsMark<
 
   /**
    * The series of each panel's `rows`, as `make` counts them, kept while
-   * the rows and what else they are counted by (`groups`) are the same.
+   * the rows and what else they are counted by (`groups`) are the same, as
+   * the chart of `context` reads them.
    */
   protected split(
     roster: readonly Series[],
     rows: readonly Uint32Array[],
     groups: string,
+    context: BandContext,
     make: () => Series[],
   ): Series[][] {
     const { revision } = this.rows();
@@ -131,7 +159,7 @@ export abstract class CountedCellsMark<
       this.#splits.set(rows[0]!, kept);
     }
     this.#rosters.set(roster[0]!, kept.series);
-    return kept.series.map((s) => [s]);
+    return kept.series.map((s) => [this.inChart(s, context)]);
   }
 
   /** The cells' legend: a ramp the panels share, which a split chart's roster names through theirs. */
@@ -146,7 +174,7 @@ export abstract class CountedCellsMark<
     const panels = this.#rosters.get(s);
     const cells = this.cellsOf(s) ?? (panels?.[0] && this.cellsOf(panels[0]));
     const scale = this.colorScale(cells, theme, paint);
-    return scale ? [rampLegend(scaleRamp(scale, this.label))] : [];
+    return scale ? [rampLegend(scaleRamp(scale, s.label))] : [];
   }
 
   /** Cells are colored by what they measure, so the legend shows the ramp instead of series. */
@@ -229,6 +257,37 @@ export abstract class CountedCellsMark<
       this.#counted.set(cells, rows);
     }
     return rows;
+  }
+
+  /** The field along an axis as the chart of `s` names it, and how it writes the field's values. */
+  protected axisText(s: Series | undefined, axis: "x" | "y", format: AxisFormat) {
+    const field = this.spec[axis];
+    return [
+      fieldName(s, this.table, field),
+      fieldWriter(s, this.table, field, format[axis]),
+    ] as const;
+  }
+
+  /** Where the cell at `row` of `s` is along an axis, by its field: "Total $0 – $20". */
+  protected named(s: Series, row: number, axis: "x" | "y", format: AxisFormat): string {
+    const [name, write] = this.axisText(s, axis, format);
+    const place = this.placeOf(s, row, axis);
+    return after(
+      name,
+      "from" in place ? `${write(place.from)} – ${write(place.to)}` : write(place.value),
+    );
+  }
+
+  /** A cell's place along both axes. */
+  pointLabel(s: Series, row: number, format: AxisFormat): string {
+    return `${this.named(s, row, "x", format)}, ${this.named(s, row, "y", format)}`;
+  }
+
+  itemReader(s: Series, row: number): ItemReader {
+    return (read) =>
+      "measure" in read
+        ? { value: this.rowsIn(s, row) }
+        : this.placeOf(s, row, read.field === this.spec.x ? "x" : "y");
   }
 
   /** The cell under a pixel, where one is drawn. */

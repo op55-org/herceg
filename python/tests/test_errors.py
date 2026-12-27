@@ -750,7 +750,9 @@ def test_refusals_within_lists_and_nested_options_are_at_their_whole_path():
         "marks[0].stack": lambda: hg.Chart({**DATA, "v": [1.0, -2.0, 3.0, 4.0]}).area(
             x="t", y="v", color="s", stack="fill"
         ),
-        "tooltip.fields": lambda: hg.histogram(DATA, x="v", tooltip=hg.Tooltip(fields=["w"])),
+        "marks[0].tooltip.fields": lambda: hg.histogram(
+            DATA, x="v", tooltip=hg.Tooltip(fields=["w"])
+        ),
         "legend.place.side": lambda: _chart(legend=hg.LegendOptions(place={"side": "wrong"})),
         "legend.entries[0].key": lambda: _chart(
             legend=hg.LegendOptions(entries=[{"key": 5, "label": "x"}])

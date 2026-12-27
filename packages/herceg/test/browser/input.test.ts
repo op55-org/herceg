@@ -184,7 +184,7 @@ describe("the keyboard", () => {
     key(chart, "Home");
     key(chart, "Enter");
     await frame();
-    expect(clicks[0]?.inspection?.points.map((p) => p.label)).toEqual(["A"]);
+    expect(clicks[0]?.inspection?.points.map((p) => p.label)).toEqual(["A, v 0 – 2"]);
     expect(clicks[0]?.target).toMatchObject({ kind: "item", series: '["bins","A"]' });
   });
 

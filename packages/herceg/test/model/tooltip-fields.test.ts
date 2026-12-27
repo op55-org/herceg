@@ -324,18 +324,11 @@ describe("tooltip fields", () => {
     expect(refusal({ type: "histogram", x: "x" })).toEqual({
       code: "unsupported",
       path: "marks[0].tooltip.fields",
-      message:
-        "marks[0].tooltip.fields: a histogram's bins count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them",
+      message: "marks[0].tooltip.fields: a histogram summarizes rows; give content or heading",
     });
-    expect(refusal({ type: "boxplot", x: "k", y: "y" })?.message).toContain(
-      "a boxplot's boxes summarize rows, so a field has no one value to read",
-    );
-    expect(refusal({ type: "contour", x: "x", y: "y", color: "y" })?.message).toContain(
-      "a contour's bands summarize its grid",
-    );
     // Even where unknown properties are only warned of.
     expect(() =>
       loadSpec(summary({ type: "violin", x: "k", y: "y" }), [], { unknown: "ignore" }),
-    ).toThrow("a violin's shapes summarize rows");
+    ).toThrow("a violin summarizes rows; give content or heading");
   });
 });

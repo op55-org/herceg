@@ -21,7 +21,6 @@ import { treemap } from "../../src/marks/treemap.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
-import type { ChartError } from "../../src/spec/errors.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -352,28 +351,6 @@ describe("tooltip content", () => {
     // A format the field's kind does not take is refused as the spec loads.
     expect(() => loadSpec(spec({ content: [{ field: "k", format: { number: ".1f" } }] }))).toThrow(
       /tooltip.content\[0\].format/,
-    );
-    // Marks summarizing rows write their summaries as they are.
-    const refusal = (mark: object) => {
-      try {
-        validateSpec({
-          data: { d: { columns: { x: [1, 2, 3], y: [4, 5, 6] } } },
-          marks: [{ ...mark, tooltip: { content: ["n"] } }],
-        } as unknown as ChartSpec);
-      } catch (error) {
-        const { code, path, message } = error as ChartError;
-        return { code, path, message };
-      }
-      return undefined;
-    };
-    expect(refusal({ type: "contour", x: "x", y: "y", color: "y" })).toEqual({
-      code: "unsupported",
-      path: "marks[0].tooltip.content",
-      message:
-        "marks[0].tooltip.content: a contour's bands summarize its grid, and its tooltips write each summary as it is; drop content",
-    });
-    expect(refusal({ type: "histogram", x: "x" })?.message).toContain(
-      "a histogram's bins count rows",
     );
   });
 });

@@ -63,11 +63,13 @@ horizontal ones (lengths from x = 0), or both for a
 - **Facets.** Each panel counts its own rows, in bins chosen from the
   panels sharing the binned axis. Normalization is per panel. A series
   absent from a panel keeps its dodge slot.
-- **Tooltips** report a bin's edges, measure, and count; bins whose center
-  is out of view have none. Bins are chosen again only when data changes,
-  never on zoom.
-- **Limits.** Horizontal histograms refuse `axis: "right"`. Histograms take
-  no `tooltip.fields` (a bin is no one row).
+- **Tooltips** report a bin's edges and what its bar measures: a count, or
+  with `weight` or `normalize` a sum or share. A `tooltip` writes them in
+  your own words, the count of rows too
+  ([Items that summarize rows](interaction.md#items-that-summarize-rows)).
+  Bins whose center is out of view have none. Bins are chosen again only
+  when data changes, never on zoom.
+- **Limits.** Horizontal histograms refuse `axis: "right"`.
 
 ## 2D histograms
 
@@ -148,8 +150,8 @@ hg.hexbin(flights, x="distance", y="delay", bins={"x": 40, "y": 23},
   range numbers cannot split into hexagons (too wide for a hexagon's width
   to be a number, or too narrow for its corners to differ) is refused:
   given, at `extent`; inferred from the rows, with a request for one. No
-  log axes, time breaks, value animation (new values show at once), lasso
-  selection, or `tooltip.fields`.
+  log axes, time breaks, value animation (new values show at once), or
+  lasso selection.
 
 ## Box plots
 

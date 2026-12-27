@@ -2504,6 +2504,132 @@
       "untyped": {
         "pairNames": "As mark line python's."
       }
+    },
+    "settings SummaryTooltipSpec<\"count\"> hg.Tooltip": {
+      "only": {
+        "axis_labels": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "pin": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "total": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "fields": "Python's one hg.Tooltip serves the chart and its marks; marks whose items summarize rows refuse fields (`violin tooltip fields: a violin summarizes rows; give content or heading`), as the spec's validator does."
+      }
+    },
+    "settings SummaryTooltipSpec<BoxMeasure> hg.Tooltip": {
+      "only": {
+        "axis_labels": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "pin": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "total": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "fields": "As settings SummaryTooltipSpec<\"count\"> hg.Tooltip's."
+      }
+    },
+    "settings SummaryTooltipSpec<ViolinMeasure> hg.Tooltip": {
+      "only": {
+        "axis_labels": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "pin": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "total": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "fields": "As settings SummaryTooltipSpec<\"count\"> hg.Tooltip's."
+      }
+    },
+    "mark contour python tooltip": {
+      "only": {
+        "axis_labels": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "pin": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "total": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "fields": "As settings SummaryTooltipSpec<\"count\"> hg.Tooltip's."
+      }
+    },
+    "mark histogram python tooltip content": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "reason": "Python's one hg.LabelPart types every mark's measures; a mark refuses others' (`histogram tooltip content[0] measure: expected \"count\"; received 'median'`), as the spec's validator does."
+        }
+      }
+    },
+    "mark histogram python tooltip heading": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "reason": "As mark histogram python tooltip content's."
+        }
+      }
+    },
+    "mark boxplot python tooltip content": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "reason": "As mark histogram python tooltip content's."
+        }
+      }
+    },
+    "mark boxplot python tooltip heading": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "reason": "As mark histogram python tooltip content's."
+        }
+      }
+    },
+    "mark violin python tooltip content": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "reason": "As mark histogram python tooltip content's."
+        }
+      }
+    },
+    "mark violin python tooltip heading": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "reason": "As mark histogram python tooltip content's."
+        }
+      }
+    },
+    "mark contour python tooltip content": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's.",
+        "measure": "As mark line python tooltip content's."
+      }
+    },
+    "mark contour python tooltip heading": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's.",
+        "measure": "As mark line python tooltip content's."
+      }
     }
   }
 }

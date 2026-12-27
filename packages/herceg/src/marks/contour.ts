@@ -62,6 +62,8 @@ import { rampLegend, scaleRamp } from "./ramp-legend.ts";
 import type { Series } from "./series.ts";
 import { clipSegment, distanceToStroke } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
+import { summaryInput } from "./summary-tooltip.ts";
+import { checkTooltip, type ItemReader, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface ContourOptions<S extends Schema> {
   /** Number or time field: each grid point's x. */
@@ -101,6 +103,8 @@ export interface ContourOptions<S extends Schema> {
   fillOpacity?: number;
   /** What the field is, in the legend and tooltips; the `color` field's name by default. */
   label?: string;
+  /** Its parts read the `color` field: a band's thresholds, or a line's level. */
+  tooltip?: Pick<MarkTooltip<S>, "content" | "heading">;
   /** `false` leaves the mark out of the chart's legends. */
   legend?: false;
   /** Draw every row in every facet panel instead of the panel's own. */
@@ -198,7 +202,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   #extent: { version: number; extent: readonly [number, number] | undefined } | undefined;
 
   constructor(input: ContourSpec, table: Table<Schema>) {
-    this.spec = frozen(input);
+    this.spec = frozen(summaryInput(input, [], [input.color]));
     const spec = this.spec;
     this.table = table;
     requireField(table, spec.x, NUMERIC, "contour x");
@@ -216,6 +220,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     if (form) throw new TypeError(form);
     checkThresholds(spec.thresholds, spec.colorType === "log");
     checkRampOptions(spec);
+    checkTooltip(table, spec.tooltip, spec.type);
     if (
       spec.strokeWidth !== undefined &&
       !(spec.strokeWidth >= 0 && Number.isFinite(spec.strokeWidth))
@@ -829,6 +834,13 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   /** A band's range, or a line's level. */
   pointText(s: Series): string {
     return s.label;
+  }
+
+  /** A band says its thresholds, a line its level: what its key names it by. */
+  itemReader(s: Series): ItemReader {
+    const [from, to] = (JSON.parse(s.key)[1] as string).split("|").map(Number);
+    return (read) =>
+      "measure" in read ? undefined : to === undefined ? { value: from! } : { from: from!, to };
   }
 
   /**

@@ -45,6 +45,7 @@ import { dashPattern } from "../style/dash.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import { dropEmpty, settleRamp, sourceOf, specOf } from "./build.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
+import { after, fieldName, fieldWriter } from "./field-text.ts";
 import {
   type Calendar,
   type CalendarLayout,
@@ -844,6 +845,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
           ? this.#cellsFor(parts[0], axis, undefined).length
           : 0;
     const label = (axis: "x" | "y", s: Series, row: number) => {
+      if (this.spec[`${axis}2`] !== undefined) return this.#named(s, axis, row, format);
       const at = s[axis][row]!;
       return this.#banded[axis] ? (bands[axis]?.texts[at] ?? "") : format[axis](at);
     };
@@ -1560,31 +1562,41 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
    * bands').
    */
   #along(series: Series, axis: "x" | "y", field: string, format: AxisFormat) {
-    const shown = this.#banded[axis] ? undefined : series.fields?.of(this.table, field);
-    return shown?.over(format[axis]) ?? format[axis];
+    return this.#banded[axis] ? format[axis] : fieldWriter(series, this.table, field, format[axis]);
   }
 
-  /** A cell's row: its y (between edges, both), as tooltips name the cell. */
-  pointLabel(series: Series, row: number, format: AxisFormat): string {
-    const y = this.#along(series, "y", this.#field("y"), format)(placeAt(series, "y", row));
-    const high = this.spec.y2;
+  /** Where a cell is along an axis: its value or category there, or between edges, both. */
+  #place(series: Series, axis: "x" | "y", row: number, format: AxisFormat): string {
+    const at = this.#along(series, axis, this.#field(axis), format)(placeAt(series, axis, row));
+    const high = this.spec[`${axis}2`];
     return high === undefined
-      ? y
-      : `${y} – ${this.#along(series, "y", high, format)(this.table.numbers(high as never)[row]!)}`;
+      ? at
+      : `${at} – ${this.#along(series, axis, high, format)(this.table.numbers(high as never)[row]!)}`;
   }
 
   /**
-   * A cell's value, after its x edges for a cell between them; while a
-   * selection is drawn, how many of its rows it holds.
+   * A cell's row, its y, the tooltip's heading being its x. Between edges
+   * along an axis, its range there by the lower edge's field, and with x
+   * edges both places, as no one x heads it: "Total $0 – $20, Region West".
    */
+  pointLabel(series: Series, row: number, format: AxisFormat): string {
+    const { x2, y2 } = this.spec;
+    const named = (axis: "x" | "y") => this.#named(series, axis, row, format);
+    if (x2 !== undefined) return `${named("x")}, ${named("y")}`;
+    return y2 === undefined ? this.#place(series, "y", row, format) : named("y");
+  }
+
+  /** Where a cell is along an axis, by its field: "Total $0 – $20". */
+  #named(series: Series, axis: "x" | "y", row: number, format: AxisFormat): string {
+    return after(
+      fieldName(series, this.table, this.#field(axis)),
+      this.#place(series, axis, row, format),
+    );
+  }
+
+  /** A cell's value; while a selection is drawn, how many of its rows it holds. */
   pointText(series: Series, row: number, format: AxisFormat): string {
-    const value = this.#write(format.value, series.fields)(series.values[row]!);
-    const high = this.spec.x2;
-    const ends = (field: string, at: number) => this.#along(series, "x", field, format)(at);
-    const text =
-      high === undefined
-        ? value
-        : `${ends(this.#field("x"), series.x[row]!)} – ${ends(high, this.table.numbers(high as never)[row]!)}: ${value}`;
+    const text = this.#write(format.value, series.fields)(series.values[row]!);
     // A cell is read at the row its value is at.
     const held = this.#selected.get(series);
     const k = held ? this.#cellAtRow(held.runs, row) : -1;

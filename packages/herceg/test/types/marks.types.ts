@@ -117,8 +117,17 @@ custom(readings, {
 line(readings, { x: "at", y: "cpu", tooltip: { heading: [{ field: "stg" }] } });
 // @ts-expect-error no heading is the chart's choice, not a mark's
 line(readings, { x: "at", y: "cpu", tooltip: { heading: false } });
-// @ts-expect-error histogram bins summarize rows, so they have no heading to write
-histogram(readings, { x: "cpu", tooltip: { heading: ["n"] } });
+
+// Marks that summarize rows write what an item says of itself: its measures are its mark's.
+violin(readings, {
+  x: "stage",
+  y: "cpu",
+  tooltip: { heading: [{ field: "stage" }], content: [{ measure: "median" }, { measure: "min" }] },
+});
+// @ts-expect-error a violin's ends are min and max
+violin(readings, { x: "stage", y: "cpu", tooltip: { content: [{ measure: "low" }] } });
+// @ts-expect-error a line's points are rows, with no measures
+line(readings, { x: "at", y: "cpu", tooltip: { content: [{ measure: "count" }] } });
 
 // A tree node's levels are a part of trees' tooltips alone.
 sunburst(readings, {
@@ -164,7 +173,7 @@ area(readings, { x: "at", y1: "cpu", y2: "cpu", tooltip: { total: true } });
 pie(readings, { category: "stage", value: "cpu", tooltip: { total: true } });
 // @ts-expect-error no total is false: leave it out
 line(readings, { x: "at", y: "cpu", tooltip: { total: false } });
-// @ts-expect-error histogram bins summarize rows, so their tooltips take nothing
+// @ts-expect-error a histogram does not total its bins
 histogram(readings, { x: "cpu", tooltip: { total: true } });
 
 // Gauges show, and funnels sum, numbers: not times or categories.

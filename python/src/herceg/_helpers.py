@@ -53,21 +53,14 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
-#: Helpers whose mark's points or items are rows of the data, which tooltip fields read.
-_ROW_HELPERS = frozenset(
-    ("line", "area", "bar", "scatter", "scatter_3d", "line_3d", "heatmap", "segment")
-    + ("choropleth", "scatter_geo", "candlestick", "waterfall", "surface", "radar", "gauge")
-    + ("pie", "funnel", "treemap", "sunburst", "sankey")
-)
-
-
 def helper(function: Callable[_P, _R]) -> Callable[_P, _R]:
     """Makes a one-call helper (``hg.line``, ``hx.barplot``, ...) refuse
     keyword arguments it does not take by its own name, suggesting those it
     does: otherwise Python's error would name ``Chart.__init__``, which the
     helper passes its chart options to."""
     express = function.__module__.startswith("herceg.express")
-    rows = not express and function.__name__ in _ROW_HELPERS
+    # Whose tooltips write what they do, and take no parts.
+    fixed = express or function.__name__ == "graph"
 
     # Read at the helper's first call, as a mark method's options are (see
     # `_check_method_options`).
@@ -83,35 +76,24 @@ def helper(function: Callable[_P, _R]) -> Callable[_P, _R]:
                 raise UnknownOption(_unknown_option(function, name, known))
         tooltip = kwargs.get("tooltip")
         with refusing((function.__name__,), known):
-            if not rows and isinstance(tooltip, Tooltip) and tooltip.fields is not None:
-                raise (
-                    Role(function.__name__)
-                    .field("tooltip")
-                    .field("fields")
-                    .error(
-                        "express charts draw tables they compute, without the data's other "
-                        "columns; draw the chart with hg.Chart and give fields to its marks"
-                        if express
-                        else "its points summarize rows, so they have no row's fields to show; "
-                        "drop fields"
-                    )
-                )
-            # Parts written from a row, and totals of rows; a heading of False is the
-            # chart's, which they keep.
-            for name in ("content", "heading", "total"):
+            # Parts, fields, and totals are a mark's; a heading of False is the
+            # chart's, which these helpers take.
+            for name in ("fields", "content", "heading", "total"):
                 parts = getattr(tooltip, name, None) if isinstance(tooltip, Tooltip) else None
-                if rows or parts is None or parts is False:
+                if not fixed or parts is None or parts is False:
                     continue
                 raise (
                     Role(function.__name__)
                     .field("tooltip")
                     .field(name)
                     .error(
-                        "express charts write their own statistics in their tooltips; draw the "
-                        f"chart with hg.Chart and give {name} to its marks"
-                        if express
-                        else "its points summarize rows, and its tooltips write each summary as "
-                        f"it is; drop {name}"
+                        f"a network's tooltips write its nodes and links as they are; drop {name}"
+                        if not express
+                        else "express charts draw tables they compute, without the data's other "
+                        "columns; draw the chart with hg.Chart and give fields to its marks"
+                        if name == "fields"
+                        else "express charts write their own statistics in their tooltips; draw "
+                        f"the chart with hg.Chart and give {name} to its marks"
                     )
                 )
             try:
@@ -144,8 +126,8 @@ def _helper_axis(error: ChartError, name: str) -> ChartError:
 
 def _chart_and_tooltip(data: Any, options: RadarOptions) -> tuple[Chart, Tooltip | None]:
     """A helper's chart, and its mark's tooltip: the ``fields``, ``content``,
-    heading parts, and ``total`` of the helper's ``tooltip``, which marks of
-    rows take (see `helper`); ``heading=False`` is the chart's."""
+    heading parts, and ``total`` of the helper's ``tooltip``, which marks
+    take (see `helper`); ``heading=False`` is the chart's."""
     tooltip = options.get("tooltip")
     if not isinstance(tooltip, Tooltip):
         return _chart_of(data, options), None

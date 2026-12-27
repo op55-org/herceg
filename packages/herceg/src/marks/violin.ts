@@ -18,7 +18,7 @@ import type {
   RectGeometry,
   SegmentGeometry,
 } from "../scene/scene.ts";
-import type { Frozen, ViolinBandwidth, ViolinSpec } from "../spec/spec.ts";
+import type { Frozen, ViolinBandwidth, ViolinMeasure, ViolinSpec } from "../spec/spec.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
 import {
@@ -42,6 +42,7 @@ import type { Grid } from "./rank-trees.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
 import { boxOf, distanceToCut, distanceToDisc, distanceToStroke } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
+import type { SummaryTooltip } from "./summary-tooltip.ts";
 
 export type ViolinOptions<S extends Schema> = DistributionOptions<S> & {
   /**
@@ -68,6 +69,7 @@ export type ViolinOptions<S extends Schema> = DistributionOptions<S> & {
   split?: boolean;
   /** Inner box (default), dashed quartiles with a solid median, or no inner marks. */
   inner?: "box" | "quartiles" | "none";
+  tooltip?: SummaryTooltip<S, ViolinMeasure>;
 };
 
 /** How much of its slot a violin takes across its category at its widest. */
@@ -782,6 +784,11 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
   span(series: Series, row: number): readonly [number, number] {
     const { min, max, density } = this.summaryOf(series).groups[row]!;
     return density ? [density.lo, density.hi] : [min, max];
+  }
+
+  protected override statOf(series: Series, row: number, name: string): number {
+    const shape = this.summaryOf(series).groups[row]!;
+    return name === "min" || name === "max" ? shape[name] : super.statOf(series, row, name);
   }
 
   /** A violin's statistics, formatted as its value axis formats values. */

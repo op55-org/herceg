@@ -16,11 +16,11 @@ export const BAR_NAMES: Names = [
   "rows",
 ];
 export const BOXEN_NAMES: Names = [
-  " axis clip color depth dodge facet fill fillOpacity id inspect label legend outlierProportion outliers panel partial pick selected series trustAlpha unselected widthMethod x y zIndex ",
+  " axis clip color depth dodge facet fill fillOpacity id inspect label legend outlierProportion outliers panel partial pick selected series tooltip trustAlpha unselected widthMethod x y zIndex ",
   "rows",
 ];
 export const BOXPLOT_NAMES: Names = [
-  " axis clip color count dodge facet fill fillOpacity high id inspect label legend low median notch outliers panel partial pick q1 q3 selected series unselected whiskers x y zIndex ",
+  " axis clip color count dodge facet fill fillOpacity high id inspect label legend low median notch outliers panel partial pick q1 q3 selected series tooltip unselected whiskers x y zIndex ",
   "rows",
 ];
 export const CANDLESTICK_NAMES: Names = [
@@ -35,7 +35,7 @@ export const COLORBAR_NAMES: Names = [
   " format id labels layers length place scale show style thickness tick ticks title ",
 ];
 export const CONTOUR_NAMES: Names = [
-  " clip color colorDomain colorMidpoint colorType colors facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds variant x y zIndex ",
+  " clip color colorDomain colorMidpoint colorType colors facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds tooltip variant x y zIndex ",
   "table",
 ];
 export const CUSTOM_NAMES: Names = [
@@ -72,11 +72,11 @@ export const HEATMAP_NAMES: Names = [
   "rows",
 ];
 export const HEXBIN_NAMES: Names = [
-  " aggregate bins clip colorDomain colorMidpoint colorType colors extent facet id inspect label legend minCount panel partial pick selected unselected x y zIndex ",
+  " aggregate bins clip colorDomain colorMidpoint colorType colors extent facet id inspect label legend minCount panel partial pick selected tooltip unselected x y zIndex ",
   "rows",
 ];
 export const HISTOGRAM_NAMES: Names = [
-  " axis bins clip color colorDomain colorMidpoint colorType colors commonNorm cumulative dodge element facet fill fillOpacity id inspect label legend normalize outline panel partial pick selected series shrink stack threshold unselected weight x y zIndex ",
+  " axis bins clip color colorDomain colorMidpoint colorType colors commonNorm cumulative dodge element facet fill fillOpacity id inspect label legend normalize outline panel partial pick selected series shrink stack threshold tooltip unselected weight x y zIndex ",
   "rows",
 ];
 export const LEGEND_NAMES: Names = [
@@ -147,7 +147,7 @@ export const TREEMAP_NAMES: Names = [
   "table",
 ];
 export const VIOLIN_NAMES: Names = [
-  " axis bandwidth clip color commonNorm cut densityNorm dodge facet fill fillOpacity gridSize id inner inspect label legend panel partial pick selected series split unselected x y zIndex ",
+  " axis bandwidth clip color commonNorm cut densityNorm dodge facet fill fillOpacity gridSize id inner inspect label legend panel partial pick selected series split tooltip unselected x y zIndex ",
   "rows",
 ];
 export const WATERFALL_NAMES: Names = [

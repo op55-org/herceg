@@ -629,13 +629,13 @@ describe("facet panels with histograms and box plots", () => {
     const tooltip = [...chart.root.children].find(
       (el) => (el as HTMLElement).style.pointerEvents === "none" && el.tagName === "DIV",
     ) as HTMLElement;
-    expect(tooltip.textContent).toContain("100 – 105: 1");
+    expect(tooltip.textContent).toContain("units 100 – 105");
     const live = chart.root.querySelector("[aria-live]")!;
     key(chart, "ArrowRight");
-    expect(live.textContent).toBe("N: units: 0 – 5: 3 at 2.5");
+    expect(live.textContent).toBe("N: units 0 – 5: 3 at 2.5");
     // Into S, whose x scale is its own, at the same place across the plot.
     key(chart, "ArrowDown");
-    expect(live.textContent).toBe("S: units: 75 – 80: 0 at 77.5");
+    expect(live.textContent).toBe("S: units 75 – 80: 0 at 77.5");
     chart.destroy();
   });
 

@@ -368,6 +368,6 @@ describe("dodge across marks and panels", () => {
     const model = near(xScale(first)!.invert(left + width / 2 + 1.5));
     model.scene(estimateText);
     const found = model.inspect(left + width / 2, top, "nearest")!;
-    expect(found.points[0]!.label).toBe("a");
+    expect(found.points[0]!.label).toBe("a, v 0 – 2");
   });
 });

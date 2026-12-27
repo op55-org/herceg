@@ -5,7 +5,7 @@ import type { Schema, Table } from "../data/table.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { BOXEN_NAMES } from "../options/names.ts";
 import type { PointGeometry, RectGeometry, SegmentGeometry } from "../scene/scene.ts";
-import type { BoxenSpec, Frozen } from "../spec/spec.ts";
+import type { BoxenSpec, BoxMeasure, Frozen } from "../spec/spec.ts";
 import { boxenOptionError } from "./boxen-input.ts";
 import { BoxesMark, BoxPen } from "./boxes.ts";
 import { tableMark } from "./build.ts";
@@ -14,9 +14,12 @@ import { drawingRows } from "./drawn.ts";
 import { type AxisFormat, type Frame, rowBuffer, type TableMark } from "./mark.ts";
 import { rowOf, type Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
+import type { SummaryTooltip } from "./summary-tooltip.ts";
 
 export type BoxenOptions<S extends Schema> = DistributionOptions<S> &
-  Pick<BoxenSpec, "depth" | "outlierProportion" | "trustAlpha" | "widthMethod" | "outliers">;
+  Pick<BoxenSpec, "depth" | "outlierProportion" | "trustAlpha" | "widthMethod" | "outliers"> & {
+    tooltip?: SummaryTooltip<S, BoxMeasure>;
+  };
 
 /** How much of its slot the quartile box takes across its category. */
 const WIDTH = 0.8;

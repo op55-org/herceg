@@ -2130,6 +2130,7 @@ export class ChartModel {
         return several ? `${type} ${mark + 1}` : type;
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
+      (mark) => marks[indexOf(mark)]!.spec.type === "histogram",
     );
     // The value axes left out for width, as one sentence.
     const axes = this.#omittedText();

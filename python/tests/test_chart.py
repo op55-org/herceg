@@ -3,6 +3,7 @@ import functools
 import inspect
 import json
 import re
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -2384,7 +2385,7 @@ def test_tooltip_fields_are_refused_where_they_do_not_belong():
         hg.Chart(data).line("t", "p99", tooltip=hg.Tooltip(fields="host"))
     with pytest.raises(ValueError, match=r'^TooltipField format: "weekdy" is not an Intl'):
         hg.TooltipField("t", format={"weekdy": "short"})
-    with pytest.raises(ValueError, match=r"^histogram tooltip fields: its points summarize rows"):
+    with pytest.raises(ValueError, match=r"^histogram tooltip fields: a histogram summarizes rows"):
         hg.histogram(data, "p99", tooltip=hg.Tooltip(fields=["t"]))
 
 
@@ -2447,8 +2448,6 @@ def test_tooltip_content_belongs_to_marks():
         hg.LabelPart(series=True, format=hg.Format(number=".1f"))
     with pytest.raises(ValueError, match=r"^line tooltip content: expected a list of parts"):
         hg.Chart(data).line("time", "value", tooltip=hg.Tooltip(content="value"))  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match=r"^histogram tooltip content: its points summarize rows"):
-        hg.histogram(data, "value", tooltip=hg.Tooltip(content=["n"]))
     with pytest.raises(ValueError, match=r"^histplot tooltip content: express charts write"):
         hx.histplot(data, x="value", tooltip=hg.Tooltip(content=["n"]))
 
@@ -2563,8 +2562,6 @@ def test_tooltip_heading_refusals_say_whose_it_is():
             "end",
             tooltip=hg.Tooltip(heading=[hg.LabelPart(field="id", format=hg.Format(number=".1f"))]),
         )
-    with pytest.raises(ValueError, match=r"^histogram tooltip heading: its points summarize rows"):
-        hg.histogram(data, "start", tooltip=hg.Tooltip(heading=["n"]))
     with pytest.raises(ValueError, match=r"^histplot tooltip heading: express charts write"):
         hx.histplot(data, x="start", tooltip=hg.Tooltip(heading=["n"]))
     # A histogram's chart takes False, as express charts do.
@@ -3448,17 +3445,16 @@ def test_tooltip_total_is_a_series_marks_row():
         ),
         (
             lambda: hg.histogram(data, "revenue", tooltip=hg.Tooltip(total=True)),
-            "histogram tooltip total: its points summarize rows, and its tooltips write each "
-            "summary as it is; drop total",
-            None,
+            "histogram tooltip total: only lines, filled areas, bars, and points total their "
+            "points; drop total",
+            "marks[0].tooltip.total",
         ),
     ]
     for make, message, path in refused:
         with pytest.raises(hg.ChartError) as error:
             make().to_spec()
         assert str(error.value) == message
-        if path is not None:
-            assert error.value.path == path
+        assert error.value.path == path
     for format in (hg.Format(time="%H"), {"dateStyle": "short"}):
         with pytest.raises(
             hg.ChartError,
@@ -3467,6 +3463,84 @@ def test_tooltip_total_is_a_series_marks_row():
             hg.TooltipTotal(format=format)
     with pytest.raises(hg.ChartError, match=r"^TooltipTotal label: expected text; received 3$"):
         hg.TooltipTotal(label=3)  # type: ignore[arg-type]
+
+
+def test_marks_that_summarize_rows_write_what_their_items_say():
+    data = {
+        "total": [10.0, 12.0, 30.0, 35.0],
+        "discount": [0.01, 0.02, 0.12, 0.11],
+        "region": ["West", "West", "East", "East"],
+        "tier": ["a", "a", "a", "a"],
+        "at": [dt.datetime(2026, 10, day) for day in (1, 2, 3, 4)],
+    }
+    grid = {"x": [0, 1, 0, 1], "y": [0, 0, 1, 1], "z": [0.0, 10.0, 20.0, 40.0]}
+
+    def says(*parts):
+        return hg.Tooltip(content=[hg.LabelPart(**part) for part in parts])
+
+    hourly = hg.LabelPart(measure="count", format=hg.Format(time="%H"))
+    count = {"measure": "count"}
+    spread = [{"field": "region"}, {"measure": "median", "format": hg.Format(number=".1f")}, count]
+    # Every method and its helper; the engine draws each, so it takes the parts Python lets by.
+    for draw in (
+        lambda c: c.histogram("total", series="region", tooltip=says({"field": "region"}, count)),
+        lambda c: c.histogram(y="total", tooltip=says({"field": "total"})),
+        lambda c: c.histogram("total", y="discount", tooltip=says({"field": "discount"}, count)),
+        lambda c: c.hexbin("total", "discount", tooltip=says({"field": "total"}, count)),
+        lambda c: c.boxplot("region", "total", tooltip=says(*spread, {"measure": "low"})),
+        lambda c: c.boxen("total", "region", series="tier", tooltip=says({"field": "tier"})),
+        lambda c: c.violin("region", "total", tooltip=says(*spread, {"measure": "min"})),
+        lambda c: c.contour("x", "y", "z", data=grid, tooltip=says({"field": "z"})),
+        lambda c: hg.violin(data, "region", "total", tooltip=says(count)),
+        lambda c: hg.contour(grid, "x", "y", "z", tooltip=says({"value": True})),
+    ):
+        drawn, buffers = draw(hg.Chart(data)).to_spec()
+        assert drawn["marks"][0]["tooltip"]["content"]
+        hg_render.svg(drawn, buffers)
+    for make, message in (
+        (
+            lambda c: c.violin("region", "total", tooltip=says({"field": "discount"})),
+            'violin tooltip content[0] field: expected "region"; received "discount"',
+        ),
+        (
+            lambda c: c.violin("region", "total", tooltip=says({"measure": "low"})),
+            'violin tooltip content[0] measure: expected "min", "q1", "median", "q3", "max", '
+            'or "count"; received "low"',
+        ),
+        (
+            lambda c: c.hexbin("total", "total", tooltip=says({"field": "total"})),
+            'hexbin tooltip content[0] field: "total" is on both axes; '
+            "give hg.LabelPart(series=True)",
+        ),
+        (
+            lambda c: c.boxplot(
+                "region",
+                "at",
+                tooltip=says({"measure": "median", "format": hg.Format(number=".1f")}),
+            ),
+            'boxplot tooltip content[0] format: "median" holds times; give hg.Format(time=...) '
+            "or Intl date options",
+        ),
+        # Counts are numbers, on marks of bins too, which have no value column.
+        *(
+            (
+                partial(draw, tooltip=hg.Tooltip(**{part: [hourly]})),
+                f'{mark} tooltip {part}[0] format: "count" holds numbers; give a number format',
+            )
+            for part in ("content", "heading")
+            for mark, draw in (
+                ("histogram", lambda c, tooltip: c.histogram("total", tooltip=tooltip)),
+                (
+                    "histogram",
+                    lambda c, tooltip: c.histogram("total", y="discount", tooltip=tooltip),
+                ),
+                ("hexbin", lambda c, tooltip: c.hexbin("total", "discount", tooltip=tooltip)),
+            )
+        ),
+    ):
+        with pytest.raises(hg.ChartError) as error:
+            make(hg.Chart(data)).to_spec()
+        assert str(error.value) == message
 
 
 @pytest.mark.contract("tooltip.path.python")

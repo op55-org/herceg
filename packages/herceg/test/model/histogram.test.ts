@@ -63,7 +63,7 @@ describe("histograms", () => {
     const [days] = bars(model);
     expect(days!.centers[1]! - days!.centers[0]!).toBe(day);
     const hit = model.inspect(xScale(model)!.map(days!.centers[0]!), scene.panels[0]!.plot.y + 5)!;
-    expect(hit.points[0]!.text).toMatch(/Jan 1.* – .*Jan 2.*: 1$/);
+    expect(hit.points[0]!.label).toMatch(/^t .*Jan 1.* – .*Jan 2/);
   });
 
   it("measure percent or density, overlay series translucently, or stack them", () => {
@@ -204,7 +204,7 @@ describe("histograms", () => {
     expect(drawn.every((r) => r.rects.subarray(0, r.count * 4).every(Number.isFinite))).toBe(true);
     const [a] = model.series();
     const hit = positionOf(model, a!.key, 1)!;
-    expect(hit.points.map((p) => p.label)).toEqual(["b"]);
+    expect(hit.points.map((p) => p.label)).toEqual(["b, v 5 – 10"]);
   });
 
   it("describe the values, bins, range, and fullest bin", () => {

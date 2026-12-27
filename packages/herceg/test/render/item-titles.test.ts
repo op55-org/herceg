@@ -168,22 +168,22 @@ describe("titles on marks of several shapes", () => {
       [
         "histogram",
         histogram(samples, { x: "y", bins: [0, 15, 30, 45] }),
-        ["7.5\ny: 0 – 15: 3", "22.5\ny: 15 – 30: 1", "37.5\ny: 30 – 45: 2"],
+        ["7.5\ny 0 – 15: 3", "22.5\ny 15 – 30: 1", "37.5\ny 30 – 45: 2"],
       ],
       [
         "histogram steps",
         histogram(samples, { x: "y", bins: [0, 15, 30, 45], element: "step" }),
-        ["7.5\ny: 0 – 15: 3", "22.5\ny: 15 – 30: 1", "37.5\ny: 30 – 45: 2"],
+        ["7.5\ny 0 – 15: 3", "22.5\ny 15 – 30: 1", "37.5\ny 30 – 45: 2"],
       ],
       [
         "histogram polygon",
         histogram(samples, { x: "y", bins: [0, 15, 30, 45], element: "poly" }),
-        ["7.5\ny: 0 – 15: 3", "22.5\ny: 15 – 30: 1", "37.5\ny: 30 – 45: 2"],
+        ["7.5\ny 0 – 15: 3", "22.5\ny 15 – 30: 1", "37.5\ny 30 – 45: 2"],
       ],
       [
         "histogram along y",
         histogram(samples, { y: "y", bins: [0, 15, 30, 45], element: "step" }),
-        ["7.5\ny: 0 – 15: 3", "22.5\ny: 15 – 30: 1", "37.5\ny: 30 – 45: 2"],
+        ["7.5\ny 0 – 15: 3", "22.5\ny 15 – 30: 1", "37.5\ny 30 – 45: 2"],
       ],
       [
         "boxplot",

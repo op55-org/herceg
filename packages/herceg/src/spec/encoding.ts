@@ -477,7 +477,7 @@ export interface PathPart {
  * on, by its name (`{ measure: "median" }`), with `format`, else as the
  * mark writes it. Marks say which measures their items have.
  */
-export interface MeasurePart<M extends string = string> {
+export type MeasurePart<M extends string = string> = {
   measure: M;
   format?: FormatSpec;
   style?: PartStyle;
@@ -485,7 +485,14 @@ export interface MeasurePart<M extends string = string> {
   series?: never;
   value?: never;
   label?: never;
-}
+};
+
+/**
+ * A row or heading of the tooltip of a mark whose items summarize rows, its
+ * parts in order: the parts labels take, and measures (`{ measure }`).
+ * @minItems 1
+ */
+export type SummaryContent<M extends string> = readonly (LabelPart | MeasurePart<M>)[];
 
 /**
  * A tree node's tooltip row or heading, its parts in order: the parts

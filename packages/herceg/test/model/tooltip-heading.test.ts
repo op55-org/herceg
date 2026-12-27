@@ -237,19 +237,6 @@ describe("tooltip headings", () => {
     expect(refusal(spec({}, { heading: [{ field: "k", format: { number: ".1f" } }] }))?.path).toBe(
       "marks[0].tooltip.heading[0].format",
     );
-    // Marks summarizing rows write their summaries as they are.
-    expect(
-      refusal({
-        data: { d: { columns: { x: [1, 2, 3] } } },
-        marks: [{ type: "histogram", x: "x", tooltip: { heading: ["n"] } }],
-      } as unknown as ChartSpec),
-    ).toMatchObject({
-      code: "unsupported",
-      path: "marks[0].tooltip.heading",
-      message: expect.stringMatching(
-        /^marks\[0\]\.tooltip\.heading: a histogram's bins count rows.*; drop heading$/,
-      ),
-    });
   });
 
   contractTest(

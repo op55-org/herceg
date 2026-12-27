@@ -8,7 +8,7 @@ from dataclasses import KW_ONLY, dataclass
 from typing import Any, Literal
 
 from .._data import listlike
-from .._encoding import LabelPart, choice_option, content_spec
+from .._encoding import LabelPart, SummaryMeasure, choice_option, content_spec
 from .._errors import ChartError, Role, located, refuses, shown
 from .._fields import writes
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
@@ -81,6 +81,27 @@ class TooltipTotal:
         return set_only({"label": self.label, "format": written})
 
 
+#: Marks whose items summarize rows, and their items' measures.
+_SUMMARIES: dict[str, tuple[SummaryMeasure, ...]] = {
+    "histogram": ("count",),
+    "hexbin": ("count",),
+    "boxplot": ("low", "q1", "median", "q3", "high", "count"),
+    "boxen": ("low", "q1", "median", "q3", "high", "count"),
+    "violin": ("min", "q1", "median", "q3", "max", "count"),
+    "contour": (),
+}
+
+
+def check_named(column: str, named: Sequence[str | None], mark: str, at: str) -> None:
+    """Refuses a part reading ``column`` of an item that summarizes rows, other
+    than the columns it groups by (``named``), or one on both axes of its cells."""
+    if column not in named:
+        given = " or ".join(shown(name) for name in dict.fromkeys(named) if name is not None)
+        raise ChartError(f"{at}: expected {given}; received {shown(column)}")
+    if mark in ("histogram", "hexbin") and len(named) == 2 and named[0] == named[1]:
+        raise ChartError(f"{at}: {shown(column)} is on both axes; give hg.LabelPart(series=True)")
+
+
 #: Marks whose tooltips total a reading's points.
 _TOTALS = ("line", "area", "bar", "point")
 
@@ -131,6 +152,16 @@ class Tooltip:
         hg.Chart(observations, tooltip=hg.Tooltip(heading=False)).line(
             x="time", y="value", series="series", tooltip=hg.Tooltip(content=row))
         chart.custom(..., tooltip=hg.Tooltip(heading=[hg.LabelPart(field="id")]))
+
+    Histograms, hexbins, box plots, boxen plots, violins, and contours take
+    ``content`` and ``heading``, not ``fields``: their items summarize rows,
+    so ``hg.LabelPart(field=...)`` writes an item's own value of a column it
+    groups by (a bin's edges, a box's category), and ``(measure=...)`` a
+    number worked out for it::
+
+        chart.histogram("total", y="discount", tooltip=hg.Tooltip(
+            heading=[hg.LabelPart(field="total")],
+            content=[hg.LabelPart(measure="count"), " orders"]))
 
     Treemaps' and sunbursts' ``content`` and ``heading`` take
     ``hg.LabelPart(path=True, separator=...)`` too, a node's levels from the
@@ -219,15 +250,18 @@ class Tooltip:
             )
         spec: dict[str, Any] = {}
         tree = mark in ("treemap", "sunburst")
+        measures = _SUMMARIES.get(mark, ())
+        if mark in _SUMMARIES and self.fields is not None:
+            raise role.field("fields").error(f"a {mark} summarizes rows; give content or heading")
         if self.content is not None:
             spec["content"] = located(
                 role.field("content"),
-                lambda: content_spec(self.content, f"{mark} tooltip content", tree),
+                lambda: content_spec(self.content, f"{mark} tooltip content", tree, measures),
             )
         if self.heading is not None:
             spec["heading"] = located(
                 role.field("heading"),
-                lambda: content_spec(self.heading, f"{mark} tooltip heading", tree),
+                lambda: content_spec(self.heading, f"{mark} tooltip heading", tree, measures),
             )
         if self.total is not None:
             at = role.field("total")

@@ -1552,7 +1552,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a histogram's bins count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a histogram summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
@@ -1700,7 +1700,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a histogram's bins count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a histogram summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
@@ -1867,7 +1867,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a hexbin's hexagons count rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a hexbin summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Click a hexagon or brush to select the rows it counts (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
@@ -2058,7 +2058,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a boxplot's boxes summarize rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a boxplot summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
@@ -2245,7 +2245,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a boxen's boxes summarize rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a boxen summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
@@ -2428,7 +2428,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a violin's shapes summarize rows, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a violin summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",
@@ -3595,7 +3595,7 @@
           "error": {
             "code": "unsupported",
             "path": "marks[0].tooltip.fields",
-            "message": "marks[0].tooltip.fields: a contour's bands summarize its grid, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them"
+            "message": "marks[0].tooltip.fields: a contour summarizes rows; give content or heading"
           },
           "alternative": {
             "text": "Brush to select the rows summarized (a selection store), and read their fields in a chart that draws them, such as points receiving the store's rows.",

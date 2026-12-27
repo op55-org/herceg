@@ -367,8 +367,12 @@ export function counted(count: number, unit: OmissionUnit): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-/** What an omission says, after its count: "missing region", "closing a cycle (3 rows)". */
-function phrase(omission: Omission, label: (field: string) => string): string {
+/**
+ * What an omission says, after its count: "missing region", "closing a
+ * cycle (3 rows)". A `binned` mark's rows go with their bin, whatever
+ * their own values.
+ */
+function phrase(omission: Omission, label: (field: string) => string, binned: boolean): string {
   const { reason, count, field, sourceRows } = omission;
   const named = field === undefined ? "a value" : label(field);
   const one = count === 1;
@@ -378,7 +382,7 @@ function phrase(omission: Omission, label: (field: string) => string): string {
     case "missing-value":
       return `missing ${named}`;
     case "non-positive-log":
-      return `with ${named} at or below zero on a log scale`;
+      return `${binned ? `in bins of ${named} that start` : `with ${named}`} at or below zero on a log scale`;
     case "negative":
       return `with ${named} below zero`;
     case "time-break":
@@ -403,18 +407,20 @@ function phrase(omission: Omission, label: (field: string) => string): string {
 /**
  * The sentences saying what `marks` left out ("Not drawn: 1 row missing
  * region."): one per mark that left anything out, each named by `name`
- * where more than one mark did; fields written by `label`.
+ * where more than one mark did; fields written by `label`. `binned` says
+ * which marks place bins along an axis (histograms).
  */
 export function omissionSentences(
   marks: readonly MarkOmissions[],
   name: (mark: string | number) => string,
   label: (mark: string | number, field: string) => string,
+  binned: (mark: string | number) => boolean,
 ): string[] {
   const leaving = marks.filter(({ omissions }) => omissions.length > 0);
   return leaving.map(({ mark, omissions }) => {
     const items = omissions.map(
       (omission) =>
-        `${counted(omission.count, omission.unit)} ${phrase(omission, (field) => label(mark, field))}${omission.panel === undefined ? "" : ` in ${omission.panel}`}`,
+        `${counted(omission.count, omission.unit)} ${phrase(omission, (field) => label(mark, field), binned(mark))}${omission.panel === undefined ? "" : ` in ${omission.panel}`}`,
     );
     return `Not drawn${leaving.length > 1 ? ` (${name(mark)})` : ""}: ${items.join("; ")}.`;
   });

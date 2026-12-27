@@ -1019,7 +1019,7 @@ it.each(["svg", "canvas"] as const)(
         yScale(model)!.map(horizontal ? 1 : 0.5),
       );
       await frame();
-      expect(tooltipOf(chart.root).textContent).toContain("0 – 2: 1");
+      expect(tooltipOf(chart.root).textContent).toContain("a, v 0 – 2");
       // Each series is a stop; a bin's stop reads both series' bins there.
       expect(stopsOf(model, "")).toHaveLength(2);
       expect(positionOf(model, model.series()[0]!.key, 0)!.points).toHaveLength(2);

@@ -408,7 +408,7 @@ describe("tooltip totals in specs", () => {
       "marks[0].tooltip.total: only lines, filled areas, bars, and points total their points; drop total",
     );
     expect(refusal({ type: "histogram", x: "v", tooltip: { total: true } })).toBe(
-      "marks[0].tooltip.total: a histogram's bins count rows, and its tooltips write each summary as it is; drop total",
+      "marks[0].tooltip.total: a histogram summarizes rows; give content or heading",
     );
     // Categories and times, as the run time refuses them.
     const built = (mark: object) => () => build(loadSpec(spec(mark)).config);

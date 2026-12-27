@@ -164,7 +164,7 @@ describe("histograms with a selection", () => {
     const x = 4.5;
     const { model } = weighted;
     const px = model.panels()[0]!.x.map(x);
-    expect(tooltip(model, px, 300)).toBe("4 – 5: 8; 1 of 4 rows selected, w 2 of 8");
+    expect(tooltip(model, px, 300)).toBe("8; 1 of 4 rows selected, w 2 of 8");
   });
 
   it("put stacked series' selected parts on their own bases", () => {

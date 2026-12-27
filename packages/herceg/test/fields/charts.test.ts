@@ -500,7 +500,10 @@ describe("tooltips", () => {
       marks: [heatmap(cells, { x1: "a", x2: "b", y1: "c", y2: "d", color: "v" })],
     });
     const at = model.inspect(xScale(model)!.map(3_500), yScale(model)!.map(1_500))!;
-    expect([at.points[0]!.label, at.points[0]!.text]).toEqual(["bottom – top", "left – right: 5"]);
+    expect([at.points[0]!.label, at.points[0]!.text]).toEqual([
+      "a left – right, c bottom – top",
+      "5",
+    ]);
   });
 
   it("write a candle's prices through their fields' displays, and agree on the y axis", () => {

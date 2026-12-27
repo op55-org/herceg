@@ -32,6 +32,7 @@ import {
   type RectGeometry,
 } from "../scene/scene.ts";
 import type {
+  BinMeasure,
   BinSpec,
   Clip,
   Frozen,
@@ -45,6 +46,7 @@ import { colored } from "./colored.ts";
 import { BandShares, STILL } from "./dodge.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
+import { after, fieldName, fieldWriter } from "./field-text.ts";
 import { markKey } from "./hidden.ts";
 import { BARS_ONLY, CELLS_ONLY, histogramFormError } from "./histogram-input.ts";
 import { binGroup, Histogram2DMark, type Histogram2DOptions, weighed } from "./histogram2d.ts";
@@ -80,6 +82,8 @@ import { stackInspection } from "./stack-offset.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
 import { type Followed, Following } from "./summary-following.ts";
 import { inNoPanel } from "./summary-losses.ts";
+import { BIN_MEASURES, type SummaryTooltip, summaryInput } from "./summary-tooltip.ts";
+import type { ItemReader } from "./tooltip-fields.ts";
 
 interface HistogramStyle<S extends Schema> extends SelectionLooks {
   /** Approximate bin count, fixed width/start, or exact finite increasing edges (2–1001). */
@@ -119,6 +123,7 @@ interface HistogramStyle<S extends Schema> extends SelectionLooks {
   /** Bars' edges in their series' color; with `fillOpacity: 0`, bars drawn as outlines only. */
   outline?: boolean;
   label?: SeriesName<S>;
+  tooltip?: SummaryTooltip<S, BinMeasure>;
   /** Draw all rows in every facet panel instead of counting that panel's rows. */
   facet?: "repeat";
   /**
@@ -309,6 +314,7 @@ export class HistogramMark
   readonly #flats = new WeakMap<NumericArray, Uint8Array>();
 
   constructor(input: Histogram1DSpec, table: Table<Schema>, view?: RowView) {
+    summaryInput(input, BIN_MEASURES, [input.y ?? input.x, input.series]);
     super(colored(input, table, "fill"), table, view);
     const spec = this.spec;
     const problem = histogramFormError(spec);
@@ -495,7 +501,7 @@ export class HistogramMark
   xExtent(series: readonly Series[], log: boolean) {
     return this.#horizontal
       ? this.#measureExtent(series, -Infinity, Infinity, log)
-      : this.#edgeExtent(series, log && this.#explicit !== undefined);
+      : this.#edgeExtent(series, log);
   }
 
   #edgeExtent(series: readonly Series[], log: boolean) {
@@ -1125,13 +1131,49 @@ export class HistogramMark
     };
   }
 
+  /** The values bar `row` of a series counts: its bin's edges, a cumulative bar's from the first. */
+  #ends(series: Series, row: number) {
+    const { edges } = this.#binsOf(series);
+    return { from: edges[this.spec.cumulative ? 0 : row]!, to: edges[row + 1]! };
+  }
+
+  /** How the binned field's values are written, in the chart of `s`. */
+  #along(s: Series | undefined, format: AxisFormat): (value: number) => string {
+    return fieldWriter(s, this.table, this.#field, this.#horizontal ? format.y : format.x);
+  }
+
+  /** Whether its series are named otherwise than by the binned field. */
+  get #named(): boolean {
+    return this.spec.series !== undefined || this.spec.label !== undefined;
+  }
+
+  /** A bin's range by its field ("Total $0 – $20"), after the series' name where the mark gives series or a name. */
+  pointLabel(series: Series, row: number, format: AxisFormat): string {
+    const { from, to } = this.#ends(series, row);
+    const along = this.#along(series, format);
+    const bin = after(fieldName(series, this.table, this.#field), `${along(from)} – ${along(to)}`);
+    return after(this.#named ? series.label : "", bin, ", ");
+  }
+
+  itemReader(series: Series, row: number): ItemReader {
+    return (read) => {
+      if (!("measure" in read))
+        return read.field === this.#field
+          ? this.#ends(series, row)
+          : { value: JSON.parse(series.key)[1] as string | null };
+      const rows = this.#rowsInBins(this.#binsOf(series));
+      let value = 0;
+      for (let b = this.spec.cumulative ? 0 : row; b <= row; b++) value += rows[b]!;
+      return { value };
+    };
+  }
+
   /**
-   * A bin's range and what its bar measures; while a selection is drawn,
-   * how many of its rows (and how much of its weight) are selected.
+   * What a bin's bar measures; while a selection is drawn, how many of its
+   * rows (and how much of its weight) are selected.
    */
   pointText(series: Series, row: number, format: AxisFormat): string {
-    const { edges, counts } = this.#binsOf(series);
-    const along = this.#horizontal ? format.y : format.x;
+    const { counts } = this.#binsOf(series);
     const across = this.#horizontal ? format.x : format.y;
     const start = this.spec.cumulative ? 0 : row;
     let value = across(series.values[row]!);
@@ -1140,7 +1182,7 @@ export class HistogramMark
       if (this.spec.cumulative) for (let b = 0; b < row; b++) raw += counts[b]!;
       value += ` share (${format.value(raw)} raw)`;
     }
-    const text = `${along(edges[start]!)} – ${along(edges[row + 1]!)}: ${this.spec.cumulative ? "cumulative " : ""}${value}`;
+    const text = `${this.spec.cumulative ? "cumulative " : ""}${value}`;
     const picked = this.#selected.get(series);
     if (!picked) return text;
     let [rows, all, selected, weight] = [0, 0, 0, 0];
@@ -1152,7 +1194,7 @@ export class HistogramMark
     }
     const f = format.value;
     const field = this.spec.weight;
-    return `${text}; ${f(rows)} of ${f(all)} ${all === 1 ? "row" : "rows"} selected${field === undefined ? "" : `, ${field} ${f(selected)} of ${f(weight)}`}`;
+    return `${text}; ${f(rows)} of ${f(all)} ${all === 1 ? "row" : "rows"} selected${field === undefined ? "" : `, ${fieldName(series, this.table, field)} ${f(selected)} of ${f(weight)}`}`;
   }
 
   /**
@@ -1161,7 +1203,7 @@ export class HistogramMark
    */
   summarize(parts: readonly Series[], name: string, { format, locale }: SummaryContext): string {
     const f = (value: number) => formatNumber(value, locale);
-    const along = this.#horizontal ? format.y : format.x;
+    const along = this.#along(parts[0], format);
     let [values, weighed, outside, lo, hi] = [0, 0, 0, Infinity, -Infinity];
     const grids = new Set<Float64Array>();
     // The fullest bar of any panel: counts (or weights), whatever the bars measure.
@@ -1179,7 +1221,8 @@ export class HistogramMark
       for (let bin = 0; bin < counts.length; bin++)
         if (!fullest || counts[bin]! > fullest.count) fullest = { edges, bin, count: counts[bin]! };
     }
-    const weight = this.spec.weight;
+    const weight = this.spec.weight && fieldName(parts[0], this.table, this.spec.weight);
+    const binned = this.#named ? fieldName(parts[0], this.table, this.#field) : "";
     const left =
       outside > 0
         ? `; ${f(outside)} missing${weight === undefined ? "" : ` a value or ${weight}`} or outside the bins`
@@ -1195,6 +1238,7 @@ export class HistogramMark
     const { edges, bin } = fullest;
     return (
       `${name}: ${f(values)} ${values === 1 ? "value" : "values"}` +
+      (binned && ` of ${binned}`) +
       (weight === undefined ? "" : `, ${weight} ${f(weighed)} in all,`) +
       ` in ${where} from ` +
       `${along(lo)} to ${along(hi)}; ` +

@@ -59,6 +59,8 @@ import { placeAt, rowOf, type Series } from "./series.ts";
 import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { Following } from "./summary-following.ts";
 import { inNoPanel } from "./summary-losses.ts";
+import { BOX_MEASURES, summaryInput, VIOLIN_MEASURES } from "./summary-tooltip.ts";
+import type { ItemReader } from "./tooltip-fields.ts";
 
 /** Options box plots and violins share. */
 export type DistributionOptions<S extends Schema> = (
@@ -280,9 +282,16 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   readonly #selected = new WeakMap<Series, Summary<G>>();
 
   constructor(input: T, table: Table, axes?: { x: string; y: string }, view?: RowView) {
+    const { type } = input;
+    const category = [axes?.x ?? input.x, axes?.y ?? input.y].find(
+      (field) => field !== undefined && table.has(field) && table.kind(field) === "category",
+    );
+    summaryInput(input, type === "violin" ? VIOLIN_MEASURES : BOX_MEASURES, [
+      category,
+      input.series,
+    ]);
     super(colored(input, table, "fill"), table, view);
     const spec = this.spec;
-    const type = spec.type;
     const x = axes?.x ?? spec.x!;
     const y = axes?.y ?? spec.y!;
     if (!table.has(x)) requireField(table, x, CATEGORY, `${type} x`);
@@ -361,6 +370,35 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   protected valueFormat(series: Series | undefined, format: AxisFormat): (value: number) => string {
     const axis = this.horizontal ? format.x : format.y;
     return series?.write?.(axis) ?? axis;
+  }
+
+  /** How a group's statistic `name` is written: as its values are. */
+  protected statFormat(
+    series: Series,
+    _name: string,
+    format: AxisFormat,
+  ): (value: number) => string {
+    return this.valueFormat(series, format);
+  }
+
+  /** A group's statistic `name`, one of its mark's measures. */
+  protected statOf(series: Series, row: number, name: string): number {
+    return this.summaryOf(series).stats[name as Stat][row]!;
+  }
+
+  /** A group says its category, its series' value, and its statistics. */
+  itemReader(series: Series, row: number, format: AxisFormat): ItemReader {
+    return (read) => {
+      if ("measure" in read) {
+        const name = read.measure;
+        const value = this.statOf(series, row, name);
+        if (name === "count") return { value };
+        const text = this.statFormat(series, name, format)(value);
+        return { value, text, time: this.channelKind(this.horizontal ? "x" : "y") === "time" };
+      }
+      const column = read.field === this.category ? "category" : "group";
+      return { value: this.summaryOf(series).table.value(column as never, row) };
+    };
   }
 
   /** Resolved groups eligible for drawing and navigation; by default, every summary row. */

@@ -1426,21 +1426,21 @@
           "check": "hover",
           "with": {"inspection":{"mode":"nearest"}},
           "at": [7.5,2],
-          "points": [["k",null,"0 – 15: 2"]]
+          "points": [["k, y 0 – 15",null,"2"]]
         },
         {
           "capability": "reading.nearest-x",
           "check": "hover",
           "with": {"inspection":{"mode":"nearest-x"}},
           "at": [7.5,2],
-          "points": [["k",null,"0 – 15: 2"],["m",null,"0 – 15: 1"]]
+          "points": [["k, y 0 – 15",null,"2"],["m, y 0 – 15",null,"1"]]
         },
         {
           "capability": "reading.nearest-y",
           "check": "hover",
           "with": {"inspection":{"mode":"nearest-y"}},
           "at": [7.5,2],
-          "points": [["k",null,"0 – 15: 2"]]
+          "points": [["k, y 0 – 15",null,"2"]]
         },
         {
           "capability": "reading.fields",
@@ -1465,7 +1465,7 @@
         {
           "capability": "reading.keyboard",
           "check": "keys",
-          "keys": ["k: 0 – 15: 2 at 7.5","15 – 30: 0 at 22.5"]
+          "keys": ["k, y 0 – 15: 2 at 7.5","k, y 15 – 30: 0 at 22.5"]
         },
         {
           "capability": "selection.rows-x",

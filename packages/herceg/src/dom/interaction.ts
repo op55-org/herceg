@@ -310,6 +310,8 @@ export interface KeyboardCursor {
   stood?: { axis: "x" | "y"; place: number; height: number } | undefined;
   /** What it is on (see `KeyedItem`), which each scene drawn finds again (see `itemAt`). */
   item?: KeyedItem | undefined;
+  /** What its point was called there: a bin's name, which its steps change, says its range. */
+  called?: string | undefined;
 }
 
 /**
@@ -4544,8 +4546,8 @@ export class Interaction {
 
   /**
    * Announces the keyboard cursor where it arrived from `from` (null for
-   * none): the panel where it entered one; where the series changed, the
-   * series, with its place in the run of Up and Down that moved it there
+   * none): the panel where it entered one; where the series (or a bin's
+   * name) changed, its name, with its place in the run of Up and Down that moved it there
    * (`ranked`); then its point, and where; for a `cell`, what the tooltip
    * reads. Returns its own point, read alone (see `keyedPoint`), or
    * undefined where it reads nothing.
@@ -4569,11 +4571,12 @@ export class Interaction {
     if (this.#disposed || (!inspection && !own)) return undefined;
     let text = describeInspection((inspection ?? own)!);
     const [point] = own?.points ?? [];
+    keyboard.called = point?.label;
     if (point && !cell) {
       const rank = ranked ? this.#rank() : "";
       // A series of one place (a box plot's category) is not named twice.
       const where = own!.label === point.label ? "" : ` at ${own!.label}`;
-      const named = from?.panel !== panel || from.key !== key;
+      const named = from?.panel !== panel || from.key !== key || from.called !== point.label;
       // A row of content is read whole, in place of the name and value,
       // after its point's heading, which a box of several points does not show.
       const content = runsText(point.content);

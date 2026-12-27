@@ -234,7 +234,7 @@ describe("hexagonal bins", () => {
       ],
     });
     expect(describeChart(model)).toContain(
-      "Mean of v: 3 rows in 2 hexagons of 2 across x from 0 to 4 and 2 down y from 0 to 4; the fullest, at x 1 and y 1, holds 2 rows, mean of v 4",
+      "Mean of v: 3 rows in 2 hexagons of 2 across x from 0 to 4 and 2 down y from 0 to 4; the fullest, at x 1 and y 1, holds 2 rows, Mean of v 4",
     );
     // Missing x is lost; outside the extent is left out as asked.
     expect(model.omissions()[0]!.omissions).toEqual([

@@ -343,20 +343,32 @@ export const BAR_KEYS: Keys = /* @__PURE__ */ keys(
   _AREA_X,
   _AREA_X,
 );
+const _BOXEN_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
+  "style*|format* measure|field format|series|format value|label",
+  _PART_STYLE,
+  _FORMAT,
+);
+const _SUMMARY_TOOLTIP: Keys = /* @__PURE__ */ keys(
+  "content* heading*",
+  _BOXEN_TOOLTIP_CONTENT,
+  _BOXEN_TOOLTIP_CONTENT,
+);
 export const BOXEN_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color depth dodge* facet fill fillOpacity id inspect label* legend outlierProportion outliers panel partial* pick selected* series trustAlpha unselected* widthMethod x y zIndex",
+  "axis clip color depth dodge* facet fill fillOpacity id inspect label* legend outlierProportion outliers panel partial* pick selected* series tooltip* trustAlpha unselected* widthMethod x y zIndex",
   _DODGE,
   _SERIES_NAME,
   _LOOK,
   _LOOK,
+  _SUMMARY_TOOLTIP,
   _LOOK,
 );
 export const BOXPLOT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color dodge* facet fill fillOpacity id inspect label* legend notch panel partial* pick selected* series unselected* zIndex|count high low median q1 q3 x|count high low median q1 q3 y|outliers whiskers x y",
+  "axis clip color dodge* facet fill fillOpacity id inspect label* legend notch panel partial* pick selected* series tooltip* unselected* zIndex|count high low median q1 q3 x|count high low median q1 q3 y|outliers whiskers x y",
   _DODGE,
   _SERIES_NAME,
   _LOOK,
   _LOOK,
+  _SUMMARY_TOOLTIP,
   _LOOK,
 );
 const _MARK_TOOLTIP: Keys = /* @__PURE__ */ keys(
@@ -372,8 +384,14 @@ export const CANDLESTICK_KEYS: Keys = /* @__PURE__ */ keys(
   _MARK_TOOLTIP,
   _LOOK,
 );
+const _CONTOUR_TOOLTIP: Keys = /* @__PURE__ */ keys(
+  "content* heading*",
+  _AREA_LABELS_CONTENT,
+  _AREA_LABELS_CONTENT,
+);
 export const CONTOUR_KEYS: Keys = /* @__PURE__ */ keys(
-  "clip color colorDomain colorMidpoint colorType colors facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds variant x y zIndex",
+  "clip color colorDomain colorMidpoint colorType colors facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds tooltip* variant x y zIndex",
+  _CONTOUR_TOOLTIP,
 );
 const _ROW_CHANNELS: Keys = /* @__PURE__ */ keys(
   "|field scale*|value|condition*",
@@ -465,22 +483,24 @@ const _HEXBIN_AGGREGATE: Keys = /* @__PURE__ */ tagged(
 );
 const _HEXBIN_BINS: Keys = /* @__PURE__ */ keys("x y");
 export const HEXBIN_KEYS: Keys = /* @__PURE__ */ keys(
-  "aggregate* bins* clip colorDomain colorMidpoint colorType colors extent* facet id inspect label legend minCount panel partial* pick selected* unselected* x y zIndex",
+  "aggregate* bins* clip colorDomain colorMidpoint colorType colors extent* facet id inspect label legend minCount panel partial* pick selected* tooltip* unselected* x y zIndex",
   _HEXBIN_AGGREGATE,
   _HEXBIN_BINS,
   _HEXBIN_BINS,
   _LOOK,
   _LOOK,
+  _SUMMARY_TOOLTIP,
   _LOOK,
 );
 const _BIN_SPEC: Keys = /* @__PURE__ */ keys("start step");
 const _HISTOGRAM_BINS: Keys = /* @__PURE__ */ keys("|start step|x* y*", _BIN_SPEC, _BIN_SPEC);
 export const HISTOGRAM_KEYS: Keys = /* @__PURE__ */ keys(
-  "bins* clip facet id inspect label* legend normalize panel partial* pick selected* unselected* weight zIndex|colorDomain colorMidpoint colorType colors threshold x y|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack x|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack y",
+  "bins* clip facet id inspect label* legend normalize panel partial* pick selected* tooltip* unselected* weight zIndex|colorDomain colorMidpoint colorType colors threshold x y|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack x|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack y",
   _HISTOGRAM_BINS,
   _SERIES_NAME,
   _LOOK,
   _LOOK,
+  _SUMMARY_TOOLTIP,
   _LOOK,
 );
 const _SERIES_ENCODINGS_3: Keys = /* @__PURE__ */ keys(
@@ -782,12 +802,13 @@ export const TREEMAP_KEYS: Keys = /* @__PURE__ */ keys(
 );
 const _VIOLIN_BANDWIDTH: Keys = /* @__PURE__ */ keys("adjust method");
 export const VIOLIN_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis bandwidth* clip color commonNorm cut densityNorm dodge* facet fill fillOpacity gridSize id inner inspect label* legend panel partial* pick selected* series split unselected* x y zIndex",
+  "axis bandwidth* clip color commonNorm cut densityNorm dodge* facet fill fillOpacity gridSize id inner inspect label* legend panel partial* pick selected* series split tooltip* unselected* x y zIndex",
   _VIOLIN_BANDWIDTH,
   _DODGE,
   _SERIES_NAME,
   _LOOK,
   _LOOK,
+  _SUMMARY_TOOLTIP,
   _LOOK,
 );
 const _WATERFALL_LABELS: Keys = /* @__PURE__ */ keys("value");

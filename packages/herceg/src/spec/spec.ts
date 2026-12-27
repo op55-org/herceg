@@ -23,12 +23,14 @@ import type {
   LabelTextSpec,
   MarkAnchorSpec,
   MarkStyleSpec,
+  MeasurePart,
   NameSpec,
   RowChannelsSpec,
   RuleLabelSpec,
   SeriesColorSpec,
   SeriesLabelsSpec,
   StackSpec,
+  SummaryContent,
   SymbolName,
   TrackPlaceSpec,
   TreeContent,
@@ -1856,8 +1858,33 @@ export interface TreeTooltipSpec extends Omit<MarkTooltipSpec, "content" | "head
   heading?: TreeContent;
 }
 
+/**
+ * The tooltip of a mark whose items summarize rows: bins, boxes, and
+ * violins. Its parts read what the item says of itself: `{ field }`
+ * the value or range of a field it groups by (a bin's edges, a box's
+ * category), and `{ measure }` a number worked out for it, one of `M`.
+ */
+export type SummaryTooltipSpec<M extends string> = {
+  /** As `MarkTooltipSpec.content`, of the item, and `{ measure }`. */
+  content?: SummaryContent<M>;
+  /** As `MarkTooltipSpec.heading`, of the item, and `{ measure }`. */
+  heading?: SummaryContent<M>;
+};
+
+/** How many rows a bin or hexagon holds, whatever its bar or color measures. */
+export type BinMeasure = "count";
+
+/** A box's statistics by a precomputed box plot's names: its whiskers' ends (a boxen's outermost letter values), quartiles, and how many values. */
+export type BoxMeasure = "low" | "q1" | "median" | "q3" | "high" | "count";
+
+/** A violin's statistics: its least and greatest value, quartiles, and how many values. */
+export type ViolinMeasure = "min" | "q1" | "median" | "q3" | "max" | "count";
+
 /** Any mark's tooltip, as code reading every mark's takes it. */
-export type AnyTooltipSpec = TreeTooltipSpec & Pick<SeriesTooltipSpec, "total">;
+export interface AnyTooltipSpec extends Pick<SeriesTooltipSpec, "fields" | "total"> {
+  content?: readonly (TreeContent[number] | MeasurePart)[];
+  heading?: readonly (TreeContent[number] | MeasurePart)[];
+}
 
 /**
  * Marks whose items are rows: what names each row's item (a line's or
@@ -2781,6 +2808,7 @@ export type BoxPlotStyle = {
 export type BoxPlotSpec = SeriesBase &
   BoxPlotInput & {
     type: "boxplot";
+    tooltip?: SummaryTooltipSpec<BoxMeasure>;
   } & BoxPlotStyle;
 
 /**
@@ -2793,6 +2821,7 @@ export type BoxPlotSpec = SeriesBase &
  */
 export interface BoxenSpec extends SeriesBase {
   type: "boxen";
+  tooltip?: SummaryTooltipSpec<BoxMeasure>;
   x: Field;
   y: Field;
   /** Category field: a box per value in each category, side by side. */
@@ -2874,6 +2903,7 @@ export interface ViolinBandwidth {
  */
 export interface ViolinSpec extends SeriesBase {
   type: "violin";
+  tooltip?: SummaryTooltipSpec<ViolinMeasure>;
   x: Field;
   y: Field;
   /** Category field: a violin per value in each category, side by side. */
@@ -3454,6 +3484,7 @@ export type HistogramSpec = Histogram1DSpec | Histogram2DSpec;
  */
 export type Histogram1DSpec = SeriesBase & {
   type: "histogram";
+  tooltip?: SummaryTooltipSpec<BinMeasure>;
   /** About how many bins, a bin width and where bins start, or the bins' edges; by default from the data size. */
   bins?: BinSpec;
   /** Category field: one histogram per value, overlaid, stacked, or dodged. */
@@ -3514,6 +3545,7 @@ export type Histogram1DSpec = SeriesBase & {
  */
 export interface Histogram2DSpec extends Omit<MarkBase, "axis">, Legended {
   type: "histogram";
+  tooltip?: SummaryTooltipSpec<BinMeasure>;
   x: Field;
   y: Field;
   /**
@@ -3560,6 +3592,7 @@ export interface Histogram2DSpec extends Omit<MarkBase, "axis">, Legended {
  */
 export interface HexbinSpec extends Omit<MarkBase, "axis">, Legended {
   type: "hexbin";
+  tooltip?: SummaryTooltipSpec<BinMeasure>;
   x: Field;
   y: Field;
   /**
@@ -3786,6 +3819,8 @@ export type CellReduce = "last" | "mean" | "sum" | "min" | "max";
  */
 export interface ContourSpec extends Omit<MarkBase, "axis" | keyof SelectionLooks>, Legended {
   type: "contour";
+  /** Its parts read the `color` field: a band's thresholds, or a line's level. */
+  tooltip?: Pick<MarkTooltipSpec, "content" | "heading">;
   /** Number or time field: each grid point's x. */
   x: Field;
   /** Number or time field: each grid point's y. */

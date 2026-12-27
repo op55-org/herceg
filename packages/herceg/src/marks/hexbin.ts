@@ -9,6 +9,7 @@
 
 import { indexIn } from "../data/bisect.ts";
 import { changesSince } from "../data/changes.ts";
+import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { polygonsDrawing } from "../draw/polygons.ts";
@@ -22,12 +23,13 @@ import { checkRampOptions, rampScale, type SequentialScale } from "../scale/colo
 import type { PositionScale } from "../scale/scale.ts";
 import type { Geometry, PolygonGeometry } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Clip, ColorType, Frozen, HexbinSpec } from "../spec/spec.ts";
+import type { BinMeasure, Clip, ColorType, Frozen, HexbinSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { dropEmpty, settleRamp, tableMark } from "./build.ts";
-import { CountedCellsMark } from "./counted-cells.ts";
+import { CountedCellsMark, type Place } from "./counted-cells.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
+import { fieldName } from "./field-text.ts";
 import { stepCell } from "./heatmap-cells.ts";
 import {
   HEX_CORNERS,
@@ -59,6 +61,7 @@ import {
 import { ascending } from "./rows.ts";
 import type { Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
+import type { SummaryTooltip } from "./summary-tooltip.ts";
 
 /** Hexagonal bins of x and y, colored by their rows' count or a field's sum or mean. */
 export interface HexbinOptions<S extends Schema> extends SelectionLooks {
@@ -97,6 +100,7 @@ export interface HexbinOptions<S extends Schema> extends SelectionLooks {
   colorType?: ColorType;
   /** What hexagons show, in the legend and tooltips: "Count", or "Sum of" or "Mean of" the field, by default. */
   label?: string;
+  tooltip?: SummaryTooltip<S, BinMeasure>;
   /** `false` leaves the mark out of the chart's legends. */
   legend?: false;
   /** Draw all rows in every facet panel instead of binning that panel's rows. */
@@ -164,6 +168,8 @@ interface Cells {
   positionOf: Int32Array;
   /** What each drawn cell shows: its count, or its rows' sum or mean. */
   values: Float64Array;
+  /** How many rows each drawn cell held as it was drawn, which `counted` goes on counting. */
+  rows: NumericArray;
   /** Drawn cells by their place on both lattices interleaved, for the keyboard. */
   index: CellIndex;
   /** Rows in drawn cells, in cells whose sum overflowed, and in cells a log ramp leaves out (at or below zero). */
@@ -186,14 +192,6 @@ interface Drawn {
   geometry: PolygonGeometry[];
 }
 
-/** The names of what hexagons show, as legends and tooltips write them. */
-function measureName(spec: Frozen<HexbinSpec>): string {
-  if (spec.label !== undefined) return spec.label;
-  const aggregate = spec.aggregate;
-  if (!aggregate || aggregate.op === "count") return "Count";
-  return `${aggregate.op === "sum" ? "Sum" : "Mean"} of ${aggregate.field}`;
-}
-
 /**
  * Hexagonal bins. The grid covers `extent`, or the rows' x and y ranges
  * (with facets, those of the panels sharing each axis' scale); each row
@@ -212,8 +210,8 @@ export class HexbinMark
   readonly #field: string | undefined;
   /** The whole table's cells, as of its rows' revision. */
   #whole: { revision: string; series: Series } | undefined;
-  /** The hexagons last drawn, by series. */
-  readonly #drawn = new WeakMap<Series, Drawn>();
+  /** The hexagons last drawn, by their values, which charts' series of them share. */
+  readonly #drawn = new WeakMap<NumericArray, Drawn>();
 
   constructor(input: HexbinSpec, table: Table<Schema>, view?: RowView) {
     super(input, table, view);
@@ -235,8 +233,11 @@ export class HexbinMark
     checkRampOptions(spec);
   }
 
-  protected get label(): string {
-    return measureName(this.spec);
+  protected labelIn(s: Series): string {
+    const { label, aggregate } = this.spec;
+    if (label !== undefined) return label;
+    if (this.#field === undefined) return "Count";
+    return `${aggregate!.op === "sum" ? "Sum" : "Mean"} of ${fieldName(s, this.table, this.#field)}`;
   }
 
   series(
@@ -248,10 +249,11 @@ export class HexbinMark
     split = false,
   ): Series[] {
     const id = seriesKey(key, "cells");
-    if (split) return [this.#series(id, undefined, context.theme, context.paint)];
+    if (split) return [this.inChart(this.#series(id, undefined), context)];
     const { positions, revision } = this.rows();
     const known = this.#whole;
-    if (known?.revision === revision && known.series.key === id) return [known.series];
+    if (known?.revision === revision && known.series.key === id)
+      return [this.inChart(known.series, context)];
     // Appends to a table classify only the rows they add, while the grid stays.
     const before = known && known.series.key === id && this.cellsOf(known.series)?.counted;
     let counted = before && !positions ? this.#appended(before) : undefined;
@@ -262,9 +264,9 @@ export class HexbinMark
       counted = this.#count(this.#gridOver([bounds], [bounds])[0]![0], of);
     }
     const scale = { lo: Infinity, hi: -Infinity };
-    const s = this.#series(id, this.#cellsOf(counted, scale), context.theme, context.paint);
+    const s = this.#series(id, this.#cellsOf(counted, scale));
     this.#whole = { revision, series: s };
-    return [s];
+    return [this.inChart(s, context)];
   }
 
   /**
@@ -282,7 +284,7 @@ export class HexbinMark
     yGroupOf: readonly number[] = xGroupOf,
   ): Series[][] {
     const groups = `${xGroupOf.join()}|${yGroupOf.join()}`;
-    return this.split(roster, rows, groups, () => {
+    return this.split(roster, rows, groups, context, () => {
       const xRanges: Bounds[] = [];
       const yRanges: Bounds[] = [];
       rows.forEach((panel, p) => {
@@ -295,12 +297,7 @@ export class HexbinMark
       const scale = { lo: Infinity, hi: -Infinity };
       return rows.map((panel, p) => {
         const counted = this.#count(grids[xGroupOf[p]!]![yGroupOf[p]!], ascending(panel));
-        return this.#series(
-          roster[0]!.key,
-          this.#cellsOf(counted, scale),
-          context.theme,
-          context.paint,
-        );
+        return this.#series(roster[0]!.key, this.#cellsOf(counted, scale));
       });
     });
   }
@@ -481,6 +478,7 @@ export class HexbinMark
     const positionOf = new Int32Array(counts.length).fill(-1);
     const cells: number[] = [];
     const shown: number[] = [];
+    const held: number[] = [];
     let [inCells, overflowed, nonPositive] = [0, 0, 0];
     for (let c = 0; c < counts.length; c++) {
       const n = counts[c]!;
@@ -498,6 +496,7 @@ export class HexbinMark
       positionOf[c] = cells.length;
       cells.push(c);
       shown.push(value);
+      if (sums) held.push(n);
       inCells += n;
     }
     const cell = Int32Array.from(cells);
@@ -510,17 +509,29 @@ export class HexbinMark
       if (values[k]! > scale.hi) scale.hi = values[k]!;
     }
     const index = new CellIndex(columns, lines, values, 2 * nx + 1, 2 * ny + 1);
-    return { counted, cell, positionOf, values, index, inCells, overflowed, nonPositive, scale };
+    const rows = sums ? Int32Array.from(held) : values;
+    return {
+      counted,
+      cell,
+      positionOf,
+      values,
+      rows,
+      index,
+      inCells,
+      overflowed,
+      nonPositive,
+      scale,
+    };
   }
 
   /** The series of `cells` (none yet, for split charts' rosters), keyed `key`. */
-  #series(key: string, cells: Cells | undefined, theme: Theme, paint: PaintReader): Series {
+  #series(key: string, cells: Cells | undefined): Series {
     const count = cells?.cell.length ?? 0;
     const x = new Float64Array(count);
     const y = new Float64Array(count);
     const values = cells ? cells.values : new Float64Array(0);
     for (let k = 0; k < count; k++) [x[k], y[k]] = hexCenter(cells!.counted.grid!, cells!.cell[k]!);
-    return this.seriesOf(key, cells, x, y, values, theme, paint);
+    return this.seriesOf(key, cells, x, y, values);
   }
 
   /**
@@ -570,6 +581,7 @@ export class HexbinMark
       throw new Error("hexbin x: hexagons cannot leave out time breaks yet; drop x.breaks");
     const { x, y } = frame;
     const inputs = [
+      s.key,
       colors.domain[0],
       colors.domain[1],
       colors.stops,
@@ -578,7 +590,7 @@ export class HexbinMark
       ...y.domain,
       ...y.range,
     ];
-    const known = this.#drawn.get(s);
+    const known = this.#drawn.get(s.values);
     if (
       known &&
       known.inputs.length === inputs.length &&
@@ -586,7 +598,7 @@ export class HexbinMark
     )
       return known.geometry;
     const geometry = this.#hexagons(s, cells, frame, colors, () => 1, s.key);
-    this.#drawn.set(s, { inputs, geometry });
+    this.#drawn.set(s.values, { inputs, geometry });
     return geometry;
   }
 
@@ -813,9 +825,13 @@ export class HexbinMark
     return [[grid.x0, grid.x1], [grid.y0, grid.y1], grid.nx, grid.ny, lattice, i, j];
   }
 
-  /** A cell's center, by field. */
-  pointLabel(s: Series, row: number, format: AxisFormat): string {
-    return `${this.spec.x} ${format.x(s.x[row]!)}, ${this.spec.y} ${format.y(s.y[row]!)}`;
+  /** A hexagon's middle along an axis: it has no one range. */
+  protected placeOf(s: Series, row: number, axis: "x" | "y"): Place {
+    return { value: s[axis][row]! };
+  }
+
+  protected rowsIn(s: Series, row: number): number {
+    return this.cellsOf(s)!.rows[row]!;
   }
 
   /**
@@ -823,9 +839,8 @@ export class HexbinMark
    * selection is drawn, how many of them are selected.
    */
   pointText(s: Series, row: number, format: AxisFormat): string {
-    const cells = this.cellsOf(s);
     const f = format.value;
-    const all = cells ? cells.counted.counts[cells.cell[row]!]! : 0;
+    const all = this.rowsIn(s, row);
     const rows = (n: number) => `${f(n)} ${n === 1 ? "row" : "rows"}`;
     const text =
       this.#field === undefined ? f(s.values[row]!) : `${f(s.values[row]!)} from ${rows(all)}`;
@@ -880,7 +895,7 @@ export class HexbinMark
     let [rows, count] = [0, 0];
     let grid: HexGrid | undefined;
     let shared = true;
-    let fullest: { s: Series; cells: Cells; k: number; n: number } | undefined;
+    let fullest: { s: Series; k: number; n: number } | undefined;
     for (const part of parts) {
       const cells = this.cellsOf(part);
       if (!cells) continue;
@@ -891,24 +906,23 @@ export class HexbinMark
       if (grid && !sameHexGrid(grid, own)) shared = false;
       grid ??= own;
       for (let k = 0; k < part.length; k++) {
-        const n = cells.counted.counts[cells.cell[k]!]!;
-        if (!fullest || n > fullest.n) fullest = { s: part, cells, k, n };
+        const n = this.rowsIn(part, k);
+        if (!fullest || n > fullest.n) fullest = { s: part, k, n };
       }
     }
-    const { x, y } = this.spec;
     if (rows === 0 || !fullest || !grid) return `${name}: no rows in hexagons`;
-    const where = shared
-      ? `${grid.nx} across ${x} from ${format.x(grid.x0)} to ${format.x(grid.x1)} and ${grid.ny} down ${y} from ${format.y(grid.y0)} to ${format.y(grid.y1)}`
-      : "each panel's grid";
     const { s, k, n } = fullest;
+    const [x, writeX] = this.axisText(s, "x", format);
+    const [y, writeY] = this.axisText(s, "y", format);
+    const where = shared
+      ? `${grid.nx} across ${x} from ${writeX(grid.x0)} to ${writeX(grid.x1)} and ${grid.ny} down ${y} from ${writeY(grid.y0)} to ${writeY(grid.y1)}`
+      : "each panel's grid";
     const shows =
-      this.#field === undefined
-        ? ""
-        : `, ${measureName(this.spec).toLowerCase()} ${format.value(s.values[k]!)}`;
+      this.#field === undefined ? "" : `, ${this.labelIn(s)} ${format.value(s.values[k]!)}`;
     return (
       `${name}: ${f(rows)} ${rows === 1 ? "row" : "rows"} in ${f(count)} ` +
-      `${count === 1 ? "hexagon" : "hexagons"} of ${where}; the fullest, at ${x} ` +
-      `${format.x(s.x[k]!)} and ${y} ${format.y(s.y[k]!)}, holds ${f(n)} ${n === 1 ? "row" : "rows"}${shows}`
+      `${count === 1 ? "hexagon" : "hexagons"} of ${where}; the fullest, at ` +
+      `${this.named(s, k, "x", format)} and ${this.named(s, k, "y", format)}, holds ${f(n)} ${n === 1 ? "row" : "rows"}${shows}`
     );
   }
 }

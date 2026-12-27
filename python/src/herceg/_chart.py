@@ -179,7 +179,7 @@ from ._marks.common import (
 )
 from ._marks.maps import _JoinedShapes
 from ._marks.networks import remaining_moves
-from ._marks.tooltips import Tooltip
+from ._marks.tooltips import Tooltip, check_named
 from ._omissions import OmissionReport, ReportedOutput
 from ._rows import RowSelection, SelectionBinding
 from ._rows import bindings as bindings_of
@@ -3389,10 +3389,13 @@ class Chart:
         mark: str,
         values: tuple[str, str | Sequence[str] | None] | None = None,
         band: bool = False,
+        named: Sequence[str | None] = (),
     ) -> dict[str, Any] | None:
         """The spec of a mark's ``tooltip``, its fields checked against its
         data, and a total against the mark's value columns (``values``: the
-        axis they are on, and their names) or its ``band``."""
+        axis they are on, and their names) or its ``band``. ``named`` are the
+        columns the items of a mark that summarizes rows group by, which alone
+        its parts read, a statistic's format checked against ``values``."""
         if tooltip is None:
             return None
         if not isinstance(tooltip, Tooltip):
@@ -3416,9 +3419,20 @@ class Chart:
         for name in ("content", "heading"):
             for i, part in enumerate(spec.get(name, ())):
                 at = f"{mark} tooltip {name}[{i}]"
+                if isinstance(part, dict) and "measure" in part:
+                    # A count is a number; other statistics are of the value column.
+                    value = values[1] if values is not None else None
+                    kind = self._kind(table, value) if isinstance(value, str) else None
+                    if part["measure"] == "count":
+                        kind = "number"
+                    self._check_written(part["measure"], kind, part.get("format"), at)
                 if isinstance(part, dict) and "field" in part:
                     self._require(table, part["field"], (*_NUMERIC, "category"), f"{at} field")
-                    self._check_written(table, part["field"], part.get("format"), at)
+                    if named:
+                        check_named(part["field"], named, mark, f"{at} field")
+                    self._check_written(
+                        part["field"], self._kind(table, part["field"]), part.get("format"), at
+                    )
                 elif isinstance(part, dict) and part.get("label") is not None:
                     self._require(table, part["label"], (*_NUMERIC, "category"), f"{at} label")
         for i, entry in enumerate(spec.get("fields", ())):
@@ -3426,13 +3440,14 @@ class Chart:
                 (entry, None) if isinstance(entry, str) else (entry["field"], entry.get("format"))
             )
             self._require(table, field, (*_NUMERIC, "category"), f"{mark} tooltip fields[{i}]")
-            self._check_written(table, field, format, f"{mark} tooltip fields[{i}]")
+            self._check_written(
+                field, self._kind(table, field), format, f"{mark} tooltip fields[{i}]"
+            )
         return spec or None
 
-    def _check_written(self, table: int, column: str, format: Any, at: str) -> None:
-        """Refuses a tooltip's ``format`` that does not write the column's
-        kind: numbers' forms, times', none for categories."""
-        kind = self._kind(table, column)
+    def _check_written(self, column: str, kind: str | None, format: Any, at: str) -> None:
+        """Refuses a tooltip's ``format`` that does not write the ``kind`` a
+        column (or a measure) holds: numbers' forms, times', none for categories."""
         if format is None or kind is None or (kind != "category" and writes(format, kind)):
             return
         held, fix = {

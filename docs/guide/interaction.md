@@ -473,8 +473,10 @@ hg.Chart(daily).line(x="time", y="p99", tooltip=hg.Tooltip(fields=["requests"]))
   heatmaps too), map regions and points, 3D points, lines, and surfaces,
   radars, gauges, and custom marks with series. Pies and donuts, funnels,
   treemaps, sunbursts, and Sankey links show fields for items of one row.
-  Histograms, hexbins, box plots, boxen, violins, and contours refuse
-  fields; networks take none. A Python helper's `tooltip` is its chart's,
+  Histograms, hexbins, box plots, boxen, violins, and contours take
+  `content` and `heading` alone
+  ([Items that summarize rows](#items-that-summarize-rows)); networks take
+  no `tooltip`. A Python helper's `tooltip` is its chart's,
   with fields for its one mark.
 - **`renderTooltip`** text is shown as text, never parsed as markup. It is
   called when what the tooltip is at changes, or the chart's data or
@@ -521,9 +523,8 @@ chart.line(x="time", y="value", series="series", tooltip=hg.Tooltip(content=row)
 - **Where.** The marks that take `fields` take `content`. Where no one row
   is the point (a pie slice or tree node of several rows), a field part
   writes "–", but the fields naming it (a slice's category, a node's
-  path) write its name. Marks whose points summarize rows (histograms,
-  hexbins, box plots, boxen, violins, contours) refuse `tooltip`, so
-  `content` too.
+  path) write its name. Bins, boxes, and contours have parts of their own
+  ([Items that summarize rows](#items-that-summarize-rows)).
 - **Checks.** Parts are typed by the mark's table: a field it lacks is a
   compile error, and in JavaScript `line tooltip.content[0].field: no
   field "temperature"; the table has "time", "series", "value"`. A
@@ -540,6 +541,56 @@ chart.line(x="time", y="value", series="series", tooltip=hg.Tooltip(content=row)
   first gives its marks a `tooltip` on a page where no chart had one draws
   at once, and a tooltip shown before the code arrives shows names and
   values until it does. Charts without them never load it.
+
+#### Items that summarize rows
+
+A bin, box, violin, or contour stands for many rows, so its parts read the
+item instead of a row: `{ field }` writes the item's own value of a field
+it groups by, and `{ measure }` a number worked out for it.
+
+```ts
+histogram(orders, {
+  x: "total", y: "discount",
+  tooltip: {
+    heading: [{ label: "total" }, ": ", { field: "total" }], // Total: $20 – $40
+    content: [{ label: "discount" }, ": ", { field: "discount" }, "\n", { measure: "count" }, " orders"],
+  },
+});
+violin(orders, {
+  x: "region", y: "total",
+  tooltip: { content: [{ field: "region" }, "\nMedian ", { measure: "median" }, "\n", { measure: "count" }, " orders"] },
+});
+```
+
+```python
+chart.histogram("total", y="discount", tooltip=hg.Tooltip(
+    heading=[hg.LabelPart(label="total"), ": ", hg.LabelPart(field="total")],
+    content=[hg.LabelPart(label="discount"), ": ", hg.LabelPart(field="discount"), "\n",
+             hg.LabelPart(measure="count"), " orders"]))
+hg.violin(orders, x="region", y="total", tooltip=hg.Tooltip(
+    content=["Median ", hg.LabelPart(measure="median")]))
+```
+
+| Mark | `{ field }` reads | and writes | `{ measure }` |
+| --- | --- | --- | --- |
+| Histogram of one field | The binned field; `series` | The bin's edges, "$20 – $40" (a cumulative bar's, from the first edge); the series' value | `count` |
+| Histogram of x and y | Both binned fields | The cell's edges along each | `count` |
+| Hexbin | `x` and `y` | The hexagon's middle | `count` |
+| Box plot, boxen | The category; `series` | Its value | `low`, `q1`, `median`, `q3`, `high`, `count` |
+| Violin | The category; `series` | Its value | `min`, `q1`, `median`, `q3`, `max`, `count` |
+| Contour | The color field | The band's thresholds, or the line's level | None |
+
+- **`count`** is the rows in the item, whatever its bars or colors measure
+  (a weighted sum, a share, a mean). A
+  [precomputed box](statistical-charts.md#box-plots) has the count its row
+  gives, or writes "–". The other measures are written as the
+  summarized field is.
+- **`{ value: true }`** is the item's whole text as the default tooltip
+  writes it, and `{ label }` any field's label.
+- **Refused:** `fields`, a field the item does not group by (`violin
+  tooltip.content[0].field: expected "region"; received "discount"`),
+  a measure the mark does not have, and a field on both axes of a cell,
+  which has two ranges there (`{ series: true }` writes both).
 
 #### A tree node's levels
 
@@ -609,8 +660,7 @@ chart.line(x="time", y="revenue", series="region", tooltip=hg.Tooltip(
   refuses them on the first frame drawn with the tooltip code, which loads
   for any mark with a `tooltip` (see Loading under [Content](#content);
   `ready` and `chart.loading` wait for it), not as the mark is made. Other
-  marks' tooltips do not take it, and
-  summarizing marks (histograms, box plots) take no tooltip at all. The
+  marks' tooltips do not take it. The
   chart's tooltip has no total: marks on two y axes, or a band and its
   line, would sum unlike values.
 - **What it sums.** The points the tooltip lists, in their source units,
@@ -698,8 +748,7 @@ hg.scatter(df, x="start", y="end", tooltip=hg.Tooltip(heading=False, content=row
   `marks[0].tooltip.heading: no heading is the chart's choice; give
   heading: false to the chart's tooltip`, in Python `line tooltip
   heading: False is the chart's; give it to the chart's tooltip`; parts
-  on the chart's tooltip are refused the other way round. Marks whose
-  points summarize rows take no `tooltip`, so no heading.
+  on the chart's tooltip are refused the other way round.
 - **Python's one `hg.Tooltip`** serves both: a one-call helper gives
   `heading=False` to its chart and heading parts to its mark, beside
   `content`; `herceg.express` takes `tooltip=hg.Tooltip(heading=False)` as

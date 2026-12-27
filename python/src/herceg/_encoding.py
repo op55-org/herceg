@@ -1122,6 +1122,10 @@ class LabelPlace:
         return set_only(spec)
 
 
+#: The numbers marks work out for items that summarize rows, which tooltips' parts write.
+SummaryMeasure = Literal["count", "low", "q1", "median", "q3", "high", "min", "max"]
+
+
 @refuses
 @dataclass(frozen=True)
 class LabelPart:
@@ -1162,9 +1166,17 @@ class LabelPart:
         chart.sunburst(path=["level1", "level2"], value="size", tooltip=hg.Tooltip(
             content=["flare/", hg.LabelPart(path=True, separator="/")]))
 
-    In tooltips, ``measure`` names a number the mark worked out for the item
-    it is on, written with ``format``, else as the mark writes it; marks
-    whose items have none, and labels, refuse it.
+    In the tooltips of marks whose items summarize rows, ``measure`` names a
+    number the mark worked out for the item, written with ``format``, else as
+    the mark writes it: ``"count"``, how many rows a histogram's or hexbin's
+    bin holds; box plots' and boxen plots' ``"low"``, ``"q1"``,
+    ``"median"``, ``"q3"``, ``"high"``, and ``"count"``; and violins'
+    ``"min"`` and ``"max"`` in place of ``"low"`` and ``"high"``. ``field``
+    writes the item's own value of a column it groups by: a bin's edges, a
+    box's category::
+
+        chart.violin("region", "total", tooltip=hg.Tooltip(content=[
+            hg.LabelPart(field="region"), ": median ", hg.LabelPart(measure="median")]))
     """
 
     _: KW_ONLY
@@ -1177,7 +1189,7 @@ class LabelPart:
     path: bool | None = None
     separator: str | None = None
     series_part: Literal["field", "series"] | None = None
-    measure: str | None = None
+    measure: SummaryMeasure | None = None
 
     def __post_init__(self) -> None:
         given = [name for name in _PART_KINDS if getattr(self, name) is not None]
@@ -1271,10 +1283,11 @@ _PART_KINDS = ("field", "series", "value", "label", "path", "series_part", "meas
 _PART_BLOCK = ("font", "line_height", "align", "vertical_align", "halo", "background", "padding")
 
 
-def content_spec(value: Any, role: str, paths: bool = False) -> Any:
+def content_spec(value: Any, role: str, paths: bool = False, measures: Sequence[str] = ()) -> Any:
     """A label's ``content`` as the spec takes it: its parts in order, each
     literal text or an ``hg.LabelPart`` (or a dict of its options); with
-    ``paths``, a tree's tooltip's, which takes ``path=True`` parts."""
+    ``paths``, a tree's tooltip's, which takes ``path=True`` parts, and with
+    ``measures``, that of a mark whose items have them."""
     if value is None:
         return None
     if isinstance(value, (str, Mapping)) or not isinstance(value, Sequence) or not value:
@@ -1297,10 +1310,14 @@ def content_spec(value: Any, role: str, paths: bool = False) -> Any:
                 f"{role}[{i}] series_part: names a part of a pair in a series' name alone; "
                 "give it in the mark's label, or use hg.LabelPart(series=True)"
             )
-        if isinstance(part, dict) and "measure" in part:
+        if isinstance(part, dict) and "measure" in part and part["measure"] not in measures:
             raise ChartError(
-                f"{role}[{i}] measure: there are no measures here; give "
-                "hg.LabelPart(value=True) or (field=...)"
+                f"{role}[{i}] measure: "
+                + (
+                    f"expected {listed(measures)}; received {shown(part['measure'])}"
+                    if measures
+                    else "there are no measures here; give hg.LabelPart(value=True) or (field=...)"
+                )
             )
     return parts
 

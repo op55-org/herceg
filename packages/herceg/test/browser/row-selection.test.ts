@@ -460,7 +460,7 @@ describe("row selection across charts and grids", () => {
       panel!.x.map(5),
       panel!.plot.y + panel!.plot.height - 2,
     );
-    expect(inspection?.points[0]?.text).toBe("0 – 10: 10; 5 of 10 rows selected");
+    expect(inspection?.points[0]?.text).toBe("10; 5 of 10 rows selected");
     const description = (target: Chart) =>
       document.getElementById(target.root.getAttribute("aria-describedby")!.split(" ")[0]!)
         ?.textContent ?? target.root.textContent;

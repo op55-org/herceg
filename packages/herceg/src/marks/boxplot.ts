@@ -13,7 +13,13 @@ import type {
   RectGeometry,
   SegmentGeometry,
 } from "../scene/scene.ts";
-import type { BoxPlotNotchInput, BoxPlotRawInput, BoxPlotSpec, Frozen } from "../spec/spec.ts";
+import type {
+  BoxMeasure,
+  BoxPlotNotchInput,
+  BoxPlotRawInput,
+  BoxPlotSpec,
+  Frozen,
+} from "../spec/spec.ts";
 import { BoxesMark, BoxPen } from "./boxes.ts";
 import { boxPlotFormError } from "./boxplot-input.ts";
 import { tableMark } from "./build.ts";
@@ -26,6 +32,7 @@ import {
   type Summary,
 } from "./distribution.ts";
 import { drawingRows } from "./drawn.ts";
+import { fieldWriter } from "./field-text.ts";
 import {
   type AxisFormat,
   type Frame,
@@ -38,6 +45,7 @@ import {
 } from "./mark.ts";
 import { rowOf, type Series } from "./series.ts";
 import { refuseValues } from "./still.ts";
+import type { SummaryTooltip } from "./summary-tooltip.ts";
 import { otherAxis } from "./value-axis.ts";
 
 type StatisticsOptions<S extends Schema> = {
@@ -82,7 +90,10 @@ type BoxPlotPrecomputedOptions<S extends Schema> = StatisticsOptions<S> &
   ) &
   BoxPlotStyleOptions<S>;
 
-export type BoxPlotOptions<S extends Schema> = BoxPlotRawOptions<S> | BoxPlotPrecomputedOptions<S>;
+export type BoxPlotOptions<S extends Schema> = (
+  | BoxPlotRawOptions<S>
+  | BoxPlotPrecomputedOptions<S>
+) & { tooltip?: SummaryTooltip<S, BoxMeasure> };
 
 const NO_OUTLIERS: readonly number[] = [];
 
@@ -473,22 +484,21 @@ export class BoxPlotMark extends BoxesMark<BoxPlotSpec, readonly number[]> {
     ];
   }
 
-  /**
-   * A box's statistics, formatted as its value axis formats values, through
-   * the display of the field they summarize, or of a precomputed box's
-   * fields, each its own.
-   */
+  /** A precomputed box's statistics are each a field's own, written through its display. */
+  protected override statFormat(series: Series, name: string, format: AxisFormat) {
+    const field = this.spec.median === undefined ? undefined : this.spec[name as Stat];
+    const axis = this.horizontal ? format.x : format.y;
+    return field === undefined
+      ? super.statFormat(series, name, format)
+      : fieldWriter(series, this.table, field, axis);
+  }
+
+  /** A box's statistics, formatted as its value axis formats values. */
   pointText(series: Series, row: number, format: AxisFormat): string {
     const f = this.valueFormat(series, format);
     const { stats, groups } = this.summaryOf(series);
     const stat = (name: Stat) => stats[name][row]!;
-    const axis = this.horizontal ? format.x : format.y;
-    // A precomputed box's statistics are each a field's own, written as the axis writes them without a display.
-    const own = (name: Stat) => {
-      const field = this.spec.median === undefined ? undefined : this.spec[name];
-      return field === undefined ? f : (series.fields?.of(this.table, field)?.over(axis) ?? axis);
-    };
-    const w = (name: Stat) => own(name)(stat(name));
+    const w = (name: Stat) => this.statFormat(series, name, format)(stat(name));
     const outliers = groups[row]!.length;
     const n = stat("count");
     return `median ${w("median")}, quartiles ${w("q1")} to ${w("q3")}, whiskers ${w("low")} to ${w("high")}${Number.isFinite(n) ? `, ${n} ${n === 1 ? "value" : "values"}` : ""}${outliers ? `, ${outliers} ${outliers === 1 ? "outlier" : "outliers"}` : ""}${this.selectedText(series, row, f)}`;

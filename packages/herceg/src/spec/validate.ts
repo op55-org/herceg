@@ -38,6 +38,12 @@ import { histogramFormError, perAxisBins } from "../marks/histogram-input.ts";
 import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
 import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
+import {
+  BIN_MEASURES,
+  BOX_MEASURES,
+  summaryInput,
+  VIOLIN_MEASURES,
+} from "../marks/summary-tooltip.ts";
 import { treeFormError } from "../marks/tree-input.ts";
 import { otherAxis } from "../marks/value-axis.ts";
 import type { AxisType } from "../model/axis.ts";
@@ -142,6 +148,7 @@ import {
   type RowSelectionSpec,
   type ScaleLimitsSpec,
   type ScaleSpec,
+  type SeriesTooltipSpec,
   type SidePlace,
   SPEC_VERSION,
   type StrokeStyle,
@@ -2216,6 +2223,14 @@ const totalFormat: Check = (f, at) => {
     throw refusal(at, "totals are numbers; give a number format");
 };
 
+/** Refuses a mark's `heading: false` at `path`. */
+function noHeading(path: string): never {
+  throw refusal(
+    path,
+    "no heading is the chart's choice; give heading: false to the chart's tooltip",
+  );
+}
+
 /**
  * What a mark's tooltips show of its rows: fields, by name or with a label
  * and format, a row of parts in place of each point's name and value, and
@@ -2245,11 +2260,7 @@ function tooltipOf(tree: boolean, totals: boolean): Check {
   return objectOf({
     content: parts,
     heading: (h, at) => {
-      if (h === false)
-        throw refusal(
-          at,
-          "no heading is the chart's choice; give heading: false to the chart's tooltip",
-        );
+      if (h === false) noHeading(at);
       parts(h, at);
     },
     total: (t, at) => {
@@ -2439,6 +2450,29 @@ const LABEL_PARTS = 'a list of parts, such as ["Peak: ", { value: true }]';
 const labelContent = listOf(LABEL_PARTS, labelPart, 1);
 const tooltip = tooltipOf(false, false);
 const seriesTooltip = tooltipOf(false, true);
+
+/**
+ * The tooltip of marks of `type`, whose items summarize rows and have
+ * `measures`: parts, measures among them. Which fields parts read is
+ * checked where the mark is made, which knows what its items group by.
+ */
+function summaryTooltip(type: MarkSpec["type"], measures: readonly string[]): Check {
+  const measurePart = objectOf({
+    measure: string,
+    format: axisFormat(undefined),
+    style: partStyle,
+  });
+  const parts = listOf(LABEL_PARTS, (part, at) =>
+    (isRecord(part) && "measure" in part ? measurePart : labelPart)(part, at),
+  );
+  const shape = objectOf({ content: parts, heading: parts });
+  return (v, path) => {
+    object(v, path);
+    if (v.heading === false) noHeading(`${path}.heading`);
+    summaryInput({ type, tooltip: v }, measures, undefined, false, inSpec(path));
+    shape(v, path);
+  };
+}
 
 const namePart = objectOf<Exclude<NamePart, string>>({
   series: yes,
@@ -3244,6 +3278,7 @@ const MARKS: MarkChecks = {
   histogram: {
     required: [],
     checks: {
+      tooltip: summaryTooltip("histogram", BIN_MEASURES),
       color: string,
       ...plotted,
       x: field,
@@ -3272,6 +3307,7 @@ const MARKS: MarkChecks = {
   hexbin: {
     required: ["x", "y"],
     checks: {
+      tooltip: summaryTooltip("hexbin", BIN_MEASURES),
       ...drawnIn,
       ...looks,
       legend: legended,
@@ -3424,6 +3460,7 @@ const MARKS: MarkChecks = {
   boxplot: {
     required: [],
     checks: {
+      tooltip: summaryTooltip("boxplot", BOX_MEASURES),
       color: string,
       ...plotted,
       x: field,
@@ -3450,6 +3487,7 @@ const MARKS: MarkChecks = {
   boxen: {
     required: ["x", "y"],
     checks: {
+      tooltip: summaryTooltip("boxen", BOX_MEASURES),
       color: string,
       ...plotted,
       x: field,
@@ -3478,6 +3516,7 @@ const MARKS: MarkChecks = {
   violin: {
     required: ["x", "y"],
     checks: {
+      tooltip: summaryTooltip("violin", VIOLIN_MEASURES),
       color: string,
       ...plotted,
       x: field,
@@ -3683,6 +3722,7 @@ const MARKS: MarkChecks = {
   contour: {
     required: ["x", "y", "color"],
     checks: {
+      tooltip: summaryTooltip("contour", []),
       ...placement,
       legend: legended,
       x: field,
@@ -3934,16 +3974,6 @@ const FORMS: Partial<
   sunburst: (spec) => treeFormError(spec, "sunburst"),
 };
 
-/** What the items of marks summarizing rows stand for, which tooltips cannot read fields of. */
-const SUMMARIES: Record<string, string> = {
-  histogram: "a histogram's bins count rows",
-  hexbin: "a hexbin's hexagons count rows",
-  boxplot: "a boxplot's boxes summarize rows",
-  boxen: "a boxen's boxes summarize rows",
-  violin: "a violin's shapes summarize rows",
-  contour: "a contour's bands summarize its grid",
-};
-
 /** Options of bars a waterfall refuses, with what to do instead (as marks/waterfall.ts refuses them). */
 const WATERFALL_REFUSALS: Record<string, string> = {
   series:
@@ -4040,31 +4070,17 @@ const mark: Check = (spec, path) => {
       `${path}.drag`,
       `a dragged rule stands at a number along its axis; give ${spec.x === undefined ? "y" : "x"} one`,
     );
-  // A summary's items stand for many rows, which have no one value of a
-  // field, and its tooltips write the summary.
-  const summary = SUMMARIES[spec.type as string];
-  const asked = spec.tooltip as Record<string, unknown> | null | undefined;
-  // Parts written from a row, and totals of rows: a summary's tooltip writes the summary.
-  const parts = ["content", "heading", "total"].find((list) => asked?.[list] !== undefined);
-  if (summary && asked !== undefined)
-    throw parts && asked?.fields === undefined
-      ? refusal(
-          `${path}.tooltip.${parts}`,
-          `${summary}, and its tooltips write each summary as it is; drop ${parts}`,
-          "unsupported",
-        )
-      : refusal(
-          `${path}.tooltip${asked?.fields !== undefined ? ".fields" : ""}`,
-          `${summary}, so a field has no one value to read; brush them to select their rows, and read the rows' fields in a chart that draws them`,
-          "unsupported",
-        );
   if (spec.colorType === "log") logRamp(spec, path);
   const problem = FORMS[spec.type as MarkSpec["type"]]?.(spec);
   if (problem) throw refusal(path, problem);
   // A hexbin's forms name the option they refuse.
   const hexbin = spec.type === "hexbin" ? hexbinFormError(spec) : undefined;
   if (hexbin) throw refusal(`${path}.${hexbin[0]}`, hexbin[1]);
-  if (spec.type === "area" && (spec.y1 ?? spec.x1) !== undefined && asked?.total !== undefined)
+  if (
+    spec.type === "area" &&
+    (spec.y1 ?? spec.x1) !== undefined &&
+    (spec.tooltip as SeriesTooltipSpec | undefined)?.total !== undefined
+  )
     throw refusal(
       `${path}.tooltip.total`,
       "a band's points are ranges, which have no total; drop total",

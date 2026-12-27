@@ -34,6 +34,7 @@ import type * as selectionKit from "./features/selection.ts";
 import type * as tableKit from "./features/tables.ts";
 import type { DisplayedKind, FieldDisplaysSpec, FieldRuleSpec } from "./fields.ts";
 import type {
+  AnyTooltipSpec,
   BinaryType,
   ChartSpec,
   ColumnSpec,
@@ -41,7 +42,6 @@ import type {
   DataSpec,
   Frozen,
   MarkSpec,
-  MarkTooltipSpec,
   RowSelectionSpec,
 } from "./spec.ts";
 import { describeUnknown, findUnknown, type UnknownProperty, unknownRefusal } from "./validate.ts";
@@ -367,9 +367,8 @@ function omitted(
 
 /**
  * Refuses a format of a mark's tooltip field (`tooltip.fields`), or of a
- * field its content or heading writes (`tooltip.content`,
- * `tooltip.heading`), that its field's kind does
- * not take: a number form on a time field, a time pattern on a number
+ * field or measure its content or heading writes (`tooltip.content`,
+ * `tooltip.heading`), that its kind does not take: a number form on a time field, a time pattern on a number
  * field, or any on a category field, as the chart's tooltips would when
  * they first write it (marks/tooltip-writers.ts).
  */
@@ -378,7 +377,15 @@ function tooltipKinds(mark: Mark | LayoutMark, index: number): void {
   const { type, id, tooltip } = mark.spec as {
     type: string;
     id?: string;
-    tooltip?: MarkTooltipSpec;
+    tooltip?: Pick<AnyTooltipSpec, "fields" | "content" | "heading">;
+  };
+  /** The field or measure an entry writes, and its kind: a count's numbers, else its mark's values'. */
+  const written = (entry: { field?: string; measure?: string }) => {
+    if (entry.field !== undefined) return [entry.field, table!.kind(entry.field)] as const;
+    if (entry.measure === undefined) return undefined;
+    const { channelKind, tooltip: along } = mark as Mark;
+    const values = channelKind?.call(mark, along === "y" ? "x" : "y");
+    return [entry.measure, entry.measure === "count" ? "number" : values] as const;
   };
   const formatted = [
     ...(tooltip?.fields ?? []).map((entry, i) => [entry, `tooltip.fields[${i}].format`] as const),
@@ -387,16 +394,17 @@ function tooltipKinds(mark: Mark | LayoutMark, index: number): void {
     ),
   ];
   formatted.forEach(([entry, at]) => {
-    if (typeof entry !== "object" || entry.format === undefined || !entry.field || !table) return;
-    const kind = table.kind(entry.field);
-    const wrong = kind !== "geometry" && misfit(kind, "format", entry.format);
+    if (typeof entry !== "object" || entry.format === undefined || !table) return;
+    const [name, kind] = written(entry) ?? [];
+    const wrong =
+      kind && kind !== "geometry" && misfit(kind as DisplayedKind, "format", entry.format);
     if (!wrong) return;
     throw within(
       `marks[${index}]`,
       new ChartError({
         code: "invalid-option",
         path: at,
-        message: `${type} ${at}: ${wrong.problem(holds(entry.field, kind as DisplayedKind))}`,
+        message: `${type} ${at}: ${wrong.problem(holds(name!, kind as DisplayedKind))}`,
       }),
       id ?? index,
     );
