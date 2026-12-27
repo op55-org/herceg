@@ -898,7 +898,8 @@ export class HexbinMark
     let [rows, count] = [0, 0];
     let grid: HexGrid | undefined;
     let shared = true;
-    let fullest: { s: Series; k: number; n: number } | undefined;
+    // Several as full leave none to name.
+    let fullest: { s: Series; k: number; n: number; tied: boolean } | undefined;
     for (const part of parts) {
       const cells = this.cellsOf(part);
       if (!cells) continue;
@@ -910,11 +911,12 @@ export class HexbinMark
       grid ??= own;
       for (let k = 0; k < part.length; k++) {
         const n = this.rowsIn(part, k);
-        if (!fullest || n > fullest.n) fullest = { s: part, k, n };
+        if (!fullest || n > fullest.n) fullest = { s: part, k, n, tied: false };
+        else if (n === fullest.n) fullest.tied = true;
       }
     }
     if (rows === 0 || !fullest || !grid) return `${name}: no rows in hexagons`;
-    const { s, k, n } = fullest;
+    const { s, k, n, tied } = fullest;
     const [x, writeX] = this.axisText(s, "x", format);
     const [y, writeY] = this.axisText(s, "y", format);
     const where = shared
@@ -924,8 +926,11 @@ export class HexbinMark
       this.#field === undefined ? "" : `, ${this.labelIn(s)} ${format.value(s.values[k]!)}`;
     return (
       `${name}: ${f(rows)} ${rows === 1 ? "row" : "rows"} in ${f(count)} ` +
-      `${count === 1 ? "hexagon" : "hexagons"} of ${where}; the fullest, at ` +
-      `${this.named(s, k, "x", format)} and ${this.named(s, k, "y", format)}, holds ${f(n)} ${n === 1 ? "row" : "rows"}${shows}`
+      `${count === 1 ? "hexagon" : "hexagons"} of ${where}` +
+      (tied
+        ? ""
+        : `; the fullest, at ${this.named(s, k, "x", format)} and ${this.named(s, k, "y", format)}, ` +
+          `holds ${f(n)} ${n === 1 ? "row" : "rows"}${shows}`)
     );
   }
 }

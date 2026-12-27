@@ -67,6 +67,7 @@ export const GERMAN = {
   beyondMap: "mit {field} außerhalb der Karte",
   aValue: "Wert",
   axesOmitted: "Kein Platz für die Wertachsen: {list}.",
+  legendOmitted: "Kein Platz für die Legende.",
   basemapOmitted: "Hintergrundkarte ausgelassen.",
   basemapFailed: "Hintergrundkarte konnte nicht geladen werden.",
   legend: "Legende",

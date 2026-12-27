@@ -1163,12 +1163,16 @@ export class HistogramMark
     return after(this.#named(series) ? series.label : "", bin, ", ");
   }
 
-  itemReader(series: Series, row: number): ItemReader {
+  itemReader(series: Series, row: number, format: AxisFormat): ItemReader {
     return (read) => {
       if (!("measure" in read))
         return read.field === this.#field
           ? this.#ends(series, row)
           : { value: JSON.parse(series.key)[1] as string | null };
+      if (read.measure === "value") {
+        const value = series.values[row]!;
+        return { value, text: (this.#horizontal ? format.x : format.y)(value) };
+      }
       const rows = this.#rowsInBins(this.#binsOf(series));
       let value = 0;
       for (let b = this.spec.cumulative ? 0 : row; b <= row; b++) value += rows[b]!;
@@ -1215,7 +1219,8 @@ export class HistogramMark
     let [values, weighed, outside, lo, hi] = [0, 0, 0, Infinity, -Infinity];
     const grids = new Set<Float64Array>();
     // The fullest bar of any panel: counts (or weights), whatever the bars measure.
-    let fullest: { edges: Float64Array; bin: number; count: number } | undefined;
+    // Several as full leave none to name.
+    let fullest: { edges: Float64Array; bin: number; count: number; tied: boolean } | undefined;
     for (const part of parts) {
       const bins = this.#binsOf(part);
       values += bins.inBins;
@@ -1226,8 +1231,11 @@ export class HistogramMark
       grids.add(edges);
       lo = Math.min(lo, edges[0]!);
       hi = Math.max(hi, edges[edges.length - 1]!);
-      for (let bin = 0; bin < counts.length; bin++)
-        if (!fullest || counts[bin]! > fullest.count) fullest = { edges, bin, count: counts[bin]! };
+      for (let bin = 0; bin < counts.length; bin++) {
+        const count = counts[bin]!;
+        if (!fullest || count > fullest.count) fullest = { edges, bin, count, tied: false };
+        else if (count === fullest.count) fullest.tied = true;
+      }
     }
     const weight = this.spec.weight && fieldName(parts[0], this.table, this.spec.weight);
     const field = this.#named(parts[0]) && fieldName(parts[0], this.table, this.#field);
@@ -1244,19 +1252,22 @@ export class HistogramMark
       grids.size === 1
         ? `${count} ${count === 1 ? "bin" : "bins"}`
         : `the bins of ${grids.size} ${this.tooltip} scales`;
-    const { edges, bin } = fullest;
+    const { edges, bin, tied } = fullest;
     return (
       after(name, `${f(values)} ${values === 1 ? "value" : "values"}${binned}`, ": ") +
       (weight === undefined ? "" : `, ${weight} ${f(weighed)} in all,`) +
       ` in ${where} from ` +
-      `${along(lo)} to ${along(hi)}; ` +
+      `${along(lo)} to ${along(hi)}` +
       (this.spec.cumulative
         ? grids.size > 1
-          ? "bars are cumulative within each panel; "
-          : `bars are cumulative from ${along(lo)}; `
+          ? "; bars are cumulative within each panel"
+          : `; bars are cumulative from ${along(lo)}`
         : "") +
-      `the fullest, ${along(edges[bin]!)} – ${along(edges[bin + 1]!)}, holds ` +
-      `${weight === undefined ? "" : `${weight} `}${f(fullest.count)}${left}`
+      (tied
+        ? ""
+        : `; the fullest, ${along(edges[bin]!)} – ${along(edges[bin + 1]!)}, holds ` +
+          `${weight === undefined ? "" : `${weight} `}${f(fullest.count)}`) +
+      left
     );
   }
 

@@ -290,6 +290,33 @@ describe("a chart's own controls for a finger", () => {
     }
   });
 
+  it("leaves entries nobody presses their text's height", async () => {
+    const at = [0, 1];
+    const data = table({ at, a: at, b: at, c: at });
+    const tops = async (legend: ChartOptions["legend"]) => {
+      const { root } = await mount({
+        width: 120,
+        height: 300,
+        marks: [line(data, { x: "at", y: ["a", "b", "c"] })],
+        legend: { columns: 1, ...(legend as object) },
+      } as ChartOptions);
+      const said = [...root.querySelectorAll("text, button")].filter(({ textContent }) =>
+        ["a", "b", "c"].includes(textContent!),
+      );
+      expect(said).toHaveLength(3);
+      expectApart(said);
+      return said.map((element) => {
+        const { top, height } = element.getBoundingClientRect();
+        return top + height / 2;
+      });
+    };
+    const entries = ["a", "b", "c"].map((label) => ({ key: `own-${label}`, label }));
+    const [first, second] = await tops({ include: [], entries });
+    expect(second! - first!).toBeLessThan(24);
+    const [top, next] = await tops({});
+    expect(next! - top!).toBe(28);
+  });
+
   it("gives the steps of a tree's path 44 px, side by side", async () => {
     const data = table({ a: ["Asia", "Asia"], b: ["Japan", "India"], c: ["x", "y"], n: [1, 2] });
     const chart = await mount({

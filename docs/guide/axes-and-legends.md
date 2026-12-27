@@ -1060,7 +1060,7 @@ hg.Chart(df, legend=hg.LegendOptions(place=hg.Place(side="bottom", align="center
 | `room` | The pixels it takes on its side in place of what its entries measure (above or below the plots its height, beside them its width), so plots line up whether a legend wraps or not (`room: 30`), or bounds on what they measure (`{ min: 40 }`; Python `room=(40, None)`), as an [axis'](#axes) `room`. The gap and `place.offset` come on top. Refused inside a plot. |
 | `maxShare` (Python `max_share`) | The largest share of the chart's remaining height for top/bottom, or width for left/right, that a legend beside the whole chart may take. A finite number greater than 0 and at most 1; `1 / 3` allows a third. By default the chart's own legend takes up to two thirds above or below the plots, so a chart of a hundred series is still a chart, and other legends whatever their entries need. If the legend's full measured depth **plus its gap and `place.offset`** exceeds that share, both its drawing and track are omitted; one with a color ramp above or below the plots goes on fewer lines first. Equality fits. Refused with explicit `room`, inside placement, panel scope, or a panel's or inset's own legend. |
 | `style` | `legendLabel`, `legendTitle`, `tickLabel`. |
-| `action` | What clicking an entry does: `"hide"` (default) hides and shows it; `"select"` [selects its series](interaction.md#selections) (Shift adds); `false`, nothing of the chart's own (`click` reports it). |
+| `action` | What clicking an entry does: `"hide"` (default) hides and shows it; `"select"` [selects its series](interaction.md#selections) (Shift adds); `false`, nothing of the chart's own (`click` reports it). Under a finger, entries that can be pressed take rows of [28 px](accessibility.md); a legend with none, of `entries` that only explain, keeps its text's height. |
 | `panel` | A [panel's own legend](layout.md#panels-legends). |
 | `id`, `show` | (`legend()` only) A name; `false` draws none. |
 
@@ -1155,7 +1155,10 @@ span left before allocating its track. Titles, axes, and separate colorbars
 keep their own room. The limit is refused on panel-scoped legends, panels' and
 insets' own legends, and inside placements. An omitted legend still holds its entries: the automatic legend doesn't take its place.
 Resizing can omit or restore the whole legend, including its live buttons and
-SVG output. Hidden series stay hidden, and `getLegend()` and external
+SVG output. While one is omitted, the description says so ("Legend omitted
+for lack of room."), as `getOmissions()` and export reports do
+(`omittedLegend`, Python `omitted_legend`); `omissionCaption` does not, whose
+own room could be what the legend lacks. Hidden series stay hidden, and `getLegend()` and external
 visibility controls remain available. A disappearing button returns keyboard
 focus to the chart; buttons in legends that stay visible keep their identity
 and focus.

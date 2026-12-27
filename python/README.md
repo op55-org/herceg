@@ -112,7 +112,8 @@ drops a map's size key.
   out (`to_svg(report=True)`), `chart.omissions()` reports it before
   anything is drawn, and `omission_caption=True` writes it under the
   plot. `omitted_axes` names value axes left out for width, including
-  `"right"` and `"left"`. `to_svg(tooltip="title")` gives the items of every mark but
+  `"right"` and `"left"`, and `omitted_legend` says that a legend had no
+  room. `to_svg(tooltip="title")` gives the items of every mark but
   3D and custom marks (statistical marks, hexbins, contours, trees,
   Sankey diagrams, networks, gauges, and radars too) native tooltips, up
   to 5,000 targets; `to_svg(report="items")` lists each item it drew that

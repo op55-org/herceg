@@ -290,7 +290,8 @@ it reads its rows, and the chart says so from those same counts:
 - the chart's [description](accessibility.md#what-every-chart-has) ends
   with them ("Not drawn: 1 row missing region."), and its count, range,
   and last value are of what the marks drew;
-- `omissionCaption: true` writes the same sentences under the plot;
+- `omissionCaption: true` writes the same sentences under the plot, but for
+  the one of a legend left out;
 - exports return them with `report: true` (see
   [Export](export.md#exporting-a-chart));
 - `omissions(options)` returns them from a chart's options alone, before
@@ -318,7 +319,11 @@ nothing out. `revision` is the chart's revision drawn (0 from static
 options). Counts of different units or marks do not add up to anything.
 The report names [value axes](axes-and-legends.md#more-value-axes) left
 out for width in `omittedAxes` (Python `omitted_axes`), by their declared
-names or `"right"` and `"left"`.
+names or `"right"` and `"left"`; the key is absent (in Python, the tuple
+empty) where every axis fits. It has `omittedLegend: true` (Python
+`omitted_legend`) where a legend would take more of the chart than [its
+share](axes-and-legends.md#legends); the key is absent (in Python, False)
+where every legend fits or is turned off.
 An export's and `omissions(options)`' report also lists what it drew none
 of besides: `omittedLayers: ["basemap"]` for a chart with a [street
 map](maps.md#street-maps), whose tiles no static export draws (Python
@@ -350,10 +355,11 @@ It costs an export's layout without writing the export: it builds the
 chart's scene once, or twice with state options (`visibility`,
 `viewport`, `drillRoot`) as an export does, with its text estimated,
 needing no page and no fonts, at the options' `width` and `height`, else
-640 by 320. Width can change `omittedAxes`. Counts stay the same.
+640 by 320. The size can change `omittedAxes` and `omittedLegend`. Counts
+stay the same.
 Give the size the chart will be drawn at. As with an export, the chart
 refuses a size its subplots cannot fit. A caption can affect which axes
-fit. A single chart uses its own margins. In an [alignment group](layout.md#alignment-groups),
+and legends fit. A single chart uses its own margins. In an [alignment group](layout.md#alignment-groups),
 the shared margins can change which axes fit at the same chart size.
 The report ignores `fonts` and a brush's `selection`.
 

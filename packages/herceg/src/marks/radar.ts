@@ -30,6 +30,7 @@ import type { CellReduce, Frozen, RadarSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { specOf } from "./build.ts";
+import { largestOf } from "./largest.ts";
 import {
   drawnEmpty,
   hiddenBy,
@@ -780,22 +781,20 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
     const { spokes, series, spoke, value } = data;
     const { entries, owners, polygons } = drawn;
     if (entries.length === 0) return `Radar of ${what}, with nothing to show.`;
-    let highest = 0;
-    let lowest = 0;
-    entries.forEach((e, i) => {
-      if (value[e]! > value[entries[highest]!]!) highest = i;
-      if (value[e]! < value[entries[lowest]!]!) lowest = i;
-    });
-    // A radar of one polygon names only spokes.
-    const name = (i: number) => {
+    const places = entries.map((_, i) => i);
+    // The value furthest up (`sign` 1) or down; of sums alike, none.
+    const furthest = (what: string, sign: number) => {
+      const { item: i, tied } = largestOf(places, (i) => sign * value[entries[i]!]!);
+      if (tied && this.spec.reduce === "sum") return "";
       const e = entries[i]!;
+      // A radar of one polygon names only spokes.
       const owner = series.length > 1 ? `${series[owners[i]!]}'s ` : "";
-      return `${owner}${spokes[spoke[e]!]} ${write(spoke[e]!)(value[e]!)}`;
+      return ` ${what}: ${owner}${spokes[spoke[e]!]} ${write(spoke[e]!)(value[e]!)}.`;
     };
     // The series with values here: in a facet panel, some may have none.
     const filled = polygons.filter(({ from, to }) => to > from).length;
     const many = series.length > 1 ? `${count(filled, "series", "series")} over ` : "";
-    return `Radar of ${what}: ${many}${count(spokes.length, "spoke", "spokes")}, from ${f(lo)} at the center to ${f(hi)} at the rim. Highest: ${name(highest)}. Lowest: ${name(lowest)}.`;
+    return `Radar of ${what}: ${many}${count(spokes.length, "spoke", "spokes")}, from ${f(lo)} at the center to ${f(hi)} at the rim.${furthest("Highest", 1)}${furthest("Lowest", -1)}`;
   }
 }
 

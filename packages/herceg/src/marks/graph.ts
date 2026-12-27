@@ -40,6 +40,7 @@ import type {
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { specOf } from "./build.ts";
+import { largestOf } from "./largest.ts";
 import {
   drawnEmpty,
   type HoldRows,
@@ -2284,21 +2285,20 @@ export class GraphMark implements LayoutMark {
       left += ` ${plural(differ, "link whose rows name it differently has", "links whose rows name them differently have")} no label.`;
     if (nodes.length === 0) return `Network with nothing to show.${left}`;
     const shownGroups = new Set<number>();
-    let hub = nodes[0]!;
-    for (const node of nodes) {
-      if (network.group[node]! >= 0) shownGroups.add(network.group[node]!);
-      if (degree[node]! > degree[hub]!) hub = node;
-    }
+    for (const node of nodes) if (network.group[node]! >= 0) shownGroups.add(network.group[node]!);
     const groups = shownGroups.size > 0 ? ` in ${plural(shownGroups.size, "group", "groups")}` : "";
     const kind = this.spec.directed ? "directed links" : "links";
-    let text = `Network of ${plural(nodes.length, "node", "nodes")} and ${plural(links.length, kind.slice(0, -1), kind)}${groups}; most connected: ${names[hub]} (${plural(degree[hub]!, "link", "links")}).`;
+    let text = `Network of ${plural(nodes.length, "node", "nodes")} and ${plural(links.length, kind.slice(0, -1), kind)}${groups}`;
+    const hub = largestOf(nodes, (node) => degree[node]!);
+    if (!hub.tied)
+      text += `; most connected: ${names[hub.item]} (${plural(degree[hub.item]!, "link", "links")})`;
+    text += ".";
     if (this.spec.value !== undefined && links.length > 0) {
-      let strongest = links[0]!;
-      for (const link of links)
-        if (network.value[link]! > network.value[strongest]!) strongest = link;
+      const { item, tied } = largestOf(links, (link) => network.value[link]!);
       const arrow = this.spec.directed ? "→" : "—";
-      const [s, t] = endsOf(network, strongest);
-      text += ` Strongest link: ${names[s]} ${arrow} ${names[t]}, ${valueLabel} ${amount(network.value[strongest]!)}.`;
+      const [s, t] = endsOf(network, item);
+      if (!tied)
+        text += ` Strongest link: ${names[s]} ${arrow} ${names[t]}, ${valueLabel} ${amount(network.value[item]!)}.`;
     }
     return text + left;
   }

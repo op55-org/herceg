@@ -29,6 +29,7 @@ import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
 import { refuseColor } from "./colored.ts";
+import { largestOf } from "./largest.ts";
 import {
   type HeldItems,
   heldCoverage,
@@ -871,10 +872,11 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
     const what = label ?? "row counts";
     // What the flows leave out, the chart says after this (`omissions`).
     if (links.length === 0) return `Sankey of ${what}, with nothing to show.`;
-    let largest = links[0]!;
-    for (const link of links) if (graph.value[link]! > graph.value[largest]!) largest = link;
-    const flow = `${names[graph.source[largest]!]} → ${names[graph.target[largest]!]}`;
-    return `Sankey of ${what}: ${count(layout.order.length, "node", "nodes")} in ${count(layout.columns, "column", "columns")} and ${count(links.length, "flow", "flows")}; the largest flow is ${flow}, ${amount(graph.value[largest]!)}.`;
+    const { item, tied } = largestOf(links, (link) => graph.value[link]!);
+    const largest = tied
+      ? ""
+      : `; the largest flow is ${names[graph.source[item]!]} → ${names[graph.target[item]!]}, ${amount(graph.value[item]!)}`;
+    return `Sankey of ${what}: ${count(layout.order.length, "node", "nodes")} in ${count(layout.columns, "column", "columns")} and ${count(links.length, "flow", "flows")}${largest}.`;
   }
 }
 

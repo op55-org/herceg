@@ -1199,7 +1199,7 @@ NodeMeasure = Literal["links", "in", "out", "total"]
 
 
 #: The numbers marks work out for items that summarize rows, which tooltips' parts write.
-SummaryMeasure = Literal["count", "low", "q1", "median", "q3", "high", "min", "max"]
+SummaryMeasure = Literal["count", "value", "low", "q1", "median", "q3", "high", "min", "max"]
 
 
 @refuses
@@ -1245,7 +1245,8 @@ class LabelPart:
     In tooltips, ``measure`` names a number the mark worked out for the item,
     written with ``format``, else as the mark writes it. Of items that
     summarize rows: ``"count"``, how many rows a histogram's or hexbin's bin
-    holds; box plots' and boxen plots' ``"low"``, ``"q1"``, ``"median"``,
+    holds, and ``"value"``, what its bar or color shows (a count, a weighted
+    sum, a share, a density, a mean); box plots' and boxen plots' ``"low"``, ``"q1"``, ``"median"``,
     ``"q3"``, ``"high"``, and ``"count"``; and violins' ``"min"`` and
     ``"max"`` in place of ``"low"`` and ``"high"``. ``field`` writes the
     item's own value of a column it groups by: a bin's edges, a box's

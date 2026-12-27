@@ -113,6 +113,12 @@ export type OmissionReport = Readonly<{
    * way. Absent where it drew them all.
    */
   omittedAxes?: readonly string[];
+  /**
+   * true where a legend was left out because it would take more of the chart
+   * than its share (`legend.maxShare`): a phone's card with many series, say.
+   * Absent where every legend is drawn, and for one turned off.
+   */
+  omittedLegend?: true;
 }>;
 
 /**

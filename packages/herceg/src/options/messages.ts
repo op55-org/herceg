@@ -66,6 +66,7 @@ export const MESSAGE_PLACES = {
   beyondMap: "field",
   aValue: "",
   axesOmitted: "list",
+  legendOmitted: "",
   basemapOmitted: "",
   basemapFailed: "",
   legend: "",

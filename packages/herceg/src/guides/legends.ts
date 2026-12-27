@@ -990,7 +990,8 @@ export function compiledLegends(kit: GuideKit, planned: Planned) {
               options.maxShare === undefined
                 ? inRoom(measured, plan)
                 : measured?.again && flowing.omits?.()
-                  ? undefined
+                  ? // Larger than any share of the chart, so left out as one past its own.
+                    { ...measured, again: undefined, width: Infinity, height: Infinity }
                   : sharing(measured, plan),
             maxShare: options.maxShare,
             notes,
@@ -1202,11 +1203,13 @@ function measureLegend(
       ...custom(kit, options.entries, own, theme, path, text.read ?? asGiven, paint, plan.panel),
     ];
   }
-  // Every entry's swatch takes the widest one's room, and its row the tallest's.
+  // Every entry's swatch takes the widest one's room, and its row the
+  // tallest's, at least a finger's where entries are pressed.
+  const pressed = rows.some((row) => row.targets.length > 0);
   const swatch = Math.max(SWATCH, ...rows.map((row) => row.sample?.width ?? 0));
   const entryHeight = Math.max(
     text.lineHeight,
-    text.entryHeight,
+    pressed ? text.entryHeight : 0,
     ...rows.map((row) => Math.max(kit.textHeight(text.label, row.label), row.sample?.height ?? 0)),
   );
   const widths = rows.map(

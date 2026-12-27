@@ -1700,13 +1700,8 @@ export class MountedChart implements Chart, ExportsScene {
     if (this.#dirty && this.#drawn) this.render();
     const revision = this.drawnRevision;
     if (revision === undefined) return undefined;
-    // The layers a live chart leaves out are exports' alone; its axes too narrow to draw are its own.
-    const axes = this.#model.omittedAxes();
-    return {
-      revision,
-      marks: this.#model.omissions(),
-      ...(axes.length > 0 && { omittedAxes: axes }),
-    };
+    // The layers a live chart leaves out are exports' alone; the axes and legends it has no room for are its own.
+    return { revision, marks: this.#model.omissions(), ...this.#model.omittedForRoom() };
   }
 
   setItemPosition(
@@ -3401,8 +3396,8 @@ export class MountedChart implements Chart, ExportsScene {
       config.rowSelection?.describe(model),
       model.items?.summaryKey,
       model.liveLayers,
-      // A resize or another member of the group can change which axes fit.
-      model.omittedAxes(),
+      // A resize or another member of the group can change which axes and legends fit.
+      model.omittedForRoom(),
     ]);
     if (this.#described === key) return;
     // Summaries scan the data, so streaming charts refresh them at most once

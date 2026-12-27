@@ -499,7 +499,7 @@ Refs are a list and a place, so focus and the top row follow rows through
 expansion and loading.
 
 **Requests** are planned once changes settle (a microtask): blocks in
-view, then the focused row's, then one ahead in the scroll direction, two
+view, then the focused row's, then one ahead in the scroll direction (not with `ahead: false`), two
 at a time. Requests more than two blocks from the view are aborted. A jump
 waits 50 ms to settle and asks at least every 150 ms; keyboard moves never
 wait. The first request of a revision goes alone, so the rest ask for its

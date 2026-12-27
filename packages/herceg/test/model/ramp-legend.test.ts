@@ -644,6 +644,9 @@ describe("a color ramp's legend", () => {
       expect(resized(config({ maxShare: 1 }), [[370, 100]])).toEqual([
         { ramp: undefined, least: 60 },
       ]);
+      expect(build(config({ maxShare: 1 }), 370, 100).model.omittedForRoom().omittedLegend).toBe(
+        true,
+      );
       expect(() => build(config({}), 370, 100)).toThrow(/needs at least \d+ px of width/);
       expect(resized(config({}), [[390, 100]])).toEqual([{ ramp: 50, least: 48 }]);
       const { model } = build(config({}), 390, 100);

@@ -283,11 +283,13 @@ export abstract class CountedCellsMark<
     return `${this.named(s, row, "x", format)}, ${this.named(s, row, "y", format)}`;
   }
 
-  itemReader(s: Series, row: number): ItemReader {
-    return (read) =>
-      "measure" in read
-        ? { value: this.rowsIn(s, row) }
-        : this.placeOf(s, row, read.field === this.spec.x ? "x" : "y");
+  itemReader(s: Series, row: number, format: AxisFormat): ItemReader {
+    return (read) => {
+      if (!("measure" in read)) return this.placeOf(s, row, read.field === this.spec.x ? "x" : "y");
+      if (read.measure === "count") return { value: this.rowsIn(s, row) };
+      const value = s.values[row]!;
+      return { value, text: format.value(value) };
+    };
   }
 
   /** The cell under a pixel, where one is drawn. */

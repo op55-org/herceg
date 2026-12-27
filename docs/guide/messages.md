@@ -150,6 +150,7 @@ In the description and the omission caption.
 | `beyondMap` | with {field} beyond the map |
 | `aValue` | a value |
 | `axesOmitted` | Value axes omitted for width: {list}. |
+| `legendOmitted` | Legend omitted for lack of room. |
 | `basemapOmitted` | Base map omitted. |
 | `basemapFailed` | Base map did not load. |
 

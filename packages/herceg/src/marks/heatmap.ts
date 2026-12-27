@@ -861,6 +861,8 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     let low: [Series, number, number] | undefined;
     let high: [Series, number, number] | undefined;
     let [lowest, highest] = [Infinity, -Infinity];
+    // Whether others are as low, or as high.
+    let [lowTied, highTied] = [false, false];
     const least = this.spec.colorType === "log" ? 0 : -Infinity;
     parts.forEach((s, i) => {
       const { index, values } = resolved[i]!;
@@ -871,18 +873,23 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
         if (!usedRows[r]) [usedRows[r], rowCount] = [1, rowCount + 1];
         const row = rowOf(s, k);
         const value = values[row]!;
-        if (value < lowest) [low, lowest] = [[s, row, value], value];
-        if (value > highest) [high, highest] = [[s, row, value], value];
+        if (value < lowest) [low, lowest, lowTied] = [[s, row, value], value, false];
+        else if (value === lowest) lowTied = true;
+        if (value > highest) [high, highest, highTied] = [[s, row, value], value, false];
+        else if (value === highest) highTied = true;
       });
     });
     if (!low || !high) return `${name}: no values`;
     const write = this.#write(format.value, parts[0]?.fields);
-    const at = ([s, row, value]: [Series, number, number]) =>
-      `${write(value)} at ${label("x", s, row)}, ${label("y", s, row)}`;
+    // Of sums alike (or that doubles round alike), none is named.
+    const at = ([s, row, value]: [Series, number, number], tied: boolean) =>
+      tied && this.spec.reduce === "sum"
+        ? write(value)
+        : `${write(value)} at ${label("x", s, row)}, ${label("y", s, row)}`;
     const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
     return (
       `${name}: ${plural(cells, "cell")} in ${plural(columnCount, "column")} and ` +
-      `${plural(rowCount, "row")}, lowest ${at(low)}, highest ${at(high)}`
+      `${plural(rowCount, "row")}, lowest ${at(low, lowTied)}, highest ${at(high, highTied)}`
     );
   }
 

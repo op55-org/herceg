@@ -180,6 +180,24 @@ describe("the blocks of keys a remote pivot asks for", () => {
       });
   });
 
+  it("are only those in view and the focused row's with `ahead: false`", async () => {
+    const { source, places } = recorded(100, 40, 10);
+    const m = model(source, 40, { ahead: false });
+    await settle();
+    expect(places()).toEqual([[0, 0]]);
+    // Sideways, near the next keys, then down and up, near other rows.
+    toKey(m, 1);
+    await settle();
+    m.scrollTo({ top: 45 * m.rowHeight });
+    await settle();
+    m.scrollTo({ top: 41 * m.rowHeight });
+    await settle();
+    expect(places()).toEqual([[40, 0]]);
+    m.focusCell(99, "down", { reveal: false });
+    await settle();
+    expect(places()).toEqual([[80, 0]]);
+  });
+
   it("read one ahead the way of the last scroll: of keys once near, else of rows", async () => {
     const { source, places } = recorded(100, 40, 10);
     const m = model(source, 40);

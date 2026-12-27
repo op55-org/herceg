@@ -18,9 +18,9 @@ import { drawStatic } from "./static.ts";
  * text estimated, once (twice with state options, as an export draws
  * them), and writes no output: it needs no page and no fonts. The scene is
  * laid out at the options' `width` and `height`, else 640 x 320 CSS
- * pixels. Size can change omittedAxes, never mark counts. A chart
- * refuses a size its subplots do not fit. The caption can affect which axes
- * fit. `fonts` and a brush's `selection` are ignored, so the
+ * pixels. Size can change omittedAxes and omittedLegend, never mark counts.
+ * A chart refuses a size its subplots do not fit. The caption can affect
+ * which axes and legends fit. `fonts` and a brush's `selection` are ignored, so the
  * options a chart mounts or exports with serve as they are, and so do a
  * loaded spec's (`loadSpec(spec).config`).
  */

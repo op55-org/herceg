@@ -1932,8 +1932,12 @@ export type SummaryTooltipSpec<M extends string> = {
   heading?: SummaryContent<M>;
 };
 
-/** How many rows a bin or hexagon holds, whatever its bar or color measures. */
-export type BinMeasure = "count";
+/**
+ * What a bin or hexagon says of itself: "count", how many rows it holds,
+ * whatever its bar or color measures; "value", what its bar or color shows
+ * (a count, a weighted sum, a share, a density, a mean).
+ */
+export type BinMeasure = "count" | "value";
 
 /** A box's statistics by a precomputed box plot's names: its whiskers' ends (a boxen's outermost letter values), quartiles, and how many values. */
 export type BoxMeasure = "low" | "q1" | "median" | "q3" | "high" | "count";

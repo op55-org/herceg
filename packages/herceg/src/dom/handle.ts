@@ -312,8 +312,9 @@ export interface Chart {
    * closing cycles (see `OmissionReport`), for the revision drawn, with
    * pending changes drawn first. Filters, hidden series, zoom, and sampling
    * leave nothing out: they decide what is shown. With them, the value
-   * axes the chart was too narrow to draw (`omittedAxes`). The
-   * text alternative and `omissionCaption` say the same. Undefined until a
+   * axes the chart was too narrow to draw (`omittedAxes`), and whether a
+   * legend had no room (`omittedLegend`). The text alternative says the
+   * same, and `omissionCaption` all but the legend. Undefined until a
    * frame draws.
    */
   getOmissions(): OmissionReport | undefined;

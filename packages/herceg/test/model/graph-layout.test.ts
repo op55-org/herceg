@@ -367,7 +367,7 @@ describe("data changes during work, from review", () => {
     do model.scene(estimateText);
     while (++frame < 10_000 && model.items!.pending);
     vi.restoreAllMocks();
-    expect(model.layoutSummary()).toMatch(/^Network of 2 nodes and 1 link;/);
+    expect(model.layoutSummary()).toMatch(/^Network of 2 nodes and 1 link\./);
   });
 });
 

@@ -84,7 +84,7 @@ hg.line(latency, x="time", y=["api", "web"], title="Request latency",
 - **For a finger**, where it is the page's primary pointer, a tree's path
   and a navigator's window and edges are 44 px too, and a legend's entries
   28 px: rows of 44 would take half of a phone's chart from a legend of a
-  few rows. A touch takes a brush's edge from 22 px away.
+  few rows. A legend with no entry to press keeps its text's height. A touch takes a brush's edge from 22 px away.
 - **Grids** are ARIA grids, where a totals cell under a column without a
   total takes the column's own name (`noTotalName`); see
   [Grids](grids.md#accessibility).

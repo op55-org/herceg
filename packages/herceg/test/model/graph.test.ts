@@ -340,7 +340,7 @@ describe("graph", () => {
     const mark = graph(edges, { source: "from", target: "to", nodes, node: "id", color: "kind" });
     expect(tablesOf(mark)).toEqual([edges, nodes]);
     const { model } = build({ marks: [mark] });
-    expect(model.layoutSummary()).toMatch(/^Network of 2 nodes and 1 link in 2 groups;/);
+    expect(model.layoutSummary()).toMatch(/^Network of 2 nodes and 1 link in 2 groups\./);
     edges.append({ from: ["b"], to: ["c"] });
     nodes.append({ id: ["d"], kind: ["z"] });
     model.scene(estimateText);
@@ -423,7 +423,7 @@ describe("graph", () => {
     expect(loaded.model.layoutSummary()).toMatch(/^Network of 50,001 nodes and 1 link: too many/);
     tables.get("people")!.reset({ id: category(["n0", "n1", "n2"]) });
     loaded.model.scene(estimateText);
-    expect(loaded.model.layoutSummary()).toMatch(/^Network of 3 nodes and 1 link;/);
+    expect(loaded.model.layoutSummary()).toMatch(/^Network of 3 nodes and 1 link\./);
   });
 
   it("refuses other marks, axis interaction, and fields of the wrong kind or table", () => {

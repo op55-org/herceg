@@ -2383,8 +2383,8 @@ class Chart:
     def omissions(self) -> OmissionReport:
         """What the chart's marks leave out (``hg.OmissionReport``), before it is
         drawn. This is the report ``to_svg(report=True)`` returns at the same
-        size, revision 0, with an entry per mark in order. Width can affect
-        ``omitted_axes``. The mark counts stay the same.
+        size, revision 0, with an entry per mark in order. The size can affect
+        ``omitted_axes`` and ``omitted_legend``. The mark counts stay the same.
 
         Requires the ``export`` extra. Herceg's engine builds the chart's scene
         as an export does, at the chart's size (640 by 320 when it has none)
@@ -3442,10 +3442,10 @@ class Chart:
                     if without is not None and isinstance(part, dict) and read in part:
                         raise role.field(name).index(i).field(read).error(without)
                 if isinstance(part, dict) and "measure" in part:
-                    # Nodes' measures and counts are numbers; other statistics are
-                    # of the value column.
+                    # Nodes' measures, counts, and what bins show are numbers; other
+                    # statistics are of the value column.
                     kind = "number"
-                    if named and part["measure"] != "count":
+                    if named and part["measure"] not in ("count", "value"):
                         value = values[1] if values is not None else None
                         kind = self._kind(table, value) if isinstance(value, str) else None
                     self._check_written(part["measure"], kind, part.get("format"), at)

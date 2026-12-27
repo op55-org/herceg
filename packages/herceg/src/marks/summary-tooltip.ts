@@ -10,7 +10,7 @@ import type { BoxMeasure, ViolinMeasure } from "../spec/spec.ts";
 import type { LabelPartOf } from "./encoding.ts";
 
 /** The measures of the items of histograms and hexbins, of box plots and boxen, and of violins. */
-export const BIN_MEASURES = ["count"] as const;
+export const BIN_MEASURES = ["count", "value"] as const;
 export const BOX_MEASURES: readonly BoxMeasure[] = ["low", "q1", "median", "q3", "high", "count"];
 export const VIOLIN_MEASURES: readonly ViolinMeasure[] = [
   "min",

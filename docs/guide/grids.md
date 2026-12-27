@@ -1138,6 +1138,7 @@ them; it stays asked open, and opens again where a later snapshot has it.
 | --- | --- | --- |
 | `blockSize` | 128 | Rows per request. |
 | `maxRequests` | 2 | Requests at a time. |
+| `ahead` | `true` | Reads the next block before it comes into view, the way the grid last scrolled, in a remote pivot across too. With `false`, blocks are asked for once they are in view or hold the focused row: for a source where each is a costly query. Exports read as they always do. |
 | `cachedBlocks`, `cacheBytes` | 16, 8 MiB | Blocks kept besides those in view. |
 | `settleDelay` | 50 ms | Wait while a scrollbar is dragged far (asking at least every 150 ms), and in a remote pivot while it scrolls sideways at all (until it rests). |
 | `maxExpanded` | 256 | Groups expanded at once. |
@@ -1759,7 +1760,7 @@ each row, and 36 `columnTotals`.
   hidden column can be of any key. Cells are read in
   [blocks](#blocks-of-keys-across) of rows by keys: those in view, and one
   block ahead the way the grid last scrolled, a block of keys once the view
-  comes within its own width of it. Scrolling sideways asks for nothing
+  comes within its own width of it (none with [`ahead: false`](#remote-grids)). Scrolling sideways asks for nothing
   until it has rested for `settleDelay` (50 ms by default), since each
   block is another query of the whole question at the source: crossing 512
   keys, resting on every view, asks 8 times at 64 keys a block (16 where

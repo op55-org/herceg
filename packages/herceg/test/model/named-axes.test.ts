@@ -39,6 +39,9 @@ function build(config: ChartConfig, width = 640, height = 320) {
   return { model, scene: model.scene(estimateText) };
 }
 
+/** The value axes the model's last scene was too narrow for. */
+const omittedAxes = (model: ChartModel) => model.omittedForRoom().omittedAxes ?? [];
+
 const months = table({
   month: ["Jan", "Feb", "Mar", "Apr"],
   revenue: [48_200, 51_900, 47_300, 60_100],
@@ -138,13 +141,13 @@ describe("named value axes", () => {
     // One panel: a scene of the same size after the values widen y's labels.
     const data = streamed();
     const { model } = build({ marks: config(data), yAxes, y }, 260);
-    expect(model.omittedAxes()).toEqual([]);
+    expect(omittedAxes(model)).toEqual([]);
     data.replace(0, huge);
     const after = model.scene(estimateText);
     const fresh = streamed();
     fresh.replace(0, huge);
     const anew = build({ marks: config(fresh), yAxes, y }, 260);
-    expect(model.omittedAxes()).toEqual(anew.model.omittedAxes());
+    expect(omittedAxes(model)).toEqual(omittedAxes(anew.model));
     expect(after.panels[0]!.plot.width).toBe(anew.scene.panels[0]!.plot.width);
     expect(after.panels[0]!.plot.width).toBeGreaterThanOrEqual(48);
     // Subplots, whose cells kept the stacks' room.
@@ -160,11 +163,11 @@ describe("named value axes", () => {
       );
     const both = streamed();
     const streaming = subplots(both);
-    expect(streaming.model.omittedAxes()).toEqual([]);
+    expect(omittedAxes(streaming.model)).toEqual([]);
     both.replace(0, huge);
     const widened = streaming.model.scene(estimateText);
     const fresher = subplots(fresh);
-    expect(streaming.model.omittedAxes()).toEqual(["rate"]);
+    expect(omittedAxes(streaming.model)).toEqual(["rate"]);
     expect(widened.panels.map(({ plot }) => plot.width)).toEqual(
       fresher.scene.panels.map(({ plot }) => plot.width),
     );
@@ -238,12 +241,12 @@ describe("named value axes", () => {
     const card = build(novi(), 300);
     expect(axisOf(card.scene, "rate")).toBeDefined();
     expect(card.scene.panels[0]!.plot.width).toBeGreaterThanOrEqual(48);
-    expect(card.model.omittedAxes()).toEqual([]);
+    expect(omittedAxes(card.model)).toEqual([]);
     // Narrower, the rate's axis gives way, said so; its scale stays.
     const narrow = build(novi({ omissionCaption: true }), 220);
     expect(axisOf(narrow.scene, "rate")).toBeUndefined();
     expect(axisOf(narrow.scene, "yRight")).toBeDefined();
-    expect(narrow.model.omittedAxes()).toEqual(["rate"]);
+    expect(omittedAxes(narrow.model)).toEqual(["rate"]);
     expect(narrow.model.omissionText()).toContain('Value axes omitted for width: "rate".');
     const [, , rateLine] = narrow.scene.panels[0]!.marks as LineGeometry[];
     expect(rateLine!.path.count).toBe(4);
@@ -251,7 +254,7 @@ describe("named value axes", () => {
     narrow.model.setSize(640, 320, 1);
     const wide = narrow.model.scene(estimateText);
     expect(axisOf(wide, "rate")).toBeDefined();
-    expect(narrow.model.omittedAxes()).toEqual([]);
+    expect(omittedAxes(narrow.model)).toEqual([]);
   });
 
   describe("in an alignment group", () => {
@@ -275,7 +278,7 @@ describe("named value axes", () => {
       const scene = model.scene(estimateText);
       expect(scene.panels[0]!.plot).toMatchObject({ x: 94, width: 32 });
       expect(model.aligned?.refused).toBeUndefined();
-      expect(model.omittedAxes()).toEqual([]);
+      expect(omittedAxes(model)).toEqual([]);
       expect(axesOf(scene).map(({ scale }) => scale)).toEqual(["x", "y", "yRight"]);
       expect(scene.guides.some((guide) => guide.kind === "caption")).toBe(false);
       expect(describeChart(model)).not.toContain("omitted for width");
@@ -290,7 +293,7 @@ describe("named value axes", () => {
         model.alignFloors = floors;
         const scene = model.scene(estimateText);
         expect(model.aligned?.refused).toBeUndefined();
-        expect(model.omittedAxes()).toEqual(["right"]);
+        expect(omittedAxes(model)).toEqual(["right"]);
         expect(scene.panels[0]!.plot).toMatchObject({ x: 94, y: 20, width: 84, height: 140 });
       }
     });
@@ -318,7 +321,7 @@ describe("named value axes", () => {
         const scene = model.scene(estimateText);
         expect(model.aligned?.refused).toBeUndefined();
         expect(model.aligned?.drawn.slice(0, 2)).toEqual([94, 94]);
-        expect(model.omittedAxes()).toEqual(model === shared ? [] : ["right"]);
+        expect(omittedAxes(model)).toEqual(model === shared ? [] : ["right"]);
         expect(scene.panels.map(({ plot }) => plot.width)).toEqual(
           model === shared ? [38, 38] : [51, 51],
         );
@@ -329,7 +332,7 @@ describe("named value axes", () => {
       tight.alignFloors = [0, 0, 20, 40];
       const scene = tight.scene(estimateText);
       expect(tight.aligned?.refused).toBeUndefined();
-      expect(tight.omittedAxes()).toEqual(["right"]);
+      expect(omittedAxes(tight)).toEqual(["right"]);
       expect(scene.panels.map(({ plot }) => plot.y)).toEqual([20, 20]);
     });
 
@@ -404,7 +407,7 @@ describe("named value axes", () => {
       expect(next.panels[0]!.plot).toEqual(scene.panels[0]!.plot);
       expect(axisOf(next, "yRight")).toBeUndefined();
       expect(next.guides.some((guide) => guide.kind === "caption")).toBe(true);
-      expect(model.omittedAxes()).toEqual(["right"]);
+      expect(omittedAxes(model)).toEqual(["right"]);
     }
     const report = omissions(options);
     expect(report.omittedAxes).toEqual(["right"]);
@@ -415,12 +418,12 @@ describe("named value axes", () => {
 
   it("clear the last axis omissions when a layout mark replaces the chart", () => {
     const { model } = build({ marks: [line(months, { x: "month", y: "revenue" })] }, 80);
-    expect(model.omittedAxes()).toEqual(["left"]);
+    expect(omittedAxes(model)).toEqual(["left"]);
     model.update({
       marks: [geopoint(table({ lon: [1], lat: [2] }), { longitude: "lon", latitude: "lat" })],
     });
     model.scene(estimateText);
-    expect(model.omittedAxes()).toEqual([]);
+    expect(omittedAxes(model)).toEqual([]);
     expect(describeChart(model)).not.toContain("omitted for width");
   });
 
@@ -451,11 +454,11 @@ describe("named value axes", () => {
       const { model, scene } = build({ marks: marks(), yAxes }, width);
       const plot = scene.panels[0]!.plot.width;
       // Either the plot keeps its least width, or every axis that could give way has.
-      if (plot < 48) expect(model.omittedAxes()).toEqual(["margin"]);
-      if (model.omittedAxes().length === 0) expect(plot).toBeGreaterThanOrEqual(48);
+      if (plot < 48) expect(omittedAxes(model)).toEqual(["margin"]);
+      if (omittedAxes(model).length === 0) expect(plot).toBeGreaterThanOrEqual(48);
     }
     const { model, scene } = build({ marks: marks(), yAxes }, 180);
-    expect(model.omittedAxes()).toEqual(["margin"]);
+    expect(omittedAxes(model)).toEqual(["margin"]);
     expect(axisOf(scene, "margin")).toBeUndefined();
     // Two columns of subplots, each with its own margin axis.
     const config = {
@@ -471,7 +474,7 @@ describe("named value axes", () => {
       [640, []],
     ] as const) {
       const { model, scene } = build(config, width);
-      expect(model.omittedAxes()).toEqual(omitted);
+      expect(omittedAxes(model)).toEqual(omitted);
       expect(Math.min(...scene.panels.map(({ plot }) => plot.width))).toBeGreaterThanOrEqual(48);
     }
   });
@@ -485,19 +488,18 @@ describe("named value axes", () => {
       ]),
     };
     const { model, scene } = build(config, 180);
-    expect(model.omittedAxes()).toEqual(["right", "left"]);
+    expect(omittedAxes(model)).toEqual(["right", "left"]);
     for (const panel of scene.panels) {
       expect(panel.plot.width).toBeGreaterThanOrEqual(48);
       expect(panel.axes.map((axis) => axis.scale)).toEqual(["x"]);
     }
     const tiny = build({ marks: [bar(months, { x: "month", y: "revenue" })] }, 40);
-    expect(tiny.model.omittedAxes()).toEqual(["left"]);
+    expect(omittedAxes(tiny.model)).toEqual(["left"]);
     expect(tiny.scene.panels[0]!.plot.width).toBeLessThan(48);
     expect(
-      build(
-        { marks: [bar(months, { y: "month", x: "revenue", orient: "y" })] },
-        80,
-      ).model.omittedAxes(),
+      omittedAxes(
+        build({ marks: [bar(months, { y: "month", x: "revenue", orient: "y" })] }, 80).model,
+      ),
     ).toEqual([]);
   });
 
@@ -505,7 +507,7 @@ describe("named value axes", () => {
     const moved = axisGuide({ scale: "y", place: { side: "right" } });
     for (const guides of [[moved], [axisGuide({ scale: "y" }), moved]]) {
       const { model, scene } = build(novi({ guides }), 100);
-      expect(model.omittedAxes()).toEqual(["rate", "right", "left"]);
+      expect(omittedAxes(model)).toEqual(["rate", "right", "left"]);
       expect(axisOf(scene, "y")).toBeUndefined();
       expect(scene.panels[0]!.plot.width).toBeGreaterThanOrEqual(48);
     }

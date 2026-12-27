@@ -171,6 +171,7 @@ import { type Say, sayIn } from "./messages.ts";
 import type { Navigator, XPlan } from "./navigator.ts";
 import {
   type MarkOmissions,
+  type OmissionReport,
   type OmittedLayer,
   omissionSentences,
   readingOf,
@@ -844,6 +845,8 @@ export class ChartModel {
   #layoutKey = "";
   /** Value axes the last scene's width left out, as marks name them. */
   #yielded: readonly string[] = NO_AXES;
+  /** Whether the last scene left a legend out that would take more than its share. */
+  #omittedLegend = false;
   /** The margins the group asked for when those axes gave way. */
   #yieldedFloors: readonly number[] = NO_FLOORS;
   /**
@@ -2144,13 +2147,23 @@ export class ChartModel {
     // The value axes left out for width, as one sentence.
     const axes = this.#omittedText();
     if (axes) sentences.push(axes);
+    // Not in the caption, whose room could be what the legend lacks.
+    if (this.#omittedLegend && !caption)
+      sentences.push(this.say("legendOmitted", "Legend omitted for lack of room."));
     sentences.push(...this.#layerText(caption));
     return sentences;
   }
 
-  /** Value axes omitted for width, as marks name them. Their scales and series stay. */
-  omittedAxes(): string[] {
-    return this.#yielded.slice();
+  /**
+   * What the last scene had no room for, as reports say it: value axes, as
+   * marks name them (their scales and series stay), and any legend past the
+   * share of the chart it may take.
+   */
+  omittedForRoom(): Pick<OmissionReport, "omittedAxes" | "omittedLegend"> {
+    return {
+      ...(this.#yielded.length > 0 && { omittedAxes: this.#yielded.slice() }),
+      ...(this.#omittedLegend && { omittedLegend: true }),
+    };
   }
 
   #omittedText() {
@@ -4426,6 +4439,7 @@ export class ChartModel {
     const lift = floor < bottomEdge ? height - floor : pb;
     // Those beside the plots fit the height the others leave.
     stand(false, floor - top);
+    this.#omittedLegend = stacked.some(({ key }) => !tracks.has(key));
     caption.at = [contentLeft, tracks.get("caption") ?? 0, contentRight - contentLeft];
     // Marks' labels outside the plots (rules' names, labels following
     // series) take room innermost, beside the y axes, in tracks that only

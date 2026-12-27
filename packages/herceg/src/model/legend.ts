@@ -171,7 +171,7 @@ export interface LegendText {
   value: TextPaint;
   /** The height of a row of the legend. */
   lineHeight: number;
-  /** The least height of a series entry, which is pressed: `TOUCH_ENTRY` for a finger, else 0. */
+  /** The least height of a series entry that is pressed: `TOUCH_ENTRY` for a finger, else 0. */
   entryHeight: number;
   locale: string | undefined;
   /** What the legend is drawn on, for halos: the chart's background, or a plot's fill. */

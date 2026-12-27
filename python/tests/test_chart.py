@@ -3569,13 +3569,16 @@ def test_marks_that_summarize_rows_write_what_their_items_say():
 
     hourly = hg.LabelPart(measure="count", format=hg.Format(time="%H"))
     count = {"measure": "count"}
+    shown = {"measure": "value", "format": hg.Format(number=".1f")}
     spread = [{"field": "region"}, {"measure": "median", "format": hg.Format(number=".1f")}, count]
     # Every method and its helper; the engine draws each, so it takes the parts Python lets by.
     for draw in (
-        lambda c: c.histogram("total", color="region", tooltip=says({"field": "region"}, count)),
+        lambda c: c.histogram(
+            "total", color="region", tooltip=says({"field": "region"}, count, shown)
+        ),
         lambda c: c.histogram(y="total", tooltip=says({"field": "total"})),
-        lambda c: c.histogram("total", y="discount", tooltip=says({"field": "discount"}, count)),
-        lambda c: c.hexbin("total", "discount", tooltip=says({"field": "total"}, count)),
+        lambda c: c.histogram("total", y="discount", tooltip=says({"field": "discount"}, shown)),
+        lambda c: c.hexbin("total", "discount", tooltip=says({"field": "total"}, shown)),
         lambda c: c.boxplot("region", "total", tooltip=says(*spread, {"measure": "low"})),
         lambda c: c.boxen("total", "region", color="tier", tooltip=says({"field": "tier"})),
         lambda c: c.violin("region", "total", tooltip=says(*spread, {"measure": "min"})),

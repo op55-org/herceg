@@ -82,7 +82,7 @@ as a portable JSON spec. Custom drawing code stays in the application.
   To keep 48 px for the plot where possible, declared axes give way in
   reverse order, then the right and left axes. In an alignment group an
   axis gives way only if the narrowest plot gains width. Reports name
-  each omitted axis.
+  each omitted axis, and say when a legend had no room.
 - **Axes and legends.** [Order bands](docs/guide/axes-and-legends.md#how-bands-are-ordered)
   by a list or by row, set the [finest automatic tick step](docs/guide/axes-and-legends.md#how-fine-automatic-ticks-go),
   or use [weeks and quarters](docs/guide/axes-and-legends.md#weeks-and-quarters)

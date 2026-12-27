@@ -127,10 +127,10 @@ describe("2D histograms", () => {
     expect(cellOf(model, model.panels()[0]!.key, key, top!, 1, 0)).toBe(2);
   });
 
-  it("describe their values, bins, and fullest cell", () => {
+  it("describe their values and bins", () => {
     const { model } = build({ marks: [histogram(pairs, { x: "x", y: "y", bins: [0, 5, 10] })] });
     expect(describeChart(model)).toContain(
-      "Count: 7 values in 3 cells of 2 by 2 bins of x from 0 to 10 and y from 0 to 10; the fullest, x 0 – 5 and y 0 – 5, holds 3; 2 missing x or y, or outside the bins",
+      "Count: 7 values in 3 cells of 2 by 2 bins of x from 0 to 10 and y from 0 to 10; 2 missing x or y, or outside the bins",
     );
   });
 

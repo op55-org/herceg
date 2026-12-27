@@ -122,6 +122,13 @@ export interface BlockOptions {
   /** Requests in flight at once; 2 by default. */
   maxRequests?: number;
   /**
+   * Whether a block is asked for before it comes into view: the next one
+   * the way the grid last scrolled, down at first, and in a remote pivot
+   * across too. With false, blocks are asked for once they are in view, or
+   * hold the focused row. Exports read as they always do. @default true
+   */
+  ahead?: boolean;
+  /**
    * Milliseconds a jump (a scrollbar dragged far) waits for the scrolling to
    * settle before asking for rows, and never more than three times as long
    * while it goes on; 50 by default, 0 to ask at once. In a remote pivot,
@@ -149,6 +156,7 @@ export function blockLimits(options: BlockOptions, surface: string): Required<Bl
     cachedBlocks: positive(options.cachedBlocks, 16, "cachedBlocks"),
     cacheBytes: positive(options.cacheBytes, 8 * 2 ** 20, "cacheBytes"),
     maxRequests: positive(options.maxRequests, 2, "maxRequests"),
+    ahead: options.ahead ?? true,
     settleDelay,
   };
 }

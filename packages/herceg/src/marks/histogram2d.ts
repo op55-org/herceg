@@ -899,7 +899,8 @@ export class Histogram2DMark
     let [values, outside, cellCount] = [0, 0, 0];
     let grid: { nx: number; ny: number; x: [number, number]; y: [number, number] } | undefined;
     let shared = true;
-    let fullest: { s: Series; k: number; count: number } | undefined;
+    // Several as full leave none to name.
+    let fullest: { s: Series; k: number; count: number; tied: boolean } | undefined;
     for (const part of parts) {
       const cells = this.cellsOf(part);
       if (!cells) continue;
@@ -917,9 +918,11 @@ export class Histogram2DMark
       if (grid && (grid.nx !== own.nx || grid.ny !== own.ny || grid.x[0] !== own.x[0]))
         shared = false;
       grid ??= own;
-      for (let k = 0; k < part.length; k++)
-        if (!fullest || cells.counts[k]! > fullest.count)
-          fullest = { s: part, k, count: cells.counts[k]! };
+      for (let k = 0; k < part.length; k++) {
+        const count = cells.counts[k]!;
+        if (!fullest || count > fullest.count) fullest = { s: part, k, count, tied: false };
+        else if (count === fullest.count) fullest.tied = true;
+      }
     }
     const [[x, writeX], [y, writeY]] = [
       this.axisText(parts[0], "x", format),
@@ -940,12 +943,15 @@ export class Histogram2DMark
     const counted = `${f(values)} ${values === 1 ? "value" : "values"}`;
     if (!fullest)
       return `${name}: ${counted} in ${where}, every cell measuring at most ${f(+threshold)}${left}`;
-    const { s, k, count } = fullest;
+    const { s, k, count, tied } = fullest;
     return (
       `${name}: ${counted} in ${f(cellCount)} ` +
-      `${cellCount === 1 ? "cell" : "cells"} of ${where}; the fullest, ` +
-      `${this.named(s, k, "x", format)} and ${this.named(s, k, "y", format)}, holds ` +
-      `${weight === undefined ? "" : `${weight} `}${f(count)}${left}`
+      `${cellCount === 1 ? "cell" : "cells"} of ${where}` +
+      (tied
+        ? ""
+        : `; the fullest, ${this.named(s, k, "x", format)} and ${this.named(s, k, "y", format)}, holds ` +
+          `${weight === undefined ? "" : `${weight} `}${f(count)}`) +
+      left
     );
   }
 }

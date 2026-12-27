@@ -937,8 +937,8 @@ chunk:
   the button of a remote grid's notice). The chart gives its model the size
   before each scene (`ChartModel.touch`, 0 for a mouse and in static
   output): a tree's path is as tall, and the navigator's sliders as wide.
-  Legend entries take rows of `TOUCH_ENTRY`, and once the controller is
-  here, reach over the gaps between them: 28 px, where rows of 44 would
+  Legend entries that are pressed take rows of `TOUCH_ENTRY`, and once the
+  controller is here, reach over the gaps between them: 28 px, where rows of 44 would
   leave a phone's chart of a dozen long names no plot. An export of a live
   chart keeps the layout on screen. A brush's edges go by the press itself
   (`Brush.handleAt`): 22 px for a touch, leaving the middle third of a

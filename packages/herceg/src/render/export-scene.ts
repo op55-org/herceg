@@ -42,16 +42,15 @@ export interface ReportedOutput<T> {
 /**
  * What `model`'s last scene left out, drawn at `revision` (0 for static
  * options), as an export of it reports: with what it drew none of (its
- * street map), and the value axes it was too narrow for.
+ * street map), and the value axes and legends it had no room for.
  */
 export function reportOf(model: ChartModel, revision = 0): OmissionReport {
   const layers = model.omittedLayers();
-  const axes = model.omittedAxes();
   return {
     revision,
     marks: model.omissions(),
     ...(layers.length > 0 && { omittedLayers: layers }),
-    ...(axes.length > 0 && { omittedAxes: axes }),
+    ...model.omittedForRoom(),
   };
 }
 

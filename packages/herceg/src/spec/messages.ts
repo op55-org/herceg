@@ -129,6 +129,8 @@ export interface ChartMessages {
   aValue?: string;
   /** "Value axes omitted for width: {list}." */
   axesOmitted?: string;
+  /** "Legend omitted for lack of room." */
+  legendOmitted?: string;
   /** "Base map omitted.", "Base map did not load." */
   basemapOmitted?: string;
   basemapFailed?: string;

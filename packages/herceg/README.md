@@ -93,7 +93,8 @@ is complete.
 `omissions(options)` returns what the marks leave out before a chart
 mounts or exports, the report SVG export gives at the same size, without
 writing the SVG. Its `omittedAxes` names value axes left out for width,
-including `"right"` and `"left"`.
+including `"right"` and `"left"`, and `omittedLegend` says that a legend had
+no room.
 
 ## Entry points
 

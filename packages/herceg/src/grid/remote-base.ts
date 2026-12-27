@@ -459,7 +459,7 @@ export abstract class RemoteModel<
 
   /**
    * Asks for the blocks the view needs: those in view, the focused row's,
-   * then a block ahead, in the direction of scrolling.
+   * then a block ahead, in the direction of scrolling, unless `ahead` is off.
    * Requests for blocks more than two blocks from the view are aborted.
    * After a jump (a scrollbar dragged far), requests wait for the scrolling
    * to settle for `settleDelay` ms, but never longer than three times that while it
@@ -503,9 +503,11 @@ export abstract class RemoteModel<
     let down = this.#wantedDown;
     if (far) down = true;
     else if (first !== previousFirst) down = first > previousFirst;
-    if (beside?.ahead) add(wanted, first, last, beside.ahead);
-    else if (down) add(wanted, last, last + size, beside?.view);
-    else add(wanted, first - size, first, beside?.view);
+    if (this.#limits.ahead) {
+      if (beside?.ahead) add(wanted, first, last, beside.ahead);
+      else if (down) add(wanted, last, last + size, beside?.view);
+      else add(wanted, first - size, first, beside?.view);
+    }
     // Requests a little past those wanted go on, so scrolling back and forth reuses them.
     const kept: Slots = new Map(wanted);
     add(kept, first - 2 * size, last + 2 * size, beside?.near);

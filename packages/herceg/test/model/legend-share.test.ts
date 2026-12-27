@@ -6,10 +6,13 @@ import { inset, panel, rows } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
+import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { rangeNavigator } from "../../src/model/navigator.ts";
 import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
+import { reportOf } from "../../src/render/export-scene.ts";
+import { omissions } from "../../src/render/omissions.ts";
 import { guidesOf, type Scene } from "../../src/scene/scene.ts";
 import type { LegendOptionsSpec } from "../../src/spec/guides.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -29,6 +32,16 @@ const manyColumns: Record<string, number[]> = {
   ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`Series ${i}`, [i, i + 1, i + 2]])),
 };
 const many = table(manyColumns);
+const names = [
+  "Count, Delivered",
+  "Count, Shipped",
+  "Count, Paid",
+  "Count, Cancelled",
+  "Sum of Total, Delivered",
+  "Sum of Total, Shipped",
+  "Sum of Total, Paid",
+  "Sum of Total, Cancelled",
+];
 const panelCard = (count: number, navigator = false): ChartConfig => ({
   padding: 0,
   legend: false,
@@ -48,16 +61,6 @@ const panelCard = (count: number, navigator = false): ChartConfig => ({
 
 describe("a legend's largest share", () => {
   contractTest("legend.max-share.card", () => {
-    const names = [
-      "Count, Delivered",
-      "Count, Shipped",
-      "Count, Paid",
-      "Count, Cancelled",
-      "Sum of Total, Delivered",
-      "Sum of Total, Shipped",
-      "Sum of Total, Paid",
-      "Sum of Total, Cancelled",
-    ];
     const t = table({ g: names, s: names, v: names.map((_, i) => i + 1) });
     const at = (legend?: NonNullable<ChartConfig["legend"]>) =>
       scene(
@@ -131,6 +134,43 @@ describe("a legend's largest share", () => {
     });
     expect(legends(split).map((g) => g.key)).toEqual(["legend|id|small"]);
     expect(guidesOf(split, "caption")).toHaveLength(0);
+  });
+
+  it("says in its report and description that it left a legend out, not in the caption, which may take its room", () => {
+    const names = Array.from({ length: 8 }, (_, i) => `Series ${i}`);
+    const data = table({
+      x: [0, 1],
+      ...Object.fromEntries(names.map((name, i) => [name, [i || Number.NaN, 1]])),
+    });
+    const config: ChartConfig = {
+      marks: [line(data, { x: "x", y: names as never })],
+      omissionCaption: true,
+    };
+    const model = new ChartModel(config, undefined, staticCompilers());
+    model.setSize(220, 132, 1);
+    const read = () => {
+      const drawn = model.scene(estimateText);
+      return {
+        drawn: legends(drawn).length > 0,
+        reported: reportOf(model).omittedLegend,
+        described: describeChart(model).includes("Legend omitted for lack of room."),
+        caption: guidesOf(drawn, "caption")
+          .flatMap(({ items }) => items.map((item) => (item.type === "text" ? item.text : "")))
+          .join(" "),
+      };
+    };
+    expect(read()).toEqual({
+      drawn: false,
+      reported: true,
+      described: true,
+      caption: "Not drawn: 1 observation missing Series 0.",
+    });
+    // Once nothing is missing the caption goes, and the legend has its room.
+    data.replace(0, { "Series 0": [0] } as never);
+    expect(read()).toEqual({ drawn: true, reported: undefined, described: false, caption: "" });
+    expect(omissions({ ...config, legend: false, width: 220, height: 60 })).not.toHaveProperty(
+      "omittedLegend",
+    );
   });
 
   it("uses the room left by a wrapped title before allocating a chart legend", () => {

@@ -173,11 +173,9 @@ describe("histograms split by facets", () => {
       ["t, ms 0 – 5", 1],
     ]);
     expect(stopsOf(model, "B").map((s) => s.label)).toEqual(["s"]);
-    // Every panel's counts; the fullest bar of any panel; the bins of both x scales.
+    // Every panel's counts; no fullest bar where two panels' hold as many; the bins of both x scales.
     const text = describeChart(model);
-    expect(text).toContain(
-      "s: 5 values of ms in the bins of 2 x scales from 0 to 40; the fullest, 0 – 5, holds 2.",
-    );
+    expect(text).toContain("s: 5 values of ms in the bins of 2 x scales from 0 to 40.");
     // A's bins reach its value without a series.
     expect(text).toContain("t: 1 value of ms in 8 bins from 0 to 40; the fullest, 0 – 5, holds 1.");
   });

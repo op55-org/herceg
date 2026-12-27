@@ -576,9 +576,9 @@ hg.violin(orders, x="region", y="total", tooltip=hg.Tooltip(
 
 | Mark | `{ field }` reads | and writes | `{ measure }` |
 | --- | --- | --- | --- |
-| Histogram of one field | The binned field; `series` | The bin's edges, "$20 – $40" (a cumulative bar's, from the first edge); the series' value | `count` |
-| Histogram of x and y | Both binned fields | The cell's edges along each | `count` |
-| Hexbin | `x` and `y` | The hexagon's middle | `count` |
+| Histogram of one field | The binned field; `series` | The bin's edges, "$20 – $40" (a cumulative bar's, from the first edge); the series' value | `count`, `value` |
+| Histogram of x and y | Both binned fields | The cell's edges along each | `count`, `value` |
+| Hexbin | `x` and `y` | The hexagon's middle | `count`, `value` |
 | Box plot, boxen | The category; `series` | Its value | `low`, `q1`, `median`, `q3`, `high`, `count` |
 | Violin | The category; `series` | Its value | `min`, `q1`, `median`, `q3`, `max`, `count` |
 | Contour | The color field | The band's thresholds, or the line's level | None |
@@ -588,6 +588,11 @@ hg.violin(orders, x="region", y="total", tooltip=hg.Tooltip(
   [precomputed box](statistical-charts.md#box-plots) has the count its row
   gives, or writes "–". The other measures are written as the
   summarized field is.
+- **`value`** is what a bar or color shows: a count, a weighted sum, a
+  share, a density, or a mean, up to its bin where bars are cumulative. It
+  is written as the default tooltip writes it (by the axis' `tooltipFormat`
+  for bars; a colorbar's own `format` is for its ticks alone), or in the part's `format`: `[{ measure: "value", format: {
+  number: ",.0f" } }, " kg in ", { measure: "count" }, " orders"]`.
 - **`{ value: true }`** is the item's whole text as the default tooltip
   writes it, and `{ label }` any field's label.
 - **Refused:** `fields`, a field the item does not group by (`violin

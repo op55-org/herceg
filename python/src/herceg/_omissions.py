@@ -62,8 +62,10 @@ class OmissionReport:
     """What each of a chart's marks left out, in the order of its marks, with
     an empty list for a mark that left nothing out, ``omitted_layers``,
     what the export drew none of (``"basemap"``: the street map's tiles),
-    and ``omitted_axes``, the value axes the chart was too narrow to
-    draw, by declared name or ``"right"`` and ``"left"`` (their scales and series stay).
+    ``omitted_axes``, the value axes the chart was too narrow to
+    draw, by declared name or ``"right"`` and ``"left"`` (their scales and series stay),
+    and ``omitted_legend``, whether a legend was left out because it would take
+    more of the chart than its share (``hg.LegendOptions(max_share=...)``).
     ``revision`` is the chart revision drawn: 0 for a chart exported from Python. Counts of
     different units or marks do not add up to anything."""
 
@@ -71,6 +73,7 @@ class OmissionReport:
     marks: tuple[MarkOmissions, ...]
     omitted_layers: tuple[OmittedLayer, ...] = ()
     omitted_axes: tuple[str, ...] = ()
+    omitted_legend: bool = False
 
 
 _T = TypeVar("_T")
@@ -110,4 +113,5 @@ def report_of(report: dict[str, Any]) -> OmissionReport:
         ),
         omitted_layers=tuple(report.get("omittedLayers", ())),
         omitted_axes=tuple(report.get("omittedAxes", ())),
+        omitted_legend=report.get("omittedLegend", False),
     )

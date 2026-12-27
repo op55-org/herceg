@@ -59,9 +59,13 @@ def omission_parity(monkeypatch: pytest.MonkeyPatch) -> None:
                 if error.code == "layout-failed":
                     continue
                 raise
-            # Width can change which axes fit. All counts and layers stay the same.
+            # Size can change which axes and legends fit. All counts and layers stay the same.
             (sized,) = other.reports
-            assert replace(sized, omitted_axes=report.omitted_axes) == report, f"SVG at {size}"
+            fits = {
+                "omitted_axes": report.omitted_axes,
+                "omitted_legend": report.omitted_legend,
+            }
+            assert replace(sized, **fits) == report, f"SVG at {size}"
             drawn += 1
         assert drawn >= 2
         return result

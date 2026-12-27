@@ -1049,6 +1049,11 @@
       "required": ["tiles", "attribution"],
       "additionalProperties": false
     },
+    "BinMeasure": {
+      "description": "What a bin or hexagon says of itself: \"count\", how many rows it holds, whatever its bar or color measures; \"value\", what its bar or color shows (a count, a weighted sum, a share, a density, a mean).",
+      "type": "string",
+      "enum": ["count", "value"]
+    },
     "BinSpec": {
       "description": "Bins along one axis, as histograms and the `bin` transform take them: about how many round bins (a count), a width and where bins start (`{ step, start }`, by default at a multiple of the step; values below an explicit start are in no bin), or the bins' edges (2 to 1,001, finite and increasing, used exactly as given). A bin holds values from its left edge up to its right one; the last holds its right edge too.",
       "anyOf": [
@@ -2805,6 +2810,11 @@
         "axesOmitted": {
           "title": "Axes omitted",
           "description": "\"Value axes omitted for width: {list}.\"",
+          "type": "string"
+        },
+        "legendOmitted": {
+          "title": "Legend omitted",
+          "description": "\"Legend omitted for lack of room.\"",
           "type": "string"
         },
         "basemapOmitted": {
@@ -5629,7 +5639,7 @@
       "type": "object",
       "properties": {
         "type": { "title": "Type", "const": "hexbin" },
-        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3C%22count%22%3E" },
+        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3CBinMeasure%3E" },
         "x": { "title": "X", "type": "string" },
         "y": { "title": "Y", "type": "string" },
         "bins": {
@@ -5877,7 +5887,7 @@
           "const": false
         },
         "type": { "title": "Type", "const": "histogram" },
-        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3C%22count%22%3E" },
+        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3CBinMeasure%3E" },
         "bins": {
           "title": "Bins",
           "description": "About how many bins, a bin width and where bins start, or the bins' edges; by default from the data size.",
@@ -5990,7 +6000,7 @@
       "type": "object",
       "properties": {
         "type": { "title": "Type", "const": "histogram" },
-        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3C%22count%22%3E" },
+        "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3CBinMeasure%3E" },
         "x": { "title": "X", "type": "string" },
         "y": { "title": "Y", "type": "string" },
         "bins": {
@@ -7401,11 +7411,11 @@
       },
       "additionalProperties": false
     },
-    "MeasurePart<\"count\">": {
+    "MeasurePart<BinMeasure>": {
       "description": "A part writing a number the mark worked out for the item a tooltip is on, by its name (`{ measure: \"median\" }`), with `format`, else as the mark writes it. Marks say which measures their items have.",
       "type": "object",
       "properties": {
-        "measure": { "title": "Measure", "const": "count" },
+        "measure": { "title": "Measure", "$ref": "#/$defs/BinMeasure" },
         "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
         "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
         "field": false,
@@ -10678,7 +10688,7 @@
       },
       "additionalProperties": false
     },
-    "SummaryContent<\"count\">": {
+    "SummaryContent<BinMeasure>": {
       "description": "A row or heading of the tooltip of a mark whose items summarize rows, its parts in order: the parts labels take, and measures (`{ measure }`).",
       "type": "array",
       "items": {
@@ -10714,7 +10724,7 @@
             "additionalProperties": false
           },
           { "type": "string" },
-          { "$ref": "#/$defs/MeasurePart%3C%22count%22%3E" }
+          { "$ref": "#/$defs/MeasurePart%3CBinMeasure%3E" }
         ]
       },
       "minItems": 1
@@ -10842,19 +10852,19 @@
       },
       "minItems": 1
     },
-    "SummaryTooltipSpec<\"count\">": {
+    "SummaryTooltipSpec<BinMeasure>": {
       "description": "The tooltip of a mark whose items summarize rows: bins, boxes, and violins. Its parts read what the item says of itself: `{ field }` the value or range of a field it groups by (a bin's edges, a box's category), and `{ measure }` a number worked out for it, one of `M`.",
       "type": "object",
       "properties": {
         "content": {
           "title": "Content",
           "description": "As `MarkTooltipSpec.content`, of the item, and `{ measure }`.",
-          "$ref": "#/$defs/SummaryContent%3C%22count%22%3E"
+          "$ref": "#/$defs/SummaryContent%3CBinMeasure%3E"
         },
         "heading": {
           "title": "Heading",
           "description": "As `MarkTooltipSpec.heading`, of the item, and `{ measure }`.",
-          "$ref": "#/$defs/SummaryContent%3C%22count%22%3E"
+          "$ref": "#/$defs/SummaryContent%3CBinMeasure%3E"
         }
       },
       "additionalProperties": false

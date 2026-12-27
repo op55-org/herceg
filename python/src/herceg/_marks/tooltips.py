@@ -83,8 +83,8 @@ class TooltipTotal:
 
 #: Marks whose items summarize rows, and their items' measures.
 _SUMMARIES: dict[str, tuple[SummaryMeasure, ...]] = {
-    "histogram": ("count",),
-    "hexbin": ("count",),
+    "histogram": ("count", "value"),
+    "hexbin": ("count", "value"),
     "boxplot": ("low", "q1", "median", "q3", "high", "count"),
     "boxen": ("low", "q1", "median", "q3", "high", "count"),
     "violin": ("min", "q1", "median", "q3", "max", "count"),

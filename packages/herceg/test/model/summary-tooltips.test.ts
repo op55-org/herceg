@@ -79,7 +79,8 @@ describe("tooltips of marks that summarize rows", () => {
     const bins = { x: { step: 20, start: 0 }, y: { step: 0.05, start: 0 } };
     const wide = { step: 20, start: 0 };
     const count = [{ measure: "count" }] as const;
-    const binned = [{ field: "total" }, " / ", { field: "discount" }, " / ", ...count] as const;
+    const shows = [{ measure: "value" }, " of ", ...count] as const;
+    const binned = [{ field: "total" }, " / ", { field: "discount" }, " / ", ...shows] as const;
     const spread = [{ field: "region" }, " ", { measure: "median" }, " of ", ...count] as const;
     for (const [mark, ...expected] of [
       // A count is of rows, whatever the bin measures.
@@ -87,13 +88,18 @@ describe("tooltips of marks that summarize rows", () => {
         histogram(orders, { ...xy, bins, weight: "weight", tooltip: { content: binned } }),
         "Total $0 – $20, Discount 0% – 5%",
         "5",
-        "$0 – $20 / 0% – 5% / 2",
+        "$0 – $20 / 0% – 5% / 5 of 2",
       ],
       [
-        hexbin(orders, { ...xy, bins: 1, aggregate: { op: "sum", field: "weight" } }),
+        hexbin(orders, {
+          ...xy,
+          bins: 1,
+          aggregate: { op: "sum", field: "weight" },
+          tooltip: { content: shows },
+        }),
         "Total $10, Discount 1%",
         "5 from 2 rows",
-        undefined,
+        "5 of 2",
       ],
       [
         heatmap(cells, { x1: "low", x2: "high", y1: "from", y2: "to", color: "orders" }),
@@ -181,18 +187,24 @@ describe("tooltips of marks that summarize rows", () => {
       expect(first(build({ marks: [mark], fields }))).toEqual(expected);
   });
 
-  it("add up a cumulative bar's bins", () => {
+  it("add up a cumulative bar's bins, and write what it shows as its axis does, or in a format", () => {
     const mark = histogram(orders, {
       x: "total",
       bins: { step: 10, start: 0 },
       cumulative: true,
-      tooltip: { content: [{ field: "total" }, ": ", { measure: "count" }] },
+      weight: "weight",
+      tooltip: {
+        content: [
+          ...[{ field: "total" }, ": ", { measure: "count" }, " / ", { measure: "value" }, " / "],
+          { measure: "value", format: { number: ".2f" } },
+        ] as const,
+      },
     });
-    const model = build({ marks: [mark] });
+    const model = build({ marks: [mark], y: { tooltipFormat: { number: ",.1f" } } });
     const [s] = model.series();
     const [point] = model.inspectorOf("")!.inspectAt("x", 35, [s!], undefined, s, 3).points;
-    expect(point!.content!.map((run) => run.text).join("")).toBe("0 – 40: 4");
-    expect([point!.label, point!.text]).toEqual(["total 0 – 40", "cumulative 4"]);
+    expect(point!.content!.map((run) => run.text).join("")).toBe("0 – 40: 4 / 7.0 / 7.00");
+    expect([point!.label, point!.text]).toEqual(["total 0 – 40", "cumulative 7.0"]);
   });
 
   describe("follow each chart's own displays where charts share a mark", () => {
@@ -265,10 +277,11 @@ describe("tooltips of marks that summarize rows", () => {
         x: "total",
         y: "discount",
         bins: { x: { step: 20, start: 0 }, y: { step: 0.05, start: 0 } },
+        weight: "weight",
       }),
     ];
     expect(describeChart(build({ marks, fields }))).toContain(
-      "2 by 3 bins of Total from $0 to $40 and Discount from 0% to 15%; the fullest, Total $0 – $20 and Discount 0% – 5%, holds 2",
+      "2 by 3 bins of Total from $0 to $40 and Discount from 0% to 15%; the fullest, Total $0 – $20 and Discount 0% – 5%, holds weight 5",
     );
     const split = histogram(orders, { x: "total", bins: 1, series: "region" });
     expect(describeChart(build({ marks: [split], fields }))).toContain(

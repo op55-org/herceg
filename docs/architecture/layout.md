@@ -108,7 +108,9 @@ between them, those beside.
   narrower in all, each in stack order giving what it can in a form that
   fits its height (`LegendFlow.lend`), or those above and below as short as
   they go. Where three layouts do not do, one legend that `maxShare` limits
-  goes, and the rest are asked anew. A chart keeps what its legends gave
+  goes, and the rest are asked anew. The model says when any legend went
+  (`omittedLegend`), in its description and reports but not in the omission
+  caption, whose own room could be what the legend lacks. A chart keeps what its legends gave
   while its size and configuration stay, as it keeps margins.
 - Axis room, tick planning, and widening margins for labels at the plot's
   ends are monotonic passes bounded by a quarter of the chart's width.
@@ -627,7 +629,7 @@ whose `y` is their scale.
   kept, leaves a plot narrower than 48 px or the panels' cells cannot hold
   them (`beside(state)`). Placing again in one scene starts from what
   earlier scenes kept, and a change of view playing keeps the axes it
-  started with. The model reports them (`omittedAxes()`) in its
+  started with. The model reports them (`omittedForRoom()`) in its
   description, caption, and exports' reports.
 - **Identity.** In a chart with `yAxes`, the compiler finds the series
   each value scale draws (`identify`): an axis of one series takes its

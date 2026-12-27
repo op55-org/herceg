@@ -2,8 +2,11 @@
 // place of its own sentences, or nothing (`false`).
 import { describe, expect, it } from "vitest";
 import marks from "../../../../test/contracts/marks.json";
-import { line, rule, table } from "../../src/index.ts";
+import { heatmap, hexbin, histogram, line, rule, table } from "../../src/index.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { graph } from "../../src/marks/graph.ts";
+import { radar } from "../../src/marks/radar.ts";
+import { sankey } from "../../src/marks/sankey.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
 import { build as contractChart, markOf } from "../contracts/matrix.ts";
@@ -68,4 +71,46 @@ describe("a mark's description", () => {
       "Line chart with 1 series. Panels by group: N, S. y: 4 points, from 1 to 4, last 4. Levels seen before.",
     );
   });
+});
+
+describe("a mark's summary", () => {
+  // C's sum is B's and 1, which doubles round to B's; each is of two rows, and D's of one.
+  const big = 2 ** 53;
+  const rows = {
+    from: ["A", "A", "A", "A", "A"],
+    to: ["B", "B", "C", "C", "D"],
+    x: [1, 1, 9, 9, 14],
+    v: [big, 0, big, 1, 1],
+  };
+  const more = { from: ["A"], to: ["C"], x: [9], v: [4] };
+  type Rows = ReturnType<typeof table<typeof rows>>;
+  const ends = { source: "from", target: "to", value: "v" } as const;
+  const bins = { step: 5, start: 0 };
+
+  it.each([
+    ["graph", (data: Rows) => graph(data, ends), "Strongest link: A — C"],
+    ["sankey", (data: Rows) => sankey(data, ends), "; the largest flow is A → C"],
+    ["histogram", (data: Rows) => histogram(data, { x: "x", weight: "v", bins }), "; the fullest"],
+    ["hexbin", (data: Rows) => hexbin(data, { x: "x", y: "x", bins: 2 }), "; the fullest"],
+    [
+      "radar",
+      (data: Rows) => radar(data, { category: "to", value: "v", reduce: "sum" }),
+      " Highest: C",
+    ],
+    [
+      "heatmap",
+      (data: Rows) => heatmap(data, { x: "x", y: "from", color: "v", reduce: "sum" }),
+      "996 at 9, A",
+      "992 at",
+    ],
+  ] as const)(
+    "of a %s names the largest only where no other is as large",
+    (_, mark, said, tied = said.split(":")[0]) => {
+      const data = table(rows);
+      const describe = () => describeChart(build({ marks: [mark(data)] }).model);
+      expect(describe()).not.toContain(tied);
+      data.append(more);
+      expect(describe()).toContain(said);
+    },
+  );
 });
