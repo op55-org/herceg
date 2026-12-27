@@ -40,9 +40,9 @@ export function clustermap(): ChartConfig {
     ],
     panels: panels(
       [
-        { id: "corner", x: { show: false }, y: { show: false } },
-        { id: "top", y: { show: false } },
-        { id: "left", x: { show: false } },
+        { id: "corner", x: { show: false, grid: false }, y: { show: false, grid: false } },
+        { id: "top", y: { show: false, grid: false } },
+        { id: "left", x: { show: false, grid: false } },
         { id: "matrix" },
       ],
       grid({ rows: [1, 4], columns: [1, 4] }),

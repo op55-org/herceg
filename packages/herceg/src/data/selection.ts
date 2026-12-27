@@ -7,6 +7,7 @@
 
 import { Expr } from "./expr.ts";
 import { compileExpression, type Expression } from "./expression.ts";
+import { tellAll } from "./listeners.ts";
 import type { ReadonlyRowSet } from "./row-set.ts";
 import type { Schema, Table } from "./table.ts";
 
@@ -67,7 +68,8 @@ export class SelectionStore<S extends Schema = Schema> {
   /**
    * Sets a channel's selection, or clears it with null. The selection is
    * frozen in place, its row set or condition too: the store holds it as
-   * given, and changing it after throws.
+   * given, and changing it after throws. A listener that throws keeps the
+   * change from no other: the first error is thrown once all have heard it.
    */
   set(channel: string, selection: DataSelection<S> | null): void {
     if (selection === null) {
@@ -78,8 +80,7 @@ export class SelectionStore<S extends Schema = Schema> {
     }
     this.#revision++;
     // Each listener hears each change, even when one sets another as it hears it.
-    const change = { channel, selection, revision: this.#revision };
-    for (const listener of [...this.#listeners]) listener(change);
+    tellAll(this.#listeners, { channel, selection, revision: this.#revision });
   }
 
   /** Calls `listener` with each change of a channel; the function that stops it. */

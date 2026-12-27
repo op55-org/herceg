@@ -531,7 +531,9 @@ the bookkeeping; the chart keeps the state itself and its mutations:
 views and drill roots need a drawn scene's scales, planes, and trees, so
 a first draw is followed by a second. Maps' and networks' views go to
 their planes. A selection is refused: exports draw no brush overlay, and
-a selection's looks are a live chart's.
+a selection's looks are a live chart's. So are tables a transaction is
+writing (`untold`), as a chart's own export refuses them: what follows
+their writes, such as groups, hears of them once it returns.
 
 **Adapters** pass state props as options; when only state props change,
 they pass just those to `update`, which applies them alone, without

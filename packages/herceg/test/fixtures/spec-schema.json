@@ -1808,30 +1808,6 @@
       }
     },
     {
-      "id": "dash",
-      "text": "Dash lengths below 0, which validateSpec takes in an option's dash (not in a dash channel's).",
-      "places": [".*\\.dash\\[\\]"],
-      "place": "line: marks[].dash[]",
-      "witness": {
-        "data": {
-          "data": {
-            "columns": {
-              "t": [0, 1],
-              "v": [1, 2]
-            }
-          }
-        },
-        "marks": [
-          {
-            "type": "line",
-            "x": "t",
-            "y": "v",
-            "dash": [-1]
-          }
-        ]
-      }
-    },
-    {
       "id": "3d-z-index",
       "text": "A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.",
       "places": ["(point3d|line3d|surface): marks\\[\\]\\.zIndex"],

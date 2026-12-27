@@ -1,6 +1,8 @@
 // The state options of static exports (SVG, images, PDF, snapshots),
 // applied as a mounted chart's first state.
 
+import { untold } from "../data/table.ts";
+import { tablesOf } from "../marks/layout-mark.ts";
 import type { ChartConfig, ChartModel } from "../model/model.ts";
 import type { Scene } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -11,10 +13,14 @@ import { eachPanel } from "../spec/state-options.ts";
  * The scene `draw` draws of `model`, the static export of `options`, with
  * the state options among them applied: hidden keys before the first
  * draw, then views (maps' and networks' to their planes) and drill roots
- * after one. A static export refuses a selection: it draws no brush.
+ * after one. A static export refuses a selection: it draws no brush; and,
+ * as a chart's export does, tables a transaction is writing, whose groups
+ * and totals follow its writes only once it returns.
  */
 export function drawInState(model: ChartModel, options: ChartConfig, draw: () => Scene): Scene {
   const { selection, viewport, visibility, drillRoot, panels } = options;
+  if (options.marks.some((mark) => tablesOf(mark).some(untold)))
+    throw new Error("static export: its data is in a transaction; export after it");
   // Brushes draw on the page, and looks load: neither is drawn here.
   if (selection)
     throw new ChartError({

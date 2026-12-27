@@ -48,7 +48,7 @@ import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
 import { after, fieldName, fieldWriter } from "./field-text.ts";
 import { markKey } from "./hidden.ts";
-import { BARS_ONLY, CELLS_ONLY, histogramFormError } from "./histogram-input.ts";
+import { histogramFormError } from "./histogram-input.ts";
 import { binGroup, Histogram2DMark, type Histogram2DOptions, weighed } from "./histogram2d.ts";
 import {
   type AxisFormat,
@@ -1699,8 +1699,8 @@ export function histogram<S extends Schema>(
   // Options of bars a 2D histogram does not take are refused with what to do instead.
   const problem = both && histogramFormError(options as unknown as Record<string, unknown>);
   if (problem) throw new TypeError(problem);
-  // Bars drop the options of cells, and cells those of bars and the axis they need not name.
-  const other = both ? ["axis", ...BARS_ONLY] : CELLS_ONLY;
+  // Cells are on the left axis, which they need not name.
+  const other = both ? ["axis"] : [];
   const spec = specOf<HistogramSpec>("histogram", HISTOGRAM_NAMES, options, table, other);
   settleRamp(spec as Histogram2DSpec);
   return made(

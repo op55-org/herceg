@@ -16,6 +16,7 @@ import { type KeyKit, keyLegendWith } from "../marks/key-legend.ts";
 import type { GlyphKey, Mark } from "../marks/mark.ts";
 import type { TreeView } from "../marks/tree-data.ts";
 import type { LegendPart } from "../model/legend.ts";
+import type { colorChannels } from "../scale/color.ts";
 import type { DisplayedKind } from "../spec/fields.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import { keyPath, type Setting } from "./check.ts";
@@ -243,7 +244,8 @@ export interface ChartFields {
  * and derived tables' origins (data/origin.ts), which rules naming tables
  * match along.
  */
-export type ChartFieldKit = DisplayKit & KeyKit & { origins: Origins };
+export type ChartFieldKit = DisplayKit &
+  KeyKit & { origins: Origins; colorChannels: typeof colorChannels };
 
 /**
  * `fields` checked and compiled for a chart in `locale` and `zone`, whose
@@ -414,7 +416,13 @@ export function chartFields(
       if (made) return made;
       const read = (color: string) => paint(color, `chart ${keyPath(name)}`);
       const key = colorKey(field, displays.get(field)!, field.amount(numbers), read);
-      const fresh = displayTones(field, none, read, key && keyLegendWith(kit, key));
+      const fresh = displayTones(
+        field,
+        none,
+        read,
+        kit.colorChannels,
+        key && keyLegendWith(kit, key),
+      );
       byNone.set(none, fresh);
       return fresh;
     },

@@ -353,6 +353,8 @@ export interface TextGeometry extends Geometry {
   count: number;
   /** In scenes of charts that animate changed values: what names each label, and the numbers it writes. */
   named?: LabelItems | undefined;
+  /** As `LabelsGeometry.slack`. */
+  slack?: ArrayLike<number> | undefined;
 }
 
 /**
@@ -365,6 +367,13 @@ export interface LabelsGeometry extends Geometry {
   items: readonly TextItem[];
   /** In scenes of charts that animate changed values: what names each label, and the numbers it writes. */
   named?: LabelItems | undefined;
+  /**
+   * For annotations' labels in those scenes: how far each item may be from
+   * its place with its label still inside the plot (or the chart) that
+   * holds it, as frames between scenes keep it: least and most along x,
+   * then y.
+   */
+  slack?: ArrayLike<number> | undefined;
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { CategoryField, PositionField, Schema, Table } from "../data/table.ts";
+import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { type Formatter, formatNumber, lazyFormat } from "../format/format.ts";
 import type { Baseline } from "../layout/baseline.ts";
@@ -105,14 +105,15 @@ interface TextStyle {
  * free and in the plot, else tried above, below, beside, and at the
  * corners of their point, then farther out, off the other labels' points,
  * and left out when nothing fits; the higher `priority` placed first, and
- * a `leader` from each label moved away from its point.
+ * a `leader` from each label moved away from its point. Parts of `content`
+ * read fields `P`, times too, which they write as dates.
  */
-export type TextLabel<F extends string = string> =
+export type TextLabel<F extends string = string, P extends string = F> =
   | string
   | ((
       | { text: string; field?: never; content?: never }
       | { field: F; text?: never; content?: never }
-      | { content: readonly LabelPartOf<F>[]; text?: never; field?: never; format?: never }
+      | { content: readonly LabelPartOf<P>[]; text?: never; field?: never; format?: never }
     ) &
       LabelLayoutSpec & {
         format?: FormatSpec;
@@ -233,7 +234,7 @@ export type TextOptions = TextStyle &
 /** Labels from a table, one per row; places may also be constants. */
 export type TextDataOptions<S extends Schema> = TextStyle &
   ItemKeyed<S> &
-  TextPlace<PositionField<S>, CategoryField<S>> & { label: TextLabel<TextField<S>> };
+  TextPlace<PositionField<S>, CategoryField<S>> & { label: TextLabel<TextField<S>, FieldName<S>> };
 
 /**
  * Text labels at data positions. They are drawn as SVG above the data and,

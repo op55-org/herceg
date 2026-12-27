@@ -337,6 +337,9 @@ def test_letter_values_match_seaborn(depth):
     assert numerics.letter_depth(1000, "trustworthy", 0.007, 1e-20) == 3
     assert numerics.letter_depth(10**6, "trustworthy", 0.007, 1e-20) == 13
     assert numerics.letter_depth(10**6, "trustworthy", 0.007, float(np.nextafter(0, 1))) >= 1
+    # Shares and alphas at their limits, which Seaborn gives 1,074 levels and more.
+    assert numerics.letter_depth(2, "proportion", float(np.nextafter(0, 1)), 0.05) == 52
+    assert numerics.letter_depth(2, "trustworthy", 0.007, float(np.nextafter(1, 0))) == 52
 
 
 # Kernel densities --------------------------------------------------------------------

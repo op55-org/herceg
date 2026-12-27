@@ -4,6 +4,13 @@
 
 import { quantile, rankAt, type Sorted } from "./quantile.ts";
 
+/**
+ * The most levels a sample is given, by a number or a rule: past it, the
+ * share of values beyond the outermost box (2^-53) is lost in rounding,
+ * and further boxes would all end at the extremes.
+ */
+export const MOST_LEVELS = 52;
+
 /** How many letter values each side a group has: a rule, or a number of levels. */
 export type LetterDepth = "tukey" | "proportion" | "trustworthy" | "full" | number;
 
@@ -12,7 +19,7 @@ export type LetterDepth = "tukey" | "proportion" | "trustworthy" | "full" | numb
  * first) for `n` values, by Seaborn's rules: Tukey's leaves 5 to 8 values in
  * each tail, "proportion" about `proportion` of them, "trustworthy" stops
  * where a letter value's confidence interval at `alpha` would reach the
- * next, and "full" reaches every value. At least 1. Logarithms are cut to
+ * next, and "full" reaches every value. From 1 to `MOST_LEVELS`. Logarithms are cut to
  * whole numbers toward zero, as Python's `int` cuts them.
  */
 export function letterDepth(
@@ -32,7 +39,7 @@ export function letterDepth(
     const point = 2 * normalQuantile(Math.max(alpha / 2, Number.MIN_VALUE)) ** 2;
     k = Math.trunc(Math.log2(n / point)) + 1;
   } else k = Math.trunc(depth);
-  return Math.max(k, 1);
+  return Math.min(Math.max(k, 1), MOST_LEVELS);
 }
 
 /**

@@ -4,7 +4,7 @@
 import { otherAxis } from "./value-axis.ts";
 
 /** Options of bars that 2D histograms, whose cells count pairs, have no use for. */
-export const BARS_ONLY = [
+const BARS_ONLY = [
   "series",
   "color",
   "stack",
@@ -19,13 +19,7 @@ export const BARS_ONLY = [
 ] as const;
 
 /** Options of 2D histograms' color scale. */
-export const CELLS_ONLY = [
-  "colors",
-  "colorDomain",
-  "colorMidpoint",
-  "colorType",
-  "threshold",
-] as const;
+const CELLS_ONLY = ["colors", "colorDomain", "colorMidpoint", "colorType", "threshold"] as const;
 
 const NORMALIZE = ["count", "frequency", "probability", "percent", "density"];
 

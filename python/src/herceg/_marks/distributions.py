@@ -48,6 +48,24 @@ HistogramNormalize = Literal["count", "frequency", "probability", "percent", "de
 HistogramElement = Literal["bars", "step", "poly"]
 
 
+#: The most levels a sample is given, by a number or a rule: past it, the share
+#: of values beyond the outermost box is lost in rounding, and further boxes
+#: would all end at the extremes (packages/herceg/src/data/letter-values.ts).
+_MOST_LEVELS = 52
+
+
+def letter_depth_checked(depth: Any, owner: str) -> Any:
+    """A boxen plot's ``depth``: a rule's name, or a whole number of levels."""
+    if isinstance(depth, str) and depth in ("tukey", "proportion", "trustworthy", "full"):
+        return depth
+    if is_integer(depth) and not isinstance(depth, bool) and 1 <= depth <= _MOST_LEVELS:
+        return int(depth)
+    raise ChartError(
+        f'{owner} depth: expected "tukey", "proportion", "trustworthy", "full", or a '
+        f"whole number of levels from 1 to {_MOST_LEVELS}; received {shown(depth)}"
+    )
+
+
 class BinsByAxis(TypedDict, total=False):
     """A 2D histogram's bins along each axis (each left out takes the default)."""
 
@@ -715,7 +733,7 @@ def boxen(
     "proportion" about ``outlier_proportion`` (0.007) of them,
     "trustworthy" stops where a letter value's confidence interval at
     ``trust_alpha`` (0.05) would overlap the next, "full" reaches every
-    value, or a whole number gives the levels (1 is the quartile box).
+    value, or a whole number from 1 (the quartile box) to 52 gives the levels.
     ``width_method`` narrows each level by half ("exponential", the
     default), by equal steps ("linear"), or to its share of the values
     over its height ("area"). ``series`` puts a group per value of a
@@ -725,13 +743,8 @@ def boxen(
     shares one with the marks naming that group, and ``dodge=False``
     overlays the whole band.
     """
-    if depth is not None and depth not in ("tukey", "proportion", "trustworthy", "full"):
-        if not (is_integer(depth) and not isinstance(depth, bool) and depth >= 1):
-            raise ChartError(
-                'boxen depth: expected "tukey", "proportion", "trustworthy", "full", or a '
-                f"whole number of levels from 1; received {shown(depth)}"
-            )
-        depth = int(depth)
+    if depth is not None:
+        depth = letter_depth_checked(depth, "boxen")
     for name, value in (
         ("outlier_proportion", outlier_proportion),
         ("trust_alpha", trust_alpha),

@@ -2961,9 +2961,8 @@ export function graph<S extends Schema, N extends Schema = Schema>(
   options: GraphOptions<S, N>,
 ): TableMark<Frozen<GraphSpec>, S> & { readonly nodes: ReadonlyTableOf<N> | undefined } {
   const { nodes } = options;
-  // Specs name the nodes' table, and their fields only with it.
-  const other = nodes === undefined ? ["nodes", "node", "color", "size"] : ["nodes"];
-  const spec = specOf<GraphSpec>("graph", GRAPH_NAMES, options, links, other);
+  // Specs name the nodes' table.
+  const spec = specOf<GraphSpec>("graph", GRAPH_NAMES, options, links, ["nodes"]);
   if (nodes?.name !== undefined) spec.nodes = nodes.name;
   // Field names were checked against S and N above; marks work on the erased schemas.
   const mark = new GraphMark(spec, links as unknown as Table, nodes as unknown as Table);

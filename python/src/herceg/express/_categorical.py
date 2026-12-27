@@ -12,7 +12,7 @@ from .._chart import Chart
 from .._data import Column
 from .._encoding import Encodings
 from .._errors import ChartError, finite, is_finite, native, warn
-from .._marks.distributions import Bandwidth
+from .._marks.distributions import Bandwidth, letter_depth_checked
 from .._marks.series import _POINT_CHANNELS, Jitter
 from . import _numerics as numerics
 from . import _swarm
@@ -436,19 +436,14 @@ def boxenplot(
     "tukey" leaves 5 to 8 values in each tail, "proportion" about
     ``outlier_proportion`` of them, "trustworthy" stops where a letter
     value's confidence interval at ``trust_alpha`` would overlap the next,
-    "full" reaches every value, or a number of levels. ``width_method``
+    "full" reaches every value, or a number of levels from 1 to 52. ``width_method``
     narrows levels by half ("exponential"), by equal steps ("linear"), or
     to their share of values over their height ("area"). ``dodge`` and
     ``filled`` place and fill the boxes as for ``violinplot``. ``z_index``
     goes to the boxes, as ``Chart.boxen`` takes it."""
     marks = mark_options("boxenplot", z_index=z_index)
     check_choice(width_method, "boxenplot width_method", ("exponential", "linear", "area"))
-    rules = ("tukey", "proportion", "trustworthy", "full")
-    if depth not in rules if isinstance(depth, str) else depth < 1:
-        raise ChartError(
-            'boxenplot depth: expected "tukey", "proportion", "trustworthy", "full", or a '
-            f"whole number of levels from 1; received {shown(depth)}"
-        )
+    depth = letter_depth_checked(depth, "boxenplot")
     for name, value in (("outlier_proportion", outlier_proportion), ("trust_alpha", trust_alpha)):
         if not (is_finite(value) and 0 < value < 1):
             raise ChartError(

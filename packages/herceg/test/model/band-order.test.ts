@@ -414,6 +414,22 @@ describe("bands on category axes", () => {
         marks: [heatmap(numbers, { x: "t", y: "v", color: "v", xBanded: true, yBanded: true })],
       }),
     ).toThrow("chart x.domain: the axis shows bands of numbers or times; drop domain");
+    // Before the first row too, in the chart or a subplot.
+    const none = table({ t: new Float64Array(0), v: new Float64Array(0) });
+    const empty = { x: "t", y: "v", color: "v", xBanded: true } as const;
+    expect(refused({ x: { domain: ["a"] }, marks: [heatmap(none, empty)] })).toThrow(
+      "chart x.domain: the axis",
+    );
+    expect(
+      refused({
+        x: { scope: "panel" },
+        panels: panels([{ id: "one", x: { domain: ["a"] } }, { id: "two" }]),
+        marks: [
+          heatmap(none, { ...empty, panel: "one" }),
+          heatmap(numbers, { x: "t", y: "v", color: "v", panel: "two" }),
+        ],
+      }),
+    ).toThrow("panels[0].x.domain: the axis shows bands of numbers or times");
     // Only on the scale the list orders: a subplot with an x of its own bands
     // numbers beside one listing categories; in the same subplot, it is refused.
     const cells = heatmap(numbers, { x: "t", y: "v", color: "v", xBanded: true, panel: "two" });

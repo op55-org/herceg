@@ -29,9 +29,9 @@ const FORMATS = ["format/patterns.ts", "format/units.ts"];
 // colors' come from the lazy chunks, points' and contours' from the marks,
 // whose charts get it in a chunk of its own.
 const KEYS = "marks/key-legend.ts";
-// CSS colors as bytes, for heatmaps' display colors; static output reads them
+// CSS's color names, for heatmaps' display colors; static output reads them
 // too, live charts' first chunks not.
-const CSS_COLORS = "scale/css-color.ts";
+const COLOR_NAMES = "scale/color-names.ts";
 // The display code (fields/compile.ts): what a chart loads for field displays
 // and series named by parts, in a chunk of its own.
 const DISPLAYS = [
@@ -118,7 +118,7 @@ describe("architecture", () => {
       for (const path of runtime(file))
         expect(
           displays.includes(path) ||
-            [...FORMATS, KEYS, CSS_COLORS].some((one) => path === join(SRC, one)),
+            [...FORMATS, KEYS, COLOR_NAMES].some((one) => path === join(SRC, one)),
           `${file} imports ${path}`,
         ).toBe(true);
     for (const file of [

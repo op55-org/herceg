@@ -222,11 +222,17 @@ live.transaction(() => {
   inside a listener is reported when it returns, as a write made there is:
   listeners after that one hear it before the change they were about to
   hear. Reads inside a transaction, of the table or of a view of it, see
-  its writes so far.
+  its writes so far. From its first write until the outermost transaction
+  returns, a chart reading the table draws nothing, and an export, of the
+  chart or from options, throws.
 - In a rolling window, a category dictionary stays bounded: once it holds
   more than twice as many entries as there are rows (and 64 more), unused
   values leave and codes are renumbered in order.
   `categories(field).revision` counts these renumberings.
+- A categorical color scale without a domain keeps every category it has seen, so that
+  one leaving the window and coming back has its color again. For a feed
+  whose categories never end (request ids, sessions), name the scale's
+  `domain`, or color by a field with few values.
 
 How a streaming chart stays fast (min/max indexes, incremental stacks,
 frame coalescing) is described in [Large data](large-data.md).

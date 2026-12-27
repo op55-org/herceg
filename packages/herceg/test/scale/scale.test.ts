@@ -467,25 +467,35 @@ describe("isLightColor", () => {
 });
 
 describe("colorChannels", () => {
-  it("reads hex, rgb(), and hsl() colors in degrees", () => {
+  it("reads hex, rgb(), and hsl() colors as CSS does", () => {
     const blue = [0, 0, 255, 1];
-    expect(colorChannels(" #0000FF ")).toEqual(blue);
-    expect(colorChannels("rgb(0 128 255 / 0.5)")).toEqual([0, 128, 255, 0.5]);
-    expect(colorChannels("rgba(0, 50%, 100%, 50%)")).toEqual([0, 127.5, 255, 0.5]);
-    expect(colorChannels("hsl(240 100% 50%)")?.map(Math.round)).toEqual(blue);
-    expect(colorChannels("hsl(600deg 100% 50%)")?.map(Math.round)).toEqual(blue);
-  });
-
-  it("leaves to the page what it would read differently", () => {
-    expect(colorChannels("hsl(-120 100% 50%)")).toBeUndefined();
-    expect(colorChannels("hsl(0.25turn 100% 40%)")).toBeUndefined();
-    expect(colorChannels("hsl(0 150% 50%)")).toBeUndefined();
-    expect(colorChannels("hsl(0 -50% 50%)")).toBeUndefined();
-    // Numbers are percentages without the sign: 0.5 is 0.5%, not a half.
-    expect(colorChannels("hsl(0 0 0.5)")).toBeUndefined();
-    expect(colorChannels("rgb(300 -20 128)")).toBeUndefined();
-    expect(colorChannels("#ff000080")).toBeUndefined();
-    expect(colorChannels("var(--brand)")).toBeUndefined();
-    expect(colorChannels("red")).toBeUndefined();
+    for (const [color, channels] of [
+      [" #0000FF ", blue],
+      ["#ff000080", [255, 0, 0, 128 / 255]],
+      ["rgb(0 128 255 / 0.5)", [0, 128, 255, 0.5]],
+      ["rgba(0, 50%, 100%, 50%)", [0, 127.5, 255, 0.5]],
+      // Hues in any unit and direction, percentages without the sign, values past their range.
+      ["hsl(600deg 100% 50%)", blue],
+      ["hsl(-120 100 50)", blue],
+      ["hsl(0.75turn 100% 25%)", [63.75, 0, 127.5, 1]],
+      ["hsl(3.14159265rad 100% 50%)", [0, 255, 255, 1]],
+      ["hsl(200grad 150% 50%)", [0, 255, 255, 1]],
+      ["hsl(0 -50% 50%)", [127.5, 127.5, 127.5, 1]],
+      ["rgb(300 -20 128)", [255, 0, 128, 1]],
+      ["var(--brand)", undefined],
+      ["red", undefined],
+      // Components left out are 0.
+      ["hsl(none 100% 50%)", [255, 0, 0, 1]],
+      ["hsl(120 none 100% / none)", [255, 255, 255, 0]],
+      ["rgb(1px 2 3)", undefined],
+      // Numbers JavaScript reads and CSS does not.
+      ["rgb(0xff 0 0)", undefined],
+      ["hsl(0b1 100% 50%)", undefined],
+      ["hsl(120foo 100% 50%)", undefined],
+    ] as const)
+      expect(
+        colorChannels(color)?.map((v) => Math.round(v * 1000) / 1000),
+        color,
+      ).toEqual(channels?.map((v) => Math.round(v * 1000) / 1000));
   });
 });

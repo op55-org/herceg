@@ -5,6 +5,7 @@
 import { expect, it } from "vitest";
 import { selectionStore } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
+import type { Chart } from "../../src/dom/chart.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { point } from "../../src/marks/point.ts";
 import { facet } from "../../src/model/facet.ts";
@@ -43,6 +44,21 @@ it("loads on the first listener, holds input that reads targets, and settles", a
     facet: facet("region"),
     x: { scope: "panel" },
   });
+  // And charts whose clicks select items: two quick clicks on one, two with Shift, Enter twice.
+  const selecting: Chart[] = [];
+  for (let k = 0; k < 3; k++)
+    selecting.push(await mount({ marks: [point(data, { x: "x", y: "y" })] }));
+  for (const selects of selecting) selects.update({ interaction: { select: "items" } });
+  const twice = (chart: Chart, values: readonly number[], shiftKey: boolean) => {
+    for (const value of values) {
+      const [px, py] = [chart.toPixel(value, { axis: "x" })!, chart.toPixel(value, { axis: "y" })!];
+      pointer(chart, "pointerdown", px, py, { shiftKey });
+      pointer(chart, "pointerup", px, py, { shiftKey });
+    }
+  };
+  twice(selecting[0]!, [5, 5], false);
+  twice(selecting[1]!, [0, 5], true);
+  for (const name of ["Home", "Enter", "Enter"]) key(selecting[2]!, name);
   other.update({ rowSelection: rowSelection({ store, channel: "focus" }) });
   other.on("rowSelection", () => other.destroy());
   for (const value of [0, 10]) {
@@ -125,4 +141,7 @@ it("loads on the first listener, holds input that reads targets, and settles", a
   expect(regional.map(({ inspection }) => inspection?.label)).toEqual(["b"]);
   const selected = store.get("focus");
   expect(selected?.kind === "rows" && [...selected.rows.positions()]).toEqual([0]);
+  // Each acts on what the one before it selected.
+  const items = selecting.map(({ selection }) => selection?.kind === "items" && selection.items);
+  expect(items).toEqual([false, [expect.anything(), expect.anything()], false]);
 });

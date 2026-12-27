@@ -184,6 +184,10 @@ export class DendrogramMark implements Mark<Frozen<DendrogramSpec>> {
     return side === "top" ? "y" : side === "right" ? "x" : undefined;
   }
 
+  get measures(): "x" | "y" {
+    return this.#leafAxis() === "x" ? "y" : "x";
+  }
+
   /**
    * Where links at a height are drawn across the plot: on `scale` where it
    * is linear, so its ticks read them and views move them; else (another

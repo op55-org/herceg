@@ -12,7 +12,8 @@ import type { Formatter } from "../format/format.ts";
 import type { AtThresholds } from "../marks/annotation.ts";
 import type { GlyphKey } from "../marks/mark.ts";
 import type { LegendPart } from "../model/legend.ts";
-import { cssColor } from "../scale/css-color.ts";
+import type { colorChannels } from "../scale/color.ts";
+import { named } from "../scale/color-names.ts";
 import type { ChartFields, ShownField } from "./chart.ts";
 import type { ResolvedDisplay, Steps } from "./display.ts";
 
@@ -43,12 +44,14 @@ export interface DisplayTones {
 /**
  * Number field `shown`'s display colors as a mark draws them in place of
  * its ramp, each read by `paint`, values without one in `none`
- * (transparent where undefined), with `legend` its legend's key of them.
+ * (transparent where undefined), with `legend` its legend's key of them;
+ * `channels` is the chart's `colorChannels`.
  */
 export function displayTones(
   shown: ShownField,
   none: string | undefined,
   paint: (color: string) => string,
+  channels: typeof colorChannels,
   legend: LegendPart | undefined,
 ): DisplayTones {
   const { colors, index: place } = shown.values!;
@@ -56,7 +59,9 @@ export function displayTones(
   const index = (value: number) => (Number.isNaN(value) ? -1 : place(value));
   const stops = [none ?? "transparent", ...colors.map(paint)];
   // Each stop's RGBA bytes, which cells copy.
-  const bytes = Uint8Array.from(stops.flatMap(rgba));
+  const bytes = Uint8Array.from(
+    stops.flatMap((color) => rgba(channels(named(color.trim().toLowerCase()) ?? color))),
+  );
   return {
     legend,
     stops,
@@ -73,9 +78,9 @@ export function displayTones(
   };
 }
 
-/** A CSS color as read for drawing, as RGBA bytes; syntax `cssColor` does not read (`color-mix()`), transparent. */
-function rgba(color: string): [number, number, number, number] {
-  const [r, g, b, a] = cssColor(color) ?? [0, 0, 0, 0];
+/** A color's channels as RGBA bytes; one not read (`transparent`, `color-mix()`), transparent. */
+function rgba(color: ReturnType<typeof colorChannels>): [number, number, number, number] {
+  const [r, g, b, a] = color ?? [0, 0, 0, 0];
   return [Math.round(r), Math.round(g), Math.round(b), Math.round(a * 255)];
 }
 

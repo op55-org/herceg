@@ -437,6 +437,26 @@ describe("heatmaps of few cells in static SVG", () => {
   });
 });
 
+describe("static exports of a table in a transaction", () => {
+  it("are refused from its first write until the outermost transaction returns", () => {
+    const data = table({ x: [1, 2, 3], y: [2, 3, 4], g: category(["a", "b", "a"]) });
+    const options = { marks: [line(data, { x: "x", y: "y", color: "g" })] };
+    const size = { width: 300, height: 200 };
+    const exports = [
+      () => renderToSVG({ ...options, ...size }),
+      () => renderToPDF({ ...options, ...size }),
+      () => renderToSnapshot(options, { ...size, idPrefix: "t" }),
+    ];
+    const refused = "its data is in a transaction; export after it";
+    data.transaction(() => {
+      for (const draw of exports) expect(draw).not.toThrow();
+      data.transaction(() => data.dropFirst(1));
+      for (const draw of exports) expect(draw).toThrow(refused);
+    });
+    for (const draw of exports) expect(draw).not.toThrow();
+  });
+});
+
 describe("renderToSVG with fonts", () => {
   const font = (name: string) =>
     new Uint8Array(readFileSync(new URL(`../fixtures/pdf-fonts/${name}`, import.meta.url)));

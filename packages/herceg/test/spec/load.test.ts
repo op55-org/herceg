@@ -315,6 +315,11 @@ describe("loadSpec", () => {
         marks: [{ type: "line", x: "v", y: "v", strokeWidth: -1 }],
       }),
     ).toThrow(/marks\[0\]\.strokeWidth/);
+    const dashed = (dash: number[]) => check({ marks: [{ type: "rule", y: 1, dash }] });
+    expect(dashed([4, -1])).toThrow(
+      "marks[0].dash[1]: expected a number of at least 0; received -1",
+    );
+    expect(dashed([0, 4])).not.toThrow();
     expect(
       check({
         data: { t: { columns: { v: [1], g: ["a"] } } },

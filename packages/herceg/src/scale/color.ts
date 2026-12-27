@@ -11,7 +11,8 @@ import type { PaintReader, Theme } from "../theme.ts";
 /** Odd, so one entry is the ramp's exact middle, and below 256, so an index fits a byte. */
 const LUT_SIZE = 255;
 
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+/** Colors written `#rgb` or `#rrggbb`, which every renderer and ramp reads as they are. */
+export const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const VARIABLE = /\bvar\(/;
 
 /**
@@ -194,10 +195,7 @@ export function isOpaqueColor(color: string): boolean {
 
 /** Whether a CSS paint is certainly clear: none, transparent, or a color of zero alpha. */
 export function isClearColor(color: string): boolean {
-  return (
-    /^\s*(none|transparent|#(?:[\da-f]{3}0|[\da-f]{6}00))\s*$/i.test(color) ||
-    colorChannels(color)?.[3] === 0
-  );
+  return /^\s*(none|transparent)\s*$/i.test(color) || colorChannels(color)?.[3] === 0;
 }
 
 /**
@@ -207,8 +205,8 @@ export function isClearColor(color: string): boolean {
  * full CSS color table.
  */
 export function isLightColor(color: string): boolean | undefined {
-  const rgba = parseColor(color.trim().toLowerCase());
-  return rgba && luminance([rgba[0], rgba[1], rgba[2]]) > 0.179;
+  const rgba = colorChannels(color);
+  return rgba && luminance(rgba) > 0.179;
 }
 
 /**
@@ -227,8 +225,8 @@ function mixedOver(
   opacity: number,
   backdrop: string,
 ): [number, number, number] | undefined {
-  const top = parseColor(fill.trim().toLowerCase());
-  const bottom = parseColor(backdrop.trim().toLowerCase());
+  const top = colorChannels(fill);
+  const bottom = colorChannels(backdrop);
   if (!top || !bottom || bottom[3] < 1) return undefined;
   const alpha = opacity * top[3];
   const channel = (i: number) => top[i]! * alpha + bottom[i]! * (1 - alpha);
@@ -252,66 +250,56 @@ export function contrastingText(
   return mixed && (luminance(mixed) > 0.3 ? "#000000" : "#ffffff");
 }
 
+/** A CSS number, or a percentage of `scale`, clamped from 0 to `scale` as CSS does; NaN for other syntax. */
+function amount(part: string, scale: number): number {
+  const value = part.endsWith("%") ? (+part.slice(0, -1) * scale) / 100 : +part;
+  return Math.min(scale, Math.max(0, value));
+}
+
 /**
  * Channels from 0 to 255 and alpha from 0 to 1 of a hex, `rgb()`, or
- * `hsl()` color, where they are read exactly; undefined for others (names,
- * variables, hues signed or in other units than degrees, saturations and
- * lightnesses without "%", values CSS clamps), which only the page reads
- * exactly.
+ * `hsl()` color, read as CSS does (hues in any unit, other values clamped
+ * to their range); undefined for others (names, variables), which only the
+ * page, or `cssColor` with its table of names, reads.
  */
 export function colorChannels(color: string): [number, number, number, number] | undefined {
   const c = color.trim().toLowerCase();
-  const hsl = /^hsla?\((.*)\)$/.exec(c)?.[1];
-  if (hsl !== undefined) {
-    const [, s, l] = hsl.split(/[\s,/]+/).filter(Boolean);
-    if (/[^\d.,%/\s]/.test(hsl.replace("deg", "")) || !s?.endsWith("%") || !l?.endsWith("%"))
-      return undefined;
+  if (/^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(c)) {
+    const [r, g, b, a = 255] = (c.length < 6 ? c.replace(/\w/g, "$&$&") : c)
+      .match(/\w\w/g)!
+      .map((pair) => Number.parseInt(pair, 16));
+    return [r!, g!, b!, a / 255];
   }
-  const channels = parseColor(c);
-  return channels?.every((v, i) => v >= 0 && v <= (i < 3 ? 255 : 1)) ? channels : undefined;
+  // A component left out (`none`) is painted as 0. Of numbers, only those
+  // JavaScript reads and CSS does not (0xff, 0b1, 0o7) have a b, o, or x.
+  const [, kind, list = ""] = /^(rgb|hsl)a?\(([^)box]*)\)$/.exec(c.replace(/\bnone\b/g, "0")) ?? [];
+  const parts = list.match(/[^\s,/]+/g) ?? [];
+  if (parts.length < 3 || parts.length > 4) return undefined;
+  let channels: number[];
+  if (kind === "hsl") {
+    // Turned by 30 degrees at a time.
+    const [, turned, unit] = /^(.*?)(deg|grad|rad|turn)?$/.exec(parts[0]!)!;
+    const h = +turned! / ({ grad: 100 / 3, rad: Math.PI / 6, turn: 1 / 12 }[unit!] ?? 30);
+    // Percentages, with or without the sign.
+    const s = amount(parts[1]!, 100) / 100;
+    const l = amount(parts[2]!, 100) / 100;
+    // HSL to RGB, per CSS Color 4.
+    channels = [0, 8, 4].map((n) => {
+      const k = (n + (h % 12) + 12) % 12;
+      return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    });
+  } else channels = parts.slice(0, 3).map((part) => amount(part, 255));
+  channels.push(amount(parts[3] ?? "1", 1));
+  return channels.some(Number.isNaN) ? undefined : (channels as [number, number, number, number]);
 }
 
 /** WCAG relative luminance of an sRGB color with channels from 0 to 255. */
-export function luminance([r, g, b]: [number, number, number]): number {
+export function luminance([r, g, b]: readonly [number, number, number, number?]): number {
   const linear = (c: number) => {
     const v = c / 255;
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   };
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-}
-
-/** Channels from 0 to 255 and alpha from 0 to 1 of a hex, `rgb()`, or `hsl()` color. */
-function parseColor(c: string): [number, number, number, number] | undefined {
-  if (HEX.test(c)) return [...parseHex(c), 1];
-  const match = /^(rgb|hsl)a?\(([^)]*)\)$/.exec(c);
-  if (!match) return undefined;
-  const parts = match[2]!.split(/[\s,/]+/).filter(Boolean);
-  if (parts.length < 3) return undefined;
-  const value = (part: string, scale: number) =>
-    part.endsWith("%") ? (Number.parseFloat(part) / 100) * scale : Number.parseFloat(part);
-  const alpha = parts[3] === undefined ? 1 : value(parts[3], 1);
-  if (!(alpha >= 0 && alpha <= 1)) return undefined;
-  if (match[1] === "rgb") {
-    const rgb = parts.slice(0, 3).map((part) => value(part, 255));
-    return rgb.every(Number.isFinite) ? [rgb[0]!, rgb[1]!, rgb[2]!, alpha] : undefined;
-  }
-  const h = Number.parseFloat(parts[0]!);
-  const s = value(parts[1]!, 1);
-  const l = value(parts[2]!, 1);
-  if (![h, s, l].every(Number.isFinite)) return undefined;
-  // HSL to RGB, per CSS Color 4.
-  const channel = (n: number) => {
-    const k = (n + h / 30) % 12;
-    return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
-  };
-  return [channel(0), channel(8), channel(4), alpha];
-}
-
-function parseHex(hex: string): [number, number, number] {
-  const value = hex.slice(1);
-  const full = value.length === 3 ? [...value].map((c) => c + c).join("") : value;
-  const n = Number.parseInt(full, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 export class SequentialScale {
@@ -348,7 +336,7 @@ export class SequentialScale {
     this.type = type;
     const place = type === "log" ? Math.log10 : (value: number) => value;
     const [lo, hi] = [place(this.domain[0]), place(this.domain[1])];
-    const rgb = stops.map(parseHex);
+    const rgb = stops.map((stop) => colorChannels(stop)!);
     this.#lut = new Uint8ClampedArray(LUT_SIZE * 4);
     for (let i = 0; i < LUT_SIZE; i++) {
       const position = (i / (LUT_SIZE - 1)) * (rgb.length - 1);
@@ -437,7 +425,7 @@ export function fraction(value: number, lo: number, hi: number): number {
 
 /** The color halfway between two hex colors. */
 function blend(a: string, b: string): string {
-  const [x, y] = [parseHex(a), parseHex(b)];
+  const [x, y] = [colorChannels(a)!, colorChannels(b)!];
   const mixed = new Uint8ClampedArray(
     [0, 1, 2, 3].map((c) => (c < 3 ? Math.round((x[c]! + y[c]!) / 2) : 255)),
   );

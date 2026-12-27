@@ -6,14 +6,14 @@ import { checkSimpleText, graphemeClusters } from "../fonts/clusters.ts";
 import type { FontSource } from "../fonts/registry.ts";
 import { canvasMeasurer, type MeasureText, parseFont, widestLine } from "../layout/text.ts";
 import { faceKey } from "./font-claims.ts";
-import { facesLoaded } from "./measurers.ts";
+import { facesLoaded, measurer } from "./measurers.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
 
 /** Each document's registered faces by family and weight, and when each has loaded. */
 const registered = new WeakMap<Document, Map<string, Promise<void>>>();
-/** Each document's measurer of text supplied fonts do not cover; dropped when faces load. */
-const fallbacks = new WeakMap<Document, MeasureText>();
+/** The measurer of text supplied fonts do not cover, by its page's own, which faces that load replace. */
+const fallbacks = new WeakMap<MeasureText, MeasureText>();
 /**
  * Measures text a chart's supplied fonts do not cover, in the faces the
  * browser falls back to, as the chart draws it: glyph after glyph, without
@@ -23,7 +23,8 @@ const fallbacks = new WeakMap<Document, MeasureText>();
  * shaping are measured whole, in SVG set as the chart sets it.
  */
 export function fallbackMeasure(document: Document): MeasureText {
-  let measure = fallbacks.get(document);
+  const page = measurer(document);
+  let measure = fallbacks.get(page);
   if (!measure) {
     const context = document.createElement("canvas").getContext("2d");
     if (context) context.fontKerning = "none";
@@ -77,15 +78,9 @@ export function fallbackMeasure(document: Document): MeasureText {
       return width;
     };
     measure = (text, css) => widestLine(text, (one) => line(one, css));
-    fallbacks.set(document, measure);
+    fallbacks.set(page, measure);
   }
   return measure;
-}
-
-/** A face loaded in `document`: text the fonts fall back from is measured again, by every chart. */
-function loaded(document: Document): void {
-  fallbacks.delete(document);
-  facesLoaded(document);
 }
 
 /**
@@ -119,7 +114,7 @@ export function registerFonts(
       document.fonts.add(face);
       // A face that fails to load leaves its text to the browser's fallback.
       ready = face.load().then(
-        () => loaded(document),
+        () => facesLoaded(document),
         () => undefined,
       );
       own.set(key, ready);

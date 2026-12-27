@@ -2009,6 +2009,8 @@ def test_boxenplot_draws_the_boxen_mark_with_seaborns_letter_values():
     assert "<svg" in chart.to_svg() and "<svg" in options.to_svg()
     with pytest.raises(ValueError, match="boxenplot depth: expected"):
         hx.boxenplot(PENGUINS, x="species", y="flipper", depth="quartiles")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="boxenplot depth: .* from 1 to 52; received 1000000000"):
+        hx.boxenplot(PENGUINS, x="species", y="flipper", depth=10**9)
     with pytest.raises(ValueError, match="boxenplot outlier_proportion: expected a number between"):
         hx.boxenplot(PENGUINS, x="species", y="flipper", outlier_proportion=1.5)
     for seaborn, ours in (("k_depth", "depth"), ("outlier_prop", "outlier_proportion")):

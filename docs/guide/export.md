@@ -442,10 +442,9 @@ chart (an outer title, notes around a saved picture) is measured as the
 chart's own is. `measurer(document)` is what charts in that document
 measure with; SVG from options in a browser breaks and fits text as the
 page's charts do with `renderToSVG(options, { measureText:
-measurer(document) })`. It keeps the widths it measured: take it when
-measuring, since faces that supplied fonts load make it anew, and measure
-once the page's own fonts have loaded, since those do not. `estimateText`
-is the Helvetica estimate static SVG and snapshots use by default. Each
+measurer(document) })`. It keeps the widths it measured. Faces that load
+on the page make it anew, and the page's charts lay out again: take it
+when measuring. `estimateText` is the Helvetica estimate static SVG and snapshots use by default. Each
 is a `MeasureText`, `(text, font) => width` in CSS pixels for a CSS
 `font` such as `"600 15px system-ui"`. Python's exports measure in the
 engine they run, so it has neither.
@@ -719,7 +718,6 @@ refuses what the engine takes:
 
 - A 2D histogram's axis: its type has none, and validateSpec takes "left", where it draws anyway.
 - Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 "true") and a format leaves out what it does not read (a date's options in a number's).
-- Dash lengths below 0, which validateSpec takes in an option's dash (not in a dash channel's).
 - A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.
 - An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.
 

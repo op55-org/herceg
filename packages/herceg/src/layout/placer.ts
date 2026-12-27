@@ -607,6 +607,25 @@ export function shiftWithin(
   );
 }
 
+/**
+ * How far from its placement each block may move and stay inside `bounds`:
+ * the least and the most along x, then y (nothing before the start of
+ * bounds it is longer than).
+ */
+export function slackOf(
+  { anchor, block }: LabelRequest,
+  { dx, dy }: { dx: number; dy: number },
+  bounds: Readonly<Rect>,
+): [number, number, number, number] {
+  const [left, top] = [bounds.x - anchor.x - dx, bounds.y - anchor.y - dy];
+  return [
+    left,
+    left + Math.max(0, bounds.width - block.width),
+    top,
+    top + Math.max(0, bounds.height - block.height),
+  ];
+}
+
 /** The offsets of a block at `box` to where it is and to its mirror image across a rule's `line`. */
 export function mirrorPlaces(
   box: Rect,

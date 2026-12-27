@@ -7,6 +7,7 @@
 import { Expr } from "../data/expr.ts";
 import { compileExpression, type Expression, type Operator } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
+import { tellAll } from "../data/listeners.ts";
 import {
   checkJson,
   frozen,
@@ -81,8 +82,7 @@ export class RemoteSelectionStore {
     this.#versions.set(channel, this.version(channel) + 1);
     this.#revision++;
     // Each listener hears each change, even when one sets another as it hears it.
-    const change = { channel, selection: held, revision: this.#revision };
-    for (const listener of [...this.#listeners]) listener(change);
+    tellAll(this.#listeners, { channel, selection: held, revision: this.#revision });
   }
 
   /** Calls `listener` with each change of a channel; the function that stops it. */

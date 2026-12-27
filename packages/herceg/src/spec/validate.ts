@@ -454,7 +454,7 @@ const stringsOrNull = listOf(
   matching("a string or null", isCategory),
 );
 const numbers = listOf("an array of numbers", finite);
-const dash = textOr(numbers, oneOf("-", "--", ":", "-."));
+const dash = textOr(listOf("an array of lengths in pixels", width), oneOf("-", "--", ":", "-."));
 /** Rows by position: a buffer index, or a list of whole numbers from 0. */
 const positions = numberOr(
   numberThat("a buffer index or a list of row positions", fromZero),
@@ -3540,8 +3540,8 @@ const MARKS: MarkChecks = {
       dodge,
       depth: allowing(
         numberThat(
-          '"tukey", "proportion", "trustworthy", "full", or a whole number from 1',
-          (v) => Number.isInteger(v) && v >= 1,
+          '"tukey", "proportion", "trustworthy", "full", or a whole number from 1 to 52',
+          (v) => Number.isInteger(v) && v >= 1 && v <= 52,
         ),
         "tukey",
         "proportion",

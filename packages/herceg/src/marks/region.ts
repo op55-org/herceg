@@ -1,4 +1,4 @@
-import type { CategoryField, PositionField, Schema, Table } from "../data/table.ts";
+import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { rectDrawing, sideMask } from "../draw/rect.ts";
 import { type Formatter, lazyFormat } from "../format/format.ts";
@@ -8,6 +8,7 @@ import {
   type LabelledMark,
   type LabelPlacement,
   type LabelRequest,
+  slackOf,
   slidesAlong,
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
@@ -130,7 +131,7 @@ export type RegionDataOptions<S extends Schema> = RegionStyle &
   ItemKeyed<S> &
   RegionRange<PlaceOption<PositionField<S>, CategoryField<S>>> & {
     /** Text drawn in every region: constant, or each row's `field`. */
-    label?: RuleLabel<TextField<S>, RegionLabelLayout, LabelPlaceSpec>;
+    label?: RuleLabel<TextField<S>, RegionLabelLayout, LabelPlaceSpec, FieldName<S>>;
     /**
      * Each row's paint: `color` (the fill) or `fill`, `stroke`, and
      * `opacity`, which scales the fill's `fillOpacity` and the outline's;
@@ -473,10 +474,7 @@ export class RegionMark
     // Placed by their baseline as the feature compiler places them, the font read once.
     const baseline = frame.features?.of(this)?.baseline?.(paint, frame);
     let count = 0;
-    // Regions are cut to the plot, or to the chart with a clip of "chart" or false
-    // (a decoration's by default).
-    const clip = this.spec.clip ?? frame.clip;
-    const box = clip === "chart" || clip === false ? (frame.chart ?? plot) : plot;
+    const box = this.#cut(frame);
     data.each(rows, (i) => {
       // Each region is cut to its box, its label placed in its visible part;
       // without places on an axis, it spans the plot.
@@ -568,6 +566,12 @@ export class RegionMark
     return { fills, labels };
   }
 
+  /** What its regions are cut to: the plot, or the chart with a clip of "chart" or false (a decoration's by default). */
+  #cut(frame: Frame) {
+    const clip = this.spec.clip ?? frame.clip;
+    return (clip === "chart" || clip === false ? frame.chart : undefined) ?? frame.plot;
+  }
+
   /** The labels' paint: the theme's text in their style. */
   #paint(frame: Frame): TextPaint {
     const style = this.data.label?.style;
@@ -588,11 +592,14 @@ export class RegionMark
     const placed: PlacedLabel[] = [];
     // The row of each label drawn, for drawn-mark records.
     const rows: number[] = [];
-    labels.forEach(({ row, at }, k) => {
+    const slack: number[][] = [];
+    labels.forEach(({ row, at, request }, k) => {
       const placement = placements[k];
       if (placement === null || placement === undefined) return;
       placed.push(movedLabel(at, [placement.dx, placement.dy]));
       rows.push(row);
+      // Its region moves between scenes, as it does: only what cuts regions holds it there.
+      if (frame.keyed) slack.push(slackOf(request, placement, this.#cut(frame)));
     });
     if (placed.length === 0) return [];
     const { theme } = frame;
@@ -614,6 +621,8 @@ export class RegionMark
             frame,
           )
         : labelsGeometry(labelKey, placed, paint, halo, frame, owners);
+    if (frame.keyed)
+      geometry.slack = geometry.kind === "labels" ? owners.flatMap((k) => slack[k]!) : slack.flat();
     const drawn =
       geometry.kind === "labels"
         ? Uint32Array.from(owners, (k) => rows[k]!)

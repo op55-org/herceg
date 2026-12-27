@@ -2866,6 +2866,7 @@ def test_boxplot_outliers_and_boxen_marks_serialize():
     assert horizontal.to_spec()[0]["marks"][0]["outliers"] is False
     for option, value, message in (
         ("depth", 0, "boxen depth: expected"),
+        ("depth", 10**9, "boxen depth: expected .* from 1 to 52; received 1000000000"),
         ("depth", "quartiles", "boxen depth: expected"),
         ("outlier_proportion", 1, "boxen outlier_proportion: expected a number between 0 and 1"),
         ("width_method", "square", 'boxen width_method: expected "exponential"'),

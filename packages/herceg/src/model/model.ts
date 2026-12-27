@@ -5130,8 +5130,11 @@ export class ChartModel {
             keeps,
           );
         }
-    this.#tallied = { key, tallies, facts };
-    return this.#tallied;
+    const tallied = { key, tallies, facts };
+    // Read between a write and the scene drawing it, the series are still the rows'
+    // before: kept under the revision written, their counts would outlive that scene.
+    if (this.drawnMarks().every((drawn) => drawn.current())) this.#tallied = tallied;
+    return tallied;
   }
 
   /**

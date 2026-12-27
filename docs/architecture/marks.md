@@ -721,7 +721,9 @@ loader binds a table only to annotations that read one.
   view; at pixels or a share of a frame they draw wherever they are, and a
   `clip` cuts them instead of leaving them out. Plain rule labels are placed by every renderer from the same plot
   (`ruleLabel`, `RuleGeometry.labelIn`), so SVG, Canvas, PNG, and PDF agree.
-  `scale/css-color.ts` parses colors without DOM APIs for static output.
+  `colorChannels` (`scale/color.ts`) parses colors without DOM APIs;
+  `cssColor`, for static output, their names too, which live charts leave
+  out (`scale/color-names.ts`).
 - **Placement.** `shiftInside` (`layout/placer.ts`) mirrors a rule's
   label across the rule, then moves any label in. Labels of an overlap
   group in which some label hides or moves (named, or the panel's labels

@@ -1,14 +1,12 @@
-import { isLightColor } from "../scale/color.ts";
+import { colorChannels, luminance } from "../scale/color.ts";
 import type { ThemeEnvironment } from "../theme.ts";
 
 let swatch: CanvasRenderingContext2D | null | undefined;
 
 /** Channels (0 to 255) and alpha of a computed CSS color. */
 function rgba(color: string): [number, number, number, number] {
-  const legacy = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(color);
-  if (legacy) {
-    return [Number(legacy[1]), Number(legacy[2]), Number(legacy[3]), Number(legacy[4] ?? 1)];
-  }
+  const channels = colorChannels(color);
+  if (channels) return channels;
   // Colors in other spaces (oklch, display-p3) become sRGB by painting them.
   swatch ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!swatch) return [0, 0, 0, 1];
@@ -24,7 +22,7 @@ function portable(color: string): string {
   const [r, g, b, a] = rgba(color);
   if (a === 0) return "transparent";
   if (a < 1) return `rgba(${r}, ${g}, ${b}, ${a})`;
-  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  return `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /**
@@ -62,7 +60,8 @@ function onDarkSurface(element: HTMLElement): boolean {
     const [r, g, b, a] = layers[i]!;
     color = [r * a + color[0] * (1 - a), g * a + color[1] * (1 - a), b * a + color[2] * (1 - a)];
   }
-  return isLightColor(`rgb(${color.map(Math.round).join(", ")})`) === false;
+  // Where white text contrasts more (see `isLightColor`).
+  return luminance(color) <= 0.179;
 }
 
 /** Whether a document's canvas, under all its elements, is dark. */

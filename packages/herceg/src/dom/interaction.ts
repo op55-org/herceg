@@ -3994,8 +3994,8 @@ export class Interaction {
     // and does nothing else; else the click selects and pins, each as the
     // chart asks, what it picked.
     const drills = !select && this.#drills(target, x, y);
-    const chosen = picks && !drills ? this.#chosen(target, event.shiftKey) : undefined;
-    const name = this.#called(chosen, target);
+    const choose = this.#chooser(drills ? undefined : target, event.shiftKey);
+    const name = choose && this.#called(target);
     // A pin is at what the click's inspection reads, as the tooltip at the pointer showed.
     const pinning = drills
       ? undefined
@@ -4018,6 +4018,7 @@ export class Interaction {
       if (drills) this.#drill(target!, x, y, "pointer");
       const before = host.selection();
       const written = select?.();
+      const chosen = choose?.();
       if (chosen !== undefined) host.select(chosen, undefined, "pointer");
       // A click on an item standing for none of the bound rows keeps the brush too, as a drill does.
       else if (clears && !drills && written !== null && host.selection()?.kind === "brush")
@@ -4065,38 +4066,44 @@ export class Interaction {
 
   /**
    * What a click or Enter on `target` selects where the chart asks
-   * (`interaction.select`): the item, or its series, alone; with `shift`,
-   * added or taken out. On the only one selected, or on a plot where no
-   * item is, none (but with `shift`, or over a brush, which clears as it
-   * says). Undefined where it changes nothing: an item of no series
-   * selecting series, axis labels, legends.
+   * (`interaction.select`), found as it acts, from what is selected then
+   * (input that waited together acts in turn): the item, or its series,
+   * alone; with `shift`, added or taken out. On the only one selected, or
+   * on a plot where no item is, none (but with `shift`, or over a brush,
+   * which clears as it says). Undefined where it changes nothing: an item
+   * of no series selecting series, axis labels, legends.
    */
-  #chosen(target: Target | undefined, shift: boolean): ChartSelection | null | undefined {
+  #chooser(
+    target: Target | undefined,
+    shift: boolean,
+  ): (() => ChartSelection | null | undefined) | undefined {
     const host = this.#host;
     const select = host.options().interaction?.select;
     if (!select || (target?.kind !== "item" && target?.kind !== "plot")) return undefined;
     const key = target.kind === "item" ? (select === "items" ? target.item : target.series) : null;
     if (key === undefined) return undefined;
-    const current = host.selection();
-    // A click off the data leaves a brush to its own `clear`.
-    if (key === null) return shift || current?.kind === "brush" ? undefined : null;
-    const held: readonly unknown[] =
-      current?.kind === "items" && select === "items"
-        ? current.items
-        : current?.kind === "series" && select === "series"
-          ? current.series
-          : [];
-    const keys = shift
-      ? held.includes(key)
-        ? held.filter((k) => k !== key)
-        : [...held, key]
-      : held.length === 1 && held[0] === key
-        ? []
-        : [key];
-    if (keys.length === 0) return null;
-    return select === "items"
-      ? { kind: "items", items: keys as string[] }
-      : { kind: "series", series: keys as string[] };
+    return () => {
+      const current = host.selection();
+      // A click off the data leaves a brush to its own `clear`.
+      if (key === null) return shift || current?.kind === "brush" ? undefined : null;
+      const held: readonly unknown[] =
+        current?.kind === "items" && select === "items"
+          ? current.items
+          : current?.kind === "series" && select === "series"
+            ? current.series
+            : [];
+      const keys = shift
+        ? held.includes(key)
+          ? held.filter((k) => k !== key)
+          : [...held, key]
+        : held.length === 1 && held[0] === key
+          ? []
+          : [key];
+      if (keys.length === 0) return null;
+      return select === "items"
+        ? { kind: "items", items: keys as string[] }
+        : { kind: "series", series: keys as string[] };
+    };
   }
 
   /** A secondary press's event, captured now, to emit. */
@@ -4148,12 +4155,13 @@ export class Interaction {
     });
     // Enter on a node with nodes under it, or on a sunburst's middle, drills, and does nothing else.
     const drills = this.#drills(payload.target, Number.NaN, Number.NaN);
-    const chosen = drills ? undefined : this.#chosen(payload.target, false);
-    const name = this.#called(chosen, payload.target);
+    const choose = this.#chooser(drills ? undefined : payload.target, false);
+    const name = choose && this.#called(payload.target);
     const pinning = drills ? undefined : this.#clickPin(payload.target, () => inspection);
     return () => {
       if (drills) this.#drill(payload.target!, Number.NaN, Number.NaN, "keyboard");
       const before = host.selection();
+      const chosen = choose?.();
       if (chosen !== undefined) host.select(chosen, undefined, "keyboard");
       const pin = pinning?.();
       if (pin !== undefined) this.#setPin(pin, "keyboard");
@@ -4164,7 +4172,7 @@ export class Interaction {
 
   /**
    * What announcements of a selection call `target` as a click or Enter
-   * finds it, where it `chosen` a change (see `#chosen`): taken before the
+   * finds it, where it may select (see `#chooser`): taken before the
    * selection's listeners run, which may drop its row. A series by its
    * name; an item as its mark writes its point read alone, whether or not
    * the inspection reads that mark (`inspect: false`): its heading and
@@ -4172,15 +4180,12 @@ export class Interaction {
    * name at its place ("api at 10:42"), a layout item's by its name.
    * Undefined where nothing names it (an annotation's row).
    */
-  #called(
-    chosen: ChartSelection | null | undefined,
-    target: Target | undefined,
-  ): string | undefined {
-    // A clear says so, naming nothing.
-    if (!chosen || target?.kind !== "item") return undefined;
-    const { model } = this.#host;
+  #called(target: Target | undefined): string | undefined {
+    if (target?.kind !== "item") return undefined;
+    const host = this.#host;
+    const { model } = host;
     const drawn = this.#drawnAt.get(target) ?? this.#points.get(target);
-    if (chosen.kind === "series") return drawn?.series.label;
+    if (host.options().interaction?.select === "series") return drawn?.series.label;
     const at = drawn && this.#cursorOf(target, true)?.[0];
     const own = at
       ? keyedPoint(model, at.key, at.position, at.panel, this.#kit, true)
@@ -4248,6 +4253,8 @@ export class Interaction {
       if (said) this.#say(said);
     } else if (now && !same(now, before)) {
       const series = now.kind === "series";
+      // A clear names nothing.
+      if (!chosen) name = undefined;
       const held = now.series ?? now.items;
       const n = held?.length ?? 0;
       const on = held?.includes((target as ItemTarget | undefined)?.[series ? "series" : "item"]);

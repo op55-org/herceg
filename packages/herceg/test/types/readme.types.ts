@@ -205,6 +205,13 @@ rule(deploys, { x: "version" });
 rule(deploys, { x: "nowhere" });
 // @ts-expect-error times cannot be drawn as text
 rule(deploys, { x: "at", label: { field: "at" } });
+// Parts of a label write them as dates.
+const dated = { content: [{ field: "version" }, " at ", { field: "at" }] } as const;
+rule(deploys, { x: "at", label: dated });
+region(deploys, { x1: "at", x2: Date.now(), label: dated });
+text(deploys, { x: "at", y: 1, label: dated });
+// @ts-expect-error parts read the table's fields
+text(deploys, { x: "at", y: 1, label: { content: [{ field: "nowhere" }] } });
 
 // Labels made of parts, and labels following series.
 rule({ y: 250, label: { content: ["SLO ", { value: true, format: { number: ".0f" } }] } });

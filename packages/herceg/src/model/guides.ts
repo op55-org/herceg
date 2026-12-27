@@ -44,6 +44,7 @@ import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
 import { scaleOfAxis } from "../marks/value-axis.ts";
+import { colorChannels } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { chooseInterval, timeTicks, weekOrigin } from "../scale/time.ts";
 import { strokeKey } from "../scene/grid.ts";
@@ -174,6 +175,7 @@ export const GUIDE_KIT = {
   mapValue,
   ChartError,
   origins,
+  colorChannels,
   domainExtent,
   unionExtent,
   usableDomain,

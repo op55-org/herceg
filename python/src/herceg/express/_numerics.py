@@ -37,6 +37,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .._errors import ChartError, is_integer, listed, native, shown
+from .._marks.distributions import _MOST_LEVELS
 
 #: Bytes the arrays of one chunk of resamples, kernels, or windows take
 #: together: enough elements per NumPy call that its overhead is lost in the
@@ -289,7 +290,7 @@ def letter_depth(n: int, depth: Depth, outlier_proportion: float, trust_alpha: f
     `n` values: Tukey's rule leaves 5 to 8 values in each tail, "proportion"
     about `outlier_proportion` of them, "trustworthy" stops where a letter
     value's confidence interval at `trust_alpha` would overlap the next,
-    and "full" reaches every value; at least 1."""
+    and "full" reaches every value; from 1 to ``_MOST_LEVELS``."""
     if depth == "full":
         k = int(np.log2(n)) + 1
     elif depth == "tukey":
@@ -303,7 +304,7 @@ def letter_depth(n: int, depth: Depth, outlier_proportion: float, trust_alpha: f
         k = int(np.log2(n / point)) + 1
     else:
         k = int(depth)
-    return max(k, 1)
+    return min(max(k, 1), _MOST_LEVELS)
 
 
 def letter_values(sorted_values: np.ndarray, k: int, full: bool) -> np.ndarray:

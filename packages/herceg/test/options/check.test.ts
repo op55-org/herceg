@@ -147,6 +147,15 @@ describe("mark functions", () => {
       loose({ date: "date", color: "y", x: undefined, x1: undefined }),
     );
     expect(drawn(calendar)).not.toThrow();
+    // A histogram and a network refuse the other form's as they are made.
+    expect(() => herceg.histogram(t, loose({ x: "x", colorDomain: [0, 1] }))).toThrow(
+      "histogram colorDomain: colors the cells of 2D histograms of x and y; bars take fill",
+    );
+    expect(() =>
+      herceg.graph(t, loose({ source: "day", target: "day", color: "day" }) as never),
+    ).toThrow(
+      "graph nodes: node, color, and size are fields of a nodes table; give nodes or drop them",
+    );
   });
 
   it("refuse an option they do not know, each one", () => {

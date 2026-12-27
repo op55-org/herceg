@@ -2,7 +2,7 @@
 // registered with the document once, and PNG exports drawn in them, which
 // refuse text they do not cover.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { hydrateChart } from "../../src/dom/hydrate.ts";
@@ -237,6 +237,28 @@ describe("fonts", () => {
     expect(labels(plain.root)).toEqual(labels(fresh.root));
     fresh.destroy();
     plain.destroy();
+  });
+
+  it("the page loads after a chart is mounted measure its text, once for each batch", async () => {
+    const chart = createChart(host, {
+      theme: { style: { text: { font: "PageLate, monospace" } } },
+      title: { text: "Wide title", style: { fontSize: 40, background: { fill: "#eeeeee" } } },
+      marks: [bar(sites, { x: "gain", y: "site" })],
+    });
+    let renders = 0;
+    chart.on("render", () => renders++);
+    const face = `src: url(${new URL("../fixtures/pdf-fonts/sans.ttf", import.meta.url)})`;
+    const style = document.head.appendChild(document.createElement("style"));
+    onTestFinished(() => {
+      style.remove();
+      chart.destroy();
+    });
+    style.textContent = `@font-face { font-family: PageLate; ${face}; }
+      @font-face { font-family: PageLate; font-weight: 700; ${face}; }`;
+    await expect.poll(() => renders, { timeout: 5000 }).toBeGreaterThan(0);
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(renders).toBe(1);
+    expect(drawnAndMeasured(chart.root, "Wide title")).toBeLessThan(1);
   });
 });
 

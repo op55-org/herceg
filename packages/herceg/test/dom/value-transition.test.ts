@@ -1619,6 +1619,56 @@ describe("axes moving with values", () => {
     expect(threshold!.y2).toBe(threshold!.y1);
   });
 
+  it("keep an annotation's label inside the plot as it moves and writes a longer text", () => {
+    const box = { background: { fill: "#abcdef" }, padding: 3 };
+    // A rule's label beside it, and a region's in its corner.
+    for (const make of [
+      (data: Table) => rule(data as never, { x: "at", label: { field: "note", style: box } }),
+      (data: Table) =>
+        region(data as never, { x1: "at", x2: "end", label: { field: "note", style: box } }),
+    ]) {
+      const data = table({ at: [9.8], end: [10], note: ["A"] });
+      const model = chart({
+        marks: [make(data as never)],
+        x: { domain: [0, 10] },
+        y: { domain: [0, 10] },
+      });
+      const { tween } = change(model, () =>
+        data.replace(0, { at: [5], end: [9.9], note: ["A much longer message"] }),
+      );
+      const { plot } = model.scene(estimateText).panels[0]!;
+      const starts = [0, 20, 100, 200].map((t) => {
+        const [labels] = marksOf<LabelsGeometry>(frameAt(tween!, t), "labels");
+        const { x, width } = labels!.items[0]!.box!;
+        expect(x + width).toBeLessThanOrEqual(plot.x + plot.width + 1e-3);
+        return x;
+      });
+      // At the edge first, then on its way.
+      expect(starts[0]).toBeGreaterThan(starts[3]!);
+    }
+  });
+
+  it("land a label of a region cut to the chart where the next scene draws it, outside the plot", () => {
+    const data = table({ at: [2], end: [4], note: ["label"] });
+    const model = chart({
+      marks: [
+        region(data, {
+          x1: "at",
+          x2: "end",
+          clip: "chart",
+          label: { field: "note", style: { background: { fill: "#abcdef" }, padding: 3 } },
+        }),
+      ],
+      x: { domain: [0, 10] },
+      y: { domain: [0, 10] },
+    });
+    const { tween } = change(model, () => data.replace(0, { at: [-0.45], end: [1] }));
+    const { plot } = model.scene(estimateText).panels[0]!;
+    const start = (scene: Scene) => marksOf<LabelsGeometry>(scene, "labels")[0]!.items[0]!.box!.x;
+    expect(start(tween!.scene)).toBeLessThan(plot.x);
+    expect(start(frameAt(tween!, 199.99))).toBeCloseTo(start(tween!.scene), 1);
+  });
+
   it("move areas' baselines and both edges of bands with the axis", () => {
     const data = table({ x: [1, 2, 3], lo: [-10, -5, -8], hi: [5, 10, 20] });
     const model = chart({

@@ -11,7 +11,7 @@
 // visually hidden description, and the tooltip.
 
 import type { RowView } from "../data/row-view.ts";
-import type { Table, TableChange } from "../data/table.ts";
+import { type Table, type TableChange, untold } from "../data/table.ts";
 import { checkFonts, type PageFonts, USE_FONTS } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import type { Membership } from "../layout/align.ts";
@@ -1967,10 +1967,8 @@ export class MountedChart implements Chart, ExportsScene {
     checkFully ??= check;
     this.#drainChecks();
     // A chart drawing nothing of its options exports nothing in their place.
-    const refusal = this.#refusal ?? this.#compileFailure;
+    const refusal = this.#refusal ?? this.#compileFailure ?? this.#waits();
     if (refusal) throw refusal;
-    if (this.#compiling && !this.#drawsWithout)
-      throw new Error("chart: its code has not loaded; await chart.loading");
     this.#remember();
     this.#settle();
     const { width, height } = this.#size();
@@ -2132,11 +2130,26 @@ export class MountedChart implements Chart, ExportsScene {
     this.#settleReady = undefined;
   }
 
+  /**
+   * Why the chart keeps its last frame, or none, for now: its code is
+   * loading, or a transaction has written to a table it reads and not
+   * returned (what follows the table's changes would read half of one, and
+   * never hear which).
+   */
+  #waits(): Error | undefined {
+    if (this.#compiling && !this.#drawsWithout)
+      return new Error("chart: its code has not loaded; await chart.loading");
+    for (const source of this.#sources.keys())
+      if (untold(source)) return new Error("chart: its data is in a transaction; export after it");
+    return undefined;
+  }
+
   /** Draws pending changes, the page's theme among them; whether there were any. */
   #drawPending(): boolean {
     // A configuration waiting for a compiler keeps the last frame, or none;
-    // a chart whose options were refused draws nothing until an update.
-    if (this.#destroyed || (this.#compiling && !this.#drawsWithout) || this.#refusal) return false;
+    // a chart whose options were refused draws nothing until an update; one
+    // whose tables are being written draws once told of the writes.
+    if (this.#destroyed || this.#refusal || this.#waits()) return false;
     if (this.#alignAsked) {
       this.#alignAsked = false;
       if (this.#aligned?.moves(this.#model.aligned)) this.#dirty = true;

@@ -12,6 +12,7 @@ import type { ChartEvents } from "../../src/dom/events.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { custom } from "../../src/marks/custom.ts";
 import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
@@ -404,6 +405,52 @@ describe("renderers", () => {
 });
 
 describe("updates", () => {
+  it("draws nothing of a transaction until it returns, and then all of it", async () => {
+    const data = table({ x: [1, 2, 3, 4], y: [2, 3, 4, 5], g: ["a", "b", "a", "b"] });
+    const make = () => {
+      const chart = createChart(host, {
+        renderer: "svg",
+        marks: [
+          bar(data, { x: "x", y: "y", series: "g", stack: true }),
+          custom(data, {
+            x: "x",
+            y: "y",
+            series: "g",
+            draw({ series, x, y, circle }) {
+              for (const s of series)
+                for (let k = 0; k < s.length; k++) {
+                  const row = s.rowAt(k);
+                  circle(x(data.value("x", row)!), y(data.value("y", row)!), 3, { fill: s.color });
+                }
+            },
+          }),
+        ],
+        onError: (error) => {
+          throw error;
+        },
+      });
+      onTestFinished(() => chart.destroy());
+      return chart;
+    };
+    // Asked to draw between the writes, and not.
+    const [asked, other] = [make(), make()];
+    await Promise.all([loaded(asked), loaded(other)]);
+    const drawn = (chart: Chart) =>
+      Array.from(chart.root.querySelectorAll("svg path"), (path) => path.getAttribute("d"));
+    const before = drawn(asked);
+    data.transaction(() => {
+      data.dropFirst(1);
+      asked.render();
+      expect(() => asked.toSVG()).toThrow("its data is in a transaction");
+      data.replace(0, { g: ["a"], y: [9] });
+      asked.render();
+      expect(drawn(asked)).toEqual(before);
+    });
+    await frame();
+    expect(drawn(asked)).toEqual(drawn(other));
+    expect(drawn(asked)).not.toEqual(before);
+  });
+
   it("re-renders on the next frame after appends, once per frame", async () => {
     const data = series(100, 1);
     const chart = createChart(host, { marks: [line(data, { x: "t", y: "s0" })] });

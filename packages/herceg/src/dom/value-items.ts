@@ -154,14 +154,24 @@ export function moveList(
 function placedAt(mark: List, points: Float32Array): List {
   switch (mark.kind) {
     case "segments":
-    case "text":
       return { ...mark, coords: points };
+    case "text":
+      return {
+        ...mark,
+        coords: mark.slack
+          ? points.map((point, i) => mark.coords[i]! + held(mark, i, point - mark.coords[i]!))
+          : points,
+      };
     case "labels":
       // Each label, and the box behind it, moves by its anchor.
       return {
         ...mark,
         items: mark.items.map((item, i) =>
-          movedBy(item, points[i * 2]! - item.x, points[i * 2 + 1]! - item.y),
+          movedBy(
+            item,
+            held(mark, i * 2, points[i * 2]! - item.x),
+            held(mark, i * 2 + 1, points[i * 2 + 1]! - item.y),
+          ),
         ),
       };
     case "rect":
@@ -178,6 +188,11 @@ function placedAt(mark: List, points: Float32Array): List {
       }
       return { ...mark, rects: points };
   }
+}
+
+/** `by`, how far coordinate `at` (x, then y, item after item) moves, no farther than keeps its label inside what holds it. */
+function held({ slack }: TextGeometry | LabelsGeometry, at: number, by: number): number {
+  return slack ? Math.max(slack[at * 2]!, Math.min(slack[at * 2 + 1]!, by)) : by;
 }
 
 /** `item` moved by (`dx`, `dy`), with its box. */

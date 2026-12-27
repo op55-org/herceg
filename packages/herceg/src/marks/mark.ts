@@ -798,6 +798,12 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    */
   readonly descends?: "x" | "y" | undefined;
   /**
+   * The axis along which the mark places numbers of its own where no other
+   * mark places categories (dendrograms' heights), so `channelKind` names
+   * no kind there: a panel of it alone still shows them on a number axis.
+   */
+  readonly measures?: "x" | "y" | undefined;
+  /**
    * How tooltips find this mark's data. "x", "y", and "point" choose the
    * chart's default mode (along x, along y, or nearest point) when the chart
    * does not set one; "cell" marks always report the cell under the pointer,
@@ -1748,6 +1754,8 @@ export function buildSeries(
 export interface BandList {
   keys: readonly string[];
   labels: readonly (string | null)[];
+  /** Whether they are a number or time field's values, which is known before any row has one. */
+  values?: boolean | undefined;
 }
 
 /** The key of the band of a category field's missing value (see `keepsMissing`). */
@@ -1772,8 +1780,6 @@ export interface ChartBands {
 export interface Ordinal extends BandList {
   /** Band index of each row in `keys`, -1 for missing values (unless they have a band, `keep`). */
   own: Int32Array;
-  /** Bands of numbers or times, which keep their own order. */
-  values?: true;
 }
 
 /**
@@ -1898,7 +1904,7 @@ function valueLabels(values: Float64Array, isTime: boolean, context: BandContext
 
 /** Bands made from numbers or times, which run upward on a y axis; categories run downward. */
 export function numericBands(list: BandList): boolean {
-  return list.keys.length > 0 && list.keys.every((key) => key.startsWith("n:"));
+  return !!list.values || (list.keys.length > 0 && list.keys.every((key) => key.startsWith("n:")));
 }
 
 /**

@@ -2,7 +2,7 @@
 // kind of text and line looks), resolved once per configuration into plain
 // values the model and renderers read.
 
-import { checkRamp, isLightColor } from "./scale/color.ts";
+import { checkRamp, HEX, isLightColor } from "./scale/color.ts";
 import type { ThemeName, ThemeSpec } from "./spec/spec.ts";
 import type { PlotStyle, StyleRoles, ThemeTokens } from "./spec/style.ts";
 import {
@@ -326,9 +326,6 @@ const VARIABLE = /\bvar\(/;
  */
 const PAGE_COLOR =
   /\bvar\(|\bcurrentcolor\b|\blight-dark\(|\b(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext)\b/i;
-
-/** Colors every renderer and ramp reads as they are. */
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /** Theme tokens that are single colors. */
 const COLORS = ["background", "text", "muted", "grid", "axis", "rise", "fall"] as const;

@@ -1,4 +1,4 @@
-import type { CategoryField, PositionField, Schema, Table } from "../data/table.ts";
+import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { ruleDrawing } from "../draw/rule.ts";
 import { lazyFormat } from "../format/format.ts";
@@ -10,6 +10,7 @@ import {
   type LabelRequest,
   type Moves,
   mirrorPlaces,
+  slackOf,
 } from "../layout/placer.ts";
 import { lineCount, type MeasureText, textLines } from "../layout/text.ts";
 import type { CompiledFeatures } from "../model/features.ts";
@@ -70,18 +71,20 @@ import { scaleOfAxis } from "./value-axis.ts";
 
 /**
  * A rule's label: its text, or each row's `field`; where it goes (`Place`:
- * a track's, outside the plot taking a `room`) and how it looks.
+ * a track's, outside the plot taking a `room`) and how it looks. Parts of
+ * `content` read fields `P`, times too, which they write as dates.
  */
 export type RuleLabel<
   F extends string = string,
   Layout = LabelLayoutSpec,
   Place = TrackLabelPlaceSpec,
+  P extends string = F,
 > =
   | string
   | ((
       | { text: string; field?: never; content?: never }
       | { field: F; text?: never; content?: never }
-      | { content: readonly LabelPartOf<F>[]; text?: never; field?: never; format?: never }
+      | { content: readonly LabelPartOf<P>[]; text?: never; field?: never; format?: never }
     ) &
       Layout & {
         format?: RuleLabelSpec["format"];
@@ -152,7 +155,7 @@ export type RuleDataOptions<S extends Schema> = RuleStyle<CategoryField<S>> &
   ItemKeyed<S> &
   RulePosition<PlaceOption<PositionField<S>, CategoryField<S>>> & {
     /** Text drawn by every rule: constant, or each row's `field`. */
-    label?: RuleLabel<TextField<S>>;
+    label?: RuleLabel<TextField<S>, LabelLayoutSpec, TrackLabelPlaceSpec, FieldName<S>>;
   };
 
 /** Why a rule spec has no single position, if it has neither or both of x and y. */
@@ -670,11 +673,13 @@ export class RuleMark
     // Leaders, and the stroke of each one's rule.
     const leaders: number[] = [];
     const strokes: string[] = [];
-    labels.forEach(({ row, at, stroke }, k) => {
+    const slack: number[][] = [];
+    labels.forEach(({ row, at, request, stroke }, k) => {
       const placement = placements[k];
       if (placement === null || placement === undefined) return;
       placed.push(movedLabel(at, [placement.dx, placement.dy]));
       rows.push(row);
+      if (frame.keyed && request.bounds) slack.push(slackOf(request, placement, request.bounds));
       if (placement.leader) {
         leaders.push(...placement.leader);
         strokes.push(stroke);
@@ -691,6 +696,7 @@ export class RuleMark
       frame,
       owners,
     );
+    if (slack.length > 0) geometry.slack = owners.flatMap((k) => slack[k]!);
     this.#labelRows.set(
       geometry,
       Uint32Array.from(owners, (k) => rows[k]!),

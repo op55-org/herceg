@@ -2882,7 +2882,8 @@ export interface BoxenSpec extends SeriesBase {
    * about `outlierProportion` of them, "trustworthy" stops where a letter
    * value's confidence interval at `trustAlpha` would overlap the next one's,
    * "full" reaches every value; or a whole number of levels from 1, the
-   * box of the quartiles. @integer @minimum 1 @default "tukey"
+   * box of the quartiles, to 52, past which boxes would all end at the
+   * extremes. @integer @minimum 1 @maximum 52 @default "tukey"
    */
   depth?: "tukey" | "proportion" | "trustworthy" | "full" | number;
   /**

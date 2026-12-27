@@ -237,6 +237,19 @@ describe("which rows count", () => {
     expect(model.omissions()[0]!.omissions).toEqual([]);
   });
 
+  it("rows appended count once drawn, though the counts were read before that", () => {
+    const data = table({ x: [0, 1], y: [0, 1] });
+    const model = new ChartModel({ marks: [line(data, { x: "x", y: "y" })] });
+    model.setSize(480, 300, 1);
+    model.scene(estimateText);
+    data.append({ x: [2, 3], y: [Number.NaN, 5] });
+    // As a listener of the table hears of the rows before the chart does.
+    model.factsOf(model.series()[0]!);
+    model.scene(estimateText);
+    expect(model.factsOf(model.series()[0]!)).toMatchObject({ count: 3, max: 5 });
+    expect(model.omissions()[0]!.omissions).toMatchObject([{ reason: "missing-value", count: 1 }]);
+  });
+
   it("a series a subplot's own legend hides there counts nothing", () => {
     const rows = table({ t: [1, 2], v: [1, -9] });
     const config: ChartConfig = {

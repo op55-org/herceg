@@ -237,13 +237,12 @@ describe("dendrogram", () => {
     },
   );
 
-  it("aligns clustermap leaves with matrix band centers and permits empty axes", () => {
+  it("aligns clustermap leaves with matrix band centers, their heights on number axes", () => {
     const { model, scene } = build(clustermap());
-    const [corner, top, left, matrix] = model.panels();
-    expect(corner!.x.categories).toEqual([]);
-    expect(corner!.y.categories).toEqual([]);
-    expect(top!.y.categories).toEqual([]);
-    expect(left!.x.categories).toEqual([]);
+    const [, top, left, matrix] = model.panels();
+    // Trees at right angles, each beside a panel of categories along its heights.
+    expect(top!.y.domain).toEqual([0, 4]);
+    expect(left!.x.domain).toEqual([3, 0]);
     expect(scene.panels[0]!.marks).toEqual([]);
     expect(scene.panels[0]!.axes).toEqual([]);
     expect(scene.panels[1]!.axes.some((a) => a.side === "left")).toBe(false);

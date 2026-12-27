@@ -73,6 +73,9 @@ describe("letter values", () => {
     expect(letterDepth(1000, "trustworthy", 0.007, 1e-20)).toBe(3);
     expect(letterDepth(1e6, "trustworthy", 0.007, 1e-20)).toBe(13);
     expect(letterDepth(1e6, "trustworthy", 0.007, Number.MIN_VALUE)).toBeGreaterThanOrEqual(1);
+    // Shares and alphas at their limits ask for no more levels than a number may.
+    expect(letterDepth(2, "proportion", Number.MIN_VALUE, 0.05)).toBe(52);
+    expect(letterDepth(2, "trustworthy", 0.007, 1 - Number.EPSILON / 2)).toBe(52);
   });
 
   it("takes Seaborn's letter values and outliers", () => {
@@ -133,6 +136,7 @@ describe("boxen", () => {
     for (const [option, value, message] of [
       ["depth", 0, "marks[0].depth"],
       ["depth", "quartiles", "marks[0].depth"],
+      ["depth", 1e9, "a whole number from 1 to 52"],
       ["outlierProportion", 1, "marks[0].outlierProportion"],
       ["widthMethod", "square", "marks[0].widthMethod"],
       ["whiskers", "tukey", "whiskers"],
@@ -143,9 +147,10 @@ describe("boxen", () => {
           marks: [{ type: "boxen", x: "g", y: "v", [option]: value }],
         } as never),
       ).toThrow(message);
-    expect(() => boxen(sample(), { x: "g", y: "v", depth: 1.5 })).toThrow(
-      /boxen depth: expected "tukey"/,
-    );
+    for (const depth of [1.5, 1e9])
+      expect(() => boxen(sample(), { x: "g", y: "v", depth })).toThrow(
+        /boxen depth: expected "tukey".* from 1 to 52/,
+      );
   });
 
   it("summarizes each facet panel's rows, along either axis, and exports", () => {

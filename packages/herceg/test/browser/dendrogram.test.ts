@@ -20,11 +20,7 @@ it.each([1, 2])(
     ]) {
       model.setSize(width!, height!, dpr);
       const scene = model.scene(estimateText);
-      const [corner, top, left, matrix] = model.panels();
-      expect(corner!.x.categories).toEqual([]);
-      expect(corner!.y.categories).toEqual([]);
-      expect(top!.y.categories).toEqual([]);
-      expect(left!.x.categories).toEqual([]);
+      const [, top, left, matrix] = model.panels();
       expect(scene.panels[0]!.marks).toEqual([]);
       const layer = new SvgLayer(document, "clustermap");
       if (!host) {

@@ -29,6 +29,7 @@ import {
   type ChartMark,
   type Mark,
   MISSING_BAND,
+  numericBands,
   type RowParts,
   usesY,
 } from "../marks/mark.ts";
@@ -1203,7 +1204,7 @@ export function groups(groupOf: number[], split: PanelSplit, axis: PanelAxis): P
  * `found` with each instance's axis: its settings (`specOf` the group) and
  * the type the marks its panels draw on it give (see `instanceType`), where
  * `panelOf` names the panel a subplot's mark draws in, for errors. An
- * instance whose marks place no field along it is a band scale where other
+ * instance whose marks place nothing along it is a band scale where other
  * instances of the scale are, so a panel beside panels of categories shows
  * no numbers of its own.
  */
@@ -1220,7 +1221,9 @@ export function typedGroups(
   );
   const axes = marksOf.map((marks, g) => {
     const spec = specOf(g);
-    const unplaced = marks.every((mark) => mark.channelKind(channel) === undefined);
+    const unplaced = marks.every(
+      (mark) => mark.channelKind(channel) === undefined && mark.measures !== channel,
+    );
     const type =
       banded && unplaced
         ? "band"
@@ -1552,10 +1555,15 @@ export class PanelBands {
       }
       for (const p of panels)
         split.panels[p]!.forEach(({ mark, series }, m) => {
-          if (split.members?.[p]?.[m] === false || mark.channelKind(axis) !== "category") return;
+          if (split.members?.[p]?.[m] === false) return;
+          const whole = series.length === 0 && !!mark.resolveBands;
+          const bands = listing || whole ? mark.bands?.(axis, context) : undefined;
+          // Told from the marks' fields, which say so before any row has a band.
+          if (listing && bands && numericBands(bands)) throw unsuitedDomain(listing, true, true);
+          if (mark.channelKind(axis) !== "category") return;
           // Whole-table marks without series contribute their bands directly.
-          if (series.length === 0 && mark.resolveBands) {
-            const keys = mark.bands?.(axis, context)?.keys;
+          if (whole) {
+            const keys = bands?.keys;
             if (keys?.length) index ??= this.#indexOf(chart);
             for (const key of keys ?? []) {
               const band = index!.get(key);
@@ -1565,8 +1573,6 @@ export class PanelBands {
           for (const s of series)
             for (const band of this.#rowBands(s, axis, count)) found.push(band);
         });
-      if (listing && found.some((band) => chart.keys[band]!.startsWith("n:")))
-        throw unsuitedDomain(listing, true, true);
       const members = JSON.stringify(panels.map((p) => split.keys[p]));
       const held = this.#distinct(found);
       const ordered = rows

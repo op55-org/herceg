@@ -682,9 +682,12 @@ widest line.
   the same on any canvas of a document, so the cache keeps them across a
   replacement. Firefox keeps its shaping per font, bounded and aged out,
   and WebKit keeps none that grows; replacing costs a canvas (5 to 50 µs)
-  per 1,000 strings there. Faces that supplied fonts register loading in
-  the document (`facesLoaded`) drop the whole measurer; fonts the page
-  loads itself do not.
+  per 1,000 strings there. Faces loading in the document (`facesLoaded`)
+  drop the whole measurer, and its charts lay out again: supplied fonts'
+  as each has loaded, the page's own a batch at a time. Each measurer
+  waits for the batch loading as it is made, or for the next
+  (`document.fonts`), so a page
+  whose charts are gone watches for one more at most.
 
 - **Lines.** `"\n"` breaks a label into lines, kept whole until drawn: SVG
   writes `tspan`s at absolute positions and PDF a run per line, so a line

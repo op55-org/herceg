@@ -211,7 +211,7 @@ boxen(requests, { x: "latency", y: "region", depth: 4, widthMethod: "area", outl
 
 | Option | Means |
 | --- | --- |
-| `depth` | `"tukey"` (default, about 5 to 8 values left per tail), `"proportion"` (about `outlierProportion` beyond, 0.007 by default), `"trustworthy"` (until confidence intervals at `trustAlpha`, 0.05, overlap), `"full"`, or a number of levels. |
+| `depth` | `"tukey"` (default, about 5 to 8 values left per tail), `"proportion"` (about `outlierProportion` beyond, 0.007 by default), `"trustworthy"` (until confidence intervals at `trustAlpha`, 0.05, overlap), `"full"`, or a number of levels from 1 to 52. |
 | `widthMethod` | `"exponential"` (halving, default), `"linear"`, or `"area"` (area proportional to the share of values). |
 | `fillOpacity` | The quartile box's (0.7 by default); each level outwards is lighter. |
 
@@ -380,6 +380,8 @@ hg.Chart(linkage).dendrogram("first", "second", "height", leaves=["a", "b", "c",
   `"right"` the height axis descends.
 - Leaves take bands in SciPy's `leaves_list` order; bands from earlier
   marks keep theirs, so a heatmap already in that order aligns.
+- Heights are on a number axis, in a panel of the dendrogram's own beside
+  panels of categories too: hide it and its `grid` to draw the tree alone.
 - Over another mark's categories in the same panel, heights run from the
   leaves' edge to the opposite plot edge and stay fixed as the plot zooms.
 - **Limits.** No series, legend entry, tooltip, keyboard stops, or value
@@ -401,9 +403,9 @@ createChart(element, {
     }),
   ],
   panels: panels([
-    { id: "corner", x: { show: false }, y: { show: false } },
-    { id: "top", y: { show: false } },
-    { id: "left", x: { show: false } },
+    { id: "corner", x: { show: false, grid: false }, y: { show: false, grid: false } },
+    { id: "top", y: { show: false, grid: false } },
+    { id: "left", x: { show: false, grid: false } },
     { id: "matrix" },
   ], grid({ rows: [1, 4], columns: [1, 4] })), // grid from "herceg/layout"
   x: { scope: "column" },

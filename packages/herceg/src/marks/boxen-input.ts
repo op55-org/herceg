@@ -1,3 +1,5 @@
+import { MOST_LEVELS } from "../data/letter-values.ts";
+
 /** A boxen mark's options' problems, for untyped callers; undefined when there are none. */
 export function boxenOptionError(spec: {
   depth?: unknown;
@@ -10,9 +12,9 @@ export function boxenOptionError(spec: {
   if (
     depth !== undefined &&
     !["tukey", "proportion", "trustworthy", "full"].includes(depth as string) &&
-    !(typeof depth === "number" && Number.isInteger(depth) && depth >= 1)
+    !(typeof depth === "number" && Number.isInteger(depth) && depth >= 1 && depth <= MOST_LEVELS)
   )
-    return `boxen depth: expected "tukey", "proportion", "trustworthy", "full", or a whole number of levels from 1; received ${JSON.stringify(depth)}`;
+    return `boxen depth: expected "tukey", "proportion", "trustworthy", "full", or a whole number of levels from 1 to ${MOST_LEVELS}; received ${JSON.stringify(depth)}`;
   for (const [name, value] of [
     ["outlierProportion", outlierProportion],
     ["trustAlpha", trustAlpha],

@@ -23,6 +23,17 @@ describe("selection stores", () => {
     expect(store.condition(["brush", "grid"])).toBeUndefined();
   });
 
+  it("tell every listener of a change, then throw what one of them threw", () => {
+    const store = selectionStore(table({ x: [1] }));
+    const heard: string[] = [];
+    store.subscribe(() => {
+      throw new Error("no view");
+    });
+    store.subscribe(({ channel }) => heard.push(channel));
+    expect(() => store.set("brush", selectWhere(col("x").ge(1)))).toThrow("no view");
+    expect(heard).toEqual(["brush"]);
+  });
+
   it("refuse selections of another table, and conditions that are not true or false", () => {
     const store = selectionStore(table({ x: [1] }));
     expect(() => store.set("grid", selectRows(new RowSet(table({ x: [1] }))))).toThrow(
