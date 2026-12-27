@@ -625,11 +625,12 @@ export class Controls implements ChartControls {
       const [across, up] = action.step ?? [0.1, 0];
       const axes = action.axes ?? "xy";
       const [left, right] = plane.plane.x.range;
-      const [bottom, top] = plane.plane.y.range;
+      // Up is less far down, whichever way the plane's own y runs.
+      const [from, to] = plane.plane.y.range;
       this.#panBy(
         panel!,
         axes.includes("x") ? across * (right - left) : 0,
-        axes.includes("y") ? up * (top - bottom) : 0,
+        axes.includes("y") ? -up * Math.abs(to - from) : 0,
       );
     } else if (step) this.#pan(panel!, ...step);
     // 0 alone, as the toolbar's button does.

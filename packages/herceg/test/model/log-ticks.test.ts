@@ -110,6 +110,26 @@ describe("log ticks", () => {
     );
   });
 
+  it("label the ends of a span without a digit low enough, either way up", () => {
+    const within = (domain: [number, number]) =>
+      build(
+        {
+          marks: [line(table({ t: [0, 1], v: [3, 9] }), { x: "t", y: "v" })],
+          y: { type: "log", nice: false, domain },
+        },
+        600,
+        120,
+      );
+    for (const domain of [
+      [3, 9],
+      [9, 3],
+    ] as [number, number][]) {
+      const { scene } = within(domain);
+      expect(labels(scene)).toEqual(["3", "", "", "", "", "", "9"]);
+      expect(drawn(scene)).toEqual(["3", "9"]);
+    }
+  });
+
   it("label every tick given as values", () => {
     const { scene } = build(b1({ ticks: { values: [0.2, 0.5, 0.8, 0.9, 1, 2, 5] } }));
     expect(labels(scene)).toEqual(["0.2", "0.5", "0.8", "0.9", "1", "2", "5"]);

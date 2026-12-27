@@ -274,11 +274,31 @@ describe("bindings", () => {
     key(map, "j");
     const after = map.getViewport();
     expect(after.x).toEqual(before.x);
-    expect(after.y).not.toEqual(before.y);
+    // A map's own y runs up.
+    expect(after.y![0]).toBeGreaterThan(before.y![0]);
     // Arrows with Ctrl or ⌘ do not pan: the map's own take Shift alone.
     key(map, "ArrowRight", { shiftKey: true, ctrlKey: true });
     expect(map.getViewport()).toEqual(after);
     map.destroy();
+  });
+
+  it("pan a network up by a positive step, though its own y runs down", async () => {
+    const network = createChart(host, {
+      interaction: {
+        bindings: [{ gesture: { type: "key", key: "j" }, action: { type: "pan", step: [0, 0.1] } }],
+      },
+      marks: [graph(table({ from: ["Ana"], to: ["Bo"] }), { source: "from", target: "to" })],
+    });
+    await network.loading;
+    network.root.focus();
+    key(network, "j");
+    const before = network.getViewport();
+    key(network, "j");
+    const after = network.getViewport();
+    expect(after.x).toEqual(before.x);
+    const height = before.y![1] - before.y![0];
+    expect(after.y![0] - before.y![0]).toBeCloseTo(-0.1 * height, 6);
+    network.destroy();
   });
 
   it("zoom with the plain wheel while the chart has the focus, when bound so", () => {

@@ -489,14 +489,9 @@ export class Navigator {
         : [];
     // As the plots are cut (model.ts's plotCut): strokes on the overview's
     // fitted ends draw whole, along y only where x is fitted too.
-    const { config } = owner;
-    const layout = config.facet ?? config.panels;
-    const ySet = sources.some(({ index }) =>
-      (["y", "yRight"] as const).some(
-        (axis) =>
-          domainEnds(
-            (layout ? layout.panelAxis(axis, index, config[axis]) : config[axis])?.domain,
-          ) !== undefined,
+    const ySet = sources.some(({ axes }) =>
+      [...axes].some(
+        ([axis, { plan }]) => axis !== "x" && domainEnds(plan.context?.spec?.domain) !== undefined,
       ),
     );
     const across = domainEnds(context.spec?.domain) === undefined ? state.reach : 0;
@@ -696,12 +691,11 @@ function overview(
     style: { ...frame.theme.style, line: { strokeWidth: 1 }, bar: { radius: 0 } },
   };
   const layout = config.facet ?? config.panels;
-  // The y scale of a panel's marks on a value axis is its group's, whose
-  // panels agree on its settings (the value axes of `yAxes` taking y's
-  // groups).
+  // The y scale of a panel's marks on a value axis is its group's of that
+  // axis, whose panels agree on its settings.
   const groupOf = (axis: string, at: number) => {
     const { axes, yGroup } = sources[at]!;
-    return JSON.stringify([axis, axis === "yRight" ? (axes.get(axis)?.group ?? "") : yGroup]);
+    return JSON.stringify([axis, axis === "y" ? yGroup : (axes.get(axis)?.group ?? "")]);
   };
   const groups = new Map<string, { y: PositionScale; seen: Set<Series> }>();
   const frameOf = (d: Drawn) => drawnFrame(sources, d);

@@ -150,7 +150,8 @@ export class LogScale implements PositionScale {
    * decade, n a round step (1, 2, 5, 10, ...) and the decades its multiples.
    * A tick is labelled when its leading digit is at most
    * max(1, 10 × count / ticks), so labels stay about `count` however many
-   * ticks the decades take.
+   * ticks the decades take; the first and the last where none is that low
+   * (3 to 9), so that the axis can be read.
    */
   labelledTicks(count: number): LabelledTicks {
     const [a, b] = this.domain;
@@ -189,7 +190,11 @@ export class LogScale implements PositionScale {
       }
     }
     const most = Math.max(1, (10 * count) / ticks.length);
-    return { ticks, labelled: digits.map((digit) => digit <= most) };
+    const low = digits.some((digit) => digit <= most);
+    return {
+      ticks,
+      labelled: digits.map((digit, k) => (low ? digit <= most : !k || k === digits.length - 1)),
+    };
   }
 }
 

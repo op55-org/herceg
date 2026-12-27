@@ -197,13 +197,12 @@ export function offsetLayers(
 export function stackInspection(this: Mark, scene: DrawnScene, entry: InspectedMark): void {
   const axis = this.tooltip === "y" ? "x" : "y";
   const { locale } = scene.frame;
-  const right = scene.others.find(({ scale }) => scale === "yRight");
   const percent = shareFormatter(locale);
   const write: Formatter & { readonly own?: boolean } = offAxis(this.bound, axis)
     ? (entry.formats?.[axis] ?? scene.formatValue)
     : axis === "x"
       ? scene.formatX
-      : (right?.marks.has(this) ? right : scene).formatY;
+      : (scene.others.find(({ marks }) => marks.has(this)) ?? scene).formatY;
   // Normalization changes units: a field's inherited writing cannot write
   // shares. Keep explicit overrides (including {}) and other marks' writers.
   entry.formats = {

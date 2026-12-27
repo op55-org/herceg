@@ -610,6 +610,26 @@ describe("a color ramp's legend", () => {
       expect([after!.least, wide!.least]).toEqual([48, 52]);
     });
 
+    it("beside them gives as much as its height lets it, and another the rest", () => {
+      const three = four.slice(1);
+      const config: ChartConfig = {
+        marks: three.map((id) =>
+          heatmap(cells, { x: "x", y: "y", color: "v", colorDomain: [-1e13, 1e13], panel: id }),
+        ),
+        panels: panels(
+          columns(
+            [1, 1, 1],
+            three.map((id) => panel(id)),
+          ),
+        ),
+        guides: [legend({ place: { side: "right" } }), legend({ place: { side: "right" } })],
+      };
+      expect(resized(config, [[508, 135]])).toEqual([{ ramp: 192, least: 48 }]);
+      expect(rampsOf(build(config, 508, 135).scene)).toHaveLength(2);
+      // At the least width where both give all they can, which adds up to a fraction of a pixel.
+      expect(rampsOf(build(config, 369, 135).scene)).toHaveLength(2);
+    });
+
     it("beside them goes where it cannot give enough, only with a share", () => {
       const config = (options: { maxShare?: number }): ChartConfig => ({
         marks: four.map((id) => pair({ panel: id })),

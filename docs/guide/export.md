@@ -80,6 +80,8 @@ data and series keys stay intact.
   decimals along the axis of their positions where bars are thinner than
   half a pixel, as thousands of categories give, so each keeps its place and
   thickness: 5,000 bars take about 160 KB of SVG, 50,000 about 1.7 MB.
+  Boxes of box, boxen, and violin plots are written so along both axes, and
+  candles' bodies along x; a notched box, an outline, is not.
   Lines and areas over sorted x are drawn from the points a canvas draws:
   [a few points](large-data.md#lines-and-areas-level-of-detail) per
   device-pixel column per continuous run, before steps are added.

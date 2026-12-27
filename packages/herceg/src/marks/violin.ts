@@ -735,6 +735,7 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
               fillOpacity: 1,
               rects,
               count: boxes,
+              along: "xy",
             },
             boxRows,
           ),

@@ -2621,6 +2621,40 @@ describe("value animation", () => {
     vi.restoreAllMocks();
   });
 
+  it("move pies and gauges on from the frame on screen, slices going included", () => {
+    const pieces = table({ k: ["a", "b", "c"], v: [10, 20, 30] });
+    const reading = table({ y: [30] });
+    for (const [mark, first, second] of [
+      [
+        pie(pieces, { category: "k", value: "v", sort: "input" }),
+        () => pieces.reset({ k: ["a", "b"], v: [30, 20] }),
+        () => pieces.reset({ k: ["a", "b"], v: [5, 40] }),
+      ],
+      [
+        gauge(reading, { value: "y" }),
+        () => reading.set("y", 0, 50),
+        () => reading.set("y", 0, 70),
+      ],
+    ] as const) {
+      const now = vi.spyOn(performance, "now").mockReturnValue(0);
+      const model = chart({ marks: [mark] });
+      const animation = new ValueAnimation(model, null, model.scene(estimateText), BUILDERS);
+      animation.start(scene(model), 0);
+      animation.changed(scene(model), VALUES_CHANGED, 0);
+      first();
+      animation.start(scene(model), 0);
+      now.mockReturnValue(100);
+      const passing = animation.step(0)!;
+      animation.changed(passing, VALUES_CHANGED, 0);
+      second();
+      const next = animation.start(scene(model), 0);
+      expect(animation.playing).toBe(true);
+      expect(turns(sectors(next))).toEqual(turns(sectors(passing)));
+      expect(turns(sectors(next))).not.toEqual(turns(sectors(scene(model))));
+      vi.restoreAllMocks();
+    }
+  });
+
   it("move points on from the frame on screen, keys entering and going included", () => {
     const now = vi.spyOn(performance, "now").mockReturnValue(0);
     const data = table({ x: [1, 2, 3], y: [10, 20, 30], id: [1, 2, 3] });

@@ -634,6 +634,48 @@ describe("a navigator's strip under panels", () => {
     expect(new Set(linesOf(strip({ y: { scope: "panel" } })).map(({ key }) => key)).size).toBe(6);
   });
 
+  it("measures a named axis' marks as that axis is shared, not as y is", () => {
+    const data = regions(["a", "b"]);
+    /** How much of the strip's height each facet's line takes. */
+    const spans = (y: "panel" | "chart", own: "panel" | "chart") => {
+      const strip = stripOf(
+        build(
+          {
+            marks: [line(data, { x: "t", y: "v", axis: "own" })],
+            facet: facet("k"),
+            y: { scope: y },
+            yAxes: [{ name: "own", place: { side: "right" }, scope: own }],
+            navigator: rangeNavigator(),
+          },
+          600,
+          400,
+        ).scene,
+      );
+      return linesOf(strip).map(
+        (g) => (Math.max(...ysOf(g)) - Math.min(...ysOf(g))) / strip.plot.height,
+      );
+    };
+    for (const span of spans("chart", "panel")) expect(span).toBeGreaterThan(0.5);
+    for (const span of spans("panel", "chart")) expect(span).toBeLessThan(0.1);
+  });
+
+  it("cuts strokes along y by the range of the axis drawn, not of one no mark is on", () => {
+    const rows = table({ t: [0, 1], v: [9.5, 9.5] });
+    const room = (own?: [number, number]) => {
+      const { plot, clip } = stripOf(
+        build({
+          marks: [line(rows, { x: "t", y: "v", axis: "own", strokeWidth: 8 })],
+          y: own ? {} : { domain: [1, 9] },
+          yAxes: [{ name: "own", place: { side: "right" }, ...(own && { domain: own }) }],
+          navigator: rangeNavigator(),
+        }).scene,
+      );
+      return clip!.height - plot.height;
+    };
+    expect(room([3, 9])).toBe(0);
+    expect(room()).toBe(8);
+  });
+
   it("leaves out what a panel hides there", () => {
     const rows = table({ t: [0, 1, 0, 1], v: [1, 2, 3, 4], s: ["p", "p", "q", "q"] });
     const { model } = build(

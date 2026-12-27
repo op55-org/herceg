@@ -156,6 +156,24 @@ describe("room for strokes at a plot's edges", () => {
     expect(both.panel.clip).toBeUndefined();
   });
 
+  it("cuts along y where any value axis the panel draws has its domain set", () => {
+    const own = (y: ChartConfig["y"], domain?: [number, number]) => {
+      const { plot, clip } = panelOf({
+        marks: [
+          line(rows, { x: "x", y: "y", axis: "own" }),
+          ...(y ? [] : [line(rows, { x: "x", y: "y" })]),
+        ],
+        y,
+        yAxes: [{ name: "own", place: { side: "right" }, ...(domain && { domain }) }],
+      });
+      return room(plot, clip);
+    };
+    expect(own(undefined)).toEqual([1, 1, 1, 1]);
+    expect(own(undefined, [0, 2])).toEqual([1, 0, 1, 0]);
+    // An axis no mark is on, which is not drawn, cuts nothing.
+    expect(own({ domain: [0, 2] })).toEqual([1, 1, 1, 1]);
+  });
+
   it("cuts along an axis where a mark's scale of the chart's own has its domain set", () => {
     const own = (domain?: [number, number]) =>
       panelOf({

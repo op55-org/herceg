@@ -527,11 +527,12 @@ same rectangles. Outlines on chosen sides are a mask per rectangle
 regions use the same outlines.
 
 Bars, histogram bins, and waterfall steps say which axis their positions
-are on (`RectGeometry.along`). Where the thinnest of a geometry is under
-half a pixel, SVG and PDF paths have as many decimals along that axis as
-err by less than 5% of its thickness, up to six (`thinDecimals`,
-`draw/rect.ts`); across it, and for thicker bars, they keep their usual
-ones. A waterfall's connectors take the decimals of the bodies they join.
+are on (`RectGeometry.along`), as candles' bodies do; boxes, which are thin
+where their values are close too, name both axes. Where the thinnest of a
+geometry is under half a pixel along such an axis, SVG and PDF paths have as
+many decimals along it as err by less than 5% of its thickness, up to six
+(`thinDecimals`, `draw/rect.ts`); elsewhere they keep their usual ones. A
+waterfall's connectors take the decimals of the bodies they join.
 The thickness is read from the rectangles written, so frames of moving bars
 are right too. Bars are not merged by pixel as crowded ones on a number
 axis are: a category axis draws every bar on a canvas, and each path stays

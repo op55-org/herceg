@@ -211,6 +211,7 @@ export class BoxenMark extends BoxesMark<BoxenSpec, Letters> {
               fillOpacity: fillOpacity * 2 ** ((level + 1 - levels) / 3),
               rects: rects[level]!,
               count: counts[level]!,
+              along: "xy",
             },
             rectRows[level]!,
           ),

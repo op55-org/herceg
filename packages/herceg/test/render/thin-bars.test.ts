@@ -1,13 +1,18 @@
-// Charts of more bars than pixels: SVG and PDF, which write rounded numbers,
-// keep every bar the canvas draws, at its place and thickness.
+// Charts of more bars than pixels, and of boxes and candles as thin: SVG
+// and PDF, which write rounded numbers, keep every one the canvas draws, at
+// its place and thickness.
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { boxen } from "../../src/marks/boxen.ts";
+import { boxplot } from "../../src/marks/boxplot.ts";
+import { candlestick } from "../../src/marks/candlestick.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
+import { violin } from "../../src/marks/violin.ts";
 import { waterfall } from "../../src/marks/waterfall.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -165,6 +170,37 @@ describe("bars thinner than SVG's tenth of a pixel", () => {
     const [{ rects }] = drawn<RectGeometry>(options, "rect") as [RectGeometry];
     const own = heights.filter((h) => Math.abs(h / rects[3]! - 1) < 0.05);
     expect(own).toHaveLength(50_000);
+  });
+});
+
+describe("boxes and candles thinner than SVG's tenth of a pixel", () => {
+  // One group whose values are close on its axis, and more groups than pixels.
+  const close = table({
+    g: Array.from({ length: 64 }, () => "A"),
+    v: Array.from({ length: 64 }, (_, i) => i),
+  });
+  const wide = { domain: [0, 1e6] } as const;
+  const groups = table({
+    g: Array.from({ length: 6000 }, (_, i) => `Group ${Math.floor(i / 4)}`),
+    v: Array.from({ length: 6000 }, (_, i) => (i % 4) + 1),
+  });
+  // Bodies as wide as the least time between candles, a hundred-thousandth of x.
+  const prices = table({ t: [0, 1, 1e5], o: [3, 3, 3], h: [4, 4, 4], l: [0, 0, 0], c: [1, 1, 1] });
+  const upright = { x: "g", y: "v" } as const;
+
+  it.each([
+    ["boxes of close values", { ...chart([boxplot(close, upright)]), y: wide }, 1, 1],
+    ["lying boxen", { ...chart([boxen(close, { x: "v", y: "g" })]), x: wide }, 0, 5],
+    ["violins' boxes", { ...chart([violin(close, upright)]), y: wide }, 1, 1],
+    ["boxes of 1,500 groups", chart([boxplot(groups, upright)]), 0, 1500],
+    [
+      "candles",
+      chart([candlestick(prices, { x: "t", open: "o", high: "h", low: "l", close: "c" })]),
+      0,
+      3,
+    ],
+  ] as const)("stand where the canvas has them: %s", (_, options, thin, count) => {
+    sameBars(options, thin, count);
   });
 });
 

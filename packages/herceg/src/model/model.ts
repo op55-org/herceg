@@ -4060,11 +4060,10 @@ export class ChartModel {
             set.every((name) => !mark.scaleExtent?.(name, axis, false, rows, this.#featured))
           );
         });
-      const right = panelAxes.get("yRight")?.plan;
       const cut = plotCut(
         plot,
         !!xAt.fitted && fits("x"),
-        !!yAt.fitted && (!right || !!right.fitted) && fits("y"),
+        valueAxes.every((axis) => panelAxes.get(axis)!.plan.fitted) && fits("y"),
         xContexts[h]!.type === "band",
         drawnReach(drawn),
       );

@@ -456,7 +456,9 @@ Log axes tick and label as d3's log scales do, for the axis' count (its
 - **Labels.** A tick is labelled when its leading digit is at most
   max(1, 10 × count ÷ ticks), so about `count` labels stand however many
   ticks the decades take; the other ticks keep their tick marks and grid
-  lines. Powers of ten and linear ticks are all labelled.
+  lines. Where no digit is that low (3 to 9 on a short axis), the first and
+  the last tick are labelled. Powers of ten and linear ticks are all
+  labelled.
 - `format` writes the labelled values only: a function is called for them,
   told each one's `index` among all the ticks and their `values`. Without
   a format, each value has the decimals it needs ("0.2", "1", "1,000"),

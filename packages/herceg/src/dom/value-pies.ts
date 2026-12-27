@@ -2,10 +2,11 @@
 // slices are matched by key, and their widths move, so neighbors share
 // their boundary throughout and the slices of two pies always make a whole
 // turn; a gauge's value moves. Frames draw them as their marks do
-// (scene.ts PieSlices, GaugeDial).
+// (scene.ts PieSlices, GaugeDial), and say as their scenes do what they
+// draw, from which a change that comes meanwhile moves on.
 
 import type { ItemInfo } from "../marks/layout-mark.ts";
-import type { GaugeDial, PieSlice, PieSlices } from "../scene/scene.ts";
+import type { ArcGeometry, GaugeDial, PieSlice, PieSlices } from "../scene/scene.ts";
 import type { MovingLayout } from "./value-motion.ts";
 
 /** A gauge's value moving. */
@@ -26,7 +27,9 @@ export function moveDial(from: number, { value: to, draw }: GaugeDial): MovingDi
     draw(t, panel) {
       if (!moves) return panel;
       const { items } = panel;
-      const drawn = draw(from + (to - from) * t);
+      const value = from + (to - from) * t;
+      const drawn = draw(value);
+      (drawn[0] as ArcGeometry).dial = { value, draw };
       return { marks: items?.decorate?.(drawn, undefined).marks ?? drawn, items };
     },
   };
@@ -98,6 +101,7 @@ export function movePie(shown: PieSlices, next: PieSlices): MovingLayout | undef
       // Its items as this frame draws them, made when something reads them,
       // from a copy of the ends: the next frame writes over them.
       const kept = at.slice();
+      (drawn[0] as ArcGeometry).slices = { ...next, items: between, ends: kept, r, labeled };
       let placed: readonly ItemInfo[] | undefined;
       const list = () => (placed ??= next.placed(between, kept, r));
       return {

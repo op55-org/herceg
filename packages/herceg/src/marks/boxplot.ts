@@ -450,6 +450,7 @@ export class BoxPlotMark extends BoxesMark<BoxPlotSpec, readonly number[]> {
                 fillOpacity,
                 rects,
                 count: boxes,
+                along: "xy",
               },
               boxRows,
             ),

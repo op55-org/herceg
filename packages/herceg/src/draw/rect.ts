@@ -108,26 +108,27 @@ export const RIGHT = 4;
 export type Decimals = readonly [x?: number | undefined, y?: number | undefined];
 
 /**
- * The decimals of x and of y that keep bars at their places where the
- * thinnest is less than half a pixel thick, which a tenth of a pixel would
- * move, thin, or leave with nothing: as many, along the axis of their
- * positions, as err by less than 5% of its thickness, up to 6 (bars under
- * a hundred-thousandth of a pixel are not kept). Lines joining bars take
- * those of the bars.
+ * The decimals of x and of y that keep bars and boxes at their places where
+ * the thinnest is less than half a pixel thick, which a tenth of a pixel
+ * would move, thin, or leave with nothing: as many, along the axes their
+ * geometry names (`along`), as err by less than 5% of its thickness, up to
+ * 6 (those under a hundred-thousandth of a pixel are not kept). Lines
+ * joining bars take those of the bars.
  */
 export function thinDecimals(mark: RectGeometry | SegmentGeometry): Decimals {
-  const { along } = mark;
-  if (!along) return [];
-  let thinnest = Infinity;
-  if (mark.kind === "segments") thinnest = mark.thickness!;
-  else
-    for (let i = along === "x" ? 2 : 3; i < mark.count * 4; i += 4) {
-      const size = mark.rects[i]!;
-      if (size > 0 && size < thinnest) thinnest = size;
-    }
-  if (!(thinnest > 0 && thinnest < 0.5)) return [];
-  const decimals = Math.min(6, 2 + Math.floor(-Math.log10(thinnest)));
-  return along === "x" ? [decimals] : [undefined, decimals];
+  const along = (axis: "x" | "y"): number | undefined => {
+    if (!mark.along?.includes(axis)) return undefined;
+    let thinnest = Infinity;
+    if (mark.kind === "segments") thinnest = mark.thickness!;
+    else
+      for (let i = axis === "x" ? 2 : 3; i < mark.count * 4; i += 4) {
+        const size = mark.rects[i]!;
+        if (size > 0 && size < thinnest) thinnest = size;
+      }
+    if (!(thinnest > 0 && thinnest < 0.5)) return undefined;
+    return Math.min(6, 2 + Math.floor(-Math.log10(thinnest)));
+  };
+  return [along("x"), along("y")];
 }
 
 /** Writes numbers with `decimals`, or to tenths. */

@@ -7,6 +7,7 @@ import { guideCompiler } from "../../src/guides/compile.ts";
 import { axis as axisGuide } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { alignGroup, grid } from "../../src/layout.ts";
+import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { line } from "../../src/marks/line.ts";
@@ -26,6 +27,7 @@ import type { ChartSpec } from "../../src/spec/spec.ts";
 import { cssFont } from "../../src/style/style.ts";
 import fixture from "../fixtures/named-axes.json";
 import { gridAt } from "../helpers/grid.ts";
+import { positionOf } from "../helpers/keyboard.ts";
 
 const guides = guideCompiler(GUIDE_KIT);
 
@@ -762,6 +764,24 @@ describe("values on named value axes", () => {
     expect(described).toMatch(/1\.9%.*3\.1%/);
     // Ticks keep their own format.
     expect(svg).toContain(">3%<");
+  });
+
+  it("read as shares in filled stacks, whatever the left axis writes", () => {
+    const data = table({ t: [0], a: [1], b: [3], cost: [2] });
+    const { model } = build({
+      marks: [
+        area(data, { x: "t", y: ["a", "b"], stack: "fill", axis: "share" }),
+        line(data, { x: "t", y: "cost" }),
+      ],
+      y: { tooltipFormat: { number: ",.2f", prefix: "$" } },
+      yAxes: [{ name: "share", place: { side: "right" }, tooltipFormat: { number: ".1%" } }],
+    });
+    const { points } = positionOf(model, model.series()[0]!.key, 0)!;
+    expect(points.map((p) => p.text)).toEqual([
+      "25.0% share (1 raw)",
+      "75.0% share (3 raw)",
+      "$2.00",
+    ]);
   });
 });
 

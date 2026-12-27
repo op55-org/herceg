@@ -369,8 +369,22 @@ export class LentRoom {
       lend: (measured, height, within) => {
         this.#lender = true;
         if (!beside || !this.#left) return measured;
-        const narrowed = within(Math.max(LEAST_LENDER, measured.width - this.#left));
-        if (narrowed.height > height + 0.01) return measured;
+        let least = Math.max(LEAST_LENDER, measured.width - this.#left);
+        let narrowed = within(least);
+        if (narrowed.height > height + 0.01) {
+          // Too tall as narrow as asked: as narrow as fits, and the next
+          // legend gives the rest.
+          narrowed = measured;
+          for (let most = measured.width; most - least > 0.01; ) {
+            const width = (least + most) / 2;
+            const tried = within(width);
+            if (tried.height > height + 0.01) least = width;
+            else {
+              narrowed = tried;
+              most = width;
+            }
+          }
+        }
         this.#left -= measured.width - narrowed.width;
         return narrowed;
       },

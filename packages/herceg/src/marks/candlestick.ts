@@ -454,6 +454,7 @@ export class CandlestickMark
               fillOpacity: 1,
               rects: bodies,
               count: bodyCount,
+              along: "x",
             },
             fallingRows,
           ),

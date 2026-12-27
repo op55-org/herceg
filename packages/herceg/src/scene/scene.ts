@@ -490,11 +490,11 @@ export interface RectGeometry extends Geometry {
   rects: Float32Array;
   count: number;
   /**
-   * For bars: the axis of their positions, along which SVG and PDF write
-   * ones too thin for their usual decimals with more (`thinDecimals`,
-   * draw/rect.ts).
+   * The axes along which SVG and PDF write ones too thin for their usual
+   * decimals with more (`thinDecimals`, draw/rect.ts): that of bars'
+   * positions, both of boxes, whose lengths are thin where values are close.
    */
-  along?: "x" | "y" | undefined;
+  along?: "x" | "y" | "xy" | undefined;
   /**
    * Bars' rounded value ends: a radius, and per rectangle which end is
    * rounded (draw/rect.ts: NONE, TOP, BOTTOM, LEFT, RIGHT).
