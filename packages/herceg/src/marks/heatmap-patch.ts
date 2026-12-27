@@ -69,7 +69,7 @@ function indexIn(values: ArrayLike<number>, value: number, start = 0, end = valu
 }
 
 /**
- * The cells along a number or time axis (`placeCells`', without breaks)
+ * The cells along a number or time axis (`placeCells`', of an even one)
  * after `change`, from those placed before it and their `counts` of rows:
  * the rows that left and those whose `field` was updated leave their
  * cells, the rows that came and those updated join theirs, cells left with
@@ -93,7 +93,7 @@ export function patchAxis(
   const { dropped, appended } = change;
   const kept = n - appended;
   const old = before.cells;
-  if (change.reset || change.inserted || before.breaks || old.length - dropped !== kept)
+  if (change.reset || change.inserted || before.uneven || old.length - dropped !== kept)
     return undefined;
   const spans = spansOf(change, kept, [field]);
   if (dropped + appended + rowsIn(spans) > n * MOST) return undefined;

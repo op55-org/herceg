@@ -84,6 +84,17 @@ def test_what_the_renderer_refuses_raises_its_message():
         described.to_svg()
     assert str(refused.value) == "Chart description: expected a string; received 5"
     assert refused.value.path == "description"
+    # A mark's option in a message only the engine words, too.
+    stepped = hg.heatmap(
+        {"x": [1, 10], "y": [1, 1], "v": [1, 2]},
+        x="x",
+        y="y",
+        color="v",
+        x_step=1,
+        x_axis=hg.AxisOptions(type="log"),
+    )
+    with pytest.raises(hg.ChartError, match="^heatmap x_step: has no one width on a log x axis"):
+        stepped.to_svg()
     # Messages carrying the caller's text keep it whole, line breaks included.
     family = "No\n\n    at family"
     with pytest.raises(ValueError) as refused:

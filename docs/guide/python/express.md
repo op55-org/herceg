@@ -44,7 +44,7 @@ hx.clustermap(flights_wide, z_score=1)
 | `lineplot` | The estimate and interval at each x (or y), or a line per unit | Lines with bands (`error_style="band"`) or error bars, a line per level of `series`, `size`, and `style` |
 | `regplot`, `lmplot` | Polynomial, logistic, robust, log-x, or lowess fits with bootstrap bands | Points (or binned estimates), fit lines, bands |
 | `residplot` | Residuals of a polynomial or robust fit, optionally a lowess line | Points around a rule at 0, in one `color` |
-| `histplot` | Seaborn's bin edges; KDE overlays scaled to them | The [histogram mark](../statistical-charts.md#histograms) as bars, steps, or polygons; 2D cells for x and y |
+| `histplot` | Seaborn's bin edges, in the column's units on a log axis too (`hg.histogram` bins by ratios there); KDE overlays scaled to them | The [histogram mark](../statistical-charts.md#histograms) as bars, steps, or polygons; 2D cells for x and y |
 | `kdeplot` | Gaussian kernel densities, 1D or 2D; Seaborn's contour levels | Lines or filled areas; contour lines or bands |
 | `ecdfplot` | The empirical distribution | Step lines |
 | `rugplot`, `stripplot`, `swarmplot` | Swarm packing | Rug ticks; jittered points; packed swarms |

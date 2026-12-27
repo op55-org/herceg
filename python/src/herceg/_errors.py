@@ -114,10 +114,11 @@ class ChartError(ValueError):
     @classmethod
     def from_info(cls, info: Mapping[str, Any], message: str | None = None) -> ChartError:
         """An error the JavaScript engine reported (``ChartErrorInfo``), its
-        path in Python's spelling: option names in snake_case."""
+        path in Python's spelling, and its message's location ("heatmap
+        xStep: ..."): option names in snake_case."""
         path = info.get("path")
         return cls(
-            info["message"] if message is None else message,
+            _LOCATED.sub(lambda m: _snake(m[0]), info["message"]) if message is None else message,
             code=info.get("code", "invalid-option"),
             path=python_path(path) if isinstance(path, str) else None,
             mark=info.get("mark"),
@@ -129,6 +130,10 @@ class ChartError(ValueError):
 # Segments after these name what the chart's author named (scales, tables,
 # columns), which keep their spelling.
 _NAMED = {"scales", "data", "columns", "map", "panels"}
+
+
+# The option of a mark or a chart that a message begins with.
+_LOCATED = re.compile(r"^[a-z]+ [a-z]+[A-Z]\w*(?=: )")
 
 
 # A path's parts: names, dots, and indices or quoted keys in brackets.

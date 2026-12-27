@@ -5,13 +5,15 @@
 // one image, as a heatmap's are, through the same raster code.
 
 import {
+  type AxisBins,
   type BinRange,
   binEdges,
   binOf,
-  centersOf,
+  binsOn,
   checkBins,
   evenBinOf,
   evenStep,
+  leastOf,
   NO_BINS,
   NO_RANGE,
 } from "../data/bins.ts";
@@ -65,34 +67,89 @@ import {
   type SummaryContext,
   seriesKey,
   type TimeSettings,
-  timeKey,
 } from "./mark.ts";
 import { ascending } from "./rows.ts";
 import type { Series } from "./series.ts";
 import type { SummaryTooltip } from "./summary-tooltip.ts";
 
+/** What the bins along an axis placing values from `least` up depend on besides the rows, as one key. */
+export function axisKey({ zone, weekStart }: TimeSettings, least: number): string {
+  return `${zone} ${weekStart} ${least}`;
+}
+
+/** The least value `bins` count along `axis` where a mark of `panel` is drawn (`leastOf`). */
+export function leastOn(
+  { log }: BandContext,
+  axis: "x" | "y",
+  panel: string | undefined,
+  bins: BinSpec | undefined,
+): number {
+  return leastOf(bins, !!log?.(axis, panel));
+}
+
 /**
- * A bin `[from, to)` of `binnings` (each panel's edges) as what it groups
- * by on `field`: holding `to` too where it is the last bin of its edges;
- * with `cumulative`, from the first edge. Undefined where no binning has
- * it, or where panels bin it otherwise (one's last bin, another's not).
+ * The bin `[from, to)` of `edges` as what it groups by on `field`: holding
+ * `to` too where it is the last; with `cumulative`, from the first edge.
+ * Undefined for a bin not among them.
  */
 export function binGroup(
   field: string,
   [from, to]: readonly [number, number],
-  binnings: Iterable<Float64Array>,
+  edges: Float64Array,
   cumulative?: boolean,
 ): ProvenanceGroup | undefined {
-  let found: { field: string; from: number; to: number; closed?: true } | undefined;
-  for (const edges of binnings) {
-    const at = edges.indexOf(to);
-    if (at < 1 || edges[at - 1] !== from) continue;
-    const start = cumulative ? edges[0]! : from;
-    const closed = at === edges.length - 1;
-    if (found && (found.from !== start || (found.closed === true) !== closed)) return undefined;
-    found = closed ? { field, from: start, to, closed: true } : { field, from: start, to };
+  const at = edges.indexOf(to);
+  if (at < 1 || edges[at - 1] !== from) return undefined;
+  const group = { field, from: cumulative ? edges[0]! : from, to };
+  return at === edges.length - 1 ? { ...group, closed: true } : group;
+}
+
+/**
+ * The different binnings (edges, or both axes') charts and panels hold
+ * counts of a mark's rows in, as of its rows, for what a bin its key alone
+ * names groups by. They are let go with the last counts made in them.
+ */
+export class Binnings<Binning extends object> {
+  #revision = "";
+  #held: WeakRef<Binning>[] = [];
+
+  /** `binning`, or the same one others hold already, for the counts to hold. */
+  share(revision: string, binning: Binning): Binning {
+    const held = this.#revision === revision ? this.current() : [];
+    this.#revision = revision;
+    const text = JSON.stringify(binning);
+    const same = held.find((other) => JSON.stringify(other) === text);
+    this.#held = (same ? held : [...held, binning]).map((each) => new WeakRef(each));
+    return same ?? binning;
   }
-  return found;
+
+  current(): Binning[] {
+    return this.#held.flatMap((held) => held.deref() ?? []);
+  }
+
+  /**
+   * What `read` finds in the binnings that have the bin of the item keyed
+   * `key`: those `of` the series drawn of its mark (in `panel`), or without
+   * any, all held. Undefined where none has it, or where they read it
+   * differently (one's last bin, another's not): it does not say whose it is.
+   */
+  groups(
+    read: (binning: Binning) => (ProvenanceGroup | undefined)[],
+    mark?: unknown,
+    of?: (s: Series) => Binning | undefined,
+    drawn: readonly DrawnMark[] = [],
+    panel?: string,
+  ): ProvenanceGroup[] | undefined {
+    const asked = drawn
+      .filter((d) => d.mark === mark && (panel ?? d.panel) === d.panel)
+      .flatMap(({ series }) => series.flatMap((s) => of!(s) ?? []));
+    const found = new Map<string, ProvenanceGroup[]>();
+    for (const binning of asked.length > 0 ? asked : this.current()) {
+      const groups = read(binning);
+      if (groups.every(Boolean)) found.set(JSON.stringify(groups), groups as ProvenanceGroup[]);
+    }
+    return found.size === 1 ? [...found.values()][0] : undefined;
+  }
 }
 
 /** Rows of a usable weight, which alone histograms count. */
@@ -111,7 +168,8 @@ export interface Histogram2DOptions<S extends Schema> extends SelectionLooks {
   y: NumericField<S>;
   /**
    * Bins along both axes (a count, `{ step, start }`, or edges), or along
-   * each, `{ x, y }`; by default about log2(n) + 1 round bins.
+   * each, `{ x, y }`; by default about log2(n) + 1 round bins, or on a log
+   * axis, a round number of bins to the decade.
    */
   bins?: BinSpec | { x?: BinSpec; y?: BinSpec };
   /** A number field each row counts as, in place of 1; rows missing a weight, or with a negative one, are not counted. */
@@ -184,10 +242,15 @@ const MEASURES = {
   density: "Density",
 } as const;
 
+/** The edges of a chart's or panel's bins along x and along y. */
+type Edges = Readonly<Record<"x" | "y", Float64Array>>;
+
 /** Bins along both axes, and the cells a series' rows filled. */
 interface Cells {
   xEdges: Float64Array;
   yEdges: Float64Array;
+  /** Both, as `groupsOf` reads them. */
+  binning: Edges;
   xCells: AxisCells;
   yCells: AxisCells;
   /** Each drawn cell's column and row of bins, in cell order: by row, then column. */
@@ -200,9 +263,17 @@ interface Cells {
   inBins: number;
   /**
    * Rows left out (model/omissions.ts): without an x, then without a y,
-   * then without a weight, or of a negative one.
+   * then without a place on a log x axis (`lowX`), or a log y axis, then
+   * without a weight, or of a negative one.
    */
-  lost: { x: number; y: number; unweighted: number; negative: number };
+  lost: {
+    x: number;
+    y: number;
+    lowX: number;
+    lowY: number;
+    unweighted: number;
+    negative: number;
+  };
   /** The rows counted, ascending (a facet panel's); every row when undefined. */
   of: Uint32Array | undefined;
   /** The cells by column and row, for lookups under the pointer and the keyboard. */
@@ -242,7 +313,7 @@ const painted = new WeakMap<
 
 /**
  * A 2D histogram. Bins are computed from the rows whose x and y are both
- * values (with facets, from the rows of the panels sharing each axis'
+ * values the bins given can count (`#countable`; with facets, from the rows of the panels sharing each axis'
  * scale); each row counts as 1 or its weight in the cell of its bins, the
  * last bin along each axis holding its right edge. Cells holding nothing are
  * not drawn and have no tooltip, as Seaborn leaves them; tooltips name a
@@ -252,15 +323,15 @@ export class Histogram2DMark
   extends CountedCellsMark<Histogram2DSpec, Cells, Picked>
   implements Mark<Frozen<Histogram2DSpec>>
 {
-  protected readonly shapes = "cells";
+  readonly readsLog = ["x", "y"] as const;
   /** Explicit edges per axis, used as given. */
   readonly #explicit: { x: Float64Array | undefined; y: Float64Array | undefined };
-  /** One chart's cells per time zone and first day of the week (`timeKey`). */
+  /** One chart's cells per axes they are counted for (`#axesOf`). */
   readonly #binned = new Map<string, Binned>();
   /** How many rows each cell of a weighted histogram holds, counted as first asked for. */
   readonly #rowCounts = new WeakMap<Cells, Float64Array>();
-  /** The edges cells were last counted in along each axis, for what cells group by (see `groupsOf`). */
-  readonly #binnings = { x: new Set<Float64Array>(), y: new Set<Float64Array>() };
+  /** For what a cell its key alone names groups by (see `groupsOf`). */
+  readonly #binnings = new Binnings<Edges>();
 
   constructor(input: Histogram2DSpec, table: Table<Schema>, view?: RowView) {
     super(input, table, view);
@@ -288,7 +359,7 @@ export class Histogram2DMark
   }
 
   /** The bin definition along an axis. */
-  #bins(axis: "x" | "y"): BinSpec | undefined {
+  #given(axis: "x" | "y"): BinSpec | undefined {
     const { bins } = this.spec;
     return perAxisBins(bins)
       ? (bins as { x?: BinSpec; y?: BinSpec })[axis]
@@ -313,19 +384,59 @@ export class Histogram2DMark
         this.inChart(this.seriesOf(id, undefined, NO_BINS, NO_BINS, new Float64Array(0)), context),
       ];
     const { positions, revision } = this.rows();
-    const time = timeKey(context);
-    const cached = this.#binned.get(time);
-    if (cached?.revision === revision && cached.series.key === id)
-      return [this.inChart(cached.series, context)];
-    this.#forget();
-    const [xs, ys] = [this.numbers(this.spec.x), this.numbers(this.spec.y)];
-    const [rx, ry] = jointRanges(xs, ys, positions, NO_RANGE, NO_RANGE);
-    const xEdges = this.#edges("x", rx, context);
-    const yEdges = this.#edges("y", ry, context);
-    const scale: CellScale = { max: 0, min: Infinity };
-    const s = this.#count(id, xEdges, yEdges, positions && ascending(positions), scale);
-    this.#binned.set(time, { revision, series: s });
-    return [this.inChart(s, context)];
+    const axes = this.#axesOf(context);
+    let binned = this.#binned.get(axes.key);
+    if (binned?.revision !== revision || binned.series.key !== id) {
+      const [[xBins], [yBins]] = this.#jointBins([positions], [0], [0], context, axes);
+      const scale: CellScale = { max: 0, min: Infinity };
+      const s = this.#count(id, xBins!, yBins!, positions && ascending(positions), scale);
+      binned = { revision, series: s };
+      this.#binned.set(axes.key, binned);
+    }
+    return [this.inChart(binned.series, context)];
+  }
+
+  /** The least values its axes place where the chart of `context` draws the mark, and what its bins depend on. */
+  #axesOf(context: BandContext) {
+    const least = (axis: "x" | "y") => leastOn(context, axis, this.spec.panel, this.#given(axis));
+    const [x, y] = [least("x"), least("y")];
+    return { x, y, key: `${axisKey(context, x)} ${y}` };
+  }
+
+  /**
+   * The bins along x and along y of each scale's panels (`xGroupOf`,
+   * `yGroupOf`), from their rows (every row without them) that both axes
+   * can count: none outside the edges, or before the start, given for
+   * either, nor without a place on a log one.
+   */
+  #jointBins(
+    panels: readonly (Uint32Array | undefined)[],
+    xGroupOf: readonly number[],
+    yGroupOf: readonly number[],
+    context: BandContext,
+    axes: { readonly x: number; readonly y: number },
+  ): readonly [x: AxisBins[], y: AxisBins[]] {
+    const xs = this.numbers(this.spec.x);
+    const ys = this.numbers(this.spec.y);
+    const [xSpan, ySpan] = [this.#countable("x", axes.x), this.#countable("y", axes.y)];
+    const [x, y]: [BinRange[], BinRange[]] = [[], []];
+    panels.forEach((rows, p) => {
+      const [gx, gy] = [xGroupOf[p]!, yGroupOf[p]!];
+      const ranges = [x[gx] ?? NO_RANGE, y[gy] ?? NO_RANGE] as const;
+      [x[gx], y[gy]] = jointRanges(xs, ys, rows, xSpan, ySpan, ...ranges);
+    });
+    return [
+      Array.from(x, (range) => this.#bins("x", range, context, axes.x)),
+      Array.from(y, (range) => this.#bins("y", range, context, axes.y)),
+    ];
+  }
+
+  /** The least and the greatest value the bins given along an axis placing values from `least` up can count. */
+  #countable(axis: "x" | "y", least: number): readonly [number, number] {
+    const edges = this.#explicit[axis];
+    if (edges) return [Math.max(edges[0]!, binsOn(edges, least).floor), edges[edges.length - 1]!];
+    const { start = -Infinity } = Object(this.#given(axis)) as { start?: number };
+    return [Math.max(least, start), Infinity];
   }
 
   /**
@@ -342,30 +453,16 @@ export class Histogram2DMark
     context: BandContext,
     yGroupOf: readonly number[] = xGroupOf,
   ): Series[][] {
-    const groups = `${xGroupOf.join()}|${yGroupOf.join()}|${timeKey(context)}`;
+    const axes = this.#axesOf(context);
+    const groups = `${xGroupOf.join()}|${yGroupOf.join()}|${axes.key}`;
     return this.split(roster, rows, groups, context, () => {
-      this.#forget();
-      const [xs, ys] = [this.numbers(this.spec.x), this.numbers(this.spec.y)];
-      const xRanges: BinRange[] = [];
-      const yRanges: BinRange[] = [];
-      rows.forEach((panel, p) => {
-        const [gx, gy] = [xGroupOf[p]!, yGroupOf[p]!];
-        [xRanges[gx], yRanges[gy]] = jointRanges(
-          xs,
-          ys,
-          panel,
-          xRanges[gx] ?? NO_RANGE,
-          yRanges[gy] ?? NO_RANGE,
-        );
-      });
-      const xEdges = xRanges.map((range) => (range ? this.#edges("x", range, context) : NO_BINS));
-      const yEdges = yRanges.map((range) => (range ? this.#edges("y", range, context) : NO_BINS));
+      const [xBins, yBins] = this.#jointBins(rows, xGroupOf, yGroupOf, context, axes);
       const scale: CellScale = { max: 0, min: Infinity };
       return rows.map((panel, p) =>
         this.#count(
           roster[0]!.key,
-          xEdges[xGroupOf[p]!]!,
-          yEdges[yGroupOf[p]!]!,
+          xBins[xGroupOf[p]!]!,
+          yBins[yGroupOf[p]!]!,
           ascending(panel),
           scale,
         ),
@@ -373,33 +470,40 @@ export class Histogram2DMark
     });
   }
 
-  /** Bin edges along an axis covering `range`: given, or round, or calendar ones for times. */
-  #edges(axis: "x" | "y", range: BinRange, { zone, weekStart }: TimeSettings): Float64Array {
+  /** Bins along an axis covering `range`: given, or round, or calendar ones for times, or a log axis'. */
+  #bins(
+    axis: "x" | "y",
+    range: BinRange | undefined,
+    { zone, weekStart }: TimeSettings,
+    least: number,
+  ): AxisBins {
     const explicit = this.#explicit[axis];
-    if (explicit) return explicit;
+    if (explicit) return binsOn(explicit, least);
+    if (!range) return binsOn(NO_BINS, least);
     const time = this.table.kind(this.spec[axis]) === "time";
     const calendar = time
       ? (min: number, max: number, count: number) => calendarEdges(min, max, count, zone, weekStart)
       : undefined;
-    return binEdges(this.#bins(axis), range, sturges(range.finite), calendar);
+    const edges = binEdges(this.#given(axis), range, sturges(range.finite), calendar, least);
+    return binsOn(edges, least);
   }
 
   /**
    * The series of the cells `rows` (every row without them) fill in the
-   * bins of `xEdges` by `yEdges`, its measures raising `scale.max` and
+   * bins of `xBins` by `yBins`, its measures raising `scale.max` and
    * lowering `scale.min`.
    */
   #count(
     key: string,
-    xEdges: Float64Array,
-    yEdges: Float64Array,
+    xBins: AxisBins,
+    yBins: AxisBins,
     rows: Uint32Array | undefined,
     scale: CellScale,
   ): Series {
+    const { edges: xEdges, floor: xFloor } = xBins;
+    const { edges: yEdges, floor: yFloor } = yBins;
     const xs = this.numbers(this.spec.x);
     const ys = this.numbers(this.spec.y);
-    this.#binnings.x.add(xEdges);
-    this.#binnings.y.add(yEdges);
     const weights = this.numbers(this.spec.weight);
     const nx = Math.max(0, xEdges.length - 1);
     const ny = Math.max(0, yEdges.length - 1);
@@ -407,8 +511,11 @@ export class Histogram2DMark
     const xStep = this.#explicit.x ? 0 : evenStep(xEdges);
     const yStep = this.#explicit.y ? 0 : evenStep(yEdges);
     let [total, inBins, filled] = [0, 0, 0];
-    const lost = { x: 0, y: 0, unweighted: 0, negative: 0 };
+    const lost = { x: 0, y: 0, lowX: 0, lowY: 0, unweighted: 0, negative: 0 };
     const size = rows ? rows.length : xs.length;
+    // Rows under a floor are in no cell: looked for there alone, they cost the others nothing.
+    const unplaced = (x: number, y: number) =>
+      x < xFloor ? ++lost.lowX : y < yFloor ? ++lost.lowY : 0;
     // Without bins, rows are only tested.
     const binned = nx > 0 && ny > 0;
     for (let k = 0; k < size; k++) {
@@ -427,15 +534,17 @@ export class Histogram2DMark
       }
       const weight = weights ? weights[row]! : 1;
       if (!(weight >= 0 && weight < Infinity)) {
+        if (unplaced(x, y)) continue;
         if (weight < 0 && weight > -Infinity) lost.negative++;
         else lost.unweighted++;
         continue;
       }
-      if (!binned) continue;
-      const c = xStep > 0 ? evenBinOf(xEdges, xStep, x) : binOf(xEdges, x);
-      if (c < 0) continue;
-      const r = yStep > 0 ? evenBinOf(yEdges, yStep, y) : binOf(yEdges, y);
-      if (r < 0) continue;
+      const c = !binned ? -1 : xStep > 0 ? evenBinOf(xEdges, xStep, x) : binOf(xEdges, x);
+      const r = c < 0 ? -1 : yStep > 0 ? evenBinOf(yEdges, yStep, y) : binOf(yEdges, y);
+      if (r < 0) {
+        unplaced(x, y);
+        continue;
+      }
       const at = r * nx + c;
       if (grid[at] === 0 && weight > 0) filled++;
       grid[at]! += weight;
@@ -449,14 +558,13 @@ export class Histogram2DMark
     let columns = new Int32Array(length);
     let lines = new Int32Array(length);
     let counts = new Float64Array(length);
-    const centers = { x: centersOf(xEdges), y: centersOf(yEdges) };
     let x = new Float64Array(length);
     let y = new Float64Array(length);
     for (let at = 0, k = 0; at < grid.length; at++) {
       if (!every && !(grid[at]! > 0)) continue;
       const [c, r] = [at % nx, Math.floor(at / nx)];
       [columns[k], lines[k], counts[k]] = [c, r, grid[at]!];
-      [x[k], y[k]] = [centers.x[c]!, centers.y[r]!];
+      [x[k], y[k]] = [xBins.centers[c]!, yBins.centers[r]!];
       k++;
     }
     let values = this.#measure(counts, columns, lines, xEdges, yEdges, total);
@@ -475,8 +583,9 @@ export class Histogram2DMark
     const cells: Cells = {
       xEdges,
       yEdges,
-      xCells: binCells(xEdges, centers.x),
-      yCells: binCells(yEdges, centers.y),
+      binning: this.#binnings.share(this.rows().revision, { x: xEdges, y: yEdges }),
+      xCells: binCells(xBins),
+      yCells: binCells(yBins),
       columns,
       rows: lines,
       counts,
@@ -517,7 +626,8 @@ export class Histogram2DMark
 
   /**
    * What the cells of `parts` leave out (model/omissions.ts): rows without
-   * an x, then without a y, then without a weight or of a negative one.
+   * an x, then without a y, then those a log axis cannot place, or whose
+   * bin it cannot, then without a weight or of a negative one.
    * Rows outside bins given, and in cells at or under `threshold`, are
    * left out as asked.
    */
@@ -528,14 +638,11 @@ export class Histogram2DMark
       if (!lost) continue;
       tally.add("missing-value", "row", lost.x, x);
       tally.add("missing-value", "row", lost.y, y);
+      tally.add("non-positive-log", "row", lost.lowX, x);
+      tally.add("non-positive-log", "row", lost.lowY, y);
       tally.add("missing-value", "row", lost.unweighted, weight);
       tally.add("negative", "row", lost.negative, weight);
     }
-  }
-
-  #forget(): void {
-    this.#binnings.x.clear();
-    this.#binnings.y.clear();
   }
 
   /**
@@ -543,14 +650,26 @@ export class Histogram2DMark
    * bins): its bin along x and along y (holding the right edge, the last),
    * and, with weights, rows of a usable weight, as cells count them.
    */
-  groupsOf(key: string): readonly ProvenanceGroup[] | undefined {
-    const [, x, y, ...rest] = JSON.parse(key) as unknown[];
+  groupsOf(
+    key: string,
+    drawn?: readonly DrawnMark[],
+    panel?: string,
+  ): readonly ProvenanceGroup[] | undefined {
+    const [mark, x, y, ...rest] = JSON.parse(key) as unknown[];
     if (!Array.isArray(x) || !Array.isArray(y) || rest.length > 0) return undefined;
     const { weight } = this.spec;
-    const across = binGroup(this.spec.x, x as [number, number], this.#binnings.x);
-    const down = binGroup(this.spec.y, y as [number, number], this.#binnings.y);
-    if (!across || !down) return undefined;
-    return [across, down, ...(weight === undefined ? [] : [weighed(weight)])];
+    const groups = this.#binnings.groups(
+      (edges) => [
+        binGroup(this.spec.x, x as [number, number], edges.x),
+        binGroup(this.spec.y, y as [number, number], edges.y),
+      ],
+      mark,
+      (s) => this.cellsOf(s)?.binning,
+      drawn,
+      panel,
+    );
+    if (groups && weight !== undefined) groups.push(weighed(weight));
+    return groups;
   }
 
   /**
@@ -961,22 +1080,30 @@ function sturges(count: number): number {
   return Math.min(50, Math.ceil(Math.log2(Math.max(1, count))) + 1);
 }
 
-/** `x` and `y` ranges widened by the rows (every row without them) where both are values. */
+/**
+ * `x` and `y` ranges widened by the rows (every row without them) where both
+ * are values.
+ */
 function jointRanges(
   xs: NumericArray,
   ys: NumericArray,
   rows: Uint32Array | undefined,
+  [xFrom, xTo]: readonly [number, number],
+  [yFrom, yTo]: readonly [number, number],
   x: BinRange,
   y: BinRange,
 ): [BinRange, BinRange] {
   let [xMin, xMax, yMin, yMax] = [x.min, x.max, y.min, y.max];
   let pairs = 0;
+  // Where any value counts, as mostly, comparing each would cost a tenth more time.
+  const bounded = Math.max(xFrom, yFrom, -xTo, -yTo) > -Infinity;
   const length = rows ? rows.length : xs.length;
   for (let k = 0; k < length; k++) {
     const row = rows ? rows[k]! : k;
     const a = xs[row]!;
     const b = ys[row]!;
     if (!(Number.isFinite(a) && Number.isFinite(b))) continue;
+    if (bounded && !(a >= xFrom && a <= xTo && b >= yFrom && b <= yTo)) continue;
     pairs++;
     if (a < xMin) xMin = a;
     if (a > xMax) xMax = a;
@@ -989,12 +1116,15 @@ function jointRanges(
   ];
 }
 
-/** Bins along an axis as cells: from each edge to the next, on a lattice when evenly spaced. */
-function binCells(edges: Float64Array, centers: Float64Array): AxisCells {
+/**
+ * Bins along an axis as cells: from each edge to the next, on a lattice when
+ * evenly spaced on the axis (a log one's are placed edge by edge).
+ */
+function binCells({ edges, centers, floor }: AxisBins): AxisCells {
   const n = centers.length;
   const lower = edges.subarray(0, n);
   const upper = edges.subarray(1, n + 1);
-  const step = evenStep(edges);
+  const step = floor === -Infinity ? evenStep(edges) : 0;
   const lattice =
     step > 0 ? { start: edges[0]!, width: step, slots: undefined, size: n } : undefined;
   return new AxisCells(centers, lower, upper, new Int32Array(0), lattice);

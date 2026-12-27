@@ -57,7 +57,7 @@ export const GERMAN = {
   missingValue: "ohne {field}",
   notPositive: "mit {field} nicht über null auf einer logarithmischen Skala",
   binsNotPositive:
-    "in Klassen von {field}, die nicht über null beginnen, auf logarithmischer Skala",
+    "mit {field} oder dem Beginn der Klasse nicht über null auf einer logarithmischen Skala",
   negative: "mit {field} unter null",
   inBreaks: "in Achsenunterbrechungen",
   replaced: "durch spätere Daten ersetzt",

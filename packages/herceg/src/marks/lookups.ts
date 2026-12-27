@@ -260,7 +260,7 @@ export function lookups({ rowOf }: PickKit) {
       mark: ContourMark,
       drawn: DrawnMark,
       query: PickQuery,
-      { along, ringShown, inside }: ContourPicking,
+      { ringShown, inside }: ContourPicking,
     ): PickResult | undefined {
       /**
        * The band region nearest a pixel within `reach` of what `clip` keeps
@@ -317,15 +317,10 @@ export function lookups({ rowOf }: PickKit) {
           const { x, y } = frame;
           const contours = mark.contours.get(s.values);
           if (!contours) return undefined;
-          const { boxes } = contours.sets[contours.parts[position * 2]!]!;
-          const r = contours.parts[position * 2 + 1]! * 4;
-          const { xs, ys } = contours.grid;
+          const box = mark.box(contours, position);
           // With half what their edges paint past them (so straight lines have an area).
           const grow = mark.edgeWidth(s, frame) / 2;
-          const x0 = x.map(along(xs, boxes[r]!));
-          const y0 = y.map(along(ys, boxes[r + 1]!));
-          const x1 = x.map(along(xs, boxes[r + 2]!));
-          const y1 = y.map(along(ys, boxes[r + 3]!));
+          const [x0, y0, x1, y1] = [x.map(box[0]), y.map(box[1]), x.map(box[2]), y.map(box[3])];
           const ring = boxOf(
             Math.min(x0, x1) - grow,
             Math.min(y0, y1) - grow,

@@ -22,7 +22,7 @@ import { geopoint } from "../../src/marks/geopoint.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
-import { binGroup } from "../../src/marks/histogram2d.ts";
+import { Binnings, binGroup } from "../../src/marks/histogram2d.ts";
 import type { Mark, MarkKey } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -300,7 +300,7 @@ describe("aggregates", () => {
     expect(first.condition).toBeNull();
   });
 
-  it("give a bin panels bin otherwise no condition, and the rows it counts in its panel", () => {
+  it("say a bin panels bin otherwise as its own panel counts it", () => {
     const data = table({
       v: [10, 15, 20, 0, 12, 20, 30],
       site: ["a", "a", "a", "b", "b", "b", "b"],
@@ -317,25 +317,43 @@ describe("aggregates", () => {
       return clicked(model, rects[i * 4]! + rects[i * 4 + 2]! / 2, rects[i * 4 + 1]! + 2);
     };
     const [a, b] = [binOf("a", 0), binOf("b", 1)];
-    for (const bin of [a, b]) {
-      expect(bin.condition).toBeNull();
-      expect(bin.groups).toEqual([]);
+    expect(a.groups[0]).toEqual({ field: "v", from: 10, to: 20, closed: true });
+    expect(b.groups[0]).toEqual({ field: "v", from: 10, to: 20 });
+    for (const [bin, rows] of [
+      [a, [0, 1, 2]],
+      [b, [4]],
+    ] as const) {
+      expect([...bin.rows!().positions]).toEqual(rows);
+      expectRowsMatch(bin, data);
     }
-    expect([...a.rows!().positions]).toEqual([0, 1, 2]);
-    expect([...b.rows!().positions]).toEqual([4]);
   });
 
-  it("name a bin only where every panel's binning bins it alike", () => {
+  it("name a bin only where every binning its mark keeps bins it alike", () => {
     const [field, bin] = ["v", [10, 20] as const];
     const last = Float64Array.of(0, 10, 20);
     const middle = Float64Array.of(0, 10, 20, 30);
-    expect(binGroup(field, bin, [last])).toEqual({ field, from: 10, to: 20, closed: true });
-    expect(binGroup(field, bin, [middle, middle])).toEqual({ field, from: 10, to: 20 });
-    // One panel's last bin, another's middle one: no one interval says both.
-    expect(binGroup(field, bin, [last, middle])).toBeUndefined();
-    // Cumulative bins start at each binning's first edge.
-    expect(binGroup(field, bin, [middle, Float64Array.of(5, 10, 20, 30)], true)).toBeUndefined();
-    expect(binGroup(field, [40, 50], [middle])).toBeUndefined();
+    const other = Float64Array.of(5, 10, 20, 30);
+    for (const [charts, group, cumulative] of [
+      [[last], { field, from: 10, to: 20, closed: true }],
+      [[middle, middle, other], { field, from: 10, to: 20 }],
+      // One's last bin, another's middle one: no one interval says both.
+      [[last, middle], undefined],
+      // Cumulative bins start at each binning's first edge.
+      [[middle, other], undefined, true],
+      [[Float64Array.of(1, 2)], undefined],
+    ] as const) {
+      const kept = new Binnings<Float64Array>();
+      // Of rows since changed, which nothing drawn is of.
+      kept.share("1", Float64Array.of(10, 20, 30));
+      for (const edges of charts) kept.share("2", edges);
+      const read = (edges: Float64Array) => [binGroup(field, bin, edges, cumulative)];
+      const groups = kept.groups(read);
+      expect(groups).toEqual(group && [group]);
+      // Charts made again bin alike, and add nothing to look through.
+      const count = kept.current().length;
+      expect(kept.share("2", charts[0].slice())).toBe(charts[0]);
+      expect(kept.current()).toHaveLength(count);
+    }
   });
 });
 

@@ -89,7 +89,7 @@ export function itemCondition(
     .drawnMarks()
     .filter((d) => d.layout && d.mark === parts[0] && (panel ?? d.panel) === d.panel);
   const grouped = (): Expression | undefined => {
-    const groups = groupsOf(mark, key, parts);
+    const groups = groupsOf(mark, key, parts, model, panel);
     return groups && and(matching(groups));
   };
   if (table && laid.length > 0) {
@@ -122,17 +122,20 @@ function matching(groups: readonly ProvenanceGroup[]): Expression[] {
 }
 
 /**
- * What the item keyed `key` (parsed as `parts`) of `mark` groups by: what
- * an aggregate's mark says (`Mark.groupsOf`); an `itemKey` value; a bar's
- * position's value and its series' value. Undefined for a row named by its
+ * What the item keyed `key` (parsed as `parts`) of `mark` groups by where
+ * `model` last drew it, in `panel` or in any: what an aggregate's mark says
+ * (`Mark.groupsOf`); an `itemKey` value; a bar's position's value and its
+ * series' value. Undefined for a row named by its
  * identity, and for keys of no item.
  */
 export function groupsOf(
   mark: Mark,
   key: string,
   parts: readonly unknown[],
+  model: ChartModel,
+  panel?: string,
 ): readonly ProvenanceGroup[] | undefined {
-  const groups = mark.groupsOf?.(key);
+  const groups = mark.groupsOf?.(key, model.drawnMarks(), panel);
   if (groups) return groups;
   // An item of a pair names its value field and series value first (see
   // model/items.ts), and holds that value's rows: no group says those of

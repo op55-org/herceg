@@ -43,8 +43,6 @@ export abstract class CountedCellsMark<
   readonly bandPadding = 0;
   /** Automatic domains end at the cells' edges rather than at round values. */
   readonly tight = true;
-  /** What the spec's messages call its cells. */
-  protected abstract readonly shapes: string;
   readonly #splits = new WeakMap<Uint32Array, Split>();
   /** Each series' cells, by its values, which only it holds. */
   readonly #cells = new WeakMap<NumericArray, Cells>();
@@ -75,8 +73,12 @@ export abstract class CountedCellsMark<
     theme: Theme,
     paint: PaintReader,
   ): SequentialScale | undefined;
-  /** What the cells `s` counted cover along an axis; undefined where they cover nothing. */
-  protected abstract covers(s: Series, axis: "x" | "y"): readonly [number, number] | undefined;
+  /** What the cells `s` counted cover along an axis (`log`: a log one); undefined where they cover nothing. */
+  protected abstract covers(
+    s: Series,
+    axis: "x" | "y",
+    log: boolean,
+  ): readonly [number, number] | undefined;
   /** `cells` as a selection's rows are counted in them. */
   protected abstract countedRows(cells: Cells): CellRows;
   /** The position of the cell of `s` drawn under a pixel, or -1. Clicks read it. */
@@ -196,14 +198,10 @@ export abstract class CountedCellsMark<
     axis: "x" | "y",
     log: boolean,
   ): readonly [number, number] | undefined {
-    if (log)
-      throw new Error(
-        `${this.spec.type} ${axis}: ${this.shapes} cannot go on a log ${axis} axis yet; use a linear one`,
-      );
     let lo = Infinity;
     let hi = -Infinity;
     for (const s of series) {
-      const span = this.covers(s, axis);
+      const span = this.covers(s, axis, log);
       if (!span) continue;
       lo = Math.min(lo, span[0]);
       hi = Math.max(hi, span[1]);

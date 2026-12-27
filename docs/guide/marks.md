@@ -773,9 +773,16 @@ hg.heatmap(color=grid, x=xs, y=ys)  # a 2D array: row i, column j at y[i], x[j]
   (`"log"` for values spanning decades) set the color scale
   ([Styling](styling.md#continuous-color)). Heatmaps show a color
   legend or a colorbar instead of series entries.
+- **Log axes.** Give the axis `type: "log"`: cells at values reach halfway
+  to their neighbors as the axis places them, so cells at 1, 10, and 100
+  are as wide as each other, and cells between edges stand between their
+  edges. Rows at or below zero make no cell, along either axis, and are
+  [reported](data.md#what-charts-leave-out). `xStep` is refused
+  on a log x axis, and `yStep` on a log y axis: a width in the field's units
+  has no one width there. The other axis' step stays as it is.
 - **Time breaks.** Rows inside breaks are not drawn; cells either side meet
   at the seam.
-- **Limits.** Heatmaps refuse log axes. Calendars take no `x`, `y`, steps,
+- **Limits.** Calendars take no `x`, `y`, steps,
   bands, or time breaks. Edge cells take no steps, bands, or time breaks.
 
 ## Segments

@@ -8,10 +8,47 @@ import type { CellIndex } from "../lod/cell-index.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { usableDomain } from "../model/axis.ts";
 import type { PositionScale } from "../scale/scale.ts";
-import type { BandPlaces } from "./series.ts";
+import type { BandContext } from "./mark.ts";
+import type { BandPlaces, Logs } from "./series.ts";
 
 /** How far, in cells, values may stray from a lattice and still be drawn on it. */
 const TOLERANCE = 1e-6;
+/** Where values stand on an axis uneven in them: around its time breaks, or by their logarithms. */
+export type Places = Pick<Breaks, "hides" | "collapse" | "expand">;
+
+/** Where a log axis places values, all above zero (`onLogs`). */
+export const LOG_PLACES: Places = {
+  hides: () => false,
+  collapse: Math.log10,
+  // Edges past the numbers a scale takes stay on the last.
+  expand: (place) => Math.min(Number.MAX_VALUE, Math.max(Number.MIN_VALUE, 10 ** place)),
+};
+
+/** Which axes are logarithmic where a mark of `panel` is drawn. */
+export function logsOf({ log }: BandContext, panel: string | undefined): Logs {
+  return `${log?.("x", panel) ? "x" : ""}${log?.("y", panel) ? "y" : ""}`;
+}
+
+/**
+ * A column's values, missing in rows log axes leave out: those with an x or
+ * a y (as `read` gives them) at or below zero there. So a row left out for
+ * one makes no cell along the other. The column itself where no axis is log.
+ */
+export function onLogs(
+  column: NumericArray,
+  logs: Logs,
+  read: (axis: "x" | "y") => NumericArray,
+): NumericArray {
+  if (!logs) return column;
+  const kept = Float64Array.from(column);
+  for (const axis of ["x", "y"] as const) {
+    if (!logs.includes(axis)) continue;
+    const values = read(axis);
+    for (let row = 0; row < kept.length; row++) if (values[row]! <= 0) kept[row] = Number.NaN;
+  }
+  return kept;
+}
+
 /** Most lattice slots: slot numbers are whole numbers in 32-bit arrays. */
 const MAX_SLOTS = 2 ** 30;
 
@@ -43,8 +80,10 @@ export class AxisCells {
   readonly cells: Int32Array;
   /** Set when the cells lie on a lattice of places (within a millionth of a cell), which draws faster. */
   readonly lattice: Lattice | undefined;
-  /** The breaks cells are placed around: places are the time an axis with them shows. */
-  readonly breaks: Breaks | undefined;
+  /** Where the axis places values, on one uneven in them: `lower`, `upper`, and the lattice are such places. */
+  readonly uneven: Places | undefined;
+  /** Edges as given, which their places come only near on a log axis. */
+  readonly #given: readonly [lower: Float64Array, upper: Float64Array] | undefined;
 
   constructor(
     values: Float64Array,
@@ -52,14 +91,16 @@ export class AxisCells {
     upper: Float64Array,
     cells: Int32Array,
     lattice: Lattice | undefined,
-    breaks?: Breaks,
+    uneven?: Places,
+    given?: readonly [lower: Float64Array, upper: Float64Array],
   ) {
     this.values = values;
     this.lower = lower;
     this.upper = upper;
     this.cells = cells;
     this.lattice = lattice;
-    this.breaks = breaks;
+    this.uneven = uneven;
+    this.#given = given;
   }
 
   get length(): number {
@@ -68,12 +109,12 @@ export class AxisCells {
 
   /** Where a value is placed among the cells' edges. */
   place(value: number): number {
-    return this.breaks ? this.breaks.collapse(value) : value;
+    return this.uneven ? this.uneven.collapse(value) : value;
   }
 
   /** The value at a place, as scales take it. */
   value(place: number): number {
-    return this.breaks ? this.breaks.expand(place) : place;
+    return this.uneven ? this.uneven.expand(place) : place;
   }
 
   /**
@@ -106,7 +147,13 @@ export class AxisCells {
 
   /** The values at the edges of cells `first` to `last`. */
   extent(first: number, last: number): [number, number] {
-    return [this.value(this.lower[first]!), this.value(this.upper[last]!)];
+    return [this.edge(first, 0), this.edge(last, 1)];
+  }
+
+  /** The value at a cell's lower (0) or upper (1) edge. */
+  edge(cell: number, side: 0 | 1): number {
+    if (this.#given) return this.#given[side][cell]!;
+    return this.value((side ? this.upper : this.lower)[cell]!);
   }
 }
 
@@ -126,17 +173,17 @@ export class AxisCells {
  * On a time axis with breaks, values in time it leaves out have no cell,
  * and the others are placed in the time it shows (`Breaks.collapse`), so
  * cells either side of a break meet at its seam as if the break were not
- * there.
+ * there. On a log axis (`LOG_PLACES`), halfway is halfway on the axis.
  */
 export function placeCells(
   column: NumericArray,
   step: number | undefined,
   time: boolean,
-  breaks?: Breaks,
+  uneven?: Places,
   name = "heatmap",
 ): AxisCells {
   const [values, cells] = distinct(column);
-  return cellsAt(values, cells, step, time, breaks, name);
+  return cellsAt(values, cells, step, time, uneven, name);
 }
 
 /**
@@ -150,27 +197,35 @@ export function cellsAt(
   rowCells: Int32Array,
   step: number | undefined,
   time: boolean,
-  breaks: Breaks | undefined,
+  uneven: Places | undefined,
   name: string,
 ): AxisCells {
   let [values, cells] = [distinctValues, rowCells];
   let places = values;
-  if (breaks) {
+  if (uneven) {
     const kept = new Int32Array(values.length);
     let shown = 0;
-    for (let i = 0; i < values.length; i++) kept[i] = breaks.hides(values[i]!) ? -1 : shown++;
+    for (let i = 0; i < values.length; i++) kept[i] = uneven.hides(values[i]!) ? -1 : shown++;
     if (shown < values.length) {
       values = values.filter((_, i) => kept[i]! >= 0);
       for (let k = 0; k < cells.length; k++) if (cells[k]! >= 0) cells[k] = kept[cells[k]!]!;
     }
-    places = values.map((v) => breaks.collapse(v));
+    places = values.map((v) => uneven.collapse(v));
   }
   const n = values.length;
-  // A lattice whose edges float error moves off a value's own cell is no lattice.
-  let lattice = n > 0 ? latticeOf(places, step, time) : undefined;
+  // A lattice whose edges float error moves off a value's own cell is no
+  // lattice, nor is one with an edge past the numbers, drawn short of it.
+  const log = uneven === LOG_PLACES;
+  // A lone value's cell on a log axis reaches a decade either way.
+  const width = log && n === 1 ? 2 : step;
+  let lattice = n > 0 ? latticeOf(places, width, time) : undefined;
   let edges = lattice && latticeEdges(lattice, n);
-  if (edges && misplaced(places, edges) >= 0) [lattice, edges] = [undefined, undefined];
-  edges ??= midpointEdges(places, step);
+  if (
+    edges &&
+    (misplaced(places, edges) >= 0 || (log && (edges[0][0]! < -323 || edges[1][n - 1]! > 308)))
+  )
+    [lattice, edges] = [undefined, undefined];
+  edges ??= midpointEdges(places, width);
   const wrong = misplaced(places, edges);
   if (wrong >= 0)
     throw new RangeError(
@@ -178,7 +233,7 @@ export function cellsAt(
         ? `${name}: values near ${values[wrong]} are too close to tell their cells apart`
         : `${name}Step: ${step} is too small for values near ${values[wrong]}; give a larger step`,
     );
-  return new AxisCells(values, edges[0], edges[1], cells, lattice, breaks);
+  return new AxisCells(values, edges[0], edges[1], cells, lattice, uneven);
 }
 
 /**
@@ -187,9 +242,15 @@ export function cellsAt(
  * reaching to the upper edge its rows share. Rows without both edges, or
  * with an upper edge not above the lower, have no cell. Cells of one lower
  * edge and two upper ones, or that overlap, are refused (in errors that
- * `name` the axis). Evenly spaced cells of one width lie on a lattice.
+ * `name` the axis). Evenly spaced cells of one width lie on a lattice; on an
+ * `uneven` axis, widths are those on the axis.
  */
-export function boundedCells(lower: NumericArray, upper: NumericArray, name: string): AxisCells {
+export function boundedCells(
+  lower: NumericArray,
+  upper: NumericArray,
+  name: string,
+  uneven?: Places,
+): AxisCells {
   const [starts, cells] = distinct(lower);
   const ends = new Float64Array(starts.length).fill(Number.NaN);
   for (let row = 0; row < cells.length; row++) {
@@ -225,13 +286,10 @@ export function boundedCells(lower: NumericArray, upper: NumericArray, name: str
       throw new RangeError(
         `${name}1: the cells from ${lowerEdges[i - 1]} to ${upperEdges[i - 1]} and from ${lowerEdges[i]} to ${upperEdges[i]} overlap; give cells that do not`,
       );
-  return new AxisCells(
-    lowerEdges,
-    lowerEdges,
-    upperEdges,
-    cells,
-    boundedLattice(lowerEdges, upperEdges),
-  );
+  const given = [lowerEdges, upperEdges] as const;
+  const placed = (edges: Float64Array) => (uneven ? edges.map((v) => uneven.collapse(v)) : edges);
+  const [from, to] = [placed(lowerEdges), placed(upperEdges)];
+  return new AxisCells(lowerEdges, from, to, cells, boundedLattice(from, to), uneven, given);
 }
 
 /** The lattice cells between edges lie on, if they are all one width, a whole number of widths apart. */

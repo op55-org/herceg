@@ -3650,7 +3650,11 @@ export type HistogramSpec = Histogram1DSpec | Histogram2DSpec;
 export type Histogram1DSpec = SeriesBase & {
   type: "histogram";
   tooltip?: SummaryTooltipSpec<BinMeasure>;
-  /** About how many bins, a bin width and where bins start, or the bins' edges; by default from the data size. */
+  /**
+   * About how many bins, a bin width and where bins start, or the bins'
+   * edges; by default from the data size. On a log axis, a count
+   * gives a round number of bins to the decade.
+   */
   bins?: BinSpec;
   /** Category field: one histogram per value, overlaid, stacked, or dodged. */
   series?: Field;
@@ -3715,7 +3719,8 @@ export interface Histogram2DSpec extends Omit<MarkBase, "axis">, Legended {
   y: Field;
   /**
    * Bins along both axes (`BinSpec`), or along each: `{ x, y }`, either
-   * left out for the default, about log2(n) + 1 round bins.
+   * left out for the default, about log2(n) + 1 round bins, or on a log
+   * axis, a round number of bins to the decade.
    */
   bins?: BinSpec | { x?: BinSpec; y?: BinSpec };
   /** A number field each row counts as, in place of 1, as for bars. */
@@ -3925,8 +3930,9 @@ interface PointStyleSpec extends SeriesBase, SeriesTooltip, RowItems {
  * `x1` and `x2`, `y1` and `y2`), or the days of a `date` laid out as a calendar. Category fields give one column (or
  * row) per category. Number and time fields place a cell at each distinct
  * value along a number or time axis, reaching halfway to the values beside
- * it (or `xStep` / `yStep` wide); with `xBanded` / `yBanded`, they give one
- * column (or row) per distinct value instead.
+ * it as the axis places them, linear or log (or `xStep` / `yStep` wide); with
+ * `xBanded` / `yBanded`, they give one column (or row) per distinct value
+ * instead.
  */
 export type HeatmapSpec = HeatmapGridSpec | HeatmapCalendarSpec;
 
@@ -3979,8 +3985,9 @@ export type CellReduce = "last" | "mean" | "sum" | "min" | "max";
  * the distinct y values; a matrix table holds one as it is), with lines
  * where the field crosses each threshold, or bands filled from one
  * threshold up to the next. Values are interpolated linearly between grid
- * points; points without a value leave holes. Contours end where the grid
- * does.
+ * points, along a log axis by their positions' logarithms (points at or below
+ * zero there are left out); points without a value leave holes. Contours end
+ * where the grid does.
  */
 export interface ContourSpec extends Omit<MarkBase, "axis" | keyof SelectionLooks>, Legended {
   type: "contour";
@@ -4050,7 +4057,8 @@ type HeatmapXSpec =
       /**
        * Each cell's width along a number or time x (milliseconds for times),
        * centered on its value but never past halfway to a closer neighbor, so
-       * values further apart leave gaps. Not with `xBanded`. @exclusiveMinimum 0
+       * values further apart leave gaps. Not with `xBanded`, nor on a log
+       * axis. @exclusiveMinimum 0
        */
       xStep?: number;
       /**

@@ -58,6 +58,21 @@ horizontal ones (lengths from x = 0), or both for a
   [`weekStart`](axes-and-legends.md#weeks-and-quarters). Each bin holds
   `edges[i] <= value < edges[i + 1]`, the last its right edge too, as in
   NumPy. Values outside the edges, or below a fixed `start`, are left out.
+- **Log axes.** Amounts, latencies, and sizes span decades: give the axis
+  `type: "log"` (Python: `x_axis=hg.AxisOptions(type="log")`), and default
+  bins, or about as many as `bins` counts, are nearly as wide as each other
+  there: 1, 2, 3, 5, 10, 20, ... to the decade, every power of ten an edge,
+  or over a wider range one every 1, 2, 3, 5, ... decades. Edges are rounded
+  to four digits, more for finer bins, so widths differ by less than half a
+  percent. Times bin so too, by their epoch milliseconds. A
+  `{ step, start }` and edges given stay in the field's units, so their
+  widths on the axis differ; steps go on from the first edge above zero.
+  Values at or below zero are in no bin; nor are those in a bin given that
+  starts there. Both are
+  [counted as left out](data.md#what-charts-leave-out).
+  `"frequency"` and `"density"` stay per unit of the field, so equal counts
+  in wider bins have lower bars; `"count"`, `"probability"`, and `"percent"`
+  compare bins as they look.
 - **Overlay.** Several series overlay translucently by default; dodged bars
   are opaque; steps and polygons are 0.75 opaque (0.25 overlaid).
 - **Facets.** Each panel counts its own rows, in bins chosen from the
@@ -85,7 +100,11 @@ histogram(penguins, { x: "flipper", y: "mass", bins: { x: 30, y: [2500, 3500, 45
 hg.histogram(penguins, x="flipper", y="mass", bins={"x": 30, "y": 20})
 ```
 
-- `bins` bins both axes alike, or each with `{ x, y }`.
+- `bins` bins both axes alike, or each with `{ x, y }`. A
+  [log axis](#histograms) bins as for one field. Rows outside the edges, or
+  before the `start`, given for one axis, or without a place on a log one,
+  have no part in choosing the other's bins (those between zero and the
+  first edge above it still do where a `start` below zero is given).
 - Cells are colored from 0 to the fullest cell (`colors`, `colorDomain`,
   `colorMidpoint` as for heatmaps), or with `colorType: "log"`, from the
   emptiest cell by their logarithms. `"frequency"` and `"density"` are
@@ -96,7 +115,7 @@ hg.histogram(penguins, x="flipper", y="mass", bins={"x": 30, "y": 20})
 - Counting a million pairs into 50 × 50 bins and drawing them takes about
   12 ms (Node); static SVG holds the image (about 18 KB for those bins).
 - **Limits.** One distribution: no `series` (facet instead), stacks,
-  dodges, cumulative counts, or elements. No log axes or time breaks.
+  dodges, cumulative counts, or elements. No time breaks.
 
 ## Hexagonal bins
 
@@ -150,7 +169,7 @@ hg.hexbin(flights, x="distance", y="delay", bins={"x": 40, "y": 23},
   range numbers cannot split into hexagons (too wide for a hexagon's width
   to be a number, or too narrow for its corners to differ) is refused:
   given, at `extent`; inferred from the rows, with a request for one. No
-  log axes, time breaks, value animation (new values show at once), or
+  log axes (a histogram of x and y takes them), time breaks, value animation (new values show at once), or
   lasso selection.
 
 ## Box plots
@@ -341,6 +360,11 @@ hg.contour(color=grid, x=xs, y=ys, thresholds=[0.1, 0.5, 0.9])  # lines of a 2D 
   so contours never cross and rings always close. A grid point without a
   value leaves its four cells out as a hole. Bands are disjoint polygons
   with holes, sharing their boundaries.
+- **Log axes.** Give the axis `type: "log"`: values between two grid lines
+  are interpolated along the axis, by the logarithms of their positions.
+  Grid lines at or below zero are left out, of the color ramp and automatic
+  thresholds too, and their rows are
+  [reported](data.md#what-charts-leave-out).
 - **Readings.** Each band (or line) is a series: tooltips name the band's
   range or the line's level; the keyboard reads bands in order and their
   regions one by one; the legend keys each band.
@@ -349,7 +373,7 @@ hg.contour(color=grid, x=xs, y=ys, thresholds=[0.1, 0.5, 0.9])  # lines of a 2D 
   uniform noise is the worst case (about 550 ms and 81 MiB).
 - **Limits.** Rows scattered rather than on a grid (values at under a
   quarter of the grid's points) are refused: bin them with a 2D histogram
-  or estimate a density. No log axes, time breaks, or labels along lines.
+  or estimate a density. No time breaks or labels along lines.
   Regions are not rows: clicks and brushes select none of them.
 
 ## Dendrograms

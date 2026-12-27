@@ -1528,7 +1528,19 @@ export class ChartModel {
       paint: this.#readings.color,
       features: this.#featured,
       breaks: this.#xBreaks("time", this.#config.timeZone ?? "local"),
+      log: (axis, panel) => this.#onLog(axis, panel),
     };
+  }
+
+  /**
+   * Whether `axis` is logarithmic in subplot `panel` (the chart, without
+   * subplots), as the options set it: for a mark of every panel, as its
+   * panels agree, in the first.
+   */
+  #onLog(axis: "x" | "y", panel: string | undefined): boolean {
+    const { panels } = this.#config;
+    const key = panel === "*" ? panels?.list[0]?.id : panel;
+    return (panels?.typeOf(key, axis) ?? this.#config[axis]?.type) === "log";
   }
 
   #palette: Palette = (key, _label, color): string =>
@@ -2141,7 +2153,11 @@ export class ChartModel {
         return several ? `${kind} ${mark + 1}` : kind;
       },
       (mark, field) => this.fieldLabel(field, indexOf(mark)),
-      (mark) => marks[indexOf(mark)]!.spec.type === "histogram",
+      // Rows of a bin given that starts there go with it, whatever their own values.
+      (mark) => {
+        const spec = marks[indexOf(mark)]!.spec as { type: string; bins?: unknown };
+        return spec.type === "histogram" && typeof spec.bins === "object";
+      },
       this.say,
     );
     // The value axes left out for width, as one sentence.
@@ -3980,8 +3996,9 @@ export class ChartModel {
         (frame.placedGroups ? this.#featured?.placer : this.#featured?.labels)
       )?.(drawn, this.#featured);
       records.push(...drawn);
+      // One without series may still count what it leaves out.
       for (const { of: mark, frame: own, series } of drawn)
-        if (series.length > 0) seriesMarks.push({ mark, frame: own, series });
+        if (series.length > 0 || mark.omissions) seriesMarks.push({ mark, frame: own, series });
       const geometry = drawn.flatMap(({ of: mark, mark: id, geometry }) => {
         // What labels placed as they are drawn took here, asked before the next panel draws them.
         if (rooms && mark.roomPlaced)
@@ -4993,7 +5010,7 @@ export class ChartModel {
     const policies = new Map<Mark, Set<string>>();
     for (const { mark, frame } of this.#panelMarks) {
       // Marks counting nothing that summarize rows are not read below.
-      if (!counted(mark) && mark.summarizes) continue;
+      if (!counted(mark) && !mark.omissions && mark.summarizes) continue;
       const reading = readingOf(mark);
       const reserved = reserves?.(frame.panel);
       const kept = (["x", "y"] as const)
@@ -5018,7 +5035,7 @@ export class ChartModel {
     const placed = new Map<string, number>();
     for (const { mark, frame, series } of this.#panelMarks) {
       // Marks counting nothing may still be described by their rows' facts.
-      const counts = counted(mark);
+      const counts = counted(mark) || !!mark.omissions;
       if (!counts && mark.summarizes) continue;
       const tally = counts ? tallyOf(mark) : undefined;
       const apart = scales.get(mark)!.size > 1;

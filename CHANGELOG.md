@@ -56,6 +56,11 @@ as a portable JSON spec. Custom drawing code stays in the application.
   [Calendar heatmaps](docs/guide/marks.md#heatmaps) run along either axis,
   with borders between months, quarters, or years, and any heatmap takes a
   `gap` between its cells.
+  On a log axis, [histograms](docs/guide/statistical-charts.md#histograms)
+  of one or two fields have a round number of bins to the decade, heatmap
+  cells reach halfway to their neighbors as the axis places them, and
+  [contours](docs/guide/statistical-charts.md#contours) are interpolated
+  along it.
   [Street maps](docs/guide/maps.md#street-maps) draw credited XYZ tiles
   under Web Mercator layers, with dark and high-density variants. Each
   map fits above its credit. `basemap.fitMaxZoom` (Python `fit_max_zoom`)

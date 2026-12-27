@@ -119,8 +119,9 @@ def heatmap(
     time axis, which zooms and pans: each cell reaches halfway to the
     values beside it, or with ``x_step`` / ``y_step`` (milliseconds for
     times) is that wide around its value, never past halfway to a
-    closer neighbor, so values further apart leave gaps. ``x_banded`` /
-    ``y_banded`` give one column (or row) per distinct number or time
+    closer neighbor, so values further apart leave gaps. On a log axis,
+    halfway is halfway on the axis, and its own step is refused.
+    ``x_banded`` / ``y_banded`` give one column (or row) per distinct number or time
     instead, as categories have.
 
     A calendar lays the days out in the chart's ``time_zone``: with
@@ -376,8 +377,9 @@ def contour(
     array ``color`` (as in ``go.Contour(z=...)``), row ``i`` and column
     ``j`` is the value at ``y[i]`` and ``x[j]`` (positions 0, 1, 2, ...
     without them), sent as a matrix. Values are interpolated linearly
-    between grid points; points without a value leave holes, and contours
-    end where the grid does.
+    between grid points, along a log axis by their positions' logarithms
+    (points at or below zero there are left out); points without a value
+    leave holes, and contours end where the grid does.
 
     ``thresholds`` is about how many round values across the field (10
     by default; for bands, round edges covering it), or the values,

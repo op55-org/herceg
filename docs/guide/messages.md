@@ -140,7 +140,7 @@ In the description and the omission caption.
 | `spokes` | {count} spoke<br>{count} spokes |
 | `missingValue` | missing {field} |
 | `notPositive` | with {field} at or below zero on a log scale |
-| `binsNotPositive` | in bins of {field} that start at or below zero on a log scale |
+| `binsNotPositive` | with {field}, or its bin's start, at or below zero on a log scale |
 | `negative` | with {field} below zero |
 | `inBreaks` | in axis breaks |
 | `replaced` | replaced by later data |

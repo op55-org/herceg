@@ -2772,7 +2772,7 @@
         },
         "binsNotPositive": {
           "title": "Bins not positive",
-          "description": "\"in bins of {field} that start at or below zero on a log scale\"",
+          "description": "\"with {field}, or its bin's start, at or below zero on a log scale\"",
           "type": "string"
         },
         "negative": {
@@ -3634,7 +3634,7 @@
       "additionalProperties": false
     },
     "ContourSpec": {
-      "description": "Contours of a field sampled on a grid: each row the field's `color` at an `x` and a `y` of a rectilinear grid (the distinct x values crossed with the distinct y values; a matrix table holds one as it is), with lines where the field crosses each threshold, or bands filled from one threshold up to the next. Values are interpolated linearly between grid points; points without a value leave holes. Contours end where the grid does.",
+      "description": "Contours of a field sampled on a grid: each row the field's `color` at an `x` and a `y` of a rectilinear grid (the distinct x values crossed with the distinct y values; a matrix table holds one as it is), with lines where the field crosses each threshold, or bands filled from one threshold up to the next. Values are interpolated linearly between grid points, along a log axis by their positions' logarithms (points at or below zero there are left out); points without a value leave holes. Contours end where the grid does.",
       "type": "object",
       "properties": {
         "type": { "title": "Type", "const": "contour" },
@@ -5569,7 +5569,7 @@
         "x": { "title": "X", "type": "string" },
         "xStep": {
           "title": "X step",
-          "description": "Each cell's width along a number or time x (milliseconds for times), centered on its value but never past halfway to a closer neighbor, so values further apart leave gaps. Not with `xBanded`.",
+          "description": "Each cell's width along a number or time x (milliseconds for times), centered on its value but never past halfway to a closer neighbor, so values further apart leave gaps. Not with `xBanded`, nor on a log axis.",
           "type": "number",
           "exclusiveMinimum": 0
         },
@@ -5631,7 +5631,7 @@
       "additionalProperties": false
     },
     "HeatmapSpec": {
-      "description": "A grid of cells colored by `color`: cells at `x` and `y` (or between `x1` and `x2`, `y1` and `y2`), or the days of a `date` laid out as a calendar. Category fields give one column (or row) per category. Number and time fields place a cell at each distinct value along a number or time axis, reaching halfway to the values beside it (or `xStep` / `yStep` wide); with `xBanded` / `yBanded`, they give one column (or row) per distinct value instead.",
+      "description": "A grid of cells colored by `color`: cells at `x` and `y` (or between `x1` and `x2`, `y1` and `y2`), or the days of a `date` laid out as a calendar. Category fields give one column (or row) per category. Number and time fields place a cell at each distinct value along a number or time axis, reaching halfway to the values beside it as the axis places them, linear or log (or `xStep` / `yStep` wide); with `xBanded` / `yBanded`, they give one column (or row) per distinct value instead.",
       "anyOf": [{ "$ref": "#/$defs/HeatmapGridSpec" }, { "$ref": "#/$defs/HeatmapCalendarSpec" }]
     },
     "HexbinSpec": {
@@ -5890,7 +5890,7 @@
         "tooltip": { "title": "Tooltip", "$ref": "#/$defs/SummaryTooltipSpec%3CBinMeasure%3E" },
         "bins": {
           "title": "Bins",
-          "description": "About how many bins, a bin width and where bins start, or the bins' edges; by default from the data size.",
+          "description": "About how many bins, a bin width and where bins start, or the bins' edges; by default from the data size. On a log axis, a count gives a round number of bins to the decade.",
           "$ref": "#/$defs/BinSpec"
         },
         "series": {
@@ -6005,7 +6005,7 @@
         "y": { "title": "Y", "type": "string" },
         "bins": {
           "title": "Bins",
-          "description": "Bins along both axes (`BinSpec`), or along each: `{ x, y }`, either left out for the default, about log2(n) + 1 round bins.",
+          "description": "Bins along both axes (`BinSpec`), or along each: `{ x, y }`, either left out for the default, about log2(n) + 1 round bins, or on a log axis, a round number of bins to the decade.",
           "anyOf": [
             { "$ref": "#/$defs/BinSpec" },
             {

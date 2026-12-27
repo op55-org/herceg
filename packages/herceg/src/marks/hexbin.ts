@@ -207,7 +207,6 @@ export class HexbinMark
   extends CountedCellsMark<HexbinSpec, Cells, Picked>
   implements Mark<Frozen<HexbinSpec>>
 {
-  protected readonly shapes = "hexagons";
   readonly #bins: readonly [number, number];
   /** The aggregated field, for sum and mean. */
   readonly #field: string | undefined;
@@ -562,7 +561,15 @@ export class HexbinMark
   }
 
   /** What the grid covers along an axis: its extent and the edge hexagons past it. */
-  protected covers(s: Series, axis: "x" | "y"): readonly [number, number] | undefined {
+  protected covers(
+    s: Series,
+    axis: "x" | "y",
+    log: boolean,
+  ): readonly [number, number] | undefined {
+    if (log)
+      throw new Error(
+        `hexbin ${axis}: hexagons cannot go on a log ${axis} axis yet; use a linear one, or a histogram of x and y`,
+      );
     if (s.length === 0) return undefined;
     const grid = this.cellsOf(s)!.counted.grid!;
     // Edge hexagons reach half a cell past the extent across, and a third of a row down.

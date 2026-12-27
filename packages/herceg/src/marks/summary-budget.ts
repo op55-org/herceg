@@ -7,8 +7,6 @@
 // past it count the selected rows by a pass, as they do until then.
 
 import type { Table } from "../data/table.ts";
-import type { TimeZone } from "../format/zone.ts";
-import type { Weekday } from "../spec/spec.ts";
 import type { Routes } from "./selection-followers.ts";
 import { selectionFollowers } from "./summary-following.ts";
 
@@ -16,7 +14,7 @@ import { selectionFollowers } from "./summary-following.ts";
 export interface Reading {
   readonly table: Table;
   readonly name: string;
-  readonly mark: { selectionIndexes?(time: { zone: TimeZone; weekStart: Weekday }): number };
+  readonly mark: { selectionIndexes?(): number };
 }
 
 /** What the budget is of: the bound table, its budget, and the binding's path. */
@@ -26,13 +24,8 @@ export interface Budgeted {
   readonly at: string;
 }
 
-/**
- * A chart configuration, by what summaries keep under it: its time zone
- * and first day of the week, and whether it splits marks into facets.
- */
+/** A chart configuration, by what summaries keep under it: whether it splits marks into facets. */
 export interface Configured {
-  readonly timeZone?: TimeZone | undefined;
-  readonly weekStart?: Weekday | undefined;
   readonly facet?: object | undefined;
 }
 

@@ -85,10 +85,11 @@ export type MarkOmissions = Readonly<{
   mark: string | number;
   omissions: readonly Omission[];
   /**
-   * true for a mark of data that counts nothing it leaves out: custom
+   * true for a mark of data that does not count all it leaves out: custom
    * marks and segments, contours and dendrograms, annotations (rules,
    * text, regions), and marks whose layouts do not count (gauges, 3D).
-   * Its empty list promises nothing.
+   * Its empty list promises nothing. Contours count the rows of grid lines
+   * a log axis cannot place, and nothing else.
    */
   unreported?: true;
 }>;
@@ -387,9 +388,13 @@ function reasonOf(
       return say("missingValue", "missing {field}", { field });
     case "non-positive-log":
       return binned
-        ? say("binsNotPositive", "in bins of {field} that start at or below zero on a log scale", {
-            field,
-          })
+        ? say(
+            "binsNotPositive",
+            "with {field}, or its bin's start, at or below zero on a log scale",
+            {
+              field,
+            },
+          )
         : say("notPositive", "with {field} at or below zero on a log scale", { field });
     case "negative":
       return say("negative", "with {field} below zero", { field });
@@ -413,7 +418,7 @@ function reasonOf(
  * The sentences saying what `marks` left out ("Not drawn: 1 row missing
  * region."): one per mark that left anything out, each named by `name`
  * where more than one mark did; fields written by `label`. `binned` says
- * which marks place bins along an axis (histograms).
+ * which marks place bins given along an axis (histograms').
  */
 export function omissionSentences(
   marks: readonly MarkOmissions[],

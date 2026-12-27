@@ -5,6 +5,7 @@
 
 import { niceDomain, tickStep } from "../scale/ticks.ts";
 import type { BinSpec } from "../spec/spec.ts";
+import type { NumericArray } from "./column.ts";
 
 /** Most bins along an axis; explicit edges past it are refused rather than coarsened. */
 export const MAX_BINS = 1000;
@@ -89,35 +90,99 @@ export function finiteRange(
 }
 
 /**
+ * A column's values from `least` up, the others as missing: what a log axis
+ * places. The column itself on axes placing every value.
+ */
+export function valuesFrom(values: NumericArray, least: number): NumericArray {
+  return least < 0
+    ? values
+    : Float64Array.from(values, (value) => (value < least ? Number.NaN : value));
+}
+
+/**
+ * The least value `bins` count on an axis, whatever the values: any
+ * (-Infinity), or on a `log` one those above zero, and where bins are the
+ * multiples of a width, from the first above zero: the bin before it has no
+ * place there.
+ */
+export function leastOf(bins: BinSpec | undefined, log: boolean): number {
+  const { step, start } = Object(bins) as { step?: number; start?: number };
+  return log ? (!start && step) || Number.MIN_VALUE : -Infinity;
+}
+
+/**
  * Bin edges for `bins` covering `range`: explicit edges as given; fixed
  * widths from the start (values below an explicit one are outside); or about
  * a count of round bins, `count` by default (multiples of 1, 2, or 5 times a
  * power of ten, or what `calendar` gives for times), coarser when round ones
- * would pass MAX_BINS, evenly spaced when they cannot be represented. None
- * for no values.
+ * would pass MAX_BINS, evenly spaced when they cannot be represented. On a
+ * log axis, whose `range` is of values from `least` up (`leastOf`), about a
+ * count of bins of equal ratios (`logEdges`), of times too. None for no values.
  */
 export function binEdges(
   bins: BinSpec | undefined,
   range: BinRange,
   count: number,
   calendar?: (min: number, max: number, count: number) => number[],
+  least = -Infinity,
 ): Float64Array {
   if (Array.isArray(bins)) return Float64Array.from(bins as readonly number[]);
   const { min, max, finite } = range;
   if (finite === 0) return NO_BINS;
-  if (typeof bins === "object")
-    return Float64Array.from(fixedEdges(min, max, bins as { step: number; start?: number }));
-  // One value, or values all alike: one bin around them.
-  if (min === max) return Float64Array.from(around(min, calendar ? 1_800_000 : 0.5));
+  const log = least > 0;
+  if (typeof bins === "object") {
+    const { step, start } = bins as { step: number; start?: number };
+    // From zero, a log axis has only the multiples of the step above it.
+    return Float64Array.from(fixedEdges(min, max, step, log && !start ? undefined : start));
+  }
   const target = Math.min(MAX_BINS, (bins as number | undefined) ?? count);
+  // One value, or values all alike: one bin around them, on a log axis a
+  // decade either way, as the axis shows it.
+  if (min === max)
+    return Float64Array.from(
+      log
+        ? [min / 10 || min, max * 10 < Infinity ? max * 10 : max]
+        : around(min, calendar ? 1_800_000 : 0.5),
+    );
+  const round = log ? logEdges : (calendar ?? roundEdges);
   for (let n = target; n >= 1; n = Math.floor(n / 2)) {
-    const edges = calendar ? calendar(min, max, n) : roundEdges(min, max, n);
+    const edges = round(min, max, n);
     if (valid(edges, min, max)) return Float64Array.from(edges);
   }
   return Float64Array.from(evenEdges(min, max, target));
 }
 
 export const NO_BINS = new Float64Array(0);
+
+/** Bins as an axis places them. */
+export interface AxisBins {
+  readonly edges: Float64Array;
+  /** The middle of each bin on the axis. */
+  readonly centers: Float64Array;
+  /**
+   * Values under it have no place on a log axis, nor has their bin: those at
+   * or below zero, and those in given bins that start there. -Infinity on
+   * other axes.
+   */
+  readonly floor: number;
+}
+
+/**
+ * The bins between `edges` as an axis places values from `least` up
+ * (above zero, on a log one): there, those between the edges above zero.
+ */
+export function binsOn(edges: Float64Array, least: number): AxisBins {
+  if (least < 0) return { edges, centers: centersOf(edges), floor: least };
+  const placed = edges.filter((edge) => edge > 0);
+  const kept = placed.length > 1 ? placed : NO_BINS;
+  const first = (placed.length < edges.length && placed[0]) || 0;
+  return {
+    edges: kept,
+    centers: Float64Array.from(kept.subarray(1), (to, i) => Math.sqrt(kept[i]!) * Math.sqrt(to)),
+    // The one edge left closes a bin left out, which holds it.
+    floor: Math.max(least, kept.length > 0 ? first : first * (1 + Number.EPSILON)),
+  };
+}
 
 /** Edges usable for counting: finite, increasing, at most MAX_BINS bins, and covering [min, max]. */
 function valid(edges: readonly number[], min: number, max: number): boolean {
@@ -127,6 +192,39 @@ function valid(edges: readonly number[], min: number, max: number): boolean {
     if (!Number.isFinite(edges[i]!) || (i > 0 && !(edges[i]! > edges[i - 1]!))) return false;
   }
   return true;
+}
+
+/** Bins to a decade, or decades to a bin, times a power of ten. */
+const PER_DECADE = [1, 2, 3, 5, 10];
+
+/**
+ * About `count` bins from `min` to `max`, both above zero, each reaching as
+ * many times its lower edge as the others: 1, 2, 3, 5, 10, 20, 30, 50, ...
+ * bins to the decade, so that powers of ten are edges, or one every 1, 2, 3,
+ * 5, ... decades, whichever comes nearest the count. Edges are rounded to
+ * four digits (more for finer bins), as they are written, which moves no
+ * width by as much as a two-hundredth of it. None for values so close
+ * together that their logarithms have too few digits left to step between.
+ */
+function logEdges(min: number, max: number, count: number): number[] {
+  const [from, to] = [Math.log10(min), Math.log10(max)];
+  let best: number[] = [];
+  if (to - from < 1e-9) return best;
+  const off = (edges: number[]) => Math.abs(edges.length - 1 - count);
+  const decades = (to - from) / count;
+  const unit = 10 ** Math.floor(Math.abs(Math.log10(decades)));
+  for (const times of PER_DECADE) {
+    const step = decades < 1 ? 1 / (times * unit) : times * unit;
+    const digits = Math.ceil(3 + Math.max(1, -Math.log10(step)));
+    const edges: number[] = [];
+    // An edge more at both ends, for what logarithms and digits round away.
+    for (let i = Math.floor(from / step) - 1; i <= to / step + 2; i++)
+      edges.push(Number((10 ** (i * step)).toPrecision(digits)));
+    while (edges[1]! <= min) edges.shift();
+    while (edges[edges.length - 2]! >= max) edges.pop();
+    if (valid(edges, min, max) && off(edges) < off(best)) best = edges;
+  }
+  return best;
 }
 
 /** About `count` bins on multiples of a round step (1, 2, or 5 times a power of ten). */
@@ -140,28 +238,28 @@ function roundEdges(min: number, max: number, count: number): number[] {
 }
 
 /**
- * Edges of fixed width `step` from `start`, or by default from the multiple
- * of `step` at or below the minimum, through the maximum. Values below an
+ * Edges of a fixed `width` from a `given` start, or by default from the multiple
+ * of the width at or below the minimum, through the maximum. Values below an
  * explicit start fall outside the bins.
  */
-function fixedEdges(min: number, max: number, bins: { step: number; start?: number }): number[] {
-  const first = Math.floor(min / bins.step);
+function fixedEdges(min: number, max: number, width: number, given: number | undefined): number[] {
+  const first = Math.floor(min / width);
   // A start too far out for multiples of the step begins at the minimum.
-  const aligned = bins.start === undefined && Number.isFinite(first * bins.step);
-  const start = bins.start ?? (aligned ? first * bins.step : min);
+  const aligned = given === undefined && Number.isFinite(first * width);
+  const start = given ?? (aligned ? first * width : min);
   const from = Math.max(min, start);
   const span = max - start;
   // Steps too fine for the range widen to keep the bin count bounded.
-  const step = Number.isFinite(span) ? Math.max(bins.step, span / (MAX_BINS - 1)) : bins.step;
+  const step = Number.isFinite(span) ? Math.max(width, span / (MAX_BINS - 1)) : width;
   const count = Number.isFinite(span) ? Math.ceil(span / step - 1e-9) : MAX_BINS;
   const bounded = Math.min(MAX_BINS - 1, Math.max(1, count));
   // The last edge must reach the maximum; it may land exactly on it.
   const build = (n: number) =>
-    aligned && step === bins.step ? multiples(first, step, n) : offsets(start, step, n);
+    aligned && step === width ? multiples(first, step, n) : offsets(start, step, n);
   let edges = build(bounded);
   if (edges[edges.length - 1]! < max) edges = build(bounded + 1);
   if (valid(edges, from, max)) return edges;
-  if (from > max) return [start, start + bins.step];
+  if (from > max) return [start, start + width];
   const even = evenEdges(from, max, bounded);
   return valid(even, from, max) ? even : around(from, 0.5);
 }

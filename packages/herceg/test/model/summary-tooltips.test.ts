@@ -391,19 +391,4 @@ describe("tooltips of marks that summarize rows", () => {
       `marks[0].tooltip.content[0]: ${kinds} field and measure`,
     );
   });
-
-  it("place a log axis over automatic bins that start at 0, reporting the first bin's rows", () => {
-    for (const axis of ["x", "y"] as const) {
-      const values = table({ v: [1, 40, 60, 90] });
-      const mark = histogram(values, axis === "x" ? { x: "v", bins: 4 } : { y: "v", bins: 4 });
-      const model = build({ marks: [mark], [axis]: { type: "log" } });
-      expect(model.scene(estimateText).panels[0]!.marks[0]).toMatchObject({
-        kind: "rect",
-        count: 3,
-      });
-      expect(describeChart(model)).toContain(
-        "Not drawn: 1 row in bins of v that start at or below zero on a log scale.",
-      );
-    }
-  });
 });

@@ -1134,7 +1134,7 @@ chart.on("click", ({ target }) => {
   | A bar without `itemKey` | its position's value, then its series field's value |
   | A row of a mark with `itemKey` | its `itemKey` value |
   | Any other row | none (its condition is null) |
-  | A histogram's bin | its interval (a cumulative bin's from the first edge), its series' value, and with `weight`, the usable weights (0 up to the largest number); none where facet panels bin it differently |
+  | A histogram's bin | its interval (a cumulative bin's from the first edge), its series' value, and with `weight`, the usable weights (0 up to the largest number) |
   | A 2D histogram's cell | its bin along `x` and along `y`, and with `weight`, the usable weights |
   | A hexbin's hexagon | none (its condition is null: no condition on `x` and `y` says which rows a hexagon holds); `rows()` gives exactly its rows |
   | A heatmap's cell | its `x` and `y` values, and finite `color` values (the largest negative number up to the largest); cells between `x1` and `x2` and calendars' days have none |
@@ -1146,8 +1146,7 @@ chart.on("click", ({ target }) => {
 
   In a facet's panel the facet's values follow, where the facet splits the
   mark. With the view's filter, groups say the item's rows exactly; where
-  none do, `groups` is empty (a row without `itemKey`, a bin facet panels
-  bin differently, a Sankey node).
+  none do, `groups` is empty (a row without `itemKey`, a Sankey node).
 - `condition`: exactly the item's rows of its mark's table, as a portable
   expression: its groups and its mark's view's filter, and for a Sankey
   node, the links drawn into and out of it. Null where no condition says

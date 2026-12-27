@@ -109,7 +109,7 @@ export interface ChartMessages {
   missingValue?: string;
   /** "with {field} at or below zero on a log scale" */
   notPositive?: string;
-  /** "in bins of {field} that start at or below zero on a log scale" */
+  /** "with {field}, or its bin's start, at or below zero on a log scale" */
   binsNotPositive?: string;
   /** "with {field} below zero" */
   negative?: string;

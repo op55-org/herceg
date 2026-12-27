@@ -214,15 +214,17 @@ export interface BandContext {
    * in cells along x leave out what they hide before any panel draws them.
    */
   breaks?: Breaks | undefined;
+  /**
+   * Whether an axis is logarithmic in subplot `panel` (the chart, without
+   * subplots; with "*", in every one: see `Mark.readsLog`), for marks that
+   * bin, trace, or place cells of their rows along it before scales are
+   * made. It is the x or the left y axis: such marks measure along no other.
+   */
+  log?: ((axis: "x" | "y", panel: string | undefined) => boolean) | undefined;
 }
 
 /** The chart's time zone and first day of the week, which calendar boundaries depend on. */
 export type TimeSettings = Pick<BandContext, "zone" | "weekStart">;
-
-/** `time` as one key, for what is kept per chart's calendar (bins of times). */
-export function timeKey({ zone, weekStart }: TimeSettings): string {
-  return `${zone} ${weekStart}`;
-}
 
 /**
  * What a chart highlighting a selection lends a mark drawing it (see
@@ -947,9 +949,22 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * what the item keyed `key` groups by on the mark's table (its position's
    * category or interval, its series' value, its facet's), for provenance
    * and for the rows the key names (model/items.ts); undefined for a key
-   * of none of its items.
+   * of none of its items. A mark drawn in several ways may hold one key in
+   * several of them, meaning other rows: `drawn` says what the chart asked
+   * of drew, and `panel` in which panel; without them, or where panels
+   * differ, only what all agree on is said.
    */
-  groupsOf?(key: string): readonly ProvenanceGroup[] | undefined;
+  groupsOf?(
+    key: string,
+    drawn?: readonly DrawnMark[],
+    panel?: string,
+  ): readonly ProvenanceGroup[] | undefined;
+  /**
+   * For marks whose series depend on whether an axis is logarithmic
+   * (`BandContext.log`): the axes. One drawn in every panel has one set of
+   * series, so its panels must agree (`Panels.check`).
+   */
+  readonly readsLog?: readonly ("x" | "y")[];
   /**
    * Resolves series for the current data. `key` prefixes series keys,
    * `palette` returns the color for a series key, `hidden` holds keys of
@@ -1061,11 +1076,10 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   /**
    * For marks following a store selection's changes once it changes
    * (selected-counts.ts' items, rank-trees.ts' trees): the bytes they keep
-   * to follow one channel, as the mark's rows are now, in the chart's time
-   * zone and first day of the week (calendar bins depend on them), which a
-   * binding's budget counts.
+   * to follow one channel, as the mark's rows are now, which a binding's
+   * budget counts.
    */
-  selectionIndexes?(time: TimeSettings): number;
+  selectionIndexes?(): number;
   /** What counts those bytes against a binding's budget, which marks keeping some bring (summary-budget.ts). */
   readonly summaryBudget?: SummaryBudget;
   /**

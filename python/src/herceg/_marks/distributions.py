@@ -171,7 +171,9 @@ def histogram(
 
     Bins are an approximate count, a step/start dict, or exact increasing
     edges; a 2D histogram takes those for both axes, or a dict of them
-    for each, ``{"x": ..., "y": ...}``. Each row counts as 1, or as its
+    for each, ``{"x": ..., "y": ...}``. On a log axis
+    (``hg.AxisOptions(type="log")``), a count gives a round number of
+    bins to the decade, and values at or below zero are in none. Each row counts as 1, or as its
     ``weight`` (a number column; rows missing a weight, or with a
     negative one, are not counted). ``normalize`` measures each series'
     bins: counts, ``"frequency"`` (counts per unit of the binned axis,

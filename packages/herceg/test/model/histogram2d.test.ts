@@ -10,7 +10,7 @@ import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { ChartModel } from "../../src/model/model.ts";
+import type { ChartModel } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { brushedRows, clickedRows } from "../../src/model/selected-rows.ts";
 import type { RasterGeometry } from "../../src/scene/scene.ts";
@@ -155,17 +155,11 @@ describe("2D histograms", () => {
     expect(rampsOf(shared.scene)).toHaveLength(1);
   });
 
-  it("refuse bar options, log axes, and time breaks", () => {
+  it("refuse bar options", () => {
     expect(() =>
       // @ts-expect-error 2D histograms take no series
       histogram(pairs, { x: "x", y: "y", series: "w" }),
     ).toThrow(/histogram series: a 2D histogram of x and y counts one distribution/);
-    const log = new ChartModel({
-      marks: [histogram(pairs, { x: "x", y: "y" })],
-      x: { type: "log" },
-    });
-    log.setSize(300, 200, 1);
-    expect(() => log.scene(estimateText)).toThrow(/cells cannot go on a log x axis yet/);
   });
 });
 

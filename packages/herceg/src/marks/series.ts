@@ -11,6 +11,9 @@ import { scanFacts } from "../model/plain-facts.ts";
 import type { SeriesPair } from "../spec/state.ts";
 import type { AxisFormat } from "./mark.ts";
 
+/** Which of the axes a mark is drawn on are logarithmic, by name; "" for neither. */
+export type Logs = "" | "x" | "y" | "xy";
+
 /**
  * One drawable series: x and y columns, optionally restricted to a subset of
  * rows (one group of a long-format table). Positions 0..length-1 address
@@ -104,6 +107,8 @@ export interface Series {
    * indices, which `placeAt` reads through this.
    */
   places?: { readonly x?: BandPlaces; readonly y?: BandPlaces } | undefined;
+  /** For heatmaps and contours: which of the axes it is drawn on are logarithmic. */
+  onLog?: Logs | undefined;
   /**
    * For some of a series' rows drawn apart (a highlight's selected and
    * dimmed rows), the series they are part of, which keeps what the mark

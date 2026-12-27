@@ -7,7 +7,7 @@ import { contour } from "../../src/marks/contour.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
-import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import type { ChartConfig } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { viridis } from "../../src/scale/schemes.ts";
 import type { LineGeometry, PolygonGeometry, Scene } from "../../src/scene/scene.ts";
@@ -427,12 +427,6 @@ describe("contours", () => {
       ],
     ] as const)
       expect(() => validateSpec(spec(mark))).toThrow(message);
-    const log = new ChartModel({
-      marks: [contour(field, { x: "x", y: "y", color: "z" })],
-      y: { type: "log" },
-    });
-    log.setSize(300, 200, 1);
-    expect(() => log.scene(estimateText)).toThrow(/contour y: cannot go on a log y axis yet/);
     const names = table({ x: ["a", "b"], y: [0, 1], z: [1, 2] });
     // @ts-expect-error contours place grid points on number and time axes
     expect(() => contour(names, { x: "x", y: "y", color: "z" })).toThrow(

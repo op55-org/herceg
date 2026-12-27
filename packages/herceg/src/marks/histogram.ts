@@ -1,14 +1,16 @@
 import {
+  type AxisBins,
   type BinRange,
   binEdges,
   binOf,
-  centersOf,
+  binsOn,
   checkBins,
   evenBinOf,
   evenStep,
   finiteRange,
   NO_BINS,
   NO_RANGE,
+  valuesFrom,
 } from "../data/bins.ts";
 import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
@@ -49,7 +51,15 @@ import type { CssColor, SeriesName } from "./encoding.ts";
 import { after, fieldName, fieldWriter } from "./field-text.ts";
 import { markKey } from "./hidden.ts";
 import { histogramFormError } from "./histogram-input.ts";
-import { binGroup, Histogram2DMark, type Histogram2DOptions, weighed } from "./histogram2d.ts";
+import {
+  axisKey,
+  Binnings,
+  binGroup,
+  Histogram2DMark,
+  type Histogram2DOptions,
+  leastOn,
+  weighed,
+} from "./histogram2d.ts";
 import {
   type AxisFormat,
   type BandContext,
@@ -72,7 +82,6 @@ import {
   seriesKey,
   type TableMark,
   type TimeSettings,
-  timeKey,
 } from "./mark.ts";
 import { type MarkRows, rowAt, rowCount } from "./rows.ts";
 import { RowsMark } from "./rows-mark.ts";
@@ -86,7 +95,10 @@ import { BIN_MEASURES, type SummaryTooltip, summaryInput } from "./summary-toolt
 import type { ItemReader } from "./tooltip-fields.ts";
 
 interface HistogramStyle<S extends Schema> extends SelectionLooks {
-  /** Approximate bin count, fixed width/start, or exact finite increasing edges (2–1001). */
+  /**
+   * Approximate bin count (on a log axis, a round number of bins to the
+   * decade), fixed width/start, or exact finite increasing edges (2–1001).
+   */
   bins?: BinSpec;
   /** Category field: one histogram per value. */
   series?: CategoryField<S>;
@@ -179,6 +191,7 @@ const NOTHING: Counted = {
   missing: 0,
   unweighted: 0,
   negative: 0,
+  unplaced: 0,
   ungrouped: { count: 0 },
   rows: new Uint32Array(0),
   code: -1,
@@ -195,8 +208,12 @@ interface Counted {
   size: number;
   inBins: number;
   finite: number;
-  /** Rows left out (model/omissions.ts): without a value, then without a weight, or of a negative one. */
+  /**
+   * Rows left out (model/omissions.ts): without a value, then without a
+   * place on a log axis, then without a weight, or of a negative one.
+   */
   missing: number;
+  unplaced: number;
   unweighted: number;
   negative: number;
   /** The rows without a series value of those counted with it, in no series (one object for all of them). */
@@ -221,10 +238,8 @@ interface Bins extends Counted {
   edges: Float64Array;
 }
 
-/** Bin edges, their centers, and what each series source counted in them. */
-interface Binned {
-  edges: Float64Array;
-  centers: Float64Array;
+/** Bins, and what each series source counted in them. */
+interface Binned extends AxisBins {
   /** By series source, in order. */
   counted: Counted[];
   /** Rows without a series value (see `Counted.ungrouped`). */
@@ -240,15 +255,15 @@ interface Present {
 /** A facet split's counts: each binned axis group's bins and each panel's counts, as of what they were made from. */
 interface PanelCounts {
   revision: string;
-  /** The zone and first day of the week counted in (`timeKey`). */
-  time: string;
+  /** The axis counted for (`axisKey`). */
+  axis: string;
   /** Whether rows missing the series field's category were counted as a series of their own. */
   keep: boolean;
   /** The panels' rows, and the binned axis group of each. */
   rows: readonly Uint32Array[];
   groups: string;
   /** Per binned axis group. */
-  bins: { edges: Float64Array; centers: Float64Array }[];
+  bins: AxisBins[];
   /** Per panel, by series code (0 without a series field), for codes with rows there. */
   counted: Map<number, Counted>[];
   /** Per panel, its rows without a series value (see `Counted.ungrouped`). */
@@ -256,14 +271,14 @@ interface PanelCounts {
 }
 
 /**
- * Bars counting how many values fall in each bin of x or y. Bins are shared by
- * every series and computed from all of the field's values: round edges
- * (multiples of 1, 2, or 5 times a power of ten, or calendar intervals for
- * times), each bin holding values from its left edge up to its right one,
- * the last also its right edge. Series reads the bars, with bin centers as
- * positions, so tooltips report a bin's range and its count. Split by facets, each
- * panel counts its own rows, in bins chosen from the rows of the panels
- * sharing its binned axis scale.
+ * Bars counting how many values fall in each bin of x or y. Bins are shared
+ * by every series and computed from all of the field's values: round edges
+ * (multiples of 1, 2, or 5 times a power of ten, calendar intervals for
+ * times, or equal ratios on a log axis), each bin holding values from its
+ * left edge up to its right one, the last also its right edge. Series reads
+ * the bars, with bin centers as positions, so tooltips report a bin's range
+ * and its count. Split by facets, each panel counts its own rows, in bins
+ * chosen from the rows of the panels sharing its binned axis scale.
  */
 export class HistogramMark
   extends RowsMark<Histogram1DSpec>
@@ -271,6 +286,7 @@ export class HistogramMark
 {
   readonly identity: MarkSources;
   readonly tooltip: "x" | "y";
+  readonly readsLog: readonly ("x" | "y")[];
   readonly formatInspection?: typeof stackInspection;
   readonly summarizes = "counts";
   readonly inNoPanel = inNoPanel;
@@ -282,9 +298,8 @@ export class HistogramMark
   readonly #shares: BandShares | undefined;
   readonly #split: SeriesSplitter;
   /**
-   * One chart's bins per time zone and first day of the week (calendar
-   * bins depend on them, `timeKey`), as of the mark's rows and whether the
-   * missing category has a series (`keep`).
+   * One chart's bins per axis they are counted for (`axisKey`), as of the
+   * mark's rows and whether the missing category has a series (`keep`).
    */
   readonly #binned = new Map<string, Binned & { rows: MarkRows; keep: boolean }>();
   /** The series a split histogram lists, as of the mark's rows and `keep` (see `#present`). */
@@ -304,8 +319,8 @@ export class HistogramMark
   readonly #following = new Following();
   /** The bin each rectangle of a geometry drawn is (see `partOf`). */
   readonly #drawnBins = new WeakMap<Geometry, Uint32Array>();
-  /** The edges series were last counted in, for what bins group by (see `groupsOf`). */
-  readonly #binnings = new Set<Float64Array>();
+  /** Each panel's edges, for what bins group by (see `groupsOf`). */
+  readonly #binnings = new Binnings<Float64Array>();
   /** How many rows each bin of a weighted series has, by the series' counts. */
   readonly #binnedRows = new WeakMap<NumericArray, NumericArray>();
   /**
@@ -324,6 +339,7 @@ export class HistogramMark
     this.#horizontal = spec.y !== undefined;
     this.#field = (spec.y ?? spec.x)!;
     this.tooltip = this.#horizontal ? "y" : "x";
+    this.readsLog = [this.tooltip];
     if (spec.stack === "fill") this.formatInspection = stackInspection;
     this.zero = this.#horizontal ? "x" : "y";
     requireField(table, this.#field, NUMERIC, `histogram ${this.tooltip}`);
@@ -355,7 +371,6 @@ export class HistogramMark
     context: BandContext,
     split = false,
   ): Series[] {
-    this.#binnings.clear();
     const keep = this.#keeps(context);
     // Facets count each panel's rows (summarizePanels), so need no rows by series.
     const sources = split ? this.#present(keep).sources : this.#split.sourcesKeeping(keep);
@@ -367,8 +382,8 @@ export class HistogramMark
       return { key: id, label: source.label, color: own ?? color, missing };
     });
     if (split) return roster.map((entry) => withoutBins(entry));
-    const { edges, centers, counted, ungrouped } = this.#binsIn(context, keep);
-    return this.#bars(roster, edges, centers, counted, hidden, ungrouped);
+    const binned = this.#binsIn(context, this.#least(context), keep);
+    return this.#bars(roster, binned, binned.counted, hidden, binned.ungrouped);
   }
 
   /** Each panel's bars: its rows counted in the bins of its binned axis' panels. */
@@ -381,22 +396,26 @@ export class HistogramMark
     context: BandContext,
     yGroupOf: readonly number[] = xGroupOf,
   ): Series[][] {
-    this.#binnings.clear();
     const groupOf = this.#horizontal ? yGroupOf : xGroupOf;
     const keep = this.#keeps(context);
-    const { bins, counted, ungrouped } = this.#panelCounts(rows, groupOf, context, keep);
+    const { bins, counted, ungrouped } = this.#panelCounts(
+      rows,
+      groupOf,
+      context,
+      this.#least(context),
+      keep,
+    );
     const { codes } = this.#present(keep);
     return rows.map((_, p) => {
-      const { edges, centers } = bins[groupOf[p]!]!;
       const found = codes.map((code) => counted[p]!.get(code));
-      const bars = this.#bars(roster, edges, centers, found, hidden, ungrouped[p]!);
+      const bars = this.#bars(roster, bins[groupOf[p]!]!, found, hidden, ungrouped[p]!);
       for (const s of bars) s.fields = context.features?.fields;
       return bars;
     });
   }
 
   /**
-   * The roster's bars over `edges` (bin `centers` along the binned axis): each series'
+   * The roster's bars over the bins between `edges`: each series'
    * counts (`counted`, in order), measured as `normalize` says over its
    * own, and stacked on the visible series before it. A series without
    * rows here has no bars, but holds the count of rows without a series
@@ -404,15 +423,13 @@ export class HistogramMark
    */
   #bars(
     roster: readonly Pick<Series, "key" | "label" | "color" | "missing">[],
-    edges: Float64Array,
-    centers: Float64Array,
+    { edges, centers }: AxisBins,
     counted: readonly (Counted | undefined)[],
     hidden: ReadonlySet<string>,
     ungrouped: { count: number },
   ): Series[] {
     const bins = centers.length;
     const { stack } = this.spec;
-    this.#binnings.add(edges);
     const all = counted.reduce((sum, s) => sum + (s?.finite ?? 0), 0);
     const measures = counted.map((found) => found && this.#measure(found, edges, all));
     // Stacked series sit on the visible ones before them; filled stacks
@@ -505,34 +522,24 @@ export class HistogramMark
   xExtent(series: readonly Series[], log: boolean) {
     return this.#horizontal
       ? this.#measureExtent(series, -Infinity, Infinity, log)
-      : this.#edgeExtent(series, log);
+      : this.#edgeExtent(series);
   }
 
-  #edgeExtent(series: readonly Series[], log: boolean) {
+  #edgeExtent(series: readonly Series[]) {
     let lo = Infinity;
     let hi = -Infinity;
     // Series of panels with binned axis scales of their own may have other bins.
     for (const s of series) {
       if (s.length === 0) continue;
       const { edges } = this.#binsOf(s);
-      if (!log) {
-        lo = Math.min(lo, edges[0]!);
-        hi = Math.max(hi, edges[edges.length - 1]!);
-      } else {
-        for (const edge of edges) {
-          if (!(edge > 0)) continue;
-          lo = Math.min(lo, edge);
-          hi = Math.max(hi, edge);
-        }
-      }
+      lo = Math.min(lo, edges[0]!);
+      hi = Math.max(hi, edges[edges.length - 1]!);
     }
     return lo <= hi ? ([lo, hi] as const) : undefined;
   }
 
   yExtent(series: readonly Series[], x0: number, x1: number, log: boolean) {
-    return this.#horizontal
-      ? this.#edgeExtent(series, log)
-      : this.#measureExtent(series, x0, x1, log);
+    return this.#horizontal ? this.#edgeExtent(series) : this.#measureExtent(series, x0, x1, log);
   }
 
   #measureExtent(series: readonly Series[], x0: number, x1: number, log: boolean) {
@@ -674,14 +681,23 @@ export class HistogramMark
    * right edge, the last), its series' value, and, with weights, rows of a
    * usable weight, as `summarized` counts them.
    */
-  groupsOf(key: string): readonly ProvenanceGroup[] | undefined {
+  groupsOf(
+    key: string,
+    drawn?: readonly DrawnMark[],
+    panel?: string,
+  ): readonly ProvenanceGroup[] | undefined {
     const parts = JSON.parse(key) as unknown[];
     const bin = parts.at(-1) as readonly [number, number];
     const { series, weight, cumulative } = this.spec;
     if (!Array.isArray(bin) || parts.length !== (series === undefined ? 2 : 3)) return undefined;
-    const binned = binGroup(this.#field, bin, this.#binnings, cumulative);
-    if (!binned) return undefined;
-    const groups = [binned];
+    const groups = this.#binnings.groups(
+      (edges) => [binGroup(this.#field, bin, edges, cumulative)],
+      parts[0],
+      (s) => this.#bins.get(s.values)?.edges,
+      drawn,
+      panel,
+    );
+    if (!groups) return undefined;
     if (series !== undefined) groups.push({ field: series, value: parts[1] as string | null });
     if (weight !== undefined) groups.push(weighed(weight));
     return groups;
@@ -777,15 +793,14 @@ export class HistogramMark
   readonly summaryBudget = SUMMARY_BUDGET;
   /**
    * Each row's bin and each bin's counts, kept once its selection changes:
-   * of the chart's bins in its zone and weeks, binned now if not yet, as
-   * its first frame bins them.
+   * of the chart that has counted it in the most.
    */
-  selectionIndexes(time: TimeSettings): number {
-    let bins = 0;
-    // Of the series one chart last counted, missing category's or not.
-    const keep = this.#binned.get(timeKey(time))?.keep ?? false;
-    for (const { counts } of this.#binsIn(time, keep).counted) bins += counts.length;
-    return countedBytes(this.table.length, bins);
+  selectionIndexes(): number {
+    const now = this.rows();
+    const kept = Array.from(this.#binned.values(), ({ rows, counted }) =>
+      rows === now ? counted.reduce((bins, { counts }) => bins + counts.length, 0) : 0,
+    );
+    return countedBytes(this.table.length, Math.max(0, ...kept));
   }
 
   /**
@@ -1083,17 +1098,6 @@ export class HistogramMark
     return this.#shares && !this.#horizontal ? Infinity : 0;
   }
 
-  /** A bin crossing zero on a logarithmic binned axis has no mapped edge or bar. */
-  shows(series: Series, row: number, y: PositionScale, x: PositionScale): boolean {
-    const along = this.#horizontal ? y : x;
-    if (along.type !== "log") return true;
-    // Polygons are drawn through bins' centers; bars and steps across their edges.
-    if (this.spec.element === "poly")
-      return Number.isFinite(along.map((this.#horizontal ? series.y : series.x)[row]!));
-    const { edges } = this.#binsOf(series);
-    return Number.isFinite(along.map(edges[row]!)) && Number.isFinite(along.map(edges[row + 1]!));
-  }
-
   /**
    * Whether a row is counted in bin `position` of a series: its value from
    * the bin's left edge (a cumulative bin's first edge) up to its right one
@@ -1274,10 +1278,9 @@ export class HistogramMark
   /**
    * What the bars of `parts` leave out of their panel's rows
    * (model/omissions.ts): rows without a series value, then without a
-   * value, then without a weight or of a negative one, then on a log axis
-   * the rows of bins starting at or below zero (polygons: centered),
-   * which it cannot place, then the rows of bins whose measure, or its
-   * place in a stack, overflowed. Values outside bins given are left out
+   * value, then on a log axis those it cannot place, or whose bin it
+   * cannot, then without a weight or of a negative one, then the rows of
+   * bins whose measure, or its place in a stack, overflowed. Values outside bins given are left out
    * as asked.
    */
   omissions(
@@ -1294,36 +1297,22 @@ export class HistogramMark
       for (const part of all) ungrouped.add(this.#binsOf(part).ungrouped);
       for (const { count } of ungrouped) tally.add("missing-category", "row", count, series);
     }
-    const log = (this.#horizontal ? frame.y : frame.x).type === "log";
-    // Polygons place a bin at its center, bars and steps at its edges.
-    const centered = this.spec.element === "poly";
     for (const part of parts) {
       const bins = this.#binsOf(part);
       tally.add("missing-value", "row", bins.missing, this.#field);
+      tally.add("non-positive-log", "row", bins.unplaced, this.#field);
       tally.add("missing-value", "row", bins.unweighted, weight);
       tally.add("negative", "row", bins.negative, weight);
-      const { counts, edges } = bins;
-      const [centers, tops] = this.#horizontal ? [part.y, part.x] : [part.x, part.y];
-      let rows: NumericArray | undefined;
-      const rowsAt = (b: number) => {
-        rows ??= this.#rowsInBins(bins);
-        return rows[b] ?? 0;
-      };
-      // Bins along a log axis start (or are centered) in order: those at
-      // or below zero first.
-      let b = 0;
-      let unplaced = 0;
-      for (; log && b < counts.length && !((centered ? centers[b]! : edges[b]!) > 0); b++)
-        unplaced += rowsAt(b);
-      tally.add("non-positive-log", "row", unplaced, this.#field);
+      const { counts } = bins;
+      const tops = this.#horizontal ? part.x : part.y;
       // A bin of weight measuring, or stacked to, no positive number: a
       // sum past the largest double, or a share of one, or of one bin
       // too narrow for its count.
       let overflowed = 0;
-      for (; b < counts.length; b++) {
+      for (let b = 0; b < counts.length; b++) {
         const value = part.values[b]!;
         if (counts[b]! > 0 && !(value > 0 && value < Infinity && Number.isFinite(tops[b]!)))
-          overflowed += rowsAt(b);
+          overflowed += this.#rowsInBins(bins)[b]!;
       }
       tally.add("overflow", "row", overflowed, weight ?? this.#field);
     }
@@ -1412,59 +1401,64 @@ export class HistogramMark
     return present;
   }
 
+  /** The least value the binned axis places where the chart of `context` draws the mark. */
+  #least(context: BandContext): number {
+    return leastOn(context, this.tooltip, this.spec.panel, this.spec.bins);
+  }
+
   /** One chart's bins, from all of the field's values the mark reads, counted again when they change. */
-  #binsIn(time: TimeSettings, keep: boolean): Binned {
+  #binsIn(time: TimeSettings, least: number, keep: boolean): Binned {
     const rows = this.rows();
-    const key = timeKey(time);
+    const key = axisKey(time, least);
     const cached = this.#binned.get(key);
     if (cached?.rows === rows && cached.keep === keep) return cached;
-    const values = rows.table.numbers(this.#field as never);
-    const edges = this.#edges(finiteRange(values, rows.positions), time);
-    const counted = this.#countSources(edges, keep);
+    const values = valuesFrom(rows.table.numbers(this.#field as never), least);
+    const range = finiteRange(values, rows.positions);
+    const bins = this.#binsFor(range, time, least);
+    const counted = this.#countSources(bins, keep);
     const ungrouped = counted[0]?.ungrouped ?? NOTHING.ungrouped;
-    const binned = { edges, centers: centersOf(edges), counted, ungrouped };
+    const binned = { ...bins, counted, ungrouped };
     this.#binned.set(key, { ...binned, rows, keep });
-    this.#collect(binned.counted.map((counted) => ({ counted, edges })));
+    const { edges } = bins;
+    this.#collect(counted.map((counted) => ({ counted, edges })));
     return binned;
   }
 
   /**
    * A facet split's bins and counts: each binned axis group's bins from the values of
    * its panels' rows, and each panel's rows counted in its group's bins.
-   * Kept while the mark's rows, the panels' rows, their scale groups, the
-   * zone, and the first day of the week are the same, so redrawing and
+   * Kept while the mark's rows, the panels' rows, their scale groups, and
+   * the axis counted for are the same, so redrawing and
    * hiding series count nothing again.
    */
   #panelCounts(
     rows: readonly Uint32Array[],
     groupOf: readonly number[],
     time: TimeSettings,
+    least: number,
     keep: boolean,
-  ) {
+  ): PanelCounts {
     const { table, revision } = this.rows();
     const groups = groupOf.join();
     const key = rows[0]!;
     const cached = this.#panels.get(key);
-    const at = timeKey(time);
+    const axis = axisKey(time, least);
     if (
       cached?.revision === revision &&
-      cached.time === at &&
+      cached.axis === axis &&
       cached.keep === keep &&
       cached.groups === groups &&
       cached.rows.length === rows.length &&
       cached.rows.every((r, p) => r === rows[p])
     )
       return cached;
-    const values = table.numbers(this.#field as never);
+    const values = valuesFrom(table.numbers(this.#field as never), least);
     const ranges: BinRange[] = [];
     rows.forEach((panel, p) => {
       const g = groupOf[p]!;
-      ranges[g] = finiteRange(values, panel, ranges[g] ?? NO_RANGE);
+      ranges[g] = finiteRange(values, panel, ranges[g]);
     });
-    const bins = Array.from(ranges, (range) => {
-      const edges = range ? this.#edges(range, time) : NO_BINS;
-      return { edges, centers: centersOf(edges) };
-    });
+    const bins = Array.from(ranges, (range) => this.#binsFor(range ?? NO_RANGE, time, least));
     // Each series code's place among those a panel counts, -1 until it has
     // one (the missing category's past the dictionary's): one array for
     // every panel, which each leaves as it found it.
@@ -1472,12 +1466,10 @@ export class HistogramMark
     const slots = new Int32Array(
       field === undefined ? 1 : table.categories(field as never).dictionary.length + 1,
     ).fill(-1);
-    const panels = rows.map((panel, p) =>
-      this.#countRows(bins[groupOf[p]!]!.edges, panel, slots, keep),
-    );
+    const panels = rows.map((panel, p) => this.#countRows(bins[groupOf[p]!]!, panel, slots, keep));
     const counts: PanelCounts = {
       revision,
-      time: at,
+      axis,
       keep,
       rows,
       groups,
@@ -1491,8 +1483,8 @@ export class HistogramMark
     return counts;
   }
 
-  /** What each series source counted in the bins of `edges`, over its rows. */
-  #countSources(edges: Float64Array, keep: boolean): Counted[] {
+  /** What each series source counted in the bins, over its rows. */
+  #countSources({ edges, floor }: AxisBins, keep: boolean): Counted[] {
     const values = this.table.numbers(this.#field as never);
     const bins = Math.max(0, edges.length - 1);
     const step = this.#explicit ? 0 : evenStep(edges);
@@ -1512,7 +1504,7 @@ export class HistogramMark
       let total = 0;
       let finite = 0;
       let inBins = 0;
-      let [missing, unweighted, negative] = [0, 0, 0];
+      let [missing, unplaced, unweighted, negative] = [0, 0, 0, 0];
       const length = rows?.length ?? values.length;
       for (let k = 0; k < length; k++) {
         const row = rows ? rows[k]! : k;
@@ -1525,13 +1517,19 @@ export class HistogramMark
         }
         const weight = weights ? weights[row]! : 1;
         if (!(weight >= 0 && weight < Infinity)) {
-          if (weight < 0 && weight > -Infinity) negative++;
+          if (value < floor) unplaced++;
+          else if (weight < 0 && weight > -Infinity) negative++;
           else unweighted++;
           continue;
         }
-        finite += weight;
         const at = step > 0 ? evenBinOf(edges, step, value) : binOf(edges, value);
-        if (at < 0) continue;
+        // Values under the floor are in no bin: looked for there alone, they cost the others nothing.
+        if (at < 0) {
+          if (value < floor) unplaced++;
+          else finite += weight;
+          continue;
+        }
+        finite += weight;
         counts[at]! += weight;
         total += weight;
         inBins++;
@@ -1543,6 +1541,7 @@ export class HistogramMark
         inBins,
         finite,
         missing,
+        unplaced,
         unweighted,
         negative,
         ungrouped,
@@ -1554,13 +1553,13 @@ export class HistogramMark
   }
 
   /**
-   * What each series code counted at a panel's `rows` in the bins of
-   * `edges`, in one pass: rows without a series value are not counted
+   * What each series code counted at a panel's `rows` in the bins, in one
+   * pass: rows without a series value are not counted
    * (`ungrouped`), unless `keep` gives them a series, coded past the
    * dictionary's. `slots` holds -1 for every code, as it does again after.
    */
   #countRows(
-    edges: Float64Array,
+    { edges, floor }: AxisBins,
     rows: Uint32Array,
     slots: Int32Array,
     keep: boolean,
@@ -1574,8 +1573,8 @@ export class HistogramMark
     const step = this.#explicit ? 0 : evenStep(edges);
     const weights = this.#weights();
     // Per code found, in one buffer: row size, in-bin total, finite total,
-    // rows in bins, rows without a value, without a weight, and of a
-    // negative one, then bin counts.
+    // rows in bins, rows without a value, without a weight, of a negative
+    // one, and without a place on a log axis, then bin counts.
     const width = bins + HEAD;
     const found: number[] = [];
     let buffer = new Float64Array(4 * width);
@@ -1608,12 +1607,16 @@ export class HistogramMark
       }
       const weight = weights ? weights[row]! : 1;
       if (!(weight >= 0 && weight < Infinity)) {
-        buffer[base + (weight < 0 && weight > -Infinity ? 6 : 5)]!++;
+        buffer[base + (value < floor ? 7 : weight < 0 && weight > -Infinity ? 6 : 5)]!++;
+        continue;
+      }
+      const at = step > 0 ? evenBinOf(edges, step, value) : binOf(edges, value);
+      if (at < 0) {
+        if (value < floor) buffer[base + 7]!++;
+        else buffer[base + 2]! += weight;
         continue;
       }
       buffer[base + 2]! += weight;
-      const at = step > 0 ? evenBinOf(edges, step, value) : binOf(edges, value);
-      if (at < 0) continue;
       buffer[base + 1]! += weight;
       buffer[base + 3]!++;
       buffer[base + HEAD + at]! += weight;
@@ -1634,6 +1637,7 @@ export class HistogramMark
             missing: buffer[base + 4]!,
             unweighted: buffer[base + 5]!,
             negative: buffer[base + 6]!,
+            unplaced: buffer[base + 7]!,
             ungrouped,
             rows,
             code: field === undefined ? -1 : code,
@@ -1645,23 +1649,25 @@ export class HistogramMark
   }
 
   /**
-   * Bin edges covering the `range` of values (from the start, with an
+   * Bins covering the `range` of values (from the start, with an
    * explicit one): round values, or calendar boundaries in the chart's zone
-   * and weeks for times, about log2(n) + 1 of them (Sturges' rule) unless a
-   * count is given. None for no values.
+   * and weeks for times, or equal ratios on a log axis, about log2(n) + 1
+   * of them (Sturges' rule) unless a count is given. None for no values.
    */
-  #edges(range: BinRange, { zone, weekStart }: TimeSettings): Float64Array {
-    if (this.#explicit) return this.#explicit;
+  #binsFor(range: BinRange, { zone, weekStart }: TimeSettings, least: number): AxisBins {
     const time = this.table.kind(this.#field as never) === "time";
     const calendar = time
       ? (min: number, max: number, count: number) => calendarEdges(min, max, count, zone, weekStart)
       : undefined;
-    return binEdges(this.spec.bins, range, sturges(range.finite), calendar);
+    const given =
+      this.#explicit ?? binEdges(this.spec.bins, range, sturges(range.finite), calendar, least);
+    const bins = binsOn(given, least);
+    return { ...bins, edges: this.#binnings.share(this.rows().revision, bins.edges) };
   }
 }
 
 /** Places in a panel's buffer of counts (`#countRows`) before its bins'. */
-const HEAD = 7;
+const HEAD = 8;
 
 /** A series of no bars (yet), with its own empty values, which name its bins. */
 function withoutBins({

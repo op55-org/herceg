@@ -22,6 +22,7 @@ import type { ShownField } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import type { LegendPart } from "../model/legend.ts";
+import type { Tally } from "../model/omissions.ts";
 import { CONTOUR_NAMES } from "../options/names.ts";
 import { isOpaqueColor } from "../scale/color.ts";
 import { checkRampOptions, rampDomain, rampScale, type SequentialScale } from "../scale/ramp.ts";
@@ -40,7 +41,7 @@ import {
   type Traced,
 } from "./contour-trace.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
-import { distinct } from "./heatmap-cells.ts";
+import { distinct, logsOf, onLogs } from "./heatmap-cells.ts";
 import { keyLegend } from "./legend-parts.ts";
 import {
   type BandContext,
@@ -60,14 +61,14 @@ import {
   type TableMark,
 } from "./mark.ts";
 import { rampLegend, scaleRamp } from "./ramp-legend.ts";
-import type { Series } from "./series.ts";
+import type { Logs, Series } from "./series.ts";
 import { clipSegment, cutEdges, distanceToStroke, edgesOf } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
 import { summaryInput } from "./summary-tooltip.ts";
 import { checkTooltip, type ItemReader, type MarkTooltip } from "./tooltip-fields.ts";
 
 export interface ContourOptions<S extends Schema> {
-  /** Number or time field: each grid point's x. */
+  /** Number or time field: each grid point's x. A log axis places those above zero. */
   x: NumericField<S>;
   /** Number or time field: each grid point's y. */
   y: NumericField<S>;
@@ -142,9 +143,14 @@ const NUDGE = 1e-6;
 /** Grid units per side of the blocks that index rings and lines for the pointer. */
 const BLOCK = 16;
 
+/** A grid, and which axes place its samples by their logarithms. */
+interface Grid extends ScalarGrid {
+  readonly logs: Logs;
+}
+
 /** One series' geometry: a band's rings (those of its two thresholds), or a level's lines. */
 interface Contours {
-  grid: ScalarGrid;
+  grid: Grid;
   /** Bands: their lower and upper threshold; lines: their level. */
   thresholds: readonly number[];
   /**
@@ -168,11 +174,20 @@ interface Contours {
   index?: BlockIndex | undefined;
 }
 
-/** A grid traced at the thresholds, as of the rows it was made from. */
-interface Traces {
+/** What the table gives at one version on one kind of axes: the rows they place, and their contours. */
+interface Reading {
   version: number;
+  /** The least and greatest value of the field (on a log ramp, above zero). */
+  extent: readonly [number, number] | undefined;
+  thresholds?: readonly number[];
+  /** The traced grids, by the rows they were made from (or the table for every row). */
+  traces: WeakMap<object, Traces>;
+}
+
+/** A grid traced at the thresholds. */
+interface Traces {
   thresholds: readonly number[];
-  grid: ScalarGrid;
+  grid: Grid;
   /** Per threshold: bands' rings (the last strictly above it), or lines. */
   sets: Traced[];
   /** Per series (band or level), its contours, made when first read. */
@@ -185,7 +200,9 @@ interface Traces {
  * bands fill the regions from one threshold up to the next (the last band
  * holding its upper threshold too): disjoint polygons, with holes, each a
  * series, its regions its points. Grid points without a value leave out
- * the cells around them, as holes. Contours end where the grid does.
+ * the cells around them, as holes. Contours end where the grid does. On log
+ * axes, grid lines at or below zero are left out, and values are
+ * interpolated along the axis, by the logarithms of positions.
  */
 export class ContourMark implements Mark<Frozen<ContourSpec>> {
   declare readonly [MARK]: true;
@@ -196,13 +213,16 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   readonly summarizes = "values";
   /** Automatic y domains end at the grid's edges rather than at round values. */
   readonly tight = true;
+  readonly readsLog = ["x", "y"] as const;
+  /** It counts only the rows of grid lines a log axis leaves out. */
+  readonly unreported = true;
   readonly filled: boolean;
-  /** The traced grid, by the rows it was made from (or the x column for every row). */
-  readonly #traces = new WeakMap<object, Traces>();
+  /** By the kinds of its axes: charts drawing the mark may differ in them. */
+  readonly #readings = new Map<Logs, Reading>();
+  /** The rows each series contours, by its values; every row for undefined. */
+  readonly #sampled = new WeakMap<NumericArray, Uint32Array | undefined>();
   /** Each series' contours, by its values, which only it holds. */
   readonly contours = new WeakMap<NumericArray, Contours>();
-  #thresholds: { version: number; values: readonly number[] } | undefined;
-  #extent: { version: number; extent: readonly [number, number] | undefined } | undefined;
 
   constructor(input: ContourSpec, table: Table<Schema>) {
     this.spec = frozen(summaryInput(input, [], [input.color]));
@@ -246,33 +266,45 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     return this.table.numbers(this.spec.color as never);
   }
 
-  /** The least and greatest value of the field (on a log ramp, above zero), over every row. */
-  #valueExtent(): readonly [number, number] | undefined {
+  /** A position's values, all rows'. */
+  readonly #positions = (axis: "x" | "y"): NumericArray =>
+    this.table.numbers(this.spec[axis] as never);
+
+  /** A position's values at `rows` (every row without them), missing in those left out for either axis. */
+  #placed(axis: "x" | "y", rows: Uint32Array | undefined, logs: Logs): NumericArray {
+    const values = (of: "x" | "y") => gathered(this.#positions(of), rows);
+    return onLogs(values(axis), logs, values);
+  }
+
+  /** What every row with a place on axes of these kinds gives. */
+  #reading(logs: Logs): Reading {
     const { version } = this.table;
-    if (this.#extent?.version !== version) {
-      const values = this.#values();
+    let reading = this.#readings.get(logs);
+    if (reading?.version !== version) {
+      const values = onLogs(this.#values(), logs, this.#positions);
       const extent =
         this.spec.colorType === "log"
           ? positiveExtent(values)
           : scanExtent(values, 0, values.length);
-      this.#extent = { version, extent };
+      reading = { version, extent, traces: new WeakMap() };
+      this.#readings.set(logs, reading);
     }
-    return this.#extent.extent;
+    return reading;
   }
 
   /**
    * The thresholds, the same in every panel: given, or round values across
    * the field's values (for bands, round edges covering them).
    */
-  #levels(): readonly number[] {
-    const { version } = this.table;
-    if (this.#thresholds?.version === version) return this.#thresholds.values;
+  #levels(logs: Logs): readonly number[] {
+    const reading = this.#reading(logs);
+    if (reading.thresholds) return reading.thresholds;
     const given = this.spec.thresholds;
     let values: readonly number[];
     if (Array.isArray(given)) values = given as readonly number[];
     else {
       const count = (given as number | undefined) ?? THRESHOLDS;
-      const extent = this.#valueExtent();
+      const { extent } = reading;
       if (!extent) values = [];
       else if (this.spec.colorType === "log") values = logLevels(extent, count, this.filled);
       else if (this.filled) {
@@ -297,7 +329,7 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
           values = evenly(extent[0], extent[1], count + 1, false);
       }
     }
-    this.#thresholds = { version, values };
+    reading.thresholds = values;
     return values;
   }
 
@@ -305,11 +337,11 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
    * The series' names and keys: a band per neighboring thresholds, or a
    * line per threshold, named by its color field's display (keys stay raw).
    */
-  #roster(key: MarkKey, { theme, paint, locale, features }: BandContext) {
-    const levels = this.#levels();
+  #roster(key: MarkKey, { theme, paint, locale, features }: BandContext, logs: Logs) {
+    const levels = this.#levels(logs);
     const shown = features?.fields?.of(this.table, this.spec.color);
     const f = shown ? shown.writer() : (value: number) => formatNumber(value, locale);
-    const scale = this.#colorScale(theme, paint, shown);
+    const scale = this.#colorScale(theme, paint, shown, logs);
     if (this.filled)
       return levels.slice(0, -1).map((lo, i) => {
         const hi = levels[i + 1]!;
@@ -340,28 +372,32 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     context: BandContext,
     split = false,
   ): Series[] {
-    const roster = this.#roster(key, context);
+    const onLog = logsOf(context, this.spec.panel);
+    const roster = this.#roster(key, context, onLog);
     const series = split
       ? roster.map((entry) => withoutParts(entry.key, entry.label, entry.color))
-      : this.#seriesOf(roster, undefined);
+      : this.#seriesOf(roster, undefined, onLog);
     // Its chart's displays, which name the field and its steps.
     const fields = context.features?.fields;
     const about = fields?.of(this.table, this.spec.color)?.description;
-    for (const s of series) Object.assign(s, { fields, about });
+    for (const s of series) Object.assign(s, { fields, about, onLog });
     return series;
   }
 
   /** Each panel's contours: of the grid its rows sample, at the thresholds of every panel. */
   summarizePanels(roster: readonly Series[], rows: readonly Uint32Array[]): Series[][] {
-    const entries = roster.map((s, i) => ({
-      key: s.key,
-      label: s.label,
-      color: s.color,
-      level: this.#levels()[i]!,
+    const [first] = roster;
+    if (!first) return rows.map(() => []);
+    const { fields, about, onLog } = first;
+    const levels = this.#levels(onLog!);
+    const entries = roster.map(({ key, label, color }, i) => ({
+      key,
+      label,
+      color,
+      level: levels[i]!,
     }));
-    const { fields, about } = roster[0] ?? {};
     return rows.map((panel) =>
-      this.#seriesOf(entries, panel).map((s) => Object.assign(s, { fields, about })),
+      this.#seriesOf(entries, panel, onLog!).map((s) => Object.assign(s, { fields, about, onLog })),
     );
   }
 
@@ -369,9 +405,10 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   #seriesOf(
     roster: readonly { key: string; label: string; color: string; level: number }[],
     rows: Uint32Array | undefined,
+    logs: Logs,
   ): Series[] {
-    const traces = this.#traced(rows);
-    return roster.map((entry, i) => {
+    const traces = this.#traced(rows, logs);
+    const series = roster.map((entry, i): Series => {
       const contours = traces && this.#contoursOf(traces, i, entry.level);
       if (!contours) return withoutParts(entry.key, entry.label, entry.color);
       return {
@@ -388,6 +425,8 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
         sorted: false,
       };
     });
+    for (const s of series) this.#sampled.set(s.values, rows);
+    return series;
   }
 
   /**
@@ -462,8 +501,9 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
         lost.add(`${parts[p * 2]} ${parts[p * 2 + 1]}`);
         continue;
       }
-      contours.x[p] = along(traces.grid.xs, anchor[0]);
-      contours.y[p] = along(traces.grid.ys, anchor[1]);
+      const { xs, ys, logs } = traces.grid;
+      contours.x[p] = along(xs, anchor[0], logs.includes("x"));
+      contours.y[p] = along(ys, anchor[1], logs.includes("y"));
     }
     if (lost.size === 0) return contours;
     return this.#regions(
@@ -477,30 +517,30 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   }
 
   /** The grid of `rows` (every row without them), traced at the thresholds; undefined without one. */
-  #traced(rows: Uint32Array | undefined): Traces | undefined {
-    const { table } = this;
-    const key = rows ?? table;
-    const thresholds = this.#levels();
-    const cached = this.#traces.get(key);
-    if (cached?.version === table.version && cached.thresholds === thresholds) return cached;
+  #traced(rows: Uint32Array | undefined, logs: Logs): Traces | undefined {
+    const key = rows ?? this.table;
+    const thresholds = this.#levels(logs);
+    const known = this.#reading(logs).traces;
+    const cached = known.get(key);
+    if (cached) return cached;
     // A matrix table's grid is its matrix, read as it is.
     const matrix = rows ? undefined : this.#matrix();
-    const grid = matrix
-      ? matrixGrid(matrix, this.#values())
+    const samples = matrix
+      ? matrixGrid(matrix, this.#values(), logs)
       : gridOf(
-          table.numbers(this.spec.x as never),
-          table.numbers(this.spec.y as never),
-          this.#values(),
-          rows,
+          this.#placed("x", rows, logs),
+          this.#placed("y", rows, logs),
+          gathered(this.#values(), rows),
         );
-    if (!grid) return undefined;
+    if (!samples) return undefined;
+    const grid = { ...samples, logs };
     const tracer = new GridTracer(grid);
     const last = thresholds.length - 1;
     const sets = thresholds.map((t, i) =>
       this.filled ? tracer.rings(t, i === last) : tracer.lines(t),
     );
-    const traces = { version: table.version, thresholds, grid, sets, series: [] };
-    this.#traces.set(key, traces);
+    const traces = { thresholds, grid, sets, series: [] };
+    known.set(key, traces);
     return traces;
   }
 
@@ -522,8 +562,9 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     theme: Theme,
     paint: PaintReader,
     shown: ShownField | undefined,
+    logs: Logs,
   ): SequentialScale | undefined {
-    const domain = rampDomain(this.spec, shown, () => this.#valueExtent());
+    const domain = rampDomain(this.spec, shown, () => this.#reading(logs).extent);
     return rampScale(this.spec, domain, theme, paint);
   }
 
@@ -552,9 +593,10 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       channel: "color",
       entries: series.map((s) => ({ label: s.label, glyph, r: 5, color: s.color })),
     });
-    const scale = this.#colorScale(theme, paint, field);
+    const logs = series[0]!.onLog!;
+    const scale = this.#colorScale(theme, paint, field, logs);
     const type = this.spec.colorType;
-    const levels = this.#levels();
+    const levels = this.#levels(logs);
     const colorbar: LegendPart["colorbar"] = this.filled
       ? { kind: "steps", title, levels, colors: series.map((s) => s.color), field, type }
       : scale && rampLegend(scaleRamp(scale, title, field)).colorbar;
@@ -576,29 +618,38 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
     log: boolean,
     breaks: boolean,
   ): readonly [number, number] | undefined {
-    if (log)
-      throw new Error(`contour ${axis}: cannot go on a log ${axis} axis yet; use a linear one`);
     if (breaks) throw new Error("contour x: cannot leave out time breaks yet; drop x.breaks");
     let lo = Infinity;
     let hi = -Infinity;
-    let found = false;
+    const widen = (from: number, to: number) => {
+      lo = Math.min(lo, from);
+      hi = Math.max(hi, to);
+    };
     for (const s of series) {
       const contours = this.contours.get(s.values);
       if (!contours) continue;
-      found = true;
       const positions = axis === "x" ? contours.grid.xs : contours.grid.ys;
-      lo = Math.min(lo, positions[0]!);
-      hi = Math.max(hi, positions[positions.length - 1]!);
+      widen(positions[0]!, positions[positions.length - 1]!);
     }
-    // A split chart's roster holds no contours: the grid's values span them.
-    if (!found) {
-      const matrix = this.#matrix();
-      const column = matrix
-        ? (axis === "x") !== matrix.transposed
-          ? matrix.xs
-          : matrix.ys
-        : this.table.numbers(this.spec[axis] as never);
-      return scanExtent(column, 0, column.length);
+    if (!(lo <= hi)) {
+      // No contours, as in a split chart's roster: what the rows with a place
+      // span. Without levels, no series says the other axis is log, but a
+      // field that would have levels were it linear does.
+      const own: Logs = log ? axis : "";
+      const logs = series[0]?.onLog ?? (this.#levels(own).length > 0 ? "xy" : own);
+      const matrix = logs ? undefined : this.#matrix();
+      const drawn =
+        series.length > 0 ? series.map((s) => this.#sampled.get(s.values)) : [undefined];
+      for (const rows of new Set(drawn)) {
+        const column =
+          matrix && !rows
+            ? (axis === "x") !== matrix.transposed
+              ? matrix.xs
+              : matrix.ys
+            : this.#placed(axis, rows, logs);
+        const extent = log ? positiveExtent(column) : scanExtent(column, 0, column.length);
+        if (extent) widen(...extent);
+      }
     }
     return lo <= hi ? ([lo, hi] as const) : undefined;
   }
@@ -705,17 +756,54 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   }
 
   /**
+   * What log axes leave out (model/omissions.ts): the rows of grid lines at
+   * or below zero. Without a series to say whose rows a panel draws, every
+   * row, unless another panel has counted some.
+   */
+  omissions(parts: readonly Series[], frame: Frame, tally: Tally): void {
+    const logs = (["x", "y"] as const).filter((axis) => frame[axis].type === "log");
+    if (!logs[0] || (!parts[0] && tally.list()[0])) return;
+    const columns = logs.map(this.#positions);
+    for (const rows of new Set(
+      parts[0] ? parts.map((s) => this.#sampled.get(s.values)) : [undefined],
+    ))
+      for (let k = 0; k < (rows ?? columns[0]!).length; k++) {
+        const lost = columns.findIndex((column) => column[rows ? rows[k]! : k]! <= 0);
+        if (lost >= 0) tally.add("non-positive-log", "row", 1, this.spec[logs[lost]!]);
+      }
+  }
+
+  /**
    * The grid range of the frame's view, a grid unit wider: the rings and
    * lines geometry draws (`inView`; a ring out of view changes no fill
    * inside it), which picking finds alone.
    */
   viewBox(contours: Contours, { x, y, plot }: Frame): readonly [number, number, number, number] {
-    const [u0, u1] = gridRange(contours.grid.xs, [x.invert(plot.x), x.invert(plot.x + plot.width)]);
-    const [v0, v1] = gridRange(contours.grid.ys, [
-      y.invert(plot.y + plot.height),
-      y.invert(plot.y),
-    ]);
+    const { xs, ys, logs } = contours.grid;
+    const [u0, u1] = gridRange(
+      xs,
+      [x.invert(plot.x), x.invert(plot.x + plot.width)],
+      logs.includes("x"),
+    );
+    const [v0, v1] = gridRange(
+      ys,
+      [y.invert(plot.y + plot.height), y.invert(plot.y)],
+      logs.includes("y"),
+    );
     return [u0, u1, v0, v1];
+  }
+
+  /** The least x and y and the greatest of the region or line at `position` of its series. */
+  box({ sets, parts, grid }: Contours, position: number): [number, number, number, number] {
+    const { boxes } = sets[parts[position * 2]!]!;
+    const r = parts[position * 2 + 1]! * 4;
+    const { xs, ys, logs } = grid;
+    return [
+      along(xs, boxes[r]!, logs.includes("x")),
+      along(ys, boxes[r + 1]!, logs.includes("y")),
+      along(xs, boxes[r + 2]!, logs.includes("x")),
+      along(ys, boxes[r + 3]!, logs.includes("y")),
+    ];
   }
 
   stroke(frame: Frame): number {
@@ -799,8 +887,8 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       if (!contours || s.length === 0 || frame.hidden.has(s.key)) continue;
       const { grid } = contours;
       const half = clip ? this.edgeWidth(s, frame) / 2 : 0;
-      const u = gridUnit(grid.xs, frame.x.invert(px));
-      const v = gridUnit(grid.ys, frame.y.invert(py));
+      const u = unitAt(grid, frame, "x", px);
+      const v = unitAt(grid, frame, "y", py);
       contours.index ??= new BlockIndex(contours);
       const { index } = contours;
       if (this.filled && !clip) {
@@ -813,19 +901,16 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       // How many grid units the reach (to strokes' middles) spans here, to look in the blocks it touches.
       const look = reach + half;
       const span = Math.max(
-        Math.abs(gridUnit(grid.xs, frame.x.invert(px + look)) - u),
-        Math.abs(gridUnit(grid.ys, frame.y.invert(py + look)) - v),
-        Math.abs(gridUnit(grid.xs, frame.x.invert(px - look)) - u),
-        Math.abs(gridUnit(grid.ys, frame.y.invert(py - look)) - v),
+        Math.abs(unitAt(grid, frame, "x", px + look) - u),
+        Math.abs(unitAt(grid, frame, "y", py + look) - v),
+        Math.abs(unitAt(grid, frame, "x", px - look) - u),
+        Math.abs(unitAt(grid, frame, "y", py - look) - v),
       );
       // Bands' edges count where some of the band shows beside them.
       const inBand =
         this.filled && clip
           ? (x: number, y: number) =>
-              index.region(
-                gridUnit(grid.xs, frame.x.invert(x)),
-                gridUnit(grid.ys, frame.y.invert(y)),
-              ) >= 0
+              index.region(unitAt(grid, frame, "x", x), unitAt(grid, frame, "y", y)) >= 0
           : undefined;
       // Picking finds what geometry drew.
       const shown = clip && ringShown(contours, this.viewBox(contours, frame));
@@ -898,13 +983,11 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       if (!contours) continue;
       count += part.length;
       for (let p = 0; p < part.length; p++) {
-        const set = contours.sets[contours.parts[p * 2]!]!;
-        const r = contours.parts[p * 2 + 1]!;
-        const { xs, ys } = contours.grid;
-        x0 = Math.min(x0, along(xs, set.boxes[r * 4]!));
-        y0 = Math.min(y0, along(ys, set.boxes[r * 4 + 1]!));
-        x1 = Math.max(x1, along(xs, set.boxes[r * 4 + 2]!));
-        y1 = Math.max(y1, along(ys, set.boxes[r * 4 + 3]!));
+        const box = this.box(contours, p);
+        x0 = Math.min(x0, box[0]);
+        y0 = Math.min(y0, box[1]);
+        x1 = Math.max(x1, box[2]);
+        y1 = Math.max(y1, box[3]);
       }
     }
     const what = this.filled ? "region" : "line";
@@ -1045,23 +1128,24 @@ function evenly(lo: number, hi: number, count: number, ends: boolean): number[] 
 /** Rows a grid needs with values, at least, per grid point, before its rows count as one. */
 const FILLED = 0.25;
 
+/** `column` at `rows`; the column itself without them. */
+function gathered(column: NumericArray, rows: Uint32Array | undefined): NumericArray {
+  return rows ? Float64Array.from(rows, (row) => column[row]!) : column;
+}
+
 /**
- * The grid the rows (every row without `rows`) sample: their distinct x
- * and y values, ascending, and each pair's value (the last row's with one;
- * NaN for pairs no row has). Undefined for fewer than two values along
- * either axis. Rows scattered rather than on a grid are refused.
+ * The grid rows sample, given by their columns: their distinct x and y
+ * values, ascending, and each pair's value (the last row's with one; NaN
+ * for pairs no row has). Undefined for fewer than two values along either
+ * axis. Rows scattered rather than on a grid are refused.
  */
-export function gridOf(
+function gridOf(
   xColumn: NumericArray,
   yColumn: NumericArray,
-  valueColumn: NumericArray,
-  rows: Uint32Array | undefined,
+  values: NumericArray,
 ): ScalarGrid | undefined {
-  const gather = (column: NumericArray) =>
-    rows ? Float64Array.from(rows, (row) => column[row]!) : column;
-  const [xs, columns] = distinct(gather(xColumn));
-  const [ys, lines] = distinct(gather(yColumn));
-  const values = gather(valueColumn);
+  const [xs, columns] = distinct(xColumn);
+  const [ys, lines] = distinct(yColumn);
   if (xs.length < 2 || ys.length < 2) return undefined;
   const nx = xs.length;
   const points = nx * ys.length;
@@ -1091,16 +1175,19 @@ export function gridOf(
 
 /**
  * A matrix table's grid: its coordinates (along x the mark's x, either way
- * round), ascending, and its values, as they are when the coordinates
- * already ascend along x, or reordered.
+ * round), ascending, those a log axis has a place for, and its values, as
+ * they are when the coordinates already ascend along x, or reordered.
  */
 function matrixGrid(
   matrix: Matrix & { transposed: boolean },
   values: NumericArray,
+  logs: Logs,
 ): ScalarGrid | undefined {
   const [along, across] = matrix.transposed ? [matrix.ys, matrix.xs] : [matrix.xs, matrix.ys];
-  const sorted = (positions: NumericArray, axis: string) => {
-    const order = Array.from(positions, (_, i) => i).filter((i) => Number.isFinite(positions[i]!));
+  const sorted = (positions: NumericArray, axis: "x" | "y") => {
+    const order = Array.from(positions, (_, i) => i).filter(
+      (i) => Number.isFinite(positions[i]!) && !(logs.includes(axis) && positions[i]! <= 0),
+    );
     order.sort((a, b) => positions[a]! - positions[b]!);
     for (let k = 1; k < order.length; k++)
       if (positions[order[k]!] === positions[order[k - 1]!])
@@ -1128,24 +1215,40 @@ function matrixGrid(
   return { xs, ys, values: grid };
 }
 
-/** The value at grid unit `u` along sample positions `positions`: a sample's, or between two. */
-function along(positions: Float64Array, u: number): number {
+/**
+ * The value at grid unit `u` along sample positions `positions`: a sample's,
+ * or between two, by their logarithms on a `log` axis.
+ */
+function along(positions: Float64Array, u: number, log: boolean): number {
   const last = positions.length - 1;
   const i = Math.max(0, Math.min(last - 1, Math.floor(u)));
+  if (log) return positions[i]! ** (1 - u + i) * positions[i + 1]! ** (u - i);
   return positions[i]! + (u - i) * (positions[i + 1]! - positions[i]!);
 }
 
 /** The grid unit of `value` along sample positions `positions`, past the ends linearly; NaN for none. */
-function gridUnit(positions: Float64Array, value: number): number {
+function gridUnit(positions: Float64Array, value: number, log: boolean): number {
   const last = positions.length - 1;
   if (!(last >= 1) || !Number.isFinite(value)) return Number.NaN;
   const at = upperBound(positions, value, 1, last) - 1;
-  return at + (value - positions[at]!) / (positions[at + 1]! - positions[at]!);
+  const [a, b] = [positions[at]!, positions[at + 1]!];
+  if (log) return at + (Math.log(value) - Math.log(a)) / (Math.log(b) - Math.log(a));
+  return at + (value - a) / (b - a);
+}
+
+/** The grid unit along `axis` at a pixel of the frame. */
+function unitAt({ xs, ys, logs }: Grid, frame: Frame, axis: "x" | "y", pixel: number): number {
+  return gridUnit(axis === "x" ? xs : ys, frame[axis].invert(pixel), logs.includes(axis));
 }
 
 /** The range of grid units the values `[a, b]` span, a unit wider on each side. */
-function gridRange(positions: Float64Array, [a, b]: number[]): [number, number] {
-  const [lo, hi] = [gridUnit(positions, Math.min(a!, b!)), gridUnit(positions, Math.max(a!, b!))];
+function gridRange(
+  positions: Float64Array,
+  [a, b]: readonly [number, number],
+  log: boolean,
+): [number, number] {
+  const lo = gridUnit(positions, Math.min(a, b), log);
+  const hi = gridUnit(positions, Math.max(a, b), log);
   return [Number.isFinite(lo) ? lo - 1 : -Infinity, Number.isFinite(hi) ? hi + 1 : Infinity];
 }
 
@@ -1153,20 +1256,20 @@ function gridRange(positions: Float64Array, [a, b]: number[]): [number, number] 
 type Project = (u: number, v: number, out: Float32Array, at: number) => void;
 
 /** Grid units to pixels through the grid's positions and the scales; evenly spaced grids by one step. */
-function projector(grid: ScalarGrid, x: PositionScale, y: PositionScale): Project {
-  const mapping = (positions: Float64Array, scale: PositionScale) => {
+function projector(grid: Grid, x: PositionScale, y: PositionScale): Project {
+  const mapping = (positions: Float64Array, scale: PositionScale, log: boolean) => {
     const n = positions.length;
     const step = (positions[n - 1]! - positions[0]!) / (n - 1);
-    const even = positions.every(
-      (p, i) => Math.abs(p - (positions[0]! + i * step)) <= Math.abs(step) * 1e-9,
-    );
+    const even =
+      !log &&
+      positions.every((p, i) => Math.abs(p - (positions[0]! + i * step)) <= Math.abs(step) * 1e-9);
     const first = positions[0]!;
     return even
       ? (u: number) => scale.map(first + u * step)
-      : (u: number) => scale.map(along(positions, u));
+      : (u: number) => scale.map(along(positions, u, log));
   };
-  const mx = mapping(grid.xs, x);
-  const my = mapping(grid.ys, y);
+  const mx = mapping(grid.xs, x, grid.logs.includes("x"));
+  const my = mapping(grid.ys, y, grid.logs.includes("y"));
   return (u, v, out, at) => {
     out[at] = mx(u);
     out[at + 1] = my(v);
@@ -1576,5 +1679,5 @@ export function contour<S extends Schema>(
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */
-const PICKING = { along, ringShown, inside: INSIDE };
+const PICKING = { ringShown, inside: INSIDE };
 export type ContourPicking = typeof PICKING;

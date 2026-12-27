@@ -60,6 +60,10 @@ import {
   boundedCells,
   cellsAt,
   heldCells,
+  LOG_PLACES,
+  logsOf,
+  onLogs,
+  type Places,
   placeCells,
   stepCell,
 } from "./heatmap-cells.ts";
@@ -103,7 +107,7 @@ import {
 import { rampLegend, scaleRamp } from "./ramp-legend.ts";
 import { extentAt, type MarkRows, numbersAt, positiveExtentAt, rowCount } from "./rows.ts";
 import { RowsMark } from "./rows-mark.ts";
-import { type BandPlaces, placeAt, rowOf, type Series } from "./series.ts";
+import { type BandPlaces, type Logs, placeAt, rowOf, type Series } from "./series.ts";
 import type { MarkTooltip } from "./tooltip-fields.ts";
 import { unionExtent } from "./trace.ts";
 
@@ -188,7 +192,8 @@ type XPlacement<S extends Schema> =
        * Each cell's width along a number or time x (milliseconds for
        * times), centered on its value but never past halfway to a closer
        * neighbor; values further apart leave gaps. Without it, cells reach
-       * halfway to the values beside them.
+       * halfway to the values beside them. Not on a log axis, where one
+       * width of the field is many: give `x1` and `x2` there.
        */
       xStep?: number;
       xBanded?: false;
@@ -347,11 +352,12 @@ interface Painted {
  * do; along a band axis (a category field, or `xBanded` / `yBanded`), each
  * band is one. The cells are painted into one image of at most the plot's
  * device pixels, and found under the pointer through an index of the rows
- * by cell.
+ * by cell. On a log axis, cells reach halfway as the axis places values.
  */
 export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<HeatmapSpec>> {
   readonly tooltip = "cell";
   readonly legendScales = ["ramp"] as const;
+  readonly readsLog = ["x", "y"] as const;
   readonly bandPadding = 0;
   /** Automatic y domains end at the cells' edges rather than at round values. */
   readonly tight = true;
@@ -378,7 +384,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
   #extent: { rows: MarkRows; extent: readonly [number, number] | null } | undefined;
   /**
    * The cells along each axis of numbers or times, for each of the few
-   * break contexts (charts sharing the mark) they were last placed for.
+   * places (`Places`: charts sharing the mark) they were last placed for.
    */
   readonly #axes: { x: PlacedCells[]; y: PlacedCells[] } = { x: [], y: [] };
   /** The x cells each series was drawn on, for summaries, which have no scale to say which. */
@@ -618,26 +624,24 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     };
     for (const axis of ["x", "y"] as const)
       if (this.#banded[axis]) this.bandKeys.set(whole[axis], bands[axis]?.keys ?? []);
+    whole.onLog = logsOf(context, spec.panel);
     if (this.#layout) this.#byRows.set(whole[this.#layout.along], this.#placedCalendar(context));
     return [whole];
   }
 
   /**
    * The cells along a number or time axis, for the table's version and,
-   * along x, the time axis' breaks, which leave cells out and move them.
-   * A whole table's cells without breaks follow its changes (see
-   * `patchAxis`): kept while none touches the field, else patched.
+   * along x, the time axis' breaks, or the log axes `s` is drawn on, which
+   * leave cells out and move them. A whole table's cells on even axes
+   * follow its changes (see `patchAxis`): kept while none touches the
+   * field, else patched.
    */
-  #axisCells(
-    axis: "x" | "y",
-    breaks: Breaks | undefined,
-    s: Series | undefined,
-    log = false,
-  ): AxisCells {
-    if (log)
-      throw new Error(`heatmap: cells cannot go on a log ${axis} axis yet; use a linear one`);
+  #axisCells(axis: "x" | "y", breaks: Breaks | undefined, s: Series | undefined): AxisCells {
     const { spec } = this;
+    const logs = s?.onLog ?? "";
+    const log = logs.includes(axis);
     if (this.#layout) {
+      if (log) throw new Error(`heatmap date: weeks run along a time axis; drop its type "log"`);
       if (breaks)
         throw new Error("heatmap date: calendars cannot leave out time breaks; drop x.breaks");
       // The weeks `s`'s days were placed in, in its chart's zone (see `series`).
@@ -648,20 +652,26 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     const rows = this.rows();
     const { table, revision } = rows;
     const placed = this.#axes[axis];
-    const found = placed.find((entry) => entry.breaks === breaks);
+    const uneven = log ? LOG_PLACES : breaks;
+    // Rows either axis leaves out make no cells on this one.
+    const found = placed.find((entry) => entry.uneven === uneven && entry.logs === logs);
     if (found?.revision === revision) return found.cells;
     const field = this.#field(axis);
     const step = axis === "x" ? spec.xStep : spec.yStep;
     const time = table.kind(field) === "time";
     const name = `heatmap ${axis}`;
     const end = spec[`${axis}2`];
+    if (log && step !== undefined)
+      throw new Error(
+        `heatmap ${axis}Step: has no one width on a log ${axis} axis; drop it, or give ${axis}1 and ${axis}2`,
+      );
     if (end !== undefined && breaks)
       throw new Error(
         `heatmap ${axis}1: cells between edges cannot leave out time breaks yet; drop ${axis}.breaks`,
       );
     // Cells along a whole table's column follow its changes, once what
     // follows them has loaded: placed again (found) is a change, which loads it.
-    const follows = !rows.positions && end === undefined && !breaks;
+    const follows = !rows.positions && end === undefined && !breaks && !logs;
     const updates = follows ? heatmapUpdates(!!found) : undefined;
     const change = updates && found && updates.changesSince(table, found.version);
     let cells: AxisCells | undefined;
@@ -685,11 +695,16 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
         [cells, counts] = patched ? [patched.cells, patched.counts] : [undefined, undefined];
       }
     }
-    if (!cells) heatmapWork.axesPlaced++;
-    cells ??=
-      end === undefined
-        ? placeCells(numbersAt(rows, field), step, time, breaks, name)
-        : boundedCells(numbersAt(rows, field), numbersAt(rows, end), name);
+    if (!cells) {
+      heatmapWork.axesPlaced++;
+      const column = onLogs(numbersAt(rows, field), logs, (of) =>
+        table.numbers(this.#field(of) as never),
+      );
+      cells =
+        end === undefined
+          ? placeCells(column, step, time, uneven, name)
+          : boundedCells(column, numbersAt(rows, end), name, uneven);
+    }
     const version = updates ? updates.versionOf(KIT, table) : Number.NaN;
     if (found)
       [found.revision, found.cells, found.version, found.counts] = [
@@ -699,7 +714,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
         counts,
       ];
     else {
-      placed.unshift({ revision, breaks, cells, version, counts });
+      placed.unshift({ revision, uneven, logs, cells, version, counts });
       placed.length = Math.min(placed.length, 4);
     }
     return cells;
@@ -712,7 +727,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
    */
   #cellsFor(s: Series, axis: "x" | "y", scale: PositionScale | undefined): AxisCells {
     if (scale || axis === "y") {
-      const cells = this.#axisCells(axis, scale?.breaks, s, scale?.type === "log");
+      const cells = this.#axisCells(axis, scale?.breaks, s);
       if (axis === "x") this.#drawnOn.set(s, cells);
       return cells;
     }
@@ -734,9 +749,9 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     return { cells, ordinals: cells.cells, places: undefined, count: cells.length };
   }
 
-  xExtent(series: readonly Series[], log: boolean, breaks?: Breaks) {
+  xExtent(series: readonly Series[], _log: boolean, breaks?: Breaks) {
     if (this.#banded.x) return undefined;
-    const cells = this.#axisCells("x", breaks, series[0], log);
+    const cells = this.#axisCells("x", breaks, series[0]);
     // Extents and legends precede painting: remember this mark's effective
     // panel policy now, rather than falling back to the chart's time breaks.
     for (const s of series) {
@@ -768,9 +783,9 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
    * overlaps (every column on a band x axis), as y extents of other marks
    * follow what x shows.
    */
-  yExtent(series: readonly Series[], x0: number, x1: number, log: boolean, breaks?: Breaks) {
+  yExtent(series: readonly Series[], x0: number, x1: number, _log: boolean, breaks?: Breaks) {
     if (this.#banded.y) return undefined;
-    const ys = this.#axisCells("y", undefined, series[0], log);
+    const ys = this.#axisCells("y", undefined, series[0]);
     if (this.#banded.x) return unionExtent(series.map((s) => this.#heldExtent(ys, "y", s)));
     const xs = this.#axisCells("x", breaks, series[0]);
     const [first, last] = xs.overlapping(Math.min(x0, x1), Math.max(x0, x1));
@@ -942,10 +957,6 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
           !Number.isFinite(at) || (high !== undefined && !(Number.isFinite(high) && high > at))
         );
       };
-      const unplaced = (axis: "x" | "y", row: number) => {
-        if (frame[axis].breaks?.hides(s[axis][row]!)) tally.add("time-break", "row", 1);
-        else tally.add("non-positive-log", "row", 1, this.#field(axis));
-      };
       let noColor = 0;
       for (let k = 0; k < length; k++) {
         const row = rows === undefined ? k : rows[k]!;
@@ -958,8 +969,14 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
             this.#field(absent),
           );
         else if (!Number.isFinite(values[row]!)) noColor++;
-        else if (!(columns[row]! >= 0)) unplaced("x", row);
-        else if (!(lines[row]! >= 0)) unplaced("y", row);
+        else if (!(columns[row]! >= 0 && lines[row]! >= 0)) {
+          // Rows without a place on either axis have a cell on neither.
+          if (frame.x.breaks?.hides(s.x[row]!)) tally.add("time-break", "row", 1);
+          else {
+            const axis = s.onLog?.includes("x") && s.x[row]! <= 0 ? "x" : "y";
+            tally.add("non-positive-log", "row", 1, this.#field(axis));
+          }
+        }
       }
       tally.add("missing-value", "row", noColor, this.spec.color);
     }
@@ -1250,7 +1267,8 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
       const half = Math.abs(scale.bandwidth ?? 0) / 2;
       return [center - half, center + half];
     }
-    return [scale.map(cells.value(cells.lower[cell]!)), scale.map(cells.value(cells.upper[cell]!))];
+    // Read for every cell painted: nothing is made but what it returns.
+    return [scale.map(cells.edge(cell, 0)), scale.map(cells.edge(cell, 1))];
   }
 
   /**
@@ -1258,15 +1276,13 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
    * narrowest between its edges, less the error of placing them, which
    * would change from frame to frame of a pan. Infinity with none in view.
    */
-  #smallest({ cells }: ResolvedAxis, scale: PositionScale): number {
+  #smallest(axis: ResolvedAxis, scale: PositionScale): number {
+    const { cells } = axis;
     if (!cells) return Math.abs(scale.bandwidth ?? 0);
     let least = Infinity;
     const [first, last] = cells.overlapping(Math.min(...scale.domain), Math.max(...scale.domain));
     for (let c = first; c <= last; c++) {
-      const [a, b] = [
-        scale.map(cells.value(cells.lower[c]!)),
-        scale.map(cells.value(cells.upper[c]!)),
-      ];
+      const [a, b] = this.edges(axis, scale, c);
       least = Math.min(least, Math.abs(b - a));
     }
     return Math.round(least * 1e6) / 1e6;
@@ -1790,14 +1806,14 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     lines: number,
   ): CellsState | undefined {
     const { spec, table } = this;
-    // Cells around time breaks are another chart's than those without.
-    const breaks = across.cells?.breaks ?? down.cells?.breaks;
+    // Cells around time breaks or on a log axis are another chart's than those without.
+    const uneven = across.cells?.uneven ?? down.cells?.uneven;
     if (
       s.rows ||
       s.places ||
       this.view ||
       this.#layout ||
-      breaks ||
+      uneven ||
       spec.x2 !== undefined ||
       spec.y2 !== undefined
     )
@@ -1966,10 +1982,12 @@ interface PlacedCalendar {
   placed: Calendar;
 }
 
-/** The cells along an axis, as of the table version and breaks they were placed for. */
+/** The cells along an axis, as of the table version and the places they were placed by. */
 interface PlacedCells {
   revision: string;
-  readonly breaks: Breaks | undefined;
+  readonly uneven: Places | undefined;
+  /** The axes whose rows without a place are left out. */
+  readonly logs: Logs;
   cells: AxisCells;
   /** The table's version, for cells that follow its changes (NaN for others). */
   version: number;

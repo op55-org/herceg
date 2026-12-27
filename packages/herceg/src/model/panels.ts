@@ -465,6 +465,19 @@ export class Panels implements PanelLayout {
     this.#agree("yRight", marks, scopes.yRight, options, held);
     for (const { name, scope } of options.yAxes ?? [])
       this.#agree(name, marks, scope ?? scopes.y, options, held);
+    for (const mark of marks)
+      if (mark.spec.panel === EVERY_PANEL)
+        for (const axis of mark.readsLog ?? []) {
+          const [log, other] = [true, false].map((log) =>
+            this.list.find(
+              ({ id }) => ((this.typeOf(id, axis) ?? options[axis]?.type) === "log") === log,
+            ),
+          );
+          if (log && other)
+            throw new Error(
+              `${mark.spec.type} panel: "*" places its rows once for every panel, but the ${axis} axis is log in panel "${log.id}" and not in "${other.id}"; give each panel a mark of its own, or the same ${axis} type to both`,
+            );
+        }
     return layouts;
   }
 

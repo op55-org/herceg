@@ -146,8 +146,8 @@ through it.
 **What an item stands for.** `Mark.groupsOf(key)` gives what an aggregate
 or layout item groups by on its mark's table (`ProvenanceGroup`: a value
 of a field, or an interval of one, closed for the last bin): histograms'
-bins with their series and, weighted, the usable weights (none where
-panels' binnings close a bin differently); 2D histograms' cells;
+bins with their series and, weighted, the usable weights, as the series
+asked of count them; 2D histograms' cells;
 heatmaps' cells by `x` and `y`, of finite colors; boxes, violins, and
 boxen by category and series, of finite values; pies' and funnels'
 categories; treemaps' and
@@ -547,8 +547,8 @@ per distinct finite value, ordered, found again when the table changes.
   computed once and shared, so no value falls between cells; the ends
   reach as far out as in. With a step, a cell reaches half a step, or
   halfway to a closer neighbor. A lone value spans the room `usableDomain`
-  gives it, so a stream's first row draws. Edges depend on data and breaks,
-  never the view.
+  gives it (on a log axis, a decade each way), so a stream's first row
+  draws. Edges depend on data and the kind of axis, never the view.
 - **Lattices.** Values within a millionth of a cell of an even lattice are
   its slots, drawn per slot (see [Heatmap rasters](rendering.md#heatmap-rasters)).
 - **Bounded cells** (`x1`/`x2`): a cell per distinct lower edge reaching to
@@ -573,7 +573,7 @@ per distinct finite value, ordered, found again when the table changes.
   to the image ([Heatmap rasters](rendering.md#heatmap-rasters)). Cells
   are built again past an eighth of the rows, on a reset or an insertion,
   more than 16 changes behind, and when bands change order; heatmaps of
-  facets' or views' rows, calendars, time breaks, and bounded cells are
+  facets' or views' rows, calendars, uneven axes, and bounded cells are
   always built again. Patching is a chunk of its own, loaded by the first
   change a heatmap or 2D histogram sees (`marks/heatmap-updates.ts`): a
   mark's first frame (mounting, a static export) and charts whose data
@@ -581,8 +581,13 @@ per distinct finite value, ordered, found again when the table changes.
   does. Until it has loaded, a change builds the cells and image again,
   as a chart drawn afresh would; the change after it loads builds the cells
   it then follows, and later changes patch them. Nothing waits for it.
-- **Breaks.** Values inside breaks have no cell; others are placed in the
-  time shown (`Breaks.collapse`), so cells meet at seams.
+- **Uneven axes** (`Places`). Around time breaks and on log axes, edges and
+  lattices are found among the places the axis gives values: the time shown
+  (`Breaks.collapse`), so cells meet at seams, or their logarithms
+  (`LOG_PLACES`), so halfway is halfway on the axis. Values without a place
+  (inside breaks, or at or below zero) have no cell, nor do their rows
+  along the other axis. Cells between edges on
+  a log axis also keep the edges given, which they draw and name.
 - **Calendars** (`marks/heatmap-calendar.ts`) convert each distinct instant
   to its wall-clock day once, and places it along the calendar and across
   it; `orient` puts those two sides on x and y. By weeks, the cells along
@@ -607,6 +612,10 @@ y, refusing grids under a quarter full, or a matrix as it is).
 and a fraction), so uneven spacing interpolates by distance and projection
 comes later.
 
+- **Log axes.** The rows both axes place are found once, for the grid, the
+  extent, and automatic thresholds (`onLogs`, with which heatmaps place
+  cells too). Tracing is the same; what goes between grid units and values
+  interpolates by logarithms (`along`, `gridUnit`).
 - **Cells** with four finite corners are traced; others are holes. Saddles
   are resolved by the bilinear interpolant at the saddle (the asymptotic
   decider), decided from corner differences scaled to the largest, so
@@ -648,6 +657,21 @@ most 1,000 bins per axis). Cells holding something become the series, with
 centers as positions and measures as values, painted through the heatmap's
 raster code (`AxisCells`) and found through a `CellIndex`. The color scale
 runs from 0 to the fullest cell of every panel, so facets compare.
+
+**Bins on log axes.** Bins are counted before scales are made, so a chart
+says which of a mark's axes are logarithmic (`BandContext.log`), as its
+subplot sets them. A mark of every subplot is resolved once: where they
+differ in an axis it reads so (`Mark.readsLog`), the chart is refused
+(`Panels.check`). A log axis' bins are those between edges above zero
+(`binsOn`), each centered at the middle of its edges on the axis: drawing,
+picking, and naming then read edges and centers alone, whatever the axis.
+Multiples of a width begin at the first above zero (`leastOf`). In two
+dimensions, rows outside what is given along one axis, or without a place
+on it, are out of both ranges before any bin is chosen, on linear axes too.
+Counts are kept for each kind of axis charts draw the mark on. A click
+reads what its bin groups by from the series drawn. A key alone (a
+selection's item, an export's) says it only where all the different
+binnings charts hold of the current rows read it alike (`Binnings`).
 
 **Selection in cells.** Heatmaps and 2D histograms draw a store's selection
 as the cells holding selected rows. Each cell's count of selected rows is

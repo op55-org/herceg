@@ -56,7 +56,7 @@ export function provenanceOf(
   const parts = JSON.parse(key) as unknown[];
   // Exactly its rows: within the channels its view follows too.
   const condition = itemCondition(model, mark, key, parts, panel, true) ?? null;
-  const own = groupsOf(mark, key, parts);
+  const own = groupsOf(mark, key, parts, model, panel);
   return {
     groups: own ? [...own, ...facetsOf(model, panel, mark)].map((g) => timed(table, g)) : [],
     condition,

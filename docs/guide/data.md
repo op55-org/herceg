@@ -388,7 +388,7 @@ way when they would erase an item.
 | --- | --- | --- |
 | `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node (a tree's top level, or its node id), or facet | row |
 | `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color, a weight, a map point's longitude or latitude; or a map region's shape | row, or observation |
-| `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, a hexagon's sum or mean, a histogram bin's start (a polygon's center), or a box plot group's median: every row it combines) | row, or observation |
+| `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, a hexagon's sum or mean, or a box plot group's median: every row it combines); or a row of a histogram bin given that starts at or below zero on a log axis | row, or observation |
 | `time-break` | A time inside a break of its time axis | row, or observation |
 | `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow, a network's link, a tree node, a histogram's weight | row |
 | `replaced` | A row a later one at the same heatmap cell or radar spoke replaced (`reduce: "last"`, the default) | row |
@@ -414,7 +414,8 @@ histogram's cells at or under `threshold`. Map points and regions outside
 the room or the fitted box are out of view. Contours, dendrograms, annotations of a table, custom
 marks and segments, gauges, and 3D marks have
 `unreported: true`: their empty list promises nothing
-([What each mark supports](support.md)).
+([What each mark supports](support.md)). Contours count the rows of grid
+lines a log axis has no place for, and nothing else.
 
 **The caption** goes under the plot, in the theme's muted text, wrapped to
 the chart's width. When the sentences take more than three lines or a

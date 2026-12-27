@@ -48,9 +48,10 @@ class Omission:
 @dataclass(frozen=True)
 class MarkOmissions:
     """What one mark left out, by its ``id``, else its index among the chart's
-    marks. ``unreported`` is True for a mark that counts none of what it leaves
+    marks. ``unreported`` is True for a mark that does not count all it leaves
     out (segments, contours, dendrograms, annotations, gauges, and 3D
-    marks): its empty list promises nothing."""
+    marks): its empty list promises nothing. Contours count the rows of grid
+    lines a log axis cannot place, and nothing else."""
 
     mark: str | int
     omissions: tuple[Omission, ...]

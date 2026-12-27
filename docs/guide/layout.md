@@ -148,7 +148,9 @@ right.panel("share", title="By region").pie("region", "requests")
   series](marks.md#labels-that-follow-series)). In a gutter between
   subplots, from the plot: y labels, y title, the marks' labels, then
   legends.
-- **Marks** name their panel with `panel`, or `"*"` for all. In a chart
+- **Marks** name their panel with `panel`, or `"*"` for all. A histogram,
+  heatmap, or contour of every panel is binned or placed once, so an axis it
+  is along is log in all of them or in none. In a chart
   with panels, a mark without one is an error.
 - **Ids** may be left out (`"panel-1"`, `"panel-2"`, ...); give ids where
   something names the panel.
