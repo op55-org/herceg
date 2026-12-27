@@ -402,8 +402,19 @@ describe("an SVG export's items", () => {
       ["cell", '["h","a","q"]', [1], undefined],
       ["cell", '["h","b","q"]', [3], undefined],
     ]);
-    // Cells of one size tile the plot.
+    // Cells of one size tile the plot, or with a gap, stand half of it in from their edges.
     expect(new Set(items.map(({ box }) => `${box.width}x${box.height}`)).size).toBe(1);
+    const apart = renderToSVG(
+      { marks: [heatmap(cells, { x: "x", y: "y", color: "v", id: "h", gap: 6 })], ...size },
+      { report: "items" },
+    ).items;
+    apart.forEach(({ box }, i) => {
+      const whole = items[i]!.box;
+      expect(box.x - whole.x).toBeCloseTo(3);
+      expect(box.y - whole.y).toBeCloseTo(3);
+      expect(whole.width - box.width).toBeCloseTo(6);
+      expect(whole.height - box.height).toBeCloseTo(6);
+    });
   });
 
   it("lists histograms' bins and hexagonal bins with their rows", () => {

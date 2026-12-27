@@ -396,6 +396,16 @@ where both scenes draw the same rectangles (else their frames draw the
 image). SVG writes them in a `shape-rendering="crispEdges"` group, each
 edge rounded once so neighbors meet; PDF fills the cells of one color as
 one path.
+
+A heatmap with a `gap` draws those rectangles on Canvas too, each inset by
+half the gap, since a stretched image cannot show pixel gaps. One decision
+is made for a frame's whole grid, where its image is placed
+(`RasterGeometry.gap`): none of it has gaps when more cells are in view
+than are drawn as rectangles, or when one in view would keep less than 2 px
+across or down. Selection squares, item boxes, borders, and value
+transitions read it; the pointer reads whole cells. The image is still
+painted and patched, and drawn when zooming takes the gaps away.
+
 Placement is decided per frame along each axis
 (`marks/heatmap-raster.ts`), in buffers kept between frames, one value per
 band or cell, never per table row.

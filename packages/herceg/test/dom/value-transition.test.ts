@@ -2416,6 +2416,17 @@ describe("lists, rasters, and gauges changing values", () => {
     expect(mid[cell * 4 + 3]).toBeCloseTo(255 * (1 - HALF), -0.5);
   });
 
+  it("keep the gaps between cells, showing cells that came or went at once", () => {
+    const data = table({ x: ["a", "b", "a", "b"], y: ["p", "p", "q", "q"], v: [1, 2, 3, 4] });
+    const model = chart({ marks: [heatmap(data, { x: "x", y: "y", color: "v", gap: 4 })] });
+    const raster = (scene: Scene) => marksOf<RasterGeometry>(scene, "raster")[0]!;
+    const { tween } = change(model, () => data.set("v", 0, 2.5));
+    const middle = raster(frameAt(tween!, 100));
+    expect(middle.gap).toBe(4);
+    expect(middle.cells!()!.boxes).toEqual(raster(tween!.scene).cells!()!.boxes);
+    expect(change(model, () => data.set("v", 1, Number.NaN)).tween).toBeUndefined();
+  });
+
   it("turn a gauge's dial through the values between, writing them", () => {
     const data = table({ y: [30] });
     const model = chart({ marks: [gauge(data, { value: "y" })] });

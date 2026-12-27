@@ -39,6 +39,8 @@ export interface ShownRaster {
   rows: number;
   pixels: Uint8ClampedArray;
   cells: RasterCells | undefined;
+  /** The gap between its cells, where it is drawn with one. */
+  gap: number | undefined;
 }
 
 /** A list moving: its place among its panel's geometry, and its items' points before and after. */
@@ -96,7 +98,7 @@ export function copyList(mark: List): ShownList {
 }
 
 export function copyRaster(mark: RasterGeometry) {
-  const { x, y, width, height, columns, rows, pixels } = mark;
+  const { x, y, width, height, columns, rows, pixels, gap } = mark;
   const box = [x, y, width, height] as const;
   const shapes = mark.cells?.();
   // Boxes are made anew with each painting; colors are copied, as pixels are.
@@ -108,6 +110,7 @@ export function copyRaster(mark: RasterGeometry) {
     rows,
     pixels: pixels.slice(),
     cells,
+    gap,
   } satisfies ShownRaster;
 }
 
@@ -188,7 +191,10 @@ export function movedBy(item: TextItem, dx: number, dy: number): TextItem {
   };
 }
 
-/** How `shown` moves to `mark`: undefined unless both draw the same grid in the same place. */
+/**
+ * How `shown` moves to `mark`: undefined unless both draw the same grid in
+ * the same place, and with gaps between cells, the same cells.
+ */
 export function moveRaster(
   index: number,
   shown: ShownRaster,
@@ -209,6 +215,8 @@ export function moveRaster(
   // a raster whose rectangles changed draw its image.
   const to = mark.cells?.();
   const alike = to && old && to.count === old.count && to.boxes.every((v, i) => v === old.boxes[i]);
+  // An image has no gaps.
+  if (!alike && (mark.gap || shown.gap)) return undefined;
   const cells = alike && { ...to, colors: new Uint8ClampedArray(to.colors.length) };
   return {
     kind: "raster",

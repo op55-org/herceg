@@ -37,6 +37,7 @@ import type {
   ShapesGeometry,
 } from "../../src/scene/scene.ts";
 import { withPicker } from "../helpers/picker.ts";
+import { setViewport } from "../helpers/views.ts";
 
 /** Tables as charts read them, whatever their fields. */
 const table = (columns: Record<string, ColumnInput>): Table => typed(columns) as unknown as Table;
@@ -306,33 +307,46 @@ describe("box plots, boxen marks, and violins with a selection", () => {
 });
 
 describe("heatmaps and 2D histograms with a selection", () => {
-  it("draw the image dimmed and a square of each selected cell's color in it, covering its share", () => {
-    const cells = table({
-      x: category(["a", "b", "a", "b", "a"]),
-      y: category(["p", "p", "q", "q", "q"]),
-      v: [1, 2, 3, 4, 5],
-    });
-    const { geometry, select, model } = highlighted(cells, [
-      heatmap(cells, { x: "x", y: "y", color: "v", reduce: "sum" }),
+  it.each([0, 8])(
+    "draw the image dimmed and a square of each selected cell's color in it, covering its share: gap %d",
+    (gap) => {
+      const cells = table({
+        x: category(["a", "b", "a", "b", "a"]),
+        y: category(["p", "p", "q", "q", "q"]),
+        v: [1, 2, 3, 4, 5],
+      });
+      const { geometry, select, model } = highlighted(cells, [
+        heatmap(cells, { x: "x", y: "y", color: "v", reduce: "sum", gap }),
+      ]);
+      const [image] = ofKind<RasterGeometry>(geometry(), "raster");
+      // Cell (a, q) holds rows 2 and 4; one of them is selected.
+      select([1, 4]);
+      const drawn = geometry();
+      expect(ofKind<RasterGeometry>(drawn, "raster")).toHaveLength(1);
+      expect((drawn[0]!.draw as { opacity?: number }).opacity).toBe(DIM);
+      const squares = ofKind<RectGeometry>(drawn, "rect");
+      const sides = squares
+        .flatMap((g) =>
+          Array.from({ length: g.count }, (_, i) => g.rects[i * 4 + 2]! * g.rects[i * 4 + 3]!),
+        )
+        .sort((a, b) => a - b);
+      const cell = (image!.width / 2 - gap) * (image!.height / 2 - gap);
+      expect(sides[0]).toBeCloseTo(cell / 2, 1);
+      expect(sides[1]).toBeCloseTo(cell, 1);
+      const x = model.panels()[0]!.x;
+      const y = model.panels()[0]!.y;
+      expect(tooltip(model, x.map(0), y.map(1))).toBe("8; 1 of 2 rows selected");
+    },
+  );
+
+  it("draw no square of a cell out of view that is thinner than the gap", () => {
+    const uneven = table({ a: [0.9999, 1, 2], b: [1, 2, 3], y: [0, 0, 0], v: [1, 2, 3] });
+    const { geometry, select, model } = highlighted(uneven, [
+      heatmap(uneven, { x1: "a", x2: "b", y: "y", color: "v", gap: 20 }),
     ]);
-    const [image] = ofKind<RasterGeometry>(geometry(), "raster");
-    // Cell (a, q) holds rows 2 and 4; one of them is selected.
-    select([1, 4]);
-    const drawn = geometry();
-    expect(ofKind<RasterGeometry>(drawn, "raster")).toHaveLength(1);
-    expect((drawn[0]!.draw as { opacity?: number }).opacity).toBe(DIM);
-    const squares = ofKind<RectGeometry>(drawn, "rect");
-    const sides = squares
-      .flatMap((g) =>
-        Array.from({ length: g.count }, (_, i) => g.rects[i * 4 + 2]! * g.rects[i * 4 + 3]!),
-      )
-      .sort((a, b) => a - b);
-    const cell = (image!.width / 2) * (image!.height / 2);
-    expect(sides[0]).toBeCloseTo(cell / 2, 1);
-    expect(sides[1]).toBeCloseTo(cell, 1);
-    const x = model.panels()[0]!.x;
-    const y = model.panels()[0]!.y;
-    expect(tooltip(model, x.map(0), y.map(1))).toBe("8; 1 of 2 rows selected");
+    setViewport(model, [1, 3]);
+    select([0]);
+    expect(ofKind<RectGeometry>(geometry(), "rect").map(({ rects }) => rects[2])).toEqual([0]);
   });
 
   it("count each facet panel's cells of its own rows", () => {

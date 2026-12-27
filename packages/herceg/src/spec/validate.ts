@@ -98,6 +98,7 @@ import {
   type AxisSpec,
   type BinaryColumnSpec,
   type BrushOptions,
+  type CalendarBorders,
   type CameraSpec,
   type CategoryColumnSpec,
   type ChartAxisSpec,
@@ -1535,6 +1536,10 @@ const strokeChecks = {
   opacity: fraction,
 } satisfies ChecksOf<StrokeStyle>;
 const strokeStyle = objectOf<StrokeStyle>(strokeChecks);
+const calendarBorders = objectOf<CalendarBorders>(
+  { every: oneOf("month", "quarter", "year"), ...strokeChecks },
+  ["every"],
+);
 
 /** A fill and an outline. */
 const paintChecks = {
@@ -3656,6 +3661,9 @@ const MARKS: MarkChecks = {
       date: field,
       calendar: oneOf("weeks", "months"),
       weekStart: oneOf(...WEEKDAYS),
+      orient: oneOf("x", "y"),
+      borders: (v, path) =>
+        (isRecord(v) ? calendarBorders : oneOf("month", "quarter", "year"))(v, path),
       color: field,
       xStep: positive,
       yStep: positive,
@@ -3664,6 +3672,7 @@ const MARKS: MarkChecks = {
       ...ramped,
       reduce: oneOf("last", "mean", "sum", "min", "max"),
       sampling: objectOf({ reduce: oneOf("mean", "max", "min") }),
+      gap: width,
       label: string,
       // Channels read rows; a cell reduces several.
       encode: (_v, path) => {

@@ -510,7 +510,13 @@ export function lookups({ rowOf }: PickKit) {
             },
           );
         }),
-        bounds: (s, position, frame) => coverOf(cell(s, position, frame), cover),
+        // The pointer reads whole cells; an item is bounded as its cell is painted.
+        bounds(s, position, frame) {
+          const box = cell(s, position, frame);
+          const raster = drawn.geometry.find((g) => g.kind === "raster");
+          const { gap } = (raster ?? {}) as Partial<RasterGeometry>;
+          return coverOf(gap ? inset(box, gap / 2) : box, cover);
+        },
         fills: true,
         group: (s, position) => {
           const row = rowOf(s, position);
@@ -962,6 +968,11 @@ function shapeBox(
   return mark.horizontal
     ? boxOf(from, center - wide, to, center + wide)
     : boxOf(center - wide, from, center + wide, to);
+}
+
+/** `box` with each side moved in by `by`. */
+function inset({ x, y, width, height }: Rect, by: number): Rect {
+  return { x: x + by, y: y + by, width: width - 2 * by, height: height - 2 * by };
 }
 
 /**

@@ -1184,6 +1184,11 @@
       ],
       "additionalProperties": false
     },
+    "BorderUnit": {
+      "description": "The calendar units a calendar heatmap's borders stand between.",
+      "type": "string",
+      "enum": ["month", "quarter", "year"]
+    },
     "BoxAnchor": {
       "description": "A point of a box: a corner, the middle of an edge, or its center.",
       "type": "string",
@@ -1621,6 +1626,25 @@
       "additionalProperties": false
     },
     "BrushSpec": { "type": "string", "enum": ["x", "y", "xy", "lasso"] },
+    "CalendarBorders": {
+      "description": "The lines between a calendar heatmap's months, quarters, or years, and how they look.",
+      "type": "object",
+      "properties": {
+        "every": { "title": "Every", "$ref": "#/$defs/BorderUnit" },
+        "stroke": { "title": "Stroke", "type": "string" },
+        "strokeWidth": { "title": "Stroke width", "type": "number", "minimum": 0 },
+        "dash": { "title": "Dash", "$ref": "#/$defs/Dash" },
+        "opacity": {
+          "title": "Opacity",
+          "description": "From 0 to 1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": ["every"],
+      "additionalProperties": false
+    },
     "CalendarBreak": {
       "description": "A calendar unit lines break at the boundaries of, in the chart's time zone: weeks start on the chart's `weekStart`, quarters in January.",
       "type": "string",
@@ -4595,12 +4619,23 @@
       ]
     },
     "HeatmapCalendarSpec": {
-      "description": "A calendar heatmap: the days of a time field `date`, in the chart's `timeZone`. \"weeks\" (the default) puts a column per week along a time x axis and a row per day of the week, from `weekStart` (\"mon\" by default) down; \"months\" a row per month, from the first day's month down, and a column per day of the month, 1 to 31. Days without rows are empty.",
+      "description": "A calendar heatmap: the days of a time field `date`, in the chart's `timeZone`. \"weeks\" (the default) puts a column per week along a time x axis and a row per day of the week, from `weekStart` (\"mon\" by default) down; \"months\" a row per month, from the first day's month down, and a column per day of the month, 1 to 31. `orient` turns either. Days without rows are empty.",
       "type": "object",
       "properties": {
         "date": { "title": "Date", "type": "string" },
         "calendar": { "title": "Calendar", "type": "string", "enum": ["weeks", "months"] },
         "weekStart": { "title": "Week start", "$ref": "#/$defs/Weekday", "default": "mon" },
+        "orient": {
+          "title": "Orient",
+          "description": "The axis the calendar runs along: weeks along \"x\" by default, and months down \"y\". Weeks along \"y\" are a row each, the first at the top, weekdays across; months along \"x\" a column each, days down.",
+          "type": "string",
+          "enum": ["x", "y"]
+        },
+        "borders": {
+          "title": "Borders",
+          "description": "Lines between neighboring days of different months, quarters, or years, over the cells: the unit, or it as `every` with how they look. By default in the color the chart is drawn on, and 2 pixels wider than the gap between cells, or 1 between cells smaller than 6 pixels.",
+          "anyOf": [{ "$ref": "#/$defs/BorderUnit" }, { "$ref": "#/$defs/CalendarBorders" }]
+        },
         "x": false,
         "y": false,
         "x1": false,
@@ -4722,6 +4757,12 @@
           },
           "additionalProperties": false
         },
+        "gap": {
+          "title": "Gap",
+          "description": "Pixels between neighboring cells, and half of it around the grid: 0 by default. Drawn where cells are large and few enough; zooming in brings it back. The pointer still reads whole cells.",
+          "type": "number",
+          "minimum": 0
+        },
         "label": { "title": "Label", "type": "string" }
       },
       "required": ["date", "type", "color"],
@@ -4778,6 +4819,12 @@
             "reduce": { "title": "Reduce", "type": "string", "enum": ["mean", "max", "min"] }
           },
           "additionalProperties": false
+        },
+        "gap": {
+          "title": "Gap",
+          "description": "Pixels between neighboring cells, and half of it around the grid: 0 by default. Drawn where cells are large and few enough; zooming in brings it back. The pointer still reads whole cells.",
+          "type": "number",
+          "minimum": 0
         },
         "label": { "title": "Label", "type": "string" },
         "selected": {

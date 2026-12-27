@@ -533,19 +533,39 @@ export function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolea
 }
 
 /**
- * The most cells with a value in the plot that SVG and PDF draw as
- * rectangles, one per cell; a heatmap of more is drawn as an image. A
- * choice of this implementation, not of the spec: vector output of many
- * more cells grows large and slow to open.
+ * The most cells with a value in the plot that are drawn as rectangles, one
+ * per cell, in SVG and PDF, and on canvas where there are gaps between
+ * them; a heatmap of more is drawn as an image. A choice of this
+ * implementation, not of the spec: vector output of many more cells grows
+ * large and slow to open.
  */
 export const SHAPED_CELLS = 4096;
 
 /**
+ * The corners (x0, y0, x1, y1) of a cell between its edges along x and y,
+ * either way round, as painted with `gap` pixels between neighbors: a cell
+ * with less room, which only one out of view has, is painted by none.
+ */
+export function cellBox(
+  [a, b]: readonly [number, number],
+  [p, q]: readonly [number, number],
+  gap = 0,
+): [number, number, number, number] {
+  const [across, down] = [Math.min(gap, Math.abs(b - a)) / 2, Math.min(gap, Math.abs(q - p)) / 2];
+  return [
+    Math.min(a, b) + across,
+    Math.min(p, q) + down,
+    Math.max(a, b) - across,
+    Math.max(p, q) - down,
+  ];
+}
+
+/**
  * The cells of `index` with a value as rectangles, where at most
  * SHAPED_CELLS of them stand in `plot`: each between its edges along x and
- * y (`edges`, in pixels, either way round), in the color of the value it
- * shows, its last row's (`values`), as an image shows a cell alone in its
- * pixels; on a log ramp, those above zero. Undefined past that.
+ * y (`edges`, in pixels) with `gap` between neighbors, in the color of the
+ * value it shows, its last row's (`values`), as an image shows a cell alone
+ * in its pixels; on a log ramp, those above zero. Undefined past that.
  */
 export function cellShapes(
   index: CellIndex,
@@ -553,6 +573,7 @@ export function cellShapes(
   edges: (axis: "x" | "y", cell: number) => readonly [number, number],
   colors: Pick<SequentialScale, "write"> & { readonly type?: ColorType },
   plot: { x: number; y: number; width: number; height: number },
+  gap?: number,
 ): RasterCells | undefined {
   let count = 0;
   let boxes: Float64Array | undefined;
@@ -561,9 +582,7 @@ export function cellShapes(
   const visit = (c: number, r: number, to: number) => {
     const value = values[index.rowOf(index.positionAt(to - 1))]!;
     if (!(value > least && value < Infinity)) return;
-    const [a, b] = edges("x", c);
-    const [p, q] = edges("y", r);
-    const [x0, x1, y0, y1] = [Math.min(a, b), Math.max(a, b), Math.min(p, q), Math.max(p, q)];
+    const [x0, y0, x1, y1] = cellBox(edges("x", c), edges("y", r), gap);
     // Cells wholly outside the plot are not drawn, nor counted.
     if (!(x1 > plot.x && x0 < plot.x + plot.width && y1 > plot.y && y0 < plot.y + plot.height))
       return;

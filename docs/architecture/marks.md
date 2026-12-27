@@ -583,11 +583,20 @@ per distinct finite value, ordered, found again when the table changes.
 - **Breaks.** Values inside breaks have no cell; others are placed in the
   time shown (`Breaks.collapse`), so cells meet at seams.
 - **Calendars** (`marks/heatmap-calendar.ts`) convert each distinct instant
-  to its wall-clock day once. By weeks, x cells run from each week's start
-  to the next (a lattice only when every week is seven days, as in UTC) and
-  y has seven weekday bands; by months, a band per month and a column per
-  day. Calendar bands carry keys of their own (`weekday:mon`, `day:1`).
-  Brushes select a calendar's rows by cell centers, as a row set.
+  to its wall-clock day once, and places it along the calendar and across
+  it; `orient` puts those two sides on x and y. By weeks, the cells along
+  it run from each week's start to the next (a lattice only when every week
+  is seven days, as in UTC) and seven weekday bands cross it; by months, a
+  band per month and a band per day of the month. Weeks along y make the
+  axis' automatic domain descend (`Mark.descends`). Calendar bands carry
+  keys of their own (`weekday:mon`, `day:1`). Brushes select a calendar's
+  rows by cell centers, as a row set.
+- **Borders** (`calendarBorders`) are found from the units, not the cells:
+  by weeks, in the week each month, quarter, or year in view starts and the
+  one after; by months, between each two months drawn side by side. There a
+  walk over the bands the panel shows, in their order, joins neighbors into
+  one line, so bands a panel or axis leaves out or adds break it. They are
+  segments over the image, which nothing picks.
 
 ## Contours
 

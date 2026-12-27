@@ -450,6 +450,53 @@ class StrokeStyle:
         _dash_checked(self.dash, "StrokeStyle")
 
 
+#: The calendar units a calendar heatmap's borders stand between.
+BorderUnit = Literal["month", "quarter", "year"]
+
+
+@refuses
+@dataclass
+class CalendarBorders:
+    """The lines between a calendar heatmap's months, quarters, or years
+    (``every``), and how they look: by default in the color the chart is
+    drawn on, and 2 pixels wider than the ``gap`` between cells, or 1
+    between cells smaller than 6 pixels::
+
+        chart.heatmap(
+            date="day",
+            color="orders",
+            borders=hg.CalendarBorders(every="month", stroke="#fff", stroke_width=3),
+        )
+    """
+
+    _: KW_ONLY
+    every: BorderUnit
+    stroke: str | None = None
+    stroke_width: float | None = None
+    dash: Sequence[float] | Literal["-", "--", ":", "-."] | None = None
+    opacity: float | None = None
+
+    def __post_init__(self) -> None:
+        _choice(self.every, ("month", "quarter", "year"), "CalendarBorders every")
+        _checked(
+            self,
+            "CalendarBorders",
+            colors=("stroke",),
+            widths=("stroke_width",),
+            fractions=("opacity",),
+        )
+        _dash_checked(self.dash, "CalendarBorders")
+
+
+def calendar_borders_spec(value: Any, role: str) -> Any:
+    """The spec of a calendar's ``borders=``: a unit, an ``hg.CalendarBorders``, or a dict of its
+    arguments."""
+    if isinstance(value, str):
+        _choice(value, ("month", "quarter", "year"), role)
+        return value
+    return None if value is None else _spec(_built(value, CalendarBorders, role))
+
+
 def _dash_checked(dash: Any, owner: str) -> None:
     """Refuses a ``dash`` that is neither a pixel pattern nor a named one,
     in the words of the builder it was given to."""

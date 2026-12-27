@@ -151,6 +151,66 @@ describe("heatmaps patched on canvas", () => {
   });
 });
 
+describe("heatmaps with gaps on canvas", () => {
+  const density = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+  afterEach(() => {
+    if (density) Object.defineProperty(window, "devicePixelRatio", density);
+    else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+  });
+
+  it.each([1, 2])(
+    "show what SVG draws, and after changes, what a chart drawn afresh shows, at %dx",
+    async (ratio) => {
+      Object.defineProperty(window, "devicePixelRatio", { value: ratio, configurable: true });
+      const gapped = (data: Cells) =>
+        createChart(host(), {
+          renderer: "canvas",
+          legend: false,
+          animation: false,
+          padding: 0,
+          x: { show: false, grid: false },
+          y: { show: false, grid: false },
+          marks: [heatmap(data, { ...options, gap: 10 })],
+        });
+      const data = cells(6, 3, 6 * 3);
+      const chart = gapped(data);
+      await frame();
+      data.replace(9, { v: [12] });
+      data.append({ x: [6, 6, 6], y: [0, 1, 2], v: [50, 60, 70] });
+      await frame();
+      const fresh = gapped(
+        table({
+          x: Float64Array.from(data.numbers("x")),
+          y: Float64Array.from(data.numbers("y")),
+          v: Float64Array.from(data.numbers("v")),
+        }) as Cells,
+      );
+      await frame();
+      expect(alike(chart, fresh)).toBe(true);
+      // The export, as the browser paints it at this ratio.
+      const image = new Image();
+      image.src = `data:image/svg+xml,${encodeURIComponent(chart.toSVG())}`;
+      await image.decode();
+      const paper = document.createElement("canvas");
+      [paper.width, paper.height] = [600 * ratio, 300 * ratio];
+      const context = paper.getContext("2d")!;
+      context.drawImage(image, 0, 0, paper.width, paper.height);
+      const live = chart.root.querySelector("canvas")!.getContext("2d")!;
+      // Cells of 100 × 100 pixels: the gap after the first, 10 wide, and the middle of the first.
+      const [gap, cell] = [100, 50].map((x) => {
+        const [px, py] = [Math.round(x * ratio), 40 * ratio];
+        const [a, b] = [live, context].map((c) => Array.from(c.getImageData(px, py, 1, 1).data));
+        expect(a, `at ${x}`).toEqual(b);
+        return a;
+      });
+      expect(gap).toEqual([255, 255, 255, 255]);
+      expect(cell).not.toEqual(gap);
+      chart.destroy();
+      fresh.destroy();
+    },
+  );
+});
+
 describe("heatmaps patched in SVG", () => {
   it("encode the image a chart drawn afresh encodes", async () => {
     // More cells than SVG draws as rectangles.

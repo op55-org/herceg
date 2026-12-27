@@ -68,7 +68,7 @@ export const GRAPH_NAMES: Names = [
   "table",
 ];
 export const HEATMAP_NAMES: Names = [
-  " calendar clip color colorDomain colorMidpoint colorType colors date facet id inspect label legend panel partial pick reduce sampling selected tooltip unselected weekStart x x1 x2 xBanded xStep y y1 y2 yBanded yStep zIndex ",
+  " borders calendar clip color colorDomain colorMidpoint colorType colors date facet gap id inspect label legend orient panel partial pick reduce sampling selected tooltip unselected weekStart x x1 x2 xBanded xStep y y1 y2 yBanded yStep zIndex ",
   "rows",
 ];
 export const HEXBIN_NAMES: Names = [

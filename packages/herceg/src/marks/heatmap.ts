@@ -9,6 +9,7 @@ import {
   type TimeField,
   untold,
 } from "../data/table.ts";
+import { segmentDrawing } from "../draw/segments.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import type { DisplayTones } from "../fields/colors.ts";
 import { CellIndex } from "../lod/cell-index.ts";
@@ -28,13 +29,30 @@ import {
 } from "../scale/color.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { WEEKDAY_NAMES } from "../scale/time.ts";
-import type { Geometry, RasterGeometry } from "../scene/scene.ts";
-import type { CellReduce, Clip, ColorType, Frozen, HeatmapSpec, Weekday } from "../spec/spec.ts";
+import type { Geometry, RasterGeometry, SegmentGeometry } from "../scene/scene.ts";
+import type {
+  BorderUnit,
+  CalendarBorders,
+  CellReduce,
+  Clip,
+  ColorType,
+  Frozen,
+  HeatmapSpec,
+  Weekday,
+} from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
-import type { PaintReader, Theme } from "../theme.ts";
+import { dashPattern } from "../style/dash.ts";
+import { type PaintReader, surface, type Theme } from "../theme.ts";
 import { dropEmpty, settleRamp, sourceOf, specOf } from "./build.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
-import { type Calendar, type CalendarLayout, placeCalendar } from "./heatmap-calendar.ts";
+import {
+  type Calendar,
+  type CalendarLayout,
+  type CalendarSide,
+  calendarBorders,
+  placeCalendar,
+  UNIT_MONTHS,
+} from "./heatmap-calendar.ts";
 import {
   type AxisCells,
   bandOf,
@@ -48,6 +66,7 @@ import type { ImagePixels, PatchedImage } from "./heatmap-image-patch.ts";
 import { heatmapFormError } from "./heatmap-input.ts";
 import type { CellsState, FollowedCells, HeatmapKit } from "./heatmap-patch.ts";
 import {
+  cellBox,
   cellRaster,
   cellShapes,
   type ImageSource,
@@ -65,9 +84,11 @@ import {
   type Bands,
   bandIndices,
   type CellRows,
+  checkOption,
   type Frame,
   fieldBands,
   type Hit,
+  isPixels,
   type Mark,
   type MarkKey,
   NUMERIC,
@@ -118,6 +139,12 @@ interface HeatmapCommon<S extends Schema> extends SelectionLooks {
    * default), "max", or "min" of the cells' values.
    */
   sampling?: { reduce?: "mean" | "max" | "min" };
+  /**
+   * Pixels between neighboring cells, and half of it around the grid: 0 by
+   * default. Drawn where cells are large and few enough; zooming in brings
+   * it back. The pointer still reads whole cells.
+   */
+  gap?: number;
   label?: string;
   /** `false` leaves the mark out of the chart's legends. */
   legend?: false;
@@ -224,6 +251,8 @@ type GridOptions<S extends Schema> = {
   date?: never;
   calendar?: never;
   weekStart?: never;
+  orient?: never;
+  borders?: never;
 } & XPlacement<S> &
   YPlacement<S>;
 
@@ -235,11 +264,24 @@ interface CalendarOptions<S extends Schema> {
    * "weeks" (the default): a column per week along a time x axis, which
    * zooms, and a row per day of the week. "months": a row per month, each
    * month from the first day's to the last's, and a column per day of the
-   * month, 1 to 31.
+   * month, 1 to 31. `orient` turns either.
    */
   calendar?: CalendarLayout;
-  /** The day weeks start on, at the top: "mon" by default. */
+  /** The day weeks start on, first across them (at the top): "mon" by default. */
   weekStart?: Weekday;
+  /**
+   * The axis the calendar runs along: weeks along "x" by default, and
+   * months down "y". Weeks along "y" are a row each, the first at the top,
+   * weekdays across; months along "x" a column each, days down.
+   */
+  orient?: "x" | "y";
+  /**
+   * Lines between neighboring days of different months, quarters, or
+   * years, over the cells: the unit, or it as `every` with how they look.
+   * By default in the color the chart is drawn on, and 2 pixels wider than
+   * the gap between cells, or 1 between cells smaller than 6 pixels.
+   */
+  borders?: BorderUnit | CalendarBorders;
   x?: never;
   y?: never;
   x1?: never;
@@ -256,7 +298,7 @@ export type HeatmapOptions<S extends Schema> = HeatmapCommon<S> &
   (GridOptions<S> | CalendarOptions<S>);
 
 /** Options of one form alone: a date laid out as a calendar, or cells placed along x and y. */
-const CALENDAR_ONLY = ["calendar", "weekStart"] as const;
+const CALENDAR_ONLY = ["calendar", "weekStart", "orient", "borders"] as const;
 const GRID_ONLY = [
   "x",
   "y",
@@ -269,9 +311,17 @@ const GRID_ONLY = [
   "xBanded",
   "yBanded",
 ] as const;
-const WEEK_STARTS: readonly string[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const REDUCERS: readonly string[] = ["last", "mean", "sum", "min", "max"];
-const SAMPLERS: readonly string[] = ["mean", "max", "min"];
+
+/** Refuses a value given that is none of `choices`, listed as the message lists them. */
+function choice(option: string, value: unknown, choices: string): void {
+  const ok = typeof value === "string" && choices.includes(JSON.stringify(value));
+  checkOption(ok || value === undefined, "heatmap", option, choices, value);
+}
+
+/** Refuses a value that is not a number of pixels. */
+function pixels(option: string, value: unknown): void {
+  checkOption(isPixels(value), "heatmap", option, "a number of at least 0", value);
+}
 
 /** What each raster buffer holds, keyed by the buffer, whichever mark painted it. */
 interface Painted {
@@ -350,18 +400,20 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     { revision: string; extent: readonly [number, number] | null }
   >();
   /**
-   * A calendar's layout and the first day of its weeks where it gives one
-   * (the chart's otherwise), for heatmaps of a date.
+   * A calendar's layout, the axis it runs along, and the first day of its
+   * weeks where it gives one (the chart's otherwise), for heatmaps of a date.
    */
-  readonly #layout: { calendar: CalendarLayout; weekStart: Weekday | undefined } | undefined;
+  readonly #layout:
+    | { calendar: CalendarLayout; along: "x" | "y"; weekStart: Weekday | undefined }
+    | undefined;
   /**
    * Where the calendar places rows, for each of the few zones, locales,
    * and first days of the week (charts sharing the mark) it was last
    * placed in.
    */
   readonly #calendars: PlacedCalendar[] = [];
-  /** Each placement of the weeks, by the days it gave series along x. */
-  readonly #byDays = new WeakMap<NumericArray, Calendar>();
+  /** Each placement, by the days (or months' bands) it gave series along the calendar. */
+  readonly #byRows = new WeakMap<NumericArray, Calendar>();
   /** A calendar's band indices, by the chart's band keys they were remapped to. */
   readonly #remapped = new WeakMap<readonly string[], { own: Int32Array; indices: Int32Array }>();
   /** The keys of the bands each band axis' indices index, which name cells (panels' series share the indices). */
@@ -402,34 +454,31 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
       }
     } else {
       requireField(table, spec.date, ["time"], "heatmap date");
-      const { calendar = "weeks", weekStart } = spec;
-      if (calendar !== "weeks" && calendar !== "months")
-        throw new TypeError(
-          `heatmap calendar: expected "weeks" or "months"; received ${JSON.stringify(calendar)}`,
-        );
-      if (weekStart !== undefined && !WEEK_STARTS.includes(weekStart))
-        throw new TypeError(
-          `heatmap weekStart: expected ${WEEKDAY_NAMES}; received ${JSON.stringify(weekStart)}`,
-        );
-      this.#layout = { calendar, weekStart };
+      const { calendar = "weeks", weekStart, orient, borders } = spec;
+      choice("calendar", calendar, '"weeks" or "months"');
+      choice("weekStart", weekStart, WEEKDAY_NAMES);
+      choice("orient", orient, '"x" or "y"');
+      const units = '"month", "quarter", or "year"';
+      if (borders && typeof borders === "object") {
+        choice("borders.every", borders.every ?? null, units);
+        const { strokeWidth = 0, opacity = 1 } = borders;
+        pixels("borders.strokeWidth", strokeWidth);
+        const share = isPixels(opacity) && opacity <= 1;
+        checkOption(share, "heatmap", "borders.opacity", "a number from 0 to 1", opacity);
+      } else choice("borders", borders, units);
+      const along = orient ?? (calendar === "weeks" ? "x" : "y");
+      this.#layout = { calendar, along, weekStart };
     }
     requireField(table, spec.color, NUMERIC, "heatmap color");
     checkRampOptions(spec);
     checkColorField(spec.colorType, table.kind(spec.color as never), spec.color, "heatmap");
-    if (spec.reduce !== undefined && !REDUCERS.includes(spec.reduce)) {
-      throw new TypeError(
-        `heatmap reduce: expected "last", "mean", "sum", "min", or "max"; received ${JSON.stringify(spec.reduce)}`,
-      );
-    }
-    const sampling = spec.sampling?.reduce;
-    if (sampling !== undefined && !SAMPLERS.includes(sampling)) {
-      throw new TypeError(
-        `heatmap sampling.reduce: expected "mean", "max", or "min"; received ${JSON.stringify(sampling)}`,
-      );
-    }
+    choice("reduce", spec.reduce, '"last", "mean", "sum", "min", or "max"');
+    choice("sampling.reduce", spec.sampling?.reduce, '"mean", "max", or "min"');
+    const { gap = 0 } = spec;
+    pixels("gap", gap);
     const banded = (axis: "x" | "y") => {
-      // Calendars band weekdays, and in months days of the month too.
-      if (this.#layout) return axis === "y" || this.#layout.calendar === "months";
+      // Calendars band weekdays, and in months both months and days.
+      if (this.#layout) return axis !== this.#layout.along || this.#layout.calendar === "months";
       if (spec[`${axis}1`] !== undefined) return false;
       const field = spec[axis]!;
       const option = axis === "x" ? spec.xBanded : spec.yBanded;
@@ -460,6 +509,16 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     return this.spec.date ?? this.spec[axis] ?? this.spec[`${axis}1`]!;
   }
 
+  /** Weeks run down y, as a calendar's months do. */
+  get descends(): "y" | undefined {
+    return this.#layout?.along === "y" && !this.#banded.y ? "y" : undefined;
+  }
+
+  /** The side of the calendar on an axis. */
+  #side(axis: "x" | "y"): CalendarSide {
+    return axis === this.#layout!.along ? "along" : "across";
+  }
+
   /** Band axes for categories, banded fields, and calendar days; number and time axes otherwise. */
   channelKind(axis: "x" | "y") {
     return this.#banded[axis] ? "category" : this.table.kind(this.#field(axis));
@@ -467,7 +526,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
 
   bands(axis: "x" | "y", context: BandContext): BandList | undefined {
     if (!this.#banded[axis]) return undefined;
-    if (this.#layout) return this.#placedCalendar(context).bands[axis];
+    if (this.#layout) return this.#placedCalendar(context).bands[this.#side(axis)];
     return fieldBands(this.rows(), this.#field(axis), context);
   }
 
@@ -492,15 +551,15 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
       this.#calendars.unshift({ revision, zone, locale, weekStart, placed });
       this.#calendars.length = Math.min(this.#calendars.length, 4);
     }
-    if (placed.days) this.#byDays.set(placed.days, placed);
     return placed;
   }
 
   /** A calendar's band indices along `axis`, by the chart's bands there, whose order may differ. */
   #calendarBands(axis: "x" | "y", keys: readonly string[], context: BandContext): Int32Array {
     const placed = this.#placedCalendar(context);
-    const own = placed.rows[axis]!;
-    const ownKeys = placed.bands[axis]!.keys;
+    const side = this.#side(axis);
+    const own = placed.rows[side]!;
+    const ownKeys = placed.bands[side]!.keys;
     if (keys.length === ownKeys.length && keys.every((key, i) => key === ownKeys[i])) return own;
     const cached = this.#remapped.get(keys);
     if (cached?.own === own) return cached.indices;
@@ -557,6 +616,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     };
     for (const axis of ["x", "y"] as const)
       if (this.#banded[axis]) this.bandKeys.set(whole[axis], bands[axis]?.keys ?? []);
+    if (this.#layout) this.#byRows.set(whole[this.#layout.along], this.#placedCalendar(context));
     return [whole];
   }
 
@@ -579,7 +639,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
       if (breaks)
         throw new Error("heatmap date: calendars cannot leave out time breaks; drop x.breaks");
       // The weeks `s`'s days were placed in, in its chart's zone (see `series`).
-      const placed = (s && this.#byDays.get(s.x)) ?? this.#calendars[0]?.placed;
+      const placed = (s && this.#byRows.get(s[axis])) ?? this.#calendars[0]?.placed;
       const fallback = { zone: "local", locale: undefined, weekStart: "mon" } as const;
       return (placed ?? this.#placedCalendar(fallback)).weeks!;
     }
@@ -1051,13 +1111,79 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     return this.#runAt(runs, row) >= 0;
   }
 
-  geometry(series: readonly Series[], frame: Frame): RasterGeometry[] {
+  geometry(series: readonly Series[], frame: Frame): Geometry[] {
     const s = series[0];
     // Drawn so, no selection is drawn with the series.
     if (s) this.#selected.delete(s);
     const colors = s && this.#colorScale(frame.theme, frame.paint, s);
     if (!s || s.length === 0 || frame.hidden.has(s.key) || !colors) return [];
-    return this.#image(s, frame, colors, s.key);
+    const image = this.#image(s, frame, colors, s.key);
+    return this.#bordered(image, s, frame, image[0]?.gap);
+  }
+
+  /** `cells`, under the lines between a calendar's months, quarters, or years where it has them. */
+  #bordered(cells: Geometry[], s: Series, frame: Frame, gap = 0): Geometry[] {
+    const { borders } = this.spec;
+    if (borders === undefined) return cells;
+    const look: Frozen<CalendarBorders> =
+      typeof borders === "string" ? { every: borders } : borders;
+    const { along } = this.#layout!;
+    const calendar = this.#byRows.get(s[along])!;
+    const sides = { along, across: along === "x" ? "y" : "x" } as const;
+    const axes = { x: this.resolve(s, "x", frame.x), y: this.resolve(s, "y", frame.y) };
+    const sizes = { x: this.#smallest(axes.x, frame.x), y: this.#smallest(axes.y, frame.y) };
+    if (calendar.week && sizes[along] === Infinity) {
+      // No week with a day in view: all are as wide.
+      const { from, to } = calendar.week(calendar.first);
+      sizes[along] = Math.abs(frame[along].map(to) - frame[along].map(from));
+    }
+    // Lines closer than 4 pixels would hide the cells between them. A month is four weeks or more.
+    if (sizes[along] * UNIT_MONTHS[look.every] * (calendar.week ? 4 : 1) < 4) return cells;
+    const strokeWidth = look.strokeWidth ?? gap + (Math.min(sizes.x, sizes.y) < 6 ? 1 : 2);
+    /** Which of the calendar's bands each band of an axis is, NaN where it is none. */
+    const shown = (side: CalendarSide) => {
+      const axis = sides[side];
+      const keys = this.bandKeys.get(s[axis]);
+      return (frame[axis].categories ?? []).map((_, place) => {
+        const key = keys![bandOf(axes[axis].places, place)]!;
+        const band = calendar.bands[side]!.keys.indexOf(key);
+        return band < 0 ? Number.NaN : band;
+      });
+    };
+    const coords: number[] = [];
+    /** The pixels from one place on a side to another, and half a width more, to fill corners. */
+    const ends = (side: CalendarSide, from: number, to: number) => {
+      const [p, q] = [from, to].map((at) => frame[sides[side]].map(at)) as [number, number];
+      const more = (Math.sign(q - p) * strokeWidth) / 2;
+      return [p - more, q + more] as const;
+    };
+    calendarBorders(
+      calendar,
+      look.every,
+      frame[along].domain,
+      shown("along"),
+      shown("across"),
+      (from, to, ...places) => {
+        const [a0, a1] = ends("along", from, to);
+        const [c0, c1] = ends("across", ...places);
+        coords.push(...(along === "x" ? [a0, c0, a1, c1] : [c0, a0, c1, a1]));
+      },
+    );
+    if (coords.length === 0) return cells;
+    const lines: SegmentGeometry = {
+      kind: "segments",
+      draw: segmentDrawing,
+      key: `${s.key}|borders`,
+      stroke: look.stroke
+        ? frame.paint(look.stroke, "heatmap borders.stroke")
+        : (frame.surface ?? surface(frame.theme)),
+      strokeWidth,
+      dash: dashPattern(look.dash, strokeWidth) ?? [],
+      opacity: look.opacity,
+      coords: Float32Array.from(coords),
+      count: coords.length / 4,
+    };
+    return [...cells, lines];
   }
 
   /**
@@ -1069,7 +1195,9 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     const s = series[0];
     const colors = s && this.#colorScale(frame.theme, frame.paint, s);
     if (!s || s.length === 0 || frame.hidden.has(s.key) || !colors) return [];
-    const whole = this.geometry(series, frame).flatMap(drawing.dim);
+    const image = this.#image(s, frame, colors, s.key);
+    const { gap = 0 } = image[0] ?? {};
+    const whole = image.flatMap(drawing.dim);
     const across = this.resolve(s, "x", frame.x);
     const down = this.resolve(s, "y", frame.y);
     // Every row of each cell, which combining its values leaves one of.
@@ -1078,25 +1206,27 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     const held = this.#heldOf(runs, drawing);
     this.#selected.set(s, held);
     // An image of no cell draws nothing.
-    if (held.lit.length === 0) return whole;
+    if (held.lit.length === 0) return this.#bordered(whole, s, frame, gap);
     const { columns, lines, last, sizes } = runs;
     const key = `${s.key}|selected`;
     const squares = drawing.squares(
       {
         count: last.length,
         held: held.lit.length,
-        size: [this.#smallest(across, frame.x), this.#smallest(down, frame.y)],
-        box: (k) => {
-          const [x0, x1] = this.edges(across, frame.x, columns[k]!);
-          const [y0, y1] = this.edges(down, frame.y, lines[k]!);
-          return [x0, y0, x1, y1];
-        },
+        size: [this.#smallest(across, frame.x) - gap, this.#smallest(down, frame.y) - gap],
+        box: (k) =>
+          cellBox(
+            this.edges(across, frame.x, columns[k]!),
+            this.edges(down, frame.y, lines[k]!),
+            gap,
+          ),
         share: (k) => held.selected[k]! / sizes[k]!,
         color: (k) => colors.color(values[last[k]!]!),
       },
       key,
     );
-    return [...whole, ...(squares ?? this.#image(s, frame, colors, key, held)).map(drawing.shown)];
+    const lit = squares ?? this.#image(s, frame, colors, key, held, gap);
+    return this.#bordered([...whole, ...lit.map(drawing.shown)], s, frame, gap);
   }
 
   /** The pixels a cell spans along an axis: its band, or between its edges. */
@@ -1113,18 +1243,23 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     return [scale.map(cells.value(cells.lower[cell]!)), scale.map(cells.value(cells.upper[cell]!))];
   }
 
-  /** The fewest pixels any cell spans along an axis: a band, or the narrowest between its edges. */
+  /**
+   * The fewest pixels any cell in view spans along an axis: a band, or the
+   * narrowest between its edges, less the error of placing them, which
+   * would change from frame to frame of a pan. Infinity with none in view.
+   */
   #smallest({ cells }: ResolvedAxis, scale: PositionScale): number {
     if (!cells) return Math.abs(scale.bandwidth ?? 0);
     let least = Infinity;
-    for (let c = 0; c < cells.length; c++) {
+    const [first, last] = cells.overlapping(Math.min(...scale.domain), Math.max(...scale.domain));
+    for (let c = first; c <= last; c++) {
       const [a, b] = [
         scale.map(cells.value(cells.lower[c]!)),
         scale.map(cells.value(cells.upper[c]!)),
       ];
       least = Math.min(least, Math.abs(b - a));
     }
-    return least;
+    return Math.round(least * 1e6) / 1e6;
   }
 
   /**
@@ -1261,7 +1396,9 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
    * kept between versions (`#current`) repaints only what a change touched
    * where the axes put every cell where they did, or the image moved by
    * whole pixels along x (a window sliding over a lattice); its source
-   * tells drawings what to put again.
+   * tells drawings what to put again. Its cells are drawn with `gap` where
+   * they are few enough and keep 2 pixels or more; those of `held` as the
+   * image of every cell was.
    */
   #image(
     s: Series,
@@ -1269,6 +1406,7 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
     colors: SequentialScale | DisplayTones,
     key: string,
     held?: HeldCells,
+    gap = this.spec.gap ?? 0,
   ): RasterGeometry[] {
     const { x, y, plot } = frame;
     const acrossAxis = this.resolve(s, "x", x);
@@ -1377,12 +1515,16 @@ export class HeatmapMark extends RowsMark<HeatmapSpec> implements Mark<Frozen<He
       }
       const edges = (axis: "x" | "y", cell: number) =>
         axis === "x" ? this.edges(acrossAxis, x, cell) : this.edges(downAxis, y, cell);
+      const smallest = gap && Math.min(this.#smallest(acrossAxis, x), this.#smallest(downAxis, y));
+      const drawnGap = smallest - gap >= 2 ? gap : 0;
+      const raster = cellRaster(key, source, across, down, () =>
+        cellShapes(indexOf(), values, edges, colors, plot, drawnGap),
+      );
+      if (drawnGap && raster.cells?.()) raster.gap = drawnGap;
       last = {
         inputs,
         look,
-        raster: cellRaster(key, source, across, down, () =>
-          cellShapes(indexOf(), values, edges, colors, plot),
-        ),
+        raster,
         source,
         where,
         version: state?.version ?? Number.NaN,

@@ -93,7 +93,7 @@ describe("calendar edge cases", () => {
     );
     expect(format(t)).toBe("2010-11-06 23:02 -0330");
     const calendar = placeCalendar(Float64Array.of(t), "weeks", "mon", zone, "en-US");
-    expect(calendar.bands.y.labels[calendar.rows.y[0]!]).toBe("Sat");
+    expect(calendar.bands.across.labels[calendar.rows.across[0]!]).toBe("Sat");
     expect(calendar.days![0]).toBe(Date.parse("2010-11-06T02:30:00Z"));
   });
 

@@ -47,7 +47,7 @@ from ._marks.networks import GraphLayout
 from ._marks.series import AreaStack, BarStack, Curve, Jitter, Orient
 from ._marks.tooltips import Tooltip
 from ._marks.waterfall import WaterfallLabels
-from ._style import HaloOption, Look, Side
+from ._style import BorderUnit, CalendarBorders, HaloOption, Look, Side
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -496,12 +496,15 @@ def heatmap(
     y2: str | None = None,
     date: str | None = None,
     calendar: Literal["weeks", "months"] | None = None,
+    orient: Literal["x", "y"] | None = None,
+    borders: BorderUnit | CalendarBorders | Mapping[str, Any] | None = None,
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
     color_midpoint: float | None = None,
     color_type: ColorType | None = None,
     reduce: CellReduce | None = None,
     sampling: HeatmapSampling | None = None,
+    gap: float | None = None,
     x_step: float | None = None,
     y_step: float | None = None,
     x_banded: bool = False,

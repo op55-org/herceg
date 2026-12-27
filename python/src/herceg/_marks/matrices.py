@@ -11,7 +11,14 @@ import numpy as np
 from .._data import Matrix, listlike
 from .._encoding import pixels_option
 from .._errors import ChartError, finite, is_finite, is_number, listed, shown
-from .._style import Look, _flag
+from .._style import (
+    BorderUnit,
+    CalendarBorders,
+    Look,
+    _flag,
+    calendar_borders_spec,
+    choice_option,
+)
 from .common import (
     _NUMERIC,
     _WEEKDAYS,
@@ -73,6 +80,8 @@ def heatmap(
     date: str | None = None,
     calendar: Literal["weeks", "months"] | None = None,
     week_start: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None,
+    orient: Literal["x", "y"] | None = None,
+    borders: BorderUnit | CalendarBorders | Mapping[str, Any] | None = None,
     data: Any = None,
     colors: str | Sequence[str] | None = None,
     color_domain: tuple[float, float] | None = None,
@@ -80,6 +89,7 @@ def heatmap(
     color_type: ColorType | None = None,
     reduce: CellReduce | None = None,
     sampling: HeatmapSampling | None = None,
+    gap: float | None = None,
     x_step: float | None = None,
     y_step: float | None = None,
     x_banded: bool = False,
@@ -117,7 +127,13 @@ def heatmap(
     axis and a row per day of the week, from ``week_start`` (the chart's
     ``week_start``, ``"mon"`` by default) down; with ``calendar="months"``, a row per month, from
     the first day's month to the last's, and a column per day of the
-    month. Days without rows are empty; rows sharing a day share a cell.
+    month. ``orient`` is the axis the calendar runs along: ``"y"`` gives a
+    row per week, the first at the top, with weekdays across, and ``"x"`` a
+    column per month, with days down. ``borders`` draws lines between
+    neighboring days of different months, quarters, or years: ``"month"``,
+    ``"quarter"``, or ``"year"``, or an ``hg.CalendarBorders`` that says
+    how they look. Days without rows are empty; rows sharing a day share a
+    cell.
 
     ``x1`` and ``x2`` (or ``y1`` and ``y2``), number or time columns,
     place each row's cell between two edges instead, as the bins of
@@ -136,6 +152,8 @@ def heatmap(
     with more columns or rows than the plot has pixels draw each pixel
     from a block of cells, colored by ``sampling={"reduce": ...}`` of
     their values: ``"mean"`` (the default), ``"max"``, or ``"min"``.
+    ``gap`` is the pixels between neighboring cells, 0 by default, drawn
+    where cells are large and few enough.
     """
     if reduce not in (None, "last", "mean", "sum", "min", "max"):
         raise ChartError(
@@ -170,6 +188,7 @@ def heatmap(
         **_ramp("heatmap", colors, color_domain, color_midpoint, color_type),
         "reduce": reduce,
         "sampling": sampled,
+        "gap": pixels_option(gap, "heatmap gap"),
         "label": label,
         "legend": _mark_legend(legend, "heatmap"),
         "facet": _mark_facet(facet, "heatmap"),
@@ -212,9 +231,18 @@ def heatmap(
                 "heatmap week_start: applies to calendars of weeks; "
                 'drop it, or give calendar="weeks"'
             )
+        choice_option(orient, ("x", "y"), "heatmap orient")
         self._require(table, date, ("time",), "heatmap date")
         return self._add(
-            {**shared, "date": date, "calendar": calendar, "weekStart": week_start}, table
+            {
+                **shared,
+                "date": date,
+                "calendar": calendar,
+                "weekStart": week_start,
+                "orient": orient,
+                "borders": calendar_borders_spec(borders, "heatmap borders"),
+            },
+            table,
         )
     edges: dict[str, Any] = {}
     for axis, one, low, high, step, bands in (
@@ -251,11 +279,17 @@ def heatmap(
                     f"{axis}1's {low!r} {self._kind(table, low)} values; give edges of one kind"
                 )
             edges[f"{axis}1"], edges[f"{axis}2"] = low, high
-    if calendar is not None or week_start is not None:
-        option = "calendar" if calendar is not None else "week_start"
-        raise ChartError(
-            f"heatmap {option}: applies to calendars of a date; give date or drop {option}"
-        )
+    calendars = (
+        ("calendar", calendar),
+        ("week_start", week_start),
+        ("orient", orient),
+        ("borders", borders),
+    )
+    for option, value in calendars:
+        if value is not None:
+            raise ChartError(
+                f"heatmap {option}: applies to calendars of a date; give date or drop {option}"
+            )
     self._require(table, x, ("number", "time", "category"), "heatmap x")
     self._require(table, y, ("number", "time", "category"), "heatmap y")
 

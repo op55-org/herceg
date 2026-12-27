@@ -85,10 +85,10 @@ const hex = (byte: number) => byte.toString(16).padStart(2, "0");
 
 /**
  * Cells as rectangles, one per cell in its color, at their exact edges;
- * drawn with crisp edges, as the image is pixelated, so that neighbors
- * leave no seam between them on screen.
+ * without a gap between them, drawn with crisp edges, as the image is
+ * pixelated, so that neighbors leave no seam between them on screen.
  */
-function cellsMarkup({ count, boxes, colors }: RasterCells): string {
+function cellsMarkup({ count, boxes, colors }: RasterCells, gap: number | undefined): string {
   // Edges as markup writes them, so that a cell ends where its neighbor
   // starts: to tenths of a pixel, or as they are where a cell is thinner,
   // which rounding would take away.
@@ -98,7 +98,7 @@ function cellsMarkup({ count, boxes, colors }: RasterCells): string {
   const rounded = thinnest >= 0.1;
   const at = (value: number) => (rounded ? Math.round(value * 10) / 10 : value);
   const write = rounded ? n : String;
-  let out = '<g shape-rendering="crispEdges">';
+  let out = gap ? "<g>" : '<g shape-rendering="crispEdges">';
   for (let k = 0; k < count; k++) {
     const alpha = colors[k * 4 + 3]!;
     if (alpha === 0) continue;
@@ -115,9 +115,22 @@ function cellsMarkup({ count, boxes, colors }: RasterCells): string {
   return `${out}</g>`;
 }
 
+/** Cells with a gap between them, on a canvas. */
+function paintCells(
+  context: CanvasRenderingContext2D,
+  { count, boxes, colors }: RasterCells,
+): void {
+  for (let i = 0; i < count * 4; i += 4) {
+    context.fillStyle = `rgba(${colors[i]},${colors[i + 1]},${colors[i + 2]},${colors[i + 3]! / 255})`;
+    const [x, y] = [boxes[i]!, boxes[i + 1]!];
+    context.fillRect(x, y, boxes[i + 2]! - x, boxes[i + 3]! - y);
+  }
+}
+
 /**
  * A raster draws its cells as rectangles where it has them few enough
- * (`RasterGeometry.cells`), else as an image; canvases draw the image.
+ * (`RasterGeometry.cells`), else as an image; canvases draw the image,
+ * unless there are gaps between the cells.
  */
 export const rasterDrawing: Drawing<RasterGeometry> = {
   size: (mark) => mark.columns * mark.rows,
@@ -125,9 +138,11 @@ export const rasterDrawing: Drawing<RasterGeometry> = {
   elements: (mark, context) => (mark.cells?.() ? undefined : imageElements(mark, context)),
   svg(mark, context) {
     const cells = mark.cells?.();
-    return cells ? cellsMarkup(cells) : markupOf(imageElements(mark, context));
+    return cells ? cellsMarkup(cells, mark.gap) : markupOf(imageElements(mark, context));
   },
   canvas(context, mark, { scene }) {
+    const cells = mark.gap ? mark.cells?.() : undefined;
+    if (cells) return paintCells(context, cells);
     const { source } = mark;
     const image =
       source && source.pixels === mark.pixels

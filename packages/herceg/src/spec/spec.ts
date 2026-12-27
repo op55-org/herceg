@@ -61,6 +61,7 @@ import type {
   Halo,
   Insets,
   PanelStyles,
+  StrokeStyle,
   StyleRoles,
   TextStyle,
   ThemeTokens,
@@ -3762,6 +3763,12 @@ interface HeatmapBase extends Omit<MarkBase, "axis">, Legended, RowTooltip {
    * cells' values (the default), the "max", or the "min".
    */
   sampling?: { reduce?: "mean" | "max" | "min" };
+  /**
+   * Pixels between neighboring cells, and half of it around the grid: 0 by
+   * default. Drawn where cells are large and few enough; zooming in brings
+   * it back. The pointer still reads whole cells. @minimum 0
+   */
+  gap?: number;
   label?: string;
 }
 
@@ -3828,7 +3835,13 @@ export interface ContourSpec extends Omit<MarkBase, "axis" | keyof SelectionLook
  */
 export type HeatmapGridSpec = HeatmapBase &
   HeatmapXSpec &
-  HeatmapYSpec & { date?: never; calendar?: never; weekStart?: never };
+  HeatmapYSpec & {
+    date?: never;
+    calendar?: never;
+    weekStart?: never;
+    orient?: never;
+    borders?: never;
+  };
 
 /** Where a heatmap's cells sit along x: at the values of `x`, or between each row's `x1` and `x2`. */
 type HeatmapXSpec =
@@ -3882,13 +3895,27 @@ type HeatmapYSpec =
  * `timeZone`. "weeks" (the default) puts a column per week along a time x
  * axis and a row per day of the week, from `weekStart` ("mon" by default)
  * down; "months" a row per month, from the first day's month down, and a
- * column per day of the month, 1 to 31. Days without rows are empty.
+ * column per day of the month, 1 to 31. `orient` turns either. Days without
+ * rows are empty.
  */
 export interface HeatmapCalendarSpec extends HeatmapBase {
   date: Field;
   calendar?: "weeks" | "months";
   /** @default "mon" */
   weekStart?: Weekday;
+  /**
+   * The axis the calendar runs along: weeks along "x" by default, and
+   * months down "y". Weeks along "y" are a row each, the first at the top,
+   * weekdays across; months along "x" a column each, days down.
+   */
+  orient?: "x" | "y";
+  /**
+   * Lines between neighboring days of different months, quarters, or
+   * years, over the cells: the unit, or it as `every` with how they look.
+   * By default in the color the chart is drawn on, and 2 pixels wider than
+   * the gap between cells, or 1 between cells smaller than 6 pixels.
+   */
+  borders?: BorderUnit | CalendarBorders;
   x?: never;
   y?: never;
   x1?: never;
@@ -3899,6 +3926,14 @@ export interface HeatmapCalendarSpec extends HeatmapBase {
   yStep?: never;
   xBanded?: never;
   yBanded?: never;
+}
+
+/** The calendar units a calendar heatmap's borders stand between. */
+export type BorderUnit = "month" | "quarter" | "year";
+
+/** The lines between a calendar heatmap's months, quarters, or years, and how they look. */
+export interface CalendarBorders extends StrokeStyle {
+  every: BorderUnit;
 }
 
 /**

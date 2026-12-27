@@ -723,15 +723,21 @@ export interface RasterGeometry extends Geometry {
    * The cells the image shows, as rectangles, where few enough stand in
    * the plot (marks/heatmap-raster.ts `cellShapes`): what SVG and PDF draw
    * in place of the image, found when first asked for. Canvas draws the
-   * image.
+   * image, unless there are gaps between the cells.
    */
   cells?: (() => RasterCells | undefined) | undefined;
+  /**
+   * The pixels between neighboring cells, where they are drawn with a gap,
+   * as rectangles on every surface: `pixels`, an image without gaps, is
+   * not drawn.
+   */
+  gap?: number | undefined;
 }
 
 /** A heatmap's cells as rectangles: each one's exact box and the color it shows. */
 export interface RasterCells {
   readonly count: number;
-  /** x0, y0, x1, y1 of each cell, in CSS pixels. */
+  /** x0, y0, x1, y1 of each cell as painted, in CSS pixels. */
   readonly boxes: Float64Array;
   /** RGBA bytes of each cell's color. */
   readonly colors: Uint8ClampedArray<ArrayBuffer>;

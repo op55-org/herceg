@@ -704,15 +704,18 @@ hg.scatter(tips, x="day", y="tip", swarm=True)
 heatmap(load, { x: "hour", y: "host", color: "cpu" }); // cells along a time axis
 heatmap(load, { x: "hour", y: "host", color: "cpu", xStep: 3_600_000 }); // an hour wide; gaps where missing
 heatmap(load, { x: "hour", y: "host", color: "cpu", xBanded: true }); // a column per distinct hour
+heatmap(load, { x: "weekday", y: "host", color: "cpu", gap: 2 }); // 2 px between cells
 heatmap(spectrum, { x: "time", y: "frequency", color: "power", sampling: { reduce: "max" } });
 heatmap(events, { date: "day", color: "count", reduce: "sum" }); // a calendar, a day's rows summed
 heatmap(commits, { date: "day", color: "count", calendar: "months" });
+heatmap(commits, { date: "day", color: "count", orient: "y", borders: "month" }); // weeks run down
 heatmap(cells, { x1: "x0", x2: "x1", y1: "y0", y2: "y1", color: "n" }); // cells between edges
 ```
 
 ```python
 hg.heatmap(load, x="hour", y="host", color="cpu", colors="viridis")
 hg.heatmap(commits, date="day", color="count", calendar="months")
+hg.heatmap(commits, date="day", color="count", orient="y", borders="month")  # weeks run down
 hg.heatmap(color=grid, x=xs, y=ys)  # a 2D array: row i, column j at y[i], x[j]
 ```
 
@@ -725,6 +728,20 @@ hg.heatmap(color=grid, x=xs, y=ys)  # a 2D array: row i, column j at y[i], x[j]
 | `x1`/`x2`, `y1`/`y2` | Cells between two edge fields, as `bin(..., { end })` gives them. Rows of one first edge must share a second; cells must not overlap. |
 | `date` | A calendar in the chart's time zone: `calendar: "weeks"` (a column per week along a time axis, a row per weekday from the heatmap's `weekStart`, else the chart's, `"mon"` by default; the axis' week ticks follow the chart's) or `"months"` (a row per month, a column per day). |
 
+- **Calendars.** `orient` is the axis a calendar runs along. Weeks run
+  along `"x"` by default; `orient: "y"` gives a row per week, the first at
+  the top, on a time axis that zooms, with weekdays across. Months run down
+  `"y"`; `orient: "x"` gives a column per month, with days down. `borders`
+  draws lines between neighboring days of different months (`"month"`),
+  quarters, or years, for days from the calendar's first to its last. They
+  take the color the chart is drawn on and are 2 px wider than the `gap`
+  between cells, or 1 between cells smaller than 6 px; `borders: { every: "month", stroke, strokeWidth,
+  dash, opacity }` (Python: `hg.CalendarBorders`) sets their look. They are
+  left out where a unit is less than about 4 px long.
+- **Gaps.** `gap: 2` leaves 2 px between neighboring cells, and half of
+  that around the grid. Gaps are drawn where cells are large and few enough
+  for them; zooming in brings them back. The pointer reads whole cells, gap
+  included.
 - **Shared cells.** Rows in one cell combine by `reduce`: `"last"` (default)
   with a value, or `"mean"`, `"sum"`, `"min"`, `"max"`. Clicks and brushes
   select every row of a cell.

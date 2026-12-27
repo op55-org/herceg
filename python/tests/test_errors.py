@@ -115,6 +115,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
     "TextStyle": ("theme.style.text", _styled("text"), {}),
     "PlotStyle": ("theme.style.plot", _styled("plot"), {}),
     "StrokeStyle": ("theme.style.axis_line", _styled("axis_line"), {}),
+    "CalendarBorders": (
+        "marks[0].borders",
+        lambda o: hg.Chart(TIMES).heatmap(date="t", color="v", borders=o),
+        {"every": "month"},
+    ),
     "PaintStyle": ("theme.style.brush", _styled("brush"), {}),
     "Scale": ("scales.x", lambda o: hg.Chart(DATA, scales={"x": o}).line(x="t", y="v"), {}),
     "OrdinalScale": (

@@ -24,8 +24,9 @@ export function heatmapFormError(spec: Record<string, unknown>): string | undefi
           return `heatmap ${option}: cells between ${axis}1 and ${axis}2 take their edges from them; drop ${option}`;
       }
     }
-    if (spec.calendar !== undefined || spec.weekStart !== undefined)
-      return "heatmap: calendar and weekStart are for heatmaps of a date; give date or drop them";
+    const option = CALENDAR.find((name) => spec[name] !== undefined);
+    if (option)
+      return `heatmap ${option}: applies to calendars of a date; give date or drop ${option}`;
     return undefined;
   }
   const grid = GRID.find((name) => spec[name] !== undefined);
@@ -35,5 +36,7 @@ export function heatmapFormError(spec: Record<string, unknown>): string | undefi
   return undefined;
 }
 
+/** What only calendars take. */
+const CALENDAR = ["calendar", "weekStart", "orient", "borders"] as const;
 /** What only heatmaps of cells at an x and a y take. */
 const GRID = ["x", "y", "x1", "x2", "y1", "y2", "xStep", "yStep", "xBanded", "yBanded"] as const;

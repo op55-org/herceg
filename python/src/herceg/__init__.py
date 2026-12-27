@@ -244,6 +244,7 @@ from ._schema import spec_schema
 from ._style import (
     THEME_PALETTES,
     BarStyle,
+    CalendarBorders,
     Halo,
     LineStyle,
     Look,
@@ -285,6 +286,7 @@ __all__ = [
     "Brush",
     "BrushAction",
     "BrushSelection",
+    "CalendarBorders",
     "CalendarBreak",
     "Camera",
     "candlestick",

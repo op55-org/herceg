@@ -720,3 +720,95 @@ describe("heatmap cells between edges", () => {
     expect(xScale(model)!.domain).toEqual([0, 10]);
   });
 });
+
+describe("gaps between cells", () => {
+  /** A heatmap of `columns` × `rows` cells filling 600 × 300 pixels. */
+  const grid = (columns: number, rows: number, gap: number) => {
+    const data = table({
+      x: Float64Array.from({ length: columns * rows }, (_, i) => i % columns),
+      y: Float64Array.from({ length: columns * rows }, (_, i) => Math.floor(i / columns)),
+      v: Float64Array.from({ length: columns * rows }, (_, i) => i),
+    });
+    return build({
+      x: { show: false },
+      y: { show: false },
+      padding: 0,
+      marks: [heatmap(data, { x: "x", y: "y", color: "v", gap })],
+    }).model;
+  };
+
+  it("are drawn for a whole grid whose cells have the room, or for none of it [contract:heatmap.gap]", () => {
+    for (const [columns, rows, gap, drawn] of [
+      [12, 6, 4, 4],
+      // Cells of 10 × 10 pixels keep 2.
+      [60, 30, 8, 8],
+      [60, 30, 9, undefined],
+      // More cells than are drawn as rectangles.
+      [80, 51, 1, 1],
+      [80, 52, 1, undefined],
+    ] as const) {
+      const raster = rasterOf(grid(columns, rows, gap));
+      const name = `${columns} × ${rows}, gap ${gap}`;
+      expect(raster.gap, name).toBe(drawn);
+      const cells = raster.cells!();
+      if (columns * rows > 4096) {
+        // Nor does SVG or PDF draw it as rectangles, with gaps or without.
+        expect(cells, name).toBeUndefined();
+        continue;
+      }
+      const { count, boxes } = cells!;
+      expect(count, name).toBe(columns * rows);
+      const inset = (drawn ?? 0) / 2;
+      const [x0, y0, x1] = [0, 1, 2].map((i) => Math.min(...boxes.filter((_, k) => k % 4 === i)));
+      const width = 600 / columns;
+      expect(
+        [x0, y0, x1].map((v) => +v!.toFixed(6)),
+        name,
+      ).toEqual([inset, inset, width - inset].map((v) => +v.toFixed(6)));
+    }
+    for (const [gap, received] of [
+      [-1, "-1"],
+      ["4", '"4"'],
+      [Number.POSITIVE_INFINITY, "Infinity"],
+    ])
+      expect(() => grid(2, 2, gap as number)).toThrow(
+        `heatmap gap: expected a number of at least 0; received ${received}`,
+      );
+  });
+
+  it("ask for room in the cells in view, not in one zoomed away", () => {
+    const uneven = table({ a: [0, 1, 2], b: [0.0001, 2, 3], y: [0, 0, 0], v: [1, 2, 3] });
+    const { model } = build({
+      marks: [heatmap(uneven, { x1: "a", x2: "b", y: "y", color: "v", gap: 4 })],
+    });
+    expect(rasterOf(model).gap).toBeUndefined();
+    setViewport(model, [1, 3]);
+    expect(rasterOf(model).gap).toBe(4);
+    // With just the room (6 pixels), at every step of a pan.
+    const columns = Array.from({ length: 180 }, (_, i) => i);
+    const strip = table({
+      a: [-1, ...columns],
+      b: [-0.9999, ...columns.map((i) => i + 1)],
+      y: Array(181).fill(0),
+    });
+    const { model: panned } = build({
+      padding: 0,
+      x: { show: false },
+      y: { show: false },
+      marks: [heatmap(strip, { x1: "a", x2: "b", y: "y", color: "a", gap: 4 })],
+    });
+    for (const from of [0.1, 0.3, 0.7]) {
+      setViewport(panned, [from, from + 100]);
+      expect(rasterOf(panned).gap, `from ${from}`).toBe(4);
+    }
+  });
+
+  it("come back as a zoom makes room, and hold the cells the pointer reads", () => {
+    const model = grid(80, 60, 2);
+    expect(rasterOf(model).gap).toBeUndefined();
+    setViewport(model, [9.5, 19.5]);
+    expect(rasterOf(model).gap).toBe(2);
+    // Half a pixel into the second column's cell, in the gap beside it.
+    expect(model.inspect(60.5, 2)!.points[0]!.value).toBe(59 * 80 + 11);
+  });
+});

@@ -50,6 +50,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   including hexbins, [candlesticks and OHLC](docs/guide/financial-charts.md),
   [pies, trees, Sankey diagrams, and networks](docs/guide/hierarchy-and-flow.md),
   [maps](docs/guide/maps.md), and [3D charts](docs/guide/three-dimensional.md).
+  [Calendar heatmaps](docs/guide/marks.md#heatmaps) run along either axis,
+  with borders between months, quarters, or years, and any heatmap takes a
+  `gap` between its cells.
   [Street maps](docs/guide/maps.md#street-maps) draw credited XYZ tiles
   under Web Mercator layers, with dark and high-density variants. Each
   map fits above its credit. `basemap.fitMaxZoom` (Python `fit_max_zoom`)

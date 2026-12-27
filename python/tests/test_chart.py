@@ -4,6 +4,7 @@ import inspect
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -926,6 +927,32 @@ def test_calendar_heatmaps_lay_out_days():
             y=hg.AxisOptions(scope="panel"),
             sync="board",
         ).heatmap(date="day", color="commits")
+
+
+@pytest.mark.contract("heatmap.calendar.borders.python")
+def test_calendar_borders_and_orientation():
+    days = {"day": np.arange("2026-01-01", "2026-03-01", dtype="datetime64[D]"), "n": np.arange(59)}
+
+    def mark(**options: Any) -> dict[str, Any]:
+        spec, _ = hg.Chart(days).heatmap(date="day", color="n", **options).to_spec()
+        return spec["marks"][0]
+
+    turned = mark(orient="y", borders="quarter", gap=2)
+    assert (turned["orient"], turned["borders"], turned["gap"]) == ("y", "quarter", 2)
+    look = {"every": "month", "stroke": "#fff", "strokeWidth": 3.0, "dash": "--", "opacity": 0.5}
+    options: dict[str, Any] = {"stroke": "#fff", "stroke_width": 3.0, "dash": "--", "opacity": 0.5}
+    assert mark(borders=hg.CalendarBorders(every="month", **options))["borders"] == look
+    assert mark(borders={"every": "month", **options})["borders"] == look
+    for refused, message in (
+        ({"orient": "down"}, 'heatmap orient: expected "x" or "y"; received "down"'),
+        ({"gap": -1}, "heatmap gap: expected 0 or more pixels; received -1"),
+        ({"borders": "week"}, 'heatmap borders: expected "month", "quarter", or "year"'),
+        ({"borders": {"stroke": "red"}}, 'heatmap borders: needs "every"; add it'),
+    ):
+        with pytest.raises(hg.ChartError, match=re.escape(message)):
+            mark(**refused)
+    with pytest.raises(hg.ChartError, match="heatmap borders: applies to calendars of a date"):
+        hg.Chart(days).heatmap("day", "n", "n", borders="month")
 
 
 def test_points_color_by_category_as_series_or_with_a_key():

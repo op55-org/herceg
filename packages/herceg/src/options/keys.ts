@@ -445,14 +445,16 @@ export const GRAPH_KEYS: Keys = /* @__PURE__ */ keys(
   _HALO,
   _GRAPH_LAYOUT,
 );
+const _CALENDAR_BORDERS: Keys = /* @__PURE__ */ keys("dash every opacity stroke strokeWidth");
 const _HEATMAP_SAMPLING: Keys = /* @__PURE__ */ keys("reduce");
 export const HEATMAP_KEYS: Keys = /* @__PURE__ */ keys(
-  "clip color colorDomain colorMidpoint colorType colors facet id inspect label legend panel partial* pick reduce sampling* selected* tooltip* unselected* zIndex|calendar date weekStart|x xBanded xStep y yBanded yStep|x xBanded xStep y1 y2|x1 x2 y yBanded yStep|x1 x2 y1 y2",
+  "clip color colorDomain colorMidpoint colorType colors facet gap id inspect label legend panel partial* pick reduce sampling* selected* tooltip* unselected* zIndex|borders* calendar date orient weekStart|x xBanded xStep y yBanded yStep|x xBanded xStep y1 y2|x1 x2 y yBanded yStep|x1 x2 y1 y2",
   _LOOK,
   _HEATMAP_SAMPLING,
   _LOOK,
   _MARK_TOOLTIP,
   _LOOK,
+  _CALENDAR_BORDERS,
 );
 const _HEXBIN_AGGREGATE_COUNT: Keys = /* @__PURE__ */ keys("op");
 const _HEXBIN_AGGREGATE: Keys = /* @__PURE__ */ tagged(
