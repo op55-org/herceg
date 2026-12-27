@@ -10,24 +10,6 @@ without a deprecation period. A spec or payload any release wrote loads in
 every later release. [Compatibility](docs/compatibility.md) says what each
 release may change.
 
-## Unreleased
-
-- **Pictures of thousands of bars.** SVG and PDF exports, and the mounted
-  SVG renderer, draw bars, histogram bins, and waterfall steps and
-  connectors at their own places and thickness where bars are thinner than
-  half a pixel, as a canvas does, where rounding moved them or left them
-  with no height. Boxes and candle bodies as thin are kept too. Other
-  charts' files are unchanged. See
-  [export](docs/guide/export.md).
-- **Canvases without a context.** A chart whose canvas the browser gives no
-  2D context, or whose context is lost, reports a `"render-failed"` error to
-  `onError`, `"error"` listeners, or the console, once until a frame paints
-  again or fails for another reason, instead of drawing an empty plot;
-  `ready` rejects when its first frame cannot paint. `chart.toPNG()` rejects
-  with the same code, as a `ChartError` rather than a plain error, and
-  `chart.toSVG()` throws it for a heatmap's image it cannot encode. See
-  [When a chart cannot draw](docs/guide/getting-started.md#when-a-chart-cannot-draw).
-
 ## 0.1.0
 
 Herceg's first release is a preview for analytics applications. TypeScript,
@@ -42,7 +24,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   package `herceg`. The [React, Vue, and Svelte adapters](docs/guide/frameworks.md)
   take chart options as props and `hostAttrs` for extra HTML attributes.
   In throw mode adapters throw only errors that prevent drawing
-  (`ChartError.fatal`). Layer failures still reach error handlers.
+  (`ChartError.fatal`). Layer failures still reach error handlers, and so
+  does a canvas [the browser gives no context](docs/guide/getting-started.md#when-a-chart-cannot-draw).
   Unknown options are refused with a suggested spelling where possible.
   Charts and grids support [content security policies](docs/guide/getting-started.md#content-security-policies)
   that block inline styles.
@@ -136,9 +119,10 @@ as a portable JSON spec. Custom drawing code stays in the application.
   across chart families and [item reports](docs/guide/export.md#what-an-svg-export-drew)
   with the key, rows, and bounds of each item a click can name, contours,
   dendrograms, gauges, radars, and 3D marks included. Reports name `unlisted` marks and
-  explain why their items could not be listed: `"crowded"` covers candles
-  as well as bars, replacing `"crowded-bars"`, and a mark past the report's
-  budgets is `"budget-exceeded"`, where the export used to throw.
+  explain why their items could not be listed: `"crowded"` for bars and
+  candles drawn many to a pixel, and `"budget-exceeded"` for a mark past
+  the report's budgets. Thousands of thin bars keep their own places and
+  thickness, as a canvas draws them.
 - **Grids.** [Virtualized rows, grouping, totals, pivots, sorting,
   selection, and CSV export](docs/guide/grids.md). Read expanded groups,
   customize [messages](docs/guide/grids.md#messages), or hide group
