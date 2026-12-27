@@ -10,6 +10,7 @@ import { candlestick } from "../../src/marks/candlestick.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
+import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
@@ -459,6 +460,17 @@ describe("totals too large to represent", () => {
       marks: [heatmap(cells, { x: "x", y: "y", color: "c", reduce: "sum" })],
     });
     expect(heat.report.marks[0]!.omissions).toEqual([overflow("c")]);
+  });
+
+  it("a histogram draws no bar for one, and names no sum of it", () => {
+    const t = table({ x: [1, 1, 6, 6], w: [1e308, 1e308, 1, 2] });
+    const { svg, report, description } = reported({
+      marks: [histogram(t, { x: "x", weight: "w", bins: [0, 5, 10] })],
+    });
+    expect(report.marks[0]!.omissions).toEqual([overflow("w")]);
+    // The second bin's bar alone.
+    expect(svg.match(/<path d="([^"]*)" fill="#/)![1]!.match(/M/g)).toHaveLength(1);
+    expect(description).toContain("4 values in 2 bins from 0 to 10. Not drawn: 2 rows");
   });
 });
 

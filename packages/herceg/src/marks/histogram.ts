@@ -1039,7 +1039,8 @@ export class HistogramMark
     const across = horizontal ? frame.x : frame.y;
     const top = (horizontal ? s.x : s.y)[bin]!;
     const bases = horizontal ? s.x0 : s.y0;
-    if (!(top > (bases ? bases[bin]! : 0))) return undefined;
+    // Scales place a sum past every double at the plot's far edge.
+    if (!(top > (bases ? bases[bin]! : 0) && top < Infinity)) return undefined;
     const { edges } = this.#binsOf(s);
     const a = along.map(edges[bin]!);
     const b = along.map(edges[bin + 1]!);
@@ -1223,7 +1224,7 @@ export class HistogramMark
     let [values, weighed, outside, lo, hi] = [0, 0, 0, Infinity, -Infinity];
     const grids = new Set<Float64Array>();
     // The fullest bar of any panel: counts (or weights), whatever the bars measure.
-    // Several as full leave none to name.
+    // Several as full, or weights past every double, leave none to name.
     let fullest: { edges: Float64Array; bin: number; count: number; tied: boolean } | undefined;
     for (const part of parts) {
       const bins = this.#binsOf(part);
@@ -1237,7 +1238,8 @@ export class HistogramMark
       hi = Math.max(hi, edges[edges.length - 1]!);
       for (let bin = 0; bin < counts.length; bin++) {
         const count = counts[bin]!;
-        if (!fullest || count > fullest.count) fullest = { edges, bin, count, tied: false };
+        if (!fullest || count > fullest.count)
+          fullest = { edges, bin, count, tied: count === Infinity };
         else if (count === fullest.count) fullest.tied = true;
       }
     }
@@ -1259,7 +1261,7 @@ export class HistogramMark
     const { edges, bin, tied } = fullest;
     return (
       after(name, `${f(values)} ${values === 1 ? "value" : "values"}${binned}`, ": ") +
-      (weight === undefined ? "" : `, ${weight} ${f(weighed)} in all,`) +
+      (weight === undefined || weighed === Infinity ? "" : `, ${weight} ${f(weighed)} in all,`) +
       ` in ${where} from ` +
       `${along(lo)} to ${along(hi)}` +
       (this.spec.cumulative

@@ -1018,7 +1018,7 @@ export class Histogram2DMark
     let [values, outside, cellCount] = [0, 0, 0];
     let grid: { nx: number; ny: number; x: [number, number]; y: [number, number] } | undefined;
     let shared = true;
-    // Several as full leave none to name.
+    // Several as full, or weights past every double, leave none to name.
     let fullest: { s: Series; k: number; count: number; tied: boolean } | undefined;
     for (const part of parts) {
       const cells = this.cellsOf(part);
@@ -1039,7 +1039,8 @@ export class Histogram2DMark
       grid ??= own;
       for (let k = 0; k < part.length; k++) {
         const count = cells.counts[k]!;
-        if (!fullest || count > fullest.count) fullest = { s: part, k, count, tied: false };
+        if (!fullest || count > fullest.count)
+          fullest = { s: part, k, count, tied: count === Infinity };
         else if (count === fullest.count) fullest.tied = true;
       }
     }
