@@ -150,8 +150,8 @@ a click can name, with what the click would carry in a browser. It answers
 | `key` | Its item key, as a click's `target.item` carries it; null for marks with `pick: false`. |
 | `seriesKey`, `series` | Its series' key, as `target.series` carries it, and that key's `SeriesReference` for marks with an `id`. Layout marks' items (sectors, stages, nodes, links) have no series. |
 | `row` | The row it draws, where it draws one. |
-| `rows`, `rowTable` | The rows a click on it selects, ascending positions at export time in its mark's table (`"data"`) or a network's nodes table (`"nodes"`): its row; every row sharing its `itemKey` value, or its bar's position in its series; every row a cell, bin, hexagon, box, or violin counts, its outliers too; a sector's or tree node's rows; a Sankey node's flows in and out. A network's node only its links name stands for none. |
-| `box` | Where it is drawn in the SVG's viewBox units, as far as its clip and any inset over it show it: a box plot's group with its whiskers and outliers, a segment with its caps, a Sankey flow's band, a network link's stroke; an observation's is its point, of no size (a stack's zero on a log axis, at the axis' low end, where it is drawn). Where stacked layers share an edge, a click on it names the layer painted over it. |
+| `rows`, `rowTable` | The rows a click on it selects, ascending positions at export time in its mark's table (`"data"`) or a network's nodes table (`"nodes"`): its row; every row sharing its `itemKey` value, or its bar's position in its series; every row a cell, bin, hexagon, box, or violin counts, its outliers too; a sector's or tree node's rows; a Sankey node's flows in and out. A network's node only its links name stands for none, nor do contours' regions and lines, gauges' and radars' values, and surfaces' grid points, whose clicks select no rows. |
+| `box` | Where it is drawn in the SVG's viewBox units, as far as its clip and any inset over it show it: a box plot's group with its whiskers and outliers, a segment with its caps, a Sankey flow's band, a network link's stroke, a gauge's dial with its bands, the three lines of a dendrogram's merge; an observation's is its point, of no size (a stack's zero on a log axis, at the axis' low end, where it is drawn). Where stacked layers share an edge, a click on it names the layer painted over it. |
 
 ```ts
 const { items } = renderToSVG(
@@ -193,9 +193,16 @@ listed though its ink does not:
   box is a little larger than its ink: by 1.5 pixels a side for a stroke of
   1. A diagonal passing the view's corner may be listed, or a ring around
   the view.
-- **Sectors, stages, nodes, links, and map features**, by the box around
-  the whole of each: a donut's sector may be listed where insets leave only
+- **Sectors, stages, nodes, links, values, and map features**, by the box
+  around the whole of each: a donut's sector may be listed where insets leave only
   its hole to be seen.
+
+**In a 3D box**, a point, a line's sample, or a surface's grid point is
+listed where its place is in view and a click in the middle of its box names
+it, so one that others cover there is not.
+
+**A radar** lists every value it draws, also those sharing a place (several
+of 0, at the center), where a click names the last.
 
 A segment too thin to enclose anything in the SVG, which writes tenths of a
 pixel, is listed where it would be.
@@ -205,8 +212,8 @@ pixel, is listed where it would be.
 | `kind` | An item of |
 | --- | --- |
 | `"bar"` | Bars, and a waterfall's steps |
-| `"point"` | Points, and map points |
-| `"observation"` | Lines and areas |
+| `"point"` | Points, map points, and 3D points |
+| `"observation"` | Lines, areas, and 3D lines, and the grid points of surfaces |
 | `"segment"` | Segments, a row each, however many shapes draw it |
 | `"interval"` | Error bars |
 | `"candle"` | Candlesticks and OHLC bars |
@@ -214,10 +221,13 @@ pixel, is listed where it would be.
 | `"bin"` | Histograms, and the cells of 2D histograms |
 | `"hexagon"` | Hexagonal bins |
 | `"cell"` | Heatmaps |
+| `"contour"` | Contours, each region of a band or line of a level; those of one band or level share its key |
+| `"merge"` | Dendrograms, a row each |
 | `"box"` | Box plots and boxen plots, a group each |
 | `"violin"` | Violins, a group each |
 | `"sector"` | Pies and donuts |
 | `"stage"` | Funnels |
+| `"value"` | A gauge's value, and a radar's, one for each series on each spoke |
 | `"node"`, `"link"` | Treemaps, sunbursts, and trees (nodes), Sankey diagrams, and networks |
 | `"shape"` | Map regions, and custom marks: the rows their `item` calls draw, or without such calls, their series' points |
 
@@ -238,7 +248,6 @@ Entries are ordered by panel, then mark, with these reason codes:
 | `"gpu-points"` | A point cloud whose geometry remains on the GPU. |
 | `"budget-exceeded"` | A mark whose items do not fit in [what the list holds](#how-much-is-listed). |
 | `"unsupported-element"` | A histogram drawn as steps (`element: "step"`) or a frequency polygon (`element: "poly"`), rather than bars. |
-| `"unsupported-mark"` | Contours, radars, gauges, dendrograms, and 3D marks. |
 
 A mark is listed whole in a panel or not at all: one partly crowded is
 unlisted with its separated bars too, and may still be listed in another

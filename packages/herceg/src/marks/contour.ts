@@ -60,7 +60,7 @@ import {
 } from "./mark.ts";
 import { rampLegend, scaleRamp } from "./ramp-legend.ts";
 import type { Series } from "./series.ts";
-import { clipSegment, distanceToStroke } from "./shapes.ts";
+import { clipSegment, cutEdges, distanceToStroke, edgesOf } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
 import { summaryInput } from "./summary-tooltip.ts";
 import { checkTooltip, type ItemReader, type MarkTooltip } from "./tooltip-fields.ts";
@@ -727,6 +727,46 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   edgeWidth(frame: Frame): number {
     if (!this.filled) return this.stroke(frame);
     return (this.spec.fillOpacity ?? 1) === 1 ? 0.5 : 0;
+  }
+
+  /**
+   * The box of what `clip` shows of a region or line drawn along `rings`
+   * (points' x and y in turn; a region's outer ring, then its holes), its
+   * edges `half` as wide either side: around the edges as near the clip as
+   * they paint, and for a region the clip's corners it holds (`holds`,
+   * whether a ring does), where nothing else bounds it. To within `half`,
+   * where an edge leaves the clip at a slant.
+   */
+  shown(
+    rings: readonly Float32Array[],
+    half: number,
+    clip: Readonly<Rect>,
+    holds: (ring: Float32Array, x: number, y: number) => boolean,
+  ): Rect | undefined {
+    // Edges without width are looked for just inside the clip, so that a
+    // region only meeting its side is none.
+    const reach = half || -INSIDE;
+    const { x, y, width, height } = clip;
+    const near = {
+      x: x - reach,
+      y: y - reach,
+      width: width + 2 * reach,
+      height: height + 2 * reach,
+    };
+    const kept: number[] = [];
+    for (const ring of rings)
+      for (let m = this.filled ? 0 : 2; m < ring.length; m += 2) {
+        const from = m || ring.length;
+        const edge = clipSegment(ring[from - 2]!, ring[from - 1]!, ring[m]!, ring[m + 1]!, near);
+        if (edge) kept.push(...edge);
+      }
+    if (this.filled)
+      for (const px of [x + INSIDE, x + width - INSIDE])
+        for (const py of [y + INSIDE, y + height - INSIDE])
+          if (rings.filter((ring) => holds(ring, px, py)).length % 2) kept.push(px, py);
+    const [x0, y0, x1, y1] = edgesOf(kept);
+    const out = Math.abs(reach);
+    return cutEdges([x0 - out, y0 - out, x1 + out, y1 + out], clip);
   }
 
   /**

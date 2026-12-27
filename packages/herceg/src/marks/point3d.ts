@@ -122,6 +122,8 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
   readonly #toneField: string | undefined;
   /** The fill of every point: `fill`, or a color `color` gives. */
   readonly #fill: string | undefined;
+  /** Each point's radius, in pixels. */
+  readonly radius: number;
 
   constructor(input: Point3DSpec, table: Table) {
     // A category color names the series, as on points along axes.
@@ -133,6 +135,7 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
     this.#toneField = color.tone;
     this.#fill = color.fill;
     checkRampOptions(spec);
+    this.radius = spec.radius ?? RADIUS;
     if (spec.radius !== undefined && !(spec.radius > 0 && Number.isFinite(spec.radius)))
       throw new RangeError(
         `point3d radius: expected a positive number of pixels; received ${spec.radius}`,
@@ -231,7 +234,7 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
       version: table.version,
       style,
       palette,
-      radius: spec.radius ?? RADIUS,
+      radius: this.radius,
     };
   }
 
@@ -293,7 +296,7 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
       screen = screens.set(frame, { view, reading, x, y, depth, grid });
     }
     const { x, y, depth } = screen;
-    const reach = (this.spec.radius ?? RADIUS) + REACH;
+    const reach = this.radius + REACH;
     let best = -1;
     screen.grid.near(px, py, reach, (i) => {
       const dx = x[i]! - px;
@@ -316,7 +319,7 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
     const tones = this.#tones();
     const scale = this.#scale(theme, paint);
     const offset = table.rowOffset;
-    const radius = spec.radius ?? RADIUS;
+    const { radius } = this;
     const out = new Float64Array(2);
     const category = (column: typeof names, row: number) => {
       const code = column ? column.codes[row]! : -1;
@@ -387,7 +390,7 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
     const { spec } = this;
     const { rows, count } = this.#reading(frame);
     const [xs, ys, zs] = this.columns();
-    const radius = spec.radius ?? RADIUS;
+    const { radius } = this;
     const opacity = spec.fillOpacity ?? 1;
     // Each series' style, or with `color` each ramp entry's or palette color's.
     const scale = this.#scale(theme, paint);

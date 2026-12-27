@@ -1368,16 +1368,14 @@ export function layoutItem(drawn: DrawnMark, item: LayoutItem): PickedItem | und
   // A map or 3D box of one layer gives its items no layer.
   const k = item.layer ?? (mark.layers?.length === 1 ? 0 : undefined);
   const layer = k === undefined ? mark : mark.layers?.[k];
-  if (layer?.rowItems && layer.table && item.row !== undefined) {
-    const key = k === undefined ? undefined : (layer.spec.id ?? mark.indices?.[k] ?? k);
+  const key = k === undefined ? drawn.mark : (layer?.spec.id ?? mark.indices?.[k] ?? k);
+  const found = { box, distance: 0, ...(key !== drawn.mark && { mark: key }) };
+  if (layer?.rowItems && layer.table && item.row !== undefined)
     return {
+      ...found,
       part: { kind: "row", table: layer.table, position: item.row },
       names: undefined,
-      box,
-      distance: 0,
-      ...(key !== undefined && key !== drawn.mark && { mark: key }),
     };
-  }
   const names = (JSON.parse(item.key) as KeyPart[]).slice(1);
-  return { part: { kind: "group", key: item.key }, names, box, distance: 0 };
+  return { ...found, part: { kind: "group", key: item.key }, names };
 }

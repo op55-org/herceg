@@ -2288,6 +2288,7 @@
         "export.svg",
         "export.titles",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2395,8 +2396,7 @@
         "legend.categorical": "Contours color their bands by value, on a continuous scale: a colorbar shows it.",
         "legend.toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing.",
         "legend.panel-toggle": "Contours color their bands by value, on a continuous scale: their colorbar hides nothing.",
-        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill."
       }
     },
     "dendrogram": {
@@ -2426,6 +2426,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "selection.brush-x",
         "selection.brush-y",
@@ -2580,7 +2581,6 @@
         "events.pin": "A dendrogram's merges are not rows of its table: the tooltip reads nothing of them, so a click on one pins nothing.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "selection.series": "A dendrogram's merges belong to no series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\".",
         "export.titles": "It holds no items a tooltip reads: the export writes no title for it."
       }
     },
@@ -4549,6 +4549,7 @@
         "export.svg",
         "export.titles",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "lifecycle.value-animation",
@@ -4779,8 +4780,7 @@
         "legend.toggle": "A gauge draws one value, listed in no legend.",
         "legend.panel-toggle": "A gauge draws one value, listed in no legend.",
         "lifecycle.view-animation": "It has no axes or view of its own to move.",
-        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
       }
     },
     "funnel": {
@@ -5056,6 +5056,7 @@
         "export.svg",
         "export.titles",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -5303,8 +5304,7 @@
       },
       "na": {
         "lifecycle.view-animation": "It has no axes or view of its own to move.",
-        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
       }
     },
     "sankey": {
@@ -6216,6 +6216,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "integration.react",
         "integration.vue",
@@ -6463,8 +6464,7 @@
         "lifecycle.view-animation": "Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "events.pin": "3D points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.",
-        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing."
       }
     },
     "line3d": {
@@ -6497,6 +6497,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "integration.react",
         "integration.vue",
@@ -6755,8 +6756,7 @@
         "lifecycle.view-animation": "Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
         "events.pin": "3D lines' points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.",
-        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "selection.series": "3D items name no series, though the mark draws them by series: with interaction.select \"series\", a click on one selects nothing."
       }
     },
     "surface": {
@@ -6786,6 +6786,7 @@
         "rendering.auto",
         "export.svg",
         "export.png",
+        "export.items",
         "lifecycle.hydration",
         "reading.fields",
         "integration.react",
@@ -7037,8 +7038,7 @@
         "legend.panel-toggle": "A surface colors by height, on a continuous scale: its colorbar hides nothing.",
         "lifecycle.view-animation": "Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.",
         "events.drill": "The mark is no tree of groups: with interaction.zoom, a click on its item reports no drill.",
-        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing.",
-        "export.items": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
       }
     }
   },

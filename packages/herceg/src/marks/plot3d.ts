@@ -146,6 +146,8 @@ export interface Placed3D {
 export interface Layer3D extends LayoutMark {
   /** Tells 3D layers from other layout marks. */
   readonly dimensions: 3;
+  /** The radius of the dots its items are drawn as, in pixels; none for lines and surfaces. */
+  readonly radius?: number;
   /** The layer's data along axis `k`; `log` when the axis is logarithmic. */
   axisData(k: number, log: boolean): AxisData;
   /** Continuous color scales for the legend. */
@@ -462,6 +464,16 @@ export class Plot3D implements LayoutMark {
       },
       item: (i) => read().item(i),
       indexOf: (key) => read().indexOf(key),
+      // Faces hide each other: an item is listed where its place is in view
+      // and picking names it in the middle of its box.
+      itemBounds: (i, shown) => {
+        const { key, px, py, layer } = read().item(i);
+        const { radius = 0 } = this.layers[layer!]!;
+        const around = (r: number) => shown!({ x: px - r, y: py - r, width: 2 * r, height: 2 * r });
+        const box = around(0) && around(radius);
+        if (box && result.itemAt(box.x + box.width / 2, box.y + box.height / 2)?.key === key)
+          return { box };
+      },
       summary: () => {
         const parts = read().layers.map((layer) => layer.summary());
         const ranges = axes.flatMap((axis) => {

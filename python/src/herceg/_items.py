@@ -1,8 +1,9 @@
 """The items an SVG export drew (``to_svg(report="items")``): each bar, point,
-line or area observation, sector, node, cell, box, violin, candle, segment, and
-other thing a click can name, with what the click carries in a browser (its key,
-its series' key and reference, the rows it stands for) and its box. The engine
-reads them of the scene the SVG writes."""
+line or area observation, sector, node, cell, box, violin, candle, segment,
+contour, 3D point in sight, and other thing a click can name, with what the
+click carries in a browser (its key, its series' key and reference, the rows
+it stands for) and its box. The engine reads them of the scene the SVG
+writes."""
 
 from __future__ import annotations
 
@@ -31,6 +32,9 @@ DrawnItemKind = Literal[
     "interval",
     "rug",
     "segment",
+    "contour",
+    "merge",
+    "value",
 ]
 
 
@@ -45,7 +49,8 @@ class DrawnItem:
     rows it stands for as a click selects them: positions in its mark's data
     (``row_table`` "data") or a network's nodes ("nodes"), ascending. ``box``
     is where it is drawn in the SVG's viewBox units, as far as its clip and
-    any inset over it show it; a line's or area's observation, its point."""
+    any inset over it show it; a line's or area's observation, or a surface's
+    grid point, its point."""
 
     mark: int
     mark_id: str | None
@@ -66,7 +71,6 @@ UnlistedMarkReason = Literal[
     "pixel-sampled",
     "gpu-points",
     "budget-exceeded",
-    "unsupported-mark",
     "unsupported-element",
 ]
 
@@ -76,8 +80,7 @@ class UnlistedMark:
     """A drawn panel/mark whose items are not listed, with its reason: bars or
     candles ``"crowded"`` into columns of pixels, ``"pixel-sampled"`` points,
     ``"gpu-points"``, a histogram drawn as steps or a polygon
-    (``"unsupported-element"``), a mark type whose items the report does not
-    tell apart (``"unsupported-mark"``), or a mark that does not fit in the
+    (``"unsupported-element"``), or a mark that does not fit in the
     5,000 items or 50,000 rows a report lists (``"budget-exceeded"``)."""
 
     panel: str

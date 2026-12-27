@@ -121,8 +121,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   SVG and HTML omit characters XML 1.0 forbids in chart text and attributes.
   SVG supports [native tooltip titles](docs/guide/export.md#native-titles)
   across chart families and [item reports](docs/guide/export.md#what-an-svg-export-drew)
-  with the key, rows, and bounds of each item a click can name, violins,
-  segments, and map features included. Reports name `unlisted` marks and
+  with the key, rows, and bounds of each item a click can name, contours,
+  dendrograms, gauges, radars, and 3D marks included. Reports name `unlisted` marks and
   explain why their items could not be listed: `"crowded"` covers candles
   as well as bars, replacing `"crowded-bars"`, and a mark past the report's
   budgets is `"budget-exceeded"`, where the export used to throw.

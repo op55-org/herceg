@@ -647,7 +647,8 @@ export class FaceIndex {
     for (let r = r0; r <= r1; r++)
       for (let c = c0; c <= c1; c++) {
         const cell = r * this.#columns + c;
-        for (let k = this.#starts[cell]!; k < this.#starts[cell + 1]!; k++) {
+        // Filed in drawing order: from the last, only faces up to the first hit are tested.
+        for (let k = this.#starts[cell + 1]! - 1; k >= this.#starts[cell]!; k--) {
           const face = this.#items[k]!;
           if (face > found && this.#hits(face, x, y)) found = face;
         }

@@ -5,12 +5,13 @@
 // for) and its box. Read from the drawn-mark records picking reads
 // (marks/drawn.ts), and named by the code that names what a click picks
 // (marks/drawn-parts.ts and the marks' own lookups, model/items.ts,
-// model/provenance.ts), never from the SVG. Only exports asking for items
-// load it.
+// model/provenance.ts), never from the SVG. It comes with static SVG export,
+// and never with a mounted chart.
 
 import type { Table } from "../data/table.ts";
 import type { Box } from "../dom/events.ts";
 import type { CandlestickMark } from "../marks/candlestick.ts";
+import type { ContourMark } from "../marks/contour.ts";
 import {
   type DrawnMark,
   type DrawnPart,
@@ -24,7 +25,7 @@ import type { HeatmapMark } from "../marks/heatmap.ts";
 import type { HexbinMark } from "../marks/hexbin.ts";
 import type { Histogram2DMark } from "../marks/histogram2d.ts";
 import { layerRuns } from "../marks/layer-runs.ts";
-import type { HoldRows } from "../marks/layout-mark.ts";
+import type { HoldRows, LayoutItem } from "../marks/layout-mark.ts";
 import {
   candlesMerge,
   type Distribution,
@@ -34,7 +35,7 @@ import {
 } from "../marks/lookups.ts";
 import { type Frame, type Mark, referenceOf } from "../marks/mark.ts";
 import { placeAt, rowOf, type Series, visibleRange } from "../marks/series.ts";
-import { cut, type Edges, union, within } from "../marks/shapes.ts";
+import { cut, type Edges, edgesOf, union, within } from "../marks/shapes.ts";
 import { groupKey, type ItemResolver, itemResolver } from "../model/items.ts";
 import type { ChartModel } from "../model/model.ts";
 import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
@@ -43,8 +44,10 @@ import { itemPositions } from "../model/provenance.ts";
 import {
   clipOf,
   type Geometry,
+  type LineGeometry,
   type Panel,
   type PointGeometry,
+  type PolygonGeometry,
   plotCuts,
   type Rect,
   type RectGeometry,
@@ -52,6 +55,7 @@ import {
   type ShapesGeometry,
 } from "../scene/scene.ts";
 import type { SeriesReference } from "../spec/state.ts";
+import { drawnContours, ringHolds } from "./cell-targets.ts";
 import { diskShown, eachShown, polygonShown, shapeShown, shownOf } from "./item-boxes.ts";
 
 /** What a drawn item is. */
@@ -72,7 +76,10 @@ export type DrawnItemKind =
   | "candle"
   | "interval"
   | "rug"
-  | "segment";
+  | "segment"
+  | "contour"
+  | "merge"
+  | "value";
 
 /**
  * One item an export drew, as a click on it would name it. Items are
@@ -116,7 +123,6 @@ export type UnlistedMarkReason =
   | "pixel-sampled"
   | "gpu-points"
   | "budget-exceeded"
-  | "unsupported-mark"
   | "unsupported-element";
 
 /** A mark drawn in a panel whose items the export cannot list. */
@@ -145,8 +151,8 @@ export const ITEM_BUDGET: ItemBudget = { items: 5000, rows: 50_000 };
 
 /**
  * The kind of item each mark type draws. Custom marks draw shapes; Sankey
- * diagrams, networks, and maps say each item's kind themselves
- * (`LayoutResult.itemBounds`).
+ * diagrams, networks, maps, radars, and gauges say each item's kind
+ * themselves (`LayoutResult.itemBounds`).
  */
 const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   bar: "bar",
@@ -169,23 +175,12 @@ const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   errorbar: "interval",
   rug: "rug",
   segment: "segment",
+  contour: "contour",
+  dendrogram: "merge",
+  point3d: "point",
+  line3d: "observation",
+  surface: "observation",
 };
-
-/**
- * Marks whose items are not listed: what they draw does not say what each
- * item is, or where it shows. The regions of a contour's level share its
- * key, a dendrogram's lines are joined by merge, and radars, gauges, and 3D
- * marks publish no bounds (a 3D point may be behind another).
- */
-const UNSUPPORTED: ReadonlySet<string> = /* @__PURE__ */ new Set([
-  "contour",
-  "radar",
-  "gauge",
-  "dendrogram",
-  "point3d",
-  "line3d",
-  "surface",
-]);
 
 /** Annotations, which explain the data rather than hold it: they draw no items. */
 const ANNOTATIONS: ReadonlySet<string> = /* @__PURE__ */ new Set(["rule", "region", "text"]);
@@ -286,7 +281,6 @@ function marksDrawn(model: ChartModel): MarkDrawn[] {
 /** Why a mark's items cannot be listed as `drawn`, before any is read; undefined where they can. */
 function unlistedReason(mark: Mark, drawn: DrawnMark): UnlistedMarkReason | undefined {
   const { type } = mark.spec;
-  if (UNSUPPORTED.has(type)) return "unsupported-mark";
   const element = (mark.spec as { element?: string }).element;
   if (element !== undefined && element !== "bars") return "unsupported-element";
   if (type === "point" && (mark.spec as { sampling?: string }).sampling === "pixel")
@@ -368,6 +362,7 @@ class ItemReader {
       observationsOf(mark, frame, drawn, clips, this.#reader.partOf, add);
     else if (mark.outlines && !mark.outlines(drawn.geometry[0]!, 0))
       this.#points(entry, clips, add);
+    else if (mark.spec.type === "contour") this.#contours(entry, frame, clips, add);
     else if (mark.tooltip === "cell")
       cellsOf(mark, frame, series, (at) => {
         const item = this.#picked(mark, drawn, at);
@@ -389,6 +384,23 @@ class ItemReader {
     const panel = this.#panels.get(key)!;
     const clips = clipOf(geometry) === "plot" ? plotCuts(panel) : (panel.keep ?? [this.#view]);
     return clips.flatMap((clip) => cut(clip, this.#view) ?? []);
+  }
+
+  /** A contour's regions or lines, those of a level sharing its key, as its geometry draws them. */
+  #contours({ mark, drawn }: MarkDrawn, frame: Frame, clips: readonly Rect[], add: Add): void {
+    const contour = mark as unknown as ContourMark;
+    for (const geometry of drawn.geometry as readonly (LineGeometry | PolygonGeometry)[]) {
+      const series = drawn.series.find(({ key }) => key === geometry.key)!;
+      const half = geometry.strokeWidth / 2;
+      drawnContours(contour, series, frame, geometry, ({ position, rings }) => {
+        const [x0, y0, x1, y1] = edgesOf(rings[0]!);
+        const box = shownOf([x0 - half, y0 - half, x1 + half, y1 + half], clips, (clip) =>
+          contour.shown(rings, half, clip, ringHolds),
+        );
+        const item = box && this.#picked(mark, drawn, { series, position });
+        if (item) add(item.part, box);
+      });
+    }
   }
 
   /** The series' points of a custom mark that drew shapes in no `item` calls, where clicks find them. */
@@ -441,7 +453,8 @@ class ItemReader {
         if (part?.kind === "trace" || (!part && row === undefined)) return;
         const at = part?.kind === "row" ? part.series : part?.point;
         const s = part ? at?.series : own;
-        const id = row ?? at?.position ?? -1;
+        // A dendrogram's merge is a row of no series.
+        const id = row ?? at?.position ?? (part?.kind === "row" ? part.position : -1);
         const owned = owners.get(s) ?? new Map<number, Owner>();
         owners.set(s, owned);
         const owner = owned.get(id);
@@ -612,38 +625,31 @@ const edges = ({ x, y, width, height }: Readonly<Rect>): Edges => [x, y, x + wid
 
 /**
  * A mark's items in its layout: those it publishes with their boxes; else
- * nodes, links, and a map's points and regions, by their bounds.
+ * by their bounds.
  */
-function layoutItems(
-  { mark, drawn: { layout }, range = [0, layout!.count] }: MarkDrawn,
-  clips: readonly Rect[],
-  add: Add,
-): void {
+function layoutItems({ mark, drawn, range }: MarkDrawn, clips: readonly Rect[], add: Add): void {
+  const layout = drawn.layout!;
+  // One of no area (a value of 0) is listed where it is.
+  const shown = (whole: Readonly<Rect>) =>
+    clips.some((clip) => within(whole, clip)) ? { ...whole } : shownOf(edges(whole), clips);
   const list = (part: ItemPart, whole: Readonly<Rect>, kind?: DrawnItemKind) => {
-    // One of no area (a value of 0) is listed where it is.
-    const box = clips.some((clip) => within(whole, clip))
-      ? { ...whole }
-      : shownOf(edges(whole), clips);
+    const box = shown(whole);
     if (box) add(part, box, kind);
   };
-  const published = layout!.items?.();
+  /** What a click on an item names (model/pick.ts `layoutItem`): a row of a mark whose items are rows, else its key. */
+  const partOf = ({ key, row }: LayoutItem): ItemPart =>
+    (mark as { rowItems?: boolean }).rowItems && row !== undefined
+      ? { kind: "row", table: mark.table!, position: row }
+      : { kind: "group", key };
+  const published = layout.items?.();
   if (published) {
     for (const { key, box } of published) list({ kind: "group", key }, box);
     return;
   }
-  for (let i = range[0]; i < range[1]; i++) {
-    const { row, key } = layout!.item(i);
-    const bounds = layout!.itemBounds?.(i);
-    if (!bounds) continue;
-    // A map's point or region is its row.
-    const mapped = bounds.kind === "point" || bounds.kind === "shape";
-    list(
-      mapped && row !== undefined
-        ? { kind: "row", table: mark.table!, position: row }
-        : { kind: "group", key },
-      bounds.box,
-      bounds.kind,
-    );
+  const [from, to] = range ?? [0, layout.count];
+  for (let i = from; i < to; i++) {
+    const bounds = layout.itemBounds?.(i, shown);
+    if (bounds) list(partOf(layout.item(i)), bounds.box, bounds.kind);
   }
 }
 

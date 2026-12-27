@@ -2355,9 +2355,8 @@ class Chart:
         stands for, and its box; at most 5,000 items standing for at most
         50,000 rows. ``.unlisted`` is a tuple of ``hg.UnlistedMark`` naming
         each panel/mark whose items are not listed, with a reason: crowded
-        bars and candles, sampled or GPU points, contours, radars, gauges,
-        dendrograms, 3D marks, histograms drawn as steps or polygons, and marks
-        that do not fit in what is left of the list. It is empty for a complete
+        bars and candles, sampled or GPU points, histograms drawn as steps or
+        polygons, and marks that do not fit in what is left of the list. It is empty for a complete
         account. Annotations and hidden marks have no entry.
         """
         return _render.svg(

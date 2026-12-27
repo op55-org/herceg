@@ -372,6 +372,14 @@ export class GaugeMark extends TableLayoutMark<GaugeSpec> implements LayoutMark,
       itemAt: (px, py) => (Math.hypot(px - cx, py - cy) <= outer ? item : undefined),
       count: 1,
       item: () => item,
+      // Its dial and bands, whose ends are half as far below the center as they reach above it.
+      itemBounds: () =>
+        outer > 0
+          ? {
+              kind: "value",
+              box: { x: cx - outer, y: cy - outer, width: 2 * outer, height: 1.5 * outer },
+            }
+          : undefined,
       indexOf: (k) => (k === key ? 0 : -1),
       summary: () => {
         const name = `Gauge of ${item.label}`;

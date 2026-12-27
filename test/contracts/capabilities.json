@@ -255,7 +255,7 @@
     "export.items": {
       "title": "Items",
       "works": "renderToSVG with report: \"items\" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks). The unlisted array is empty when all drawn items can be listed.",
-      "na": "Annotations explain the data rather than hold it and have no listed items or unlisted entry. Other unsupported marks are named in unlisted with their panel, mark index, optional markId, type, and reason; the SVG and other marks' items are returned.",
+      "na": "Annotations explain the data rather than hold it and have no listed items or unlisted entry.",
       "suite": "herceg-unit"
     },
     "export.titles": {

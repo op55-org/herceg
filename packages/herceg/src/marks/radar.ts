@@ -529,6 +529,12 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
       },
       count: entries.length,
       item: itemOf,
+      // Its dot, or without dots, its point.
+      itemBounds: (i) => {
+        const r = (spec.points ?? true) ? POINT_RADIUS : 0;
+        const box = { x: at[i * 2]! - r, y: at[i * 2 + 1]! - r, width: 2 * r, height: 2 * r };
+        return { kind: "value", box };
+      },
       indexOf(key) {
         places ??= new Map(entries.map((_, i) => [keyOf(i), i]));
         return places.get(key) ?? -1;

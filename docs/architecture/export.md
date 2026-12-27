@@ -115,20 +115,29 @@ the model to a writer.
   lists what a click can name, each record read by the first of these its
   mark has:
   1. its layout's items, in the boxes they publish (`LayoutResult.items`,
-     or `itemBounds` for Sankey diagrams, networks, and maps);
+     or `itemBounds` for Sankey diagrams, networks, maps, radars,
+     gauges, and 3D boxes);
   2. its series' observations, along each trace (lines, areas);
   3. its lookup (`Mark.pickItem`), asked for each cell it drew
-     (`PickQuery.owner`: heatmaps, 2D histograms, hexbins), and for each
+     (`PickQuery.owner`: heatmaps, 2D histograms, hexbins), for each
+     region or line a contour's geometry draws (`drawnContours`,
+     `render/cell-targets.ts`, which native titles read too), and for each
      point of a custom mark that makes no `item` calls;
   4. its geometry, primitive by primitive (`render/item-boxes.ts`), each
      named by the row it records (`drawingRows`) or by `partOf`: bars,
      points, histograms' bins, box plots, boxen, violins, candles, error
-     bars, rugs, segments, and custom marks' shapes. An item is listed once,
+     bars, rugs, segments, dendrograms' merges, and custom marks' shapes. An item is listed once,
      boxed by the union of what shows of its primitives, so what is between
      them (a box and its outlier) counts for nothing; nor do rectangles'
      and areas' fills of no opacity, as for native titles. Rectangles with
      their outlines, dots, strokes, violins, and segments (by their
      outlines, `Mark.outlines`) are cut exactly.
+
+  Faces of a 3D box hide each other, so its `itemBounds` (`marks/plot3d.ts`)
+  takes the export's cut, and gives a box for an item in view that the box's own
+  `itemAt` names in the middle of it, and for no other. A contour's regions
+  and lines are cut where they are drawn (`ContourMark.shown`): their edges
+  by `clipSegment`, and the view's corners a region holds.
 
   Layouts' items, observations, and cells are listed in the order those are
   walked in. Geometry's are by series as drawn, then by position in it,
@@ -157,11 +166,8 @@ the model to a writer.
   `mark`, optional `markId`, `type`, and a reason: crowded bars (including
   mixed crowded and separated runs in that panel) and candles merged into
   pixel columns (`crowded`), `pixel-sampled` points, `gpu-points`,
-  histograms drawn as steps or polygons (`unsupported-element`), marks
-  whose drawing does not say what each item is or where it shows
-  (`unsupported-mark`: contours, whose regions of one level share a key,
-  dendrograms, whose lines are joined by merge, and radars, gauges, and 3D
-  marks, which publish no bounds), and marks that do not fit in what is left
+  histograms drawn as steps or polygons (`unsupported-element`), and marks
+  that do not fit in what is left
   of 5,000 items and 50,000 row references (`budget-exceeded`). Unlisted
   marks spend nothing, so no export fails for its report. Geometry read by
   the rows it records stops at the first item that shows past what is left,

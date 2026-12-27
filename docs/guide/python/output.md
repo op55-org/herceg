@@ -141,7 +141,7 @@ for mark in exported.reports[0].marks:
   mark's tables the rows are of ("nodes" for a network's nodes). `.unlisted` is always a tuple of
   `hg.UnlistedMark(panel, mark, mark_id, type, reason)`, empty for a complete
   account. Crowded bars and candles, pixel-sampled or GPU points,
-  unsupported marks or histogram elements, and marks that do not fit in
+  histograms drawn as steps or polygons, and marks that do not fit in
   5,000 items or 50,000 row references in all are named there with a
   [reason](../export.md#marks-left-unlisted); the other marks' items are
   returned. Annotations and hidden marks have no entry.

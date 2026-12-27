@@ -16,16 +16,23 @@ import type { ItemTarget } from "../../src/dom/events.ts";
 import { measurer } from "../../src/dom/measurers.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
+import { contour } from "../../src/marks/contour.ts";
 import { custom } from "../../src/marks/custom.ts";
+import { dendrogram } from "../../src/marks/dendrogram.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
+import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
 import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
+import { line3d } from "../../src/marks/line3d.ts";
+import { point3d } from "../../src/marks/point3d.ts";
+import { radar } from "../../src/marks/radar.ts";
 import { rug } from "../../src/marks/rug.ts";
 import { sankey } from "../../src/marks/sankey.ts";
+import { surface } from "../../src/marks/surface.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
@@ -85,17 +92,22 @@ async function clickEach(
     expect(target.markId).toBe(item.markId);
     expect(target.panel).toBe(item.panel);
     expect(target.row).toBe(item.row);
-    // A layout item's target is at its point; its item, its whole box.
     const whole = target.box!;
     const [across, down] = [box.x + box.width, box.y + box.height];
-    const layout = item.kind === "node" || item.kind === "link";
-    // A click's box holds what is drawn of a candle or a group; an item's is that.
-    if (!layout && ["candle", "box", "violin"].includes(item.kind)) {
+    // A layout item's target is at its point, a merge's the line clicked: its item's box holds it.
+    const part = "layout" in options.marks[item.mark]! || item.kind === "merge";
+    if (part) {
+      expect(whole.x).toBeGreaterThanOrEqual(box.x - 1e-3);
+      expect(whole.y).toBeGreaterThanOrEqual(box.y - 1e-3);
+      expect(whole.x + whole.width).toBeLessThanOrEqual(across + 1e-3);
+      expect(whole.y + whole.height).toBeLessThanOrEqual(down + 1e-3);
+      // A click's box holds what is drawn of a candle or a group; an item's is that.
+    } else if (["candle", "box", "violin"].includes(item.kind)) {
       expect(box.x).toBeGreaterThanOrEqual(whole.x - 1e-3);
       expect(box.y).toBeGreaterThanOrEqual(whole.y - 1e-3);
       expect(across).toBeLessThanOrEqual(whole.x + whole.width + 1e-3);
       expect(down).toBeLessThanOrEqual(whole.y + whole.height + 1e-3);
-    } else if (!layout)
+    } else
       for (const side of ["x", "y", "width", "height"] as const)
         expect(box[side]).toBeCloseTo(whole[side], 3);
     expect([...target.rows!().positions]).toEqual(item.rows);
@@ -367,6 +379,89 @@ describe("an SVG export's items", () => {
         [0, 2, 4, 5, 1, 3].map((row) => ["shape", row]),
       );
     }
+  });
+
+  it("are what clicks on contours, dendrograms, radars, and gauges carry", async () => {
+    // Two peaks: each level's lines or region around both share its key.
+    const field = table({
+      x: Array.from({ length: 35 }, (_, i) => i % 7),
+      y: Array.from({ length: 35 }, (_, i) => Math.floor(i / 7)),
+      z: Array.from({ length: 35 }, (_, i) => ([8, 12].includes(i) || i === 22 ? 10 : 0)),
+    });
+    const z = { x: "x", y: "y", color: "z", id: "c", thresholds: [2, 5, 11] } as const;
+    const bands = await clickEach(
+      { marks: [contour(field, { ...z, variant: "bands" })] },
+      // Right of a ring's left end: on the band, whatever it goes around.
+      ({ box }) => [box.x + 2, box.y + box.height / 2],
+    );
+    expect(bands.map(({ kind, key, rows }) => [kind, key, rows])).toEqual([
+      ...Array(3).fill(["contour", '["c",2]', []]),
+      ...Array(3).fill(["contour", '["c",5]', []]),
+    ]);
+    const lines = await clickEach({ marks: [contour(field, z)] }, ({ box }) => [
+      box.x + 1,
+      box.y + box.height / 2,
+    ]);
+    expect(lines).toHaveLength(6);
+
+    const linkage = table({ a: [0, 2, 4], b: [1, 3, 5], h: [1, 2, 4] });
+    const merges = await clickEach(
+      {
+        marks: [
+          dendrogram(linkage, {
+            first: "a",
+            second: "b",
+            height: "h",
+            leaves: ["p", "q", "r", "s"],
+            strokeWidth: 3,
+            id: "d",
+          }),
+        ],
+      },
+      // On the line joining its two clusters.
+      ({ box }) => [box.x + box.width / 4, box.y + 1.5],
+    );
+    expect(merges.map(({ kind, row }) => [kind, row])).toEqual([
+      ["merge", 0],
+      ["merge", 1],
+      ["merge", 2],
+    ]);
+
+    const scores = table({ skill: ["a", "b", "c", "d"], v: [3, 2, 4, 1], w: [5, 1, 2, 4] });
+    const values = await clickEach({
+      marks: [radar(scores, { category: "skill", value: "v", id: "r" })],
+    });
+    // Each boxed by its dot.
+    expect(values.map(({ kind, key, box }) => [kind, key, Math.round(box.width)])).toEqual(
+      ["a", "b", "c", "d"].map((spoke) => ["value", JSON.stringify(["r", "v", spoke]), 6]),
+    );
+    const [value] = await clickEach({ marks: [gauge(scores, { value: "v", max: 5, id: "g" })] });
+    expect(value).toMatchObject({ kind: "value", key: '["g","v"]' });
+  });
+
+  it("are what clicks in a 3D box carry, without what is hidden in it", async () => {
+    const ground = table({
+      x: [0, 1, 2, 0, 1, 2, 0, 1, 2],
+      y: [0, 0, 0, 1, 1, 1, 2, 2, 2],
+      z: [5, 5, 5, 5, 5, 5, 5, 5, 5],
+    });
+    // The second is under the ground, seen from above.
+    const places = table({ x: [0.5, 1.4, 1.5], y: [0.5, 0.6, 1.5], z: [8, 3, 8] });
+    const at = { x: "x", y: "y", z: "z" } as const;
+    const items = await clickEach({
+      marks: [
+        point3d(places, { ...at, id: "p" }),
+        surface(ground, { ...at, id: "s" }),
+        line3d(table({ x: [0, 1, 2], y: [2, 2, 2], z: [9, 8, 9] }), { ...at, id: "l" }),
+      ],
+      camera: { elevation: 80 },
+    });
+    expect(items.map(({ mark, kind, row }) => [mark, kind, row])).toEqual([
+      [0, "point", 0],
+      [0, "point", 2],
+      ...Array(9).fill([1, "observation", undefined]),
+      ...[0, 1, 2].map((row) => [2, "observation", row]),
+    ]);
   });
 
   it("are what clicks in each facet panel carry, beside what a selection lights", async () => {

@@ -1954,9 +1954,10 @@ extension (`chart.save("latency.png", dpi=192)`, 5 lines), as Plotly Python does
 through Kaleido (`fig.write_image`, 5 lines).
 
 Herceg's SVG `report: "items"` returns each item a click can name (a
-waterfall's steps as bars, a violin's or box plot's groups, a custom mark's
+waterfall's steps as bars, a violin's or box plot's groups, a contour's
+regions, a 3D box's points in sight, a custom mark's
 rows) with the keys, rows, and boxes a browser click carries. Crowded bars
-and candles, contours, radars, gauges, dendrograms, 3D marks, and marks past
+and candles and marks past
 its limits of 5,000 items and 50,000 row references are named per
 panel/mark in `unlisted`, with a reason, while the other marks remain
 listed. Equivalent item-account reports from the comparison libraries have

@@ -356,11 +356,16 @@ export interface LayoutResult {
   indexOf(key: string): number;
   /**
    * For marks whose items publish no geometry (`items`): what the item at
-   * a place in reading order is (a node, link, map point, or region), and the box it is drawn
-   * in, as far as the room shows it; undefined where it shows none. SVG
-   * exports' items read it (render/items.ts).
+   * a place in reading order is (a node, link, map point, or region, or a
+   * gauge's or radar's value; none for 3D marks, whose type says it), and
+   * the box it is drawn in, as far as the room shows it; undefined where
+   * it shows none. SVG exports' items read it (render/items.ts), giving
+   * what they show of a box (`shown`), which a 3D box needs.
    */
-  itemBounds?(index: number): { kind: "node" | "link" | "point" | "shape"; box: Rect } | undefined;
+  itemBounds?(
+    index: number,
+    shown?: (box: Readonly<Rect>) => Rect | undefined,
+  ): { kind?: "node" | "link" | "point" | "shape" | "value"; box: Rect } | undefined;
   /**
    * For marks whose outlines differ from what their items paint (a
    * network's wider pointer reach, a map's clipped outline): what each item paints, in

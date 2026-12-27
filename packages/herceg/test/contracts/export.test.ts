@@ -100,12 +100,7 @@ describe("export.items", () => {
       expect(output.startsWith("<svg")).toBe(true);
       if (cell.state === "na") {
         expect(items).toEqual([]);
-        const type = options.marks[0]!.spec.type;
-        expect(unlisted).toEqual(
-          ["rule", "region", "text"].includes(type)
-            ? []
-            : [{ panel: "", mark: 0, type, reason: "unsupported-mark" }],
-        );
+        expect(unlisted).toEqual([]);
         return;
       }
       expect(unlisted).toEqual([]);

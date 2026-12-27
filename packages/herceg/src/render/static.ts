@@ -97,9 +97,9 @@ export interface SvgSettings extends SvgSizing {
    * `true` returns `{ output, reports }`: the SVG, and what the chart's
    * marks left out. "items" returns `{ output, reports, items, unlisted }`:
    * each item the SVG draws with what a click on it carries (`DrawnItem`),
-   * and the marks whose items it cannot list, with a reason: contours,
-   * radars, gauges, dendrograms, and 3D marks; bars and candles crowded into
-   * columns of pixels; and marks past the 5,000 items, standing for 50,000
+   * and the marks whose items it cannot list, with a reason: bars and
+   * candles crowded into columns of pixels, sampled or GPU points,
+   * histograms drawn as steps or polygons, and marks past the 5,000 items, standing for 50,000
    * rows, it lists at most.
    */
   report?: boolean | "items" | undefined;

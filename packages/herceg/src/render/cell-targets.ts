@@ -13,6 +13,7 @@ import type { HexbinMark } from "../marks/hexbin.ts";
 import type { Histogram2DMark } from "../marks/histogram2d.ts";
 import type { Frame, Mark } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
+import { edgesOf } from "../marks/shapes.ts";
 import type { Geometry, LineGeometry, PolygonGeometry, RasterGeometry } from "../scene/scene.ts";
 import { type Box, grown, lineRunPieces, outline, type Piece, take } from "./item-targets.ts";
 
@@ -172,28 +173,37 @@ function ringPath(coords: ArrayLike<number>, start: number, end: number): string
   return d.d;
 }
 
+/** The points of a closed or open path as drawn, x and y in turn. */
+type Ring = Float32Array;
+
+/** A contour's region or line as drawn. */
+export interface DrawnContour {
+  readonly position: number;
+  /** A line's points; a region's outer ring's, then its holes'. */
+  readonly rings: readonly Ring[];
+}
+
 /**
- * A contour's regions or lines, as its geometry draws them: a band's
- * regions, each its outer ring with its own holes (the rings it goes
- * around directly, which the smallest outer ring around them owns),
- * filled by the even-odd rule as drawn, with the outline drawn along
- * them; a level's lines, each stroked as drawn.
+ * Visits the regions or lines of `s` that `drawn` draws, those whose box
+ * meets the view: a band's regions by position, each its outer ring with its own
+ * holes (the rings it goes around directly, which the smallest outer ring
+ * around them owns); a level's lines as traced. None where they paint
+ * nothing.
  */
-function contours(
+export function drawnContours(
   mark: ContourMark,
   s: Series,
   frame: Frame,
-  geometry: readonly Geometry[],
-  visit: (target: CellTarget) => void,
+  drawn: LineGeometry | PolygonGeometry,
+  visit: (contour: DrawnContour, index: number) => void,
 ): void {
   const traced = mark.contours.get(s.values);
-  const drawn = geometry.find((g) => g.key === s.key);
-  if (!traced || !drawn) return;
+  if (!traced) return;
   const [u0, u1, v0, v1] = mark.viewBox(traced, frame);
   // The rings geometry draws, in its order (contour.ts `inView`): those not
   // cancelled whose box meets the view, by set, then ring.
-  const shown: { set: number; ring: number }[] = [];
-  traced.sets.forEach(({ boxes }, set) => {
+  const shown: { position: number; area: number }[] = [];
+  traced.sets.forEach(({ boxes, areas }, set) => {
     const cancelled = traced.cancelled[set]!;
     for (let ring = 0; ring < boxes.length / 4; ring++)
       if (
@@ -203,72 +213,78 @@ function contours(
         boxes[ring * 4 + 3]! >= v0 &&
         boxes[ring * 4 + 1]! <= v1
       )
-        shown.push({ set, ring });
+        shown.push({ position: traced.positions[set]![ring]!, area: Math.abs(areas[ring]!) });
   });
-  const positionOf = ({ set, ring }: { set: number; ring: number }) =>
-    traced.positions[set]![ring]!;
   if (drawn.kind === "line") {
-    const line = drawn as LineGeometry;
-    if (!(line.strokeWidth > 0) || line.path.starts.length !== shown.length) return;
-    shown.forEach((ring, run) => {
-      const position = positionOf(ring);
-      if (position < 0) return;
-      visit({ position, ...lineRunPieces(line, run) });
+    const { path, strokeWidth } = drawn as LineGeometry;
+    if (!(strokeWidth > 0) || path.starts.length !== shown.length) return;
+    shown.forEach(({ position }, run) => {
+      const points = path.coords.subarray(path.starts[run]! * 2, path.runEnd(run) * 2);
+      visit({ position, rings: [points] }, run);
     });
     return;
   }
-  const { coords, rings } = (drawn as PolygonGeometry).shapes[0]!;
-  const { fillOpacity, strokeWidth } = drawn as PolygonGeometry;
+  const { shapes, fillOpacity } = drawn as PolygonGeometry;
+  const { coords, rings } = shapes[0]!;
   if (rings.length - 1 !== shown.length || !(fillOpacity > 0)) return;
-  /** Whether ring `i` as drawn holds a pixel (even-odd). */
-  const holds = (i: number, x: number, y: number) => {
-    let inside = false;
-    for (let p = rings[i]!, end = rings[i + 1]!; p < end; p++) {
-      const q = p + 1 < end ? p + 1 : rings[i]!;
-      const [ax, ay, bx, by] = [
-        coords[p * 2]!,
-        coords[p * 2 + 1]!,
-        coords[q * 2]!,
-        coords[q * 2 + 1]!,
-      ];
-      if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside;
-    }
-    return inside;
-  };
-  const areaOf = ({ set, ring }: { set: number; ring: number }) =>
-    Math.abs(traced.sets[set]!.areas[ring]!);
-  // Each region's drawn rings: its outer ring, then the holes it owns.
-  const regions = new Map<number, number[]>();
-  shown.forEach((ring, i) => {
-    const position = positionOf(ring);
-    if (position >= 0) regions.set(position, [i, ...(regions.get(position) ?? [])]);
+  const points = shown.map((_, i) => coords.subarray(rings[i]! * 2, rings[i + 1]! * 2));
+  const regions = shown
+    .flatMap(({ position, area }, i) =>
+      position < 0 ? [] : [{ position, area, rings: [points[i]!] }],
+    )
+    .sort((a, b) => a.position - b.position);
+  shown.forEach(({ position }, i) => {
+    if (position >= 0) return;
+    const [x, y] = points[i]!;
+    let owner: (typeof regions)[number] | undefined;
+    for (const region of regions)
+      if (region.area < (owner?.area ?? Infinity) && ringHolds(region.rings[0]!, x!, y!))
+        owner = region;
+    owner?.rings.push(points[i]!);
   });
-  shown.forEach((ring, i) => {
-    if (positionOf(ring) >= 0) return;
-    const [x, y] = [coords[rings[i]! * 2]!, coords[rings[i]! * 2 + 1]!];
-    let owner = -1;
-    let smallest = Infinity;
-    for (const [position, [outer]] of regions) {
-      const area = areaOf(shown[outer!]!);
-      if (area < smallest && holds(outer!, x, y)) [owner, smallest] = [position, area];
-    }
-    if (owner >= 0) regions.get(owner)!.push(i);
-  });
-  const stroke = polygonStroke(strokeWidth);
-  for (const [position, own] of [...regions].sort(([a], [b]) => a - b)) {
-    const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let p = rings[own[0]!]!; p < rings[own[0]! + 1]!; p++)
-      take(box, coords[p * 2]!, coords[p * 2 + 1]!);
-    visit({
-      position,
-      box: grown(box, strokeWidth / 2),
-      pieces: () => [
-        {
-          d: own.map((i) => ringPath(coords, rings[i]!, rings[i + 1]!)).join(""),
-          stroke,
-          evenodd: true,
-        },
-      ],
-    });
+  regions.forEach(visit);
+}
+
+/** Whether a ring holds a pixel. */
+export function ringHolds(ring: Ring, x: number, y: number): boolean {
+  let inside = false;
+  for (let p = 0; p < ring.length; p += 2) {
+    const q = (p + 2) % ring.length;
+    const [ax, ay, bx, by] = [ring[p]!, ring[p + 1]!, ring[q]!, ring[q + 1]!];
+    if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside;
   }
+  return inside;
+}
+
+/**
+ * A contour's regions, filled by the even-odd rule as drawn, with the
+ * outline drawn along them; or its lines, each stroked as drawn.
+ */
+function contours(
+  mark: ContourMark,
+  s: Series,
+  frame: Frame,
+  geometry: readonly Geometry[],
+  visit: (target: CellTarget) => void,
+): void {
+  const drawn = geometry.find((g) => g.key === s.key) as LineGeometry | PolygonGeometry | undefined;
+  if (!drawn) return;
+  const line = drawn.kind === "line";
+  const { strokeWidth } = drawn;
+  const stroke = polygonStroke(strokeWidth);
+  drawnContours(mark, s, frame, drawn, ({ position, rings }, run) => {
+    if (line) visit({ position, ...lineRunPieces(drawn as LineGeometry, run) });
+    else
+      visit({
+        position,
+        box: grown(edgesOf(rings[0]!), strokeWidth / 2),
+        pieces: () => [
+          {
+            d: rings.map((ring) => ringPath(ring, 0, ring.length / 2)).join(""),
+            stroke,
+            evenodd: true,
+          },
+        ],
+      });
+  });
 }

@@ -21,6 +21,7 @@ import {
   hexbin,
   histogram,
   line,
+  line3d,
   pie,
   point,
   point3d,
@@ -1303,71 +1304,104 @@ describe("an SVG export's items", () => {
   contractTest(
     "export.svg.items.unlisted",
     () => {
-      const grid = table({ x: [0, 1, 0, 1], y: [0, 0, 1, 1], z: [0, 1, 2, 3] });
-      const { items, unlisted } = renderToSVG(
-        {
-          marks: [
-            point(grid, { x: "x", y: "y" }),
-            contour(grid, { x: "x", y: "y", color: "z", id: "levels" }),
-            rule({ y: 1 }),
-          ],
-          ...size,
-        },
-        { report: "items" },
-      );
-      expect(items).toHaveLength(4);
-      expect(items.every(({ mark }) => mark === 0)).toBe(true);
-      expect(unlisted).toEqual([
-        { panel: "", mark: 1, markId: "levels", type: "contour", reason: "unsupported-mark" },
-      ]);
       // A histogram's steps and outline are no bin's shape.
       const values = table({ v: [1, 2, 3] });
       for (const element of ["step", "poly"] as const) {
-        const written = renderToSVG(
-          { marks: [histogram(values, { x: "v", element })], ...size },
+        const { items, unlisted } = renderToSVG(
+          {
+            marks: [
+              point(values, { x: "v", y: "v" }),
+              histogram(values, { x: "v", element, id: "h" }),
+              rule({ y: 1 }),
+            ],
+            ...size,
+          },
           { report: "items" },
         );
-        expect(written.items).toEqual([]);
-        expect(written.unlisted).toEqual([
-          { panel: "", mark: 0, type: "histogram", reason: "unsupported-element" },
+        expect(items.map(({ mark }) => mark)).toEqual([0, 0, 0]);
+        expect(unlisted).toEqual([
+          { panel: "", mark: 1, markId: "h", type: "histogram", reason: "unsupported-element" },
         ]);
       }
     },
     "names marks it cannot list and returns the other marks' items",
   );
 
-  it("names each drawn layer of joined maps and 3D boxes", () => {
+  it("lists each layer of joined maps, and of 3D boxes what others do not hide", () => {
     const locations = table({ lon: [0, 5], lat: [0, 5], z: [1, 2] });
-    for (const marks of [
-      [
-        geopoint(locations, { longitude: "lon", latitude: "lat", id: "a" }),
-        geopoint(locations, { longitude: "lon", latitude: "lat", id: "b" }),
-      ],
-      [
-        point3d(locations, { x: "lon", y: "lat", z: "z", id: "a" }),
-        point3d(locations, { x: "lon", y: "lat", z: "z", id: "b" }),
-      ],
-    ]) {
-      const written = renderToSVG({ marks, ...size }, { report: "items" });
-      expect(written.items).toHaveLength(marks[0]!.spec.type === "geopoint" ? 4 : 0);
-      expect(written.unlisted).toEqual(
-        marks[0]!.spec.type === "geopoint"
-          ? []
-          : marks.map((mark, index) => ({
-              panel: "",
-              mark: index,
-              markId: mark.spec.id,
-              type: mark.spec.type,
-              reason: "unsupported-mark",
-            })),
-      );
-      const hidden = renderToSVG(
-        { marks, visibility: { hidden: ['{"mark":"a"}'] }, ...size },
+    const listed = (
+      marks: readonly (ReturnType<typeof point3d> | ReturnType<typeof geopoint>)[],
+      hidden: readonly string[] = [],
+    ) => {
+      const { items, unlisted } = renderToSVG(
+        { marks, visibility: { hidden }, ...size },
         { report: "items" },
       );
-      expect(hidden.items).toHaveLength(marks[0]!.spec.type === "geopoint" ? 2 : 0);
-      expect(hidden.unlisted).toEqual(written.unlisted.length ? [written.unlisted[1]] : []);
-    }
+      expect(unlisted).toEqual([]);
+      return items.map(({ markId, row }) => [markId, row]);
+    };
+    const mapped = { longitude: "lon", latitude: "lat" } as const;
+    const map = [
+      geopoint(locations, { ...mapped, id: "a" }),
+      geopoint(locations, { ...mapped, id: "b" }),
+    ];
+    const at = { x: "lon", y: "lat", z: "z" } as const;
+    const box = [point3d(locations, { ...at, id: "a" }), point3d(locations, { ...at, id: "b" })];
+    const [a, b] = ["a", "b"].map((id) => [0, 1].map((row) => [id, row]));
+    expect(listed(map)).toEqual([...a!, ...b!]);
+    expect(listed(map, ['{"mark":"a"}'])).toEqual(b);
+    // The first's points are under the second's, where a click names the second's.
+    expect(listed(box)).toEqual(b);
+    expect(listed(box, ['{"mark":"b"}'])).toEqual(a);
+  });
+
+  it("boxes a zoomed contour's translucent bands by what the view shows of each", () => {
+    const cells = Array.from({ length: 25 }, (_, i) => i);
+    const grid = table({
+      x: cells.map((i) => i % 5),
+      y: cells.map((i) => Math.floor(i / 5)),
+      z: cells.map((i) => i % 5),
+    });
+    const thresholds = [0.5, 1.5, 2.5, 3, 3.5];
+    const { model, scene } = drawStatic(
+      {
+        marks: [
+          contour(grid, {
+            x: "x",
+            y: "y",
+            color: "z",
+            variant: "bands",
+            thresholds,
+            fillOpacity: 0.5,
+          }),
+        ],
+        // The last band only meets the right side.
+        x: { domain: [1, 3], nice: false },
+        y: { domain: [1, 3], nice: false },
+      },
+      400,
+      300,
+      undefined,
+    );
+    const { plot } = scene.panels[0]!;
+    const { items } = drawnItems(model, scene);
+    expect(items).toHaveLength(3);
+    [1 / 4, 1 / 2, 1 / 4].forEach((share, i) => {
+      expect(items[i]!.box.width).toBeCloseTo(plot.width * share, 1);
+      expect(items[i]!.box.height).toBeCloseTo(plot.height, 1);
+    });
+  });
+
+  it("counts none of a 3D line's points outside the view, which its line crosses", () => {
+    const ends = table({ x: [0, 1], y: [0, 1], z: [0, 1] });
+    const camera = { azimuth: -90, elevation: 90, zoom: 5 };
+    const { model, scene } = drawStatic(
+      { marks: [line3d(ends, { x: "x", y: "y", z: "z" })], camera },
+      400,
+      300,
+      undefined,
+    );
+    expect(drawnItems(model, scene, { items: 1, rows: 1 })).toEqual({ items: [], unlisted: [] });
   });
 
   const crowdedData = () => {

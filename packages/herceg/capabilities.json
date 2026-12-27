@@ -373,7 +373,7 @@
     "export.items": {
       "title": "Items",
       "works": "renderToSVG with report: \"items\" lists the mark's items the SVG draws, each keyed (its mark's index, its panel, a kind, and an item key), standing for ascending positions of rows of its table, and boxed inside the chart; click parity is proved apart (export.svg.items.clicks). The unlisted array is empty when all drawn items can be listed.",
-      "na": "Annotations explain the data rather than hold it and have no listed items or unlisted entry. Other unsupported marks are named in unlisted with their panel, mark index, optional markId, type, and reason; the SVG and other marks' items are returned."
+      "na": "Annotations explain the data rather than hold it and have no listed items or unlisted entry."
     },
     "export.titles": {
       "title": "Titles",
@@ -2839,10 +2839,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -3041,10 +3038,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": {
           "state": "na",
           "reason": "It holds no items a tooltip reads: the export writes no title for it."
@@ -5344,10 +5338,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -5806,10 +5797,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": { "state": "works" },
         "export.pdf": { "state": "works" },
         "integration.react": { "state": "works" },
@@ -6845,10 +6833,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": {
           "state": "refused",
           "error": {
@@ -7106,10 +7091,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": {
           "state": "refused",
           "error": {
@@ -7365,10 +7347,7 @@
         "lifecycle.hydration": { "state": "works" },
         "export.svg": { "state": "works" },
         "export.png": { "state": "works" },
-        "export.items": {
-          "state": "na",
-          "reason": "The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason \"unsupported-mark\"."
-        },
+        "export.items": { "state": "works" },
         "export.titles": {
           "state": "refused",
           "error": {

@@ -81,30 +81,18 @@ def test_lists_a_pies_sectors_with_their_rows():
 
 @pytest.mark.contract("export.svg.items.unlisted.python")
 def test_names_unlisted_marks_beside_listed_items():
-    grid = {"x": [0, 1, 0, 1], "y": [0, 0, 1, 1], "z": [0, 1, 2, 3]}
-    written = (
-        hg.Chart(grid, width=300, height=200)
-        .point(x="x", y="y")
-        .contour(x="x", y="y", color="z", id="levels")
-        .rule(y=1)
-        .to_svg(report="items")
-    )
-    assert len(written.items) == 4
-    assert written.unlisted == (
-        hg.UnlistedMark(
-            panel="", mark=1, mark_id="levels", type="contour", reason="unsupported-mark"
-        ),
-    )
     latency = {"region": ["N", "N", "S"], "ms": [1.0, 2.0, 3.0]}
     for element in ("step", "poly"):
         written = (
             hg.Chart(latency, width=300, height=200)
-            .histogram(x="ms", element=element)
+            .point(x="ms", y="ms")
+            .histogram(x="ms", element=element, id="h")
+            .rule(y=1)
             .to_svg(report="items")
         )
-        assert written.items == ()
+        assert [item.mark for item in written.items] == [0, 0, 0]
         assert written.unlisted == (
-            hg.UnlistedMark("", 0, None, "histogram", "unsupported-element"),
+            hg.UnlistedMark("", 1, "h", "histogram", "unsupported-element"),
         )
 
 
