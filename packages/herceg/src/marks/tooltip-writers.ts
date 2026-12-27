@@ -141,7 +141,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
     };
     parts = content.map((given, i): [PartWriter, PartStyle | undefined] => {
       if (typeof given === "string") return [() => given, undefined];
-      const at = `tooltip.${list}[${i}]`;
+      const at = `${mark.option ?? "tooltip"}.${list}[${i}]`;
       const part = given as {
         series?: true;
         value?: true;
@@ -369,7 +369,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, features, repo
               table!,
               field,
               format,
-              `tooltip.fields[${i}].format`,
+              `${mark.option ?? "tooltip"}.fields[${i}].format`,
             );
             const color = shown?.color?.(value);
             const link = shown?.link?.(table!, row, writes!);

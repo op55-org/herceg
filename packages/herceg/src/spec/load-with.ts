@@ -41,6 +41,7 @@ import type {
   ColumnsSpec,
   DataSpec,
   Frozen,
+  GraphNodeTooltipSpec,
   MarkSpec,
   RowSelectionSpec,
 } from "./spec.ts";
@@ -368,34 +369,42 @@ function omitted(
 /**
  * Refuses a format of a mark's tooltip field (`tooltip.fields`), or of a
  * field or measure its content or heading writes (`tooltip.content`,
- * `tooltip.heading`), that its kind does not take: a number form on a time field, a time pattern on a number
+ * `tooltip.heading`), or its nodes' (`nodeTooltip`), that its kind does not
+ * take: a number form on a time field, a time pattern on a number
  * field, or any on a category field, as the chart's tooltips would when
  * they first write it (marks/tooltip-writers.ts).
  */
 function tooltipKinds(mark: Mark | LayoutMark, index: number): void {
-  const { table } = mark as { table?: Table };
-  const { type, id, tooltip } = mark.spec as {
+  const { table, nodes } = mark as { table?: Table; nodes?: Table };
+  const { type, id, tooltip, nodeTooltip } = mark.spec as {
     type: string;
     id?: string;
     tooltip?: Pick<AnyTooltipSpec, "fields" | "content" | "heading">;
-  };
-  /** The field or measure an entry writes, and its kind: a count's numbers, else its mark's values'. */
-  const written = (entry: { field?: string; measure?: string }) => {
-    if (entry.field !== undefined) return [entry.field, table!.kind(entry.field)] as const;
-    if (entry.measure === undefined) return undefined;
-    const { channelKind, tooltip: along } = mark as Mark;
-    const values = channelKind?.call(mark, along === "y" ? "x" : "y");
-    return [entry.measure, entry.measure === "count" ? "number" : values] as const;
+    nodeTooltip?: GraphNodeTooltipSpec;
   };
   const formatted = [
-    ...(tooltip?.fields ?? []).map((entry, i) => [entry, `tooltip.fields[${i}].format`] as const),
-    ...(["content", "heading"] as const).flatMap((list) =>
-      (tooltip?.[list] ?? []).map((part, i) => [part, `tooltip.${list}[${i}].format`] as const),
+    ["tooltip", tooltip, table] as const,
+    ["nodeTooltip", nodeTooltip, nodes] as const,
+  ].flatMap(([option, given, table]) =>
+    (["fields", "content", "heading"] as const).flatMap((list) =>
+      (given?.[list] ?? []).map(
+        (entry, i) => [entry, `${option}.${list}[${i}].format`, table] as const,
+      ),
     ),
-  ];
-  formatted.forEach(([entry, at]) => {
-    if (typeof entry !== "object" || entry.format === undefined || !table) return;
-    const [name, kind] = written(entry) ?? [];
+  );
+  formatted.forEach(([entry, at, table]) => {
+    if (typeof entry !== "object" || entry.format === undefined) return;
+    const { field, measure } = entry as { field?: string; measure?: string };
+    const name = field ?? measure;
+    if (name === undefined) return;
+    // Nodes' measures and counts are numbers; other statistics are of their mark's values.
+    const { channelKind, summarizes, tooltip: along } = mark as Mark;
+    const kind =
+      field !== undefined
+        ? table?.kind(field)
+        : summarizes === "values" && name !== "count"
+          ? channelKind?.call(mark, along === "y" ? "x" : "y")
+          : "number";
     const wrong =
       kind && kind !== "geometry" && misfit(kind as DisplayedKind, "format", entry.format);
     if (!wrong) return;
@@ -404,7 +413,7 @@ function tooltipKinds(mark: Mark | LayoutMark, index: number): void {
       new ChartError({
         code: "invalid-option",
         path: at,
-        message: `${type} ${at}: ${wrong.problem(holds(name!, kind as DisplayedKind))}`,
+        message: `${type} ${at}: ${wrong.problem(holds(name, kind as DisplayedKind))}`,
       }),
       id ?? index,
     );

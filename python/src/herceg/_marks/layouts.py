@@ -589,6 +589,7 @@ def sankey(
     node_width: float | None = None,
     sort: Literal["input", "value"] | None = None,
     tooltip: Tooltip | None = None,
+    node_tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
     id: str | None = None,
@@ -603,10 +604,11 @@ def sankey(
     crossings few, unless ``sort="input"`` keeps the order they first
     appear in or ``sort="value"`` puts the largest first. ``node_width``
     is in pixels; ``tooltip=hg.Tooltip(fields=[...])`` shows more of the
-    row of a link that is one row. A Sankey diagram has its chart to
-    itself; with facets,
-    each panel, the flows of the panel's rows; with panels, the one
-    ``panel`` names.
+    row of a link that is one row, and its parts write a link's ends by the
+    ``source`` and ``target`` columns. ``node_tooltip`` writes the nodes:
+    parts, ``hg.LabelPart(measure="in")`` and ``"out"`` among them. A Sankey
+    diagram has its chart to itself; with facets, each panel, the flows of
+    the panel's rows; with panels, the one ``panel`` names.
     """
     self._layout_place("sankey")
     if node_width is not None and not (is_finite(node_width) and node_width > 0):
@@ -630,6 +632,15 @@ def sankey(
             "nodeWidth": node_width,
             "sort": sort,
             "tooltip": self._mark_tooltip(table, tooltip, "sankey"),
+            "nodeTooltip": self._mark_tooltip(
+                table,
+                node_tooltip,
+                "sankey",
+                option="node_tooltip",
+                measures=("in", "out"),
+                without="nodes are names, not rows; give hg.LabelPart(series=True), or a measure "
+                'such as hg.LabelPart(measure="in")',
+            ),
             "panel": panel,
             "id": id,
         },

@@ -2950,7 +2950,8 @@ class Chart:
                     fields.update(self._facets)
             if node_table is not None:
                 used.setdefault(node_table, set()).update(
-                    spec[key] for key in _NODE_FIELDS if spec.get(key) is not None
+                    (spec[key] for key in _NODE_FIELDS if spec.get(key) is not None),
+                    _tooltip_fields(spec.get("nodeTooltip")),
                 )
             # Text following another mark reads that mark's columns.
             following = spec.get("from")
@@ -3389,22 +3390,29 @@ class Chart:
         mark: str,
         values: tuple[str, str | Sequence[str] | None] | None = None,
         band: bool = False,
+        option: str = "tooltip",
+        measures: Sequence[str] = (),
+        without: str | None = None,
         named: Sequence[str | None] = (),
     ) -> dict[str, Any] | None:
         """The spec of a mark's ``tooltip``, its fields checked against its
         data, and a total against the mark's value columns (``values``: the
-        axis they are on, and their names) or its ``band``. ``named`` are the
-        columns the items of a mark that summarizes rows group by, which alone
-        its parts read, a statistic's format checked against ``values``."""
+        axis they are on, and their names) or its ``band``; ``option`` is what
+        the mark calls it, whose parts take ``measures``. ``without`` says why
+        its columns are refused, where what it writes has no table. ``named``
+        are the columns the items of a mark that summarizes rows group by,
+        which alone its parts read, a statistic's format checked against
+        ``values``."""
         if tooltip is None:
             return None
         if not isinstance(tooltip, Tooltip):
             raise ChartError(
-                f"{mark} tooltip: expected an hg.Tooltip with fields, content, or a heading; "
+                f"{mark} {option}: expected an hg.Tooltip with fields, content, or a heading; "
                 f"received {shown(tooltip)}"
             )
-        spec = tooltip._mark_spec(mark)
-        total = Role(mark).field("tooltip").field("total")
+        spec = tooltip._mark_spec(mark, option, measures)
+        role = Role(mark).field(option)
+        total = role.field("total")
         if "total" in spec and band:
             raise total.error("a band's points are ranges, which have no total; drop total")
         if "total" in spec and values is not None:
@@ -3418,13 +3426,17 @@ class Chart:
                     )
         for name in ("content", "heading"):
             for i, part in enumerate(spec.get(name, ())):
-                at = f"{mark} tooltip {name}[{i}]"
+                at = f"{mark} {option} {name}[{i}]"
+                for read in ("field", "label"):
+                    if without is not None and isinstance(part, dict) and read in part:
+                        raise role.field(name).index(i).field(read).error(without)
                 if isinstance(part, dict) and "measure" in part:
-                    # A count is a number; other statistics are of the value column.
-                    value = values[1] if values is not None else None
-                    kind = self._kind(table, value) if isinstance(value, str) else None
-                    if part["measure"] == "count":
-                        kind = "number"
+                    # Nodes' measures and counts are numbers; other statistics are
+                    # of the value column.
+                    kind = "number"
+                    if named and part["measure"] != "count":
+                        value = values[1] if values is not None else None
+                        kind = self._kind(table, value) if isinstance(value, str) else None
                     self._check_written(part["measure"], kind, part.get("format"), at)
                 if isinstance(part, dict) and "field" in part:
                     self._require(table, part["field"], (*_NUMERIC, "category"), f"{at} field")
@@ -3439,10 +3451,11 @@ class Chart:
             field, format = (
                 (entry, None) if isinstance(entry, str) else (entry["field"], entry.get("format"))
             )
-            self._require(table, field, (*_NUMERIC, "category"), f"{mark} tooltip fields[{i}]")
-            self._check_written(
-                field, self._kind(table, field), format, f"{mark} tooltip fields[{i}]"
-            )
+            if without is not None:
+                raise role.field("fields").index(i).error(without)
+            at = f"{mark} {option} fields[{i}]"
+            self._require(table, field, (*_NUMERIC, "category"), at)
+            self._check_written(field, self._kind(table, field), format, at)
         return spec or None
 
     def _check_written(self, column: str, kind: str | None, format: Any, at: str) -> None:
@@ -5060,16 +5073,24 @@ def _fields(spec: dict[str, Any]) -> set[str]:
         refs.append(anchor)
     for ref in refs:
         fields.update(name["field"] for name in ref["item"] if isinstance(name, dict))
-    # Columns only tooltips show travel too: their fields, and what their
-    # content's and heading's parts read (a ``label`` part, the column's display).
-    tooltip = spec.get("tooltip") or {}
-    for entry in tooltip.get("fields", ()):
-        fields.add(entry if isinstance(entry, str) else entry["field"])
+    # Columns only tooltips show travel too.
+    fields |= _tooltip_fields(spec.get("tooltip"))
+    fields |= _feature_fields(spec)
+    return fields
+
+
+def _tooltip_fields(tooltip: Mapping[str, Any] | None) -> set[str]:
+    """The columns a mark's tooltip shows: its fields, and what its content's
+    and heading's parts read (a ``label`` part, the column's display)."""
+    if not tooltip:
+        return set()
+    fields = {
+        entry if isinstance(entry, str) else entry["field"] for entry in tooltip.get("fields", ())
+    }
     for part in [*tooltip.get("content", ()), *tooltip.get("heading", ())]:
         for name in ("field", "label"):
             if isinstance(part, dict) and isinstance(part.get(name), str):
                 fields.add(part[name])
-    fields |= _feature_fields(spec)
     return fields
 
 

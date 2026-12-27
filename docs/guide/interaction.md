@@ -472,11 +472,13 @@ hg.Chart(daily).line(x="time", y="p99", tooltip=hg.Tooltip(fields=["requests"]))
   segments, error bars, candlesticks, waterfalls, heatmaps (calendar
   heatmaps too), map regions and points, 3D points, lines, and surfaces,
   radars, gauges, and custom marks with series. Pies and donuts, funnels,
-  treemaps, sunbursts, and Sankey links show fields for items of one row.
+  treemaps, sunbursts, and links of networks and Sankey diagrams show
+  fields for items of one row; their nodes have a tooltip of their own
+  ([Tooltips of links and nodes](hierarchy-and-flow.md#tooltips-of-links-and-nodes)).
   Histograms, hexbins, box plots, boxen, violins, and contours take
   `content` and `heading` alone
-  ([Items that summarize rows](#items-that-summarize-rows)); networks take
-  no `tooltip`. A Python helper's `tooltip` is its chart's,
+  ([Items that summarize rows](#items-that-summarize-rows)). A Python
+  helper's `tooltip` is its chart's,
   with fields for its one mark.
 - **`renderTooltip`** text is shown as text, never parsed as markup. It is
   called when what the tooltip is at changes, or the chart's data or

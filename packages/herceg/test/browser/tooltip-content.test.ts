@@ -13,11 +13,13 @@ import {
   forgetWriters,
   loadInteraction,
 } from "../../src/dom/chart.ts";
+import { graph } from "../../src/marks/graph.ts";
 import { histogram } from "../../src/marks/histogram.ts";
 import { line } from "../../src/marks/line.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { LOADED } from "../../src/model/guides.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { modelOf } from "./helpers.ts";
 import { boxOf, hover, observations, pointAt, press, rowsOf, START, said } from "./tooltips.ts";
 
 let host: HTMLDivElement;
@@ -155,6 +157,33 @@ describe("tooltip content", () => {
       await expect(chart.ready).rejects.toMatchObject({ phase: "load" });
       expect(errors).toHaveLength(1);
       expect(chart.root.querySelector('[role="alert"]')).not.toBeNull();
+    } finally {
+      forgetWriters(importWriters);
+    }
+  });
+
+  it("waits for its writers over a network of a nodeTooltip alone, at the first hover", async () => {
+    await loadInteraction();
+    const arrive = holdWriters();
+    try {
+      const chart = made({
+        marks: [
+          graph(table({ from: ["a"], to: ["b"] }), {
+            source: "from",
+            target: "to",
+            nodeTooltip: { content: ["Node ", { series: true }] },
+          }),
+        ],
+      });
+      chart.render();
+      const { px, py } = modelOf(chart).inspectItem('[0,"a"]')!.points[0]!;
+      pointAt(chart, px, py);
+      await settle();
+      expect(boxOf(chart)).toBeUndefined();
+      arrive();
+      for (let loading = chart.loading; loading; loading = chart.loading) await loading;
+      chart.render();
+      expect(rowsOf(chart)).toEqual(["Links", "Node a"]);
     } finally {
       forgetWriters(importWriters);
     }

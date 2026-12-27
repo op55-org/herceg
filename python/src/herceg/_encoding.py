@@ -33,6 +33,7 @@ from ._errors import (
     shown,
     tuplable,
     tupled,
+    whole_number,
 )
 from ._guides import Format, IdentityScale, Room, format_spec, room_spec
 from ._style import (
@@ -1122,6 +1123,10 @@ class LabelPlace:
         return set_only(spec)
 
 
+#: The numbers networks and Sankey diagrams work out for their nodes, which tooltips' parts write.
+NodeMeasure = Literal["links", "in", "out", "total"]
+
+
 #: The numbers marks work out for items that summarize rows, which tooltips' parts write.
 SummaryMeasure = Literal["count", "low", "q1", "median", "q3", "high", "min", "max"]
 
@@ -1166,17 +1171,25 @@ class LabelPart:
         chart.sunburst(path=["level1", "level2"], value="size", tooltip=hg.Tooltip(
             content=["flare/", hg.LabelPart(path=True, separator="/")]))
 
-    In the tooltips of marks whose items summarize rows, ``measure`` names a
-    number the mark worked out for the item, written with ``format``, else as
-    the mark writes it: ``"count"``, how many rows a histogram's or hexbin's
-    bin holds; box plots' and boxen plots' ``"low"``, ``"q1"``,
-    ``"median"``, ``"q3"``, ``"high"``, and ``"count"``; and violins'
-    ``"min"`` and ``"max"`` in place of ``"low"`` and ``"high"``. ``field``
-    writes the item's own value of a column it groups by: a bin's edges, a
-    box's category::
+    In tooltips, ``measure`` names a number the mark worked out for the item,
+    written with ``format``, else as the mark writes it. Of items that
+    summarize rows: ``"count"``, how many rows a histogram's or hexbin's bin
+    holds; box plots' and boxen plots' ``"low"``, ``"q1"``, ``"median"``,
+    ``"q3"``, ``"high"``, and ``"count"``; and violins' ``"min"`` and
+    ``"max"`` in place of ``"low"`` and ``"high"``. ``field`` writes the
+    item's own value of a column it groups by: a bin's edges, a box's
+    category::
 
         chart.violin("region", "total", tooltip=hg.Tooltip(content=[
             hg.LabelPart(field="region"), ": median ", hg.LabelPart(measure="median")]))
+
+    In the ``node_tooltip`` of networks and Sankey diagrams: ``"in"`` and
+    ``"out"``, what the node's links bring in and take out (in directed
+    networks), and in networks ``"links"``, how many links are drawn at it,
+    and ``"total"``, both ways together::
+
+        chart.sankey("source", "target", "value", node_tooltip=hg.Tooltip(content=[
+            hg.LabelPart(series=True), ": ", hg.LabelPart(measure="in"), " received"]))
     """
 
     _: KW_ONLY
@@ -1189,7 +1202,7 @@ class LabelPart:
     path: bool | None = None
     separator: str | None = None
     series_part: Literal["field", "series"] | None = None
-    measure: SummaryMeasure | None = None
+    measure: SummaryMeasure | NodeMeasure | None = None
 
     def __post_init__(self) -> None:
         given = [name for name in _PART_KINDS if getattr(self, name) is not None]
@@ -1831,6 +1844,34 @@ class TreemapLabels:
             "style": _spec(self.style),
         }
         return set_only(spec)
+
+
+@refuses
+@dataclass
+class GraphLabels:
+    """A network's names: at most ``max`` nodes are named (1 to 2,000), the
+    most connected of those in view, or with ``size`` the largest. A name that
+    would cover another name or a node is still left out::
+
+        hg.graph(links, "source", "target", labels=hg.GraphLabels(max=60))
+    """
+
+    _: KW_ONLY
+    max: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.max is None:
+            return
+        most = whole_number(self.max)
+        if most is None or not 1 <= most <= 2000:
+            raise ChartError(
+                f"GraphLabels max: expected a whole number from 1 to 2,000; "
+                f"received {shown(self.max)}"
+            )
+        self.max = most
+
+    def _spec(self) -> dict[str, Any]:
+        return set_only({"max": self.max})
 
 
 @refuses

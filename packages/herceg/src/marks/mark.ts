@@ -565,6 +565,8 @@ export interface MarkIdentity {
   readonly legend?: boolean | undefined;
   /** What tooltips show of the rows of marks whose points are rows, besides their values. */
   readonly tooltip?: Frozen<AnyTooltipSpec> | undefined;
+  /** What tooltips show of the nodes of marks of nodes and links, whose `tooltip` is the links'. */
+  readonly nodeTooltip?: Frozen<AnyTooltipSpec> | undefined;
   /** Where the mark is drawn among the others of its panel (see `MarkBase.zIndex`). */
   readonly zIndex?: number | undefined;
   /** `false`: the pointer passes through the mark (see `MarkBase.pick`). */

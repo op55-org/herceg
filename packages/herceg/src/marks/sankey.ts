@@ -19,11 +19,11 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { RowsCoverage } from "../model/lineage-kit.ts";
 import type { Membership } from "../model/memberships.ts";
-import { type Omission, Tally } from "../model/omissions.ts";
+import type { Omission } from "../model/omissions.ts";
 import { SANKEY_NAMES } from "../options/names.ts";
 import { isLightColor } from "../scale/color.ts";
 import type { Geometry, PathShape, Rect, RectGeometry, ShapesGeometry } from "../scene/scene.ts";
-import type { Frozen, SankeySpec } from "../spec/spec.ts";
+import type { Frozen, SankeyMeasure, SankeySpec } from "../spec/spec.ts";
 import type { MissingCategory } from "../spec/state.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
@@ -45,6 +45,15 @@ import {
   SoleRows,
 } from "./layout-mark.ts";
 import {
+  linkOmissions,
+  linkReader,
+  type NodeTooltip,
+  nodeReader,
+  nodeWriter,
+  SANKEY_NODES,
+  sumText,
+} from "./links.ts";
+import {
   CATEGORY,
   DIM,
   keepsMissing,
@@ -58,7 +67,7 @@ import { refuseValues } from "./still.ts";
 import { countedBytes, SUMMARY_BUDGET } from "./summary-budget.ts";
 import { type Followers, Following } from "./summary-following.ts";
 import { TableLayoutMark } from "./table-layout.ts";
-import type { MarkTooltip } from "./tooltip-fields.ts";
+import type { MarkTooltip, WrittenMark } from "./tooltip-fields.ts";
 
 export interface SankeyOptions<S extends Schema> {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
@@ -79,8 +88,14 @@ export interface SankeyOptions<S extends Schema> {
    * first appear in the table, "value" puts the largest first.
    */
   sort?: "input" | "value";
-  /** Fields of the row an item is, which tooltips show besides its value where it is one row. */
+  /**
+   * What the tooltips of its flows show: fields of the row a flow is, where
+   * it is one row, and parts; the source and target fields write its ends,
+   * however many rows it sums.
+   */
   tooltip?: MarkTooltip<S>;
+  /** What the tooltips of its nodes write: parts, `{ measure: "in" }` and `"out"` among them. */
+  nodeTooltip?: NodeTooltip<Record<never, never>, SankeyMeasure>;
   id?: string;
   /** With the chart's `panels`, the id of the panel the Sankey diagram has to itself. */
   panel?: string;
@@ -166,6 +181,8 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
   readonly selects = true;
   /** Nodes are named in both fields: a declared color scale reads the sources', then the targets'. */
   readonly colorFields: readonly string[];
+  /** What writes its nodes in tooltips. */
+  readonly #nodes: WrittenMark;
   /** The flows of all rows and of each facet panel's, by what is kept of rows missing a name. */
   readonly #flows = new Map<Keep, RowsCache<Flows>>();
   /** What the last chart drawing the diagram kept, which its selection's budget counts the links of. */
@@ -196,6 +213,7 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
         `sankey nodeWidth: expected a positive number of pixels; received ${width}`,
       );
     }
+    this.#nodes = nodeWriter(spec, undefined, SANKEY_NODES, ["in", "out"]);
     this.measure = spec.value ?? "Count";
     this.measureField = spec.value;
   }
@@ -488,6 +506,11 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
     const { boxes, order, status, sourceY, targetY, thickness } = layout;
     const { source, target } = graph;
 
+    // A missing category's name is null.
+    const nameOf = (node: number) => {
+      const name = names[node]!;
+      return typeof name === "string" ? name : null;
+    };
     const nodeKey = (node: number) => JSON.stringify([frame.id, names[node]]);
     // A declared color scale colors nodes by name, a missing category as
     // null; else colors are given in reading order, so the palette runs down
@@ -502,7 +525,7 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
           ? undefined
           : fields?.of(table, name.missing)?.color?.(null);
       colors[node] =
-        scaled?.color(typeof name === "string" ? name : null) ??
+        scaled?.color(nameOf(node)) ??
         (lost !== undefined ? frame.paint(lost, "chart fields") : frame.color(nodeKey(node)));
     }
     const place = new Int32Array(graph.nodes).fill(-1);
@@ -605,13 +628,14 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
       );
     }
     if (this.spec.labels ?? true)
-      geometry.push(...sankeyLabels(layout, texts, frame, this.spec.halo, amount));
+      geometry.push(...sankeyLabels(layout, texts, frame, this.spec.halo, sumText(amount)));
 
     const nodeItem = (node: number): LayoutItem => {
       const [x0, y0, x1, y1] = boxes.subarray(node * 4, node * 4 + 4) as unknown as number[];
       const into = layout.inflow[node]!;
       const out = layout.outflow[node]!;
-      const format = amount;
+      const format = sumText(amount);
+      const largest = Math.max(into, out);
       const outline = new SvgPath();
       outline.rect(x0!, y0!, x1! - x0!, y1! - y0!);
       // The selection's rows of the node's links, and what they bring in and take out.
@@ -630,7 +654,7 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
         key: nodeKey(node),
         label: texts[node]!,
         color: colors[node]!,
-        value: Math.max(into, out),
+        value: largest < Number.POSITIVE_INFINITY ? largest : Number.NaN,
         text:
           (into > 0 && out > 0
             ? `${format(into)} in, ${format(out)} out`
@@ -640,6 +664,8 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
         px: (x0! + x1!) / 2,
         py: (y0! + y1!) / 2,
         outline: outline.d,
+        written: this.#nodes,
+        itemReader: nodeReader({ in: into, out }, format),
         ...(nodes && {
           coverage: heldCoverage(held, nodes.rows[node]!, nodes.of[node]!, undefined),
         }),
@@ -672,6 +698,7 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
         px: (x0 + x1) / 2,
         py: (sourceY[link]! + targetY[link]!) / 2 + thickness[link]! / 2,
         outline: bands[i]!,
+        itemReader: linkReader(spec, nameOf(s), nameOf(t)),
         ...(held && {
           coverage: heldCoverage(
             held,
@@ -816,29 +843,8 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
    * rows each sums. A zero is a flow of nothing, left out with nothing.
    */
   #omissions(flows: Flows, rows: Uint32Array | undefined, status: Uint8Array): Omission[] {
-    const { table, spec } = this;
-    const from = table.categories(spec.source);
-    const to = table.categories(spec.target);
-    const values = spec.value === undefined ? undefined : table.numbers(spec.value);
-    const { keep } = flows;
-    let [noSource, noTarget, noValue, negative] = [0, 0, 0, 0];
-    const count = rows ? rows.length : table.length;
-    for (let k = 0; k < count; k++) {
-      const row = rows ? rows[k]! : k;
-      // A missing name the flows keep is a node's: its row flows.
-      if (from.codes[row]! < 0 && !keep.source) noSource++;
-      else if (to.codes[row]! < 0 && !keep.target) noTarget++;
-      else if (values) {
-        const value = values[row]!;
-        if (!Number.isFinite(value)) noValue++;
-        else if (value < 0) negative++;
-      }
-    }
-    const tally = new Tally();
-    tally.add("missing-category", "row", noSource, spec.source);
-    tally.add("missing-category", "row", noTarget, spec.target);
-    tally.add("missing-value", "row", noValue, spec.value);
-    tally.add("negative", "row", negative, spec.value);
+    // A missing name the flows keep is a node's: its row flows.
+    const tally = linkOmissions(this.table, this.spec, rows, flows.keep);
     // The rows of each link left out.
     const summed = new Uint32Array(status.length);
     if (status.some((at) => at !== DRAWN))

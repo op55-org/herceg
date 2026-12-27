@@ -633,7 +633,9 @@ the view, and the selection, each on one of the chart's scales.
   of the item first, for items that are no one row (`Mark.itemReader`,
   `LayoutItem.itemReader`: a value, or a range's ends), then of a layout
   item's names, then of the row; a `{ measure }`, a number worked out
-  for the item, of the item alone. A part's problem drawn on (a format
+  for the item, of the item alone. A layout item another tooltip writes
+  than its mark's (a network's or Sankey diagram's node, `nodeTooltip`)
+  says whose, and of which table (`LayoutItem.written`). A part's problem drawn on (a format
   on `{ series: true }`) is told once through the model's `report`,
   which the chart sets to its error path. Drawing content's styled runs
   in the box (`dom/tooltip-content.ts`) loads with the controller.

@@ -419,7 +419,7 @@ describe("Sankey diagrams and networks through the displays", () => {
     expect(ana.points[0]!.text).toContain("Team Data");
     const link = itemsOf(model).find((item) => item.key === '[0,"a","b"]')!;
     expect(link.points[0]!.label).toBe("Ana — Bo");
-    expect(link.points[0]!.text).toMatch(/^mentors: /);
+    expect(link.points[0]!.text).toBe("mentors");
   });
 });
 

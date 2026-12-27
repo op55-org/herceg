@@ -1858,6 +1858,44 @@ export interface TreeTooltipSpec extends Omit<MarkTooltipSpec, "content" | "head
   heading?: TreeContent;
 }
 
+/** What a Sankey diagram's node sums: what its flows bring in, and what they take out. */
+export type SankeyMeasure = "in" | "out";
+
+/**
+ * A row or heading of the tooltip of a Sankey diagram's node, its parts in
+ * order: text, its name, its value, and measures; it is no row, whose
+ * fields parts could read.
+ * @minItems 1
+ */
+export type SankeyNodeContent = readonly (
+  | Exclude<LabelPart, { field: Field } | { label: Field }>
+  | MeasurePart<SankeyMeasure>
+)[];
+
+/** The tooltip of a Sankey diagram's nodes. */
+export interface SankeyNodeTooltipSpec {
+  /** Each node as one line of parts, in place of its name and value. */
+  content?: SankeyNodeContent;
+  /** The tooltip's heading over a node: parts. */
+  heading?: SankeyNodeContent;
+}
+
+/**
+ * What a network's node sums: how many links are drawn at it; what they
+ * bring in and take out, in directed networks (`value`, or how many links
+ * without one); and the `total` of `value` over them, both ways together
+ * (or how many links).
+ */
+export type GraphMeasure = "links" | "in" | "out" | "total";
+
+/** The tooltip of a network's nodes, which reads their row of the nodes table, where they have one. */
+export interface GraphNodeTooltipSpec extends Pick<MarkTooltipSpec, "fields"> {
+  /** As `MarkTooltipSpec.content`, of the node, and `{ measure }`. */
+  content?: SummaryContent<GraphMeasure>;
+  /** As `MarkTooltipSpec.heading`, of the node, and `{ measure }`. */
+  heading?: SummaryContent<GraphMeasure>;
+}
+
 /**
  * The tooltip of a mark whose items summarize rows: bins, boxes, and
  * violins. Its parts read what the item says of itself: `{ field }`
@@ -3263,6 +3301,8 @@ export interface SankeySpec extends RowTooltip {
    * first appear in the table, "value" puts the largest first.
    */
   sort?: "input" | "value";
+  /** What the tooltips of its nodes write; `tooltip` is its flows'. */
+  nodeTooltip?: SankeyNodeTooltipSpec;
   /** With the chart's `panels`, the id of the panel the Sankey diagram has to itself. */
   panel?: string;
 }
@@ -3287,15 +3327,25 @@ export type GraphLayout =
   | { type: "circular"; sort?: "degree" | "input" | "name" }
   | { type: "layered"; direction?: "down" | "right" | "up" | "left" };
 
+/** A network's names: how many. */
+export interface GraphLabelsSpec {
+  /**
+   * The most nodes named, the most connected (or largest) of those in view.
+   * A name that would cover another name or a node is still left out.
+   * @integer @minimum 1 @maximum 2000
+   */
+  max?: number;
+}
+
 /**
  * A network of nodes joined by links, from a table with a row per link.
  * Nodes are the names in `source` and `target` and, with `nodes`, the rows
  * of a table of nodes; links are undirected, as thick as the sum of `value`
- * over their rows when there is one. Rows without a positive, finite value
- * and links from a node to itself are left out. A network draws at most
- * 50,000 nodes and 200,000 links.
+ * over their rows when there is one. A link from a node to itself is drawn
+ * as a loop. Rows without a positive, finite value are left out. A network
+ * draws at most 50,000 nodes and 200,000 links.
  */
-export interface GraphSpec {
+export interface GraphSpec extends RowTooltip {
   /**
    * The outline that keeps the mark's text readable over what it is drawn
    * on: "auto" (the default), false for none, or a color of its own. @default "auto"
@@ -3329,10 +3379,17 @@ export interface GraphSpec {
   /** Number field of `nodes` sizing nodes by area. */
   size?: Field;
   /**
-   * Names beside the most connected (or largest) nodes that have room; true by default.
+   * Names beside the most connected (or largest) nodes in view that have
+   * room; true by default, for at most 50 of them, fewer where more are in
+   * view.
    * @default true
    */
-  labels?: boolean;
+  labels?: boolean | GraphLabelsSpec;
+  /**
+   * What the tooltips of its nodes write, with `fields` of the nodes table;
+   * `tooltip` is its links', with fields of the links table.
+   */
+  nodeTooltip?: GraphNodeTooltipSpec;
   /** How nodes are placed: "force" by default (see `GraphLayout`). @default "force" */
   layout?: GraphLayout;
   /** With the chart's `panels`, the id of the panel the network has to itself. */

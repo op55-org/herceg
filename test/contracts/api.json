@@ -15,6 +15,10 @@
     "sunburst labels.content.label: refused": "As series: the content excludes the label part.",
     "treemap labels.content.series: refused": "As sunburst's.",
     "treemap labels.content.label: refused": "As sunburst's.",
+    "sankey nodeTooltip.content.field: refused": "A Sankey diagram's nodes are no rows, so their tooltip's parts exclude fields (Exclude<LabelPartOf, { field } | { label }>), which the inventory does not apply.",
+    "sankey nodeTooltip.content.label: refused": "As field.",
+    "sankey nodeTooltip.heading.field: refused": "As content's field.",
+    "sankey nodeTooltip.heading.label: refused": "As content's field.",
     "chart marks: unchecked": "Marks are built by the mark functions, which check their own options; a chart takes them as built.",
     "chart fields[*].displays: refused": "Of compileFields()'s compiled fields, which the inventory joins with displays by field name; compiled fields are built, and taken as they are.",
     "chart fields[*].displayOf: refused": "As displays.",
@@ -2478,6 +2482,146 @@
         "support": "As order."
       }
     },
+    "settings SankeyNodeTooltipSpec hg.Tooltip": {
+      "only": {
+        "axis_labels": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "pin": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "total": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "fields": "Python's one hg.Tooltip serves the chart and its marks; a Sankey diagram's nodes, which are names and no rows, refuse fields (`sankey node_tooltip fields[0]: nodes are names, not rows; give hg.LabelPart(series=True), or a measure such as hg.LabelPart(measure=\"in\")`)."
+      }
+    },
+    "mark graph typescript nodeTooltip": {
+      "untyped": {
+        "fields": "TypeScript types each field's format by the field's kind, through a type over the table's fields: numbers' forms, times', and none for categories."
+      }
+    },
+    "settings GraphNodeTooltipSpec hg.Tooltip": {
+      "only": {
+        "axis_labels": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "pin": "As settings MarkTooltipSpec hg.Tooltip's.",
+        "total": "As settings MarkTooltipSpec hg.Tooltip's."
+      }
+    },
+    "mark sankey python nodeTooltip content": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "field": {
+          "takes": ["*"],
+          "reason": "Python's one hg.LabelPart serves every mark's parts; a Sankey diagram's node_tooltip refuses fields, as its nodes are no rows."
+        },
+        "label": {
+          "takes": ["*"],
+          "reason": "As field."
+        },
+        "measure": {
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
+          "reason": "Python's one hg.LabelPart types every mark's measures; a mark refuses others' (`sankey node_tooltip content[0] measure: expected \"in\" or \"out\"; received 'links'`), as the spec's validator does."
+        }
+      }
+    },
+    "mark graph python nodeTooltip content": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
+          "reason": "As mark sankey python nodeTooltip content's."
+        }
+      }
+    },
+    "mark sankey python nodeTooltip heading": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "field": {
+          "takes": ["*"],
+          "reason": "As mark sankey python nodeTooltip content's."
+        },
+        "label": {
+          "takes": ["*"],
+          "reason": "As field."
+        },
+        "measure": {
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
+          "reason": "As mark sankey python nodeTooltip content's."
+        }
+      }
+    },
+    "mark graph python nodeTooltip heading": {
+      "only": {
+        "path": "As mark line python tooltip content's.",
+        "separator": "As mark line python tooltip content's.",
+        "series_part": "As mark line python tooltip content's."
+      },
+      "choices": {
+        "measure": {
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
+          "reason": "As mark sankey python nodeTooltip content's."
+        }
+      }
+    },
     "mark treemap python tooltip content": {
       "only": {
         "series_part": "As mark line python labels content's.",
@@ -2545,7 +2689,20 @@
       },
       "choices": {
         "measure": {
-          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
           "reason": "Python's one hg.LabelPart types every mark's measures; a mark refuses others' (`histogram tooltip content[0] measure: expected \"count\"; received 'median'`), as the spec's validator does."
         }
       }
@@ -2558,7 +2715,20 @@
       },
       "choices": {
         "measure": {
-          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
           "reason": "As mark histogram python tooltip content's."
         }
       }
@@ -2571,7 +2741,20 @@
       },
       "choices": {
         "measure": {
-          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
           "reason": "As mark histogram python tooltip content's."
         }
       }
@@ -2584,7 +2767,20 @@
       },
       "choices": {
         "measure": {
-          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
           "reason": "As mark histogram python tooltip content's."
         }
       }
@@ -2597,7 +2793,20 @@
       },
       "choices": {
         "measure": {
-          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
           "reason": "As mark histogram python tooltip content's."
         }
       }
@@ -2610,7 +2819,20 @@
       },
       "choices": {
         "measure": {
-          "takes": ["count", "high", "low", "max", "median", "min", "q1", "q3"],
+          "takes": [
+            "count",
+            "high",
+            "in",
+            "links",
+            "low",
+            "max",
+            "median",
+            "min",
+            "out",
+            "q1",
+            "q3",
+            "total"
+          ],
           "reason": "As mark histogram python tooltip content's."
         }
       }

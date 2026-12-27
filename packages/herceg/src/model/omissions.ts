@@ -86,8 +86,8 @@ export type MarkOmissions = Readonly<{
   /**
    * true for a mark of data that counts nothing it leaves out: custom
    * marks and segments, contours and dendrograms, annotations (rules,
-   * text, regions), and marks whose layouts do not count (gauges,
-   * networks, 3D). Its empty list promises nothing.
+   * text, regions), and marks whose layouts do not count (gauges, 3D).
+   * Its empty list promises nothing.
    */
   unreported?: true;
 }>;

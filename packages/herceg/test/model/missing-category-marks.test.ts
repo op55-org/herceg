@@ -461,7 +461,7 @@ describe("networks", () => {
     expect(read['["n","c"]']).toContain("kind null");
     // A node only links name has no row, nor a group.
     expect(read['["n","e"]']).not.toContain("kind");
-    expect(model.omissions()).toEqual([{ mark: "n", omissions: [], unreported: true }]);
+    expect(model.omissions()).toEqual([{ mark: "n", omissions: [] }]);
   });
 });
 

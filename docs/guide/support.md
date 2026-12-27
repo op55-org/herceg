@@ -105,7 +105,7 @@ the generated [capability matrix](../capabilities.md).
   the axis inspection modes. [Accessibility](accessibility.md#keyboard)
 - **Tooltip fields** show more of the row a point or item is; items
   summing several rows (pie slices of several rows, inner tree nodes) show
-  none, and networks take none. Tooltip `content`, the row written as one
+  none. Tooltip `content`, the row written as one
   line of parts, and `heading`, parts heading a tooltip of one point, are
   taken wherever fields are. [Tooltips](interaction.md#tooltips)
 - **Omissions counted.** Marks with ✓ count the rows and observations they

@@ -2310,7 +2310,7 @@ describe("capabilities: what marks leave out", () => {
   it.each(all)("$name counts what it leaves out, or reports that it does not", (c) => {
     const { model } = build({ marks: [c.make()] });
     const [report] = model.omissions();
-    expect(report!.unreported ?? false).toBe(uncounted.has(c.name) || typeOf(c) === "graph");
+    expect(report!.unreported ?? false).toBe(uncounted.has(c.name));
     expect(report!.omissions).toEqual([]);
   });
 });

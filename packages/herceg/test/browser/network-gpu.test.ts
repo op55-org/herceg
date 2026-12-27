@@ -73,6 +73,8 @@ interface Shape {
   reciprocal?: number;
   /** One link in ten goes to any node, across the circle. */
   far?: boolean;
+  /** Every fifth node links to itself. */
+  loops?: boolean;
   layout?: "circular" | "layered" | "force";
   groups?: number;
 }
@@ -122,6 +124,11 @@ function network(shape: Shape) {
     }
   }
   const names = Array.from({ length: nodes }, (_, i) => `n${i}`);
+  for (let i = 0; shape.loops && i < nodes; i += 5) {
+    source.push(names[i]!);
+    target.push(names[i]!);
+    value.push(1 + (i % 4));
+  }
   const nodeTable = table({
     name: names,
     group: names.map((_, i) => `g${Math.floor((i * groups) / nodes)}`),
@@ -377,14 +384,14 @@ describe.skipIf(!hasWebGL2())("networks on the GPU, against the Canvas path", ()
   }
   const directed = sized({ nodes: 10_000, links: 30_000, directed: true, reciprocal: 3 });
   const selected: Case = {
-    shape: sized({ nodes: 10_000, links: 30_000, directed: true, reciprocal: 5 }),
+    shape: sized({ nodes: 10_000, links: 30_000, directed: true, reciprocal: 5, loops: true }),
     zoom: 120 * SCALE,
     at: nth(1234),
     before: highlight,
   };
   // Its layout is a wide, flat band: zoomed far enough for the routes to show between nodes.
   const routed: Case = {
-    shape: sized({ nodes: 10_000, links: 20_000, layout: "layered" }),
+    shape: sized({ nodes: 10_000, links: 20_000, layout: "layered", loops: true }),
     // As close as float32 positions reach at a pixel ratio of 2.
     zoom: 300 * SCALE,
     at: nth(5050),
@@ -405,8 +412,8 @@ describe.skipIf(!hasWebGL2())("networks on the GPU, against the Canvas path", ()
         },
       },
     ],
-    ["a highlighted selection, with arrows and bowed pairs", selected],
-    ["routes through bend points", routed],
+    ["a highlighted selection, with arrows, bowed pairs, and loops", selected],
+    ["routes through bend points, and loops", routed],
     ["overlapping nodes in stacks", stacked],
     // Every pixel along its circle composites dozens of nodes: within the
     // bound the engines' own drawings keep, and at a pixel ratio of 1.

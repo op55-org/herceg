@@ -1665,7 +1665,7 @@ export class Interaction {
     // Labels that failed to load are tried again.
     if (this.#crosshair === null) this.#crosshair = undefined;
     if (typeof options.tooltip === "object" && options.tooltip.axisLabels) this.#loadCrosshair();
-    if (options.renderTooltip || options.marks.some((mark) => mark.spec.tooltip))
+    if (options.renderTooltip || options.marks.some(({ spec }) => spec.tooltip || spec.nodeTooltip))
       this.#loadContent();
     // Picking that failed to load is tried again.
     if (this.#picking === null) this.#picking = undefined;

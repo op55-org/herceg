@@ -725,7 +725,7 @@ describe("titles on layout marks and cells, in a page", () => {
       lines
         .map((line) => {
           const [, label, value] = [...line.children];
-          return `${label!.textContent}: ${value!.textContent}`;
+          return [label!, value!].flatMap((cell) => cell.textContent || []).join(": ");
         })
         .join(", "),
     ].join("\n");
@@ -949,7 +949,7 @@ describe("titles on layout marks and cells, in a page", () => {
     const [dx, dy] = [wx - tx, wy - ty];
     const length = Math.hypot(dx, dy);
     const [ox, oy] = [tx + dx * 0.6, ty + dy * 0.6];
-    expect(network.titleAt(ox, oy)).toMatch(/\nx → y: /);
+    expect(network.titleAt(ox, oy)).toMatch(/\nx → y$/);
     // Past the wing's end, away from the link, nothing.
     const past = (length + 4) / length;
     expect(network.titleAt(tx + dx * past, ty + dy * past)).toBeUndefined();

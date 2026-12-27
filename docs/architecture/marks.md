@@ -952,7 +952,12 @@ notebooks, and a synchronous path for Python's embedded V8 anyway.
 **Drawing and picking.** Nodes are a point geometry (largest first, ringed
 in the surface color); links a segments geometry per width and color, so a
 frame that moves a node writes typed arrays. Directed pairs bow as quadratic
-curves with chevrons at the target's ring. What is drawn whatever the view
+curves with chevrons at the target's ring. Loops, links from a node to
+itself, come after the others in every array by link, so the layout reads
+the network without them (`Network.pairs`) and they move no node; each is a
+circle crossing its node's ring square, sized in pixels, and stroked
+together with its chevron. The way it points is worked out with the nodes'
+places, not each frame. What is drawn whatever the view
 (a `Sketch` in `marks/graph.ts`: the nodes and links drawn after hidden
 groups, their degrees, links in parts of one width, color, and highlight,
 nodes in runs in stacking order) is kept per chart state or facet panel
@@ -967,7 +972,10 @@ and the Canvas path from its `placed()` points and segments
 ([rendering: GPU networks](rendering.md#gpu-networks)). Pointer candidates come from packed
 32-pixel grids for nodes and links separately (`layout/hit-grid.ts`), in
 the fitted layout's pixels before any zoom, so panning and zooming keep
-them; exact distances and drawing ranks decide. Once a layout is done,
+them (a loop by the box around its node that holds it at any zoom); exact distances and drawing ranks decide. Names keep clear of
+nodes found by the cell their middles are in, listed in typed arrays in
+one pass a frame, so 2,000 names among 50,000 nodes cost a frame a few
+milliseconds. Once a layout is done,
 idle time builds them in steps of 4,096 items (`LayoutResult.prepare`,
 called from `dom/layout-frames.ts`); a pick that comes first builds what it
 needs at once.

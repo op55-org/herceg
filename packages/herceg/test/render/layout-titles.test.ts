@@ -156,9 +156,9 @@ describe("titles on layout marks and cells", () => {
           "w\ny → z: 2",
           "w\nx → z: 3",
           "w\nz → x: 4",
-          "w\nx: 3 links, w 8",
-          "w\ny: 2 links, w 3",
-          "w\nz: 3 links, w 9",
+          "w\nx: 3 links, w 4 in, 4 out",
+          "w\ny: 2 links, w 1 in, 2 out",
+          "w\nz: 3 links, w 5 in, 4 out",
         ],
       ],
       [
@@ -415,10 +415,10 @@ describe("titles on layout marks and cells", () => {
     const network = render({
       marks: [graph(links, { source: "a", target: "b", directed: true, labels: false })],
     }).titled;
-    const bowed = targetOf(network, "x → z: 1")!;
+    const bowed = targetOf(network, "x → z")!;
     expect(bowed).toMatch(/^<g [^>]*><title>[^<]*<\/title><path d="M[^"]*Q[^"]*(M[^"]*L[^"]*){2}"/);
     expect(bowed).toContain('stroke-width="1" pointer-events="stroke"');
-    const straight = targetOf(network, "x → y: 1")!;
+    const straight = targetOf(network, "x → y")!;
     expect(straight.match(/ d="([^"]*)"/)![1]!.match(/M/g)).toHaveLength(3);
     // Nodes, their circles and rings, over the links.
     expect(

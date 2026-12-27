@@ -119,7 +119,8 @@ class Tooltip:
     ``hg.TooltipField``. They belong to marks whose points or items are rows
     (lines, areas, bars, points, heatmaps, maps, 3D points, lines, and
     surfaces, radars, and gauges; pie slices, funnel stages, tree nodes, and
-    Sankey links that are one row): give them to the mark,
+    Sankey and network links that are one row; a network's nodes, in its
+    ``node_tooltip``): give them to the mark,
     ``chart.line(..., tooltip=hg.Tooltip(fields=["requests"]))``, or to a
     one-call helper, ``hg.line(..., tooltip=...)``, whose one mark
     takes them. The keyboard's announcements and hover events read them too.
@@ -238,9 +239,12 @@ class Tooltip:
             )
         return spec
 
-    def _mark_spec(self, mark: str) -> dict[str, Any]:
-        """The tooltip of mark ``mark``: its fields, content, heading, and total."""
-        role = Role(mark).field("tooltip")
+    def _mark_spec(
+        self, mark: str, option: str = "tooltip", measures: Sequence[str] = ()
+    ) -> dict[str, Any]:
+        """The tooltip of mark ``mark``, given as its ``option``: its fields,
+        content, heading, and total, whose parts take ``measures``."""
+        role = Role(mark).field(option)
         for name in ("axis_labels", "pin"):
             if getattr(self, name):
                 raise role.field(name).error("is the chart's; give it to the chart's tooltip")
@@ -250,18 +254,18 @@ class Tooltip:
             )
         spec: dict[str, Any] = {}
         tree = mark in ("treemap", "sunburst")
-        measures = _SUMMARIES.get(mark, ())
+        measures = measures or _SUMMARIES.get(mark, ())
         if mark in _SUMMARIES and self.fields is not None:
             raise role.field("fields").error(f"a {mark} summarizes rows; give content or heading")
         if self.content is not None:
             spec["content"] = located(
                 role.field("content"),
-                lambda: content_spec(self.content, f"{mark} tooltip content", tree, measures),
+                lambda: content_spec(self.content, f"{mark} {option} content", tree, measures),
             )
         if self.heading is not None:
             spec["heading"] = located(
                 role.field("heading"),
-                lambda: content_spec(self.heading, f"{mark} tooltip heading", tree, measures),
+                lambda: content_spec(self.heading, f"{mark} {option} heading", tree, measures),
             )
         if self.total is not None:
             at = role.field("total")
@@ -292,4 +296,4 @@ class Tooltip:
                 raise at.index(i).error(
                     f"expected a column name or an hg.TooltipField; received {shown(entry)}"
                 )
-        return {**spec, "fields": fields}
+        return {**spec, "fields": fields} if fields else spec

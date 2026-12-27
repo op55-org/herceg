@@ -8,6 +8,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { candlestick } from "../../src/marks/candlestick.ts";
 import { errorbar } from "../../src/marks/errorbar.ts";
+import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
@@ -108,6 +109,28 @@ describe("what a chart leaves out", () => {
       }
     },
   );
+
+  it("graph: rows no link is made of count by reason, a facet panel's own once", () => {
+    const t = table({
+      from: category(["a", null, "a", "a", "a", "a", "b", "b"]),
+      to: category(["b", "b", null, "b", "b", "b", "c", "c"]),
+      v: [1, 1, 1, Number.NaN, -2, 0, 1e308, 1e308],
+      day: category(["Mon", "Mon", "Tue", "Mon", "Tue", "Mon", "Mon", "Tue"]),
+    });
+    const marks = [graph(t, { source: "from", target: "to", value: "v" })];
+    const omissions = [
+      { reason: "missing-category", unit: "row", count: 1, field: "from" },
+      { reason: "missing-category", unit: "row", count: 1, field: "to" },
+      { reason: "missing-value", unit: "row", count: 1, field: "v" },
+      { reason: "negative", unit: "row", count: 1, field: "v" },
+      { reason: "overflow", unit: "row", count: 2, field: "v" },
+    ];
+    const { report, description } = reported({ marks });
+    // A zero is a link of nothing.
+    expect(report.marks).toEqual([{ mark: 0, omissions }]);
+    expect(description).toContain("2 rows summed into a total too large to represent.");
+    expect(reported({ marks, facet: facet("day") }).report.marks).toEqual([{ mark: 0, omissions }]);
+  });
 
   it("heatmap: a cell's later row replaces the earlier, whose value the key leaves out", () => {
     const cells = table({

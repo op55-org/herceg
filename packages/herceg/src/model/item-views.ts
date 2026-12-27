@@ -32,7 +32,7 @@ import {
 } from "../marks/layout-mark.ts";
 import type { ChartMark, Frame, Mark, MarkKey } from "../marks/mark.ts";
 import type { LayoutClock, NodePositions } from "../marks/node-positions.ts";
-import type { TooltipWriter } from "../marks/tooltip-fields.ts";
+import type { TooltipWriter, WrittenMark } from "../marks/tooltip-fields.ts";
 import type { DrillRoot } from "../marks/tree-data.ts";
 import type { Guide, Panel, Rect, Scene } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -1929,11 +1929,11 @@ export class ItemViews {
     const { key, label, names, color, text, value, px, py, outline, values, row, coverage } = item;
     // A map's or a 3D box's items name their layer among its layers.
     const mark = item.layer === undefined ? view.index : (view.indices?.[item.layer] ?? item.layer);
-    const owner = view.marks[mark] as (ChartMark & { table?: Table }) | undefined;
+    const owner = item.written ?? (view.marks[mark] as WrittenMark | undefined);
     // An item summing rows (a slice, a tree's node, a link) has fields where it is one row.
     const one =
       row ??
-      (owner?.spec.tooltip && owner.table ? this.soleRowAt(key, owner.table, view.key) : undefined);
+      (owner?.table && readsRow(owner) ? this.soleRowAt(key, owner.table, view.key) : undefined);
     const written = this.writer?.(owner, one, { label, value, text }, item.itemReader, names);
     return {
       axis: "item",
@@ -1963,6 +1963,12 @@ export class ItemViews {
       ...(this.#named && { panel: view.key }),
     };
   }
+}
+
+/** Whether a mark's tooltip reads fields of an item's row, which may take a scan of its table to find. */
+function readsRow({ spec: { tooltip } }: WrittenMark): boolean {
+  const parts = [...(tooltip?.content ?? []), ...(tooltip?.heading ?? [])];
+  return !!tooltip?.fields?.length || parts.some((part) => typeof part === "object" && part.field);
 }
 
 /**

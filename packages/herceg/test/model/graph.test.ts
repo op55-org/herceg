@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { type Table, table } from "../../src/data/table.ts";
+import { namedValue } from "../../src/format/named-value.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { GraphMark, graph, MAX_LINKS, MAX_NODES } from "../../src/marks/graph.ts";
 import { tablesOf } from "../../src/marks/layout-mark.ts";
@@ -16,8 +17,8 @@ import { building } from "../helpers/build.ts";
 import { legendOf } from "../helpers/guides.ts";
 import { itemsOf } from "../helpers/keyboard.ts";
 
-// Two teams joined through Ana. Bo and Ana talk both ways (one link of 5).
-// Left out: a link from Ana to herself, a row without a target, and, when
+// Two teams joined through Ana. Bo and Ana talk both ways (one link of 5),
+// and Ana to herself (a loop). Left out: a row without a target, and, when
 // messages are the value, a row of zero.
 const links = () =>
   table({
@@ -78,7 +79,7 @@ const labels = (scene: Scene) =>
   scene.panels[0]!.marks.filter((m): m is TextGeometry => m.kind === "text");
 
 const read = (model: ChartModel) =>
-  itemsOf(model).map(({ points: [item] }) => `${item!.label}: ${item!.text}`);
+  itemsOf(model).map(({ points: [item] }) => namedValue(item!.label, item!.text));
 
 describe("graph", () => {
   it("draws a circle per node in its group's color, ringed, over a path per kind of link", () => {
@@ -106,7 +107,7 @@ describe("graph", () => {
   it("reads nodes in the nodes table's order, then links in the order rows name them", () => {
     const { model } = build({ marks: [teams()] });
     expect(read(model)).toEqual([
-      "Ana: 3 links (team Data)",
+      "Ana: 4 links (team Data)",
       "Bo: 2 links (team Data)",
       "Cy: 2 links (team Data)",
       "Dee: 3 links (team Sales)",
@@ -114,17 +115,19 @@ describe("graph", () => {
       "Fay: 2 links (team Sales)",
       "Gus: 0 links (team Sales)",
       // Rows each way between Ana and Bo count as one link.
-      "Ana — Bo: 2",
-      "Ana — Cy: 1",
+      "Ana — Bo: 2 rows",
+      "Ana — Cy",
       // Without a value, rows count, so Bo — Cy's zero counts too.
-      "Cy — Bo: 2",
-      "Dee — Eve: 1",
-      "Eve — Fay: 1",
-      "Dee — Fay: 1",
-      "Ana — Dee: 1",
+      "Cy — Bo: 2 rows",
+      "Dee — Eve",
+      "Eve — Fay",
+      "Dee — Fay",
+      "Ana — Dee",
+      // Loops come after the links between two nodes.
+      "Ana — Ana",
     ]);
     const [first] = itemsOf(model);
-    expect([first!.axis, first!.label, first!.value]).toEqual(["item", "Links", 3]);
+    expect([first!.axis, first!.label, first!.value]).toEqual(["item", "Links", 4]);
     // Links are found by their names either way round.
     expect((model.inspectItem(JSON.stringify([0, "Bo", "Ana"])) as ItemInspection).key).toBe(
       JSON.stringify([0, "Ana", "Bo"]),
@@ -132,20 +135,20 @@ describe("graph", () => {
     expect(model.inspectItem(JSON.stringify([0, "Bo", "Dee"]))).toBeUndefined();
     expect(model.inspectItem("not json")).toBeUndefined();
     expect(model.layoutSummary()).toBe(
-      "Network of 7 nodes and 7 links in 2 groups; most connected: Ana (3 links). 1 link from a node to itself is not drawn.",
+      "Network of 7 nodes and 8 links in 2 groups; most connected: Ana (4 links).",
     );
   });
 
   it("sums values per pair into links' widths, and reports values and sizes", () => {
     const { model, scene } = build({ marks: [teams({ value: "messages", size: "followers" })] });
     expect(read(model).slice(0, 2)).toEqual([
-      "Ana: 3 links, messages 10 (team Data, followers 900)",
+      "Ana: 4 links, messages 19 (team Data, followers 900)",
       "Bo: 2 links, messages 6 (team Data, followers 100)",
     ]);
     expect(read(model)).toContain("Ana — Bo: 5");
-    // Widths run from 1 px toward 6 px at the heaviest link (Dee — Eve, 6).
+    // Widths run from 1 px toward 6 px at the heaviest link, Ana's loop of 9: Dee — Eve's 6 take 4.25.
     const widths = linksOf(scene).map(({ strokeWidth }) => strokeWidth);
-    expect(Math.max(...widths)).toBe(6);
+    expect(Math.max(...widths)).toBe(4.25);
     expect(Math.min(...widths)).toBeGreaterThanOrEqual(1);
     // Sizes by area: Ana's circle is the largest, Gus' the smallest.
     const radius = (name: string) => {
@@ -158,7 +161,7 @@ describe("graph", () => {
     expect(radius("Ana")).toBe(14);
     expect(radius("Gus")).toBeCloseTo(3.3, 1);
     expect(model.layoutSummary()).toBe(
-      "Network of 7 nodes and 7 links in 2 groups; most connected: Ana (3 links). Strongest link: Dee — Eve, messages 6. 1 link from a node to itself is not drawn.",
+      "Network of 7 nodes and 8 links in 2 groups; most connected: Ana (4 links). Strongest link: Ana — Ana, messages 9.",
     );
   });
 
@@ -209,12 +212,12 @@ describe("graph", () => {
     const after = model.inspectItem(JSON.stringify([0, "Ana"]))!.points[0]!;
     expect([after.px, after.py]).toEqual([before.px, before.py]);
     expect(model.inspectItem(JSON.stringify([0, "Dee"]))).toBeUndefined();
-    expect(read(model)).toHaveLength(6);
+    expect(read(model)).toHaveLength(7);
     // Counts and the most connected node follow what is drawn: Ana's link to Dee is hidden.
     expect(model.layoutSummary()).toBe(
-      "Network of 3 nodes and 3 links in 1 group; most connected: Ana (2 links). 1 link from a node to itself is not drawn.",
+      "Network of 3 nodes and 4 links in 1 group; most connected: Ana (3 links).",
     );
-    expect(read(model)[0]).toBe("Ana: 2 links (team Data)");
+    expect(read(model)[0]).toBe("Ana: 3 links (team Data)");
   });
 
   it("finds the node under the pointer, else the nearest link, else nothing", () => {
@@ -270,13 +273,39 @@ describe("graph", () => {
     expect(labels(build({ marks: [bare] }).scene)).toEqual([]);
   });
 
+  it("names as many nodes as `labels.max` lets, of those in view", () => {
+    // A ring, whose nodes are all as connected: the first come first.
+    const from = Array.from({ length: 60 }, (_, i) => `n${i}`);
+    const ring = table({ from, to: [...from.slice(1), "n0"] });
+    const shown = (labels: boolean | { max?: number }) =>
+      build(
+        {
+          marks: [graph(ring, { source: "from", target: "to", labels })],
+          interaction: { zoom: true },
+        },
+        1600,
+        1200,
+      );
+    const named = (scene: Scene) => labels(scene).flatMap(({ labels }) => labels);
+    expect(named(shown(true).scene)).toHaveLength(46);
+    expect(named(shown({ max: 60 }).scene)).toHaveLength(60);
+    const { model, scene } = shown({ max: 3 });
+    expect(named(scene).sort()).toEqual(["n0", "n1", "n2"]);
+    // Zoomed in on n30, across the ring from them.
+    const { px, py } = model.inspectItem('[0,"n30"]')!.points[0]!;
+    const { x, y } = model.items!.result()!.plane!;
+    const around = (at: number) => [at - 40, at + 40] as const;
+    model.items!.setView({ x: around(x.invert(px)), y: around(y.invert(py)) }, undefined);
+    expect(named(model.scene(estimateText))).toContain("n30");
+  });
+
   it("draws one color without groups, and muted nodes outside the nodes table", () => {
     const plain = build({ marks: [graph(links(), { source: "from", target: "to" })] });
     expect(legendOf(plain.scene)).toEqual([]);
     const fills = new Set(nodesOf(plain.scene).map(({ fill }) => fill));
     expect(fills).toEqual(new Set([LIGHT.palette[0]]));
     expect(linksOf(plain.scene).map(({ stroke }) => stroke)).toEqual([LIGHT.muted]);
-    expect(plain.model.layoutSummary()).toMatch(/^Network of 6 nodes and 7 links; most connected/);
+    expect(plain.model.layoutSummary()).toMatch(/^Network of 6 nodes and 8 links; most connected/);
     // Fay is missing from the nodes table; a later row moves Bo to Sales; a row without a name is left out.
     const partial = table({
       name: ["Ana", "Bo", "Cy", "Dee", "Eve", null as unknown as string, "Bo"],
@@ -294,7 +323,7 @@ describe("graph", () => {
       ],
     });
     expect(read(model).slice(0, 6)).toEqual([
-      "Ana: 3 links (team Data)",
+      "Ana: 4 links (team Data)",
       "Bo: 2 links (team Sales)",
       "Cy: 2 links (team Data)",
       "Dee: 3 links (team Sales)",
@@ -485,6 +514,8 @@ describe("graph", () => {
       "graph node: required with a nodes table",
     );
     expect(bad({ target: "to", color: "team" })).toThrow("fields of a nodes table");
-    expect(bad({ target: "to", labels: "yes" })).toThrow("marks[0].labels: expected true or false");
+    expect(bad({ target: "to", labels: "yes" })).toThrow(
+      "marks[0].labels: expected true, false, or { max }",
+    );
   });
 });

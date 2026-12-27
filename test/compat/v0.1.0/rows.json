@@ -7279,7 +7279,7 @@
         },
         {
           "capability": "reading.fields",
-          "check": "refused",
+          "check": "fields",
           "with": {
             "marks": [
               {
@@ -7290,14 +7290,13 @@
                 "node": "node",
                 "color": "kind",
                 "data": "links",
-                "tooltip": {"fields":["size"]}
+                "tooltip": {"fields":["group"]}
               }
             ],
             "inspection": {"mode":"nearest"}
           },
-          "code": "invalid-option",
-          "path": "marks[0].tooltip",
-          "valid": false
+          "at": {"label":"a — b"},
+          "fields": [["group","N"]]
         },
         {
           "capability": "reading.keyboard",

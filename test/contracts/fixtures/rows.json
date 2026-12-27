@@ -1415,8 +1415,11 @@
         "points": [["b", null, "2 links (kind m)"]],
         "keys": ["Links. a: 2 links (kind k)", "Links. b: 2 links (kind m)"],
         "describes": ["3 nodes", "3 links"],
-        "field": "size",
-        "fields": [["size", "2"]]
+        "field": "group",
+        "fieldsAt": {
+          "label": "a — b"
+        },
+        "fields": [["group", "N"]]
       },
       "lifecycle": {
         "view": {

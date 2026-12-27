@@ -2077,6 +2077,69 @@ def test_graphs_send_links_and_nodes_with_only_the_columns_they_read():
     assert sorted(spec["data"]["data"]["columns"]) == ["from", "kind", "name", "to"]
 
 
+def test_links_and_nodes_have_tooltips_of_their_own():
+    talks = {"from": ["a", "b"], "to": ["b", "c"], "n": [1.0, 2.0], "at": ["x", "y"]}
+    people = {"name": ["a", "b"], "at": ["u", "v"], "age": [1.0, 2.0], "team": ["x", "y"]}
+    parts = [hg.LabelPart(field="age"), " ", hg.LabelPart(measure="in")]
+    chart = hg.graph(
+        talks,
+        "from",
+        "to",
+        directed=True,
+        nodes=people,
+        node="name",
+        labels=hg.GraphLabels(max=60),
+        tooltip=hg.Tooltip(fields=["n"], pin="click"),
+        node_tooltip=hg.Tooltip(fields=["at"], content=parts),
+    )
+    spec, _ = chart.to_spec()
+    assert spec["tooltip"] == {"pin": "click"}
+    mark = spec["marks"][0]
+    assert mark["labels"] == {"max": 60}
+    assert mark["tooltip"] == {"fields": ["n"]}
+    assert mark["nodeTooltip"] == {
+        "fields": ["at"],
+        "content": [{"field": "age"}, " ", {"measure": "in"}],
+    }
+    # Each table sends the columns its own tooltip shows: both have an "at".
+    assert {name: sorted(table["columns"]) for name, table in spec["data"].items()} == {
+        "data": ["from", "n", "to"],
+        "data2": ["age", "at", "name"],
+    }
+    # No fields are none: the spec of nodes without a table takes no list of them.
+    node = hg.Tooltip(fields=[], content=[hg.LabelPart(measure="out")])
+    spec, _ = hg.sankey(talks, "from", "to", node_tooltip=node).to_spec()
+    assert spec["marks"][0]["nodeTooltip"] == {"content": [{"measure": "out"}]}
+
+    for draw, match in [
+        (
+            lambda: hg.graph(talks, "from", "to", node_tooltip=hg.Tooltip(fields=["n"])),
+            r"^graph node_tooltip fields\[0\]: names a column of the nodes table; give nodes",
+        ),
+        (
+            lambda: hg.graph(talks, "from", "to", node_tooltip=node),
+            r'^graph node_tooltip content\[0\] measure: "out" needs links with a direction; '
+            r'give directed=True, or "total"',
+        ),
+        (
+            lambda: hg.graph(talks, "from", "to", tooltip=node),
+            r"^graph tooltip content\[0\] measure: there are no measures here",
+        ),
+        (
+            lambda: hg.sankey(
+                talks, "from", "to", node_tooltip=hg.Tooltip(content=[hg.LabelPart(field="n")])
+            ),
+            r"^sankey node_tooltip content\[0\] field: nodes are names, not rows; give",
+        ),
+        (
+            lambda: hg.GraphLabels(max=0),
+            r"^GraphLabels max: expected a whole number from 1 to 2,000; received 0",
+        ),
+    ]:
+        with pytest.raises(hg.ChartError, match=match):
+            draw()
+
+
 def test_graphs_check_their_columns_and_size():
     talks = {"from": ["a", "b"], "to": ["b", "c"], "n": [1.0, 2.0]}
     people = {"name": ["a", "b"], "team": ["x", "y"], "age": [1.0, 2.0]}
@@ -2123,7 +2186,12 @@ def test_graphs_check_their_columns_and_size():
         ValueError, match="graph: draws at most 50,000 nodes and 200,000 links; .* 200,028 links"
     ):
         hg.Chart(dense).graph("from", "to")
-    hg.Chart({"from": dense["from"][:200_000], "to": dense["to"][:200_000]}).graph("from", "to")
+    most = {"from": dense["from"][:200_000], "to": dense["to"][:200_000]}
+    hg.Chart(most).graph("from", "to")
+    # A loop is a link too.
+    looped = {"from": [*most["from"], "n0"], "to": [*most["to"], "n0"]}
+    with pytest.raises(ValueError, match="200,001 links"):
+        hg.Chart(looped).graph("from", "to")
     # Pairs whose values overflow are left out before counting, as in the browser.
     overflowing = {
         "from": dense["from"][:-1] * 2,

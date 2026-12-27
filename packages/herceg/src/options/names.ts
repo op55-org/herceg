@@ -64,7 +64,7 @@ export const GEOSHAPE_NAMES: Names = [
   "table",
 ];
 export const GRAPH_NAMES: Names = [
-  " color directed halo id labels layout linkLabelField node nodes panel size source target value ",
+  " color directed halo id labels layout linkLabelField node nodeTooltip nodes panel size source target tooltip value ",
   "table",
 ];
 export const HEATMAP_NAMES: Names = [
@@ -122,7 +122,7 @@ export const RULE_NAMES: Names = [
   "table",
 ];
 export const SANKEY_NAMES: Names = [
-  " halo id labels nodeWidth panel sort source target tooltip value ",
+  " halo id labels nodeTooltip nodeWidth panel sort source target tooltip value ",
   "table",
 ];
 export const SEGMENT_NAMES: Names = [

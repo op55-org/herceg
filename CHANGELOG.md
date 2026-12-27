@@ -94,7 +94,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   events, and animation](docs/guide/interaction.md). Toolbars collapse to a
   keyboard-accessible menu in narrow charts. Tooltips can show a
   row's name alone, or say what a [bin, box, or violin](docs/guide/interaction.md#items-that-summarize-rows)
-  holds in your own words. Declare [clickable items](docs/guide/interaction.md#what-a-click-does)
+  holds in your own words, and [links and nodes](docs/guide/hierarchy-and-flow.md#tooltips-of-links-and-nodes)
+  have tooltips of their own. Declare [clickable items](docs/guide/interaction.md#what-a-click-does)
   to give pointer and keyboard users a cue when a click listener acts.
   Over a map, a network, or axes that zoom, [one finger can scroll the
   page](docs/guide/interaction.md#swipes-over-maps-and-networks) while two

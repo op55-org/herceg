@@ -447,6 +447,7 @@ export const GEOSHAPE_KEYS: Keys = /* @__PURE__ */ keys(
   "color colorDomain colorMidpoint colorType colors facet fill fillOpacity geometry id inspect itemKey label labelField panel stroke strokeWidth tooltip*",
   _MARK_TOOLTIP,
 );
+const _GRAPH_LABELS_SPEC: Keys = /* @__PURE__ */ keys("max");
 const _GRAPH_LAYOUT_CIRCULAR: Keys = /* @__PURE__ */ keys("sort type");
 const _GRAPH_LAYOUT_FORCE: Keys = /* @__PURE__ */ keys("settle type");
 const _GRAPH_LAYOUT_LAYERED: Keys = /* @__PURE__ */ keys("direction type");
@@ -458,10 +459,24 @@ const _GRAPH_LAYOUT: Keys = /* @__PURE__ */ tagged(
   _GRAPH_LAYOUT_FORCE,
   _GRAPH_LAYOUT_LAYERED,
 );
+const _GRAPH_NODE_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
+  "style*|format* measure|series|format value|field format|label",
+  _PART_STYLE,
+  _FORMAT,
+);
+const _GRAPH_NODE_TOOLTIP: Keys = /* @__PURE__ */ keys(
+  "content* fields* heading*",
+  _GRAPH_NODE_TOOLTIP_CONTENT,
+  _AREA_TOOLTIP_FIELDS,
+  _GRAPH_NODE_TOOLTIP_CONTENT,
+);
 export const GRAPH_KEYS: Keys = /* @__PURE__ */ keys(
-  "color directed halo* id labels layout* linkLabelField node nodes panel size source target value",
+  "color directed halo* id labels* layout* linkLabelField node nodeTooltip* nodes panel size source target tooltip* value",
   _HALO,
+  _GRAPH_LABELS_SPEC,
   _GRAPH_LAYOUT,
+  _GRAPH_NODE_TOOLTIP,
+  _MARK_TOOLTIP,
 );
 const _CALENDAR_BORDERS: Keys = /* @__PURE__ */ keys("dash every opacity stroke strokeWidth");
 const _HEATMAP_SAMPLING: Keys = /* @__PURE__ */ keys("reduce");
@@ -672,9 +687,20 @@ export const RULE_KEYS: Keys = /* @__PURE__ */ keys(
   _RULE_X,
   _RULE_X,
 );
+const _SANKEY_NODE_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
+  "style*|format* measure|series|format value",
+  _PART_STYLE,
+  _FORMAT,
+);
+const _NODE_TOOLTIP: Keys = /* @__PURE__ */ keys(
+  "content* heading*",
+  _SANKEY_NODE_TOOLTIP_CONTENT,
+  _SANKEY_NODE_TOOLTIP_CONTENT,
+);
 export const SANKEY_KEYS: Keys = /* @__PURE__ */ keys(
-  "halo* id labels nodeWidth panel sort source target tooltip* value",
+  "halo* id labels nodeTooltip* nodeWidth panel sort source target tooltip* value",
   _HALO,
+  _NODE_TOOLTIP,
   _MARK_TOOLTIP,
 );
 const _SEGMENT_CAPS_FROM_ARROW: Keys = /* @__PURE__ */ keys("length width");

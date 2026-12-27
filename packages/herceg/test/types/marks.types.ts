@@ -203,6 +203,23 @@ graph(talks, { source: "from", target: "to", nodes: people, node: "name", size: 
 graph(talks, { source: "from", target: "to", color: "from" });
 // @ts-expect-error a nodes table needs the field naming its nodes
 graph(talks, { source: "from", target: "to", nodes: people });
+// `tooltip` reads the links, and `nodeTooltip` the nodes, whose sums are measures.
+graph(talks, {
+  source: "from",
+  target: "to",
+  tooltip: { fields: ["messages"], content: [{ field: "from" }] },
+  nodes: people,
+  node: "name",
+  nodeTooltip: { fields: ["team"], content: [{ field: "team" }, { measure: "total" }] },
+});
+// @ts-expect-error "followers" is a field of the nodes, not the links
+graph(talks, { source: "from", target: "to", tooltip: { fields: ["followers"] } });
+// @ts-expect-error without a nodes table, nodes have no fields
+graph(talks, { source: "from", target: "to", nodeTooltip: { content: [{ field: "from" }] } });
+// @ts-expect-error nodes have no median
+graph(talks, { source: "from", target: "to", nodeTooltip: { content: [{ measure: "median" }] } });
+// @ts-expect-error a link has no measures
+graph(talks, { source: "from", target: "to", tooltip: { content: [{ measure: "total" }] } });
 // Layouts by name, or with their own options.
 graph(talks, { source: "from", target: "to", layout: "circular" });
 graph(talks, { source: "from", target: "to", layout: { type: "force", settle: false } });
@@ -341,6 +358,9 @@ treemap(org, { path: ["group"], value: "since" });
 pie(org, { category: "team", value: "since" });
 // @ts-expect-error times do not size flows
 sankey(org, { source: "team", target: "lead", value: "since" });
+sankey(org, { source: "team", target: "lead", nodeTooltip: { content: [{ measure: "in" }] } });
+// @ts-expect-error a Sankey diagram's nodes sum what flows in and out alone
+sankey(org, { source: "team", target: "lead", nodeTooltip: { content: [{ measure: "links" }] } });
 
 // Only vertical shapes go on the right axis.
 boxplot(readings, { x: "stage", y: "cpu", axis: "right" });

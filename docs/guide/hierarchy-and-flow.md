@@ -379,8 +379,9 @@ hg.sankey(energy, "source", "target", "twh")
   their source's color. Labels show a node's
   name and value inside the diagram, dropping values, then shortening
   names, then hiding labels that overlap a larger node's.
-- Tooltips report a node's inflow and outflow or a link's value. There is
-  no legend. The layout is recomputed whenever the table changes.
+- Tooltips report a node's inflow and outflow or a link's value, or what
+  `nodeTooltip` and `tooltip` write ([Tooltips of links and
+  nodes](#tooltips-of-links-and-nodes)). There is no legend. The layout is recomputed whenever the table changes.
 - Links spanning several columns pass behind the nodes between. Nodes
   cannot be placed by hand, and hovering a node does not highlight its
   links.
@@ -414,8 +415,15 @@ hg.graph(reports, "manager", "employee", layout={"type": "layered", "direction":
   for the same node replaces its color and size.
 - Links are undirected unless `directed: true`, which draws arrowheads and
   bows a pair's two links apart. Link width follows the sum of `value` (1
-  to 6 px). Invalid rows and self-links are left out and counted in the
-  description.
+  to 6 px).
+- A link from a node to itself is drawn as a loop, which points away from
+  the node's other links: out of a circle, across a layered layout's
+  direction. It is one link, which a directed network's nodes count both
+  in and out. Filter such rows out to draw none.
+- Rows without a source, a target, or a positive, finite value are left
+  out. The description counts them, but for rows of a zero, which are
+  links of nothing, as [`getOmissions()`](data.md#what-charts-leave-out)
+  does by reason.
 - `linkLabelField` writes a category at the middle of the heaviest links
   where it covers nothing.
 - Nodes are circles of 5 px, or sized by area with `size` (3 to 14 px),
@@ -423,11 +431,59 @@ hg.graph(reports, "manager", "employee", layout={"type": "layered", "direction":
   a category take its color, and the legend toggles categories; nodes
   whose row misses it are muted, or a group of their own where its display
   includes the missing category ([Missing categories](fields.md#missing-categories)).
-- Names stand beside the most connected nodes, or with `size`, the
-  largest: at most 50 of them, and fewer in larger networks (46 of 60, 35
-  of 100, 11 of 1,000). Of these, a name that would cover a node or another
-  name is left out; the tooltip names every node. `labels: false` turns the
-  names off.
+- Names stand beside the most connected nodes in view, or with `size`, the
+  largest: at most 50 of them, and fewer where more are in view (46 of 60,
+  35 of 100, 11 of 1,000), so zooming in names more. `labels: { max: 60 }`
+  (Python `labels=hg.GraphLabels(max=60)`) names up to that many, at most
+  2,000. It is a limit, not a promise: a name that would cover a node or
+  another name is left out; a larger chart, or zooming in, makes room.
+  The tooltip names every node. `labels: false` turns the names off.
+
+### Tooltips of links and nodes
+
+```ts
+graph(messages, {
+  source: "from",
+  target: "to",
+  value: "count",
+  directed: true,
+  nodes: people,
+  node: "name",
+  tooltip: { fields: ["sentAt"], content: [{ field: "from" }, " wrote to ", { field: "to" }] }, // links
+  nodeTooltip: { fields: ["team"], content: [{ series: true }, ": ", { measure: "in" }, " received"] }, // nodes
+});
+```
+
+```python
+hg.graph(messages, "from", "to", "count", directed=True, nodes=people, node="name",
+         tooltip=hg.Tooltip(fields=["sentAt"]),
+         node_tooltip=hg.Tooltip(content=[hg.LabelPart(series=True), ": ", hg.LabelPart(measure="in")]))
+```
+
+- A network's `tooltip` writes its links, from their table, and
+  `nodeTooltip` its nodes, from the `nodes` table; a Sankey diagram's write
+  its flows and its nodes, which have no table. Both take `content`,
+  `heading`, and `fields` as [other marks do](interaction.md#content);
+  without a nodes table, `nodeTooltip` takes no fields.
+- `{ field }` of the `source` or `target` writes a link's end, however
+  many rows the link sums. Other fields are read where a link, or a node,
+  is one row, and are "–" elsewhere; `fields` then show nothing.
+- `{ measure }` writes a number worked out for a node, in its own `format`
+  or as the mark writes it:
+
+  | Measure | Of a node |
+  | --- | --- |
+  | `"in"`, `"out"` | What its links bring in, and take out: the sums of `value`, or without one, how many: a Sankey diagram counts rows, as its bands are thick, and a network the distinct links drawn. In a network, with `directed: true`. |
+  | `"links"` | Networks: how many links are drawn at it. |
+  | `"total"` | Networks: its value in events and inspections: the sum of `value` over its links, both ways together, or how many links. |
+
+  Links into hidden groups do not count, and in a facet panel, only the
+  panel's links do.
+- Unless told otherwise, a node of a directed network with a `value` reads
+  what comes in and goes out ("2 links, Amount 5 in, 5 out"), and of an
+  undirected one, the total. A link without `value` reads its name, its
+  `linkLabelField`, and how many rows it is, where more than one
+  ("A → B: replies, 3 rows").
 
 **Layouts**
 
@@ -496,15 +552,11 @@ previous.destroy();
 **Limits.** At most 50,000 nodes and 200,000 links: `graph()` refuses
 more, and a network that grows past them draws nothing until it shrinks
 (its description says why). Layered layouts needing more than 500,000 bend
-points draw nothing. Networks take no `tooltip.fields`. Filter or
-aggregate larger networks first. Networks of 50,000 work units or more (a
+points draw nothing. Filter or aggregate larger networks first. Networks of 50,000 work units or more (a
 node counts one, a link a twentieth) draw with WebGL2: a settled pan of
 50,000 nodes and 200,000 links takes about 12 ms of main-thread work on an
 otherwise idle machine (17 on Canvas, which draws them without WebGL2) and
-about 2–2.5 ms while other work keeps cores busy ([Networks](../comparison.md#networks)). Names go
-to at most 50 nodes, chosen from the whole network rather than the part in
-view: zooming in makes room for names left out among them, and names no
-other nodes. Hovering a node does not highlight its neighbors, links of a
+about 2–2.5 ms while other work keeps cores busy ([Networks](../comparison.md#networks)). Hovering a node does not highlight its neighbors, links of a
 pair named differently have no label, and settling after a move reaches at
 most 1,000 nodes.
 

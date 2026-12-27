@@ -35,6 +35,7 @@ import { errorBarForm } from "../marks/errorbar.ts";
 import { heatmapFormError } from "../marks/heatmap-input.ts";
 import { hexbinFormError } from "../marks/hexbin-input.ts";
 import { histogramFormError, perAxisBins } from "../marks/histogram-input.ts";
+import { SANKEY_NODES } from "../marks/links.ts";
 import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
 import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
@@ -116,6 +117,7 @@ import {
   type DerivedSpec,
   type GeneratorSpec,
   type GeometryColumnSpec,
+  type GraphLabelsSpec,
   type GridFacetSpec,
   type GridLayoutSpec,
   type GridLinesSpec,
@@ -2223,6 +2225,18 @@ const totalFormat: Check = (f, at) => {
     throw refusal(at, "totals are numbers; give a number format");
 };
 
+/** The fields a tooltip shows, by name or with a label and format. */
+const tooltipFields = listOf(
+  "an array of fields",
+  textOr(
+    objectOf(
+      { field, label: string, format: axisFormat(undefined) },
+      ["field"],
+      "a field name or an object",
+    ),
+  ),
+);
+
 /** Refuses a mark's `heading: false` at `path`. */
 function noHeading(path: string): never {
   throw refusal(
@@ -2271,16 +2285,7 @@ function tooltipOf(tree: boolean, totals: boolean): Check {
         );
       total(t, at);
     },
-    fields: listOf(
-      "an array of fields",
-      textOr(
-        objectOf(
-          { field, label: string, format: axisFormat(undefined) },
-          ["field"],
-          "a field name or an object",
-        ),
-      ),
-    ),
+    fields: tooltipFields,
   });
 }
 
@@ -2450,6 +2455,29 @@ const LABEL_PARTS = 'a list of parts, such as ["Peak: ", { value: true }]';
 const labelContent = listOf(LABEL_PARTS, labelPart, 1);
 const tooltip = tooltipOf(false, false);
 const seriesTooltip = tooltipOf(false, true);
+
+/**
+ * The tooltip of a mark's nodes: parts, numbers worked out for the node
+ * (`measures`) among them, and where it has a table of nodes, its `fields`.
+ */
+function nodeTooltip(measures: readonly string[], fields?: Check): Check {
+  const measurePart = objectOf({
+    measure: oneOf(...measures),
+    format: axisFormat(undefined),
+    style: partStyle,
+  });
+  const parts = listOf(
+    LABEL_PARTS,
+    (part, at) => {
+      if (isRecord(part) && "measure" in part) return measurePart(part, at);
+      labelPart(part, at);
+      if (!fields && isRecord(part) && ("field" in part || "label" in part))
+        throw refusal(`${at}.${"field" in part ? "field" : "label"}`, SANKEY_NODES);
+    },
+    1,
+  );
+  return objectOf({ content: parts, heading: parts, ...(fields && { fields }) });
+}
 
 /**
  * The tooltip of marks of `type`, whose items summarize rows and have
@@ -3364,6 +3392,7 @@ const MARKS: MarkChecks = {
       nodeWidth: positive,
       sort: oneOf("input", "value"),
       tooltip,
+      nodeTooltip: nodeTooltip(["in", "out"]),
     },
   },
   graph: {
@@ -3379,7 +3408,22 @@ const MARKS: MarkChecks = {
       node: field,
       color: field,
       size: field,
-      labels: boolean,
+      labels: allowing(
+        objectOf<GraphLabelsSpec>(
+          {
+            max: numberThat(
+              "a whole number from 1 to 2000",
+              (v) => Number.isInteger(v) && v >= 1 && v <= 2000,
+            ),
+          },
+          [],
+          "true, false, or { max }",
+        ),
+        true,
+        false,
+      ),
+      tooltip,
+      nodeTooltip: nodeTooltip(["links", "in", "out", "total"], tooltipFields),
       layout: textOr(
         formBy("type", {
           force: objectOf({ type: string, settle: boolean }),

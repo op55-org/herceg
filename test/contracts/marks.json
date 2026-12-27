@@ -5334,6 +5334,7 @@
         "selection.receive",
         "selection.highlight",
         "reading.nearest",
+        "reading.fields",
         "reading.keyboard",
         "reading.description",
         "rendering.svg",
@@ -5510,17 +5511,6 @@
           "alternative": {
             "text": "Link it to the synced charts through a selection store: what one selects, the others highlight.",
             "proofs": ["graph.selection.click", "point.selection.receive"]
-          }
-        },
-        "reading.fields": {
-          "error": {
-            "code": "invalid-option",
-            "path": "marks[0].tooltip",
-            "message": "marks[0].tooltip: not a property of herceg's spec format; remove it, or load with { unknown: \"warn\" } or \"ignore\""
-          },
-          "alternative": {
-            "text": "Hover a node or a link: the tooltip names it.",
-            "proofs": ["graph.reading.nearest"]
           }
         }
       },

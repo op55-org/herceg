@@ -18,6 +18,7 @@ from ._encoding import (
     ChannelOption,
     Continuity,
     Encodings,
+    GraphLabels,
     LabelPart,
     MarkStyle,
     Measure,
@@ -59,8 +60,6 @@ def helper(function: Callable[_P, _R]) -> Callable[_P, _R]:
     does: otherwise Python's error would name ``Chart.__init__``, which the
     helper passes its chart options to."""
     express = function.__module__.startswith("herceg.express")
-    # Whose tooltips write what they do, and take no parts.
-    fixed = express or function.__name__ == "graph"
 
     # Read at the helper's first call, as a mark method's options are (see
     # `_check_method_options`).
@@ -77,19 +76,17 @@ def helper(function: Callable[_P, _R]) -> Callable[_P, _R]:
         tooltip = kwargs.get("tooltip")
         with refusing((function.__name__,), known):
             # Parts, fields, and totals are a mark's; a heading of False is the
-            # chart's, which these helpers take.
+            # chart's, which express's take.
             for name in ("fields", "content", "heading", "total"):
                 parts = getattr(tooltip, name, None) if isinstance(tooltip, Tooltip) else None
-                if not fixed or parts is None or parts is False:
+                if not express or parts is None or parts is False:
                     continue
                 raise (
                     Role(function.__name__)
                     .field("tooltip")
                     .field(name)
                     .error(
-                        f"a network's tooltips write its nodes and links as they are; drop {name}"
-                        if not express
-                        else "express charts draw tables they compute, without the data's other "
+                        "express charts draw tables they compute, without the data's other "
                         "columns; draw the chart with hg.Chart and give fields to its marks"
                         if name == "fields"
                         else "express charts write their own statistics in their tooltips; draw "
@@ -857,6 +854,7 @@ def sankey(
     labels: bool | None = None,
     node_width: float | None = None,
     sort: Literal["input", "value"] | None = None,
+    node_tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
     id: str | None = None,
@@ -877,10 +875,11 @@ def graph(
     node: str | None = None,
     color: str | None = None,
     size: str | None = None,
-    labels: bool | None = None,
+    labels: bool | GraphLabels | Mapping[str, Any] | None = None,
     directed: bool | None = None,
     link_label_field: str | None = None,
     layout: GraphLayout | None = None,
+    node_tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
     id: str | None = None,

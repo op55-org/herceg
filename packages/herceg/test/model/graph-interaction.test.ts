@@ -48,7 +48,7 @@ describe("directed networks", () => {
     expect(read([0, "a", "b"]).points[0]!.label).toBe("a → b");
     expect(read([0, "b", "a"]).points[0]!.label).toBe("b → a");
     // c → d's two rows are one link; d → c is none.
-    expect(read([0, "c", "d"]).points[0]!.text).toBe("2");
+    expect(read([0, "c", "d"]).points[0]!.text).toBe("2 rows");
     expect(read([0, "d", "c"])).toBeUndefined();
     // a ⇄ b bow apart as curves; a → c and c → d are straight, each with an arrowhead of two strokes.
     const bows = marksOf<ShapesGeometry>(scene, "shapes", "graph-bows");
@@ -90,8 +90,9 @@ describe("link labels", () => {
     expect(names.sort()).toEqual(["knows", "likes"]);
     const read = (key: unknown[]) =>
       (model.inspectItem(JSON.stringify(key)) as ItemInspection).points[0]!.text;
-    expect(read([0, "a", "b"])).toBe("likes: 2");
-    expect(read([0, "c", "d"])).toBe("2");
+    expect(read([0, "a", "b"])).toBe("likes, 2 rows");
+    expect(read([0, "a", "c"])).toBe("knows");
+    expect(read([0, "c", "d"])).toBe("2 rows");
     expect(model.layoutSummary()).toContain("1 link whose rows name it differently has no label.");
   });
 });

@@ -194,6 +194,8 @@ export interface WrittenMark {
     readonly tooltip?: Frozen<AnyTooltipSpec> | undefined;
     readonly id?: string | undefined;
   };
+  /** The mark's option the tooltip is, as refusals name it: "tooltip" when absent. */
+  readonly option?: "nodeTooltip";
 }
 
 /** A mark that totals readings, as tooltip writers read it: its value fields (`Mark.identity`) and how it is read besides. */
@@ -271,20 +273,21 @@ export type TooltipWriters = (
 /**
  * Refuses fields a mark's tooltip shows, and fields its content's and
  * heading's parts read, that its table does not have, naming them as
- * `mark` does. Parts and totals the mark does not take are refused by
+ * `mark` does, in its `option`. Parts and totals the mark does not take are refused by
  * its types and by the spec validator.
  */
 export function checkTooltip(
   table: Table | undefined,
   tooltip: Frozen<AnyTooltipSpec> | undefined,
   mark: string,
+  option = "tooltip",
 ): void {
   tooltip?.fields?.forEach((entry, i) => {
     requireField(
       table!,
       typeof entry === "string" ? entry : entry.field,
       ANY_KIND,
-      `${mark} tooltip.fields[${i}]`,
+      `${mark} ${option}.fields[${i}]`,
     );
   });
   for (const list of ["content", "heading"] as const)
@@ -297,7 +300,7 @@ export function checkTooltip(
           table!,
           read,
           ANY_KIND,
-          `${mark} tooltip.${list}[${i}].${field === undefined ? "label" : "field"}`,
+          `${mark} ${option}.${list}[${i}].${field === undefined ? "label" : "field"}`,
         );
     });
 }

@@ -221,6 +221,7 @@ export { type HistogramOptions, histogram } from "./marks/histogram.ts";
 export type { ItemInfo } from "./marks/layout-mark.ts";
 export { type LineOptions, line } from "./marks/line.ts";
 export { type Line3DOptions, line3d } from "./marks/line3d.ts";
+export type { NodeTooltip } from "./marks/links.ts";
 export {
   type AxisFormat,
   type ChartMark,

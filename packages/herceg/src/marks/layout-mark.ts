@@ -30,7 +30,7 @@ import { markKey } from "./hidden.ts";
 import { type ChartMark, type LegendScale, type Mark, type MarkKey, seriesOf } from "./mark.ts";
 import type { LayoutClock, NodePositions } from "./node-positions.ts";
 import type { SummaryBudget } from "./summary-budget.ts";
-import type { ItemReader } from "./tooltip-fields.ts";
+import type { ItemReader, WrittenMark } from "./tooltip-fields.ts";
 import type { Drill } from "./tree-data.ts";
 
 /**
@@ -221,6 +221,8 @@ export interface LayoutItem {
   names?: readonly (string | null)[];
   /** What tooltips' parts read of it besides its names (a node's sums), where its mark says. */
   itemReader?: ItemReader;
+  /** Whose tooltip writes it, where that is not its mark's (a network's node: of the nodes table). */
+  written?: WrittenMark;
   color: string;
   value: number;
   /** The value formatted, with its share where that means something. */

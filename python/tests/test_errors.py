@@ -426,6 +426,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA).treemap(path=["s"], value="v", labels=o),
         {},
     ),
+    "GraphLabels": (
+        "marks[0].labels",
+        lambda o: hg.Chart({"a": ["x"], "b": ["y"]}).graph("a", "b", labels=o),
+        {"max": 3},
+    ),
     "SunburstLabels": (
         "marks[0].labels",
         lambda o: hg.Chart(DATA).sunburst(path=["s"], value="v", labels=o),

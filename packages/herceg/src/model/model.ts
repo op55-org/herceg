@@ -1105,7 +1105,7 @@ export class ChartModel {
       !this.#features && (features > 0 || this.#clash),
       !LOADED[2] && features > 1,
       // A mark's tooltip shows fields, content, a heading, or a total.
-      !this.writers && config.marks.some((mark) => mark.spec.tooltip),
+      !this.writers && config.marks.some(({ spec }) => spec.tooltip || spec.nodeTooltip),
     ];
   }
 

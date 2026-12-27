@@ -10,9 +10,11 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 import numpy as np
 
 from .._data import Column
-from .._errors import ChartError, listed, located, shown
-from .._style import HaloOption, _flag, halo_spec
+from .._encoding import GraphLabels
+from .._errors import ChartError, Role, listed, located, shown
+from .._style import HaloOption, _flag, built_spec, halo_spec
 from .common import _check_method_options
+from .tooltips import Tooltip
 
 if TYPE_CHECKING:
     from .._chart import Chart
@@ -74,10 +76,12 @@ def graph(
     color: str | None = None,
     size: str | None = None,
     data: Any = None,
-    labels: bool | None = None,
+    labels: bool | GraphLabels | Mapping[str, Any] | None = None,
     directed: bool | None = None,
     link_label_field: str | None = None,
     layout: GraphLayout | None = None,
+    tooltip: Tooltip | None = None,
+    node_tooltip: Tooltip | None = None,
     panel: str | None = None,
     halo: HaloOption | None = None,
     id: str | None = None,
@@ -99,13 +103,24 @@ def graph(
     Links have no direction (rows either way between two nodes are one
     link) unless ``directed``, which draws them from source to target
     with arrowheads, a pair's links each way bowed apart. Rows without a
-    positive value and links from a node to itself are left out.
+    positive value are left out. A link from a node to itself is drawn as a
+    loop.
     ``link_label_field`` names a category column written along the links
     with room (none where a link's rows name it differently). ``nodes`` is
     a second data source with a row per node, named in its ``node``
     column, which adds nodes without links and colors nodes by the
     category column ``color`` (with a legend) or sizes them by ``size``;
-    nodes only links name have no color of their own. A network draws at
+    nodes only links name have no color of their own. ``labels`` names the
+    most connected nodes in view (with ``size``, the largest), at most 50 of
+    them, or as many as ``hg.GraphLabels(max=...)`` says, where a name covers
+    nothing.
+
+    ``tooltip`` is the links': ``hg.Tooltip(fields=[...])`` shows columns of
+    the row of a link that is one row, and its parts write a link's ends by
+    the ``source`` and ``target`` columns. ``node_tooltip`` is the nodes',
+    with columns of ``nodes``, and parts such as
+    ``hg.LabelPart(measure="total")``: ``"links"``, ``"total"``, and with
+    ``directed``, ``"in"`` and ``"out"``. A network draws at
     most 50,000 nodes and 200,000 links. It has its chart to itself, each
     facet panel (drawing the panel's links, and the nodes they join, where
     one layout of the whole network puts them), or the panel ``panel``
@@ -152,10 +167,14 @@ def graph(
             "node": node,
             "color": color,
             "size": size,
-            "labels": _flag(labels, "graph labels"),
+            "labels": labels
+            if labels is None or isinstance(labels, bool)
+            else built_spec(labels, GraphLabels, "graph labels"),
             "directed": directed,
             "linkLabelField": link_label_field,
             "layout": layout_spec,
+            "tooltip": self._mark_tooltip(table, tooltip, "graph"),
+            "nodeTooltip": _node_tooltip(self, node_table, node_tooltip, directed is True),
             "panel": panel,
             "id": id,
         },
@@ -164,6 +183,32 @@ def graph(
     if node_table is not None:
         self._node_tables[len(self._marks) - 1] = node_table
     return self
+
+
+def _node_tooltip(
+    self,  # type: Chart
+    table: int | None,
+    tooltip: Tooltip | None,
+    directed: bool,
+) -> dict[str, Any] | None:
+    """A network's ``node_tooltip`` as the spec takes it: undirected links
+    bring nothing in, nor take it out."""
+    for name in ("content", "heading"):
+        for i, part in enumerate(getattr(tooltip, name, None) or ()):
+            measure = part.get("measure") if isinstance(part, Mapping) else part
+            measure = getattr(measure, "measure", measure)
+            if not directed and not isinstance(part, str) and measure in ("in", "out"):
+                raise (
+                    Role("graph").field("node_tooltip").field(name).index(i).field("measure")
+                ).error(f'"{measure}" needs links with a direction; give directed=True, or "total"')
+    return self._mark_tooltip(
+        -1 if table is None else table,
+        tooltip,
+        "graph",
+        option="node_tooltip",
+        measures=("links", "in", "out", "total") if directed else ("links", "total"),
+        without="names a column of the nodes table; give nodes" if table is None else None,
+    )
 
 
 def _network_size(
@@ -295,8 +340,8 @@ def network_nodes(
     """A network's node names and how many links it draws, as the browser
     finds them: the names in the nodes table and in link rows with both
     ends and (with ``value``) a positive, finite value, and one link per pair
-    of different names (either way round, unless ``directed``) whose values
-    sum to a finite total."""
+    of names (either way round, unless ``directed``; a loop, for a name with
+    itself) whose values sum to a finite total."""
     keep = _drawn_rows(source, target, value)
     values = None if value is None else value.values
     # Derived tables have no rows here, and their empty codes are floats.
@@ -308,13 +353,12 @@ def network_nodes(
     starts, ends = ids[: len(a)], ids[len(a) :]
     low = starts if directed else np.minimum(starts, ends)
     high = ends if directed else np.maximum(starts, ends)
-    distinct = low != high
-    pairs, rows = np.unique((low * len(names) + high)[distinct], return_inverse=True)
+    pairs, rows = np.unique(low * len(names) + high, return_inverse=True)
     links_count = len(pairs)
     if values is not None:
         # Pairs whose values sum past the largest double are left out, as in the browser.
         with np.errstate(over="ignore"):
-            totals = np.bincount(rows, weights=values[keep][distinct], minlength=len(pairs))
+            totals = np.bincount(rows, weights=values[keep], minlength=len(pairs))
         links_count = int(np.count_nonzero(np.isfinite(totals)))
     found = {str(name) for name in names}
     if node is not None:

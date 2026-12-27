@@ -378,10 +378,10 @@ way when they would erase an item.
 | `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color, a weight, a map point's longitude or latitude; or a map region's shape | row, or observation |
 | `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, a hexagon's sum or mean, a histogram bin's start (a polygon's center), or a box plot group's median: every row it combines) | row, or observation |
 | `time-break` | A time inside a break of its time axis | row, or observation |
-| `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow, a tree node, a histogram's weight | row |
+| `negative` | A value below zero where the value is a size: a pie slice, a funnel stage, a Sankey flow, a network's link, a tree node, a histogram's weight | row |
 | `replaced` | A row a later one at the same heatmap cell or radar spoke replaced (`reduce: "last"`, the default) | row |
 | `cycle` | A Sankey flow that would close a cycle, with the rows it sums (`sourceRows`) | flow |
-| `overflow` | A total too large to represent: a flow's or slice's, with the rows it sums; or the rows summed into a heatmap cell or radar point (`reduce: "sum"`), or a histogram bin by their weights (all of a histogram's binned rows where it measures shares of such a total) | flow, slice, row, or observation |
+| `overflow` | A total too large to represent: a flow's or slice's, with the rows it sums; or the rows summed into a network's link, a heatmap cell or radar point (`reduce: "sum"`), or a histogram bin by their weights (all of a histogram's binned rows where it measures shares of such a total) | flow, slice, row, or observation |
 | `limit` | Past what the mark draws at all: spokes past what a radar draws (more than 100, or fewer than 3); a map point beyond the projection's latitudes (Mercator's 85°, or past a pole) | spoke, or row |
 
 An **observation** is one value field of a row that draws others, as a
@@ -394,13 +394,13 @@ reasons and units may come in a minor, so a reader should show one it does
 not know as it is.
 
 Lines, areas, bars, points, error bars, heatmaps, candlesticks, rugs,
-waterfalls, pies, funnels, radars, Sankey diagrams, treemaps, sunbursts,
+waterfalls, pies, funnels, radars, Sankey diagrams, networks, treemaps, sunbursts,
 map regions and points, histograms (2D too), hexagonal bins, box plots,
 boxen, and violins count. Histograms leave out, and do not count, what
 their options ask them to: values outside bins given, and a 2D
 histogram's cells at or under `threshold`. Map points and regions outside
 the room or the fitted box are out of view. Contours, dendrograms, annotations of a table, custom
-marks and segments, gauges, networks, and 3D marks have
+marks and segments, gauges, and 3D marks have
 `unreported: true`: their empty list promises nothing
 ([What each mark supports](support.md)).
 
@@ -415,7 +415,7 @@ its description does, at most once a second while rows change; exports and
 
 Heatmaps, histograms, hexagonal bins, box plots, boxen, violins, pies,
 funnels, radars, Sankey diagrams, trees, and maps count in the work that
-bins, groups, or places their rows. Other marks count in the pass
+bins, groups, or places their rows, networks when they are first asked. Other marks count in the pass
 that reads the description's count, range, and last value, once per change
 of their rows, as counters per mark and series. The description and the
 caption refresh at most once a second, so a streaming chart counts at most

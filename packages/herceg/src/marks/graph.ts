@@ -15,6 +15,7 @@ import type { CompiledFeatures } from "../model/features.ts";
 import { ItemViews } from "../model/item-views.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { InteractionConfig } from "../model/model.ts";
+import type { Omission } from "../model/omissions.ts";
 import { GRAPH_NAMES } from "../options/names.ts";
 import { made } from "../options/refuse.ts";
 import { isLightColor } from "../scale/color.ts";
@@ -29,7 +30,13 @@ import type {
   SegmentGeometry,
   ShapesGeometry,
 } from "../scene/scene.ts";
-import type { Frozen, GraphLayout, GraphSpec } from "../spec/spec.ts";
+import type {
+  Frozen,
+  GraphLabelsSpec,
+  GraphLayout,
+  GraphMeasure,
+  GraphSpec,
+} from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { specOf } from "./build.ts";
@@ -45,6 +52,14 @@ import {
   memberKeys,
   SoleRows,
 } from "./layout-mark.ts";
+import {
+  linkOmissions,
+  linkReader,
+  type NodeTooltip,
+  nodeReader,
+  nodeWriter,
+  sumText,
+} from "./links.ts";
 import {
   CATEGORY,
   DIM,
@@ -64,6 +79,7 @@ import {
 import { insidePolygon } from "./polygon.ts";
 import { distanceToSegment, inside } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
+import { checkTooltip, type MarkTooltip, type WrittenMark } from "./tooltip-fields.ts";
 
 export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
@@ -84,8 +100,18 @@ export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
    * room; a link of rows naming it differently has none.
    */
   linkLabelField?: CategoryField<S>;
-  /** Names beside the most connected (or largest) nodes that have room; true by default. */
-  labels?: boolean;
+  /**
+   * Names beside the most connected (or largest) nodes in view that have
+   * room; true by default, for at most 50 of them, fewer where more are in
+   * view, or at most `{ max }`.
+   */
+  labels?: boolean | GraphLabelsSpec;
+  /**
+   * What the tooltips of its links show: fields of the row a link is, where
+   * it is one row, and parts; the source and target fields write its ends,
+   * however many rows it sums. `nodeTooltip` is its nodes'.
+   */
+  tooltip?: MarkTooltip<S>;
   /**
    * How nodes are placed: "force" (the default), "circular", or "layered",
    * or an object naming one in `type` with its options (see `GraphLayout`).
@@ -95,7 +121,18 @@ export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
   /** With the chart's `panels`, the id of the panel the network has to itself. */
   panel?: string;
 } & (
-  | { nodes?: undefined; node?: undefined; color?: undefined; size?: undefined }
+  | {
+      nodes?: undefined;
+      node?: undefined;
+      color?: undefined;
+      size?: undefined;
+      /**
+       * What the tooltips of its nodes write: parts, `{ measure }` among
+       * them (`"links"`, `"total"`, and in directed networks `"in"` and
+       * `"out"`).
+       */
+      nodeTooltip?: NodeTooltip<Record<never, never>, GraphMeasure>;
+    }
   | {
       /** A table with a row per node, for nodes without links and for colors and sizes. */
       nodes: Table<N>;
@@ -105,6 +142,12 @@ export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
       color?: CategoryField<N>;
       /** Number field of `nodes` sizing nodes by area. */
       size?: NumberField<N>;
+      /**
+       * What the tooltips of its nodes show: fields of a node's row of
+       * `nodes`, and parts, `{ measure }` among them (`"links"`,
+       * `"total"`, and in directed networks `"in"` and `"out"`).
+       */
+      nodeTooltip?: NodeTooltip<N, GraphMeasure> & Pick<MarkTooltip<N>, "fields">;
     }
 );
 
@@ -146,9 +189,11 @@ const LINK_OPACITY = { light: 0.45, dark: 0.55 };
 const RING = 1.5;
 /**
  * How many of the most connected (or largest) nodes are labeled where they
- * have room, in networks of up to this many nodes; larger ones label fewer.
+ * have room, of up to this many in view; of more, fewer are.
  */
 const LABELED = 50;
+/** The most names a network can be asked for, which are measured in each frame. */
+const MAX_LABELED = 2000;
 /** Space between a node and its label, in pixels. */
 const LABEL_GAP = 4;
 /** Pointer reach beyond a node's edge or a link's, in pixels. */
@@ -161,9 +206,14 @@ const MAX_STRETCH = 1.3;
 /** How far a pair's two directed links bow apart: a share of their length, at most so many pixels. */
 const BOW = 0.12;
 const MAX_BOW = 28;
+/** The least width of a loop, a link from a node to itself, in pixels, and the chords it is picked by. */
+const LOOP = 14;
+const LOOP_CHORDS = 16;
 /** Arrowheads' sides, in pixels at the least, and their angle to the link. */
 const ARROW = 6;
 const ARROW_ANGLE = (24 * Math.PI) / 180;
+/** Straight up, in radians as pixels turn. */
+const UP = -Math.PI / 2;
 /** A mapping of numbers, as a scale's. */
 type Map1 = (value: number) => number;
 /** How far a layered layout's links each way between two nodes keep to either side, in pixels. */
@@ -219,6 +269,11 @@ interface Network extends LayoutNetwork {
   /** Per node: its `size` value, NaN where missing or infinite; undefined without `size`. */
   size: Float64Array | undefined;
   /**
+   * The network its layout reads: the links between two nodes. Loops, links
+   * from a node to itself, come after them in every array by link.
+   */
+  pairs: LayoutNetwork;
+  /**
    * Per link: its ends and its total. Directed links go from source to
    * target; undirected ones are named in the order their first row named them.
    */
@@ -242,10 +297,8 @@ interface Network extends LayoutNetwork {
   label: Int32Array | undefined;
   /** The label field's categories. */
   labels: readonly string[];
-  /** Nodes with links to themselves, which are left out. */
-  loops: number;
-  /** Links whose total overflows a double, which are left out. */
-  overflowed: number;
+  /** The rows its links leave out, by reason, once counted (see `#omissions`). */
+  omitted?: Omission[] | undefined;
 }
 
 /**
@@ -276,6 +329,8 @@ interface Placement {
   crowding: number;
   /** Layout units to the room's pixels, before overlapping nodes were pushed apart. */
   fit: LayoutFit;
+  /** The way each node with a loop has it point, in radians; undefined without loops. */
+  turns: Map<number, number> | undefined;
 }
 
 /** What a network's sketch is made from: when any of it changes, it is made again. */
@@ -314,11 +369,19 @@ interface Sketch {
   key: SketchKey;
   nodes: number[];
   links: number[];
-  /** Per node, its drawn links and the sum of their values. */
+  /**
+   * Per node, its drawn links, and the sums of what they bring in and take
+   * out (each link one without `value`); undirected links do so as their
+   * first row names their ends. A loop is one link, which a directed network
+   * counts both ways.
+   */
   degree: Int32Array;
-  weight: Float64Array;
+  into: Float64Array;
+  out: Float64Array;
   /** In a facet panel, per node, 1 where one of its links has rows there. */
   joined: Uint8Array | undefined;
+  /** The drawn loop of each node that has one; undefined where none has. */
+  loops: Map<number, number> | undefined;
   /** Per node, its place in `nodes`, -1 for none; per link, in `links`, made when first needed. */
   nodePlace: Int32Array;
   linkPlace: Int32Array | undefined;
@@ -329,8 +392,9 @@ interface Sketch {
   /** Per drawn link, by its place in `links`, its part's place in `parts`. */
   partOf: Int32Array;
   runs: NodeRun[];
-  /** The width of nodes' rings. */
+  /** The width of nodes' rings, and the largest node's radius. */
   thinnest: number;
+  widest: number;
   /** What the GPU painter uploads of it, made when first drawn there (see `gpuSketch`). */
   gpu?: GpuSketch | undefined;
 }
@@ -340,6 +404,8 @@ interface GpuSketch {
   routed: boolean;
   /** Per part, how many of its links are drawn straight: those of `drawn.ends`, part after part. */
   straight: Int32Array;
+  /** Per part, its other links, which the CPU routes. */
+  traced: number[][];
   drawn: NetworkSketch;
 }
 
@@ -409,6 +475,8 @@ export class GraphMark implements LayoutMark {
   #network: Network | undefined;
   /** The layout, its options filled in. */
   readonly #layout: NetworkLayout;
+  /** What writes its nodes in tooltips. */
+  readonly #nodeWriter: WrittenMark;
   /** Each facet panel's part of the network, by its rows (see `#part`). */
   readonly #parts = new WeakMap<Uint32Array, Network>();
   /** Networks with the group of nodes missing their color, by the network without it (see `#grouped`). */
@@ -451,6 +519,22 @@ export class GraphMark implements LayoutMark {
         "graph nodes: node, color, and size are fields of a nodes table; give nodes or drop them",
       );
     }
+    checkTooltip(links, spec.tooltip, "graph");
+    this.#nodeWriter = nodeWriter(
+      spec,
+      nodes,
+      "names a column of the nodes table; give nodes",
+      spec.directed ? ["links", "in", "out", "total"] : ["links", "total"],
+      (measure) =>
+        measure === "in" || measure === "out"
+          ? `"${measure}" needs links with a direction; give directed: true, or "total"`
+          : undefined,
+    );
+    const max = typeof spec.labels === "object" ? spec.labels.max : undefined;
+    if (max !== undefined && !(Number.isInteger(max) && max >= 1 && max <= MAX_LABELED))
+      throw new RangeError(
+        `graph labels.max: expected a whole number from 1 to ${MAX_LABELED.toLocaleString("en-US")}; received ${max}`,
+      );
     this.table = links;
     this.nodes = nodes;
     this.otherTables = nodes ? [nodes] : [];
@@ -554,7 +638,6 @@ export class GraphMark implements LayoutMark {
     const linkOfRow = new Int32Array(links.length).fill(-1);
     // Per link, which ways its rows run: from its source to its target (1), back (2).
     const ways: number[] = [];
-    const loops = new Set<number>();
     for (let row = 0; row < links.length; row++) {
       const a = from.codes[row]!;
       const b = to.codes[row]!;
@@ -563,10 +646,6 @@ export class GraphMark implements LayoutMark {
       if (!(value > 0 && value < Number.POSITIVE_INFINITY)) continue;
       const s = nodeOfCode(fromNodes, from.dictionary, a);
       const t = nodeOfCode(toNodes, to.dictionary, b);
-      if (s === t) {
-        loops.add(s);
-        continue;
-      }
       const key = this.#pair({ stride }, s, t);
       let link = linkOf.get(key);
       const code = named ? named.codes[row]! : -1;
@@ -584,14 +663,20 @@ export class GraphMark implements LayoutMark {
       linkOfRow[row] = link;
     }
 
-    // Totals beyond the largest double are left out, keeping link numbers dense.
+    // Totals beyond the largest double are left out, keeping link numbers
+    // dense; loops are numbered after the links between two nodes.
     const kept: number[] = [];
-    const renumber = new Int32Array(sums.length).fill(-1);
+    const loops: number[] = [];
     for (let link = 0; link < sums.length; link++)
-      if (sums[link]! < Number.POSITIVE_INFINITY) renumber[link] = kept.push(link) - 1;
-    if (kept.length < sums.length) {
+      if (sums[link]! < Number.POSITIVE_INFINITY)
+        (source[link] === target[link] ? loops : kept).push(link);
+    const between = kept.length;
+    for (const loop of loops) kept.push(loop);
+    if (loops.length > 0 || kept.length < sums.length) {
+      const renumber = new Int32Array(sums.length).fill(-1);
       linkOf.clear();
       kept.forEach((link, i) => {
+        renumber[link] = i;
         linkOf.set(this.#pair({ stride }, source[link]!, target[link]!), i);
       });
       for (let row = 0; row < linkOfRow.length; row++)
@@ -600,9 +685,12 @@ export class GraphMark implements LayoutMark {
     const count = names.length;
     const value = Float64Array.from(kept, (link) => sums[link]!);
     // Heavier links pull somewhat harder, without making the simulation stiff.
+    const pulls = value.subarray(0, between);
     let largest = 0;
-    for (const v of value) largest = Math.max(largest, v);
-    const network: Network = {
+    for (const v of pulls) largest = Math.max(largest, v);
+    let heaviest = largest;
+    for (const v of value.subarray(between)) heaviest = Math.max(heaviest, v);
+    const built: Omit<Network, "pairs"> = {
       versions,
       names,
       nodeOf,
@@ -614,11 +702,11 @@ export class GraphMark implements LayoutMark {
       source: Int32Array.from(kept, (link) => source[link]!),
       target: Int32Array.from(kept, (link) => target[link]!),
       value,
-      heaviest: largest,
+      heaviest,
       strength:
         spec.value === undefined
           ? undefined
-          : Float64Array.from(value, (v) => 0.5 + 0.5 * Math.sqrt(v / largest)),
+          : Float64Array.from(pulls, (v) => 0.5 + 0.5 * Math.sqrt(v / largest)),
       ways: Uint8Array.from(kept, (link) => ways[link]!),
       directed: spec.directed === true,
       linkOf,
@@ -626,9 +714,19 @@ export class GraphMark implements LayoutMark {
       linkOfRow,
       label: named ? Int32Array.from(kept, (link) => labels[link]!) : undefined,
       labels: named?.dictionary ?? [],
-      loops: loops.size,
-      overflowed: sums.length - kept.length,
     };
+    // One view of the links between two nodes for the layout's life: positions compare networks by identity.
+    const network: Network = Object.assign(built, {
+      pairs:
+        loops.length === 0
+          ? built
+          : {
+              ...built,
+              source: built.source.subarray(0, between),
+              target: built.target.subarray(0, between),
+              ways: built.ways.subarray(0, between),
+            },
+    });
     // Groups in the order of their first node.
     const groupIndex = new Map<number, number>();
     groupOf.forEach((code, node) => {
@@ -690,7 +788,7 @@ export class GraphMark implements LayoutMark {
     const circular = this.#layout.type === "circular";
     // A circle's labels stand outside it, beside the nodes at its left and right.
     const labelRoom = circular && margin > 0 ? Math.min(80, bounds.width / 6) : 0;
-    const inset = Math.max(largest + RING + 1, margin);
+    const inset = Math.max(largest + RING + 1, margin, this.#loopReach(network, radii, crowding));
     const options = {
       inset,
       insetX: Math.max(inset, labelRoom),
@@ -717,7 +815,63 @@ export class GraphMark implements LayoutMark {
     for (const r of radii) area += (2 * r + RING + 1) ** 2;
     if (this.#layout.type === "force" && area < inside.width * inside.height)
       separate(at, radii, inside, RING + 1);
-    return { key, at, radii, crowding, fit };
+    return { key, at, radii, crowding, fit, turns: this.#turns(network, at, fit) };
+  }
+
+  /**
+   * How far from its node's middle the largest loop of `network` may reach,
+   * stroke and arrowhead included: 0 without loops. A facet panel's are as
+   * wide as its own totals make them, up to the widest link.
+   */
+  #loopReach({ pairs, source }: Network, radii: Float64Array, crowding: number): number {
+    let widest = 0;
+    for (let link = pairs.source.length; link < source.length; link++)
+      widest = Math.max(widest, radii[source[link]!]!);
+    if (widest === 0) return 0;
+    const width = Math.max(0.6, crowding) * WIDTH_RANGE[this.spec.value === undefined ? 0 : 1];
+    return loopReach(rimOf(widest), width);
+  }
+
+  /**
+   * The way each node's loop points, nodes being at `at`: out of a circle,
+   * across a layered layout's direction, and elsewhere into the widest gap
+   * between the node's links, the one nearest upward of those as wide.
+   */
+  #turns(
+    { pairs, source }: Network,
+    at: Float64Array,
+    fit: LayoutFit,
+  ): Map<number, number> | undefined {
+    const first = pairs.source.length;
+    if (source.length === first) return undefined;
+    const turns = new Map<number, number>();
+    const layout = this.#layout;
+    if (layout.type === "layered") {
+      // Left of nodes over each other, whose names stand on the right.
+      const turn = layout.direction === "down" || layout.direction === "up" ? Math.PI : UP;
+      for (let link = first; link < source.length; link++) turns.set(source[link]!, turn);
+      return turns;
+    }
+    const looped = new Map<number, number[]>();
+    for (let link = first; link < source.length; link++) looped.set(source[link]!, []);
+    if (layout.type === "circular") {
+      // The circle's middle is the layout's 0, 0; one node alone stands there.
+      for (const node of looped.keys()) {
+        const dx = at[node * 2]! - (fit.cx - fit.mx * fit.sx);
+        const dy = at[node * 2 + 1]! - (fit.cy - fit.my * fit.sy);
+        turns.set(node, Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : UP);
+      }
+      return turns;
+    }
+    const angle = (from: number, to: number) =>
+      Math.atan2(at[to * 2 + 1]! - at[from * 2 + 1]!, at[to * 2]! - at[from * 2]!);
+    for (let link = 0; link < first; link++) {
+      const [s, t] = [source[link]!, pairs.target[link]!];
+      looped.get(s)?.push(angle(s, t));
+      looped.get(t)?.push(angle(t, s));
+    }
+    for (const [node, angles] of looped) turns.set(node, widestGap(angles));
+    return turns;
   }
 
   /**
@@ -783,7 +937,7 @@ export class GraphMark implements LayoutMark {
     }
     let heaviest = 0;
     for (const v of value) heaviest = Math.max(heaviest, v);
-    const part = { ...network, value, heaviest, label, turned };
+    const part = { ...network, value, heaviest, label, turned, omitted: undefined };
     this.#parts.set(rows, part);
     return part;
   }
@@ -831,8 +985,11 @@ export class GraphMark implements LayoutMark {
   draw(frame: LayoutFrame): LayoutResult {
     refuseValues(frame.keyed, this.spec.type);
     const whole = this.#build();
+    const { bounds, theme, hidden, locale, rows } = frame;
     // The chart's state of the panel keeps where nodes are; a lone mark keeps its own.
     const slot = frame.nodePositions ?? this.#positions;
+    // What the panel's rows leave out, whether or not its links can be drawn yet.
+    const omissions = () => this.#omissions(rows ? this.#part(whole, rows) : whole, rows);
     const refused = overLimit(whole);
     if (refused) {
       if (slot.current) this.#picking.delete(slot.current);
@@ -848,7 +1005,7 @@ export class GraphMark implements LayoutMark {
       const node = nodeOfKey(whole, frame.id, key);
       if (node >= 0) held.set(node, place);
     }
-    places.update(whole, this.#layout, held, frame.clock);
+    places.update(whole.pairs, this.#layout, held, frame.clock);
     if (places.failure) {
       // Links spanning more layers than a layered layout routes.
       this.#picking.delete(places);
@@ -864,11 +1021,11 @@ export class GraphMark implements LayoutMark {
       // Nodes can be moved already (moves restored as a chart mounts), though not dragged.
       return {
         ...drawnEmpty(`Arranging the ${describeNetwork(whole)}.`),
+        omissions,
         pending: true,
         moves: this.#unplaced(whole, frame.id),
       };
     }
-    const { bounds, theme, hidden, locale, rows } = frame;
     // A facet panel draws its rows' links, with their totals there, and the
     // nodes they join, where the whole network's layout puts them.
     const network = this.#grouped(rows ? this.#part(whole, rows) : whole, frame.features);
@@ -910,11 +1067,11 @@ export class GraphMark implements LayoutMark {
       hidden.has(groupKey(frame.id, name)) ? 1 : 0,
     );
 
-    const labeled = this.spec.labels ?? true;
+    const labeled = spec.labels !== false;
     // Room for half a line of text above and below, so labels at the edges fit.
     const margin = labeled ? Math.round(theme.fontSize * 1.25) / 2 : 0;
     const placement = this.#place(whole, places, bounds, margin);
-    const { radii, crowding, fit } = placement;
+    const { radii, crowding, fit, turns } = placement;
 
     const { heaviest } = network;
     // Links thin out in crowded rooms, as nodes shrink.
@@ -932,10 +1089,14 @@ export class GraphMark implements LayoutMark {
     // A directed link whose pair runs the other way too bows to its own side;
     // a layered layout's links curve through their bend points instead.
     const routes = places.routes;
+    const looped = (link: number) => source[link] === target[link];
     const bowed = (link: number) =>
-      !routes && directed && network.linkOf.has(this.#pair(network, target[link]!, source[link]!));
+      !routes &&
+      directed &&
+      !looped(link) &&
+      network.linkOf.has(this.#pair(network, target[link]!, source[link]!));
     // Most links are straight between their ends: indexed, and drawn on the GPU, without a route.
-    const straight = (link: number) => !routes && !bowed(link);
+    const straight = (link: number) => !routes && !looped(link) && !bowed(link);
     // What is drawn, whatever the view: kept while the view and the positions change.
     const sketch = this.#sketch(
       rows ?? places,
@@ -948,7 +1109,7 @@ export class GraphMark implements LayoutMark {
       },
       { rows, radii, widthOf, linkColor, colorOf, muted: theme.muted },
     );
-    const { nodes, links, degree, weight, joined, litNodes } = sketch;
+    const { nodes, links, degree, into, out, joined, litNodes } = sketch;
 
     const plane = graphView(fit, bounds, frame.viewport);
     const navigating = !!(frame.viewport?.x || frame.viewport?.y);
@@ -994,11 +1155,19 @@ export class GraphMark implements LayoutMark {
     const across = this.#layout.type === "layered" ? this.#layout.direction : undefined;
     // Many links are drawn through their bend points straight, which costs a chord a span.
     const curved = source.length <= CURVED_LINKS;
+    const rim = (node: number) => rimOf(radii[node]!);
+    // The length of the sides of arrowheads on links `width` wide.
+    const headOf = (width: number) => Math.max(ARROW * Math.max(0.6, crowding), width * 2.5);
     // Routes from nodes' pixels, bend points mapped from layout units as they are.
     const routing =
       (px: (node: number) => number, py: (node: number) => number, mapX: Map1, mapY: Map1) =>
       (link: number): Route => {
         const [s, t] = [source[link]!, target[link]!];
+        if (s === t) {
+          const width = widthOf(link);
+          const side = directed ? headOf(width) : 0;
+          return loopRoute(px(s), py(s), rim(s), width, turns!.get(s)!, side);
+        }
         if (!routes) return routeOf(px(s), py(s), px(t), py(t), bowed(link));
         const points = [px(s), py(s)];
         for (let k = routes.starts[link]!; k < routes.starts[link + 1]!; k++)
@@ -1022,14 +1191,14 @@ export class GraphMark implements LayoutMark {
     );
     /**
      * Pushes x0, y0, x1, y1 of the segments link `link` is drawn with onto
-     * `coords`, and returns the path data of its bow, if it bows; with
-     * `curves`, pushes the bow's ends and control there instead, as the path
-     * data rounds them.
+     * `coords`, and returns the path data of its bow or loop, if it has one;
+     * with `curves`, pushes the ends and control of each of its curves there
+     * instead, as the path data rounds them.
      */
     const trace = (link: number, width: number, coords: number[], curves?: number[]): string => {
       const t = target[link]!;
       // Undirected layered links of large networks go straight between their bend points.
-      if (!directed && routes && !curved) {
+      if (!directed && routes && !curved && !looped(link)) {
         let [ax, ay] = [x(source[link]!), y(source[link]!)];
         for (let k = routes.starts[link]!; k < routes.starts[link + 1]!; k++) {
           const bx = plane.x.map(routes.bends[k * 2]!);
@@ -1041,37 +1210,47 @@ export class GraphMark implements LayoutMark {
         return "";
       }
       const r = route(link);
-      // Directed links end at the target's ring, an arrowhead's tip there.
-      const end = directed ? radii[t]! + ringWidth(radii[t]!) + 0.5 : 0;
+      // Directed links end at the target's ring, an arrowhead's tip there; loops do already.
+      const end = directed && !looped(link) ? rim(t) : 0;
       const [ex, ey] = r.pointBack(end);
-      let d = "";
-      if (r.bow && curves)
-        for (const v of [r.x0, r.y0, r.cx, r.cy, ex, ey]) curves.push(Math.round(v * 10) / 10);
-      else if (r.bow) d = `M${n(r.x0)} ${n(r.y0)}Q${n(r.cx)} ${n(r.cy)} ${n(ex)} ${n(ey)}`;
-      else if (r.path) {
+      const bends = r.bow ? [r.x0, r.y0, r.cx, r.cy, ex, ey] : r.loop;
+      if (!bends && r.path) {
         // Chords of the curve, the last ending at the arrowhead's tip.
         const { path } = r;
         for (let i = 2; i < path.length; i += 2) {
           const last = i === path.length - 2;
           coords.push(path[i - 2]!, path[i - 1]!, last ? ex : path[i]!, last ? ey : path[i + 1]!);
         }
-      } else coords.push(r.x0, r.y0, ex, ey);
-      if (directed) {
-        const [ux, uy] = r.direction();
-        const side = Math.max(ARROW * Math.max(0.6, crowding), width * 2.5);
-        for (const turn of [ARROW_ANGLE, -ARROW_ANGLE]) {
-          const cos = Math.cos(turn);
-          const sin = Math.sin(turn);
-          coords.push(ex, ey, ex - side * (ux * cos - uy * sin), ey - side * (ux * sin + uy * cos));
-        }
+      } else if (!bends) coords.push(r.x0, r.y0, ex, ey);
+      if (directed && !r.loop) {
+        const direction = r.direction();
+        const side = headOf(width);
+        for (const turn of [ARROW_ANGLE, -ARROW_ANGLE])
+          coords.push(ex, ey, ...wing(ex, ey, direction, side, turn));
+      }
+      if (!bends) return "";
+      if (curves) {
+        for (const v of bends) curves.push(Math.round(v * 10) / 10);
+        return "";
+      }
+      let d = "";
+      for (let k = 0; k < bends.length; k += 6) {
+        const [x0, y0, cx, cy, x1, y1] = bends.slice(k, k + 6).map((v) => n(v)) as string[];
+        const start = `${x0} ${y0}`;
+        d += `${d.endsWith(` ${start}`) ? "" : `M${start}`}Q${cx} ${cy} ${x1} ${y1}`;
       }
       return d;
     };
+    // How far from its node the largest loop reaches.
+    let widestLoop = 0;
+    for (const [node, link] of sketch.loops ?? [])
+      widestLoop = Math.max(widestLoop, loopReach(rim(node), widthOf(link)));
     const ringColor = surface(theme);
     const opacity = LINK_OPACITY[isLightColor(ringColor) === false ? "dark" : "light"];
     // Links are drawn part by part, each part's straight links before its
-    // bowed ones, and in order within those.
-    const layer = (i: number) => sketch.partOf[i]! * 2 + (bowed(links[i]!) ? 1 : 0);
+    // bowed ones and loops, and in order within those.
+    const layer = (i: number) =>
+      sketch.partOf[i]! * 2 + (looped(links[i]!) || bowed(links[i]!) ? 1 : 0);
     const linkAbove = (i: number, j: number) =>
       layer(i) !== layer(j) ? layer(i) > layer(j) : i > j;
     const font = `${theme.fontSize}px ${theme.font}`;
@@ -1081,24 +1260,23 @@ export class GraphMark implements LayoutMark {
       const geometry: Geometry[] = [];
       sketch.parts.forEach(({ width, color, dim, links: members }, i) => {
         const shown = dim ? opacity * DIM : opacity;
-        let coords: Float32Array;
         let d = "";
-        if (!directed && !routes) {
-          // Undirected straight links, most of them in large networks, need no route.
-          coords = new Float32Array(members.length * 4);
-          for (let k = 0; k < members.length; k++) {
-            const s = source[members[k]!]! * 2;
-            const t = target[members[k]!]! * 2;
-            coords[k * 4] = at[s]!;
-            coords[k * 4 + 1] = at[s + 1]!;
-            coords[k * 4 + 2] = at[t]!;
-            coords[k * 4 + 3] = at[t + 1]!;
-          }
-        } else {
-          const traced: number[] = [];
-          for (const link of members) d += trace(link, width, traced);
-          coords = Float32Array.from(traced);
+        // Undirected straight links, most of them in large networks, need no
+        // route; loops, last among a part's links, do.
+        let direct = directed || routes ? 0 : members.length;
+        while (direct > 0 && looped(members[direct - 1]!)) direct--;
+        const traced: number[] = [];
+        for (let k = direct; k < members.length; k++) d += trace(members[k]!, width, traced);
+        const coords = new Float32Array(direct * 4 + traced.length);
+        for (let k = 0; k < direct; k++) {
+          const s = source[members[k]!]! * 2;
+          const t = target[members[k]!]! * 2;
+          coords[k * 4] = at[s]!;
+          coords[k * 4 + 1] = at[s + 1]!;
+          coords[k * 4 + 2] = at[t]!;
+          coords[k * 4 + 3] = at[t + 1]!;
         }
+        coords.set(traced, direct * 4);
         if (coords.length > 0)
           geometry.push({
             kind: "segments",
@@ -1158,27 +1336,24 @@ export class GraphMark implements LayoutMark {
     const geometry: Geometry[] = [];
     if (frame.clouds && nodes.length + links.length / 20 >= GPU_WORK) {
       const gpu = gpuSketch(sketch, !!routes, straight, (link) =>
-        directed ? radii[target[link]!]! + ringWidth(radii[target[link]!]!) + 0.5 : 0,
+        directed ? rim(target[link]!) : 0,
       );
       const moves = [...(moved ?? [])];
       let first = 0;
       const strokes: LinkStroke[] = [];
-      sketch.parts.forEach(({ width, color, dim, links: members }, i) => {
+      sketch.parts.forEach(({ width, color, dim }, i) => {
         const style = { width, color, opacity: dim ? opacity * DIM : opacity };
         const count = gpu.straight[i]!;
-        // What only the CPU routes: every link through bend points, a bowed
-        // link's arrowhead (along its curve) and the curve itself, its own stroke.
+        // What only the CPU routes: every link through bend points, loops, a
+        // bowed link's arrowhead (along its curve) and the curve itself, its own stroke.
         const traced: number[] = [];
         const curves: number[] = [];
-        if (count < members.length)
-          for (const link of members) if (!straight(link)) trace(link, width, traced, curves);
+        for (const link of gpu.traced[i]!) trace(link, width, traced, curves);
         strokes.push({
           ...style,
           first,
           count,
-          arrow: directed
-            ? [Math.max(ARROW * Math.max(0.6, crowding), width * 2.5), ARROW_ANGLE]
-            : undefined,
+          arrow: directed ? [headOf(width), ARROW_ANGLE] : undefined,
           segments: traced.length ? Float32Array.from(traced) : undefined,
         });
         if (curves.length)
@@ -1199,16 +1374,31 @@ export class GraphMark implements LayoutMark {
         placed: placedGeometry,
       } as NetworkGeometry);
     } else geometry.push(...placedGeometry());
-    // Labels' boxes, x0, y0, x1, y1 each, which later labels keep clear of.
-    const placed: number[] = [];
-    // A circle's labels point outward: left of the nodes on its left half.
-    const middle = plane.x.map(0);
-    const leftward =
-      this.#layout.type === "circular" ? (node: number) => x(node) < middle : () => false;
-    if (labeled)
-      geometry.push(...this.#labels(written, nodes, degree, at, radii, frame, placed, leftward));
-    if (network.label)
-      geometry.push(...this.#linkLabels(written, links, route, at, radii, nodes, frame, placed));
+    if (labeled || network.label) {
+      // A circle's labels point outward: left of the nodes on its left half.
+      const middle = plane.x.map(0);
+      const leftward =
+        this.#layout.type === "circular" ? (node: number) => x(node) < middle : () => false;
+      // What names keep clear of: nodes, names already placed, and beside nodes, loops.
+      const loopOf = (node: number) => {
+        const link = sketch.loops?.get(node);
+        return link === undefined
+          ? undefined
+          : loopCircle(x(node), y(node), rim(node), widthOf(link), turns!.get(node)!);
+      };
+      const covers = covering(
+        bounds,
+        nodes,
+        at,
+        radii,
+        Math.max(sketch.widest, widestLoop),
+        margin,
+        loopOf,
+      );
+      if (labeled)
+        geometry.push(...this.#labels(written, degree, at, radii, frame, covers, leftward));
+      if (network.label) geometry.push(...this.#linkLabels(written, links, route, frame, covers));
+    }
 
     const nodeLabel = (field: string) => nodeText?.label(field) ?? field;
     const groupText = nodeText?.value(spec.color);
@@ -1223,17 +1413,34 @@ export class GraphMark implements LayoutMark {
       if (network.size && Number.isFinite(network.size[node]))
         details.push(`${nodeLabel(size!)} ${sizeText(network.size[node]!)}`);
       let text = plural(degree[node]!, "link", "links");
-      // Links' totals are finite, but a node's sum of them can overflow.
-      const total = weight[node]! < Number.POSITIVE_INFINITY ? weight[node]! : Number.NaN;
-      if (spec.value !== undefined)
-        text += `, ${valueLabel} ${Number.isNaN(total) ? "too large to total" : amount(total)}`;
+      const measured = spec.value !== undefined;
+      const numbers = {
+        links: degree[node]!,
+        total: measured ? into[node]! + out[node]! : degree[node]!,
+        ...(directed && { in: into[node]!, out: out[node]! }),
+      };
+      const write = sumText(amount);
+      if (measured) {
+        const ways = [
+          into[node]! > 0 ? `${write(into[node]!)} in` : "",
+          out[node]! > 0 ? `${write(out[node]!)} out` : "",
+        ].filter(Boolean);
+        text += `, ${valueLabel} ${directed && ways.length > 0 ? ways.join(", ") : write(numbers.total)}`;
+      }
       if (details.length > 0) text += ` (${details.join(", ")})`;
       return {
         key: JSON.stringify([frame.id, names[node]]),
         label: written.names[node]!,
         color: colorOf(node),
-        value: spec.value === undefined ? degree[node]! : total,
+        value: numbers.total < Number.POSITIVE_INFINITY ? numbers.total : Number.NaN,
         text,
+        written: this.#nodeWriter,
+        itemReader: nodeReader(
+          numbers,
+          (value, measure) => (measure === "links" ? format : write)(value),
+          spec.node,
+          names[node],
+        ),
         px: x(node),
         py: y(node),
         outline: circle(x(node), y(node), radii[node]! + ringWidth(radii[node]!) + 1.5),
@@ -1244,14 +1451,19 @@ export class GraphMark implements LayoutMark {
       const [s, t] = endsOf(network, link);
       const r = route(link);
       const code = network.label?.[link] ?? -1;
-      const named = code >= 0 ? `${written.labels[code]}: ` : "";
+      const named = code >= 0 ? written.labels[code]! : "";
+      // Without values, a link says how many rows it is, where more than one.
+      const count = value[link]!;
+      const said =
+        spec.value !== undefined ? amount(count) : count > 1 ? plural(count, "row", "rows") : "";
       const [mx, my] = r.middle();
       return {
         key: JSON.stringify([frame.id, names[s], names[t]]),
         label: `${written.names[s]} ${directed ? "→" : "—"} ${written.names[t]}`,
         color: linkColor(link),
         value: value[link]!,
-        text: `${named}${amount(value[link]!)}`,
+        text: [named, said].filter(Boolean).join(spec.value === undefined ? ", " : ": "),
+        itemReader: linkReader(spec, names[s]!, names[t]!),
         px: mx,
         py: my,
         outline: routePath(r, widthOf(link) / 2 + 2),
@@ -1348,7 +1560,7 @@ export class GraphMark implements LayoutMark {
       largest = Math.max(largest, radii[node]!);
     }
     // With room for the nodes' circles and links' strokes around them.
-    const pad = Math.max(largest, WIDTH_RANGE[1] / 2 + 2) + REACH;
+    const pad = Math.max(largest, widestLoop, WIDTH_RANGE[1] / 2 + 2) + REACH;
     [left, top, right, bottom] = [left - pad, top - pad, right + pad, bottom + pad];
     const indexed = {
       x: Math.max(left, bounds.x - 2 * bounds.width),
@@ -1403,8 +1615,18 @@ export class GraphMark implements LayoutMark {
         ? reach + Math.hypot(r.cx - (r.x0 + r.x1) / 2, r.cy - (r.y0 + r.y1) / 2) / 2
         : reach;
     };
+    // Loops keep their size as the view zooms: a box around their node holds them at any zoom.
+    const loopBox = (link: number): [number, number, number, number] => {
+      const node = source[link]!;
+      const far = loopReach(rim(node), widthOf(link)) + REACH;
+      return [bx(node) - far, by(node) - far, bx(node) + far, by(node) + far];
+    };
     const placeLink: Visit = (grid, i, add) => {
       const link = links[i]!;
+      if (looped(link)) {
+        grid.box(i, ...loopBox(link), add);
+        return;
+      }
       if (straight(link)) {
         const [s, t] = [source[link]!, target[link]!];
         grid.segment(i, bx(s), by(s), bx(t), by(t), widthOf(link) / 2 + REACH, add);
@@ -1419,6 +1641,7 @@ export class GraphMark implements LayoutMark {
     };
     const linkBeyond = (i: number) => {
       const link = links[i]!;
+      if (looped(link)) return beyond(...loopBox(link));
       if (straight(link)) {
         const [s, t] = [source[link]!, target[link]!];
         const reach = widthOf(link) / 2 + REACH;
@@ -1558,6 +1781,7 @@ export class GraphMark implements LayoutMark {
         return place < 0 ? -1 : nodes.length + place;
       },
       summary: () => this.#summary(written, nodes, links, degree, places, amount, valueLabel),
+      omissions,
       // A node stands for its rows of the nodes table, a link for those of the links table.
       rowsOf: (key, table, hold) => {
         const parts = keyParts(key);
@@ -1621,6 +1845,23 @@ export class GraphMark implements LayoutMark {
       moves,
       pending: places.pending,
     };
+  }
+
+  /**
+   * What the links of `network`, of `rows` (all rows without them), leave
+   * out: rows without a source, a target, or a value, or of a negative one,
+   * and those of links of a total too large to represent.
+   */
+  #omissions(network: Network, rows: Uint32Array | undefined): Omission[] {
+    if (network.omitted) return network.omitted;
+    const { spec, table } = this;
+    let overflowed = 0;
+    const tally = linkOmissions(table, spec, rows, undefined, (row) => {
+      if (network.linkOfRow[row]! < 0) overflowed++;
+    });
+    tally.add("overflow", "row", overflowed, spec.value);
+    network.omitted = tally.list();
+    return network.omitted;
   }
 
   /**
@@ -1693,14 +1934,23 @@ export class GraphMark implements LayoutMark {
     const links: number[] = [];
     for (let link = 0; link < source.length; link++)
       if (shown(source[link]!) && shown(target[link]!) && value[link]! > 0) links.push(link);
-    // Each node's drawn links and the sum of their values: links into hidden groups do not count.
+    // Each node's drawn links and the sums of their values: links into hidden groups do not count.
     const degree = new Int32Array(count);
-    const weight = new Float64Array(count);
+    const into = new Float64Array(count);
+    const out = new Float64Array(count);
+    const measured = this.spec.value !== undefined;
+    let loops: Map<number, number> | undefined;
     for (const link of links) {
-      degree[source[link]!]!++;
-      degree[target[link]!]!++;
-      weight[source[link]!]! += value[link]!;
-      weight[target[link]!]! += value[link]!;
+      const [s, t] = [source[link]!, target[link]!];
+      const amount = measured ? value[link]! : 1;
+      degree[s]!++;
+      out[s]! += amount;
+      if (s === t) {
+        loops ??= new Map();
+        loops.set(s, link);
+        if (!this.spec.directed) continue;
+      } else degree[t]!++;
+      into[t]! += amount;
     }
     const nodePlace = new Int32Array(count).fill(-1);
     nodes.forEach((node, i) => {
@@ -1759,8 +2009,10 @@ export class GraphMark implements LayoutMark {
       nodes,
       links,
       degree,
-      weight,
+      into,
+      out,
       joined,
+      loops,
       nodePlace,
       linkPlace: undefined,
       litNodes,
@@ -1804,19 +2056,24 @@ export class GraphMark implements LayoutMark {
   /**
    * The nodes' runs of points, stacked largest first so smaller ones on top
    * of them stay visible; with `lit`, those it leaves out dimmed below the
-   * others; and the width of their rings, the thinnest any node takes.
+   * others; the width of their rings, the thinnest any node takes; and
+   * the widest node's radius.
    */
   #nodeRuns(
     nodes: readonly number[],
     radii: Float64Array,
     colorOf: (node: number) => string,
     lit: Uint8Array | undefined,
-  ): Pick<Sketch, "runs" | "thinnest"> {
+  ): Pick<Sketch, "runs" | "thinnest" | "widest"> {
     const parts = lit
       ? [nodes.filter((node) => !lit[node]), nodes.filter((node) => lit[node])]
       : [nodes];
     let thinnest = RING;
-    for (const node of nodes) thinnest = Math.min(thinnest, ringWidth(radii[node]!));
+    let widest = 0;
+    for (const node of nodes) {
+      thinnest = Math.min(thinnest, ringWidth(radii[node]!));
+      widest = Math.max(widest, radii[node]!);
+    }
     const runs: NodeRun[] = [];
     parts.forEach((part, i) => {
       const dim = lit !== undefined && i === 0;
@@ -1857,7 +2114,7 @@ export class GraphMark implements LayoutMark {
         start = end;
       }
     });
-    return { runs, thinnest };
+    return { runs, thinnest, widest };
   }
 
   /** Per node, its radius in pixels: `size` by area, or one radius for all. */
@@ -1877,56 +2134,39 @@ export class GraphMark implements LayoutMark {
   }
 
   /**
-   * Names beside the most connected nodes (the largest, with `size`): right
-   * of each node, or left where that runs out of the room, and left out
-   * where both would overlap a label already placed.
+   * Names beside the most connected nodes in view (the largest, with
+   * `size`): right of each node, or left where that runs out of the room,
+   * and left out where both would cover another node or a name already
+   * placed (`covers`).
    */
   #labels(
     network: Network,
-    nodes: readonly number[],
     degree: Int32Array,
     at: Float64Array,
     radii: Float64Array,
     frame: LayoutFrame,
-    placed: number[],
+    covers: Covering,
     leftward: (node: number) => boolean,
   ): Geometry[] {
     const { bounds, theme, measure } = frame;
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
-    const rank = network.size ?? degree;
-    // Denser networks label fewer nodes: all of 50, 35 of 100, 11 of 1,000.
-    const budget = Math.round(LABELED * Math.min(1, Math.sqrt(LABELED / nodes.length)));
-    const candidates = top(nodes, budget, (a, b) => (rank[b]! || 0) - (rank[a]! || 0) || a - b);
-    // A label may cross links, but not other labels or other nodes, which its halo would hide.
-    const free = (node: number, left: number, top: number, right: number, bottom: number) => {
-      for (let i = 0; i < placed.length; i += 4) {
-        if (
-          left < placed[i + 2]! &&
-          right > placed[i]! &&
-          top < placed[i + 3]! &&
-          bottom > placed[i + 1]!
-        )
-          return false;
-      }
-      for (const other of nodes) {
-        if (other === node) continue;
-        const r = radii[other]!;
-        const ox = at[other * 2]!;
-        const oy = at[other * 2 + 1]!;
-        if (left < ox + r && right > ox - r && top < oy + r && bottom > oy - r) return false;
-      }
-      return true;
-    };
-    const sides = { start: [] as PlainLabel[], end: [] as PlainLabel[] };
     const right = bounds.x + bounds.width;
+    const { inView } = covers;
+    const rank = network.size ?? degree;
+    const { labels } = this.spec;
+    // Where more nodes are in view, fewer are named: all of 50, 35 of 100, 11 of 1,000.
+    const budget =
+      (typeof labels === "object" ? labels.max : undefined) ??
+      Math.round(LABELED * Math.min(1, Math.sqrt(LABELED / inView.length)));
+    const candidates = top(inView, budget, (a, b) => (rank[b]! || 0) - (rank[a]! || 0) || a - b);
+    const sides = { start: [] as PlainLabel[], end: [] as PlainLabel[] };
+    // A label may cross links, but not other labels or other nodes, which its halo would hide.
     for (const node of candidates) {
       const x = at[node * 2]!;
       const y = at[node * 2 + 1]!;
-      if (x < bounds.x || x > right) continue;
       const top = y - lineHeight / 2;
       const bottom = y + lineHeight / 2;
-      if (top < bounds.y || bottom > bounds.y + bounds.height) continue;
       const offset = radii[node]! + RING + LABEL_GAP;
       // The wider side, at most a third of the room, bounds how long a name may be.
       const room = Math.min(bounds.width / 3, Math.max(right - x, x - bounds.x) - offset);
@@ -1936,8 +2176,8 @@ export class GraphMark implements LayoutMark {
       const after = x + offset;
       const before = x - offset;
       const fits = {
-        start: after + width <= right && free(node, after, top, after + width, bottom),
-        end: before - width >= bounds.x && free(node, before - width, top, before, bottom),
+        start: after + width <= right && !covers(after, top, after + width, bottom, node),
+        end: before - width >= bounds.x && !covers(before - width, top, before, bottom, node),
       };
       const [first, second] = leftward(node)
         ? (["end", "start"] as const)
@@ -1945,7 +2185,7 @@ export class GraphMark implements LayoutMark {
       const anchor = fits[first] ? first : fits[second] ? second : undefined;
       if (!anchor) continue;
       const [left, end] = anchor === "start" ? [after, after + width] : [before - width, before];
-      placed.push(left, top, end, bottom);
+      covers.placed.push(left, top, end, bottom);
       sides[anchor].push({ text, x: anchor === "start" ? after : before, y });
     }
     // Labels lie over links and other nodes; the halo keeps them readable.
@@ -1960,17 +2200,14 @@ export class GraphMark implements LayoutMark {
   /**
    * Names along the heaviest links (the first, without `value`) with
    * room: at the link's middle, left out where it would cover a label
-   * placed or a node; budgeted as node labels are.
+   * placed or a node (`covers`); budgeted as node labels are.
    */
   #linkLabels(
     network: Network,
     links: readonly number[],
     route: (link: number) => Route,
-    at: Float64Array,
-    radii: Float64Array,
-    nodes: readonly number[],
     frame: LayoutFrame,
-    placed: number[],
+    covers: Covering,
   ): Geometry[] {
     const { theme, measure, bounds } = frame;
     const label = network.label!;
@@ -1981,32 +2218,25 @@ export class GraphMark implements LayoutMark {
       LINK_LABELED * Math.min(1, Math.sqrt(LINK_LABELED / Math.max(1, named.length))),
     );
     const candidates = top(named, budget, (a, b) => network.value[b]! - network.value[a]! || a - b);
-    const covers = (left: number, top: number, right: number, bottom: number) => {
-      for (let i = 0; i < placed.length; i += 4)
-        if (
-          left < placed[i + 2]! &&
-          right > placed[i]! &&
-          top < placed[i + 3]! &&
-          bottom > placed[i + 1]!
-        )
-          return true;
-      for (const node of nodes) {
-        const r = radii[node]!;
-        const ox = at[node * 2]!;
-        const oy = at[node * 2 + 1]!;
-        if (left < ox + r && right > ox - r && top < oy + r && bottom > oy - r) return true;
-      }
-      return false;
-    };
     const labels: PlainLabel[] = [];
     for (const link of candidates) {
       const r = route(link);
-      const [mx, my] = r.middle();
-      // A link's name is at most as long as the link.
-      const room = Math.min(bounds.width / 4, Math.hypot(r.x1 - r.x0, r.y1 - r.y0) - 8);
+      let [mx, my] = r.middle();
+      const loop = network.source[link] === network.target[link];
+      // A link's name is at most as long as the link; a loop's stands beyond it.
+      const room = Math.min(
+        bounds.width / 4,
+        loop ? Number.POSITIVE_INFINITY : Math.hypot(r.x1 - r.x0, r.y1 - r.y0) - 8,
+      );
       const text = labelFor(network.labels[label[link]!]!, room, measure, font);
       if (!text) continue;
       const width = measure(text, font);
+      if (loop) {
+        const [dx, dy] = [mx - (r.x0 + r.x1) / 2, my - (r.y0 + r.y1) / 2];
+        const length = Math.hypot(dx, dy);
+        mx += (dx / length) * (width / 2 + LABEL_GAP);
+        my += (dy / length) * (lineHeight / 2 + LABEL_GAP);
+      }
       const box = [
         mx - width / 2,
         my - lineHeight / 2,
@@ -2015,7 +2245,7 @@ export class GraphMark implements LayoutMark {
       ] as const;
       if (box[0] < bounds.x || box[2] > bounds.x + bounds.width) continue;
       if (box[1] < bounds.y || box[3] > bounds.y + bounds.height || covers(...box)) continue;
-      placed.push(...box);
+      covers.placed.push(...box);
       labels.push({ text, x: mx, y: my });
     }
     if (labels.length === 0) return [];
@@ -2032,15 +2262,11 @@ export class GraphMark implements LayoutMark {
     amount: (value: number) => string,
     valueLabel: string | undefined,
   ): string {
-    const { names, loops, overflowed } = network;
+    const { names } = network;
     let left = "";
     if (places.reversed > 0)
       left += ` ${plural(places.reversed, "link closes a cycle and runs", "links close cycles and run")} against the layers.`;
     if (places.arranging) left += " The nodes are still being arranged.";
-    if (loops > 0)
-      left += ` ${plural(loops, "link from a node to itself is", "links from nodes to themselves are")} not drawn.`;
-    if (overflowed > 0)
-      left += ` ${plural(overflowed, "link whose total is too large to represent is", "links whose totals are too large to represent are")} not drawn.`;
     const differ = network.label?.filter((code) => code === -2).length ?? 0;
     if (differ > 0)
       left += ` ${plural(differ, "link whose rows name it differently has", "links whose rows name them differently have")} no label.`;
@@ -2083,14 +2309,17 @@ function gpuSketch(
   const ends = new Int32Array(sketch.links.length * 2);
   const tips = new Float32Array(sketch.links.length);
   let k = 0;
+  const traced: number[][] = [];
   const counted = sketch.parts.map(({ links }) => {
     const from = k;
+    const others: number[] = [];
     for (const link of links)
       if (straight(link)) {
         ends[k * 2] = source[link]!;
         ends[k * 2 + 1] = target[link]!;
         tips[k++] = tip(link);
-      }
+      } else others.push(link);
+    traced.push(others);
     return k - from;
   });
   let total = 0;
@@ -2109,6 +2338,7 @@ function gpuSketch(
   sketch.gpu = {
     routed,
     straight: Int32Array.from(counted),
+    traced,
     drawn: { ends: ends.subarray(0, k * 2), tips: tips.subarray(0, k), nodes, radii, colors, runs },
   };
   return sketch.gpu;
@@ -2177,6 +2407,12 @@ interface Route {
   cy: number;
   /** For a curve through bend points: x, y of the points of its polyline, ends included. */
   path?: Float64Array | undefined;
+  /**
+   * For a loop, whose `path` is near it: the quadratic curves it is drawn
+   * as, x0, y0, control, x1, y1 each, then its arrowhead's sides, as
+   * straight ones.
+   */
+  loop?: number[] | undefined;
   /** The point `back` pixels before the end, along the way. */
   pointBack(back: number): [number, number];
   /** The way's direction at its end, a unit vector. */
@@ -2308,12 +2544,118 @@ function pathRoute(points: readonly number[], vertical: boolean, curved: boolean
       );
     }
   }
-  const line = Float64Array.from(path);
+  return polyline(Float64Array.from(path));
+}
+
+/**
+ * The circle a loop of a node at (x, y) runs around, of `width` pixels'
+ * stroke, pointing `turn` radians from it. It crosses the node's rim
+ * square, so the loop leaves from and returns to the node's middle.
+ */
+function loopCircle(
+  x: number,
+  y: number,
+  rim: number,
+  width: number,
+  turn: number,
+): { cx: number; cy: number; radius: number } {
+  const radius = Math.max(LOOP / 2, rim * 0.7, width * 2.5);
+  const far = Math.hypot(rim, radius);
+  return { cx: x + far * Math.cos(turn), cy: y + far * Math.sin(turn), radius };
+}
+
+/** How far from its node's middle a loop reaches, its stroke included. */
+function loopReach(rim: number, width: number): number {
+  const { cx, radius } = loopCircle(0, 0, rim, width, 0);
+  return cx + radius + width / 2;
+}
+
+/**
+ * The way of a loop (see `loopCircle`) from its node's rim around and back
+ * to it, with an arrowhead of sides `side` long, unless 0. It turns under
+ * its arrowhead: the two are one stroke, or the head would darken where they
+ * overlap, and are picked as one.
+ */
+function loopRoute(
+  x: number,
+  y: number,
+  rim: number,
+  width: number,
+  turn: number,
+  side: number,
+): Route {
+  const { cx, cy, radius } = loopCircle(x, y, rim, width, turn);
+  // Between the way back to the node and where the circle crosses its rim.
+  const inside = Math.atan2(rim, radius);
+  const step = (2 * (Math.PI - inside)) / LOOP_CHORDS;
+  const path = new Float64Array((LOOP_CHORDS + 1) * 2);
+  for (let k = 0; k <= LOOP_CHORDS; k++) {
+    const angle = turn + Math.PI + inside + step * k;
+    path[k * 2] = cx + radius * Math.cos(angle);
+    path[k * 2 + 1] = cy + radius * Math.sin(angle);
+  }
+  // Curves of two chords each, their control where the circle's tangents at
+  // their ends meet: farther out than the point between them.
+  const loop: number[] = [];
+  const out = 1 / Math.cos(step);
+  for (let i = 0; i < LOOP_CHORDS * 2; i += 4) {
+    const [x0, y0, mx, my, x1, y1] = path.subarray(i, i + 6) as unknown as number[];
+    loop.push(x0!, y0!, cx + (mx! - cx) * out, cy + (my! - cy) * out, x1!, y1!);
+  }
+  // Its arrowhead lies along the last of its turn, not along its very end.
+  const way = polyline(path, 3);
+  const { x1, y1 } = way;
+  const wings = side
+    ? [ARROW_ANGLE, -ARROW_ANGLE].map((angle) => wing(x1, y1, way.direction(), side, angle))
+    : [];
+  for (const [wx, wy] of wings) loop.push(x1, y1, (x1 + wx) / 2, (y1 + wy) / 2, wx, wy);
+  return {
+    ...way,
+    loop,
+    distance: (px, py) =>
+      Math.min(
+        way.distance(px, py),
+        ...wings.map(([wx, wy]) => distanceToSegment(px, py, x1, y1, wx, wy)),
+      ),
+  };
+}
+
+/** Where a side of an arrowhead ends, `side` long, `turn` radians off the way (`ux`, `uy`) to its tip at (x, y). */
+function wing(
+  x: number,
+  y: number,
+  [ux, uy]: readonly [number, number],
+  side: number,
+  turn: number,
+): [number, number] {
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return [x - side * (ux * cos - uy * sin), y - side * (ux * sin + uy * cos)];
+}
+
+/** The middle of the widest gap between `angles` (radians), the nearest to upward of those as wide. */
+function widestGap(angles: number[]): number {
+  if (angles.length === 0) return UP;
+  angles.sort((a, b) => a - b);
+  let [best, turn, off] = [0, UP, 0];
+  angles.forEach((angle, i) => {
+    const gap = (angles[i + 1] ?? angles[0]! + 2 * Math.PI) - angle;
+    const middle = angle + gap / 2;
+    // How far it is from upward: 0 there, 2 downward.
+    const from = 1 + Math.sin(middle);
+    if (gap > best + 1e-6 || (gap > best - 1e-6 && from < off))
+      [best, turn, off] = [gap, middle, from];
+  });
+  return turn;
+}
+
+/** The way along the points of `line`, x, y each; its direction at the end is that of its last `ending` chords. */
+function polyline(line: Float64Array, ending = 1): Route {
   const n = line.length / 2;
   const [x0, y0, x1, y1] = [line[0]!, line[1]!, line[n * 2 - 2]!, line[n * 2 - 1]!];
   const direction = (): [number, number] => {
-    // The last chord with any length.
-    for (let i = n - 2; i >= 0; i--) {
+    // The last chord with any length, or more of them.
+    for (let i = n - 1 - ending; i >= 0; i--) {
       const dx = x1 - line[i * 2]!;
       const dy = y1 - line[i * 2 + 1]!;
       const d = Math.hypot(dx, dy);
@@ -2467,6 +2809,11 @@ function layoutOf(layout: GraphLayout | undefined): NetworkLayout {
   return { type, settle: given.settle !== false };
 }
 
+/** How far from the middle of a node of `radius` links' arrowheads end, and loops start: just outside its ring. */
+function rimOf(radius: number): number {
+  return radius + ringWidth(radius) + 0.5;
+}
+
 function ringWidth(radius: number): number {
   return Math.min(RING, radius * 0.35);
 }
@@ -2490,9 +2837,91 @@ function band(x0: number, y0: number, x1: number, y1: number, half: number): str
   return `M${n(x0 + nx)} ${n(y0 + ny)}L${n(x1 + nx)} ${n(y1 + ny)}L${n(x1 - nx)} ${n(y1 - ny)}L${n(x0 - nx)} ${n(y0 - ny)}Z`;
 }
 
+/**
+ * Whether a name in the box given would cover a node other than `except`,
+ * or a name whose box (x0, y0, x1, y1) is in `placed`.
+ */
+interface Covering {
+  (left: number, top: number, right: number, bottom: number, except?: number): boolean;
+  placed: number[];
+  /** The nodes in view, with a line of text beside them. */
+  inView: Int32Array;
+}
+
+/** Side of the cells nodes are looked up in by their middles, in pixels. */
+const COVER_CELL = 32;
+
+/**
+ * What names drawn over `nodes` inside `bounds` keep clear of; no node, nor
+ * its loop, reaches farther from its middle than `widest`, and a line of
+ * text `half` its height. A name beside a node (`except`) keeps clear of
+ * loops (`loopOf`) too, and of its own where that points at the name; a
+ * link's may cross them, as it does links.
+ */
+function covering(
+  bounds: Rect,
+  nodes: readonly number[],
+  at: Float64Array,
+  radii: Float64Array,
+  widest: number,
+  half: number,
+  loopOf: (node: number) => { cx: number; cy: number; radius: number } | undefined,
+): Covering {
+  // Cells over the room and the nodes reaching into it, each a list of its nodes: the first, then the next of each.
+  const [x0, y0] = [bounds.x - widest, bounds.y - widest];
+  const columns = Math.floor((bounds.width + 2 * widest) / COVER_CELL) + 1;
+  const rows = Math.floor((bounds.height + 2 * widest) / COVER_CELL) + 1;
+  const first = new Int32Array(columns * rows).fill(-1);
+  const next = new Int32Array(radii.length);
+  const [right, bottom] = [columns * COVER_CELL, rows * COVER_CELL];
+  // Plain loops over typed arrays: each frame reads every node.
+  const inView = new Int32Array(nodes.length);
+  let shown = 0;
+  const [top, high] = [widest + half, widest + bounds.height - half];
+  for (const node of nodes) {
+    const x = at[node * 2]! - x0;
+    const y = at[node * 2 + 1]! - y0;
+    if (x >= widest && x <= widest + bounds.width && y >= top && y <= high) inView[shown++] = node;
+    if (!(x >= 0 && x < right && y >= 0 && y < bottom)) continue;
+    const cell = ((y / COVER_CELL) | 0) * columns + ((x / COVER_CELL) | 0);
+    next[node] = first[cell]!;
+    first[cell] = node;
+  }
+  const placed: number[] = [];
+  const covers = (left: number, top: number, right: number, bottom: number, except = -1) => {
+    for (let i = 0; i < placed.length; i += 4)
+      if (
+        left < placed[i + 2]! &&
+        right > placed[i]! &&
+        top < placed[i + 3]! &&
+        bottom > placed[i + 1]!
+      )
+        return true;
+    const cell = (v: number, from: number, count: number) =>
+      Math.max(0, Math.min(count - 1, Math.floor((v - from) / COVER_CELL)));
+    const [c0, c1] = [cell(left - widest, x0, columns), cell(right + widest, x0, columns)];
+    const [r0, r1] = [cell(top - widest, y0, rows), cell(bottom + widest, y0, rows)];
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++)
+        for (let node = first[r * columns + c]!; node >= 0; node = next[node]!) {
+          const meets = (x: number, y: number, reach: number) =>
+            left < x + reach && right > x - reach && top < y + reach && bottom > y - reach;
+          if (node !== except && meets(at[node * 2]!, at[node * 2 + 1]!, radii[node]!)) return true;
+          const loop = except < 0 ? undefined : loopOf(node);
+          if (!loop) continue;
+          // From the loop's middle to the box's nearest point.
+          const dx = Math.max(left - loop.cx, loop.cx - right, 0);
+          const dy = Math.max(top - loop.cy, loop.cy - bottom, 0);
+          if (Math.hypot(dx, dy) < loop.radius && (node !== except || dy === 0)) return true;
+        }
+    return false;
+  };
+  return Object.assign(covers, { placed, inView: inView.subarray(0, shown) });
+}
+
 /** The first `count` of `items` in the order `compare` gives, without sorting them all. */
 function top(
-  items: readonly number[],
+  items: ArrayLike<number> & Iterable<number>,
   count: number,
   compare: (a: number, b: number) => number,
 ): number[] {
@@ -2500,13 +2929,15 @@ function top(
   const kept: number[] = [];
   for (const item of items) {
     if (kept.length === count && compare(item, kept[count - 1]!) >= 0) continue;
-    // Insertion into the few kept so far.
-    let at = Math.min(kept.length, count - 1);
-    kept[at] = item;
-    while (at > 0 && compare(kept[at]!, kept[at - 1]!) < 0) {
-      [kept[at], kept[at - 1]] = [kept[at - 1]!, kept[at]!];
-      at--;
+    // Its place among those kept so far.
+    let [low, high] = [0, kept.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (compare(item, kept[middle]!) < 0) high = middle;
+      else low = middle + 1;
     }
+    kept.splice(low, 0, item);
+    if (kept.length > count) kept.pop();
   }
   return kept;
 }
