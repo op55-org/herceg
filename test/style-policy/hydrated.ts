@@ -74,6 +74,8 @@ if (typeof document !== "undefined" && document.getElementById("snapshot")) {
       const root = host.firstElementChild!;
       const width = (element: Element) => Math.round(element.getBoundingClientRect().width);
       while (width(root) !== width(host)) await frame();
+      // The interaction code makes the legend a toolbar as it loads, some time after the chart draws.
+      while (!host.querySelector("[role=toolbar]")) await frame();
       await frame();
       return { taken, drawn: layout(host) };
     },
