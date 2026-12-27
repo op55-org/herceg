@@ -32,6 +32,7 @@ from ._chart import (
 )
 from ._data import UNTYPED, Column, Table
 from ._derive import OrderedTable, _fields_of
+from ._encoding import TREE_MARKS
 from ._errors import ChartError, UnknownOption, key_path, located, native, shown
 from ._events import _milliseconds
 from ._guides import guides_spec
@@ -734,7 +735,7 @@ def check_live_rows(chart: Chart) -> None:
 #: The marks whose states `LiveChart.state_panels` lists, by event.
 _STATE_MARKS = {
     "camera": ("point3d", "line3d", "surface"),
-    "drill": ("treemap", "sunburst"),
+    "drill": TREE_MARKS,
     "itemMove": ("graph",),
     "viewport": ("geoshape", "geopoint", "graph"),
 }

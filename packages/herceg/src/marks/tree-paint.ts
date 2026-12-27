@@ -1,4 +1,4 @@
-// The paint of trees' items (treemaps and sunbursts): each item's fill, its
+// The paint of trees' items (treemaps, sunbursts, and trees): each item's fill, its
 // color group's color (none above the color field's level), and its fill
 // opacity, the mark's default unless `fillOpacity` gives a number or reads
 // an item measure through a range, with the `leaf` or `branch` look over

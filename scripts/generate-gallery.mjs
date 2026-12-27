@@ -151,6 +151,13 @@ const ENTRIES = [
     readme: true,
   },
   {
+    slug: "tree",
+    title: "Tree",
+    about: "A hierarchy as branches, from a row per leaf, each node's area its total.",
+    alt: "Tree of household spending growing right from all of it through four categories to fourteen kinds of expense.",
+    size: [720, 420],
+  },
+  {
     slug: "sankey",
     title: "Sankey",
     about: "Flows between stages, sized by value.",

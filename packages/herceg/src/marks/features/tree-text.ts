@@ -66,7 +66,7 @@ export interface TreeText {
     y: number,
     angle: number,
     paint: TextPaint,
-    anchor: "start" | "middle",
+    anchor: TextItem["anchor"],
     halo: ResolvedHalo | undefined,
   ): TextItem[];
 }

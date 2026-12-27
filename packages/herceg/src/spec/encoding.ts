@@ -454,7 +454,7 @@ export type PartStyle = Pick<
 export type LabelContent = readonly LabelPart[];
 
 /**
- * A part naming a tree node's levels, in treemaps' and sunbursts'
+ * A part naming a tree node's levels, in treemaps', sunbursts', and trees'
  * tooltips: its names from the top of the whole tree down to it, each as
  * its path field's display writes it, joined by `separator` (" / " by
  * default, as the default tooltip joins them). A node of the first level

@@ -838,6 +838,19 @@ export const TEXT_KEYS: Keys = /* @__PURE__ */ keys(
   _TEXT_AT,
   _TEXT_FROM,
 );
+const _TREE_LABELS: Keys = /* @__PURE__ */ keys(
+  "content* style*",
+  _SUNBURST_LABELS_CONTENT,
+  _TEXT_STYLE,
+);
+export const TREE_KEYS: Keys = /* @__PURE__ */ keys(
+  "branch* breadcrumbs color direction fillOpacity* id labels* leaf* levels panel root sort tooltip* value|path|node parent",
+  _TREE_LOOK,
+  _TREE_OPACITY,
+  _TREE_LABELS,
+  _TREE_LOOK,
+  _TREE_TOOLTIP,
+);
 const _TREEMAP_LABELS: Keys = /* @__PURE__ */ keys(
   "at content* parents style*",
   _SUNBURST_LABELS_CONTENT,
@@ -1323,6 +1336,7 @@ export const MARK_KEYS: Readonly<Record<string, Keys>> = {
   sunburst: SUNBURST_KEYS,
   surface: SURFACE_KEYS,
   text: TEXT_KEYS,
+  tree: TREE_KEYS,
   treemap: TREEMAP_KEYS,
   violin: VIOLIN_KEYS,
   waterfall: WATERFALL_KEYS,

@@ -1189,7 +1189,7 @@ export interface InteractionSpec {
    * pinch, and the + and − keys zoom, 0 and double-click reset, and
    * dragging pans unless `pan` is false. `true` is x (category axes do not
    * zoom); maps and networks zoom both ways (`true` or "xy"), 3D charts
-   * magnify their camera, and treemaps and sunbursts drill into nodes on a
+   * magnify their camera, and treemaps, sunbursts, and trees drill into nodes on a
    * click (`true`).
    */
   zoom?: boolean | ZoomSpec;
@@ -1710,6 +1710,7 @@ export type MarkSpec =
   | ViolinSpec
   | TreemapSpec
   | SunburstSpec
+  | TreeSpec
   | GaugeSpec
   | FunnelSpec
   | RadarSpec
@@ -1852,7 +1853,7 @@ export interface SeriesTooltipSpec extends MarkTooltipSpec {
   total?: TooltipTotalSpec;
 }
 
-/** A treemap's or sunburst's tooltip: its content and heading take `{ path: true }` too. */
+/** A treemap's, sunburst's, or tree's tooltip: its content and heading take `{ path: true }` too. */
 export interface TreeTooltipSpec extends Omit<MarkTooltipSpec, "content" | "heading"> {
   /** As `MarkTooltipSpec.content`, and `{ path: true }`, the node's levels. */
   content?: TreeContent;
@@ -3107,7 +3108,8 @@ interface TreePaintStyle {
 }
 
 /**
- * Names of tree items, inside those with room for them: each item's name,
+ * Names of tree items, inside those with room for them (a tree's, beside
+ * its nodes): each item's name,
  * or `content` (text, `{ field }`: a field of the path names the item or
  * its ancestor at that level, another field the value of the one row the
  * item stands for; `{ value: true }`: the item's value), styled by `style`.
@@ -3199,6 +3201,35 @@ interface SunburstStyle extends TreePaintStyle {
         radial?: number;
       };
   /** With the chart's `panels`, the id of the panel the sunburst has to itself. */
+  panel?: string;
+}
+
+/**
+ * A tree: its nodes as points sized by `value`, joined to their parents by
+ * branches, a column per level (a row per level where it grows up or down).
+ */
+export type TreeSpec = TreeStyle & TreeShape;
+
+interface TreeStyle extends TreePaintStyle {
+  tooltip?: TreeTooltipSpec;
+  type: "tree";
+  data?: string;
+  id?: string;
+  value?: string;
+  /**
+   * Names beside the nodes that have room for them, after leaves and before
+   * branches; true by default. @default true
+   */
+  labels?: boolean | TreeLabelsSpec;
+  /** Which way the tree grows from its top level; to the right by default. @default "right" */
+  direction?: "right" | "left" | "down" | "up";
+  /**
+   * The node every top-level node is under, drawn: the whole tree, named
+   * "All", which is no item, or the node drilled into. By default where the
+   * tree has several top-level nodes or is drilled.
+   */
+  root?: boolean;
+  /** With the chart's `panels`, the id of the panel the tree has to itself. */
   panel?: string;
 }
 

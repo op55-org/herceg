@@ -3547,7 +3547,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -3784,7 +3784,7 @@
             "message": "pie zoom: no axes to zoom; drop interaction.zoom"
           },
           "alternative": {
-            "text": "Draw the parts as a treemap or sunburst, whose groups drill with interaction.zoom.",
+            "text": "Draw the parts as a treemap, sunburst, or tree, whose groups drill with interaction.zoom.",
             "proofs": ["treemap.events.drill", "sunburst.events.drill"]
           }
         },
@@ -4279,6 +4279,248 @@
         "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
       }
     },
+    "tree": {
+      "title": "tree",
+      "inventory": {
+        "spec": "tree",
+        "typescript": "tree",
+        "python": "Chart.tree",
+        "helper": "tree",
+        "react": "Tree",
+        "vue": "Tree",
+        "svelte": "Tree"
+      },
+      "works": [
+        "placement.panel",
+        "placement.facet",
+        "placement.nested",
+        "placement.span",
+        "placement.inset",
+        "legend.categorical",
+        "export.pdf",
+        "legend.entry",
+        "legend.toggle",
+        "legend.panel-toggle",
+        "selection.click",
+        "selection.receive",
+        "selection.highlight",
+        "reading.nearest",
+        "reading.keyboard",
+        "reading.description",
+        "rendering.svg",
+        "rendering.canvas",
+        "rendering.auto",
+        "export.svg",
+        "export.png",
+        "export.items",
+        "export.titles",
+        "lifecycle.hydration",
+        "reading.fields",
+        "integration.react",
+        "integration.vue",
+        "integration.svelte",
+        "integration.widget",
+        "integration.streamlit",
+        "integration.web",
+        "events.click",
+        "events.pin",
+        "events.drill",
+        "selection.items"
+      ],
+      "refused": {
+        "placement.facet-in-cell": {
+          "error": {
+            "code": "unsupported",
+            "path": "facet",
+            "message": "facet: a chart with panels cannot also split into facets; put each group's marks in a panel of the layout, or facet a chart of its own"
+          },
+          "alternative": {
+            "text": "Put each group's marks in a panel of the layout (a table filtered to the group each), or facet a chart of its own.",
+            "proofs": ["tree.placement.nested", "tree.placement.facet"]
+          }
+        },
+        "legend.colorbar": {
+          "error": {
+            "code": "invalid-option",
+            "path": "marks[0].color",
+            "message": "marks[0]: tree color: \"y\" is not a field of the path; use one of kind, category"
+          },
+          "alternative": {
+            "text": "Color it by a level of its path, which the legend lists; fillOpacity { measure: \"value\" } shows each item's value.",
+            "proofs": ["tree.legend.categorical"]
+          }
+        },
+        "selection.rows-x": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.rows-y": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.rows-xy": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.rows-lasso": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.brush-x": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.brush-y": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.brush-xy": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "selection.lasso": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.brush",
+            "message": "tree brush: no axes to brush; drop interaction.brush"
+          },
+          "alternative": {
+            "text": "Click an item to select the rows it stands for.",
+            "proofs": ["tree.selection.click"]
+          }
+        },
+        "reading.nearest-x": {
+          "error": {
+            "code": "unsupported",
+            "path": "inspection.mode",
+            "message": "inspection.mode: tree reads the item under the pointer, not every series at an x; give mode: \"nearest\""
+          },
+          "alternative": {
+            "text": "Read the item under the pointer with mode \"nearest\".",
+            "proofs": ["tree.reading.nearest"]
+          }
+        },
+        "reading.nearest-y": {
+          "error": {
+            "code": "unsupported",
+            "path": "inspection.mode",
+            "message": "inspection.mode: tree reads the item under the pointer, not every series at a y; give mode: \"nearest\""
+          },
+          "alternative": {
+            "text": "Read the item under the pointer with mode \"nearest\".",
+            "proofs": ["tree.reading.nearest"]
+          }
+        },
+        "lifecycle.value-animation": {
+          "error": {
+            "code": "unsupported",
+            "path": "animation.values",
+            "message": "animation.values: tree does not move to new values; leave values out, and new values show at once"
+          },
+          "alternative": {
+            "text": "Leave animation.values out: changed values show at once.",
+            "proofs": ["tree.lifecycle.value-animation.off"]
+          }
+        },
+        "lifecycle.cursor-sync": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.sync",
+            "message": "tree sync: no axes to sync; drop interaction.sync"
+          },
+          "alternative": {
+            "text": "Link it to the synced charts through a selection store: what one selects, the others highlight.",
+            "proofs": ["tree.selection.click", "point.selection.receive"]
+          }
+        },
+        "lifecycle.viewport-sync": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.sync",
+            "message": "tree sync: no axes to sync; drop interaction.sync"
+          },
+          "alternative": {
+            "text": "Link it to the synced charts through a selection store: what one selects, the others highlight.",
+            "proofs": ["tree.selection.click", "point.selection.receive"]
+          }
+        },
+        "lifecycle.selection-sync": {
+          "error": {
+            "code": "unsupported",
+            "path": "interaction.sync",
+            "message": "tree sync: no axes to sync; drop interaction.sync"
+          },
+          "alternative": {
+            "text": "Link it to the synced charts through a selection store: what one selects, the others highlight.",
+            "proofs": ["tree.selection.click", "point.selection.receive"]
+          }
+        },
+        "events.item-move": {
+          "error": {
+            "code": "invalid-option",
+            "path": "interaction.drag",
+            "message": "interaction.drag: expected a spec with a graph mark, whose nodes dragging moves; received true"
+          },
+          "alternative": {
+            "text": "Move a network's nodes (interaction.drag), or a rule of a value (drag).",
+            "proofs": ["graph.events.item-move", "rule.events.item-move"]
+          }
+        }
+      },
+      "na": {
+        "lifecycle.view-animation": "A drill lays the tree out anew and shows at once; the chart has no axes to move a view along.",
+        "selection.series": "Its items are laid out, not drawn in series: with interaction.select \"series\", a click on one selects nothing."
+      }
+    },
     "gauge": {
       "title": "gauge",
       "inventory": {
@@ -4515,7 +4757,7 @@
             "message": "gauge zoom: no axes to zoom; drop interaction.zoom"
           },
           "alternative": {
-            "text": "Draw the parts as a treemap or sunburst, whose groups drill with interaction.zoom.",
+            "text": "Draw the parts as a treemap, sunburst, or tree, whose groups drill with interaction.zoom.",
             "proofs": ["treemap.events.drill", "sunburst.events.drill"]
           }
         },
@@ -4761,7 +5003,7 @@
             "message": "funnel zoom: no axes to zoom; drop interaction.zoom"
           },
           "alternative": {
-            "text": "Draw the parts as a treemap or sunburst, whose groups drill with interaction.zoom.",
+            "text": "Draw the parts as a treemap, sunburst, or tree, whose groups drill with interaction.zoom.",
             "proofs": ["treemap.events.drill", "sunburst.events.drill"]
           }
         },
@@ -5043,7 +5285,7 @@
             "message": "radar zoom: no axes to zoom; drop interaction.zoom"
           },
           "alternative": {
-            "text": "Draw the parts as a treemap or sunburst, whose groups drill with interaction.zoom.",
+            "text": "Draw the parts as a treemap, sunburst, or tree, whose groups drill with interaction.zoom.",
             "proofs": ["treemap.events.drill", "sunburst.events.drill"]
           }
         },
@@ -5282,7 +5524,7 @@
             "message": "sankey zoom: no axes to zoom; drop interaction.zoom"
           },
           "alternative": {
-            "text": "Draw the parts as a treemap or sunburst, whose groups drill with interaction.zoom.",
+            "text": "Draw the parts as a treemap, sunburst, or tree, whose groups drill with interaction.zoom.",
             "proofs": ["treemap.events.drill", "sunburst.events.drill"]
           }
         },
@@ -6209,7 +6451,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (point3d) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -6501,7 +6743,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (line3d) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",
@@ -6781,7 +7023,7 @@
           "error": {
             "code": "unsupported",
             "path": "tooltip",
-            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
+            "message": "renderToSVG tooltip: \"title\" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (surface) is none of them; export without tooltip, or with that mark in a chart of its own"
           },
           "alternative": {
             "text": "Export without tooltip: the SVG draws the mark as it is.",

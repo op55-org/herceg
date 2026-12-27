@@ -146,6 +146,10 @@ export const TREEMAP_NAMES: Names = [
   " branch breadcrumbs color fillOpacity gap id labels leaf levels node panel parent path sort tile tooltip value ",
   "table",
 ];
+export const TREE_NAMES: Names = [
+  " branch breadcrumbs color direction fillOpacity id labels leaf levels node panel parent path root sort tooltip value ",
+  "table",
+];
 export const VIOLIN_NAMES: Names = [
   " axis bandwidth clip color commonNorm cut densityNorm dodge facet fill fillOpacity gridSize id inner inspect label legend panel partial pick selected series split tooltip unselected x y zIndex ",
   "rows",

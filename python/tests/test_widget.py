@@ -1115,7 +1115,7 @@ def test_rows_a_rolling_window_drops_take_their_nodes_moves():
 def test_item_state_setters_refuse_charts_without_the_controls():
     widget, _ = live()
     assert widget.drill_root is None and widget.item_positions == {}
-    with pytest.raises(ValueError, match="widget.drill_root: the chart has no treemap or sunburst"):
+    with pytest.raises(ValueError, match="widget.drill_root: the chart has no treemap"):
         widget.drill_root = None
     with pytest.raises(ValueError, match="widget.item_positions: the chart has no network"):
         widget.item_positions = {}

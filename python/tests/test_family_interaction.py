@@ -52,8 +52,8 @@ def test_maps_zoom_both_ways_and_lasso_rows():
         hg.Chart(collection(), zoom="y").geopoint("lon", "lat", data={"lon": [1.0], "lat": [2.0]})
 
 
-def test_treemaps_and_sunbursts_drill_with_zoom_and_select_rows():
-    for kind in ("treemap", "sunburst"):
+def test_trees_drill_with_zoom_and_select_rows():
+    for kind in ("treemap", "sunburst", "tree"):
         chart = getattr(hg.Chart(SALES, zoom=True), kind)(path=["region", "country"])
         assert interaction(chart) == {"zoom": True}
         selected = getattr(hg.Chart(SALES, row_selection=hg.SelectionBinding("c")), kind)(

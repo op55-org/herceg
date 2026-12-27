@@ -2,7 +2,7 @@
 // (render/titles.ts): what each item paints, in the order the items stack,
 // the later over the earlier, as picking reads them. They follow the last
 // geometry drawing items, before the labels: a slice's, stage's, tile's,
-// sector's, or Sankey node's or link's outline, which is its shape as
+// sector's, tree node's, or Sankey node's or link's outline, which is its shape as
 // drawn; what a network says each node and link paints (`paints`), its
 // outline reaching past it to be easy to point at; a gauge's dial and
 // bands; a radar's dots, or without them, a circle around each value.
@@ -38,8 +38,9 @@ export function layoutTargets(
       return { after: last(type === "pie" ? "arc" : "rect"), targets: published(result) };
     case "treemap":
     case "sunburst":
+    case "tree":
       return {
-        after: last(type === "treemap" ? "rect" : "arc"),
+        after: last(type === "treemap" ? "rect" : type === "sunburst" ? "arc" : "point"),
         targets: outlined(result, range(result.count)),
       };
     case "sankey": {

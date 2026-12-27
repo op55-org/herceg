@@ -171,7 +171,7 @@ live.on_edge(load_older)
 
 | Chart | State | Callback | Per panel |
 | --- | --- | --- | --- |
-| Treemap, sunburst (`zoom=True`) | `drill_root`: a tuple of item keys, None for the whole tree | `on_drill` | `panel_drill_roots`, `on_drill(..., panel=)` |
+| Treemap, sunburst, tree (`zoom=True`) | `drill_root`: a tuple of item keys, None for the whole tree | `on_drill` | `panel_drill_roots`, `on_drill(..., panel=)` |
 | Network (`drag=True`) | `item_positions`: moved nodes' `(x, y)` in layout units | `on_item_positions` (each move: `on_item_move`) | `panel_item_positions`, `on_item_positions(..., panel=)` |
 | 3D | `camera`: an `hg.Camera` | `on_camera` | `panel_cameras`, `on_camera(..., panel=)` |
 

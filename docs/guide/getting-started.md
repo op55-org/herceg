@@ -137,9 +137,9 @@ methods of their own (see [Notebooks](python/notebooks-and-streamlit.md)).
 | `getPanels`, `toPixel`, `fromPixel`, `formatValue`, `inspect` | Panels and pixel mapping ([Interaction](interaction.md#panels-and-pixels)). |
 | `showCursor`, `hideCursor` | Move the cursor from outside ([Sync](interaction.md#sync)). |
 | `getCamera`, `setCamera` | 3D charts' view. |
-| `getDrillRoot`, `setDrillRoot` | Treemaps' and sunbursts' drilled node. |
+| `getDrillRoot`, `setDrillRoot` | Treemaps', sunbursts', and trees' drilled node. |
 | `getItemPositions`, `setItemPosition` | Networks' moved nodes. |
-| `getItems({ mark })` | A pie's, funnel's, treemap's, or sunburst's items as drawn ([Hierarchy](hierarchy-and-flow.md#marks-beside-layout-marks)). |
+| `getItems({ mark })` | A pie's, funnel's, treemap's, sunburst's, or tree's items as drawn ([Hierarchy](hierarchy-and-flow.md#marks-beside-layout-marks)). |
 | `toSVG(sizing?)`, `toPNG({ dpi }?)` | Exports of what the chart shows ([Export](export.md)). |
 
 Methods that address one panel take `{ panel }` (see

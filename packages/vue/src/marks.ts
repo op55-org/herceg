@@ -45,6 +45,7 @@ import {
   type TextDataOptions,
   type TextOptions,
   text,
+  tree,
   treemap,
   violin,
   waterfall,
@@ -262,6 +263,9 @@ export const Sunburst = /* @__PURE__ */ markComponent("Sunburst", sunburst, [
   "center",
   "breadcrumbs",
 ]);
+
+/** A tree given by `path` fields, or `node` and `parent`, drawn as branches; it has its chart, each facet panel, or its `panel` to itself. */
+export const Tree = /* @__PURE__ */ markComponent("Tree", tree, ["labels", "root", "breadcrumbs"]);
 
 /** A gauge: the last finite value of `value` on a dial; it has its chart, each facet panel, or its `panel` to itself. */
 export const Gauge = /* @__PURE__ */ markComponent("Gauge", gauge);

@@ -73,12 +73,12 @@ class ChartState:
     #: binding's ``selection``, or None.
     row_selection: RowSelection | None = None
     #: Item keys from the top level through the root, or None for the whole tree:
-    #: of the chart's treemap or sunburst (every facet panel's, which share one).
+    #: of the chart's treemap, sunburst, or tree (every facet panel's, which share one).
     drill_root: DrillRoot | None = None
     #: Manual network-node positions in layout units; those of nodes the data no longer has go.
     #: Of the chart's network (every facet panel's, which share one layout).
     item_positions: ItemPositions = field(default_factory=dict)
-    #: Each treemap or sunburst subplot's drill root, by panel id.
+    #: Each treemap, sunburst, or tree subplot's drill root, by panel id.
     panel_drill_roots: dict[str, DrillRoot | None] = field(default_factory=dict)
     #: Each network subplot's manual node positions, by panel id.
     panel_item_positions: dict[str, ItemPositions] = field(default_factory=dict)

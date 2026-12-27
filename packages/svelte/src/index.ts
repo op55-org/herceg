@@ -35,6 +35,7 @@ export { default as Segment } from "./Segment.svelte";
 export { default as Sunburst } from "./Sunburst.svelte";
 export { default as Surface } from "./Surface.svelte";
 export { default as Text } from "./Text.svelte";
+export { default as Tree } from "./Tree.svelte";
 export { default as Treemap } from "./Treemap.svelte";
 export { default as Violin } from "./Violin.svelte";
 export { default as Waterfall } from "./Waterfall.svelte";

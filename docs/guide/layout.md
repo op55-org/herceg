@@ -410,7 +410,7 @@ latency.legend(place=hg.Place(inside="top-left"))
 
 ## Layout marks in panels
 
-Pies, treemaps, sunbursts, gauges, funnels, radars, Sankey diagrams, maps,
+Pies, treemaps, sunbursts, trees, gauges, funnels, radars, Sankey diagrams, maps,
 and networks draw in panels too.
 
 - **In facets**, a layout mark is the chart's only mark besides those

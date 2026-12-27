@@ -1,7 +1,7 @@
 # Hierarchy, flow, and part-to-whole charts
 
-Pies, treemaps, sunbursts, gauges, funnels, radars, Sankey diagrams, and
-networks. These **layout marks** place their own geometry in a panel
+Pies, treemaps, sunbursts, trees, gauges, funnels, radars, Sankey
+diagrams, and networks. These **layout marks** place their own geometry in a panel
 instead of using x and y scales, so each has its chart, each facet panel,
 or a subplot to itself, with text, rules, regions, and custom marks placed
 by its items or in pixels beside it (see
@@ -10,6 +10,7 @@ by its items or in pixels beside it (see
 
 - [Pies and donuts](#pies-and-donuts)
 - [Treemaps and sunbursts](#treemaps-and-sunbursts)
+- [Trees](#trees)
 - [Gauges](#gauges)
 - [Funnels](#funnels)
 - [Radars](#radars)
@@ -174,7 +175,8 @@ hg.Chart(sales, zoom=True).treemap(path=["region", "country"], value="revenue")
   out; the keys, the breadcrumbs, and the middle still go up). Each change
   is announced.
 - The pointer cursor shows where a click drills: over a node with children,
-  and over a drilled tree's middle; not over leaves.
+  and over a drilled sunburst's middle or a drilled tree's root; not over
+  leaves.
 - When a row selection takes clicks, a click selects the node's rows and
   Enter still drills.
 - Steps are named by their raw values in `setDrillRoot`, `getDrillRoot`,
@@ -213,32 +215,53 @@ hg.Chart(classes, zoom=True, toolbar=False).sunburst(
     labels=hg.SunburstLabels(rotation="radial", min_angle=1.72))
 ```
 
-### Trees drawn as branches
-
-Treemaps and sunbursts draw a tree as areas. A `tree` mark that draws the
-same data as nodes joined by branches is [planned](../roadmap.md#charts).
-Until then:
-
-| For | Use |
-| --- | --- |
-| A tree of any shape: any number of children, leaves at any depth, amounts on inner nodes | `treemap` or `sunburst`, from `path` or from `node` and `parent`. |
-| Its nodes and links | A [network](#networks) in layers, from a row per node and its parent (below). It does not compute subtree totals and takes no `path`. |
-| A clustering | [`dendrogram`](statistical-charts.md#dendrograms). It takes a binary linkage only, each merge joining two clusters at a height, so it draws no other tree. |
+## Trees
 
 ```ts
-graph(org, { source: "parentTeam", target: "team", layout: { type: "layered", direction: "right" } });
+tree(orders, { path: ["category", "product"], value: "amount" });
+tree(people, { node: "name", parent: "manager", direction: "down" }); // an organisation chart
 ```
 
 ```python
-hg.graph(org, "parent_team", "team", layout={"type": "layered", "direction": "right"})
+hg.tree(orders, ["category", "product"], "amount")
+hg.tree(people, node="name", parent="manager", direction="down")
 ```
 
-A top-level node without children is in no link. To draw it too, pass the
-same table as `nodes`, with `node: "team"` (Python `nodes=org` and
-`node="team"`). Where no node has a parent, the parent column holds no
-names to tell its type by, so name it: `parentTeam: category([null])`, or
-in Python a string or categorical column, such as
-`pd.Series([None], dtype="string")`.
+The hierarchy a treemap or sunburst draws as areas, drawn as nodes joined
+by branches. It takes [their](#treemaps-and-sunbursts) `path`, or `node`
+and `parent`, and their `value`, `color`, `fillOpacity`, `leaf`, `branch`,
+`sort`, `levels`, `breadcrumbs`, and `tooltip`; its nodes have the same
+keys, totals, legend, tooltips, selections, and
+[drilling](#drilling-into-trees), so one of the three can take another's
+place by its name.
+
+| Option | Means |
+| --- | --- |
+| `direction` | Which way it grows: `"right"` (the default), `"left"`, `"down"`, or `"up"`. |
+| `root` | Whether the node every top-level node is under is drawn: the whole tree, named "All" (whatever `labels` say of the others), or the node drilled into. By default "All" is drawn where the table has several top-level nodes, those the legend hides and other facet panels' among them, and the node drilled into always; `false` leaves out both. "All" is no item: it has no tooltip and no keyboard stop, and a click on it does nothing. |
+| `labels` | `true` (the default), `false`, or `{ content, style }` (Python `hg.TreeLabels`), as treemaps' take them. |
+
+- Growing right or left, a tree has a column per level and a row per leaf;
+  growing down or up, a row per level and a column per leaf. A parent is
+  midway between its first and last child. Leaves may end at any level.
+- A node is a point whose area shows its total, over the least a node is
+  drawn with, a radius of 1.5 px. Nodes above the level `color` names are
+  hollow, "All" too, unless a `branch` or `leaf` look gives them a `fill`.
+- Names go after leaves and before branches. Growing down or up, leaves'
+  names are turned where one is wider than its column. Names are shortened
+  to their room, and left out where rows are closer than a line of text;
+  tooltips, the keyboard, and export reports still have every node. The
+  pointer finds a node by its name too.
+- In a drilled tree, a click on the node drilled into goes up a level, as
+  in a sunburst's middle, where clicks drill.
+- A tree colored by a field of many values has a legend as long:
+  `legend: false` leaves the room to the tree.
+- New values show at once: `animation.values` is refused, as treemaps
+  refuse it.
+
+A [dendrogram](statistical-charts.md#dendrograms) draws a clustering, each
+merge at its height on an axis, and a [network](#networks) in layers draws
+links that make no tree, such as a node with several parents.
 
 ## Gauges
 
@@ -399,7 +422,7 @@ graph(messages, {
   color: "team", // colors and the legend
   size: "followers", // node areas, and which nodes are named first
 });
-graph(reports, { source: "manager", target: "report", layout: "layered" }); // a tree, in layers
+graph(reports, { source: "manager", target: "report", layout: "layered" }); // in layers
 graph(friendships, { source: "a", target: "b", layout: { type: "circular", sort: "name" } });
 ```
 
@@ -564,7 +587,7 @@ most 1,000 nodes.
 
 Text, rules, regions, and custom marks draw beside a layout mark in its
 panel when they are placed by its items or in pixels. Pies, funnels,
-treemaps, and sunbursts give their items' geometry: a place
+treemaps, sunbursts, and trees give their items' geometry: a place
 `{ item: { mark, item }, at, offset }` is on the start (left or top, the
 default), `"center"`, or `"end"` of an item's box along one axis, and text
 `from` an item stands at a point of its box. An item is named by its names
@@ -645,8 +668,8 @@ chart.getItems({ mark: "cells" }); // { revision, items: [{ key, names, label, v
   colors and legend entries with other marks of the same field; Sankey
   nodes take `scales.color`'s colors by name, without legend entries
   ([Styling](styling.md#colors-follow-what-series-stand-for)).
-- **Selection.** Pies, funnels, treemaps, sunbursts, Sankey diagrams, and
-  networks take a `rowSelection`: clicks select an item's rows, and items
+- **Selection.** Pies, funnels, treemaps, sunbursts, trees, Sankey diagrams,
+  and networks take a `rowSelection`: clicks select an item's rows, and items
   draw their selected share ([Selected rows](interaction.md#selected-rows)).
   Gauges and radars refuse one.
 - **Tooltips** read the item under the pointer; charts of items alone refuse

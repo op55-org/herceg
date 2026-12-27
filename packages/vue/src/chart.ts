@@ -124,7 +124,7 @@ const emits = {
   rowSelection: (_: ChartEvents["rowSelection"]) => true,
   /** A 3D chart's camera moved (dragged, zoomed, reset, keys, `setCamera`); once a frame at most. */
   camera: (_: ChartEvents["camera"]) => true,
-  /** A treemap or sunburst was drilled into a node or back out: its key (null for the whole tree) and path. */
+  /** A treemap, sunburst, or tree was drilled into a node or back out: its key (null for the whole tree) and path. */
   drill: (_: ChartEvents["drill"]) => true,
   /**
    * A network's node was moved (dragged, keys, `setItemPosition`) or put

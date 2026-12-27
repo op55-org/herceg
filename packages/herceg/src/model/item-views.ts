@@ -207,7 +207,7 @@ interface Laid {
   readonly current: () => boolean;
 }
 const WHAT: Record<Has, string> = {
-  drill: "treemap or sunburst",
+  drill: "treemap, sunburst, or tree",
   moves: "network",
   plane: "map or network",
 };
@@ -1236,7 +1236,7 @@ export class ItemViews {
       );
     if (!owner.publishes)
       throw fail(
-        `"${mark}" is a ${owner.spec.type}, whose items give no geometry; getItems reads pies, funnels, treemaps, and sunbursts`,
+        `"${mark}" is a ${owner.spec.type}, whose items give no geometry; getItems reads pies, funnels, treemaps, sunbursts, and trees`,
       );
     if (!scene || revision === undefined) return undefined;
     const drawing = scene.panels.filter(({ items }) => items?.mark === mark);

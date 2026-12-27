@@ -63,7 +63,7 @@ export interface MarkTooltip<S extends Schema> {
 }
 
 /**
- * A treemap's or sunburst's tooltip: as `MarkTooltip`, its content and
+ * A treemap's, sunburst's, or tree's tooltip: as `MarkTooltip`, its content and
  * heading taking `{ path: true, separator? }` too, the node's names from
  * the top of the whole tree, each as its path field's display writes it,
  * joined by `separator` (" / " by default).

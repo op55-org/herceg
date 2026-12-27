@@ -1,4 +1,4 @@
-// What treemaps and sunbursts share: the tree a table describes, each node's
+// What treemaps, sunbursts, and trees share: the tree a table describes, each node's
 // total, the color group it is in (its top-level branch, or its value of
 // the path's `color` field) and the legend of groups; the part of it
 // under a node the chart is drilled into, with the path to it; and the rows
@@ -144,7 +144,7 @@ export interface Drill extends DrillRoot {
   out?(x: number, y: number): boolean;
 }
 
-/** What a treemap or sunburst draws its path with: the strip above the tree and its crumbs. */
+/** What a mark draws its tree's path with: the strip above the tree and its crumbs. */
 export interface Breadcrumbs {
   geometry: TextGeometry[];
   /** The height the strip takes from the top of the room. */
@@ -152,8 +152,8 @@ export interface Breadcrumbs {
   crumbs: Drill["crumbs"];
 }
 
-/** Breadcrumbs name the whole tree so. */
-const ALL = "All";
+/** Breadcrumbs, and a drawn root, name the whole tree so. */
+export const ALL = "All";
 const SEPARATOR = " / ";
 /** What steps folded away for want of room are drawn as. */
 const FOLD = "…";
@@ -960,8 +960,9 @@ export class TreeData {
 
   /**
    * Keyboard reading of the drawn nodes of `view`: depth first, each node's
-   * children in the mark's order (largest first by default). The order is worked out when first asked for,
-   * and items only one at a time.
+   * children in the mark's order (largest first by default), a drilled view's
+   * root before them where it is drawn too (`rooted`). The order is worked
+   * out when first asked for, and items only one at a time.
    */
   navigation(
     id: string | number,
@@ -969,6 +970,7 @@ export class TreeData {
     shown: Float64Array,
     drawn: (node: number) => boolean,
     itemOf: (node: number) => LayoutItem,
+    rooted = false,
   ): Pick<LayoutResult, "count" | "item" | "indexOf"> & {
     /** The node at a place in reading order. */
     node(index: number): number;
@@ -983,7 +985,7 @@ export class TreeData {
       let scratch: Uint32Array = new Uint32Array(16);
       while (stack.length > 0) {
         const node = stack.pop()!;
-        if (node > 0) out.push(node);
+        if (node > 0 || rooted) out.push(node);
         const children = this.byValue
           ? childrenByValue(tree, shown, node, scratch)
           : tree.children.subarray(tree.childStart[node]!, tree.childStart[node + 1]!);
@@ -1153,7 +1155,7 @@ export function count(n: number, one: string, many: string): string {
  * Room for each of several widths within `room`: each its own width, or an
  * equal share of what the narrower ones leave.
  */
-function shares(widths: readonly number[], room: number): number[] {
+export function shares(widths: readonly number[], room: number): number[] {
   const rooms = new Array<number>(widths.length);
   let left = Math.max(0, room);
   let count = widths.length;

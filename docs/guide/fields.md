@@ -34,7 +34,7 @@ by name, regular expression, kind, and table.
   `<Chart>`, specs, and Python's `hg.Chart(fields=...)`. Axes, legends,
   series names, tooltips, labels, gauges, color ramps, and the text
   alternative write fields through their displays ([Charts](#charts)), and
-  so do pies, funnels, treemaps, sunbursts, Sankey diagrams, networks,
+  so do pies, funnels, treemaps, sunbursts, trees, Sankey diagrams, networks,
   maps, and radars ([Layout marks](#layout-marks)).
 - Grids take `fields` as charts do (rules, or `compileFields(rules)`
   shared with charts): headers, descriptions, cells, group keys, and
@@ -159,8 +159,8 @@ createChart(element, {
   too) gives it a series, and the legend an entry; pies give it a slice,
   funnels a stage, facets a panel. Radars give it a spoke, or with
   `series` a polygon. A Sankey diagram gives each end's field a node of
-  its own ([Fields sharing nodes](#fields-sharing-nodes)). Treemaps and
-  sunbursts give rows missing a level's value a node at that level, the rest of
+  its own ([Fields sharing nodes](#fields-sharing-nodes)). Treemaps,
+  sunbursts, and trees give rows missing a level's value a node at that level, the rest of
   their path beneath it (`["EU", null, "Paris"]`), and nodes after their
   siblings where sorted by input; `setDrillRoot(["EU", null])`, or the
   `drillRoot` option, drills into it. A network's nodes whose row of `nodes` misses the `color` field's
@@ -599,7 +599,7 @@ alternative, and the inspections events carry.
 | Mark | Names | Amounts | Labels of |
 | --- | --- | --- | --- |
 | Pie, funnel | Slices and stages, through `category` | Sums through `value` | `category` and `value`, in the summary and selected shares |
-| Treemap, sunburst | Each level's nodes through its `path` field (deeper levels through the last; `id` for id and parent trees) | Values through `value` | the path fields and `value` |
+| Treemap, sunburst, tree | Each level's nodes through its `path` field (deeper levels through the last; `id` for id and parent trees) | Values through `value` | the path fields and `value` |
 | Sankey | Nodes, through `source` and `target` where their displays write the name alike | Flows and totals through `value` | `value` |
 | Network | Nodes, through `source`, `target`, and `node` where they agree; groups through `color`; link labels through `linkLabelField` | Links and totals through `value`; sizes through `size` | `value`, `color`, `size` |
 | Map regions and points | Through `labelField`; legend entries of a category `color` through it | Values through `color`; sizes through `size`, in the size key | `color` (the ramp's title) and `size` (the key's) |
@@ -607,7 +607,7 @@ alternative, and the inspections events carry.
 
 Sums, totals, and means are written in the value field's format and missing
 text, without its mappings, which name single values. Label parts of
-treemaps and sunbursts take `{ field }` and `{ value: true }` as series
+treemaps, sunbursts, and trees take `{ field }` and `{ value: true }` as series
 marks' labels do.
 
 Names never key anything: items' keys, legend entries, hiding, selections,

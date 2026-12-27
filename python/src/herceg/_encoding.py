@@ -1008,7 +1008,7 @@ def item_fields(value: Any) -> list[str]:
 @dataclass(frozen=True)
 class ItemCoordinate:
     """A place along an axis on an item a layout mark draws (a pie's slice,
-    a funnel's stage, a treemap's or sunburst's node): the ``start`` of its
+    a funnel's stage, a treemap's, sunburst's, or tree's node): the ``start`` of its
     box (its left, or its top; the default), its ``center``, or its ``end``,
     then moved ``offset`` pixels (right for x, down for y). ``mark`` is the
     layout mark's id, and ``item`` the item's names from the top
@@ -1233,7 +1233,7 @@ class LabelPart:
             hg.LabelPart(value=True, style=hg.TextStyle(opacity=0.7)),
         ]
 
-    In the tooltips of treemaps and sunbursts, ``path=True`` names a node's
+    In the tooltips of treemaps, sunbursts, and trees, ``path=True`` names a node's
     levels: its names from the top of the whole tree down to it, each as its
     level's column's display writes it, joined by ``separator`` (" / " by
     default). A node of the first level writes its own name, the middle of a
@@ -1386,7 +1386,7 @@ def content_spec(value: Any, role: str, paths: bool = False, measures: Sequence[
     for i, part in enumerate(parts):
         if not paths and isinstance(part, dict) and "path" in part:
             raise ChartError(
-                f"{role}[{i}] path: only treemaps' and sunbursts' nodes have levels; give "
+                f"{role}[{i}] path: only treemaps', sunbursts', and trees' nodes have levels; give "
                 "hg.LabelPart(series=True) or (field=...)"
             )
         if isinstance(part, dict) and "seriesPart" in part:
@@ -1435,8 +1435,8 @@ def name_spec(value: Any, mark: str, pairs: bool = False) -> Any:
             )
         if built.path:
             raise at.field("path").error(
-                "only treemaps' and sunbursts' nodes have levels; use hg.LabelPart(series=True), "
-                "(field=...), or (label=...)"
+                "only treemaps', sunbursts', and trees' nodes have levels; use "
+                "hg.LabelPart(series=True), (field=...), or (label=...)"
             )
         if built.measure is not None:
             raise at.field("measure").error(
@@ -1987,6 +1987,36 @@ class SunburstLabels:
         }
         return set_only(spec)
 
+
+@refuses
+@dataclass
+class TreeLabels:
+    """Names of a tree's nodes, beside those with room for them (after
+    leaves, before branches): each item's name, or ``content`` and ``style``
+    as ``hg.TreemapLabels`` take them::
+
+        chart.tree(path=["category", "product"], labels=hg.TreeLabels(
+            content=[hg.LabelPart(field="product"), " ", hg.LabelPart(value=True)]))
+    """
+
+    _: KW_ONLY
+    content: Sequence[str | LabelPart | Mapping[str, Any]] | None = None
+    style: TextStyle | Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        _tree_content(self.content, "TreeLabels")
+        self.style = _built(self.style, TextStyle, "TreeLabels style")
+
+    def _spec(self) -> dict[str, Any]:
+        spec = {
+            "content": content_spec(self.content, "TreeLabels content"),
+            "style": _spec(self.style),
+        }
+        return set_only(spec)
+
+
+#: The marks drawing trees of a path or of nodes and parents, which drill.
+TREE_MARKS = ("treemap", "sunburst", "tree")
 
 #: What a tree item's measure reads.
 ItemMeasure = Literal["share", "value", "depth"]

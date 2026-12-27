@@ -8,7 +8,7 @@ from dataclasses import KW_ONLY, dataclass
 from typing import Any, Literal
 
 from .._data import listlike
-from .._encoding import LabelPart, SummaryMeasure, choice_option, content_spec
+from .._encoding import TREE_MARKS, LabelPart, SummaryMeasure, choice_option, content_spec
 from .._errors import ChartError, Role, located, refuses, shown
 from .._fields import writes
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
@@ -164,7 +164,7 @@ class Tooltip:
             heading=[hg.LabelPart(field="total")],
             content=[hg.LabelPart(measure="count"), " orders"]))
 
-    Treemaps' and sunbursts' ``content`` and ``heading`` take
+    Treemaps', sunbursts', and trees' ``content`` and ``heading`` take
     ``hg.LabelPart(path=True, separator=...)`` too, a node's levels from the
     top of the whole tree, each as its column's display writes it::
 
@@ -253,7 +253,7 @@ class Tooltip:
                 "False is the chart's; give it to the chart's tooltip"
             )
         spec: dict[str, Any] = {}
-        tree = mark in ("treemap", "sunburst")
+        tree = mark in TREE_MARKS
         measures = measures or _SUMMARIES.get(mark, ())
         if mark in _SUMMARIES and self.fields is not None:
             raise role.field("fields").error(f"a {mark} summarizes rows; give content or heading")

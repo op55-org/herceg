@@ -106,7 +106,7 @@ export type AnnotationCoordinate = Coordinate | ItemCoordinate;
 export type ItemName = string | { field: string };
 
 /**
- * An item a layout mark (a pie, funnel, treemap, or sunburst) drew in the
+ * An item a layout mark (a pie, funnel, treemap, sunburst, or tree) drew in the
  * panel: the mark's `id`, and the item's names from the top (a tree node's
  * path, a slice's or a stage's category).
  */

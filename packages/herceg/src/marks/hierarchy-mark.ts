@@ -1,5 +1,5 @@
-// What treemaps and sunbursts share as marks: the tree of their table's
-// rows (tree-data.ts), its nodes' paint (tree-paint.ts) and names
+// What treemaps, sunbursts, and trees share as marks: the tree of their
+// table's rows (tree-data.ts), its nodes' paint (tree-paint.ts) and names
 // (tree-labels.ts), and what every frame reads of them, whichever shapes
 // it lays them out in.
 
@@ -13,7 +13,7 @@ import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { ChartError } from "../spec/errors.ts";
-import type { Frozen, SunburstSpec, TreemapSpec } from "../spec/spec.ts";
+import type { Frozen, SunburstSpec, TreemapSpec, TreeSpec } from "../spec/spec.ts";
 import type { TreeText } from "./features/tree-text.ts";
 import {
   type ItemInfo,
@@ -37,7 +37,10 @@ export interface NodePaint {
   opacity: number;
 }
 
-export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
+/** What the hierarchy's marks read alike of their specs. */
+type AnyTree = SunburstSpec | TreemapSpec | TreeSpec;
+
+export abstract class HierarchyMark<Spec extends AnyTree>
   extends TableLayoutMark<Spec>
   implements LayoutMark
 {
@@ -57,7 +60,7 @@ export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
 
   constructor(input: Spec, table: Table) {
     super(input, table);
-    const spec: Frozen<SunburstSpec | TreemapSpec> = this.spec;
+    const spec: Frozen<AnyTree> = this.spec;
     const { type } = spec;
     this.data = new TreeData(table, spec, type);
     checkTreePaint(spec, type);
@@ -141,7 +144,7 @@ export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
   /** What a frame shows of the tree, before it is laid out. */
   protected read(frame: LayoutFrame) {
     const { data, table } = this;
-    const spec: Frozen<SunburstSpec | TreemapSpec> = this.spec;
+    const spec: Frozen<AnyTree> = this.spec;
     const { id, hidden, locale } = frame;
     // Rows missing a path's value have a node of their own where the chart's displays keep them.
     data.use(frame.features);
@@ -203,9 +206,6 @@ export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
       view,
       /** Its nodes' names, and those of the path to its root, as written. */
       written,
-      amount,
-      /** What an item adds of what a highlighted selection holds of its node. */
-      selectedText,
       /** Each node's total, hidden colors' left out. */
       shown,
       /** With a selection highlighted, what it holds of each node. */
@@ -214,7 +214,6 @@ export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
       /** The room under the breadcrumbs. */
       bounds,
       keyOf,
-      named,
       /** A node's paint: its color group's color, the measured opacity or `fallback`, its look. */
       paintOf: (node: number, fallback: number): NodePaint =>
         this.#paint.of(tree, view.values, shown, node, colorOf(node), fallback, context),
@@ -226,17 +225,18 @@ export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
       ): Omit<LayoutItem, "px" | "py" | "outline"> => ({
         ...named(node),
         color: fill ?? colorOf(node) ?? frame.theme.muted,
-        text: `${amount(shown[node]!)} (${percent(shown[node]! / total)}${where(written)})${selectedText(node)}`,
+        // A drilled view's root is the whole of what is shown: no share.
+        text: `${amount(shown[node]!)}${node > 0 ? ` (${percent(shown[node]! / total)}${where(written)})` : ""}${selectedText(node)}`,
         coverage: data.coverageOf(counts, node),
         ...((fill === undefined || !opacity) && { unpainted: true as const }),
       }),
-      /** What `getItems` says of a node drawn under the root, but for its place. */
+      /** What `getItems` says of a drawn node, but for its place; a drilled root's parent is the whole tree's. */
       infoOf: (node: number): Omit<ItemInfo, "box"> => {
         const parent = tree.parent[node]!;
         return {
           ...named(node),
           depth: tree.depth[node]!,
-          parent: parent > 0 ? keyOf(parent) : rootKey,
+          parent: node === 0 ? data.parentKey(id, view) : parent > 0 ? keyOf(parent) : rootKey,
         };
       },
       /** What the label of a node says, its parts in their styles (see `TreeLabels.parts`). */
@@ -280,7 +280,7 @@ export abstract class TreeMark<Spec extends SunburstSpec | TreemapSpec>
     const { type, path, node, value } = this.spec;
     const label = (field: string) => text?.label(field) ?? field;
     const fields = path?.map(label).join(" / ") ?? label(node!);
-    const what = `${type === "treemap" ? "Treemap" : "Sunburst"} of ${value ? `${label(value)} by ${fields}` : fields}${where(view)}`;
+    const what = `${type[0]!.toUpperCase()}${type.slice(1)} of ${value ? `${label(value)} by ${fields}` : fields}${where(view)}`;
     const total = shown[0]!;
     if (!(total > 0)) return `${what}, with nothing to show.`;
     // The branches drawn: shown, and with rows (in a facet panel, its own).

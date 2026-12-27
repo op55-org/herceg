@@ -431,6 +431,11 @@ SLOTS: dict[str, tuple[str, Any, dict[str, Any]]] = {
         lambda o: hg.Chart(DATA).treemap(path=["s"], value="v", labels=o),
         {},
     ),
+    "TreeLabels": (
+        "marks[0].labels",
+        lambda o: hg.Chart(DATA).tree(path=["s"], value="v", labels=o),
+        {},
+    ),
     "GraphLabels": (
         "marks[0].labels",
         lambda o: hg.Chart({"a": ["x"], "b": ["y"]}).graph("a", "b", labels=o),

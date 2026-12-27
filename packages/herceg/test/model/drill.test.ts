@@ -9,12 +9,19 @@ import { type Schema, type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { DIM } from "../../src/marks/mark.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
+import { tree as branches } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { type ChartConfig, ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
 import { clickedRows } from "../../src/model/selected-rows.ts";
 import { renderSvg } from "../../src/render/svg.ts";
-import type { ArcGeometry, RectGeometry, Scene, TextGeometry } from "../../src/scene/scene.ts";
+import type {
+  ArcGeometry,
+  PointGeometry,
+  RectGeometry,
+  Scene,
+  TextGeometry,
+} from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { drillChanges } from "../helpers/drill-changes.ts";
 import { itemsOf } from "../helpers/keyboard.ts";
@@ -282,6 +289,19 @@ describe("tree row selection", () => {
       "sunburst-2-dimmed",
       "sunburst-2",
     ]);
+    // A tree's nodes: a disc of the share's area over the whole one, dimmed.
+    const nodes = bound(
+      { marks: [branches(sales, { path: ["region", "country"], value: "revenue", root: false })] },
+      store,
+    )
+      .scene(estimateText)
+      .panels[0]!.marks.filter((m): m is PointGeometry => m.kind === "point");
+    expect(nodes.map((m) => [m.key, m.count, m.opacities![0]! < 1])).toEqual([
+      ["tree-nodes-dimmed", 6, true],
+      ["tree-nodes", 2, false],
+    ]);
+    // Europe, the second at the top level, holds 40 of 70 in the selection.
+    expect((nodes[1]!.radii![0]! / nodes[0]!.radii![1]!) ** 2).toBeCloseTo(4 / 7);
   });
 });
 

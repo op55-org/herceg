@@ -302,7 +302,7 @@ export interface InspectionPayload {
     row: number | null;
     value: number | null;
     text: string;
-    /** A layout item's names from the top (pies, funnels, treemaps, sunbursts). */
+    /** A layout item's names from the top (pies, funnels, treemaps, sunbursts, trees). */
     names?: (string | null)[];
     /** The fields of the row its mark's tooltip shows (`tooltip.fields`), times in epoch ms. */
     fields?: {

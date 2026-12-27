@@ -193,12 +193,12 @@ describe("tooltip paths in specs", () => {
 
   it("are refused on other marks, and with a separator that is not text", () => {
     expect(refusal({ type: "line", x: "a", y: "v", tooltip: { content: [{ path: true }] } })).toBe(
-      "marks[0].tooltip.content[0].path: only treemaps' and sunbursts' nodes have levels; give { series: true } or { field }",
+      "marks[0].tooltip.content[0].path: only treemaps', sunbursts', and trees' nodes have levels; give { series: true } or { field }",
     );
     expect(
       refusal({ type: "pie", category: "a", value: "v", tooltip: { heading: [{ path: true }] } }),
     ).toBe(
-      "marks[0].tooltip.heading[0].path: only treemaps' and sunbursts' nodes have levels; give { series: true } or { field }",
+      "marks[0].tooltip.heading[0].path: only treemaps', sunbursts', and trees' nodes have levels; give { series: true } or { field }",
     );
     expect(refusal({ ...tree, tooltip: { content: [{ path: true, separator: 1 }] } })).toBe(
       "marks[0].tooltip.content[0].separator: expected a string; received 1",

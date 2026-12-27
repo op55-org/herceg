@@ -114,7 +114,7 @@ def test_marks_beside_a_layout_mark_are_placed_by_its_items_or_in_pixels():
     with pytest.raises(
         hg.ChartError,
         match='text item mark: "g" is a gauge, whose items give no geometry to place by; '
-        "follow a pie, funnel, treemap, or sunburst",
+        "follow a pie, funnel, treemap, sunburst, or tree",
     ):
         hg.Chart({"cpu": [0.4]}).gauge("cpu", id="g").text(
             x=hg.ItemCoordinate("g", "cpu"), y=hg.Pixels(10), label="CPU"
@@ -134,7 +134,7 @@ def test_item_places_need_the_layout_mark_beside_them():
     with pytest.raises(
         hg.ChartError,
         match='rule item mark: no layout mark has id "cells"; draw the rule beside the pie, '
-        "funnel, treemap, or sunburst it follows",
+        "funnel, treemap, sunburst, or tree it follows",
     ):
         chart.to_spec()
     # Beside positions on scales too, which no layout mark draws beside.

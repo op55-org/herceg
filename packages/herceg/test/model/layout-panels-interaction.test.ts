@@ -150,7 +150,7 @@ describe("trees in subplots", () => {
     const model = two();
     const changes = heard(model);
     expect(() => model.items!.setDrillRoot(["Asia"])).toThrow(
-      'setDrillRoot: panel is required; the treemap or sunburst panels are "a", "b"',
+      'setDrillRoot: panel is required; the treemap, sunburst, or tree panels are "a", "b"',
     );
     model.items!.setDrillRoot(["Asia"], "b");
     model.scene(estimateText);
@@ -189,7 +189,7 @@ describe("trees in subplots", () => {
       panels: panels([{ id: "a" }, { id: "b" }]),
     });
     expect(() => model.items!.setDrillRoot(["Asia"], "a")).toThrow(
-      'setDrillRoot: panel "a" has no treemap or sunburst; name one of "b"',
+      'setDrillRoot: panel "a" has no treemap, sunburst, or tree; name one of "b"',
     );
     // The one tree needs no panel.
     expect(model.items!.setDrillRoot(["Asia"])!.panels).toEqual(["b"]);

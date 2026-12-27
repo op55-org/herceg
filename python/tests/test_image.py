@@ -336,7 +336,7 @@ def test_native_titles_in_svg_are_refused_where_they_cannot_go():
     assert str(raised.value).startswith(
         'to_svg tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, '
         "waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, "
-        "boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, "
+        "boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, "
         "networks, gauges, radars, map points, and map shapes, and marks[0] (point3d) is none"
     )
     with pytest.raises(hg.ChartError, match='to_svg tooltip: expected "title"'):

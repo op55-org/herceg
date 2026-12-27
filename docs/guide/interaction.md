@@ -28,7 +28,7 @@ options) says what input does. Its presets cover the common cases:
 | Option | Values | Does |
 | --- | --- | --- |
 | `pan` | `true` (x), `"x"`, `"y"`, `"xy"`, `false` | Dragging pans; the horizontal wheel (or Shift with the wheel) pans x; double-click resets. Category axes do not pan. |
-| `zoom` | `true` (x), `"x"`, `"y"`, `"xy"` | The wheel with Ctrl or ⌘, a pinch, and `+`/`-` zoom; `0` and double-click reset; dragging pans unless `pan: false`. Maps and networks zoom both ways, 3D charts magnify (with the wheel and keys), treemaps and sunbursts drill into nodes. |
+| `zoom` | `true` (x), `"x"`, `"y"`, `"xy"` | The wheel with Ctrl or ⌘, a pinch, and `+`/`-` zoom; `0` and double-click reset; dragging pans unless `pan: false`. Maps and networks zoom both ways, 3D charts magnify (with the wheel and keys), treemaps, sunbursts, and trees drill into nodes. |
 | `brush` | `"x"`, `"y"`, `"xy"`, `"lasso"`, or `{ shape, edit?, clear? }` | Dragging selects a range, rectangle, or freehand region (`select` events); a click clears. Where `zoom` covers its axes, it zooms instead (a lasso still selects), and Shift-drag pans. Its settings ([Selections](#selections)) let it be moved and resized. |
 | `select` | `"items"`, `"series"`, `false` | A click or Enter selects the item, or its series ([Selections](#selections)). |
 | `bindings` | `[{ gesture, action }]` | Gestures of your own ([below](#bindings)). |
@@ -472,8 +472,9 @@ hg.Chart(daily).line(x="time", y="p99", tooltip=hg.Tooltip(fields=["requests"]))
   segments, error bars, candlesticks, waterfalls, heatmaps (calendar
   heatmaps too), map regions and points, 3D points, lines, and surfaces,
   radars, gauges, and custom marks with series. Pies and donuts, funnels,
-  treemaps, sunbursts, and links of networks and Sankey diagrams show
-  fields for items of one row; their nodes have a tooltip of their own
+  treemaps, sunbursts, trees, and links of networks and Sankey diagrams show
+  fields for items of one row; networks' and Sankey diagrams' nodes have a
+  tooltip of their own
   ([Tooltips of links and nodes](hierarchy-and-flow.md#tooltips-of-links-and-nodes)).
   Histograms, hexbins, box plots, boxen, violins, and contours take
   `content` and `heading` alone
@@ -596,7 +597,7 @@ hg.violin(orders, x="region", y="total", tooltip=hg.Tooltip(
 
 #### A tree node's levels
 
-Treemaps' and sunbursts' `content` and `heading` take one more part,
+Treemaps', sunbursts', and trees' `content` and `heading` take one more part,
 `{ path: true, separator? }`: the node's names from the top of the whole
 tree down to it, each as its level's field's [display](fields.md) writes
 it, joined by `separator` (" / " by default, as the default tooltip names
@@ -629,8 +630,8 @@ chart.sunburst(path=["level1", "level2", "level3"], value="size", tooltip=hg.Too
 
 Every other mark refuses it (pies and funnels too: `{ series: true }`
 names their items): in TypeScript as a property the part does not have,
-in specs `marks[0].tooltip.content[0].path: only treemaps' and sunbursts'
-nodes have levels; give { series: true } or { field }`, in Python `line
+in specs `marks[0].tooltip.content[0].path: only treemaps',
+sunbursts', and trees' nodes have levels; give { series: true } or { field }`, in Python `line
 tooltip content[0] path: ...`. Labels' parts do not take it.
 
 ### Tooltip totals
@@ -1134,7 +1135,7 @@ chart.on("click", ({ target }) => {
   | A box, violin, or boxen shape | its category, its series' value, and finite values of the field the statistics count (a precomputed box's five statistics; none where other boxes share its category) |
   | A pie's slice | its category, and with `value`, positive values (the least positive number up to the largest) |
   | A funnel's stage | its category |
-  | A treemap's or sunburst's node | each level's field at its name, from the top (trees of `node` and `parent` fields have none) |
+  | A treemap's, sunburst's, or tree's node | each level's field at its name, from the top (trees of `node` and `parent` fields have none) |
   | A Sankey link | its `source` and `target` names, and with `value`, positive values; a node has none |
 
   In a facet's panel the facet's values follow, where the facet splits the
@@ -1210,7 +1211,7 @@ clicks.
 - `content` and `heading`, where its mark's tooltip writes them
   ([Content](#content), [Headings](#headings)): each part's text and
   style;
-- `names`, for an item of a pie, funnel, treemap, or sunburst: its raw
+- `names`, for an item of a pie, funnel, treemap, sunburst, or tree: its raw
   names from the top.
 
 Beside its points, a reading along an axis carries `totals` where a
@@ -1591,7 +1592,7 @@ row.
 | Heatmaps, 2D histograms | A square in each cell, in its color, covering the selected share (cells under 4 px, or more than 20,000 selected cells, show whole). |
 | Hexagonal bins | A hexagon in each hexagon holding selected rows, in its color, covering the selected share. |
 | Contours | Unchanged: they draw a field, not rows. |
-| Pies, funnels, treemaps, sunbursts, Sankey links | Each item's selected share; the rest dimmed. |
+| Pies, funnels, treemaps, sunbursts, trees, Sankey links | Each item's selected share; the rest dimmed. A tree's hollow node shows whole where any of it is selected. |
 | Maps, networks | Items without selected rows dimmed. |
 | Segments, custom marks | Each item's shapes dimmed while the selection leaves its row out. |
 
@@ -1601,7 +1602,7 @@ Exports draw the selection the stores hold when called.
 
 **Following changes.** Charts showing one selection share a byte per row.
 Summaries follow its changes rather than counting it again: histograms,
-pies, funnels, treemaps, sunbursts, and Sankey diagrams move the rows that
+pies, funnels, treemaps, sunbursts, trees, and Sankey diagrams move the rows that
 left and joined between their items' counts and weights; box plots and
 boxen keep each group's selected values in a tree over the values' ranks,
 from which quartiles, whiskers, letter values, and outliers are read;
@@ -1797,7 +1798,7 @@ reset every 250 ms with a 750 ms duration plays as one motion. The picture
 then trails the data until changes stop.
 
 **Refused.** Box plots, boxen, violins, rugs, contours, dendrograms,
-treemaps, funnels, radars, Sankey diagrams, networks, maps, and 3D marks
+treemaps, trees, funnels, radars, Sankey diagrams, networks, maps, and 3D marks
 refuse `values` with a `ChartError` (`unsupported`, path
 `animation.values`).
 
@@ -1987,7 +1988,7 @@ unmounting it removes it.
 - **Not anchored by item:** contours, box plots, violins, and boxen. Their
   items (a contour's level, a box's whiskers and outliers, a violin's
   shape) have no one box to stand at; anchor them as points. Of layout
-  marks, only pies', funnels', treemaps', and sunbursts' items are
+  marks, only pies', funnels', treemaps', sunbursts', and trees' items are
   anchored, as `getItems` gives them: networks, Sankey diagrams, gauges,
   radars, maps, and 3D plots keep an item anchor hidden.
 - **When.** As every frame the chart draws finishes, in the same task,

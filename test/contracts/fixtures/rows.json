@@ -1240,6 +1240,45 @@
         "fields": [["note", "four"]]
       }
     },
+    "tree": {
+      "table": "samples",
+      "mark": {
+        "type": "tree",
+        "path": ["kind", "category"],
+        "value": "y"
+      },
+      "categories": ["m", "k"],
+      "colorbar": {
+        "options": {
+          "color": "y"
+        }
+      },
+      "selection": {
+        "click": {
+          "label": "m / a"
+        },
+        "rows": {
+          "click": [3]
+        },
+        "highlight": {
+          "on": {
+            "label": "m / a"
+          },
+          "off": {
+            "label": "k / b"
+          }
+        }
+      },
+      "reading": {
+        "at": {
+          "label": "m / a"
+        },
+        "points": [["m / a", null, "20 (20.2%)"]],
+        "keys": ["y. m: 54 (54.5%)", "y. m / c: 30 (30.3%)"],
+        "describes": ["6 leaves", "2 groups", "99"],
+        "fields": [["note", "four"]]
+      }
+    },
     "gauge": {
       "table": "samples",
       "mark": {

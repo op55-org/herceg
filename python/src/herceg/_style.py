@@ -553,9 +553,9 @@ class Look:
     opacity); ``partial=``, for an item of a table made from the selected
     one (a group's mean, say) some of whose rows the selection holds, where
     no selected part of it can be drawn (by default the unselected look,
-    outlined in the item's color). Treemaps' and sunbursts' ``leaf=`` and ``branch=`` take one,
-    of ``fill``, ``fill_opacity``, and ``opacity``, for items without and
-    with children::
+    outlined in the item's color). Treemaps', sunbursts', and trees'
+    ``leaf=`` and ``branch=`` take one, of ``fill``, ``fill_opacity``, and
+    ``opacity``, for items without and with children::
 
         chart.sunburst(path=["ring1", "ring2"], leaf=hg.Look(fill_opacity=0.4))
     """

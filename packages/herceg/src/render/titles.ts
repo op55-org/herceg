@@ -77,6 +77,7 @@ export const TITLED: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
   ["contour", "contours"],
   ["treemap", "treemaps"],
   ["sunburst", "sunbursts"],
+  ["tree", "trees"],
   ["sankey", "Sankey diagrams"],
   ["graph", "networks"],
   ["gauge", "gauges"],

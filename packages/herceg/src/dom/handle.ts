@@ -266,7 +266,7 @@ export interface Chart {
    */
   setCamera(camera: CameraSpec | null, target?: PanelTarget & Conditional): void;
   /**
-   * The node a treemap or sunburst is drilled into (null for the whole
+   * The node a treemap, sunburst, or tree is drilled into (null for the whole
    * tree) and the path to it from the top level, as set though not drawn
    * yet; undefined for charts without trees. Facet panels share one root;
    * each subplot's tree has its own, which `panel` names (needed when
@@ -274,7 +274,7 @@ export interface Chart {
    */
   getDrillRoot(target?: PanelTarget): DrillRoot | undefined;
   /**
-   * Drills a treemap or sunburst into a node, named by its item key (as
+   * Drills a treemap, sunburst, or tree into a node, named by its item key (as
    * inspections, the legend, and `drill` events give it) or by its names
    * from the top level down (null: the node of a level's missing value,
    * where the chart's fields include it), or with null back out to the whole tree, as
@@ -295,8 +295,8 @@ export interface Chart {
    */
   getItemPositions(target?: PanelTarget): ItemPositions;
   /**
-   * The items the layout mark `mark` (its id: a pie, funnel, treemap, or
-   * sunburst) drew in the frame on screen, while a transition plays as that
+   * The items the layout mark `mark` (its id: a pie, funnel, treemap,
+   * sunburst, or tree) drew in the frame on screen, while a transition plays as that
    * frame drew them, with the revision drawn; for overlays redrawn on each
    * `render`. Boxes and sectors are continuous CSS pixels from `root`'s top
    * left, before rounding to device pixels. In facets or subplots drawing

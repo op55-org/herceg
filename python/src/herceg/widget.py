@@ -663,8 +663,8 @@ class ChartWidget(anywidget.AnyWidget):
     @property
     def drill_root(self) -> DrillRoot | None:
         """Item keys from the top level through the current root, or None for
-        the whole tree: of the chart's treemap or sunburst (every facet panel's,
-        which share one root). Assign a reported path to drill; None resets it.
+        the whole tree: of the chart's treemap, sunburst, or tree (every facet
+        panel's, which share one root). Assign a reported path to drill; None resets it.
         Subplots' trees drill apart: see ``panel_drill_roots``."""
         return decode_drill_root(self._states.get(self._own("drill", "widget.drill_root", True)))
 
@@ -716,7 +716,7 @@ class ChartWidget(anywidget.AnyWidget):
 
     @property
     def panel_drill_roots(self) -> dict[str, DrillRoot | None]:
-        """Each treemap or sunburst subplot's drill root, by panel id. Assigning a
+        """Each treemap, sunburst, or tree subplot's drill root, by panel id. Assigning a
         mapping drills the panels it names; a panel left out keeps its root.
         The returned mapping is a copy."""
         return {
@@ -777,10 +777,14 @@ class ChartWidget(anywidget.AnyWidget):
         panels = self._live.state_panels(event)
         if panels == [""] or (reading and not panels):
             return (event, "")
-        what = {"drill": "treemap or sunburst", "itemMove": "network", "camera": "3D camera"}[event]
+        what = {
+            "drill": "treemap, sunburst, or tree",
+            "itemMove": "network",
+            "camera": "3D camera",
+        }[event]
         if not panels:
             does = (
-                "only treemaps and sunbursts drill"
+                "only treemaps, sunbursts, and trees drill"
                 if event == "drill"
                 else "only 3D marks have cameras"
                 if event == "camera"

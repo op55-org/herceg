@@ -1468,7 +1468,7 @@ def test_violins_take_a_bandwidth_and_the_box_plot_options():
         hg.Chart(data).violin(x="region", y="region")
 
 
-def test_treemaps_and_sunbursts_send_their_tree():
+def test_treemaps_sunbursts_and_trees_send_their_tree():
     sales = {
         "region": ["Europe", "Europe", "Asia"],
         "country": ["France", "Spain", "Japan"],
@@ -1485,6 +1485,24 @@ def test_treemaps_and_sunbursts_send_their_tree():
     org = {"node": ["root", "a"], "up": [None, "root"]}
     spec, _ = hg.sunburst(org, node="node", parent="up").to_spec()
     assert spec["marks"][0] == {"type": "sunburst", "data": "data", "node": "node", "parent": "up"}
+    chart = hg.tree(
+        org,
+        node="node",
+        parent="up",
+        direction="down",
+        root=True,
+        labels=hg.TreeLabels(content=[hg.LabelPart(field="node")]),
+    )
+    assert chart.to_spec()[0]["marks"][0] == {
+        "type": "tree",
+        "data": "data",
+        "node": "node",
+        "parent": "up",
+        "labels": {"content": [{"field": "node"}]},
+        "direction": "down",
+        "root": True,
+    }
+    assert ">All</text>" in chart.to_svg()
     with pytest.raises(ValueError, match="treemap: needs a path of category columns"):
         hg.Chart(sales).treemap()
     with pytest.raises(ValueError, match="treemap path: a path, or node and parent, not both"):
@@ -1904,6 +1922,7 @@ def test_facets_draw_a_pie_of_each_panels_rows():
     for kind, add in [
         ("treemap", lambda c: c.treemap(["product"], "revenue")),
         ("sunburst", lambda c: c.sunburst(["product"], "revenue")),
+        ("tree", lambda c: c.tree(["product"], "revenue")),
         ("gauge", lambda c: c.gauge("revenue")),
         ("funnel", lambda c: c.funnel("product", "revenue")),
         ("radar", lambda c: c.radar("product", "revenue")),
@@ -2749,6 +2768,7 @@ HELPERS = {
     "violin": "violin",
     "treemap": "treemap",
     "sunburst": "sunburst",
+    "tree": "tree",
     "radar": "radar",
     "sankey": "sankey",
     "graph": "graph",
@@ -3620,7 +3640,7 @@ def test_tooltip_path_is_a_part_of_trees_tooltips():
         "v": [1.0, 2.0, 3.0],
     }
     parts = ["all/", hg.LabelPart(path=True, separator="/"), {"path": True}]
-    for mark in ("sunburst", "treemap"):
+    for mark in ("sunburst", "treemap", "tree"):
         drawn, buffers = getattr(hg.Chart(data), mark)(
             path=["region", "country"],
             value="v",
@@ -3636,15 +3656,15 @@ def test_tooltip_path_is_a_part_of_trees_tooltips():
             lambda: hg.Chart(data).line(
                 "region", "v", tooltip=hg.Tooltip(content=[hg.LabelPart(path=True)])
             ),
-            "line tooltip content[0] path: only treemaps' and sunbursts' nodes have levels; give "
-            "hg.LabelPart(series=True) or (field=...)",
+            "line tooltip content[0] path: only treemaps', sunbursts', and trees' nodes have "
+            "levels; give hg.LabelPart(series=True) or (field=...)",
         ),
         (
             lambda: hg.Chart(data).pie(
                 category="region", value="v", tooltip=hg.Tooltip(heading=["x", {"path": True}])
             ),
-            "pie tooltip heading[1] path: only treemaps' and sunbursts' nodes have levels; give "
-            "hg.LabelPart(series=True) or (field=...)",
+            "pie tooltip heading[1] path: only treemaps', sunbursts', and trees' nodes have "
+            "levels; give hg.LabelPart(series=True) or (field=...)",
         ),
         (
             lambda: hg.LabelPart(path=True, separator=1),  # type: ignore[arg-type]
@@ -3684,15 +3704,15 @@ def test_tooltip_path_is_a_part_of_trees_tooltips():
         # Names, labels, and links take no levels either.
         (
             lambda: hg.Chart(data).line("region", "v", label=[hg.LabelPart(path=True)]),
-            "line label[0] path: only treemaps' and sunbursts' nodes have levels; use "
+            "line label[0] path: only treemaps', sunbursts', and trees' nodes have levels; use "
             "hg.LabelPart(series=True), (field=...), or (label=...)",
         ),
         (
             lambda: hg.Chart(data).text(
                 "region", "v", label=hg.Label(content=[hg.LabelPart(path=True)])
             ),
-            "Label content[0] path: only treemaps' and sunbursts' nodes have levels; give "
-            "hg.LabelPart(series=True) or (field=...)",
+            "Label content[0] path: only treemaps', sunbursts', and trees' nodes have "
+            "levels; give hg.LabelPart(series=True) or (field=...)",
         ),
         (
             lambda: hg.Link(url=["#", hg.LabelPart(path=True)]),

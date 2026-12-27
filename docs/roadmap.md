@@ -22,7 +22,7 @@ in the [guides](README.md).
   and fits highlighting a selection of the rows they were computed from,
   and a click on one selecting its rows, as charts of groups do.
 - **Value transitions on every mark**: box plots, boxen, violins, rugs,
-  contours, dendrograms, treemaps, funnels, radars, Sankey diagrams,
+  contours, dendrograms, treemaps, trees, funnels, radars, Sankey diagrams,
   networks, maps, and 3D marks, which refuse `animation.values`.
 
 ## Performance and benchmarks
@@ -46,11 +46,6 @@ in the [guides](README.md).
 
 The long-term target covers the major chart families. Not yet available:
 
-- **Trees drawn as branches:** a `tree` mark, the first new mark after
-  0.1. It draws the data treemaps and sunbursts take, of any shape, as
-  nodes joined by branches, growing right, left, down, or up, with their
-  drilling and selections
-  ([what draws trees today](guide/hierarchy-and-flow.md#trees-drawn-as-branches)).
 - **Cartesian:** drawing tools for financial charts (trend lines and the
   like); waterfalls on log axes and across time breaks.
 - **Crowded stacks:** stacked bars on a number or time axis drawn in

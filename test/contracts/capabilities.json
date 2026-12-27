@@ -402,7 +402,7 @@
     "events.drill": {
       "title": "Drill",
       "works": "With interaction.zoom, a click on a group drills into it: one drill event naming the group's key and path, which getDrillRoot then reads; Backspace goes back out to the whole tree, reported too.",
-      "na": "Only treemaps and sunbursts drill: with interaction.zoom, a click on the mark's item reports no drill, and the chart has no drill root.",
+      "na": "Only treemaps, sunbursts, and trees drill: with interaction.zoom, a click on the mark's item reports no drill, and the chart has no drill root.",
       "suite": "herceg-browser",
       "direction": "emits",
       "events": ["drill"],

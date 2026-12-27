@@ -97,6 +97,7 @@ from ._encoding import (
     StyleMap,
     SunburstLabels,
     SymbolName,
+    TreeLabels,
     TreemapLabels,
 )
 from ._errors import ChartError
@@ -196,6 +197,7 @@ from ._helpers import (
     segment,
     sunburst,
     surface,
+    tree,
     treemap,
     violin,
     waterfall,
@@ -484,6 +486,8 @@ __all__ = [
     "TooltipStyle",
     "TooltipTotal",
     "top",
+    "tree",
+    "TreeLabels",
     "treemap",
     "TreemapLabels",
     "UnlistedMark",

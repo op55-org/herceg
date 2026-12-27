@@ -50,6 +50,7 @@ import { sunburst } from "../../src/marks/sunburst.ts";
 import { surface } from "../../src/marks/surface.ts";
 import { text } from "../../src/marks/text.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
+import { tree } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { waterfall } from "../../src/marks/waterfall.ts";
@@ -435,6 +436,15 @@ const layouts: MarkCase[] = [
     make: (p) => sunburst(samples, { path: ["group", "category"], value: "y", ...p }),
     kind: "arc",
     animates: true,
+    facets: true,
+    navigates: "drill",
+    selects: true,
+  },
+  {
+    name: "tree",
+    make: (p) => tree(samples, { path: ["group", "category"], value: "y", ...p }),
+    kind: "point",
+    still: true,
     facets: true,
     navigates: "drill",
     selects: true,
@@ -2003,6 +2013,7 @@ const TITLED = new Set([
   "contour",
   "treemap",
   "sunburst",
+  "tree",
   "sankey",
   "graph",
   "gauge",
@@ -2064,7 +2075,7 @@ it("capabilities: every built-in mark exports as static SVG at a document's size
       expect(titled(), name).not.toContain("<title>");
     } else {
       expect(titled, name).toThrow(
-        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (',
+        '"title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (',
       );
     }
   }
@@ -2131,6 +2142,7 @@ describe("capabilities: color identity in every family", () => {
     ["radar", (d) => radar(d, { category: "city", value: "v", series: "region", panel: "other" })],
     ["treemap", (d) => treemap(d, { path: ["region", "city"], value: "v", panel: "other" })],
     ["sunburst", (d) => sunburst(d, { path: ["region", "city"], value: "v", panel: "other" })],
+    ["tree", (d) => tree(d, { path: ["region", "city"], value: "v", panel: "other" })],
     [
       "geopoint",
       (d) => geopoint(d, { longitude: "lon", latitude: "lat", color: "region", panel: "other" }),

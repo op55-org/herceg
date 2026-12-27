@@ -74,6 +74,7 @@ const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFami
   radar: "layouts",
   treemap: "layouts",
   sunburst: "layouts",
+  tree: "layouts",
   sankey: "layouts",
   graph: "networks",
   geoshape: "maps",

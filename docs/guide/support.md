@@ -27,7 +27,7 @@ the generated [capability matrix](../capabilities.md).
 | rule, region, text | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | · | · | · | · | ◐ | · | ✓ | — |
 | custom | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ◐ | · | ✓ | ◐ | ◐ | ◐ | — |
 | pie | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | ✓ | ✓ |
-| treemap, sunburst | ✓ | ✓ | ✓ | · | · | drilling | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | ◐ | ✓ |
+| treemap, sunburst, tree | ✓ | ✓ | ✓ | · | · | drilling | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | ◐ | ✓ |
 | radar | ✓ | ✓ | ✓ | · | · | — | — | — | — | — | ✓ | · | ✓ | ✓ | ✓ | — | ✓ |
 | funnel | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | ✓ | · | ✓ | ✓ | ◐ | — | ✓ |
 | sankey | ✓ | ✓ | ✓ | · | · | — | — | — | ✓ | ✓ | · | · | ◐ | ✓ | ◐ | — | ✓ |
@@ -57,7 +57,7 @@ the generated [capability matrix](../capabilities.md).
   [Layout](layout.md)
 - **Beside layout marks.** Rules, regions, text, and custom marks share a
   layout mark's chart, facet panels, or subplot when placed by its items
-  (pies, funnels, treemaps, sunbursts) or in pixels; other marks are
+  (pies, funnels, treemaps, sunbursts, trees) or in pixels; other marks are
   refused there. [Hierarchy](hierarchy-and-flow.md#marks-beside-layout-marks)
 - **Right axis.** Marks placed along y (horizontal bars, box plots, boxen,
   violins, histograms, error bars, points on a category y, lines and areas
@@ -130,7 +130,7 @@ the generated [capability matrix](../capabilities.md).
   [Dragging rules](interaction.md#dragging-rules)
 - **Value animation.** Lines and areas move when no labels follow them and
   their rows stay; areas along y show changes at once. Sunbursts move
-  their sectors and drills; treemaps refuse value animation. Custom marks
+  their sectors and drills; treemaps and trees refuse value animation. Custom marks
   move the fields they declare (`x`, `y`, and those `encode` reads); what
   else `draw` reads shows at once. Segments move their ends, widths,
   colors, and opacities; caps by row and lines change at once. Bars in columns move their lanes' ranges where

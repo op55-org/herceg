@@ -259,6 +259,7 @@ export type {
   TooltipTotal,
   TreeTooltip,
 } from "./marks/tooltip-fields.ts";
+export { type TreeOptions, tree } from "./marks/tree.ts";
 export type { DrillRoot, DrillStep } from "./marks/tree-data.ts";
 export { type TreemapOptions, treemap } from "./marks/treemap.ts";
 export { type ViolinOptions, violin } from "./marks/violin.ts";

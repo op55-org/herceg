@@ -88,7 +88,7 @@ export function checkDecorations(
             ? `"${id}" is ${named(source.spec.type)}, which has no layout items; give a layout mark's id`
             : `"${id}" is drawn in another panel; draw the ${type} in its panel`
           : !own.publishes
-            ? `"${id}" is ${named(own.spec.type)}, whose items give no geometry to place by; follow a pie, funnel, treemap, or sunburst`
+            ? `"${id}" is ${named(own.spec.type)}, whose items give no geometry to place by; follow a pie, funnel, treemap, sunburst, or tree`
             : undefined;
       if (problem)
         throw new ChartError({

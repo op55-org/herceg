@@ -158,6 +158,7 @@ const KINDS: Readonly<Record<string, DrawnItemKind>> = {
   funnel: "stage",
   treemap: "node",
   sunburst: "node",
+  tree: "node",
   heatmap: "cell",
   histogram: "bin",
   hexbin: "hexagon",

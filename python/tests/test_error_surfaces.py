@@ -92,6 +92,7 @@ MARKS: dict[str, dict[str, Any]] = {
     "sunburst": {"path": ["s", "u"], "value": "v"},
     "surface": {"x": "x", "y": "y", "z": "z", "data": GRID},
     "text": {"label": "s", "x": "t", "y": "v"},
+    "tree": {"path": ["s", "u"], "value": "v"},
     "treemap": {"path": ["s", "u"], "value": "v"},
     "violin": {"x": "s", "y": "v"},
     "waterfall": {"x": "t", "y": "v"},
@@ -120,6 +121,8 @@ ALONE: dict[tuple[str, str], dict[str, Any]] = {
     ("treemap", "parent"): {"node": "s", "value": "v"},
     ("sunburst", "node"): {"parent": "u", "value": "v"},
     ("sunburst", "parent"): {"node": "s", "value": "v"},
+    ("tree", "node"): {"parent": "u", "value": "v"},
+    ("tree", "parent"): {"node": "s", "value": "v"},
     ("geoshape", "geojson"): {"data": {"zone": ["N"], "id": ["01"]}, "locations": "id"},
     ("geoshape", "locations"): {"data": {"zone": ["N"], "id": ["01"]}, "geojson": SHAPES},
 }

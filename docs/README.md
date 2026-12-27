@@ -12,7 +12,7 @@ what it draws in the [gallery](gallery/README.md).
 | [Data](guide/data.md) | Tables, field kinds, streaming, what charts leave out, derived tables, row views, selections, row groups, row totals, pivots, data in Python |
 | [Marks](guide/marks.md) | Lines, areas, bars, points, heatmaps, annotations, encodings, custom marks |
 | [Statistical charts](guide/statistical-charts.md) | Histograms, hexagonal bins, box plots, boxen, violins, error bars, rugs, contours, dendrograms |
-| [Hierarchy and flow](guide/hierarchy-and-flow.md) | Pies, treemaps, sunbursts, gauges, funnels, radars, Sankey diagrams, networks |
+| [Hierarchy and flow](guide/hierarchy-and-flow.md) | Pies, treemaps, sunbursts, trees, gauges, funnels, radars, Sankey diagrams, networks |
 | [Maps](guide/maps.md) | Regions and points on projections |
 | [3D charts](guide/three-dimensional.md) | Points, lines, and surfaces in 3D |
 | [Financial charts](guide/financial-charts.md) | Candlesticks, trading-session axes, price and volume panels |

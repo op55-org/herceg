@@ -14,7 +14,7 @@ between TypeScript, Python, and the adapters, and why.
 - ✗1 refused: asking for it fails with note 1's message, which names an alternative tested to work.
 - ·2 not applicable, for note 2's reason.
 
-Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused, and 214 not applicable.
+Of 2478 cells: 1877 proved to work, 0 supported but not yet proved, 385 refused, and 216 not applicable.
 
 [By mark](#by-mark) · [Placement](#placement) · [Selection](#selection) · [Events](#events) · [Legends](#legends) · [Reading](#reading) · [Rendering](#rendering) · [Lifecycle](#lifecycle) · [Export](#export) · [Integration](#integration) · [Express recipes](#express-recipes) · [Interaction in panels](#interaction-in-panels) · [GPU paths](#gpu-paths)
 
@@ -55,11 +55,12 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | 35 | 0 | 17 | 2 |
 | treemap | 35 | 0 | 17 | 2 |
 | sunburst | 36 | 0 | 16 | 2 |
+| tree | 35 | 0 | 17 | 2 |
 | gauge | 28 | 0 | 19 | 7 |
 | funnel | 34 | 0 | 17 | 3 |
 | radar | 30 | 0 | 21 | 3 |
 | sankey | 31 | 0 | 17 | 6 |
-| graph (network) | 37 | 0 | 15 | 2 |
+| graph (network) | 38 | 0 | 14 | 2 |
 | geoshape | 37 | 0 | 14 | 3 |
 | geopoint | 37 | 0 | 14 | 3 |
 | point3d | 28 | 0 | 21 | 5 |
@@ -110,6 +111,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
+| tree | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | gauge | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | funnel | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
 | radar | ✓ | ✓ | ✗1 | ✓ | ✓ | ✓ |
@@ -176,6 +178,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✓ | ✓ | ·18 | ✓ | ✓ |
 | treemap | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✓ | ✓ | ·18 | ✓ | ✓ |
 | sunburst | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✓ | ✓ | ·18 | ✓ | ✓ |
+| tree | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✓ | ✓ | ·18 | ✓ | ✓ |
 | gauge | ✗19 | ✗19 | ✗19 | ✗19 | ✗20 | ✗20 | ✗20 | ✗20 | ✗20 | ✓ | ·18 | ✗20 | ✗20 |
 | funnel | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✗17 | ✓ | ✓ | ·18 | ✓ | ✓ |
 | radar | ✗19 | ✗19 | ✗19 | ✗19 | ✗21 | ✗21 | ✗21 | ✗21 | ✗21 | ✓ | ·18 | ✗21 | ✗21 |
@@ -252,6 +255,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | ✓ | ✓ | ✗31 | ✗27 |
 | treemap | ✓ | ✓ | ✓ | ✗27 |
 | sunburst | ✓ | ✓ | ✓ | ✗27 |
+| tree | ✓ | ✓ | ✓ | ✗27 |
 | gauge | ✓ | ✓ | ✗31 | ✗27 |
 | funnel | ✓ | ✓ | ✗31 | ✗27 |
 | radar | ✓ | ✓ | ✗31 | ✗27 |
@@ -268,7 +272,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 - ·28 Not applicable: A dendrogram's merges are not rows of its table: the tooltip reads nothing of them, so a click on one pins nothing.
 - ·29 Not applicable: An annotation is read through its label and the chart's description, not by the tooltip: a click on it pins nothing.
 - ✗30 Refused: `marks[0].drag: rules over a table move with their rows; drag a rule of a value`. Instead: Drag a rule of a value; rules over a table move as their rows change.
-- ✗31 Refused: `pie zoom: no axes to zoom; drop interaction.zoom` (for pie). Instead: Draw the parts as a treemap or sunburst, whose groups drill with interaction.zoom.
+- ✗31 Refused: `pie zoom: no axes to zoom; drop interaction.zoom` (for pie). Instead: Draw the parts as a treemap, sunburst, or tree, whose groups drill with interaction.zoom.
 - ·32 Not applicable: A map's regions pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.
 - ·33 Not applicable: A map's points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.
 - ·34 Not applicable: 3D points pin nothing: the tooltip reads them under the pointer, but a click on one does not pin it.
@@ -317,6 +321,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | ✓ | ✗36 | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✗68 | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✗68 | ✓ | ✓ | ✓ |
+| tree | ✓ | ✗68 | ✓ | ✓ | ✓ |
 | gauge | ·69 | ·70 | ✓ | ·71 | ·71 |
 | funnel | ✓ | ·72 | ✓ | ✓ | ✓ |
 | radar | ✓ | ✗36 | ✓ | ✓ | ✓ |
@@ -415,11 +420,12 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | treemap | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | sunburst | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
+| tree | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | gauge | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | funnel | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | radar | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | sankey | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
-| graph (network) | ✗84 | ✗84 | ✓ | ✗85 | ✓ | ✓ |
+| graph (network) | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | geoshape | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | geopoint | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
 | point3d | ✗84 | ✗84 | ✓ | ✓ | ✓ | ✓ |
@@ -433,7 +439,6 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 - ·82 Not applicable: A constant annotation reads no table, so it has no row whose fields could be read.
 - ·83 Not applicable: Annotations of a table read none of their rows yet: they read nothing under the pointer or with the arrow keys, and their labels and description say what they mark.
 - ✗84 Refused: `inspection.mode: pie reads the item under the pointer, not every series at an x; give mode: "nearest"` (for pie). Instead: Read the item under the pointer with mode "nearest".
-- ✗85 Refused: `marks[0].tooltip: not a property of herceg's spec format; remove it, or load with { unknown: "warn" } or "ignore"`. Instead: Hover a node or a link: the tooltip names it.
 
 ## Rendering
 
@@ -476,6 +481,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | pie | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✓ |
+| tree | ✓ | ✓ | ✓ |
 | gauge | ✓ | ✓ | ✓ |
 | funnel | ✓ | ✓ | ✓ |
 | radar | ✓ | ✓ | ✓ |
@@ -507,49 +513,50 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | point | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | 2D histogram | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| hexbin | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
-| boxplot | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
-| boxen | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
-| violin | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
-| rug | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
+| hexbin | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
+| boxplot | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
+| boxen | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
+| violin | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
+| rug | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
 | errorbar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | candlestick | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | waterfall | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| contour | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
-| dendrogram | ✓ | ✗86 | ✓ | ✓ | ✓ | ✓ |
-| rule (constant) | ✓ | ·87 | ✓ | ✓ | ✓ | ✓ |
+| contour | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
+| dendrogram | ✓ | ✗85 | ✓ | ✓ | ✓ | ✓ |
+| rule (constant) | ✓ | ·86 | ✓ | ✓ | ✓ | ✓ |
 | rules of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| region (constant) | ✓ | ·87 | ✓ | ✓ | ✓ | ✓ |
+| region (constant) | ✓ | ·86 | ✓ | ✓ | ✓ | ✓ |
 | regions of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| text (constant) | ✓ | ·87 | ✓ | ✓ | ✓ | ✓ |
+| text (constant) | ✓ | ·86 | ✓ | ✓ | ✓ | ✓ |
 | text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | custom | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| pie | ·88 | ✓ | ✗89 | ✗89 | ✗89 | ✓ |
-| treemap | ·90 | ✗86 | ✗89 | ✗89 | ✗89 | ✓ |
-| sunburst | ·91 | ✓ | ✗89 | ✗89 | ✗89 | ✓ |
-| gauge | ·88 | ✓ | ✗92 | ✗92 | ✗92 | ✓ |
-| funnel | ·88 | ✗86 | ✗89 | ✗89 | ✗89 | ✓ |
-| radar | ·88 | ✗86 | ✗92 | ✗92 | ✗92 | ✓ |
-| sankey | ·88 | ✗86 | ✗89 | ✗89 | ✗89 | ✓ |
-| graph (network) | ✓ | ✗86 | ✗89 | ✗89 | ✗89 | ✓ |
-| geoshape | ✓ | ✗86 | ✗89 | ✗89 | ✗89 | ✓ |
-| geopoint | ✓ | ✗86 | ✗89 | ✗89 | ✗89 | ✓ |
-| point3d | ·93 | ✗86 | ✗92 | ✗92 | ✗92 | ✓ |
-| line3d | ·93 | ✗86 | ✗92 | ✗92 | ✗92 | ✓ |
-| surface | ·93 | ✗86 | ✗92 | ✗92 | ✗92 | ✓ |
+| pie | ·87 | ✓ | ✗88 | ✗88 | ✗88 | ✓ |
+| treemap | ·89 | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| sunburst | ·90 | ✓ | ✗88 | ✗88 | ✗88 | ✓ |
+| tree | ·89 | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| gauge | ·87 | ✓ | ✗91 | ✗91 | ✗91 | ✓ |
+| funnel | ·87 | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| radar | ·87 | ✗85 | ✗91 | ✗91 | ✗91 | ✓ |
+| sankey | ·87 | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| graph (network) | ✓ | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| geoshape | ✓ | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| geopoint | ✓ | ✗85 | ✗88 | ✗88 | ✗88 | ✓ |
+| point3d | ·92 | ✗85 | ✗91 | ✗91 | ✗91 | ✓ |
+| line3d | ·92 | ✗85 | ✗91 | ✗91 | ✗91 | ✓ |
+| surface | ·92 | ✗85 | ✗91 | ✗91 | ✗91 | ✓ |
 
-- ✗86 Refused: `animation.values: hexbin does not move to new values; leave values out, and new values show at once` (for hexbin). Instead: Leave animation.values out: changed values show at once.
-- ·87 Not applicable: It draws given values, not a table's.
-- ·88 Not applicable: It has no axes or view of its own to move.
-- ✗89 Refused: `pie sync: no axes to sync; drop interaction.sync` (for pie). Instead: Link it to the synced charts through a selection store: what one selects, the others highlight. ([selection.test.ts](../packages/herceg/test/browser/contracts/selection.test.ts))
-- ·90 Not applicable: A drill lays the tree out anew and shows at once; the chart has no axes to move a view along.
-- ·91 Not applicable: A drill shows at once with animation alone (with animation.values it moves as values do); the chart has no axes to move a view along.
-- ✗92 Refused: `gauge sync: no axes to sync; drop interaction.sync` (for gauge). Instead: Draw the values along axes, as points, which sync.
-- ·93 Not applicable: Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.
+- ✗85 Refused: `animation.values: hexbin does not move to new values; leave values out, and new values show at once` (for hexbin). Instead: Leave animation.values out: changed values show at once.
+- ·86 Not applicable: It draws given values, not a table's.
+- ·87 Not applicable: It has no axes or view of its own to move.
+- ✗88 Refused: `pie sync: no axes to sync; drop interaction.sync` (for pie). Instead: Link it to the synced charts through a selection store: what one selects, the others highlight. ([selection.test.ts](../packages/herceg/test/browser/contracts/selection.test.ts))
+- ·89 Not applicable: A drill lays the tree out anew and shows at once; the chart has no axes to move a view along.
+- ·90 Not applicable: A drill shows at once with animation alone (with animation.values it moves as values do); the chart has no axes to move a view along.
+- ✗91 Refused: `gauge sync: no axes to sync; drop interaction.sync` (for gauge). Instead: Draw the values along axes, as points, which sync.
+- ·92 Not applicable: Its view is its camera, which gestures turn and magnify at once; it has no axes to set a view on.
 
 ## Export
 
@@ -581,34 +588,35 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | waterfall along y | ✓ | ✓ | ✓ | ✓ | ✓ |
 | heatmap | ✓ | ✓ | ✓ | ✓ | ✓ |
 | calendar heatmap | ✓ | ✓ | ✓ | ✓ | ✓ |
-| contour | ✓ | ✓ | ·94 | ✓ | ✓ |
-| dendrogram | ✓ | ✓ | ·94 | ·95 | ✓ |
-| rule (constant) | ✓ | ✓ | ·96 | ·95 | ✓ |
-| rules of a table | ✓ | ✓ | ·96 | ·95 | ✓ |
-| region (constant) | ✓ | ✓ | ·96 | ·95 | ✓ |
-| regions of a table | ✓ | ✓ | ·96 | ·95 | ✓ |
-| text (constant) | ✓ | ✓ | ·96 | ·95 | ✓ |
-| text of a table | ✓ | ✓ | ·96 | ·95 | ✓ |
+| contour | ✓ | ✓ | ·93 | ✓ | ✓ |
+| dendrogram | ✓ | ✓ | ·93 | ·94 | ✓ |
+| rule (constant) | ✓ | ✓ | ·95 | ·94 | ✓ |
+| rules of a table | ✓ | ✓ | ·95 | ·94 | ✓ |
+| region (constant) | ✓ | ✓ | ·95 | ·94 | ✓ |
+| regions of a table | ✓ | ✓ | ·95 | ·94 | ✓ |
+| text (constant) | ✓ | ✓ | ·95 | ·94 | ✓ |
+| text of a table | ✓ | ✓ | ·95 | ·94 | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ |
-| custom | ✓ | ✓ | ✓ | ✗97 | ✓ |
+| custom | ✓ | ✓ | ✓ | ✗96 | ✓ |
 | pie | ✓ | ✓ | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✓ | ✓ | ✓ |
-| gauge | ✓ | ✓ | ·94 | ✓ | ✓ |
+| tree | ✓ | ✓ | ✓ | ✓ | ✓ |
+| gauge | ✓ | ✓ | ·93 | ✓ | ✓ |
 | funnel | ✓ | ✓ | ✓ | ✓ | ✓ |
-| radar | ✓ | ✓ | ·94 | ✓ | ✓ |
+| radar | ✓ | ✓ | ·93 | ✓ | ✓ |
 | sankey | ✓ | ✓ | ✓ | ✓ | ✓ |
 | graph (network) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | geoshape | ✓ | ✓ | ✓ | ✓ | ✓ |
 | geopoint | ✓ | ✓ | ✓ | ✓ | ✓ |
-| point3d | ✓ | ✓ | ·94 | ✗97 | ✓ |
-| line3d | ✓ | ✓ | ·94 | ✗97 | ✓ |
-| surface | ✓ | ✓ | ·94 | ✗97 | ✓ |
+| point3d | ✓ | ✓ | ·93 | ✗96 | ✓ |
+| line3d | ✓ | ✓ | ·93 | ✗96 | ✓ |
+| surface | ✓ | ✓ | ·93 | ✗96 | ✓ |
 
-- ·94 Not applicable: The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason "unsupported-mark".
-- ·95 Not applicable: It holds no items a tooltip reads: the export writes no title for it.
-- ·96 Not applicable: An annotation explains the data rather than holding it: report "items" lists none of its own, and refuses nothing.
-- ✗97 Refused: `renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own` (for custom). Instead: Export without tooltip: the SVG draws the mark as it is. ([export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts))
+- ·93 Not applicable: The SVG draws this mark, but its items are not listed: unlisted names the panel and mark with reason "unsupported-mark".
+- ·94 Not applicable: It holds no items a tooltip reads: the export writes no title for it.
+- ·95 Not applicable: An annotation explains the data rather than holding it: report "items" lists none of its own, and refuses nothing.
+- ✗96 Refused: `renderToSVG tooltip: "title" goes on bars, points, lines, areas, heatmaps, pies, funnels, waterfalls, candlesticks, error bars, rugs, segments, histograms, box plots, boxen plots, violins, hexbins, contours, treemaps, sunbursts, trees, Sankey diagrams, networks, gauges, radars, map points, and map shapes, and marks[0] (custom) is none of them; export without tooltip, or with that mark in a chart of its own` (for custom). Instead: Export without tooltip: the SVG draws the mark as it is. ([export.test.ts](../packages/herceg/test/browser/contracts/export.test.ts))
 
 ## Integration
 
@@ -650,10 +658,11 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | text (constant) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | text of a table | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| custom | ✓ | ✓ | ✓ | ·98 | ·98 | ·98 |
+| custom | ✓ | ✓ | ✓ | ·97 | ·97 | ·97 |
 | pie | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | treemap | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sunburst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| tree | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | gauge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | funnel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | radar | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -665,7 +674,7 @@ Of 2424 cells: 1841 proved to work, 0 supported but not yet proved, 369 refused,
 | line3d | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | surface | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- ·98 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
+- ·97 Not applicable: It is a TypeScript function: a spec sent from Python cannot hold it.
 
 ## Express recipes
 
@@ -690,12 +699,12 @@ Each recipe is all the marks it draws, proved together in Python.
 | rugplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | regplot (points, fit, and band) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | residplot | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| pairplot (grid of panels) | ✗99 | ✓ | ✓ | ✓ | ✓ | ✓ |
-| jointplot (joint and marginal panels) | ✗99 | ✓ | ✓ | ✓ | ✓ | ✓ |
-| clustermap (heatmap and dendrograms) | ✗99 | ·100 | ✓ | ✓ | ✓ | ✓ |
+| pairplot (grid of panels) | ✗98 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| jointplot (joint and marginal panels) | ✗98 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| clustermap (heatmap and dendrograms) | ✗98 | ·99 | ✓ | ✓ | ✓ | ✓ |
 
-- ✗99 Refused: `pairplot panel: draws several panels, in a chart of its own; drop panel` (for pairplot (grid of panels)). Instead: Draw it as a chart of its own, which a page or dashboard places beside others. ([test_capabilities.py](../python/tests/test_capabilities.py))
-- ·100 Not applicable: It colors cells by value, which its colorbar explains: it draws no series a legend entry could hide. ([test_capabilities.py](../python/tests/test_capabilities.py))
+- ✗98 Refused: `pairplot panel: draws several panels, in a chart of its own; drop panel` (for pairplot (grid of panels)). Instead: Draw it as a chart of its own, which a page or dashboard places beside others. ([test_capabilities.py](../python/tests/test_capabilities.py))
+- ·99 Not applicable: It colors cells by value, which its colorbar explains: it draws no series a legend entry could hide. ([test_capabilities.py](../python/tests/test_capabilities.py))
 
 ## Interaction in panels
 

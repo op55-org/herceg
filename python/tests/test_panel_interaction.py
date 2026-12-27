@@ -132,7 +132,7 @@ def test_widgets_keep_each_subplot_trees_root():
     widget = two_trees()
     browser = Browser(widget)
     assert widget.panel_drill_roots == {"a": None, "b": None}
-    with pytest.raises(ValueError, match="widget.drill_root: the chart's treemap or sunburst"):
+    with pytest.raises(ValueError, match="widget.drill_root: the chart's treemap"):
         _ = widget.drill_root
     heard = {"a": [], "b": []}
     widget.on_drill(heard["a"].append, panel="a")
@@ -155,7 +155,7 @@ def test_widgets_keep_each_subplot_trees_root():
         widget.panel_drill_roots = {"c": None}
     with pytest.raises(ValueError, match="widget.on_drill panel: no panel 'c'"):
         widget.on_drill(print, panel="c")
-    with pytest.raises(ValueError, match="widget.drill_root: the chart's treemap or sunburst"):
+    with pytest.raises(ValueError, match="widget.drill_root: the chart's treemap"):
         widget.on_drill(print)
     state = widget.get_state()["_chart"]
     assert state["panel_states"]["drill"] == {

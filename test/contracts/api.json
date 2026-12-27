@@ -15,6 +15,8 @@
     "sunburst labels.content.label: refused": "As series: the content excludes the label part.",
     "treemap labels.content.series: refused": "As sunburst's.",
     "treemap labels.content.label: refused": "As sunburst's.",
+    "tree labels.content.series: refused": "As sunburst's.",
+    "tree labels.content.label: refused": "As sunburst's.",
     "sankey nodeTooltip.content.field: refused": "A Sankey diagram's nodes are no rows, so their tooltip's parts exclude fields (Exclude<LabelPartOf, { field } | { label }>), which the inventory does not apply.",
     "sankey nodeTooltip.content.label: refused": "As field.",
     "sankey nodeTooltip.heading.field: refused": "As content's field.",
@@ -1914,7 +1916,7 @@
         "value": "Python's one hg.LabelPart serves labels' content, series' names, and axes' titles; a name refuses value (`line label[0]: a series' name has no value; use hg.LabelPart(series=True), (field=...), or (label=...)`), as the spec's validator does.",
         "format": "Python's one hg.LabelPart; a name refuses format and style (`line label[0].format: a name is written in the legend's and tooltip's look; drop format`), as the spec's validator does.",
         "style": "As format.",
-        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps' and sunbursts' tooltips alone, and a series' name refuses it (`line label[0] path: only treemaps' and sunbursts' nodes have levels; use hg.LabelPart(series=True), (field=...), or (label=...)`), as the spec's validator does.",
+        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and a series' name refuses it (`line label[0] path: only treemaps', sunbursts', and trees' nodes have levels; use hg.LabelPart(series=True), (field=...), or (label=...)`), as the spec's validator does.",
         "separator": "As path.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and a series' name refuses it."
       }
@@ -2112,7 +2114,7 @@
         "value": "As field.",
         "format": "As field.",
         "style": "As field.",
-        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps' and sunbursts' tooltips alone, and an axis' title refuses it (`AxisOptions title[0]: an axis' title names columns by their labels; give text, or hg.LabelPart(label=...)`), as the spec's validator does.",
+        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and an axis' title refuses it (`AxisOptions title[0]: an axis' title names columns by their labels; give text, or hg.LabelPart(label=...)`), as the spec's validator does.",
         "separator": "As path.",
         "series_part": "Python's one hg.LabelPart; an axis' title refuses series_part, a part of a pair in a series' name (`AxisOptions title[0]: an axis' title names columns by their labels; give text, or hg.LabelPart(label=...)`), as the spec's validator does.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and an axis' title refuses it."
@@ -2299,6 +2301,20 @@
         "measure": "As mark line python labels content's."
       }
     },
+    "mark tree python labels content": {
+      "choices": {
+        "label": {
+          "takes": ["*"],
+          "reason": "As mark treemap python labels content's (`TreeLabels content[0]: ...`)."
+        }
+      },
+      "only": {
+        "path": "As mark line python labels content's.",
+        "separator": "As path.",
+        "series_part": "As mark line python labels content's.",
+        "measure": "As mark line python labels content's."
+      }
+    },
     "mark radar helper options": {
       "without": {
         "fields": "hg.radar's fields are its value columns (fields=[\"speed\", \"power\"]), as the radar mark's are; field displays go to hg.Chart(fields=...)."
@@ -2310,7 +2326,7 @@
         "label": "As series.",
         "format": "A link's parts write values raw in its URL and through their displays in its text (`Link url[1] format: URLs take values raw, and text through their displays; drop format`), as the spec's LinkPart has no format.",
         "style": "As format (`Link url[1] style: ...; drop style`).",
-        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps' and sunbursts' tooltips alone, and a link's part refuses it (`Link url[1]: a link's part is text, a column (field=), or the value (value=True); give one of them`), as the spec's validator does.",
+        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and a link's part refuses it (`Link url[1]: a link's part is text, a column (field=), or the value (value=True); give one of them`), as the spec's validator does.",
         "separator": "As path.",
         "series_part": "As series (`Link url[1]: a link's part is text, a column (field=), or the value (value=True); give one of them`).",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and a link's part refuses it."
@@ -2368,7 +2384,7 @@
     },
     "mark line python labels content": {
       "only": {
-        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps' and sunbursts' tooltips alone, and series' labels refuse it (`SeriesLabels content[0] path: only treemaps' and sunbursts' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
+        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and series' labels refuse it (`SeriesLabels content[0] path: only treemaps', sunbursts', and trees' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
         "separator": "As path.",
         "series_part": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; series_part writes a part of a value column and series value pair in a series' name alone, and label content refuses it (`SeriesLabels content[0] series_part: names a part of a pair in a series' name alone; give it in the mark's label, or use hg.LabelPart(series=True)`), as the spec's validator does.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and series' labels refuse it."
@@ -2376,7 +2392,7 @@
     },
     "mark line python tooltip content": {
       "only": {
-        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps' and sunbursts' tooltips alone, and this mark's tooltip refuses it (`line tooltip content[0] path: only treemaps' and sunbursts' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
+        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and this mark's tooltip refuses it (`line tooltip content[0] path: only treemaps', sunbursts', and trees' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
         "separator": "As path.",
         "series_part": "As mark line python labels content's.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and this mark's tooltip refuses it."
@@ -2456,7 +2472,7 @@
     },
     "mark text python label content": {
       "only": {
-        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps' and sunbursts' tooltips alone, and a label's content refuses it (`Label content[0] path: only treemaps' and sunbursts' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
+        "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and a label's content refuses it (`Label content[0] path: only treemaps', sunbursts', and trees' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
         "separator": "As path.",
         "series_part": "As mark line python labels content's.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and a label's content refuses it."

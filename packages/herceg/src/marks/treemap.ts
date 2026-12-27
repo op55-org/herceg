@@ -17,11 +17,11 @@ import type { TextStyle } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
 import type { LabelPartOf } from "./encoding.ts";
+import { HierarchyMark, keyedBatches, type TreeBatch } from "./hierarchy-mark.ts";
 import type { ItemInfo, LayoutFrame, LayoutItem, LayoutResult } from "./layout-mark.ts";
 import { DIM, type TableMark } from "./mark.ts";
 import { refuseValues } from "./still.ts";
 import type { TreeTooltip } from "./tooltip-fields.ts";
-import { keyedBatches, type TreeBatch, TreeMark } from "./tree-mark.ts";
 import type { TreePaintOptions } from "./tree-paint.ts";
 
 /**
@@ -81,7 +81,7 @@ const INSET = 4;
 /** How opaque rectangles drawn with others inside them are, by default. */
 const CONTAINER_OPACITY = 0.22;
 
-export class TreemapMark extends TreeMark<TreemapSpec> {
+export class TreemapMark extends HierarchyMark<TreemapSpec> {
   constructor(input: TreemapSpec, table: Table) {
     super(input, table);
     const { tile, gap } = this.spec;

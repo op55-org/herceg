@@ -27,10 +27,10 @@ import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
 import type { LabelPartOf } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
+import { HierarchyMark, keyedBatches, type TreeBatch } from "./hierarchy-mark.ts";
 import type { ItemInfo, LayoutFrame, LayoutItem, LayoutResult } from "./layout-mark.ts";
 import { DIM, type TableMark } from "./mark.ts";
 import type { TreeTooltip } from "./tooltip-fields.ts";
-import { keyedBatches, type TreeBatch, TreeMark } from "./tree-mark.ts";
 import type { TreePaintOptions } from "./tree-paint.ts";
 
 /**
@@ -124,7 +124,7 @@ const KIT: SunburstKit = {
   sectorInfo,
 };
 
-export class SunburstMark extends TreeMark<SunburstSpec> {
+export class SunburstMark extends HierarchyMark<SunburstSpec> {
   /** Pixels between neighboring sectors, and between rings. */
   readonly #gap: { angular: number; radial: number };
 
@@ -379,13 +379,10 @@ export class SunburstMark extends TreeMark<SunburstSpec> {
         const outer = hole - radial / 2;
         traceSector(outline, cx, cy, 0, outer, START, START + TAU, 0);
         return {
-          ...read.named(0),
-          color: centerColor,
-          text: read.amount(shown[0]!) + read.selectedText(0),
+          ...read.itemOf(0, centerColor, center.opacity),
           px: cx,
           py: cy,
           outline: outline.d,
-          ...(!center.opacity && { unpainted: true }),
         };
       }
       const [r0, r1] = radii(node);
@@ -407,13 +404,10 @@ export class SunburstMark extends TreeMark<SunburstSpec> {
       return {
         ...read.infoOf(node),
         ...sectorInfo(cx, cy, r0, r1, a0, a1),
-        ...(node === 0 && { parent: above }),
       };
     };
-    const navigation = data.navigation(frame.id, view, shown, paints, itemOf);
     // A drilled sunburst's root is read first.
-    const first = centered ? 1 : 0;
-    const centerKey = centered ? rootKey : undefined;
+    const navigation = data.navigation(frame.id, view, shown, paints, itemOf, centered);
     let infos: ItemInfo[] | undefined;
     const drawer = labeled && geometry.find((mark): mark is RingGeometry => mark.kind === "arc");
     if (drawer) {
@@ -452,10 +446,7 @@ export class SunburstMark extends TreeMark<SunburstSpec> {
       geometry,
       // The center, when painted, then each drawn sector, in reading order.
       items() {
-        infos ??= [
-          ...(centered ? [infoOf(0)] : []),
-          ...Array.from({ length: navigation.count }, (_, i) => infoOf(navigation.node(i))),
-        ];
+        infos ??= Array.from({ length: navigation.count }, (_, i) => infoOf(navigation.node(i)));
         return infos;
       },
       itemAt(px, py) {
@@ -476,14 +467,10 @@ export class SunburstMark extends TreeMark<SunburstSpec> {
       },
       // Not spread: that would read `count` and order every node now.
       get count() {
-        return navigation.count + first;
+        return navigation.count;
       },
-      item: (index) => (index < first ? itemOf(0) : navigation.item(index - first)),
-      indexOf: (key) => {
-        if (key === centerKey) return 0;
-        const at = navigation.indexOf(key);
-        return at < 0 ? -1 : at + first;
-      },
+      item: navigation.item,
+      indexOf: navigation.indexOf,
       ...read.result,
       // In the panel's whole tree: a sector leaving a drill's frames holds its rows too.
       holdsRows: (key, of) =>

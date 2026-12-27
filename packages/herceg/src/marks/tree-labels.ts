@@ -1,4 +1,4 @@
-// Names of tree items (treemaps and sunbursts): which labels a mark's
+// Names of tree items (treemaps, sunbursts, and trees): which labels a mark's
 // `labels` asks for (`at`, `parents`, `rotation`, `minAngle`, `content`, `style`),
 // checked when the mark is made. Labels written by `content`, in a style,
 // or turned along a radius are drawn with the feature compiler's code
@@ -32,7 +32,7 @@ type LabelsOption =
   | undefined;
 
 /** What each mark's labels take besides `content` and `style`. */
-const TAKES = { treemap: ["at", "parents"], sunburst: ["rotation", "minAngle"] } as const;
+const TAKES = { treemap: ["at", "parents"], sunburst: ["rotation", "minAngle"], tree: [] } as const;
 
 /** The parts of a label's block, which its parts' styles leave to it. */
 const BLOCK = ["halo", "background", "padding", "align", "verticalAlign", "lineHeight", "font"];
@@ -77,6 +77,8 @@ export class TreeLabels {
   /** Whether they need the feature compiler's code: written by content, in a style, or turned. */
   readonly featured: boolean;
   readonly #content: readonly unknown[] | undefined;
+  /** The halo of names whose style gives none: only a tree's lie over what it draws, its branches. */
+  readonly #halo: "auto" | undefined;
   readonly #tree: Parameters<TreeText["writer"]>;
   #text: TreeText | undefined;
   #write: ContentWriter | undefined;
@@ -86,7 +88,7 @@ export class TreeLabels {
     table: Table,
     path: readonly string[] | undefined,
     node: { node: string; parent: string } | undefined,
-    role: "treemap" | "sunburst",
+    role: keyof typeof TAKES,
   ) {
     const fail = (
       at: string,
@@ -193,6 +195,7 @@ export class TreeLabels {
     this.rotation = spec.rotation === "radial" ? "radial" : "horizontal";
     this.minAngle = minAngle === undefined ? undefined : (minAngle * Math.PI) / 180;
     this.style = spec.style;
+    this.#halo = role === "tree" ? "auto" : undefined;
     this.featured =
       this.on && (content !== undefined || spec.style !== undefined || this.rotation === "radial");
     this.#content = content;
@@ -289,9 +292,10 @@ export class TreeLabels {
     angle: number,
     paint: TextPaint,
     frame: LayoutFrame,
-    anchor: "start" | "middle" = "middle",
+    anchor: TextItem["anchor"] = "middle",
   ): TextItem[] {
-    const halo = this.style?.halo === undefined ? undefined : labelHalo(this.style.halo, frame);
+    const asked = this.style?.halo ?? this.#halo;
+    const halo = asked === undefined ? undefined : labelHalo(asked, frame);
     return this.#text!.items(block, x, y, angle, paint, anchor, halo);
   }
 }

@@ -218,7 +218,7 @@ pixel, is listed where it would be.
 | `"violin"` | Violins, a group each |
 | `"sector"` | Pies and donuts |
 | `"stage"` | Funnels |
-| `"node"`, `"link"` | Treemaps and sunbursts (nodes), Sankey diagrams, and networks |
+| `"node"`, `"link"` | Treemaps, sunbursts, and trees (nodes), Sankey diagrams, and networks |
 | `"shape"` | Map regions, and custom marks: the rows their `item` calls draw, or without such calls, their series' points |
 
 Annotations (rules, regions, text) draw no items, nor does a custom mark
@@ -317,7 +317,7 @@ highlighted Sankey link (below).
 | Box, boxen, and violin plots | each group's box, whiskers, outliers, levels, or violin |
 | Hexbins | each hexagon with its hairline |
 | Contours | each band's region, its holes left out (the bands inside it take the pointer there), or each level's line, titled without the default heading, which live names where the pointer is along it (a `tooltip.heading` of the mark's own stays) |
-| Treemaps, sunbursts | each filled tile, where it shows between the tiles over it; each sector, without the gaps; a drilled sunburst's middle, its root |
+| Treemaps, sunbursts, trees | each filled tile, where it shows between the tiles over it; each sector, without the gaps; a drilled sunburst's middle, its root; each tree node's point |
 | Sankey diagrams | each link's band, the later of two crossing bands over the earlier, then each node over their ends |
 | Networks | each link's stroke, a directed link's arrowhead and bow with it, and each node's circle and ring over the links |
 | Gauges | the value item on its dial: the track, the value's arc, and the bands |

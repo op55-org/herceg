@@ -93,7 +93,7 @@ drops a map's size key.
 - **Charts**: line, area, bar, scatter, heatmap, contour, histogram,
   hexagonal bins, box plot, boxen, violin, error bars, rug, segments
   (arrows, dumbbells, tapering comets), candlestick, waterfall, dendrogram,
-  pie, treemap, sunburst,
+  pie, treemap, sunburst, tree,
   gauge, funnel, radar, Sankey, network, maps, and 3D
   points, lines, and surfaces; rules, regions, and text annotations, on
   the axes or placed by a pie's or treemap's items; value axes beyond

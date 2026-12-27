@@ -1346,7 +1346,7 @@ export function lowestWithAxes(
 
 /** Layout marks that can split rows into facet panels. */
 const IN_PANELS = new Set([
-  ...["pie", "treemap", "sunburst", "gauge", "funnel", "radar", "sankey"],
+  ...["pie", "treemap", "sunburst", "tree", "gauge", "funnel", "radar", "sankey"],
   ...["graph", "geoshape", "geopoint"],
 ]);
 

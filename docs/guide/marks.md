@@ -33,7 +33,7 @@ y axes, the options they share, encodings, annotations, and custom marks.
 | Distributions | `histogram`, `hexbin`, `boxplot`, `boxen`, `violin`, `rug`, `errorbar` | same names; `herceg.express` | [Statistical charts](statistical-charts.md) |
 | Clustering trees | `dendrogram` | `Chart.dendrogram` | [Statistical charts](statistical-charts.md#dendrograms) |
 | Prices | `candlestick` | `hg.candlestick` | [Financial charts](financial-charts.md) |
-| Parts of a whole, trees, flows, networks | `pie`, `treemap`, `sunburst`, `gauge`, `funnel`, `radar`, `sankey`, `graph` | same names | [Hierarchy and flow](hierarchy-and-flow.md) |
+| Parts of a whole, trees, flows, networks | `pie`, `treemap`, `sunburst`, `tree`, `gauge`, `funnel`, `radar`, `sankey`, `graph` | same names | [Hierarchy and flow](hierarchy-and-flow.md) |
 | Places on a map | `geoshape`, `geopoint` | `hg.choropleth`, `hg.scatter_geo` | [Maps](maps.md) |
 | Three dimensions | `point3d`, `line3d`, `surface` | `hg.scatter_3d`, `hg.line_3d`, `hg.surface` | [3D charts](three-dimensional.md) |
 | Thresholds, spans, notes | `rule`, `region`, `text` | `Chart.rule`, `.region`, `.text` | [Annotations](#annotations) |
@@ -1597,7 +1597,7 @@ custom(requests, {
 | `item(series, row, draw)` | The shapes `draw` makes are that row's item: picked by their shapes (inside a fill, on a stroke), read by tooltips and the keyboard, dimmed while a selection leaves the row out, and named in events by `itemKey`. |
 | `encoded(channel, row, series?)` | The row's output of an `encode` channel (`color`, `strokeWidth`, `opacity`) through the chart's scales; undefined where the row has none. A `color` of the series' names colors series (`series.color`), given as `series`, also as a list's last entry; widths and opacities read fields, values, conditions, or lists of them. |
 | `selection(series, row)` | `"selected"`, `"unselected"`, or undefined while no selection is highlighted, for looks of the selected's own. |
-| `items(mark)` | Copies of the items a pie, funnel, treemap, or sunburst drew in the panel, as `getItems` gives them; a custom mark beside it without `x` and `y` draws in pixels by them ([marks beside layout marks](hierarchy-and-flow.md#marks-beside-layout-marks)). |
+| `items(mark)` | Copies of the items a pie, funnel, treemap, sunburst, or tree drew in the panel, as `getItems` gives them; a custom mark beside it without `x` and `y` draws in pixels by them ([marks beside layout marks](hierarchy-and-flow.md#marks-beside-layout-marks)). |
 
 Range glyphs, such as comets, take part as items. Per-row shapes
 from one place to another (arrows, dumbbells, tapering comets) are

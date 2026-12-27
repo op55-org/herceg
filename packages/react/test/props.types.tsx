@@ -50,6 +50,7 @@ import type {
   Table,
   TextOptions,
   text,
+  tree,
   treemap,
   violin,
   waterfall,
@@ -99,6 +100,7 @@ import type {
   Sunburst,
   Surface,
   Text,
+  Tree,
   Treemap,
   Violin,
   Waterfall,
@@ -147,6 +149,7 @@ true satisfies Takes<PropsOf<typeof Surface<Mixed>>, MarkProps<typeof surface<Mi
 true satisfies Takes<First<typeof Text>, TextOptions>;
 true satisfies Takes<PropsOf<typeof Text<Mixed>>, MarkProps<typeof text<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Treemap<Mixed>>, MarkProps<typeof treemap<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Tree<Mixed>>, MarkProps<typeof tree<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Violin<Mixed>>, MarkProps<typeof violin<Mixed>>>;
 true satisfies Takes<PropsOf<typeof Waterfall<Mixed>>, MarkProps<typeof waterfall<Mixed>>>;
 

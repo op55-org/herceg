@@ -400,7 +400,7 @@ reasons and units may come in a minor, so a reader should show one it does
 not know as it is.
 
 Lines, areas, bars, points, error bars, heatmaps, candlesticks, rugs,
-waterfalls, pies, funnels, radars, Sankey diagrams, networks, treemaps, sunbursts,
+waterfalls, pies, funnels, radars, Sankey diagrams, networks, treemaps, sunbursts, trees,
 map regions and points, histograms (2D too), hexagonal bins, box plots,
 boxen, and violins count. Histograms leave out, and do not count, what
 their options ask them to: values outside bins given, and a 2D
@@ -632,7 +632,7 @@ line(rowView(requests, { filter: col("service").eq("api") }), { x: "time", y: "l
 
 Limits:
 
-- Annotation marks (rules, text, regions), layout marks (pies, treemaps,
+- Annotation marks (rules, text, regions), layout marks (pies, treemaps, trees,
   graphs), and custom marks take tables only.
 - Points of a view are drawn on the CPU, not with WebGL.
 - Sorting runs on the main thread: about 0.13 s for a million rows by a
@@ -906,7 +906,7 @@ createChart(regionsElement, {
   rows is one of the bound table's: a filter's, a sort's, a calculation's)
   highlight as a store of the derived table would: the rows the channel
   holds are its rows. Contours draw every row, as they do for any store.
-- **Layout marks** (pies, funnels, treemaps, sunbursts, Sankey links) draw
+- **Layout marks** (pies, funnels, treemaps, sunbursts, trees, Sankey links) draw
   an item's selected share of a count, or of a sum without negative
   values, and dim the rest; an item of another statistic shows no share,
   and its text gives the counts. Their

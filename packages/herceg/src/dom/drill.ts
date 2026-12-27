@@ -1,4 +1,4 @@
-// Drilling into treemaps and sunbursts with `interaction.zoom`: a click on a
+// Drilling into treemaps, sunbursts, and trees with `interaction.zoom`: a click on a
 // node with nodes under it (unless the chart's row selection takes clicks,
 // which then select its rows) and Enter on the node the keyboard reads
 // show the subtree under it; a click on a sunburst's middle (painted or
@@ -151,7 +151,7 @@ export class Controls implements ChartControls {
   #clicked(key: string, panel: string | undefined, cause: ChangeCause): void {
     const drill = this.#drill(panel);
     if (!drill) return;
-    // A sunburst's middle is its root: a click there goes up.
+    // A sunburst's middle, or a tree's drawn root, is what it is drilled into: a click there goes up.
     if (key === drill.key) this.#up(panel, cause);
     // While a drill plays, a sector leaving the view opens too.
     else if (

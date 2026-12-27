@@ -34,6 +34,7 @@ export {
   Sunburst,
   Surface,
   Text,
+  Tree,
   Treemap,
   Violin,
   Waterfall,

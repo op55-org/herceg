@@ -1,5 +1,5 @@
 """Layout marks, which lay out their own chart: pies, gauges, funnels,
-treemaps, sunbursts, radars, and Sankey diagrams."""
+treemaps, sunbursts, trees, radars, and Sankey diagrams."""
 
 from __future__ import annotations
 
@@ -9,7 +9,14 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 
 from .._data import listlike
-from .._encoding import Measure, SunburstLabels, TreemapLabels, choice_option, fraction_option
+from .._encoding import (
+    Measure,
+    SunburstLabels,
+    TreeLabels,
+    TreemapLabels,
+    choice_option,
+    fraction_option,
+)
 from .._errors import ChartError, is_finite, is_number, shown, tuplable, tupled
 from .._guides import _NUMBER_FORMAT, _TIME_FORMAT, FORMS, Format, _check_format, format_spec
 from .._style import HaloOption, Look, _built, _color, _flag, _spec, built_spec, halo_spec
@@ -361,6 +368,74 @@ def sunburst(
     )
 
 
+@_check_method_options
+def tree(
+    self,  # type: Chart
+    path: Sequence[str] | None = None,
+    value: str | None = None,
+    *,
+    node: str | None = None,
+    parent: str | None = None,
+    data: Any = None,
+    labels: bool | TreeLabels | Mapping[str, Any] | None = None,
+    direction: Literal["right", "left", "down", "up"] | None = None,
+    root: bool | None = None,
+    sort: Literal["value", "input"] | None = None,
+    levels: int | None = None,
+    color: str | None = None,
+    fill_opacity: float | Measure | Mapping[str, Any] | None = None,
+    leaf: Look | Mapping[str, Any] | None = None,
+    branch: Look | Mapping[str, Any] | None = None,
+    breadcrumbs: bool | None = None,
+    tooltip: Tooltip | None = None,
+    panel: str | None = None,
+    id: str | None = None,
+) -> Chart:
+    """A tree drawn as branches: a point per node, its area the sum of
+    ``value`` over its rows and those under it (or their count), joined to
+    its parent; the tree, and where it is drawn, as for ``treemap``::
+
+        chart.tree(path=["category", "product"], value="amount")
+        chart.tree(node="employee", parent="manager", direction="down")
+
+    It grows to the ``"right"`` (``direction``, or ``"left"``, ``"down"``, or
+    ``"up"``), a column per level and a row per leaf, each parent midway
+    between its first and last child. ``root`` draws the node every top-level
+    node is under: the whole tree, named "All", or the node drilled into; by
+    default where the tree has several top-level nodes or is drilled. Names
+    go beside nodes, after leaves and before branches, where rows leave them
+    a line (``labels``, an ``hg.TreeLabels``). Nodes above the level
+    ``color`` names are hollow. ``fill_opacity``, ``leaf``, ``branch``,
+    ``sort``, ``levels``, and ``breadcrumbs`` as for ``treemap``."""
+    return self._tree(
+        "tree",
+        path,
+        value,
+        node,
+        parent,
+        data,
+        labels,
+        tooltip,
+        panel,
+        id,
+        {
+            "direction": choice_option(
+                direction, ("right", "left", "down", "up"), "tree direction"
+            ),
+            "root": _flag(root, "tree root"),
+        },
+        {
+            "sort": sort,
+            "levels": levels,
+            "color": color,
+            "fill_opacity": fill_opacity,
+            "leaf": leaf,
+            "branch": branch,
+            "breadcrumbs": breadcrumbs,
+        },
+    )
+
+
 def _tree(
     self,  # type: Chart
     kind: str,
@@ -440,6 +515,14 @@ def _tree(
     )
 
 
+#: What each tree mark's ``labels`` are built as.
+_LABELS: dict[str, type] = {
+    "treemap": TreemapLabels,
+    "sunburst": SunburstLabels,
+    "tree": TreeLabels,
+}
+
+
 def _tree_labels(
     self,  # type: Chart
     kind: str,
@@ -450,12 +533,11 @@ def _tree_labels(
     labels: Any,
 ) -> Any:
     """A tree's ``labels`` as the spec takes them: True, False, or an
-    ``hg.TreemapLabels`` or ``hg.SunburstLabels``, refusing parts reading
+    ``hg.TreemapLabels``, ``hg.SunburstLabels``, or ``hg.TreeLabels``, refusing parts reading
     columns the table lacks."""
     if labels is None or isinstance(labels, bool):
         return labels
-    kind_of = TreemapLabels if kind == "treemap" else SunburstLabels
-    spec = built_spec(labels, kind_of, f"{kind} labels")
+    spec = built_spec(labels, _LABELS[kind], f"{kind} labels")
     for i, part in enumerate(spec.get("content") or ()):
         written = part.get("format") if isinstance(part, dict) else None
         if isinstance(written, dict) and _TIME_ONLY & written.keys():

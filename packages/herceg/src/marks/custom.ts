@@ -142,8 +142,8 @@ export interface DrawContext {
   /** Text vertically centered on `y`. */
   text(x: number, y: number, text: string, style?: TextShapeStyle): void;
   /**
-   * The items the layout mark `mark` (its id: a pie, funnel, treemap, or
-   * sunburst) drew in this panel in this frame, in static exports too:
+   * The items the layout mark `mark` (its id: a pie, funnel, treemap,
+   * sunburst, or tree) drew in this panel in this frame, in static exports too:
    * copies of their boxes and sectors in pixels. In a layout mark's chart,
    * a custom mark without x and y fields is drawn after it, beside it.
    * Throws for an id of no such mark drawn in the panel.
@@ -1003,7 +1003,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
           throw new ChartError({
             code: "invalid-option",
             path: "draw",
-            message: `custom items: no layout mark "${mark}" is drawn in this panel; give the id of a pie, funnel, treemap, or sunburst the custom mark is drawn beside`,
+            message: `custom items: no layout mark "${mark}" is drawn in this panel; give the id of a pie, funnel, treemap, sunburst, or tree the custom mark is drawn beside`,
           });
         return copiesOf(drawn.all);
       },

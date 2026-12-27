@@ -6381,6 +6381,184 @@
       ]
     },
     {
+      "name": "tree",
+      "spec": {
+        "data": {
+          "samples": {
+            "columns": {
+              "x": [0,1,2,3,4,5],
+              "y": [2,4,3,20,40,30],
+              "low": [1,3,2,10,30,20],
+              "high": [3,5,4,30,50,40],
+              "category": ["a","b","c","a","b","c"],
+              "kind": ["k","m","k","m","k","m"],
+              "note": ["one","two","three","four","five","six"],
+              "day": {
+                "type": "time",
+                "values": ["2026-01-05","2026-01-06","2026-01-07","2026-01-12","2026-01-13","2026-01-14"]
+              },
+              "group": ["N","N","N","S","S","S"]
+            }
+          },
+          "field": {
+            "columns": {
+              "x": [0,1,2,0,1,2,0,1,2,4,5,6,4,5,6,4,5,6],
+              "y": [0,0,0,1,1,1,2,2,2,10,10,10,11,11,11,12,12,12],
+              "z": [0,1,0,1,3,1,0,1,0,0,1,0,1,3,1,0,1,0],
+              "group": ["N","N","N","N","N","N","N","N","N","S","S","S","S","S","S","S","S","S"]
+            }
+          },
+          "tree": {"columns":{"first":[0,2],"second":[1,3],"height":[1,2],"group":["N","S"]}},
+          "links": {
+            "columns": {
+              "source": ["a","b","a","c"],
+              "target": ["b","c","c","b"],
+              "value": [3,2,4,1],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "nodes": {"columns":{"node":["a","b","c"],"kind":["k","m","m"],"size":[1,2,3]}},
+          "world": {
+            "columns": {
+              "shape": {
+                "type": "geometry",
+                "coordinates": [0,0,10,0,10,10,0,10,0,0,20,0,30,0,30,10,20,10,20,0],
+                "ringOffsets": [0,5,10],
+                "polygonOffsets": [0,1,2],
+                "geometryOffsets": [0,1,2]
+              },
+              "name": ["west","east"],
+              "kind": ["k","m"],
+              "group": ["N","S"],
+              "value": [3,7]
+            }
+          },
+          "spatial": {
+            "columns": {
+              "x": [0,1,2,3],
+              "y": [1,3,2,4],
+              "z": [2,4,1,3],
+              "kind": ["k","m","k","m"],
+              "group": ["N","N","S","S"]
+            }
+          },
+          "grid": {"columns":{"x":[0,1,0,1],"y":[0,0,1,1],"z":[1,2,3,4],"group":["N","N","S","S"]}}
+        },
+        "marks": [{"type":"tree","path":["kind","category"],"value":"y","data":"samples"}],
+        "locale": "en-US",
+        "timeZone": "UTC"
+      },
+      "describes": ["6 leaves","2 groups","99"],
+      "checks": [
+        {
+          "capability": "reading.nearest",
+          "check": "hover",
+          "with": {"inspection":{"mode":"nearest"}},
+          "at": {"label":"m / a"},
+          "points": [["m / a",null,"20 (20.2%)"]]
+        },
+        {
+          "capability": "reading.nearest-x",
+          "check": "refused",
+          "with": {"inspection":{"mode":"nearest-x"}},
+          "code": "unsupported",
+          "path": "inspection.mode",
+          "valid": true
+        },
+        {
+          "capability": "reading.nearest-y",
+          "check": "refused",
+          "with": {"inspection":{"mode":"nearest-y"}},
+          "code": "unsupported",
+          "path": "inspection.mode",
+          "valid": true
+        },
+        {
+          "capability": "reading.fields",
+          "check": "fields",
+          "with": {
+            "marks": [
+              {
+                "type": "tree",
+                "path": ["kind","category"],
+                "value": "y",
+                "data": "samples",
+                "tooltip": {"fields":["note"]}
+              }
+            ],
+            "inspection": {"mode":"nearest"}
+          },
+          "at": {"label":"m / a"},
+          "fields": [["note","four"]]
+        },
+        {
+          "capability": "reading.keyboard",
+          "check": "keys",
+          "keys": ["y. m: 54 (54.5%)","y. m / c: 30 (30.3%)"]
+        },
+        {
+          "capability": "selection.rows-x",
+          "check": "refused",
+          "with": {
+            "marks": [{"type":"tree","path":["kind","category"],"value":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus","events":["brush"]},
+            "interaction": {"brush":"x"}
+          },
+          "code": "unsupported",
+          "path": "interaction.brush",
+          "valid": true
+        },
+        {
+          "capability": "selection.rows-y",
+          "check": "refused",
+          "with": {
+            "marks": [{"type":"tree","path":["kind","category"],"value":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus","events":["brush"]},
+            "interaction": {"brush":"y"}
+          },
+          "code": "unsupported",
+          "path": "interaction.brush",
+          "valid": true
+        },
+        {
+          "capability": "selection.rows-xy",
+          "check": "refused",
+          "with": {
+            "marks": [{"type":"tree","path":["kind","category"],"value":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus","events":["brush"]},
+            "interaction": {"brush":"xy"}
+          },
+          "code": "unsupported",
+          "path": "interaction.brush",
+          "valid": true
+        },
+        {
+          "capability": "selection.rows-lasso",
+          "check": "refused",
+          "with": {
+            "marks": [{"type":"tree","path":["kind","category"],"value":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus","events":["lasso"]},
+            "interaction": {"brush":"lasso"}
+          },
+          "code": "unsupported",
+          "path": "interaction.brush",
+          "valid": true
+        },
+        {
+          "capability": "selection.click",
+          "check": "click",
+          "gesture": "click",
+          "with": {
+            "marks": [{"type":"tree","path":["kind","category"],"value":"y","data":"samples","id":"m"}],
+            "rowSelection": {"data":"samples","channel":"focus"}
+          },
+          "click": {"label":"m / a"},
+          "data": "samples",
+          "rows": [3]
+        }
+      ]
+    },
+    {
       "name": "gauge",
       "spec": {
         "data": {

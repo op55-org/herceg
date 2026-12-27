@@ -28,6 +28,7 @@ from ._encoding import (
     SeriesLabels,
     SunburstLabels,
     SymbolName,
+    TreeLabels,
     TreemapLabels,
 )
 from ._errors import ChartError, Role, UnknownOption, refusing
@@ -819,6 +820,32 @@ def sunburst(
 ) -> Chart:
     """A sunburst of a tree given by ``path`` columns, or ``node`` and ``parent``."""
     return _draw(Chart.sunburst, locals())
+
+
+@helper
+def tree(
+    data: Any,
+    path: Sequence[str] | None = None,
+    value: str | None = None,
+    *,
+    node: str | None = None,
+    parent: str | None = None,
+    labels: bool | TreeLabels | Mapping[str, Any] | None = None,
+    direction: Literal["right", "left", "down", "up"] | None = None,
+    root: bool | None = None,
+    sort: Literal["value", "input"] | None = None,
+    levels: int | None = None,
+    color: str | None = None,
+    fill_opacity: float | Measure | Mapping[str, Any] | None = None,
+    leaf: Look | Mapping[str, Any] | None = None,
+    branch: Look | Mapping[str, Any] | None = None,
+    breadcrumbs: bool | None = None,
+    panel: str | None = None,
+    id: str | None = None,
+    **options: Unpack[HelperOptions],
+) -> Chart:
+    """A tree given by ``path`` columns, or ``node`` and ``parent``, drawn as branches."""
+    return _draw(Chart.tree, locals())
 
 
 @helper

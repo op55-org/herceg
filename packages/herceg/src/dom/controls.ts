@@ -1,6 +1,6 @@
 // What a chart of a layout mark loads to be navigated by pointer and
 // keyboard: turning a 3D chart (orbit.ts), panning and zooming a plane
-// (map-controls.ts), drilling into a treemap or sunburst (drill.ts), and
+// (map-controls.ts), drilling into a treemap, sunburst, or tree (drill.ts), and
 // moving a network's nodes (node-drag.ts). The mark names the module
 // (`LayoutMark.controls`), so other charts never download it. Controls
 // listen on the chart's root themselves and change the chart through its

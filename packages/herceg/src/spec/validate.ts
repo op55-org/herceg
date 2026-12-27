@@ -2262,7 +2262,7 @@ function tooltipOf(tree: boolean, totals: boolean): Check {
       if (!tree)
         throw refusal(
           `${at}.path`,
-          "only treemaps' and sunbursts' nodes have levels; give { series: true } or { field }",
+          "only treemaps', sunbursts', and trees' nodes have levels; give { series: true } or { field }",
         );
       pathPart(part, at);
     },
@@ -2990,7 +2990,7 @@ const continuity = objectOf<ContinuitySpec>({
 const markers = allowing(symbolName, true, false);
 
 const treeLook = objectOf<TreeLook>({ fill: string, fillOpacity: fraction, opacity: fraction });
-/** What treemaps and sunbursts both take: the tree, its paint, its levels, and its breadcrumbs. */
+/** What treemaps, sunbursts, and trees all take: the tree, its paint, its levels, and its breadcrumbs. */
 const hierarchy = {
   panel: string,
   tooltip: tooltipOf(true, false),
@@ -3403,6 +3403,15 @@ const MARKS: MarkChecks = {
         width,
         objectOf({ angular: width, radial: width }, [], "pixels, or { angular, radial }"),
       ),
+    },
+  },
+  tree: {
+    required: [],
+    checks: {
+      ...hierarchy,
+      labels: treeLabels({}),
+      direction: oneOf("right", "left", "down", "up"),
+      root: boolean,
     },
   },
   sankey: {
@@ -4043,6 +4052,7 @@ const FORMS: Partial<
   geopoint: (spec) => sizeFormError(spec, "geopoint"),
   treemap: (spec) => treeFormError(spec, "treemap"),
   sunburst: (spec) => treeFormError(spec, "sunburst"),
+  tree: (spec) => treeFormError(spec, "tree"),
 };
 
 /** Options of bars a waterfall refuses, with what to do instead (as marks/waterfall.ts refuses them). */

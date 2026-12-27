@@ -286,7 +286,7 @@ export interface ChartEvents {
    */
   camera: ItemChanges["camera"] & StateChange;
   /**
-   * A treemap or sunburst was drilled into a node or back out (a click,
+   * A treemap, sunburst, or tree was drilled into a node or back out (a click,
    * Enter, Backspace, a breadcrumb, or `setDrillRoot`): the node's item key,
    * null for the whole tree, and the path to it.
    */

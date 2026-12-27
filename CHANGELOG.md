@@ -49,7 +49,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
 - **Charts.** [Lines, areas, bars, waterfalls, points, heatmaps, annotations,
   and custom marks](docs/guide/marks.md), [statistical charts](docs/guide/statistical-charts.md)
   including hexbins, [candlesticks and OHLC](docs/guide/financial-charts.md),
-  [pies, trees, Sankey diagrams, and networks](docs/guide/hierarchy-and-flow.md),
+  [pies, treemaps, sunbursts, Sankey diagrams, and networks](docs/guide/hierarchy-and-flow.md),
+  [trees drawn as branches](docs/guide/hierarchy-and-flow.md#trees), from
+  the rows a treemap takes,
   [maps](docs/guide/maps.md), and [3D charts](docs/guide/three-dimensional.md).
   [Calendar heatmaps](docs/guide/marks.md#heatmaps) run along either axis,
   with borders between months, quarters, or years, and any heatmap takes a

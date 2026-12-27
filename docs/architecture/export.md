@@ -166,7 +166,7 @@ the model to a writer.
   marks spend nothing, so no export fails for its report. Geometry read by
   the rows it records stops at the first item that shows past what is left,
   and rows are counted as they are found, so that none past it are kept;
-  finding them can still scan a table. Treemaps, sunbursts, pies, and
+  finding them can still scan a table. Treemaps, sunbursts, trees, pies, and
   funnels publish their items as a list they build whole, as they do to
   draw. Hidden marks, annotations, and custom marks
   without a table have no entry. `SvgItemOutput` always has `unlisted`,
@@ -482,7 +482,7 @@ and imports the rest as a spec names them:
 | `shapes` | segment, with custom marks' code | a segment mark |
 | `distributions` | histogram, boxplot, boxen, violin | one of its marks |
 | `matrix` | heatmap, contour, dendrogram | one of its marks |
-| `layouts` | pie, funnel, gauge, radar, treemap, sunburst, sankey | one of its marks |
+| `layouts` | pie, funnel, gauge, radar, treemap, sunburst, tree, sankey | one of its marks |
 | `networks`, `maps`, `three-d` | graph; geoshape, geopoint; point3d, line3d, surface | one of their marks |
 | `waterfall` | waterfall | a waterfall mark |
 | `tables` | views, derived tables, groups, totals | a data entry with `source` |

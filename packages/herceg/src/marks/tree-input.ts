@@ -1,4 +1,4 @@
-// How a tree's fields go together (treemaps and sunbursts), checked by the
+// How a tree's fields go together (treemaps, sunbursts, and trees), checked by the
 // tree's data and by spec validation (spec/validate.ts) without loading it.
 
 /** Why a tree's fields name it neither or both ways (a path, or node and parent), if they do. */

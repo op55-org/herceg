@@ -836,7 +836,7 @@ Python make them.
 
 ## Layout marks
 
-Layout marks (pies, treemaps, sunbursts, gauges, funnels, radars, Sankey
+Layout marks (pies, treemaps, sunbursts, trees, gauges, funnels, radars, Sankey
 diagrams, networks, maps, and 3D charts) place their own geometry in a
 **room**. The model gives one a `LayoutFrame` (bounds, the rows to draw,
 theme, text measurement, hidden keys, stable colors per item key) and draws
@@ -854,6 +854,7 @@ Arrow keys step through items in reading order.
 | --- | --- | --- |
 | Pie | Totals per category, cached per table version | Arc geometry, six floats per sector, drawn as SVG `A`, canvas `arc`, PDF cubics of at most a quarter turn. Gaps move each slice's sides inward, so they show what is behind. Labels spread per side (`layout/pie-labels.ts`). |
 | Treemap, sunburst | Packed tree arrays over the rows (`data/hierarchy.ts`): parent, depth, children offsets, a parents-first order, each row's node | Squarified or slice-and-dice (`layout/treemap.ts`) or adjacency partition (`layout/partition.ts`), writing packed boxes or spans; rebuilt only when the table changes. Each item's paint (`marks/tree-paint.ts`): its color group (a level of the path, or the top level), a measured opacity in 8-bit steps, and its leaf or branch look; items are drawn in batches by depth, color, and look. Canvas painters (`draw/tiles.ts`, `draw/rings.ts`) round gaps to whole device pixels from the context's transform, a treemap's about the middle the layout wrote once for both neighbors, so they meet it alike; SVG and PDF draw the same geometry unrounded. Labels of parts and styles are written by `marks/features/tree-text.ts`, which the feature compiler hands to the marks that ask for it, so plain names cost nothing. Items are reported as `ItemInfo` (`LayoutResult.items`): boxes as drawn, sectors with their ring's radii before gaps. |
+| Tree | The same tree arrays; per draw, each node's row, neighbors, and radius | A row per leaf and a level per depth in linear time (`layout/tree.ts`), placed along the direction it grows and across it, so all four share one path. Branches are one stroked path (two with a selection), nodes points with radii and colors of their own, the hollow ones apart. Names are measured only where rows leave a line of text, and the levels take what the names before the first and after the last leave, down to a least distance apart. The pointer reads a level's nodes by a binary search over their rows, then the names drawn. What the three tree marks share (totals, paint, names, drilling, selections, summary) is `marks/hierarchy-mark.ts`. |
 | Gauge | The last finite value, scanned back from the last row each scene (no state) | Arc geometry; the track is drawn only beyond the value, since antialiased edges under the value's arc would fringe it. |
 | Funnel | Stage totals per table version | One rectangle geometry over a shapes path of connectors. |
 | Radar | Packed arrays of the values rows give, by series and spoke, rebuilt on change | Existing geometry kinds (lines, shapes, points), so renderers need no radar code. The radius is the largest leaving room for spoke labels, each label's outward edge bounding it linearly (`layout/radar-labels.ts`). |
@@ -861,7 +862,7 @@ Arrow keys step through items in reading order.
 
 ### Items as drawn, and decorations
 
-Pies, funnels, treemaps, and sunbursts publish their items' geometry
+Pies, funnels, treemaps, sunbursts, and trees publish their items' geometry
 (`LayoutMark.publishes`): `LayoutResult.items()` builds each drawn item's
 `ItemInfo` on first ask, so frames nothing reads build none. The scene's
 panel names its layout mark and that list (`Panel.items`); `getItems`

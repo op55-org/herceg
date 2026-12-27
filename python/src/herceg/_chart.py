@@ -44,6 +44,7 @@ from ._derive import (
     _writes,
 )
 from ._encoding import (
+    TREE_MARKS,
     DataPosition,
     Duration,
     Fraction,
@@ -1054,7 +1055,7 @@ class Animation:
     order or ranks change, keyed bars come and go past the end of their
     position axis, and labels count through the numbers between. A change
     arriving meanwhile moves on from what is drawn. Charts with box plots,
-    boxen plots, violins, rugs, contours, dendrograms, treemaps, funnels,
+    boxen plots, violins, rugs, contours, dendrograms, treemaps, trees, funnels,
     radars, Sankey diagrams, networks, maps, or 3D marks refuse ``values``
     as they draw. ``easing`` is how changes of view and of values, and
     drills, move over the duration, as d3's curves of these names:
@@ -1897,6 +1898,7 @@ class Chart:
     funnel = _marks.layouts.funnel
     treemap = _marks.layouts.treemap
     sunburst = _marks.layouts.sunburst
+    tree = _marks.layouts.tree
     radar = _marks.layouts.radar
     sankey = _marks.layouts.sankey
     _tree = _marks.layouts._tree
@@ -1927,17 +1929,17 @@ class Chart:
     # facets, and settings decide.
 
     def _layout_place(self, kind: str) -> None:
-        """Layout marks (pies, treemaps, sunbursts, gauges, funnels, radars, Sankey
-        diagrams, graphs) have no axes to zoom: they have their chart to
+        """Layout marks (pies, treemaps, sunbursts, trees, gauges, funnels, radars,
+        Sankey diagrams, graphs) have no axes to zoom: they have their chart to
         themselves, or a facet panel each, or a panel of their own (see ``_add``).
-        A treemap or sunburst drills with ``zoom=True``; a network pans and
-        zooms its layout plane, lassos nodes, moves them with ``drag=True``,
+        A treemap, sunburst, or tree drills with ``zoom=True``; a network pans
+        and zooms its layout plane, lassos nodes, moves them with ``drag=True``,
         and selects rows. With panels, which options panels with axes take is
         checked once every mark is added (see ``to_spec``)."""
         if self._row_selection and kind not in _SELECTING_LAYOUT_MARKS:
             raise ChartError(
                 f"Chart row_selection: a {kind} cannot select rows yet; marks along x "
-                "and y can, as can maps, pies, funnels, treemaps, sunbursts, Sankey "
+                "and y can, as can maps, pies, funnels, treemaps, sunbursts, trees, Sankey "
                 "diagrams, and networks"
             )
         if not self._panels:
@@ -2111,8 +2113,8 @@ class Chart:
                 method = _method(mark["type"])
                 raise ChartError(
                     f"{method} item mark: no layout mark has id {shown(missing)}; draw the "
-                    f"{method} beside the pie, funnel, treemap, or sunburst it follows, in its "
-                    "chart or panel",
+                    f"{method} beside the pie, funnel, treemap, sunburst, or tree it follows, "
+                    "in its chart or panel",
                     code="unknown-reference",
                     path=f"marks[{k}]",
                     mark=mark.get("id", k),
@@ -2333,7 +2335,7 @@ class Chart:
         bars, rug ticks, segments, histograms' bins (bars, steps, or
         polygons) and 2D cells, box, boxen, and violin groups, hexagons,
         contour bands and levels, treemap tiles, sunburst sectors (a drilled
-        one's middle too), Sankey and network nodes and links (a directed
+        one's middle too), tree, Sankey, and network nodes and links (a directed
         link's arrowhead with it), a gauge's dial, radar values, and map points
         and regions. Charts
         with 3D or custom marks, candles merged into pixel columns,
@@ -4152,7 +4154,7 @@ class Chart:
                 else f"{shown(id)} is drawn in another panel; draw the {method} in its panel"
                 if id not in ids
                 else f"{shown(id)} is {named}, whose items give no geometry to place by; "
-                "follow a pie, funnel, treemap, or sunburst"
+                "follow a pie, funnel, treemap, sunburst, or tree"
                 if not publishes
                 else None
             )
@@ -4500,6 +4502,7 @@ class Panel:
     violin = _in_panel(Chart.violin)
     treemap = _in_panel(Chart.treemap)
     sunburst = _in_panel(Chart.sunburst)
+    tree = _in_panel(Chart.tree)
     radar = _in_panel(Chart.radar)
     sankey = _in_panel(Chart.sankey)
     graph = _in_panel(Chart.graph)
@@ -4533,12 +4536,12 @@ def _layout_option(layout: Any) -> dict[str, Any] | None:
 
 #: Marks that lay out their own chart, with no axes.
 _LAYOUT_MARKS = (
-    *("pie", "treemap", "sunburst", "gauge", "funnel", "radar", "sankey", "graph"),
+    *("pie", *TREE_MARKS, "gauge", "funnel", "radar", "sankey", "graph"),
     *("geoshape", "geopoint", "point3d", "line3d", "surface"),
 )
 
 #: Layout marks whose charts select rows (maps too), in panels as well.
-_SELECTING_LAYOUT_MARKS = ("pie", "funnel", "treemap", "sunburst", "sankey", "graph")
+_SELECTING_LAYOUT_MARKS = ("pie", "funnel", *TREE_MARKS, "sankey", "graph")
 
 #: The value axes every chart has for marks to name: y's and y_right's.
 _MARK_AXES = ("left", "right")
@@ -4569,7 +4572,7 @@ _MARKS_3D = ("point3d", "line3d", "surface")
 _METHODS = {"point3d": "point_3d", "line3d": "line_3d"}
 
 #: Layout marks whose items give the geometry other marks are placed by.
-_PUBLISHING = ("pie", "funnel", "treemap", "sunburst")
+_PUBLISHING = ("pie", "funnel", *TREE_MARKS)
 
 
 def _named(kind: str) -> str:
@@ -4717,8 +4720,8 @@ def check_layout_options(
 
 def _check_alone(settings: Mapping[str, Any], kind: str) -> None:
     """What a layout mark takes in a chart of its own or its facet panels: a
-    treemap or sunburst drills with ``zoom=True``; maps and networks pan and
-    zoom both ways (``zoom=True`` or ``"xy"``) and take a ``"lasso"`` brush;
+    treemap, sunburst, or tree drills with ``zoom=True``; maps and networks pan
+    and zoom both ways (``zoom=True`` or ``"xy"``) and take a ``"lasso"`` brush;
     only a network's nodes drag; nothing syncs or has x seams."""
     zoom, brush, pan = settings.get("zoom"), brush_shape(settings.get("brush")), settings.get("pan")
     if kind in _MAP_MARKS:
@@ -4734,7 +4737,7 @@ def _check_alone(settings: Mapping[str, Any], kind: str) -> None:
             raise ChartError(f'Chart brush: expected "lasso" for maps; received {shown(brush)}')
     if settings.get("drag") and kind != "graph":
         raise ChartError(f"Chart drag: moves a network's nodes, and a {kind} has none; drop drag")
-    drills = kind in ("treemap", "sunburst")
+    drills = kind in TREE_MARKS
     if drills and zoom not in (True, False, None):
         raise ChartError(
             f"Chart zoom: a {kind} drills with zoom=True, not along an axis; received {shown(zoom)}"
@@ -4776,7 +4779,7 @@ def _check_subplots(settings: Mapping[str, Any], layouts: Sequence[Mapping[str, 
     planes = kinds & {"graph", *_MAP_MARKS}
     takes = {
         "zoom": zoom is True
-        and bool(planes or kinds & {"treemap", "sunburst", *_MARKS_3D})
+        and bool(planes or kinds & {*TREE_MARKS, *_MARKS_3D})
         or (zoom == "xy" and bool(planes)),
         "pan": pan in (True, "xy") and bool(planes),
         "brush": brush == "lasso" and bool(planes),

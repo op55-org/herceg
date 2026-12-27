@@ -96,7 +96,7 @@ the model's `inspect()`.
   whose series index summaries (`summarizes`: histograms, box plots, boxen,
   violins) give no row; layout items give one where an item is one row.
   This costs three fields and one map lookup per point. A pie's, funnel's,
-  treemap's, or sunburst's item also carries `names`, a copy of its
+  treemap's, sunburst's, or tree's item also carries `names`, a copy of its
   `ItemInfo.names` (its category, or a node's path below the whole tree's
   root, drilled or not).
 - Keyboard navigation keeps a position within a series, so repeated x
@@ -891,7 +891,7 @@ chunk:
 | --- | --- | --- |
 | 3D charts | `dom/orbit.ts` | Turn the camera |
 | Maps (and network planes) | `dom/map-controls.ts` | Pan, zoom, lasso |
-| Treemaps, sunbursts | `dom/drill.ts` | Drill in and out, with breadcrumbs |
+| Treemaps, sunbursts, trees | `dom/drill.ts` | Drill in and out, with breadcrumbs |
 | Networks | `dom/node-drag.ts` | Move nodes |
 
 - A mark names the controls its options turn on
