@@ -113,10 +113,11 @@ function amount(part: string, scale: number): number {
 export function colorChannels(color: string): [number, number, number, number] | undefined {
   const c = color.trim().toLowerCase();
   if (/^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(c)) {
-    const [r, g, b, a = 255] = (c.length < 6 ? c.replace(/\w/g, "$&$&") : c)
-      .match(/\w\w/g)!
-      .map((pair) => Number.parseInt(pair, 16));
-    return [r!, g!, b!, a / 255];
+    // As one number: every label over a filled shape asks.
+    const hex = c.length < 6 ? c.replace(/\w/g, "$&$&") : c;
+    const rgb = Number.parseInt(hex.slice(1, 7), 16);
+    const alpha = hex.length > 7 ? Number.parseInt(hex.slice(7), 16) / 255 : 1;
+    return [rgb >> 16, (rgb >> 8) & 255, rgb & 255, alpha];
   }
   // A component left out (`none`) is painted as 0. Of numbers, only those
   // JavaScript reads and CSS does not (0xff, 0b1, 0o7) have a b, o, or x.
