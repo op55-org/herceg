@@ -108,11 +108,10 @@ export type ItemName = string | { field: string };
 /**
  * An item a layout mark (a pie, funnel, treemap, sunburst, or tree) drew in the
  * panel: the mark's `id`, and the item's names from the top (a tree node's
- * path, a slice's or a stage's category).
+ * path, none for its "All"; a slice's or a stage's category).
  */
 export interface ItemRef {
   mark: string;
-  /** @minItems 1 */
   item: readonly ItemName[];
 }
 

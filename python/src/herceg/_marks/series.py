@@ -878,6 +878,7 @@ def segment(
     color: str | None = None,
     data: Any = None,
     width: SegmentWidthOption | SegmentWidth | None = None,
+    min_length: float | None = None,
     caps: Caps | Mapping[str, Any] | None = None,
     pack: bool | None = None,
     dodge: Dodge | None = None,
@@ -907,13 +908,16 @@ def segment(
     or ``hg.SegmentWidth(start=..., end=...)``, tapering
     linearly between the body's ends (an arrowhead's base where an end has
     one); a line's width by default, and rows a channel gives no width are
-    not drawn. ``caps=hg.Caps(start=..., end=...)`` draws ``"dot"``,
+    not drawn. ``min_length`` is the least length drawn, in pixels: a
+    shorter segment is drawn that long around its middle, so that a moment
+    shows and can be pointed at; its values, tooltip, and axes stay as they
+    are. ``caps=hg.Caps(start=..., end=...)`` draws ``"dot"``,
     ``"arrow"``, ``hg.Dot(radius=...)``, or ``hg.Arrow(length=...,
     width=...)`` at either end, or a channel giving each row's
     (``hg.when(hg.col("open") == 1, "arrow")``): a segment shorter than its
     arrowhead draws the head alone, two heads longer than it together each
-    take half of it, and a segment of no length draws its dots and no
-    arrowhead.
+    take half of it, and a segment of no length draws its dots (and its
+    body, with ``min_length``) and no arrowhead.
 
     With a category ``x`` or ``y``, ``pack=True`` stands rows of a band that
     overlap along the other axis side by side, each in the first line free
@@ -1025,6 +1029,7 @@ def segment(
             "color": color,
             "label": name_spec(label, "segment"),
             "width": width_spec,
+            "minLength": pixels_option(min_length, "segment min_length"),
             "caps": caps_spec,
             "pack": pack or None,
             "dodge": dodge_spec or None,

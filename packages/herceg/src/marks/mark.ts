@@ -120,8 +120,8 @@ export function keyOwner(key: string): MarkKey | undefined {
 /**
  * What a series' key (`kind` "series") or an item's names as references
  * name it (spec/state.ts): `{ mark, series }` of a key `[mark, source]`
- * (a pair's source `{ field, value }`),
- * `{ mark, item }` of a key `[mark, ...parts]`; undefined for a key of no
+ * (a pair's source `{ field, value }`), `{ mark, item }` of a key
+ * `[mark, ...parts]` (a tree's "All" has none); undefined for a key of no
  * mark of `marks` with an `id` (keys name marks without one by index), and
  * for any other string (groups' JSON objects).
  */
@@ -136,10 +136,11 @@ export function referenceOf<K extends keyof ReferenceOf>(
   } catch {
     return undefined;
   }
-  if (!Array.isArray(parts) || !marks.some(({ spec }) => spec.id === parts[0])) return undefined;
+  if (!Array.isArray(parts) || typeof parts[0] !== "string") return undefined;
+  if (!marks.some(({ spec }) => spec.id === parts[0])) return undefined;
   const [mark, ...named] = parts as [string, ...ItemReference["item"]];
   if (kind === "item")
-    return named.length > 0 && named.every((part) => !isPair(part))
+    return named.every((part) => !isPair(part))
       ? ({ mark, item: named } as ItemReference as ReferenceOf[K])
       : undefined;
   const [source] = named as unknown[];

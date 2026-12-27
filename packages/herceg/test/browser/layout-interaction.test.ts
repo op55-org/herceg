@@ -17,7 +17,9 @@ import { geoshape } from "../../src/marks/geoshape.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { line } from "../../src/marks/line.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
+import { tree } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
+import type { ItemTarget } from "../../src/model/items.ts";
 import { ChartModel, type ItemInspection } from "../../src/model/model.ts";
 import { panels } from "../../src/model/panels.ts";
 import { rowSelection } from "../../src/model/row-selection.ts";
@@ -864,6 +866,33 @@ describe("treemaps and sunbursts", () => {
     await click(chart, middle.px, middle.py);
     expect(drills.at(-1)!.key).toBeNull();
     await userEvent.click(chart.root.querySelector<HTMLElement>("nav button") ?? chart.root);
+  });
+});
+
+describe("trees", () => {
+  it("read, select, and report the whole tree's node by pointer and keyboard, drilling nothing", async () => {
+    const chart = await mount({
+      marks: [tree(sales(), { path: ["region", "country"], value: "revenue" })],
+      interaction: { zoom: true, select: "items" },
+    });
+    const drills = heard(chart, "drill");
+    const hovers = heard(chart, "hover");
+    const clicks = heard(chart, "click");
+    const all = itemNamed(chart, "All").points[0]!;
+    await click(chart, all.px, all.py);
+    expect(hovers.at(-1)!.inspection!.points[0]).toMatchObject({ key: "[0]", text: "150" });
+    const target = clicks.at(-1)!.target as ItemTarget;
+    expect(target.item).toBe("[0]");
+    expect([...target.rows!().positions]).toEqual([0, 1, 2, 3, 4]);
+    expect(chart.selection).toMatchObject({ kind: "items", items: ["[0]"] });
+    // The keyboard's first stop, where Enter does as a click.
+    chart.select(null);
+    chart.root.focus();
+    await userEvent.keyboard("{ArrowRight}{Enter}");
+    expect(chart.root.querySelector("[aria-live]")!.textContent).toContain("All");
+    expect(clicks.at(-1)).toMatchObject({ cause: "keyboard", target: { item: "[0]" } });
+    expect(chart.selection).toMatchObject({ kind: "items", items: ["[0]"] });
+    expect(drills).toEqual([]);
   });
 });
 

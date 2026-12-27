@@ -14,6 +14,7 @@ import { rule } from "../../src/marks/rule.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { text } from "../../src/marks/text.ts";
+import { tree } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -157,6 +158,23 @@ describe("decorations of a layout mark's chart", () => {
     ]);
     const rect = panel.marks.find((g) => g.kind === "rect" && g.key.includes('"region"'));
     expect(rect).toMatchObject({ count: 2 });
+  });
+
+  it("place text on a tree's whole, which no name names", () => {
+    const sales = table({ region: ["Europe", "Asia"] });
+    const scene = drawn({
+      marks: [
+        tree(sales, { id: "T", path: ["region"], labels: false }),
+        text({ from: { mark: "T", item: [], at: "center" }, label: "Sales" }),
+      ],
+    });
+    const panel = scene.panels[0]!;
+    const { box } = panel.items!.list!().find(({ names }) => names.length === 0)!;
+    const [x, y] = [...labelsOf(panel, '[1,"text"]').values()][0]!;
+    expect([x, y]).toEqual([
+      expect.closeTo(box.x + box.width / 2, 1),
+      expect.closeTo(box.y + box.height / 2, 1),
+    ]);
   });
 
   it("refuse marks along axes, naming the way in", () => {
@@ -432,7 +450,10 @@ describe("item places in specs", () => {
   });
 
   it.each([
-    [{ x: { item: { mark: "cells", item: [] } } }, /x\.item\.item: expected a list of names/],
+    [
+      { x: { item: { mark: "cells", item: "Auburn, AL" } } },
+      /x\.item\.item: expected a list of names/,
+    ],
     [{ x: { item: { mark: "cells", item: [{ field: "market" }] }, at: "middle" } }, /x\.at/],
     [{ x: { item: { mark: "cells", item: [{ name: "market" }] } } }, /x\.item\.item\[0\]/],
     [{ x: { item: { item: ["Auburn, AL"] } } }, /x\.item\.mark/],

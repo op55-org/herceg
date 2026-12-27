@@ -192,6 +192,8 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
   #kept: Keep = KEEPS[0]!;
   /** What highlighted selections hold of each flows' links and nodes. */
   readonly #held = new SelectionCache<HeldItems>();
+  /** What each flows' nodes and links stand for (see `SoleRows`). */
+  readonly #soles = new WeakMap<Flows, SoleRows>();
   /** Once a store's selection changes, its rows are counted by what changed. */
   readonly #following = new Following();
 
@@ -370,20 +372,23 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
     }
   }
 
-  /** The one row each node and link of `flows` stands for, of the links drawn (by `status`). */
-  #solesOf(
-    flows: Flows,
-    rows: Uint32Array | undefined,
-    status: ArrayLike<number>,
-  ): { nodes: SoleRows; links: SoleRows } {
-    const { source, target } = flows.graph;
-    const soles = { nodes: new SoleRows(flows.graph.nodes), links: new SoleRows(status.length) };
-    this.#eachFlow(flows, rows, (row, link) => {
-      if (status[link] !== DRAWN) return;
-      soles.links.add(link, row);
-      soles.nodes.add(source[link]!, row);
-      soles.nodes.add(target[link]!, row);
-    });
+  /**
+   * What each node of `flows`, then each link, stands for, of the links
+   * drawn (by `status`, the same in every layout of them): see `SoleRows`.
+   */
+  #solesOf(flows: Flows, rows: Uint32Array | undefined, status: ArrayLike<number>): SoleRows {
+    let soles = this.#soles.get(flows);
+    if (soles) return soles;
+    const { source, target, nodes } = flows.graph;
+    soles = new SoleRows(nodes + status.length, this.table, (add) =>
+      this.#eachFlow(flows, rows, (row, link) => {
+        if (status[link] !== DRAWN) return;
+        add(nodes + link, row);
+        add(source[link]!, row);
+        add(target[link]!, row);
+      }),
+    );
+    this.#soles.set(flows, soles);
     return soles;
   }
 
@@ -715,8 +720,6 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
       };
     };
     const nodeCount = order.length;
-    // The one row each node and link stands for, worked out when first asked.
-    let soles: { nodes: SoleRows; links: SoleRows } | undefined;
     let omitted: Omission[] | undefined;
     // The node or link an item key names: the mark's id and a node's name, or a link's two names.
     const find = (key: string): { node: number; link?: number } | undefined => {
@@ -828,11 +831,14 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
               ["<=", ["field", value], Number.MAX_VALUE],
             ];
       },
-      soleRow: (key, table) => {
+      soleRow: (key, table, field) => {
         const found = table === this.table ? find(key) : undefined;
         if (!found) return undefined;
-        soles ??= this.#solesOf(flows, frame.rows, status);
-        return found.link === undefined ? soles.nodes.of(found.node) : soles.links.of(found.link);
+        const { node, link } = found;
+        return this.#solesOf(flows, frame.rows, status).of(
+          link === undefined ? node : graph.nodes + link,
+          field,
+        );
       },
       summary: () => this.#summary(layout, texts, graph, links, amount, label),
       omissions: () => (omitted ??= this.#omissions(flows, frame.rows, status)),

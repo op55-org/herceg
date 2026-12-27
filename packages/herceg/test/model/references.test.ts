@@ -36,6 +36,9 @@ describe("referenceOf", () => {
       item: [[0, 10]],
     });
     expect(referenceOf("item", '["bins",null]', marks)).toEqual({ mark: "bins", item: [null] });
+    // A tree's "All" is its mark alone; an empty key names no mark, though one has no id.
+    expect(referenceOf("item", '["bins"]', marks)).toEqual({ mark: "bins", item: [] });
+    expect(referenceOf("item", "[]", marks)).toBeUndefined();
   });
 });
 

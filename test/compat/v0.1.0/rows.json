@@ -6491,11 +6491,7 @@
           "at": {"label":"m / a"},
           "fields": [["note","four"]]
         },
-        {
-          "capability": "reading.keyboard",
-          "check": "keys",
-          "keys": ["y. m: 54 (54.5%)","y. m / c: 30 (30.3%)"]
-        },
+        {"capability":"reading.keyboard","check":"keys","keys":["y. All: 99","y. m: 54 (54.5%)"]},
         {
           "capability": "selection.rows-x",
           "check": "refused",

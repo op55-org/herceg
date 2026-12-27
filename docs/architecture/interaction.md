@@ -631,7 +631,10 @@ the view, and the selection, each on one of the chart's scales.
   and time zone, and inspections carry the fields and each point's content
   and heading (its parts' text and styles), written when inspected for
   every point of such a mark, shown or not; layout items write them at
-  their row, or at the one row `rowsOf` gives. A part's field is asked
+  their row, or for several, fields at the one row and a part's field at
+  any row whose value of it they all share (`LayoutResult.soleRow`:
+  `SoleRows` finds every item's in one pass over the table, for each field
+  when first read, so moves read a number). A part's field is asked
   of the item first, for items that are no one row (`Mark.itemReader`,
   `LayoutItem.itemReader`: a value, or a range's ends), then of a layout
   item's names, then of the row; a `{ measure }`, a number worked out

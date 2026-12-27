@@ -51,13 +51,14 @@ def test_spec_writes_start_and_end_as_from_and_to():
     }
     # Dumbbells and arrows: caps by name, one width, lists as pairs.
     arrows = hg.Chart(DATA).segment(
-        x=["start", "end"], y="id", width=2, caps=hg.Caps(start="dot", end="arrow")
+        x=["start", "end"], y="id", width=2, min_length=3, caps=hg.Caps(start="dot", end="arrow")
     )
     assert mark_of(arrows) == {
         "type": "segment",
         "x": ["start", "end"],
         "y": "id",
         "width": 2.0,
+        "minLength": 3,
         "caps": {"from": "dot", "to": "arrow"},
         "data": "data",
     }

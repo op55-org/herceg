@@ -1077,6 +1077,7 @@ def segment(
     series: str | None = None,
     color: str | None = None,
     width: SegmentWidthOption | SegmentWidth | None = None,
+    min_length: float | None = None,
     caps: Caps | Mapping[str, Any] | None = None,
     pack: bool | None = None,
     dodge: Dodge | None = None,

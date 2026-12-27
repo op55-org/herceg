@@ -58,7 +58,7 @@ export type PlaceOption<F extends string, C extends string = never> =
 export interface ItemRefOf<C extends string> {
   /** The `id` of the layout mark. */
   mark: string;
-  /** The item's names from the top: a tree node's path, a slice's or a stage's category. */
+  /** The item's names from the top: a tree node's path (`[]` for its "All"), a slice's or a stage's category. */
   item: readonly (string | { field: C })[];
 }
 

@@ -2326,11 +2326,10 @@ const coordinate: Check = (v, path) => {
   if (!scaled && "scale" in v) fail(`${path}.scale`, "absent for fractions and pixels", v.scale);
 };
 
-/** A layout item's names from the top: category values, or a category field's `{ field }`. */
+/** A layout item's names from the top (none for a tree's "All"): category values, or a category field's `{ field }`. */
 const itemNames = listOf(
   'a list of names from the top, such as ["Europe", { field: "country" }]',
   textOr(objectOf({ field }, ["field"], "a name, or { field }")),
-  1,
 );
 
 /** A place on a layout item's box along an axis: its start, middle, or end, with an offset. */
@@ -3694,6 +3693,7 @@ const MARKS: MarkChecks = {
       series: field,
       label: seriesName,
       width: segmentWidth,
+      minLength: width,
       pack: boolean,
       dodge,
       caps: objectOf({ from: segmentCapOption, to: segmentCapOption }),

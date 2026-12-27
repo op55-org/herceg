@@ -1832,10 +1832,11 @@ export interface MarkTooltipSpec {
    * (`LabelPart`): text, `{ series: true }` (what the tooltip names the
    * point by), `{ value: true }` (its value as the tooltip writes it, or in
    * `format`, a time where it is a time pattern or Intl date options),
-   * `{ field }` of its row (as `fields` write it, or in
-   * `format`; "–" where no one row is the point), or `{ label }`, each in
-   * its `style`. The swatch stays and `fields` follow under it; the
-   * keyboard's announcements and hover events read the same text.
+   * `{ field }` of its row (as `fields` write it, or in `format`; of an
+   * item of several rows, the value they all share, "–" where they
+   * differ), or `{ label }`, each in its `style`. The swatch stays and
+   * `fields` follow under it; the keyboard's announcements and hover events
+   * read the same text.
    */
   content?: LabelContent;
   /**
@@ -2578,6 +2579,12 @@ export interface SegmentSpec extends Omit<MarkBase, keyof SelectionLooks>, Legen
    */
   width?: SegmentWidthSpec | { from: SegmentWidthSpec; to: SegmentWidthSpec };
   /**
+   * The least length drawn, in pixels: a shorter segment is drawn this long
+   * around its middle, one of no length along its pair's axis (x where both
+   * are pairs), without an arrowhead. @minimum 0 @default 0
+   */
+  minLength?: number;
+  /**
    * On a category axis: `true`, rows of a band that overlap along the other
    * axis stand side by side, each in the first line free where it starts;
    * every band divides into as many lines as the busiest needs, whatever is
@@ -3135,8 +3142,8 @@ interface TreePaintStyle extends Described {
  * Names of tree items, inside those with room for them (a tree's, beside
  * its nodes): each item's name,
  * or `content` (text, `{ field }`: a field of the path names the item or
- * its ancestor at that level, another field the value of the one row the
- * item stands for; `{ value: true }`: the item's value), styled by `style`.
+ * its ancestor at that level, another field the value that all of the
+ * item's rows share; `{ value: true }`: the item's value), styled by `style`.
  */
 export interface TreeLabelsSpec {
   /** @minItems 1 */
@@ -3249,8 +3256,8 @@ interface TreeStyle extends TreePaintStyle {
   direction?: "right" | "left" | "down" | "up";
   /**
    * The node every top-level node is under, drawn: the whole tree, named
-   * "All", which is no item, or the node drilled into. By default where the
-   * tree has several top-level nodes or is drilled.
+   * "All", or the node drilled into. By default where the tree has
+   * several top-level nodes or is drilled.
    */
   root?: boolean;
   /** With the chart's `panels`, the id of the panel the tree has to itself. */

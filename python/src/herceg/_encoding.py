@@ -972,11 +972,11 @@ _BOX_ANCHORS: tuple[str, ...] = get_args(BoxAnchor)
 def item_names(mark: Any, item: Any, role: str) -> list[Any]:
     """A layout item's names from the top as the spec takes them: a name, or
     ``hg.col(column)``, each row's value of a category column, as
-    ``{"field": column}``. One name is a list of one."""
+    ``{"field": column}``. One name is a list of one; a tree's "All" has none."""
     if not isinstance(mark, str) or not mark:
         raise ChartError(f"{role} mark: expected a layout mark's id; received {shown(mark)}")
     names = [item] if isinstance(item, (str, Expr)) else item
-    if not listlike(names) or len(names) == 0:
+    if not listlike(names):
         raise ChartError(
             f"{role} item: expected an item's names from the top, each a name or "
             f"hg.col(column); received {shown(item)}"
@@ -1012,8 +1012,8 @@ class ItemCoordinate:
     box (its left, or its top; the default), its ``center``, or its ``end``,
     then moved ``offset`` pixels (right for x, down for y). ``mark`` is the
     layout mark's id, and ``item`` the item's names from the top
-    (``["Auburn, AL", "Almond lovers"]``), each a name or
-    ``hg.col(column)`` for each row's value of a category column. Text,
+    (``["Auburn, AL", "Almond lovers"]``; ``[]`` for a tree's "All"), each a
+    name or ``hg.col(column)`` for each row's value of a category column. Text,
     rules, and regions placed so draw beside the layout mark in its panel,
     in the frame it draws, and leave out rows whose item it does not draw."""
 
@@ -1883,8 +1883,8 @@ def _tree_content(content: Any, role: str) -> None:
 class TreemapLabels:
     """Names of a treemap's rectangles, inside those with room for them: each
     item's name, or ``content`` (see ``hg.LabelPart``: a column of the path
-    names the item, or its ancestor at that level; another column, its value
-    in the one row the item stands for; ``value=True``, the item's value),
+    names the item, or its ancestor at that level; another column, the value
+    all of the item's rows share; ``value=True``, the item's value),
     styled by ``style``, in each rectangle's top-left corner (``at="top-left"``,
     the default) or its ``"center"``. ``parents=False`` names only rectangles
     drawn without others inside them and keeps no strip for names at the top

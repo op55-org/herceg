@@ -75,7 +75,7 @@ def test_names_of_items_read_category_columns():
     ("make", "message"),
     [
         (lambda: hg.ItemCoordinate("", ["a"]), "ItemCoordinate mark: expected a layout mark's id"),
-        (lambda: hg.ItemCoordinate("cells", []), "ItemCoordinate item: expected an item's names"),
+        (lambda: hg.ItemCoordinate("cells", 3), "ItemCoordinate item: expected an item's names"),
         (lambda: hg.ItemCoordinate("cells", [3]), r"ItemCoordinate item\[0\]: expected a name"),
         (
             lambda: hg.ItemCoordinate("cells", [hg.col("a") > 1]),

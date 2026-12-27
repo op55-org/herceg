@@ -110,7 +110,7 @@ describe("export.items", () => {
       const lengths = { data: mark.table!.length, nodes: nodes?.length ?? 0 };
       for (const item of items) {
         expect(item).toMatchObject({ mark: 0, panel: "" });
-        expect(item.key, "a click's item key").toMatch(/^\[0,/);
+        expect(item.key, "a click's item key").toMatch(/^\[0[,\]]/);
         const length = lengths[item.rowTable];
         expect(
           item.rows.every((row, i) => row < length && (i === 0 || row > item.rows[i - 1]!)),

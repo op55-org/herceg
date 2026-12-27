@@ -65,8 +65,8 @@ export type TreeOptions<S extends Schema> = (
     direction?: "right" | "left" | "down" | "up";
     /**
      * The node every top-level node is under, drawn: the whole tree, named
-     * "All", which is no item, or the node drilled into. By default where
-     * the tree has several top-level nodes or is drilled.
+     * "All", or the node drilled into. By default where the tree has
+     * several top-level nodes or is drilled.
      */
     root?: boolean;
     /**
@@ -97,6 +97,8 @@ const LEAST_LINK = 12;
 const LEAST_NAME = 36;
 /** The share of the room that names before the first level and after the last may take at any depth. */
 const OUTER = 0.4;
+/** What rounding may take of a name's room, in pixels. */
+const SLACK = 1e-6;
 /** How near a node the pointer finds it. */
 const REACH = 4;
 
@@ -157,26 +159,57 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
     const across = (node: number) => row[node]! * step;
     const radii = radiiOf(drawn, shown, room, step, length / levels.length);
 
-    // Names of nodes with room for a line. Across the page, each stands in
-    // its node's row; down it, branches' are centered over their node, and
-    // leaves' under theirs, or all turned where one is wider than its row.
+    // Across the page, each name stands in its node's row; down it,
+    // branches' are centered over their node, and leaves' under theirs, or
+    // all turned where one is wider than its row.
+    const leaves = drawn.filter((node) => !parents[node]).sort((a, b) => row[a]! - row[b]!);
     const names = new Map<number, Name>();
-    if (this.labels.on) {
-      const paint = this.labels.paint(frame, theme.text);
-      for (const node of drawn) {
-        const name =
-          room[node]! * step >= paint.lineHeight / 2 && this.#name(read, node, paint, frame);
-        if (name) names.set(node, name);
-      }
-    }
-    const turned =
-      !horizontal &&
-      [...names].some(([node, { width }]) => !parents[node] && width > step - NAME_GAP);
+    /** Nodes whose names take more than their own rows, others going without. */
+    const wide = new Set<number>();
+    let turned = false;
     /** Whether a node's name runs along the tree, not across it. */
     const runs = (node: number) => horizontal || (turned && !parents[node]);
-    // Rows closer than a name is tall leave it out, and keep no room for it.
-    for (const [node, { height }] of names)
-      if (runs(node) && height > room[node]! * step) names.delete(node);
+    if (this.labels.on) {
+      const paint = this.labels.paint(frame, theme.text);
+      const tall = this.labels.height(frame);
+      const nameOf = (node: number) => this.#name(read, node, paint, frame);
+      turned = !horizontal && leaves.some((node) => (nameOf(node)?.width ?? 0) > step - NAME_GAP);
+      // Leaves, then each level's branches: names that fit their own rows,
+      // then those of the others that stand clear of the names taken, in
+      // order, so every second, or every third, of rows alike.
+      for (const nodes of [leaves, ...levels.map((level) => level.filter((n) => parents[n]))]) {
+        const taken: (readonly [at: number, half: number])[] = [];
+        const clear = (node: number, half: number) => {
+          const at = across(node);
+          return (
+            at >= half - SLACK &&
+            at + half <= breadth + SLACK &&
+            taken.every(([to, other]) => Math.abs(at - to) >= half + other - SLACK)
+          );
+        };
+        const take = (node: number, name: Name, size: number) => {
+          names.set(node, name);
+          taken.push([across(node), size / 2]);
+        };
+        const rest = nodes.filter((node) => {
+          const own = room[node]! * step;
+          if (runs(node) && tall > own) return true;
+          const whole = nameOf(node);
+          const fits = runs(node) || !whole || whole.width <= own - NAME_GAP;
+          const name = fits ? whole : whole.fit(own - NAME_GAP);
+          if (name) take(node, name, runs(node) ? tall : name.width + NAME_GAP);
+          return !!whole && !name;
+        });
+        for (const node of rest) {
+          if (!clear(node, runs(node) ? tall / 2 : 0)) continue;
+          const name = nameOf(node);
+          const size = runs(node) ? tall : (name?.width ?? 0) + NAME_GAP;
+          if (!name || !clear(node, size / 2)) continue;
+          take(node, name, size);
+          wide.add(node);
+        }
+      }
+    }
 
     // The levels are evenly apart in what names before the first and after
     // the last leave them. Those names, most of a tree's, come first: only
@@ -212,27 +245,32 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
     const items: TextItem[] = [];
     // Where names are drawn, by which the pointer finds their nodes too.
     const boxes: (Rect & { node: number })[] = [];
-    for (const [node, whole] of names) {
+    // Names wider than their rows come last, and give way to those they touch.
+    for (const node of [...drawn.filter((node) => !wide.has(node)), ...wide]) {
+      const whole = names.get(node);
+      if (!whole) continue;
+      const level = tree.depth[node]! - first;
       const edge = radii[node]! + NAME_GAP;
       // Leaves' names have the rest of their row. Branches' have theirs back
       // to the first node above them that they would touch, or whose name
-      // they would; down the page, to the level before.
-      let free = length - along(node) - edge;
+      // they would; down the page, to the level before. Names wider than
+      // their rows stay between two levels.
+      let free =
+        (wide.has(node) && level < gaps ? apart - reach[level + 1]! : length - along(node)) - edge;
       if (parents[node]) {
-        let above = tree.depth[node]! > first ? tree.parent[node]! : -1;
+        let above = level > 0 ? tree.parent[node]! : -1;
         const clear = (other: number) =>
           horizontal &&
+          !wide.has(node) &&
           Math.abs(across(node) - across(other)) >=
             (whole.height + Math.max(2 * radii[other]!, names.get(other)?.height ?? 0)) / 2;
         while (above >= 0 && clear(above))
           above = tree.depth[above]! > first ? tree.parent[above]! : -1;
         free = along(node) - edge - (above < 0 ? 0 : along(above) + radii[above]! + LEAST_LINK);
       }
-      // Rounding takes no name's room.
-      free += 1e-6;
-      const own = room[node]! * step;
-      const [wide, high] = runs(node) ? [free, own] : [own - NAME_GAP, free];
-      const name = whole.height > high ? undefined : whole.width <= wide ? whole : whole.fit(wide);
+      free += SLACK;
+      const fits = (runs(node) ? whole.width : whole.height) <= free;
+      const name = fits ? whole : runs(node) ? whole.fit(free) : undefined;
       if (!name) continue;
       const side = parents[node] ? -1 : 1;
       const [x, y] = place(along(node) + side * edge, across(node));
@@ -240,18 +278,24 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
       const out = side * away;
       const { width, height } = name;
       const anchor = out > 0 ? "start" : "end";
-      if (horizontal) items.push(...name.items(x, y, anchor, 0));
-      // Turned names read upward on either side.
-      else if (runs(node)) items.push(...name.items(x, y, out > 0 ? "end" : "start", -90));
-      else items.push(...name.items(x, y + (out * height) / 2, "middle", 0));
       const [w, h] = horizontal || !runs(node) ? [width, height] : [height, width];
-      boxes.push({
+      const box = {
         node,
         x: horizontal ? x - (out > 0 ? 0 : w) : x - w / 2,
         y: horizontal ? y - h / 2 : y - (out > 0 ? 0 : h),
         width: w,
         height: h,
-      });
+      };
+      // Names that meet exactly fit.
+      const touches = (b: Rect) =>
+        Math.min(box.x + w, b.x + b.width) - Math.max(box.x, b.x) > SLACK &&
+        Math.min(box.y + h, b.y + b.height) - Math.max(box.y, b.y) > SLACK;
+      if (wide.has(node) && boxes.some(touches)) continue;
+      boxes.push(box);
+      if (horizontal) items.push(...name.items(x, y, anchor, 0));
+      // Turned names read upward on either side.
+      else if (runs(node)) items.push(...name.items(x, y, out > 0 ? "end" : "start", -90));
+      else items.push(...name.items(x, y + (out * height) / 2, "middle", 0));
     }
 
     const fills: (string | undefined)[] = [];
@@ -369,8 +413,7 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
       shown,
       (node) => tree.depth[node]! <= deepest,
       itemOf,
-      // The node drilled into is an item where drawn; the whole tree is none.
-      rooted && root > 0 && shown[0]! > 0,
+      rooted && shown[0]! > 0,
     );
     let infos: ItemInfo[] | undefined;
     return {
@@ -381,8 +424,11 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
           const node = navigation.node(i);
           const [x, y] = at(node);
           const r = radii[node]!;
+          const info = read.infoOf(node);
           return {
-            ...read.infoOf(node),
+            ...info,
+            // Under "All", where it is drawn.
+            parent: info.parent ?? (node > 0 && rooted ? read.keyOf(0) : undefined),
             box: { x: x - r, y: y - r, width: 2 * r, height: 2 * r },
           };
         });
@@ -409,7 +455,7 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
           found =
             boxes.find((b) => px >= b.x && px <= b.x + b.width && py >= b.y && py <= b.y + b.height)
               ?.node ?? -1;
-        return found > 0 || (found === 0 && root > 0) ? itemOf(found) : undefined;
+        return found < 0 ? undefined : itemOf(found);
       },
       // Not spread: that would read `count` and order every node now.
       get count() {
@@ -419,6 +465,13 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
       indexOf: navigation.indexOf,
       ...read.result,
       holdsRows: (key, of) => of === table && data.nodeOf(frame.id, view, key) >= 0,
+      // "All" groups by no field: its rows have a name at the first level.
+      conditionOf: (key, of) => {
+        const field = this.spec.path?.[0];
+        if (of !== table || field === undefined || root > 0 || data.nodeOf(frame.id, view, key))
+          return undefined;
+        return view.keep[0] === "1" || ["!=", ["field", field], null];
+      },
       drill: data.drill(frame, root, view, crumbs?.crumbs ?? []),
     };
   }

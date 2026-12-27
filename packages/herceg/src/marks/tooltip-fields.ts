@@ -41,8 +41,9 @@ export interface MarkTooltip<S extends Schema> {
    * text, `{ series: true }` (what the tooltip names the point by),
    * `{ value: true }` (its value as the tooltip writes it, or in `format`,
    * a time where it is a time pattern or Intl date options),
-   * `{ field }` of its row (as `fields` write it, or in `format`; "–"
-   * where no one row is the point, as for a slice of several rows), or
+   * `{ field }` of its row (as `fields` write it, or in `format`; of an
+   * item of several rows, such as a slice, the value they all share, "–"
+   * where they differ), or
    * `{ label }` (a field's label), each in its `style`. The swatch stays,
    * `fields` follow under it, and the keyboard's announcements, hover
    * events, and `chart.inspect()` read the same text.
@@ -180,6 +181,12 @@ export type ItemValue =
 /** Reads an item that is no one row; undefined for what is not its own to say, which its names or row are asked for. */
 export type ItemReader = (read: ItemRead) => ItemValue | undefined;
 
+/**
+ * The row an item's `fields` read: its one row; for a part of `field`, any
+ * whose value of it all of the item's rows share. Undefined for none.
+ */
+export type RowFor = (field?: string) => number | undefined;
+
 /** What a mark's tooltip writes of a point besides its name and value. */
 export interface TooltipText {
   fields?: InspectedField[];
@@ -223,14 +230,15 @@ export interface TotaledMark {
 export interface TooltipWriter {
   /**
    * What `mark`'s tooltip writes of `point`: the fields of `row` (its
-   * table's row the point is; undefined where no one row is), its content,
+   * table's row the point is, undefined where no one row is, or what finds
+   * the row of an item that may stand for several), its content,
    * and its heading: `item` reads what the point itself says of a field or
    * measure, and a layout item's `names` (from the top) name it by the
    * fields of its path or category; undefined for a mark that writes none.
    */
   (
     mark: WrittenMark | undefined,
-    row: number | undefined,
+    row: number | undefined | RowFor,
     point: PointText,
     item?: ItemReader,
     names?: readonly (string | null)[],

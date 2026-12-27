@@ -70,7 +70,7 @@ export abstract class CategoryMark<Spec extends PieSpec | FunnelSpec>
   readonly #held = new SelectionCache<HeldItems>();
   /** Once a store's selection changes, its rows are counted by what changed. */
   readonly #following = new Following();
-  /** The one row each item stands for, of all rows and of each facet panel's. */
+  /** The one row, or shared values, each item stands for, of all rows and of each facet panel's. */
   readonly #soles = new RowsCache<SoleRows>();
 
   constructor(input: Spec, table: Table) {
@@ -190,13 +190,16 @@ export abstract class CategoryMark<Spec extends PieSpec | FunnelSpec>
     });
   }
 
-  /** The one row each item stands for among `rows` (all rows by default). */
+  /** What each item stands for among `rows` (all rows by default): see `SoleRows`. */
   #solesOf(rows: Uint32Array | undefined): SoleRows {
-    return this.#soles.get(this.table, rows, () => {
-      const soles = new SoleRows(this.#size);
-      this.#eachRow(rows, (row, code) => soles.add(code, row));
-      return soles;
-    });
+    return this.#soles.get(
+      this.table,
+      rows,
+      () =>
+        new SoleRows(this.#size, this.table, (add) =>
+          this.#eachRow(rows, (row, code) => add(code, row)),
+        ),
+    );
   }
 
   /**
@@ -318,9 +321,9 @@ export abstract class CategoryMark<Spec extends PieSpec | FunnelSpec>
           return rows;
         },
         holdsRows: (key, table) => find(key, table) !== undefined,
-        soleRow: (key, table) => {
+        soleRow: (key, table, field) => {
           const item = find(key, table);
-          return item && this.#solesOf(frame.rows).of(item.code);
+          return item && this.#solesOf(frame.rows).of(item.code, field);
         },
         omissions: () => this.#omissions(frame, keep),
       } satisfies Partial<LayoutResult>,

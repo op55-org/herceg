@@ -748,7 +748,7 @@ const _SEGMENT_WIDTH_2: Keys = /* @__PURE__ */ keys(
   _AREA_ENCODE_COLOR_CONDITION,
 );
 export const SEGMENT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis caps* clip color description dodge* encode* facet id inspect itemKey label* legend pack panel pick series tooltip* width* x y zIndex",
+  "axis caps* clip color description dodge* encode* facet id inspect itemKey label* legend minLength pack panel pick series tooltip* width* x y zIndex",
   _SEGMENT_CAPS,
   _DODGE,
   _SEGMENT_ENCODE,

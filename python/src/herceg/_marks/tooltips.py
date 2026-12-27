@@ -130,11 +130,11 @@ class Tooltip:
     ``hg.LabelPart(series=True)`` (what the tooltip names the point by),
     ``(value=True)`` (its value as the tooltip writes it, or in its
     ``format``, a time where that is a time pattern or Intl date options),
-    ``(field=...)`` of its row ("–" where no one row is the
-    point, as for a slice of several rows), or ``(label=...)``, each in its
-    ``style``. The swatch stays, ``fields`` follow under it, and the keyboard
-    and hover events read the same text. It belongs to the marks that take
-    ``fields``::
+    ``(field=...)`` of its row (of an item of several rows, such as a
+    slice, the value they all share, "–" where they differ), or
+    ``(label=...)``, each in its ``style``. The swatch stays, ``fields``
+    follow under it, and the keyboard and hover events read the same text.
+    It belongs to the marks that take ``fields``::
 
         row = [hg.LabelPart(series=True), " ",
                hg.LabelPart(value=True, format=hg.Format(number=".1f")), " ",

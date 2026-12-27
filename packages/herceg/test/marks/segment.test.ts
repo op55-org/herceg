@@ -624,6 +624,58 @@ describe("segments", () => {
     "dodged segments stand on the slots of the bars splitting the same field",
   );
 
+  contractTest(
+    "segment.length.least",
+    () => {
+      const rows = table({
+        x0: [50, 50.1, 90, 20],
+        x1: [50, 50, 60, 20],
+        y0: [10, 20, 30, 40],
+        y1: [10, 20, 30, 45],
+        who: ["Ana", "Ana", "Ana", "Ben"],
+      });
+      const drawn = (options: object) =>
+        build({
+          x: { domain: [0, 100], nice: false },
+          y: { domain: [0, 100], nice: false },
+          marks: [segment(rows, { width: 4, minLength: 6, ...options } as never)],
+        });
+      /** Each body's ends along `axis` (0 for x), from the first one's middle. */
+      const spans = (scene: Scene, axis: number) =>
+        (shapesOf(scene)[0]!.shapes as PathShape[]).map(({ d }) => {
+          const ends = subpaths(d)[0]!.points.map((point) => point[axis]!);
+          return [Math.min(...ends), Math.max(...ends)] as const;
+        });
+      const across = drawn({ x: ["x0", "x1"], y: "y0", caps: { to: "arrow" } });
+      const x = xScale(across.model)!;
+      const y = yScale(across.model)!;
+      [50, 50.05].forEach((middle, i) => {
+        const [from, to] = spans(across.scene, 0)[i]!;
+        expect(from).toBeCloseTo(x.map(middle) - 3, 0);
+        expect(to - from).toBeCloseTo(6, 0);
+      });
+      // Longer ones are as they were, up to the arrowhead's base; one of no length takes no arrowhead, which points nowhere.
+      expect(spans(across.scene, 0)[2]![0]).toBeCloseTo(x.map(60) + 10, 0);
+      const heads = (shapesOf(across.scene)[0]!.shapes as PathShape[]).map(
+        ({ d }) => subpaths(d).filter(({ points }) => points.length === 3).length,
+      );
+      expect(heads).toEqual([0, 1, 1, 0]);
+      // The pointer finds a moment at its drawn end; what it reads is the data's.
+      expect(across.model.inspect(x.map(50) + 2.5, y.map(10))!.points[0]!.text).toBe("50 – 50");
+      // Along the pair's axis: down for y's, and x for a place at both.
+      const down = spans(drawn({ x: "x0", y: ["y0", "y1"] }).scene, 1)[0]!;
+      expect(down[1] - down[0]).toBeCloseTo(6, 0);
+      const both = spans(drawn({ x: ["x0", "x1"], y: ["y0", "y1"] }).scene, 0)[0]!;
+      expect(both[1] - both[0]).toBeCloseTo(6, 0);
+      // Packed, a moment drawn takes a line: Ana's first beside her second, which starts with it.
+      const twice = table({ who: ["Ana", "Ana"], from: [5, 5], to: [5, 9] });
+      const packed = { x: ["from", "to"], y: "who", pack: true, width: { band: 1 } } as const;
+      const lined = lanes({ marks: [segment(twice, { ...packed, minLength: 6 })] });
+      expect(lined.map(([, thick]) => thick)).toEqual([0.5, 0.5]);
+    },
+    "draw what is shorter than minLength that long around its middle, and read their values",
+  );
+
   it("are hovered and lassoed where packing puts them, moved once", () => {
     const shifts = table(SHIFTS);
     const mark = segment(shifts, { x: ["from", "to"], y: "who", pack: true, width: { band: 1 } });
@@ -769,6 +821,9 @@ describe("segments refuse", () => {
     );
     expect(make({ width: -2 })).toThrow(
       "segment width: expected a number of at least 0; received -2",
+    );
+    expect(make({ minLength: -3 })).toThrow(
+      "segment minLength: expected a number of at least 0; received -3",
     );
     expect(make({ width: { band: 0.7 } })).toThrow(
       "segment width.band: needs x or y to be a category field; give one, or pixels",

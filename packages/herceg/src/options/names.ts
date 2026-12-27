@@ -129,7 +129,7 @@ export const SANKEY_NAMES: Names = [
   "table",
 ];
 export const SEGMENT_NAMES: Names = [
-  " axis caps clip color description dodge encode facet id inspect itemKey label legend pack panel pick series tooltip width x y zIndex ",
+  " axis caps clip color description dodge encode facet id inspect itemKey label legend minLength pack panel pick series tooltip width x y zIndex ",
   "rows",
 ];
 export const SNAPSHOT_NAMES: Names = [" fonts height idPrefix locale timeZone width "];

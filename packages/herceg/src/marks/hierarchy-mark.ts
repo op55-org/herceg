@@ -27,7 +27,7 @@ import {
 } from "./layout-mark.ts";
 import { SUMMARY_BUDGET } from "./summary-budget.ts";
 import { TableLayoutMark } from "./table-layout.ts";
-import { count, drillControls, TreeData, type TreeView, where } from "./tree-data.ts";
+import { allOf, count, drillControls, TreeData, type TreeView, where } from "./tree-data.ts";
 import { TreeLabels } from "./tree-labels.ts";
 import { checkTreeLevels, checkTreePaint, measureDomain, TreePaint } from "./tree-paint.ts";
 
@@ -193,12 +193,16 @@ export abstract class HierarchyMark<Spec extends AnyTree>
     const rootKey = root > 0 ? keyOf(0) : undefined;
     const selectedText = (node: number) => data.selectedText(counts, node, locale, fieldText);
     // An item's names and path; its path as the fields' displays write it.
-    const named = (node: number) => ({
-      key: keyOf(node),
-      names: [...view.prefix, ...pathOf(tree, node)],
-      label: [...written.prefix, ...pathOf(written.tree, node)].join(" / "),
-      value: shown[node]!,
-    });
+    const named = (node: number) => {
+      const names = [...view.prefix, ...pathOf(tree, node)];
+      const label = [...written.prefix, ...pathOf(written.tree, node)].join(" / ");
+      return {
+        key: keyOf(node),
+        names,
+        label: names.length ? label : allOf(frame.say),
+        value: shown[node]!,
+      };
+    };
     return {
       /** The node of the whole tree drilled into; 0 for none. */
       root,
@@ -245,7 +249,7 @@ export abstract class HierarchyMark<Spec extends AnyTree>
           view,
           node,
           shown[node]!,
-          () => data.soleRowOf(view, node),
+          (field) => data.soleRowOf(view, node, field),
           locale,
           fieldText,
           fieldText?.amount(spec.value),
@@ -256,7 +260,8 @@ export abstract class HierarchyMark<Spec extends AnyTree>
         summary: () => this.#summary(written, shown, percent, amount, fieldText),
         omissions: () => data.omissions(id, hidden, frame.rows, view.keep),
         rowsOf: (key, of, hold) => (of === table ? data.rowsOf(id, view, key, hold) : undefined),
-        soleRow: (key, of) => (of === table ? data.soleRow(id, view, key) : undefined),
+        soleRow: (key, of, field) =>
+          of === table ? data.soleRow(id, view, key, field) : undefined,
       } satisfies Partial<LayoutResult>,
     };
   }

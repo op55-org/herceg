@@ -66,10 +66,10 @@ export interface InspectedPoint {
   heading?: readonly ContentRun[];
   /**
    * A layout item's names from the top, as `getItems` gives them: a tree
-   * node's path below the whole tree's root (drilled or not), a pie slice's
-   * or a funnel stage's category (null: the missing category's, where a
-   * field display includes it). Only items of pies, funnels, treemaps,
-   * sunbursts, and trees have them.
+   * node's path below the whole tree's root, drilled or not (empty for that
+   * root, "All"), a pie slice's or a funnel stage's category (null: the
+   * missing category's, where a field display includes it). Only items of
+   * pies, funnels, treemaps, sunbursts, and trees have them.
    */
   names?: readonly (string | null)[];
   /**

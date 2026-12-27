@@ -486,6 +486,12 @@ export class GraphMark implements LayoutMark {
   readonly #parts = new WeakMap<Uint32Array, Network>();
   /** Networks with the group of nodes missing their color, by the network without it (see `#grouped`). */
   readonly #withMissing = new WeakMap<Network, Network>();
+  /**
+   * What each node, by the whole network, and each link, by the network of
+   * the rows drawn, stands for (see `SoleRows`).
+   */
+  readonly #nodeSoles = new WeakMap<Network, SoleRows>();
+  readonly #linkSoles = new WeakMap<Network, SoleRows>();
   /** Placements by the positions they place, then by the size of the room, at its top left corner (see `#place`). */
   readonly #placed = new WeakMap<NodePositions, Map<string, Placement>>();
   /** What is drawn whatever the view, by the positions or facet panel's rows drawn (see `#sketch`). */
@@ -1501,8 +1507,6 @@ export class GraphMark implements LayoutMark {
       const link = s < 0 || t < 0 ? undefined : network.linkOf.get(this.#pair(network, s, t));
       return link === undefined ? -1 : link;
     };
-    // Each node's and link's one row, worked out once, when first asked.
-    let soles: { nodes: SoleRows; links: SoleRows } | undefined;
     const keyParts = (key: string): unknown[] | undefined => {
       let parts: unknown;
       try {
@@ -1817,19 +1821,17 @@ export class GraphMark implements LayoutMark {
         return out;
       },
       // A node's one row of the nodes table, a link's of the links table.
-      soleRow: (key, table) => {
+      soleRow: (key, table, field) => {
         const parts = keyParts(key);
         if (!parts || parts.length < 2) return undefined;
         if (parts.length === 2) {
           const node = network.nodeOf.get(parts[1] as string);
           if (node === undefined || table !== this.nodes) return undefined;
-          soles ??= this.#solesOf(network, rows);
-          return soles.nodes.of(node);
+          return this.#solesOfNodes(whole, table).of(node, field);
         }
         const link = linkOfKey(parts);
         if (link < 0 || table !== this.table) return undefined;
-        soles ??= this.#solesOf(network, rows);
-        return soles.links.of(link);
+        return this.#solesOfLinks(network, rows).of(link, field);
       },
       // As `rowsOf` finds them, reading none.
       holdsRows: (key, table) => {
@@ -1878,28 +1880,36 @@ export class GraphMark implements LayoutMark {
   }
 
   /**
-   * The one row each node stands for, of the nodes table (none for a node
-   * only links name, several for a name given twice), and each link, of
-   * the links table's `rows` (in a facet panel, its own).
+   * What each node stands for (see `SoleRows`), of `nodes`, the nodes
+   * table: no row for a node only links name, several for a name given twice.
    */
-  #solesOf(network: Network, rows: Uint32Array | undefined): { nodes: SoleRows; links: SoleRows } {
-    const nodes = new SoleRows(network.names.length);
-    const links = new SoleRows(network.source.length);
-    if (this.nodes) {
-      const { codes, dictionary } = this.nodes.categories(this.spec.node!);
-      const nodeOfCode = Int32Array.from(dictionary, (name) => network.nodeOf.get(name) ?? -1);
+  #solesOfNodes(network: Network, nodes: Table): SoleRows {
+    let soles = this.#nodeSoles.get(network);
+    if (soles) return soles;
+    const { names, nodeOf } = network;
+    soles = new SoleRows(names.length, nodes, (add) => {
+      const { codes, dictionary } = nodes.categories(this.spec.node!);
+      const nodeOfCode = Int32Array.from(dictionary, (name) => nodeOf.get(name) ?? -1);
       for (let row = 0; row < codes.length; row++) {
         const node = codes[row]! < 0 ? -1 : nodeOfCode[codes[row]!]!;
-        if (node >= 0) nodes.add(node, row);
+        if (node >= 0) add(node, row);
       }
-    }
-    const { linkOfRow } = network;
-    const add = (row: number) => {
-      if (linkOfRow[row]! >= 0) links.add(linkOfRow[row]!, row);
-    };
-    if (rows) for (const row of rows) add(row);
-    else for (let row = 0; row < linkOfRow.length; row++) add(row);
-    return { nodes, links };
+    });
+    this.#nodeSoles.set(network, soles);
+    return soles;
+  }
+
+  /** What each link stands for, of the links table's `rows` (in a facet panel, its own). */
+  #solesOfLinks(network: Network, rows: Uint32Array | undefined): SoleRows {
+    let soles = this.#linkSoles.get(network);
+    if (soles) return soles;
+    const { source, linkOfRow } = network;
+    soles = new SoleRows(source.length, this.table, (add) => {
+      for (const row of rows ?? linkOfRow.keys())
+        if (linkOfRow[row]! >= 0) add(linkOfRow[row]!, row);
+    });
+    this.#linkSoles.set(network, soles);
+    return soles;
   }
 
   /** The rows of the nodes table naming node `node`. */

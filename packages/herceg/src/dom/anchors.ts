@@ -18,6 +18,7 @@
 // Options the chart cannot place keep their anchor hidden, and are told of
 // once.
 
+import type { Mark } from "../marks/mark.ts";
 import type { DrawnPanel } from "../model/model.ts";
 import type { Rect, Scene } from "../scene/scene.ts";
 import { ChartError, type ChartErrorCode } from "../spec/errors.ts";
@@ -628,7 +629,7 @@ export class Anchors {
     if (
       item !== undefined &&
       !(typeof item === "string"
-        ? itemKey(item)
+        ? itemKey(item, this.#host.model.config.marks)
         : typeof (item as ItemReference)?.mark === "string" &&
           Array.isArray((item as ItemReference).item) &&
           (item as ItemReference).item.every(isItemPart))
@@ -831,11 +832,15 @@ export class Anchors {
   }
 }
 
-/** Whether `key` is an item key: a mark's key, then the item's parts. */
-function itemKey(key: string): boolean {
+/**
+ * Whether `key` is an item key: a mark's key, then the item's parts. A
+ * tree's "All" has none, so a key of one part names a mark of `marks`.
+ */
+function itemKey(key: string, marks: readonly Pick<Mark, "spec">[]): boolean {
   try {
     const parts = JSON.parse(key) as unknown;
-    return Array.isArray(parts) && parts.length > 1;
+    if (!Array.isArray(parts)) return false;
+    return parts.length > 1 || marks.some(({ spec }, i) => (spec.id ?? i) === parts[0]);
   } catch {
     return false;
   }

@@ -133,7 +133,7 @@ hg.sunburst(flare, ["ring1", "ring2", "ring3"], "size", levels=2, inner_radius=1
 | `fillOpacity` | both | A number, or a measure read through a range: `{ measure, range }`, where the measure is an item's `"share"` of its parent, its `"value"`, or its `"depth"`. |
 | `leaf`, `branch` | both | Looks (`fill`, `fillOpacity`, and an `opacity` the fill opacity is multiplied by) for items without and with children, over the paint above. |
 | `breadcrumbs` | both | The strip above a drilled tree: shown while the chart drills or the tree is drilled (the default), never (`false`), or always (`true`). |
-| `labels` | both | `true`, `false`, or `{ content, style }` (parts as in [labels of parts](marks.md#parts-with-a-look-of-their-own)) with, on treemaps, `at` (`"top-left"`, the default, or `"center"`) and `parents` (`false` names only rectangles without others inside and keeps no strip at the top of the others), and on sunbursts `rotation` (`"horizontal"` or `"radial"`, upright along each sector's radius) and `minAngle`. A path field names the item, or its ancestor at that level; another field reads the one row the item stands for; `{ value: true }` writes its value. Fields are written on one line (only text parts break lines), names are black or white by what they are seen over, and those that do not fit are left out; `overlap` and time formats are refused. |
+| `labels` | both | `true`, `false`, or `{ content, style }` (parts as in [labels of parts](marks.md#parts-with-a-look-of-their-own)) with, on treemaps, `at` (`"top-left"`, the default, or `"center"`) and `parents` (`false` names only rectangles without others inside and keeps no strip at the top of the others), and on sunbursts `rotation` (`"horizontal"` or `"radial"`, upright along each sector's radius) and `minAngle`. A path field names the item, or its ancestor at that level; another field writes the value all of the item's rows share, and nothing where they differ; `{ value: true }` writes its value. Fields are written on one line (only text parts break lines), names are black or white by what they are seen over, and those that do not fit are left out; `overlap` and time formats are refused. |
 | `labels.minAngle` | sunburst | Degrees, from 0 to 360: every sector at least this wide (before gaps) is named with its whole label, whether it fits or not (it may run past its sector, as d3's zoomable sunburst names do), and no narrower one is. `1.72` is d3's rule of 0.03 radians. Without it, names show where they fit. A drilled sunburst's middle keeps its name where it fits. Each layout drawn applies it; while a drill or value change moves, labels move and fade between the two layouts' own. |
 
 - With `color`, the legend lists the colors in `sort` order and toggles
@@ -238,7 +238,7 @@ place by its name.
 | Option | Means |
 | --- | --- |
 | `direction` | Which way it grows: `"right"` (the default), `"left"`, `"down"`, or `"up"`. |
-| `root` | Whether the node every top-level node is under is drawn: the whole tree, named "All" (whatever `labels` say of the others), or the node drilled into. By default "All" is drawn where the table has several top-level nodes, those the legend hides and other facet panels' among them, and the node drilled into always; `false` leaves out both. "All" is no item: it has no tooltip and no keyboard stop, and a click on it does nothing. |
+| `root` | Whether the node every top-level node is under is drawn: the whole tree, named "All" (whatever `labels` say of the others), or the node drilled into. By default "All" is drawn where the table has several top-level nodes, those the legend hides and other facet panels' among them, and the node drilled into always; `false` leaves out both. |
 | `labels` | `true` (the default), `false`, or `{ content, style }` (Python `hg.TreeLabels`), as treemaps' take them. |
 
 - Growing right or left, a tree has a column per level and a row per leaf;
@@ -249,9 +249,17 @@ place by its name.
   hollow, "All" too, unless a `branch` or `leaf` look gives them a `fill`.
 - Names go after leaves and before branches. Growing down or up, leaves'
   names are turned where one is wider than its column. Names are shortened
-  to their room, and left out where rows are closer than a line of text;
-  tooltips, the keyboard, and export reports still have every node. The
-  pointer finds a node by its name too.
+  to their room. Where rows are closer than a line of text, as many leaves
+  are named as fit without touching, every second or every third, and so
+  are the branches of a level; tooltips, the keyboard, and export reports
+  still have every node. The pointer finds a node by its name too.
+- "All" is read, focused, clicked, and selected as the other nodes are,
+  and is the first the keyboard reads: its tooltip says the total, its rows
+  are all the tree's, and it is under no level, so its key is the mark's
+  alone, its `names` are empty, and a reference names it `{ mark, item: [] }`,
+  which anchors and text placed on items take too.
+  A click on it drills nothing. A sunburst's middle is an item where it is
+  painted, over the node drilled into: empty, it stands for nothing.
 - In a drilled tree, a click on the node drilled into goes up a level, as
   in a sunburst's middle, where clicks drill.
 - A tree colored by a field of many values has a legend as long:
@@ -489,8 +497,9 @@ hg.graph(messages, "from", "to", "count", directed=True, nodes=people, node="nam
   `heading`, and `fields` as [other marks do](interaction.md#content);
   without a nodes table, `nodeTooltip` takes no fields.
 - `{ field }` of the `source` or `target` writes a link's end, however
-  many rows the link sums. Other fields are read where a link, or a node,
-  is one row, and are "–" elsewhere; `fields` then show nothing.
+  many rows the link sums. Other fields write the value all of a link's,
+  or a node's, rows share, and "–" where they differ; `fields` show where
+  it is one row.
 - `{ measure }` writes a number worked out for a node, in its own `format`
   or as the mark writes it:
 

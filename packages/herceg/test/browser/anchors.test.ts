@@ -17,6 +17,7 @@ import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
 import { region } from "../../src/marks/region.ts";
+import { tree } from "../../src/marks/tree.ts";
 import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
 import { renderToPDF } from "../../src/pdf.ts";
@@ -375,6 +376,19 @@ describe("anchor", () => {
     const centre = boxIn(pies, slice);
     const on = await hovered(pies, centre.x + centre.width / 2, centre.y + centre.height / 2);
     expect(on?.item).toBe(JSON.stringify(["pie", "b"]));
+
+    // A tree's "All", by its key, which is its mark's alone, and by its reference.
+    const whole = await mount({ marks: [tree(shares, { id: "T", path: ["k"], value: "v" })] });
+    const all = whole.getItems({ mark: "T" })!.items.find(({ names }) => names.length === 0)!;
+    expect(all.key).toBe('["T"]');
+    for (const item of [all.key, { mark: "T", item: [] }]) {
+      const tag = button("All");
+      anchor(whole, tag, { at: { item }, side: "center" });
+      await settle(whole);
+      const at = boxIn(whole, tag);
+      near(at.x + at.width / 2, all.box.x + all.box.width / 2);
+      near(at.y + at.height / 2, all.box.y + all.box.height / 2);
+    }
 
     const flights = table({ id: ["F-1", "F-2"], start: [10, 30], end: [40, 90], lane: ["a", "b"] });
     const chart = await mount({
@@ -1694,6 +1708,10 @@ describe("anchors' refusals", () => {
     ]);
     expect(await messages(lines(), { at: { item: "downtime" } })).toEqual([
       'anchor at.item: expected an item key from an event, or a reference ({ mark, item }); received "downtime"',
+    ]);
+    // A key of one part is a mark's alone, of a mark there is.
+    expect(await messages(lines(), { at: { item: '["U"]' } })).toEqual([
+      'anchor at.item: expected an item key from an event, or a reference ({ mark, item }); received "[\\"U\\"]"',
     ]);
     expect(await messages(lines(), { at: { x: { data: 1, scale: "z" }, y: 1 } })).toEqual([
       'anchor at.x.scale: the panel has no scale "z"; name "x", "y", "yRight", a value axis of the chart\'s yAxes, or one of its scales',

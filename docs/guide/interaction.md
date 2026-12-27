@@ -523,10 +523,12 @@ row = [hg.LabelPart(series=True, style=hg.TextStyle(font_weight=600)), " ",
 chart.line(x="time", y="value", series="series", tooltip=hg.Tooltip(content=row))
 ```
 
-- **Where.** The marks that take `fields` take `content`. Where no one row
-  is the point (a pie slice or tree node of several rows), a field part
-  writes "–", but the fields naming it (a slice's category, a node's
-  path) write its name. Bins, boxes, and contours have parts of their own
+- **Where.** The marks that take `fields` take `content`. A point that is
+  several rows (a pie slice, a tree node, a link) writes a field's value
+  where all of its rows share it, and "–" where they differ, so a column
+  repeating a group's manager, or its exact total, in each of its rows
+  shows it on the group. The fields naming it (a slice's category, a
+  node's path) write its names, and "–" below its own. Bins, boxes, and contours have parts of their own
   ([Items that summarize rows](#items-that-summarize-rows)).
 - **Checks.** Parts are typed by the mark's table: a field it lacks is a
   compile error, and in JavaScript `line tooltip.content[0].field: no
@@ -607,10 +609,9 @@ Treemaps', sunbursts', and trees' `content` and `heading` take one more part,
 tree down to it, each as its level's field's [display](fields.md) writes
 it, joined by `separator` (" / " by default, as the default tooltip names
 the node). A node of the first level writes its own name; the middle of a
-drilled view writes the levels it stands for (the whole tree's middle,
-nothing). The default tooltip's name is the path joined by " / ", so a
-part is for another separator, a prefix of the app's own, or a line of
-its own:
+drilled view writes the levels it stands for, and a tree's "All" its
+name. The default tooltip's name is the path joined by " / ", so a part is
+for another separator, a prefix of the app's own, or a line of its own:
 
 ```ts
 createChart(element, {

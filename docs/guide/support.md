@@ -107,7 +107,8 @@ the generated [capability matrix](../capabilities.md).
   summing several rows (pie slices of several rows, inner tree nodes) show
   none. Tooltip `content`, the row written as one
   line of parts, and `heading`, parts heading a tooltip of one point, are
-  taken wherever fields are. [Tooltips](interaction.md#tooltips)
+  taken wherever fields are, and on such items write the values all of
+  their rows share. [Tooltips](interaction.md#tooltips)
 - **Omissions counted.** Marks with ✓ count the rows and observations they
   could not draw, which `getOmissions()`, exports' reports,
   `omissions(options)`, the description, and the omission caption say; the others report

@@ -821,6 +821,7 @@ size the chart with `hg.Chart(width=...)`.
 | `x`, `y` | A field (number, time, or category) for both ends, or `[from, to]`, a pair of number or time fields. Both ends count toward the axes' domains; a category places rows in its bands (lanes named by numbers: [numbers as categories](data.md#numbers-as-categories)). |
 | `series`, `color` | A category field making a series per value (`color` colors them too, and must name the same field as `series` where both are given), or a CSS color for every segment. |
 | `width` | Pixels across, or a channel giving each row's: a field through a scale, a value, a condition, or a list of them. `{ from, to }` tapers linearly between the body's ends; one width draws it straight. `{ band: 0.7, max: 28 }` is a share of the band the segment is in, up to `max` pixels, which follows the chart's size (Python: `hg.BandShare(0.7, max=28)`); it needs a category `x` or `y`. By default, a line's width. A row a channel gives no width is not drawn. |
+| `minLength` | The least length drawn, in pixels (Python `min_length`): a shorter segment is drawn this long around its middle, so that a moment, a row of no length, shows and can be pointed at ([short segments](#how-segments-draw-and-read)). 0 by default. |
 | `caps` | `{ from, to }`, each `"dot"` (radius 3), `"arrow"` (10 px long, 8 px across its base), `{ dot: { radius } }`, or `{ arrow: { length, width } }`; nothing by default. An arrow's `width` may be a share of the band too. A channel gives each row its own cap, and none where it gives no output ([caps by row](#caps-by-row)). A head's tip is at its end, and the body runs to the head's base. |
 | `pack`, `dodge` | Rows that overlap in a band, or the series, stand side by side ([segments side by side](#segments-side-by-side)). |
 | `encode` | `color` (over the series' color) and `opacity` (0 to 1), read by row through the chart's scales. |
@@ -900,6 +901,13 @@ hg.segment(shifts, x=("start", "end"), y="person", pack=True, width=hg.BandShare
 - **Short segments.** A segment shorter than its arrowhead draws the head
   alone, its base at the other end; two heads longer than the segment each
   take half of it. A segment of no length draws its dots and no arrowhead.
+  `minLength: 3` draws every segment at least 3 pixels long, one of no
+  length along its pair's axis (x where both are pairs). The pointer,
+  outlines, labels, and exports follow what is drawn, while values,
+  tooltips, and the axes' domains stay the data's. At the plot's edge it is
+  cut as all drawing is, so a moment there shows its inner half; `clip:
+  false` shows it whole. `pack` goes by the values, so in one line a moment
+  may be drawn over the very end or start beside it.
 - **Reading.** Rows are items: the pointer picks the segment under it by
   its shape, and the tooltip writes its ends as ranges ("12 – 40" along one
   axis, "(1, 2) – (3, 4)" along both). The keyboard steps a series'

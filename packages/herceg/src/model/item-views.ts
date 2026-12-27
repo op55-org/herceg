@@ -667,11 +667,15 @@ export class ItemViews {
 
   /**
    * The one row of `table` the item keyed `key` drawn in `panel` stands for
-   * (`LayoutResult.soleRow`), read as `rowsAt` reads its rows.
+   * (`LayoutResult.soleRow`), or one whose value of `field` its rows share,
+   * read as `rowsAt` reads its rows.
    */
-  soleRowAt(key: string, table: Table, panel: string): number | undefined {
+  soleRowAt(key: string, table: Table, panel: string, field?: string): number | undefined {
     const result = this.#view(panel)?.result;
-    return result?.soleRow?.(key, table) ?? this.#leaving(key, panel)?.soleRow?.(key, table);
+    return (
+      result?.soleRow?.(key, table, field) ??
+      this.#leaving(key, panel)?.soleRow?.(key, table, field)
+    );
   }
 
   /**
@@ -1942,11 +1946,11 @@ export class ItemViews {
     // A map's or a 3D box's items name their layer among its layers.
     const mark = item.layer === undefined ? view.index : (view.indices?.[item.layer] ?? item.layer);
     const owner = item.written ?? (view.marks[mark] as WrittenMark | undefined);
-    // An item summing rows (a slice, a tree's node, a link) has fields where it is one row.
-    const one =
-      row ??
-      (owner?.table && readsRow(owner) ? this.soleRowAt(key, owner.table, view.key) : undefined);
-    const written = this.writer?.(owner, one, { label, value, text }, item.itemReader, names);
+    // An item summing rows (a slice, a tree's node, a link) has `fields` where
+    // it is one row, and its parts read what its rows share.
+    const rowFor = (field?: string) =>
+      row ?? (owner?.table && this.soleRowAt(key, owner.table, view.key, field));
+    const written = this.writer?.(owner, rowFor, { label, value, text }, item.itemReader, names);
     return {
       axis: "item",
       key,
@@ -1975,12 +1979,6 @@ export class ItemViews {
       ...(this.#named && { panel: view.key }),
     };
   }
-}
-
-/** Whether a mark's tooltip reads fields of an item's row, which may take a scan of its table to find. */
-function readsRow({ spec: { tooltip } }: WrittenMark): boolean {
-  const parts = [...(tooltip?.content ?? []), ...(tooltip?.heading ?? [])];
-  return !!tooltip?.fields?.length || parts.some((part) => typeof part === "object" && part.field);
 }
 
 /**

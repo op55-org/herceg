@@ -293,9 +293,10 @@ class InspectedPoint:
     #: The columns of ``row`` its mark's tooltip shows besides its value.
     fields: tuple[InspectedField, ...] = ()
     #: An item's names from the top, as its data has them: a tree node's
-    #: path below the whole tree's root (drilled or not), a pie slice's or a
-    #: funnel stage's category; None among them names a missing value's node
-    #: or slice, where the chart's fields include it. None for other points.
+    #: path below the whole tree's root, drilled or not (empty for that root,
+    #: "All"), a pie slice's or a funnel stage's category; None among them
+    #: names a missing value's node or slice, where the chart's fields
+    #: include it. None for other points.
     names: tuple[str | None, ...] | None = None
     #: The point's row as its mark's ``hg.Tooltip(content=...)`` wrote it, in
     #: place of ``label`` and ``text``: each part's text and style, as
@@ -1505,7 +1506,7 @@ def reference_of(
         return SeriesReference(mark, _series_name(name))
     if not all(_is_part(part) for part in named):
         return None
-    return ItemReference(mark, tuple(_item_part(value) for value in named)) if named else None
+    return ItemReference(mark, tuple(_item_part(value) for value in named))
 
 
 def encode_selection(value: Any) -> dict[str, Any] | None:

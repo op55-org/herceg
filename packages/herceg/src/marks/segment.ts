@@ -103,6 +103,14 @@ export interface SegmentOptions<S extends Schema> extends ItemKeyed<S> {
    */
   width?: SegmentWidth<S> | { from: SegmentWidth<S>; to: SegmentWidth<S> };
   /**
+   * The least length drawn, in pixels: a shorter segment is drawn this
+   * long around its middle, so that a moment shows and can be pointed at.
+   * One of no length lies along its pair's axis (x where both are pairs)
+   * and takes no arrowhead. Its values, tooltip, and axes stay as they
+   * are. 0 by default.
+   */
+  minLength?: number;
+  /**
    * On a category axis: `true`, rows of a band that overlap along the other
    * axis stand side by side, each in the first line free where it starts.
    * Every band divides into as many lines as the busiest needs (hidden
@@ -124,7 +132,7 @@ export interface SegmentOptions<S extends Schema> extends ItemKeyed<S> {
    * none where it gives none. A segment shorter than its
    * arrowhead draws the head alone, its base at the other end; two heads
    * longer than the segment together each take half of it; a segment of no
-   * length draws its dots and no arrowhead.
+   * length draws its dots (and its body, with `minLength`) and no arrowhead.
    */
   caps?: { from?: SegmentCapOption<S>; to?: SegmentCapOption<S> };
   /** Each row's own color (over its series') and opacity (from 0 to 1; by default 1). */
@@ -362,6 +370,9 @@ export function segmentOutline(
   return d;
 }
 
+/** What a segment of no length draws of a cap: a dot; an arrowhead has nowhere to point. */
+const dotOf = (cap: Cap): Cap => (cap && "dot" in cap ? cap : undefined);
+
 /** How a draw places rows within their bands. */
 interface Placing {
   /** The axis a category places rows in bands along, if either. */
@@ -373,16 +384,17 @@ interface Placing {
 
 /**
  * The library's draw of segments from their options: for each row of each
- * series shown, its outline as its item, filled in its color (its own, or
- * its series'), at its opacity, within its band as `placing` says. Rows
- * missing a place, an end, or a width a channel gives draw nothing, and
- * take no line.
+ * series shown, its outline as its item, at least `least` pixels long,
+ * filled in its color (its own, or its series'), at its opacity, within its
+ * band as `placing` says. Rows missing a place, an end, or a width a
+ * channel gives draw nothing, and take no line.
  */
 function drawOf(
   [toX, toY]: readonly [string | undefined, string | undefined],
   placing: Placing,
   widths: Widths,
   caps: readonly (RowOption<Frozen<SegmentCap>> | undefined)[],
+  least: number,
   colored: boolean,
   opaque: boolean,
   ink: { reach: number },
@@ -446,8 +458,9 @@ function drawOf(
           if (!look) continue;
           const [a, b] = [s[across][row]!, second[row]!];
           const [w0, w1, from, to] = look;
-          // Of no length, a row draws its dots alone.
-          if (a === b ? [from, to].some((cap) => cap && "dot" in cap) : w0 || w1 || from || to)
+          // Of no length, a row draws its dots, and its body where a least length gives it one.
+          const heads = a === b ? dotOf(from) || dotOf(to) : from || to;
+          if (heads || ((w0 || w1) && (a !== b || least)))
             spans.push({
               row,
               group: s[along!][row]! * series.length + slot,
@@ -469,13 +482,31 @@ function drawOf(
         const place = placeOf(s, row);
         const look = place && lookOf(row);
         if (!look) continue;
-        const [w0, w1, from, to] = look;
+        let [w0, w1, from, to] = look;
         const shift = center + band * (lines?.of.get(row) ?? 0);
         const [dx, dy] = along === "x" ? [shift, 0] : [0, shift];
         const [px0, py0, px1, py1] = place;
-        const d = segmentOutline(px0 + dx, py0 + dy, px1 + dx, py1 + dy, w0, w1, from, to);
+        const length = Math.hypot(px1 - px0, py1 - py0);
+        if (!length) [from, to] = [dotOf(from), dotOf(to)];
+        // How far each end moves out from the middle: along the segment, or its pair's axis.
+        const out = Math.max(0, least - length) / 2;
+        const [ox, oy] = length
+          ? [((px1 - px0) / length) * out, ((py1 - py0) / length) * out]
+          : ends[0]
+            ? [out, 0]
+            : [0, out];
+        const d = segmentOutline(
+          px0 + dx - ox,
+          py0 + dy - oy,
+          px1 + dx + ox,
+          py1 + dy + oy,
+          w0,
+          w1,
+          from,
+          to,
+        );
         if (!d) continue;
-        ink.reach = Math.max(ink.reach, w0 / 2, w1 / 2, reachOf(from), reachOf(to));
+        ink.reach = Math.max(ink.reach, out + Math.max(w0 / 2, w1 / 2, reachOf(from), reachOf(to)));
         const fill =
           (colored ? (read("color", row, s) as string | undefined) : undefined) ?? s.color;
         const opacity = opaque ? undefined : (read("opacity", row) as number | undefined);
@@ -536,6 +567,7 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
   const channels: DrawChannel[] = [];
   const widths = widthsOf(spec.width, channels, band);
   const caps = (["from", "to"] as const).map((end) => capAt(spec.caps?.[end], end, channels, band));
+  const least = spec.minLength === undefined ? 0 : size(spec.minLength, "segment minLength");
   const { encode } = spec;
   if (encode?.color !== undefined)
     channels.push({ name: "color", output: "color", given: encode.color, path: "encode.color" });
@@ -571,6 +603,7 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
     },
     widths,
     caps,
+    least,
     encode?.color !== undefined,
     encode?.opacity === undefined,
     ink,

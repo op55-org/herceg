@@ -205,7 +205,8 @@ def test_keys_from_events_read_as_references():
         '[{},"a"]',
     ):
         assert chart.reference_of("series", key) is None, key
-    assert chart.reference_of("item", '["bars"]') is None
+    # A key of the mark's id alone, as a tree's "All" has: an item of no names.
+    assert chart.reference_of("item", '["bars"]') == hg.ItemReference("bars", ())
     # What JSON.parse refuses, as TypeScript's chart.referenceOf does.
     assert chart.reference_of("item", '["bars",NaN]') is None
     with pytest.raises(

@@ -1,27 +1,32 @@
 // Tooltip content: a mark's tooltip row made of label parts, written into
 // inspections when the chart inspects (and so tooltips, hover events, and
 // announcements).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { describeInspection } from "../../src/dom/tooltip.ts";
 import type { FieldDisplays } from "../../src/fields/rules.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
+import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
+import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { line } from "../../src/marks/line.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { rug } from "../../src/marks/rug.ts";
+import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import type { ItemReader, ItemValue } from "../../src/marks/tooltip-fields.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
+import { tree } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { sayIn } from "../../src/model/messages.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
+import type { LabelsGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { validateSpec } from "../../src/spec/validate.ts";
@@ -40,6 +45,9 @@ function build(config: ChartConfig) {
   model.scene(estimateText);
   return model;
 }
+
+/** Two rows of one flow and one manager. */
+const deals = () => table({ from: ["a", "a"], to: ["b", "b"], manager: ["Ana", "Ana"] });
 
 const SECOND = 1_000;
 const start = Date.UTC(2026, 9, 1, 11, 42, 7, 318);
@@ -65,6 +73,16 @@ function contentAt(model: ChartModel, t: number) {
   return inspection.points.map((p) => p.content);
 }
 const texts = (runs: readonly { text: string }[] | undefined) => runs?.map((r) => r.text).join("");
+/** A layout item's content, its value as the tooltip writes it in place of `#`. */
+const contentOf = (model: ChartModel, label: string) => {
+  const result = model.items!.result()!;
+  for (let i = 0; i < result.count; i++)
+    if (result.item(i).label === label) {
+      const [point] = model.inspectItem(result.item(i).key)!.points;
+      return texts(point!.content)!.replace(point!.text, "#");
+    }
+  throw new Error(`no item ${label}`);
+};
 
 describe("tooltip content", () => {
   contractTest(
@@ -256,7 +274,7 @@ describe("tooltip content", () => {
     }
   });
 
-  it("writes layout items' parts: names by their fields, and – where no one row is the item", () => {
+  it("writes layout items' parts: names by their fields, and – where rows differ", () => {
     const sales = table({
       region: ["Europe", "Europe", "Asia"],
       country: ["France", "Spain", "Japan"],
@@ -274,16 +292,6 @@ describe("tooltip content", () => {
       " ",
       { field: "note" },
     ] as const;
-    /** The item's content, its value as the tooltip writes it in place of `#`. */
-    const contentOf = (model: ChartModel, label: string) => {
-      const result = model.items!.result()!;
-      for (let i = 0; i < result.count; i++)
-        if (result.item(i).label === label) {
-          const [point] = model.inspectItem(result.item(i).key)!.points;
-          return texts(point!.content)!.replace(point!.text, "#");
-        }
-      throw new Error(`no item ${label}`);
-    };
     // A slice of several rows is named by its category; its other fields have no one value.
     const slices = build({
       marks: [pie(sales, { category: "region", value: "units", tooltip: { content } })],
@@ -319,6 +327,93 @@ describe("tooltip content", () => {
       texts(tree.inspectItem(result.item(i).key)!.points[0]!.content),
     );
     expect(written).toContain("a in root");
+  });
+
+  contractTest(
+    "inspection.content.shared",
+    () => {
+      // Two rows from Europe to France, of one manager and quota, no office, and notes that differ.
+      const deals = table({
+        region: ["Europe", "Europe", "Asia"],
+        country: ["France", "France", "Japan"],
+        manager: ["Ana", "Ana", "Bo"],
+        quota: [100.5, 100.5, 70],
+        office: [null, null, "Tokyo"],
+        target: [Number.NaN, Number.NaN, 5],
+        note: ["a", "b", "c"],
+      });
+      const content = ["manager", "quota", "office", "target", "note"].flatMap((field) => [
+        { field },
+        " ",
+      ]) as never;
+      const fields: FieldDisplays = {
+        office: { missing: "no office" },
+        target: { missing: "no target" },
+      };
+      const shared = "Ana 100.5 no office no target – ";
+      const [path, tooltip] = [["region", "country"] as const, { content }];
+      const flow = { source: "region", target: "country" } as const;
+      const nodes = { nodes: deals, node: "region", nodeTooltip: tooltip } as const;
+      for (const [label, ...marks] of [
+        ["Europe", pie(deals, { category: "region", tooltip })],
+        ["Europe", funnel(deals, { category: "region", tooltip })],
+        // A branch's rows are its leaves', passed up to it.
+        ["Europe", tree(deals, { path, tooltip }), sunburst(deals, { path, tooltip })],
+        ["Europe → France", sankey(deals, { ...flow, tooltip })],
+        ["Europe → France", graph(deals, { ...flow, directed: true, tooltip })],
+        ["Europe", graph(deals, { ...flow, ...nodes })],
+      ] as const)
+        for (const mark of marks)
+          expect(contentOf(build({ fields, marks: [mark] }), label), mark.spec.type).toBe(shared);
+      // Labels of parts read them alike.
+      const named = build({
+        marks: [
+          tree(deals, { path, labels: { content: [{ field: "manager" }, { field: "note" }] } }),
+        ],
+      });
+      const items = named
+        .scene(estimateText)
+        .panels[0]!.marks.flatMap((m) => (m.kind === "labels" ? (m as LabelsGeometry).items : []));
+      expect(new Set(items.map((item) => item.text))).toEqual(new Set(["All", "Ana", "Bo", "c"]));
+    },
+    "writes the value all rows of an item share, and – where they differ",
+  );
+
+  it("reads rows' shared values once for the data, however often the chart is drawn", () => {
+    const flow = { source: "from", target: "to" } as const;
+    const tooltip = { content: [{ field: "manager" }] } as const;
+    for (const [label, make] of [
+      ["a", (t) => tree(t, { path: ["from", "to"], tooltip })],
+      ["a → b", (t) => sankey(t, { ...flow, tooltip })],
+      ["a → b", (t) => graph(t, { ...flow, directed: true, tooltip })],
+      ["a", (t) => graph(t, { ...flow, nodes: t, node: "from", nodeTooltip: tooltip })],
+    ] as [string, (t: ReturnType<typeof deals>) => ChartConfig["marks"][number]][]) {
+      const data = deals();
+      const model = build({ marks: [make(data)] });
+      const reads = vi.spyOn(data, "categories");
+      const scans = () => reads.mock.calls.filter(([field]) => field === "manager").length;
+      expect(scans()).toBe(0);
+      expect(contentOf(model, label)).toBe("Ana");
+      const once = scans();
+      model.setSize(500, 280, 1);
+      model.scene(estimateText);
+      expect(scans()).toBe(once);
+      expect(contentOf(model, label)).toBe("Ana");
+      expect(scans(), model.config.marks[0]!.spec.type).toBe(once);
+      // So are values changed in a column the mark lays nothing out by.
+      data.replace(0, { manager: ["Cy"] });
+      model.scene(estimateText);
+      expect(contentOf(model, label), `${model.config.marks[0]!.spec.type} after replace`).toBe(
+        "–",
+      );
+      data.replace(0, { manager: ["Ana"] });
+      model.scene(estimateText);
+      expect(contentOf(model, label)).toBe("Ana");
+      // New rows are read.
+      data.append({ from: ["a"], to: ["b"], manager: ["Bo"] });
+      model.scene(estimateText);
+      expect(contentOf(model, label)).toBe("–");
+    }
   });
 
   it("come from specs, which are checked", () => {

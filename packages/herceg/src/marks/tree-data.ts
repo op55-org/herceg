@@ -153,7 +153,7 @@ export interface Breadcrumbs {
   crumbs: Drill["crumbs"];
 }
 
-/** Breadcrumbs, and a drawn root, name the whole tree so. */
+/** What names the whole tree in breadcrumbs, and a tree's root that stands for it. */
 export const allOf = (say: Say) => say("all", "All");
 const SEPARATOR = " / ";
 /** What steps folded away for want of room are drawn as. */
@@ -209,7 +209,7 @@ export class TreeData {
   readonly #held = new SelectionCache<Held>();
   /** Once a store's selection changes, its rows are counted by what changed. */
   readonly #following = new Following();
-  /** The one row each node of the whole tree stands for, of each view's rows. */
+  /** What each node of the whole tree stands for, of each view's rows (see `SoleRows`). */
   readonly #soles = new WeakMap<TreeView, SoleRows>();
   /**
    * The whole table's tree, its color groups' names, and the table version
@@ -545,14 +545,16 @@ export class TreeData {
   /**
    * An item's key: the mark's id and the node's path from the whole tree's
    * top level, or with node and parent fields its name, which is unique, so
-   * moving a node keeps its key.
+   * moving a node keeps its key; the id alone for the whole tree's root.
    */
   keyOf(id: string | number, view: TreeView, node: number): string {
     const { tree } = view;
     return JSON.stringify(
       "path" in this.encoding
         ? [id, ...view.prefix, ...pathOf(tree, node)]
-        : [id, tree.names[node]],
+        : node > 0 || view.prefix.length > 0
+          ? [id, tree.names[node]]
+          : [id],
     );
   }
 
@@ -573,7 +575,8 @@ export class TreeData {
     } catch {
       return -1;
     }
-    if (!Array.isArray(names) || names.length < 2 || names[0] !== id) return -1;
+    if (!Array.isArray(names) || names[0] !== id) return -1;
+    if (names.length === 1) return prefix.length > 0 ? -1 : 0;
     if (!("path" in this.encoding)) {
       if (names.length !== 2) return -1;
       // A drilled view's root is a node too, with its name.
@@ -798,34 +801,39 @@ export class TreeData {
 
   /**
    * The one row the node of `view` keyed `key` stands for, of its own and
-   * every node's under it, of the view's rows; undefined for none, several,
-   * or a key of no node.
+   * every node's under it, of the view's rows, or with `field` one whose
+   * value of it they all share (see `SoleRows.of`); undefined for a key of
+   * no node.
    */
-  soleRow(id: string | number, view: TreeView, key: string, known?: number): number | undefined {
-    const node = known ?? this.nodeOf(id, view, key);
-    if (node < 0) return undefined;
+  soleRow(
+    id: string | number,
+    view: TreeView,
+    key: string,
+    field: string | undefined,
+  ): number | undefined {
+    const node = this.nodeOf(id, view, key);
+    return node < 0 ? undefined : this.soleRowOf(view, node, field);
+  }
+
+  /** The one row node `node` of `view` stands for, or shares its value of `field` with (see `soleRow`). */
+  soleRowOf(view: TreeView, node: number, field: string | undefined): number | undefined {
     let soles = this.#soles.get(view);
     if (!soles) {
       const { tree } = this.view(undefined, view.keep);
       const { nodeOfRow } = tree;
-      const found = new SoleRows(tree.size);
-      eachRow(view, nodeOfRow.length, (row) => {
-        if (nodeOfRow[row]! >= 0) found.add(nodeOfRow[row]!, row);
+      soles = new SoleRows(tree.size, this.table, (add, found) => {
+        eachRow(view, nodeOfRow.length, (row) => {
+          if (nodeOfRow[row]! >= 0) add(nodeOfRow[row]!, row);
+        });
+        // Children come after their parents in `order`: each passes its rows up once complete.
+        for (let at = tree.size - 1; at > 0; at--) {
+          const child = tree.order[at]!;
+          add(tree.parent[child]!, found[child]!);
+        }
       });
-      // Children come after their parents in `order`: each passes its rows up once complete.
-      for (let at = tree.size - 1; at > 0; at--) {
-        const child = tree.order[at]!;
-        found.addFrom(tree.parent[child]!, child);
-      }
-      soles = found;
       this.#soles.set(view, soles);
     }
-    return soles.of(view.nodes?.[node] ?? node);
-  }
-
-  /** The one row node `node` of `view` stands for, of its own and those under it (see `soleRow`). */
-  soleRowOf(view: TreeView, node: number): number | undefined {
-    return this.soleRow("", view, "", node);
+    return soles.of(view.nodes?.[node] ?? node, field);
   }
 
   /**

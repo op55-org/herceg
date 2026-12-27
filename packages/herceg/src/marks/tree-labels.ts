@@ -219,8 +219,8 @@ export class TreeLabels {
 
   /**
    * What node `node` of `view` says, valued `value`, its parts in their
-   * styles, numbers written for `locale` (`row` gives the one row it stands
-   * for, if any), and with the chart's field displays fields' values as
+   * styles, numbers written for `locale` (`row` gives a row whose value of a
+   * field all of its rows share, if any), and with the chart's field displays fields' values as
    * `text` writes them, the value as `amount` does, and the node's name as
    * `names` (the view's names written) does; undefined where it writes
    * nothing.
@@ -229,7 +229,7 @@ export class TreeLabels {
     view: TreeView,
     node: number,
     value: number,
-    row: () => number | undefined,
+    row: (field: string) => number | undefined,
     locale: string | undefined,
     text?: ItemText,
     amount?: (value: number) => string,

@@ -1,7 +1,7 @@
 // Tree items' labels written by `content`, in a style, or turned along a
 // radius (marks/tree-labels.ts says which a mark asks for): each part
 // written (a field of the path naming the item or its ancestor at that
-// level, a field of the one row the item stands for, the item's value, each
+// level, another field's value that the item's rows share, the item's value, each
 // number in its part's format), set in its look as a block, and lowered to
 // text items. Loaded with the feature compiler, which hands it to the tree
 // marks that ask (`TreeTextUser`), so plain names cost charts nothing. It
@@ -24,7 +24,8 @@ export type WrittenParts = readonly { text: string; style: PartStyle | undefined
 
 /**
  * Writes a label's parts for node `node` of `view`, valued `value`,
- * numbers for `locale`; `row` gives the one row the node stands for. With
+ * numbers for `locale`; `row` gives a row whose value of a field all of the
+ * node's rows share. With
  * the chart's field displays, fields' values (the tree's names among them,
  * `view`'s raw) are written as `text` writes them, and the value without a
  * format of its own as `amount` does.
@@ -33,7 +34,7 @@ export type ContentWriter = (
   view: TreeView,
   node: number,
   value: number,
-  row: () => number | undefined,
+  row: (field: string) => number | undefined,
   locale: string | undefined,
   text?: ItemText,
   amount?: (value: number) => string,
@@ -182,7 +183,7 @@ function writer(
       };
     const write = table.kind(field) === "number" ? number(spec.format, where) : undefined;
     return (_view, _node, _value, row, locale, text) => {
-      const at = row();
+      const at = row(field);
       const read = at === undefined ? null : table.value(field as never, at);
       // Through the field's display, where it has one, the part's own format over its format.
       const own = spec.format && write && ((value: number) => write(value, locale));

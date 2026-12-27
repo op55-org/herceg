@@ -22,6 +22,7 @@ import type {
   ItemReader,
   ItemValue,
   PointText,
+  RowFor,
   TooltipWriter,
   TooltipWriters,
   TotalingMark,
@@ -35,9 +36,9 @@ const MISSING = "–";
 /** The marks' tooltips each chart (by its report) was told of: a misused part is reported once. */
 const told = new WeakMap<object, WeakSet<object>>();
 
-/** One part of a row's content, as it writes a point: of what `item` says, `names` (a layout item's), and `row`. */
+/** One part of a row's content, as it writes a point: of what `item` says, `names` (a layout item's), and the row `rowFor` gives. */
 type PartWriter = (
-  row: number | undefined,
+  rowFor: RowFor,
   point: PointText,
   item?: ItemReader,
   names?: readonly (string | null)[],
@@ -61,7 +62,8 @@ type PartWriter = (
  * field is written: what the item itself says of the field (a bin's edges),
  * else the name at that field of a layout item named by fields (a pie's
  * category, a tree's path, or its node and parent fields), else the row's
- * value, "–" where no one row is the point; `{ measure }` as the mark
+ * value, or the one all of the item's rows share, "–" where they differ or
+ * the point has none; `{ measure }` as the mark
  * writes that number of the item, or in its format; `{ label }` as the
  * field's label; `{ path: true }` a tree node's names, each as its level's
  * field writes it, joined by its separator.
@@ -177,10 +179,13 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
         );
         const separator = part.separator ?? " / ";
         return [
-          (_row, _point, _item, names) =>
-            names
-              ?.map((name, level) => levels[Math.min(level, levels.length - 1)]!(name))
-              .join(separator) ?? MISSING,
+          // The whole tree is under no level: by its own name, "All".
+          (_row, point, _item, names) =>
+            names?.length
+              ? names
+                  .map((name, level) => levels[Math.min(level, levels.length - 1)]!(name))
+                  .join(separator)
+              : point.label,
           style,
         ];
       }
@@ -230,13 +235,14 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
               ? (names: Names) => names.at(-2)
               : undefined;
       return [
-        (row, _point, item, names) => {
+        (rowFor, _point, item, names) => {
           const found = item?.({ field });
           if (found) return itemText(found, text, format);
           if (names && named) {
             const name = named(names);
             return name === undefined ? MISSING : text(name);
           }
+          const row = rowFor(field);
           return row === undefined ? MISSING : text(table!.value(field as never, row));
         },
         style,
@@ -249,7 +255,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
   const runsOf = (
     mark: Parameters<ReturnType<TooltipWriters>>[0] & object,
     list: "content" | "heading",
-    row: number | undefined,
+    rowFor: RowFor,
     point: PointText,
     item: ItemReader | undefined,
     names: readonly (string | null)[] | undefined,
@@ -258,7 +264,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
     return (
       given &&
       partsOf(mark, list, given).map(([part, style]): ContentRun => {
-        const text = part(row, point, item, names);
+        const text = part(rowFor, point, item, names);
         return style ? { text, style } : { text };
       })
     );
@@ -351,7 +357,7 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
   };
   const writer = (
     mark: Parameters<TooltipWriter>[0],
-    row: number | undefined,
+    at: number | undefined | RowFor,
     point: PointText,
     item?: ItemReader,
     names?: readonly (string | null)[],
@@ -359,6 +365,8 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
     const tooltip = mark?.spec.tooltip;
     if (!tooltip) return undefined;
     const table = mark.table;
+    const rowFor = typeof at === "function" ? at : () => at;
+    const row = tooltip.fields?.length ? rowFor() : undefined;
     const fields =
       row === undefined
         ? undefined
@@ -384,8 +392,8 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
             if (link) read.link = link;
             return read;
           });
-    const content = runsOf(mark, "content", row, point, item, names);
-    const heading = runsOf(mark, "heading", row, point, item, names);
+    const content = runsOf(mark, "content", rowFor, point, item, names);
+    const heading = runsOf(mark, "heading", rowFor, point, item, names);
     return fields || content || heading
       ? { ...(fields && { fields }), ...(content && { content }), ...(heading && { heading }) }
       : undefined;

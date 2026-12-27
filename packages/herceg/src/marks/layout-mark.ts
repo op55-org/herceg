@@ -279,8 +279,9 @@ export interface ItemInfo {
   /** Its item key, as events name it. */
   readonly key: string;
   /**
-   * Its names from the top: a tree node's path (drilled or not), a slice's
-   * or a stage's category (null: the missing category's, where kept).
+   * Its names from the top: a tree node's path, drilled or not (empty for
+   * "All"), a slice's or a stage's category (null: the missing
+   * category's, where kept).
    */
   readonly names: readonly (string | null)[];
   readonly label: string;
@@ -306,7 +307,7 @@ export interface ItemInfo {
   };
   /** Trees: its depth below the drill root (1 for the root's children). */
   readonly depth?: number;
-  /** Trees: its parent's key; undefined for the top level of the whole tree. */
+  /** Trees: its parent's key; undefined for "All", and for the top level where it is not drawn. */
   readonly parent?: string | undefined;
 }
 
@@ -411,10 +412,12 @@ export interface LayoutResult {
   /**
    * The one row of `table` the item keyed `key` stands for, for items that
    * sum rows (a slice of one row), whose tooltips show its fields; undefined
-   * for none or several. Inspections read it on every pointer move, so it
-   * is worked out once for every item (see `SoleRows`), not per read.
+   * for none or several. With `field`, a row whose value of it all of the
+   * item's rows share, which a part of that field writes; undefined where
+   * they differ. Inspections read it on every pointer move, so it is worked
+   * out once for every item (see `SoleRows`), not per read.
    */
-  soleRow?(key: string, table: Table): number | undefined;
+  soleRow?(key: string, table: Table, field?: string): number | undefined;
   /**
    * The rows of `table` whose items lie inside `polygon` (pixels), where
    * `shows` (pixels not under an inset) says the panel draws, as a lasso
@@ -716,34 +719,64 @@ const SEVERAL = -2;
 
 /**
  * The one row each of a layout mark's items (a category, a link, a node)
- * stands for, where it stands for one, noted as its rows are visited.
+ * stands for, or one whose value of a field all of its rows share, worked
+ * out for every item in one pass over `table`'s rows when first asked, of
+ * a row and of each field: hovering then reads a number.
  */
 export class SoleRows {
-  readonly #rows: Int32Array;
+  readonly #items: number;
+  readonly #table: Table;
+  readonly #fill: (add: (item: number, row: number) => void, rows: Int32Array) => void;
+  readonly #of = new Map<string | undefined, Int32Array>();
 
-  constructor(items: number) {
-    this.#rows = new Int32Array(items).fill(NO_ROW);
+  /**
+   * `fill` adds each item's rows, among `items` items. It may add what an
+   * item was found to stand for (`rows`) to another, as a node passes its
+   * children's on.
+   */
+  constructor(
+    items: number,
+    table: Table,
+    fill: (add: (item: number, row: number) => void, rows: Int32Array) => void,
+  ) {
+    this.#items = items;
+    this.#table = table;
+    this.#fill = fill;
   }
 
-  /** Notes that `item` stands for `row`. */
-  add(item: number, row: number): void {
-    const held = this.#rows[item]!;
-    this.#rows[item] = held === NO_ROW || held === row ? row : SEVERAL;
-  }
-
-  /** Notes that `item` stands for the rows `from` does too (a node for its children's). */
-  addFrom(item: number, from: number): void {
-    const row = this.#rows[from]!;
-    if (row === SEVERAL) this.#rows[item] = SEVERAL;
-    else if (row !== NO_ROW) this.add(item, row);
-  }
-
-  /** The one row `item` stands for; undefined for none or several. */
-  of(item: number): number | undefined {
-    const row = this.#rows[item];
+  /**
+   * The one row `item` stands for, undefined for none or several; with
+   * `field`, a row holding the value of it that all of `item`'s rows do (or
+   * missing it as they all do), undefined where they differ.
+   */
+  of(item: number, field?: string): number | undefined {
+    let rows = this.#of.get(field);
+    if (!rows) {
+      const table = this.#table;
+      const found = new Int32Array(this.#items).fill(NO_ROW);
+      const values =
+        field === undefined
+          ? undefined
+          : table.kind(field) === "category"
+            ? table.categories(field).codes
+            : table.numbers(field);
+      this.#fill((item, row) => {
+        const held = found[item]!;
+        if (held === NO_ROW) found[item] = row;
+        else if (held !== row && row !== NO_ROW && !alike(values?.[held], values?.[row]))
+          found[item] = SEVERAL;
+      }, found);
+      rows = found;
+      this.#of.set(field, rows);
+    }
+    const row = rows[item];
     return row !== undefined && row >= 0 ? row : undefined;
   }
 }
+
+/** Whether two rows' values are one, both missing (NaN) among them; places no row has hold none. */
+const alike = (a: number | undefined, b: number | undefined): boolean =>
+  a !== undefined && (a === b || (Number.isNaN(a) && Number.isNaN(b)));
 
 /**
  * What a layout mark works out from a selection of its table's rows (a
