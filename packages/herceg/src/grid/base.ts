@@ -193,8 +193,9 @@ export interface GridCellRead {
   /** A sparkline cell's series (`sparklineCell`): what it draws, its window, and its domain. */
   readonly sparkline?: SparklineRead | undefined;
   /**
-   * A totals cell's accessible name where it shows no total and no label:
-   * its column's `noTotalName`; undefined elsewhere, where its text names it.
+   * Its accessible name where its text does not say it: a totals cell's
+   * `noTotalName` where it shows no total and no label, and "Loading…" of a
+   * remote pivot's cell still loading in a loaded row; undefined elsewhere.
    */
   readonly name?: string | undefined;
 }
@@ -251,8 +252,12 @@ export interface TotalsSource {
    * shows none.
    */
   writer(column: PlacedColumn): ResultWriter | null;
-  /** Column `column`'s total, where it shows one: its value and kind (and a remote source's digits), or why it has none. */
-  read(column: PlacedColumn): CellValue;
+  /**
+   * Column `column`'s total, where it shows one: its value and kind (and a
+   * remote source's digits), or why it has none, with the `text` and `name`
+   * that say so.
+   */
+  read(column: PlacedColumn): CellValue & Partial<Pick<GridCellRead, "text" | "name">>;
   look(column: PlacedColumn): CellLook | undefined;
 }
 
@@ -293,15 +298,15 @@ export function totalsRow(
     const { layout, texts, label } = writers();
     const column = layout[columnIndex] as PlacedColumn;
     const write = texts[columnIndex];
-    const read = write ? of.read(column) : EMPTY_CELL;
+    const read: ReturnType<TotalsSource["read"]> = write ? of.read(column) : EMPTY_CELL;
     const text =
       columnIndex === label
         ? totalLabel(options())
         : write && read.kind
           ? resultText(read, column.content, write)
-          : "";
+          : (read.text ?? "");
     // A column with a total is named by it, even where it writes it blank (missing, loading).
-    const name = write || text ? undefined : column.content.noTotalName;
+    const name = write || text ? read.name : column.content.noTotalName;
     return { ...read, text, look: of.look(column), link: undefined, name };
   };
   return {

@@ -428,7 +428,8 @@ scroll, focus and range anchor (by ref), and listeners. Each model provides
 rows through a few synchronous methods; nothing asynchronous reaches the
 base or the DOM grid. Loading and failure states reach the DOM grid through
 a small hook (`GridExtras`, from `dom/grid-remote.ts`), so `herceg/grid`
-holds no remote code.
+holds no remote code. It marks rows, and a remote pivot's cells too, whose
+row may be loaded while they are not.
 
 The two remote models, of records and groups (`grid/remote.ts`,
 `RemoteGridModel`) and of pivots (`grid/remote-pivot.ts`,
@@ -559,19 +560,33 @@ it is given. Looks are checked against the totals' kinds when columns,
 totals, or scales are given, and compile against each answer as group
 rows' compile against each window.
 
-**Remote pivots** hold one flat list: a pivot's rows are combinations of
-keys down, which never expand. An answer
+**Remote pivots** have one flat list of rows, combinations of keys down
+which never expand, read once for each block of the keys across
+(`GridSchema.acrossBlockSize` keys). The model holds a list per block of
+keys, side by side: `RemoteModel` loads, aborts, refuses, and evicts their
+blocks as any list's, and its plan asks the model which lists the columns
+in view, the focus, and the next columns are of (`Beside`). What several
+blocks repeat is kept beside them: the rows' keys and totals by block of
+rows (`Heads`, which stay while the view needs the rows or a block of
+their cells is loaded, so a row is never a placeholder again as it scrolls
+sideways), and the totals of keys by block of keys, which exports check
+theirs against. The cache counts a block of rows' keys once, whichever of
+its blocks are kept. With no key column in view one list still brings the rows,
+and the total of a focused key is asked for with rows in view.
+`AcrossScroll` (`grid/remote-pivot-across.ts`) holds requests for
+keys that come into view back until the scrolling rests. An answer
 (`grid/pivot-source.ts`, `checkPivotWindow`) is checked and packed into
-a vector of results by row, key across and aggregate, with a byte per cell
-for presence. Each result occupies a `Float64Array` slot. Categories use
+a vector of results by row, key across of its block and aggregate, with a
+byte per cell for presence. Each result occupies a `Float64Array` slot. Categories use
 codes into a dictionary, missing values use `NaN`, and a `Uint8Array`
 marks several values where any occur. Exact digits are lists of strings,
 one for each column of the block that has any (a key's aggregate), made as
 the first arrives. The cells and each set of totals
 have independent dictionaries, so the codes for repeated totals do not
 depend on which rows a page holds. What every
-window of a snapshot repeats (the row count, the keys across, the totals)
-is kept once and must agree between windows. Columns are generated from
+window of a snapshot repeats (the row count, every key across, the grand
+total) is kept once and must agree between windows, as must the rows of a
+block of rows and the totals of a block of keys. Columns are generated from
 those keys (`grid/remote-pivot-columns.ts`) when a snapshot's first answer
 comes, by ids naming the grouping across, the key, and the aggregate, so
 the layout follows keys from query to query; until then the last
@@ -583,7 +598,9 @@ compared by order where the schema declares the source's own
 (`textOrder`, `textEquality`): the source orders rows and keys across,
 and conditions send its keys back as it wrote them. Exports of either
 kind of remote model load their readers from one lazy chunk
-(`grid/remote-readers.ts`), and the readers share window decoding
+(`grid/remote-readers.ts`). A pivot's reads a page of rows at a time, in
+each the blocks of keys its columns are of, checking them in that order.
+The readers share window decoding
 (`grid/remote-windows.ts`), not the record model, so a pivot app loads no
 record model.
 

@@ -433,6 +433,9 @@ describe("a pivot answer's counts of records", () => {
     snapshot: null,
     offset: 0,
     limit: 10,
+    acrossOffset: 0,
+    acrossLimit: 64,
+    acrossKeys: null,
   });
   const answer = (changes: Partial<PivotWindow> = {}): PivotWindow => ({
     kind: "pivot",
@@ -443,6 +446,7 @@ describe("a pivot answer's counts of records", () => {
     total: 1,
     across: ["Q1", "Q2"],
     truncated: false,
+    acrossOffset: 0,
     rows: [{ key: ["N"], cells: [[2], [1]], rowTotals: [3] }],
     columnTotals: [[2], [1]],
     grandTotal: [3],
@@ -631,6 +635,7 @@ describe("the aggregates a pivot hides", () => {
           total: 1,
           across: ["Q1"],
           truncated: false,
+          acrossOffset: 0,
           rows: [{ key: ["N"], cells: [results] }],
         };
       },

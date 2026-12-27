@@ -9,6 +9,7 @@
 
 import type { Schema } from "../data/table.ts";
 import type { ShownRow } from "../grid/base.ts";
+import type { GridMessages } from "../grid/messages.ts";
 import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/remote.ts";
 import type { RemotePivotModel } from "../grid/remote-pivot.ts";
 import { COARSE, TOUCH_SIZE } from "./control-size.ts";
@@ -61,6 +62,8 @@ export interface LoadingWords {
   instructions(grouped: boolean): string;
   /** Why it refuses custom renderers, where it does. */
   readonly refuseCells?: string;
+  /** What failed blocks could not load, with the source's sentence; rows by default. */
+  someFailed?(messages: GridMessages, reason: string): string;
   /** What the notice says while the grid holds it (a pivot's keys left out), announced as it changes. */
   note?(): string | null;
 }
@@ -76,8 +79,9 @@ export class LoadingRows implements GridExtras {
   readonly kind: "remote" | "remote pivot";
   readonly maker: string;
   readonly refuseCells: string | undefined;
-  readonly css = CSS;
-  readonly #model: RemoteGridModel | RemotePivotModel;
+  static readonly css = CSS;
+  readonly css: string = CSS;
+  protected readonly model: RemoteGridModel | RemotePivotModel;
   readonly #words: LoadingWords;
   readonly #notice: HTMLDivElement;
   readonly #text: HTMLSpanElement;
@@ -97,7 +101,7 @@ export class LoadingRows implements GridExtras {
   readonly #listening = new AbortController();
 
   constructor(document: Document, model: RemoteGridModel | RemotePivotModel, words: LoadingWords) {
-    this.#model = model;
+    this.model = model;
     this.#words = words;
     this.kind = words.kind;
     this.maker = words.maker;
@@ -120,18 +124,21 @@ export class LoadingRows implements GridExtras {
       // before trying again. A refresh takes the focus to the header and back
       // to its record, so its row stays; a header's focus may be waiting to
       // go back to its record, and the totals row is always in view, so
-      // both are left alone.
+      // both are left alone. A pivot's waits for none: its header and totals
+      // row move to a column in view, as the cells that failed may be far
+      // from the one focused.
       const focus = model.focus;
       const refreshing =
         (model.status.error as { code?: string } | null)?.code === "snapshot-expired";
       const totals =
         focus !== null && model.totalsRow !== null && focus.rowIndex === model.rowCount;
-      if (focus && focus.rowIndex >= 0 && !totals) {
+      const body = focus !== null && focus.rowIndex >= 0 && !totals;
+      if (focus && (body || this.kind === "remote pivot")) {
         const height = model.rowHeight;
         const first = Math.min(model.rowCount - 1, Math.ceil(model.top / height));
         const last = Math.floor((model.top + model.viewportHeight) / height) - 1;
         const away = focus.rowIndex < first || focus.rowIndex > last;
-        const rowIndex = away && !refreshing ? first : focus.rowIndex;
+        const rowIndex = body && away && !refreshing ? first : focus.rowIndex;
         const column = shownColumn(model, focus.columnIndex) ?? focus.column;
         if (rowIndex !== focus.rowIndex || column !== focus.column)
           model.focusCell(rowIndex, column, { reveal: false });
@@ -167,7 +174,7 @@ export class LoadingRows implements GridExtras {
    * the query's is not, the grid's rows: "About 101,025 rows."
    */
   summary(): string | null {
-    const model = this.#model;
+    const model = this.model;
     const { estimate } = model.status;
     const count = estimate ?? model.estimatedRowCount;
     if (count === null) return null;
@@ -183,7 +190,7 @@ export class LoadingRows implements GridExtras {
   }
 
   rowCount(): number | null {
-    return this.#model.exactRowCount;
+    return this.model.exactRowCount;
   }
 
   row(element: HTMLElement, row: ShownRow): void {
@@ -198,7 +205,7 @@ export class LoadingRows implements GridExtras {
     const notice = this.#notice;
     if (notice.parentElement !== root) root.append(notice);
     this.#scroller = scroller;
-    const model = this.#model;
+    const model = this.model;
     const status = model.status;
     // Busy while the first rows of a query load; rows loading later are busy themselves.
     setAttribute(scroller, "aria-busy", status.starting ? "true" : undefined);
@@ -234,7 +241,7 @@ export class LoadingRows implements GridExtras {
    */
   #failure({ error, failed, totals }: RemoteGridStatus): string {
     if (error === null && failed === 0) return "";
-    const words = this.#model.messages;
+    const words = this.model.messages;
     const reason = error?.message ?? "";
     const code = (error as { code?: string } | null)?.code;
     return code === "snapshot-expired"
@@ -243,7 +250,9 @@ export class LoadingRows implements GridExtras {
         ? (words.queryRefused?.(reason) ?? `The source refused the query: ${reason}`)
         : failed === 0 && totals === "failed"
           ? (words.totalsFailed?.(reason) ?? `The totals could not load: ${reason}`)
-          : (words.someRowsFailed?.(reason) ?? `Some rows could not load: ${reason}`);
+          : (this.#words.someFailed?.(words, reason) ??
+            words.someRowsFailed?.(reason) ??
+            `Some rows could not load: ${reason}`);
   }
 
   /**
@@ -260,7 +269,7 @@ export class LoadingRows implements GridExtras {
     this.#notice.hidden = !failure && refused === null && note === null;
     write(this.#note, note ?? "");
     const code = (error as { code?: string } | null)?.code;
-    const words = this.#model.messages;
+    const words = this.model.messages;
     write(this.#text, [refused?.message, failure].filter(Boolean).join(" "));
     this.#button.hidden = !failure || final(code);
     const label =

@@ -283,6 +283,7 @@ void only;
     total: 0,
     across: [],
     truncated: false,
+    acrossOffset: request.acrossOffset,
     rows: [],
   });
   void answer;

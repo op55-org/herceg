@@ -969,7 +969,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     return indexOf(list, ordinal);
   }
 
-  protected close(): void {
+  protected override close(): void {
     this.#restore = forget(this.#restore);
     this.#kept = forget(this.#kept);
     this.#totals = this.#totalsError = this.#counts = null;

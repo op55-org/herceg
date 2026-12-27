@@ -17,10 +17,11 @@ import type { Schema, Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
 import { missingValue } from "../fields/display.ts";
 import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
+import { compareKeys } from "./key-order.ts";
 import { keyedTable } from "./keyed-table.ts";
 import { compareResults, opsOf, type PivotPlan, pivotPlan, type Reduced } from "./memory-pivot.ts";
 import { validatePivotQuery } from "./pivot-query.ts";
-import { compareKeys, type PivotRequest, type PivotWindow } from "./pivot-source.ts";
+import type { PivotRequest, PivotWindow } from "./pivot-source.ts";
 import {
   aggregateAs,
   aggregatesOf,
@@ -128,6 +129,12 @@ interface Snapshot {
   readonly names: readonly string[];
   /** Each parent's groups in order, by the parent's id. */
   readonly siblings: Map<string, Int32Array>;
+}
+
+/** Refuses a request whose `limit` places from `offset` (of rows, or keys across) are no window there can be. */
+function checkPlace(offset: number, limit: number) {
+  if (!(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit > 0))
+    throw new GridSourceError("invalid-query", "A request needs a whole offset and limit");
 }
 
 /** A snapshot of a pivot query. */
@@ -273,12 +280,38 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
   /** A window of a pivot query's rows (see `memory-pivot.ts`). */
   pivot(request: PivotRequest, signal: AbortSignal): Promise<PivotWindow> {
     return this.#windowOf(request, signal, () => {
-      const { offset, limit, revision, query } = request;
-      const { id, plan } =
-        request.snapshot === null
-          ? this.#createPivot(query)
-          : (this.#snapshotOf(request.snapshot, query, true) as PivotSnapshot);
-      return { kind: "pivot", revision, snapshot: id, offset, ...plan.answer(offset, limit) };
+      const { offset, acrossOffset, acrossLimit, acrossKeys, revision, query, snapshot } = request;
+      checkPlace(acrossOffset, acrossLimit);
+      if (
+        snapshot === null ? acrossOffset !== 0 || acrossKeys !== null : !Array.isArray(acrossKeys)
+      )
+        throw new GridSourceError(
+          "invalid-query",
+          "acrossKeys: a request that starts a snapshot asks from acrossOffset 0 with null keys; name the block's keys in every other",
+        );
+      const answer = (id: string, plan: PivotPlan): PivotWindow => ({
+        kind: "pivot",
+        revision,
+        snapshot: id,
+        offset,
+        acrossOffset,
+        ...plan.answer(request),
+      });
+      if (snapshot !== null) {
+        const { id, plan } = this.#snapshotOf(snapshot, query, true) as PivotSnapshot;
+        return answer(id, plan);
+      }
+      // Kept, in place of an older snapshot, only once it has answered.
+      const plan = this.#planOf(query);
+      try {
+        const id = `s${++this.#next}`;
+        const first = answer(id, plan);
+        this.#kept({ id, query: JSON.stringify(query), plan });
+        return first;
+      } catch (error) {
+        plan.dispose();
+        throw error;
+      }
     });
   }
 
@@ -314,10 +347,7 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     try {
       await this.#ready(request, signal);
       const { offset, limit } = request;
-      if (
-        !(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit > 0)
-      )
-        throw new GridSourceError("invalid-query", "A request needs a whole offset and limit");
+      checkPlace(offset, limit);
       if (limit > this.#maxLimit)
         throw new GridSourceError(
           "unsupported-query",
@@ -467,16 +497,15 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     return Object.keys(states).length ? { states } : {};
   }
 
-  /** A new snapshot of a pivot query (see `memory-pivot.ts`). */
-  #createPivot(query: GridPivotQuery): PivotSnapshot {
-    const plan = pivotPlan(
+  /** What a new snapshot of a pivot query answers from (see `memory-pivot.ts`). */
+  #planOf(query: GridPivotQuery): PivotPlan {
+    return pivotPlan(
       this.table as unknown as Table,
       Object.keys(this.schema.fields),
       this.schema.key,
       checked(() => validatePivotQuery(query, this.schema)),
       (name, rows) => this.#reduce(name, rows),
     );
-    return this.#kept({ id: `s${++this.#next}`, query: JSON.stringify(query), plan });
   }
 
   /** A new snapshot of a query: a view sorted with ties by key, and its groups. */

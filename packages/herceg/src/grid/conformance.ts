@@ -21,8 +21,11 @@
 
 import { missingValue } from "../fields/display.ts";
 import {
+  acrossBlock,
+  acrossBlockSize,
   checkPivotWindow,
-  type PivotMeta,
+  firstAcrossBlock,
+  type PivotPage,
   type PivotRequest,
   type PivotWindow,
   type PivotWindowValue,
@@ -129,8 +132,11 @@ export interface FixtureTotals {
 /**
  * A request for a window of a pivot (`pivot`, as a pivot grid asks) and
  * what must answer it, as the window carries it (`PivotWindow`, without
- * its revision, snapshot, offset, and length); `acrossCount` must match
- * where the source says it. Or the errors any of which may refuse it.
+ * its revision, snapshot, offsets, and length), with the cells and totals of
+ * every key across: the check reads them block by block, of as many keys
+ * as the source declares (`GridSchema.acrossBlockSize`), as the grid does.
+ * `acrossCount` must match where the source says it. Or the errors any of
+ * which may refuse it.
  * Sources without `pivot` skip it.
  * @experimental
  */
@@ -1397,6 +1403,64 @@ const orders: SourceFixture = {
   ],
 };
 
+/** Two block edges of 64 keys, and two keys past the second: 1 to 129, then the missing one. */
+const WIDE = 130;
+const EDGE = 64;
+const wideKeys = Array.from({ length: WIDE }, (_, k) => (k < WIDE - 1 ? k + 1 : null));
+/** "early" has an order under every key, of 1000 and its place; "late" from the second block on, of its place. */
+const EARLY = wideKeys.map((_, k) => 1000 + k);
+const LATE = wideKeys.map((_, k) => k).slice(EDGE);
+const summed = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0);
+
+const wide: SourceFixture = {
+  name: "pivot of more keys across than a block",
+  topic: "pivots",
+  description:
+    "A pivot of 130 keys across is read in blocks of the keys the source declares (`acrossBlockSize`, 64 by default): each answer lists every key, and has the cells and column totals of its block alone, for the same rows in the same order; a row without a cell in a block is still a row there, totals of rows cover every key, the missing key is last, and rows sort by a key of another block.",
+  key: "id",
+  columns: {
+    id: { kind: "number", values: Array.from({ length: 2 * WIDE - EDGE }, (_, i) => i) },
+    g: {
+      kind: "category",
+      values: [...EARLY.map(() => "early"), ...LATE.map(() => "late")],
+    },
+    k: { kind: "number", values: [...wideKeys, ...wideKeys.slice(EDGE)] },
+    v: { kind: "number", values: [...EARLY, ...LATE] },
+  },
+  steps: [
+    {
+      query: {
+        pivot: {
+          by: ["g"],
+          across: "k",
+          aggregate: [{ op: "sum", field: "v", as: "sum" }],
+          totals: true,
+          maxKeys: WIDE,
+          sort: [{ across: WIDE - 1, aggregate: "sum" }],
+        },
+      },
+      offset: 0,
+      limit: 10,
+      expect: {
+        total: 2,
+        across: wideKeys,
+        acrossCount: WIDE,
+        truncated: false,
+        rows: [
+          {
+            key: ["late"],
+            cells: wideKeys.map((_, k) => (k < EDGE ? null : [k])),
+            rowTotals: [summed(LATE)],
+          },
+          { key: ["early"], cells: EARLY.map((v) => [v]), rowTotals: [summed(EARLY)] },
+        ],
+        columnTotals: EARLY.map((v, k) => [k < EDGE ? v : v + k]),
+        grandTotal: [summed(EARLY) + summed(LATE)],
+      },
+    },
+  ],
+};
+
 const denominators: SourceFixture = {
   name: "pivot denominators",
   topic: "pivots",
@@ -1744,6 +1808,7 @@ export const GRID_SOURCE_FIXTURES: readonly SourceFixture[] = [
   bins,
   pagination,
   orders,
+  wide,
   denominators,
   pivotSorts,
   pivotTimes,
@@ -1842,8 +1907,15 @@ interface Checking {
   readonly source: GridSource;
   /** Each query's snapshot, by its JSON. */
   readonly snapshots: Map<string, string>;
-  /** Each pivot's, with what its first answer says of the whole pivot, which the others repeat. */
-  readonly pivots: Map<string, { readonly snapshot: string; readonly meta: PivotMeta }>;
+  /** Each pivot's, with what its answers say of the whole pivot, and of each block of keys by its place, which later ones repeat. */
+  readonly pivots: Map<
+    string,
+    {
+      readonly snapshot: string;
+      readonly meta: PivotPage["meta"];
+      readonly columnTotals: Map<number, PivotPage["columnTotals"]>;
+    }
+  >;
   /** Each list's total in each snapshot, which must not change. */
   readonly totals: Map<string, number>;
   /** Snapshots the source started, released when the fixture is done. */
@@ -2016,22 +2088,44 @@ async function checkPivotStep(checking: Checking, step: FixturePivot): Promise<s
   const { source, pivots } = checking;
   const query: GridPivotQuery = { ...step.query, version: 1, source: source.schema.source };
   const id = JSON.stringify(query);
-  const first = pivots.get(id);
-  const request: PivotRequest = {
-    ...requestOf(source, query, first?.snapshot ?? null),
-    offset: step.offset,
-    limit: step.limit,
-  };
-  const asked = await askStep(checking, request, step, (signal) => source.pivot!(request, signal));
-  if (!("answer" in asked)) return asked.problem;
-  const { answer } = asked;
-  try {
-    // What the grid checks of every answer, and as it does against the snapshot's first.
-    const { meta } = checkPivotWindow(answer, request, source.schema, first?.meta);
-    if (!first) pivots.set(id, { snapshot: answer.snapshot, meta });
-  } catch (error) {
-    return (error as Error).message;
+  const size = acrossBlockSize(source.schema);
+  /** The step's rows as read so far: the first block's answer, with the cells of every block. */
+  let whole: PivotWindow | null = null;
+  let page: PivotPage | null = null;
+  for (let at = 0; at === 0 || at < whole!.across.length; at += size) {
+    const said = pivots.get(id);
+    const request: PivotRequest = {
+      ...requestOf(source, query, said?.snapshot ?? null),
+      offset: step.offset,
+      limit: step.limit,
+      ...(said ? acrossBlock(said.meta.across, at, size) : firstAcrossBlock(size)),
+    };
+    const asked = await askStep(checking, request, step, (signal) =>
+      source.pivot!(request, signal),
+    );
+    if (!("answer" in asked)) return asked.problem;
+    const { answer } = asked;
+    try {
+      // What the grid checks of every answer, and as it does against the snapshot's others.
+      const read: PivotPage = checkPivotWindow(
+        answer,
+        request,
+        source.schema,
+        said
+          ? { meta: said.meta, heads: page?.heads, columnTotals: said.columnTotals.get(at) }
+          : null,
+      );
+      const totals = said?.columnTotals ?? new Map();
+      totals.set(at, read.columnTotals);
+      if (!said)
+        pivots.set(id, { snapshot: answer.snapshot, meta: read.meta, columnTotals: totals });
+      page = read;
+    } catch (error) {
+      return (error as Error).message;
+    }
+    whole = whole === null ? answer : beside(whole, answer);
   }
+  const answer = whole!;
   const expect = step.expect as Exclude<FixturePivot["expect"], { error: unknown }>;
   if (answer.acrossCount !== undefined && answer.acrossCount !== expect.acrossCount)
     return `counts ${answer.acrossCount} keys across, expected ${expect.acrossCount}`;
@@ -2053,6 +2147,15 @@ async function checkPivotStep(checking: Checking, step: FixturePivot): Promise<s
   return sameJson(said, wanted)
     ? null
     : `answered ${JSON.stringify(said)}, expected ${JSON.stringify(wanted)}`;
+}
+
+/** The window of `a`'s rows with the cells and column totals of the block across after it. */
+function beside(a: PivotWindow, b: PivotWindow): PivotWindow {
+  return {
+    ...a,
+    rows: a.rows.map((row, r) => ({ ...row, cells: [...row.cells, ...b.rows[r]!.cells] })),
+    ...(a.columnTotals && { columnTotals: [...a.columnTotals, ...b.columnTotals!] }),
+  };
 }
 
 /** A row's key and label, as the labels step reads them. */
@@ -2385,14 +2488,22 @@ async function checkNamed(
       ...base,
       pivot: { by: pivot.by, across: pivot.across, aggregate: named, totals: true },
     };
+    const size = acrossBlockSize(source.schema);
+    /** The keys the first answer lists, which the request after it names. */
+    let across: PivotPage["meta"]["across"] = [];
     const request = (snapshot: string | null): PivotRequest => ({
       ...requestOf(source, query, snapshot),
       offset: 0,
       limit: 100,
+      ...(snapshot === null ? firstAcrossBlock(size) : acrossBlock(across, 0, size)),
     });
     await twice(
       (snapshot) => source.pivot!(request(snapshot), signal),
-      (answer, snapshot) => checkPivotWindow(answer, request(snapshot), source.schema),
+      (answer, snapshot) => {
+        const page = checkPivotWindow(answer, request(snapshot), source.schema);
+        across = page.meta.across;
+        return page;
+      },
       "a pivot",
     );
   }

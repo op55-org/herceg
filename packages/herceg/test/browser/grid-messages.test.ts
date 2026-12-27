@@ -99,6 +99,7 @@ const TEMPLATES = [
   "notUpdating",
   "queryRefused",
   "someRowsFailed",
+  "someCellsFailed",
   "totalsFailed",
   "estimate",
   "week",
@@ -735,6 +736,7 @@ describe("a remote pivot's words", () => {
     await until(() => failed.model.status.error !== null || failed.model.status.failed > 0);
     await frames();
     checked(failed.grid.root);
+    expect(reached).toContain("someCellsFailed");
     failing = false;
     const empty = remotePivot(remote(many(0)));
     await until(() => !empty.model.status.starting);

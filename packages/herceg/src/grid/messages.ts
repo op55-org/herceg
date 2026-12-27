@@ -148,7 +148,12 @@ export interface GridMessages {
 
   // Remote grids and remote pivots
 
-  /** "Loading…", "Couldn't load rows", "Not loaded": a row's placeholder while it loads, once it failed, and where its window was refused. */
+  /**
+   * "Loading…", "Couldn't load rows", "Not loaded": a row's placeholder
+   * while it loads, once it failed, and where its window was refused. In a
+   * remote pivot's loaded row, `loading` names a cell still loading, which
+   * shows "…", and `notLoaded` is the text of one that failed or was refused.
+   */
   readonly loading?: string;
   readonly rowsFailed?: string;
   readonly notLoaded?: string;
@@ -161,6 +166,8 @@ export interface GridMessages {
    * after a failure, and what the grid announces of it.
    */
   readonly someRowsFailed?: (reason: string) => string;
+  /** "Some cells could not load: …": as `someRowsFailed`, in a remote pivot, whose rows may have other cells. */
+  readonly someCellsFailed?: (reason: string) => string;
   readonly totalsFailed?: (reason: string) => string;
   readonly queryRefused?: (reason: string) => string;
   /** "The rows changed where they live.": the notice and announcement once the source's snapshot expired. */

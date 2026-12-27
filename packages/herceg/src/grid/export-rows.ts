@@ -74,7 +74,7 @@ export interface LocalRows {
 export interface RowsRead {
   /** How many rows there are to read, where known. */
   readonly total: number | null;
-  /** The totals row's cells, read as the rows were asked for; null without one. */
+  /** The totals row's cells, of the rows as they were asked for, read past the last of them; null without one. */
   readonly totals: { readonly cells: readonly string[]; readonly plain: Uint8Array } | null;
   /**
    * Reads the next row into `cells` (each column's text, or raw value as

@@ -37,7 +37,13 @@ import { type KeyWriter, keyWriter } from "./group-labels.ts";
 import { declaredAggregate } from "./named-aggregates.ts";
 import type { PivotColumnOptions, PivotRowColumnOptions } from "./pivot.ts";
 import { pivotTotals } from "./pivot-query.ts";
-import { digitsAt, type PivotMeta, type PivotPage, type Results } from "./pivot-source.ts";
+import {
+  digitsAt,
+  type PivotCells,
+  type PivotHeads,
+  type PivotMeta,
+  type Results,
+} from "./pivot-source.ts";
 import {
   aggregateAs,
   aggregateKind,
@@ -270,16 +276,16 @@ export type PivotCell = CellValue & { readonly text: string };
 
 const ABSENT: PivotCell = { state: "absent", value: undefined, kind: null, records: 0, text: "" };
 
-/** What `target`'s cell holds in row `row` of `page`, of an answer with `keys` keys across. */
+/** What `target`'s cell holds in row `row` of a window of `heads`; `cells` are of its key's block, for a cell under a key. */
 export function pivotCell(
   writers: PivotWriters,
   target: PivotTarget,
-  keys: number,
-  page: PivotPage,
+  heads: PivotHeads,
+  cells: PivotCells | null,
   row: number,
 ): PivotCell {
   if (target.kind === "down") {
-    const value = page.keys[row]![target.level]!;
+    const value = heads.keys[row]![target.level]!;
     const { described, write } = writers.down[target.level]!;
     return {
       state: value === null ? "missing" : "value",
@@ -291,12 +297,16 @@ export function pivotCell(
   const width = writers.aggregates.length;
   const { aggregate } = target;
   const column = writers.aggregates[aggregate]!;
-  const total = target.kind === "total";
-  const at = total ? row : row * keys + target.key;
-  // No record holds the combination: nothing, not a missing result.
-  if (!total && page.present[at] === 0) return ABSENT;
+  let at = row;
+  let block = heads.rowTotals!;
+  if (target.kind === "across") {
+    const { acrossOffset, acrossLength, present, results } = cells!;
+    at = row * acrossLength + target.key - acrossOffset;
+    // No record holds the combination: nothing, not a missing result.
+    if (present[at] === 0) return ABSENT;
+    block = results;
+  }
   const start = at * width;
-  const block = total ? page.rowTotals! : page.cells;
   const { kind, write } = column;
   const value = result(kind, block, start + aggregate);
   const records = recordsAt(writers, block, start);
@@ -326,11 +336,17 @@ function recordsAt({ records }: PivotWriters, { values }: Results, start: number
 
 const stateOf = (value: number | string | null) => (value === null ? "missing" : "value");
 
-/** The totals row's cells, by the targets of its columns, from what every window of the snapshot says. */
+/**
+ * The totals row's cells, by the targets of its columns: the grand total,
+ * which every window of the snapshot says, and each key's, among the
+ * totals of its block of `size` keys, by the block's place (`totalsAt`).
+ */
 export function pivotTotalsRow(
   writers: PivotWriters,
   targets: ReadonlyMap<string, PivotTarget>,
   meta: PivotMeta,
+  size: number,
+  totalsAt: (place: number) => Results | null | undefined,
 ): Pick<TotalsSource, "writer" | "read"> {
   const width = writers.aggregates.length;
   return {
@@ -343,10 +359,13 @@ export function pivotTotalsRow(
       if (!target || target.kind === "down") return EMPTY_CELL;
       const { aggregate } = target;
       const { kind } = writers.aggregates[aggregate]!;
-      const total = target.kind === "total";
-      const block = total ? meta.grandTotal : meta.columnTotals;
+      let block: Results | null | undefined = meta.grandTotal;
+      let start = 0;
+      if (target.kind === "across") {
+        block = totalsAt(Math.floor(target.key / size));
+        start = (target.key % size) * width;
+      }
       if (!block) return EMPTY_CELL;
-      const start = total ? 0 : target.key * width;
       const value = result(kind, block, start + aggregate);
       const records = recordsAt(writers, block, start);
       if (value === undefined) return { state: "several", value: null, kind, records };

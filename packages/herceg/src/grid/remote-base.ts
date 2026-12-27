@@ -3,7 +3,9 @@
 // of the model, read from one snapshot of the source: its first answer
 // starts the snapshot, which later requests name. A revision holds lists of
 // rows (a pivot's one list; the query's rows or groups, and those of each
-// group expanded), each loaded in blocks of `blockSize` rows. The base asks
+// group expanded), each loaded in blocks of `blockSize` rows. A pivot has a
+// list for each block of its keys across, of the same rows, side by side
+// (`Beside`). The base asks
 // for the blocks the view needs, keeps as many as the cache holds, and says
 // what they are doing; the models say which list and place a row is of,
 // what a request asks, and what an answer means.
@@ -58,6 +60,21 @@ export const groupingOf = (query: GridQuery): string => groupingId(levelsOf(quer
 
 const slotOf = (list: BlockList, index: number) => `${list.id}\u0000${index}`;
 
+/** The lists the view needs of a model whose rows each lie in several, side by side (a pivot's, by its keys across). */
+export interface Beside {
+  /** Those of the columns in view. */
+  readonly view: readonly BlockList[];
+  /** That of the focused cell, and the row to ask for it through: a key's total comes with any row; -1 for none. */
+  readonly focused: readonly BlockList[];
+  readonly row: number;
+  /** After a scroll sideways, the one coming next if it is near, read in place of rows ahead; null after any other. */
+  readonly ahead: readonly BlockList[] | null;
+  /** Those whose requests under way go on: in view, or next to one that is. */
+  readonly near: readonly BlockList[];
+  /** Those of the columns the DOM grid mounts. */
+  readonly mounted: readonly BlockList[];
+}
+
 /** `S` is the source's schema, `C` that of the grid's columns (generated ones name no field of it). */
 export abstract class RemoteModel<
   S extends Schema = Schema,
@@ -69,6 +86,7 @@ export abstract class RemoteModel<
   readonly channel: string;
   readonly blockSize: number;
   readonly #limits: Required<BlockOptions>;
+  protected readonly settleDelay: number;
   protected disposed = false;
   #message: RemoteGridMessage | null = null;
   /** The last failure, which may be of the totals, and the last of a block. */
@@ -86,7 +104,8 @@ export abstract class RemoteModel<
   /** The rows last wanted, for telling a jump from scrolling, and their blocks, which the cache keeps. */
   #wantedFirst = 0;
   #wantedLast = 0;
-  #wantedFocus = -2;
+  /** The focused cell; undefined before the first plan, which never waits. */
+  #wantedFocus: string | null | undefined;
   #wantedDown = true;
   #working: ReadonlySet<string> = new Set();
   /** The blocks of the rows the DOM grid renders, as the last plan saw them: refused ones are asked again as they come back. */
@@ -110,8 +129,9 @@ export abstract class RemoteModel<
     this.channel = options.channel ?? "grid-rows";
     this.#limits = blockLimits(options, surface);
     this.blockSize = this.#limits.blockSize;
+    this.settleDelay = this.#limits.settleDelay;
     // Bound, not an arrow, as the listeners below are.
-    this.#settling = new Settling(this.#limits.settleDelay, this.#plan.bind(this));
+    this.#settling = new Settling(this.settleDelay, this.plan.bind(this));
   }
 
   /** Follows the selection store and asks for the rows in view from here on: the model is made. */
@@ -144,9 +164,19 @@ export abstract class RemoteModel<
    */
   protected abstract placeOf(rowIndex: number): { list: BlockList; ordinal: number; run: number };
 
-  /** The row whose block is asked for with the focus on `rowIndex`. */
-  protected focusedRow(rowIndex: number): number {
-    return rowIndex;
+  /** The lists the view needs, asked as requests are planned, where rows lie in several; null where each is of one. */
+  protected beside(): Beside | null {
+    return null;
+  }
+
+  /** Whether blocks of `list` may be asked for now (a pivot's wait while its grid scrolls sideways). */
+  protected ready(_list: BlockList): boolean {
+    return true;
+  }
+
+  /** How far `list` is beside those in view, in rows, for the cache. */
+  protected aside(_list: BlockList): number {
+    return 0;
   }
 
   /** The row index of place `ordinal` of `list`. */
@@ -156,7 +186,7 @@ export abstract class RemoteModel<
   protected abstract request(list: BlockList, index: number): void;
 
   /** Lets go of what the model keeps besides the blocks, as it is disposed. */
-  protected abstract close(): void;
+  protected close(): void {}
 
   /** What else `retry` asks again: failed blocks are asked for in the next plan. */
   protected retried(): void {}
@@ -372,7 +402,7 @@ export abstract class RemoteModel<
           }
           if (take()) {
             block.version = ++this.#versions;
-            this.#evict();
+            this.evict();
           } else list.blocks.delete(index);
           this.changed();
         },
@@ -414,7 +444,7 @@ export abstract class RemoteModel<
     }
     if (revision.snapshot === null) revision.starting = false;
     // Failed blocks count against the cache too.
-    this.#evict();
+    this.evict();
     this.changed();
   }
 
@@ -423,7 +453,7 @@ export abstract class RemoteModel<
     this.#planned = true;
     queueMicrotask(() => {
       this.#planned = false;
-      this.#plan();
+      this.plan();
     });
   }
 
@@ -435,31 +465,33 @@ export abstract class RemoteModel<
    * to settle for `settleDelay` ms, but never longer than three times that while it
    * goes on; moves of the focus (the keyboard) do not wait.
    */
-  #plan() {
+  protected plan(): void {
     if (this.disposed) return;
     const revision = this.active;
     const { length } = this.current();
     const size = this.blockSize;
     const { first, last } = rowsInView(this.top, this.viewportHeight, this.rowHeight, length);
-    const focus = this.focus?.rowIndex ?? -1;
+    const { focus } = this;
+    const cell = focus && `${focus.rowIndex} ${focus.column}`;
     type Slots = Map<string, { list: BlockList; index: number }>;
-    /** Adds the blocks of rows `[from, to)`, in order. */
-    const add = (into: Slots, from: number, to: number) => {
+    const beside = this.beside();
+    /** Adds the blocks of rows `[from, to)`, in order: of `lists`, where rows lie in several. */
+    const add = (into: Slots, from: number, to: number, lists?: readonly BlockList[]) => {
       for (let x = Math.max(0, from); x < Math.min(to, length); ) {
-        const { list, ordinal, run } = this.placeOf(x);
+        const { list: own, ordinal, run } = this.placeOf(x);
         const index = Math.floor(ordinal / size);
-        const slot = slotOf(list, index);
-        if (!into.has(slot)) into.set(slot, { list, index });
+        for (const list of lists ?? [own]) {
+          const slot = slotOf(list, index);
+          if (!into.has(slot)) into.set(slot, { list, index });
+        }
         // On to the first row that may be of another block.
         x += Math.min(run, (index + 1) * size - ordinal);
       }
     };
     const wanted: Slots = new Map();
-    add(wanted, first, last);
-    if (focus >= 0) {
-      const row = this.focusedRow(focus);
-      add(wanted, row, row + 1);
-    }
+    add(wanted, first, last, beside?.view);
+    const asked = beside?.row ?? focus?.rowIndex ?? -1;
+    if (asked >= 0) add(wanted, asked, asked + 1, beside?.focused);
     // A block ahead, in the direction of scrolling (rows behind were just
     // shown), which holds until the rows in view move; after a jump, below.
     const previousFirst = this.#wantedFirst;
@@ -471,21 +503,22 @@ export abstract class RemoteModel<
     let down = this.#wantedDown;
     if (far) down = true;
     else if (first !== previousFirst) down = first > previousFirst;
-    if (down) add(wanted, last, last + size);
-    else add(wanted, first - size, first);
+    if (beside?.ahead) add(wanted, first, last, beside.ahead);
+    else if (down) add(wanted, last, last + size, beside?.view);
+    else add(wanted, first - size, first, beside?.view);
     // Requests a little past those wanted go on, so scrolling back and forth reuses them.
     const kept: Slots = new Map(wanted);
-    add(kept, first - 2 * size, last + 2 * size);
+    add(kept, first - 2 * size, last + 2 * size, beside?.near);
     for (const block of this.#blocks(revision))
       if (block.state === "loading" && !kept.has(slotOf(block.list, block.index))) abort(block);
     this.#wantedFirst = first;
     this.#wantedLast = last;
-    this.#wantedFocus = focus;
+    this.#wantedFocus = cell;
     this.#wantedDown = down;
     // The cache keeps those, and the blocks of rows the DOM grid mounts
     // around the view (ten more on each side).
     const rendered: Slots = new Map();
-    add(rendered, first - MOUNTED, last + MOUNTED);
+    add(rendered, first - MOUNTED, last + MOUNTED, beside?.mounted);
     this.#rendered = new Set(rendered.keys());
     this.#working = new Set([...wanted.keys(), ...rendered.keys()]);
     // Windows the source refused on their own, back in view after leaving it, are asked again.
@@ -496,13 +529,13 @@ export abstract class RemoteModel<
     // A view grown smaller wants fewer blocks: the cache keeps no more than its
     // limits. Blocks dropped are none the grid has mounted (see `#working`),
     // but groups count the records loaded: listeners hear of it, last.
-    const dropped = this.#evict();
+    const dropped = this.evict();
     try {
-      if (this.#settling.waits(far, first, focus !== previousFocus)) return;
+      if (this.#settling.waits(far, first, cell !== previousFocus)) return;
       if (revision.expired !== null || revision.starting) return;
       for (const { list, index } of wanted.values()) {
         if (revision.loading >= this.#limits.maxRequests) break;
-        if (list.blocks.has(index)) continue;
+        if (list.blocks.has(index) || !this.ready(list)) continue;
         // Past a known end there is nothing to ask for.
         if (list.total !== null && index * size >= list.total) continue;
         this.request(list, index);
@@ -520,7 +553,7 @@ export abstract class RemoteModel<
    * stay, so a cache smaller than them never asks for a block again and
    * again. Whether it dropped any.
    */
-  #evict(): boolean {
+  protected evict(): boolean {
     const first = this.#wantedFirst;
     const last = this.#wantedLast;
     const size = this.blockSize;
@@ -528,14 +561,19 @@ export abstract class RemoteModel<
     const kept: { block: RemoteBlock; distance: number }[] = [];
     for (const block of this.#blocks(this.active)) {
       const { list, index } = block;
-      if (block.state === "loading" || this.#working.has(slotOf(list, index))) continue;
+      if (block.state === "loading" || this.working(list, index)) continue;
       const start = this.indexIn(list, index * size);
       const distance = start >= last ? start - last : Math.max(0, first - start - size);
-      kept.push({ block, distance });
+      kept.push({ block, distance: distance + this.aside(list) });
     }
     const going = evicted(kept, this.#limits);
     for (const { list, index } of going) list.blocks.delete(index);
     return going.length > 0;
+  }
+
+  /** Whether the view wants block `index` of `list`, or the DOM grid mounts its cells: the cache keeps it. */
+  protected working(list: BlockList, index: number): boolean {
+    return this.#working.has(slotOf(list, index));
   }
 
   // Selection

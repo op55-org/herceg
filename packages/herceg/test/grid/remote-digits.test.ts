@@ -887,6 +887,7 @@ describe("a source with digits for some of its values", () => {
         total: 2,
         across: ["East", "West"],
         truncated: false,
+        acrossOffset: 0,
         rows: [
           {
             key: ["N"],
@@ -1059,6 +1060,9 @@ describe("checks of digits", () => {
       snapshot: null,
       offset: 0,
       limit: 10,
+      acrossOffset: 0,
+      acrossLimit: 64,
+      acrossKeys: null,
     } satisfies PivotRequest;
     // As JSON reads them: 9007199254740993 and 9007199254740992 are one double.
     const answer = (keys: number[]): PivotWindow => ({
@@ -1070,6 +1074,7 @@ describe("checks of digits", () => {
       total: keys.length,
       across: ["a"],
       truncated: false,
+      acrossOffset: 0,
       rows: keys.map((key) => ({ key: [key], cells: [[1]] })),
     });
     const schema = { fields: { account: "number", kind: "category" } } as const;
@@ -1133,6 +1138,9 @@ describe("checks of digits", () => {
       snapshot: null,
       offset: 0,
       limit: 10,
+      acrossOffset: 0,
+      acrossLimit: 64,
+      acrossKeys: null,
     });
     const SUM = { op: "sum", field: "n", as: "sum" };
     const COUNT = { op: "count", as: "count" };
@@ -1147,6 +1155,7 @@ describe("checks of digits", () => {
         total: 2,
         across: ["a", "b"],
         truncated: false,
+        acrossOffset: 0,
         rows: [
           { key: ["a"], cells: [[0.1, 1], null], rowTotals: [0.1, 1], ...rows[0] },
           {
@@ -1170,7 +1179,7 @@ describe("checks of digits", () => {
       checkPivotWindow(answer, request([SUM, COUNT]), pivotSchema);
 
     it("keeps each where the source has one, in lists by column", () => {
-      const { page, meta } = check(
+      const { cells, heads, columnTotals, meta } = check(
         window(
           {
             columnTotalsDigits: [["7.10", null], null],
@@ -1183,16 +1192,16 @@ describe("checks of digits", () => {
         ),
       );
       // One sum of the first key has digits: a list for that column alone.
-      expect(page.cells.digits).toEqual([["0.1", null], undefined, undefined, undefined]);
-      expect(page.rowTotals!.digits).toEqual([[null, "7.0"], undefined]);
-      expect(meta.columnTotals!.digits).toEqual([["7.10", null, null, null]]);
+      expect(cells.results.digits).toEqual([["0.1", null], undefined, undefined, undefined]);
+      expect(heads.rowTotals!.digits).toEqual([[null, "7.0"], undefined]);
+      expect(columnTotals!.digits).toEqual([["7.10", null, null, null]]);
       expect(meta.grandTotal!.digits).toEqual([["7.1", "5"]]);
-      expect([0, 4].map((index) => digitsAt(page.cells, index))).toEqual(["0.1", null]);
-      expect(digitsAt(page.cells, 1)).toBeUndefined();
+      expect([0, 4].map((index) => digitsAt(cells.results, index))).toEqual(["0.1", null]);
+      expect(digitsAt(cells.results, 1)).toBeUndefined();
       // None anywhere: nothing kept.
       for (const answer of [window(), window({}, [{ cellDigits: [[null, null], null] }])]) {
-        const { page } = check(answer);
-        expect([page.cells.digits, page.rowTotals!.digits]).toEqual([undefined, undefined]);
+        const { cells, heads } = check(answer);
+        expect([cells.results.digits, heads.rowTotals!.digits]).toEqual([undefined, undefined]);
       }
     });
 

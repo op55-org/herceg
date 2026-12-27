@@ -127,8 +127,10 @@ as a portable JSON spec. Custom drawing code stays in the application.
   aggregates, calendar buckets, numeric bins, source-defined text order
   and equality, exact decimal digits, estimated lengths, refused windows,
   and refresh that preserves expanded groups and scroll position.
-  [Remote pivots](docs/guide/grids.md#remote-pivots) sort at the source
-  and export from one snapshot. Named aggregates can return category
+  [Remote pivots](docs/guide/grids.md#remote-pivots) sort at the source,
+  read hundreds of keys across in
+  [blocks](docs/guide/grids.md#blocks-of-keys-across) as they are scrolled
+  to, and export from one snapshot. Named aggregates can return category
   labels or mark several values in groups, totals and pivots. Local and
   remote pivots describe generated columns on the model and in click events
   and read hidden cells by column id. A pivot's cell says

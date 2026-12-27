@@ -792,6 +792,35 @@ describe("grid source conformance", () => {
         /did not ask for/,
       ),
     ).toBe(true);
+    // Blocks of keys across: another block's cells under the right place, and
+    // rows' totals of the block's keys alone.
+    expect(
+      await failed(
+        (window) =>
+          window.acrossOffset === 0
+            ? window
+            : {
+                ...window,
+                rows: window.rows.map(({ cells, ...row }) => ({
+                  ...row,
+                  cells: [...cells.slice(1), cells[0]!],
+                })),
+              },
+        /expected/,
+      ),
+    ).toBe(true);
+    expect(
+      await failed(
+        (window) => ({
+          ...window,
+          rows: window.rows.map((row) => ({
+            ...row,
+            ...(row.rowTotals && { rowTotals: row.cells.findLast((cell) => cell) ?? [0] }),
+          })),
+        }),
+        /says other rows from 0/,
+      ),
+    ).toBe(true);
     // A combination no record has, answered with a count of none.
     expect(
       await failed(
@@ -882,7 +911,9 @@ describe("grid source conformance", () => {
             fixture: "pivot of orders",
             step,
             problem:
-              "The pivot's answer says other keys across, totals (or digits of them), or rows than the snapshot's other answers",
+              total === "grandTotal"
+                ? "The pivot's answer says other keys across, totals (or digits of them), or rows than the snapshot's other answers"
+                : "The pivot's answer says other totals of the keys across from 0 than the snapshot's other answers",
           })),
         );
         expect(failures.every(({ problem }) => problem === failures[0]!.problem)).toBe(true);
@@ -1023,7 +1054,12 @@ describe("grid source conformance", () => {
             : source.schema,
           rows: source.rows.bind(source),
           totals: source.totals.bind(source),
-          pivot: source.pivot.bind(source),
+          // As a server that keeps no list of the keys.
+          pivot: async (request, signal) => {
+            if (request.snapshot !== null && !request.acrossKeys?.length)
+              throw new GridSourceError("invalid-query", "acrossKeys: name the block's keys");
+            return source.pivot(request, signal);
+          },
           release: source.release.bind(source),
         };
         tables.set(wrapper, data);

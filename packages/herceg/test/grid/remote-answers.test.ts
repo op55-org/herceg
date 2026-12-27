@@ -46,6 +46,9 @@ const totalsRequest: TotalsRequest = { ...asked, query, aggregate };
 const pivotRequest: PivotRequest = {
   ...asked,
   ...place,
+  acrossOffset: 0,
+  acrossLimit: 64,
+  acrossKeys: [1],
   query: { ...query, pivot: { by: ["region"], across: "price", aggregate, totals: true } },
 };
 const base = { revision: 1, snapshot: "s" };
@@ -84,6 +87,7 @@ const pivot = {
   kind: "pivot",
   across: [1],
   truncated: false,
+  acrossOffset: 0,
   rows: [row],
   columnTotals: [results],
   grandTotal: results,
@@ -334,10 +338,10 @@ describe("source results", () => {
   });
 
   it("distinguishes several from missing and labels in the repeated totals, checking every result's kind", () => {
-    const { meta, page } = check(pivot);
-    expect(page.cells.values).toEqual(Float64Array.of(0, NaN, NaN, 2));
-    expect(page.cells.labels).toEqual(["red"]);
-    expect(page.cells.several).toEqual(Uint8Array.of(0, 1, 1, 0));
+    const { meta, cells } = check(pivot);
+    expect(cells.results.values).toEqual(Float64Array.of(0, NaN, NaN, 2));
+    expect(cells.results.labels).toEqual(["red"]);
+    expect(cells.results.several).toEqual(Uint8Array.of(0, 1, 1, 0));
     expect(
       sameMeta(meta, check({ ...pivot, rows: [{ ...row, cells: [["blue", 1, 2, 3]] }] }).meta),
     ).toBe(true);
@@ -383,5 +387,79 @@ describe("source results", () => {
       () => check({ ...pivot, grandTotalDigits: [null, "2", null, null] }),
       /"amount" in the grand totals: digits "2", where there is no value; send null/,
     );
+  });
+});
+
+describe("windows of a pivot's keys across", () => {
+  // Five keys read in blocks of two; "A" has a cell under each, "B" under the first alone.
+  const count = [{ op: "count", as: "n" }] as const;
+  const request = (acrossOffset: number, acrossKeys: readonly number[]): PivotRequest => ({
+    ...pivotRequest,
+    query: { ...query, pivot: { by: ["region"], across: "price", aggregate: count, totals: true } },
+    acrossOffset,
+    acrossLimit: 2,
+    acrossKeys,
+  });
+  const answer = (changes: Partial<PivotWindow> = {}): PivotWindow => ({
+    ...base,
+    kind: "pivot",
+    offset: 0,
+    length: 2,
+    total: 2,
+    across: [1, 2, 3, 4, 5],
+    truncated: false,
+    acrossOffset: 2,
+    rows: [
+      { key: ["A"], cells: [[3], [4]], rowTotals: [15] },
+      { key: ["B"], cells: [null, null], rowTotals: [1] },
+    ],
+    columnTotals: [[3], [4]],
+    grandTotal: [16],
+    ...changes,
+  });
+  const middle = request(2, [3, 4]);
+
+  it("hold the cells of the keys asked for, fewer in the last block, and rows with none there", () => {
+    const { cells, meta } = checkPivotWindow(answer(), middle, schema);
+    expect(meta.across).toEqual([1, 2, 3, 4, 5]);
+    expect([cells.acrossLength, ...cells.present]).toEqual([2, 1, 1, 0, 0]);
+    const last = answer({
+      acrossOffset: 4,
+      rows: [
+        { key: ["A"], cells: [[5]], rowTotals: [15] },
+        { key: ["B"], cells: [null], rowTotals: [1] },
+      ],
+      columnTotals: [[5]],
+    });
+    expect(checkPivotWindow(last, request(4, [5]), schema).cells.acrossLength).toBe(1);
+  });
+
+  it("refuse another block's cells, and rows, totals, and keys another block's answer has otherwise", () => {
+    const every = [[1], [2], [3], [4], [5]];
+    const first = answer().rows[0]!;
+    const second = answer().rows[1]!;
+    refused(
+      () =>
+        checkPivotWindow(answer({ rows: [{ ...first, cells: every }, second] }), middle, schema),
+      /has 5 cells in row 0 for the 2 keys across asked for; send those from across\[2\] on/,
+    );
+    refused(
+      () => checkPivotWindow(answer({ columnTotals: every }), middle, schema),
+      /has 5 columnTotals for the 2 keys across asked for/,
+    );
+    refused(
+      () => checkPivotWindow(answer({ acrossOffset: 0 }), middle, schema),
+      /is of another place; echo the request's offset and acrossOffset/,
+    );
+    const { meta, heads, columnTotals } = checkPivotWindow(answer(), middle, schema);
+    const again = (changes: Partial<PivotWindow>) => () =>
+      checkPivotWindow(answer(changes), middle, schema, { meta, heads, columnTotals });
+    expect(again({})).not.toThrow();
+    // Rows whose order is not total, or whose totals count the block's keys alone.
+    const rows = /says other rows from 0 \(their order, keys, or totals\)/;
+    refused(again({ rows: [second, first] }), rows);
+    refused(again({ rows: [{ ...first, rowTotals: [7] }, second] }), rows);
+    refused(again({ rows: [{ ...first, rowTotalsDigits: ["15.0"] }, second] }), rows);
+    refused(again({ columnTotals: [[3], [9]] }), /says other totals of the keys across from 2/);
   });
 });

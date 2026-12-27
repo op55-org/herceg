@@ -1143,10 +1143,11 @@ estimate of the length while it has no count, for a group's rows too; and refuse
 a sentence the grid shows while its rows are rendered. `refresh()` reads
 a new snapshot without moving the view: expanded groups keep their places
 and lengths until the new snapshot's windows place them. Its remote pivot
-sends a pivot in the same query language and reads windows of rows with
-the keys across the source kept (the first `maxKeys`, 64 by default, with
-a notice of how many were left out) and totals the source computed over
-all of them. Exports read the whole pivot from one snapshot. Named
+sends a pivot in the same query language and reads windows of rows by
+blocks of the keys across the source kept (the first `maxKeys`, 64 by
+default, with a notice of how many were left out), whose columns are all
+there from the first answer, and totals the source computed over all of
+them. Exports read the whole pivot from one snapshot. Named
 aggregates can return labels and distinguish several values from missing
 ones. Local and remote pivots describe the key and aggregate of each
 generated column on the model and in click events, say how many records a

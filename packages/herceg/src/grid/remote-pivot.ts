@@ -2,6 +2,11 @@
 // `herceg/grid/remote` with its DOM grid. Its rows are the pivot's, one per
 // combination of the keys down, read in blocks from one snapshot per query
 // as they come into view, as a remote grid's records are (remote-blocks.ts).
+// A block holds the cells of its rows under one block of the keys across, of
+// the size the source declares. Each block of keys is a list of its own,
+// side by side with the others, which the shared model loads, aborts, and
+// lets go of as it does any lists (`Beside`); a row's keys down and totals,
+// which every block of its rows says, are kept once beside them (`Heads`).
 // Its columns are generated from what every window of the snapshot says,
 // the keys across kept: one per field down, per key across and aggregate,
 // and per total (remote-pivot-columns.ts), named by what they show, so
@@ -21,6 +26,7 @@ import {
   type GridCellRead,
   type GridDisplay,
   type GridPresentation,
+  type GridRange,
   type GridRef,
   type GridSettings,
   type GridTotalsRow,
@@ -45,23 +51,29 @@ import { plain } from "./looks.ts";
 import type { PivotColumnOptions, PivotRowColumnOptions } from "./pivot.ts";
 import { MAX_KEYS, validatePivotQuery } from "./pivot-query.ts";
 import {
+  acrossBlock,
+  acrossBlockSize,
   checkPivotWindow,
+  firstAcrossBlock,
+  type PivotCells,
+  type PivotHeads,
   type PivotMeta,
-  type PivotPage,
   type PivotRequest,
   type Results,
 } from "./pivot-source.ts";
 import type { GridPivotQuery, GridPivotQueryOf, GridPivotSort } from "./query.ts";
-import { groupingOf, RemoteModel } from "./remote-base.ts";
+import { type Beside, groupingOf, RemoteModel } from "./remote-base.ts";
 import {
   type BlockOptions,
   blockOf,
   newRevision,
+  type PlaceholderState,
   placeholderState,
   placeholderText,
   placeholderVersion,
 } from "./remote-blocks.ts";
 import type { GridPivotQueryInput, RemoteGridStatus } from "./remote-model-types.ts";
+import { AcrossScroll } from "./remote-pivot-across.ts";
 import {
   describePivot,
   type PivotPresentation,
@@ -103,7 +115,9 @@ export interface RemotePivotModelOptions<S extends Schema = Schema>
   channel?: string;
   /**
    * Columns a query may generate: its `maxKeys` (64 by default) times its
-   * aggregates, at most `generatedColumns` (1,024 by default).
+   * aggregates, at most `generatedColumns` (1,024 by default). It bounds
+   * the columns the page holds, not what one request asks for, which is a
+   * block of the keys (`acrossBlockSize` of the source's schema).
    */
   limits?: { readonly generatedColumns?: number };
 }
@@ -147,23 +161,42 @@ export interface RemotePivotStatus extends RemoteGridStatus {
   readonly truncated: boolean | null;
 }
 
-/** One query's answer: one list, of the pivot's rows. */
+/** One query's answer: the pivot's rows, in a list for each block of its keys across. */
 interface Revision extends RemoteRevision {
   readonly query: GridPivotQuery;
-  list: List;
+  /** Its lists, by the place of their block across: the first alone until the first answer says how many keys there are. */
+  readonly across: List[];
   /** What every window of the snapshot says: null until the first answer. */
   meta: PivotMeta | null;
+  /** The keys and totals of rows, by their block down. */
+  readonly heads: Map<number, Heads>;
+  /** The totals of each block's keys across, by its place, which every window of it repeats: none until one comes, or where the query asks for none. Exports read it too. */
+  columnTotals: (Results | null)[];
   /** Rows shown before the first answer: as many as the last query's. */
   readonly provisional: number;
 }
 
+/** The pivot's rows, with their cells under one block of its keys across. */
 interface List extends BlockList {
+  /** The place of its block of keys among them. */
+  readonly place: number;
   total: number | null;
   readonly blocks: Map<number, Block>;
 }
 
 interface Block extends RemoteBlock {
-  page: PivotPage | null;
+  cells: PivotCells | null;
+}
+
+/**
+ * The keys and totals of a block of rows, however many blocks hold cells of
+ * them. They stay while a block of the rows does, or the grid shows them.
+ */
+interface Heads extends PivotHeads {
+  readonly bytes: number;
+  /** Counts changes of what the rows' cells show, which `shown` says. */
+  version: number;
+  shown: string;
 }
 
 /** The columns as generated: by the writers and the answer's keys across they were made from. */
@@ -190,10 +223,18 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
   #writers: PivotWriters;
   #generated: Generated | null = null;
   readonly #placed = new GeneratedColumns();
+  /** Keys across a request asks for, as the source declares. */
+  readonly #acrossSize: number;
+  readonly #scroll: AcrossScroll;
+  /** The places of the blocks across in view as requests were last planned, and the lists asked for as the scrolling last rested. */
+  #inView: readonly number[] = [0];
+  #rested: ReadonlySet<BlockList> = new Set();
+  #versions = 0;
   /** The query's sort as column ids, made once per query. */
   #sorted: { query: GridPivotQuery; keys: readonly SortKey[] } | null = null;
   readonly #totalsSource: TotalsSource = {
-    key: () => `${this.#revision.number} ${this.#totalsState()}`,
+    key: () =>
+      `${this.#revision.number} ${this.#totalsState()} ${this.#revision.across.map((list) => (this.#totalsIn(list) ? "" : this.#awaiting(list.blocks.values())))}`,
     state: () => this.#totalsState(),
     // Writers are made again as the columns are generated again.
     totals: () => this.#generated,
@@ -201,6 +242,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
     read: (column) => {
       const state = this.#totalsState();
       if (state !== "loaded") return { state, value: undefined, kind: null };
+      const list = this.#listAt(column.id);
+      if (list && !this.#totalsIn(list)) return this.#unread(this.#awaiting(list.blocks.values()));
       return this.#totalsOf().read(column);
     },
     look: () => undefined,
@@ -215,6 +258,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
         `${SURFACE} limits.generatedColumns: expected a whole number of columns, 1 or more; received ${generated}`,
       );
     this.#generatedColumns = generated;
+    this.#acrossSize = acrossBlockSize(this.schema);
+    this.#scroll = new AcrossScroll(this.settleDelay, this.plan.bind(this));
     const rowColumns = (plain(options.rowColumns) ?? {}) as PivotPresentation["rowColumns"];
     for (const field of Object.keys(rowColumns))
       if (!Object.hasOwn(this.schema.fields, field))
@@ -238,13 +283,24 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
     const revision: Revision = {
       ...newRevision(++this.#revisions, query),
       lists: new Map(),
-      list: undefined as unknown as List,
+      across: [],
       meta: null,
+      heads: new Map(),
+      columnTotals: [],
       provisional: rows,
     };
-    revision.list = { revision, id: "", total: null, blocks: new Map() };
-    revision.lists.set(revision.list.id, revision.list);
+    this.#addList(revision);
     return revision;
+  }
+
+  /** The list of the next block of keys across. */
+  #addList(revision: Revision) {
+    const place = revision.across.length;
+    const id = String(place);
+    const total = revision.meta?.total ?? null;
+    const list: List = { revision, id, place, total, blocks: new Map() };
+    revision.across.push(list);
+    revision.lists.set(id, list);
   }
 
   // Query
@@ -272,9 +328,13 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
   }
 
   get status(): RemotePivotStatus {
-    const { meta } = this.#revision;
+    const { meta, heads } = this.#revision;
+    const status = this.blockStatus();
+    let { bytes } = status;
+    for (const rows of heads.values()) bytes += rows.bytes;
     return {
-      ...this.blockStatus(),
+      ...status,
+      bytes,
       total: meta?.total ?? null,
       // A pivot's windows say how many rows it has: it has no estimate.
       estimate: null,
@@ -362,15 +422,16 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
   }
 
   row(rowIndex: number): RemotePivotRow {
-    const { list, block, row } = this.#at(rowIndex);
+    const { index, heads, row } = this.#at(rowIndex);
+    const { across, meta } = this.#revision;
     const shown = {
       ref: this.refAt(rowIndex),
       level: 1,
       setIndex: rowIndex,
-      setSize: list.total ?? -1,
+      setSize: meta?.total ?? -1,
     };
-    if (block?.state !== "loaded") {
-      const state = placeholderState(block, list);
+    if (!heads) {
+      const state = this.#awaitingRow(index);
       return {
         kind: "placeholder",
         ...shown,
@@ -379,8 +440,44 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
         indent: 0,
       };
     }
-    this.touch(block);
-    return { kind: "row", ...shown, version: block.version, key: block.page!.keys[row]! };
+    // The version moves as any block of the rows comes, fails, or goes: the
+    // DOM grid then writes the rows' cells again.
+    const cells = across
+      .map((list) => {
+        const block = list.blocks.get(index);
+        if (block?.state !== "loaded") return placeholderState(block, list);
+        this.touch(block);
+        return block.version;
+      })
+      .join();
+    if (cells !== heads.shown) {
+      heads.shown = cells;
+      heads.version = ++this.#versions;
+    }
+    return { kind: "row", ...shown, version: heads.version, key: heads.keys[row]! };
+  }
+
+  /** What is shown for cells none of `blocks` has loaded: loading while one may still come. */
+  #awaiting(blocks: Iterable<Block>): PlaceholderState {
+    const states = Array.from(blocks, ({ state }) => state);
+    return (
+      (["loading", "failed", "refused"] as const).find((state) => states.includes(state)) ??
+      (this.#revision.expired ? "failed" : "loading")
+    );
+  }
+
+  /** What rows of block `index` show before any block of them has loaded. */
+  #awaitingRow(index: number): PlaceholderState {
+    return this.#awaiting(this.#revision.across.flatMap(({ blocks }) => blocks.get(index) ?? []));
+  }
+
+  /** A cell not read, in a loaded row or the totals row: never empty, as an empty cell says no record has the combination. */
+  #unread(state: PlaceholderState) {
+    const { loading = "Loading…", notLoaded = "Not loaded" } = this.messages;
+    const cell = { ...EMPTY_CELL, state };
+    return state === "loading"
+      ? { ...cell, text: "…", name: loading }
+      : { ...cell, text: notLoaded };
   }
 
   textAt(rowIndex: number, columnIndex: number): string {
@@ -404,15 +501,22 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
     const target = targets.get(id);
     if (!target)
       throw new RangeError(`cellAt: no pivot column "${id}"; give an id from model.columns`);
-    const { list, block, row } = this.#at(rowIndex);
+    const { index, heads, row } = this.#at(rowIndex);
     const bare = { look: undefined, link: undefined };
-    if (block?.state !== "loaded") {
-      const state = placeholderState(block, list);
+    if (!heads) {
+      const state = this.#awaitingRow(index);
       const text = id === layout[0]?.id ? placeholderText(state, this.messages) : "";
       return { ...EMPTY_CELL, state, text, ...bare };
     }
-    const keys = this.#revision.meta!.across.length;
-    return { ...pivotCell(writers, target, keys, block.page!, row), ...bare };
+    let cells: PivotCells | null = null;
+    if (target.kind === "across") {
+      const list = this.#listOf(target.key);
+      const block = list.blocks.get(index);
+      if (block?.state !== "loaded")
+        return { ...this.#unread(placeholderState(block, list)), ...bare };
+      cells = block.cells;
+    }
+    return { ...pivotCell(writers, target, heads, cells, row), ...bare };
   }
 
   /** The totals row, where the query asks for `totals.row`: each key's totals, and every row's. */
@@ -443,10 +547,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
 
   /** The loaded row's keys down, by field. */
   rowValues(rowIndex: number): (field: string) => number | string | null {
-    const { block, row } = this.#at(rowIndex);
-    if (block?.state !== "loaded")
-      throw new RangeError(`${SURFACE} rowValues: row ${rowIndex} is not loaded`);
-    const key = block.page!.keys[row]!;
+    const key = this.#keyAt(rowIndex);
+    if (!key) throw new RangeError(`${SURFACE} rowValues: row ${rowIndex} is not loaded`);
     const { down } = this.#writers;
     return (field) => {
       const k = down.findIndex((level) => level.field === field);
@@ -478,7 +580,9 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
       expired: revision.expired !== null,
       release,
       blockSize: this.blockSize,
+      acrossSize: this.#acrossSize,
       meta: revision.meta!,
+      columnTotals: revision.columnTotals,
       first: null,
       writers,
       targets,
@@ -508,6 +612,7 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
       query: revision.query,
       revision: revision.number,
       blockSize: this.blockSize,
+      acrossSize: this.#acrossSize,
       writers: this.#writers,
       columns: this.columnList,
       placed: copyColumns(this.#placed),
@@ -613,13 +718,11 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
   selectionState(rowIndex: number): SelectionState {
     const selection = this.selectionStore.get(this.channel);
     if (!selection) return "none";
-    const { block, row } = this.#at(rowIndex);
-    if (block?.state !== "loaded") return "none";
+    const key = this.#keyAt(rowIndex);
+    if (!key) return "none";
     const scope = this.ownScope(selection);
     if (!scope) return "none";
-    return scope.path === null || groupId(scope.path) === groupId(block.page!.keys[row]!)
-      ? "all"
-      : "none";
+    return scope.path === null || groupId(scope.path) === groupId(key) ? "all" : "none";
   }
 
   /**
@@ -628,8 +731,8 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
    * too). A row selected alone, toggled, clears it; ranges are refused.
    */
   protected applySelect(rowIndex: number, mode: SelectMode): void {
-    const { block, row } = this.#at(rowIndex);
-    if (block?.state !== "loaded") {
+    const key = this.#keyAt(rowIndex);
+    if (!key) {
       this.say(this.messages.selectLoading ?? "Rows still loading cannot be selected");
       return;
     }
@@ -644,19 +747,15 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
       this.writeSelection(this.selectionStore, this.channel, null);
       return;
     }
-    this.selectMatching(block.page!.keys[row]!);
+    this.selectMatching(key);
   }
 
   protected selectedAlone(rowIndex: number): boolean {
     const current = this.selectionStore.get(this.channel);
-    const { block, row } = this.#at(rowIndex);
-    if (!current || block?.state !== "loaded") return false;
+    const key = this.#keyAt(rowIndex);
+    if (!current || !key) return false;
     const scope = this.ownScope(current);
-    return (
-      scope !== null &&
-      scope.path !== null &&
-      groupId(scope.path) === groupId(block.page!.keys[row]!)
-    );
+    return scope !== null && scope.path !== null && groupId(scope.path) === groupId(key);
   }
 
   // For the shared models (base.ts, remote-base.ts)
@@ -666,19 +765,98 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
   }
 
   protected placeOf(rowIndex: number): { list: List; ordinal: number; run: number } {
-    return { list: this.#revision.list, ordinal: rowIndex, run: Number.POSITIVE_INFINITY };
+    return { list: this.#revision.across[0]!, ordinal: rowIndex, run: Number.POSITIVE_INFINITY };
   }
 
-  /** The first of its block: the totals row, past the last row, is of the last block unless that is full. */
-  protected override focusedRow(rowIndex: number): number {
-    return rowIndex - (rowIndex % this.blockSize);
+  /**
+   * The lists of the columns in view, those held at the edges too. Where no
+   * column in view is of a key, one of those last in view, as rows need a
+   * list to come from, and none is ahead. After a scroll sideways, the next
+   * one that way is, once within another width of the view.
+   */
+  protected override beside(): Beside | null {
+    const { across } = this.#revision;
+    if (across.length === 1) return null;
+    const { focus, left, top, columnLayout: layout } = this;
+    const scroll = this.#scroll;
+    scroll.follow({ left, top, layout, focus: focus && `${focus.rowIndex} ${focus.column}` });
+    /** The lists of a range's columns, and of those held at the edges. */
+    const listsOf = ({ columnStart, columnEnd }: GridRange): List[] => {
+      const columns = layout.filter(
+        ({ pinned }, at) => pinned || (at >= columnStart && at < columnEnd),
+      );
+      return [...new Set(columns.flatMap(({ id }) => this.#listAt(id) ?? []))];
+    };
+    const range = this.visibleRange({ rows: 0, columns: 0 });
+    const { rowStart, columnStart, columnEnd } = range;
+    const view = listsOf(range);
+    const { direction } = scroll;
+    const ahead: List[] | null = direction && view.length ? [] : null;
+    if (!view.length) view.push(across[this.#inView[0]!] ?? across[0]!);
+    this.#inView = view.map(({ place }) => place);
+    // A focused cell of no key needs its row's keys alone, from whichever list has them.
+    let row = focus?.rowIndex ?? -1;
+    const block = Math.floor(row / this.blockSize);
+    const key = this.#listAt(focus?.column);
+    const focused = key ?? across.find(({ blocks }) => blocks.has(block)) ?? view[0]!;
+    // A focused total comes with its key's cells of any rows: those asked for already, or in view.
+    if (row === this.rowCount) {
+      const pending = [...focused.blocks.values()].find(({ state }) => state === "loading");
+      if (!key || this.#totalsIn(key)) row = -1;
+      else row = pending ? pending.index * this.blockSize : Math.min(rowStart, row - 1);
+    }
+    for (let k = 1; ahead?.length === 0 && k <= columnEnd - columnStart; k++) {
+      const next = this.#listAt(layout[direction > 0 ? columnEnd - 1 + k : columnStart - k]?.id);
+      if (next && !view.includes(next)) ahead.push(next);
+    }
+    if (!scroll.moving) this.#rested = new Set([...view, focused, ...(ahead ?? [])]);
+    return {
+      view,
+      focused: [focused],
+      row,
+      ahead,
+      near: across.filter((list) => this.aside(list) <= this.blockSize),
+      mounted: listsOf(this.visibleRange()),
+    };
+  }
+
+  /** While the grid scrolls sideways, only blocks of the keys it last rested on. */
+  protected override ready(list: BlockList): boolean {
+    return !this.#scroll.moving || this.#rested.has(list);
+  }
+
+  /** A block of keys away counts as a block of rows. */
+  protected override aside(list: BlockList): number {
+    const { place } = list as List;
+    return this.blockSize * Math.min(...this.#inView.map((other) => Math.abs(other - place)));
+  }
+
+  /** Rows keep their keys and totals while the view needs them, or a block of their cells is there. */
+  protected override evict(): boolean {
+    const dropped = super.evict();
+    const { across, heads } = this.#revision;
+    for (const index of heads.keys())
+      if (
+        !across.some(
+          (list) => list.blocks.get(index)?.state === "loaded" || this.working(list, index),
+        )
+      )
+        heads.delete(index);
+    return dropped;
   }
 
   protected indexIn(_list: List, ordinal: number): number {
     return ordinal;
   }
 
-  protected close(): void {}
+  protected override end(revision: Revision): void {
+    super.end(revision);
+    this.#scroll.reset();
+    this.#rested = new Set();
+    revision.heads.clear();
+    // Exports of the revision keep the ones they read.
+    revision.columnTotals = [];
+  }
 
   protected catchUp(previous: GridDisplay | undefined): GridDisplay {
     const revision = this.#revision;
@@ -738,23 +916,55 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
     return meta ? meta.total : Math.max(provisional, this.blockSize);
   }
 
-  /** Where the row at `rowIndex` is loaded: its block, and its row in it. */
-  #at(rowIndex: number): { list: List; block: Block | undefined; row: number } {
+  /** Where the row at `rowIndex` is: its block down, that block's keys and totals once loaded, and its row in it. */
+  #at(rowIndex: number): { index: number; heads: Heads | undefined; row: number } {
     const length = this.current().length;
     if (!(Number.isInteger(rowIndex) && rowIndex >= 0 && rowIndex < length))
       throw new RangeError(`Row ${rowIndex} is not among the grid's ${length} rows`);
-    const { list } = this.#revision;
     const index = Math.floor(rowIndex / this.blockSize);
-    return { list, block: list.blocks.get(index), row: rowIndex - index * this.blockSize };
+    return {
+      index,
+      heads: this.#revision.heads.get(index),
+      row: rowIndex - index * this.blockSize,
+    };
   }
 
-  /** The totals as the source answered them, for the columns as generated from that answer. */
+  /** The keys down of the row at `rowIndex`, once loaded. */
+  #keyAt(rowIndex: number): GroupKey | undefined {
+    const { heads, row } = this.#at(rowIndex);
+    return heads?.keys[row];
+  }
+
+  /** The list of the block across that column `id` is of, if it is of a key. */
+  #listAt(id: string | undefined): List | undefined {
+    const target = this.#generated!.targets.get(id ?? "");
+    return target?.kind === "across" ? this.#listOf(target.key) : undefined;
+  }
+
+  /** The totals of a list's keys, once a window of it has come. */
+  #totalsIn({ place }: List): Results | null | undefined {
+    return this.#revision.columnTotals[place];
+  }
+
+  /** The list of a key across, by its place, once an answer has listed it. */
+  #listOf(key: number): List {
+    return this.#revision.across[Math.floor(key / this.#acrossSize)]!;
+  }
+
+  /** The totals as the source answered them, for the columns as generated from its first answer. */
   #totalsOf(): Pick<TotalsSource, "writer" | "read"> {
     const { writers, targets } = this.#generated!;
-    return pivotTotalsRow(writers, targets, this.#revision.meta!);
+    const { meta, columnTotals } = this.#revision;
+    return pivotTotalsRow(
+      writers,
+      targets,
+      meta!,
+      this.#acrossSize,
+      (place) => columnTotals[place],
+    );
   }
 
-  /** Where the totals are: with the first answer, which every window repeats; failed with it. */
+  /** Where the totals of all are: with the first answer, which every window repeats; failed with it. */
   #totalsState(): "loading" | "loaded" | "failed" {
     return this.#revision.meta ? "loaded" : this.awaited;
   }
@@ -810,7 +1020,9 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
 
   protected request(list: List, index: number): void {
     const revision = this.#revision;
-    const block: Block = { ...blockOf(list, index), page: null };
+    const { meta, heads } = revision;
+    const size = this.#acrossSize;
+    const block: Block = { ...blockOf(list, index), cells: null };
     const request: PivotRequest = {
       query: revision.query,
       revision: revision.number,
@@ -818,18 +1030,40 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
       snapshot: revision.snapshot,
       offset: index * this.blockSize,
       limit: this.blockSize,
+      ...(meta ? acrossBlock(meta.across, list.place * size, size) : firstAcrossBlock(size)),
     };
     this.load(
       block,
       (signal) => this.source.pivot!(request, signal),
       (data) => {
-        const { meta, page } = checkPivotWindow(data, request, this.schema, revision.meta);
+        const columnTotals = this.#totalsIn(list);
+        const held = heads.get(index);
+        const page = checkPivotWindow(
+          data,
+          request,
+          this.schema,
+          revision.meta && { meta: revision.meta, heads: held, columnTotals },
+        );
         return () => {
-          revision.meta ??= meta;
-          list.total = meta.total;
-          block.page = page;
-          block.bytes = bytesOf(page);
-          return page.length > 0;
+          if (!revision.meta) {
+            revision.meta = page.meta;
+            list.total = page.meta.total;
+            while (revision.across.length * size < page.meta.across.length) this.#addList(revision);
+          }
+          revision.columnTotals[list.place] ??= page.columnTotals;
+          // None past the end of a pivot shorter than was shown.
+          if (page.heads.keys.length === 0) return false;
+          block.cells = page.cells;
+          block.bytes = cellBytes(page.cells);
+          const rows = held ?? {
+            ...page.heads,
+            bytes: headBytes(page.heads),
+            version: 0,
+            shown: "",
+          };
+          block.shared = rows;
+          heads.set(index, rows);
+          return true;
         };
       },
     );
@@ -897,13 +1131,15 @@ function sameColumns(a: PivotWriters, b: PivotWriters): boolean {
   );
 }
 
-/** Bytes a block keeps: its results, and its keys at two bytes a character. */
-function bytesOf(page: PivotPage): number {
-  let bytes =
-    resultBytes(page.cells) +
-    page.present.byteLength +
-    (page.rowTotals ? resultBytes(page.rowTotals) : 0);
-  for (const key of page.keys) {
+/** Bytes a block's cells keep. */
+function cellBytes({ results, present }: PivotCells): number {
+  return resultBytes(results) + present.byteLength;
+}
+
+/** Bytes rows' keys and totals keep: keys at two bytes a character. */
+function headBytes({ keys, rowTotals }: PivotHeads): number {
+  let bytes = rowTotals ? resultBytes(rowTotals) : 0;
+  for (const key of keys) {
     bytes += 16;
     for (const value of key) bytes += typeof value === "string" ? 2 * value.length + 16 : 8;
   }

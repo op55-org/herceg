@@ -1,20 +1,22 @@
 // What a source answers a pivot query with (`GridSource.pivot`): a window
 // of its rows, one per combination of the keys down, each with a vector of
-// aggregates per key across, and what is the same in every window of a
-// snapshot (the keys across, how many rows there are, the totals), so any
-// window can be read first and on its own. Plain JSON, which a server
+// aggregates per key of one block of the keys across, and what is the same
+// in every window of a snapshot (every key across, how many rows there are,
+// the grand total), so any window can be read on its own. Plain JSON, which a server
 // behind HTTP can write as it is; the grid checks each answer
 // (`checkPivotWindow`) and packs its results in reading order.
 
 import type { GroupKey } from "../data/groups.ts";
 import { missingValue } from "../fields/display.ts";
 import { fits, groupLevels } from "./group-keys.ts";
+import { compareKeys } from "./key-order.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
 import { aggregateAs, aggregateKind, type GridPivotQuery, type GridSchema, show } from "./query.ts";
 import {
   answerKeys,
   checkPathKeys,
   digitsProblem,
+  encodeGroupPath,
   type GridSeveral,
   GridSourceError,
   type GroupPath,
@@ -23,9 +25,9 @@ import {
 } from "./source.ts";
 
 /**
- * A request for `limit` rows of a pivot from `offset`, from the snapshot
- * named (null to start one, which the grid releases once, as rows'
- * requests' snapshots).
+ * A request for `limit` rows of a pivot from `offset`, with the cells of
+ * one block of its keys across, from the snapshot named (null to start one,
+ * which the grid releases once, as rows' requests' snapshots).
  * @experimental
  */
 export interface PivotRequest {
@@ -36,6 +38,19 @@ export interface PivotRequest {
   readonly snapshot: string | null;
   readonly offset: number;
   readonly limit: number;
+  /**
+   * The block of keys across whose cells are asked for: up to `acrossLimit`
+   * keys, as many as the schema's `acrossBlockSize`, from place
+   * `acrossOffset` of the answer's `across`, a multiple of it.
+   */
+  readonly acrossOffset: number;
+  readonly acrossLimit: number;
+  /**
+   * The block's keys, as the snapshot's answers list them in `across`. Null
+   * in the request that starts a snapshot, which is always for the first
+   * block: no answer has listed them yet.
+   */
+  readonly acrossKeys: GroupPath | null;
 }
 
 /**
@@ -103,9 +118,9 @@ export type PivotDigits = readonly (string | null)[];
 
 /**
  * A row of a pivot: its key down (a value of each field of `by`, as group
- * paths carry them), its cells (for each key across, the vector of the
- * query's aggregates in order, or null where no row holds the
- * combination), and with `totals.columns` its totals over every key across,
+ * paths carry them), its cells (for each key across of the block asked for,
+ * the vector of the query's aggregates in order, or null where no row holds
+ * the combination), and with `totals.columns` its totals over every key across,
  * those left out too. `cellDigits` and `rowTotalsDigits` hold exact digits
  * beside them: for each cell, and for the totals, a vector, or null where
  * none of its results has any.
@@ -121,11 +136,14 @@ export interface PivotRow {
 
 /**
  * An answer to a `PivotRequest`: its rows, and what every window of the
- * snapshot repeats. `total` counts the pivot's rows; `across` are the keys
- * kept, in the query's order across, `truncated` whether keys were left
- * out (of `acrossCount` in all, where the source knows). With
- * `totals.row`, `columnTotals` are each kept key's totals over every row;
- * with both totals, `grandTotal` the totals of every row.
+ * snapshot repeats. `total` counts the pivot's rows; `across` are all the
+ * keys kept, in the query's order across, whichever of them were asked for,
+ * `truncated` whether keys were left out past `maxKeys` (of `acrossCount` in
+ * all, where the source knows). `acrossOffset` is the request's: the cells
+ * and `columnTotals` are of the keys from that place, up to its
+ * `acrossLimit`. With `totals.row`, `columnTotals` are each of those keys'
+ * totals over every row; with both totals, `grandTotal` the totals of
+ * every row.
  * @experimental
  */
 export interface PivotWindow {
@@ -138,6 +156,7 @@ export interface PivotWindow {
   readonly across: GroupPath;
   readonly acrossCount?: number | undefined;
   readonly truncated: boolean;
+  readonly acrossOffset: number;
   readonly rows: readonly PivotRow[];
   readonly columnTotals?: readonly (readonly PivotWindowValue[])[] | undefined;
   readonly grandTotal?: readonly PivotWindowValue[] | undefined;
@@ -151,21 +170,66 @@ export interface PivotMeta {
   readonly across: GroupKey;
   readonly acrossCount: number | null;
   readonly truncated: boolean;
-  /** Each kept key's totals, aggregate by aggregate (NaN missing); null without `totals.row`. */
-  readonly columnTotals: Results | null;
   readonly grandTotal: Results | null;
 }
 
-/** A window's rows as the grid keeps them, packed. */
-export interface PivotPage {
-  readonly offset: number;
-  readonly length: number;
+/** What every window of the same rows says alike: their keys down, and their totals over every key across. */
+export interface PivotHeads {
   readonly keys: readonly GroupKey[];
+  readonly rowTotals: Results | null;
+}
+
+/** A window's cells as the grid keeps them, packed: of its rows, under the keys of its block across. */
+export interface PivotCells {
+  readonly acrossOffset: number;
+  /** The keys of the block: fewer than asked for in the last. */
+  readonly acrossLength: number;
   /** Row by row, key across by key, aggregate by aggregate; NaN where missing or absent. */
-  readonly cells: Results;
+  readonly results: Results;
   /** Row by row, key by key: 1 where some row holds the combination. */
   readonly present: Uint8Array;
-  readonly rowTotals: Results | null;
+}
+
+/** A window as the grid reads it, in the parts it keeps apart. */
+export interface PivotPage {
+  readonly meta: PivotMeta;
+  readonly heads: PivotHeads;
+  readonly cells: PivotCells;
+  /** The totals of the block's keys, aggregate by aggregate (NaN missing); null without `totals.row`. */
+  readonly columnTotals: Results | null;
+}
+
+/** What a snapshot's other answers said that one must repeat: of every window, of its rows, and of its keys. */
+export interface PivotSaid {
+  readonly meta: PivotMeta;
+  readonly heads?: PivotHeads | undefined;
+  readonly columnTotals?: Results | null | undefined;
+}
+
+/** Keys across a request asks for, as the source declares (`GridSchema.acrossBlockSize`). */
+export function acrossBlockSize({
+  source,
+  acrossBlockSize: size = 64,
+}: Pick<GridSchema, "source" | "acrossBlockSize">): number {
+  if (!(Number.isSafeInteger(size) && size > 0))
+    throw new RangeError(
+      `The schema of ${show(source)}, acrossBlockSize: expected a whole number, 1 or more; received ${show(size)}`,
+    );
+  return size;
+}
+
+/** The keys of a block across from place `acrossOffset` of `across`, as a request names them. */
+export function acrossBlock(across: GroupKey, acrossOffset: number, acrossLimit: number) {
+  return {
+    acrossOffset,
+    acrossLimit,
+    acrossKeys: encodeGroupPath(across.slice(acrossOffset, acrossOffset + acrossLimit)),
+  };
+}
+
+/** The first block across, as the request that starts a snapshot asks for it: its keys are not known yet. */
+export function firstAcrossBlock(acrossLimit: number) {
+  return { acrossOffset: 0, acrossLimit, acrossKeys: null };
 }
 
 const WINDOW_KEYS = [
@@ -178,6 +242,7 @@ const WINDOW_KEYS = [
   "across",
   "acrossCount",
   "truncated",
+  "acrossOffset",
   "rows",
   "columnTotals",
   "grandTotal",
@@ -189,24 +254,25 @@ const ROW_KEYS = ["key", "cells", "rowTotals", "cellDigits", "rowTotalsDigits"];
 /**
  * Checks an answer against its request and the query's keys, and gives
  * what it says, packed: throws a `GridSourceError` ("invalid-response")
- * unless it is of the request's revision, snapshot, and place, has as many
+ * unless it is of the request's revision, snapshot, and places, has as many
  * rows as there are from its offset up to its limit, keys across that its
  * level keys, none twice, in order (labels in the source's own order where
  * its schema says `textOrder: "source"`), missing last, at most `maxKeys`
  * (all of them unless truncated), rows keyed as their levels key them and
- * none twice in the window, a vector of each aggregate's results per
- * observed cell, counts whole and not negative, digits that are their
- * results' own, and the totals the query asks for, no others. Of a source
- * without infinities (`infinities: false`), a number that is not finite
- * reads as missing, keys too. `said` is what the snapshot's other answers
- * say, where one has come: the same.
+ * none twice in the window, a cell for each key of the block asked for, a
+ * vector of each aggregate's results per observed cell, counts whole and
+ * not negative, digits that are their results' own, and the totals the
+ * query asks for, no others. Of a source without infinities (`infinities:
+ * false`), a number that is not finite reads as missing, keys too. `said`
+ * is what the snapshot's other answers say, where one has come: of the
+ * whole pivot, of these rows, and of these keys across, the same.
  */
 export function checkPivotWindow(
   answer: PivotWindow,
   request: PivotRequest,
   schema: Pick<GridSchema, "fields" | "aggregates" | "textOrder" | "infinities">,
-  said: PivotMeta | null = null,
-): { meta: PivotMeta; page: PivotPage } {
+  said: PivotSaid | null = null,
+): PivotPage {
   const kinds = schema.fields as Readonly<Record<string, string>>;
   const infinities = schema.infinities !== false;
   const ownOrder = schema.textOrder === "source";
@@ -223,7 +289,9 @@ export function checkPivotWindow(
   if (typeof answer.snapshot !== "string") fail("names no snapshot");
   if (request.snapshot !== null && answer.snapshot !== request.snapshot)
     fail("comes from another snapshot");
-  if (answer.offset !== request.offset) fail("is of another place");
+  const { acrossOffset, acrossLimit } = request;
+  if (answer.offset !== request.offset || answer.acrossOffset !== acrossOffset)
+    fail("is of another place; echo the request's offset and acrossOffset");
   const { total, length } = answer;
   if (!(Number.isSafeInteger(total) && total >= 0)) fail(`has a total of ${show(total)}`);
   if (length !== Math.min(request.limit, Math.max(0, total - request.offset)))
@@ -270,10 +338,15 @@ export function checkPivotWindow(
     if (truncated !== count > across.length)
       fail(`counts ${count} keys across but says ${truncated ? "some" : "none"} were left out`);
   }
-  const keys = across.length;
   // Every row comes of a record, which has a key across, and every record of a row.
-  if ((total === 0) !== (keys === 0))
+  if ((total === 0) !== (across.length === 0))
     fail(total === 0 ? "has keys across but no rows" : `has ${total} rows but no keys across`);
+  // The keys of the block asked for, whose cells and totals the answer has.
+  const keys = Math.max(0, Math.min(acrossLimit, across.length - acrossOffset));
+  const block =
+    keys === across.length
+      ? `${keys} keys across`
+      : `the ${keys} keys across asked for; send those from across[${acrossOffset}] on`;
   const dictionaries = new Map<Results, Map<string, number>>();
   const labelCode = (into: Results, label: string) => {
     let codes = dictionaries.get(into);
@@ -294,7 +367,7 @@ export function checkPivotWindow(
     row < 0
       ? key < 0
         ? "the grand totals"
-        : `the totals of key ${key}`
+        : `the totals of key ${acrossOffset + key}`
       : key < 0
         ? `the totals of row ${row}`
         : `row ${row}.cells[${key}]`;
@@ -417,8 +490,8 @@ export function checkPivotWindow(
     }
   };
   const present = new Uint8Array(length * keys);
-  const cells = allocate(length, keys * width);
-  cells.values.fill(Number.NaN);
+  const results = allocate(length, keys * width);
+  results.values.fill(Number.NaN);
   const rowTotals = totals.columns ? allocate(length, width) : null;
   const rowKeys: GroupKey[] = [];
   const ids = new Set<string>();
@@ -448,7 +521,7 @@ export function checkPivotWindow(
     rowKeys.push(key);
     if (!Array.isArray(row.cells) || row.cells.length !== keys)
       fail(
-        `has ${Array.isArray(row.cells) ? row.cells.length : "no"} cells in row ${index} for ${keys} keys across`,
+        `has ${Array.isArray(row.cells) ? row.cells.length : "no"} cells in row ${index} for ${block}`,
       );
     // A property left out says there are none; a list given says so entry by entry.
     const digits =
@@ -469,10 +542,10 @@ export function checkPivotWindow(
       }
       held = true;
       present[r * keys + j] = 1;
-      vector(cell, exact, cells, (r * keys + j) * width, index, j);
+      vector(cell, exact, results, (r * keys + j) * width, index, j);
     }
-    // A row's records are under some key, which is kept unless keys were left out.
-    if (!held && !truncated)
+    // A row's records are under some key, which is here unless keys were left out or are in another block.
+    if (!held && !truncated && keys === across.length)
       fail(`has row ${index} with no cell, though no keys across were left out`);
     if (totals.columns)
       vector(row.rowTotals, row.rowTotalsDigits ?? null, rowTotals!, r * width, index, -1);
@@ -482,7 +555,9 @@ export function checkPivotWindow(
   let columnTotals: Results | null = null;
   if (totals.row) {
     if (!Array.isArray(answer.columnTotals) || answer.columnTotals.length !== keys)
-      fail("lacks each key's totals across");
+      fail(
+        `has ${Array.isArray(answer.columnTotals) ? answer.columnTotals.length : "no"} columnTotals for ${block}`,
+      );
     const digits =
       answer.columnTotalsDigits === undefined
         ? null
@@ -505,69 +580,57 @@ export function checkPivotWindow(
     vector(answer.grandTotal, answer.grandTotalDigits ?? null, grandTotal, 0, -1, -1);
   } else if (answer.grandTotal !== undefined || answer.grandTotalDigits !== undefined)
     fail("has grand totals, which the query did not ask for");
-  const meta: PivotMeta = {
-    total,
-    across,
-    acrossCount: count ?? null,
-    truncated,
-    columnTotals,
-    grandTotal,
-  };
-  if (said && !sameMeta(said, meta))
-    fail(
-      "says other keys across, totals (or digits of them), or rows than the snapshot's other answers",
-    );
+  const meta: PivotMeta = { total, across, acrossCount: count ?? null, truncated, grandTotal };
+  const heads: PivotHeads = { keys: rowKeys, rowTotals };
+  if (said) {
+    const differs = !sameMeta(said.meta, meta)
+      ? "keys across, totals (or digits of them), or rows"
+      : said.heads && !sameHeads(said.heads, heads)
+        ? `rows from ${request.offset} (their order, keys, or totals)`
+        : said.columnTotals && !sameResults(said.columnTotals, columnTotals)
+          ? `totals of the keys across from ${acrossOffset}`
+          : null;
+    if (differs) fail(`says other ${differs} than the snapshot's other answers`);
+  }
   return {
     meta,
-    page: {
-      offset: request.offset,
-      length,
-      keys: rowKeys,
-      cells,
-      present,
-      rowTotals,
-    },
+    heads,
+    cells: { acrossOffset, acrossLength: keys, results, present },
+    columnTotals,
   };
+}
+
+const same = (
+  x: ArrayLike<unknown> | null | undefined,
+  y: ArrayLike<unknown> | null | undefined,
+): boolean =>
+  x === y ||
+  (x != null &&
+    y != null &&
+    x.length === y.length &&
+    Array.prototype.every.call(x, (value: unknown, i: number) => Object.is(value, y[i])));
+
+/** Whether two lists of results are the same, their digits too: two decimals may have one nearest double. */
+function sameResults(x: Results | null, y: Results | null): boolean {
+  if (x === null || y === null) return x === y;
+  if (!same(x.values, y.values) || !same(x.labels, y.labels) || !same(x.several, y.several))
+    return false;
+  for (let c = 0; c < x.columns; c++) if (!same(x.digits?.[c], y.digits?.[c])) return false;
+  return true;
 }
 
 /** Whether two answers of a snapshot say the same of it. */
 export function sameMeta(a: PivotMeta, b: PivotMeta): boolean {
-  const same = (
-    x: ArrayLike<unknown> | null | undefined,
-    y: ArrayLike<unknown> | null | undefined,
-  ) =>
-    x === y ||
-    (x != null &&
-      y != null &&
-      x.length === y.length &&
-      Array.prototype.every.call(x, (value: unknown, i: number) => Object.is(value, y[i])));
-  // Digits too: two decimals may have one nearest double. Totals have one column.
-  const results = (x: Results | null, y: Results | null) =>
-    same(x?.values, y?.values) &&
-    same(x?.labels, y?.labels) &&
-    same(x?.several, y?.several) &&
-    same(x?.digits?.[0], y?.digits?.[0]);
   return (
     a.total === b.total &&
     a.truncated === b.truncated &&
     a.acrossCount === b.acrossCount &&
-    a.across.length === b.across.length &&
-    a.across.every((key, j) => Object.is(key, b.across[j])) &&
-    results(a.columnTotals, b.columnTotals) &&
-    results(a.grandTotal, b.grandTotal)
+    same(a.across, b.across) &&
+    sameResults(a.grandTotal, b.grandTotal)
   );
 }
 
-/**
- * Keys in the order of `order`: numbers (times, infinities) by value,
- * labels by UTF-16 code units, missing last either way.
- */
-export function compareKeys(
-  a: string | number | null,
-  b: string | number | null,
-  order: "ascending" | "descending" = "ascending",
-): number {
-  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
-  const sign = order === "descending" ? -1 : 1;
-  return a < b ? -sign : a > b ? sign : 0;
+/** Whether two answers of a snapshot say the same of the same rows. */
+function sameHeads(a: PivotHeads, b: PivotHeads): boolean {
+  return same(a.keys.flat(), b.keys.flat()) && sameResults(a.rowTotals, b.rowTotals);
 }

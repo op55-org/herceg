@@ -384,7 +384,7 @@ describe("remote pivot grids in the browser", () => {
     model.setQuery({ pivot: NOVI } as never);
     await until(() => model.status.error !== null);
     grid.render();
-    expect(said(grid)).toBe("Some rows could not load: The server is down");
+    expect(said(grid)).toBe("Some cells could not load: The server is down");
     const button = notice(grid).querySelector("button")!;
     expect([notice(grid).hidden, button.hidden, button.textContent]).toEqual([
       false,
@@ -397,6 +397,111 @@ describe("remote pivot grids in the browser", () => {
     grid.render();
     expect(notice(grid).hidden).toBe(true);
     expect(body(grid)[0]![0]).toBe("N");
+  });
+
+  it("scroll across keys whose cells load in blocks: cells say so, then show, and the headers stay", async () => {
+    const keys = Array.from({ length: 300 }, (_, i) => `k${String(i).padStart(3, "0")}`);
+    const memory = memorySource(
+      table({
+        down: category(keys.flatMap(() => ["N", "S"])),
+        across: category(keys.flatMap((key) => [key, key])),
+        v: keys.flatMap((_, i) => [i, 1000 + i]),
+      }),
+    );
+    const held: { answer(): void; fail(): void }[] = [];
+    let holding = false;
+    const source: GridSource = {
+      schema: memory.schema,
+      rows: (request, signal) => memory.rows(request, signal),
+      pivot: (request, signal) =>
+        new Promise((resolve, reject) => {
+          const answer = () => resolve(memory.pivot(request, signal));
+          const fail = () => reject(new GridSourceError("unavailable", "The server is down"));
+          if (holding) held.push({ answer, fail });
+          else answer();
+        }),
+      release: (snapshot) => memory.release(snapshot),
+    };
+    const { grid, model } = mount({
+      source,
+      settleDelay: 0,
+      query: {
+        pivot: {
+          by: ["down"],
+          across: "across",
+          aggregate: [{ op: "sum", field: "v", as: "v" }],
+          totals: true,
+          maxKeys: 300,
+        },
+      },
+    });
+    await until(() => model.status.total === 2);
+    grid.render();
+    const scroller = scrollerOf(grid);
+    expect(scroller.getAttribute("aria-colcount")).toBe("302");
+    /** The cells of key `key`: its two rows' and the totals row's. */
+    const cellsOf = (key: string) => {
+      const column = model.columnLayout.findIndex(({ title }) => title === key);
+      return [
+        ...grid.root.querySelectorAll<HTMLElement>(
+          `[role=gridcell][aria-colindex="${column + 1}"]`,
+        ),
+      ];
+    };
+    const marks = (key: string) =>
+      cellsOf(key).map((cell) => [
+        cell.textContent,
+        cell.getAttribute("aria-label"),
+        cell.getAttribute("aria-busy"),
+        cell.getAttribute("data-state"),
+      ]);
+
+    holding = true;
+    scroller.scrollLeft = scroller.scrollWidth;
+    await until(() => held.length > 0);
+    grid.render();
+    expect(headers(grid).slice(-2)).toEqual(["k299", "Total"]);
+    expect(scroller.getAttribute("aria-colcount")).toBe("302");
+    const loading = ["…", "Loading…", "true", "loading"];
+    expect(marks("k299")).toEqual([loading, loading, loading]);
+    // Their row is there, with its total.
+    expect(cellsOf("Total")[0]!.textContent).toBe("44,850");
+    expect(cellsOf("k299")[0]!.closest("[role=row]")!.hasAttribute("aria-busy")).toBe(false);
+    expect(await violations(grid.root)).toEqual([]);
+
+    held.pop()!.fail();
+    await until(() => model.status.failed > 0);
+    grid.render();
+    const failed = ["Not loaded", null, null, "failed"];
+    expect(marks("k299")).toEqual([failed, failed, failed]);
+    expect(said(grid)).toBe("Some cells could not load: The server is down");
+    // Trying again keeps the cells that failed in view.
+    await userEvent.click(notice(grid).querySelector("button")!);
+    await until(() => held.length > 0);
+    held.pop()!.answer();
+    await until(() => cellsOf("k299")[0]?.textContent === "299");
+    expect(marks("k299")).toEqual(
+      ["299", "1,299", "1,598"].map((text) => [text, null, null, null]),
+    );
+    // A total focused while its block loads stays the active cell, and copies once it is there.
+    const id = model.columnLayout.find(({ title }) => title === "k150")!.id;
+    model.focusCell(2, id);
+    await until(() => held.length > 0);
+    grid.render();
+    expect(document.activeElement).toBe(cellsOf("k150")[2]);
+    expect(marks("k150")[2]).toEqual(loading);
+    held.pop()!.answer();
+    await until(() => cellsOf("k150")[2]?.textContent === "1,300");
+    expect(document.activeElement).toBe(cellsOf("k150")[2]);
+    const copied: string[] = [];
+    const listen = (e: ClipboardEvent) => copied.push(e.clipboardData!.getData("text/plain"));
+    document.addEventListener("copy", listen);
+    try {
+      await userEvent.keyboard(`{${COMMAND}>}c{/${COMMAND}}`);
+      expect(copied).toEqual(["1,300"]);
+    } finally {
+      document.removeEventListener("copy", listen);
+    }
   });
 
   it("let go of a model no one keeps, though never disposed", async () => {

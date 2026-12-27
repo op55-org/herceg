@@ -1109,6 +1109,7 @@ also announces, the source's message after the colon:
 | Failure | Sentence | `messages` |
 | --- | --- | --- |
 | Rows (some or all) | "Some rows could not load: …" | `someRowsFailed(reason)` |
+| Cells of a [remote pivot](#remote-pivots) (some or all) | "Some cells could not load: …" | `someCellsFailed(reason)` |
 | The totals, and no rows | "The totals could not load: …" | `totalsFailed(reason)` |
 | An expired snapshot | "The rows changed where they live." | `rowsChanged` |
 | The query refused (`"invalid-query"`, `"unsupported-query"`, `"schema-changed"`) | "The source refused the query: …" | `queryRefused(reason)` |
@@ -1138,7 +1139,7 @@ them; it stays asked open, and opens again where a later snapshot has it.
 | `blockSize` | 128 | Rows per request. |
 | `maxRequests` | 2 | Requests at a time. |
 | `cachedBlocks`, `cacheBytes` | 16, 8 MiB | Blocks kept besides those in view. |
-| `settleDelay` | 50 ms | Wait while a scrollbar is dragged far (asking at least every 150 ms). |
+| `settleDelay` | 50 ms | Wait while a scrollbar is dragged far (asking at least every 150 ms), and in a remote pivot while it scrolls sideways at all (until it rests). |
 | `maxExpanded` | 256 | Groups expanded at once. |
 
 **Selections** are keys or conditions, never positions, in a
@@ -1341,6 +1342,10 @@ says so:
 | `textOrder` | `"utf16"` | `"source"`: an order of its own (a collation), total and the same in every window. |
 | `textEquality` | `"identical"` | `"source"`: labels its equality finds equal are one label (a case-insensitive collation), and a group's key is unique under it. |
 | `infinities` | `true` | `false`: it holds none; a value that is not finite reads as missing. |
+
+A schema also declares the source's [named aggregates](#named-aggregates)
+and how many keys across it answers at once
+([`acrossBlockSize`](#blocks-of-keys-across)).
 
 - The grid takes orders as the source gives them: rows, groups, and a
   pivot's keys across. It checks that a pivot's keys across are unique
@@ -1563,8 +1568,9 @@ throw new GridSourceError("window-refused", "Scroll down to rows past 2,000 to r
 `createRemotePivotModel` and `createRemotePivotGrid`, from
 `herceg/grid/remote`, show a pivot a source computes: a row per
 combination of keys down (`by`), and for each key across (`across`) a
-column per aggregate. The page holds the rows in view and a few around
-them; the source computes every cell and total.
+column per aggregate. The page holds the cells in view and some around
+them, read in blocks of rows and of keys across; the source computes every
+cell and total.
 
 ```ts
 import { createRemotePivotGrid, createRemotePivotModel } from "herceg/grid/remote";
@@ -1596,7 +1602,7 @@ createRemotePivotGrid(element, { model, ariaLabel: "Monthly sales by region" });
 | `aggregate` | | Each cell's aggregates, as groups take them, [named ones](#named-aggregates) too. |
 | `totals` | none | `true`, or `{ row, columns }`: a totals row (each column's totals), total columns (each row's), and with both the grand total. Totals cover every row and key across, those left out too. |
 | `acrossOrder` | `"ascending"` | Or `"descending"`: the order of the keys across, missing last either way. |
-| `maxKeys` | 64 | The keys across kept: the first in `acrossOrder`. |
+| `maxKeys` | 64 | The keys across kept: the first in `acrossOrder`. Their cells load as they come into view, so a year of days is `maxKeys: 366` ([keys across](#in-the-grid)). |
 | `sort` | the keys down | Use `{ field }` for a field of `by`, `{ across, aggregate }` for an aggregate under a key across (kept or not), or `{ total }` for a row's total of an aggregate. In either direction, values come first, followed by several, missing and absent. Break ties by the keys down, ascending, missing last. |
 
 **Local and remote.** The same pivot, of a view in the page and of a
@@ -1638,6 +1644,7 @@ aggregates as it compiles groups'. Totals are written alike.
 | --- | --- | --- |
 | Rows | A field's values | Combinations of one or more keys (fields, buckets, bins) |
 | Keys across | Every value, within the pivot's limits | The first `maxKeys`, with a notice when keys are left out |
+| Cells | All in the page | Read in blocks of rows and keys as they come into view |
 | Aggregates | Any `herceg` aggregate, `only` too | `count`, `sum`, `mean`, `min`, `max`, and named ones |
 | Labels and several values | Category aggregates and `only` | Named aggregates with a declared kind and display |
 | [Records behind a result](#records-behind-a-result) | Always known | Where the query counts them: `{ op: "count", as }` |
@@ -1646,16 +1653,19 @@ aggregates as it compiles groups'. Totals are written alike.
 | Selecting a row | Its rows of the view | Its records, as a condition |
 | New data | Follows the view's changes | A snapshot; `refresh()` reads again |
 
-**The source** answers `pivot(request, signal)`: the request is the query,
-`revision`, `schemaVersion`, `snapshot` (null to start one, released as
-rows' snapshots are), `offset`, and `limit`; the answer (`PivotWindow`) is
-plain JSON a server can send as it is. Two regions' sales across two
+**The source** answers `pivot(request, signal)`. The request
+(`PivotRequest`) is the query, `revision`, `schemaVersion`, `snapshot`
+(null to start one, released as rows' snapshots are), and a window: rows
+(`offset`, `limit`) by [a block of the keys across](#blocks-of-keys-across)
+(`acrossOffset`, `acrossLimit`, `acrossKeys`). The answer (`PivotWindow`)
+is plain JSON a server can send as it is. Two regions' sales across two
 months:
 
 ```json
 {
   "kind": "pivot", "revision": 1, "snapshot": "s1", "offset": 0, "length": 2, "total": 2,
   "across": [1735707600000, 1738386000000], "acrossCount": 2, "truncated": false,
+  "acrossOffset": 0,
   "rows": [
     { "key": ["N"], "cells": [[40], null], "rowTotals": [40] },
     { "key": ["S"], "cells": [[12], [8]], "rowTotals": [20] }
@@ -1673,13 +1683,12 @@ and `null` elsewhere, or leaves them out where a row has none:
   "rowTotals": [9007199254741004], "rowTotalsDigits": ["9007199254741005"] }
 ```
 
-- `total` (the pivot's rows), `across` (the keys kept, in their order),
+- `total` (the pivot's rows), `across` (every key kept, in their order),
   `acrossCount` (how many keys there are, where the source knows),
-  `truncated`, and the totals are the same in every window of a snapshot,
-  so any window can come first.
+  `truncated`, and `grandTotal` are the same in every window of a snapshot.
 - A row's `key` holds a value for each level of `by`, as group paths do (a
-  bucket's or bin's start). Its `cells` hold, for each key across, the
-  query's aggregates in order, or `null` where no record has the
+  bucket's or bin's start). Its `cells` hold, for each key across asked
+  for, the query's aggregates in order, or `null` where no record has the
   combination. Within a vector (`PivotWindowValue[]`), numbers are JSON's
   (times as epoch ms), infinities are `{ "number": "+infinity" }` or
   `{ "number": "-infinity" }`, and `null` means missing. A named category
@@ -1693,10 +1702,11 @@ and `null` elsewhere, or leaves them out where a row has none:
   Labels sort as text (`"10"` before `"9"` by default), filters compare them
   as text, and they take no number format. [Exact digits](#exact-digits)
   apply to a pivot's results only.
-- `rowTotals` come with `totals.columns`, `columnTotals` (each kept key's)
-  with `totals.row`, and `grandTotal` with both.
+- `rowTotals` come with `totals.columns` and cover every key across.
+  `columnTotals` (of each key asked for, over every row) come with
+  `totals.row`, and `grandTotal` with both.
 - Digits go where the results do: `cellDigits` and `columnTotalsDigits`
-  have an entry for each key across, a vector or `null`; `rowTotalsDigits`
+  have an entry for each key across asked for, a vector or `null`; `rowTotalsDigits`
   and `grandTotalDigits` are a vector or `null`; and a vector has a string
   or `null` for each aggregate. `null` for a vector says that none of its
   results has any, and it stands beside a `null` cell. Leave a property
@@ -1707,8 +1717,61 @@ and `null` elsewhere, or leaves them out where a row has none:
   must be unique, and in UTF-16 order unless the source
   [declares its own](#text-order-equality-and-infinities).
 
-**In the grid:**
+#### Blocks of keys across
 
+A pivot's cells are read in blocks of its keys across, of a size the
+source declares in its schema: `acrossBlockSize`, 64 by default. A server
+that computes 64 columns a statement at most can so serve a pivot of 1,000
+keys.
+
+| In the request | |
+| --- | --- |
+| `acrossOffset` | The block's first place in `across`: a multiple of `acrossBlockSize`. |
+| `acrossLimit` | The block's size, `acrossBlockSize`; the last block of a pivot may have fewer keys. |
+| `acrossKeys` | The block's keys, as the snapshot's answers list them in `across`. `null` in the request that starts a snapshot, which always asks for the first block: the grid does not know the keys yet. |
+
+The answer echoes `acrossOffset`. Its `cells` and `columnTotals` are those
+of the block, and the rest is the whole pivot's: the second block of 100
+days, asked with `"acrossOffset": 64, "acrossLimit": 64` and the last 36
+days as `acrossKeys`, is answered with all 100 in `across`, 36 cells in
+each row, and 36 `columnTotals`.
+
+- Every answer lists every key kept, so the grid has all its columns from
+  the first one. Someone has to keep that list: the server, under the
+  snapshot's name, or the source object in the page, as [On a
+  server](#on-a-server) shows.
+- `acrossKeys` names the block's keys for a server that keeps no list: it
+  can bind them to a statement as they come (and check them, by a digest of
+  each block given out with the list, say).
+- The same rows come with every block, in the same order: a window lists a
+  row that has no cell in its block (`null` for each key), and rows that
+  tie are ordered by their keys down. Two blocks are read apart and shown
+  side by side, so the grid refuses one whose rows, or row totals, differ
+  from another's.
+- A sort by `{ across, aggregate }` names its key by value, which may be in
+  another block than the one asked for, or left out.
+
+#### In the grid
+
+- **Keys across load as they are scrolled to.** The first answer lists
+  every key kept, so all the columns, their headers, the scroll width, and
+  the column count are there from the start, and a pin, a sort, or a
+  hidden column can be of any key. Cells are read in
+  [blocks](#blocks-of-keys-across) of rows by keys: those in view, and one
+  block ahead the way the grid last scrolled, a block of keys once the view
+  comes within its own width of it. Scrolling sideways asks for nothing
+  until it has rested for `settleDelay` (50 ms by default), since each
+  block is another query of the whole question at the source: crossing 512
+  keys, resting on every view, asks 8 times at 64 keys a block (16 where
+  the view's rows lie in two blocks), and dragged straight across, once.
+  Moving the focus does not wait. A new query asks for the first block,
+  then for those in view.
+- **A cell not read yet shows "…"**, named "Loading…" (`aria-busy`), in a
+  row whose keys and totals show; one that could not load shows "Not
+  loaded". An empty cell always means that no record has the combination.
+  In code, `cellAt(row, column).state` is `"loading"`, `"failed"`, or
+  `"refused"`, with `value` undefined, on the totals row
+  (`totalsRow.cellAt`) too, whose totals of a key load with its cells.
 - Columns are the fields down, then each key's aggregates (headed by the
   key as group headers write it: "Jan 2025"; with several aggregates
   shown, a heading of the key spans them), then the totals. The columns
@@ -1731,13 +1794,17 @@ and `null` elsewhere, or leaves them out where a row has none:
 - **The column bound.** A query whose `maxKeys` times its aggregates
   passes `limits.generatedColumns` (1,024 by default, as the local
   pivot's) is refused when the model is made or the query set, before
-  anything is asked. An aggregate that is not shown counts as the others.
-- **The cache** (`cacheBytes`, as [remote grids'](#remote-grids)) counts 8
-  bytes for each aggregate of each cell and row total of a block, shown or
-  not: a count of records takes as much as a sum, 64 KB of a block of 128
-  rows by 64 keys. Labels and exact digits add their own. The totals of
-  the keys across and the grand total are the whole pivot's: the grid
-  keeps them once for a snapshot, beside the cache.
+  anything is asked. An aggregate that is not shown counts as the others:
+  1,024 keys of a sum and a hidden count need `limits: { generatedColumns:
+  2048 }`. A column costs the page under 1 KB, whatever its rows.
+- **The cache** (`cachedBlocks` and `cacheBytes`, as [remote
+  grids'](#remote-grids)) counts blocks of rows by keys, and 8 bytes for
+  each aggregate of each cell and row total of one, shown or not: a count
+  of records takes as much as a sum, 64 KB of a block of 128 rows by 64
+  keys. Labels and exact digits add their own, and the rows' keys count
+  once, however many blocks of those rows are kept. The totals of the keys
+  across and the grand total are the whole pivot's: the grid keeps them
+  once read, beside the cache.
 - **Sorting.** Clicking a header sorts by its column (a field down, a
   key's aggregate, or a total; Shift adds a key) and asks the source
   again; `aria-sort` marks the column. A sort on a key left out or a
@@ -1760,32 +1827,70 @@ and `null` elsewhere, or leaves them out where a row has none:
 - There is no `columns` option (columns are generated), and no `cells`,
   `encode`, or `scales`.
 
-**On a server.** In SQL, a pivot is a query for the keys across and one
-for a window of rows and their cells, both on one snapshot (a transaction,
-or a result stored under the snapshot's name):
+#### On a server
+
+In SQL, a pivot is one statement for the keys across, once a snapshot, and
+for each window one for its rows and one for their cells, all on one
+snapshot (a transaction, or a result stored under the snapshot's name).
+With `totals`, two more:
 
 ```sql
--- The keys across: the first maxKeys in acrossOrder, missing last.
-SELECT DISTINCT status FROM requests WHERE <filter>
-ORDER BY status NULLS LAST LIMIT 64;
+-- The keys across: the first maxKeys in acrossOrder, missing last, and how many there are.
+SELECT status, count(*) OVER () AS across_count
+FROM (SELECT DISTINCT status FROM requests WHERE (<filter>)) AS keys
+ORDER BY status NULLS LAST LIMIT <maxKeys>;
 
--- A window: the rows' keys in the sort's order, then their cells.
-WITH page AS (
-  SELECT region FROM requests WHERE <filter>
-  GROUP BY region ORDER BY region NULLS LAST LIMIT <limit> OFFSET <offset>
-)
-SELECT r.region, r.status, GROUPING(r.status) AS total,
-       count(*) AS n, avg(r.latency) AS latency
-FROM requests r JOIN page p ON r.region IS NOT DISTINCT FROM p.region
-WHERE <filter>
-GROUP BY GROUPING SETS ((r.region, r.status), (r.region));
+-- A window's rows, in the sort's order, with their totals over every key across.
+SELECT region, count(*) AS n, avg(latency) AS latency, count(*) OVER () AS total
+FROM requests WHERE (<filter>)
+GROUP BY region ORDER BY region NULLS LAST LIMIT <limit> OFFSET <offset>;
+
+-- Their cells under the block's keys. Skipped where there are no rows or no keys.
+SELECT region, status, count(*) AS n, avg(latency) AS latency
+FROM requests
+WHERE (<filter>) AND (<region is one of those rows' keys>) AND (<status is one of the block's>)
+GROUP BY region, status;
+
+-- The block's column totals: over every row, by the key across alone. Skipped where there are no keys.
+SELECT status, count(*) AS n, avg(latency) AS latency
+FROM requests WHERE (<filter>) AND (<status is one of the block's>)
+GROUP BY status;
+
+-- The grand total: over every row and every key, those past maxKeys too.
+SELECT count(*) AS n, avg(latency) AS latency FROM requests WHERE (<filter>);
 ```
 
-A row with `total` 1 holds a region's totals over every key across, those
-left out too; one with `total` 0 is a cell, whose `status` null is the
-missing key's. The server writes the cells of the keys kept into each
-row's `cells`, in their order (`null` where a region has none), and leaves
-the others out.
+- **The list of keys** is the first statement's: `across`, `acrossCount`
+  (its `across_count`, which counts a missing key; 0 where no row comes
+  back), and `truncated` (`acrossCount` is more than the keys listed). Its
+  limit is the query's `maxKeys`, not the block's size.
+- **The block's keys** are the request's `acrossKeys`, or the first
+  `acrossLimit` of the list in the request that starts a snapshot.
+- **One of a list of keys**, down or across, is `status IN ('a', 'b')`;
+  with the missing key too, `status IN ('a', 'b') OR status IS NULL`; and
+  for the missing key alone, `status IS NULL`. The parentheses around each
+  condition keep an `OR` inside it.
+- **Empty lists.** No list is written `IN ()`, which is an error in most
+  engines. Where the filter keeps nothing there are no keys and no rows:
+  `across`, `rows`, and `columnTotals` are `[]`, and `total` is 0. A window
+  past the last row, as after a refresh that finds fewer, has keys but no
+  rows: `rows` is `[]`, and the column totals are still those of the
+  block's keys. The grand total is asked for in both.
+- **Who keeps the list.** A server that keeps nothing between requests
+  runs the first statement only for the request that starts a snapshot,
+  and answers the others without the list. The source object in the page
+  then keeps `across`, `acrossCount`, and `truncated` of that first answer
+  by its `snapshot`, puts them into every later answer of the snapshot,
+  and drops them in `release(snapshot)`. An export opens a snapshot of its
+  own where the grid has none yet, so there can be more than one at a time.
+- **The cells** go into their row's `cells` at their key's place in the
+  block, with `null` where the row has none under a key; a column total
+  goes to its key's place in `columnTotals`.
+- **The rows** are the same for every block across, and so is their
+  statement; a sort by a cell or a total makes it the dearest. A server
+  that keeps the rows' keys under the snapshot, by `offset` and `limit`,
+  orders them once. Rows past the last give no `total`: count them
+  apart there.
 
 Aggregates read finite values only, where SQL's skip only nulls, so a
 column holding infinities leaves them out of its aggregates. A collation
@@ -1812,7 +1917,10 @@ column's `field` equals its `id` for grid layout and sorting. To find the
 source field of a column down, read `column.pivot.field`.
 
 A numeric index into `cellAt` counts shown columns only. Use the id to read
-a hidden column.
+a hidden column. Every key's columns are in `model.columns` from the first
+answer, whether or not their cells are read: `cellAt(row, id).state` says.
+A hidden aggregate is read with its key's others, and a hidden key's cells
+are not asked for on its account.
 
 To sort by the clicked column, pass its id to the model. The model
 translates the id into the corresponding sort key, including keys across
@@ -1874,7 +1982,7 @@ grid.on("cellClick", ({ rowIndex, column, pivot }) => {
 | A combination no record has (`"absent"`) | 0 |
 | A total column's | The row's records |
 | The totals row's (`totalsRow.cellAt`) | The key's; every record in the total columns |
-| A field down's; a row loading, failed, or refused | `undefined` |
+| A field down's; a row or cell loading, failed, or refused | `undefined` |
 
 - They are the same whichever aggregate the column shows. "Several values"
   says that the values differ; `records` says how many records there are.
@@ -1977,9 +2085,12 @@ await exportGrid(model, { format: "tsv", rows: "selected", columns: ["service", 
   from, which the export keeps through a new query until it ends. A
   snapshot the source no longer has fails it (`code: "snapshot-expired"`);
   a grid that has no rows yet starts one of its own.
-- **Remote pivots** export the whole pivot the same way: every row, not
-  only those loaded, under the columns the snapshot's keys across make
-  (hidden ones left out unless named), and its totals row once, last.
+- **Remote pivots** export the whole pivot the same way: every row and
+  key, not only those loaded, under the columns the snapshot's keys across
+  make (hidden ones left out unless named), and its totals row once, last.
+  It asks for each block of rows by each [block of
+  keys](#blocks-of-keys-across) the columns written are of: 10,000 rows by
+  512 keys are 632 requests, two at a time, at 128 rows by 64 keys.
 - **Formulas.** Text starting with a tab or a line break, or with `=`,
   `+`, `-`, or `@` (or their full-width forms) after any controls and
   spaces an importer drops or trims, is written after a `'`, so a
@@ -2112,8 +2223,8 @@ model.update({ messages: { ...german, total: "Gesamt" } }); // replaces them who
   `totalsLabel`, still name what they name; `missing`, `several`, and
   `total` are the grid's words where those give none. A source's
   sentences are shown as the source writes them: a refused window's
-  alone, others inside `someRowsFailed`, `totalsFailed`, and
-  `queryRefused`, each the notice's sentence and the announcement alike.
+  alone, others inside `someRowsFailed`, `someCellsFailed`,
+  `totalsFailed`, and `queryRefused`, each the notice's sentence and the announcement alike.
   Errors thrown for a program's mistakes stay English.
 
 ## In React, Vue, and Svelte

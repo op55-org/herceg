@@ -40,6 +40,7 @@ export function blockOf<L extends BlockList>(list: L, index: number) {
     version: 0,
     used: 0,
     bytes: 0,
+    shared: null,
     refusal: null,
     away: false,
   };
@@ -123,7 +124,9 @@ export interface BlockOptions {
   /**
    * Milliseconds a jump (a scrollbar dragged far) waits for the scrolling to
    * settle before asking for rows, and never more than three times as long
-   * while it goes on; 50 by default, 0 to ask at once.
+   * while it goes on; 50 by default, 0 to ask at once. In a remote pivot,
+   * also how long any scroll sideways must have rested before the grid asks
+   * for the keys it brought into view, however long it goes on.
    */
   settleDelay?: number;
 }
@@ -233,19 +236,15 @@ export function evicted(
   kept: { block: RemoteBlock; distance: number }[],
   { cachedBlocks, cacheBytes }: Required<BlockOptions>,
 ): RemoteBlock[] {
-  let held = kept.length;
-  let total = kept.reduce((sum, { block }) => sum + block.bytes, 0);
-  const fits = () => held <= cachedBlocks && total <= cacheBytes;
-  if (fits()) return [];
-  kept.sort((a, b) => b.distance - a.distance || a.block.used - b.block.used);
-  const going: RemoteBlock[] = [];
-  for (const { block } of kept) {
-    if (fits()) break;
-    going.push(block);
-    held--;
-    total -= block.bytes;
-  }
-  return going;
+  kept.sort((a, b) => a.distance - b.distance || b.block.used - a.block.used);
+  let total = 0;
+  const counted = new Set<RemoteBlock["shared"]>();
+  const past = kept.findIndex(({ block: { bytes, shared } }, i) => {
+    total += bytes + (counted.has(shared) ? 0 : (shared?.bytes ?? 0));
+    counted.add(shared);
+    return i >= cachedBlocks || total > cacheBytes;
+  });
+  return past < 0 ? [] : kept.slice(past).map(({ block }) => block);
 }
 
 /**

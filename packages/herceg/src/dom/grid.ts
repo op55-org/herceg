@@ -16,6 +16,7 @@ import type { DataSelection, SelectionStore } from "../data/selection.ts";
 import type { Schema } from "../data/table.ts";
 import type {
   BaseGridModel,
+  GridCellRead,
   GridFocus,
   GridRange,
   GridRef,
@@ -266,6 +267,8 @@ export interface GridExtras {
   rowCount?(): number | null;
   /** Marks a mounted row as it is drawn. */
   row?(element: HTMLElement, row: ShownRow): void;
+  /** Marks a cell as its text is written, which it gives: the totals row's by its `read`, a row's by what it reads. */
+  cell?(element: HTMLElement, row: number, column: number, read?: GridCellRead): string;
   /**
    * Called after each frame drawn, with the grid's scroller (in its root)
    * and what the frame has to say of a new sort (empty for nothing). Gives
@@ -1120,7 +1123,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
           column,
           write,
           relook,
-          (c) => model.textAt(index, c),
+          (c) => this.#extras.cell?.(cell.element, index, c) ?? model.textAt(index, c),
           (c) => (looks ? model.lookAt(index, c) : undefined),
         );
       }
@@ -1193,6 +1196,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         () => read.look,
       );
       setAttribute(cell.element, "aria-label", read.name);
+      this.#extras.cell?.(cell.element, count, cell.column, read);
     }
     const element = totals.element;
     setAttribute(element, "aria-busy", row.state === "loading" ? "true" : undefined);

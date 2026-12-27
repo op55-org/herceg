@@ -21,26 +21,21 @@ import {
   type Key,
   keyOf,
 } from "./group-keys.ts";
+import { compareKeys } from "./key-order.ts";
 import { binError, keyedTable } from "./keyed-table.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
-import {
-  compareKeys,
-  type PivotRow,
-  type PivotWindow,
-  type PivotWindowValue,
-} from "./pivot-source.ts";
+import type { PivotRequest, PivotRow, PivotWindow, PivotWindowValue } from "./pivot-source.ts";
 import { aggregateAs, type GridAggregate, type GridPivotQuery, queryFields } from "./query.ts";
-import { encodeGroupPath, type GridSeveral } from "./source.ts";
+import { encodeGroupPath, type GridSeveral, GridSourceError } from "./source.ts";
 
 /** Results before JSON encoding. Only an absent combination has no result. */
 export type Reduced = Key | GridSeveral;
 
-/** What a snapshot of a pivot answers: windows of its rows, each with what every window repeats. */
+/** What a snapshot of a pivot answers: windows of its rows and keys across, each with what every window repeats. */
 export interface PivotPlan {
   answer(
-    offset: number,
-    limit: number,
-  ): Omit<PivotWindow, "kind" | "revision" | "snapshot" | "offset">;
+    request: PivotRequest,
+  ): Omit<PivotWindow, "kind" | "revision" | "snapshot" | "offset" | "acrossOffset">;
   dispose(): void;
 }
 
@@ -159,7 +154,7 @@ export function pivotPlan(
     total: (g, a) => read(rowTable, g, () => groups.members(g, down - 1), aggregates[a]!),
   });
 
-  // What every window repeats, computed with the first.
+  // The totals of every key across and of every row, computed with the first window.
   let shared: { columnTotals?: PivotWindowValue[][]; grandTotal?: PivotWindowValue[] } | null =
     null;
   const sharedTotals = () => {
@@ -189,16 +184,22 @@ export function pivotPlan(
   };
 
   return {
-    answer(offset, limit) {
+    answer({ offset, limit, acrossOffset, acrossLimit, acrossKeys }) {
       const end = Math.min(count, offset + limit);
+      const block = encodeGroupPath(across.slice(acrossOffset, acrossOffset + acrossLimit));
+      if (acrossKeys !== null && JSON.stringify(acrossKeys) !== JSON.stringify(block))
+        throw new GridSourceError(
+          "invalid-query",
+          `acrossKeys: not the snapshot's from ${acrossOffset}; give those its answers list in across`,
+        );
       const rows: PivotRow[] = [];
       for (let r = offset; r < end; r++) {
         const g = ordered[r]!;
-        // Each of the row's cells once, in its place across; those of keys left out, none.
-        const cells: (PivotWindowValue[] | null)[] = across.map(() => null);
+        // Each of the row's cells once, in its place in the block; those of other keys, none.
+        const cells: (PivotWindowValue[] | null)[] = block.map(() => null);
         for (const child of groups.childrenOf(g, down - 1)) {
-          const place = slotOf[child]!;
-          if (place < across.length)
+          const place = slotOf[child]! - acrossOffset;
+          if (place >= 0 && place < block.length)
             cells[place] = vector(cellTable, child, () => groups.members(child, down));
         }
         rows.push({
@@ -209,6 +210,7 @@ export function pivotPlan(
           }),
         });
       }
+      const { columnTotals, grandTotal } = sharedTotals();
       return {
         length: rows.length,
         total: count,
@@ -216,7 +218,10 @@ export function pivotPlan(
         acrossCount,
         truncated: acrossCount > across.length,
         rows,
-        ...sharedTotals(),
+        ...(columnTotals && {
+          columnTotals: columnTotals.slice(acrossOffset, acrossOffset + acrossLimit),
+        }),
+        ...(grandTotal && { grandTotal }),
       };
     },
     dispose() {

@@ -1,9 +1,10 @@
 // Reading a remote pivot's rows for an export, loaded as one starts (the
 // model captures what it reads first, in remote-pivot.ts): every row of the
 // pivot in the source's order, page by page from offset 0 of one snapshot,
-// at most two requests at a time, whatever the grid scrolled to. Columns
-// are the grid's as generated from the snapshot's keys across; the totals
-// row comes last, from what every window of the snapshot says. An export
+// and in each page the blocks of the keys across that the columns written
+// are of, at most two requests at a time, whatever the grid scrolled to.
+// Columns are the grid's as generated from the snapshot's keys across; the
+// totals row comes last, once every block has said its keys'. An export
 // asked for before the grid's first answer reads a first window of its own
 // to generate them from (`preparePivot`).
 
@@ -19,10 +20,13 @@ import {
   type RowsRead,
 } from "./export-rows.ts";
 import {
+  acrossBlock,
   checkPivotWindow,
+  firstAcrossBlock,
   type PivotMeta,
   type PivotPage,
   type PivotRequest,
+  type Results,
 } from "./pivot-source.ts";
 import type { GridPivotQuery, GridSchema } from "./query.ts";
 import { snapshotExpired, sourceFailure } from "./remote-export.ts";
@@ -48,9 +52,13 @@ export interface RemotePivotRead extends ReadRequest {
   readonly expired: boolean;
   readonly release: () => void;
   readonly blockSize: number;
-  /** What every window of the snapshot says, and its first page where the export read it already. */
+  /** Keys across a request asks for. */
+  readonly acrossSize: number;
+  /** What every window of the snapshot says, and its first page, of the first block across, where the export read it already. */
   readonly meta: PivotMeta;
   readonly first: PivotPage | null;
+  /** The totals the grid shows of each block's keys, by its place, as it goes on reading them: every window must say them. */
+  readonly columnTotals: readonly (Results | null)[];
   /** The columns as generated from `meta`, by id. */
   readonly writers: PivotWriters;
   readonly targets: ReadonlyMap<string, PivotTarget>;
@@ -60,7 +68,8 @@ const ENDED = "The export ended";
 
 /** The rows of `read`'s snapshot, read in order. */
 export function readPivot(read: RemotePivotRead): RowsRead {
-  const { source, schema, query, blockSize, meta, writers, targets, columns, raw, at } = read;
+  const { source, schema, query, blockSize, acrossSize, meta, writers, targets } = read;
+  const { columns, raw, at } = read;
   if (read.rows !== "shown")
     throw new Error(
       `${at} rows: a remote pivot exports its rows, not records or a selection; give rows: "shown"`,
@@ -69,16 +78,29 @@ export function readPivot(read: RemotePivotRead): RowsRead {
   const snapshot = read.snapshot;
   const controller = new AbortController();
   const reads = columns.map(({ id }) => targets.get(id) ?? null);
-  const keys = meta.across.length;
+  /** The block across of a key, by its place. */
+  const blockOf = (key: number) => Math.floor(key / acrossSize);
+  /** The blocks across the columns are of; the first alone where none is of a key, as rows need one to come with. */
+  const across = [
+    ...new Set(reads.flatMap((target) => (target?.kind === "across" ? [blockOf(target.key)] : []))),
+  ].sort((a, b) => a - b);
+  if (across.length === 0) across.push(0);
+  /** The totals of each block's keys, as the first window of it said. */
+  const own: (Results | null)[] = [];
+  const totalsAt = (place: number) => read.columnTotals[place] ?? own[place];
   let closed = false;
   let failure: unknown = null;
-  /** The next row, the page holding it once read, and the pages asked for: it and the next. */
+  /** The next row, the page holding it (a window for each block across, by its place), and the windows asked for: one and the next. */
   let next = 0;
-  let page: { index: number; rows: PivotPage } | null = read.first && {
-    index: 0,
-    rows: read.first,
-  };
-  const asked = new Map<number, Promise<PivotPage>>();
+  let page: { index: number; windows: Map<number, PivotPage> } = { index: 0, windows: new Map() };
+  const asked = new Map<number, ReturnType<typeof ask>>();
+  if (read.first) take(0, read.first);
+
+  /** Keeps a window of the page being read. */
+  function take(place: number, given: PivotPage) {
+    page.windows.set(place, given);
+    own[place] ??= given.columnTotals;
+  }
 
   function fail(error: unknown): never {
     failure ??= sourceFailure(error, at, "pivot's");
@@ -86,7 +108,14 @@ export function readPivot(read: RemotePivotRead): RowsRead {
     throw failure;
   }
 
-  function ask(index: number): Promise<PivotPage> {
+  /** The pivot's windows in reading order: page by page, and in each every block across. */
+  const windowAt = (order: number) => ({
+    index: Math.floor(order / across.length),
+    place: across[order % across.length]!,
+  });
+
+  function ask(order: number) {
+    const { index, place } = windowAt(order);
     const request: PivotRequest = {
       query,
       revision: read.revision,
@@ -94,40 +123,54 @@ export function readPivot(read: RemotePivotRead): RowsRead {
       snapshot,
       offset: index * blockSize,
       limit: blockSize,
+      ...acrossBlock(meta.across, place * acrossSize, acrossSize),
     };
-    const promise = Promise.resolve()
-      .then(() => {
-        if (closed) throw failure ?? new Error(ENDED);
-        return source.pivot!(request, controller.signal);
-      })
-      .then((answer) => {
-        if (closed) throw failure ?? new Error(ENDED);
-        return checkPivotWindow(answer, request, schema, meta).page;
-      });
+    const answer = Promise.resolve().then(() => {
+      if (closed) throw failure ?? new Error(ENDED);
+      return source.pivot!(request, controller.signal);
+    });
     // Read later, or never (the export ended first): its failure is the read's, not unhandled.
-    promise.catch(() => {});
-    return promise;
+    answer.catch(() => {});
+    return { request, answer };
   }
 
-  /** Reads page `index`, and asks for the one after it, so two requests are out at most. */
-  function load(index: number): Promise<void> {
-    const promise = asked.get(index) ?? ask(index);
-    asked.delete(index);
-    if ((index + 1) * blockSize < meta.total && !asked.has(index + 1))
-      asked.set(index + 1, ask(index + 1));
-    return promise.then((rows) => {
-      page = { index, rows };
-    }, fail);
+  /**
+   * Reads the window at `order`, and asks for the one after it, so two
+   * requests are out at most. Answers are checked in reading order, each
+   * against the windows of its rows and of its keys read before it.
+   */
+  async function load(order: number): Promise<void> {
+    const { request, answer } = asked.get(order) ?? ask(order);
+    asked.delete(order);
+    const after = order + 1;
+    if (windowAt(after).index * blockSize < meta.total && !asked.has(after))
+      asked.set(after, ask(after));
+    try {
+      const answered = await answer;
+      if (closed) throw failure ?? new Error(ENDED);
+      const { place } = windowAt(order);
+      const [other] = page.windows.values();
+      const said = { meta, heads: other?.heads, columnTotals: totalsAt(place) };
+      take(place, checkPivotWindow(answered, request, schema, said));
+    } catch (error) {
+      fail(error);
+    }
   }
 
   function nextRow(cells: string[], plain: Uint8Array): boolean | Promise<boolean> {
     if (failure) throw failure;
     if (next >= meta.total) return false;
     const index = Math.floor(next / blockSize);
-    if (page?.index !== index) return load(index).then(() => nextRow(cells, plain));
+    if (page.index !== index) page = { index, windows: new Map() };
+    const missing = across.findIndex((place) => !page.windows.has(place));
+    if (missing >= 0)
+      return load(index * across.length + missing).then(() => nextRow(cells, plain));
+    const { windows } = page;
+    const { heads } = windows.get(across[0]!)!;
     const row = next - index * blockSize;
     reads.forEach((target, c) => {
-      const cell = target && pivotCell(writers, target, keys, page!.rows, row);
+      const of = target?.kind === "across" ? windows.get(blockOf(target.key))!.cells : null;
+      const cell = target && pivotCell(writers, target, heads, of, row);
       if (raw && cell) rawCell(cells, plain, c, cell);
       else textCell(cells, plain, c, cell ? cell.text : "");
     });
@@ -135,14 +178,14 @@ export function readPivot(read: RemotePivotRead): RowsRead {
     return true;
   }
 
-  const totals =
-    read.totals && writers.totals.row
-      ? totalsCells(pivotTotalsRow(writers, targets, meta), columns, raw, writers.settings)
-      : null;
-
   return {
     total: meta.total,
-    totals,
+    /** Asked for past the last row, once a window of each block across has said its keys' totals. */
+    get totals() {
+      if (!read.totals || !writers.totals.row) return null;
+      const of = pivotTotalsRow(writers, targets, meta, acrossSize, totalsAt);
+      return totalsCells(of, columns, raw, writers.settings);
+    },
     next: nextRow,
     check() {
       if (failure) throw failure;
@@ -165,6 +208,7 @@ export interface PivotPreparation {
   readonly query: GridPivotQuery;
   readonly revision: number;
   readonly blockSize: number;
+  readonly acrossSize: number;
   readonly writers: PivotWriters;
   /** The grid's columns, whose layout the generated ones take as the grid's will. */
   readonly columns: readonly Column[];
@@ -191,6 +235,7 @@ export async function preparePivot(preparation: PivotPreparation): Promise<Prepa
     snapshot: null,
     offset: 0,
     limit: preparation.blockSize,
+    ...firstAcrossBlock(preparation.acrossSize),
   };
   let answer: Awaited<ReturnType<NonNullable<GridSource["pivot"]>>>;
   try {
@@ -207,14 +252,14 @@ export async function preparePivot(preparation: PivotPreparation): Promise<Prepa
     held = false;
     later(() => source.release?.(started as string));
   };
-  let checked: ReturnType<typeof checkPivotWindow>;
+  let page: PivotPage;
   try {
-    checked = checkPivotWindow(answer, request, schema);
+    page = checkPivotWindow(answer, request, schema);
   } catch (error) {
     release();
     throw error;
   }
-  const { meta, page } = checked;
+  const { meta } = page;
   const { described, targets } = describePivot(writers, meta);
   const placed = preparation.placed.place(described, preparation.columns, null);
   const layout = placeColumns(placed.columns, placed.contents, 0);
@@ -239,8 +284,10 @@ export async function preparePivot(preparation: PivotPreparation): Promise<Prepa
             expired: false,
             release,
             blockSize: preparation.blockSize,
+            acrossSize: preparation.acrossSize,
             meta,
             first: page,
+            columnTotals: [],
             writers,
             targets,
           }),

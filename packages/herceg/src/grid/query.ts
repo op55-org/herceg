@@ -52,6 +52,10 @@ export type RowKey = string | number;
  * unique under that equality. Either way, ties go by the key. `infinities:
  * false` says the source holds none (a database that cannot store them): a
  * value that is not finite reads as missing.
+ *
+ * `acrossBlockSize` is how many of a pivot's keys across one request asks
+ * cells for, 64 by default: a pivot of more keys is read in blocks of them,
+ * as they come into view.
  * @experimental
  */
 export interface GridSchema<S extends Schema = Schema> {
@@ -63,6 +67,7 @@ export interface GridSchema<S extends Schema = Schema> {
   readonly textOrder?: "utf16" | "source" | undefined;
   readonly textEquality?: "identical" | "source" | undefined;
   readonly infinities?: boolean | undefined;
+  readonly acrossBlockSize?: number | undefined;
 }
 
 /**

@@ -65,6 +65,9 @@ const request = (source: GridSource, pivot: object, extra: Partial<PivotRequest>
     snapshot: null,
     offset: 0,
     limit: 100,
+    acrossOffset: 0,
+    acrossLimit: 64,
+    acrossKeys: null,
     ...extra,
   }) satisfies PivotRequest;
 
@@ -86,6 +89,7 @@ describe("the reference source's pivots", () => {
       across: [JAN, FEB, MAR, APR],
       acrossCount: 4,
       truncated: false,
+      acrossOffset: 0,
       rows: [
         { key: ["N"], cells: [[10], [30], [50], null] },
         { key: ["S"], cells: [[20], null, [40], [60]] },
@@ -129,7 +133,12 @@ describe("the reference source's pivots", () => {
     // The second row from the same snapshot: South has no February orders, and
     // its total still counts March and April.
     const second = await source.pivot!(
-      request(source, pivot, { offset: 1, limit: 1, snapshot: first.snapshot }),
+      request(source, pivot, {
+        offset: 1,
+        limit: 1,
+        snapshot: first.snapshot,
+        acrossKeys: first.across,
+      }),
       signal,
     );
     source.release(first.snapshot);
@@ -139,6 +148,35 @@ describe("the reference source's pivots", () => {
       first.columnTotals,
       first.grandTotal,
     ]);
+  });
+
+  it("refuse an opener that names keys, and leave the snapshots they have", async () => {
+    const source = memorySource(orders(), {
+      key: "id",
+      snapshots: 1,
+      aggregates: [
+        {
+          name: "broken",
+          kind: "number",
+          reduce: () => {
+            throw new Error("No such model");
+          },
+        },
+      ],
+    });
+    const { snapshot, across } = await source.pivot!(request(source, NOVI), signal);
+    const refused = { code: "invalid-query", message: expect.stringMatching(/^acrossKeys: /) };
+    await expect(
+      source.pivot!(request(source, NOVI, { acrossKeys: across }), signal),
+    ).rejects.toMatchObject(refused);
+    await expect(source.pivot!(request(source, NOVI, { snapshot }), signal)).rejects.toMatchObject(
+      refused,
+    );
+    // One that fails only as it is answered, too.
+    const broken = { ...NOVI, aggregate: [{ aggregate: "broken", as: "b" }] };
+    await expect(source.pivot!(request(source, broken), signal)).rejects.toThrow("No such model");
+    const again = request(source, NOVI, { snapshot, acrossKeys: across });
+    expect((await source.pivot!(again, signal)).snapshot).toBe(snapshot);
   });
 
   it("keep the last keys in descending order, and say how many there are", async () => {
@@ -324,6 +362,7 @@ describe("a source's own text order", () => {
     total: 1,
     across,
     truncated: false,
+    acrossOffset: 0,
     rows: [{ key: ["N"], cells: across.map(() => [1]) }],
   });
   const pivot = { by: ["region"], across: "customer", aggregate: [{ op: "count", as: "n" }] };
@@ -338,6 +377,9 @@ describe("a source's own text order", () => {
     snapshot: null,
     offset: 0,
     limit: 10,
+    acrossOffset: 0,
+    acrossLimit: 64,
+    acrossKeys: null,
   } satisfies PivotRequest;
 
   it("is taken for keys across, which are still none twice and missing last", () => {

@@ -55,6 +55,8 @@ export interface RemoteBlock {
   version: number;
   used: number;
   bytes: number;
+  /** What it keeps together with other blocks (a pivot's keys of the same rows), whose bytes count once. */
+  shared: { readonly bytes: number } | null;
   /**
    * The source's refusal of its window alone ("window-refused"), and
    * whether its rows have been out of the rows the grid renders since
