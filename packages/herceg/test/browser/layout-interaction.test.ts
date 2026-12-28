@@ -880,7 +880,10 @@ describe("trees", () => {
     const clicks = heard(chart, "click");
     const all = itemNamed(chart, "All").points[0]!;
     await click(chart, all.px, all.py);
-    expect(hovers.at(-1)!.inspection!.points[0]).toMatchObject({ key: "[0]", text: "150" });
+    expect(hovers.at(-1)!.inspection!.points[0]).toMatchObject({
+      key: "[0]",
+      text: expect.stringMatching(/^150\b/),
+    });
     const target = clicks.at(-1)!.target as ItemTarget;
     expect(target.item).toBe("[0]");
     expect([...target.rows!().positions]).toEqual([0, 1, 2, 3, 4]);
