@@ -16,6 +16,7 @@ import type { ChartModel, ItemInspection } from "../../src/model/model.ts";
 import type { LabelsGeometry, PointGeometry, Scene, TextItem } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
+import { legendOf } from "../helpers/guides.ts";
 import { itemsOf } from "../helpers/keyboard.ts";
 
 // Three levels in Europe and two in Asia, with long names.
@@ -298,6 +299,113 @@ describe("trees", () => {
       [4, 4, 4],
     ]);
     expect(left(model)).toEqual([["missing-value", 1, "revenue"]]);
+  });
+
+  it("draw the nodes whose value is zero, after the others and at the least size", () => {
+    const sold = table({
+      region: ["North", "North", "South"],
+      city: ["Oslo", "Bergen", "Rome"],
+      sales: [5, 0, 0],
+    });
+    const mark = tree(sold, { path: ["region", "city"], value: "sales" });
+    const { model, scene } = build({ marks: [mark] });
+    const all = [
+      "All: 5",
+      "North: 5 (100%)",
+      "North / Oslo: 5 (100%)",
+      "North / Bergen: 0 (0%)",
+      "South: 0 (0%)",
+      "South / Rome: 0 (0%)",
+    ];
+    expect(read(model)).toEqual(all);
+    expect(new Set(names(scene).map(({ text }) => text))).toEqual(
+      new Set(["All", "North", "Oslo", "Bergen", "South", "Rome"]),
+    );
+    const boxes = model.items!.result()!.items!().map(({ box }) => box);
+    expect(boxes.map(({ width }) => width === 3)).toEqual([false, false, false, true, true, true]);
+    const { x, y } = boxes[4]!;
+    expect((model.inspect(x + 1.5, y + 1.5) as ItemInspection).key).toBe('[0,"South"]');
+    expect(legendOf(scene).map(({ label }) => label)).toEqual(["North", "South"]);
+    expect(model.layoutSummary()).toBe(
+      "Tree of sales by region / city: 3 leaves in 2 groups totaling 5. Largest: North 100%.",
+    );
+    // Drilled into, a zero has no shares.
+    expect(model.items!.result()!.drill!.opens('[0,"South"]')).toBe(true);
+    model.items!.setDrillRoot(["South"]);
+    model.scene(estimateText);
+    expect(read(model)).toEqual(["South: 0", "South / Rome: 0"]);
+  });
+
+  it("draw a tree of zeros without shares, whatever its paint reads", () => {
+    const none = table({
+      region: ["North", "North", "South"],
+      city: ["a", "b", "c"],
+      n: [0, 0, 0],
+    });
+    for (const measure of ["value", "share", "depth"] as const) {
+      const fillOpacity = { measure, range: [0.4, 1] } as const;
+      const mark = tree(none, { path: ["region", "city"], value: "n", fillOpacity });
+      const { model, scene } = build({ marks: [mark] });
+      expect(read(model)).toEqual([
+        "All: 0",
+        "North: 0",
+        "North / a: 0",
+        "North / b: 0",
+        "South: 0",
+        "South / c: 0",
+      ]);
+      expect(model.layoutSummary()).toBe(
+        "Tree of n by region / city: 3 leaves in 2 groups totaling 0.",
+      );
+      for (const { coords, radii, opacities } of points(scene))
+        expect([...coords, ...radii!, ...(opacities ?? [])].every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it("draw no node without a row that counts: missing, negative, hidden, or another panel's", () => {
+    const odd = table({
+      region: ["North", "North", "South", "West"],
+      city: ["Oslo", "Bergen", "Rome", "Cork"],
+      sales: [0, null, -1, 0],
+      quarter: ["Q1", "Q1", "Q1", "Q2"],
+    });
+    const marks = [tree(odd, { path: ["region", "city"], value: "sales" })];
+    const { model } = build({ marks });
+    expect(read(model)).toEqual([
+      "All: 0",
+      "North: 0",
+      "North / Oslo: 0",
+      "West: 0",
+      "West / Cork: 0",
+    ]);
+    expect(left(model)).toEqual([
+      ["missing-value", 1, "sales"],
+      ["negative", 1, "sales"],
+    ]);
+    model.hidden.add(JSON.stringify([0, "West"]));
+    model.scene(estimateText);
+    expect(read(model)).toEqual(["All: 0", "North: 0", "North / Oslo: 0"]);
+    model.hidden.add(JSON.stringify([0, "North"]));
+    model.scene(estimateText);
+    expect(read(model)).toEqual([]);
+    expect(model.layoutSummary()).toBe("Tree of sales by region / city, with nothing to show.");
+
+    // A node with a row of its own and none drawn under it is a leaf.
+    const own = table({ region: ["North", "North"], city: [null, "Oslo"], sales: [0, null] });
+    expect(
+      build({
+        marks: [tree(own, { path: ["region", "city"], value: "sales" })],
+      }).model.layoutSummary(),
+    ).toBe("Tree of sales by region / city: 1 leaf in 1 group totaling 0.");
+
+    const { model: faceted, scene } = build({ facet: facet("quarter"), marks });
+    const drawn = scene.panels.map(({ key }) =>
+      faceted.items!.result(key)!.items!().map(({ label }) => label),
+    );
+    expect(drawn).toEqual([
+      ["All", "North", "North / Oslo"],
+      ["All", "West", "West / Cork"],
+    ]);
   });
 
   it("give names the room of the parts their level writes, drilled or not", () => {

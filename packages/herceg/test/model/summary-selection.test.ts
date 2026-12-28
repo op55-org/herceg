@@ -22,6 +22,7 @@ import { DIM } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
+import { tree } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
@@ -32,6 +33,7 @@ import type {
   ArcGeometry,
   AreaGeometry,
   Geometry,
+  PointGeometry,
   RasterGeometry,
   RectGeometry,
   ShapesGeometry,
@@ -433,6 +435,19 @@ describe("layout marks with a selection", () => {
     expect(clickedRows(withPicker(model), tables, item.px, item.py)?.rows).toEqual(
       Uint32Array.of(0, 2),
     );
+  });
+
+  it("light a tree's zero by the share of its rows they hold", () => {
+    const sold = table({ city: ["Oslo", "Rome", "Rome", "Bern"], sales: [5, 0, 0, 0] });
+    const { geometry, select } = highlighted(sold, [
+      tree(sold, { path: ["city"], value: "sales" }),
+    ]);
+    select([1, 3]);
+    const lit = ofKind<PointGeometry>(geometry(), "point").find(({ key }) => key === "tree-nodes")!;
+    // Rome's disc is half its area, and Bern's whole.
+    const [rome, bern] = lit.radii!;
+    expect(lit.count).toBe(2);
+    expect([rome! ** 2, bern! ** 2]).toEqual([expect.closeTo(1.125, 5), expect.closeTo(2.25, 5)]);
   });
 
   it("fill each treemap leaf's selected share from its left edge, and each sunburst node's out from its inner edge", () => {

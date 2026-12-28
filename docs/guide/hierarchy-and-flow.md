@@ -74,7 +74,7 @@ hg.sunburst(org, node="team", parent="parent_team", value="cost")
   first), groups named in a strip along their top. **Sunbursts** draw a
   ring per depth around an empty middle, each node's angle its share of
   its parent's.
-- Every leaf admitted by the data is drawn, however small, within the
+- Every leaf of a value above zero is drawn, however small, within the
   requested `levels`. A treemap leaf too small for its gap keeps the
   proportional box within its parent's content, without the gap and
   without overlapping siblings. Parent padding
@@ -245,8 +245,14 @@ place by its name.
   growing down or up, a row per level and a column per leaf. A parent is
   midway between its first and last child. Leaves may end at any level.
 - A node is a point whose area shows its total, over the least a node is
-  drawn with, a radius of 1.5 px. Nodes above the level `color` names are
-  hollow, "All" too, unless a `branch` or `leaf` look gives them a `fill`.
+  drawn with, a radius of 1.5 px. A total of zero is drawn at that
+  least, named, and read as the others are, where a treemap or a
+  sunburst, whose areas are the totals, has nothing to draw; filter its
+  rows to leave it out. A node none of whose rows has a value of zero or
+  more is not drawn. Where every total is zero, tooltips and the
+  description give no shares. Nodes above the level `color` names are
+  hollow, "All" too, unless a `branch` or `leaf` look gives them a
+  `fill`.
 - Names go after leaves and before branches. Growing down or up, leaves'
   names are turned where one is wider than its column. Names are shortened
   to their room. Where rows are closer than a line of text, as many leaves

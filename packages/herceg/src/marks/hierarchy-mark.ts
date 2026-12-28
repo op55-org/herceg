@@ -65,7 +65,7 @@ export abstract class HierarchyMark<Spec extends AnyTree>
     this.data = new TreeData(table, spec, type);
     checkTreePaint(spec, type);
     checkTreeLevels(spec, type);
-    this.#paint = new TreePaint(spec);
+    this.#paint = new TreePaint(spec, this.data.draws);
     const { encoding } = this.data;
     this.labels = new TreeLabels(
       spec.labels,
@@ -249,8 +249,8 @@ export abstract class HierarchyMark<Spec extends AnyTree>
       ): Omit<LayoutItem, "px" | "py" | "outline"> => ({
         ...named(node),
         color: fill ?? colorOf(node) ?? frame.theme.muted,
-        // A drilled view's root is the whole of what is shown: no share.
-        text: `${amount(shown[node]!)}${node > 0 ? ` (${percent(shown[node]! / total)}${where(written)})` : ""}${selectedText(node)}`,
+        // A drilled view's root is the whole of what is shown: no share, nor one of zero.
+        text: `${amount(shown[node]!)}${node > 0 && total > 0 ? ` (${percent(shown[node]! / total)}${where(written)})` : ""}${selectedText(node)}`,
         coverage: data.coverageOf(counts, node),
         ...((fill === undefined || !opacity) && { unpainted: true as const }),
       }),
@@ -291,7 +291,8 @@ export abstract class HierarchyMark<Spec extends AnyTree>
     if (!this.#paint.measured) return { value: 0, depth: 0 };
     const view = root > 0 ? this.data.drilled(root) : this.data.view();
     const shown = this.data.shown(frame.id, view, frame.hidden);
-    return measureDomain(view, shown, this.spec.levels ?? Number.POSITIVE_INFINITY);
+    const levels = this.spec.levels ?? Number.POSITIVE_INFINITY;
+    return measureDomain(view, shown, levels, this.data.draws);
   }
 
   #summary(
@@ -307,14 +308,15 @@ export abstract class HierarchyMark<Spec extends AnyTree>
     const fields = path?.map(label).join(" / ") ?? label(node!);
     const what = `${type[0]!.toUpperCase()}${type.slice(1)} of ${value ? `${label(value)} by ${fields}` : fields}${where(view)}`;
     const total = shown[0]!;
-    if (!(total > 0)) return `${what}, with nothing to show.`;
+    if (!this.data.draws(total)) return `${what}, with nothing to show.`;
     // The branches drawn: shown, and with rows (in a facet panel, its own).
     const visible = this.data.largest(view.tops, shown);
     const largest = visible
       .slice(0, 3)
+      .filter(({ node }) => shown[node]! > 0)
       .map(({ node }) => `${tree.names[node]} ${percent(shown[node]! / total)}`);
     const totals = `${what}: ${count(this.data.leaves(tree, shown), "leaf", "leaves")} in ${count(visible.length, "group", "groups")} totaling ${amount(total)}.`;
-    // None where every row ends at a tree's root.
+    // None where every row ends at a tree's root, or is a zero.
     return largest.length ? `${totals} Largest: ${largest.join(", ")}.` : totals;
   }
 }

@@ -10,7 +10,9 @@ import {
   type Hierarchy,
   type HierarchyEncoding,
   hierarchy,
+  ownValues,
   pathOf,
+  plus,
   pruneHierarchy,
   subtreeOf,
   subtreeValues,
@@ -49,6 +51,7 @@ import { CATEGORY, keepsMissing, MISSING_TEXT, requireField } from "./mark.ts";
 import { countedBytes } from "./summary-budget.ts";
 import { type Followed, Following } from "./summary-following.ts";
 import { treeFormError } from "./tree-input.ts";
+import { hasChildren } from "./tree-paint.ts";
 
 /**
  * How a spec names a tree (a path of category fields, or node and parent
@@ -66,7 +69,7 @@ export interface TreeFields {
   root?: boolean;
 }
 
-/** A top-level node with a value, for summaries. */
+/** A top-level node the mark draws, for summaries. */
 export interface Branch {
   node: number;
   /** Its name: null for the node of rows missing the top level's value, where kept. */
@@ -89,7 +92,7 @@ export interface TreeView {
    * above that level (unfilled), and for the root unless it is below it.
    */
   group: Int32Array;
-  /** The top-level nodes with a value, largest over the whole table first. */
+  /** The top-level nodes drawn, largest over the whole table first. */
   tops: readonly Branch[];
   /** In a drilled view, the names of the path to its root, which its items' keys begin with. */
   prefix: readonly (string | null)[];
@@ -139,7 +142,7 @@ export interface Drill extends DrillRoot {
   find(node: string | readonly (string | null)[]): string | undefined;
   /** The path to the node keyed `key`, from the top level down to it. */
   pathTo(key: string): DrillStep[];
-  /** Whether the node keyed `key` has nodes under it with a value, to drill into. */
+  /** Whether the node keyed `key` has nodes under it the mark draws, to drill into. */
   opens(key: string): boolean;
   /** Whether the node keyed `key` has nodes under it in the whole tree, in the view or not (one a drill's frames still draw). */
   opensInTree(key: string): boolean;
@@ -209,6 +212,13 @@ export class TreeData {
    * mark draws as "All", rather than outside the tree (see `hierarchy`).
    */
   readonly #rooted: boolean;
+  /**
+   * Whether the mark draws a node of this total: areas, one above zero; a
+   * tree, whose nodes are points, one of zero too. What a node none of
+   * whose rows count has (`#none`) is drawn by neither.
+   */
+  readonly draws: (value: number) => boolean;
+  readonly #none: number;
   readonly #value: string | undefined;
   /** Where in the path the color field is: items at depth `level + 1` name their group. */
   readonly #level: number;
@@ -281,7 +291,10 @@ export class TreeData {
     }
     this.colorField = fields.path ? fields.path[this.#level]! : fields.node!;
     this.byValue = fields.sort !== "input";
-    this.#rooted = role === "tree" && fields.root !== false;
+    const points = role === "tree";
+    this.#rooted = points && fields.root !== false;
+    this.draws = points ? (value) => value >= 0 : (value) => value > 0;
+    this.#none = points ? Number.NaN : 0;
     this.table = table;
     this.#value = fields.value;
   }
@@ -328,8 +341,8 @@ export class TreeData {
     }
     return parts.get(table, rows, () => {
       const lost = noLosses();
-      const totals = subtreeValues(whole.tree, this.#weights(), rows, lost);
-      const part = pruneHierarchy(whole.tree, totals);
+      const totals = subtreeValues(whole.tree, this.#weights(), rows, lost, this.#none);
+      const part = pruneHierarchy(whole.tree, totals, this.draws);
       const { tree, values, nodes } = part;
       const tops = whole.tops.flatMap((top) =>
         part.index[top.node]! > 0 ? [{ ...top, node: part.index[top.node]! }] : [],
@@ -352,12 +365,12 @@ export class TreeData {
     const levels = keep === "" ? undefined : Array.from(keep, (bit) => bit === "1");
     const tree = hierarchy(table, this.encoding, levels, this.#rooted);
     const lost = noLosses();
-    const values = subtreeValues(tree, this.#weights(), undefined, lost);
+    const values = subtreeValues(tree, this.#weights(), undefined, lost, this.#none);
     const tops = Array.from(tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!))
-      .filter((node) => values[node]! > 0)
+      .filter((node) => this.draws(values[node]!))
       .sort((a, b) => values[b]! - values[a]! || a - b)
       .map((node) => ({ node, label: tree.names[node]! }));
-    const groups = groupNames(tree, values, this.#level + 1, this.byValue);
+    const groups = groupNames(tree, values, this.#level + 1, this.byValue, this.draws);
     const index = new Map(groups.map((name, i) => [name, i]));
     const group = groupsOf(tree, [], this.#level, index);
     const made = {
@@ -387,7 +400,7 @@ export class TreeData {
 
   /**
    * The names of the color groups of the whole tree made with `keep`, in
-   * the legend's order: those at the color field's level with a value,
+   * the legend's order: those of the nodes drawn at the color field's level,
    * largest total first, or in the table's order with `sort: "input"` (the
    * group of a missing value, null, after the others).
    */
@@ -414,18 +427,18 @@ export class TreeData {
     if (kept?.version === version && kept.keep === keep && kept.root === root) return kept.view;
     let { tree, values, nodes } = subtreeOf(
       whole.tree,
-      rows ? subtreeValues(whole.tree, this.#weights(), rows) : whole.values,
+      rows ? subtreeValues(whole.tree, this.#weights(), rows, undefined, this.#none) : whole.values,
       root,
     );
     if (rows) {
-      const part = pruneHierarchy(tree, values);
+      const part = pruneHierarchy(tree, values, this.draws);
       const under = nodes;
       ({ tree, values } = part);
       nodes = Int32Array.from(part.nodes, (node) => under[node]!);
     }
     // In the order of the whole tree's values, so every panel lists them alike.
     const tops = Array.from(tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!))
-      .filter((node) => values[node]! > 0)
+      .filter((node) => this.draws(values[node]!))
       .sort((a, b) => whole.values[nodes[b]!]! - whole.values[nodes[a]!]! || a - b)
       .map((node) => ({ node, label: tree.names[node]! }));
     const prefix = pathOf(whole.tree, root);
@@ -464,12 +477,12 @@ export class TreeData {
       const node = tree.order[at]!;
       const g = group[node]!;
       if (g >= 0) {
-        out[node] = off[g] ? 0 : values[node]!;
+        out[node] = off[g] ? this.#none : values[node]!;
         continue;
       }
       let sum = own[view.nodes ? view.nodes[node]! : node]!;
       for (let c = tree.childStart[node]!; c < tree.childStart[node + 1]!; c++)
-        sum += out[tree.children[c]!]!;
+        sum = plus(sum, out[tree.children[c]!]!);
       out[node] = sum;
     }
     return out;
@@ -547,15 +560,7 @@ export class TreeData {
     }
     return own.get(this.table, rows, () => {
       const { tree } = this.view(undefined, keep);
-      const weights = this.#weights();
-      const own = new Float64Array(tree.size);
-      const count = rows ? rows.length : tree.nodeOfRow.length;
-      for (let k = 0; k < count; k++) {
-        const row = rows ? rows[k]! : k;
-        const node = tree.nodeOfRow[row]!;
-        if (node >= 0) own[node]! += weights ? addedWeight(weights[row]!) : 1;
-      }
-      return own;
+      return ownValues(tree, this.#weights(), rows, undefined, this.#none);
     });
   }
 
@@ -648,11 +653,7 @@ export class TreeData {
     // Whether a node of `tree` has nodes under it there.
     const opens = (tree: TreeView, key: string) => {
       const at = this.nodeOf(id, tree, key);
-      const { childStart, children } = tree.tree;
-      if (at <= 0) return false;
-      for (let c = childStart[at]!; c < childStart[at + 1]!; c++)
-        if (tree.values[children[c]!]! > 0) return true;
-      return false;
+      return at > 0 && hasChildren(tree.tree, tree.values, at, this.draws);
     };
     return {
       key: root > 0 ? this.keyOf(id, whole, root) : null,
@@ -964,10 +965,11 @@ export class TreeData {
     return { ...totalled(tree, view.nodes, hits, rows, values), measured };
   }
 
-  /** The share of a node that the selection `held` describes holds: of its total. */
+  /** The share of a node that the selection `held` describes holds: of its total, or of its rows where a zero is drawn. */
   shareOf(held: Held, node: number): number {
     const total = held.of[node]!;
-    return total > 0 ? Math.min(1, held.values[node]! / total) : 0;
+    if (total > 0) return Math.min(1, held.values[node]! / total);
+    return this.draws(total) ? held.hits[node]! / (held.rows[node]! || 1) : 0;
   }
 
   /** The text an item adds for what a highlighted selection holds of its node. */
@@ -1025,7 +1027,7 @@ export class TreeData {
         // Pushed last first, so the first (the largest by value) comes off the stack first.
         for (let i = children.length - 1; i >= 0; i--) {
           const child = children[i]!;
-          if (shown[child]! > 0 && drawn(child)) stack.push(child);
+          if (this.draws(shown[child]!) && drawn(child)) stack.push(child);
         }
       }
       order = Int32Array.from(out);
@@ -1051,19 +1053,18 @@ export class TreeData {
     };
   }
 
-  /** The branches that have a value in `shown`, largest first, for summaries. */
+  /** The branches drawn by their values in `shown`, largest first, for summaries. */
   largest(branches: readonly Branch[], shown: Float64Array): Branch[] {
     return branches
-      .filter(({ node }) => shown[node]! > 0)
+      .filter(({ node }) => this.draws(shown[node]!))
       .sort((a, b) => shown[b.node]! - shown[a.node]!);
   }
 
-  /** Leaves of `tree` with a value in `shown`, for summaries. */
+  /** The nodes of `tree` drawn by their values in `shown` with none drawn under them, for summaries. */
   leaves(tree: Hierarchy, shown: Float64Array): number {
     let count = 0;
-    for (let node = 1; node < tree.size; node++) {
-      if (shown[node]! > 0 && tree.childStart[node] === tree.childStart[node + 1]) count++;
-    }
+    for (let node = 1; node < tree.size; node++)
+      if (this.draws(shown[node]!) && !hasChildren(tree, shown, node, this.draws)) count++;
     return count;
   }
 }
@@ -1120,7 +1121,7 @@ function childAlong(tree: Hierarchy, names: readonly (string | null)[]): number 
 }
 
 /**
- * The names of the nodes of `tree` at `depth` with a value, once each:
+ * The names of the nodes of `tree` at `depth` a mark `draws`, once each:
  * largest total first (`byValue`), or in the order the table first gives
  * them, nodes being made in that order, and a missing value's (null) last.
  */
@@ -1129,10 +1130,11 @@ function groupNames(
   values: Float64Array,
   depth: number,
   byValue: boolean,
+  draws: (value: number) => boolean,
 ): (string | null)[] {
   const totals = new Map<string | null, { total: number; first: number }>();
   for (let node = 1; node < tree.size; node++) {
-    if (tree.depth[node] !== depth || !(values[node]! > 0)) continue;
+    if (tree.depth[node] !== depth || !draws(values[node]!)) continue;
     const name = tree.names[node]!;
     const known = totals.get(name);
     if (known) known.total += values[node]!;

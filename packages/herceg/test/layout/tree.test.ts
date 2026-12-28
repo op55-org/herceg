@@ -26,11 +26,16 @@ describe("layoutTree", () => {
       9,
       ["1.25/2.5", "a 0.5/1 b 2/1.5", "c 2/1.5", "d 1.5/1 e 2.5/1"],
     ],
-    // A value of a parent's own takes no row; a zero and a negative draw nothing.
-    ["values of parents", ["a 5", "b 1<a", "c 0<a", "d -2<a"], 9, ["0.5/1", "a 0.5/1", "b 0.5/1"]],
+    // A value of a parent's own takes no row, a zero has one, and a negative draws nothing.
+    [
+      "values of parents",
+      ["a 5", "b 1<a", "c 0<a", "d -2<a"],
+      9,
+      ["1/2", "a 1/2", "b 0.5/1 c 1.5/1"],
+    ],
     // Nodes at the last level take a row each, whatever is under them.
     ["a limit of levels", ["a 1", "b 1<a", "c 1<a", "d 1"], 1, ["1/2", "a 0.5/1 d 1.5/1"]],
-    ["nothing with a value", ["a 0"], 9, []],
+    ["nothing with a value", ["a -1"], 9, []],
   ];
   for (const [name, nodes, levels, expected] of cases)
     it(`places ${name}`, () => {
@@ -41,7 +46,8 @@ describe("layoutTree", () => {
         v: parts.map(([, , v]) => Number(v)),
       });
       const tree = hierarchy(data, { id: "id", parent: "up" });
-      const layout = layoutTree(tree, subtreeValues(tree, data.numbers("v")), true, levels);
+      const values = subtreeValues(tree, data.numbers("v"), undefined, undefined, Number.NaN);
+      const layout = layoutTree(tree, values, true, levels);
       expect(
         layout.levels.map((level) =>
           level.map((n) => `${tree.names[n]} ${layout.row[n]}/${layout.room[n]}`.trim()).join(" "),

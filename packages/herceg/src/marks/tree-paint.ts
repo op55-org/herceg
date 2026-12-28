@@ -112,21 +112,22 @@ export interface MeasureDomain {
 /**
  * What measures read across `view` with the totals `shown` (hidden colors'
  * items counting as nothing): the largest value of an item below the root
- * (a top-level one, values being totals), and the deepest level with a
- * value, at most `levels`.
+ * (a top-level one, values being totals), and the deepest level with an
+ * item the mark `draws`, at most `levels`.
  */
 export function measureDomain(
   view: { tree: Hierarchy },
   shown: Float64Array,
   levels: number,
+  draws: (value: number) => boolean,
 ): MeasureDomain {
   const { tree } = view;
   let value = 0;
   for (let c = tree.childStart[0]!; c < tree.childStart[1]!; c++)
-    value = Math.max(value, shown[tree.children[c]!]!);
+    value = Math.max(value, shown[tree.children[c]!]! || 0);
   let depth = 0;
   for (let node = 1; node < tree.size; node++)
-    if (shown[node]! > 0) depth = Math.max(depth, tree.depth[node]!);
+    if (draws(shown[node]!)) depth = Math.max(depth, tree.depth[node]!);
   return { value, depth: Math.min(depth, levels) };
 }
 
@@ -140,14 +141,17 @@ export interface PaintContext extends MeasureDomain {
  * Each item's fill and fill opacity: `fill` its color group's color (none
  * above the color field's level), `opacity` the mark's `fillOpacity` (or
  * `fallback`'s, the mark's default), with its leaf or branch look over
- * them. Branches are items with children of a value in `values` (the
+ * them. Branches are items with children the mark `draws` by `values` (the
  * panel's tree, before the legend hides any), whatever is drawn.
  */
 export class TreePaint {
   readonly #spec: Frozen<TreePaintSpec>;
 
-  constructor(spec: Frozen<TreePaintSpec>) {
+  readonly #draws: (value: number) => boolean;
+
+  constructor(spec: Frozen<TreePaintSpec>, draws: (value: number) => boolean) {
     this.#spec = spec;
+    this.#draws = draws;
   }
 
   /** Whether item opacities come from a measure, which varies from item to item. */
@@ -207,7 +211,7 @@ export class TreePaint {
       // Whole steps of an 8-bit alpha: items as close are drawn together.
       opacity = Math.round((from + Math.min(1, Math.max(0, t)) * (to - from)) * 255) / 255;
     }
-    const children = hasChildren(tree, values, node);
+    const children = hasChildren(tree, values, node, this.#draws);
     const look = children ? branch : leaf;
     return {
       fill: (children ? context.branch : context.leaf) ?? color,
@@ -216,9 +220,14 @@ export class TreePaint {
   }
 }
 
-/** Whether `node` has children with a value in `values`. */
-export function hasChildren(tree: Hierarchy, values: Float64Array, node: number): boolean {
+/** Whether `node` has children whose value in `values` a mark `draws`. */
+export function hasChildren(
+  tree: Hierarchy,
+  values: Float64Array,
+  node: number,
+  draws: (value: number) => boolean,
+): boolean {
   for (let c = tree.childStart[node]!; c < tree.childStart[node + 1]!; c++)
-    if (values[tree.children[c]!]! > 0) return true;
+    if (draws(values[tree.children[c]!]!)) return true;
   return false;
 }

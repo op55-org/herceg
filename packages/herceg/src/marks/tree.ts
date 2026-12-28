@@ -308,7 +308,7 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
       const { fill, opacity } = read.paintOf(node, 1);
       fills[node] = fill;
       // A hollow node has no fill for the fill's opacity: its look's own is its ring's.
-      const look = this.spec[hasChildren(tree, view.values, node) ? "branch" : "leaf"];
+      const look = this.spec[hasChildren(tree, view.values, node, data.draws) ? "branch" : "leaf"];
       opacities[node] = fill === undefined ? (look?.opacity ?? 1) : opacity;
     }
     // With a selection highlighted, branches to nodes none of whose rows it
@@ -417,7 +417,7 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
       shown,
       (node) => tree.depth[node]! <= deepest,
       itemOf,
-      rooted && shown[0]! > 0,
+      rooted && data.draws(shown[0]!),
     );
     let infos: ItemInfo[] | undefined;
     return {
@@ -561,6 +561,8 @@ function radiiOf(
   const [least, most] = RADII;
   let largest = 0;
   for (const node of nodes) largest = Math.max(largest, values[node]!);
+  // Every node a zero: the least radius for each.
+  largest ||= 1;
   // What the largest's area adds to the least, over pi.
   let span = Math.min(most, Math.max(least, pitch / 3)) ** 2 - least ** 2;
   for (const node of nodes) {

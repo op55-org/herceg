@@ -157,7 +157,7 @@ describe("hierarchy", () => {
     const tree = hierarchy(sales, { path: ["region", "country"] });
     const some = subtreeValues(tree, sales.numbers("amount"), Uint32Array.of(1, 2));
     expect(Array.from(some)).toEqual([10, 3, 0, 3, 7, 7, 0, 0, 0]);
-    const part = pruneHierarchy(tree, some);
+    const part = pruneHierarchy(tree, some, (value) => value > 0);
     // The root, Europe and Spain, and Asia and Japan, in the tree's order.
     expect(part.tree.size).toBe(5);
     expect(part.tree.names).toEqual(["", "Europe", "Spain", "Asia", "Japan"]);

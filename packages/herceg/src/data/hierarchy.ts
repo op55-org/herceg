@@ -203,6 +203,11 @@ export interface TreeLosses {
   negative: Uint32Array | undefined;
 }
 
+/** `total` and `more`, each NaN where no row counts in it: NaN where none does in either. */
+export function plus(total: number, more: number): number {
+  return Number.isNaN(more) ? total : (total || 0) + more;
+}
+
 /** A row's weight as a tree's totals add it: none for a missing, infinite, or negative one. */
 export function addedWeight(weight: number): number {
   return weight >= 0 && weight < Number.POSITIVE_INFINITY ? weight : 0;
@@ -213,15 +218,37 @@ export function addedWeight(weight: number): number {
  * the node and its descendants, or the number of those rows without
  * weights; of `rows` only, when given. Missing, infinite, and negative
  * weights add nothing, and with `lost` are counted there, as are rows
- * outside the tree; totals too large for a double are refused.
+ * outside the tree; totals too large for a double are refused. A node none
+ * of whose rows count has `none`: 0, or NaN to tell it from a total of zero.
  */
 export function subtreeValues(
   tree: Hierarchy,
   weights?: NumericArray,
   rows?: Uint32Array,
   lost?: TreeLosses,
+  none = 0,
 ): Float64Array {
-  const values = new Float64Array(tree.size);
+  const values = ownValues(tree, weights, rows, lost, none);
+  for (let at = tree.size - 1; at > 0; at--) {
+    const node = tree.order[at]!;
+    const parent = tree.parent[node]!;
+    values[parent] = plus(values[parent]!, values[node]!);
+  }
+  if (values[0] === Number.POSITIVE_INFINITY) {
+    throw new RangeError("hierarchy: the weights add up to more than a double holds");
+  }
+  return values;
+}
+
+/** The weight of each node's own rows, those ending there, as `subtreeValues` totals them. */
+export function ownValues(
+  tree: Hierarchy,
+  weights?: NumericArray,
+  rows?: Uint32Array,
+  lost?: TreeLosses,
+  none = 0,
+): Float64Array {
+  const values = new Float64Array(tree.size).fill(none);
   const nodes = tree.nodeOfRow;
   const count = rows ? rows.length : nodes.length;
   for (let k = 0; k < count; k++) {
@@ -243,14 +270,7 @@ export function subtreeValues(
       }
       continue;
     }
-    values[node]! += weight;
-  }
-  for (let at = tree.size - 1; at > 0; at--) {
-    const node = tree.order[at]!;
-    values[tree.parent[node]!]! += values[node]!;
-  }
-  if (!Number.isFinite(values[0]!)) {
-    throw new RangeError("hierarchy: the weights add up to more than a double holds");
+    values[node] = plus(values[node]!, weight);
   }
   return values;
 }
@@ -283,16 +303,20 @@ function partOf(
 }
 
 /**
- * The part of `tree` with a value in `values`: the root and every node whose
- * value is positive (so are its ancestors', values being subtree totals),
+ * The part of `tree` that `draws` its value in `values`: the root and every
+ * node whose value does (so do its ancestors', values being subtree totals),
  * its nodes and their children in `tree`'s order.
  */
-export function pruneHierarchy(tree: Hierarchy, values: Float64Array): HierarchyPart {
+export function pruneHierarchy(
+  tree: Hierarchy,
+  values: Float64Array,
+  draws: (value: number) => boolean,
+): HierarchyPart {
   const index = new Int32Array(tree.size).fill(-1);
   const kept = [0];
   index[0] = 0;
   for (let node = 1; node < tree.size; node++) {
-    if (!(values[node]! > 0)) continue;
+    if (!draws(values[node]!)) continue;
     index[node] = kept.length;
     kept.push(node);
   }
@@ -333,7 +357,7 @@ export function pathOf(tree: Hierarchy, node: number): (string | null)[] {
 }
 
 /**
- * A node's children, largest value first (ties in table order), in `scratch`
+ * A node's children, largest value first (ties in table order, NaN as 0), in `scratch`
  * when it is long enough; the tree's own child list is not reordered.
  */
 export function childrenByValue(
@@ -347,5 +371,5 @@ export function childrenByValue(
   const out =
     scratch.length >= to - from ? scratch.subarray(0, to - from) : new Uint32Array(to - from);
   out.set(tree.children.subarray(from, to));
-  return out.sort((a, b) => values[b]! - values[a]! || a - b);
+  return out.sort((a, b) => (values[b]! || 0) - (values[a]! || 0) || a - b);
 }

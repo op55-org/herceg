@@ -19,8 +19,9 @@ export interface TreeLayout {
 }
 
 /**
- * Lays out the nodes of `tree` with a value in `values`, at most `levels`
- * deep, siblings largest first when `byValue` (else in table order).
+ * Lays out the nodes of `tree` with a value in `values` (zero is one, NaN
+ * is none), at most `levels` deep, siblings largest first when `byValue`
+ * (else in table order).
  */
 export function layoutTree(
   tree: Hierarchy,
@@ -32,7 +33,7 @@ export function layoutTree(
   const parents = new Uint8Array(tree.size);
   // Depth first, siblings in order, so that leaves take the rows in turn.
   const order: number[] = [];
-  const stack = values[0]! > 0 ? [0] : [];
+  const stack = values[0]! >= 0 ? [0] : [];
   let scratch: Uint32Array = new Uint32Array(16);
   while (stack.length > 0) {
     const node = stack.pop()!;
@@ -46,7 +47,7 @@ export function layoutTree(
       : tree.children.subarray(tree.childStart[node]!, tree.childStart[node + 1]!);
     if (byValue && children.length > scratch.length) scratch = children;
     for (let i = children.length - 1; i >= 0; i--)
-      if (values[children[i]!]! > 0) {
+      if (values[children[i]!]! >= 0) {
         stack.push(children[i]!);
         parents[node] = 1;
       }
