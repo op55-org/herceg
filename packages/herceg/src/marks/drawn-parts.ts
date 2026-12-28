@@ -215,7 +215,6 @@ export function partReader(kit: PickKit): PartReader {
     // A stack's layer whose rows do not ascend stacked through them in order;
     // a panel's bands in rows' order draw the series in the order of their places.
     const order = byPlace(s, along, s.edges?.positionOrder);
-    const placeOf = (row: number) => (order ? order.indexOf(row) : positionIn(s, row));
     const rowAt = (k: number) => (order ? order[k]! : rowOf(s, k));
     return {
       kind: "trace",
@@ -224,10 +223,7 @@ export function partReader(kit: PickKit): PartReader {
       order,
       eligible,
       sameRun(a, b) {
-        let from = placeOf(a);
-        let to = placeOf(b);
-        if (from < 0 || to < 0) return false;
-        if (from > to) [from, to] = [to, from];
+        const [from, to] = a < b ? [a, b] : [b, a];
         for (let k = from; k <= to; k++) {
           const row = rowAt(k);
           // Tracing passes over rows breaks hide, joining their neighbors.

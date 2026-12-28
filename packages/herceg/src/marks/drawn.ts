@@ -55,7 +55,10 @@ export type DrawnPart =
        * frame's scales (finite, positive on log axes, both edges for areas).
        */
       eligible(row: number): boolean;
-      /** Whether two drawn rows are in one run: nothing breaks the path between them. */
+      /**
+       * Whether nothing breaks the path between two of its places: positions
+       * in `order`, else in the series.
+       */
       sameRun(a: number, b: number): boolean;
       /**
        * For lines drawn unsorted (not reduced, but stepped): each path

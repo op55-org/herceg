@@ -684,14 +684,8 @@ export class Picker {
     const after = walk(k1, 1, length);
     let candidates: number[];
     if (within >= 0)
-      candidates = [
-        left,
-        right,
-        ...[before, after].filter(
-          (k) => k >= 0 && sameRun(rowAt(Math.min(k, within)), rowAt(Math.max(k, within))),
-        ),
-      ];
-    else if (before >= 0 && after >= 0 && !sameRun(rowAt(before), rowAt(after)))
+      candidates = [left, right, ...[before, after].filter((k) => k >= 0 && sameRun(k, within))];
+    else if (before >= 0 && after >= 0 && !sameRun(before, after))
       // A segment between two runs is one of theirs: the one whose end it is nearer.
       candidates = [Math.abs(at(before) - lo) <= Math.abs(at(after) - hi) ? before : after];
     else candidates = [before, after];
@@ -701,7 +695,7 @@ export class Picker {
     // then on through those at its value to the first of them.
     for (
       let j = walk(k - 1, -1, -1, limit), n = 1;
-      j >= 0 && sameRun(rowAt(j), rowAt(k)) && (n++ < TIE_WALK || at(j) === at(k));
+      j >= 0 && sameRun(j, k) && (n++ < TIE_WALK || at(j) === at(k));
       j = walk(k - 1, -1, -1, limit)
     )
       k = j;
