@@ -59,6 +59,8 @@ export interface Scenario {
   tooltip: boolean;
   /** Number of charts mounted at once. */
   charts?: number;
+  /** Lines and areas: one value in this many is missing, which splits them. */
+  gaps?: number;
   /** Contours: lines or bands at `levels` thresholds, over evenly or unevenly spaced positions. */
   contour?: ContourSettings;
   /**

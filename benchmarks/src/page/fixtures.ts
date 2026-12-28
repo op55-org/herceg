@@ -36,7 +36,7 @@ export function makeData(s: Scenario, seed: number): ChartData {
   switch (s.chart) {
     case "line":
     case "area":
-      return timeSeries(s.series, s.points, seed);
+      return timeSeries(s.series, s.points, seed, s.gaps);
     case "bar":
       return categories(s.points, s.series, seed);
     case "scatter":

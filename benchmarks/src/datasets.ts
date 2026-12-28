@@ -6,6 +6,8 @@ export interface SeriesData {
   x: Float64Array;
   ys: Float64Array[];
   names: string[];
+  /** Some values are missing (NaN). */
+  gaps?: boolean;
 }
 
 /** Independent x/y points for scatter plots. */
@@ -82,8 +84,11 @@ function gaussian(next: () => number): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
-/** Random-walk time series with regular 1 s spacing. */
-export function timeSeries(seriesCount: number, points: number, seed = 1): SeriesData {
+/**
+ * Random-walk time series with regular 1 s spacing; with `gaps`, one value
+ * in every `gaps` is missing (NaN), never the first or the last.
+ */
+export function timeSeries(seriesCount: number, points: number, seed = 1, gaps = 0): SeriesData {
   const x = new Float64Array(points);
   for (let i = 0; i < points; i++) x[i] = START_TIME + i * STEP_MS;
   const ys: Float64Array[] = [];
@@ -94,12 +99,12 @@ export function timeSeries(seriesCount: number, points: number, seed = 1): Serie
     let value = 100 + s * 20;
     for (let i = 0; i < points; i++) {
       value += gaussian(next) * 2;
-      y[i] = value;
+      y[i] = gaps && i % gaps === gaps >> 1 ? Number.NaN : value;
     }
     ys.push(y);
     names.push(`series ${s + 1}`);
   }
-  return { x, ys, names };
+  return { x, ys, names, ...(gaps && { gaps: true }) };
 }
 
 /** Continues a time series: the values that follow `data` for `count` steps. */

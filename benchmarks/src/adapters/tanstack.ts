@@ -115,7 +115,8 @@ function seriesInScene(scene: Scene, by: ItemX): SeriesShown | undefined {
   let end = lo;
   while (end > 0 && points[end]!.group !== first.group) end--;
   const last = points[end]!;
-  let count = lo + 1;
+  // Missing values have no point: the last one's place in the data counts them.
+  let count = Math.max(lo, last.datumIndex) + 1;
   if (by === "category") {
     count = 0;
     for (let i = 0; i <= lo; i++) if (points[i]!.group === first.group) count++;

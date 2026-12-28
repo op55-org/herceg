@@ -4,9 +4,12 @@ import type { SeriesData } from "../datasets.ts";
 import type { Adapter, ChartHandle, ChartOptions, Drawn } from "../page/adapter.ts";
 import { clientPoint, color, rollArray } from "../page/adapter.ts";
 
-// uPlot reads typed arrays directly: [x, ...ys].
+// uPlot reads typed arrays directly: [x, ...ys]. A gap is null, not NaN,
+// which only plain arrays hold.
 function columns(data: SeriesData): uPlot.AlignedData {
-  return [data.x, ...data.ys] as unknown as uPlot.AlignedData;
+  const { gaps, ys: series } = data;
+  const ys = gaps ? series.map((y) => Array.from(y, (v) => (Number.isNaN(v) ? null : v))) : series;
+  return [data.x, ...ys] as unknown as uPlot.AlignedData;
 }
 
 /**

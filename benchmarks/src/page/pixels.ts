@@ -146,13 +146,14 @@ function lineShown(
     let low = Number.POSITIVE_INFINITY;
     let high = Number.NEGATIVE_INFINITY;
     const add = (value: number) => {
+      if (Number.isNaN(value)) return;
       low = Math.min(low, toY(value));
       high = Math.max(high, toY(value));
     };
     for (let i = first; i < last; i++) add(ys[i]!);
     if (first > 0) add(along(first, left));
     if (last < n) add(along(last, right));
-    return [low, high] as const;
+    return low <= high ? ([low, high] as const) : undefined;
   };
   let checked = 0;
   let shown = 0;
