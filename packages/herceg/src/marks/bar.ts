@@ -15,6 +15,7 @@ import {
   textItem,
 } from "../layout/text.ts";
 import type { Breaks } from "../lod/m4.ts";
+import type { RangeExtremes, RangeIndex } from "../lod/minmax-index.ts";
 import { type AxisType, createScale } from "../model/axis.ts";
 import { clearDomain, type DomainFit } from "../model/clearance.ts";
 import type { MarkFeatures } from "../model/features.ts";
@@ -44,6 +45,7 @@ import { type TextPaint, textPaint } from "../style/style.ts";
 import { surface, type Theme } from "../theme.ts";
 import { bandPeers, bandSlot, type Peers } from "./band-slots.ts";
 import {
+  barsInColumn,
   barWidth,
   ColumnRanges,
   type Columns,
@@ -119,7 +121,7 @@ import {
   stackShare,
 } from "./stack-offset.ts";
 import type { SeriesTooltip } from "./tooltip-fields.ts";
-import { unionExtent } from "./trace.ts";
+import { IndexUse, unionExtent } from "./trace.ts";
 
 interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
@@ -283,6 +285,35 @@ export interface BarEnds {
 /** What `BarMark.ends` returns, reused rather than allocated per bar. */
 const placed: BarEnds = { at: 0, center: 0, tip: 0, root: 0 };
 
+/** What bars in columns ask an index into, reused rather than allocated per column. */
+const extremes: RangeExtremes = { low: -1, high: -1, gap: false };
+
+/**
+ * The least or greatest length of a series' positions [from, to), as its
+ * tip and row; undefined where a row before it, of another length, is as
+ * far from `root` in pixels (past what is drawn, or too near to tell),
+ * which `ColumnRanges` keeps.
+ */
+function firstTip(
+  index: RangeIndex,
+  s: Series,
+  across: PositionScale,
+  from: number,
+  to: number,
+  root: number,
+  end: "low" | "high",
+): { tip: number; row: number } | undefined {
+  const at = index.query(s.values, from, to, extremes)[end];
+  const before = index.query(s.values, from, at, extremes)[end];
+  const row = rowOf(s, at);
+  const tip = across.map(s.values[row]!);
+  if (before >= 0) {
+    const other = across.map(s.values[rowOf(s, before)]!);
+    if (Math.abs(other - root) === Math.abs(tip - root)) return undefined;
+  }
+  return { tip, row };
+}
+
 /**
  * Of geometry drawing bars in columns: its series, and per rectangle its
  * column, its side of the roots (0 before them, 1 past), and the row whose
@@ -373,6 +404,8 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
   /** Stacks of series split by a field, kept current as rows stream. */
   readonly #positionStack: PositionStack;
   readonly #increasing = new IncreasingRows();
+  /** Lengths' min/max indexes, which bars in columns are drawn from. */
+  readonly #indexes = new IndexUse();
   /**
    * Each chart's stacks of its panels' bars, by the rows of its first panel
    * part (charts split rows apart), while the table, the panels' rows, and
@@ -394,7 +427,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
   #columns:
     | {
         scale: PositionScale;
-        values: Float64Array;
+        values: NumericArray;
         groups: number;
         ratio: number;
         plan: Columns;
@@ -887,8 +920,20 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
         const positions = this.#horizontal
           ? { ...s, x: s.y, y: s.x, y0: s.x0, sorted: false, features: undefined }
           : s;
+        const index = this.#horizontal ? undefined : this.#indexes.index(this.table, s);
         return [positions.y, positions.y0].map((column) =>
-          column ? yExtent(positions, lo, hi, column, log, undefined, false, breaks) : undefined,
+          column
+            ? yExtent(
+                positions,
+                lo,
+                hi,
+                column,
+                log,
+                column === s.y ? index : undefined,
+                false,
+                breaks,
+              )
+            : undefined,
         );
       }),
     );
@@ -896,6 +941,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
 
   geometry(series: readonly Series[], frame: Frame): Geometry[] {
     const { spec } = this;
+    this.#indexes.drew(frame.owner, frame.scene, this.table);
     const visible = series.filter((s) => !frame.hidden.has(s.key));
     const horizontal = this.#horizontal;
     // `along` places bars; `across` measures their lengths.
@@ -993,6 +1039,9 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
       const rounding0 = rounding?.[0];
       let drawn = 0;
       let ranges: ColumnRanges | undefined;
+      const index = columns && !spec.stack ? this.#indexOf(s, along, across, frame) : undefined;
+      // Up to where the index has been asked of the column at `k`.
+      let asked = start;
       for (let k = start; k < end; k++) {
         const row = rowOf(s, k);
         const ends = this.ends(s, row, along, across);
@@ -1006,7 +1055,22 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
             frame.doubles(s.key, "bar-columns", ColumnRanges.size(columns.count)),
             columns.count,
           );
-          ranges.add(columnOf(columns, center), root, tip, row);
+          const column = columnOf(columns, center);
+          if (index && k >= asked) {
+            // All of a column's bars on one side of their roots: the nearest
+            // and farthest tips are their least and greatest lengths'.
+            asked =
+              k + barsInColumn(columns, column, end - k, (i) => this.#centerOf(s, k + i, along));
+            const low = firstTip(index, s, across, k, asked, root, "low");
+            const high = firstTip(index, s, across, k, asked, root, "high");
+            if (low && high && low.tip <= root === high.tip <= root) {
+              ranges.add(column, root, low.tip, low.row);
+              ranges.add(column, root, high.tip, high.row);
+              k = asked - 1;
+              continue;
+            }
+          }
+          ranges.add(column, root, tip, row);
           continue;
         }
         const near = laned ? placement.start(s, center) : center + offset;
@@ -1327,6 +1391,24 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
     return horizontal ? [0, center] : [center, 0];
   }
 
+  /**
+   * The min/max index of a series' lengths, for bars of one root in the
+   * order of their positions; on axes without breaks or logarithms, whose
+   * bars may not all be drawn.
+   */
+  #indexOf(
+    s: Series,
+    along: PositionScale,
+    across: PositionScale,
+    frame: Frame,
+  ): RangeIndex | undefined {
+    const horizontal = this.#horizontal;
+    if ((horizontal ? s.x0 : s.y0) || along.breaks || along.type === "log" || across.type === "log")
+      return undefined;
+    const upright = horizontal ? { ...s, y: s.x, sorted: s.ySorted ?? false } : s;
+    return this.#indexes.index(this.table, upright, frame.owner, true);
+  }
+
   /** Whether bars may stand in columns (see bar-columns.ts): automatic, unstacked or sharing positions, on a number or time axis. */
   #mayCrowd(): boolean {
     return !this.#categorical && !this.spec.width && (!this.spec.stack || !!this.dodging);
@@ -1509,10 +1591,10 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
   }
 
   /**
-   * The distinct positions the bars are planned over: their own, or of
+   * The positions the bars are planned over: their own, or of
    * every bar mark sharing their positions, merged, kept while theirs stay.
    */
-  #positionsOf(peers: Peers | undefined): Float64Array {
+  #positionsOf(peers: Peers | undefined): NumericArray {
     const bars = peers?.marks.filter((m): m is BarMark => m instanceof BarMark);
     if (!bars?.length) return this.#slotsOf().positions().values;
     // Every peer reads the roster's order, including only its visible
@@ -1522,7 +1604,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
   }
 
   /** The plan of the bars' columns along `along`, kept while its scale, positions, lanes, and pixel ratio stay. */
-  #columnsOf(along: PositionScale, values: Float64Array, groups: number, ratio: number): Columns {
+  #columnsOf(along: PositionScale, values: NumericArray, groups: number, ratio: number): Columns {
     const last = this.#columns;
     if (
       last?.scale === along &&

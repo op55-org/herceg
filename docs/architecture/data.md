@@ -715,6 +715,8 @@ ten million points, built in about 1.3 ms per million. With it, M4 finds each
 column's end by binary search and its extremes by index query, and the y
 domain is a query too. Columns containing gaps are scanned, and data where
 most blocks hold gaps skips the index; the output is identical either way.
+Bars crowded into columns read theirs from the same index
+([Bars](marks.md#bars)).
 
 - The **table owns column indexes** and keeps them current: appends
   recompute trailing blocks, drops leave the index valid (it covers the

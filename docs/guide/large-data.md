@@ -105,7 +105,7 @@ How the reduction and indexes work is in
 | Histograms | At most a thousand bars; bins are counted, values not kept. |
 | Hexagonal bins | At most 32,768 hexagons, whatever the number of rows. Rows are classified once (appends classify only theirs), and hover and zoom read none; each hexagon's list of rows costs 4 bytes a row. |
 | Candlesticks, OHLC | With more candles than pixel columns, one candle per column: first open, last close, highest high, lowest low. |
-| Bars on a number or time axis | Unstacked bars too crowded to stand apart are drawn in columns, a lane per side-by-side bar at least a CSS and a device pixel wide: from zero to the column's nearest end, then lighter to its farthest, on each side of zero. Each row is still read and counted ([crowded positions](marks.md#bars)). |
+| Bars on a number or time axis | Unstacked bars too crowded to stand apart are drawn in columns, a lane per side-by-side bar at least a CSS and a device pixel wide: from zero to the column's nearest end, then lighter to its farthest, on each side of zero. A million sorted positions take about 3 ms an append where columns hold bars on one side of zero; other columns, stacks, and unsorted positions read every row ([crowded positions](marks.md#bars)). |
 
 ## Streaming
 

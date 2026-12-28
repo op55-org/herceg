@@ -3,7 +3,8 @@
 // wide (bars, candlesticks) never overlap their neighbors.
 
 import { lowerBound, upperBound } from "../data/bisect.ts";
-import type { Breaks } from "../lod/m4.ts";
+import type { NumericArray } from "../data/column.ts";
+import { type Breaks, mapValue } from "../lod/m4.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import { type MarkRows, MarkRowsCache } from "./rows.ts";
 
@@ -12,11 +13,11 @@ export const FILL = 0.8;
 export const MAX_WIDTH = 64;
 
 interface Positions {
-  /** Distinct finite values, ascending. */
-  values: Float64Array;
-  /** Smallest gap between neighboring values, linear and in log10 units. */
-  gap: number;
-  logGap: number;
+  /** Finite values, ascending; neighbors may be equal. Of a sorted column, a view into it. */
+  readonly values: NumericArray;
+  /** Smallest gap between values that differ, linear and in log10 units, once asked for. */
+  gap?: number;
+  logGap?: number;
 }
 
 export class Slots {
@@ -26,32 +27,31 @@ export class Slots {
   /** The smallest gap in time shown, per revision of the mark's rows and breaks. */
   readonly #shownGap = new MarkRowsCache<{ breaks: Breaks; gap: number }>();
   /** The last pixel gap measured, of the positions on the scale (scales do not change). */
-  #pixelGap: { values: Float64Array; scale: PositionScale; gap: number } | undefined;
+  #pixelGap: { values: NumericArray; scale: PositionScale; gap: number } | undefined;
 
   constructor(rows: () => MarkRows, field: string) {
     this.#rows = rows;
     this.#field = field;
   }
 
-  /** The field's distinct positions at the mark's rows and the gaps between them, per their revision. */
+  /** The field's positions at the mark's rows, per their revision. */
   positions(): Positions {
     const rows = this.#rows();
     return this.#positions.get(rows, () => {
       const { table, positions } = rows;
       const field = this.#field as never;
       const x = table.numbers(field);
-      const sorted = positions
-        ? Float64Array.from(positions, (row) => x[row]!)
-        : Float64Array.from(x);
-      if (positions || !table.isSorted(field)) sorted.sort();
-      let count = 0;
-      for (const value of sorted) {
-        if (Number.isFinite(value) && (count === 0 || value !== sorted[count - 1])) {
-          sorted[count++] = value;
-        }
+      let values = x;
+      if (positions || !table.isSorted(field)) {
+        values = positions ? Float64Array.from(positions, (row) => x[row]!) : Float64Array.from(x);
+        values.sort();
       }
-      const values = sorted.subarray(0, count);
-      return { values, gap: minGap(values, false), logGap: minGap(values, true) };
+      // Sorted, what is not finite is at the ends.
+      let from = 0;
+      let to = values.length;
+      while (from < to && !Number.isFinite(values[from]!)) from++;
+      while (to > from && !Number.isFinite(values[to - 1]!)) to--;
+      return { values: values.subarray(from, to) };
     });
   }
 
@@ -67,9 +67,11 @@ export class Slots {
       const half = (this.#gapShown(breaks) || hi - lo || 1) / 2;
       return [breaks.expand(lo - half), breaks.expand(hi + half)];
     }
-    const { gap, logGap } = this.positions();
+    const positions = this.positions();
+    const unit = log ? "logGap" : "gap";
+    positions[unit] ??= minGap(positions.values, log);
     const [lo, hi] = log ? [Math.log10(extent[0]), Math.log10(extent[1])] : extent;
-    const half = ((log ? logGap : gap) || hi - lo || 1) / 2;
+    const half = (positions[unit] || hi - lo || 1) / 2;
     const [start, end] = log ? [10 ** (lo - half), 10 ** (hi + half)] : [lo - half, hi + half];
     // Padding that overflows or underflows keeps the data's own end.
     const usable = (value: number) => Number.isFinite(value) && (!log || value > 0);
@@ -85,6 +87,7 @@ export class Slots {
       for (const value of this.positions().values) {
         if (breaks.hides(value)) continue;
         const position = breaks.collapse(value);
+        if (position === previous) continue;
         if (position - previous < best) best = position - previous;
         previous = position;
       }
@@ -101,23 +104,29 @@ export class Slots {
    */
   pixelGap(scale: PositionScale): number {
     const positions = this.positions().values;
-    const last = this.#pixelGap;
-    if (last?.scale === scale && last.values === positions) return last.gap;
+    const kept = this.#pixelGap;
+    if (kept?.scale === scale && kept.values === positions) return kept.gap;
     const lo = Math.min(scale.domain[0], scale.domain[1]);
     const hi = Math.max(scale.domain[0], scale.domain[1]);
     // One neighbor past each edge, so zooming onto one position keeps its width.
     const start = Math.max(0, lowerBound(positions, lo) - 1);
     const end = Math.min(positions.length, upperBound(positions, hi) + 1);
-    let best = Infinity;
-    let previous = Number.NaN;
     const breaks = scale.breaks;
+    const mapping = scale.mapping();
+    // Read with a linear scale's coefficients, a million positions take a few milliseconds.
+    const linear = !breaks && !mapping.log;
+    let best = Infinity;
+    let last = Number.NaN;
+    let previous = Number.NaN;
     for (let i = start; i < end; i++) {
+      const value = positions[i]!;
       // Positions inside breaks are not drawn, and share their seam.
-      if (breaks?.hides(positions[i]!)) continue;
-      const pixel = scale.map(positions[i]!);
+      if (value === last || breaks?.hides(value)) continue;
+      last = value;
+      const pixel = linear ? mapValue(mapping, value) : scale.map(value);
       if (!Number.isFinite(pixel)) continue;
-      const gap = Math.abs(pixel - previous);
-      if (gap < best) best = gap;
+      const between = Math.abs(pixel - previous);
+      if (between < best) best = between;
       previous = pixel;
     }
     const gap = best > 0 && Number.isFinite(best) ? best : MAX_WIDTH / FILL;
@@ -131,14 +140,18 @@ export class Slots {
   }
 }
 
-/** Smallest gap between neighboring positions, in log10 units on log axes. */
-function minGap(positions: Float64Array, log: boolean): number {
+/** Smallest gap between neighboring positions that differ, in log10 units on log axes (0 too small to tell). */
+function minGap(positions: NumericArray, log: boolean): number {
   let best = Infinity;
+  let last = Number.NaN;
   let previous = Number.NaN;
-  for (const position of positions) {
-    if (log && !(position > 0)) continue;
+  for (let i = 0; i < positions.length; i++) {
+    const position = positions[i]!;
+    if (position === last || (log && !(position > 0))) continue;
+    last = position;
     const value = log ? Math.log10(position) : position;
-    if (value - previous < best) best = value - previous;
+    const gap = value - previous;
+    if (gap < best) best = gap;
     previous = value;
   }
   return Number.isFinite(best) ? best : 0;

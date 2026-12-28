@@ -10,7 +10,9 @@
 // midpoint to a group standing apart. Drawing, picking, inspection,
 // selections, and highlights read one plan per scale.
 
-import { lowerBound, upperBound } from "../data/bisect.ts";
+import { bisect, lowerBound, upperBound } from "../data/bisect.ts";
+import type { NumericArray } from "../data/column.ts";
+import { mapValue } from "../lod/m4.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { Mark } from "./mark.ts";
 import { FILL, MAX_WIDTH } from "./slots.ts";
@@ -51,12 +53,12 @@ export function barWidth(group: number, groups: number): number {
 }
 
 /**
- * The plan of bars at the distinct ascending `positions` on `scale`, for
+ * The plan of bars at the ascending `positions` on `scale`, for
  * groups of `groups` side-by-side bars, drawn at `ratio` device pixels per
  * CSS pixel. Reads the positions in view and one past each end, once.
  */
 export function planColumns(
-  positions: Float64Array,
+  positions: NumericArray,
   scale: PositionScale,
   groups: number,
   ratio: number,
@@ -92,26 +94,29 @@ export function planColumns(
   const from = Math.max(0, lowerBound(positions, lo) - 1);
   const to = Math.min(positions.length, upperBound(positions, hi) + 1);
   const breaks = scale.breaks;
+  const mapping = scale.mapping();
+  // Read with a linear scale's coefficients, a million positions take a few milliseconds.
+  const linear = !breaks && !mapping.log;
   let first = Number.NaN;
+  let last = Number.NaN;
   let previous = Number.NaN;
   let smallest = Infinity;
   let overall = Infinity;
   for (let i = from; i < to; i++) {
-    // Positions inside breaks are not drawn, and share their seam.
-    if (breaks?.hides(positions[i]!)) continue;
-    const pixel = scale.map(positions[i]!);
+    const value = positions[i]!;
+    // Bars at one position share it; those inside breaks are not drawn, and share their seam.
+    if (value === last || breaks?.hides(value)) continue;
+    last = value;
+    const pixel = linear ? mapValue(mapping, value) : scale.map(value);
     if (!Number.isFinite(pixel)) continue;
-    if (Number.isNaN(previous)) {
+    const between = Math.abs(pixel - previous);
+    if (between < overall) overall = between;
+    if (Number.isNaN(previous)) first = pixel;
+    else if (between > cut) {
+      close(first, previous, Math.min(smallest, between));
       first = pixel;
-    } else {
-      const between = Math.abs(pixel - previous);
-      overall = Math.min(overall, between);
-      if (between > cut) {
-        close(first, previous, Math.min(smallest, between));
-        first = pixel;
-        smallest = between;
-      } else smallest = Math.min(smallest, between);
-    }
+      smallest = between;
+    } else if (between < smallest) smallest = between;
     previous = pixel;
   }
   if (!Number.isNaN(previous)) close(first, previous, smallest);
@@ -192,6 +197,23 @@ export function columnOf(
 ): number {
   const column = Math.floor((center - columns.origin) / columns.width);
   return column < 0 ? 0 : column >= columns.count ? columns.count - 1 : column;
+}
+
+/**
+ * How many of `length` bars in the order of their positions, from one
+ * standing in column `column`, stand in it: `centerAt` gives the pixel
+ * center of each.
+ */
+export function barsInColumn(
+  columns: Columns,
+  column: number,
+  length: number,
+  centerAt: (k: number) => number,
+): number {
+  return bisect(length, (k) => {
+    const center = centerAt(k);
+    return columnOf(columns, center) === column && inColumns(columns, center);
+  });
 }
 
 /**
@@ -279,7 +301,7 @@ export function laneSpan(
 
 interface PositionUnion {
   next: WeakMap<object, PositionUnion>;
-  values?: Float64Array;
+  values?: NumericArray;
 }
 
 const POSITION_UNIONS: PositionUnion = { next: new WeakMap() };
@@ -291,8 +313,8 @@ const POSITION_UNIONS: PositionUnion = { next: new WeakMap() };
  */
 export function sharedPositions(
   marks: readonly Mark[],
-  arrays: readonly Float64Array[],
-): Float64Array {
+  arrays: readonly NumericArray[],
+): NumericArray {
   let union = POSITION_UNIONS;
   for (const keys of [marks, arrays])
     for (const key of keys) {
@@ -307,8 +329,8 @@ export function sharedPositions(
   return union.values;
 }
 
-/** The distinct values of ascending `arrays` of distinct values, ascending, in a compact buffer. */
-function mergedPositions(arrays: readonly Float64Array[]): Float64Array {
+/** The distinct values of ascending `arrays`, ascending, in a compact buffer. */
+function mergedPositions(arrays: readonly NumericArray[]): Float64Array {
   const all = new Float64Array(arrays.reduce((n, a) => n + a.length, 0));
   let at = 0;
   for (const a of arrays) {

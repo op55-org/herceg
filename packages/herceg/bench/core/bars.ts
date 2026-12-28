@@ -1,5 +1,6 @@
 // Bar scenes: 2,000 horizontal bars on a category y and on ranks, a sparse
-// bar overview, and 100k and 1M positions on a number x, drawn in columns.
+// bar overview, and 100k and 1M positions on a number x, drawn in columns,
+// at changing widths and as bars are appended.
 
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
@@ -103,5 +104,27 @@ export async function run(): Promise<void> {
       );
       console.log(`${"  rectangles drawn".padEnd(48)} ${drawn}`);
     }
+  }
+
+  // A bar more a frame, the oldest leaving, as a crowded chart streams.
+  for (const n of [100_000, N]) {
+    const feed = table(
+      {
+        t: Float64Array.from({ length: n }, (_, i) => i),
+        a: Float64Array.from({ length: n }, (_, i) => 1 + ((i * 7919) % 97)),
+      },
+      { maxRows: n },
+    );
+    const model = new ChartModel({ marks: [bar(feed, { x: "t", y: "a" })] });
+    model.setSize(800, 300, 1);
+    let at = n;
+    measure(
+      `append to ${n / 1000}k bars, then their scene`,
+      () => {
+        feed.append({ t: [at], a: [1 + (at++ % 97)] });
+        model.scene(estimateText);
+      },
+      { warmup: 5, samples: 30 },
+    );
   }
 }

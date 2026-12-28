@@ -416,6 +416,110 @@ describe("the plan of columns", () => {
   });
 });
 
+it("keeps neighbors exactly two columns apart, as mapped, in one run", () => {
+  const data = table({ x: [2, 2.01, 2.03], y: [1, 2, 3] });
+  const { model, scene } = build({
+    marks: [bar(data, { x: "x", y: "y" })],
+    x: { domain: [0, 4.37] },
+    y: { domain: [0, 10] },
+  });
+  const centers = [2.01, 2.03].map((v) => xScale(model)!.map(v));
+  // Two columns of a pixel, though the values' own difference maps past them.
+  expect(centers[1]! - centers[0]!).toBe(2);
+  expect(apart(scene)).toEqual([]);
+});
+
+describe("columns drawn from an index", () => {
+  // Another chart may have built a table's min/max index, which columns are
+  // then drawn from; a new table's first scene draws them from every row.
+  const n = 9000;
+  const x = Array.from({ length: n }, (_, i) => 1e6 + i + (i % 3) * 0.2);
+  const of = (value: (i: number) => number) => ({ x, v: x.map((_, i) => value(i)) });
+  const noise = (i: number) => ((i * 7919) % 211) - 60;
+  it.each<[string, Record<string, unknown[]>, object?, Partial<ChartConfig>?]>([
+    ["of one sign", of((i) => 5 + ((i * 7919) % 211))],
+    [
+      "of either sign, by turns and mixed",
+      of((i) => (i < 3000 ? 9 + i : i < 6000 ? -i : noise(i))),
+    ],
+    ["negative, with zeros and ties", of((i) => -(i % 3))],
+    ["of -0, 0, and infinities", of((i) => [0, -0, Infinity, -Infinity, 3][i % 5]!)],
+    [
+      "missing here and there, and for whole columns",
+      of((i) => (i % 5 && (i < 2000 || i > 4000) ? noise(i) : Number.NaN)),
+    ],
+    [
+      "at positions shared and far apart",
+      { ...of(noise), x: x.map((_, i) => (i < 4000 ? i >> 2 : i < 4010 ? i * 1000 : 4e6 + i)) },
+    ],
+    ["in series", { ...of(noise), s: x.map((_, i) => `s${((i * 31) % 7) % 3}`) }, { series: "s" }],
+    [
+      "colored by row",
+      { ...of(noise), c: x.map((_, i) => `c${i % 4}`) },
+      { color: "c", series: false },
+    ],
+    ["along y", of(noise), { x: "v", y: "x", orient: "y" }],
+    ["over a reversed axis", of(noise), {}, { x: { domain: [5.1e6, 1e6] } }],
+    ["over a log axis", of((i) => (i % 9 ? 1 + (i % 100) : -1)), {}, { y: { type: "log" } }],
+    [
+      "over a reversed log axis, most outside it",
+      of((i) => [2, -1, 12][i % 3]!),
+      {},
+      { y: { type: "log", domain: [10, 1] } },
+    ],
+    [
+      "colored by row, of lengths past what is drawn",
+      { ...of((i) => [2, 100, 200][i % 3]!), c: x.map((_, i) => `c${i % 3}`) },
+      { color: "c", series: false },
+      { y: { domain: [0, 10] } },
+    ],
+    [
+      "colored by row, of tips apart at lengths too near to tell apart",
+      {
+        ...of((i) => [1.1, 8.731, 8.731000000000002][i % 3]!),
+        c: x.map((_, i) => `c${i % 3}`),
+      },
+      { color: "c", series: false },
+      { y: { domain: [1, 10] } },
+    ],
+    [
+      "colored by row, of lengths too near to tell apart",
+      { ...of((i) => 0.3 + (i % 3) * 6e-17), c: x.map((_, i) => `c${i % 3}`) },
+      { color: "c", series: false },
+      { y: { domain: [0, 10] } },
+    ],
+  ])("as from the rows: bars %s", (_name, columns, bars = {}, config = {}) => {
+    const drawn = (scene: Scene) =>
+      rects(scene).map((g) => [
+        g.key,
+        g.fill,
+        g.fillOpacity,
+        Array.from(g.rects.subarray(0, g.count * 4)),
+      ]);
+    const chart = (rows: Record<string, unknown[]>, maxRows?: number) => {
+      const data = table(rows as { x: number[]; v: number[] }, { ...(maxRows && { maxRows }) });
+      const options = { x: "x", y: "v", ...bars } as { x: "x"; y: "v" };
+      return { data, ...build({ ...config, marks: [bar(data, options)] }) };
+    };
+    const { data, model } = chart(columns, n);
+    data.minMaxIndex("v");
+    const rowByRow = chart(columns).scene;
+    expect(columned(rowByRow).length).toBeGreaterThan(0);
+    for (let scene = 0; scene < 2; scene++)
+      expect(drawn(model.scene(estimateText))).toEqual(drawn(rowByRow));
+    // Streaming, the oldest rows dropped, as a chart of the rows left draws.
+    const part = (from: number, to: number) =>
+      Object.fromEntries(Object.entries(columns).map(([f, v]) => [f, v.slice(from, to)]));
+    const later = part(0, 840);
+    later.x = later.x!.map((_, i) => Number(columns.x!.at(-1)) + 1 + i * 3);
+    data.append(later as { x: number[]; v: number[] });
+    const left = Object.fromEntries(
+      Object.entries(part(840, n)).map(([f, v]) => [f, [...v, ...later[f]!]]),
+    );
+    expect(drawn(model.scene(estimateText))).toEqual(drawn(chart(left).scene));
+  });
+});
+
 describe("bars of their own width, stacks, and overlays", () => {
   it("redistributes hidden series, keeps signed stacks in one slot, and preserves overlay and explicit widths", () => {
     const mark = bar(novi, { x: "id", y: fields });

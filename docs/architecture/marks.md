@@ -501,14 +501,18 @@ labels longer than 30% of the chart's width are shortened.
 
 On a number or time axis, one plan per scale, roster size, and pixel
 ratio (`marks/bar-columns.ts`) places automatic unstacked bars. The
-distinct positions in view, sorted once per table version, are cut into
-runs wherever neighbors stand more than two columns apart. A run whose
+positions in view (a sorted column's read where they are, others copied
+and sorted once per table version) are cut into runs wherever neighbors stand more than two columns apart. A run whose
 groups fit, none past the midpoint to a neighbor and each bar at least a
 CSS and a device pixel, stands apart; groups standing apart share one
 width, 80% of the smallest gap beside any of them (2 to 64 px). Other runs
 are drawn in a grid of columns, a lane per side-by-side slot, each lane
 holding its rows' range per side of zero (nearest and farthest tips), so
-drawing is bounded by the plot's pixels. Lanes start at the plot's first
+drawing is bounded by the plot's pixels. On axes without breaks or
+logarithms, series of 4,096 rows or more in the order of their positions
+read a column's tips from their [min/max index](data.md#minmax-indexes);
+columns holding bars on both sides of zero, or another row whose tip is at
+the same pixel (lengths past what is drawn), are read row by row. Lanes start at the plot's first
 whole device pixel and are at least a CSS and a device pixel wide, on
 SVG's tenth of a pixel (whole device pixels at whole pixel ratios), so
 lanes side by side share their edges in every renderer. The cut, checked
