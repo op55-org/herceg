@@ -108,14 +108,45 @@ export function rowSorter(
         const { codes, dictionary } = fields.categories(key.field);
         writeRanks(codes, labelRanks(dictionary), rows, flip, words);
         sortByWord(places, words, spare);
-      } else
-        for (const half of [0, 1]) {
-          writeHalves(fields.numbers(key.field), half, rows, flip, words);
-          sortByWord(places, words, spare);
-        }
+      } else sortByNumber(fields.numbers(key.field), rows, flip, places, words, spare);
     }
     reorder(rows, places, spare);
   };
+}
+
+/**
+ * Sorts `rows` in place by their `values`, of which none is missing, rows of
+ * one value staying in their order: what `rowSorter` does for one number
+ * field, without the code that orders labels.
+ */
+export function sortByValue(rows: Uint32Array, values: ArrayLike<number>): void {
+  const n = rows.length;
+  if (n < MANY) {
+    rows.sort((a, b) => values[a]! - values[b]!);
+    return;
+  }
+  let ordered = 1;
+  while (ordered < n && values[rows[ordered - 1]!]! <= values[rows[ordered]!]!) ordered++;
+  if (ordered === n) return;
+  const places = positions(n);
+  const spare = new Uint32Array(n);
+  sortByNumber(values, rows, 0, places, new Uint32Array(n), spare);
+  reorder(rows, places, spare);
+}
+
+/** Sorts `places`, indexes of `rows`, stably by the rows' values, turned around by `flip` (-1): each half of them in turn. */
+function sortByNumber(
+  values: ArrayLike<number>,
+  rows: ArrayLike<number>,
+  flip: number,
+  places: Uint32Array,
+  words: Uint32Array,
+  spare: Uint32Array,
+) {
+  for (const half of [0, 1]) {
+    writeHalves(values, half, rows, flip, words);
+    sortByWord(places, words, spare);
+  }
 }
 
 /** The positions of `n` rows, in order. */

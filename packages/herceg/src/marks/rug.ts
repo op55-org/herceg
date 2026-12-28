@@ -1,4 +1,5 @@
 import { bisect } from "../data/bisect.ts";
+import { sortByValue } from "../data/order.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, Schema, Table } from "../data/table.ts";
 import { segmentDrawing } from "../draw/segments.ts";
@@ -180,7 +181,7 @@ export class RugMark extends RowsMark<RugSpec> implements Mark<Frozen<RugSpec>> 
             const row = source.rows?.[k] ?? k;
             if (Number.isFinite(values[row]!)) rows[at++] = row;
           }
-          rows.sort((a, b) => values[a]! - values[b]!);
+          sortByValue(rows, values);
           return { ...source, rows, sorted: true, stream: undefined };
         }),
       };
