@@ -2,8 +2,12 @@ import type { AreaGeometry, Drawing, SvgElement } from "../scene/scene.ts";
 import { dotAt, hasIsolated, traceLine, traceRun } from "./line.ts";
 import { markupOf, type PathSink, SvgPath } from "./markup.ts";
 
-/** Adds the outline of an area's run `run` to `sink`: the top edge, then the bottom edge back. */
-export function traceAreaRun(sink: PathSink, area: AreaGeometry, run: number): void {
+/**
+ * Adds the outline of an area's run `run` to `sink`: the top edge, then the
+ * bottom edge back; closed, or left open for a fill (`open`), which closes
+ * it itself (see `RINGS` in draw/polygons.ts).
+ */
+export function traceAreaRun(sink: PathSink, area: AreaGeometry, run: number, open = false): void {
   const { upper, lower } = area;
   const u = upper.coords;
   const start = upper.starts[run]!;
@@ -19,14 +23,14 @@ export function traceAreaRun(sink: PathSink, area: AreaGeometry, run: number): v
     sink.lineTo(u[(end - 1) * 2]!, area.baseline);
     sink.lineTo(u[start * 2]!, area.baseline);
   }
-  sink.closePath();
+  if (!open) sink.closePath();
 }
 
-/** Adds the outlines of an area's runs of two points or more to `sink`. */
-export function traceArea(sink: PathSink, area: AreaGeometry): void {
+/** Adds the outlines of an area's runs of two points or more to `sink`, closed or left `open`. */
+export function traceArea(sink: PathSink, area: AreaGeometry, open = false): void {
   const { upper } = area;
   for (let run = 0; run < upper.starts.length; run++)
-    if (upper.runEnd(run) - upper.starts[run]! >= 2) traceAreaRun(sink, area, run);
+    if (upper.runEnd(run) - upper.starts[run]! >= 2) traceAreaRun(sink, area, run, open);
 }
 
 /** Closed outline of an area, as SVG path data. */
@@ -92,7 +96,7 @@ export const areaDrawing: Drawing<AreaGeometry> = {
   svg: (area) => markupOf(areaElements(area)),
   canvas(context, area) {
     context.beginPath();
-    traceArea(context, area);
+    traceArea(context, area, true);
     context.globalAlpha = area.fillOpacity;
     context.fillStyle = area.fill;
     context.fill();

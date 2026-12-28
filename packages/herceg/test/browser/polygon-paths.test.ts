@@ -3,10 +3,11 @@
 // of every ring closed paints: holes, islands in holes, regions sharing
 // sides, and one region of many holes, filled even-odd and bordered, opaque
 // or not; markers, ringed or not, drawn the same way; and fill-only symbols,
-// rounded bars (rounded at any end), and sectors traced open, which their
+// rounded bars (rounded at any end), sectors, and areas traced open, which their
 // fills close (rounded bars' outlines still stroke closed ones).
 import { describe, expect, it } from "vitest";
 import { arcDrawing, traceArcs } from "../../src/draw/arc.ts";
+import { areaDrawing, traceArea } from "../../src/draw/area.ts";
 import { polygonsDrawing } from "../../src/draw/polygons.ts";
 import {
   BOTTOM,
@@ -20,10 +21,12 @@ import {
 } from "../../src/draw/rect.ts";
 import { vertices } from "../../src/draw/symbol-shapes.ts";
 import { traceSymbol } from "../../src/draw/symbols.ts";
+import { Polyline } from "../../src/lod/polyline.ts";
 import { markerDrawing } from "../../src/marks/features/markers.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import type {
   ArcGeometry,
+  AreaGeometry,
   PointGeometry,
   PolygonGeometry,
   PolygonShape,
@@ -385,6 +388,41 @@ describe("shapes of many rings on canvas", () => {
         closedBars(reference, mark);
         expect(differing(pixels(drawn), pixels(reference))).toBe(0);
       });
+
+  it("fill areas traced open as closed ones: translucent, crossing themselves and each other, over a baseline", () => {
+    const run = (line: Polyline, x: number, y: number, turn: number) => {
+      line.break();
+      for (let k = 0; k < 9; k++) line.push(x + k * 4.3, y + turn * ((k * 37) % 23));
+    };
+    const [upper, lower] = [new Polyline(), new Polyline()];
+    for (let i = 0; i < 400; i++) {
+      const [x, y] = [(i * 37) % WIDTH, (i * 53) % HEIGHT];
+      run(upper, x, y, 1);
+      run(lower, x, y + 9, -1);
+    }
+    for (const edge of [lower, null]) {
+      const area: AreaGeometry = {
+        kind: "area",
+        key: "a",
+        draw: areaDrawing,
+        fill: "#2b6cb0",
+        fillOpacity: 0.4,
+        upper,
+        lower: edge,
+        baseline: 150.3,
+        stroke: null,
+        strokeWidth: 0,
+      };
+      const [open, closed] = [canvasAt(1), canvasAt(1)];
+      (areaDrawing.canvas as (c: CanvasRenderingContext2D, a: AreaGeometry) => void)(open, area);
+      closed.beginPath();
+      traceArea(closed, area);
+      closed.globalAlpha = 0.4;
+      closed.fillStyle = area.fill;
+      closed.fill();
+      expect(differing(pixels(open), pixels(closed))).toBe(0);
+    }
+  });
 
   it("fill sectors traced open as closed ones", () => {
     // Whole rings with holes, a pie of slices with a gap, and 1600 thin
