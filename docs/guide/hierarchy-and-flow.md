@@ -541,15 +541,16 @@ hg.graph(messages, "from", "to", "count", directed=True, nodes=people, node="nam
 | `"circular"` | One circle, by group then `sort`: `"degree"` (default), `"input"`, or `"name"`. Links are chords. |
 | `"layered"` | Layers from source to target (Sugiyama), for trees and directed acyclic networks, `direction` `"down"` (default), `"right"`, `"up"`, `"left"`. Links closing a cycle are turned around for placing only. |
 
-- Every layout is deterministic. Static exports lay a network out to the
+- Every layout is deterministic, and a force layout comes out the same in
+  every browser, Node, and Python. Static exports lay a network out to the
   end at once; in the browser a layout spreads over animation frames (about
   12 ms each), so the page stays responsive, and `chart.loading` settles
   once it is drawn.
 - Nodes keep their places as data changes: remaining nodes start where they
   were, new ones beside their neighbors, and a short simulation moves only
   nodes within two links of the change.
-- A force layout of 5,000 nodes and 20,000 links takes about 1.2 s; at the
-  limit of 50,000 nodes and 200,000 links about 12 s (Chrome, Apple M6).
+- A force layout of 5,000 nodes from 20,000 link rows takes about 0.4 s; one
+  of 50,000 nodes from 200,000 rows about 2.4 s (Chrome, Apple M6).
   Circular layouts take milliseconds.
 
 **Navigating and moving nodes**
