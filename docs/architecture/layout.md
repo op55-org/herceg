@@ -670,26 +670,31 @@ box. Turning the clip off does not grow the chart.
 or [supplied fonts'](export.md#fonts)) measure multi-line text by its
 widest line.
 
-- **The page's canvas.** Charts without supplied fonts measure on a canvas
-  of their document (`dom/measurers.ts`), one measurer per document (an
-  iframe has its own), its widths cached by font and string (cleared past
-  5,000). Chrome's 2D context keeps what it shaped of every distinct string
-  it measures for as long as it lives (1 to 1.6 KB each, near 30 MB before
-  it levels off). Counting labels, streaming values, and moving axes write
-  new strings every frame, so the measurer measures on a new canvas every
-  1,000 strings it measures (`canvasMeasurer`'s `renew`) and the old one
-  goes, with what Chrome kept of it. Text a canvas draws is kept only for
-  its largest frames, so a chart's own canvas is not replaced (see
-  [Layers in the browser](rendering.md#layers-in-the-browser)). Widths are
-  the same on any canvas of a document, so the cache keeps them across a
+- **The page's canvas.** Charts without supplied fonts measure on a
+  canvas of their document (`dom/measurers.ts`), one measurer per
+  document (an iframe has its own), its widths cached by font and
+  string. It keeps two generations of up to 25,000: those used since the
+  last filled, and that one, whose widths move up as they are used and
+  otherwise go when the next fills. So a frame of up to 25,000 labels
+  finds the last one's, and a page that measured a million strings holds
+  50,000. Chrome's 2D context keeps what it shaped of every distinct
+  string it measures for as long as it lives (1 to 1.6 KB each, near 30
+  MB before it levels off). Counting labels, streaming values, and
+  moving axes write new strings every frame, so the measurer measures on
+  a new canvas every 1,000 strings it measures (`canvasMeasurer`'s
+  `renew`) and the old one goes, with what Chrome kept of it. Text a
+  canvas draws is kept only for its largest frames, so a chart's own
+  canvas is not replaced (see [Layers in the
+  browser](rendering.md#layers-in-the-browser)). Widths are the same on
+  any canvas of a document, so the cache keeps them across a
   replacement. Firefox keeps its shaping per font, bounded and aged out,
-  and WebKit keeps none that grows; replacing costs a canvas (5 to 50 µs)
-  per 1,000 strings there. Faces loading in the document (`facesLoaded`)
-  drop the whole measurer, and its charts lay out again: supplied fonts'
-  as each has loaded, the page's own a batch at a time. Each measurer
-  waits for the batch loading as it is made, or for the next
-  (`document.fonts`), so a page
-  whose charts are gone watches for one more at most.
+  and WebKit keeps none that grows; replacing costs a canvas (5 to 50
+  µs) per 1,000 strings there. Faces loading in the document
+  (`facesLoaded`) drop the whole measurer, and its charts lay out again:
+  supplied fonts' as each has loaded, the page's own a batch at a time.
+  Each measurer waits for the batch loading as it is made, or for the
+  next (`document.fonts`), so a page whose charts are gone watches for
+  one more at most.
 
 - **Lines.** `"\n"` breaks a label into lines, kept whole until drawn: SVG
   writes `tspan`s at absolute positions and PDF a run per line, so a line

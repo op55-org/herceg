@@ -101,23 +101,35 @@ export const estimateText: MeasureText = (text, font) => {
   });
 };
 
+/** Most widths a canvas measurer keeps of a generation, more than a frame of labels measures. */
+const KEPT_WIDTHS = 25_000;
+
 /**
- * Measures with a 2D canvas context, caching results per font and string.
+ * Measures with a 2D canvas context, keeping widths by font and string.
  * With `renew`, a context of the same document, it measures on a new
  * context every 1,000 strings: Chrome's keeps what it shaped of every
  * distinct string (1 to 1.6 KB each) for as long as it lives, and counting
  * or streaming labels write new strings every frame. Widths are the same on
- * any context of a document, so the cache outlives it.
+ * any context of a document, so those kept outlive it.
+ *
+ * Widths are kept in two generations: once those used fill one, they
+ * become the earlier, which move up as they are used and otherwise go when
+ * the next fills. So a frame of up to `KEPT_WIDTHS` labels finds the last
+ * one's however many have come and gone since.
  */
 export function canvasMeasurer(
   context: MeasuringContext,
   renew?: () => MeasuringContext | null,
 ): MeasureText {
-  const cache = new Map<string, number>();
+  // By font, then text: a font's name is longer than most labels.
+  let used = new Map<string, Map<string, number>>();
+  let earlier = used;
+  let size = 0;
   let measured = 0;
   const measure: MeasureText = (text, font) => {
-    const key = `${font}|${text}`;
-    let width = cache.get(key);
+    const kept = used.get(font)?.get(text);
+    if (kept !== undefined) return kept;
+    let width = earlier.get(font)?.get(text);
     if (width === undefined) {
       // Without a new context, the old one measures 1,000 more.
       if (renew && ++measured > 1000) {
@@ -126,9 +138,18 @@ export function canvasMeasurer(
       }
       if (context.font !== font) context.font = font;
       width = widestLine(text, (line) => context.measureText(line).width);
-      if (cache.size > 5000) cache.clear();
-      cache.set(key, width);
     }
+    if (++size > KEPT_WIDTHS) {
+      earlier = used;
+      used = new Map();
+      size = 1;
+    }
+    let widths = used.get(font);
+    if (!widths) {
+      widths = new Map();
+      used.set(font, widths);
+    }
+    widths.set(text, width);
     return width;
   };
   measure.context = context;

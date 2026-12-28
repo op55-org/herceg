@@ -232,6 +232,28 @@ describe("text layout", () => {
     expect(counts().at(-1)).toBe(2500);
   });
 
+  it("keeps a frame's widths for the next while others come and go, and a bounded number", () => {
+    let measured = 0;
+    const measure = canvasMeasurer({
+      font: "",
+      measureText: (text: string) => {
+        measured++;
+        return { width: text.length } as TextMetrics;
+      },
+    });
+    const frame = (from: number, count = 10_000) => {
+      const before = measured;
+      for (let i = 0; i < count; i++) measure(`label ${from + i}`, "12px x");
+      return measured - before;
+    };
+    expect(frame(0)).toBe(10_000);
+    // 200 labels more a frame, as text streams: no others are measured again.
+    for (let i = 1; i <= 300; i++) expect(frame(i * 200)).toBe(200);
+    // However many are measured at once, the first of them are let go.
+    frame(1_000_000, 60_000);
+    expect(frame(1_000_000)).toBe(10_000);
+  });
+
   it("gives automatic halos the surface's color, whatever the text's, and others their own", () => {
     for (const surface of ["#ffffff", "#12151c"])
       expect(haloOf("auto", surface)).toEqual({ color: surface, width: 3, opacity: 1 });
