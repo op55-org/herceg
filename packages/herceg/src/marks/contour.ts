@@ -501,9 +501,8 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
         lost.add(`${parts[p * 2]} ${parts[p * 2 + 1]}`);
         continue;
       }
-      const { xs, ys, logs } = traces.grid;
-      contours.x[p] = along(xs, anchor[0], logs.includes("x"));
-      contours.y[p] = along(ys, anchor[1], logs.includes("y"));
+      contours.x[p] = valueAt(traces.grid, "x", anchor[0]);
+      contours.y[p] = valueAt(traces.grid, "y", anchor[1]);
     }
     if (lost.size === 0) return contours;
     return this.#regions(
@@ -797,12 +796,11 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   box({ sets, parts, grid }: Contours, position: number): [number, number, number, number] {
     const { boxes } = sets[parts[position * 2]!]!;
     const r = parts[position * 2 + 1]! * 4;
-    const { xs, ys, logs } = grid;
     return [
-      along(xs, boxes[r]!, logs.includes("x")),
-      along(ys, boxes[r + 1]!, logs.includes("y")),
-      along(xs, boxes[r + 2]!, logs.includes("x")),
-      along(ys, boxes[r + 3]!, logs.includes("y")),
+      valueAt(grid, "x", boxes[r]!),
+      valueAt(grid, "y", boxes[r + 1]!),
+      valueAt(grid, "x", boxes[r + 2]!),
+      valueAt(grid, "y", boxes[r + 3]!),
     ];
   }
 
@@ -1215,15 +1213,21 @@ function matrixGrid(
   return { xs, ys, values: grid };
 }
 
-/**
- * The value at grid unit `u` along sample positions `positions`: a sample's,
- * or between two, by their logarithms on a `log` axis.
- */
-function along(positions: Float64Array, u: number, log: boolean): number {
-  const last = positions.length - 1;
-  const i = Math.max(0, Math.min(last - 1, Math.floor(u)));
-  if (log) return positions[i]! ** (1 - u + i) * positions[i + 1]! ** (u - i);
+/** The value at grid unit `u` along sample positions `positions`: a sample's, or between two. */
+function along(positions: Float64Array, u: number): number {
+  const i = Math.max(0, Math.min(positions.length - 2, Math.floor(u)));
   return positions[i]! + (u - i) * (positions[i + 1]! - positions[i]!);
+}
+
+/** As `along`, on a log axis: between two samples by their logarithms. */
+function alongLogs(positions: Float64Array, u: number): number {
+  const i = Math.max(0, Math.min(positions.length - 2, Math.floor(u)));
+  return positions[i]! ** (1 - u + i) * positions[i + 1]! ** (u - i);
+}
+
+/** The value along `axis` at one of its grid units. */
+function valueAt({ xs, ys, logs }: Grid, axis: "x" | "y", unit: number): number {
+  return (logs.includes(axis) ? alongLogs : along)(axis === "x" ? xs : ys, unit);
 }
 
 /** The grid unit of `value` along sample positions `positions`, past the ends linearly; NaN for none. */
@@ -1266,7 +1270,9 @@ function projector(grid: Grid, x: PositionScale, y: PositionScale): Project {
     const first = positions[0]!;
     return even
       ? (u: number) => scale.map(first + u * step)
-      : (u: number) => scale.map(along(positions, u, log));
+      : log
+        ? (u: number) => scale.map(alongLogs(positions, u))
+        : (u: number) => scale.map(along(positions, u));
   };
   const mx = mapping(grid.xs, x, grid.logs.includes("x"));
   const my = mapping(grid.ys, y, grid.logs.includes("y"));
