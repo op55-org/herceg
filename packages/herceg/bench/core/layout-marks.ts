@@ -1,8 +1,10 @@
 // Layout marks and panels: small multiples of pies and treemaps, and annotations over facets.
 
+import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
+import { geoshape } from "../../src/marks/geoshape.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
@@ -128,6 +130,47 @@ export async function run(): Promise<void> {
     );
   }
 
+  // A map of 1,000 regions of 1,000 points each, panned at 4x: scenes read
+  // no region's points again.
+  const side = 32;
+  const regions = fromGeoJSON({
+    type: "FeatureCollection",
+    features: Array.from({ length: 1000 }, (_, k) => {
+      const [x, y] = [-120 + (k % side) * 1.8, 25 + Math.floor(k / side) * 0.75];
+      const ring = Array.from({ length: 1000 }, (_, i) => {
+        const [a, r] = [(i % 999) * ((2 * Math.PI) / 999), 0.35 + 0.02 * Math.sin(i)];
+        return [x + 2 * r * Math.cos(a), y + r * Math.sin(a)];
+      });
+      return {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Polygon", coordinates: [ring] },
+      } as const;
+    }),
+  });
+  const world = new ChartModel({
+    projection: "conic-equal-area",
+    marks: [geoshape(regions, {})],
+    interaction: { zoom: true },
+  });
+  world.setSize(1000, 600, 1);
+  world.scene(estimateText);
+  const { x, y } = world.items!.result()!.plane!;
+  const [x0, x1, y0, y1] = [...x.domain, ...y.domain] as [number, number, number, number];
+  let panned = 0;
+  measure(
+    "map: pan 1,000 regions of 1,000 points at 4x",
+    () => {
+      const at = (0.4 + 0.001 * (panned++ % 50)) * (x1 - x0);
+      const view = {
+        x: [x0 + at, x0 + at + (x1 - x0) / 4],
+        y: [y0 + 0.4 * (y1 - y0), y0 + 0.65 * (y1 - y0)],
+      } as const;
+      world.items!.setView(view, undefined);
+      world.scene(estimateText);
+    },
+    { warmup: 5, samples: 30 },
+  );
   // A treemap per region of 100,000 distinct leaves, 2,000 to a panel: each
   // panel keeps the part of the tree its rows give a value, not all of it.
   const leaves = table({

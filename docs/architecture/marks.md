@@ -1082,7 +1082,10 @@ reuse pixels and SVG path data.
 
 **Drawing.** Regions are a `polygons` geometry (Float32 pixels and ring
 offsets, even-odd fill, one SVG path per shape, so a color change only
-changes fill attributes). Points are one point geometry drawn largest first.
+changes fill attributes). A scene keeps the `Path2D` of each region it
+draws on canvas, and the next one takes them from it, to move, scale, and
+color (`draw/regions.ts`): about 1 KB for
+a region of 80 points. Points are one point geometry drawn largest first.
 The pointer finds a point through a grid of centers, else a region through
 a 32-pixel grid of polygon boxes and an even-odd crossing test.
 

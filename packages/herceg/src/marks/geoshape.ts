@@ -5,11 +5,12 @@
 import type { FieldKind } from "../data/column.ts";
 import { heldCodes } from "../data/held-codes.ts";
 import type { CategoryField, GeometryField, NumberField, Schema, Table } from "../data/table.ts";
-import { movedPolygonPath, polygonsDrawing, roomPolygonPath } from "../draw/polygons.ts";
+import { movedPolygonPath, roomPolygonPath } from "../draw/polygons.ts";
+import { regionsDrawing } from "../draw/regions.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
 import type { GeoExtent, PixelShape } from "../geo/project.ts";
-import { extendExtent } from "../geo/project.ts";
+import { emptyExtent, extendExtent, joinExtent } from "../geo/project.ts";
 import { anchorOf, ShapeIndex, showsIn, visibleAnchor } from "../geo/shape-index.ts";
 import { boxOfCodes, pixelShape, planeAnchor, planeBoxOf } from "../geo/shapes.ts";
 import type { LegendEntry, LegendPart } from "../model/legend.ts";
@@ -21,6 +22,7 @@ import type { PolygonGeometry, ShapeTransform } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoShapeSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import { settlePairs, tableMark } from "./build.ts";
+import { dataOptions } from "./data-options.ts";
 import type { ItemKeyed } from "./encoding.ts";
 import type { GeoLayer, MapFrame } from "./geo.ts";
 import { GeoLayerMark } from "./geo-layer.ts";
@@ -30,6 +32,7 @@ import {
   type LayoutItem,
   type LayoutResult,
   memberKeys,
+  RowsCache,
 } from "./layout-mark.ts";
 import { legendParts } from "./legend-parts.ts";
 import {
@@ -126,6 +129,8 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
   readonly field: string;
   /** How `color` colors regions: by number, by category, or not at all. */
   readonly #colorKind: FieldKind | undefined;
+  /** Where on the globe its regions lie, read point by point. */
+  #extents = new RowsCache<GeoExtent>();
 
   constructor(input: GeoShapeSpec, table: Table) {
     super(input, table);
@@ -227,7 +232,21 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
     return [[scaleRamp(scale, field?.label ?? this.spec.color!, field)], []];
   }
 
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.#extents = last.#extents;
+  }
+
   extent(into: GeoExtent, rows?: Uint32Array): void {
+    joinExtent(
+      into,
+      this.#extents.get(this.table, rows, () => this.#extentOf(rows)),
+    );
+  }
+
+  #extentOf(rows: Uint32Array | undefined): GeoExtent {
+    const into = emptyExtent();
     const { codes, set } = this.table.geometries(this.field);
     const { coordinates, ringOffsets, polygonOffsets, geometryOffsets } = set;
     const seen = new Uint8Array(geometryOffsets.length - 1);
@@ -239,6 +258,7 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
       for (let i = first; i < last; i++)
         extendExtent(into, coordinates[i * 2]!, coordinates[i * 2 + 1]!);
     }
+    return into;
   }
 
   box(plan: MapFrame["plan"], rows?: Uint32Array): Float64Array | undefined {
@@ -353,7 +373,7 @@ export class GeoShapeMark extends GeoLayerMark<GeoShapeSpec> implements GeoLayer
     drawn.colorIndex = Uint32Array.from(fills);
     const geometry: PolygonGeometry = {
       kind: "polygons",
-      draw: polygonsDrawing,
+      draw: regionsDrawing,
       key: `geoshape-${JSON.stringify(id)}`,
       shapes: drawn.shapes,
       colors,

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { server } from "vitest/browser";
 import { time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
+import { fromGeoJSON } from "../../src/data/geojson.ts";
 import { geometry } from "../../src/data/geometry.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
@@ -227,6 +228,53 @@ describe("mounting", () => {
       expect(component.deref(), holders).toBeUndefined();
       expect(chart.root.isConnected).toBe(false);
     });
+  });
+
+  it("lets go of a map's canvas paths once it draws something else", COLLECTING, async () => {
+    const paths: WeakRef<Path2D>[] = [];
+    const Native = window.Path2D;
+    window.Path2D = class extends Native {
+      constructor(from?: Path2D | string) {
+        super(from);
+        paths.push(new WeakRef(this));
+      }
+    };
+    try {
+      const regions = fromGeoJSON({
+        type: "FeatureCollection",
+        features: [0, 10, 20].map((x) => ({
+          type: "Feature",
+          properties: { name: `${x}` },
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [x, 0],
+                [x + 9, 0],
+                [x + 9, 9],
+                [x, 0],
+              ],
+            ],
+          },
+        })),
+      });
+      const chart = createChart(host, {
+        renderer: "canvas",
+        marks: [geoshape(regions, { labelField: "name" })],
+      });
+      await chart.loading;
+      await frame();
+      expect(paths.length).toBe(3);
+      // The table keeps its regions' shapes, and the canvas stays.
+      chart.update({ marks: [line(table({ x: [0, 1], y: [1, 2] }), { x: "x", y: "y" })] });
+      await frame();
+      await collectUntilGone(paths);
+      expect(paths.filter((path) => path.deref())).toEqual([]);
+      expect(regions.length).toBe(3);
+      chart.destroy();
+    } finally {
+      window.Path2D = Native;
+    }
   });
 
   // A chart on a dashboard lives as long as the page, its data replaced again and again.

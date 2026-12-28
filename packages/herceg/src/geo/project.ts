@@ -39,6 +39,15 @@ export function extendExtent(extent: GeoExtent, longitude: number, latitude: num
   if (latitude > extent.north) extent.north = latitude;
 }
 
+/** Adds to `extent` all that `other` holds. */
+export function joinExtent(extent: GeoExtent, other: GeoExtent): void {
+  other.longitudes.forEach((held, column) => {
+    if (held) extent.longitudes[column] = 1;
+  });
+  extent.south = Math.min(extent.south, other.south);
+  extent.north = Math.max(extent.north, other.north);
+}
+
 /** A projection with its parameters settled, and the cutting that goes with it. */
 export interface ProjectionPlan {
   readonly raw: RawProjection;

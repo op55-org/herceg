@@ -122,14 +122,14 @@ const RINGS = 25;
  * itself; or closed in paths of `RINGS` rings joined into one, the path one
  * trace of them all makes, which fills and strokes alike.
  */
-function shapePath(shape: PolygonShape, t: ShapeTransform | undefined, open: boolean): Path2D {
+export function shapePath(shape: PolygonShape, open: boolean): Path2D {
   const path = new Path2D();
   const count = shape.rings.length - 1;
   const size = open ? count : RINGS;
   for (let r = 0; r < count; r += size) {
     // The first rings go in the joined path itself, so a small shape is one path.
     const part = r ? new Path2D() : path;
-    tracePolygon(part, shape, t, open, r, Math.min(count, r + size));
+    tracePolygon(part, shape, undefined, open, r, Math.min(count, r + size));
     if (r) path.addPath(part);
   }
   return path;
@@ -173,9 +173,39 @@ function fine(value: number): number {
 }
 
 /**
- * Polygons, filled and bordered shape by shape in order, as SVG paints each
+ * Paints polygons on a canvas shape by shape in order, as SVG paints each
  * path's fill and then its stroke; borders are drawn with round joins.
+ * `pathOf` gives a shape's path where it is, its rings open for a fill
+ * alone, which the canvas moves and scales as the mark's `transform` says.
  */
+export function paintPolygons(
+  context: CanvasRenderingContext2D,
+  mark: PolygonGeometry,
+  pathOf: (shape: PolygonShape, open: boolean) => Path2D = shapePath,
+): void {
+  context.save();
+  // Within what the context already fades (a highlight's dimmed shapes).
+  const alpha = context.globalAlpha;
+  context.lineJoin = "round";
+  context.strokeStyle = mark.stroke;
+  const t = mark.transform;
+  if (t) context.transform(t.k, 0, 0, t.k, t.x, t.y);
+  // Borders keep their width however the shapes are scaled.
+  context.lineWidth = mark.strokeWidth / (t?.k ?? 1);
+  mark.shapes.forEach((shape, i) => {
+    const path = pathOf(shape, mark.strokeWidth === 0);
+    context.globalAlpha = alpha * mark.fillOpacity;
+    context.fillStyle = mark.colors[mark.colorIndex[i]!]!;
+    context.fill(path, "evenodd");
+    if (mark.strokeWidth > 0) {
+      context.globalAlpha = alpha * (mark.strokeOpacity ?? 1);
+      context.stroke(path);
+    }
+  });
+  context.restore();
+}
+
+/** Polygons, filled and bordered shape by shape in order. */
 export const polygonsDrawing: Drawing<PolygonGeometry> = {
   size(mark) {
     let points = 0;
@@ -184,23 +214,5 @@ export const polygonsDrawing: Drawing<PolygonGeometry> = {
   },
   elements,
   svg: (mark) => markupOf(elements(mark)),
-  canvas(context, mark) {
-    context.save();
-    // Within what the context already fades (a highlight's dimmed shapes).
-    const alpha = context.globalAlpha;
-    context.lineJoin = "round";
-    context.strokeStyle = mark.stroke;
-    context.lineWidth = mark.strokeWidth;
-    mark.shapes.forEach((shape, i) => {
-      const path = shapePath(shape, mark.transform, mark.strokeWidth === 0);
-      context.globalAlpha = alpha * mark.fillOpacity;
-      context.fillStyle = mark.colors[mark.colorIndex[i]!]!;
-      context.fill(path, "evenodd");
-      if (mark.strokeWidth > 0) {
-        context.globalAlpha = alpha * (mark.strokeOpacity ?? 1);
-        context.stroke(path);
-      }
-    });
-    context.restore();
-  },
+  canvas: (context, mark) => paintPolygons(context, mark),
 };
