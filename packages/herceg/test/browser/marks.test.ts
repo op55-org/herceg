@@ -1,15 +1,20 @@
 import "./interactive.ts";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { col } from "../../src/data/expr.ts";
 import { fromMatrix } from "../../src/data/matrix.ts";
+import { rowView } from "../../src/data/row-view.ts";
+import { selectionStore, selectWhere } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import type { ItemTarget } from "../../src/dom/events.ts";
+import { placeCloud, pointDrawing } from "../../src/draw/point.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { contour } from "../../src/marks/contour.ts";
 import { custom } from "../../src/marks/custom.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
 import { graph } from "../../src/marks/graph.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { histogram } from "../../src/marks/histogram.ts";
@@ -18,9 +23,18 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import { violin } from "../../src/marks/violin.ts";
+import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { rowSelection } from "../../src/model/row-selection.ts";
+import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import { cloudPainter } from "../../src/render/webgl.ts";
-import type { RasterGeometry, RectGeometry } from "../../src/scene/scene.ts";
+import type {
+  CloudLooks,
+  PointGeometry,
+  RasterGeometry,
+  RectGeometry,
+} from "../../src/scene/scene.ts";
+import { LIGHT } from "../../src/theme.ts";
 import { positionOf, stopsOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 import { click } from "./contracts/pointer.ts";
@@ -679,6 +693,17 @@ describe("new marks in the browser", () => {
   });
 });
 
+/** 12,000 points in steps so small, or so far from zero, that float32 tells few of them apart; every tenth far off. */
+function near(x: number, dx: number, y: number, dy: number, map = false) {
+  const n = 12_000;
+  const at = (from: number, step: number) =>
+    Float64Array.from({ length: n }, (_, i) =>
+      !map && dx < 1e-3 && i % 10 === 0 ? from * 2 : from + i * step,
+    );
+  const data = table({ x: at(x, dx), y: at(y, dy) });
+  return map ? geopoint(data, { longitude: "x", latitude: "y" }) : point(data, { x: "x", y: "y" });
+}
+
 describe.skipIf(!hasWebGL2())("point clouds on the GPU", () => {
   const cloudTable = (n: number, scale = 1) => {
     // Most points at (1, 1); two at (8, 8) for overlap; one alone at (5, 5).
@@ -857,6 +882,267 @@ describe.skipIf(!hasWebGL2())("point clouds on the GPU", () => {
     part.mockRestore();
     chart.destroy();
   }, 60_000);
+
+  it("draws sizes, colors, opacities, and rings as the canvas does", () => {
+    const n = 300;
+    const [width, height] = [200, 150];
+    const at = (k: number, size: number) =>
+      Float64Array.from({ length: n }, (_, i) => ((i * k) % 97) * ((size + 20) / 97) - 10);
+    const palette = ["#1f77b4", "#ff7f0e80", "#2ca02c"];
+    const looks: [string, Partial<PointGeometry>, Omit<CloudLooks, "key">?][] = [
+      ["a wide ring", { fillOpacity: 0.6, ring: { color: "#ff0000", width: 5, opacity: 0.5 } }],
+      ["discs under a pixel", { radius: 0.4, fill: "#000000" }],
+      [
+        "bubbles, some past any sprite",
+        { radius: 90, fillOpacity: 0.7, ring: { color: "#ffffff", width: 1 } },
+        { radius: (i) => (i < 3 ? 90 : 1 + (i % 9)), color: (i) => i % 3, palette },
+      ],
+      ["opacities", { radius: 7 }, { opacity: (i) => (i % 5) / 4 }],
+      [
+        "opaque colors, painted in their order",
+        { radius: 9, opaque: true },
+        { color: (i) => (i * 7) % 3, palette: ["#1f77b4", "#ff7f0e", "#2ca02c"] },
+      ],
+    ];
+    for (const ratio of [1, 3])
+      for (const [name, style, own] of looks) {
+        const plot = { x: 5.5, y: 5, width: width - 10, height: height - 10 };
+        const map = { origin: 0, offset: 0, factor: 1, log: false };
+        const [x, y] = [at(31, width), at(57, height)];
+        const mark: PointGeometry = {
+          kind: "point",
+          draw: pointDrawing,
+          key: name,
+          fill: "#d62728",
+          fillOpacity: 1,
+          opaque: false,
+          radius: 4,
+          symbol: "circle",
+          coords: new Float32Array(0),
+          count: n,
+          ...style,
+          cloud: {
+            ...{ x, y, rows: undefined, start: 0, end: n, version: 0, xMap: map, yMap: map },
+            looks: own && { key: name, ...own },
+          },
+        };
+        const [gpu, cpu] = [painter, undefined].map((painter) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = width * ratio;
+          canvas.height = height * ratio;
+          const context = canvas.getContext("2d")!;
+          context.fillStyle = "#dddddd";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.scale(ratio, ratio);
+          context.beginPath();
+          context.rect(plot.x, plot.y, plot.width, plot.height);
+          context.clip();
+          const clouds = { painter, owner: mark };
+          const options = { plot, pixelRatio: ratio, clouds, theme: LIGHT, scene: {} };
+          if (pointDrawing.canvas) pointDrawing.canvas(context, mark, options);
+          return context.getImageData(0, 0, canvas.width, canvas.height).data;
+        });
+        painter.release(mark);
+        let differ = 0;
+        for (let i = 0; i < gpu!.length; i++) differ += Math.abs(gpu![i]! - cpu![i]!);
+        // Browsers' edges differ from each other's by about as much.
+        expect(differ / gpu!.length, `${name} at ${ratio}`).toBeLessThan(6);
+      }
+    expect(paints).toEqual(Array(10).fill(true));
+  });
+
+  it.each<[string, ChartConfig["marks"][number], Partial<ChartConfig>?]>([
+    ["a map fitted to a cluster", near(13, 1e-9, 50, 1e-9, true)],
+    ["milliseconds of today", near(1.7e12, 1e-3, 1e9, 1e-5)],
+    [
+      "a deep zoom",
+      near(0.5, 1e-13, 3, 1e-12),
+      { x: { domain: [0.5, 0.5 + 1.2e-9] }, y: { domain: [3, 3 + 1.2e-8] } },
+    ],
+    [
+      "a deep zoom of log axes",
+      near(1e6, 1e-4, 1e-6, 1e-16),
+      {
+        x: { type: "log", domain: [1e6, 1e6 + 1.2] },
+        y: { type: "log", domain: [1e-6, 1e-6 + 1.2e-12] },
+      },
+    ],
+  ])("places points as the canvas does: %s", (_, mark, config) => {
+    const model = new ChartModel({ ...config, marks: [mark] }, undefined, staticCompilers());
+    model.setSize(600, 300, 1);
+    const { plot, marks } = model.scene(estimateText, true).panels[0]!;
+    const cloud = marks[0] as PointGeometry;
+    const placed = placeCloud(cloud, plot);
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [600, 300];
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    const rows = Array.from(placed.rows!.subarray(0, placed.count));
+    expect(rows.length).toBeGreaterThan(5000);
+    // Points alone, by where their ink is on average.
+    for (let k = 500; k < rows.length - 500; k += 900) {
+      const row = rows[k]!;
+      const i = cloud.cloud!.rows ? cloud.cloud!.rows.indexOf(row) : row;
+      context.clearRect(0, 0, 600, 300);
+      const one = {
+        ...{ ...cloud, radius: 4, ring: undefined, fillOpacity: 1, count: 1 },
+        cloud: { ...cloud.cloud!, start: i, end: i + 1 },
+      };
+      const clouds = { painter, owner: model };
+      if (pointDrawing.canvas)
+        pointDrawing.canvas(context, one, {
+          ...{ plot, pixelRatio: 1, clouds, theme: LIGHT, scene: {} },
+        });
+      const { data } = context.getImageData(0, 0, 600, 300);
+      let [ink, x, y] = [0, 0, 0];
+      for (let p = 0; p < 600 * 300; p++) {
+        const alpha = data[p * 4 + 3]!;
+        ink += alpha;
+        x += alpha * ((p % 600) + 0.5);
+        y += alpha * (Math.floor(p / 600) + 0.5);
+      }
+      expect(Math.abs(x / ink - placed.coords[k * 2]!), `x of row ${row}`).toBeLessThan(0.1);
+      expect(Math.abs(y / ink - placed.coords[k * 2 + 1]!), `y of row ${row}`).toBeLessThan(0.1);
+    }
+    painter.release(model);
+    expect(paints).not.toContain(false);
+  });
+
+  it("follows streaming rows' sizes, uploading them anew where the scale changed", async () => {
+    const n = 12_000;
+    const x = Float64Array.from({ length: n }, (_, i) => i % 10);
+    const data = table({ x, y: x.slice().reverse(), size: x.map((v) => v + 1) }, { maxRows: n });
+    const chart = createChart(host, {
+      theme: CLEAR,
+      x: { domain: [0, 10] },
+      y: { domain: [0, 10] },
+      marks: [point(data, { x: "x", y: "y", size: "size", fillOpacity: 0.5 })],
+    });
+    await chart.loading;
+    const append = (size: number) => {
+      data.append({ x: [5], y: [0.5], size: [size] });
+      chart.render();
+    };
+    append(2);
+    const whole = vi.spyOn(WebGL2RenderingContext.prototype, "bufferData");
+    append(10);
+    expect(whole).not.toHaveBeenCalled();
+    // The last point's size is its own: 12 pixels in radius.
+    const canvas = chart.root.querySelector("canvas")!;
+    const ratio = canvas.width / canvas.clientWidth;
+    const [px, py] = [chart.toPixel(5, { axis: "x" })!, chart.toPixel(0.5, { axis: "y" })!];
+    const alpha = (dx: number) =>
+      canvas.getContext("2d")!.getImageData((px + dx) * ratio, py * ratio, 1, 1).data[3];
+    expect(alpha(10)).toBeGreaterThan(100);
+    expect(alpha(14)).toBe(0);
+    append(1000);
+    expect(whole).toHaveBeenCalled();
+    whole.mockRestore();
+    chart.destroy();
+  });
+
+  it("uploads a view's rows once they change, not as the axes move", async () => {
+    const n = 40_000;
+    const data = table({
+      x: Float64Array.from({ length: n }, (_, i) => (i % 2 ? 2 : 8)),
+      y: new Float64Array(n).fill(5),
+      kind: Array.from({ length: n }, (_, i) => (i % 2 ? "a" : "b")),
+    });
+    const view = rowView(data, { filter: col("kind").eq("a") });
+    const marks = [point(view, { x: "x", y: "y", radius: 1 })];
+    const options = (domain: [number, number]) => ({
+      theme: CLEAR,
+      x: { domain, grid: false },
+      y: { domain: [0, 10] as const, grid: false },
+      marks,
+    });
+    const chart = createChart(host, options([0, 10]));
+    await chart.loading;
+    expect(pixel(chart, 2, 5)[3]).toBeGreaterThan(0);
+    const whole = vi.spyOn(WebGL2RenderingContext.prototype, "bufferData");
+    chart.update(options([1, 9]));
+    chart.render();
+    expect(whole).not.toHaveBeenCalled();
+    view.setQuery({ filter: col("kind").eq("b") });
+    chart.render();
+    expect(pixel(chart, 2, 5)[3]).toBe(0);
+    expect(pixel(chart, 8, 5)[3]).toBeGreaterThan(0);
+    data.append({ x: [5], y: [5], kind: ["b"] });
+    chart.render();
+    expect(pixel(chart, 5, 5)[3]).toBeGreaterThan(0);
+    expect(paints).not.toContain(false);
+    whole.mockRestore();
+    chart.destroy();
+  });
+
+  it("draws opaque points at one place as one, and none past the plot for a larger selected look", async () => {
+    // Row 0 stands 11 px above the plot, row 1 alone at 2, the others together at 8.
+    const n = 12_000;
+    const data = table({
+      x: Float64Array.from({ length: n }, (_, i) => (i === 0 ? 5 : i === 1 ? 2 : 8)),
+      y: Float64Array.from({ length: n }, (_, i) => (i === 0 ? 10.4 : 5)),
+    });
+    const store = selectionStore(data);
+    const chart = createChart(host, {
+      theme: CLEAR,
+      x: { domain: [0, 10], grid: false },
+      y: { domain: [0, 10], grid: false },
+      marks: [point(data, { x: "x", y: "y", radius: 3, selected: { radius: 40 } })],
+      rowSelection: rowSelection({ store, channel: "pick" }),
+    });
+    await chart.loading;
+    const canvas = chart.root.querySelector("canvas")!;
+    const ratio = canvas.width / canvas.clientWidth;
+    // A disc's alphas along a line through its center.
+    const disc = (x: number) => {
+      const [px, py] = [chart.toPixel(x, { axis: "x" })!, chart.toPixel(5, { axis: "y" })!];
+      const from = Math.round((px - 5) * ratio);
+      const row = canvas.getContext("2d")!.getImageData(from, py * ratio, 10 * ratio, 1).data;
+      return row.filter((_, i) => i % 4 === 3).reduce((sum, alpha) => sum + alpha, 0);
+    };
+    // As wide as one: the places' own offsets in a pixel change the edges by less than half of one.
+    expect(Math.abs(disc(8) - disc(2))).toBeLessThan(128);
+    store.set("pick", selectWhere(col("y").gt(10)));
+    chart.render();
+    expect(paints).not.toContain(false);
+    expect(pixel(chart, 5, 9.9)[3]).toBe(0);
+    chart.destroy();
+  });
+
+  it("keeps a selection's points on the GPU, dimmed and not, on axes and maps", async () => {
+    const n = 12_000;
+    // All but one row at one place.
+    const data = table({
+      lon: Float64Array.from({ length: n }, (_, i) => (i ? 10 : 0)),
+      lat: new Float64Array(n),
+      size: new Float64Array(n).fill(3),
+    });
+    const place = { size: "size", fill: "#000000", fillOpacity: 1, strokeWidth: 0 } as const;
+    for (const config of [
+      { marks: [point(data, { x: "lon", y: "lat", ...place })] },
+      { marks: [geopoint(data, { longitude: "lon", latitude: "lat", ...place })] },
+    ]) {
+      const store = selectionStore(data);
+      const chart = createChart(host, {
+        ...config,
+        theme: CLEAR,
+        rowSelection: rowSelection({ store, channel: "brush" }),
+      });
+      await chart.loading;
+      paints = [];
+      store.set("brush", selectWhere(col("lon").gt(5)));
+      chart.render();
+      expect(paints).toEqual([true, true]);
+      const canvas = chart.root.querySelector("canvas")!;
+      const { data: pixels } = canvas
+        .getContext("2d")!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      // The row left out alone, at a quarter, and the others over each other.
+      const alphas = new Set(pixels.filter((_, i) => i % 4 === 3));
+      expect(alphas).toContain(64);
+      expect(alphas).toContain(255);
+      chart.destroy();
+    }
+  });
 
   it("keeps precision for extreme values and resolves any CSS color", async () => {
     const chart = createChart(host, {

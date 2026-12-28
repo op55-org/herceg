@@ -246,10 +246,21 @@ Points are drawn per series into a packed coordinate buffer.
 
 ### GPU point clouds
 
-Point series of at least 100,000 visible points are drawn by the GPU in the
-browser. The mark emits a **point cloud** instead of pixel coordinates:
-references to its source columns, the axis mappings, and the table version.
+Point series of more than 10,000 visible points, and maps' layers of more
+than 10,000 points, are drawn by the GPU in the browser (`CLOUD_POINTS`: more
+than value transitions move). The mark emits a **point cloud** instead of
+pixel coordinates: references to its source columns, the axis mappings (a
+map's points are columns of its projected plane), the table version, and its
+points' looks.
 
+- **Looks** (`CloudLooks`) are what points have of their own: functions of a
+  row giving its radius, its color in a palette, and its opacity, under a key
+  naming their scales. A canvas fallback (`placeCloud`) reads them as the
+  painter does. An outline is the geometry's, one for all, drawn with its
+  point.
+- **Paint order** is a canvas': points in the order of the cloud's rows (a
+  map's, largest first), but opaque points of several colors color by color.
+  A selection draws two clouds, its rows over the others dimmed.
 - A WebGL2 painter loads with a dynamic `import()` the first time a scene
   holds a cloud. One WebGL context serves every chart on the page (browsers
   allow few); each cloud is drawn into a plot-sized canvas and copied into
@@ -257,30 +268,41 @@ references to its source columns, the axis mappings, and the table version.
 - A new chart uses the painter in its first frame if the current context
   already has all the parts its scene needs. The chart checks for 3D and
   network support on that painter, so losing the context also loses those
-  parts. While a part loads, networks draw on Canvas and a chart waiting
-  to draw its clouds keeps any server markup on screen.
+  parts. While a part loads, a canvas draws networks and points. Only 3D
+  clouds, and those of 100,000 points or more that are alike, without an
+  outline, and of a table rather than a view (`PointCloud.waits`), are left
+  out, a selection's two parts of one together; a chart waiting for them
+  keeps any server markup on screen, and `chart.loading` settles once the
+  painter has drawn them.
+- Points are instances of a square, whose fragments are covered by their
+  distance from the center: as WebKit's canvas covers them within a few
+  levels, discs under a pixel included. Chrome's and Firefox's canvases round
+  edges their own ways.
 - Each coordinate is normalized to [0, 1] over its axis' data range and
   split into a float32 and its float32 remainder (about 48 bits), so zooming
-  and panning change only shader uniforms. Uploads take 16 bytes a point,
-  belong to the charts that draw them, and are released when no longer
-  drawn.
-- **Streaming.** Clouds of whole columns are keyed by table and field pair
-  (charts drawing the same columns share an upload) and carry `rowOffset`
-  and `modifiedVersion`; clouds of a series' rows follow their group. The
-  first change uploads with room for half again and a normalized range
-  reaching half the span past each end; later appends and drops write only
-  new points (`bufferSubData`) and draw from a later first point, until the
-  buffers fill, a point falls outside the range, or the window shrinks
-  under a quarter. Streaming 10,000 points per tick into a million-point
-  window costs about 0.1 ms of JavaScript a frame (Chrome; GPU time not
-  included).
+  and panning change only shader uniforms. These are worked out in doubles
+  from the value nearest the view's center, so a map fitted to a few meters, whose
+  plane starts far off, places its points as a canvas does. Uploads take 16 bytes a point,
+  and 8 more with looks, belong to the charts that draw them, and are
+  released when no longer drawn.
+- **Streaming.** Clouds of whole columns are keyed by table, field pair, and
+  looks (charts drawing the same columns alike share an upload) and carry
+  `rowOffset` and `modifiedVersion`; clouds of a series' rows follow their
+  group. The first change uploads with room for half again and a normalized
+  range reaching half the span past each end; later appends and drops write
+  only new points (`bufferSubData`) and draw from a later first point, until
+  the buffers fill, a point falls outside the range, or the window shrinks
+  under a quarter. A changed scale of looks uploads again, and so does any
+  change to opaque points of several colors, which are uploaded in their
+  paint order. Streaming 10,000 points per tick into a million-point window
+  costs about 0.1 ms of JavaScript a frame (Chrome; GPU time not included).
 - **CPU fallback.** The CPU places points when the GPU cannot represent them
   faithfully (a range that overflows, position error above a quarter pixel
-  at the current zoom, points larger than the largest point sprite),
-  without WebGL2, after a lost context, with `renderer: "svg"`, for points
-  on broken time axes, and in `toSVG()` and `renderToSVG`. Picking always
-  uses the CPU grid index. Until the painter loads, clouds are not drawn
-  (`chart.loading` settles once they are).
+  at the current zoom), without WebGL2, where the browser says it would run
+  on the CPU too (`failIfMajorPerformanceCaveat`), after a lost context, with
+  `renderer: "svg"`, for shapes other than circles, for points on broken
+  time axes, and in `toSVG()` and `renderToSVG`. Picking always
+  uses the CPU grid index.
 
 ### GPU networks
 

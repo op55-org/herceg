@@ -1,7 +1,9 @@
 // Point size, opacity, color, and shape by field; color schemes and
 // diverging ramps for points and heatmaps; their legends.
 import { describe, expect, it } from "vitest";
+import { rowView } from "../../src/data/row-view.ts";
 import { table } from "../../src/data/table.ts";
+import { placeCloud } from "../../src/draw/point.ts";
 import { SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../../src/draw/symbols.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
@@ -290,20 +292,76 @@ describe("point color by field", () => {
     ]);
   });
 
-  it("does not leave encoded points to a GPU painter", () => {
-    const n = 120_000;
+  describe("left to a GPU painter", () => {
+    const n = 10_300;
+    // Every hundredth row lacks one of what it may encode.
+    const odd = [Number.NaN, Infinity, -Infinity, 0, -0, -5];
+    const lacking = (every: number) =>
+      Float64Array.from({ length: n }, (_, i) =>
+        i % 100 === every ? odd[Math.floor(i / 100) % odd.length]! : 1 + (i % 13),
+      );
     const big = table({
-      x: Float64Array.from({ length: n }, (_, i) => i % 1000),
+      x: Float64Array.from({ length: n }, (_, i) => (i % 100 === 7 ? Number.NaN : i % 1000)),
       y: Float64Array.from({ length: n }, (_, i) => i % 7),
+      size: lacking(1),
+      tone: lacking(2),
+      alpha: lacking(3),
+      kind: Array.from({ length: n }, (_, i) => (i % 100 === 4 ? null : "abc"[i % 3]!)),
     });
-    const model = new ChartModel({
-      locale: "en-US",
-      marks: [point(big, { x: "x", y: "y", color: "y" })],
+    const sorted = rowView(big, {
+      filter: ["<", ["field", "x"], 995],
+      sort: [{ field: "y", order: "descending" }],
     });
-    model.setSize(600, 300, 1);
-    const [g] = model.scene(estimateText, true).panels[0]!.marks as PointGeometry[];
-    expect(g!.cloud).toBeUndefined();
-    expect(g!.count).toBe(n);
+    const drawn = (options: object, data: typeof big | typeof sorted = big) => {
+      const { model } = build({
+        marks: [point(data as never, { x: "x", y: "y", ...options } as never)],
+      });
+      const [gpu, cpu] = [true, false].map((clouds) => {
+        const { plot, marks } = model.scene(estimateText, clouds).panels[0]!;
+        return { plot, marks: marks as PointGeometry[] };
+      });
+      return { plot: gpu!.plot, gpu: gpu!.marks, cpu: cpu!.marks };
+    };
+
+    it.each<[string, object, typeof sorted?]>([
+      ["plain", {}],
+      ["a view's rows", {}, sorted],
+      ["ringed and translucent", { strokeWidth: 3, fillOpacity: 0.5 }],
+      ["sized", { size: "size", radiusRange: [0, 9] }],
+      ["on a color ramp", { color: "tone", colorType: "log" }],
+      ["by opacity", { fillOpacity: "alpha" }],
+      ["by category", { series: false, encode: { color: { field: "kind" } } }],
+      ["all at once", { size: "size", color: "tone", fillOpacity: "alpha", stroke: "#000000" }],
+    ])("draws the points the canvas does: %s", (_, options, data) => {
+      const { plot, gpu, cpu } = drawn(options, data);
+      expect(gpu.map((g) => !!g.cloud)).toEqual([true]);
+      const placed = placeCloud(gpu[0]!, plot);
+      const read = (g: PointGeometry) => {
+        const cut = (all: ArrayLike<number> | undefined, width = 1) =>
+          all && Array.from(all).slice(0, g.count * width);
+        const { fill, fillOpacity, opaque, radius, ring, colors } = g;
+        return {
+          ...{ fill, fillOpacity, opaque, radius, ring },
+          palette: colors?.palette,
+          colors: cut(colors?.index),
+          coords: cut(g.coords, 2),
+          rows: cut(g.rows),
+          radii: cut(g.radii),
+          opacities: cut(g.opacities),
+        };
+      };
+      expect(placed.count).toBeGreaterThan(9000);
+      expect(read(placed)).toEqual(read(cpu[0]!));
+    });
+
+    it.each<[string, object]>([
+      ["shapes", { symbol: "star" }],
+      ["shapes by a field", { symbol: "kind" }],
+      ["points sharing pixels", { sampling: "pixel" }],
+      ["bands", { x: "kind" }],
+    ])("keeps on the canvas what it does not draw: %s", (_, options) => {
+      expect(drawn(options).gpu.some((g) => g.cloud)).toBe(false);
+    });
   });
 
   it("rejects colors it cannot interpolate, and names unresolved schemes", () => {

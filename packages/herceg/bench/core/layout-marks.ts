@@ -2,6 +2,7 @@
 
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { geopoint } from "../../src/marks/geopoint.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { region } from "../../src/marks/region.ts";
 import { rule } from "../../src/marks/rule.ts";
@@ -186,4 +187,21 @@ export async function run(): Promise<void> {
       samples: 20,
     },
   );
+
+  // Points of a map as a browser draws them, left to the GPU: a redraw, as
+  // each frame of a pan is, neither places them nor orders them anew.
+  const places = table({
+    lon: Float64Array.from({ length: 100_000 }, (_, i) => ((i * 7919) % 3000) / 10 - 150),
+    lat: Float64Array.from({ length: 100_000 }, (_, i) => ((i * 104_729) % 1200) / 10 - 60),
+    size: Float64Array.from({ length: 100_000 }, (_, i) => (i * 31) % 1009),
+    kind: Array.from({ length: 100_000 }, (_, i) => `kind ${i % 5}`),
+  });
+  const map = new ChartModel({
+    marks: [geopoint(places, { longitude: "lon", latitude: "lat", size: "size", color: "kind" })],
+  });
+  map.setSize(1200, 800, 2);
+  measure("map: redraw 100k sized points of 5 kinds", () => map.scene(estimateText, true), {
+    warmup: 10,
+    samples: 50,
+  });
 }

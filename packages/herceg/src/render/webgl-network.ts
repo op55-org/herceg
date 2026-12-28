@@ -15,7 +15,16 @@
 
 import type { LinkStroke, NetworkGeometry, NetworkSketch, Rect } from "../scene/scene.ts";
 import { linksOverlap } from "./network-overlap.ts";
-import { bufferOf, type Gpu, type Held, link, type Program, rgba, Uploads } from "./webgl.ts";
+import {
+  bufferOf,
+  COVER,
+  type Gpu,
+  type Held,
+  link,
+  type Program,
+  rgba,
+  Uploads,
+} from "./webgl.ts";
 
 /** Texels a row of the positions texture holds: x, y per node. */
 const ROW = 1024;
@@ -30,10 +39,6 @@ const PIECES = 32;
  * are placed on the CPU: float32 holds them to an eighth of a pixel.
  */
 const REACH = 2 ** 21;
-
-// Coverage of a pixel by a band `h` wide either side of a line, the pixel
-// `d` from it: a box filter across the band.
-const COVER = `float cover(float d, float h) { return clamp(min(d + .5, h) - max(d - .5, -h), 0., 1.); }`;
 
 // Mode 0: a link between two nodes from the positions texture, and with
 // `arrow`, its arrowhead's sides (pieces 1 and 2). Mode 1: a segment as

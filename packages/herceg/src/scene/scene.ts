@@ -219,7 +219,7 @@ export interface CloudOptions {
   painter?: CloudPainter | undefined;
   /** The chart painting, which owns the painter's uploads. */
   owner?: object;
-  /** Leave clouds out, as while the painter is still loading. */
+  /** Leave out what waits for the painter (`PointCloud.waits`, 3D charts), while it is loading. */
   defer?: boolean;
 }
 
@@ -607,8 +607,15 @@ export type PointItems = {
   | { ids: readonly (string | undefined)[]; key: { field: string; kind: "category" } }
 );
 
-/** Point series with at least this many points may be drawn as clouds. */
-export const CLOUD_POINTS = 100_000;
+/**
+ * Point series of more points than this may be drawn as clouds: more than
+ * value transitions move (MOVING_POINTS), and from about as many as the GPU
+ * draws faster.
+ */
+export const CLOUD_POINTS = 10_000;
+
+/** Clouds of points alike of at least this many may wait for the painter to load (`PointCloud.waits`). */
+export const WAITING_POINTS = 100_000;
 
 /**
  * In scenes of charts that animate changed values, series of more bars or
@@ -632,6 +639,20 @@ export interface PointCloud {
   end: number;
   xMap: Mapping;
   yMap: Mapping;
+  /** What each point has of its own; without them, all are drawn alike. */
+  looks?: CloudLooks | undefined;
+  /**
+   * Left out until the painter has loaded, for so many points that a canvas
+   * would hold up the page; the parts a selection draws of it wait together.
+   * Without, a canvas draws the points until then.
+   */
+  waits?: boolean | undefined;
+  /**
+   * How far outside the plot a point's center may lie: set where a look
+   * draws points larger than their mark does, so that those the mark left
+   * out for missing the plot stay out.
+   */
+  margin?: number | undefined;
   /** Table version of the columns: with their identity, it tells whether uploaded copies are current. */
   version: number;
   /**
@@ -643,6 +664,26 @@ export interface PointCloud {
    * instead of being uploaded again.
    */
   stream?: { key: object; offset: number; modified: number } | undefined;
+}
+
+/**
+ * What a cloud's points have of their own, by row. A row one of these gives
+ * no size above zero, no color, or no opacity (NaN, or a color of -1) is not
+ * drawn.
+ */
+export interface CloudLooks {
+  /**
+   * Names what the others give: a row whose values stayed looks the same
+   * under the same key, so that uploaded copies of it are current.
+   */
+  key: string;
+  /** Radius in pixels, the geometry's at most. */
+  radius?: ((row: number) => number) | undefined;
+  /** An index into `palette`; without a palette, the geometry's fill. */
+  color?: ((row: number) => number) | undefined;
+  palette?: readonly string[] | undefined;
+  /** Opacity, times the geometry's `fillOpacity`. */
+  opacity?: ((row: number) => number) | undefined;
 }
 
 /**

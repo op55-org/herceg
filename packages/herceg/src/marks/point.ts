@@ -24,11 +24,13 @@ import {
 import type { PositionScale } from "../scale/scale.ts";
 import {
   CLOUD_POINTS,
+  type CloudLooks,
   MOVING_POINTS,
   type PointCloud,
   type PointGeometry,
   type PointItems,
   type Rect,
+  WAITING_POINTS,
 } from "../scene/scene.ts";
 import { type ChannelName, outputProblem } from "../spec/channels.ts";
 import type { ChannelSpec } from "../spec/encoding.ts";
@@ -288,15 +290,12 @@ const NO_COORDS = new Float32Array(0);
 const LEGEND_RADIUS = 4.5;
 const LEGEND_REACH = 6;
 
-/** How a point's radius, color, opacity, and shape follow fields, for one frame. */
-interface Encoding {
-  radius?: (value: number) => number;
-  /** A number or time `color`'s scale, or its display colors in its place. */
-  color?: SequentialScale | DisplayTones;
-  /** The colors of a color channel the feature compiler reads (see `PointLooks`). */
-  looks?: PointLooks;
-  palette?: readonly string[];
-  opacity?: (value: number) => number;
+/** Numbers naming objects, for keys. */
+const names = new WeakMap<object, number>();
+let named = 0;
+function nameOf(object: object): number {
+  if (!names.has(object)) names.set(object, ++named);
+  return names.get(object)!;
 }
 
 /** Stream identities of clouds by table, x field, and y field, shared by every chart drawing them. */
@@ -563,34 +562,21 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     const kept = this.#kept.get(frame.owner);
     if (kept && frame.scene > kept.scene + 1) this.#kept.delete(frame.owner);
     const looks = looksOf(series);
-    const encoding = this.#encoding(frame, looks);
+    const own = this.#looks(frame, looks);
     // With no color value at all, no point has the value it encodes.
-    if (this.#toneField !== undefined && !encoding.color) return [];
+    if (this.#toneField !== undefined && !own?.color) return [];
     const radius = this.#radius;
     const reachOf = this.#reaches;
     const fixedReach = reachOf[SYMBOLS.indexOf(this.#symbol)]!;
     const opacity = this.#opacity;
-    const area = looks?.area;
-    const opacityOf = looks?.opacity;
     const shapeOf = looks?.shape;
-    // Points of one size, color, opacity, and circle shape can take the fast paths.
-    const encoded =
-      encoding.radius !== undefined ||
-      encoding.palette !== undefined ||
-      encoding.opacity !== undefined ||
-      !!(area || opacityOf || shapeOf) ||
-      this.#symbol !== "circle";
     const { plot, pixelRatio } = frame;
     const out: PointGeometry[] = [];
     const columns = Math.ceil(plot.width * pixelRatio) + 1;
     const rows = Math.ceil(plot.height * pixelRatio) + 1;
     const read = (field: string | undefined) =>
       field === undefined ? undefined : this.table.numbers(field as never);
-    const sizes = read(this.#sizeField);
-    const tones = read(this.#toneField);
-    const toneOf = looks?.color;
-    const alphas = read(this.#opacityField);
-    // Outlined points are drawn one by one, each outline over its point, on the CPU.
+    const { radius: radiusOf, color: toneOf, palette, opacity: opacityOf } = own ?? {};
     const ring =
       this.#ringWidth > 0
         ? {
@@ -622,33 +608,10 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     const box = this.#bounds(frame);
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
-      const opaque =
-        encoding.opacity === undefined &&
-        !opacityOf &&
-        opacity >= 1 &&
-        // A ramp's colors, and display colors, may be translucent.
-        (encoding.color !== undefined || toneOf
-          ? encoding.palette!.every(isOpaqueColor)
-          : isOpaqueColor(s.color));
-      // Device-pixel occupancy for sampling; only opaque plain points qualify,
-      // since overlapping translucent or varied points look different from one.
-      const sample = this.spec.sampling === "pixel" && opaque && !encoded;
+      const opaque = this.#opaque(s, own);
+      const sample = this.#samples(s, own);
       const [start, end] = this.#visible(s, frame);
-      // The GPU maps linearly; points on an axis with breaks are placed here.
-      const linear = frame.x.breaks === undefined;
-      // The WebGL painter draws whole columns of numbers; a view's rows, and
-      // points in bands (read through a panel's places), are drawn on the CPU.
-      if (
-        frame.clouds &&
-        !this.view &&
-        !this.#banded.x &&
-        !this.#banded.y &&
-        !ring &&
-        !sample &&
-        !encoded &&
-        linear &&
-        end - start >= CLOUD_POINTS
-      ) {
+      if (this.clouded(s, frame, own)) {
         out.push({
           kind: "point",
           draw: pointDrawing,
@@ -656,8 +619,9 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
           fill: s.color,
           fillOpacity: opacity,
           opaque,
-          radius,
+          radius: looks?.area ? looks.reach - this.#ringWidth / 2 : radius,
           symbol: "circle",
+          ring,
           coords: NO_COORDS,
           count: end - start,
           cloud: {
@@ -668,6 +632,8 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
             end,
             xMap: frame.x.mapping(),
             yMap: frame.y.mapping(),
+            looks: own,
+            waits: !this.view && !own && !ring && end - start >= WAITING_POINTS,
             version: this.table.version,
             stream: this.#stream(s),
           },
@@ -678,14 +644,14 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       const coords = frame.floats(s.key, "point", length * 2);
       const occupied = sample ? frame.bytes(s.key, "occupied", columns * rows) : undefined;
       occupied?.fill(0);
-      const radii = (sizes || area) && frame.floats(s.key, "radius", length);
+      const radii = radiusOf && frame.floats(s.key, "radius", length);
       // Points index more colors than bytes hold (identity colors) by floats.
       const colorIndex =
-        encoding.palette &&
-        (encoding.palette.length > 256
+        palette &&
+        (palette.length > 256
           ? frame.floats(s.key, "colors", length)
           : frame.bytes(s.key, "color", length));
-      const opacities = (alphas || opacityOf) && frame.floats(s.key, "opacity", length);
+      const opacities = opacityOf && frame.floats(s.key, "opacity", length);
       const symbols = shapeOf && frame.bytes(s.key, "symbol", length);
       let largest = radius;
       // Capture identity alongside positions; static and sampled charts keep none.
@@ -708,17 +674,9 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       for (let k = start; k < end; k++) {
         const row = rowOf(s, k);
         // A point missing a value it encodes is not drawn.
-        const r = sizes
-          ? encoding.radius!(sizes[row]!)
-          : area
-            ? Math.sqrt(area(row) / Math.PI)
-            : radius;
-        const tone = tones ? encoding.color!.index(tones[row]!) : toneOf ? toneOf(row) : 0;
-        const alpha = alphas
-          ? encoding.opacity!(alphas[row]!)
-          : opacityOf
-            ? opacityOf(row)
-            : opacity;
+        const r = radiusOf ? radiusOf(row) : radius;
+        const tone = toneOf ? toneOf(row) : 0;
+        const alpha = opacityOf ? opacityOf(row) : opacity;
         const shape = shapeOf ? shapeOf(row) : 0;
         if (!(r > 0 && tone >= 0 && Number.isFinite(alpha) && shape >= 0)) continue;
         // Points whose shape reaches into what the mark is cut to are drawn.
@@ -762,15 +720,15 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
         fill: s.color,
         fillOpacity: opacity,
         opaque,
-        radius: area ? largest : radius,
+        radius: looks?.area ? largest : radius,
         symbol: this.#symbol,
         coords,
         count,
         radii,
         colors: colorIndex && {
           index: colorIndex,
-          palette: encoding.palette!,
-          ...(toneOf && { categorical: true }),
+          palette: palette!,
+          ...(looks?.color && { categorical: true }),
         },
         opacities,
         symbols,
@@ -783,46 +741,99 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   }
 
   /**
-   * For opaque points of several colors, which paint color by color (see
-   * draw/point.ts): each row's color, by which they paint; undefined for
-   * points painted in row order.
+   * Whether series `s`, whose rows look as `own` says, is left to the GPU
+   * painter, as a cloud. It draws circles placed along linear axes, of
+   * columns of numbers, whole or through a series' rows: points in bands
+   * (read through a panel's places) are drawn on the CPU.
    */
-  #paintedTone(encoding: Encoding): ((row: number) => number) | undefined {
-    const { palette, looks, color } = encoding;
+  clouded(s: Series, frame: Frame, own?: CloudLooks): boolean {
     if (
-      !palette ||
-      this.#ringWidth > 0 ||
-      encoding.opacity !== undefined ||
-      looks?.opacity ||
-      this.#opacity < 1 ||
-      !palette.every(isOpaqueColor)
+      !frame.clouds ||
+      s.length <= CLOUD_POINTS ||
+      this.#banded.x ||
+      this.#banded.y ||
+      frame.x.breaks !== undefined ||
+      this.#symbol !== "circle" ||
+      looksOf([s])?.shape ||
+      this.#samples(s, own ?? this.#looks(frame, looksOf([s])))
     )
-      return undefined;
-    const tones =
-      this.#toneField === undefined ? undefined : this.table.numbers(this.#toneField as never);
-    return tones ? (row) => color!.index(tones[row]!) : looks!.color;
+      return false;
+    const [start, end] = this.#visible(s, frame);
+    return end - start > CLOUD_POINTS;
   }
 
-  /** How sizes, colors, and opacities follow their fields, with the current data. */
-  #encoding(frame: Frame, looks: PointLooks | undefined): Encoding {
-    const out: Encoding = {};
+  /** Whether overlapping points of a series look like one: filled at full opacity, in colors that all are opaque. */
+  #opaque(s: Series, own: CloudLooks | undefined): boolean {
+    return !own?.opacity && this.#opacity >= 1 && (own?.palette ?? [s.color]).every(isOpaqueColor);
+  }
+
+  /**
+   * Whether points sharing a device pixel are drawn once, by a reusable
+   * occupancy buffer: only opaque circles of one look, since others
+   * overlapping look different from one.
+   */
+  #samples(s: Series, own: CloudLooks | undefined): boolean {
+    return (
+      this.spec.sampling === "pixel" &&
+      !own &&
+      this.#symbol === "circle" &&
+      !looksOf([s])?.shape &&
+      this.#opaque(s, own)
+    );
+  }
+
+  /** The sizes, colors, and opacities rows take of their fields, with the current data. */
+  #looks(frame: Frame, looks: PointLooks | undefined): CloudLooks | undefined {
+    const { table } = this;
+    const out: CloudLooks = { key: "" };
+    const add = (part: Partial<CloudLooks>, ...key: unknown[]) => {
+      Object.assign(out, part);
+      out.key += `${key.join()}|`;
+    };
     const radius = this.#radiusScale();
-    if (radius) out.radius = radius;
+    if (radius) {
+      const sizes = table.numbers(this.#sizeField as never);
+      const extent = extentAt(this.rows(), this.#sizeField!);
+      add({ radius: (row) => radius(sizes[row]!) }, this.#sizeField, extent, this.spec.radiusRange);
+    }
     if (this.#opacityField !== undefined) {
+      const values = table.numbers(this.#opacityField as never);
       const [lo, hi] = extentAt(this.rows(), this.#opacityField) ?? [0, 0];
-      out.opacity = (value) => {
-        if (!Number.isFinite(value)) return Number.NaN;
-        return MIN_OPACITY + (1 - MIN_OPACITY) * fraction(value, lo, hi);
+      const opacity = (row: number) => {
+        if (!Number.isFinite(values[row]!)) return Number.NaN;
+        return MIN_OPACITY + (1 - MIN_OPACITY) * fraction(values[row]!, lo, hi);
       };
+      add({ opacity }, "opacity", this.#opacityField, lo, hi);
     }
-    const color = this.#colorScale(frame.theme, frame.paint, frame.features?.fields);
-    if (color) {
-      out.color = color;
-      out.palette = this.#palette(color);
+    const fields = frame.features?.fields;
+    const scale = this.#colorScale(frame.theme, frame.paint, fields);
+    if (scale) {
+      const tones = table.numbers(this.#toneField as never);
+      const color = (row: number) => scale.index(tones[row]!);
+      const display = "legend" in scale ? this.#shown(this.#toneField, fields)?.values : undefined;
+      const palette = this.#palette(scale);
+      const { colorType } = this.spec;
+      add(
+        { color, palette },
+        this.#toneField,
+        this.#palettes!.key,
+        colorType,
+        display && nameOf(display),
+      );
     }
-    if (looks) out.looks = looks;
-    if (looks?.color) out.palette = looks.colors;
-    return out;
+    if (looks?.color || looks?.area || looks?.opacity) {
+      const { color, colors, area, opacity } = looks;
+      add(
+        {
+          ...(color && { color, palette: colors }),
+          ...(area && { radius: (row) => Math.sqrt(area(row) / Math.PI) }),
+          ...(opacity && { opacity }),
+        },
+        nameOf(looks),
+        colors.length,
+      );
+    }
+    return out.key === "" ? undefined : out;
   }
 
   /** Radius of a value of the `size` field, by area within `radiusRange`. */
@@ -1008,7 +1019,11 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       if (lit === null) lit = frame.highlighted?.(this.table);
       if (lit && lit[rowA] !== lit[rowB]) return lit[rowA]! > lit[rowB]!;
       if (lit && !lit[rowA]) return a > b;
-      if (toneOf === null) toneOf = this.#paintedTone(this.#encoding(frame, looksOf(series)));
+      // Opaque points of several colors paint color by color (see draw/point.ts).
+      if (toneOf === null) {
+        const own = this.#looks(frame, looksOf(series));
+        toneOf = this.#ringWidth === 0 && this.#opaque(s, own) ? own?.color : undefined;
+      }
       const [first, second] = toneOf ? [toneOf(rowA), toneOf(rowB)] : [0, 0];
       return first !== second ? first > second : a > b;
     };

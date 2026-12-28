@@ -2049,8 +2049,8 @@ describe("points changing values", () => {
     expect(snapshot(crowded.scene(estimateText), crowded.panels(), 0)).toBeUndefined();
     // Bars beside a cloud stay still too.
     const cloud = table({
-      x: Float64Array.from({ length: CLOUD_POINTS }, (_, i) => i),
-      y: Float64Array.from({ length: CLOUD_POINTS }, (_, i) => i % 7),
+      x: Float64Array.from({ length: CLOUD_POINTS + 1 }, (_, i) => i),
+      y: Float64Array.from({ length: CLOUD_POINTS + 1 }, (_, i) => i % 7),
     });
     const beside = chart({
       marks: [

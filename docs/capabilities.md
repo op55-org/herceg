@@ -743,7 +743,7 @@ Where a GPU draws marks (WebGL2), which no renderer option asks for: the chart h
 
 | Path | Taken for | Proved by |
 | --- | --- | --- |
-| Points | A series of 100,000 points or more, on number or time axes | [`rendering.gpu.points`](../packages/herceg/test/browser/contracts/gpu.test.ts), [`rendering.gpu.fallback.points`](../packages/herceg/test/browser/contracts/gpu-fallback.test.ts) |
+| Points | A series of more than 10,000 points, on number or time axes, or of a map | [`rendering.gpu.points`](../packages/herceg/test/browser/contracts/gpu.test.ts), [`rendering.gpu.fallback.points`](../packages/herceg/test/browser/contracts/gpu-fallback.test.ts) |
 | 3D points | 3D charts of 20,000 faces or more | [`rendering.gpu.point3d`](../packages/herceg/test/browser/contracts/gpu.test.ts), [`rendering.gpu.fallback.3d`](../packages/herceg/test/browser/contracts/gpu-fallback.test.ts) |
 | 3D lines | 3D charts of 20,000 faces or more | [`rendering.gpu.line3d`](../packages/herceg/test/browser/contracts/gpu.test.ts), [`rendering.gpu.fallback.3d`](../packages/herceg/test/browser/contracts/gpu-fallback.test.ts) |
 | Surfaces | 3D charts of 20,000 faces or more (a surface's cell counts two) | [`rendering.gpu.surface`](../packages/herceg/test/browser/contracts/gpu.test.ts), [`rendering.gpu.fallback.3d`](../packages/herceg/test/browser/contracts/gpu-fallback.test.ts) |

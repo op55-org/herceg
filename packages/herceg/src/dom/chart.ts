@@ -371,8 +371,9 @@ function merged(options: ChartOptions, changes: ChartUpdate): Record<string, unk
 
 /**
  * What a scene leaves to the GPU painter, as bits: 1 for large point
- * series, 2 for a large 3D chart (which needs the painter's 3D part), and 4
- * for large networks (its network part; drawn on the CPU until it loads).
+ * series, 2 for a large 3D chart (which needs the painter's 3D part), 4 for
+ * large networks (its network part; drawn on the CPU until it loads), and 8
+ * for point series that wait for the painter (`PointCloud.waits`).
  * Numbers rather than named constants, which the minifier keeps as
  * variables of the first chunk.
  */
@@ -384,7 +385,9 @@ function cloudsIn(scene: Scene): number {
         mark.kind === "faces" && (mark as unknown as FaceGeometry).batches
           ? 2
           : mark.kind === "point" && (mark as unknown as PointGeometry).cloud
-            ? 1
+            ? (mark as unknown as PointGeometry).cloud!.waits
+              ? 9
+              : 1
             : mark.kind === "network"
               ? 4
               : 0;
@@ -2922,12 +2925,12 @@ export class MountedChart implements Chart, ExportsScene {
     const clouds = cloudsIn(scene);
     // The parts the scene needs that the painter was not loaded with. A
     // null painter means WebGL is unavailable; it is not loaded again.
-    const parts = clouds & ~1 & ~this.#cloudsFor;
+    const parts = clouds & 6 & ~this.#cloudsFor;
     if (clouds && this.#clouds !== null && (!this.#clouds || parts)) this.#loadClouds(parts);
-    // Clouds without their painter, or 3D ones without its 3D part, are
-    // left out until it loads (networks are drawn on the CPU meanwhile),
-    // and a hydrated chart shows its server markup.
-    const deferred = !!(clouds && this.#cloudsLoading && (!this.#clouds || parts & 2));
+    // Clouds that wait for their painter, and 3D ones without its 3D part,
+    // are left out until it loads (other points and networks are drawn on
+    // the CPU meanwhile), and a hydrated chart shows its server markup.
+    const deferred = !!(this.#cloudsLoading && ((!this.#clouds && clouds & ~1) || parts & 2));
     if (deferred && this.#hydrating) return;
     this.#hydrating = false;
 
@@ -2986,8 +2989,8 @@ export class MountedChart implements Chart, ExportsScene {
       !config.interaction?.sync &&
       this.#scheduled.visible &&
       this.#scene &&
-      // Point and 3D clouds stay put; networks move whichever painter draws them.
-      !(cloudsIn(this.#scene) & 3);
+      // 3D clouds stay put; points and networks move whichever painter draws them.
+      !(cloudsIn(this.#scene) & 2);
     // What is on screen: no scene is drawn until the next frame. A chart
     // without panels of axes may move its plane.
     const from = panels[0]?.axes;

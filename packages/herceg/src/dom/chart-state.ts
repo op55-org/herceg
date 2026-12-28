@@ -16,7 +16,6 @@ import type { ChartModel, ViewChange } from "../model/model.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import type { Life, StateScopes } from "../model/state-scopes.ts";
 import { viewKey } from "../model/value-axes.ts";
-import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type {
   ChartSelection,
@@ -86,7 +85,6 @@ const LOOKS_KIT: HighlightKit = {
   unmappable,
   guides: GUIDE_KIT,
   dim: DIM,
-  cloudPoints: CLOUD_POINTS,
 };
 
 /** The state option of each event reporting one. */

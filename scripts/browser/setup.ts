@@ -6,6 +6,18 @@
 import { afterAll, beforeAll } from "vitest";
 import { server, userEvent } from "vitest/browser";
 
+// CI's browsers draw WebGL on the CPU, which charts refuse: here they take it,
+// so that its drawing is tested.
+for (const canvas of [HTMLCanvasElement, OffscreenCanvas]) {
+  const { getContext } = canvas.prototype as { getContext: (...args: unknown[]) => unknown };
+  Object.assign(canvas.prototype, {
+    getContext(this: unknown, kind: string, options?: object) {
+      const taken = options && { ...options, failIfMajorPerformanceCaveat: false };
+      return getContext.call(this, kind, taken);
+    },
+  });
+}
+
 if (server.browser === "firefox") beforeAll(() => userEvent.hover(document.documentElement));
 
 // Two things a file's real input can leave to every file after it: a Ctrl+wheel

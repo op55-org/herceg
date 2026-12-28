@@ -21,7 +21,6 @@ import { DIM, isPair, type Mark } from "../marks/mark.ts";
 import { offAxis } from "../marks/row-bindings.ts";
 import { placeAt, rowOf } from "../marks/series.ts";
 import type { SummaryBudget } from "../marks/summary-budget.ts";
-import { CLOUD_POINTS } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
 import type { BrushOptions, BrushSpec, SelectionGesture } from "../spec/spec.ts";
 import type { ChartSelection, ItemSelection, Phase, SeriesSelection } from "../spec/state.ts";
@@ -67,7 +66,6 @@ export const HIGHLIGHT_KIT: HighlightKit = {
   unmappable,
   guides: GUIDE_KIT,
   dim: DIM,
-  cloudPoints: CLOUD_POINTS,
   squares: shareSquares,
 };
 

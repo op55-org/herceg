@@ -641,7 +641,6 @@ Limits:
 
 - Annotation marks (rules, text, regions), layout marks (pies, treemaps, trees,
   graphs), and custom marks take tables only.
-- Points of a view are drawn on the CPU, not with WebGL.
 - Sorting runs on the main thread: about 0.13 s for a million rows by a
   number, 0.25 s by a category and a number.
 

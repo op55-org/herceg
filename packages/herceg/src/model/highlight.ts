@@ -29,10 +29,12 @@ import type { unmappable } from "../lod/m4.ts";
 import { copiedFrom, drawingRows, tracing } from "../marks/drawn.ts";
 import { opaque } from "../marks/features/translucent.ts";
 import type { Frame, Mark, MarkKey, RowParts, SelectionDrawing } from "../marks/mark.ts";
+import type { PointMark } from "../marks/point.ts";
 import type { placeAt, rowOf, Series } from "../marks/series.ts";
 import { alphaOf } from "../scale/alpha.ts";
 import type {
   AreaGeometry,
+  CloudLooks,
   Drawing,
   Geometry,
   LineGeometry,
@@ -65,8 +67,6 @@ export interface HighlightKit {
   guides: GuideKit;
   /** The fraction of their opacity unselected things are drawn at (`DIM`). */
   dim: number;
-  /** Point series of this many rows or more draw on the GPU, as clouds (`CLOUD_POINTS`). */
-  cloudPoints: number;
   /**
    * Squares of the share of each cell its selected rows are, for heatmaps
    * and 2D histograms (`shareSquares`). Without, they draw an image of the
@@ -243,20 +243,19 @@ export class Highlighter {
       // finds those on top (`Frame.highlighted`).
       const dimClouds: Geometry[] = [];
       const litClouds: Geometry[] = [];
-      let rest = series;
-      if (type === "point" && frame.clouds && series.some((s) => s.length >= kit.cloudPoints)) {
-        const big = series.filter((s) => s.length >= kit.cloudPoints);
-        const drawn = (mark.geometry(big, frame, key) as PointGeometry[]).filter((g) => g.cloud);
-        for (const g of drawn) {
+      const big =
+        type === "point"
+          ? series.filter((s) => (mark as unknown as PointMark).clouded(s, frame))
+          : [];
+      if (big.length > 0)
+        for (const g of mark.geometry(big, frame, key) as PointGeometry[]) {
           const s = big.find(({ key }) => key === g.key)!;
           const held = chosen(s);
-          const [off, on] = lightClouds(kit, g, split(kit, s, held.selected), held, table, paint);
+          const [off, on] = lightClouds(g, split(kit, s, held.selected), held, table, paint);
           dimClouds.push(off);
           litClouds.push(on);
         }
-        const done = new Set(drawn.map((g) => g.key));
-        rest = series.filter((s) => !done.has(s.key));
-      }
+      const rest = series.filter((s) => !big.includes(s));
       const parts = rest.map((s) => split(kit, s, selectedOf(s)));
       const off = rest.map((s, i) => part(s, OFF, parts[i]!.off));
       const on = rest.map((s, i) => part(s, ON, parts[i]!.on));
@@ -522,7 +521,6 @@ export function part(s: Series, suffix: string, rows: Uint32Array): Series {
  * its upload takes appended points rather than being made again.
  */
 function lightClouds(
-  { dim }: HighlightKit,
   g: PointGeometry,
   { on, off }: Split,
   held: ReturnType<Chosen>,
@@ -530,11 +528,9 @@ function lightClouds(
   paint: Paint,
 ): [dimmed: PointGeometry, lit: PointGeometry] {
   const cloud = g.cloud!;
-  const rows = (side: "on" | "off", of: Uint32Array, opacity: number): PointGeometry => ({
+  const rows = (side: "on" | "off", of: Uint32Array): PointGeometry => ({
     ...g,
     key: g.key + (side === "on" ? ON : OFF),
-    fillOpacity: opacity,
-    opaque: g.opaque && opacity >= 1,
     count: of.length,
     cloud: {
       ...cloud,
@@ -544,12 +540,10 @@ function lightClouds(
       stream: cloud.stream && partStream(cloud.stream.key, side, of, held, table),
     },
   });
-  if (!paint.looked) return [rows("off", off, g.fillOpacity * dim), rows("on", on, g.fillOpacity)];
-  const [dimmed, lit] = [
-    paint.dim(rows("off", off, g.fillOpacity))[0],
-    paint.lit(rows("on", on, g.fillOpacity)),
+  return [
+    paint.dim(rows("off", off))[0] as PointGeometry,
+    paint.lit(rows("on", on)) as PointGeometry,
   ];
-  return [dimmed as PointGeometry, lit as PointGeometry];
 }
 
 /** What a streaming cloud's part was last drawn of, by its cloud's stream key. */
@@ -1580,6 +1574,24 @@ function paintOf(kit: HighlightKit, mark: Mark, frame: Frame): Paint & { looked:
   };
 }
 
+/** How far a geometry's points and their outlines reach from their centers, at most. */
+const pointReach = ({ radius, ring }: PointGeometry) => radius + (ring?.width ?? 0) / 2;
+
+/** What a cloud's points keep of their own under a look; those not drawn for want of a value stay so. */
+function lookOver(own: CloudLooks, { fill, opacity, fillOpacity, radius }: Look): CloudLooks {
+  const alpha = fillOpacity ?? opacity;
+  const { radius: radiusOf, opacity: opacityOf } = own;
+  return {
+    ...own,
+    key: `${own.key}${[fill, alpha, radius].join()}`,
+    ...(fill !== undefined && { palette: undefined }),
+    ...(radius !== undefined &&
+      radiusOf && { radius: (row) => (radiusOf(row) > 0 ? radius : Number.NaN) }),
+    ...(alpha !== undefined &&
+      opacityOf && { opacity: (row) => (opacityOf(row) >= 0 ? 1 : Number.NaN) }),
+  };
+}
+
 /**
  * A geometry in a look: the paint the look gives in place of its own
  * (colors read as the mark reads its own), the rest as drawn. An image's
@@ -1605,13 +1617,22 @@ export function inLook(
     if (fill !== undefined) g.colors = undefined;
     set("fillOpacity", fillOpacity);
     if (fillOpacity !== undefined) g.opacities = undefined;
+    const { cloud } = geometry as PointGeometry;
+    const own = cloud?.looks;
+    if (cloud)
+      g.cloud = {
+        ...cloud,
+        looks: own && lookOver(own, look),
+        margin: cloud.margin ?? pointReach(geometry as PointGeometry),
+      };
     // Overlaps paint once only where the look leaves the points opaque.
     if (fill !== undefined || fillOpacity !== undefined) {
       const p = g as unknown as PointGeometry;
       p.opaque =
         !p.opacities &&
+        !(own?.opacity && fillOpacity === undefined) &&
         p.fillOpacity >= 1 &&
-        (p.colors?.palette ?? [p.fill]).every((c) => alphaOf(c) >= 1);
+        ((p.colors ?? p.cloud?.looks)?.palette ?? [p.fill]).every((c) => alphaOf(c) >= 1);
     }
     set("radius", radius);
     if (radius !== undefined) g.radii = undefined;

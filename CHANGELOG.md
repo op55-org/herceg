@@ -110,7 +110,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   before drawing (`omissions`, Python `Chart.omissions()`), in a mounted
   chart, in a caption, or in an export report.
 - **Large data.** [Level of detail](docs/guide/large-data.md), Canvas for
-  dense marks, and WebGL for large point clouds, networks, and 3D.
+  dense marks, and WebGL for scatters, bubbles, and maps of more than 10,000
+  points, large networks, and 3D.
   Crowded [bars](docs/guide/marks.md#bars) on number or time axes can
   show ranges by pixel column while remaining readable row by row.
 - **Export.** [SVG, PNG, JPEG, WebP, PDF, server rendering with hydration,

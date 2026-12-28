@@ -330,16 +330,28 @@ function paintPoints(context: CanvasRenderingContext2D, mark: PointGeometry): vo
 
 /**
  * Places a cloud's points on the CPU: the fallback when no GPU painter can
- * draw it. Points whose disc misses the plot are left out, as by the mark.
+ * draw it. Points whose disc and ring miss the plot are left out, as by the
+ * mark.
  */
 export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
-  const cloud = mark.cloud!;
-  const { x, y, rows, start, end, xMap, yMap } = cloud;
-  const coords = new Float32Array((end - start) * 2);
-  const r = mark.radius;
+  const { cloud, ...placed } = mark;
+  const { x, y, rows, start, end, xMap, yMap, looks, margin = Number.POSITIVE_INFINITY } = cloud!;
+  const length = end - start;
+  const coords = new Float32Array(length * 2);
+  const drawn = new Uint32Array(length);
+  const radii = looks?.radius && new Float32Array(length);
+  const palette = looks?.palette;
+  const index = palette && new (palette.length > 256 ? Float32Array : Uint8ClampedArray)(length);
+  const opacities = looks?.opacity && new Float32Array(length);
+  const edge = (mark.ring?.width ?? 0) / 2;
   let count = 0;
   for (let k = start; k < end; k++) {
     const row = rows ? rows[k]! : k;
+    const radius = radii ? looks!.radius!(row) : mark.radius;
+    const tone = looks?.color ? looks.color(row) : 0;
+    const opacity = opacities ? looks!.opacity!(row) : 1;
+    if (!(radius > 0 && tone >= 0 && opacity >= 0)) continue;
+    const r = Math.min(radius + edge, margin);
     const vx = x[row]!;
     const vy = y[row]!;
     if (!(Number.isFinite(vx) && Number.isFinite(vy))) continue;
@@ -350,10 +362,19 @@ export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
     if (py < plot.y - r || py > plot.y + plot.height + r) continue;
     coords[count * 2] = px;
     coords[count * 2 + 1] = py;
+    drawn[count] = row;
+    if (radii) radii[count] = radius;
+    if (index) index[count] = tone;
+    if (opacities) opacities[count] = opacity * mark.fillOpacity;
     count++;
   }
-  const { cloud: _, ...placed } = mark;
-  return { ...placed, coords, count };
+  return {
+    ...placed,
+    coords,
+    count,
+    rows: drawn,
+    ...(looks && { radii, opacities, colors: palette && { index: index!, palette } }),
+  };
 }
 
 /** Opaque points as one path; translucent points need a circle each (markup). */
@@ -381,7 +402,7 @@ export const pointDrawing: Drawing<PointGeometry> = {
   },
   canvas(context, mark, { plot, pixelRatio, clouds }) {
     if (!mark.cloud) return paintPoints(context, mark);
-    if (clouds.defer) return;
+    if (clouds.defer && mark.cloud.waits) return;
     const owner = clouds.owner ?? context.canvas;
     if (!clouds.painter?.paint(context, mark, plot, pixelRatio, owner))
       paintPoints(context, placeCloud(mark, plot));

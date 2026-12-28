@@ -699,9 +699,8 @@ hg.scatter(tips, x="day", y="tip", swarm=True)
   Seaborn's do. Each point tests at most 512 neighbors. The layout depends
   on pixels and is redone on resize and zoom; 10,000 points in one band
   take about 2 ms. `swarm` refuses `jitter` and `sampling: "pixel"`.
-- **Rendering.** Points missing an encoded value are not drawn. Encoded and
-  outlined points are drawn on the CPU; plain point series of 100,000 or
-  more use WebGL ([Large data](large-data.md#points-canvas-and-webgl)).
+- **Rendering.** Points missing an encoded value are not drawn. Series of
+  more than 10,000 circles use WebGL ([Large data](large-data.md#points-canvas-and-webgl)).
 - **Item keys.** `itemKey: "id"` names each point by a field, so that
   points match across replaced data ([Animation](interaction.md#animation)).
   Every mark whose items are rows takes it ([Item keys](#item-keys)).

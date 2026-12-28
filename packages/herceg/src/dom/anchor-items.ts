@@ -15,6 +15,7 @@ import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
 import type {
   Geometry,
   LabelsGeometry,
+  PointCloud,
   PointGeometry,
   Rect,
   RectGeometry,
@@ -196,8 +197,42 @@ function boxesOf(
         const had = boxes.get(panel);
         if (piece) boxes.set(panel, had ? joined(had, piece) : piece);
       };
-      const cloud = geometry.kind === "point" && (geometry as PointGeometry).cloud;
-      if (mark.itemBox || cloud || geometry.kind === "line" || geometry.kind === "area") {
+      if (geometry.kind === "point" && (geometry as PointGeometry).cloud) {
+        // The item's rows this cloud draws: not those a selection draws in
+        // another, nor those without a value they encode (see `placeCloud`).
+        const { cloud, radius, ring } = geometry as PointGeometry & { cloud: PointCloud };
+        const { rows: order, start, end, looks, margin = Number.POSITIVE_INFINITY } = cloud;
+        const s = seriesOf(drawn, geometry);
+        const ask = (row: number) => {
+          const r = looks?.radius ? looks.radius(row) : radius;
+          const looked = (looks?.color?.(row) ?? 0) >= 0 && (looks?.opacity?.(row) ?? 1) >= 0;
+          if (!s || !(r > 0) || !looked) return;
+          if (
+            !is({ kind: "row", table: table!, position: row, series: { series: s, position: 0 } })
+          )
+            return;
+          const box = pointBox(kit, s, row, frame, mark);
+          const reach = r + (ring?.width ?? 0) / 2;
+          const { x, y, width, height } = frame.plot;
+          // Past the cloud's margin, it is not drawn.
+          const past =
+            !box ||
+            Math.abs(box.x - x - width / 2) > width / 2 + margin ||
+            Math.abs(box.y - y - height / 2) > height / 2 + margin;
+          if (past) return;
+          add({ x: box.x - reach, y: box.y - reach, width: 2 * reach, height: 2 * reach });
+        };
+        if (order && !ascends(order, order.length)) {
+          for (let i = start; i < end; i++) if (listed(order[i]!)) ask(order[i]!);
+        } else
+          for (let k = 0; rows && k < rows.length; k++) {
+            const row = rows[k]!;
+            const i = order ? lowerBound(order, row, order.length) : row;
+            if (i >= start && i < end && (!order || order[i] === row)) ask(row);
+          }
+        return;
+      }
+      if (mark.itemBox || geometry.kind === "line" || geometry.kind === "area") {
         // Rows at their places: each series' that holds them, as keyed.
         let trace: DrawnPart | undefined | false;
         for (const s of mark.itemBox ? drawn.series : [seriesOf(drawn, geometry)])
@@ -212,8 +247,7 @@ function boxesOf(
             if (mark.itemBox) add(mark.itemBox(at, row, s));
             else {
               const box = pointBox(kit, s, row, frame, mark);
-              const r = cloud ? (geometry as PointGeometry).radius : 0;
-              add(box && { x: box.x - r, y: box.y - r, width: 2 * r, height: 2 * r });
+              add(box && { x: box.x, y: box.y, width: 0, height: 0 });
             }
           }
         return;

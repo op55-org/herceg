@@ -42,14 +42,18 @@ canvases on a page, the chart reports `"render-failed"`
 with more than 4,096 cells in view, whose image a canvas encodes: show fewer
 cells there.
 
-`renderer` does not choose the GPU. In the browser, point series of 100,000
-points or more, networks of 50,000 work units or more (a node counting one
+`renderer` does not choose the GPU. In the browser, point series and maps'
+point layers of more than 10,000 points, networks of 50,000 work units or more (a node counting one
 and a link a twentieth: 40,000 nodes with 200,000 links), and standalone 3D
 charts of 20,000 points, 10,000 surface cells, or 20,000 line segments, are
-drawn with WebGL2, loaded the first time a chart needs it (Canvas draws a
-network meanwhile); once the page has loaded it, later charts use it from
-their first frame. Without WebGL2, after a lost context, with
-`renderer: "svg"`, and in exports, the CPU draws them. The network threshold is the first size at which the GPU measured as
+drawn with WebGL2, loaded the first time a chart needs it. Meanwhile Canvas
+draws networks and points, but not 3D charts of these sizes, nor series of
+100,000 points or more that are alike and without an outline, which appear
+once it has loaded. Once the page has loaded it, later charts use it from
+their first frame. Without WebGL2 or a GPU to run it, after a lost
+context, with `renderer: "svg"`, and in exports, the CPU draws them. Canvas takes longer
+than the GPU for 5,000 points already, but up to 10,000 may move as their
+values change. The network threshold is the first size at which the GPU measured as
 fast as Canvas or faster in every case of the network benchmark; networks
 also draw on Canvas where the GPU would draw them otherwise than Canvas
 does, such as links of one stroke running along each other
@@ -85,16 +89,20 @@ How the reduction and indexes work is in
 | Points per series | Drawn |
 | --- | --- |
 | Under 4,000 drawn points in the chart | SVG (with `renderer: "auto"`) |
-| Up to 100,000 | Canvas |
-| 100,000 or more | WebGL2 (one shared context per page), placed on the GPU so zooming and panning only change shader uniforms |
+| Up to 10,000 | Canvas |
+| More than 10,000 | WebGL2 (one shared context per page), placed on the GPU so zooming and panning only change shader uniforms |
+
+Sizes, colors, and opacities by field, translucent fills, outlines, and
+selections draw on the GPU too, as do the points of maps, in facets and over
+street maps.
 
 - `sampling: "pixel"` draws opaque points whose centers land on the same
   device pixel once (above 4,096 points per series): faster for dense
   scatter plots, but it can drop subpixel edge coverage.
 - Tooltips find the nearest point through a spatial grid index, on every
   renderer.
-- Points on category axes, points of a row view, and points on a time axis
-  with breaks are placed on the CPU.
+- Points on category axes, points on a time axis with breaks, and points of
+  other shapes than circles are drawn on the CPU.
 
 ## Heatmaps, histograms, candlesticks, bars
 
@@ -159,10 +167,8 @@ positions in common cost more than their rows.
 ## Limits
 
 - Lines whose x does not ascend are not reduced.
-- Points of a row view stay on the CPU.
-- The SVG and Canvas threshold, and the GPU's for point series, have not
-  been tuned with benchmarks (3D charts' and networks' GPU thresholds are
-  measured).
+- The SVG and Canvas threshold has not been tuned with benchmarks (the GPU's
+  are measured).
 - Areas stacked by series with little x overlap use more memory than their
   rows (above).
 - Geometry is stored as single-precision pixel coordinates: zoomed to a
@@ -184,7 +190,7 @@ positions in common cost more than their rows.
   clock for light frames would explain it, but that is not confirmed
   ([benchmark methodology](../../benchmarks/README.md)).
 - Network performance, Canvas and GPU, has been measured in Chrome only.
-- In 2D charts the GPU draws only large point series and large networks
+- In 2D charts the GPU draws only large sets of points and large networks
   (their links and nodes; labels stay on the canvas); lines, areas, bars,
   heatmaps, and contours use Canvas or SVG. Standalone 3D charts of 20,000 faces or
   more draw their points, lines, and surfaces on the GPU

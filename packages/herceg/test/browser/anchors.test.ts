@@ -3,7 +3,9 @@
 import "./interactive.ts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
+import { col } from "../../src/data/expr.ts";
 import { rowView } from "../../src/data/row-view.ts";
+import { selectionStore, selectWhere } from "../../src/data/selection.ts";
 import { table } from "../../src/data/table.ts";
 import { anchor } from "../../src/dom/anchors.ts";
 import { type Chart, type ChartOptions, createChart } from "../../src/dom/chart.ts";
@@ -20,6 +22,7 @@ import { region } from "../../src/marks/region.ts";
 import { tree } from "../../src/marks/tree.ts";
 import { facet } from "../../src/model/facet.ts";
 import { panels } from "../../src/model/panels.ts";
+import { rowSelection } from "../../src/model/row-selection.ts";
 import { renderToPDF } from "../../src/pdf.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
 import { collectGarbage, MOUSE } from "./helpers.ts";
@@ -487,6 +490,44 @@ describe("anchor", () => {
     data.setColumn("v", [5, 5, 5]);
     await frame();
     near(at()[1]!, chart.toPixel(5, { axis: "y" })!);
+  });
+
+  it("finds the points drawn of thousands, at the size of the part a selection draws", async () => {
+    const n = 12_000;
+    const data = table({
+      x: Float64Array.from({ length: n }, (_, i) => i),
+      y: new Float64Array(n).fill(1),
+      tone: Float64Array.from({ length: n }, (_, i) => (i === 5000 ? Number.NaN : i)),
+    });
+    const store = selectionStore(data);
+    store.set("pick", selectWhere(col("x").eq(7000)));
+    const chart = await mount({
+      renderer: "auto",
+      marks: [
+        point(data, {
+          id: "pts",
+          x: "x",
+          y: "y",
+          color: "tone",
+          itemKey: "x",
+          radius: 3,
+          selected: { radius: 20 },
+        }),
+      ],
+      rowSelection: rowSelection({ store, channel: "pick" }),
+    });
+    const tag = button();
+    const held = anchor(chart, tag, { at: { item: { mark: "pts", item: [6000] } }, side: "top" });
+    await settle(chart);
+    const top = () => chart.toPixel(1, { axis: "y" })! - boxIn(chart, tag).y - 20;
+    const small = top();
+    held.set({ at: { item: { mark: "pts", item: [7000] } } });
+    await frame();
+    near(top() - small, 17);
+    // Without a color value, it is not drawn.
+    held.set({ at: { item: { mark: "pts", item: [5000] } } });
+    await frame();
+    expect(held.shown).toBe(false);
   });
 
   it("finds rows again when a view asks another question, and lets go of tables no item anchor names", async () => {

@@ -5,7 +5,7 @@
 
 import { lowerBound } from "../data/bisect.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
-import { pointDrawing } from "../draw/point.ts";
+import { placeCloud, pointDrawing } from "../draw/point.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import { formatNumber } from "../format/format.ts";
@@ -17,7 +17,7 @@ import { Tally } from "../model/omissions.ts";
 import { GEOPOINT_NAMES } from "../options/names.ts";
 import { isClearColor, isOpaqueColor } from "../scale/color.ts";
 import { checkRampOptions, rampScale, type SequentialScale } from "../scale/ramp.ts";
-import type { PointGeometry, Rect } from "../scene/scene.ts";
+import { CLOUD_POINTS, type CloudLooks, type PointGeometry, type Rect } from "../scene/scene.ts";
 import type { ColorType, Frozen, GeoPointSpec } from "../spec/spec.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
 import { settlePairs, tableMark } from "./build.ts";
@@ -135,15 +135,33 @@ const RING = 1;
 const REACH = 3;
 const LEGEND_RADIUS = 4.5;
 
-/** A layer's points as drawn: in drawing order, with where each lies and how large it is. */
-interface Drawn {
-  /** Per point in drawing order: its row, center, radius, and color. */
+const NO_COORDS = new Float32Array(0);
+
+/** Positions in the map's plane by row (NaN off the map), and their box. */
+interface Projected {
+  /** The table version and projection they are of. */
+  key: string;
+  xs: Float64Array;
+  ys: Float64Array;
+  box: Float64Array | undefined;
+}
+
+/** A set of points: a category of `series` (null for the rows missing it), or all. */
+interface PointGroup {
+  label: string;
+  category: string | null | undefined;
+  /** Its category's code, -1 for the rows missing it. */
+  code: number;
+}
+
+/** A layer's points in drawing order (see `GeoPointMark.#ordered`). */
+interface Ordered {
+  /** What the order was made of. */
+  key: string;
   rows: Uint32Array;
-  coords: Float32Array;
-  radii: Float32Array;
-  colors: string[];
-  /** Rows of the points drawn, ascending: the order the keyboard reads. */
-  reading: Uint32Array;
+  tally: Tally;
+  /** The order with a selection's rows last. */
+  lifted?: { selected: Uint8Array; rows: Uint32Array; dimmed: number };
 }
 
 export class GeoPointMark
@@ -161,8 +179,13 @@ export class GeoPointMark
   readonly #fill: string | undefined;
   /** The radius of every point, or with a `size` field the largest. */
   readonly #largest: number;
-  /** Plane positions per row (NaN off the map), for the table version and projection named by `key`. */
-  #projected: { key: string; xy: Float64Array; box: Float64Array | undefined } | undefined;
+  /** Plane positions by row (NaN off the map), for the table version and projection named by `key`. */
+  #projected: Projected | undefined;
+  /** The points in drawing order, by the facet panel's rows, or by this mark for all. */
+  readonly #orders = new WeakMap<object, Ordered>();
+  #grouped: { key: string; groups: readonly PointGroup[] } | undefined;
+  /** Radii by row, with a `size` field, for the table version: every facet panel's. */
+  #sized: { version: number; radii: Float64Array } | undefined;
 
   constructor(input: GeoPointSpec, table: Table) {
     // A category color names the series, as on points along axes.
@@ -237,24 +260,25 @@ export class GeoPointMark
    * The sets of points: one per category of `series` that rows hold, then
    * with `keep` the rows missing it (category null); or one.
    */
-  #groups(keep: boolean): {
-    label: string;
-    rows: Uint32Array | undefined;
-    category: string | null | undefined;
-  }[] {
+  #groups(keep: boolean): readonly PointGroup[] {
+    const key = `${this.table.version} ${keep}`;
+    if (this.#grouped?.key !== key) this.#grouped = { key, groups: this.#group(keep) };
+    return this.#grouped.groups;
+  }
+
+  #group(keep: boolean): PointGroup[] {
     const { spec, table } = this;
     if (spec.series === undefined)
-      return [{ label: spec.label ?? "Points", rows: undefined, category: undefined }];
+      return [{ label: spec.label ?? "Points", category: undefined, code: -1 }];
     const { codes, dictionary } = table.categories(spec.series as never);
+    // Whether rows hold each code, those missing the category first.
+    const held = new Uint8Array(dictionary.length + 1);
+    for (let row = 0; row < codes.length; row++) held[codes[row]! + 1] = 1;
+    const groups: PointGroup[] = dictionary.flatMap((category, code) =>
+      held[code + 1] ? [{ label: category, category, code }] : [],
+    );
     // The rows missing the category in a group after the others, with `keep`.
-    const rows = rowsByCode(codes, dictionary.length, undefined, keep);
-    const groups: { label: string; rows: Uint32Array; category: string | null }[] =
-      dictionary.flatMap((category, code) =>
-        rows[code]!.length > 0 ? [{ label: category, rows: rows[code]!, category }] : [],
-      );
-    const missing = keep ? rows[dictionary.length] : undefined;
-    if (missing && missing.length > 0)
-      groups.push({ label: MISSING_TEXT, rows: missing, category: null });
+    if (keep && held[0]) groups.push({ label: MISSING_TEXT, category: null, code: -1 });
     return groups;
   }
 
@@ -349,12 +373,13 @@ export class GeoPointMark
   }
 
   /** Plane positions of every row, NaN for rows off the map, and their box. */
-  #project(plan: ProjectionPlan): { xy: Float64Array; box: Float64Array | undefined } {
+  #project(plan: ProjectionPlan): Projected {
     const key = `${this.table.version} ${plan.key}`;
     if (this.#projected?.key === key) return this.#projected;
     const lon = this.table.numbers(this.spec.longitude as never);
     const lat = this.table.numbers(this.spec.latitude as never);
-    const xy = new Float64Array(lon.length * 2).fill(Number.NaN);
+    const xs = new Float64Array(lon.length).fill(Number.NaN);
+    const ys = xs.slice();
     const box = new Float64Array([Infinity, Infinity, -Infinity, -Infinity]);
     const out = new Float64Array(2);
     const radians = Math.PI / 180;
@@ -364,24 +389,24 @@ export class GeoPointMark
       plan.raw(longitude * radians, lat[row]! * radians, out);
       const [x, y] = [out[0]!, out[1]!];
       if (!(Number.isFinite(x) && Number.isFinite(y))) continue;
-      xy[row * 2] = x;
-      xy[row * 2 + 1] = y;
+      xs[row] = x;
+      ys[row] = y;
       box[0] = Math.min(box[0]!, x);
       box[1] = Math.min(box[1]!, y);
       box[2] = Math.max(box[2]!, x);
       box[3] = Math.max(box[3]!, y);
     }
-    this.#projected = { key, xy, box: box[0]! <= box[2]! ? box : undefined };
+    this.#projected = { key, xs, ys, box: box[0]! <= box[2]! ? box : undefined };
     return this.#projected;
   }
 
   box(plan: ProjectionPlan, rows?: Uint32Array): Float64Array | undefined {
-    const { xy, box } = this.#project(plan);
+    const { xs, ys, box } = this.#project(plan);
     if (!rows) return box;
     const of = new Float64Array([Infinity, Infinity, -Infinity, -Infinity]);
     for (const row of rows) {
-      const x = xy[row * 2]!;
-      const y = xy[row * 2 + 1]!;
+      const x = xs[row]!;
+      const y = ys[row]!;
       // Rows off the map have no place.
       if (Number.isNaN(x)) continue;
       of[0] = Math.min(of[0]!, x);
@@ -395,14 +420,10 @@ export class GeoPointMark
   place(frame: MapFrame): LayoutResult {
     const { theme, paint, hidden, plan, transform: t, bounds, id } = frame;
     const { spec, table } = this;
-    const { xy } = this.#project(plan);
-    const radius = spec.radius ?? RADIUS;
-    const radiusOf = this.#sizeField === undefined ? undefined : this.#radiusScale(this.#sizeField);
-    const sizes = radiusOf ? table.numbers(this.#sizeField as never) : undefined;
+    const { xs, ys } = this.#project(plan);
     const scale = this.#scale(theme, paint);
     const tones =
       this.#toneField === undefined ? undefined : table.numbers(this.#toneField as never);
-    const ramp = scale && tones ? scale.colors() : undefined;
     const opacity = spec.fillOpacity ?? OPACITY;
     const ringWidth = spec.strokeWidth ?? RING;
     // Rings keep points apart from each other and from the regions under them.
@@ -413,82 +434,40 @@ export class GeoPointMark
             width: ringWidth,
           }
         : undefined;
-    // Every point drawn, with its radius and its color's index into `ramp`
-    // (with a number `color`), the theme's palette (a category one), or the
-    // series' colors.
-    let rows: number[] = [];
-    const radii = new Float64Array(table.length);
-    const tone = new Uint8Array(table.length);
-    const fills: string[] = [];
-    // With a number `color` but no color value at all, no point has one to draw.
-    const drawable = this.#toneField === undefined || scale !== undefined;
-    // In a facet panel, its rows only.
-    const inPanel = frame.rows && new Uint8Array(table.length);
-    for (const row of frame.rows ?? []) inPanel![row] = 1;
     const keep = this.#keeps(frame.features);
-    const lost = this.#lost(frame.rows, plan.clipper.limit, keep);
-    for (const group of this.#groups(keep)) {
-      const key = groupKey(id, group.category);
-      if (hidden.has(key)) continue;
-      const fill = ownOr(this.#fill, frame.color(key), paint, "geopoint fill");
-      let fillIndex = fills.indexOf(fill);
-      if (fillIndex < 0) fillIndex = fills.push(fill) - 1;
-      const all = group.rows ?? Uint32Array.from({ length: table.length }, (_, i) => i);
-      for (const row of all) {
-        if (inPanel && !inPanel[row]) continue;
-        // Points off the room are out of view, not left out.
-        if (lost.counts(row) || !drawable) continue;
-        const x = t.x0 + t.k * xy[row * 2]!;
-        const y = t.y0 - t.k * xy[row * 2 + 1]!;
-        const r = radiusOf ? radiusOf(sizes![row]!) : radius;
-        if (!(r > 0 && Number.isFinite(x) && Number.isFinite(y))) continue;
-        const index = tones ? scale!.index(tones[row]!) : fillIndex;
-        if (index < 0) continue;
-        const reach = r + ringWidth / 2;
-        if (x < bounds.x - reach || x > bounds.x + bounds.width + reach) continue;
-        if (y < bounds.y - reach || y > bounds.y + bounds.height + reach) continue;
-        rows.push(row);
-        radii[row] = r;
-        tone[row] = index;
-      }
-    }
-    // Largest first across every series, so smaller points stay visible on top.
-    if (this.#sizeField !== undefined) rows.sort((a, b) => radii[b]! - radii[a]! || a - b);
-    // With the selection highlighted, the points it leaves out are drawn
-    // first, dimmed, below the others, and the pointer finds those on top.
-    const selected = frame.selected?.(table);
-    if (selected) {
-      const lit = rows.filter((row) => selected[row] === 1);
-      rows = rows.filter((row) => selected[row] !== 1).concat(lit);
-    }
-    const count = rows.length;
-    const coords = new Float32Array(count * 2);
-    const pointRadii = new Float32Array(count);
-    const palette = ramp ?? fills;
-    // Bytes index the colors: a ramp's 255, or the series' (theme palettes are short).
-    if (palette.length > 256)
-      throw new RangeError(
-        `geopoint series: expected at most 256 series; received ${palette.length}`,
-      );
-    const colorIndex = new Uint8ClampedArray(count);
-    rows.forEach((row, i) => {
-      coords[i * 2] = t.x0 + t.k * xy[row * 2]!;
-      coords[i * 2 + 1] = t.y0 - t.k * xy[row * 2 + 1]!;
-      pointRadii[i] = radii[row]!;
-      colorIndex[i] = tone[row]!;
-    });
+    const groups = this.#groups(keep).filter(({ category }) => !hidden.has(groupKey(id, category)));
+    const order = this.#ordered(frame, groups, keep);
+    const radii = this.#radii();
+    // Colors of a ramp (with a number `color`), else the series', each group's by its index.
+    const fills = groups.map(({ category }) =>
+      ownOr(this.#fill, frame.color(groupKey(id, category)), paint, "geopoint fill"),
+    );
+    const palette = scale?.colors() ?? [...new Set(fills)];
+    // By category's code, the missing one's first.
+    const codes = spec.series === undefined ? undefined : table.categories(spec.series as never);
+    const toneOf: number[] = [];
+    for (const [g, { code }] of groups.entries()) toneOf[code + 1] = palette.indexOf(fills[g]!);
     const colored = palette.length > 1;
+    const looks: CloudLooks | undefined =
+      radii || colored
+        ? {
+            key: scale
+              ? [...scale.stops, ...scale.domain, scale.midpoint].join()
+              : `${palette.join()}|${toneOf.join()}`,
+            radius: radii && ((row) => radii[row]!),
+            ...(colored && {
+              color: scale
+                ? (row) => scale.index(tones![row]!)
+                : (row) => toneOf[codes!.codes[row]! + 1]!,
+              palette,
+            }),
+          }
+        : undefined;
+    const selected = frame.selected?.(table);
+    const { rows, dimmed } = selected ? lifted(order, selected) : { rows: order.rows, dimmed: 0 };
     const fill = palette[0] ?? theme.muted;
-    // The points at `at` in drawing order (all of them by default), `dim` of the selection's left out.
-    const points = (at?: readonly number[], dim = false): PointGeometry => {
-      const pick = <T extends Float32Array | Uint8ClampedArray>(all: T, width: number): T => {
-        if (!at) return all;
-        const out = new (all.constructor as new (length: number) => T)(at.length * width);
-        at.forEach((i, j) => {
-          for (let c = 0; c < width; c++) out[j * width + c] = all[i * width + c]!;
-        });
-        return out;
-      };
+    // The points at [start, end) in drawing order; `dim`, those the selection leaves out.
+    const points = (start: number, end: number, dim = false): PointGeometry => {
       const shown = dim ? opacity * DIM : opacity;
       return {
         kind: "point",
@@ -497,38 +476,90 @@ export class GeoPointMark
         fill,
         fillOpacity: shown,
         // Points of several sizes or colors are drawn one by one, in this order, as the pointer finds them.
-        opaque: !radiusOf && !colored && shown >= 1 && isOpaqueColor(fill),
+        opaque: !looks && shown >= 1 && isOpaqueColor(fill),
         ring: ring && dim ? { ...ring, opacity: DIM } : ring,
         radius: this.#largest,
         symbol: "circle",
-        coords: pick(coords, 2),
-        count: at?.length ?? count,
-        radii: radiusOf ? pick(pointRadii, 1) : undefined,
-        colors: colored
-          ? {
-              index: pick(colorIndex, 1),
-              palette,
-            }
-          : undefined,
+        coords: NO_COORDS,
+        count: end - start,
+        cloud: {
+          x: xs,
+          y: ys,
+          rows,
+          start,
+          end,
+          xMap: { origin: 0, offset: t.x0, factor: t.k, log: false },
+          yMap: { origin: 0, offset: t.y0, factor: -t.k, log: false },
+          looks,
+          version: table.version,
+        },
       };
     };
-    const parts = selected && [[] as number[], [] as number[]];
-    if (parts)
-      rows.forEach((row, i) => {
-        parts[selected[row]!]!.push(i);
-      });
-    const geometry = parts ? [points(parts[0], true), points(parts[1])] : [points()];
-    const drawn: Drawn = {
-      rows: Uint32Array.from(rows),
-      coords,
-      radii: pointRadii,
-      colors: rows.map((row) => palette[tone[row]!]!),
-      reading: Uint32Array.from(rows).sort(),
-    };
-    // Reading order (by row) to drawing order.
-    const drawOrder = new Map(rows.map((row, i) => [row, i]));
-    const result = this.#result(geometry, drawn, drawOrder, frame, ringWidth / 2, parts);
-    return { ...result, omissions: () => lost.tally.list() };
+    const whole = points(0, rows.length);
+    const parts = selected ? [points(0, dimmed, true), points(dimmed, rows.length)] : [whole];
+    // Where the points in the room are, in drawing order: many are left to the GPU, which places every one.
+    const drawn = placeCloud(whole, bounds);
+    const clouded = frame.clouds && rows.length > CLOUD_POINTS;
+    const geometry = clouded
+      ? parts
+      : selected
+        ? parts.map((part) => placeCloud(part, bounds))
+        : [drawn];
+    const result = this.#result(geometry, drawn, frame, ringWidth / 2);
+    return { ...result, omissions: () => order.tally.list() };
+  }
+
+  /** Radii by row, with a `size` field: NaN without a size. */
+  #radii(): Float64Array | undefined {
+    if (this.#sizeField === undefined) return undefined;
+    const { table } = this;
+    if (this.#sized?.version !== table.version) {
+      const sizes = table.numbers(this.#sizeField as never);
+      const radiusOf = this.#radiusScale(this.#sizeField);
+      const radii = new Float64Array(table.length);
+      for (let row = 0; row < radii.length; row++) radii[row] = radiusOf(sizes[row]!);
+      this.#sized = { version: table.version, radii };
+    }
+    return this.#sized.radii;
+  }
+
+  /**
+   * The points to draw wherever they are, in drawing order, and what is
+   * left out: kept for each panel's rows while only the view changes.
+   */
+  #ordered(frame: MapFrame, groups: readonly PointGroup[], keep: boolean): Ordered {
+    const { spec, table } = this;
+    const { key: projected, xs } = this.#project(frame.plan);
+    const key = `${projected} ${keep} ${JSON.stringify(groups.map(({ category }) => category))}`;
+    const of = frame.rows ?? this;
+    const kept = this.#orders.get(of);
+    if (kept?.key === key) return kept;
+    const lost = this.#lost(frame.rows, frame.plan.clipper.limit, keep);
+    // With a number `color` but no color value at all, no point has one to draw.
+    const drawable =
+      this.#toneField === undefined ||
+      (spec.colorDomain ?? toneExtent(table, this.#toneField, spec.colorType)) !== undefined;
+    const radii = this.#radii();
+    // Each group's rows, a facet panel's of its own only.
+    const series = spec.series === undefined ? undefined : table.categories(spec.series as never);
+    const split = series && rowsByCode(series.codes, series.dictionary.length, frame.rows, true);
+    const rows = new Uint32Array(frame.rows?.length ?? table.length);
+    let count = 0;
+    for (const { code } of groups) {
+      const own = split ? split.at(code)! : frame.rows;
+      for (let i = 0; i < (own?.length ?? table.length); i++) {
+        const row = own ? own[i]! : i;
+        // Points off the room are out of view, not left out.
+        if (lost.counts(row) || !drawable || Number.isNaN(xs[row]!)) continue;
+        if (!radii || radii[row]! > 0) rows[count++] = row;
+      }
+    }
+    const drawn = rows.slice(0, count);
+    // Largest first across every series, so smaller points stay visible on top.
+    if (radii) drawn.sort((a, b) => radii[b]! - radii[a]! || a - b);
+    const order: Ordered = { key, rows: drawn, tally: lost.tally };
+    this.#orders.set(of, order);
+    return order;
   }
 
   /**
@@ -584,11 +615,9 @@ export class GeoPointMark
 
   #result(
     geometry: PointGeometry[],
-    drawn: Drawn,
-    drawOrder: Map<number, number>,
+    drawn: PointGeometry,
     frame: MapFrame,
     ring: number,
-    parts: readonly (readonly number[])[] | undefined,
   ): LayoutResult {
     const { spec, table } = this;
     const { id, bounds, locale } = frame;
@@ -618,27 +647,44 @@ export class GeoPointMark
       return fieldText?.value(spec.labelField, undefined, place)?.(null) ?? place;
     };
     const measure = this.measureField === undefined ? this.measure : label(this.measureField);
+    const { coords, count } = drawn;
+    const rows = drawn.rows!;
+    const radiusOf = (point: number) => drawn.radii?.[point] ?? drawn.radius;
+    // The rows drawn, ascending: the order the keyboard reads; and where each is in drawing order.
+    let order: { reading: Uint32Array; places: Uint32Array } | undefined;
+    const ordered = () => {
+      if (order) return order;
+      const byRow = new Uint32Array(table.length);
+      for (let i = 0; i < count; i++) byRow[rows[i]!] = i;
+      const reading = rows.slice(0, count).sort();
+      order = { reading, places: reading.map((row) => byRow[row]!) };
+      return order;
+    };
+    /** The point at a place in reading order. */
+    const pointAt = (index: number) => ordered().places[index]!;
+    /** Where a row is in reading order; -1 for one not drawn. */
+    const readAt = (row: number) => {
+      const { reading } = ordered();
+      const index = lowerBound(reading, row);
+      return reading[index] === row ? index : -1;
+    };
     const itemOf = (point: number): LayoutItem => {
-      const row = drawn.rows[point]!;
+      const row = rows[point]!;
       const parts: string[] = [];
       if (sizes) parts.push(size(sizes[row]!));
       if (tones)
         parts.push(sizes ? `${label(spec.color!)} ${tone(tones[row]!)}` : tone(tones[row]!));
       if (parts.length === 0) parts.push(coordinates(lon[row]!, lat[row]!, locale));
-      const [px, py, r] = [
-        drawn.coords[point * 2]!,
-        drawn.coords[point * 2 + 1]!,
-        drawn.radii[point]!,
-      ];
+      const [px, py] = [coords[point * 2]!, coords[point * 2 + 1]!];
       return {
         key: JSON.stringify([id, row]),
         label: nameOf(row),
-        color: drawn.colors[point]!,
+        color: drawn.colors?.palette[drawn.colors.index[point]!] ?? drawn.fill,
         value: sizes ? sizes[row]! : tones ? tones[row]! : Number.NaN,
         text: parts.join(", "),
         px,
         py,
-        outline: symbolPath("circle", px, py, r + 1.5),
+        outline: symbolPath("circle", px, py, radiusOf(point) + 1.5),
         measure,
         row,
       };
@@ -654,22 +700,22 @@ export class GeoPointMark
       }
       if (!Array.isArray(parts) || parts.length !== 2 || parts[0] !== id) return undefined;
       const row = parts[1];
-      return typeof row === "number" && drawOrder.has(row) ? row : undefined;
+      return typeof row === "number" && readAt(row) >= 0 ? row : undefined;
     };
     return {
       geometry,
       itemBounds(index) {
-        const point = drawOrder.get(drawn.reading[index]!)!;
-        const [x, y] = [drawn.coords[point * 2]!, drawn.coords[point * 2 + 1]!];
-        const r = drawn.radii[point]! + visibleRing;
+        const point = pointAt(index);
+        const [x, y] = [coords[point * 2]!, coords[point * 2 + 1]!];
+        const r = radiusOf(point) + visibleRing;
         const box = glyphBox(x, y, r, bounds);
         return box ? { kind: "point", box } : undefined;
       },
       *paints(): Iterable<ItemPaint> {
         // Each highlighted part keeps its drawing order, after its own geometry.
-        for (const [g, after] of geometry.entries())
+        for (const after of geometry)
           for (let i = 0; i < after.count; i++) {
-            const row = drawn.rows[parts?.[g]?.[i] ?? i]!;
+            const row = after.rows![i]!;
             const fill = after.colors?.palette[after.colors.index[i]!] ?? after.fill;
             // A ramp's clear end fills its points still: they have a value to read.
             const filled =
@@ -697,17 +743,15 @@ export class GeoPointMark
         // Points at the room's edge reach past it, where they are not drawn.
         if (!(px >= bounds.x && px <= bounds.x + bounds.width)) return undefined;
         if (!(py >= bounds.y && py <= bounds.y + bounds.height)) return undefined;
-        find ??= pointFinder(drawn.coords, drawn.radii, REACH + ring, bounds);
+        find ??= pointFinder(drawn, radiusOf, REACH + ring, bounds);
         const point = find(px, py);
         return point < 0 ? undefined : itemOf(point);
       },
-      count: drawn.reading.length,
-      item: (index) => itemOf(drawOrder.get(drawn.reading[index]!)!),
+      count,
+      item: (index) => itemOf(pointAt(index)),
       indexOf(key) {
         const row = rowOf(key);
-        if (row === undefined) return -1;
-        // Rows read in ascending order.
-        return lowerBound(drawn.reading, row);
+        return row === undefined ? -1 : readAt(row);
       },
       rowsOf(key, of) {
         const row = of === table ? rowOf(key) : undefined;
@@ -717,19 +761,19 @@ export class GeoPointMark
       lassoed(polygon, of, shows) {
         if (of !== table) return undefined;
         const found: number[] = [];
-        drawn.rows.forEach((row, i) => {
-          const [px, py] = [drawn.coords[i * 2]!, drawn.coords[i * 2 + 1]!];
-          if (insidePolygon(polygon, px, py) && shows(px, py)) found.push(row);
-        });
+        for (let i = 0; i < count; i++) {
+          const [px, py] = [coords[i * 2]!, coords[i * 2 + 1]!];
+          if (insidePolygon(polygon, px, py) && shows(px, py)) found.push(rows[i]!);
+        }
         return found;
       },
       summary: () => {
-        const count = drawn.reading.length;
         if (count === 0) return "Map with no points to show.";
         let text = `${plural(count, "point", "points")} on the map`;
         if (sizes) {
-          let largest = drawn.reading[0]!;
-          for (const row of drawn.reading) if (sizes[row]! > sizes[largest]!) largest = row;
+          const { reading } = ordered();
+          let largest = reading[0]!;
+          for (const row of reading) if (sizes[row]! > sizes[largest]!) largest = row;
           text += ` sized by ${label(this.#sizeField!)}; largest ${nameOf(largest)} (${size(sizes[largest]!)})`;
         }
         return `${text}.`;
@@ -738,17 +782,31 @@ export class GeoPointMark
   }
 }
 
+/** Points in drawing order with those `selected` last, over the others, `dimmed` of them: kept with the order. */
+function lifted(order: Ordered, selected: Uint8Array) {
+  if (order.lifted?.selected !== selected) {
+    const { rows } = order;
+    const off = rows.filter((row) => selected[row] !== 1);
+    const all = new Uint32Array(rows.length);
+    all.set(off);
+    all.set(
+      rows.filter((row) => selected[row] === 1),
+      off.length,
+    );
+    order.lifted = { selected, rows: all, dimmed: off.length };
+  }
+  return order.lifted;
+}
+
 /** Finds the last-drawn point whose disc, widened by `reach`, holds a position. */
 function pointFinder(
-  coords: Float32Array,
-  radii: Float32Array,
+  { coords, count, radius: largest }: PointGeometry,
+  radiusOf: (point: number) => number,
   reach: number,
   bounds: Rect,
 ): (x: number, y: number) => number {
-  let largest = 0;
-  for (const radius of radii) largest = Math.max(largest, radius);
-  const grid = new ScreenGrid(bounds, radii.length, (filer) => {
-    for (let i = 0; i < radii.length; i++) {
+  const grid = new ScreenGrid(bounds, count, (filer) => {
+    for (let i = 0; i < count; i++) {
       const [x, y] = [coords[i * 2]!, coords[i * 2 + 1]!];
       filer.box(i, x, y, x, y);
     }
@@ -758,7 +816,7 @@ function pointFinder(
     grid.near(x, y, largest + reach, (i) => {
       if (i <= found) return;
       const d = Math.hypot(coords[i * 2]! - x, coords[i * 2 + 1]! - y);
-      if (d <= radii[i]! + reach) found = i;
+      if (d <= radiusOf(i) + reach) found = i;
     });
     return found;
   };
