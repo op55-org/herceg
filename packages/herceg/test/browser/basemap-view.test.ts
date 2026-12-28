@@ -276,6 +276,8 @@ describe("one world", () => {
       rowSelection: rowSelection({ store, channel: "picked" }),
     });
     await chart.ready;
+    // The map's controls load after the first frame: what drags and lassos.
+    await chart.loading;
     await hasTiles(chart);
     const points = positions(chart.root);
     expect(points).toHaveLength(3);
