@@ -154,6 +154,28 @@ def test_object_columns_are_inferred_not_stringified():
     assert np.isnan(times.values[0]) and times.values[1] == JAN_1 and np.isnan(times.values[2])
 
 
+def test_columns_of_one_type_convert_exactly():
+    paris = dt.timezone(dt.timedelta(hours=1))
+    before = dt.datetime(1969, 12, 31, 23, 59, 59, 500_000)
+    for values, expected in (
+        ([before, None, dt.datetime(2024, 3, 3, 1, 2, 3, 123_457)], [-500, 1709427723123.457]),
+        (
+            [dt.datetime(2024, 1, 1, tzinfo=dt.UTC), None, dt.datetime(2024, 1, 1, tzinfo=paris)],
+            [1704067200000, 1704063600000],
+        ),
+        ([before, None, dt.datetime(2024, 1, 1, tzinfo=paris)], [-500, 1704063600000]),
+        ([dt.date(1, 1, 1), None, dt.date(9999, 12, 31)], [-62135596800000, 253402214400000]),
+        ([True, None, 2**53], [1, 2**53]),
+    ):
+        first, missing, last = convert(values).values.tolist()
+        assert [first, last] == expected and np.isnan(missing)
+    # Text beside NaN is text with a value missing; beside a number, a mix.
+    text = convert(["b", float("nan"), "a", None, float("nan"), "b"])
+    assert text.values.tolist() == [0, -1, 1, -1, -1, 0] and text.dictionary == ("b", "a")
+    with pytest.raises(TypeError, match="mixes number and text values"):
+        convert(["b", 1.0])
+
+
 def test_empty_columns_take_their_kind_from_their_type():
     # Nothing says what an empty list or object column holds: numbers, as in JavaScript.
     for untyped in ([], pd.Series([], dtype=object), np.array([], dtype=object), pl.Series([])):

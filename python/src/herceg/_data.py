@@ -401,6 +401,27 @@ def _kind_of(value: Any) -> str:
 
 
 def _from_sequence(values: list[Any]) -> Column:
+    # Most columns hold one type, and None or NaN, which NumPy or a dict reads
+    # without a look at each value here.
+    types = set(map(type, values)) - {type(None)}
+    if types <= {float, int, bool, np.float64}:
+        if int in types:
+            whole = [value for value in values if type(value) is int]
+            if max(-min(whole), max(whole)) > _EXACT_INTEGERS:
+                raise ValueError(_INEXACT)
+        return Column("number", np.array(values, "<f8"))
+    if str in types and types <= {str, float}:
+        # Only NaN differs from itself.
+        texts = [None if v != v else v for v in values] if float in types else values
+        if float not in map(type, texts):
+            return _categories(texts)
+    if types == {_dt.date}:
+        return Column("time", _since_ms(values, _dt.date(1970, 1, 1)))
+    if types == {_dt.datetime}:
+        naive = {value.tzinfo is None for value in values if value is not None}
+        if len(naive) == 1:
+            zone = None if naive.pop() else _dt.UTC
+            return Column("time", _since_ms(values, _dt.datetime(1970, 1, 1, tzinfo=zone)))
     present = [value for value in values if not _is_missing(value)]
     kinds = {_kind_of(value) for value in present}
     if len(kinds) > 1:
@@ -409,7 +430,7 @@ def _from_sequence(values: list[Any]) -> Column:
         )
     kind = kinds.pop() if kinds else "number"
     if kind == "text":
-        return _categories(values)
+        return _categories([None if _is_missing(value) else value for value in values])
     if kind == "geometry":
         return _shapes(values)
     if kind == "time":
@@ -429,19 +450,15 @@ def _shapes(values: Sequence[Any]) -> Column:
     return Column("geometry", codes, shapes=shapes)
 
 
-def _categories(values: Sequence[Any]) -> Column:
-    """Dictionary-encodes strings in order of first appearance."""
-    lookup: dict[str, int] = {}
-    codes = np.empty(len(values), dtype="<i4")
-    for i, value in enumerate(values):
-        if _is_missing(value):
-            codes[i] = -1
-            continue
-        code = lookup.get(value)
-        if code is None:
-            code = lookup[value] = len(lookup)
-        codes[i] = code
-    return Column("category", codes, tuple(lookup))
+def _categories(values: Sequence[str | None]) -> Column:
+    """Dictionary-encodes strings, and None for a missing one, in order of first appearance."""
+    lookup = dict.fromkeys(values, -1)
+    labels = tuple(label for label in lookup if label is not None)
+    for code, label in enumerate(labels):
+        lookup[label] = code
+    return Column(
+        "category", np.fromiter(map(lookup.__getitem__, values), "<i4", len(values)), labels
+    )
 
 
 #: Each unit below a millisecond in one (divided by, for rounding as written).
@@ -457,6 +474,18 @@ def duration_ms(value: np.timedelta64) -> float | None:
         return None
     count = float(value.astype(np.int64)) * step
     return count / _PER_MS[unit] if unit in _PER_MS else count * _MS_PER_UNIT[unit]
+
+
+def _since_ms(values: list[Any], epoch: _dt.date) -> np.ndarray:
+    """Dates, or datetimes, as milliseconds since `epoch` (NaN for None),
+    by ``_time_ms``'s arithmetic."""
+    present = np.fromiter((value is not None for value in values), bool, len(values))
+    unit = _dt.timedelta(microseconds=1)
+    counts = ((value - epoch) // unit for value in values if value is not None)
+    seconds, microseconds = np.divmod(np.fromiter(counts, "<i8"), 1_000_000)
+    milliseconds = np.full(len(values), np.nan, "<f8")
+    milliseconds[present] = seconds * 1_000 + microseconds / 1_000
+    return milliseconds
 
 
 def _time_ms(value: Any) -> float:
@@ -526,7 +555,8 @@ def _from_pandas(series: Any) -> Column:
         return _from_sequence(series.tolist())
     if pd.api.types.is_string_dtype(dtype):
         # String dtypes hold text even when empty or all missing.
-        return _categories(series.tolist())
+        codes, labels = pd.factorize(series)
+        return Column("category", codes.astype("<i4"), tuple(labels.tolist()))
     return convert(series.to_numpy())
 
 
