@@ -9,7 +9,7 @@
 import { bisect, indexIn } from "./bisect.ts";
 import { Expr } from "./expr.ts";
 import { compileExpression, type Expression } from "./expression.ts";
-import { rowComparator, type SortKey } from "./order.ts";
+import { rowComparator, rowSorter, type SortKey } from "./order.ts";
 import type { ReadonlyRowSet } from "./row-set.ts";
 import type { DataSelection, SelectionStore } from "./selection.ts";
 import {
@@ -113,8 +113,6 @@ export class RowView<S extends Schema = Schema> {
   /** The selections of the channels followed, as last composed (null before), and their row sets. */
   #chosen: readonly DataSelection<S>[] | null = null;
   #sets: readonly ReadonlyRowSet<S>[] = [];
-  /** The comparator of #sort for the table after a number of writes: it holds their arrays. */
-  #compare: { writes: number; compare: (a: number, b: number) => number } | undefined;
   #restriction: ReadonlyRowSet<S> | null = null;
   /** Fields the filter and sort read; updates to others keep rows and order. */
   #reads = new Set<string>();
@@ -230,7 +228,7 @@ export class RowView<S extends Schema = Schema> {
     if (!(Number.isInteger(position) && position >= 0 && position < this.source.length)) return -1;
     if (!indices) return position;
     // Sorted views order by the keys, then by position: a total order to search by.
-    const compare = this.#sort.length > 0 ? this.#comparator() : (a: number, b: number) => a - b;
+    const compare = this.#comparator();
     const at = bisect(length, (i) => compare(indices[i]!, position) < 0);
     return at < length && indices[at] === position ? at : -1;
   }
@@ -322,7 +320,6 @@ export class RowView<S extends Schema = Schema> {
     this.#listeners.clear();
     this.#indices = undefined;
     this.#spare = undefined;
-    this.#compare = undefined;
     this.#moved = [];
   }
 
@@ -352,7 +349,6 @@ export class RowView<S extends Schema = Schema> {
     this.#chosen = null;
     this.#own = filter === true ? undefined : filter;
     this.#sort = sort;
-    this.#compare = undefined;
     this.#query = Object.freeze({
       ...(this.#own !== undefined && { filter: this.#own }),
       ...(sort.length > 0 && { sort: sort as readonly SortKey<PositionField<S>>[] }),
@@ -427,8 +423,6 @@ export class RowView<S extends Schema = Schema> {
     if (this.source.version !== this.#told + 1) this.#rebuild = true;
     this.#told = this.source.version;
     this.#toldWrites = writesOf(this.source as unknown as Table);
-    // It holds the table's old arrays.
-    this.#compare = undefined;
     const { inserted, updated } = change;
     // Rows an ordered table took in from its first on leave nothing in place.
     if (change.reset || inserted?.start === 0) this.#rebuild = true;
@@ -517,7 +511,7 @@ export class RowView<S extends Schema = Schema> {
 
   #build() {
     const kept = this.#matching(0, this.source.length);
-    if (this.#sort.length > 0) kept.sort(this.#comparator());
+    this.#order(kept);
     this.#indices = kept;
     this.#spare = undefined;
     this.#length = kept.length;
@@ -545,7 +539,12 @@ export class RowView<S extends Schema = Schema> {
       this.#length = length;
       return;
     }
-    this.#merge(fresh, this.#comparator());
+    this.#merge(fresh);
+  }
+
+  /** Sorts rows in table order by the view's keys. */
+  #order(rows: Uint32Array) {
+    if (this.#sort.length > 0) rowSorter(this.source as unknown as Table, this.#sort)(rows);
   }
 
   /**
@@ -591,37 +590,46 @@ export class RowView<S extends Schema = Schema> {
       (row, i) =>
         row !== rows[i - 1] && (!test || test.at(row)) && sets.every((set) => set.has(row)),
     );
-    // Filtered rows keep table order.
-    if (fresh.length > 0)
-      this.#merge(fresh, this.#sort.length > 0 ? this.#comparator() : (a, b) => a - b);
+    if (fresh.length > 0) this.#merge(fresh);
   }
 
-  /** Merges `fresh` rows into the order by `compare`: one merge of the batch, not an insertion per row. */
-  #merge(fresh: Uint32Array, compare: (a: number, b: number) => number) {
-    fresh.sort(compare);
+  /**
+   * Merges `fresh` rows, in table order, into the view's. Each one's place
+   * is searched for in steps that double from the last one's: a few rows
+   * among many cost their searches, and many no more than comparing in turn.
+   */
+  #merge(fresh: Uint32Array) {
+    this.#order(fresh);
+    const compare = this.#comparator();
     const length = this.#length + fresh.length;
     const out =
       this.#spare && this.#spare.length >= length ? this.#spare : new Uint32Array(grown(length));
     const old = this.#indices!;
-    let [i, j, k] = [0, 0, 0];
-    while (i < this.#length && j < fresh.length)
-      out[k++] = compare(old[i]!, fresh[j]!) <= 0 ? old[i++]! : fresh[j++]!;
-    while (i < this.#length) out[k++] = old[i++]!;
-    while (j < fresh.length) out[k++] = fresh[j++]!;
+    const shown = this.#length;
+    let from = 0;
+    for (let k = 0; k < fresh.length; k++) {
+      const row = fresh[k]!;
+      let step = 1;
+      while (from + step <= shown && compare(old[from + step - 1]!, row) < 0) step *= 2;
+      const low = from + Math.floor(step / 2);
+      const at =
+        low +
+        bisect(Math.min(from + step - 1, shown) - low, (i) => compare(old[low + i]!, row) < 0);
+      // Calls to copy a few rows each would cost more than the copying.
+      if (at - from > 32) out.set(old.subarray(from, at), from + k);
+      else for (let i = from; i < at; i++) out[i + k] = old[i]!;
+      out[at + k] = row;
+      from = at;
+    }
+    out.set(old.subarray(from, shown), from + fresh.length);
     this.#spare = old;
     this.#indices = out;
     this.#length = length;
   }
 
-  /** The sort's comparator for the table as it is now. */
+  /** Compares rows of the table as it is now by the view's keys, and by position: without keys, table order. */
   #comparator(): (a: number, b: number) => number {
-    const writes = writesOf(this.source as unknown as Table);
-    if (this.#compare?.writes !== writes)
-      this.#compare = {
-        writes,
-        compare: rowComparator(this.source as unknown as Table, this.#sort),
-      };
-    return this.#compare.compare;
+    return rowComparator(this.source as unknown as Table, this.#sort);
   }
 
   /** Positions from `from` to `to` that pass the filter and restriction, ascending. */

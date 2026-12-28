@@ -30,6 +30,28 @@ export async function run(): Promise<void> {
     () => viewOnce({ sort: [{ field: "host" }, { field: "v", order: "descending" }] }),
     { warmup: 2, samples: 7 },
   );
+  // A label of its own a row, which sorting ranks; then a view of them following appends.
+  const requests = table({ id: Array.from({ length: N }, (_, i) => `id-${(i * 7919) % N}`) });
+  measure(
+    "row view: sort 1M rows by labels of their own",
+    () => {
+      const view = rowView(requests, { sort: [{ field: "id" }] });
+      view.read();
+      view.dispose();
+    },
+    { warmup: 1, samples: 5 },
+  );
+  const followed = rowView(requests, { sort: [{ field: "id" }] });
+  followed.read();
+  measure(
+    "row view: append a row to 1M sorted by labels of their own",
+    () => {
+      requests.append({ id: [`id-${requests.length}`] });
+      followed.read();
+    },
+    { warmup: 5, samples: 15 },
+  );
+  followed.dispose();
   const ascending = Float64Array.from(y).sort();
   for (const share of [0.01, 0.5, 0.99]) {
     // The threshold keeping this share of rows, and the share it really keeps.

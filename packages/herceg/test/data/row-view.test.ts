@@ -3,6 +3,7 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { col, when } from "../../src/data/expr.ts";
+import { rowComparator } from "../../src/data/order.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -56,6 +57,32 @@ describe("row views", () => {
     expect(shown(up)).toEqual([2, 3, 5, 0, 4, 1]);
     const down = rowView(t, { sort: [{ field: "x", order: "descending" }] });
     expect(shown(down)).toEqual([4, 0, 3, 5, 2, 1]);
+  });
+
+  it("sort many rows, by their keys' digits, as they compare", () => {
+    const next = random(11);
+    const numbers = [Number.NaN, -0, 0, Infinity, -Infinity, 5e-324, -5e-324, 1e300, -1e300, 0.1];
+    const ends = ["", "\0", "\0\0", "a", "é", "Ж", "漢", "\uffff", "😀", "\ud83d", "\ue000"];
+    const pick = <T>(from: readonly T[]) => from[Math.floor(next() * from.length)]!;
+    const rows = (value: () => string | null) => Array.from({ length: 3000 }, value);
+    const t = table({
+      number: Float64Array.from({ length: 3000 }, () => pick(numbers) * pick([1, 3])),
+      few: rows(() => pick(["b", "a", null])),
+      latin: rows(() => `a long start they share ${pick(["", "é", "one more "])}${next()}`),
+      any: rows(() => (next() < 0.1 ? null : pick(ends) + pick(ends) + pick(ends))),
+    });
+    for (const first of t.fields())
+      for (const second of t.fields())
+        for (const order of ["ascending", "descending"] as const) {
+          const sort = [{ field: first, order }, { field: second }];
+          const expected = Array.from({ length: 3000 }, (_, i) => i);
+          expected.sort(rowComparator(t as never, sort));
+          expect(shown(rowView(t, { sort })), `${first} ${order}, ${second}`).toEqual(expected);
+        }
+    // Each the start of the next: a round of digits tells one from the rest.
+    const nested = table({ label: Array.from({ length: 1600 }, (_, i) => "a".repeat(8 * i)) });
+    const longest = rowView(nested, { sort: [{ field: "label", order: "descending" }] });
+    expect(shown(longest)).toEqual(Array.from({ length: 1600 }, (_, i) => 1599 - i));
   });
 
   it("sort categories by label, not by when each first appeared, then by the next key", () => {

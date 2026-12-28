@@ -295,13 +295,6 @@ export class RowGroups<
   readonly #bounds: GroupBounds | undefined;
   /** Set when bounded groups computed every group afresh, renumbering them. */
   #fresh = false;
-  /** The view's order, for one version of the table, and the bytes of the category ranks it holds. */
-  #compare: {
-    version: number;
-    query: number;
-    compare: (a: number, b: number) => number;
-    bytes: number;
-  } | null = null;
 
   /** What the groups were computed from. */
   #seen: {
@@ -336,7 +329,6 @@ export class RowGroups<
   /** Readers holding the log; it goes with the last. */
   #keepers = 0;
   #lookupCost = { version: -1, room: -1, bytes: 0 };
-  #ranks = { version: -1, query: -1, bytes: 0 };
   /** While bounded groups are first made: what they reach so far, asked of the bounds as they grow. */
   #making: { rows: number; groups: number[]; values: number[] } | null = null;
   readonly #stop: () => void;
@@ -464,7 +456,7 @@ export class RowGroups<
     for (const labels of this.#labels) bytes += labels?.byteLength ?? 0;
     for (const list of this.#children?.lists ?? []) bytes += list.byteLength;
     for (const starts of this.#children?.starts ?? []) bytes += starts.byteLength;
-    return bytes + (this.#compare?.bytes ?? 0);
+    return bytes;
   }
 
   /**
@@ -663,8 +655,7 @@ export class RowGroups<
     this.#kept = null;
     this.#members = null;
     this.#children = null;
-    this.#compare = null;
-    // Results are kept; the view's order, which may hold its table's ranks, is let go, as are labels' lookups.
+    // Results are kept; the view's order, which holds its table's arrays, is let go, as are labels' lookups.
     for (const level of this.#levels) level.order = tableOrder;
     this.#labels.forEach((labels, field) => {
       labels?.release((renumber) => {
@@ -904,11 +895,8 @@ export class RowGroups<
     // Rows may change groups (see `#lineage`) unless only aggregated values were edited.
     const rekeyed = this.#rekeyed || anew;
     this.#rekeyed = false;
-    // The view's order as it was holds the table's old arrays.
-    this.#compare = null;
-    // Bounded groups refused what the change would make them (a new order of
-    // a sorted view too, whose ranks they would make) stop as they are.
-    if (this.#bounds && (recompute || moved || reordered)) {
+    // Bounded groups refused what the change would make them stop as they are.
+    if (this.#bounds && (recompute || moved)) {
       const from = recompute ? 0 : Math.max(0, seen.rowOffset + seen.length - source.rowOffset);
       if (this.#refusal(snapshot, from, recompute, Math.min(dropped, seen.length))) {
         this.#frozen = true;
@@ -1632,8 +1620,6 @@ export class RowGroups<
     bytes += MemberRuns.bytesAt(runs, rows, groups.at(-1)!) - (runs ? members : 0);
     bytes += Math.max(0, 4 * (total + this.#levels.length) - (fresh ? 0 : children));
     if (read > 0) bytes += Math.max(0, 4 * grown(rows) - this.#scratch.byteLength);
-    // The view's order, made to list a sorted view's rows by group.
-    bytes += Math.max(0, this.#rankBytes() - (this.#compare?.bytes ?? 0));
     // Ids of the labels of categories aggregates read: about one per entry of their dictionaries.
     this.#labels.forEach((labels, i) => {
       if (!labels) return;
@@ -1807,27 +1793,7 @@ export class RowGroups<
 
   /** The view's order, for the table as it is now. */
   #comparator(): (a: number, b: number) => number {
-    const source = this.#source;
-    const query = this.view.queryRevision;
-    const cached = this.#compare;
-    if (cached?.version === source.version && cached.query === query) return cached.compare;
-    const sort = this.view.query.sort ?? [];
-    const compare = sort.length > 0 ? rowComparator(source, sort) : (a: number, b: number) => a - b;
-    this.#compare = { version: source.version, query, compare, bytes: this.#rankBytes() };
-    return compare;
-  }
-
-  /** Bytes the view's order holds ranking its category sort fields' labels (see `rowComparator`), as of the table's version and the view's query. */
-  #rankBytes(): number {
-    const [version, query] = [this.#source.version, this.view.queryRevision];
-    const cached = this.#ranks;
-    if (cached.version === version && cached.query === query) return cached.bytes;
-    let bytes = 0;
-    for (const { field } of this.view.query.sort ?? [])
-      if (this.#source.kind(field) === "category")
-        bytes += 4 * this.#source.categories(field).dictionary.length;
-    this.#ranks = { version, query, bytes };
-    return bytes;
+    return rowComparator(this.#source, this.view.query.sort ?? []);
   }
 }
 

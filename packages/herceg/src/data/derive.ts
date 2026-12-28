@@ -29,7 +29,7 @@ import { type Expr, expressionOf, type KindOf } from "./expr.ts";
 import { compileExpression, type Expression, type Fields } from "./expression.ts";
 import { type GeometrySet, geometryOf } from "./geometry.ts";
 import { setLineage } from "./lineage.ts";
-import { rowComparator } from "./order.ts";
+import { positions, rowSorter } from "./order.ts";
 import { setOrigin } from "./origin.ts";
 import { quantile } from "./quantile.ts";
 import {
@@ -733,8 +733,8 @@ function add(m: Moments, n: number, mean: number, m2: number, min: number, max: 
 }
 
 function sort(rows: Rows, field: string, order: "ascending" | "descending", traced: boolean): Rows {
-  const indexes = Array.from({ length: rows.length }, (_, i) => i);
-  indexes.sort(rowComparator(rows, [{ field, order }]));
+  const indexes = positions(rows.length);
+  rowSorter(rows, [{ field, order }])(indexes);
   const sorted = rows.pick(indexes);
   // Sorted rows follow no source order, which appends need; a trace keeps where they came from.
   return traced ? sorted : new Rows(sorted.length, sorted.columns, undefined);

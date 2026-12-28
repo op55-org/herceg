@@ -295,15 +295,26 @@ Catching up works from row identities, so several changes merge:
 | Change | Cost |
 | --- | --- |
 | Rows left a rolling window | Dropped, the rest rebased: O(kept). |
-| Rows appended | Filtered, sorted on their own, merged: O(kept + a log a). |
-| Values updated in a field the query reads | Changed rows leave and re-merge: O(kept + c log c), with a byte per row over the updated span. |
+| Rows appended | Filtered, sorted on their own, and each one's place searched for: O(a log kept), and a copy of the positions. |
+| Values updated in a field the query reads | Changed rows leave and re-merge: O(kept + c log kept), with a byte per row over the updated span. |
 | Updates over an eighth of the rows, a reset, a new query | Rebuild: O(rows) plus the sort. |
 
 Filters compile when they run, since arrays move and codes change as rows
 drop. The comparator (`data/order.ts`, shared with derived tables' sort)
-puts missing values last in either direction, orders infinities, ranks
-categories by label once per sort, and breaks ties by position, so orders
-are stable and settle the same way after updates.
+puts missing values last in either direction, orders infinities, compares
+categories' labels, and breaks ties by position, so orders are stable and
+settle the same way after updates.
+
+From 512 rows, `rowSorter` sorts to the same order without comparing them:
+a stable radix sort, 11 bits at a time, of each key's words (a double's bits
+turned so that they order as numbers, or a label's place among the labels),
+the last key first. It takes time in proportion to the rows and keys and 12
+bytes a row while it runs, none after. Rows found in order already are left
+as they are. Labels are ranked by the same sort on their first characters
+after the start they all share, then on the next for those alike in them,
+with at least 20 bytes a label while it runs; labels nearly all alike in a
+round are compared instead. Where the rows show few of a long dictionary's
+labels, those rows are compared.
 
 A row's identity across resets is its table, `generation`, and
 `identity(position)` (in tables that only append, the position plus
