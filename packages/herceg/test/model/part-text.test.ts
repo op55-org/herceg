@@ -105,6 +105,26 @@ describe("labels of styled parts", () => {
     expect(extent(second!).right).toBeCloseTo(end - 4, 0);
   });
 
+  it("draw a label only one part writes as one text over its halo", () => {
+    const drawn = items(
+      build({
+        marks: [
+          rule({
+            y: 50,
+            label: {
+              content: [{ value: true, style: { fontWeight: 700 } }],
+              style: { halo: "auto" },
+            },
+          }),
+        ],
+        y: { domain: [0, 100] },
+        x: { domain: [0, 10] },
+      }),
+    );
+    expect(drawn).toMatchObject([{ text: "50", halo: { width: 3 }, paint: { weight: 700 } }]);
+    expect(drawn[0]!.paint.color).not.toBe("transparent");
+  });
+
   it("read parts' colors as the chart reads label colors, in PDF too", () => {
     const pdf = renderToPDF({
       locale: "en-US",

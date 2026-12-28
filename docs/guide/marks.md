@@ -1453,9 +1453,9 @@ hg.Chart(sales).bar(
 )
 ```
 
-Each part is drawn as a text of its own, the halos of all of a label's
-parts before any part's text, so one part's halo never covers its
-neighbor. A line aligned to its end is drawn from its end, and a centered
+Each part is drawn as a text of its own over its halo. Where a label
+writes several parts, all their halos are drawn before any part's text, so
+one part's halo never covers its neighbor. A line aligned to its end is drawn from its end, and a centered
 line of one part from its middle, so the part at the edge meets it
 whatever widths the renderer gives the text; a part's spaces at its ends
 keep their room in every output. A series label inside the plot that is

@@ -1,13 +1,14 @@
 // Labels whose parts have looks of their own (a part's `style`): each
 // part's text measured in its own font, set side by side on one baseline
 // per line, each line as tall as its tallest part, and lowered to the text
-// items painters draw already, one per part, halos before any part's fill
-// so no part's halo covers its neighbor. The block's halo, box, and
-// alignment stay the label's. Lines are drawn from the edge they align to,
-// so their parts meet it whatever the renderer's widths; in a value
-// transition's frames, the parts writing a counting number are measured by
-// its shape. Loaded with the feature compiler, which writes labels of
-// parts; marks only call what it hands them (`PartText`).
+// items painters draw already: one per part, and where several have a halo,
+// one more for each part's before any part's fill, so no part's halo covers
+// its neighbor. The block's halo, box, and alignment stay the label's.
+// Lines are drawn from the edge they align to, so their parts meet it
+// whatever the renderer's widths; in a value transition's frames, the parts
+// writing a counting number are measured by its shape. Loaded with the
+// feature compiler, which writes labels of parts; marks only call what it
+// hands them (`PartText`).
 
 import type { MeasureText, TextLines } from "../../layout/text.ts";
 import type { FeatureKit } from "../../model/features.ts";
@@ -182,7 +183,6 @@ function set(
     items(box, anchor, label, halo) {
       const [top, right, , left] = label.background ? label.padding : [0, 0, 0, 0];
       const inner = box.width - left - right;
-      const halos: TextItem[] = [];
       const fills: TextItem[] = [];
       let y = box.y + top;
       for (const row of rows) {
@@ -199,7 +199,7 @@ function set(
             // part, whatever the renderer's widths, or a counting number's
             // shape's in frames.
             const from = anchor === "end" || piece.width === row.width ? anchor : "start";
-            const item: TextItem = {
+            fills.push({
               type: "text",
               text: piece.drawn,
               x: x + piece.lead + (from === "start" ? 0 : piece.inner * (from === "end" ? 1 : 0.5)),
@@ -208,15 +208,25 @@ function set(
               baseline: "alphabetic",
               angle: 0,
               paint: piece.color ? piece.paint : { ...piece.paint, color: label.color },
-            };
-            if (halo) halos.push({ ...item, paint: { ...item.paint, color: "transparent" }, halo });
-            fills.push(item);
+            });
           }
           x += piece.width;
         }
         y += row.height;
       }
-      const items = [...halos, ...fills];
+      const items = !halo
+        ? fills
+        : fills.length === 1
+          ? // One text over its own halo, as plain labels are, so it is found and copied once.
+            [{ ...fills[0]!, halo }]
+          : [
+              ...fills.map((item) => ({
+                ...item,
+                paint: { ...item.paint, color: "transparent" },
+                halo,
+              })),
+              ...fills,
+            ];
       // The first item drawn draws the label's box, under every part.
       if (label.background && items[0])
         items[0] = { ...items[0], box, paint: { ...items[0].paint, background: label.background } };
