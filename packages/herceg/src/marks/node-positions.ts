@@ -355,6 +355,7 @@ export class NodePositions {
     // A run under way goes on as it was, unless something changed, which reheats it.
     let { alpha, ticks } =
       running && changed.length === 0 ? { alpha: 0, ticks: 0 } : all ? UPDATE_ALL : UPDATE;
+    let stop: number | undefined;
     if (running) {
       const was = running.simulation;
       // Its moving nodes, by name, move still.
@@ -369,7 +370,8 @@ export class NodePositions {
         all = moving.length > n * LOCAL_SHARE;
       }
       alpha = Math.max(alpha, was.alpha);
-      ticks = Math.max(ticks, was.ticksLeft);
+      ticks = Math.max(ticks, was.left.ticks);
+      if (changed.length === 0) stop = was.left.stop;
     }
     const first = running?.first === true;
     this.#job = {
@@ -380,6 +382,7 @@ export class NodePositions {
         moving: all ? undefined : moving,
         alpha,
         ticks,
+        stop,
         arrange: lonely,
         pack: first,
       }),

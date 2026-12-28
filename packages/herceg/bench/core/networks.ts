@@ -43,7 +43,7 @@ function median(values: number[]): number {
 /**
  * The layout's steps as a chart runs them between frames: one step per
  * call with a deadline already past (pivot MDS a slice at a time, a tick's
- * repulsion 2,048 nodes at a time, springs and moves, and the final
+ * repulsion 16,384 pairs of cells at a time, springs and moves, and the final
  * packing), the longest named by what it ran. The total is an
  * uninterrupted run, timed apart from the stepped one.
  */
@@ -75,7 +75,7 @@ function steps(g: Network, runs: number) {
           ? "the last tick and packing"
           : simulation.ticked > ticked
             ? "a tick's springs and moves"
-            : "repulsion of 2,048 nodes";
+            : "repulsion of 16,384 pairs of cells";
     }
   }
   // The stepped run is a total too: its looks at the clock cost microseconds.
@@ -218,7 +218,7 @@ async function measure(g: Network): Promise<void> {
   );
 
   // Memory: what a simulation holds while it runs (after its first
-  // tick, its quadtree built), the positions a network keeps once laid
+  // tick, its tree of cells built), the positions a network keeps once laid
   // out, and what a chart keeps once drawn, before and after its
   // first picks.
   const base = await memory();

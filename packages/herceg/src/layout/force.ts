@@ -2,8 +2,9 @@
 // links and repulsion between every pair of nodes, over 300 ticks. Each tick
 // adds the forces to the nodes' velocities, scaled by alpha, which decays
 // from 1 to 0.001, then moves the nodes and damps their velocities.
-// Repulsion is summed exactly for small graphs and with a Barnes–Hut
-// quadtree for larger ones. Unlike d3's defaults, nodes start where pivot
+// Repulsion is summed exactly for small graphs; for larger ones it is summed
+// between cells of nodes (layout/repulsion.ts), and the run stops after a
+// third of the ticks. Unlike d3's defaults, nodes start where pivot
 // MDS places them (layout/pivot-mds.ts) rather than on a spiral, and
 // connected components are packed side by side before and after, rather
 // than held together by a pull toward the center, which squeezes large
@@ -14,14 +15,15 @@
 // A simulation also runs from given positions, with some nodes held where
 // they are and only some moving, for shorter: a network laid out again
 // after its data changed, or settling around a node moved by hand. Nodes
-// that do not move still pull and push those that do; their repulsion is
-// summed over a quadtree built once. A simulation stops between chunks of a
-// tick when a deadline passes and resumes where it stopped, so the layout of
-// a large network can spread over animation frames; however it is split,
-// it ends where one uninterrupted run does.
+// that do not move still pull and push those that do, from a tree of cells
+// built once. A simulation stops between chunks of a tick when a deadline
+// passes and resumes where it stopped, so the layout of a large network can
+// spread over animation frames; however it is split, it ends where one
+// uninterrupted run does.
 
 import { adjacencyOf, componentsOf, packComponents } from "./components.ts";
 import { pivotMdsSteps } from "./pivot-mds.ts";
+import { NodeTree } from "./repulsion.ts";
 
 /** Links between nodes, by node index. */
 export interface ForceGraph {
@@ -49,6 +51,8 @@ export interface ForceRun {
   alpha?: number | undefined;
   /** Ticks over which alpha decays to its minimum; 300 by default. */
   ticks?: number | undefined;
+  /** Ticks after which the run stops: all of them by default, a third for graphs of more than 150 nodes. */
+  stop?: number | undefined;
   /**
    * Components with no places of their own yet (new to a changed network):
    * laid out apart by pivot MDS as the run's first steps, packed side by
@@ -71,19 +75,16 @@ const CHARGE = -30;
 const VELOCITY_KEEP = 0.6;
 const ALPHA_MIN = 0.001;
 const TICKS = 300;
-/** Above this many nodes, repulsion is approximated with a quadtree. */
+/** Above this many nodes, repulsion is summed between cells of nodes. */
 const EXACT_NODES = 150;
 /**
- * A cell this many times closer than it is wide acts as one body: d3's
- * theta of 0.9, squared, and above `COARSE_NODES` nodes, 1.2, which looks
- * the same on meshes, trees, and clusters of 20,000 nodes and saves about a
- * third of the time.
+ * The share of its ticks a graph above that runs. Alpha is a tenth of what it
+ * was by then, and the rest would move nodes by about a hundredth of the
+ * picture's width. Smaller graphs take milliseconds, and run to the end.
  */
-const THETA2 = 0.81;
-const COARSE_THETA2 = 1.44;
-const COARSE_NODES = 5000;
-/** Moving nodes whose repulsion is summed between looks at the deadline. */
-const CHUNK = 2048;
+const SHARE = 1 / 3;
+/** Pairs of cells compared between looks at the deadline. */
+const CHUNK = 16_384;
 
 /**
  * Lays out a graph and returns x, y per node in layout units, centered near
@@ -108,9 +109,10 @@ export class ForceSimulation {
   /** Whether new components are still being laid out apart (see `ForceRun.arrange`). */
   #arranging = false;
   #done = false;
-  /** Ticks run so far, the ticks of the run, alpha now, and the nodes that move (undefined for all). */
+  /** Ticks run so far, those alpha decays over, those of the run, alpha now, and the nodes that move (undefined for all). */
   #ticked = 0;
-  #ticks: number;
+  readonly #ticks: number;
+  readonly #stop: number;
   #alpha: number;
   #moving: Int32Array | undefined;
 
@@ -120,6 +122,8 @@ export class ForceSimulation {
     // Components to lay out apart have no places until the run has laid them out.
     this.#arranging = (run.arrange?.length ?? 0) > 0;
     this.#ticks = run.ticks ?? TICKS;
+    this.#stop =
+      run.stop ?? (graph.nodes > EXACT_NODES ? Math.ceil(this.#ticks * SHARE) : this.#ticks);
     this.#alpha = run.alpha ?? 1;
     this.#moving = run.moving;
     this.#steps = this.#simulate(graph, run);
@@ -130,9 +134,10 @@ export class ForceSimulation {
     return this.#alpha;
   }
 
-  /** Ticks the run has left. */
-  get ticksLeft(): number {
-    return this.#done ? 0 : this.#ticks - this.#ticked;
+  /** Ticks left of alpha's decay to its minimum, and until the run stops: what carries it on elsewhere. */
+  get left(): { ticks: number; stop: number } {
+    if (this.#done) return { ticks: 0, stop: 0 };
+    return { ticks: this.#ticks - this.#ticked, stop: this.#stop - this.#ticked };
   }
 
   /** The nodes that move, as given; undefined when all do. */
@@ -220,30 +225,33 @@ export class ForceSimulation {
     const ticks = this.#ticks;
     let alpha = this.#alpha;
     const decay = 1 - (ALPHA_MIN / alpha) ** (1 / Math.max(1, ticks));
-    // Exact sums for small graphs. Otherwise a quadtree of the moving
-    // nodes, rebuilt every tick, over still ones too unless they are many:
-    // theirs is built once.
-    const theta2 = n > COARSE_NODES ? COARSE_THETA2 : THETA2;
-    const tree = n > EXACT_NODES ? new QuadTree(n, theta2) : undefined;
-    let still: QuadTree | undefined;
-    if (tree && moving.length < n / 2) {
-      const others: number[] = [];
-      for (let node = 0; node < n; node++) if (!moves[node]) others.push(node);
-      still = new QuadTree(n, theta2);
-      still.build(positions, Int32Array.from(others));
+    // Exact sums for small graphs. Otherwise a tree of the nodes, rebuilt
+    // every tick; where few move, of those, and of the others one built once.
+    let tree: NodeTree | undefined;
+    let still: NodeTree | undefined;
+    if (n > EXACT_NODES) {
+      const apart = moving.length < n / 2;
+      const nodes = Int32Array.from({ length: n }, (_, node) => node);
+      tree = new NodeTree(apart ? moving : nodes);
+      if (apart) {
+        still = new NodeTree(nodes.filter((node) => !moves[node]));
+        still.build(positions);
+      }
     }
-    for (let tick = 0; tick < ticks; tick++) {
+    for (let tick = 0; tick < this.#stop; tick++) {
       alpha += -alpha * decay;
       this.#alpha = alpha;
       pullSprings(pulling, positions, vx, vy, alpha, jiggle);
       if (tree) {
-        tree.build(positions, still ? moving : undefined);
-        const k = CHARGE * alpha;
-        for (let at = 0; at < moving.length; at++) {
-          const i = moving[at]!;
-          tree.push(positions, i, k, jiggle, vx, vy);
-          still?.push(positions, i, k, jiggle, vx, vy);
-          if ((at + 1) % CHUNK === 0) yield;
+        tree.build(positions);
+        while (!tree.pushApart(tree, jiggle, CHUNK)) yield;
+        if (still) while (!tree.pushApart(still, jiggle, CHUNK)) yield;
+        tree.settle();
+        const { nodes, pushX, pushY } = tree;
+        for (let i = 0; i < nodes.length; i++) {
+          if (!moves[nodes[i]!]) continue;
+          vx[nodes[i]!]! += pushX[i]! * CHARGE * alpha;
+          vy[nodes[i]!]! += pushY[i]! * CHARGE * alpha;
         }
       } else repelExactly(positions, moves, vx, vy, alpha, jiggle);
       for (const i of moving) {
@@ -422,8 +430,12 @@ function repelExactly(
   for (let i = 0; i < n; i++) {
     const xi = positions[i * 2]!;
     const yi = positions[i * 2 + 1]!;
+    const iMoves = moves[i]! === 1;
+    let vxi = vx[i]!;
+    let vyi = vy[i]!;
     for (let j = i + 1; j < n; j++) {
-      if (!moves[i] && !moves[j]) continue;
+      const jMoves = moves[j]! === 1;
+      if (!iMoves && !jMoves) continue;
       let x = positions[j * 2]! - xi;
       let y = positions[j * 2 + 1]! - yi;
       let l = x * x + y * y;
@@ -437,238 +449,17 @@ function repelExactly(
       }
       if (l < 1) l = Math.sqrt(l);
       const f = k / l;
-      if (moves[i]) {
-        vx[i]! += x * f;
-        vy[i]! += y * f;
-      }
-      if (moves[j]) {
+      vxi += x * f;
+      vyi += y * f;
+      if (jMoves) {
         vx[j]! -= x * f;
         vy[j]! -= y * f;
       }
     }
-  }
-}
-
-/** Splitting stops this deep; nodes closer than the cells there share one. */
-const MAX_DEPTH = 32;
-
-/**
- * A quadtree over node positions (all nodes, or some of them), in flat
- * arrays reused between builds. Cells are allocated in fours, children after
- * their parent, so a pass from the last cell back to the first sums children
- * before parents. A leaf holds a list of nodes: one, or several at the same
- * place.
- */
-class QuadTree {
-  #capacity = 0;
-  #cells = 0;
-  /** Per cell: the first of its four children, or -1 for a leaf. */
-  #child = new Int32Array(0);
-  /** Per leaf: its first node, or -1 when empty; per node: the next in its leaf. */
-  #head = new Int32Array(0);
-  readonly #next: Int32Array;
-  /** Per cell: its width, node count, and the nodes' centroid. */
-  #width = new Float64Array(0);
-  #count = new Float64Array(0);
-  #cx = new Float64Array(0);
-  #cy = new Float64Array(0);
-  readonly #stack = new Int32Array((MAX_DEPTH + 2) * 4);
-  readonly #theta2: number;
-
-  constructor(nodes: number, theta2: number) {
-    this.#theta2 = theta2;
-    this.#next = new Int32Array(nodes);
-    this.#grow(Math.max(16, nodes * 2));
-  }
-
-  #grow(capacity: number): void {
-    const grown = <T extends Int32Array | Float64Array>(old: T, make: (n: number) => T): T => {
-      const array = make(capacity);
-      array.set(old);
-      return array;
-    };
-    this.#child = grown(this.#child, (n) => new Int32Array(n));
-    this.#head = grown(this.#head, (n) => new Int32Array(n));
-    this.#width = grown(this.#width, (n) => new Float64Array(n));
-    this.#count = grown(this.#count, (n) => new Float64Array(n));
-    this.#cx = grown(this.#cx, (n) => new Float64Array(n));
-    this.#cy = grown(this.#cy, (n) => new Float64Array(n));
-    this.#capacity = capacity;
-  }
-
-  /** Four empty leaves, returning the first; their width is set by the caller. */
-  #split(): number {
-    if (this.#cells + 4 > this.#capacity) this.#grow(this.#capacity * 2);
-    const first = this.#cells;
-    this.#cells += 4;
-    this.#child.fill(-1, first, first + 4);
-    this.#head.fill(-1, first, first + 4);
-    return first;
-  }
-
-  /** Builds the tree over `members`' positions, or every node's. */
-  build(positions: Float64Array, members?: Int32Array): void {
-    const count = members ? members.length : this.#next.length;
-    let x0 = Number.POSITIVE_INFINITY;
-    let y0 = Number.POSITIVE_INFINITY;
-    let x1 = Number.NEGATIVE_INFINITY;
-    let y1 = Number.NEGATIVE_INFINITY;
-    for (let k = 0; k < count; k++) {
-      const i = members ? members[k]! : k;
-      const x = positions[i * 2]!;
-      const y = positions[i * 2 + 1]!;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
+    if (iMoves) {
+      vx[i] = vxi;
+      vy[i] = vyi;
     }
-    // A square cell over everything, with the root as one of four so cells are always in fours.
-    const size = count > 0 ? Math.max(x1 - x0, y1 - y0, 1e-9) * (1 + 1e-9) : 1;
-    this.#cells = 0;
-    const root = this.#split();
-    this.#width[root] = size;
-    for (let k = 0; k < count; k++)
-      this.#insert(root, x0, y0, positions, members ? members[k]! : k);
-    this.#sum(positions);
-  }
-
-  #insert(root: number, rootX: number, rootY: number, positions: Float64Array, i: number): void {
-    const x = positions[i * 2]!;
-    const y = positions[i * 2 + 1]!;
-    let cell = root;
-    let x0 = rootX;
-    let y0 = rootY;
-    for (let depth = 0; ; depth++) {
-      const half = this.#width[cell]! / 2;
-      const first = this.#child[cell]!;
-      if (first >= 0) {
-        const right = x >= x0 + half ? 1 : 0;
-        const below = y >= y0 + half ? 1 : 0;
-        x0 += right * half;
-        y0 += below * half;
-        cell = first + right + below * 2;
-        continue;
-      }
-      const other = this.#head[cell]!;
-      if (
-        other < 0 ||
-        depth >= MAX_DEPTH ||
-        (positions[other * 2] === x && positions[other * 2 + 1] === y)
-      ) {
-        this.#next[i] = other;
-        this.#head[cell] = i;
-        return;
-      }
-      // A leaf holding nodes elsewhere: split it and move them down a level.
-      const children = this.#split();
-      for (let c = 0; c < 4; c++) this.#width[children + c] = half;
-      const ox = positions[other * 2]!;
-      const oy = positions[other * 2 + 1]!;
-      const quadrant = (ox >= x0 + half ? 1 : 0) + (oy >= y0 + half ? 2 : 0);
-      this.#head[children + quadrant] = other;
-      this.#head[cell] = -1;
-      this.#child[cell] = children;
-    }
-  }
-
-  /** Node counts and centroids of every cell, children before parents. */
-  #sum(positions: Float64Array): void {
-    for (let cell = this.#cells - 1; cell >= 0; cell--) {
-      const first = this.#child[cell]!;
-      let count = 0;
-      let sx = 0;
-      let sy = 0;
-      if (first >= 0) {
-        for (let c = first; c < first + 4; c++) {
-          const k = this.#count[c]!;
-          count += k;
-          sx += k * this.#cx[c]!;
-          sy += k * this.#cy[c]!;
-        }
-      } else {
-        for (let i = this.#head[cell]!; i >= 0; i = this.#next[i]!) {
-          count++;
-          sx += positions[i * 2]!;
-          sy += positions[i * 2 + 1]!;
-        }
-      }
-      this.#count[cell] = count;
-      this.#cx[cell] = count > 0 ? sx / count : 0;
-      this.#cy[cell] = count > 0 ? sy / count : 0;
-    }
-  }
-
-  /**
-   * Adds the repulsion of the tree's nodes on node `i` (not on itself) to
-   * its velocity, as d3's many-body force sums it, with strength `k`.
-   */
-  push(
-    positions: Float64Array,
-    i: number,
-    k: number,
-    jiggle: () => number,
-    vx: Float64Array,
-    vy: Float64Array,
-  ): void {
-    const xi = positions[i * 2]!;
-    const yi = positions[i * 2 + 1]!;
-    const stack = this.#stack;
-    const theta2 = this.#theta2;
-    let fx = 0;
-    let fy = 0;
-    let top = 0;
-    stack[top++] = 0;
-    while (top > 0) {
-      const cell = stack[--top]!;
-      const count = this.#count[cell]!;
-      if (count === 0) continue;
-      let x = this.#cx[cell]! - xi;
-      let y = this.#cy[cell]! - yi;
-      let l = x * x + y * y;
-      const w = this.#width[cell]!;
-      const first = this.#child[cell]!;
-      // A distant cell pushes as one body at its centroid.
-      if ((w * w) / theta2 < l) {
-        if (x === 0) {
-          x = jiggle();
-          l += x * x;
-        }
-        if (y === 0) {
-          y = jiggle();
-          l += y * y;
-        }
-        if (l < 1) l = Math.sqrt(l);
-        fx += (x * k * count) / l;
-        fy += (y * k * count) / l;
-        continue;
-      }
-      if (first >= 0) {
-        stack[top++] = first;
-        stack[top++] = first + 1;
-        stack[top++] = first + 2;
-        stack[top++] = first + 3;
-        continue;
-      }
-      // A near leaf: each of its nodes pushes, but not on itself.
-      const head = this.#head[cell]!;
-      if (head === i && this.#next[head]! < 0) continue;
-      if (x === 0) {
-        x = jiggle();
-        l += x * x;
-      }
-      if (y === 0) {
-        y = jiggle();
-        l += y * y;
-      }
-      if (l < 1) l = Math.sqrt(l);
-      for (let j = head; j >= 0; j = this.#next[j]!) {
-        if (j === i) continue;
-        fx += (x * k) / l;
-        fy += (y * k) / l;
-      }
-    }
-    vx[i]! += fx;
-    vy[i]! += fy;
   }
 }
 

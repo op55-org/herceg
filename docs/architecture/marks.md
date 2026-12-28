@@ -929,10 +929,26 @@ is built in one pass over each table.
 
 **Force layout** (`layout/force.ts`) runs d3-force's simulation with its
 defaults: springs of length 30 (strength the inverse of the smaller
-degree), many-body repulsion of -30 (exact up to 150 nodes, else a
-Barnes–Hut quadtree in flat typed arrays, theta 0.9, 1.2 above 5,000 nodes),
-alpha from 1 to 0.001 over 300 ticks, velocity decay 0.4. Two departures,
-both for the picture:
+degree), many-body repulsion of -30, alpha from 1 to 0.001 over 300 ticks,
+velocity decay 0.4. Up to 150 nodes, repulsion is summed exactly. Above
+that:
+
+- **Repulsion is summed between cells of nodes** (`layout/repulsion.ts`,
+  after Dehnen's force calculation), not node by node as Barnes and Hut do:
+  two cells of a balanced binary tree far apart for their size push each
+  other once, as wholes, and what pushes a cell is handed down to its nodes.
+  Against exact sums, the pushes' error (root mean square, relative to the
+  pushes') was 1 to 3% on settled trees and clusters of 151 to 5,000 nodes,
+  4 to 11% on rings, and 8 to 31% on straight lines, where the pushes from
+  both sides nearly cancel. Laid out with exact sums instead, paths, rings,
+  combs, and grids of 151 to 1,000 nodes came out within 3 pixels of the same
+  places on average, in a picture of 900.
+- **The run stops after a third of its ticks**, when a fresh layout's alpha is
+  0.1. On seven graphs of 1,000 and 10,000 nodes (trees, clusters, grids, and
+  one of random links) the rest of the ticks moved nodes by 1 to 11 pixels on
+  average in a picture of 900, and left stress within 2%.
+
+Two departures from d3, both for the picture:
 
 - Nodes start from **pivot MDS** (`layout/pivot-mds.ts`, after Brandes and
   Pich: distances from up to 50 pivots, double centered, the top two
@@ -944,7 +960,7 @@ both for the picture:
   separate under 1/r repulsion, and the pull squeezes large ones.
 
 The simulation is a generator of steps (pivot MDS in steps of about 2^18
-operations; repulsion in chunks of 2,048 nodes), so it stops at a deadline
+operations; repulsion in chunks of 16,384 pairs of cells), so it stops at a deadline
 and resumes, ending where an uninterrupted run would. It can also run from
 given positions with some nodes held.
 
@@ -965,7 +981,7 @@ them), and the shown (easing to the settled over 300 ms). The settled
 positions are a function of the layout's own and the held nodes, not of the
 order of moves (a settle simulates from the layout's own positions with
 moved nodes held and nodes within two links or two link lengths moving, at
-most 1,000, from alpha 0.3 for 40 ticks), so views of one widget and a chart
+most 1,000, from alpha 0.3 over 40 ticks), so views of one widget and a chart
 restored from saved moves draw the same. After a data change, positions
 are seeded by name: remaining nodes start where they were, new ones beside
 their placed neighbors (offset by a hash of their name), new components by

@@ -172,7 +172,7 @@ describe("layoutForce", () => {
     expect(distance(weak, 0, 5)).toBeGreaterThan(distance(strong, 0, 5) + 1);
   });
 
-  it("lays out a thousand nodes with a quadtree, without NaN", () => {
+  it("lays out a thousand nodes, without NaN", () => {
     const graph = randomGraph(1000);
     const positions = layoutForce(graph);
     for (const v of positions) expect(Number.isFinite(v)).toBe(true);
@@ -201,7 +201,7 @@ describe("ForceSimulation", () => {
     let calls = 0;
     // Deadlines already past: every call takes one step.
     while (!sliced.run(0)) calls++;
-    expect(calls).toBeGreaterThan(300);
+    expect(calls).toBeGreaterThan(100);
     expect(sliced.positions).toEqual(whole);
     // A run limited to some ticks stops there and goes on from there.
     const paced = new ForceSimulation(graph);
@@ -226,7 +226,7 @@ describe("ForceSimulation", () => {
       );
     for (let node = 2; node < 11; node++)
       expect(point(positions, node)).toEqual(point(start, node));
-    // The same with a quadtree: still nodes push through one built once.
+    // The same with trees of cells: still nodes push from one built once.
     const large = randomGraph(600);
     const laid = layoutForce(large);
     const some = Int32Array.from({ length: 40 }, (_, i) => i + 1);
