@@ -10,6 +10,7 @@ uses, with the plot's margins estimated."""
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections.abc import Sequence
 
 import numpy as np
@@ -25,40 +26,54 @@ BAND_PADDING = 0.2
 def pack(pixels: np.ndarray, radius: float, width: float) -> tuple[int, np.ndarray]:
     """The points at ``pixels`` (along the value axis, ascending), each
     ``radius`` pixels from its center, packed across a band ``width``
-    pixels wide as the core packs them: how many stand at its edges, and
-    each point's offset from its center."""
+    pixels wide as the core packs them: how many find no place (the core
+    draws them at the band's edges), and each point's offset from the
+    band's center, NaN for those."""
     n = len(pixels)
     half = width / 2 - radius
     reach = 2 * radius + CLEARANCE
     placed_value = np.empty(n)
     placed_offset = np.empty(n)
-    out = np.empty(n)
-    first = placed = edged = 0
-    for i in range(n):
-        value = pixels[i]
-        while first < placed and value - placed_value[first] >= reach:
-            first += 1
+    out = np.full(n, math.nan)
+    first = placed = 0
+
+    def place(value: float) -> float | None:
+        """The offset a point at `value` takes among those placed, if any is free."""
         offset = 0.0
-        free = placed - first <= MAX_NEIGHBORS
-        if free and placed > first:
+        if placed > first:
             rise = value - placed_value[first:placed]
             touching = rise < reach
-            if touching.any():
-                span = np.sqrt(reach * reach - rise[touching] ** 2)
-                centers = placed_offset[first:placed][touching]
-                offset = _nearest_free(
-                    np.sort(centers - span), np.sort(centers + span), half, placed % 2 == 1
-                )
-        free = free and abs(offset) <= half
-        if not free:
-            edged += 1
-            out[i] = 0.0 if half <= 0 else -half if offset < 0 else half
+            if np.count_nonzero(touching) > MAX_NEIGHBORS:
+                return None
+            span = np.sqrt(reach * reach - rise[touching] ** 2)
+            centers = placed_offset[first:placed][touching]
+            offset = _nearest_free(
+                np.sort(centers - span), np.sort(centers + span), half, placed % 2 == 1
+            )
+        return offset if abs(offset) <= half else None
+
+    i = 0
+    while i < n:
+        while first < placed and pixels[i] - placed_value[first] >= reach:
+            first += 1
+        offset = place(pixels[i])
+        if offset is not None:
+            out[i] = placed_offset[placed] = offset
+            placed_value[placed] = pixels[i]
+            placed += 1
+            i += 1
             continue
-        out[i] = offset
-        placed_value[placed] = value
-        placed_offset[placed] = offset
-        placed += 1
-    return edged, out
+        # The points placed cover less of the band the farther on a point is,
+        # so of those after one that finds no place, the next to find one is
+        # searched for: in doubling steps, then between the last two.
+        step = 1
+        while i + step < n and place(pixels[i + step]) is None:
+            i += step
+            step *= 2
+        i = bisect_left(
+            pixels, True, i + 1, min(i + step, n), key=lambda value: place(value) is not None
+        )
+    return n - placed, out
 
 
 def _nearest_free(starts: np.ndarray, ends: np.ndarray, half: float, left_first: bool) -> float:

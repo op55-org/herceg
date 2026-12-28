@@ -1704,8 +1704,9 @@ def test_swarm_warning_lays_points_out_as_the_core_does():
     )
     for case in json.loads(fixture.read_text())["cases"]:
         edged, offsets = _swarm.pack(np.array(case["pixels"]), case["radius"], case["width"])
-        assert edged == case["edged"]
-        assert np.allclose(offsets, case["offsets"], atol=1e-6)
+        placed = np.isfinite(offsets)
+        assert edged == case["edged"] == np.count_nonzero(~placed)
+        assert np.allclose(offsets[placed], np.array(case["offsets"])[placed], atol=1e-6)
 
 
 def test_histplot_fills_steps_frequencies_and_weights_follow_seaborn():
