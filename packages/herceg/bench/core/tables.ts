@@ -1,6 +1,6 @@
 // Tables: appends to a live table, and derived tables over a million rows.
 
-import { count, mean } from "../../src/data/aggregations.ts";
+import { count, mean, median } from "../../src/data/aggregations.ts";
 import { derive } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
@@ -52,6 +52,15 @@ export async function run(): Promise<void> {
     () => {
       derive(readings)
         .aggregate({ by: ["site"], ops: { mean: mean("v"), n: count() } })
+        .table();
+    },
+    { warmup: 3, samples: 10 },
+  );
+  measure(
+    "derive: aggregate median by 20 sites, 1M rows",
+    () => {
+      derive(readings)
+        .aggregate({ by: ["site"], ops: { middle: median("v") } })
         .table();
     },
     { warmup: 3, samples: 10 },

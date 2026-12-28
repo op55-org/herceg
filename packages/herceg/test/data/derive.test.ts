@@ -417,6 +417,22 @@ describe("transforms", () => {
     expect(values(counted, "g")).toEqual([3, 3]);
   });
 
+  it("gives a zero result as 0, not -0, whatever order rows come in", () => {
+    const signed = table({ v: [-0, 0, -0] });
+    const rolled = (["sum", "mean", "min", "max"] as const).map((op) => ({
+      op,
+      field: "v",
+      as: op,
+    }));
+    const placed = (["median", "q1", "q3"] as const).map((op) => ({ op, field: "v", as: op }));
+    const read = (derived: Table) => derived.fields().map((f) => Array.from(derived.numbers(f)));
+    const source = signed as unknown as Table;
+    const aggregate = [...rolled, ...placed];
+    expect(read(deriveTable(source, [{ aggregate }]))).toEqual(aggregate.map(() => [0]));
+    const windows = read(deriveTable(source, [{ rolling: rolled, size: 2 }]));
+    expect(windows.slice(1)).toEqual(rolled.map(() => [0, 0, 0]));
+  });
+
   it("rolls trailing windows within groups", () => {
     const t = table({
       g: ["a", "b", "a", "a", "b", "a"],

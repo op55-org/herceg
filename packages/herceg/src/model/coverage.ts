@@ -425,7 +425,7 @@ export class Coverage {
         statistic.stale[target] = 1;
         continue;
       }
-      const v = value(statistic.field);
+      const v = value(statistic.field) + 0;
       const extreme = values[target]!;
       if (sign > 0) {
         if (this.#selected[target] === 1 || (op === "min" ? v < extreme : v > extreme)) {
@@ -719,7 +719,7 @@ function statisticOf(op: MeasureOp, values: number[]): [value: number, copies: n
       if (copies === 0 || (op === "min" ? v < extreme : v > extreme)) [extreme, copies] = [v, 1];
       else if (v === extreme) copies++;
     }
-    return [extreme, copies];
+    return [extreme + 0, copies];
   }
   if (op === "first" || op === "last")
     return [n > 0 ? values[op === "first" ? 0 : n - 1]! : Number.NaN, 0];
@@ -736,7 +736,7 @@ function statisticOf(op: MeasureOp, values: number[]): [value: number, copies: n
     return [op === "stdev" ? Math.sqrt(variance) : variance, 0];
   }
   const p = op === "median" ? 0.5 : op === "q1" ? 0.25 : 0.75;
-  return [quantile(Float64Array.from(values).sort(), p), 0];
+  return [quantile(Float64Array.from(values, (v) => v + 0).sort(), p), 0];
 }
 
 /** Bytes lineage keeps for a binding, as `lineageCost` counts them. */

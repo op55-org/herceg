@@ -187,7 +187,7 @@ describe("selected statistics of a derived aggregate", () => {
     expect([...worst.keys()].sort()).toEqual([...OPS].sort());
   });
 
-  it("are exact quantiles of many groups, under steps touching few and many of them", () => {
+  it("are exact quantiles and extremes of many groups, under steps touching few and many of them", () => {
     const random = seeded(16_62);
     const count = 3_000;
     // Three hundred groups of values in halves from -5 to 5: ties, and zeros of both signs.
@@ -198,9 +198,10 @@ describe("selected statistics of a derived aggregate", () => {
     });
     const u = Float64Array.from({ length: count }, () => random() * 100);
     const source = untyped({ g: category(g), v, u });
-    const quantiles = ["median", "q1", "q3"] as const;
+    const ranks = { min: 0, q1: 0.25, median: 0.5, q3: 0.75, max: 1 };
+    const ops = Object.keys(ranks) as (keyof typeof ranks)[];
     const derived = deriveTable(source, [
-      { aggregate: quantiles.map((op) => ({ op, field: "v", as: op })), by: ["g"] },
+      { aggregate: ops.map((op) => ({ op, field: "v", as: op })), by: ["g"] },
     ]);
     const store = selectionStore(source);
     const relation = relationTo(derived, source)!;
@@ -239,17 +240,17 @@ describe("selected statistics of a derived aggregate", () => {
       const held = new Set(heldBy(source, store.get("c")));
       for (let target = 0; target < derived.length; target++) {
         const members = groupOf.get(nameOf(derived, target))!;
-        // The oracle: the selected values sorted as a typed array sorts them, -0 before 0.
+        // The oracle: the selected values sorted, -0 as the 0 it equals.
         const sorted = Float64Array.from(
           members.filter((p) => held.has(p)),
-          (p) => v[p]!,
+          (p) => v[p]! + 0,
         ).sort();
-        for (const op of quantiles) {
+        for (const op of ops) {
           const got = coverage.measure(target, op)!.selected;
           const expected =
             sorted.length === members.length
               ? derived.numbers(op as never)[target]!
-              : quantile(sorted, op === "median" ? 0.5 : op === "q1" ? 0.25 : 0.75);
+              : quantile(sorted, ranks[op]);
           expect(Object.is(got, expected), `${op} of target ${target}, step ${step}`).toBe(true);
         }
       }

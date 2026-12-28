@@ -23,17 +23,79 @@ export function rankAt(sorted: Sorted, i: number): number | undefined {
   return "below" in sorted ? sorted.at(i) : sorted[i];
 }
 
+/** Values read by rank, all of them read. */
+export function arrayOf(ranked: RankedValues): Float64Array {
+  const out = new Float64Array(ranked.length);
+  for (let i = 0; i < out.length; i++) out[i] = ranked.at(i)!;
+  return out;
+}
+
 /** The p-quantile of ascending values, interpolating linearly between ranks (as NumPy and pandas do). */
 export function quantile(sorted: Sorted, p: number): number {
   if (sorted.length === 0) return Number.NaN;
   const rank = (sorted.length - 1) * p;
   const below = Math.floor(rank);
   const above = Math.min(sorted.length - 1, below + 1);
-  const [a, b, t] = [rankAt(sorted, below)!, rankAt(sorted, above)!, rank - below];
+  return between(rankAt(sorted, below)!, rankAt(sorted, above)!, rank - below);
+}
+
+/** The value `t` of the way from `a` to `b`. */
+function between(a: number, b: number, t: number): number {
   if (t === 0) return a;
   // Values of opposite signs near the largest double differ by more than it.
   const difference = b - a;
   return Number.isFinite(difference) ? a + difference * t : a * (1 - t) + b * t;
+}
+
+/** How many times over partitions read the values of a quantile before the rest are sorted: about 3 is usual. */
+const PARTED = 12;
+
+/**
+ * The p-quantile, as `quantile` gives it, of `values` from `start` to `end`
+ * in any order: puts the values it needs in their places rather than sort
+ * them all. Values in an order that keeps giving bad pivots are sorted once
+ * partitions have read each `PARTED` times over.
+ */
+export function quantileWithin(
+  values: Float64Array,
+  start: number,
+  end: number,
+  p: number,
+): number {
+  if (start === end) return Number.NaN;
+  const rank = (end - start - 1) * p;
+  const at = start + Math.floor(rank);
+  let from = start;
+  let to = end - 1;
+  // Pivots at places without a pattern, which the orders data comes in do not keep making bad ones.
+  let place = 0.5;
+  let left = PARTED * (end - start);
+  while (from < to) {
+    left -= to - from + 1;
+    if (left < 0) {
+      values.subarray(from, to + 1).sort();
+      break;
+    }
+    const pivot = values[from + Math.floor(place * (to - from + 1))]!;
+    place = (place + 0.618033988749895) % 1;
+    let i = from;
+    let j = to;
+    while (i <= j) {
+      while (values[i]! < pivot) i++;
+      while (values[j]! > pivot) j--;
+      if (i > j) break;
+      const value = values[i]!;
+      values[i++] = values[j]!;
+      values[j--] = value;
+    }
+    if (at <= j) to = j;
+    else if (at >= i) from = i;
+    else break;
+  }
+  // The values after it are as great or greater: the least of them is next.
+  let next = Infinity;
+  for (let i = at + 1; i < end; i++) if (values[i]! < next) next = values[i]!;
+  return between(values[at]!, next, rank - Math.floor(rank));
 }
 
 /** What a box plot shows of a group's values. */

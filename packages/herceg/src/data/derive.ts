@@ -31,7 +31,7 @@ import { type GeometrySet, geometryOf } from "./geometry.ts";
 import { setLineage } from "./lineage.ts";
 import { positions, rowSorter } from "./order.ts";
 import { setOrigin } from "./origin.ts";
-import { quantile } from "./quantile.ts";
+import { quantileWithin } from "./quantile.ts";
 import {
   type CategoryField,
   type FieldName,
@@ -476,6 +476,11 @@ function categoryOp(
   return out;
 }
 
+/**
+ * One operation over each group's values. A result that is zero is 0, not
+ * -0, here and in rolling windows (by adding 0), whatever order rows come
+ * in; but a first or last value is the row's own.
+ */
 function aggregateOp(
   op: AggregateOp,
   values: NumericArray | undefined,
@@ -521,7 +526,7 @@ function aggregateOp(
       for (let i = 0; i < n; i++) {
         if (!finite(i)) continue;
         const g = group[i]!;
-        if (Number.isNaN(out[g]!) || better(values![i]!, out[g]!)) out[g] = values![i]!;
+        if (Number.isNaN(out[g]!) || better(values![i]!, out[g]!)) out[g] = values![i]! + 0;
       }
       return out;
     }
@@ -565,14 +570,15 @@ function aggregateOp(
     case "median":
     case "q1":
     case "q3": {
-      const lists = Array.from({ length: groups }, () => [] as number[]);
-      for (let i = 0; i < n; i++) if (finite(i)) lists[group[i]!]!.push(values![i]!);
+      // The groups' values, one group after another.
+      const starts = new Uint32Array(groups + 1);
+      for (let i = 0; i < n; i++) if (finite(i)) starts[group[i]! + 1]!++;
+      for (let g = 0; g < groups; g++) starts[g + 1]! += starts[g]!;
+      const held = new Float64Array(starts[groups]!);
+      const ends = starts.slice();
+      for (let i = 0; i < n; i++) if (finite(i)) held[ends[group[i]!]!++] = values![i]! + 0;
       const p = op === "median" ? 0.5 : op === "q1" ? 0.25 : 0.75;
-      for (let g = 0; g < groups; g++)
-        out[g] = quantile(
-          lists[g]!.sort((a, b) => a - b),
-          p,
-        );
+      for (let g = 0; g < groups; g++) out[g] = quantileWithin(held, starts[g]!, ends[g]!, p);
       return out;
     }
   }
@@ -634,7 +640,7 @@ function rollingOp(
   const result = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
   for (let k = 0; k < list.length; k++) {
     // Push value k on the back.
-    const value = values[list[k]!]!;
+    const value = values[list[k]!]! + 0;
     if (Number.isFinite(value)) add(back, 1, value, 0, value, value);
     // Drop the value that left the window from the front, refilling it from
     // the back when empty.
@@ -645,7 +651,7 @@ function rollingOp(
         const first = k - size + 1;
         const running = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
         for (let p = k - 1; p >= first; p--) {
-          const v = values[list[p]!]!;
+          const v = values[list[p]!]! + 0;
           if (Number.isFinite(v)) add(running, 1, v, 0, v, v);
           // Stored oldest last: index (k − 1 − p).
           fn[front] = running.n;
