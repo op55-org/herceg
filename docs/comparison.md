@@ -680,9 +680,9 @@ the least GPU memory in all three scenarios.
 
 3D layers also compose into subplots beside other chart families. Each
 subplot has its own camera, orbit toolbar, keyboard turning, and scoped
-camera event; 3D facets are refused. Subplots use CPU rendering and retain
-one latest geometry and Canvas raster per panel. Standalone charts retain
-the WebGL paths measured below. Plotly provides [3D subplots via scenes](https://plotly.com/javascript/3d-subplots/),
+camera event; 3D facets are refused. A subplot is drawn on the GPU from the
+same sizes as a chart, through the page's one WebGL context; the CPU keeps
+one latest geometry and Canvas raster per panel it draws. Plotly provides [3D subplots via scenes](https://plotly.com/javascript/3d-subplots/),
 and ECharts GL provides [multiple grid3D viewports](https://github.com/ecomfe/echarts-gl/blob/master/test/grid3D-viewport.html);
 TanStack Charts and Chart.js have no built-in 3D families. Competitor
 subplot timings have not been measured.
@@ -690,7 +690,7 @@ subplot timings have not been measured.
 A dedicated [two-panel workload](../benchmarks/results/3d-panels.json)
 (Chrome 159.0.8154.113, Apple M6, production build, DPR 1,
 1000 × 500 px, two separate 50,000-point tables, five samples of 120 turns
-after 30 warmup turns) measures turning one panel on Canvas. The setter
+after 30 warmup turns) measures turning one panel that the CPU draws on Canvas. The setter
 and synchronous paint take a mean of 4.56 ms over the five samples' means
 (standard deviation 0.03 ms). Per-turn p50/p95/p99 are 4.54/4.73/5.04 ms.
 Paced frame intervals are 16.7 ms at all three percentiles. A separate

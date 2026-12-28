@@ -412,7 +412,7 @@ export class Plot3D implements LayoutMark {
     return axes;
   }
 
-  /** Only the latest subplot view is retained; standalone GPU scenes keep their existing path. */
+  /** A subplot's latest view, which a frame that leaves the panel as it was draws again. */
   #drawn: { key: string; measure: LayoutFrame["measure"]; result: LayoutResult } | undefined;
 
   draw(frame: LayoutFrame): LayoutResult {
@@ -426,6 +426,8 @@ export class Plot3D implements LayoutMark {
           theme,
           frame.locale,
           [...frame.hidden],
+          // A scene without a GPU painter (an export, an SVG chart) holds the faces.
+          !!frame.clouds,
         ])
       : "";
     if (frame.inPanel && this.#drawn?.key === key && this.#drawn.measure === measure)
@@ -442,7 +444,7 @@ export class Plot3D implements LayoutMark {
       hiddenWhole(layer, this.#id(i), frame) ? [] : [i],
     );
     const box = boxGeometry(view, axes, theme, measure, bounds);
-    const batches = frame.clouds && !frame.inPanel ? this.#batches(base, shown) : undefined;
+    const batches = frame.clouds ? this.#batches(base, shown) : undefined;
     // A GPU painter draws large charts; their faces are made only for a
     // canvas the painter cannot draw on. The keyboard and summaries read the
     // layers' data, and the pointer finds what the painter drew from it too.
@@ -459,10 +461,15 @@ export class Plot3D implements LayoutMark {
     let onCpu = batches === undefined;
     const faces = (lost = false) => {
       onCpu = true;
-      return place(lost).drawn;
+      // Faces made while the GPU's context is lost may leave surfaces out:
+      // the next frame starts over.
+      if (lost) this.#drawn = undefined;
+      const { drawn } = place(lost);
+      // The CPU's painting of a panel is kept, for frames that leave it as it was.
+      if (frame.inPanel) drawn.rasterOwner = this.#faces;
+      return drawn;
     };
     const drawn: FaceGeometry = batches ? { ...EMPTY, batches: { ...batches, faces } } : faces();
-    if (frame.inPanel) drawn.rasterOwner = this.#faces;
     const geometry: Geometry[] = [...box.lines, drawn, ...box.labels];
     const result: LayoutResult = {
       geometry,

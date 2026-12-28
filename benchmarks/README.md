@@ -1395,14 +1395,15 @@ measurement; competitors' layouts have not been measured. Results are in
 ## 3D subplots
 
 `node --experimental-strip-types benchmarks/src/three-panels/run.ts --out PATH`
-measures two separate 50,000-point CPU 3D subplots while turning one.
+measures two separate 50,000-point 3D subplots, drawn on the GPU, while
+turning one.
 It uses a production build, a 1000 × 500 px chart, Chrome at DPR 1, 30
 warmup turns, and five samples of 120 turns paced by requestAnimationFrame.
-Synchronous `render()` times isolate JavaScript and Canvas painting from
-frame pacing. A separate instrumented turn counts projection, sorting, and
-point tracing; 600 further turns check retained memory after forced GC.
-CDP reports JavaScript heap and backing storage separately; canvas raster
-storage is estimated from panel device-pixel area. The JSON keeps every
+Synchronous `render()` times isolate JavaScript from frame pacing and from
+the GPU's drawing. A separate instrumented turn counts projection, sorting, and
+point tracing, which only the CPU's drawing does; 600 further turns check retained memory after forced GC.
+CDP reports JavaScript heap and backing storage separately; the canvas's
+storage is estimated from its device-pixel area. The JSON keeps every
 frame time and the environment. This is a Herceg workload measurement;
 competitor 3D subplot timings have not been measured.
 

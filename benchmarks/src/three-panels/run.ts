@@ -60,6 +60,20 @@ try {
   const after = await memory();
   for (let i = 0; i < 5; i++) await page.evaluate(() => window.threePanels.sample());
   const stress = await memory();
+  // 120 turns of a panel, each of them drawn by the GPU or the run says nothing of it.
+  const drawn = await page.evaluate(async () => {
+    const proto = WebGL2RenderingContext.prototype;
+    const { drawArrays } = proto;
+    let calls = 0;
+    proto.drawArrays = function (...args) {
+      calls++;
+      drawArrays.apply(this, args);
+    };
+    await window.threePanels.sample();
+    proto.drawArrays = drawArrays;
+    return calls;
+  });
+  if (drawn < 120) throw new Error(`the panels were not drawn with WebGL2 (${drawn} draws)`);
   const counts = await page.evaluate(() => window.threePanels.counts());
   const gpu = await page.evaluate(() => {
     const gl = document.createElement("canvas").getContext("webgl");
@@ -95,17 +109,9 @@ try {
       herceg: packageVersion("herceg"),
     },
     method:
-      "Production esbuild bundle; Canvas CPU; two separate tables of 50,000 points each; 1000x500 CSS px; radius 1.5px; 30 warmup turns; 5 samples of 120 turns of panel a; rAF pacing; draws measure setter plus synchronous render() (JavaScript including painting, excluding rAF wait); frame intervals include pacing; memory is CDP Runtime.getHeapUsage after forced GC; 600 further turns test retained storage; no competitor timings",
+      "Production esbuild bundle; panels drawn through WebGL2 onto the chart's canvas; two separate tables of 50,000 points each; 1000x500 CSS px; radius 1.5px; 30 warmup turns; 5 samples of 120 turns of panel a; rAF pacing; draws measure setter plus synchronous render() (JavaScript including painting, excluding rAF wait); frame intervals include pacing; memory is CDP Runtime.getHeapUsage after forced GC; 600 further turns test retained storage; no competitor timings",
     sourceBytes: 2 * 3 * 50_000 * 8,
-    estimatedCanvasBytes: {
-      main: 4 * 1000 * 500,
-      panels:
-        4 *
-        samples[0]!.panels.reduce(
-          (sum, plot) => sum + Math.ceil(plot.width) * Math.ceil(plot.height),
-          0,
-        ),
-    },
+    estimatedCanvasBytes: { main: 4 * 1000 * 500 },
     memory: { before, live, after, stress, destroyed },
     counts,
     timings: {

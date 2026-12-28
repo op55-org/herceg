@@ -55,7 +55,7 @@ hg.surface(z=heights, x=eastings, y=northings)  # a 2D array: row i, column j at
   translucent. Its colors themselves are opaque.
 - **Limits.** At most 1,048,576 grid points (`MAX_GRID_POINTS`), and
   250,000 (`MAX_CPU_GRID_POINTS`) where the CPU draws (exports, SVG, no
-  WebGL2, wireframe or translucent surfaces, subplots). Larger ones throw.
+  WebGL2, wireframe or translucent surfaces). Larger ones throw.
 
 ## The box and its axes
 
@@ -130,23 +130,24 @@ chart.on("camera", ({ camera, panels }) => console.log(camera, panels));
   panel in `getCamera` and `setCamera`; camera events carry `panels: [id]`.
 - Each 3D panel has its own toolbar; dragging and wheel act in the panel
   under the pointer, keys in the panel the keyboard reads.
-- Subplots draw on the CPU (surfaces keep the 250,000-point limit). Each
-  panel keeps its latest geometry and, on Canvas, a panel-sized raster
-  (about 4 bytes per device pixel), so turning one panel does not redraw
-  unchanged neighbors.
+- Each panel is drawn on the GPU or the CPU by what is in it, as a chart of
+  its own would be. A panel the CPU draws on Canvas keeps its picture (about
+  4 bytes per device pixel), so turning one does not draw the others again.
 - **Limits.** 3D facets are refused (a shared camera does not define how
   surface grids split); use subplot marks. 3D marks refuse `zIndex`, row
   selections, and value animation.
 
 ## Rendering: GPU and CPU
 
-**GPU.** A standalone chart is drawn with WebGL2 and one depth test when
+**GPU.** A chart, or a subplot, is drawn with WebGL2 and one depth test when
 every mark can be (opaque points, lines, and surfaces without a wireframe)
 and the CPU would draw at least 20,000 faces (20,000 points, 10,000 surface
 cells, 20,000 line segments, or a mix). Whatever is nearer shows, crossings
 included. Lines are ribbons of constant screen width. Turning the camera
-uploads nothing. For a 1001 × 1001 surface (a million cells), a turn takes
-about [0.3 ms to the frame and 4.3 ms through WebGL drawing](../comparison.md#3d-charts)
+uploads nothing. All the charts and subplots of a page share one WebGL
+context, and those drawing points of the same three columns on like axes
+share the upload of their coordinates; each surface and line layer has its
+own. For a 1001 × 1001 surface (a million cells), a turn takes about [0.3 ms to the frame and 4.3 ms through WebGL drawing](../comparison.md#3d-charts)
 in Chrome over its first ten frames; after some 20 frames the GPU raises
 its clock and a turn is drawn in about 1 ms. Edges are not antialiased.
 

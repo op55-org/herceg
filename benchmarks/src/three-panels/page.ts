@@ -1,4 +1,4 @@
-// Two CPU 3D subplots: turn one while the other reuses its geometry and raster.
+// Two 3D subplots drawn on the GPU: turn one while the other stays as it is.
 import { type Chart, createChart, panels, point3d, table } from "herceg";
 import { grid } from "herceg/layout";
 import type { PlotRect } from "../../../packages/herceg/src/scene/scene.ts";

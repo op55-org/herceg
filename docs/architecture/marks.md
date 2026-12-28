@@ -1192,9 +1192,10 @@ Canvas, PDF, and export need no 3D code), or as batches for a GPU painter.
   (Sutherland–Hodgman). Shading is flat per cell in 16 steps.
 - **Picking** (`FaceIndex`): a uniform grid of 6–24 px cells; items are keyed
   by row identity, so keys survive a stream's drops.
-- **Subplots** use CPU faces only. Each `Plot3D` caches its latest CPU
-  result; the faces drawing caches one raster per panel and canvas, so
-  unchanged panels composite without reprojecting.
+- **Subplots** are each a `Plot3D`, which keeps its latest result. Of panels
+  the CPU draws, the faces drawing keeps one raster per panel and canvas, so
+  unchanged panels composite without reprojecting. Panels the GPU draws are
+  drawn again with each frame.
 
 ### 3D on the GPU
 
@@ -1212,8 +1213,10 @@ or so frames, then 1.0 ms, and the benchmark measures ten (4.3 ms).
 
 - The painter (`render/webgl3d.ts`) loads only for a 3D chart's first
   batch, through the page's shared context (`render/webgl.ts`). Every batch
-  draws into one depth buffer per chart, then copies into the chart's
-  canvas in mark order.
+  draws into one depth buffer per chart or subplot, then copies into the
+  chart's canvas in mark order. The shared canvas keeps its size, or grows,
+  while a plot covers a quarter of it: a new size costs about 0.8 ms, once
+  for each plot of a frame whose subplots differ in size.
 - One homogeneous projection matches `View.project`; perspective depth is
   written as 1.5 w − 1.5 so interpolation across triangles is exact.
   Surfaces draw eight depth steps back (polygon offset), so points and lines

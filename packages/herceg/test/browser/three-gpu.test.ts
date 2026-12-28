@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { type Chart, createChart } from "../../src/dom/chart.ts";
 import { canvasMeasurer } from "../../src/layout/text.ts";
+import { grid } from "../../src/layout.ts";
 import { line3d } from "../../src/marks/line3d.ts";
 import { point3d } from "../../src/marks/point3d.ts";
 import { surface } from "../../src/marks/surface.ts";
+import { panels } from "../../src/model/panels.ts";
 import { cloudPainter } from "../../src/render/webgl.ts";
 import type { FaceGeometry, Rect } from "../../src/scene/scene.ts";
 import { FaceIndex } from "../../src/three/faces.ts";
@@ -413,5 +415,85 @@ describe.skipIf(!hasWebGL2())("3D charts on the GPU", () => {
     expect(fresh.bytes).toBeGreaterThan(0);
     chart.destroy();
     expect(fresh.bytes).toBe(0);
+  });
+
+  it("draw subplots as they draw charts, on one context, and find what shows in each", async () => {
+    host.style.cssText = "width:900px;height:450px";
+    const before = contexts.length;
+    const hill = field(110, hills);
+    const chart = createChart(host, {
+      panels: panels(
+        [
+          { id: "a", camera: { azimuth: 20 } },
+          { id: "b", camera: { azimuth: 100, elevation: 60 } },
+        ],
+        grid({ columns: [1, 1.4] }),
+      ),
+      legend: false,
+      marks: [
+        surface(hill, { x: "x", y: "y", z: "z", panel: "a" }),
+        surface(hill, { x: "x", y: "y", z: "z", panel: "b" }),
+      ],
+    });
+    await chart.loading;
+    await frame();
+    expect(contexts.length - before).toBeLessThanOrEqual(1);
+    const model = modelOf(chart);
+    const drawn = (clouds = true) =>
+      model
+        .scene(measure, clouds)
+        .panels.map((panel) => panel.marks.find((mark) => mark.kind === "faces") as FaceGeometry);
+    expect(drawn().map((mark) => mark.batches !== undefined)).toEqual([true, true]);
+    const middles = chart
+      .getPanels()
+      .map(({ plot }) => [plot.x + plot.width / 2, plot.y + plot.height / 2] as const);
+    const colors = () => middles.map(([x, y]) => pixel(chart, x, y));
+    const keys = () => middles.map(([x, y]) => model.inspect(x, y)?.points[0]?.key);
+    const [color, key] = [colors(), keys()];
+    // The CPU draws an export's panels in the same colors, and leaves the chart on the GPU.
+    const image = await createImageBitmap(await chart.toPNG());
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const ratio = image.width / chart.root.clientWidth;
+    for (const [i, [x, y]] of middles.entries()) {
+      const at = context.getImageData(Math.floor(x * ratio), Math.floor(y * ratio), 1, 1).data;
+      for (const c of [0, 1, 2]) expect(Math.abs(at[c]! - color[i]![c]!)).toBeLessThan(12);
+    }
+    expect(drawn(false).every((mark) => !mark.batches && mark.count > 10_000)).toBe(true);
+    expect(drawn().every((mark) => mark.batches)).toBe(true);
+    expect(keys()).toEqual(key);
+    // A context lost is replaced, and draws the panels as they were.
+    const painter = cloudPainter()!;
+    contexts.at(-1)!.getExtension("WEBGL_lose_context")!.loseContext();
+    await expect.poll(() => painter.usable).toBe(false);
+    chart.render();
+    await chart.loading;
+    await expect.poll(colors).toEqual(color);
+    expect(keys()).toEqual(key);
+    chart.destroy();
+    expect(cloudPainter()!.bytes).toBe(0);
+  });
+
+  it("find a subplot's surface again after a frame drawn without a context", async () => {
+    // Too large for the CPU, which leaves it out of a frame whose context is lost.
+    const chart = createChart(host, {
+      panels: panels([{ id: "a" }]),
+      marks: [surface(field(520, hills), { x: "x", y: "y", z: "z", panel: "a" })],
+    });
+    await chart.loading;
+    const { plot } = chart.getPanels()[0]!;
+    const model = modelOf(chart);
+    const found = () => {
+      const scene = model.scene(measure, true);
+      const mark = scene.panels[0]!.marks.find((m) => m.kind === "faces") as FaceGeometry;
+      const at = model.inspect(plot.x + plot.width / 2, plot.y + plot.height / 2);
+      return { mark, key: at?.points[0]?.key };
+    };
+    const { mark, key } = found();
+    expect(key).toBeDefined();
+    expect(mark.batches!.faces(true).count).toBe(0);
+    expect(found().key).toBe(key);
+    chart.destroy();
   });
 });

@@ -293,7 +293,7 @@ class DeepPainter implements DeepClouds {
       return false;
     if (scene.batches.some((batch) => !this.#program(batch.kind))) return false;
     const gl = this.#gl;
-    const [width, height] = this.#gpu.fit(plot, pixelRatio);
+    const [width, height] = this.#fit(plot, pixelRatio);
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -315,8 +315,37 @@ class DeepPainter implements DeepClouds {
       gl.bindVertexArray(null);
     }
     gl.disable(gl.DEPTH_TEST);
-    context.drawImage(this.#gpu.canvas, plot.x, plot.y, plot.width, plot.height);
+    const { canvas } = this.#gpu;
+    context.drawImage(
+      canvas,
+      0,
+      canvas.height - height,
+      width,
+      height,
+      plot.x,
+      plot.y,
+      plot.width,
+      plot.height,
+    );
     return true;
+  }
+
+  /**
+   * Sets the canvas's lower left to be drawn in, at the plot's device size.
+   * The canvas keeps the size it has, or grows, while the plot covers a
+   * quarter of it: a new size takes longer than most charts take to draw,
+   * and one frame draws subplots of several sizes.
+   */
+  #fit(plot: Rect, pixelRatio: number): [width: number, height: number] {
+    const { canvas } = this.#gpu;
+    const width = Math.max(1, Math.round(plot.width * pixelRatio));
+    const height = Math.max(1, Math.round(plot.height * pixelRatio));
+    const across = Math.max(width, canvas.width);
+    const down = Math.max(height, canvas.height);
+    if (across * down <= 4 * width * height) this.#gpu.resize(across, down);
+    else this.#gpu.resize(width, height);
+    this.#gl.viewport(0, 0, width, height);
+    return [width, height];
   }
 
   /** Sets the uniforms placing points of the box on the canvas. */
