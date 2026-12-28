@@ -39,6 +39,7 @@ import {
 } from "./export-scene.ts";
 import { NO_PAGE } from "./fallbacks.ts";
 import { type DrawnItem, drawnItems, type ItemAccount, type UnlistedMark } from "./items.ts";
+import { cutLongStrokes } from "./long-strokes.ts";
 import { pngDataUrl } from "./png.ts";
 import { drawInState } from "./static-state.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "./svg.ts";
@@ -495,16 +496,18 @@ export function svgFor(
     const titled = tooltip ? titledScene(where, model, measure, page) : undefined;
     // Of the scene written: titles draw it again.
     if (settings.report === "items") account = drawnItems(model, titled?.scene ?? scene);
-    return renderSvg(titled?.scene ?? scene, {
-      sizing,
-      preserveAspectRatio,
-      strokeScaling,
-      idPrefix,
-      unkerned,
-      encodeRaster: (mark) => pngDataUrl(mark.columns, mark.rows, mark.pixels),
-      description: describeChart(model),
-      titles: titled?.titles,
-    });
+    return cutLongStrokes(
+      renderSvg(titled?.scene ?? scene, {
+        sizing,
+        preserveAspectRatio,
+        strokeScaling,
+        idPrefix,
+        unkerned,
+        encodeRaster: (mark) => pngDataUrl(mark.columns, mark.rows, mark.pixels),
+        description: describeChart(model),
+        titles: titled?.titles,
+      }),
+    );
   };
   if (isMounted(target)) {
     if (measureText !== undefined)

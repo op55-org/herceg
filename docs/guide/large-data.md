@@ -175,10 +175,20 @@ positions in common cost more than their rows.
   millionth of the data's range or less (neighboring points more than about
   10^7 pixels outside the plot), lines between them can be visibly
   displaced.
+- Chrome shows nothing of an SVG path of over 16 MiB. A series of more than
+  about 450,000 bars, 1.8 million area points, or as many points of an
+  unbroken line is missing there from SVG and PNG exports and from charts
+  drawn with `renderer: "svg"`; so are 900,000 translucent segments, or
+  opaque ones in `chart.toSVG()`, which `renderToSVG` cuts into several
+  paths. Canvases draw them all.
 - On canvases in Chrome, filled series past that size take seconds to draw
   (500,000 regions: 1.4 s at 800 by 400, 3.3 s at 3840 by 2160). A dashed
   line of more than 1.8 million points without a gap is missing, and so are
   the edges of a network of over 900,000 where there is no WebGL.
+- Chrome's PDF viewer leaves out the end of a path that crosses millions of
+  pixels: some 70,000 bars or regions, 45,000 translucent error bars, or a
+  dense area of thousands of gaps. Draw error bars opaque, or export PNG or
+  SVG.
 - Firefox strokes canvas lines wider than one device pixel slowly, so dense
   contour fields take seconds to draw first there: the lines of a 1000²
   noise field at 10 levels (7.5 million points in about 850,000 lines,

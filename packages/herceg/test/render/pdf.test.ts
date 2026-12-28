@@ -23,6 +23,7 @@ import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { custom } from "../../src/marks/custom.ts";
+import { errorbar } from "../../src/marks/errorbar.ts";
 import { funnel } from "../../src/marks/funnel.ts";
 import { gauge } from "../../src/marks/gauge.ts";
 import { geopoint } from "../../src/marks/geopoint.ts";
@@ -1381,6 +1382,35 @@ describe("renderToPDF", () => {
     expect(content).toContain("2 w");
     // One path contains every observation's move and line, then is stroked.
     expect(content).toMatch(/(?:[\d.]+ [\d.]+ m\n[\d.]+ [\d.]+ l\n){3}S/);
+  });
+
+  // PDFium leaves out the end of a path that crosses millions of pixels.
+  it("draws many opaque strokes in short paths, and translucent or dashed ones whole", () => {
+    const x = Float64Array.from({ length: 2500 }, (_, i) => i);
+    const bars = table({ x, low: x, high: x.map((v) => v + 9) });
+    // Over the same x again and again, which no sampling reduces.
+    const wave = Float64Array.from({ length: 50_000 }, (_, i) => i % 100);
+    const long = table({ x: wave, y: wave.map((v, i) => v * (i % 7)) });
+    const at = { x: "x", y1: "low", y2: "high", cap: 0 } as const;
+    for (const [mark, paths] of [
+      [errorbar(bars, { ...at, stroke: "#123456" }), [1000, 1000, 500]],
+      [errorbar(bars, { ...at, stroke: "#12345680" }), [2500]],
+      [line(long, { x: "x", y: "y", stroke: "#123456" }), [19_999, 20_000, 10_000]],
+      [line(long, { x: "x", y: "y", stroke: "#123456", dash: [3, 2] }), [49_999]],
+    ] as const) {
+      const { content } = readPdf(renderToPDF({ width: 400, height: 200, marks: [mark] }));
+      const lines = content.split("S\n").map((path) => path.match(/ l\n/g)?.length ?? 0);
+      expect(lines.filter((count) => count >= 500)).toEqual(paths);
+    }
+  });
+
+  it("counts the points of runs of 20,000", () => {
+    const lift = (i: number) => (i % 20_001 === 20_000 ? Number.NaN : i % 7);
+    const x = Float64Array.from({ length: 60_003 }, (_, i) => i % 100);
+    const runs = line(table({ x, y: x.map((_, i) => lift(i)) }), { x: "x", y: "y" });
+    const drawn = readPdf(renderToPDF({ width: 400, height: 200, marks: [runs] })).content;
+    const lines = drawn.split("S\n").map((path) => path.match(/ l\n/g)?.length ?? 0);
+    expect(lines.filter((count) => count >= 500)).toEqual([19_999, 19_999, 19_999]);
   });
 
   it("omits zero-width rug strokes instead of PDF hairlines", () => {

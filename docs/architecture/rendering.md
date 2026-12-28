@@ -100,6 +100,13 @@ Browser-specific choices in the SVG layer and canvas:
   - Opaque dots and line markers too many for a path are drawn in as few as
     hold them (`draw/point.ts`, `marks/features/markers.ts`): on a canvas in
     memory they take ten times longer.
+- PDFium, which Chrome shows PDFs with, draws a path until it has crossed
+  some 4 million pixels and leaves out the rest: at the size of a window,
+  error bars past the 45,000th. PDFs hold opaque strokes in paths of 1,000
+  subpaths and, for solid lines, 20,000 points. `renderToSVG` and PNG
+  exports cut opaque strokes' paths longer than Chrome's limit
+  (`render/long-strokes.ts`). Fills and translucent strokes stay one path in
+  both.
 
 ## Choosing a renderer
 

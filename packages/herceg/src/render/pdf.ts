@@ -250,11 +250,48 @@ function begin(page: PdfPage, style: PaintStyle): ("f" | "f*" | "S")[] | undefin
   return fill && stroke ? [filled, "S"] : fill ? [filled] : ["S"];
 }
 
+/**
+ * Subpaths and points a path of opaque strokes holds at most. PDFium, which
+ * Chrome shows PDFs with, draws a path until it has crossed some 4 million
+ * pixels and leaves out the rest without a word: 45,000 error bars 20
+ * pixels high.
+ */
+const [PATH_RUNS, PATH_POINTS] = [1000, 20_000];
+
+/**
+ * An opaque stroke's path as several that look alike: cut between subpaths,
+ * and with round caps and no dash (`round`) inside long open ones too.
+ */
+function shortStrokes(operators: string, round: boolean): string[] {
+  const within = round && !operators.includes("h\n");
+  const paths = [""];
+  let [runs, points, last] = [0, 0, ""];
+  for (const line of operators.split("\n")) {
+    if (!line) continue;
+    const move = line.endsWith("m");
+    const full = points >= PATH_POINTS;
+    if (move ? full || runs === PATH_RUNS : full && within) {
+      paths.push(move ? "" : `${last.split(" ").slice(-3, -1).join(" ")} m\n`);
+      runs = points = 0;
+    }
+    if (move) runs++;
+    points++;
+    paths[paths.length - 1] += `${line}\n`;
+    last = line;
+  }
+  return paths;
+}
+
 function paint(page: PdfPage, path: PathBuilder, style: PaintStyle): void {
   if (!path.operators) return;
   const operators = begin(page, style);
   if (!operators) return;
-  for (const operator of operators) page.write(`${path.operators}${operator}\n`);
+  const cut = style.fill === undefined && color(style.stroke!, style.strokeOpacity)?.[3] === 1;
+  const paths = cut
+    ? shortStrokes(path.operators, style.cap === "round" && !style.dash?.length)
+    : [path.operators];
+  for (const operator of operators)
+    for (const traced of paths) page.write(`${traced}${operator}\n`);
   page.write("Q\n");
 }
 

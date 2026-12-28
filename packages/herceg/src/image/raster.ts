@@ -3,6 +3,7 @@
 // says. Loaded by `chart.toPNG()` the first time, and by herceg/image.
 
 import type { FontSource } from "../fonts/registry.ts";
+import { cutLongStrokes } from "../render/long-strokes.ts";
 import type { Scene } from "../scene/scene.ts";
 import type { ChartError } from "../spec/errors.ts";
 import { type ExportPlan, planWith } from "../spec/export-plan.ts";
@@ -73,7 +74,7 @@ export async function rasterize(source: RasterSource, document: Document): Promi
   const format = plan.format as "png" | "jpeg" | "webp";
   const [width, height] = plan.pixels;
   // The SVG at the image's pixels, so the browser draws its vectors at that size.
-  let svg = sizedRoot(source.svg, String(width), String(height), true);
+  let svg = cutLongStrokes(sizedRoot(source.svg, String(width), String(height), true));
   if (faces.length) svg = svg.replace(/^<svg[^>]*>/, (root) => `${root}${fontFaces(faces)}`);
   const image = document.createElement("img");
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
