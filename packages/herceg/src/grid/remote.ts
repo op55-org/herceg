@@ -755,12 +755,12 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       const parent = revision.lists.get(groupId(key.slice(0, -1)));
       if (parent && !parent.leaf) {
         const found = findGroup(parent, id);
-        if (found) attach(parent, found.ordinal, key, found.children);
+        if (found) this.#open(parent, found.ordinal, key, found.children);
       }
     } else {
       this.#expanded.delete(id);
       const list = revision.lists.get(id);
-      if (list) detach(list);
+      if (list) detach(list, true);
     }
     // The rows the user opened or closed stay in view.
     this.#kept = forget(this.#kept);
@@ -770,7 +770,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
   /** Collapses every group. */
   collapseAll(): void {
     this.#expanded.clear();
-    for (const child of [...this.#revision.root.children]) detach(child);
+    for (const child of [...this.#revision.root.children]) detach(child, true);
     this.#kept = forget(this.#kept);
     this.changed();
   }
@@ -1342,6 +1342,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     this.#fields = next;
     if (!fresh) return;
     // Blocks read before lack the new fields.
+    this.#revision.closed.clear();
     for (const list of this.#revision.lists.values()) {
       if (!list.leaf) continue;
       for (const block of list.blocks.values()) abort(block);
@@ -1426,7 +1427,15 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       const at = child.holder!.ordinal;
       if (child.held && at >= offset && at < offset + length) detach(child);
     }
-    for (const [ordinal, key, count] of expanded) attach(list, ordinal, key, count);
+    for (const [ordinal, key, count] of expanded) this.#open(list, ordinal, key, count);
+  }
+
+  /** Shows the list of an expanded group, and under groups it loaded before it was closed, those of the groups expanded. */
+  #open(parent: List, ordinal: number, key: GroupKey, total: number | null): List {
+    const list = attach(parent, ordinal, key, total);
+    if (!list.leaf)
+      for (const block of list.blocks.values()) if (block.state === "loaded") this.#shown(block);
+    return list;
   }
 
   /** Keeps the record or group kept at the top where `block` (of its list) shows it, if it does. */
@@ -1620,7 +1629,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
         target = { list, ordinal: offset };
         break;
       }
-      list = attach(list, offset, path.slice(0, depth + 1), null);
+      list = this.#open(list, offset, path.slice(0, depth + 1), null);
     }
     target ??= { list, ordinal: address!.offset };
     reach(target.list, target.ordinal);

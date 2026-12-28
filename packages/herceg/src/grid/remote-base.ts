@@ -334,6 +334,7 @@ export abstract class RemoteModel<
 
   *#blocks(revision: RemoteRevision): Iterable<RemoteBlock> {
     for (const list of revision.lists.values()) yield* list.blocks.values();
+    for (const list of revision.closed.values()) yield* list.blocks.values();
   }
 
   /** A block's rows were read: the cache drops those read longest ago first. */
@@ -376,6 +377,7 @@ export abstract class RemoteModel<
   protected end(revision: RemoteRevision): void {
     for (const block of this.#blocks(revision)) abort(block);
     for (const list of revision.lists.values()) list.blocks.clear();
+    revision.closed.clear();
     revision.expired = null;
     revision.ended = true;
     this.#release(revision);
@@ -709,7 +711,10 @@ export abstract class RemoteModel<
       kept.push({ block, distance: distance + this.aside(list) });
     }
     const going = evicted(kept, this.#limits);
-    for (const { list, index } of going) list.blocks.delete(index);
+    for (const { list, index } of going) {
+      list.blocks.delete(index);
+      if (list.blocks.size === 0) this.active.closed.delete(list.id);
+    }
     return going.length > 0;
   }
 

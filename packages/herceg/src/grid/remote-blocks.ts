@@ -38,6 +38,7 @@ export function newRevision<Q extends RemoteRevision["query"]>(number: number, q
     starting: false,
     loading: 0,
     expired: null,
+    closed: new Map(),
     holds: 0,
     ended: false,
   };

@@ -30,6 +30,12 @@ export interface RemoteRevision {
   ended: boolean;
   /** Its lists shown, by id. */
   readonly lists: Map<string, BlockList>;
+  /**
+   * Lists of groups collapsed since, by id, holding blocks they loaded,
+   * which they show without asking as their groups expand again. The cache
+   * counts these blocks as it does others out of view.
+   */
+  readonly closed: Map<string, BlockList>;
 }
 
 /** Rows of an answer that follow one another: a pivot's, or a parent's rows or groups. */
@@ -77,6 +83,7 @@ export interface Revision extends RemoteRevision {
   readonly by: readonly string[];
   readonly blockSize: number;
   readonly lists: Map<string, List>;
+  readonly closed: Map<string, List>;
   root: List;
 }
 

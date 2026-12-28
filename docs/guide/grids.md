@@ -1146,7 +1146,7 @@ them; it stays asked open, and opens again where a later snapshot has it.
 | `blockSize` | 128 | Rows per request. |
 | `maxRequests` | 2, up to 4 in a fast scroll | Requests at a time. By default a third and fourth go out only while the grid scrolls faster than two bring rows, and only to a source that answers them as quickly as two. A number given is the most at any time. |
 | `ahead` | `true` | Reads the next block before it comes into view, the way the grid last scrolled, in a remote pivot across too. While the grid scrolls, reads as many blocks ahead as it will pass before an answer comes, by its speed and the time answers have been taking, as far as the cache holds them; scrolling faster than that, the rows that will be in view by then. With `false`, blocks are asked for once they are in view or hold the focused row: for a source where each is a costly query. Exports read as they always do. [Changes](#reading-ahead) through `model.update({ ahead })`. |
-| `cachedBlocks`, `cacheBytes` | 16, 8 MiB | Blocks kept besides those in view. |
+| `cachedBlocks`, `cacheBytes` | 16, 8 MiB | Blocks kept besides those in view, collapsed groups' among them. |
 | `settleDelay` | 50 ms | Wait while a scrollbar is dragged far (asking at least every 150 ms), and in a remote pivot while it scrolls sideways at all (until it rests). |
 | `maxExpanded` | 256 | Groups expanded at once. |
 
@@ -1176,7 +1176,9 @@ that copy.
 
 **Groups** are asked for as they expand (`setExpanded(key, true)`); headers
 read row counts and aggregates from the source (a column's `aggregate`
-naming the query's `as`). There is no `expandAll`. `model.expandedKeys()`
+naming the query's `as`). A group collapsed keeps the rows it loaded, in
+the cache with the other blocks out of view: expanded again in the same
+snapshot, it shows them at once. There is no `expandAll`. `model.expandedKeys()`
 lists the groups expanded, in the order they were (a group expanded again
 last), as `isExpanded` answers: those not loaded yet, and those a
 refresh's snapshot lacks, too. It reads no rows. `collapseAll()` and

@@ -61,7 +61,7 @@ function listOf(
   return list;
 }
 
-/** Shows the list of an expanded group at `ordinal` of `list`. */
+/** Shows the list of an expanded group at `ordinal` of `list`: as it was closed (`detach`), if it was in this snapshot. */
 export function attach(list: List, ordinal: number, key: GroupKey, total: number | null): List {
   // A group shown at another place (a source whose places moved) leaves it.
   const elsewhere = list.revision.lists.get(groupId(key));
@@ -82,10 +82,17 @@ export function attach(list: List, ordinal: number, key: GroupKey, total: number
     }
     return existing;
   }
-  const child = listOf(list.revision, key, { list, ordinal }, total, 0);
-  const children = [...list.children, child].sort((a, b) => a.holder!.ordinal - b.holder!.ordinal);
-  list.children = children;
-  recount(list);
+  const { closed, lists } = list.revision;
+  const holder = { list, ordinal };
+  let child = closed.get(groupId(key));
+  if (child) {
+    closed.delete(child.id);
+    lists.set(child.id, child);
+    child.holder = holder;
+    child.attached = true;
+  } else child = listOf(list.revision, key, holder, total, 0);
+  list.children = [...list.children, child].sort((a, b) => a.holder!.ordinal - b.holder!.ordinal);
+  recount(child);
   return child;
 }
 
@@ -182,9 +189,13 @@ export function bound(list: List): number | null {
   return list.total ?? list.counted;
 }
 
-/** Stops showing a list and those below it, aborting their requests. */
-export function detach(list: List) {
-  drop(list);
+/**
+ * Stops showing a list and those below it, aborting their requests; where
+ * `closed`, as their group collapses, keeping what they loaded for `attach`
+ * to show again.
+ */
+export function detach(list: List, closed = false) {
+  drop(list, closed);
   const holder = list.holder;
   if (holder?.list.attached) {
     holder.list.children = holder.list.children.filter((child) => child !== list);
@@ -192,13 +203,20 @@ export function detach(list: List) {
   }
 }
 
-/** Forgets a list and those below it. */
-function drop(list: List) {
-  for (const child of list.children) drop(child);
-  for (const block of [...list.blocks.values()]) abort(block);
-  list.blocks.clear();
+/** Forgets a list and those below it, or keeps their loaded blocks apart, each list's on its own. */
+function drop(list: List, closed = false) {
+  const { blocks, revision } = list;
+  for (const child of list.children) drop(child, closed);
+  for (const block of [...blocks.values()]) {
+    abort(block);
+    if (!closed || block.state !== "loaded") blocks.delete(block.index);
+    // Compiled for the selection of now, which it would keep.
+    block.test = null;
+  }
+  list.children = [];
   list.attached = false;
-  list.revision.lists.delete(list.id);
+  revision.lists.delete(list.id);
+  if (blocks.size > 0) revision.closed.set(list.id, list);
 }
 
 /** Counts the rows a list shows again, and those of the lists above it. */

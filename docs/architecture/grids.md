@@ -498,7 +498,10 @@ its loaded blocks (128 rows, aligned), and its expanded children with
 prefix sums of the rows they show. A row index finds its list by a binary
 search per level; an unloaded run is one range, with nothing kept per row.
 Refs are a list and a place, so focus and the top row follow rows through
-expansion and loading.
+expansion and loading. A list whose group collapses leaves the tree
+with its loaded blocks for `Revision.closed`, those below it each on
+their own, until its group expands again; the cache counts and drops
+these blocks with the others.
 
 **Requests** are planned once changes settle (a microtask): blocks in
 view, then the focused row's, then one ahead in the scroll direction (not

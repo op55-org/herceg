@@ -1053,6 +1053,67 @@ describe("remote grids, at the edges", () => {
     expect(m.row(3)).toMatchObject({ key: [4], expanded: true });
   });
 
+  it("show a group's rows again without asking, while the cache holds them and its snapshot lasts", async () => {
+    const { source, pending, answerAll } = controlled(300);
+    const query = { group: { by: ["host", "ms"], aggregate: [] } } as never;
+    const m = model(source, { query });
+    /** Opens or closes a group and loads what that asks for: how many requests. */
+    const open = async (key: (string | number)[], expanded = true) => {
+      m.setExpanded(key, expanded);
+      await settle();
+      const asked = pending.length;
+      await answerAll();
+      return asked;
+    };
+    await answerAll();
+    await open(["api"]);
+    expect(await open(["api", 1])).toBe(1);
+    const shown = () => Array.from({ length: m.rowCount }, (_, row) => m.textAt(row, 0));
+    const [rows, bytes] = [shown(), m.status.bytes];
+    // Its rows, and those of the group open within it, are kept, and counted.
+    expect(await open(["api"], false)).toBe(0);
+    expect(m.rowCount).toBe(3);
+    expect(m.status.bytes).toBe(bytes);
+    expect(m.rowIndexOfKey(172)).toBe(-1);
+    expect(await open(["api"])).toBe(0);
+    expect(m.rowIndexOfKey(172)).toBeGreaterThan(0);
+    expect(shown()).toEqual(rows);
+    // The inner group closed while the outer one is stays closed.
+    await open(["api"], false);
+    await open(["api", 1], false);
+    expect(await open(["api"])).toBe(0);
+    expect(m.isExpanded(["api", 1])).toBe(false);
+    expect(await open(["api", 1])).toBe(0);
+    expect(shown()).toEqual(rows);
+    // A new snapshot asks again.
+    await open(["api", 1], false);
+    m.refresh();
+    await settle();
+    await answerAll();
+    expect(await open(["api", 1])).toBe(1);
+    // Past the cache's limit, the rows are let go.
+    const small = controlled(300);
+    const n = model(small.source, {
+      query: { group: { by: ["host"], aggregate: [] } } as never,
+      columns: [{ field: "host" }] as never,
+      cachedBlocks: 1,
+      ahead: false,
+    });
+    await settle();
+    await small.answerAll();
+    for (const host of ["web", "api", "db"]) {
+      n.setExpanded([host], true);
+      await settle();
+      await small.answerAll();
+      n.setExpanded([host], false);
+      await settle();
+    }
+    expect(n.status.blocks).toBe(1 + 1);
+    // So are those lacking a new column's field.
+    n.setColumns([{ field: "host" }, { field: "ms" }] as never);
+    expect(n.status.blocks).toBe(1);
+  });
+
   it("refuse dictionaries holding anything but labels, and leave no row loading", async () => {
     const { source, answer } = controlled();
     const m = model(source);
