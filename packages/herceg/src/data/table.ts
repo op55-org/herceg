@@ -579,7 +579,7 @@ export class Table<S extends Schema = Schema> {
       check(column, values, skip, "append", field, !this.#length);
     }
     if (count === 0) return;
-    for (const entry of entries) entry[1] = this.#apart(entry[1]);
+    this.#takeApart(entries);
 
     // Existing rows that would be evicted are dropped before compaction so
     // they are not copied.
@@ -642,15 +642,14 @@ export class Table<S extends Schema = Schema> {
     const count = entries[0]?.[1].length ?? 0;
     requireCount(start, "replace() start");
     if (start + count > this.#length) throw new RangeError("replace() range is out of bounds");
-    // Values are checked, and taken apart from the table's storage, before anything changes.
-    for (const entry of entries) {
-      const [field, input] = entry;
+    // Values are checked before anything changes.
+    for (const [field, input] of entries) {
       if (input.length !== count)
         throw new RangeError(`replace "${field}": has ${input.length} values, expected ${count}`);
       check(this.#column(field), input, 0, "replace", field);
-      entry[1] = this.#apart(input);
     }
     if (count === 0) return;
+    this.#takeApart(entries);
     for (const [field, input] of entries) {
       const column = this.#column(field);
       if (!column.owned) own(column);
@@ -772,15 +771,20 @@ export class Table<S extends Schema = Schema> {
   }
 
   /**
-   * `values`, copied when they view this table's own storage, which
-   * compaction could overwrite before they are read (a buffer not made yet
-   * is no one's).
+   * Copies the values of `entries` that view this table's own storage,
+   * which compaction could overwrite before they are read (a buffer not
+   * made yet is no one's).
    */
-  #apart(values: ArrayLike<unknown>): ArrayLike<unknown> {
-    if (isNumericArray(values))
-      for (const column of this.#columns.values())
-        if (!column.deferred && column.buffer.buffer === values.buffer) return values.slice();
-    return values;
+  #takeApart(entries: [string, ArrayLike<unknown>][]) {
+    const typed = entries.filter(([, values]) => isNumericArray(values)) as [
+      string,
+      NumericArray,
+    ][];
+    if (typed.length === 0) return;
+    const apart = new Set(typed.map(([, values]) => values.buffer));
+    for (const column of this.#columns.values())
+      if (!column.deferred) apart.delete(column.buffer.buffer);
+    for (const entry of typed) if (!apart.has(entry[1].buffer)) entry[1] = entry[1].slice();
   }
 
   #view(field: string, buffer: NumericArray): NumericArray {

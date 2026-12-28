@@ -30,6 +30,11 @@ export async function run(): Promise<void> {
       repeat: 100,
     },
   );
+  const wide: Record<string, Float64Array> = {};
+  for (let s = 0; s < 1000; s++) wide[`s${s}`] = new Float64Array(3000);
+  const broad = table(wide, { maxRows: 3000 });
+  const tick = Object.fromEntries(Object.keys(wide).map((field) => [field, new Float64Array(1)]));
+  measure("table: append a row of typed arrays, 1,000 fields", () => broad.append(tick));
 
   // Derived tables over 1M rows: a filter with a calculation, an aggregate by a
   // category of 20 values, a rolling mean, and appends through a row-by-row pipeline.
@@ -68,4 +73,14 @@ export async function run(): Promise<void> {
     stream.append({ t, v: t.map((value) => Math.sin(value)) });
     next += 100;
   });
+  const requests = table({
+    id: Array.from({ length: 200_000 }, (_, i) => `id-${i}`),
+    v: y.slice(0, 200_000),
+  });
+  const failed = derive(requests).filter(col("v").gt(0)).table();
+  measure("derive: append a row to a following filter, 200k labels", () => {
+    requests.append({ id: ["id-1"], v: [1] });
+  });
+  // Read once timed: a derived table no one keeps stops following.
+  if (failed.length === 0) throw new Error("no rows followed");
 }

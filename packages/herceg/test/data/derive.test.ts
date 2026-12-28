@@ -447,6 +447,24 @@ describe("transforms", () => {
     expect(values(lows, "lo")).toEqual([5, 1, 1, 1, 2, 0, 0]);
   });
 
+  it("keeps labels apart from the source's, which grow and are forgotten on their own", () => {
+    const labels = (name: string, n: number) => Array.from({ length: n }, (_, i) => name + i);
+    const source = table({ k: labels("a", 100), v: Float64Array.from({ length: 100 }, () => 1) });
+    const kept = derive(source).filter(col("v").gt(0)).table();
+    const sorted = derive(source).sort("k").table();
+    kept.append({ k: ["own"], v: [1] });
+    expect(source.categories("k").dictionary).toHaveLength(100);
+    source.append({ k: ["next"], v: [2] });
+    expect(kept.categories("k").dictionary.slice(100)).toEqual(["own", "next"]);
+    // The source forgets every label but the last two; tables made of it keep theirs.
+    source.replace(100, { k: ["edited"] });
+    const before = values(kept, "k");
+    source.dropFirst(99);
+    expect(source.categories("k").dictionary).toEqual(["a99", "edited"]);
+    expect(values(kept, "k")).toEqual(before.slice(-2));
+    expect(values(sorted, "k")).toEqual(["a99", "edited"]);
+  });
+
   it("sorts stably, missing values last", () => {
     const t = table({ k: category(["b", null, "a", "b"]), v: [2, 1, Number.NaN, 0] });
     expect(values(derive(t).sort("v").table(), "v")).toEqual([0, 1, 2, null]);

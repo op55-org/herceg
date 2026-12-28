@@ -130,7 +130,10 @@ export class Rows implements Fields {
   }
 }
 
-/** The rows of a table from position `from`, as views of its columns. */
+/**
+ * The rows of a table from position `from`, as views of its columns and
+ * dictionaries: steps read them at once, and tables made of them copy both.
+ */
 function rowsOf(source: Table, from: number): Rows {
   const n = source.length - from;
   const columns = new Map<string, Column>();
@@ -141,7 +144,7 @@ function rowsOf(source: Table, from: number): Rows {
       columns.set(name, {
         kind,
         codes: codes.subarray(from),
-        dictionary: [...dictionary],
+        dictionary,
         owned: false,
       });
     } else if (kind === "geometry") {
