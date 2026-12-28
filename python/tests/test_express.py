@@ -1880,6 +1880,14 @@ def test_units_resample_units_then_their_rows_as_seaborn_does():
         hx.barplot(frame, x="event", y="signal", units="event")
 
 
+def test_rows_group_by_more_combinations_of_levels_than_an_index_counts():
+    from herceg.express import _common
+
+    levels = _common.Levels(np.arange(2000), tuple(map(str, range(2000))))
+    groups = list(_common.group([levels] * 6, np.array([7, 1])))
+    assert [(key, rows.tolist()) for key, rows in groups] == [((1,) * 6, [1]), ((7,) * 6, [7])]
+
+
 def test_lineplot_units_draw_a_line_per_unit_in_its_series_color():
     chart = hx.lineplot(
         SUBJECTS,

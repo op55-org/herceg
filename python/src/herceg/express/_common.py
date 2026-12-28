@@ -730,14 +730,24 @@ def group(variables: Sequence[Levels], rows: np.ndarray) -> Grouping:
         # One group of every row, or none without rows.
         count = 1 if len(rows) else 0
         return Grouping([], np.zeros((count, 0), dtype=np.int64), [rows] if count else [])
-    codes = np.stack([v.codes[rows] for v in variables], axis=1)
     if len(rows) == 0:
         return Grouping(variables, np.zeros((0, len(variables)), dtype=np.int64), [])
-    keys, inverse = np.unique(codes, axis=0, return_inverse=True)
-    inverse = inverse.reshape(-1)
-    order = np.argsort(inverse, kind="stable")
-    bounds = np.searchsorted(inverse[order], np.arange(len(keys) + 1))
-    parts = [rows[order[a:b]] for a, b in zip(bounds[:-1], bounds[1:], strict=True)]
+    codes = [v.codes[rows] for v in variables]
+    sizes = [len(v) for v in variables]
+    combinations = math.prod(sizes)
+    if combinations <= np.iinfo(np.intp).max:
+        # Each row's place among every combination of levels, in the smallest
+        # type that holds them: NumPy sorts 16-bit integers in linear time.
+        places = np.ravel_multi_index(codes, sizes)
+        places = places.astype(np.min_scalar_type(combinations - 1), copy=False)
+    else:
+        # Its place among the combinations that occur.
+        places = np.unique(np.stack(codes), axis=1, return_inverse=True)[1].reshape(-1)
+    order = np.argsort(places, kind="stable")
+    ordered = places[order]
+    starts = np.flatnonzero(np.r_[True, ordered[1:] != ordered[:-1]])
+    keys = np.stack([column[order[starts]] for column in codes], axis=1)
+    parts = np.split(rows[order], starts[1:])
     return Grouping(variables, keys, parts)
 
 
