@@ -4651,7 +4651,7 @@ export class ChartModel {
   #viewOf(mark?: Mark, panel?: string): PanelView | undefined {
     return (
       this.#views.find(({ key }) => key === panel) ??
-      (mark && this.#views.find(({ inspector }) => inspector.marks.some((m) => m.mark === mark))) ??
+      (mark && this.#views.find(({ inspector }) => inspector.has(mark))) ??
       this.#views[0]
     );
   }

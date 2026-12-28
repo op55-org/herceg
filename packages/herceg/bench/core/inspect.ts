@@ -3,6 +3,7 @@
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { line } from "../../src/marks/line.ts";
+import { rule } from "../../src/marks/rule.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import { measure, N } from "./shared.ts";
 
@@ -99,4 +100,17 @@ export async function run(): Promise<void> {
       console.log(`${"  rows visited a reading".padEnd(48)} ${visits(c, places).toFixed(1)}`);
     }
   }
+
+  // A chart of many marks, each written with its own axes' formats.
+  const many = Array.from({ length: 5000 }, (_, i) => rule({ y: i, label: `r${i}` }));
+  measure(
+    "inspect: a new chart of 5,000 rules, read once",
+    () => {
+      const model = new ChartModel({ locale: "en-US", marks: many });
+      model.setSize(1000, 400, 1);
+      model.scene(estimateText);
+      model.inspect(500, 200);
+    },
+    { warmup: 3, samples: 15 },
+  );
 }

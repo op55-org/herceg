@@ -283,6 +283,8 @@ export class Inspector {
     return this.#formatValue;
   }
 
+  /** The scene's entries by mark. */
+  readonly #entries: ReadonlyMap<Mark, ReadableMark>;
   /** The scene entry owning each series, including its mark and chart index. */
   readonly #ownerOf = new Map<Series, ReadableMark>();
   /** The marks in the order the panel paints them (see scene/paint.ts), which picking follows. */
@@ -319,6 +321,7 @@ export class Inspector {
       if (text) this.#totaled.push({ mark, index, text });
       return owner;
     });
+    this.#entries = new Map(this.marks.map((entry) => [entry.mark, entry]));
     // By zIndex, ties as declared; the keyboard and descriptions keep `marks`' order.
     const z = ({ mark }: ReadableMark) => mark.spec.zIndex ?? 0;
     this.#painted = this.marks.some(z) ? [...this.marks].sort((a, b) => z(a) - z(b)) : this.marks;
@@ -813,12 +816,17 @@ export class Inspector {
     };
   }
 
+  /** Whether the scene inspected draws `mark`. */
+  has(mark: Mark): boolean {
+    return this.#entries.has(mark);
+  }
+
   /**
    * How `mark`'s values along `axis` are written, as its points' are; for a
    * mark the panel does not read, as its axes write them.
    */
   formatOf(mark: Mark | undefined, axis: "x" | "y"): Formatter {
-    const owner = mark && this.marks.find((one) => one.mark === mark);
+    const owner = mark && this.#entries.get(mark);
     if (owner) return this.#formatOf(owner, axis);
     return axis === "x" ? this.#formatX : this.axisOf(mark).formatY;
   }
