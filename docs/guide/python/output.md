@@ -204,7 +204,9 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
   it, naming their mark.
 - **Routes** are the application's: Herceg never adds one, so the
   application decides caching and access. A million-point line's payload
-  is 16 MB.
+  is 16 MB. Over a slow network, a route may answer with
+  `gzip.compress(web.payload(chart), 1)` and the header `Content-Encoding:
+  gzip` (5 MB); on a fast one, compressing takes longer than it saves.
 - **Mounting.** The script mounts every fragment when it loads and every
   one inserted later (HTMX swaps); removed fragments are destroyed. A
   replaced fragment mounts afresh, without its zoom or selection. Charts of
@@ -264,7 +266,7 @@ The server cannot update a chart it sent: send a new fragment.
 ## Flask, Django, and FastAPI
 
 `herceg.flask.init_app(app, url_prefix="/_herceg")` (`pip install
-'herceg[flask]'`) serves the engine's files, cached for good, and gives
+'herceg[flask]'`) serves the engine's files, compressed and cached for good, and gives
 templates `herceg_assets(nonce=None)` and `herceg_chart(chart, id=None,
 nonce=None, data_url=None)`:
 
@@ -297,6 +299,10 @@ Fragments and tags are safe for Jinja's and Django's templates (the
 - **Django.** List `web.manifest().directory` in `STATICFILES_DIRS` (as
   `("herceg", web.manifest().directory)`) and collect the files unchanged:
   a storage must not rewrite their hashed names.
+- **Compression.** The files shrink to a third with gzip, which outside
+  Flask is the server's to do: nginx's `gzip`, WhiteNoise's
+  `CompressedStaticFilesStorage` for Django, or Starlette's
+  `GZipMiddleware` for FastAPI.
 - Keep a deployment's earlier files until pages opened before it are gone.
 
 Complete apps: [Flask](../../../python/examples/flask_app.py) (a strict

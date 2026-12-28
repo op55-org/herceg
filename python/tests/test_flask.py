@@ -1,3 +1,6 @@
+import gzip
+import hashlib
+
 import pytest
 
 import herceg as hg
@@ -27,6 +30,31 @@ def test_assets_are_served_cached_for_good():
         assert response.data == web.asset_path(name).read_bytes()
     for name in ("manifest.json", "../web.py", "%2e%2e/web.py", "missing.js"):
         assert client.get(f"/_herceg/{name}").status_code == 404
+
+
+def test_assets_are_compressed_for_browsers_that_take_gzip():
+    client = app().test_client()
+    entry = web.manifest().entry
+    plain = web.asset_path(entry).read_bytes()
+
+    def get(accepted, **headers):
+        response = client.get(f"/_herceg/{entry}", headers={"Accept-Encoding": accepted, **headers})
+        assert response.headers["Vary"] == "Accept-Encoding"
+        return response
+
+    packed = get("gzip, br")
+    assert packed.headers["Content-Encoding"] == "gzip"
+    assert packed.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert gzip.decompress(packed.data) == plain
+    whole = get("br, gzip;q=0")
+    assert "Content-Encoding" not in whole.headers and whole.data == plain
+    # Each form is its own to caches, and to clients that ask for the rest of one.
+    tag = packed.headers["ETag"]
+    assert tag == f'"{hashlib.sha256(packed.data).hexdigest()[:32]}"' != whole.headers["ETag"]
+    assert get("gzip", **{"If-None-Match": tag}).status_code == 304
+    assert get("br", **{"If-None-Match": tag}).status_code == 200
+    part = get("gzip", Range="bytes=10-19", **{"If-Range": tag})
+    assert part.status_code == 206 and part.data == packed.data[10:20]
 
 
 def test_templates_get_the_assets_and_charts():
