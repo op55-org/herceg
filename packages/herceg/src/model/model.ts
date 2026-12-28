@@ -282,6 +282,9 @@ export type InteractionConfig = Omit<InteractionSpec, "clickable"> & {
    * `true`, rules, or (in code alone) a function of the item picked that
    * says whether a click on it acts, which a mounted chart calls as the
    * pointer moves onto an item, and as the keyboard cursor arrives at one.
+   * It reads the target a click would report, `provenance` and `rows` found
+   * only when read (some items' `rows` by a pass over the table: decide
+   * from `provenance` where that says enough).
    * It must answer at once, from what it closes over; give the chart a new
    * function (`update({ interaction })`) where what it answers changes.
    * Static exports, which draw no pointer, leave it out. @default false

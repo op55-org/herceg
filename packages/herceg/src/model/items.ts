@@ -46,7 +46,8 @@ export interface ItemTarget {
   readonly box: Box;
   /**
    * What it stands for in its data (see `Provenance`), as the input found
-   * it: on clicks, Enter, and secondary presses; never on hover.
+   * it: on clicks, Enter, and secondary presses, and found when read for a
+   * function given as `interaction.clickable`; never on hover.
    */
   readonly provenance?: Provenance | undefined;
   /**
@@ -54,8 +55,8 @@ export interface ItemTarget {
    * read when called: its row; every row sharing its `itemKey` value, or
    * its bar's position in its series; an aggregate's or a layout item's
    * rows; each within its panel and its mark's view. Rows dropped since
-   * are left out, and after a reset there are none. On clicks, Enter, and
-   * secondary presses of items of a table; never on hover.
+   * are left out, and after a reset there are none. For items of a table,
+   * where `provenance` is given.
    */
   readonly rows?: () => { readonly table: Table; readonly positions: Uint32Array };
 }

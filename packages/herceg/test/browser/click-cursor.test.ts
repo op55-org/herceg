@@ -772,6 +772,36 @@ describe("interaction.clickable", () => {
     "asks a function of the item picked, and a new one given as options change",
   );
 
+  it("gives a function what an item stands for and its rows, as its click does, found when read", async () => {
+    const sales = table({ region: ["N", "N"], city: ["a", "b"], n: [5, 1] });
+    const asked: ItemTarget[] = [];
+    const chart = await mount({
+      marks: [sunburst(sales, { path: ["region", "city"], value: "n" })],
+      interaction: {
+        clickable: (target) => {
+          asked.push(target);
+          return target.provenance!.groups.length === 1 && target.rows!().positions.length === 2;
+        },
+      },
+    });
+    chart.on("click", () => {});
+    const clicks = heard(chart, "click");
+    const region = drawnAt(chart, '[0,"N"]');
+    expect(await pointsAt(chart, region)).toBe(true);
+    expect(await pointsAt(chart, drawnAt(chart, '[0,"N","a"]'))).toBe(false);
+    await click(chart, ...region);
+    const { provenance, row } = clicks[0]!.target as ItemTarget;
+    expect(asked[0]).toMatchObject({ provenance, row });
+    // Once for both reads of one target; a hover, which asks for neither, says neither.
+    expect(asked[0]!.rows).toBe(asked[0]!.rows);
+    // The keyboard's words ask the same.
+    chart.root.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await frame();
+    const live = chart.root.querySelector("[aria-live]")!;
+    expect(live.textContent).toMatch(/^n\. N: 6 .*Press Enter to activate\.$/);
+  });
+
   it("shows with inspection: false, and not over a mark that picks nothing", async () => {
     const chart = await mount({
       marks: [ordered()],

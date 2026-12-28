@@ -974,8 +974,11 @@ of the chart's own actions applies.
 - In JavaScript, a function of the picked item (the `target` a `click`
   reports) returns whether it is declared. It is called on pointer moves
   and must not throw; a function that throws declares nothing, and its
-  error goes where the chart's scheduler reports errors. It is not
-  portable: specs and Python take `true` and rules.
+  error goes where the chart's scheduler reports errors. The target's
+  `provenance` and `rows` are worked out only when the function reads
+  them; `rows` can take a pass over the table at each move, so decide
+  from `provenance` where it says enough. A function is not portable:
+  specs and Python take `true` and rules.
 
 ```ts
 const chart = createChart(element, {

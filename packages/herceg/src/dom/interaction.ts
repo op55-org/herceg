@@ -786,13 +786,17 @@ export class Interaction {
   /**
    * Whether `target` is an item a click listener acts on, as
    * `interaction.clickable` declares (see `#declares`). A function given
-   * as it that throws is reported, as a listener that throws is, and
-   * declares nothing.
+   * as it reads the target a click would report; one that throws is
+   * reported, as a listener that throws is, and declares nothing.
    */
   #declared(target: Target | undefined): boolean {
     if (target?.kind !== "item" || !this.#declares()) return false;
+    const read = typeof this.#host.options().interaction?.clickable === "function";
     try {
-      return this.#clickable!(target, this.#rowOf.get(target) ?? (() => undefined));
+      return this.#clickable!(
+        read ? this.#asClicked(target) : target,
+        this.#rowOf.get(target) ?? (() => undefined),
+      );
     } catch (error) {
       report(error);
       return false;
@@ -4333,21 +4337,48 @@ export class Interaction {
    * click, Enter, or a secondary press captures it (hover takes neither).
    */
   #provenanced(target: Target | undefined): Target | undefined {
+    const stands = target?.kind === "item" && this.#standing(target);
+    if (!stands) return target;
+    // Found now, while the table is as it was picked in: a listener may change it before reading it.
+    void (target as ItemTarget).row;
+    return Object.assign(target!, { provenance: stands.provenance(), rows: stands.rows() });
+  }
+
+  /** `target` as `#provenanced` gives it, each of the two found when it is first read. */
+  #asClicked(target: ItemTarget): ItemTarget {
+    const stands = this.#standing(target);
+    if (!stands) return target;
+    const once = <T>(find: () => T): PropertyDescriptor => {
+      let found: { value: T } | undefined;
+      return {
+        enumerable: true,
+        get() {
+          found ??= { value: find() };
+          return found.value;
+        },
+      };
+    };
+    return Object.defineProperties({} as ItemTarget, {
+      ...Object.getOwnPropertyDescriptors(target),
+      provenance: once(stands.provenance),
+      rows: once(stands.rows),
+    });
+  }
+
+  /** What finds what the item of `target` stands for, and its rows; undefined before picking is here. */
+  #standing(target: ItemTarget) {
     const { model } = this.#host;
-    const mark = target?.kind === "item" && (model.config.marks[target.mark] as Mark | undefined);
-    if (!mark || !this.#picking) return target;
-    const { item, panel } = target as ItemTarget;
+    const mark = model.config.marks[target.mark] as Mark | undefined;
+    if (!mark || !this.#picking) return undefined;
+    const { item, panel } = target;
     const { provenanceOf, rowsOfItem } = this.#picking.module;
     // An aggregate's point, a row, or a layout's item.
     const picked =
-      this.#points.get(target as ItemTarget) ??
-      (this.#drawnAt.has(target as ItemTarget) ? undefined : "group");
-    // Found now, while the table is as it was picked in: a listener may change it before reading it.
-    void (target as ItemTarget).row;
-    return Object.assign(target!, {
-      provenance: provenanceOf(model, mark, item, panel),
-      rows: rowsOfItem(model, this.#items(), mark, item, panel, picked),
-    });
+      this.#points.get(target) ?? (this.#drawnAt.has(target) ? undefined : ("group" as const));
+    return {
+      provenance: () => provenanceOf(model, mark, item, panel),
+      rows: () => rowsOfItem(model, this.#items(), mark, item, panel, picked),
+    };
   }
 
   /**
