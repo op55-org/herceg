@@ -28,7 +28,7 @@ chart.widget()  # a live notebook chart
 ```
 
 - HTML and notebook output embed the engine, so they work offline: about
-  1.8 MiB for a file (720 KiB gzipped), and 2.1 MiB for a notebook's cell.
+  1.9 MiB for a file (740 KiB gzipped), and 2.1 MiB for a notebook's cell.
   [Street maps](../maps.md#street-maps) need access to their tile service.
   For a page of several charts, use [`herceg.web`](#web-pages), which loads
   the engine once.
@@ -179,15 +179,15 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
 - **Caching.** Files are named by a hash of their content: serve them with
   `Cache-Control: public, max-age=31536000, immutable`. Ten fragments of a
   200-point line are about 49 KB of HTML; ten `to_html(full_page=False)`
-  outputs are 17 MB.
-- **What a page downloads.** The engine once: 218 KiB gzipped in two files,
+  outputs are 20 MB.
+- **What a page downloads.** The engine once: 222 KiB gzipped in three files,
   with the series and annotation marks. Other marks, and features such as
   facets and row selections, load by family with the first chart that
   needs them, once per page
   ([which marks load together](../export.md#payloads-and-page-fragments)):
-  18 KiB for segments, 28 KiB for matrices (heatmaps, contours,
-  dendrograms), 41 KiB for distributions, 34 KiB for networks or 3D, and
-  47 KiB for layouts (pie to Sankey), with the code they share. The
+  13 KiB for segments, 30 KiB for matrices (heatmaps, contours,
+  dendrograms), 42 KiB for distributions, 36 KiB for networks, 35 KiB for
+  3D, and 50 KiB for layouts (pie to Sankey), with the code they share. The
   interaction controller follows each page's first frame. Serve every file
   `web.manifest().files` lists: a missing one fails the charts that need
   it, naming their mark.

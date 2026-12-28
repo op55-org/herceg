@@ -146,8 +146,9 @@ and the CPU would draw at least 20,000 faces (20,000 points, 10,000 surface
 cells, 20,000 line segments, or a mix). Whatever is nearer shows, crossings
 included. Lines are ribbons of constant screen width. Turning the camera
 uploads nothing. For a 1001 × 1001 surface (a million cells), a turn takes
-about [0.4 ms to the frame and 1.9 ms through WebGL drawing](../comparison.md#3d-charts)
-in Chrome. Edges are not antialiased.
+about [0.3 ms to the frame and 4.3 ms through WebGL drawing](../comparison.md#3d-charts)
+in Chrome over its first ten frames; after some 20 frames the GPU raises
+its clock and a turn is drawn in about 1 ms. Edges are not antialiased.
 
 When the browser drops the chart's WebGL context, the CPU draws until a new
 one is ready. A surface of more than 250,000 grid points is left out

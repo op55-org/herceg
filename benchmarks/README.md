@@ -166,30 +166,11 @@ median less sensitive to when its library ran:
 - Every scenario's first round keeps the order the seed gives it, whatever
   rounds follow: the later rounds' orders are drawn after them all.
 
-The committed results, measured at `8d0b63e9`, ran each library's hover
-moves in one block a run.
-
-The main Chrome, WebKit and Firefox suites and the 3D and React runs
-at `8d0b63e9` grouped up to eight scenarios per chunk, with all libraries
-for each scenario together. Before each chunk the runs waited up to ten
-minutes for a minute with other processes using less than 60% CPU in
-total on the shared machine. WebKit, Firefox, 3D and
-React ran during hours when other users had no heavy jobs running.
-WebKit's web content, GPU and network services counted as part of the
-benchmark even though they ran outside its process tree.
-
-Other processes' CPU use was sampled every 15 seconds. A peak of at least
-200% or a mean of at least 100% during a scenario triggered a retry of
-that scenario alone, with all its libraries. In the main Chrome suite a
-scenario ran up to six times (five retries), the first retry with the
-same wait as an initial chunk, and some kept attempts ran up to nine
-hours after the first. Later retries, and all three allowed retries in
-the other timed suites, waited up to three minutes for ten seconds
-below 60%. Each scenario kept the
-attempt with the least outside load. In these files `order.chunks` records
-each chunk's seed, planned order, peak and mean outside CPU use by scenario
-(`outsideCpu`) and the scenarios retained (`kept`). The file's date is
-the first chunk's. The bundle sizes come from a separate build.
+Each committed file is one whole run of its suite, made on 2026-12-27 in one
+session on an otherwise idle machine (load average 1.5 to 2.5): nothing was
+rerun or picked. In suites with a shuffled order, its `order` holds the
+seed and the order planned. `pdf-fonts-size.json` is a one-off with its own
+date.
 
 ### Input
 
@@ -345,10 +326,10 @@ is 0.008-0.067 ms in traces of every library and row (single moves up to
 the same CPU speed (the higher figures are the slow stretches described
 under "Notes"); the reading's median alone is 0.005-0.04 ms.
 TanStack's medium line is incorrect here through the benchmark's fault,
-not TanStack's: in these runs its adapter left the lines without the
-series (`z`) that TanStack's grouped focus goes by, so the tooltip showed
-one point, at times another series' than series 0's. The adapter now sets
-it; the published figures predate the fix.
+not TanStack's: this measurement ran with an adapter that gave the lines no
+series (`z`), which TanStack's grouped focus goes by, so the tooltip showed
+one point, at times another series' than series 0's. The suite's adapter
+sets it, and the committed results time the row.
 
 The adapters' observers run inside the library's own work, so they are
 in both timings and not in the difference; timed apart, they take 0.04 ms
@@ -415,18 +396,22 @@ and SVG, compositing) is not in them.
   conversion is also stored alone as `prepare`, as a diagnostic.
 - A pause before a short operation lets an otherwise idle CPU lower its
   clocks, and on machines that do, the operation can take several times
-  longer than in a continuous stream of input. Herceg's hover rows here measured
-  1.9-2.7 ms on an idle machine and 0.2-0.3 ms with a busy loop running
-  beside the browser (Apple M6, Chrome 157). On a machine others share,
+  longer than in a continuous stream of input. The committed results come
+  from an idle machine, and Herceg's hover rows there take 1.5-2.1 ms. In
+  one Chrome 157 session on the same Apple M6 they measured 1.9-2.7 ms
+  idle and 0.2-0.3 ms with a busy loop running beside the browser. The
+  same holds for live appends, grid mounts, filters, and selections of a
+  few milliseconds, in every library whose work is that light, while work
+  of tens of milliseconds hardly changes. On a machine others share,
   the state changes in stretches of moves: a trace shows every part of a
   move (dispatch, animation callbacks, style, paint, commit) about three
   times slower in the slow stretches, the same work at another speed.
-  A library's main and WebGL-done runs show how far a block's median
-  can depend on when it ran, where neither page has a WebGL context to wait
-  for: over 10 x 5,000 points in Firefox ("Other browsers" of the
-  comparison), they differ by a factor of three to five for four of the five
-  libraries measured, in either direction. So hover scenarios are timed in
-  rounds (see "Run order").
+  A library's main and WebGL-done runs show how far a median can depend on
+  when it ran, where neither page has a WebGL context to wait for: over
+  10 x 5,000 points most agree within 20% in Chrome and Firefox, but
+  uPlot's differ by a factor of two in Firefox (2.8 and 1.5 ms), and in
+  WebKit Herceg's (4.2 and 1.4 ms) and Plotly's (4.4 and 13.9 ms) by three.
+  Hover scenarios are timed in rounds to lessen this (see "Run order").
   Compare such figures only within one session, and a change to the
   harness only with both versions alternating in one page or in pages
   close together; see "Pointer interactions".
@@ -816,10 +801,10 @@ loading by 13–19 ms at 0 ms, cold or slow. A sample in which a frame
 showed the tooltip before the checks began fails the run. `frame` is a
 scheduling diagnostic. After a frame that a trusted move started, Chrome
 often waits a display refresh before the next one (about 20 ms after
-`drawn`). Compare `shown` instead. At `8d0b63e9`, with one chart and a
-0 ms delay, its median was 19.7 ms cold and 20.7 ms warm, with the warm
-samples ranging from 3.0 to 22.2 ms. Caches are `cold` (HTTP cache off),
-`warm` (chunks cached), and `slow` (cold, with
+`drawn`). Compare `shown` instead. In the committed results, with one
+chart and a 0 ms delay, its median is 19.7 ms cold and 21.0 ms warm, with
+the warm samples ranging from 18.5 to 21.8 ms. Caches are `cold` (HTTP
+cache off), `warm` (chunks cached), and `slow` (cold, with
 100 ms of latency per request and no bandwidth limit, Chrome's network
 emulation). `--baseline DIR` builds another herceg source tree into the
 same page for comparison; cases, and builds within each, run in a seeded
@@ -967,20 +952,20 @@ millisecond test compares the two builds' medians, not paired blocks: the
 crosshair's latency, 1.13 by its paired blocks, was 0.04 ms slower by its
 medians and not flagged (its work was).
 
-`results/interaction.json` compares `8d0b63e9` with `3616e131` in the same
+`results/interaction.json` compares `cf3f1b85b` with `8d0b63e9` in the same
 session. Ratios of candidate to baseline across the 30 sustained
-comparisons range from 0.87 to 1.05. None tripped the gate. Rule-drag
-work ratios were 0.80–0.99 across the six sustained blocks. In quiet
-mode the 30 ratios range from 0.88 to 1.01, though individual blocks
-range from 0.17 to 5.06. The gate applies only to sustained input.
+comparisons range from 0.92 to 1.10. The gate flagged one, the work of
+`pan-labels` (1.10, 0.16 ms slower). Three repeats of that fixture gave
+0.95, 0.99, and 1.09 for its work, and 1.01 to 1.19 for its latency, so the
+flag is within that fixture's noise. In quiet mode the 30 ratios range from
+0.88 to 1.04, though individual blocks range from 0.66 to 4.30. The gate
+applies only to sustained input.
 
 With other processes keeping about two cores busy, one engine measured
 against itself stays within 0.94–1.08 sustained and 0.84–1.22 quiet.
 A run under similar load flagged one comparison (the
 view-label pan's latency, 1.11 and 0.11 ms slower), so run the gate
-on a quiet machine. Against the engine at f316bdff, the crosshair and
-cross-filter measured within 0.94-1.03, and the hover listener's change,
-which there drew 22 ms after the move, draws in the move's frame (1.4 ms).
+on a quiet machine.
 
 ```sh
 npm run bench:interaction                     # this tree alone, both modes

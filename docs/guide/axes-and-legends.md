@@ -89,7 +89,7 @@ settles then); static output brings it along. A chart asks for more with:
 - visibility set in one panel (`setVisibility(key, shown, { panel })`), a
   mark hidden whole, or a mark's rows hidden by a field's value.
 
-It is about 32 KB of gzipped JavaScript, and about 5 KB more of format
+It is about 40 KB of gzipped JavaScript, and about 5 KB more of format
 patterns and markers it shares with the feature compiler, field displays,
 and tooltip fields, where none of those loaded them first. Its code takes
 0.2 to 0.6 MB of heap once a page, more where charts run more of it. A

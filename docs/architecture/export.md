@@ -511,8 +511,9 @@ before it.
 **Assets** (`python/js/build.mjs`). The pages' script is an ES module
 built with Rolldown, every file named by a hash of its content and of what
 it imports. A first build finds the modules the entry imports statically;
-the second puts them in one chunk, so a page fetches two files before its
-first frame (esbuild split the same modules into 46 by which lazy chunks
+the second puts them in one chunk, so a page fetches three files before its
+first frame: the entry, that chunk, and Rolldown's helper of under 200
+bytes (esbuild split the same modules into 46 by which lazy chunks
 share them). Lazy chunks are named for what they load (`matrix-*.js`,
 `interaction-*.js`); code two of them share is a chunk of its own, never a
 copy. Each `import()` of a lazy chunk also imports, in parallel, the shared

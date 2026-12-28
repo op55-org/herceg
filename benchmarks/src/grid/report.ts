@@ -78,7 +78,12 @@ function table(header: string[], rows: string[][]): string {
 }
 
 export function gridSection(results: GridResults): string {
-  const libraries = ORDER.filter((id) => id in results.libraries);
+  // The Vue and Svelte adapters mount the grid React's column stands for.
+  const libraries = ORDER.filter(
+    (id) =>
+      id in results.libraries &&
+      !("herceg" in results.libraries && (id === "herceg-vue" || id === "herceg-svelte")),
+  );
   const find = (scenario: string, library: string) =>
     results.results.find((row) => row.scenario === scenario && row.library === library);
   const notes: string[] = [];
