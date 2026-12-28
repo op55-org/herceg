@@ -27,7 +27,13 @@
 
 import { bestTurn, layoutCircular } from "../layout/circular.ts";
 import { adjacencyOf, componentsOf } from "../layout/components.ts";
-import { ForceSimulation, type LayoutFit, LINK_DISTANCE } from "../layout/force.ts";
+import {
+  direction,
+  ForceSimulation,
+  GOLDEN_TURN,
+  type LayoutFit,
+  LINK_DISTANCE,
+} from "../layout/force.ts";
 import { type LayerDirection, type Layered, layeredSteps } from "../layout/layered.ts";
 
 /** The layout a network asks for, its options filled in. */
@@ -716,9 +722,9 @@ function placeNew(
         sy += start[other * 2 + 1]!;
         count++;
       }
-      const angle = (hash(network.names[node]!) / 4294967296) * 2 * Math.PI;
-      start[node * 2] = sx / count + (LINK_DISTANCE / 3) * Math.cos(angle);
-      start[node * 2 + 1] = sy / count + (LINK_DISTANCE / 3) * Math.sin(angle);
+      const [dx, dy] = direction(hash(network.names[node]!) / 4294967296);
+      start[node * 2] = sx / count + (LINK_DISTANCE / 3) * dx;
+      start[node * 2 + 1] = sy / count + (LINK_DISTANCE / 3) * dy;
       placed[node] = 1;
     }
     for (let k = starts[node]!; k < starts[node + 1]!; k++) {
@@ -747,9 +753,9 @@ function placeNew(
   for (const members of lonely)
     for (const node of members) {
       const r = (LINK_DISTANCE / 3) * Math.sqrt(k + 0.5);
-      const angle = k++ * 2.399963;
-      start[node * 2] = cx + r * Math.cos(angle);
-      start[node * 2 + 1] = cy + r * Math.sin(angle);
+      const [dx, dy] = direction(k++ * GOLDEN_TURN);
+      start[node * 2] = cx + r * dx;
+      start[node * 2 + 1] = cy + r * dy;
     }
   return { start, lonely };
 }

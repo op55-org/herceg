@@ -160,7 +160,8 @@ function* placeComponent(
   const second = topEigenvector(product, k, first);
   // Coordinates C v / λ^(1/4): as classical MDS scales its axes, by the root of each eigenvalue of C C^T.
   for (const [axis, { vector, value }] of [first, second].entries()) {
-    const scale = value > 0 ? value ** -0.25 : 0;
+    // Square roots, as engines round other powers differently (see layout/force.ts).
+    const scale = value > 0 ? 1 / Math.sqrt(Math.sqrt(value)) : 0;
     for (let i = 0; i < size; i++) {
       let sum = 0;
       for (let j = 0; j < k; j++) sum += c[i * k + j]! * vector[j]!;
@@ -178,7 +179,9 @@ function* placeComponent(
     cy += placed[i * 2 + 1]! / size;
     for (let at = adjacency.starts[node]!; at < adjacency.starts[node + 1]!; at++) {
       const j = local[adjacency.neighbors[at]!]!;
-      total += Math.hypot(placed[i * 2]! - placed[j * 2]!, placed[i * 2 + 1]! - placed[j * 2 + 1]!);
+      const dx = placed[i * 2]! - placed[j * 2]!;
+      const dy = placed[i * 2 + 1]! - placed[j * 2 + 1]!;
+      total += Math.sqrt(dx * dx + dy * dy);
       links++;
     }
   }

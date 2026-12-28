@@ -10,7 +10,8 @@
 // than held together by a pull toward the center, which squeezes large
 // components out of shape. Everything is deterministic: the only randomness,
 // a nudge that separates nodes at the same place, comes from a generator
-// with a fixed seed.
+// with a fixed seed. Every step uses only what all engines round alike (no
+// Math.hypot, no power kept in full), as small differences grow over the ticks.
 //
 // A simulation also runs from given positions, with some nodes held where
 // they are and only some moving, for shorter: a network laid out again
@@ -224,7 +225,8 @@ export class ForceSimulation {
     const jiggle = jiggler();
     const ticks = this.#ticks;
     let alpha = this.#alpha;
-    const decay = 1 - (ALPHA_MIN / alpha) ** (1 / Math.max(1, ticks));
+    // The power in single precision, where every engine's is the same.
+    const decay = 1 - Math.fround((ALPHA_MIN / alpha) ** (1 / Math.max(1, ticks)));
     // Exact sums for small graphs. Otherwise a tree of the nodes, rebuilt
     // every tick; where few move, of those, and of the others one built once.
     let tree: NodeTree | undefined;
@@ -597,9 +599,7 @@ export function separate(
             const least = radii[i]! + radii[j]! + gap;
             if (d >= least) continue;
             if (d === 0) {
-              const angle = (i + j) * 2.399963;
-              dx = Math.cos(angle);
-              dy = Math.sin(angle);
+              [dx, dy] = direction((i + j) * GOLDEN_TURN);
               d = 1;
             }
             const push = (least - d) / 2 / d;
@@ -619,6 +619,22 @@ export function separate(
     }
     if (!moved) return;
   }
+}
+
+/** Turns a golden angle apart, whose multiples point every way evenly. */
+export const GOLDEN_TURN = 0.381966;
+
+/**
+ * A unit vector for each turn (1 is all the way round, 0 up), near enough
+ * evenly: from a rational parametrization of the circle, as engines round
+ * `Math.sin` and `Math.cos` differently.
+ */
+export function direction(turn: number): [number, number] {
+  const part = (turn * 2) % 2;
+  const half = part < 1 ? 1 : -1;
+  const t = 2 * (part % 1) - 1;
+  const l = 1 + t * t;
+  return [(half * (1 - t * t)) / l, (half * 2 * t) / l];
 }
 
 /** `value` within [lo, hi], or their middle when the range is empty. */
