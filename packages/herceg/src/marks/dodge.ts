@@ -60,9 +60,9 @@ export function slotsOf(
   const visible = series.filter((s) => !frame.hidden.has(s.key));
   const out = new Map<Series, Slot>();
   visible.forEach((s, i) => {
-    const roster = s.partition && rostersOf(frame)?.get(keyPrefix(s.partition)!);
-    const at = roster ? roster.indexOf(s.partition!) : -1;
-    const [index, count] = at >= 0 ? [at, roster!.length] : [i, visible.length];
+    const roster = s.partition ? rostersOf(frame)?.get(keyPrefix(s.partition)!) : undefined;
+    const at = roster?.get(s.partition!);
+    const [index, count] = at !== undefined ? [at, roster!.size] : [i, visible.length];
     out.set(s, { index, count, start: 0, size: 1 });
   });
   return out;
@@ -122,29 +122,32 @@ export function jitterOf(identity: number, seed: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** A partition's visible values, each with its place among them. */
+type Roster = Map<string, number>;
+
 /**
- * Each partition's visible values (by the scope prefix of their keys), in
+ * Each partition's roster (by the scope prefix of its values' keys), in
  * the order of the marks and their series, which marks dodge by.
  */
-function rosters(context: GroupSeries): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+function rosters(context: GroupSeries): Map<string, Roster> {
+  const out = new Map<string, Roster>();
   for (const { mark, series } of context.series as readonly MarkSeries[])
     for (const s of series) {
       // Marks of every panel follow the chart's visibility.
       const hidden = mark.spec.panel === "*" ? context.shared : context.hidden;
       if (!s.partition || hidden.has(s.key)) continue;
       const prefix = keyPrefix(s.partition)!;
-      const values = out.get(prefix) ?? [];
+      const values = out.get(prefix) ?? new Map();
       out.set(prefix, values);
-      if (!values.includes(s.partition)) values.push(s.partition);
+      if (!values.has(s.partition)) values.set(s.partition, values.size);
     }
   return out;
 }
 
-const ROSTERS = new WeakMap<GroupSeries, Map<string, string[]>>();
+const ROSTERS = new WeakMap<GroupSeries, Map<string, Roster>>();
 
 /** Rosters are made when a mark first dodges in a scene; its frames share one visibility snapshot. */
-function rostersOf(frame: Pick<Frame, "groupSeries">): Map<string, string[]> | undefined {
+function rostersOf(frame: Pick<Frame, "groupSeries">): Map<string, Roster> | undefined {
   const source = frame.groupSeries;
   if (!source) return undefined;
   let made = ROSTERS.get(source);

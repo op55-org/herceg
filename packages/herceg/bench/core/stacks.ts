@@ -4,6 +4,7 @@ import { col } from "../../src/data/expr.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { PositionStack } from "../../src/marks/position-stack.ts";
 import { SplitRows } from "../../src/marks/split.ts";
 import { RowStack } from "../../src/marks/stack.ts";
@@ -133,4 +134,26 @@ export async function run(): Promise<void> {
       model.scene(estimateText);
     });
   }
+
+  // Stacked bars of many series, whose slots are looked up by series.
+  const many = 5000;
+  const tall = table({
+    x: Float64Array.from({ length: many * 5 }, (_, i) => Math.floor(i / many)),
+    y: Float64Array.from({ length: many * 5 }, (_, i) => 1 + (i % 7)),
+    s: Array.from({ length: many * 5 }, (_, i) => `s${i % many}`),
+  });
+  const columns = new ChartModel({
+    legend: false,
+    marks: [bar(tall, { x: "x", y: "y", series: "s", stack: true })],
+  });
+  columns.setSize(800, 400, 1);
+  let row = 0;
+  measure(
+    "stack: append to 5,000 series of bars, then their scene",
+    () => {
+      tall.append({ x: [5], y: [3], s: [`s${row++ % many}`] });
+      columns.scene(estimateText);
+    },
+    { warmup: 5, samples: 20 },
+  );
 }
