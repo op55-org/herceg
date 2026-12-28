@@ -38,7 +38,7 @@ import {
   MOUNTED,
   PAUSE,
   Pace,
-  refusedReturning,
+  returning,
   rowsInView,
   Settling,
 } from "./remote-blocks.ts";
@@ -98,9 +98,10 @@ export abstract class RemoteModel<
   protected readonly settleDelay: number;
   protected disposed = false;
   #message: RemoteGridMessage | null = null;
-  /** The last failure, which may be of the totals, and the last of a block. */
+  /** The last failure, which may be of the totals; the last of the rows; and the last of a block. */
   protected error: Error | null = null;
   protected rowsError: Error | null = null;
+  #blockError: Error | null = null;
   /** Counts changes of what the rows show, compared with the last display. */
   protected arrangement = 0;
   #seenArrangement = -1;
@@ -231,8 +232,11 @@ export abstract class RemoteModel<
   /** Lets go of what the model keeps besides the blocks, as it is disposed. */
   protected close(): void {}
 
-  /** What else `retry` asks again: failed blocks are asked for in the next plan. */
-  protected retried(): void {}
+  /**
+   * What else `retry` asks again: failed blocks are asked for in the next
+   * plan. With `unanswered`, only what the source did not answer.
+   */
+  protected retried(_unanswered: boolean): void {}
 
   /** Reads the query again from a new snapshot, for data that changed where it lives. */
   abstract refresh(): void;
@@ -255,8 +259,23 @@ export abstract class RemoteModel<
       return;
     }
     for (const block of blocks) if (block.state === "failed") block.list.blocks.delete(block.index);
-    this.error = this.rowsError = null;
-    this.retried();
+    this.error = this.rowsError = this.#blockError = null;
+    this.retried(false);
+    this.changed();
+  }
+
+  /**
+   * Asks again for what the source did not answer ("unavailable"), as the
+   * page comes back online; what it answered wrongly stays failed.
+   * @internal
+   */
+  reconnected(): void {
+    const { expired } = this.active;
+    if (expired !== null) return;
+    for (const { state, code, list, index } of [...this.#blocks(this.active)])
+      if (state === "failed" && code === "unavailable") list.blocks.delete(index);
+    this.#recovered();
+    this.retried(true);
     this.changed();
   }
 
@@ -299,7 +318,7 @@ export abstract class RemoteModel<
       starting: revision.snapshot === null && !error && (revision.starting || !refusing),
       failed,
       error,
-      refused: refused?.refusal ?? null,
+      refused: refused?.failure ?? null,
       blocks,
       bytes,
     };
@@ -345,7 +364,7 @@ export abstract class RemoteModel<
     this.#largest = 0;
     this.#wantedFirst = -1;
     this.rangeAnchor = null;
-    this.error = this.rowsError = null;
+    this.error = this.rowsError = this.#blockError = null;
     this.arrangement++;
   }
 
@@ -452,10 +471,26 @@ export abstract class RemoteModel<
             this.#largest = Math.max(this.#largest, block.bytes + (block.shared?.bytes ?? 0));
             this.evict();
           } else list.blocks.delete(index);
+          this.#recovered();
           this.changed();
         },
         (error) => this.#failed(block, error),
       );
+  }
+
+  /** Lets go of a block's failure once no block shows failed with it, for that of one that still does. */
+  #recovered() {
+    const said = this.#blockError;
+    if (!said) return;
+    let left: Error | null = null;
+    for (const { state, failure } of this.#blocks(this.active)) {
+      if (state !== "failed") continue;
+      if (failure === said) return;
+      left = failure;
+    }
+    this.#blockError = left;
+    if (this.rowsError === said) this.rowsError = left;
+    if (this.error === said) this.error = left;
   }
 
   /** Whether an answer is still wanted: its block is the one asked for, of the query shown. */
@@ -479,16 +514,17 @@ export abstract class RemoteModel<
     const { revision } = list;
     revision.loading--;
     block.controller = null;
+    block.failure = failure;
+    block.code = code;
+    block.away = !this.#rendered.has(slotOf(list, index));
     if (code === "window-refused") {
       // That window alone: its rows show as not loaded, and the rest of the list reads on.
       block.state = "refused";
-      block.refusal = failure;
-      block.away = !this.#rendered.has(slotOf(list, index));
       this.touch(block);
     } else {
       block.state = "failed";
       if (code === "snapshot-expired") revision.expired ??= failure;
-      else this.error = this.rowsError = failure;
+      else this.error = this.rowsError = this.#blockError = failure;
     }
     if (revision.snapshot === null) revision.starting = false;
     // Failed blocks count against the cache too.
@@ -618,11 +654,10 @@ export abstract class RemoteModel<
     add(rendered, first - MOUNTED, last + MOUNTED, beside?.mounted);
     this.#rendered = new Set(rendered.keys());
     this.#working = new Set([...near, ...rendered.keys()]);
-    // Windows the source refused on their own, back in view after leaving it, are asked again.
+    // Windows refused on their own or not answered, back in view after leaving it, are asked again.
     let returned = false;
     for (const list of revision.lists.values())
-      if (refusedReturning(list.blocks, (index) => rendered.has(slotOf(list, index))))
-        returned = true;
+      if (returning(list.blocks, (index) => rendered.has(slotOf(list, index)))) returned = true;
     // A view grown smaller wants fewer blocks: the cache keeps no more than its
     // limits. Blocks dropped are none the grid has mounted (see `#working`),
     // but groups count the records loaded: listeners hear of it, last.
@@ -778,7 +813,7 @@ export abstract class RemoteModel<
     this.disposed = true;
     this.close();
     this.end(this.active);
-    this.error = this.rowsError = null;
+    this.error = this.rowsError = this.#blockError = null;
     this.#settling.stop();
     clearTimeout(this.#resting);
     super.dispose();

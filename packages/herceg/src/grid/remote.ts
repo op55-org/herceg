@@ -308,9 +308,12 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     this.#replace(this.#revision.query, true);
   }
 
-  protected override retried(): void {
-    this.#totalsError = null;
-    if (this.#totalsAsked?.state === "failed") this.#totalsAsked = null;
+  protected override retried(unanswered: boolean): void {
+    const asked = this.#totalsAsked;
+    if (asked?.state === "failed" && (!unanswered || asked.unanswered)) {
+      if (this.error === this.#totalsError) this.error = this.rowsError;
+      this.#totalsAsked = this.#totalsError = null;
+    }
     this.#askTotals();
   }
 
@@ -1118,6 +1121,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       revision,
       totals,
       state: "loading",
+      unanswered: false,
       fields: null,
       controller: new AbortController(),
     };
@@ -1144,6 +1148,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
         const { failure, code } = failureOf(error);
         if (this.#totalsAsked !== read) return;
         read.state = "failed";
+        read.unanswered = code === "unavailable";
         // An expired snapshot is the rows' failure too, kept until a refresh.
         if (code === "snapshot-expired") revision.expired ??= failure;
         else this.error = this.#totalsError = failure;
@@ -1841,6 +1846,8 @@ interface Asked {
   readonly revision: Revision;
   readonly totals: readonly GridAggregate[];
   state: "loading" | "loaded" | "failed";
+  /** Whether it failed for want of an answer. */
+  unanswered: boolean;
   fields: WindowRows | null;
   readonly controller: AbortController;
 }

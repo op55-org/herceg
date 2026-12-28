@@ -481,8 +481,10 @@ loaded windows of the list too. A window may say an `estimate`
 beside a null total, and a source may refuse one window
 (`"window-refused"`), which marks that block refused rather than failed:
 it is asked again only once its rows are rendered again after leaving
-(`refusedReturning`, which marks it away meanwhile), never by `retry`,
-and `status.refused` reports refusals only of blocks not away.
+(`returning`, which marks it away meanwhile), never by `retry`,
+and `status.refused` reports refusals only of blocks not away. A block
+that failed for want of an answer is asked again so too, and by `retry`,
+which the DOM grid also calls on the window's `online` event.
 
 **The tree of lists.** The model holds the answer as sibling lists: the
 query's rows or first-level groups, and under each expanded group its

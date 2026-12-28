@@ -433,6 +433,80 @@ describe("remote grids", () => {
     expect(m.status.failed).toBe(1);
   });
 
+  it("ask again for rows not answered as they come back into view, once each time", async () => {
+    const { source, pending, answer } = controlled(10_000);
+    const m = model(source, { settleDelay: 0, ahead: false });
+    await settle();
+    await answer();
+    const fail = async (code: "unavailable" | "invalid-response") => {
+      pending.shift()!.reject(new GridSourceError(code, "down"));
+      await settle();
+    };
+    const go = async (row: number) => {
+      m.scrollTo({ top: row * 28 });
+      await settle();
+      return pending.length;
+    };
+    expect(await go(1000)).toBe(1);
+    await fail("unavailable");
+    // Not while they stay in view, nor from out of it.
+    expect(await go(1010)).toBe(0);
+    expect(await go(0)).toBe(0);
+    expect(m.status).toMatchObject({ failed: 1, error: { message: "down" } });
+    expect(await go(1000)).toBe(1);
+    await fail("unavailable");
+    expect(await go(1010)).toBe(0);
+    await go(0);
+    // The failure is said until their answer comes.
+    expect(await go(1000)).toBe(1);
+    expect(m.status.error).toMatchObject({ message: "down" });
+    await answer();
+    expect(m.status).toMatchObject({ failed: 0, error: null });
+    // An answer that cannot be read would be no better for asking again.
+    expect(await go(2000)).toBe(1);
+    await fail("invalid-response");
+    await go(0);
+    expect(await go(2000)).toBe(0);
+  });
+
+  it.each([
+    ["unavailable", "invalid-response"],
+    ["invalid-response", "unavailable"],
+  ] as const)(
+    "ask again, back online, for what was not answered alone (%s, then %s)",
+    async (...codes) => {
+      const { source, pending, answer } = controlled(1000);
+      const m = model(source, { settleDelay: 0, ahead: false });
+      await settle();
+      await answer();
+      // Rows of two blocks in view.
+      m.scrollTo({ top: 495 * 28 });
+      await settle();
+      const offsets = pending.map(({ request }) => (request as { offset: number }).offset);
+      for (const code of codes) {
+        const failure = new GridSourceError(code, code);
+        // Its code can be read once only.
+        let read = 0;
+        Object.defineProperty(failure, "code", {
+          get: () => {
+            if (read++) throw new Error("Read again");
+            return code;
+          },
+        });
+        pending.shift()!.reject(failure);
+        await settle();
+      }
+      expect(m.status.failed).toBe(2);
+      m.reconnected();
+      await settle();
+      expect(pending.map(({ request }) => (request as { offset: number }).offset)).toEqual([
+        offsets[codes.indexOf("unavailable")],
+      ]);
+      await answer();
+      expect(m.status).toMatchObject({ failed: 1, error: { message: "invalid-response" } });
+    },
+  );
+
   it("refresh after a snapshot expires", async () => {
     const { source, pending, answer } = controlled();
     const m = model(source);

@@ -228,6 +228,23 @@ describe("remote grids in the browser", () => {
     expect(scroller.contains(document.activeElement)).toBe(true);
   });
 
+  it("ask again for rows that could not load as the page comes back online", async () => {
+    let failing = true;
+    const { source, requests } = synthetic(1000, () => failing);
+    const { grid, model } = mount(source);
+    await until(() => rows(grid)[0]!.state === "failed");
+    failing = false;
+    window.dispatchEvent(new Event("online"));
+    await until(() => rows(grid)[0]!.text === "0");
+    expect(model.status.error).toBeNull();
+    expect(grid.root.querySelector<HTMLElement>(".hg-status")!.hidden).toBe(true);
+    // Nothing failed: nothing is asked for.
+    const { length } = requests;
+    window.dispatchEvent(new Event("online"));
+    await frame();
+    expect(requests).toHaveLength(length);
+  });
+
   it("keep the rows above a notice whose own size changes, until destroyed", async () => {
     const { source } = synthetic(1000, () => true);
     const { grid } = mount(source);

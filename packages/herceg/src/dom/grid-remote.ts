@@ -148,6 +148,9 @@ export class LoadingRows implements GridExtras {
     };
     button.addEventListener("click", click, { signal: this.#listening.signal });
     this.#button = button;
+    // What failed for want of an answer is asked for again as the page comes back online.
+    const online = () => model.reconnected();
+    document.defaultView?.addEventListener("online", online, { signal: this.#listening.signal });
     this.#note = span("hg-status-note");
     notice.append(this.#text, button, this.#note);
     this.#notice = notice;

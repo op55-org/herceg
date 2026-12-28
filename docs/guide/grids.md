@@ -1121,6 +1121,13 @@ holds its sentences in a `.hg-status-text` element, then the button, then
 the grid's own note (a pivot's keys left out) in `.hg-status-note`, each
 hidden while empty, for a page to style.
 
+What failed for want of an answer (`"unavailable"`, which any other error a
+source throws counts as) the grid also asks for again by itself: all of it
+as the page comes back online (the window's `online` event), and a window
+of rows each time they come back into view after leaving. It asks once
+each time, so a server that is down is not asked over and over; rows in
+view meanwhile wait for the button.
+
 **Refresh.** `model.refresh()` reads the query again from a new snapshot,
 and the view stays where it is. Until the new snapshot's windows come, the
 list is as long as it was, and each expanded group (and each expanded in

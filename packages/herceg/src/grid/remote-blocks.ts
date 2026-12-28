@@ -55,7 +55,8 @@ export function blockOf<L extends BlockList>(list: L, index: number) {
     used: 0,
     bytes: 0,
     shared: null,
-    refusal: null,
+    failure: null,
+    code: null,
     away: false,
   };
 }
@@ -102,22 +103,24 @@ export function placeholderText(state: PlaceholderState, words: GridMessages): s
 }
 
 /**
- * Refused blocks whose rows the grid renders again after
+ * Blocks refused or not answered whose rows the grid renders again after
  * they left (`rendered(index)` says which it renders) are dropped, so the
- * plan asks for them again; the others not rendered are marked away, and
- * no longer the grid's refusal (`status.refused`). A refusal is not asked
- * again while it stays in view: a source refuses a window by how far it
- * lies from what it has read, and serves it once the rows before it are
- * read. Whether any was dropped or went away.
+ * plan asks for them again; the others not rendered are marked away (one
+ * refused is then no longer the grid's refusal, `status.refused`). They are
+ * not asked again while they stay in view: a source refuses a window by how
+ * far it lies from what it has read, and serves it once the rows before it
+ * are read, and one that is down is asked no more than its reader scrolls.
+ * Whether any was dropped or went away.
  */
-export function refusedReturning(
+export function returning(
   blocks: Map<number, RemoteBlock>,
   rendered: (index: number) => boolean,
 ): boolean {
   let changed = false;
   for (const [index, block] of blocks) {
+    if (block.code !== "window-refused" && block.code !== "unavailable") continue;
     // Rendered and not away, or away and not rendered: as it was.
-    if (block.state !== "refused" || rendered(index) !== block.away) continue;
+    if (rendered(index) !== block.away) continue;
     if (block.away) blocks.delete(index);
     else block.away = true;
     changed = true;

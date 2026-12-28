@@ -423,9 +423,10 @@ describe("a remote grid's totals row", () => {
     expect(grid.status.error?.message).toBe("The server is down");
     expect(grid.totalsRow!.cellAt(1)).toMatchObject({ state: "failed", text: "" });
     fail = false;
-    grid.retry();
+    // As "Try again" does; back online, totals answered wrongly are not asked again (below).
+    grid.reconnected();
     await settle();
-    expect(grid.status.totals).toBe("loaded");
+    expect(grid.status).toMatchObject({ totals: "loaded", error: null });
     expect(texts(grid)).toEqual(["Total", "4.5", "300"]);
     // An answer of the wrong shape is refused as windows' are.
     const wrong: GridSource = {
@@ -442,6 +443,10 @@ describe("a remote grid's totals row", () => {
       code: "invalid-response",
       message: 'The totals answer lacks "n"',
     });
+    refused.reconnected();
+    expect(refused.status.totals).toBe("failed");
+    refused.retry();
+    expect(refused.status.totals).toBe("loading");
     grid.dispose();
     refused.dispose();
   });

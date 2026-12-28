@@ -2,7 +2,7 @@ import type { Expression } from "../data/expression.ts";
 import type { GroupKey } from "../data/groups.ts";
 import type { GridRef } from "./base.ts";
 import type { GridQuery, GridRecordQuery, RowKey } from "./query.ts";
-import type { GridSourceError, RowsWindow, WindowRows } from "./source.ts";
+import type { GridSourceError, GridSourceErrorCode, RowsWindow, WindowRows } from "./source.ts";
 
 /** One query's answer, as a remote model has read it. */
 export interface RemoteRevision {
@@ -60,11 +60,13 @@ export interface RemoteBlock {
   /** What it keeps together with other blocks (a pivot's keys of the same rows), whose bytes count once. */
   shared: { readonly bytes: number } | null;
   /**
-   * The source's refusal of its window alone ("window-refused"), and
-   * whether its rows have been out of the rows the grid renders since
-   * (asked again as they come back).
+   * Why it failed, or the source refused its window alone
+   * ("window-refused"), and whether its rows have been out of the rows the
+   * grid renders since (see `returning`).
    */
-  refusal: GridSourceError | null;
+  failure: GridSourceError | null;
+  /** The failure's code as it was read, once: reading it runs the source's code. */
+  code: GridSourceErrorCode | null;
   away: boolean;
 }
 
