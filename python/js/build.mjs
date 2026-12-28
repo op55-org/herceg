@@ -7,7 +7,8 @@ import { build as rolldown } from "rolldown";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "src", "herceg", "static");
-mkdirSync(out, { recursive: true });
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out);
 const engine = join(here, "..", "..", "packages", "herceg", "src");
 const common = {
   bundle: true,
@@ -81,16 +82,23 @@ await esbuild.build({
   plugins: [noTiles],
   outfile: join(out, "herceg-static.js"),
 });
-// Notebook widgets and Streamlit components: ES modules, as anywidget and
-// Streamlit load them.
-for (const name of ["widget", "streamlit"]) {
-  await esbuild.build({
-    ...common,
-    entryPoints: [join(here, `${name}.ts`)],
-    format: "esm",
-    outfile: join(out, `herceg-${name}.js`),
-  });
-}
+// Notebook widgets: an ES module, as anywidget loads it.
+await esbuild.build({
+  ...common,
+  entryPoints: [join(here, "widget.ts")],
+  format: "esm",
+  outfile: join(out, "herceg-widget.js"),
+});
+// The Streamlit component: an ES module in a directory of its own, which
+// Streamlit serves (src/herceg/pyproject.toml), named by a hash of its
+// content, so that no browser draws with another version's.
+await esbuild.build({
+  ...common,
+  entryPoints: [join(here, "streamlit.ts")],
+  entryNames: "herceg-[hash]",
+  format: "esm",
+  outdir: join(out, "streamlit"),
+});
 // Web pages: an ES module and the chunks it imports, each named by a hash of
 // its content (and so of what it imports), served with long-lived caching
 // (herceg.web.assets()). The manifest lists the entry, the chunks it imports
@@ -100,7 +108,6 @@ for (const name of ["widget", "streamlit"]) {
 // 2, to fetch before the first frame). Marks of families the page's charts
 // do not draw, and what charts load later, stay chunks of their own.
 const web = join(out, "web");
-rmSync(web, { recursive: true, force: true });
 const input = {
   input: join(here, "web.ts"),
   resolve: { alias: common.alias },

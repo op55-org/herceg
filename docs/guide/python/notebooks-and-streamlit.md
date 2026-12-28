@@ -309,6 +309,11 @@ no arguments, called before the rerun.
   restoring zoom, hidden series, the brush where its values still are,
   drill roots, node positions, and cameras. Runs that change only how the
   chart looks keep clicked and lassoed rows.
+- **The engine.** Streamlit serves it as one file (about 750 KiB gzipped),
+  which each page loads once, however many charts it has. Where Streamlit does not find herceg among the
+  installed packages (a source tree on `PYTHONPATH`, say), or herceg was
+  installed after the server started, each changed chart carries the engine
+  instead (2 MB).
 - Give a chart a `key` to keep its selection when its data changes, and to
   show several charts with the same content.
 - Inside `st.form`, a selection reaches the script on submit; clicks do

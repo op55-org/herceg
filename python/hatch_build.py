@@ -13,7 +13,6 @@ BUNDLES = (
     "herceg.js",
     "herceg-static.js",
     "herceg-widget.js",
-    "herceg-streamlit.js",
     "spec.schema.json",
 )
 
@@ -31,6 +30,8 @@ class BundleCheck(BuildHookInterface):
             missing += [f"web/{name}" for name in listed if not (static / "web" / name).is_file()]
         else:
             missing.append("web/manifest.json")
+        if len(list((static / "streamlit").glob("herceg-*.js"))) != 1:
+            missing.append("streamlit/herceg-*.js (one file)")
         if missing:
             raise RuntimeError(
                 f"Missing {', '.join(missing)} in {static}. Run `npm run build:python` "

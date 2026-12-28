@@ -179,9 +179,8 @@ text to a point, second x scale (`twiny`), formatter callbacks (write an
 - Express plots drawn in a panel of another chart do not compute again in
   a live chart. They take tables, not `hg.ordered_table` or `hg.row_view`, which go
   to `hg.Chart`.
-- In Streamlit, a chart that changes between runs is sent whole, engine
-  included (about 740 KiB gzipped); unchanged charts are not resent. Hover
-  is not reported, nor pan and zoom without `on_viewport`.
+- In Streamlit, a chart that changes between runs is sent whole, with all
+  its data. Hover is not reported, nor pan and zoom without `on_viewport`.
 - Pivots and grids are TypeScript only. `hg.row_view`, `hg.group_rows`, and
   `hg.row_totals` send a question for the browser to answer; Python does
   not compute their rows. Each chart's views follow the channels of its

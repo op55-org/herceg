@@ -1,0 +1,9 @@
+# Tells Streamlit where the chart component's script is, so that it serves it as
+# a file each page loads once instead of sending it with every chart (streamlit.py).
+# The package itself is built from python/pyproject.toml.
+[project]
+name = "herceg"
+
+[[tool.streamlit.component.components]]
+name = "chart"
+asset_dir = "static/streamlit"

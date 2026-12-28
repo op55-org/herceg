@@ -523,4 +523,5 @@ trip. A manifest lists the entry, its static imports (preloaded with
 and module script with the page's nonce, which a module's imports inherit,
 so `script-src 'nonce-...'` alone admits them. `Chart.to_html`, the
 notebook widget, and the Streamlit component stay single files with every
-mark: their bytes are inline or served by the local Python process.
+mark: their bytes are inline or served by the local Python process
+([Streamlit](packages.md#the-python-package)).

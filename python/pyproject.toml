@@ -66,10 +66,10 @@ packages = ["src/herceg"]
 # The JavaScript bundles and the spec's schema are build outputs (npm run
 # build:python), so they are not tracked by git but must ship in every
 # distribution.
-artifacts = ["src/herceg/static/*.js", "src/herceg/static/*.json", "src/herceg/static/web/*"]
+artifacts = ["src/herceg/static/*.js", "src/herceg/static/*.json", "src/herceg/static/web/*", "src/herceg/static/streamlit/*"]
 
 [tool.hatch.build.targets.sdist]
-artifacts = ["src/herceg/static/*.js", "src/herceg/static/*.json", "src/herceg/static/web/*"]
+artifacts = ["src/herceg/static/*.js", "src/herceg/static/*.json", "src/herceg/static/web/*", "src/herceg/static/streamlit/*"]
 # The tests and the web test pages need the repository's fixtures and browsers.
 exclude = ["/tests", "/web-test"]
 

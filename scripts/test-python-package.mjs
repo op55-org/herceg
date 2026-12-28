@@ -61,9 +61,13 @@ from pathlib import Path
 license_text = Path(sys.argv[3]).read_bytes()
 import json
 with zipfile.ZipFile(sys.argv[1]) as wheel:
-    for name in ("herceg.js", "herceg-static.js", "herceg-widget.js", "herceg-streamlit.js", "spec.schema.json"):
+    for name in ("herceg.js", "herceg-static.js", "herceg-widget.js", "spec.schema.json"):
         path = "herceg/static/" + name
         assert wheel.getinfo(path).file_size > 0, "Empty bundle: " + path
+    # Streamlit's component, and the manifest that has Streamlit serve it.
+    components = [name for name in wheel.namelist() if name.startswith("herceg/static/streamlit/")]
+    assert len(components) == 1 and wheel.getinfo(components[0]).file_size > 0, "Expected one Streamlit script"
+    assert b'asset_dir = "static/streamlit"' in wheel.read("herceg/pyproject.toml")
     # The web assets: every file the manifest lists, and nothing else beside it.
     manifest = json.loads(wheel.read("herceg/static/web/manifest.json"))
     shipped = {name.removeprefix("herceg/static/web/") for name in wheel.namelist() if name.startswith("herceg/static/web/")}

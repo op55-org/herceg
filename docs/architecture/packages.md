@@ -144,7 +144,9 @@ columns as binary buffers, changed options as JSON.
 
 **Streamlit** (`herceg.streamlit.chart`, components v2) has no connection
 that outlives a script run, so every run sends the whole chart as one
-[binary payload](export.md#web-pages). Equal bytes keep the drawn chart;
+[binary payload](export.md#web-pages). The script is a file named by a hash
+of its content, which Streamlit serves from the package: it finds
+`herceg/pyproject.toml` when the server starts. Equal bytes keep the drawn chart;
 changed bytes remount it in the same container, restoring zoom, brush,
 drill roots, node positions (through `carryNodePositions`), and cameras
 where they still apply. Charts without a theme read the app's from the CSS

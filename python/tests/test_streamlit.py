@@ -131,7 +131,9 @@ def test_an_app_sends_the_chart_and_reads_its_selection():
     at = AppTest.from_function(app, default_timeout=60).run()
     assert not at.exception
     first, second = (element.proto for element in at.main if element.type == "bidi_component")
-    assert first.component_name == "herceg.chart" and first.js_content
+    # The script is a file Streamlit serves, not part of each chart's message.
+    assert first.component_name == "herceg.chart" and first.js_source_path
+    assert first.ByteSize() < 10_000
     header, buffers, _ = read(first.bytes)
     assert header["events"] == ["select", "click"]
     assert header["spec"]["marks"] == [{"type": "line", "x": "x", "y": "y", "data": "data"}]
@@ -170,6 +172,18 @@ def test_clicks_cannot_react_inside_forms():
     assert "streamlit.chart on_click: cannot react inside st.form" in error.message
     # A selection in a form is fine: it arrives when the form is submitted.
     assert len(at.get("bidi_component")) == 1
+
+
+def test_charts_carry_the_script_where_streamlit_finds_no_installed_herceg(monkeypatch):
+    from streamlit.components.v2.component_manager import BidiComponentManager
+
+    monkeypatch.setattr(
+        BidiComponentManager, "discover_and_register_components", lambda self, **_: None
+    )
+    at = AppTest.from_function(app, default_timeout=60).run()
+    assert not at.exception
+    (first, _) = (element.proto for element in at.main if element.type == "bidi_component")
+    assert "export" in first.js_content
 
 
 def test_the_example_app_runs():

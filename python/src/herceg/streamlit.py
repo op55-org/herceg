@@ -381,15 +381,23 @@ def _component() -> Callable[..., Any]:
     # new one per server or AppTest), and registering the same definition
     # again changes nothing.
     import streamlit.components.v2 as components
+    from streamlit.errors import StreamlitAPIException
 
-    return components.component("herceg.chart", js=_script())
+    try:
+        # The file Streamlit serves from the package (see pyproject.toml beside this module).
+        return components.component("herceg.chart", js="herceg-*.js")
+    except StreamlitAPIException:
+        # Streamlit found no installed herceg (a source tree on the path, say),
+        # so each chart carries the script.
+        return components.component("herceg.chart", js=_script())
 
 
 @cache
 def _script() -> str:
     # Streamlit reads a one-line string containing "/" as a file path; a
     # comment line keeps the bundle inline code whatever the minifier emits.
-    return "// herceg chart component\n" + _render.asset("herceg-streamlit.js")
+    (script,) = _render.asset_path("streamlit").glob("herceg-*.js")
+    return "// herceg chart component\n" + script.read_text(encoding="utf-8")
 
 
 def _click(payload: Any) -> InputEvent | None:
