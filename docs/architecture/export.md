@@ -521,7 +521,18 @@ chunks it would find only once it had arrived, so a family takes one round
 trip. A manifest lists the entry, its static imports (preloaded with
 `modulepreload`), and every file. `herceg.web.assets` writes the preloads
 and module script with the page's nonce, which a module's imports inherit,
-so `script-src 'nonce-...'` alone admits them. `Chart.to_html`, the
-notebook widget, and the Streamlit component stay single files with every
-mark: their bytes are inline or served by the local Python process
-([Streamlit](packages.md#the-python-package)).
+so `script-src 'nonce-...'` alone admits them. The notebook widget and the
+Streamlit component stay single files with every mark, served by the local
+Python process ([Streamlit](packages.md#the-python-package)).
+
+**HTML output** (`Chart.to_html`, notebook cells) embeds the same engine in
+packs, gzip in base64, of modules the build writes as CommonJS: what drawing
+any chart takes (223 KB), a pack for each family of marks and features the
+spec names, and what charts load once drawn (208 KB), unpacked only then.
+`web/families.ts` holds the one table of what a spec needs, which the build
+writes out for Python to read. A loader of 3 KB (`python/js/page-loader.ts`)
+unpacks with an inflater of its own (`inflate.ts`): the browser's
+`DecompressionStream` is asynchronous, and the chart must be in the page
+before its `load` event. It refuses data whose structure or length is
+damaged. Fragments on one page share modules, which are named by a hash of
+their content, so fragments of two versions of herceg each run their own.

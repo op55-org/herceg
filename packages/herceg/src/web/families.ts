@@ -17,35 +17,36 @@ import {
   type LoadKit,
   type LoadOptions,
   loadWith,
-  type MarkFactories,
   type SpecBuffer,
 } from "../spec/load-with.ts";
 import type { ChartSpec, MarkSpec } from "../spec/spec.ts";
 
-/** Each family's import: what it gives the loader. */
+/** Each family's module: what the kit takes of it is in `kitOf`. */
 const IMPORTS = {
-  shapes: () => import("../spec/families/shapes.ts").then((family) => family.SHAPES),
-  distributions: () =>
-    import("../spec/families/distributions.ts").then((family) => family.DISTRIBUTIONS),
-  matrix: () => import("../spec/families/matrix.ts").then((family) => family.MATRIX),
-  layouts: () => import("../spec/families/layouts.ts").then((family) => family.LAYOUTS),
-  networks: () => import("../spec/families/networks.ts").then((family) => family.NETWORKS),
-  maps: () => import("../spec/families/maps.ts").then((family) => family.MAPS),
-  "three-d": () => import("../spec/families/three-d.ts").then((family) => family.THREE_D),
-  waterfall: () => import("../spec/families/waterfall.ts").then((family) => family.WATERFALL),
+  shapes: () => import("../spec/families/shapes.ts"),
+  distributions: () => import("../spec/families/distributions.ts"),
+  matrix: () => import("../spec/families/matrix.ts"),
+  layouts: () => import("../spec/families/layouts.ts"),
+  networks: () => import("../spec/families/networks.ts"),
+  maps: () => import("../spec/families/maps.ts"),
+  "three-d": () => import("../spec/families/three-d.ts"),
+  waterfall: () => import("../spec/families/waterfall.ts"),
   tables: () => import("../spec/features/tables.ts"),
   selection: () => import("../spec/features/selection.ts"),
-  lineage: () => import("../model/lineage-kit.ts").then((module) => module.lineage),
+  lineage: () => import("../model/lineage-kit.ts"),
   panels: () => import("../spec/features/panels.ts"),
-  navigator: () => import("../model/navigator.ts").then((module) => module.rangeNavigator),
-  breaks: () => import("../scale/breaks.ts").then((module) => module.timeBreaks),
-  align: () => import("../layout/align.ts").then((module) => module.alignGroup),
+  navigator: () => import("../model/navigator.ts"),
+  breaks: () => import("../scale/breaks.ts"),
+  align: () => import("../layout/align.ts"),
 };
 
 /** A family of code a spec can need, which herceg/web loads when one does. */
 export type Family = keyof typeof IMPORTS;
 
-type Parts = { [F in Family]: Awaited<ReturnType<(typeof IMPORTS)[F]>> };
+/** Every family, in the order of their imports. */
+export const FAMILIES = Object.keys(IMPORTS) as Family[];
+
+type Modules = { [F in Family]: Awaited<ReturnType<(typeof IMPORTS)[F]>> };
 
 type MarkFamily =
   | "shapes"
@@ -58,7 +59,7 @@ type MarkFamily =
   | "waterfall";
 
 /** The family of each mark type herceg/web does not carry. */
-const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFamily> = {
+export const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFamily> = {
   segment: "shapes",
   histogram: "distributions",
   hexbin: "distributions",
@@ -85,12 +86,29 @@ const FAMILY_OF: Record<Exclude<MarkSpec["type"], keyof typeof SERIES>, MarkFami
   waterfall: "waterfall",
 };
 
-const MARK_FAMILIES = [...new Set(Object.values(FAMILY_OF))];
+type FeatureFamily = Exclude<Family, MarkFamily>;
+
+/**
+ * Where a spec names the features whose code herceg/web does not carry
+ * ("*" stands for any entry). Python reads it, with FAMILY_OF, to embed the
+ * code a chart's HTML needs (python/js/build.mjs).
+ */
+export const FEATURE_PATHS: Record<FeatureFamily, readonly string[]> = {
+  // Views, derived tables, groups, and totals are made from a source.
+  tables: ["data.*.source"],
+  // Views following a store's channels, and bindings, hold selection stores.
+  selection: ["data.*.view.selection", "rowSelection"],
+  lineage: ["rowSelection"],
+  panels: ["facet", "panels"],
+  navigator: ["navigator"],
+  breaks: ["x.breaks"],
+  align: ["align"],
+};
 
 /** Families imported, or importing: one import each per page, until one fails. */
 const loading = new Map<Family, Promise<unknown>>();
-/** What the families imported give, for specs that need nothing more. */
-const loaded: Partial<Parts> = {};
+/** The families imported, for specs that need nothing more. */
+const loaded: Partial<Modules> = {};
 /** How a family is imported: `load`, its own import, unless a test says otherwise. */
 type Importer = (family: Family, load: () => Promise<unknown>) => Promise<unknown>;
 let importFamily: Importer = (_, load) => load();
@@ -125,43 +143,67 @@ export async function loadSpecWithFamilies(
   } catch (error) {
     throw chartError(error, "validate");
   }
-  const kit = await kitFor(spec, load, signal);
-  signal?.throwIfAborted();
-  try {
-    return loadWith(kit, spec, buffers, load, unknown);
-  } catch (error) {
-    throw chartError(error, "validate");
-  }
-}
-
-/** The kit of what `spec` names, its families imported first where they are not yet. */
-async function kitFor(
-  spec: ChartSpec,
-  options: LoadOptions,
-  signal: AbortSignal | undefined,
-): Promise<LoadKit> {
   // A chart already gone starts no imports.
   signal?.throwIfAborted();
-  const needed = familiesOf(spec, options);
+  const needed = familiesOf(spec, load);
   const pending = [...needed].flatMap(([family, what]) =>
     family in loaded
       ? []
       : [importOnce(family).catch((error) => Promise.reject(failed(what, error)))],
   );
   if (pending.length > 0) await abortable(Promise.all(pending), signal);
-  // Only what the spec names: a spec loads alike whatever others loaded before it.
-  const part = <F extends Family>(family: F) => (needed.has(family) ? loaded[family] : undefined);
-  const marks: MarkFactories = { ...SERIES };
-  for (const family of MARK_FAMILIES) Object.assign(marks, part(family));
+  signal?.throwIfAborted();
+  try {
+    return loadWith(
+      kitOf(needed, (family) => loaded[family]!),
+      spec,
+      buffers,
+      load,
+      unknown,
+    );
+  } catch (error) {
+    throw chartError(error, "validate");
+  }
+}
+
+/** A family's module, by its name. */
+export type FamilyModules = <F extends Family>(family: F) => Modules[F];
+
+/** Loads `spec` at once, as `loadSpec` does, with the modules `given` has of the families it names. */
+export function loadSpecWithModules(
+  spec: ChartSpec,
+  buffers: readonly SpecBuffer[],
+  given: FamilyModules,
+): LoadedSpec {
+  const unknown = checkUnknown(spec);
+  return loadWith(kitOf(familiesOf(spec), given), spec, buffers, {}, unknown);
+}
+
+/**
+ * The kit of the families `needed`, and of no others that `given` has: a
+ * spec loads alike whatever others loaded before it.
+ */
+function kitOf(needed: ReadonlyMap<Family, string>, given: FamilyModules): LoadKit {
+  const of = <F extends Family>(family: F) => (needed.has(family) ? given(family) : undefined);
   return {
-    marks,
-    tables: part("tables"),
-    selection: part("selection"),
-    lineage: part("lineage"),
-    panels: part("panels"),
-    navigator: part("navigator"),
-    breaks: part("breaks"),
-    align: part("align"),
+    marks: {
+      ...SERIES,
+      ...of("shapes")?.SHAPES,
+      ...of("distributions")?.DISTRIBUTIONS,
+      ...of("matrix")?.MATRIX,
+      ...of("layouts")?.LAYOUTS,
+      ...of("networks")?.NETWORKS,
+      ...of("maps")?.MAPS,
+      ...of("three-d")?.THREE_D,
+      ...of("waterfall")?.WATERFALL,
+    },
+    tables: of("tables"),
+    selection: of("selection"),
+    lineage: of("lineage")?.lineage,
+    panels: of("panels"),
+    navigator: of("navigator")?.rangeNavigator,
+    breaks: of("breaks")?.timeBreaks,
+    align: of("align")?.alignGroup,
   };
 }
 
@@ -178,32 +220,43 @@ function familiesOf(spec: ChartSpec, options: LoadOptions = {}): Map<Family, str
   for (const { type } of spec.marks)
     if (Object.hasOwn(FAMILY_OF, type))
       need(FAMILY_OF[type as keyof typeof FAMILY_OF], `"${type}" marks`);
-  const data = Object.entries(spec.data ?? {});
-  // Views, derived tables, groups, and totals are made from a source.
-  const made = data.find(([, entry]) => "source" in entry);
-  if (made) need("tables", `data.${made[0]}`);
-  // Views following a store's channels, and bindings, hold selection stores.
-  const following = data.find(([, entry]) => "view" in entry && entry.view.selection);
-  if (following) need("selection", `data.${following[0]}.view.selection`);
-  if ([spec.rowSelection ?? []].flat().length > 0) {
-    need("selection", "rowSelection");
-    // Only derived tables, groups, and totals record the rows they come from,
-    // so only marks of them, or of tables given that do, route through lineage.
-    const given = options.tables;
-    const tables: Iterable<Table> =
-      given === undefined ? [] : given instanceof Map ? given.values() : Object.values(given);
-    if (
-      data.some(([, entry]) => "source" in entry && !("view" in entry)) ||
-      [...tables].some((table) => contributorsOf(table) !== undefined)
-    )
-      need("lineage", "rowSelection's lineage");
-  }
-  if (spec.facet) need("panels", "facet");
-  else if (spec.panels) need("panels", "panels");
-  if (spec.navigator) need("navigator", "navigator");
-  if (spec.x?.breaks) need("breaks", "x.breaks");
-  if (spec.align) need("align", "align");
+  for (const [family, paths] of Object.entries(FEATURE_PATHS) as [FeatureFamily, string[]][])
+    for (const path of paths) {
+      const at = givenAt(spec, path.split("."));
+      if (at !== undefined && (family !== "lineage" || readsLineage(spec, options)))
+        need(family, at);
+    }
   return needed;
+}
+
+/** Where `path` leads to something given in `value`, "*" standing for any key of an object. */
+function givenAt(value: unknown, [key, ...rest]: string[], at = ""): string | undefined {
+  if (key === undefined)
+    return value === undefined || value === null || value === false ? undefined : at;
+  if (typeof value !== "object" || value === null) return undefined;
+  for (const name of key === "*" ? Object.keys(value) : [key]) {
+    const found = givenAt(
+      (value as Record<string, unknown>)[name],
+      rest,
+      at ? `${at}.${name}` : name,
+    );
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Whether row selections of `spec` may bind marks of other tables than
+ * theirs: only derived tables, groups, and totals record the rows they
+ * come from, so only marks of them, or of tables given that do, route
+ * through lineage.
+ */
+function readsLineage(spec: ChartSpec, { tables = {} }: LoadOptions): boolean {
+  const given: Iterable<Table> = tables instanceof Map ? tables.values() : Object.values(tables);
+  return (
+    Object.values(spec.data ?? {}).some((entry) => "source" in entry && !("view" in entry)) ||
+    [...given].some((table) => contributorsOf(table) !== undefined)
+  );
 }
 
 /** Imports `family` once per page; a failed import is forgotten, so a later spec tries again. */

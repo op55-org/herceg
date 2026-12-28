@@ -103,17 +103,56 @@ def escape_html(text: str, *, url: bool = False) -> str:
     return _html.escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", replacement, text))
 
 
+@cache
+def _pack(name: str) -> str:
+    """A pack of the engine's code, as HTML embeds it: gzip in base64, a string of JavaScript."""
+    return f'"{base64.b64encode(asset_path(f"page/{name}.js.gz").read_bytes()).decode("ascii")}"'
+
+
+@cache
+def _page_manifest() -> dict[str, Any]:
+    return cast(dict[str, Any], json.loads(asset("page/manifest.json")))
+
+
+def _given(value: Any, path: Sequence[str]) -> bool:
+    """Whether ``path`` leads to something given in ``value``, "*" standing for any key."""
+    if not path:
+        return value is not None and value is not False
+    if not isinstance(value, dict):
+        return False
+    found = value.values() if path[0] == "*" else [value.get(path[0])]
+    return any(_given(each, path[1:]) for each in found)
+
+
+def _families(spec: dict[str, Any]) -> list[str]:
+    """The families of marks and features ``spec`` names, by the table the build
+    writes of them (packages/herceg/src/web/families.ts)."""
+    needs = _page_manifest()
+    marks = {needs["marks"].get(mark["type"]) for mark in spec["marks"]}
+    return [
+        *sorted(marks - {None}),
+        *(
+            family
+            for family, paths in needs["features"].items()
+            if any(_given(spec, path.split(".")) for path in paths)
+        ),
+    ]
+
+
 def html(spec: dict[str, Any], buffers: list[bytes], *, full_page: bool = True) -> str:
-    """HTML that renders the chart: the herceg bundle, the spec, and base64 buffers."""
+    """HTML that renders the chart: the engine's code for it, the spec, and base64 buffers."""
     element = f"herceg-{uuid.uuid4().hex[:12]}"
     width = f"{spec['width']}px" if "width" in spec else "100%"
     height = f"{spec.get('height', 320)}px"
-    # Fragments on one page share the first runtime, so charts with the same
-    # `sync` name share cursor and zoom.
+    # Packs are unpacked in this order, as far as the page's charts need them.
+    packs = ",".join(map(_pack, ["base", *_families(spec), "later"]))
+    # Fragments on one page share the first one's engine, so charts with the
+    # same `sync` name share cursor and zoom.
     body = (
         f'<div id="{element}" style="width:{width};height:{height}"></div>\n'
-        f"<script>if (!window.hercegPython) {{\n{asset('herceg.js')}\n}}</script>\n"
-        f"<script>hercegPython.render(document.getElementById({_script_json(element)}), "
+        f"<script>{asset('page/loader.js')}hercegPython.add({packs});</script>\n"
+        f'<script>hercegPython.render("{_page_manifest()["entry"]}", '
+        f"document.getElementById({_script_json(element)}), "
         f"{_script_json(spec)}, {_script_json(_encoded(buffers))});</script>"
     )
     if not full_page:

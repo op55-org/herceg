@@ -41,6 +41,8 @@ def test_html_embeds_herceg_and_the_data():
     assert page.startswith("<!doctype html>")
     assert "hercegPython.render(" in page
     assert "<title>Latency</title>" in page
+    # The engine is embedded compressed, without the marks the chart has not.
+    assert len(page) < 700_000
     fragment = chart().to_html(full_page=False)
     assert not fragment.startswith("<!doctype") and "<script>" in fragment
 

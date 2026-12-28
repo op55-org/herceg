@@ -20,7 +20,7 @@ chart.save("chart.png")  # the chart's size at 96 dpi
 chart.save("figure.jpg", size=(6, 4), unit="in", dpi=300)
 chart.save("chart.pdf")
 hg.save(chart, "chart.webp", dpi=192)  # the same dispatch as chart.save
-chart.to_html(full_page=False)  # a <div> and script, the engine inlined
+chart.to_html(full_page=False)  # a <div> and scripts, the engine in them
 chart.to_spec()  # (spec dict, list of binary buffers)
 hg.spec_schema()  # the spec's JSON Schema, a dict (see Export, editors)
 chart.to_snapshot(id_prefix="latency")  # markup a web page hydrates
@@ -28,7 +28,16 @@ chart.widget()  # a live notebook chart
 ```
 
 - HTML and notebook output embed the engine, so they work offline: about
-  1.9 MiB for a file (740 KiB gzipped), and 2.1 MiB for a notebook's cell.
+  0.6 MB for a file or a notebook's cell, compressed, with the marks and
+  features the chart uses. The chart is drawn before the page's `load`
+  event, so programs that print or photograph pages catch it.
+- Under a Content Security Policy, HTML output needs
+  `script-src 'unsafe-inline'`, or `script-src 'nonce-...'` with that nonce
+  put on each of its `<script>` tags. Hashes of those scripts are not
+  enough, as they add the engine's own, unless the policy has
+  `'strict-dynamic'` too. The chart draws at its size under any
+  `style-src`. Pages that allow scripts only from their own origin can use
+  [`herceg.web`](#web-pages).
   [Street maps](../maps.md#street-maps) need access to their tile service.
   For a page of several charts, use [`herceg.web`](#web-pages), which loads
   the engine once.
@@ -179,7 +188,7 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
 - **Caching.** Files are named by a hash of their content: serve them with
   `Cache-Control: public, max-age=31536000, immutable`. Ten fragments of a
   200-point line are about 49 KB of HTML; ten `to_html(full_page=False)`
-  outputs are 20 MB.
+  outputs are 6 MB.
 - **What a page downloads.** The engine once: 222 KiB gzipped in three files,
   with the series and annotation marks. Other marks, and features such as
   facets and row selections, load by family with the first chart that
@@ -198,9 +207,11 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
   one inserted later (HTMX swaps); removed fragments are destroyed. A
   replaced fragment mounts afresh, without its zoom or selection. Charts of
   separate fragments sync as charts of one page do.
-- **Content Security Policy.** Fragments hold no script, so they work under
-  `script-src 'nonce-...'` (with or without `'strict-dynamic'`), without
-  `'unsafe-inline'` or `'unsafe-eval'`. Give the nonce to `web.assets` and
+- **Content Security Policy.** Fragments hold no script, and the page's one
+  script is a file, so they work under `script-src 'nonce-...'` (with or
+  without `'strict-dynamic'`), or `script-src` naming the origin that serves
+  the files (`'self'`), without `'unsafe-inline'` or `'unsafe-eval'`. Hashes
+  alone refuse it: its tag has no `integrity`. Give the nonce to `web.assets` and
   `web.fragment`, whose style element reserves the chart's size: a policy
   of styles by nonce (`style-src 'self' 'nonce-...'`) needs nothing else,
   even with `style-src-attr 'none'`, since the engine styles what it draws

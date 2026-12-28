@@ -11,6 +11,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -241,6 +242,52 @@ FORM = """<!doctype html>
 </form>
 </body>
 </html>"""
+
+
+def cells() -> list[hg.Chart]:
+    """A chart of every kind, and two that name the families of marks and
+    features (packages/herceg/src/web/families.ts) no kind does."""
+    data = series()
+    groups = hg.group_rows(data, by="region", rows="count")
+    features = hg.Chart(
+        data,
+        title="Features",
+        x=hg.AxisOptions(breaks=[hg.Break(weekdays=["sat", "sun"])]),
+        navigator=True,
+        align="cells",
+        row_selection=hg.SelectionBinding("region"),
+    )
+    features.line(x="time", y="value", series="region")
+    statistics = hg.Chart(data, title="Statistics", row_selection=hg.SelectionBinding("region"))
+    left, middle, right = statistics.columns([1, 1, 1])
+    left.panel("violin").violin(x="region", y="value")
+    changes = middle.panel("changes")
+    changes.waterfall(x="time", y="value").segment(x="time", y=("value", "value"))
+    right.panel("groups").bar(x="region", y="rows", data=groups)
+    return [*(chart(kind) for kind in KINDS), features, statistics]
+
+
+@app.get("/test/cells")
+def test_cells() -> str:
+    """The charts as notebooks show them, each frame with the engine's code for
+    its chart, and a script that keeps what its load event finds drawn."""
+    record = """<head><script>addEventListener("load", () => {
+      window.atLoad = {
+        drawings: document.querySelectorAll("svg, canvas").length,
+        refusal: document.querySelector('[role="alert"]')?.textContent,
+      };
+    })</script>"""
+    markup = (each._repr_html_() for each in cells())
+    return "<!doctype html>" + "".join(
+        cell.replace(escape("<head>"), escape(record), 1) for cell in markup
+    )
+
+
+@app.get("/test/html")
+def test_html() -> str:
+    """HTML output of two charts, as one page holds them."""
+    first, second = (chart(kind).to_html(full_page=False) for kind in ("line", "heatmap"))
+    return f"<!doctype html>{first}\n<!-- next -->\n{second}"
 
 
 @app.get("/test/form")

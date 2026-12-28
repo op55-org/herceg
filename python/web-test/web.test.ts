@@ -7,6 +7,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { type Browser, chromium, firefox, type Page, webkit } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFirefoxAppData } from "../../scripts/browser/firefox.ts";
@@ -18,6 +19,7 @@ declare global {
     posted: string[];
     pwned?: number;
     web: typeof import("../../packages/herceg/src/web.ts");
+    atLoad?: { drawings: number; refusal: string | null | undefined };
   }
 }
 
@@ -229,6 +231,68 @@ describe.each(engines)("web pages in %s", (engine) => {
       expect(errors).toEqual([]);
       await context.close();
     }
+  });
+
+  it("draw every kind of notebook cell with the code its frame holds, by the load event", async () => {
+    const { context, page, errors } = await open(browser);
+    await page.setViewportSize({ width: 800, height: 8000 });
+    await page.goto(`${origin}/test/cells?csp=none`);
+    const frames = page.frames().slice(1);
+    expect(frames.length).toBeGreaterThan(KINDS.length);
+    for (const frame of frames) {
+      const { drawings, refusal } = await frame.evaluate(() => window.atLoad!);
+      expect(refusal, await frame.title()).toBeUndefined();
+      expect(drawings, await frame.title()).toBeGreaterThan(0);
+    }
+    // What a chart loads once drawn is in its frame too.
+    const [line] = frames;
+    await line!.locator("svg").first().hover();
+    await line!
+      .locator('div[aria-hidden="true"]:visible', { hasText: /eu|us/ })
+      .waitFor({ timeout: 5000 });
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  it("draw HTML output of two versions on one page, each with its own engine, at once", async () => {
+    const { context, page, errors } = await open(browser);
+    const html = await (await fetch(`${origin}/test/html?csp=none`)).text();
+    const [first, second] = html.split("<!-- next -->") as [string, string];
+    // Another version: its modules have other names, and its engine another mark on it.
+    const renamed = (code: string) => code.replace(/-[\w-]{8}\.js/g, "-another0.js");
+    const other = renamed(second).replace(/"(H4sI[^"]+)"/g, (_, pack) => {
+      const code = renamed(gunzipSync(Buffer.from(pack, "base64")).toString());
+      return `"${gzipSync(`window.another = true;${code}`).toString("base64")}"`;
+    });
+    for (const parts of [
+      [first, other],
+      [other, first],
+    ]) {
+      // What each call returns is used in the statement that calls it.
+      const body = parts
+        .join("")
+        .replace(
+          /<script>(hercegPython\.render\([\s\S]*?\));<\/script>/g,
+          (_, call) => `<script>views.push(${call}.getViewport());</script>`,
+        );
+      await page.route("**/two", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><script>views = []</script>${body}`,
+        }),
+      );
+      await page.goto(`${origin}/two`);
+      expect(
+        await page.evaluate(() => ({
+          views: (window as unknown as { views: object[] }).views.length,
+          another: (window as unknown as { another?: boolean }).another,
+          drawn: document.querySelectorAll("div[id^=herceg-]:has(svg text)").length,
+        })),
+      ).toEqual({ views: 2, another: true, drawn: 2 });
+      await page.unroute("**/two");
+    }
+    expect(errors).toEqual([]);
+    await context.close();
   });
 
   it("fetch the code of each family a page's charts draw once, and none they do not", async () => {

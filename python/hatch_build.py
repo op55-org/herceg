@@ -10,9 +10,10 @@ from pathlib import Path
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 BUNDLES = (
-    "herceg.js",
+    "page/loader.js",
     "herceg-static.js",
     "herceg-widget.js",
+    "page/manifest.json",
     "spec.schema.json",
 )
 
@@ -30,6 +31,13 @@ class BundleCheck(BuildHookInterface):
             missing += [f"web/{name}" for name in listed if not (static / "web" / name).is_file()]
         else:
             missing.append("web/manifest.json")
+        # What HTML output embeds: a pack for each family its manifest names, and two more.
+        manifest = static / "page" / "manifest.json"
+        if manifest.is_file():
+            needs = json.loads(manifest.read_text(encoding="utf-8"))
+            packs = {"base", "later", *needs["marks"].values(), *needs["features"]}
+            names = [f"page/{pack}.js.gz" for pack in sorted(packs)]
+            missing += [name for name in names if not (static / name).is_file()]
         if len(list((static / "streamlit").glob("herceg-*.js"))) != 1:
             missing.append("streamlit/herceg-*.js (one file)")
         if missing:

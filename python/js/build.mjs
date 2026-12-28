@@ -2,6 +2,7 @@
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import * as esbuild from "esbuild";
 import { build as rolldown } from "rolldown";
 
@@ -29,40 +30,23 @@ copyFileSync(
   join(here, "..", "..", "packages", "herceg", "spec.schema.json"),
   join(out, "spec.schema.json"),
 );
+/** An engine module's exports, to read a table of it here. */
+const tablesOf = async (file) => {
+  const built = await esbuild.build({
+    write: false,
+    bundle: true,
+    minify: true,
+    format: "esm",
+    entryPoints: [join(engine, file)],
+  });
+  const code = Buffer.from(built.outputFiles[0].text).toString("base64");
+  return import(`data:text/javascript;base64,${code}`);
+};
+const writeJson = (file, value) =>
+  writeFileSync(join(out, file), `${JSON.stringify(value, null, 2)}\n`);
 // The words a chart writes itself, and the places each holds, which the
 // Chart's `messages` are checked by.
-const messages = await esbuild.build({
-  write: false,
-  bundle: true,
-  format: "esm",
-  entryPoints: [join(engine, "options/messages.ts")],
-});
-const { MESSAGE_PLACES } = await import(
-  `data:text/javascript,${encodeURIComponent(messages.outputFiles[0].text)}`
-);
-writeFileSync(join(out, "messages.json"), `${JSON.stringify(MESSAGE_PLACES, null, 2)}\n`);
-// Browsers: a classic script defining `hercegPython.render`, so each chart's
-// HTML can inline it. The WebGL painter is inlined rather than split.
-const browser = await esbuild.build({
-  ...common,
-  write: false,
-  entryPoints: [join(here, "browser.ts")],
-  format: "iife",
-  globalName: "hercegPython",
-  outfile: join(out, "herceg.js"),
-});
-// esbuild writes control characters such as the series key separator
-// literally in strings. Keep their values in JS but the characters out of HTML.
-// A String.raw template would see the escapes literally. Keep it out of this bundle.
-const [script] = browser.outputFiles;
-writeFileSync(
-  script.path,
-  script.text.replace(
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: raw controls in the inline script
-    /[\x00-\x08\x0b\x0c\x0e-\x1f]/g,
-    (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
-  ),
-);
+writeJson("messages.json", (await tablesOf("options/messages.ts")).MESSAGE_PLACES);
 // Embedded engines: a classic script defining `hercegStatic`. Its street-map
 // tile layer is a stub, as static output draws no tiles and fetches nothing;
 // the browser bundles above and below include the real one.
@@ -185,7 +169,85 @@ const { output } = await rolldown({
 });
 const entry = output.find((file) => file.type === "chunk" && file.isEntry).fileName;
 const preload = initial(output).flatMap(({ fileName }) => (fileName === entry ? [] : [fileName]));
-writeFileSync(
-  join(web, "manifest.json"),
-  `${JSON.stringify({ entry, preload: preload.sort(), files: output.map((file) => file.fileName).sort() }, null, 2)}\n`,
+writeJson("web/manifest.json", {
+  entry,
+  preload: preload.sort(),
+  files: output.map((file) => file.fileName).sort(),
+});
+// HTML output and notebook cells: the engine as herceg/web's pages load it,
+// but as CommonJS modules in packs, which each HTML embeds and
+// page-loader.ts unpacks and runs. "base" is what drawing any chart takes;
+// each family of marks and features (web/families.ts) is a pack Python adds
+// for the specs that name it (_render.py); "later" is what charts load once
+// drawn, or for some options, unpacked only then.
+const page = join(out, "page");
+mkdirSync(page);
+const pageInput = { ...input, input: join(here, "page.ts") };
+const split = await rolldown({ ...pageInput, output: { format: "esm" }, write: false });
+const atOnce = new Set(initial(split.output).flatMap((chunk) => chunk.moduleIds));
+/** The modules the families are, in the order web/families.ts imports them. */
+let familyModules;
+const { output: modules } = await rolldown({
+  ...pageInput,
+  plugins: [
+    {
+      name: "family-modules",
+      generateBundle() {
+        const { dynamicallyImportedIds } = this.getModuleInfo(join(engine, "web/families.ts"));
+        familyModules = dynamicallyImportedIds;
+      },
+    },
+  ],
+  output: {
+    format: "cjs",
+    minify: true,
+    entryFileNames: "[name]-[hash].js",
+    chunkFileNames: "[name]-[hash].js",
+    codeSplitting: { groups: [{ name: "engine", test: (id) => atOnce.has(id) }] },
+  },
+  write: false,
+});
+const byName = new Map(modules.map((chunk) => [chunk.fileName, chunk]));
+/** `found`, with the chunks `name` needs added: with `lazy`, those it imports as it runs too. */
+const reach = (name, lazy, found) => {
+  if (found.has(name)) return found;
+  found.add(name);
+  const { imports, dynamicImports } = byName.get(name);
+  for (const next of lazy ? [...imports, ...dynamicImports] : imports) reach(next, lazy, found);
+  return found;
+};
+const moduleOf = (name, code) => `${JSON.stringify(name)}(require,exports,module){${code}}`;
+const pack = (name, chunks, ...more) => {
+  const code = [...chunks].map((chunk) => moduleOf(`./${chunk}`, byName.get(chunk).code));
+  code.push(...more);
+  // Text of ASCII alone takes browsers half the memory.
+  const script = `hercegPython.define({${code.join(",")}});`.replace(
+    /[^\0-\x7f]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  writeFileSync(join(page, `${name}.js.gz`), gzipSync(script, { level: 9 }));
+};
+const start = modules.find((chunk) => chunk.isEntry).fileName;
+const base = reach(start, false, new Set());
+pack("base", base);
+const { FAMILIES, FAMILY_OF, FEATURE_PATHS } = await tablesOf("web/families.ts");
+const chunksOf = new Map(
+  FAMILIES.map((family, i) => [
+    family,
+    modules.find((chunk) => chunk.facadeModuleId === familyModules[i]).fileName,
+  ]),
 );
+for (const [family, chunk] of chunksOf) {
+  // The name page-loader.ts asks for: the page module's covers its families' hashes.
+  const named = moduleOf(`./${start}/${family}`, `module.exports=require("./${chunk}")`);
+  pack(family, reach(chunk, true, new Set(base)).difference(base), named);
+}
+const families = new Set(chunksOf.values());
+pack("later", reach(start, true, new Set(families)).difference(base).difference(families));
+await esbuild.build({
+  ...common,
+  entryPoints: [join(here, "page-loader.ts")],
+  format: "iife",
+  outfile: join(page, "loader.js"),
+});
+writeJson("page/manifest.json", { entry: `./${start}`, marks: FAMILY_OF, features: FEATURE_PATHS });
