@@ -1435,7 +1435,9 @@ def bivariate(
         panels.append((key, grid))
     pooled = np.concatenate([grid.ravel() for _, grid in panels]) if panels else np.zeros(0)
     thresholds = (
-        numerics.mass_levels(pooled, proportions) if len(pooled) else np.zeros(len(proportions))
+        numerics.merge_equal(numerics.mass_levels(pooled, proportions))
+        if len(pooled)
+        else np.zeros(len(proportions))
     )
     effective = np.unique(thresholds)
     # Without a density (every panel's rows too few or too alike), there is nothing to band.

@@ -372,18 +372,52 @@ def test_kde_support_and_density_match_seaborn():
     assert np.allclose(numerics.density(sample, None, deviation, ours), expected, rtol=1e-10)
 
 
-def test_kde_2d_matches_scipy():
+def test_kde_sums_the_kernels_that_reach_the_grid():
+    # Values enough for several chunks, some of them far from the rest.
+    sample = np.r_[RNG.normal(0, 1, 5000), 40, -60]
+    grid = np.linspace(-61, 41, 300)
+    kernels = np.exp(-0.5 * ((grid[:, None] - sample) / 0.2) ** 2)
+    expected = kernels.mean(axis=1) / (0.2 * math.sqrt(2 * math.pi))
+    # Descending too, as a clip past the data makes a grid.
+    for order in (1, -1):
+        found = numerics.density(sample, None, 0.2, grid[::order])[::order]
+        assert np.allclose(found, expected, rtol=1e-12, atol=expected.max() * 1e-15)
+
+
+def test_kde_far_from_the_values_sums_every_kernel():
+    # A clip can leave a grid only the kernels' tails, whose shape still counts.
+    sample, grid, deviation = np.array([-1, 1]), np.linspace(-0.01, 0.01, 3), 0.07
+    tails = np.exp(-0.5 * ((grid[:, None] - sample) / deviation) ** 2).mean(axis=1)
+    peak = 1 / (deviation * math.sqrt(2 * math.pi))
+    assert np.allclose(numerics.density(sample, None, deviation, grid), tails * peak, atol=0)
+    found = numerics.density_2d(
+        sample, sample, None, np.eye(2) * deviation**2, grid, np.array([-1.0, 1.0])
+    )
+    near = np.exp(-0.5 * ((grid - np.array([[-1], [1]])) / deviation) ** 2) / 2
+    assert np.allclose(found, near * peak**2, atol=0)
+
+
+def test_levels_equal_but_for_rounding_merge_and_a_gentle_slope_does_not():
+    corners = 0.25 * (1 + np.array([0, 2e-16, 2e-16, 4e-16]))
+    assert numerics.merge_equal(np.append(corners, 0.5)).tolist() == [0.25] * 4 + [0.5]
+    slope = 1 + np.arange(10) * 2e-13
+    assert len(set(numerics.merge_equal(slope))) == 2
+
+
+# Correlations whose kernels are summed as matrix products, and one too strong for it.
+@pytest.mark.parametrize("correlation", [0.6, -0.98, 0.999])
+def test_kde_2d_matches_scipy(correlation):
     stats = pytest.importorskip("scipy.stats")
-    x = RNG.normal(0, 1, 200)
-    y = 0.6 * x + RNG.normal(0, 0.8, 200)
+    x = np.r_[RNG.normal(0, 1, 200), 9]
+    y = correlation * x + RNG.normal(0, math.sqrt(1 - correlation**2), 201)
     kde = stats.gaussian_kde(np.vstack([x, y]))
     covariance = numerics.kernel_covariance(np.vstack([x, y]), None, "scott", 1.0)
     assert np.allclose(covariance, kde.covariance, rtol=1e-12)
-    xs, ys = np.linspace(-3, 3, 15), np.linspace(-2, 2, 11)
+    xs, ys = np.linspace(-3, 10, 25), np.linspace(-3, 10, 21)
     grid = numerics.density_2d(x, y, None, covariance, xs, ys)
     gx, gy = np.meshgrid(xs, ys)
     expected = kde(np.vstack([gx.ravel(), gy.ravel()])).reshape(len(ys), len(xs))
-    assert np.allclose(grid, expected, rtol=1e-10)
+    assert np.allclose(grid, expected, rtol=1e-10, atol=expected.max() * 1e-14)
 
 
 def test_lowess_keeps_its_precision_far_from_zero():

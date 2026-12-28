@@ -15,7 +15,8 @@ behind it), so that results can be checked against those libraries:
 - letter values: Seaborn's ``LetterValues`` (its depth rules, and
   ``numpy.percentile``);
 - kernel densities: ``scipy.stats.gaussian_kde`` (Scott's and Silverman's
-  factors on the weighted sample covariance) on Seaborn's support grid;
+  factors on the weighted sample covariance) on Seaborn's support grid, each
+  kernel summed out to ``_REACH`` deviations;
 - hierarchical clustering: ``scipy.cluster.hierarchy.linkage`` row layout and
   ``dendrogram`` leaf order.
 
@@ -323,6 +324,15 @@ def letter_values(sorted_values: np.ndarray, k: int, full: bool) -> np.ndarray:
 
 BandwidthMethod = Literal["scott", "silverman"] | float
 
+#: How far a kernel is summed, in deviations: past it, it is below 1e-17 of its peak.
+_REACH = 9.0
+#: A grid whose peak is below this share of a kernel's lies far from the
+#: values: kernels are summed whole, since what `_REACH` leaves out would show.
+_FAINT = 1e-5
+#: Values whose kernels are summed at a time: few enough that they reach
+#: little of a grid, enough that NumPy's overhead per call is lost in the work.
+_KERNEL_CHUNK = 2048
+
 
 def _weights(n: int, weights: np.ndarray | None) -> np.ndarray:
     return np.full(n, 1 / n) if weights is None else weights / weights.sum()
@@ -372,17 +382,31 @@ def density(
 ) -> np.ndarray:
     """The Gaussian kernel density of 1D values at each grid point."""
     w = _weights(len(values), weights)
-    out = np.zeros(len(grid))
-    # One standardized distance, then its kernel, in place, per grid point and value.
-    buffer = np.empty((len(grid), min(len(values), _per_chunk(8, len(grid)))))
-    scale = 1 / (deviation * math.sqrt(2 * math.pi))
-    for start, z in _chunks(grid, values, buffer):
-        z /= deviation
-        np.square(z, out=z)
-        z *= -0.5
-        np.exp(z, out=z)
-        out += z @ w[start : start + z.shape[1]]
-    return out * scale
+    # In ascending order, a chunk's values reach few of the grid's points.
+    order = np.argsort(values)
+    per_chunk = min(_KERNEL_CHUNK, _per_chunk(8, len(grid)))
+    for reach in (_REACH * deviation, math.inf):
+        out = np.zeros(len(grid))
+        # One standardized distance, then its kernel, in place, per grid point and value.
+        for start in range(0, len(values), per_chunk):
+            chunk = order[start : start + per_chunk]
+            part = values[chunk]
+            near = _within(grid, part[0] - reach, part[-1] + reach)
+            z = np.subtract.outer(grid[near], part, dtype=np.float64)
+            z /= deviation
+            np.square(z, out=z)
+            z *= -0.5
+            np.exp(z, out=z)
+            out[near] += z @ w[chunk]
+        if (out > _FAINT).any():
+            break
+    return out / (deviation * math.sqrt(2 * math.pi))
+
+
+def _within(grid: np.ndarray, low: float, high: float) -> slice:
+    """The run of a monotonic grid's points from `low` to `high`."""
+    found = np.flatnonzero((grid >= low) & (grid <= high))
+    return slice(found[0], found[-1] + 1) if len(found) else slice(0)
 
 
 def _chunks(
@@ -430,32 +454,90 @@ def density_2d(
 ) -> np.ndarray:
     """The bivariate Gaussian kernel density on the grid ``xs`` by ``ys``,
     as an array indexed [y, x]."""
+    out = np.zeros((len(ys), len(xs)))
+    if len(x) == 0:
+        return out
     w = _weights(len(x), weights)
-    # Whiten with the kernel's Cholesky factor: the kernel becomes a unit
-    # normal. Differences from one origin first, so that coordinates far
-    # from zero keep their precision.
+    # In units of the kernel's deviations its exponent is -1/2 of
+    # dx^2 + (s dy - t dx)^2, from its Cholesky factor. Differences from one
+    # origin first, so that coordinates far from zero keep their precision.
     lower = np.linalg.cholesky(covariance)
-    inverse = np.linalg.inv(lower)
-    ox, oy = (float(np.mean(x)), float(np.mean(y))) if len(x) else (0.0, 0.0)
-    points = inverse @ np.vstack([x - ox, y - oy])
-    gx, gy = np.meshgrid(xs, ys)
-    grid = inverse @ np.vstack([gx.ravel() - ox, gy.ravel() - oy])
-    out = np.zeros(grid.shape[1])
-    # Two squared differences per element, summed into the first, then its kernel, in place.
-    per_chunk = min(points.shape[1], _per_chunk(16, grid.shape[1]))
-    first = np.empty((grid.shape[1], per_chunk))
-    second = np.empty_like(first)
-    for start, z in _chunks(grid[0], points[0], first):
-        u = _leading(second, z.shape[1])
-        np.subtract(grid[1][:, None], points[1][None, start : start + z.shape[1]], out=u)
-        np.square(z, out=z)
-        np.square(u, out=u)
-        z += u
-        z *= -0.5
-        np.exp(z, out=z)
-        out += z @ w[start : start + z.shape[1]]
-    norm = 2 * math.pi * float(np.prod(np.diag(lower)))
-    return (out / norm).reshape(len(ys), len(xs))
+    t = float(lower[1, 0] / lower[1, 1])
+    s = math.hypot(1, t)
+    ox, oy = float(np.mean(x)), float(np.mean(y))
+    sx, sy = float(lower[0, 0]), float(lower[1, 1]) * s
+    gx, gy = (xs - ox) / sx, (ys - oy) / sy
+    # Values in square tiles of the plane, each reaching the grid near it.
+    # Strongly correlated kernels do not split into factors that floats hold.
+    split = s < 7
+    half = 2 / s if split else 1.0
+    order, bounds, tiles = _tiles((x - ox) / (2 * half * sx), (y - oy) / (2 * half * sy))
+    reach = _REACH + half
+    # A tile costs about as much as the kernels of 4,096 grid points.
+    if len(tiles) * 4096 < len(x) * out.size:
+        for (tx, ty), first, last in zip(tiles, bounds[:-1], bounds[1:], strict=True):
+            cx, cy = (2 * tx + 1) * half, (2 * ty + 1) * half
+            columns, rows = _within(gx, cx - reach, cx + reach), _within(gy, cy - reach, cy + reach)
+            u, v = gx[columns] - cx, gy[rows] - cy
+            if len(u) == 0 or len(v) == 0:
+                continue
+            near = _split_kernels if split else _whole_kernels
+            # Values about the tile's center, a chunk of them at a time.
+            step = _per_chunk(16, len(u) + len(v) if split else len(u) * len(v))
+            for start in range(first, last, step):
+                part = order[start : min(last, start + step)]
+                p, q = (x[part] - ox) / sx - cx, (y[part] - oy) / sy - cy
+                out[rows, columns] += near(p, q, w[part], u, v, s, t)
+    del order
+    if not (out > _FAINT).any():
+        out[:] = 0
+        step = _per_chunk(16, out.size)
+        for start in range(0, len(x), step):
+            chunk = slice(start, start + step)
+            p, q = (x[chunk] - ox) / sx, (y[chunk] - oy) / sy
+            out += _whole_kernels(p, q, w[chunk], gx, gy, s, t)
+    return out / (2 * math.pi * float(lower[0, 0] * lower[1, 1]))
+
+
+def _tiles(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The order of points by the unit square they lie in, where each
+    square's run of them starts (and the last ends), and the squares."""
+    np.floor(x, out=x)
+    np.floor(y, out=y)
+    order = np.lexsort((y, x))
+    changed = np.diff(x[order]) != 0
+    changed |= np.diff(y[order]) != 0
+    bounds = np.r_[0, np.flatnonzero(changed) + 1, len(order)]
+    first = order[bounds[:-1]]
+    return order, bounds, np.stack([x[first], y[first]], axis=1)
+
+
+def _split_kernels(
+    p: np.ndarray, q: np.ndarray, w: np.ndarray, u: np.ndarray, v: np.ndarray, s: float, t: float
+) -> np.ndarray:
+    """The sum of ``density_2d``'s kernels at (p, q), weighing `w`, at each v
+    and u, as a matrix product: the exponent is a term of the value, a term
+    of the grid point, and u and v each times a term of the value."""
+    along_u, along_v = s * s * p - s * t * q, s * s * q - s * t * p
+    own = w * np.exp(-0.5 * (p * along_u + q * along_v))
+    down = np.exp(np.multiply.outer(v, along_v))
+    down *= own
+    v = v[:, None]
+    grid = np.exp(-0.5 * (u * u + np.square(s * v - t * u)))
+    return (down @ np.exp(np.multiply.outer(u, along_u)).T) * grid
+
+
+def _whole_kernels(
+    p: np.ndarray, q: np.ndarray, w: np.ndarray, u: np.ndarray, v: np.ndarray, s: float, t: float
+) -> np.ndarray:
+    """``_split_kernels``' sum, a kernel per grid point and value."""
+    dx, dy = np.subtract.outer(u, p), np.subtract.outer(v, q)
+    z = s * dy[:, None, :] - t * dx
+    np.square(z, out=z)
+    z += dx * dx
+    z *= -0.5
+    np.exp(z, out=z)
+    return z @ w
 
 
 def mass_levels(density: np.ndarray, proportions: np.ndarray) -> np.ndarray:
@@ -467,6 +549,16 @@ def mass_levels(density: np.ndarray, proportions: np.ndarray) -> np.ndarray:
     ordered = np.sort(values)[::-1]
     held = np.cumsum(ordered) / values.sum()
     return np.take(ordered, np.searchsorted(held, 1 - np.asarray(proportions)), mode="clip")
+
+
+def merge_equal(levels: np.ndarray) -> np.ndarray:
+    """Ascending levels, each no more than rounding above the least of those
+    before it taken as that one: the densities of symmetric data differ so."""
+    merged = levels.copy()
+    for i in range(1, len(merged)):
+        if merged[i] <= merged[i - 1] * (1 + 1e-12):
+            merged[i] = merged[i - 1]
+    return merged
 
 
 def normal_cdf(z: np.ndarray) -> np.ndarray:
