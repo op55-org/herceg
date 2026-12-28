@@ -1,7 +1,10 @@
-// Grids: looks over 100,000 and 1,000,000 rows, and a selection over a million rows.
+// Grids: looks over 100,000 and 1,000,000 rows, a selection over a million
+// rows, and 100,000 groups in order as rows arrive.
 
+import { count, sum } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
+import { groupRows } from "../../src/data/groups.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -219,5 +222,31 @@ export async function run(): Promise<void> {
       );
       model.dispose();
     }
+  }
+
+  // 100,000 collapsed groups of a million rows, in order again after each append.
+  {
+    const ROWS = 1_000_000;
+    const t = table({
+      user: Array.from({ length: ROWS }, (_, i) => `user-${(i * 7919) % 100_000}`),
+      v: Float64Array.from({ length: ROWS }, (_, i) => (i * 31) % 1009),
+    });
+    const view = rowView(t);
+    const groups = groupRows(view, { by: ["user"], ops: { rows: count(), total: sum("v") } });
+    const model = createGridModel({ data: view, groups, columns: [{ field: "v" }] });
+    model.setViewport(1200, 600);
+    for (const field of ["user", "total"]) {
+      model.setGroupSort([{ field }]);
+      measure(
+        `grid groups: 100k by ${field}, append a row and read a screen`,
+        () => {
+          t.append({ user: ["user-7"], v: [1] });
+          for (let row = 0; row < 22; row++) model.textAt(row, 0);
+        },
+        { warmup: 5, samples: 30 },
+      );
+    }
+    model.dispose();
+    groups.dispose();
   }
 }

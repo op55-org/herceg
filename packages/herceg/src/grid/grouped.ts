@@ -6,7 +6,7 @@
 
 import type { Fields } from "../data/expression.ts";
 import type { RowGroups } from "../data/groups.ts";
-import { keyComparator, rowComparator, type SortKey } from "../data/order.ts";
+import { keyComparator, rowComparator, rowSorter, type SortKey } from "../data/order.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { DataSelection } from "../data/selection.ts";
 import type { Table } from "../data/table.ts";
@@ -61,7 +61,7 @@ export interface Projection {
 export function project(
   groups: RowGroups,
   sort: readonly SortKey[],
-  isOpen: (id: string) => boolean,
+  isOpen: (group: number, depth: number) => boolean,
   tables: readonly Fields[] = groups.by.map((field) => groups.tableOf(field)),
   compare?: (table: Fields, keys: readonly SortKey[]) => (a: number, b: number) => number,
 ): Projection {
@@ -78,18 +78,21 @@ export function project(
   const orders = tables.map((table, depth) => {
     const keys = sort.filter(({ field }) => table.has(field));
     if (keys.length === 0) return null;
-    if (compare) return compare(table, keys);
-    return rowComparator(table, keys, (key) =>
-      groups.aggregates.some(({ name }) => name === key.field)
-        ? aggregateOrder(groups, depth, key)
-        : keyComparator(table, key),
-    );
+    if (!compare && keys.every(({ field }) => inTable(groups, table, field)))
+      return rowSorter(table, keys);
+    const order = compare
+      ? compare(table, keys)
+      : rowComparator(table, keys, (key) =>
+          groups.aggregates.some(({ name }) => name === key.field)
+            ? aggregateOrder(groups, depth, key)
+            : keyComparator(table, key),
+        );
+    return (list: Int32Array) => list.sort(order);
   });
   let shown = 0;
   let row = 0;
   const visit = (list: Int32Array, depth: number) => {
-    const order = orders[depth];
-    if (order) list.sort(order);
+    orders[depth]?.(list);
     for (let i = 0; i < list.length; i++) {
       const group = list[i]!;
       const at = shown++;
@@ -99,7 +102,7 @@ export function project(
       places[at] = i;
       siblings[at] = list.length;
       rank[depth]![group] = at;
-      if (!isOpen(groups.idOf(group, depth))) continue;
+      if (!isOpen(group, depth)) continue;
       open[depth]![group] = 1;
       if (depth === last) row += groups.size(group, depth);
       else visit(groups.childrenOf(group, depth).slice(), depth + 1);
@@ -111,6 +114,22 @@ export function project(
   );
   starts[shown] = row;
   return { groups, count: shown, heads, depths, starts, places, siblings, rank, open };
+}
+
+/**
+ * Whether a level's groups order by `field` as the values its table holds
+ * do. Not where some hold several values, which come before missing ones
+ * but are missing in the table, nor by times no date has, which show as
+ * missing (see `aggregateOrder`).
+ */
+function inTable(groups: RowGroups, table: Fields, field: string): boolean {
+  const aggregate = groups.aggregates.find(({ name }) => name === field);
+  if (!aggregate) return true;
+  if (aggregate.op === "only") return false;
+  return (
+    table.kind(field) !== "time" ||
+    table.numbers(field).every((value) => Number.isNaN(value) || !missingValue("time", value))
+  );
 }
 
 /** Values by raw kind and direction, then several and missing, with ties left to the row order. */

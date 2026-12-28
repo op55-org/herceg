@@ -1118,7 +1118,10 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
       ? project(
           groups,
           this.sortMode === "manual" ? [] : this.#groupSort,
-          (id) => this.#isOpen(id),
+          // Ids are made only where some groups are not as the others.
+          pivot || this.#toggled.size === 0
+            ? () => !pivot && this.#expandedByDefault
+            : (group, depth) => this.#isOpen(groups.idOf(group, depth)),
           pivot ? [pivot.fields] : undefined,
           pivot ? (_, keys) => pivot.compare(keys) : undefined,
         )
