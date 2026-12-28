@@ -672,7 +672,7 @@ export class Interaction {
   #outsideOn: readonly EventTarget[] = [];
   /** The series point a picked aggregate (a bin, a box, a cell) stands for, which pins read it at. */
   readonly #points = new WeakMap<ItemTarget, { series: Series; position: number }>();
-  /** Where in its series a picked row, or the keyboard cursor's, is drawn, which pins find it at. */
+  /** Where in its series a picked row, or the keyboard cursor's, is drawn, which pins find it at; layout items have no entry. */
   readonly #drawnAt = new WeakMap<ItemTarget, DrawnRow | undefined>();
   /** The one row a picked item stands for, of a table asked of, which clickable rules read. */
   readonly #rowOf = new WeakMap<ItemTarget, RowOf>();
@@ -1978,6 +1978,7 @@ export class Interaction {
     const marks = this.#host.model.config.marks;
     const mark = typeof key === "number" ? key : marks.findIndex(({ spec }) => spec.id === key);
     const { part } = item;
+    const { items } = this.#host.model;
     const target = this.#target(
       mark,
       part.kind === "group"
@@ -1987,38 +1988,38 @@ export class Interaction {
             position: part.position,
             series,
           }),
-      part.kind === "row" ? part : undefined,
+      // An item summing rows stands for one where its layout says so (a slice
+      // of one row); while a drill plays, a sector going, as its layout said.
+      part.kind === "row" ? part : (table) => items?.soleRowAt(part.key, table, drawn.panel),
       series?.key,
       drawn.panel,
       item.box,
     );
-    if (part.kind === "group") {
-      if (part.point) this.#points.set(target, part.point);
-      // An item summing rows stands for one where its layout says so (a slice
-      // of one row); while a drill plays, a sector going, as its layout said.
-      const { items } = this.#host.model;
-      this.#rowOf.set(target, (table) => items?.soleRowAt(part.key, table, drawn.panel));
-    }
+    if (part.kind === "group" && part.point) this.#points.set(target, part.point);
     return target;
   }
 
   /**
    * An item target: of mark `mark` (its index), keyed `item`, of the table
    * row `row` names (its identity taken now, its position read when asked),
-   * drawn where `row.series` says in its series.
+   * drawn where `row.series` says in its series; or of the one row `row`
+   * finds, looked for when first asked, while the table is as it was.
    */
   #target(
     mark: number,
     item: string,
-    row: { table: Table; position: number; series?: DrawnRow | undefined } | undefined,
+    row: { table: Table; position: number; series?: DrawnRow | undefined } | RowOf,
     series: string | undefined,
     panel: string,
     box: ItemTarget["box"],
   ): ItemTarget {
-    const markId = this.#host.model.config.marks[mark]?.spec.id;
-    const table = row?.table;
-    const identity = row && table!.identity(row.position);
-    const generation = table?.generation;
+    const owner = this.#host.model.config.marks[mark];
+    const markId = owner?.spec.id;
+    const found = typeof row === "function" ? undefined : row;
+    const table = found?.table ?? (owner as Mark | undefined)?.table;
+    const { generation, version } = table ?? {};
+    let identity = found && table!.identity(found.position);
+    let find = typeof row === "function" ? row : undefined;
     const target: ItemTarget = {
       kind: "item",
       mark,
@@ -2026,14 +2027,21 @@ export class Interaction {
       item,
       series,
       get row() {
-        const position = table ? table.positionOf(identity!, generation!) : -1;
+        if (!table) return undefined;
+        const sole = table.version === version ? find?.(table) : undefined;
+        find = undefined;
+        if (sole !== undefined) identity = table.identity(sole);
+        const position = identity === undefined ? -1 : table.positionOf(identity, generation!);
         return position >= 0 ? position : undefined;
       },
       panel,
       box,
     };
-    this.#drawnAt.set(target, row?.series);
-    if (row) this.#rowOf.set(target, (of) => (of === table ? row.position : undefined));
+    if (found) this.#drawnAt.set(target, found.series);
+    this.#rowOf.set(
+      target,
+      typeof row === "function" ? row : (of) => (of === table ? row.position : undefined),
+    );
     return target;
   }
 
@@ -4330,10 +4338,12 @@ export class Interaction {
     if (!mark || !this.#picking) return target;
     const { item, panel } = target as ItemTarget;
     const { provenanceOf, rowsOfItem } = this.#picking.module;
-    // An aggregate's point, a layout's item (of no row), or a row.
+    // An aggregate's point, a row, or a layout's item.
     const picked =
       this.#points.get(target as ItemTarget) ??
-      ((target as ItemTarget).row === undefined ? "group" : undefined);
+      (this.#drawnAt.has(target as ItemTarget) ? undefined : "group");
+    // Found now, while the table is as it was picked in: a listener may change it before reading it.
+    void (target as ItemTarget).row;
     return Object.assign(target!, {
       provenance: provenanceOf(model, mark, item, panel),
       rows: rowsOfItem(model, this.#items(), mark, item, panel, picked),

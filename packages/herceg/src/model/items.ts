@@ -36,7 +36,8 @@ export interface ItemTarget {
   /**
    * Its row's position in the mark's table, read when asked from the row
    * the input picked (so rows a listener drops never make it name another
-   * row); undefined for items of no one row, or once the row is gone.
+   * row); a layout item's (a slice, a radar's value), where it stands for
+   * one row. Undefined for items of no one row, or once the row is gone.
    */
   readonly row: number | undefined;
   /** The panel it is drawn in ("" in a chart of one panel). */

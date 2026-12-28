@@ -756,9 +756,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
     const keys = Object.keys(options);
     for (const key of keys)
       if (key !== "totalsLabel" && !DRAWN.includes(key))
-        throw new Error(
-          `${surface} update.${key}: unknown option; use fields, scales, encode, totalsLabel, messages, or totals`,
-        );
+        throw new Error(`${surface} update.${key}: unknown option; use ${this.updatable}`);
     if (keys.length === 0) return;
     // The settings stay the same object where nothing given is of them: what they wrote is kept by it.
     const settings: Writable<FormatSettings> =
@@ -780,6 +778,11 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       apply();
       this.notify();
     });
+  }
+
+  /** The options `update` takes, as its refusals list them. */
+  protected get updatable(): string {
+    return "fields, scales, encode, totalsLabel, messages, or totals";
   }
 
   /** The words the grid writes itself, as given (see `GridMessages`): the English defaults stand for what is left out. */

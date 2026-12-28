@@ -242,6 +242,42 @@ describe("remote grids", () => {
     expect(pending.map(({ request }) => [request.offset, request.snapshot])).toEqual([[50, "s1"]]);
   });
 
+  it("ask for none ahead once `ahead` is off, keeping the one asked for, and again once it is on", async () => {
+    const { source, pending, answer } = controlled();
+    const m = model(source);
+    const offsets = () => pending.map(({ request }) => request.offset);
+    await settle();
+    await answer();
+    expect(offsets()).toEqual([50]);
+    m.update({ ahead: false });
+    await settle();
+    expect(pending[0]!.signal.aborted).toBe(false);
+    await answer();
+    expect(m.textAt(50, 0)).toBe("50");
+    m.scrollTo({ top: 60 * 28 });
+    await settle();
+    expect(offsets()).toEqual([]);
+    // Undefined restores the default, as it does other options.
+    m.update({ ahead: undefined });
+    await settle();
+    expect(offsets()).toEqual([100]);
+  });
+
+  it("a listener's `ahead` stands over the update it hears of, and one not true or false is refused", async () => {
+    const { source, pending, answer } = controlled();
+    const m = model(source, { ahead: false });
+    const stop = m.subscribe(() => {
+      stop();
+      m.update({ ahead: false });
+    });
+    m.update({ fields: undefined, ahead: true });
+    await settle();
+    await answer();
+    expect(pending).toEqual([]);
+    expect(() => m.update({ ahead: "false" as never })).toThrow(/ahead: expected true or false/);
+    expect(() => model(source, { ahead: 0 as never })).toThrow(/ahead: expected true or false/);
+  });
+
   it("keep at most `maxRequests` in flight and abort those scrolled away", async () => {
     const { source, pending, answer } = controlled(10_000);
     const m = model(source, { maxRequests: 2 });

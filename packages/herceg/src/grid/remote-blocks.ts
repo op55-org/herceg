@@ -125,7 +125,8 @@ export interface BlockOptions {
    * Whether a block is asked for before it comes into view: the next one
    * the way the grid last scrolled, down at first, and in a remote pivot
    * across too. With false, blocks are asked for once they are in view, or
-   * hold the focused row. Exports read as they always do. @default true
+   * hold the focused row. Exports read as they always do. Changes through
+   * the model's `update`. @default true
    */
   ahead?: boolean;
   /**
@@ -156,9 +157,16 @@ export function blockLimits(options: BlockOptions, surface: string): Required<Bl
     cachedBlocks: positive(options.cachedBlocks, 16, "cachedBlocks"),
     cacheBytes: positive(options.cacheBytes, 8 * 2 ** 20, "cacheBytes"),
     maxRequests: positive(options.maxRequests, 2, "maxRequests"),
-    ahead: options.ahead ?? true,
+    ahead: aheadOf(options.ahead, surface),
     settleDelay,
   };
+}
+
+/** Whether blocks are read `ahead`, as an option gives it: by default they are. */
+export function aheadOf(ahead: unknown = true, surface: string): boolean {
+  if (typeof ahead !== "boolean")
+    throw new TypeError(`${surface} ahead: expected true or false; received ${ahead}`);
+  return ahead;
 }
 
 /** The rows in view, `[first, last)`, of `length` rows of `height` scrolled to `top`. */

@@ -17,11 +17,17 @@
 
 import type { GroupKey } from "../data/groups.ts";
 import type { Schema } from "../data/table.ts";
-import { BaseGridModel, type GridDisplay, type GridSettings } from "./base.ts";
+import {
+  BaseGridModel,
+  type GridDisplay,
+  type GridPresentation,
+  type GridSettings,
+} from "./base.ts";
 import { groupingId } from "./group-keys.ts";
 import type { GridQuery, GridSchema } from "./query.ts";
 import {
   abort,
+  aheadOf,
   type BlockOptions,
   blockLimits,
   DROPPED,
@@ -151,6 +157,33 @@ export abstract class RemoteModel<
     const stop = this.selectionStore.subscribe(changed);
     this.stopWith(stop);
     this.#schedule();
+  }
+
+  /**
+   * Changes how the grid presents its rows (see `BaseGridModel.update`), and
+   * `ahead`: undefined restores its default. Blocks asked for ahead before
+   * it is turned off are kept.
+   */
+  override update(options: GridPresentation<C> & { ahead?: boolean | undefined }): void {
+    if (typeof options !== "object" || options === null || !("ahead" in options)) {
+      super.update(options);
+      return;
+    }
+    const { ahead, ...rest } = options;
+    const before = this.#limits.ahead;
+    // Before the model's listeners hear, whose own change to it comes after this one.
+    this.#limits.ahead = aheadOf(ahead, this.settings.surface);
+    try {
+      super.update(rest);
+    } catch (error) {
+      this.#limits.ahead = before;
+      throw error;
+    }
+    if (this.#limits.ahead !== before) this.#schedule();
+  }
+
+  protected override get updatable(): string {
+    return "fields, scales, encode, totalsLabel, messages, totals, or ahead";
   }
 
   // For the models

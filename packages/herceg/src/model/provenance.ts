@@ -93,8 +93,9 @@ export interface ItemRows {
  * `picked` says what was picked: an aggregate's or a cell's point, whose
  * rows are those clicks select; "group" for a layout's item, whose rows
  * its items drawn give (a sector a drill leaves too), of whichever of the
- * mark's tables holds it (a network's nodes have their own); undefined for
- * a row's item, named by its key (`items`) with the panel's facet values.
+ * mark's tables holds it (a network's nodes have their own), or those of
+ * what it groups by (a radar's value); undefined for a row's item, named
+ * by its key (`items`) with the panel's facet values.
  */
 export function rowsOfItem(
   model: ChartModel,
@@ -126,7 +127,11 @@ export function itemPositions(
   if (!table) return undefined;
   if (picked === "group") {
     const owner = (JSON.parse(key) as unknown[])[0];
-    if (model.drawnMarks().some((d) => d.layout && d.mark === owner && d.panel === panel)) {
+    const layout = model
+      .drawnMarks()
+      .find((d) => d.layout && d.mark === owner && d.panel === panel)?.layout;
+    // Where the layout lists no rows, what the item groups by says them, below.
+    if (layout && (layout.rowsOf || !mark.groupsOf)) {
       const others = (mark as { otherTables?: readonly Table[] }).otherTables ?? [];
       for (const of of [table, ...others]) {
         const positions = model.items?.rowsAt(key, of, panel, hold);
@@ -134,6 +139,8 @@ export function itemPositions(
       }
       return { table, positions: [] };
     }
+    const sole = model.items?.soleRowAt(key, table, panel);
+    if (sole !== undefined) return { table, positions: [sole] };
   }
   const drawn = picked && picked !== "group" && model.panels().find(({ key }) => key === panel);
   if (drawn) {

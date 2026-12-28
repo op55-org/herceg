@@ -45,9 +45,10 @@ class DrawnItem:
     drawn in (``""`` in a chart of one panel), its ``kind``, its item
     ``key`` (None for marks with ``pick=False``, which clicks pass through),
     its series' key and ``hg.SeriesReference`` (the reference for marks with
-    an ``id``), the ``row`` it draws where it draws one, and ``rows``, the
-    rows it stands for as a click selects them: positions in its mark's data
-    (``row_table`` "data") or a network's nodes ("nodes"), ascending. ``box``
+    an ``id``), the ``row`` it draws, or a layout mark's item stands for, where
+    it is one, and ``rows``, the rows it stands for as a click gives them:
+    positions in its mark's data (``row_table`` "data") or a network's nodes
+    ("nodes"), ascending. ``box``
     is where it is drawn in the SVG's viewBox units, as far as its clip and
     any inset over it show it; a line's or area's observation, or a surface's
     grid point, its point."""

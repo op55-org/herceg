@@ -383,6 +383,8 @@ export class GaugeMark extends TableLayoutMark<GaugeSpec> implements LayoutMark,
             }
           : undefined,
       indexOf: (k) => (k === key ? 0 : -1),
+      rowsOf: (k, table) => (k === key && table === this.table && row >= 0 ? [row] : undefined),
+      soleRow: (k, table) => (k === key && table === this.table && row >= 0 ? row : undefined),
       summary: () => {
         const name = `Gauge of ${item.label}`;
         const range = `from ${ends(min)} to ${ends(max)}`;

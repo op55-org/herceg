@@ -26,6 +26,7 @@ import { Binnings, binGroup } from "../../src/marks/histogram2d.ts";
 import type { Mark, MarkKey } from "../../src/marks/mark.ts";
 import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
+import { radar } from "../../src/marks/radar.ts";
 import { sankey } from "../../src/marks/sankey.ts";
 import type { Series } from "../../src/marks/series.ts";
 import { treemap } from "../../src/marks/treemap.ts";
@@ -402,6 +403,56 @@ describe("layout items", () => {
       { field: "country", value: "France" },
     ]);
     expectRowsMatch(leaf, data);
+  });
+
+  it("name a radar's value by its spoke and series, holding every row it combines", () => {
+    const data = table({
+      skill: ["speed", "power", "range", "speed", "speed", "speed"],
+      player: ["Ana", "Ana", "Ana", "Bo", "Ana", "Ana"],
+      score: [8, 6, 4, 3, 5, Number.NaN],
+    });
+    const long = { category: "skill", value: "score", series: "player" } as const;
+    const finite = { from: -Number.MAX_VALUE, to: Number.MAX_VALUE, closed: true };
+    const speed = JSON.stringify([0, "Ana", "speed"]);
+    for (const reduce of ["last", "mean"] as const) {
+      const model = build({ marks: [radar(data, { ...long, reduce })] });
+      const value = standsFor(model, 0, speed, "", "group");
+      expect(value.groups).toEqual([
+        { field: "skill", value: "speed" },
+        { field: "player", value: "Ana" },
+        { field: "score", ...finite },
+      ]);
+      expect([...value.rows!().positions]).toEqual([0, 4]);
+      expectRowsMatch(value, data);
+      // Two rows; Bo's is one.
+      expect(model.items!.soleRowAt(speed, data as never, "")).toBeUndefined();
+      expect(model.items!.soleRowAt('[0,"Bo","speed"]', data as never, "")).toBe(3);
+    }
+    // A panel's radar, of its own rows.
+    const panels = build({
+      marks: [radar(data, { category: "skill", value: "score" })],
+      facet: facet("player"),
+    });
+    const inPanel = standsFor(panels, 0, '[0,"score","speed"]', "Bo", "group");
+    expect([...inPanel.rows!().positions]).toEqual([3]);
+    expectRowsMatch(inPanel, data);
+    // A spoke per field: rows with a value of it.
+    const wide = table({
+      name: ["A", "B", "A"],
+      a: [1, 2, Number.NaN],
+      b: [3, 4, 5],
+      c: [6, 7, 8],
+    });
+    const model = build({ marks: [radar(wide, { fields: ["a", "b", "c"], series: "name" })] });
+    const [a, b] = ["a", "b"].map((field) =>
+      standsFor(model, 0, JSON.stringify([0, "A", field]), "", "group"),
+    );
+    expect(a!.groups).toEqual([
+      { field: "name", value: "A" },
+      { field: "a", ...finite },
+    ]);
+    expect([a, b].map((item) => [...item!.rows!().positions])).toEqual([[0], [0, 2]]);
+    expectRowsMatch(b!, wide);
   });
 
   it("name a Sankey link by its ends, and a node by the links drawn into and out of it", () => {

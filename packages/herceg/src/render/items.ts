@@ -99,12 +99,12 @@ export interface DrawnItem {
   readonly seriesKey?: string;
   /** Its series as references name it (`Chart.referenceOf("series", seriesKey)`), for marks with an `id`. */
   readonly series?: SeriesReference;
-  /** The row it draws, where it draws one: its position in its mark's table. */
+  /** The row it draws, or the one a layout's item stands for, where there is one: its position in its mark's table. */
   readonly row?: number;
   /** Which of its mark's tables `rows` are of: its table, or a network's nodes. */
   readonly rowTable: "data" | "nodes";
   /**
-   * The rows it stands for, as a click on it selects them: positions in
+   * The rows it stands for, as a click on it gives them: positions in
    * that table at export time, ascending (its row; every row sharing its
    * `itemKey` value, or its bar's position in its series; a bin's, cell's,
    * box's, violin's, sector's, or node's rows).
@@ -565,6 +565,9 @@ class ItemReader {
         hold(before + rows.length - read);
       }
       const series = s && referenceOf("series", s.key, this.#marks);
+      // A layout's item stands for its one row, where it has one, as its target does.
+      const sole = table === mark.table && rows.length === 1 ? rows[0] : undefined;
+      const position = row ? row.position : sole;
       return {
         mark: index,
         ...(id !== undefined && { markId: id }),
@@ -573,7 +576,7 @@ class ItemReader {
         key: pick === false ? null : key,
         ...(s && { seriesKey: s.key }),
         ...(series && { series }),
-        ...(row && { row: row.position }),
+        ...(position !== undefined && { row: position }),
         rowTable: (table ?? mark.table) === mark.table ? "data" : "nodes",
         rows: Array.from(rows).sort((a, b) => a - b),
         box,

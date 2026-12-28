@@ -294,8 +294,10 @@ default, as in ECharts).
 
 Values beyond the dial fill it to that end and are written as they are;
 without a value, the track is empty and reads "–". Gauges animate value
-changes. They take no row selection. A gauge shows one value, with no
-needle, ticks, or threshold marker.
+changes. A click on one names the row whose value it shows (`target.row`
+and `target.rows()`), as [Python's events](interaction.md#events) do
+(`click.target.row`); it takes no `rowSelection`. A gauge shows one value,
+with no needle, ticks, or threshold marker.
 
 ## Funnels
 
@@ -361,9 +363,12 @@ hg.radar(players, fields=["speed", "power", "range"], series="name")
   sum too large to represent as `overflow` ([What charts
   leave out](data.md#what-charts-leave-out)). A vertex stands for the row
   whose value it shows (the last, the least, or the greatest), as tooltips'
-  fields read it, and for none where it sums or averages several. Without `series`, all rows
-  are one polygon named `label ?? value ?? "Value"`: the raw value field's
-  name for long data, or `"Value"` with `fields`, unless `label` names it.
+  fields read it, and for none where it sums or averages several. A click on
+  it gives every row it combines (`target.rows()`), its `row` where that is
+  one, and its category and series as its `provenance` ([What a clicked item
+  stands for](interaction.md#events)). Without `series`, all rows are one
+  polygon named `label ?? value ?? "Value"`: the raw value field's name for
+  long data, or `"Value"` with `fields`, unless `label` names it.
 - The ordinal `scales.color` lookup key is that polygon name without
   `series`, or each raw series value with it. A field display changes the
   readable title, keeping the raw key. `color` (Python `color=`) sets one
@@ -680,7 +685,8 @@ chart.getItems({ mark: "cells" }); // { revision, items: [{ key, names, label, v
 - **Selection.** Pies, funnels, treemaps, sunbursts, trees, Sankey diagrams,
   and networks take a `rowSelection`: clicks select an item's rows, and items
   draw their selected share ([Selected rows](interaction.md#selected-rows)).
-  Gauges and radars refuse one.
+  Gauges and radars refuse one; a click on them still names its rows
+  (`target.row` and `target.rows()`).
 - **Tooltips** read the item under the pointer; charts of items alone refuse
   the [inspection](interaction.md#inspection) modes `"nearest-x"` and
   `"nearest-y"`. `tooltip.fields` show more of an

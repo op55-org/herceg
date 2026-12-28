@@ -13,6 +13,7 @@ import { fitTickLabels, placeSpokeLabels, type SpokeLabel } from "../layout/rada
 import { oneLineText } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import type { CompiledFeatures } from "../model/features.ts";
+import type { ProvenanceGroup } from "../model/items.ts";
 import type { LegendEntry } from "../model/legend.ts";
 import { type Omission, Tally } from "../model/omissions.ts";
 import { RADAR_NAMES } from "../options/names.ts";
@@ -130,6 +131,8 @@ interface Values {
    * a sum or mean of several.
    */
   row: Int32Array;
+  /** Whether each entry's row is the only one it combines: 1, or 0. */
+  sole: Uint8Array;
   /** What each series leaves out of its rows (model/omissions.ts). */
   left: (readonly Omission[])[];
   /** Rows without a series, which no polygon holds. */
@@ -271,6 +274,7 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
     const spoke: number[] = [];
     const value: number[] = [];
     const row: number[] = [];
+    const sole: number[] = [];
     const left: (readonly Omission[])[] = [];
     let unsplit = 0;
     // Too many spokes are not drawn, so not read: that would cost time per
@@ -345,6 +349,7 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
           // A sum or mean of several rows is none of theirs.
           const one = counts[k] === 1 || reduce === "last" || reduce === "min" || reduce === "max";
           row.push(one ? shownRow[k]! : -1);
+          sole.push(+(counts[k] === 1));
         }
         left.push(tally.list());
         starts[s + 1] = spoke.length;
@@ -357,6 +362,7 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
       spoke: Uint8Array.from(spoke),
       value: Float64Array.from(value),
       row: Int32Array.from(row),
+      sole: Uint8Array.from(sole),
       left,
       unsplit,
     };
@@ -364,6 +370,24 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
 
   #key(id: string | number, series: string | null): string {
     return JSON.stringify([id, series]);
+  }
+
+  /**
+   * What the value keyed `key` groups by: its spoke's category (none for a
+   * spoke per field), its series' value, and finite values of the field it
+   * combines, which alone count.
+   */
+  groupsOf(key: string): ProvenanceGroup[] | undefined {
+    const { category, value, series, fields } = this.spec;
+    const [, name, spoke, ...rest] = JSON.parse(key) as (string | null)[];
+    if (spoke === undefined || rest.length > 0) return undefined;
+    const field = fields ? fields.find((field) => field === spoke) : value;
+    if (field === undefined) return undefined;
+    return [
+      ...(category === undefined ? [] : [{ field: category, value: spoke }]),
+      ...(series === undefined ? [] : [{ field: series, value: name ?? null }]),
+      { field, from: -Number.MAX_VALUE, to: Number.MAX_VALUE, closed: true },
+    ];
   }
 
   legend(
@@ -515,6 +539,10 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
       };
     };
     let places: Map<string, number> | undefined;
+    const indexOf = (key: string) => {
+      places ??= new Map(entries.map((_, i) => [keyOf(i), i]));
+      return places.get(key) ?? -1;
+    };
     return {
       geometry,
       itemAt(px, py) {
@@ -538,9 +566,10 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
         const box = { x: at[i * 2]! - r, y: at[i * 2 + 1]! - r, width: 2 * r, height: 2 * r };
         return { kind: "value", box };
       },
-      indexOf(key) {
-        places ??= new Map(entries.map((_, i) => [keyOf(i), i]));
-        return places.get(key) ?? -1;
+      indexOf,
+      soleRow: (key, table) => {
+        const entry = table === this.table ? entries[indexOf(key)] : undefined;
+        return entry !== undefined && data.sole[entry] ? data.row[entry] : undefined;
       },
       summary: () => this.#summary({ ...data, spokes, series }, drawn, lo, hi, f, write, fieldText),
       omissions,

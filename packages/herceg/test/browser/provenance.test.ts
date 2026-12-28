@@ -15,7 +15,11 @@ import type { ItemTarget } from "../../src/dom/events.ts";
 import { chartFromSpec } from "../../src/from-spec.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { contour } from "../../src/marks/contour.ts";
+import { gauge } from "../../src/marks/gauge.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
+import { pie } from "../../src/marks/pie.ts";
 import { point } from "../../src/marks/point.ts";
+import { radar } from "../../src/marks/radar.ts";
 import type { ChartSpec } from "../../src/spec/spec.ts";
 import { inputEventPayload } from "../../src/web/events.ts";
 import fixture from "../fixtures/provenance-events.json";
@@ -142,6 +146,60 @@ describe("input", () => {
     const entered = clicks.at(-1)!;
     expect(entered.cause).toBe("keyboard");
     expect((entered.target as ItemTarget).provenance?.condition).toEqual(expect.any(Array));
+  });
+
+  it("names the row of a layout's item that stands for one, and the rows of one of several", async () => {
+    const data = table({ skill: ["a", "b", "c", "a"], score: [5, 9, 7, 2] });
+    /** The row and rows of the items clicked across a chart of `mark`, by key. */
+    const clicked = async (mark: ChartMark) => {
+      const chart = await mount({ marks: [mark] }, host(300, 300));
+      const found = new Map<string, [number | undefined, number[]]>();
+      chart.on("click", ({ target }) => {
+        if (target?.kind === "item")
+          found.set(target.item, [target.row, [...target.rows!().positions]]);
+      });
+      for (let x = 10; x < 300; x += 20)
+        for (let y = 10; y < 300; y += 20) {
+          pointer(chart, "pointerdown", x, y);
+          pointer(chart, "pointerup", x, y);
+        }
+      await frame();
+      return Object.fromEntries([...found].sort());
+    };
+    const one = [undefined, [0, 3]];
+    expect(await clicked(radar(data, { category: "skill", value: "score" }))).toEqual({
+      '[0,"score","a"]': one,
+      '[0,"score","b"]': [1, [1]],
+      '[0,"score","c"]': [2, [2]],
+    });
+    expect(await clicked(pie(data, { category: "skill", value: "score" }))).toEqual({
+      '[0,"a"]': one,
+      '[0,"b"]': [1, [1]],
+      '[0,"c"]': [2, [2]],
+    });
+    // A gauge's is the row whose value it shows: the last with one.
+    expect(await clicked(gauge(data, { value: "score" }))).toEqual({ '[0,"score"]': [3, [3]] });
+    // Pages and Python hear of it too.
+    const chart = await mount({ marks: [gauge(data, { value: "score" })] });
+    const clicks = heard(chart, "click");
+    const { width, height } = chart.root.getBoundingClientRect();
+    pointer(chart, "pointerdown", width / 2, height / 2);
+    pointer(chart, "pointerup", width / 2, height / 2);
+    await frame();
+    expect(inputEventPayload(chart, clicks[0]!).target).toMatchObject({ kind: "item", row: 3 });
+  });
+
+  it("keeps a hovered layout item's row its own once a listener changes the table", async () => {
+    const data = table({ skill: ["a", "b", "c", "d"], score: [5, 9, 7, 2] });
+    const chart = await mount({ marks: [gauge(data, { value: "score" })] });
+    const hovers = heard(chart, "hover");
+    const { width, height } = chart.root.getBoundingClientRect();
+    pointer(chart, "pointermove", width / 2, height / 2);
+    await frame();
+    const target = hovers.at(-1)?.target as ItemTarget;
+    expect(target.row).toBe(3);
+    data.dropFirst(1);
+    expect(target.row).toBe(2);
   });
 
   it("gives a contour's band no condition and no rows, since it interpolates a grid", async () => {

@@ -517,10 +517,14 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
 
   /**
    * Changes how the grid presents its rows (see `BaseGridModel.update`),
-   * and its totals row: aggregates to ask the source for, or null to drop it.
+   * its totals row (aggregates to ask the source for, or null to drop it),
+   * and whether it reads `ahead`.
    */
   override update(
-    options: GridPresentation<S> & { totals?: readonly RemoteTotal<S>[] | null | undefined },
+    options: GridPresentation<S> & {
+      totals?: readonly RemoteTotal<S>[] | null | undefined;
+      ahead?: boolean | undefined;
+    },
   ): void {
     super.update(options);
   }

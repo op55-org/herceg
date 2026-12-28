@@ -431,12 +431,19 @@ describe("an SVG export's items", () => {
     const values = await clickEach({
       marks: [radar(scores, { category: "skill", value: "v", id: "r" })],
     });
-    // Each boxed by its dot.
-    expect(values.map(({ kind, key, box }) => [kind, key, Math.round(box.width)])).toEqual(
-      ["a", "b", "c", "d"].map((spoke) => ["value", JSON.stringify(["r", "v", spoke]), 6]),
+    // Each boxed by its dot, of its row.
+    expect(
+      values.map(({ kind, key, row, box }) => [kind, key, row, Math.round(box.width)]),
+    ).toEqual(
+      ["a", "b", "c", "d"].map((spoke, row) => [
+        "value",
+        JSON.stringify(["r", "v", spoke]),
+        row,
+        6,
+      ]),
     );
     const [value] = await clickEach({ marks: [gauge(scores, { value: "v", max: 5, id: "g" })] });
-    expect(value).toMatchObject({ kind: "value", key: '["g","v"]' });
+    expect(value).toMatchObject({ kind: "value", key: '["g","v"]', row: 3, rows: [3] });
   });
 
   it("are what clicks in a 3D box carry, without what is hidden in it", async () => {

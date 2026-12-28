@@ -1090,6 +1090,11 @@ chart.on("select", ({ revision }) => {
   | `"legendEntry"` | `key`, `label`, `panel` (a subplot's legend), `references` (the series and layout items it stands for) |
   | `"plot"` | `panel`: a plot where no item is |
 
+  `row` is the position of the item's row in its mark's table. A layout
+  mark's item (a slice, a stage, a tree's node, a link, a radar's or a
+  gauge's value) has one where it stands for one row; one of several, and a
+  bin or a cell, has none: `rows()` gives them.
+
 - `inspection`: what [`inspection`](#inspection) reads there; undefined
   where it reads nothing, and for the pointer with `inspection: false`.
   A reading along y on another value axis than y names it in `scale`
@@ -1141,6 +1146,8 @@ chart.on("click", ({ target }) => {
   | A box, violin, or boxen shape | its category, its series' value, and finite values of the field the statistics count (a precomputed box's five statistics; none where other boxes share its category) |
   | A pie's slice | its category, and with `value`, positive values (the least positive number up to the largest) |
   | A funnel's stage | its category |
+  | A radar's value | its spoke's category, its series' value, and finite values of the field it combines (a spoke per field has no category) |
+  | A gauge's value | none (its condition is null); `rows()` gives the row whose value it shows |
   | A treemap's, sunburst's, or tree's node | each level's field at its name, from the top (trees of `node` and `parent` fields have none) |
   | A Sankey link | its `source` and `target` names, and with `value`, positive values; a node has none |
 

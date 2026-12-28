@@ -198,6 +198,40 @@ describe("the blocks of keys a remote pivot asks for", () => {
     expect(places()).toEqual([[80, 0]]);
   });
 
+  it("follow `ahead` as it changes, from the next question on, keeping those asked for", async () => {
+    const { source, places, asked } = recorded(100, 40, 10);
+    const m = model(source, 40);
+    // As an application sets it by the sort: before the sorted rows are asked for.
+    const stop = m.subscribe(() =>
+      m.update({ ahead: !m.query.pivot.sort?.some((key) => "total" in key) }),
+    );
+    await settle();
+    expect(places()).toEqual([
+      [0, 0],
+      [20, 0],
+    ]);
+    m.setQuery({ pivot: { ...m.query.pivot, sort: [{ total: "v", order: "descending" }] } });
+    await settle();
+    m.scrollTo({ top: 25 * m.rowHeight });
+    await settle();
+    expect(places()).toEqual([
+      [0, 0],
+      [20, 0],
+    ]);
+    stop();
+    m.update({ ahead: true });
+    await settle();
+    expect(places()).toEqual([[40, 0]]);
+    expect(asked.every(({ signal }) => !signal.aborted)).toBe(true);
+    expect(() => m.update({ ahead: false, blockSize: 5 } as never)).toThrow(
+      "update.blockSize: unknown option; use fields, totalsLabel, messages, or ahead",
+    );
+    // Refused whole: rows are still read ahead.
+    m.scrollTo({ top: 45 * m.rowHeight });
+    await settle();
+    expect(places()).toEqual([[60, 0]]);
+  });
+
   it("read one ahead the way of the last scroll: of keys once near, else of rows", async () => {
     const { source, places } = recorded(100, 40, 10);
     const m = model(source, 40);

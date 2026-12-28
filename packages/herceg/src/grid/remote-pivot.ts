@@ -389,15 +389,19 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
 
   /**
    * Changes how the grid writes its cells: `fields`, `totalsLabel`, and
-   * `messages` (see `BaseGridModel.update`). A pivot's cells have no looks,
-   * and its totals are its query's.
+   * `messages` (see `BaseGridModel.update`), and whether it reads `ahead`. A
+   * pivot's cells have no looks, and its totals are its query's.
    */
-  override update(options: Pick<GridPresentation<S>, "fields" | "totalsLabel" | "messages">): void {
+  override update(
+    options: Pick<GridPresentation<S>, "fields" | "totalsLabel" | "messages"> & {
+      ahead?: boolean | undefined;
+    },
+  ): void {
     if (typeof options === "object" && options !== null) {
       for (const key of ["scales", "encode"])
         if (key in options)
           throw new Error(
-            `${SURFACE} update.${key}: a remote pivot's cells have no looks; use fields, totalsLabel, or messages`,
+            `${SURFACE} update.${key}: a remote pivot's cells have no looks; use ${this.updatable}`,
           );
       if ("totals" in options)
         throw new Error(
@@ -405,6 +409,10 @@ export class RemotePivotModel<S extends Schema = Schema> extends RemoteModel<S, 
         );
     }
     super.update(options);
+  }
+
+  protected override get updatable(): string {
+    return "fields, totalsLabel, messages, or ahead";
   }
 
   protected restyle(settings: FormatSettings): () => void {
