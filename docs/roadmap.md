@@ -36,11 +36,10 @@ in the [guides](README.md).
 - **Renderer thresholds** tuned with benchmarks: SVG against Canvas, and
   point series on the GPU, are fixed estimates (3D charts' and networks'
   GPU thresholds are measured).
-- **A full benchmark campaign** on a quiet machine: first interaction as
-  well as first render, dashboards, sustained updates, memory, and mobile
-  hardware.
+- **Benchmarks on phones**, which `npm run bench:device` runs in Safari on
+  an iPhone, and on more machines.
 - **Process and GPU memory in Firefox and WebKit**, which the harness
-  measures in Chrome only, and benchmarks on more machines.
+  measures in Chrome only.
 
 ## Charts
 
