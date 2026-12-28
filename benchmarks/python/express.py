@@ -132,6 +132,31 @@ def workloads():
         5,
         lambda: hx.recompute(lines, longer).to_spec(),
     )
+    # Their own generator, so that the workloads after them draw what they did.
+    draws = np.random.default_rng(20261228)
+    many = {
+        "x": draws.normal(0, 1, 100_000).tolist(),
+        "y": draws.normal(0, 1, 100_000),
+        "g": draws.choice([f"c{i}" for i in range(12)], 100_000).tolist(),
+    }
+    yield (
+        "kdeplot 100,000 rows",
+        "chart",
+        5,
+        lambda: hx.kdeplot(many, x="x").to_spec(),
+    )
+    yield (
+        "kdeplot 100,000 rows, x and y",
+        "chart",
+        5,
+        lambda: hx.kdeplot(many, x="x", y="y").to_spec(),
+    )
+    yield (
+        "swarmplot 100,000 rows, 12 categories",
+        "chart",
+        3,
+        lambda: hx.swarmplot(many, x="g", y="y").to_spec(),
+    )
     units = rng.choice(np.arange(20), 1000)
     unit_values = rng.gamma(2.0, 2.0, 1000) + units * 0.1
     unit_ranks = np.unique(units, return_inverse=True)[1]
