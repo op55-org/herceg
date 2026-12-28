@@ -78,7 +78,7 @@ export const ruleDrawing: Drawing<RuleGeometry> & {
     const { width } = rule.labelIn;
     return { x: anchor === "end" ? x - width : x, y: y - fontSize, width, height: fontSize * 1.25 };
   },
-  size: () => 0,
+  size: () => 1,
   svg(rule, { theme }) {
     const opacity = rule.opacity === undefined ? "" : ` stroke-opacity="${rule.opacity}"`;
     let out = `<line x1="${n(rule.x1)}" y1="${n(rule.y1)}" x2="${n(rule.x2)}" y2="${n(rule.y2)}" stroke="${escapeXml(rule.stroke)}" stroke-width="${rule.strokeWidth}"${dashAttribute(rule.dash)}${opacity}/>`;

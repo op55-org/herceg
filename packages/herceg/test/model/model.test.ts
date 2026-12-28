@@ -8,6 +8,7 @@ import { line } from "../../src/marks/line.ts";
 import { frozen } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
+import { text } from "../../src/marks/text.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { renderToSVG } from "../../src/render/static.ts";
@@ -712,4 +713,17 @@ it("keeps dense line facts for the whole table across zooms and edits", () => {
   expect(facts()).toMatchObject({ count: 1998, min: 0, max: 1998, last: 1998 });
   data.set("y", 19, -100);
   expect(facts()).toMatchObject({ count: 1999, min: -100, max: 1998, last: 1998 });
+});
+
+it("counts each label and rule toward the canvas threshold", () => {
+  const t = table({ x: [1, 2, 3], l: ["a", "b", "c"] });
+  const model = new ChartModel({
+    marks: [
+      text(t, { x: "x", y: "x", label: "l" }),
+      text(t, { x: "x", y: "x", label: { field: "l", style: { color: "#a33" } } }),
+      rule(t, { x: "x" }),
+    ],
+  });
+  model.setSize(400, 300, 1);
+  expect(model.scene(estimateText).vertices).toBe(9);
 });

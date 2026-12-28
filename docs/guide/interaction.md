@@ -65,7 +65,7 @@ page](#swipes-over-maps-and-networks).
   ([Styling](styling.md#role-styles)).
 - Interaction code loads right after the first frame; input arriving
   earlier is kept and handled in order once it loads.
-- Drags prevent page text selection; static chart text stays selectable.
+- Drags prevent page text selection; chart text drawn in SVG stays selectable.
 - Zoom, pan, and brushes work on number and time axes, in every panel and
   inset, on the scales of the panel they start in. Charts without axes
   refuse `limits` and `pan`, except on maps' and networks' planes.

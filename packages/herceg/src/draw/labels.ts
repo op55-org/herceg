@@ -26,7 +26,7 @@ export const textDrawing: Drawing<TextGeometry> = {
     context.restore();
   },
   defaultClip: false,
-  size: () => 0,
+  size: (mark) => mark.count,
   svg(mark, { theme }) {
     const halo = mark.halo ? haloAttributes(mark.halo) : "";
     const c = mark.coords;

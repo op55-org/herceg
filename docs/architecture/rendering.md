@@ -85,12 +85,15 @@ Browser-specific choices in the SVG layer and canvas:
 
 `renderer: "auto"` (the default) uses SVG until a scene has more than 4,000
 drawn points (line vertices, bars, points, or heatmap cells, after level of
-detail) and returns to SVG below 2,000; the gap prevents flapping while data
+detail, and labels, texts, and rules, one each) and returns to SVG below 2,000; the gap prevents flapping while data
 streams. SVG keeps small charts crisp, accessible, and free of canvas
 backing stores, which dominate memory for many small charts. The count
 depends on width, device pixel ratio, data shape, and series count: a dense
 line at 800 px is under the threshold at DPR 1 and over it at DPR 2. The
-thresholds have not been tuned with benchmarks.
+thresholds have not been tuned with benchmarks. A label or a rule is an SVG
+element or two of its own, which a canvas redraws faster from a few hundred
+up; it still counts as one, because the browser finds, selects, and copies
+only text in SVG.
 
 The GPU is not a `renderer` value: point clouds and large 3D charts go to a
 WebGL2 painter by size, inside Canvas or automatic rendering (see

@@ -21,13 +21,19 @@ fast.
 
 | `renderer` | Draws marks in |
 | --- | --- |
-| `"auto"` (default) | SVG until a scene draws more than 4,000 points (line vertices, bars, points, or heatmap cells, after level of detail), Canvas from then on, back to SVG below 2,000. |
+| `"auto"` (default) | SVG until a scene draws more than 4,000 points (line vertices, bars, points, or heatmap cells, after level of detail, and labels and rules, one each), Canvas from then on, back to SVG below 2,000. |
 | `"svg"` | SVG always. |
 | `"canvas"` | Canvas always; axes, labels, and the legend stay SVG and HTML. |
 
 SVG keeps small charts crisp and cheap in memory (no canvas backing
 store). The count depends on width and device pixel ratio: a dense line at
 800 px stays in SVG at DPR 1 and moves to Canvas at DPR 2.
+
+The browser's find, text selection, and copy reach marks' labels in SVG,
+not on Canvas; the look, tooltips, clicks, and keyboard are the same in
+both. A chart with labels that redraws often is faster on Canvas from a few
+hundred labels or rules: `renderer: "canvas"`. Give `renderer: "svg"` where
+readers search or copy more than 4,000.
 
 Where the browser gives a chart's canvas no 2D context, as with too many
 canvases on a page, the chart reports `"render-failed"`

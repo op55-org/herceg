@@ -17,7 +17,7 @@ export function labelsDrawingOf(
       for (const item of mark.items) paintTextItem(context, item);
     },
     defaultClip: false,
-    size: () => 0,
+    size: (mark) => mark.items.length,
     svg(mark, { theme }) {
       let out = "";
       for (const item of mark.items) out += markup(item, theme);
