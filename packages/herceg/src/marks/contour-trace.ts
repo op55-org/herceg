@@ -152,7 +152,6 @@ export class GridTracer {
     const points = nx * ny;
     const horizontal = points;
     const vertical = points + Math.max(0, cx) * ny;
-    const above = strict ? (v: number) => v > t : (v: number) => v >= t;
     const bx = this.#blocksX;
     const blocks = this.#blockMin.length;
     const corners = [0, 0, 0, 0];
@@ -161,9 +160,9 @@ export class GridTracer {
     for (let b = 0; b < blocks; b++) {
       const lo = this.#blockMin[b]!;
       const hi = this.#blockMax[b]!;
-      if (lo === Infinity || !above(hi)) continue;
+      if (lo === Infinity || hi < t || (strict && hi === t)) continue;
       // Wholly above: only the field's ends bound the region here.
-      const whole = above(lo);
+      const whole = lo > t || (!strict && lo === t);
       if (whole && (!close || !this.#blockEdges[b])) continue;
       const i0 = (b % bx) * BLOCK;
       const j0 = Math.floor(b / bx) * BLOCK;
@@ -175,33 +174,31 @@ export class GridTracer {
           if (!sides || (whole && sides === 1)) continue;
           const at = j * nx + i;
           // Corners counterclockwise from the bottom left: (i, j), (i+1, j), (i+1, j+1), (i, j+1).
+          const v0 = values[at]!;
+          const v1 = values[at + 1]!;
+          const v2 = values[at + nx + 1]!;
+          const v3 = values[at + nx]!;
+          const bits = strict
+            ? (v0 > t ? 1 : 0) | (v1 > t ? 2 : 0) | (v2 > t ? 4 : 0) | (v3 > t ? 8 : 0)
+            : (v0 >= t ? 1 : 0) | (v1 >= t ? 2 : 0) | (v2 >= t ? 4 : 0) | (v3 >= t ? 8 : 0);
+          // Most cells hold no line, and end the field nowhere.
+          if (bits === 0 || (bits === 15 && (!close || sides === 1))) continue;
           corners[0] = at;
           corners[1] = at + 1;
           corners[2] = at + nx + 1;
           corners[3] = at + nx;
-          let bits = 0;
-          for (let k = 0; k < 4; k++) {
-            up[k] = above(values[corners[k]!]!);
-            if (up[k]) bits |= 1 << k;
-          }
+          for (let k = 0; k < 4; k++) up[k] = (bits & (1 << k)) !== 0;
           // Edges counterclockwise: bottom, right, top, left.
           crossing[0] = horizontal + j * cx + i;
           crossing[1] = vertical + j * nx + i + 1;
           crossing[2] = horizontal + (j + 1) * cx + i;
           crossing[3] = vertical + j * nx + i;
-          if (bits !== 0 && bits !== 15) {
+          if (bits !== 15) {
             // Along the perimeter, a crossing leaves the region (above to
             // below) or enters it; a line runs from where it leaves to
             // where it enters, so the region is on its left.
             if (bits === 5 || bits === 10) {
-              const joined = saddleAbove(
-                values[at]!,
-                values[at + 1]!,
-                values[at + nx + 1]!,
-                values[at + nx]!,
-                t,
-                strict,
-              );
+              const joined = saddleAbove(v0, v1, v2, v3, t, strict);
               for (let k = 0; k < 4; k++) {
                 if (!up[k]) continue;
                 // Leaving along edge k; joined corners meet the next entering crossing.
