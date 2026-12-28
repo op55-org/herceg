@@ -366,7 +366,8 @@ const RASTER_SETTINGS: ReadonlySet<string> = /* @__PURE__ */ new Set([...RASTER_
 /**
  * What a raster export of static `options` draws: their SVG laid out at
  * the planned size, images in it at the image's resolution, and the colors
- * under it (see `RasterSource`).
+ * under it (see `RasterSource`). `longPaths` where resvg draws it, as from
+ * Python (see `SvgContext.longPaths`).
  */
 export function staticRaster(
   where: string,
@@ -374,6 +375,7 @@ export function staticRaster(
   settings: MaybeReported<RasterSettings>,
   fonts: Fonts | undefined,
   measure?: MeasureText,
+  longPaths = false,
 ): Omit<RasterSource, "fail"> & { report: OmissionReport | undefined } {
   checkChart(where, options, REFUSAL);
   const plan = planFor(
@@ -397,6 +399,7 @@ export function staticRaster(
       unkerned: fonts !== undefined,
       encodeRaster: (mark) => pngDataUrl(mark.columns, mark.rows, mark.pixels),
       description: describeChart(model),
+      longPaths,
     });
     const under = underOf(where, scene, plan, NO_PAGE);
     return { where, svg, plan, under, report: settings.report ? reportOf(model) : undefined };

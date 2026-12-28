@@ -282,6 +282,8 @@ export interface SvgOptions extends SvgSizing {
   legend?: boolean;
   /** Items with native tooltips: `titlesOf` (render/titles.ts) for the scene. */
   titles?: SvgContext["titles"];
+  /** Drawn by resvg: see `SvgContext.longPaths`. */
+  longPaths?: boolean;
   /**
    * Draw text unkerned and without ligatures, as supplied fonts measure
    * it: glyph after glyph.
@@ -322,7 +324,8 @@ export function renderSvg(scene: Scene, options: SvgOptions = {}): string {
   if (cutToChart(scene))
     content += `<clipPath id="${id}-clip-chart"><rect width="${width}" height="${height}"/></clipPath>`;
   content += "</defs>";
-  const context: SvgContext = { theme, encodeRaster: options.encodeRaster, titles: options.titles };
+  const { encodeRaster, titles, longPaths } = options;
+  const context: SvgContext = { theme, encodeRaster, titles, longPaths };
   // Panels in their paint order: those in cells, then each inset over its
   // box (axes go over them all: an inset sits in its parent's plot).
   content += underMarkup(scene);
@@ -343,5 +346,6 @@ export function renderSvg(scene: Scene, options: SvgOptions = {}): string {
   return `${out}${content}</svg>`;
 }
 
-/** The start of each element of SVG markup that draws a stroke. */
-const STROKED = /<(path|line|polyline|polygon|rect|circle|ellipse|text|tspan)(?=[\s/>])/g;
+/** The start of each element of SVG markup that draws a stroke, but those that say how theirs scales. */
+const STROKED =
+  /<(path|line|polyline|polygon|rect|circle|ellipse|text|tspan)(?=[\s/>])(?! vector-effect)/g;

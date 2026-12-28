@@ -199,6 +199,8 @@ export interface SvgContext {
   encodeRaster: RasterEncoder | undefined;
   /** Markup after a geometry's own: its titled pointer targets (render/titles.ts), where it has some. */
   titles?: ((mark: Geometry) => string | undefined) | undefined;
+  /** Whether what draws the markup draws few long paths faster than many short ones, as resvg does and Safari does not. */
+  longPaths?: boolean | undefined;
 }
 
 export interface CanvasOptions {

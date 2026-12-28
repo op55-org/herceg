@@ -25,7 +25,7 @@ function styleOf(mark: PointGeometry, i: number) {
  * means every point in order), and each group spans a range of it. Colors go
  * from the low end of the scale to the high, so higher values are drawn on top.
  */
-function fillGroups(mark: PointGeometry): {
+export function fillGroups(mark: PointGeometry): {
   order: Uint32Array | undefined;
   groups: { fill: string; start: number; end: number }[];
 } {
@@ -62,6 +62,121 @@ function symbolsPath(
     d += symbolPath(symbol, c[i * 2]!, c[i * 2 + 1]!, r);
   }
   return d;
+}
+
+/** From this many points on, exports write them in fewer bytes and shorter paths. */
+export const DENSE = 2000;
+
+/**
+ * The same where long paths draw fastest (`SvgContext.longPaths`): resvg
+ * draws fewer points faster as they are, and more as dots, which leave out
+ * those in one place.
+ */
+const DENSE_LONG = 50_000;
+
+/** Whether points are `from` or more and only their union shows: opaque, without rings. */
+const isDense = (mark: PointGeometry, from: number) =>
+  mark.count >= from && mark.opaque && !mark.ring && !mark.cloud;
+
+/**
+ * Points of a path where they are many. Safari, and macOS showing PDFs,
+ * fill a path in time that grows with the square of its subpaths (10,000
+ * circles take seconds, 100,000 minutes); other programs draw short paths
+ * as fast as long ones.
+ */
+export const PER_PATH = 50;
+
+/** Dots of one color and radius: x, y per dot in tenths of a pixel, row by row. */
+export interface DotRun {
+  fill: string;
+  radius: number;
+  places: Int32Array;
+}
+
+/** Tenths of a pixel dots stand within, either way: far past any page. */
+const REACH = 2 ** 20;
+/** What a dot's key counts in: rows of places, and sizes of rows. */
+const ROW = 2 * REACH;
+const SIZE = ROW * ROW;
+
+/** A coordinate as a dot's key holds it. */
+const tenths = (value: number) => Math.max(0, Math.min(ROW - 1, Math.round(value * 10) + REACH));
+
+/**
+ * Many opaque circles as dots, low values first; undefined for other
+ * points. Circles of one color look the same in any order, and those of
+ * one size in one place, to the tenth of a pixel paths are written to, as
+ * one of them: each place is there once.
+ */
+export function dotRuns(mark: PointGeometry, from = DENSE): DotRun[] | undefined {
+  // Keys hold a radius of up to 204.7 px in their 53 bits beside two coordinates.
+  if (!isDense(mark, from) || mark.symbol !== "circle" || mark.symbols || mark.radius > 200)
+    return undefined;
+  const { coords, radii } = mark;
+  const { order, groups } = fillGroups(mark);
+  const runs: DotRun[] = [];
+  for (const { fill, start, end } of groups) {
+    const keys = new Float64Array(end - start);
+    for (let k = start; k < end; k++) {
+      const i = order ? order[k]! : k;
+      const size = radii ? Math.round(radii[i]! * 10) : 0;
+      keys[k - start] = size * SIZE + tenths(coords[i * 2 + 1]!) * ROW + tenths(coords[i * 2]!);
+    }
+    keys.sort();
+    for (let first = 0, to = 0; first < keys.length; first = to) {
+      const size = Math.floor(keys[first]! / SIZE);
+      while (to < keys.length && keys[to]! < (size + 1) * SIZE) to++;
+      const places = new Int32Array((to - first) * 2);
+      let count = 0;
+      for (let k = first; k < to; k++) {
+        if (k > first && keys[k] === keys[k - 1]) continue;
+        const key = keys[k]! - size * SIZE;
+        places[count++] = (key % ROW) - REACH;
+        places[count++] = Math.floor(key / ROW) - REACH;
+      }
+      const radius = radii ? size / 10 : mark.radius;
+      runs.push({ fill, radius, places: places.subarray(0, count) });
+    }
+  }
+  return runs;
+}
+
+/**
+ * Many opaque points as markup of short paths: circles as dots, lines of
+ * no length with round caps, a fifth of the text of arcs; other symbols
+ * filled. Undefined for points drawn as `pointElements` says. Only for
+ * exports: a live chart updates the elements it holds, one per color.
+ */
+function denseMarkup(mark: PointGeometry, longPaths = false): string | undefined {
+  const from = longPaths ? DENSE_LONG : DENSE;
+  if (!isDense(mark, from)) return undefined;
+  const per = longPaths ? mark.count : PER_PATH;
+  const runs = dotRuns(mark, from);
+  const parts: string[] = [];
+  if (!runs) {
+    const { order, groups } = fillGroups(mark);
+    for (const { fill, start, end } of groups) {
+      parts.push(`<g fill="${escapeXml(fill)}">`);
+      for (let k = start; k < end; k += per)
+        parts.push(`<path d="${symbolsPath(mark, order, k, Math.min(end, k + per))}"/>`);
+      parts.push("</g>");
+    }
+    return parts.join("");
+  }
+  for (const { fill, radius, places } of runs) {
+    parts.push(
+      `<g fill="none" stroke="${escapeXml(fill)}" stroke-width="${n(+n(radius) * 2)}" stroke-linecap="round">`,
+    );
+    for (let i = 0; i < places.length; i += 2) {
+      const [x, y] = [places[i]!, places[i + 1]!];
+      // Dots scale with an SVG whose lines keep their width (`strokeScaling`).
+      if (i % (per * 2) === 0)
+        parts.push(`${i ? '"/>' : ""}<path vector-effect="none" d="M${x / 10} ${y / 10}h0`);
+      else parts.push(`m${(x - places[i - 2]!) / 10} ${(y - places[i - 1]!) / 10}h0`);
+    }
+    parts.push('"/></g>');
+  }
+  return parts.join("");
 }
 
 /**
@@ -256,7 +371,9 @@ function pointElements(mark: PointGeometry): SvgElement[] | undefined {
 export const pointDrawing: Drawing<PointGeometry> = {
   size: (mark) => mark.count,
   elements: pointElements,
-  svg(mark) {
+  svg(mark, { longPaths }) {
+    const dense = denseMarkup(mark, longPaths);
+    if (dense !== undefined) return dense;
     const elements = pointElements(mark);
     return elements
       ? markupOf(elements)

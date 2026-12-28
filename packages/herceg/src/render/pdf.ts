@@ -15,7 +15,7 @@ import { traceSegments } from "../draw/connectors.ts";
 import { type FaceSink, faceRuns, traceFace, traceOutline } from "../draw/faces.ts";
 import { hasIsolated, traceLine } from "../draw/line.ts";
 import { KAPPA, type PathSink } from "../draw/markup.ts";
-import { placeCloud } from "../draw/point.ts";
+import { DENSE, dotRuns, fillGroups, PER_PATH, placeCloud } from "../draw/point.ts";
 import { tracePolygon } from "../draw/polygons.ts";
 import { thinDecimals, traceRects, traceSides } from "../draw/rect.ts";
 import { ruleLabel } from "../draw/rule.ts";
@@ -421,6 +421,14 @@ function shifted(sink: PathBuilder, dx: number, dy: number): PathSink {
 }
 
 /**
+ * Opaque points a path holds: many are drawn in short paths (macOS' viewers
+ * take the square of a path's length, see draw/point.ts), but in one where
+ * they are faded together, which paths over each other would show through.
+ */
+const perPath = (mark: PointGeometry) =>
+  mark.count >= DENSE && fade === 1 ? PER_PATH : mark.count;
+
+/**
  * Points encoding fields, as the SVG and canvas renderers draw them: opaque
  * ones one path per color, low values first; translucent ones one by one.
  */
@@ -431,19 +439,18 @@ function paintEncoded(page: PdfPage, mark: PointGeometry): void {
     const symbol = mark.symbols ? SYMBOLS[mark.symbols[i]!]! : mark.symbol;
     tracePath(symbolPath(symbol, c[i * 2]!, c[i * 2 + 1]!, r), path);
   };
-  const fillOf = (i: number) =>
-    mark.colors ? mark.colors.palette[mark.colors.index[i]!]! : mark.fill;
   if (mark.opaque && !mark.ring) {
-    const paths = new Map<number, PathBuilder>();
-    for (let i = 0; i < mark.count; i++) {
-      const tone = mark.colors?.index[i] ?? 0;
-      const path = paths.get(tone) ?? new PathBuilder();
-      point(i, path);
-      paths.set(tone, path);
-    }
-    for (const [tone, path] of [...paths].sort(([a], [b]) => a - b)) {
-      const fill = mark.colors ? mark.colors.palette[tone]! : mark.fill;
-      paint(page, path, { fill, fillOpacity: mark.fillOpacity });
+    const { order, groups } = fillGroups(mark);
+    const per = perPath(mark);
+    for (const { fill, start, end } of groups) {
+      // An empty group (a mark whose points are all missing) checks no color.
+      if (start === end || !begin(page, { fill, fillOpacity: mark.fillOpacity })) continue;
+      for (let k = start; k < end; k += per) {
+        const path = new PathBuilder();
+        for (let j = k; j < Math.min(end, k + per); j++) point(order ? order[j]! : j, path);
+        page.write(`${path.operators}f\n`);
+      }
+      page.write("Q\n");
     }
     return;
   }
@@ -451,7 +458,7 @@ function paintEncoded(page: PdfPage, mark: PointGeometry): void {
     const path = new PathBuilder();
     point(i, path);
     paint(page, path, {
-      fill: fillOf(i),
+      fill: mark.colors ? mark.colors.palette[mark.colors.index[i]!]! : mark.fill,
       fillOpacity: mark.opacities ? mark.opacities[i]! : mark.fillOpacity,
       ...ringStyle(mark),
     });
@@ -466,7 +473,28 @@ function ringStyle(mark: PointGeometry): PaintStyle {
     : {};
 }
 
+/**
+ * A dot of a line with round caps. PDFium, which Chrome shows PDFs with,
+ * draws a line of no length a pixel longer than its caps, whatever the
+ * scale: this one is a hundredth of a CSS pixel long.
+ */
+const dot = (x: number, y: number) => `${num(x)} ${num(y)} m ${num(x + 0.01)} ${num(y)} l\n`;
+
 function paintPoints(page: PdfPage, mark: PointGeometry): void {
+  const runs = dotRuns(mark);
+  if (runs) {
+    for (const { fill, radius, places } of runs) {
+      const style = { stroke: fill, strokeWidth: radius * 2, cap: "round" } as const;
+      if (!begin(page, style)) continue;
+      const per = perPath(mark) * 2;
+      for (let i = 0; i < places.length; i += 2) {
+        if (i > 0 && i % per === 0) page.write("S\n");
+        page.write(dot(places[i]! / 10, places[i + 1]! / 10));
+      }
+      page.write("S\nQ\n");
+    }
+    return;
+  }
   if (mark.symbol !== "circle" || mark.radii || mark.colors || mark.opacities || mark.symbols) {
     paintEncoded(page, mark);
     return;
@@ -479,7 +507,15 @@ function paintPoints(page: PdfPage, mark: PointGeometry): void {
     paint(page, path, style);
     return;
   }
-  // One fill per point so overlapping translucent points darken, as in SVG.
+  // Each point painted by itself, so overlapping translucent points darken,
+  // as in SVG: many as dots, a tenth of the text of their curves.
+  if (mark.count >= DENSE && !mark.ring) {
+    const stroke = { stroke: mark.fill, strokeOpacity: mark.fillOpacity };
+    if (!begin(page, { ...stroke, strokeWidth: mark.radius * 2, cap: "round" })) return;
+    for (let i = 0; i < mark.count; i++) page.write(`${dot(c[i * 2]!, c[i * 2 + 1]!)}S\n`);
+    page.write("Q\n");
+    return;
+  }
   const operators = begin(page, style);
   if (!operators) return;
   for (let i = 0; i < mark.count; i++) {

@@ -204,6 +204,19 @@ Points are drawn per series into a packed coordinate buffer.
 - **Opaque points** (a hex, `rgb()`, `hsl()`, or named fill at
   `fillOpacity` 1) fill as one path per series; translucent ones fill one by
   one so overlaps darken.
+- **Exports of 2,000 or more opaque points** (`renderSvg` and `renderPdf`;
+  the live SVG layer and snapshots keep one path per color) are written in
+  paths of 50 points. WebKit, and macOS showing PDFs, fill a path in time
+  that grows with the square of its subpaths: 10,000 circles in one took
+  Safari's engine 3 to 5 s. Circles are lines with round caps, a dot each,
+  in a fifth of the bytes of arcs, those of one color and radius in one
+  place (to a tenth of a pixel) once (`dotRuns`, `draw/point.ts`). Such a
+  line has no length in SVG and is 0.01 px long in PDF, where PDFium draws
+  lines of no length a pixel too wide. Dots keep to one path where a
+  drawing fades them together, as paths over each other would show. resvg,
+  which draws Python's images, has no such trouble and a cost per path, so
+  for it (`SvgContext.longPaths`) points stay one path per color, dots from
+  50,000 on.
 - **`sampling: "pixel"`**, above 4,096 points per series, draws opaque
   points whose centers share a device pixel once, through a reusable
   occupancy buffer.

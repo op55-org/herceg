@@ -16,12 +16,11 @@ const POINTS_PER_PIXEL = 0.75;
 export function num(value: number, decimals = 2): string {
   const scale = 10 ** decimals;
   const rounded = Math.round(value * scale) / scale;
-  // Beyond 1e15 pixels nothing is visible; String() would switch to
-  // exponents (which PDF lacks) at 1e21.
-  return (Math.abs(rounded) < 1e15 ? rounded : Math.sign(rounded) * 1e15)
-    .toFixed(decimals)
-    .replace(/(\.\d*?)0+$/, "$1")
-    .replace(/\.$/, "");
+  // Beyond 1e15 pixels nothing is visible.
+  const kept = Math.abs(rounded) < 1e15 ? rounded : Math.sign(rounded) * 1e15;
+  // String() is several times faster than toFixed(), but writes exponents,
+  // which PDF lacks, below 1e-6.
+  return decimals <= 6 ? String(kept) : kept.toFixed(decimals).replace(/\.?0+$/, "");
 }
 
 /** A literal string of bytes (characters 0 to 255), in printable ASCII. */
@@ -49,6 +48,19 @@ function latin1(text: string): Uint8Array {
   for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
   return out;
 }
+
+function joined(chunks: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
+/** Characters of a page's content held as text before they are kept as bytes. */
+const CONTENT_CHUNK = 65_536;
 
 /** The object operations an embedded font needs from the document writer. */
 export interface PdfObjectWriter {
@@ -93,6 +105,11 @@ export class PdfPage {
   readonly width: number;
   readonly height: number;
   #content: string;
+  /**
+   * The content before `#content`, as bytes: outside the heap engines limit
+   * strings to, which the operators of a million points would fill.
+   */
+  readonly #written: Uint8Array[] = [];
   #fonts = new Map<PdfFont | PdfFace, string>();
   #states = new Map<string, string>();
   #images: Image[] = [];
@@ -109,6 +126,9 @@ export class PdfPage {
   /** Appends content stream operators. */
   write(operators: string): void {
     this.#content += operators;
+    if (this.#content.length < CONTENT_CHUNK) return;
+    this.#written.push(latin1(this.#content));
+    this.#content = "";
   }
 
   /** The resource name of a font. */
@@ -187,7 +207,7 @@ export class PdfPage {
       resources += " >> ";
     }
 
-    file.stream(content, "", latin1(this.#content));
+    file.stream(content, "", joined([...this.#written, latin1(this.#content)]));
     const box = `[0 0 ${num(this.width)} ${num(this.height)}]`;
     file.object(
       page,
@@ -382,12 +402,6 @@ export class PdfWriter {
     }
     table += `trailer\n<< /Size ${size} /Root ${root} 0 R /Info ${info} 0 R >>\nstartxref\n${start}\n%%EOF\n`;
     this.#add(latin1(table));
-    const out = new Uint8Array(this.#length);
-    let at = 0;
-    for (const chunk of this.#chunks) {
-      out.set(chunk, at);
-      at += chunk.length;
-    }
-    return out;
+    return joined(this.#chunks);
   }
 }
