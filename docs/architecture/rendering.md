@@ -229,9 +229,10 @@ Points are drawn per series into a packed coordinate buffer.
   rounding, and what is found is measured as the frame draws it, in
   32-bit floats. Rows come since are read one by one. Once those come
   and gone pass 4,096 or a 32nd of the rows, or an axis stretches places
-  more than twice, a new index is built; so it is for points sized,
-  styled, or in bands, and for views that moved to points the grid left
-  out. It goes with the first frame no pointer asked.
+  more than twice, a new index is built; so it is once the scales of sizes,
+  colors, or opacities change, for points of several shapes or in bands,
+  and for views that moved to points the grid left out. It goes with the
+  first frame no pointer asked.
 - **Domains** leave room for the radius: after rounding to nice values, the
   domain widens by the radius in pixels, and ticks are chosen in the
   rounded domain (choosing in the widened one could take a coarser step).

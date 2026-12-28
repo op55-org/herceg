@@ -1227,6 +1227,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     const radiusOf = this.#radiusScale();
     const placeRow = this.#placer();
     const lit = frame.highlighted?.(this.table);
+    const own = this.#looks(frame, looksOf(series))?.key ?? "";
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
       const looks = s.features?.points;
@@ -1239,8 +1240,9 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
           const reach = this.#reach(row, radiusOf, looks);
           return reach >= 0 ? placeRow(s, row, frame, reach, box) : undefined;
         },
-        // Sizes, looks, and bands place or draw rows by what others hold.
-        stream: radiusOf || looks || this.#banded.x || this.#banded.y ? undefined : this.#stream(s),
+        // Bands and shapes place or draw rows by what others hold.
+        stream: looks?.shape || this.#banded.x || this.#banded.y ? undefined : this.#stream(s),
+        looks: own,
       };
       let index = indexes.get(s.key);
       if (!index) {

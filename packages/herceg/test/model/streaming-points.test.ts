@@ -31,6 +31,13 @@ describe("points streaming under a pointer", () => {
     ["in series", later, { series: "s" }, {}],
     ["on log and reversed axes", later, {}, { x: { domain: [1400, 0] }, y: { type: "log" } }],
     ["zoomed and panned", later, {}, {}, true],
+    // The least size, which draws nothing, falls as rows come: rows of the last one then show.
+    [
+      "sized and colored by fields",
+      later,
+      { radius: undefined, size: "z", radiusRange: [0, 6], color: "z" },
+      {},
+    ],
   ])("read as from a new index: %s", async (_name, x, options, config, zooms) => {
     const next = seeded(5);
     // Some values repeat, some are missing, and some not positive.
@@ -42,6 +49,7 @@ describe("points streaming under a pointer", () => {
         x: at.map((i) => x(i, next)),
         y: at.map(value),
         s: at.map(() => (next() < 0.5 ? "a" : "b")),
+        z: at.map((i) => (i % 13 === 0 ? Number.NaN : (i % 3) - Math.floor(i / 60))),
       };
     };
     const data = table(rows(0, 900), { maxRows: 950 });

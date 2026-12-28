@@ -21,6 +21,8 @@ export interface PlacedPoints {
    * axes decide whether and where it is drawn, which later frames need.
    */
   readonly stream: PointCloud["stream"];
+  /** Names the sizes, colors, and opacities rows have, as they decide it too (`CloudLooks.key`). */
+  readonly looks: string;
 }
 
 /** Rows come and gone that an index is searched beside, before it is built anew: at least this many. */
@@ -47,6 +49,7 @@ const EVERYWHERE: Rect = { x: -1e300, y: -1e300, width: 2e300, height: 2e300 };
 export class PointIndex {
   readonly #grid: GridIndex;
   readonly #from: PlacedPoints["stream"];
+  readonly #looks: string;
   readonly #length: number;
   readonly #axes: readonly [Mapping, Mapping];
   readonly #box: Rect;
@@ -55,7 +58,7 @@ export class PointIndex {
   /** Whether the grid holds every point drawn, in the box or not. */
   readonly #whole: boolean;
 
-  constructor({ series, frame, range, box, place, stream }: PlacedPoints) {
+  constructor({ series, frame, range, box, place, stream, looks }: PlacedPoints) {
     const [start, end] = range;
     const coords = new Float32Array((end - start) * 2);
     const ids = new Uint32Array(end - start);
@@ -74,6 +77,7 @@ export class PointIndex {
     }
     this.#grid = new GridIndex(coords, ids, count, box);
     this.#from = stream;
+    this.#looks = looks;
     this.#length = series.length;
     this.#axes = axesOf(frame);
     this.#box = box;
@@ -86,6 +90,7 @@ export class PointIndex {
     const { series, range, stream } = points;
     const from = this.#from;
     if (!stream || stream.key !== from?.key || stream.modified !== from.modified) return false;
+    if (points.looks !== this.#looks) return false;
     const dropped = stream.offset - from.offset;
     const added = series.length + dropped - this.#length;
     if (dropped < 0 || added < 0) return false;

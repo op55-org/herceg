@@ -463,23 +463,30 @@ export async function run(): Promise<void> {
   );
 
   // A point more a frame under a resting pointer, the oldest leaving.
-  const cloud = table(
-    {
-      x: Float64Array.from({ length: N }, (_, i) => i),
-      y: Float64Array.from({ length: N }, (_, i) => (i * 7919) % 1009),
-    },
-    { maxRows: N },
-  );
-  const streaming = new ChartModel({ marks: [point(cloud, { x: "x", y: "y" })] });
-  streaming.setSize(960, 400, 1);
-  let next = N;
-  measure(
-    "append to 1M points, their scene, and its hover",
-    () => {
-      cloud.append({ x: [next], y: [(next++ * 7919) % 1009] });
-      streaming.scene(estimateText);
-      streaming.inspect(400, 200);
-    },
-    { warmup: 5, samples: 30 },
-  );
+  const under = (name: string, n: number, options: object, clouds: boolean) => {
+    const cloud = table(
+      {
+        x: Float64Array.from({ length: n }, (_, i) => i),
+        y: Float64Array.from({ length: n }, (_, i) => (i * 7919) % 1009),
+        v: Float64Array.from({ length: n }, (_, i) => i % 100),
+      },
+      { maxRows: n },
+    );
+    const chart = new ChartModel({ marks: [point(cloud, { x: "x", y: "y", ...options })] });
+    chart.setSize(960, 400, 1);
+    let next = n;
+    measure(
+      `append to ${name}, their scene, and its hover`,
+      () => {
+        cloud.append({ x: [next], y: [(next * 7919) % 1009], v: [next++ % 100] });
+        chart.scene(estimateText, clouds);
+        chart.inspect(400, 200);
+      },
+      { warmup: 5, samples: 30 },
+    );
+  };
+  under("1M points", N, {}, false);
+  // As a browser draws them, their marks left to the GPU.
+  const bubbles = { size: "v", color: "v", fillOpacity: 0.5 };
+  under("100k sized and colored points", 100_000, bubbles, true);
 }
