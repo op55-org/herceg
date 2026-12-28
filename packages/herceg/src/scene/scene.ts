@@ -52,6 +52,12 @@ export interface PlotRect {
 export interface Drawing<G extends Geometry> {
   /** Points or cells drawn, for choosing between SVG and Canvas. */
   readonly size: (geometry: G) => number;
+  /**
+   * The size past which a path of it on a canvas may be longer than Chrome
+   * paints, which render/large.ts then draws; left out by drawings that
+   * keep their paths short.
+   */
+  readonly long?: number | undefined;
   /** SVG markup, for static output and for the live SVG layer without `elements`. */
   readonly svg: (geometry: G, context: SvgContext) => string;
   /**
@@ -167,8 +173,9 @@ export interface SvgElement {
 export function contextOf(
   canvas: HTMLCanvasElement | OffscreenCanvas,
   scene: Pick<Scene, "unpainted">,
+  settings?: CanvasRenderingContext2DSettings,
 ): CanvasRenderingContext2D | undefined {
-  const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
+  const context = canvas.getContext("2d", settings) as CanvasRenderingContext2D | null;
   if (context && !context.isContextLost?.()) return context;
   scene.unpainted = new ChartError({
     code: "render-failed",

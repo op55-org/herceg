@@ -24,6 +24,10 @@ export function symbolPath(symbol: SymbolName, x: number, y: number, r: number):
   return `${d}Z`;
 }
 
+/** Bytes `traceSymbol` adds to a path in Chrome (see render/large.ts). */
+export const symbolBytes = (symbol: SymbolName): number =>
+  symbol === "circle" ? 93 : vertices(symbol).length * 4.5 + 1;
+
 /**
  * Adds a symbol of radius `r` centered at (x, y) to the canvas' current
  * path: closed, or left open for a fill (`open`), which closes it itself

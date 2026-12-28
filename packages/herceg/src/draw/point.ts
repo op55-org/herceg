@@ -1,7 +1,7 @@
 import { mapValue } from "../lod/m4.ts";
 import type { Drawing, PointGeometry, Rect, SvgElement } from "../scene/scene.ts";
 import { escapeXml, markupOf, n } from "./markup.ts";
-import { SYMBOLS, symbolPath, traceSymbol } from "./symbols.ts";
+import { SYMBOLS, symbolBytes, symbolPath, traceSymbol } from "./symbols.ts";
 
 /** Points of one shape, size, color, and opacity: circles drawn the fast way. */
 function plain(mark: PointGeometry): boolean {
@@ -238,6 +238,19 @@ function strokeRing(context: CanvasRenderingContext2D, mark: PointGeometry, alph
   context.stroke();
 }
 
+/**
+ * Bytes of the longest path Chrome paints (see render/large.ts). More
+ * opaque points are filled in several, which shows only where their edges
+ * share pixels.
+ */
+const LONGEST = 2 ** 24 - 2 ** 17;
+
+/** Fills the points traced so far, and starts another path. */
+function fillSoFar(context: CanvasRenderingContext2D): void {
+  context.fill();
+  context.beginPath();
+}
+
 function paintEncoded(context: CanvasRenderingContext2D, mark: PointGeometry): void {
   const c = mark.coords;
   if (mark.opaque && !mark.ring) {
@@ -246,9 +259,16 @@ function paintEncoded(context: CanvasRenderingContext2D, mark: PointGeometry): v
       context.fillStyle = fill;
       context.beginPath();
       // Filled only: the symbols are left open, which the fill closes.
+      let bytes = 0;
       for (let k = start; k < end; k++) {
         const i = order ? order[k]! : k;
         const { r, symbol } = styleOf(mark, i);
+        const more = symbolBytes(symbol);
+        bytes += more;
+        if (bytes > LONGEST) {
+          fillSoFar(context);
+          bytes = more;
+        }
         traceSymbol(context, symbol, c[i * 2]!, c[i * 2 + 1]!, r, true);
       }
       context.fill();
@@ -318,7 +338,9 @@ function paintPoints(context: CanvasRenderingContext2D, mark: PointGeometry): vo
     return;
   }
   context.beginPath();
+  const most = Math.floor(LONGEST / symbolBytes("circle"));
   for (let i = 0; i < mark.count; i++) {
+    if (i && i % most === 0) fillSoFar(context);
     const x = c[i * 2]!;
     const y = c[i * 2 + 1]!;
     context.moveTo(x + r, y);

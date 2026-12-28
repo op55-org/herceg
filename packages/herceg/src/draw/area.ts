@@ -92,6 +92,7 @@ function areaElements(area: AreaGeometry): SvgElement[] {
 
 export const areaDrawing: Drawing<AreaGeometry> = {
   size: (area) => area.upper.count + (area.lower?.count ?? 0),
+  long: 6e5,
   elements: areaElements,
   svg: (area) => markupOf(areaElements(area)),
   canvas(context, area) {

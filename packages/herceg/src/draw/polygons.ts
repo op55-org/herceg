@@ -212,6 +212,7 @@ export const polygonsDrawing: Drawing<PolygonGeometry> = {
     for (const shape of mark.shapes) points += shape.coords.length / 2;
     return points;
   },
+  long: 1.7e6,
   elements,
   svg: (mark) => markupOf(elements(mark)),
   canvas: (context, mark) => paintPolygons(context, mark),

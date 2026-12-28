@@ -38,6 +38,7 @@ export function segmentDrawingOf(
   const elements = (mark: SegmentGeometry) => segmentElements(mark, n);
   return {
     size: (mark) => mark.count,
+    long: 9e5,
     elements,
     svg: (mark) => markupOf(elements(mark)),
     canvas(context, mark) {

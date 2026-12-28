@@ -57,8 +57,8 @@ Browser-specific choices in the SVG layer and canvas:
 - Firefox stops accelerating a canvas whose frames are mostly paths it has
   not drawn before and rasterizes it on the main thread, which makes a
   streamed tick of 15 lines of 3,000 points about four times slower. Since
-  Firefox counts a solid fill as an ordinary draw, each frame ends with two
-  transparent 1-pixel fills per path painted.
+  Firefox counts a solid fill as an ordinary draw, each frame there ends
+  with two transparent 1-pixel fills per path painted.
 - Chrome closes a canvas subpath in time that grows with the whole path:
   one path of 40,000 closed rings takes 5 s to build, of open ones 4 ms.
   Fills close subpaths themselves, so what is only filled is traced
@@ -80,6 +80,26 @@ Browser-specific choices in the SVG layer and canvas:
   WebKit. Rounded bars with an outline close each bar's subpath in one
   path, so 40,000 of them take 3.5 s in Chrome (10,000: 0.23 s). SVG
   path data and PDF content streams have no such cost.
+- Chrome paints nothing of a path of over 16 MiB, on a canvas or in SVG,
+  and reports no error: about 180,000 circles, 450,000 rectangles, 930,000
+  segments, or a line of 1.86 million points. Firefox paints a path of more
+  than about 4,000 points in time that grows with the square of its runs: a
+  line in 3,000 took 120 ms a frame. `render/large.ts`, loaded with the
+  first mark that may be so long (`isLong` in `render/canvas.ts`), keeps the
+  path such a mark's drawing traces in pieces. Until it has loaded, the
+  mark is painted as one path, and then again:
+  - Opaque strokes are drawn piece by piece, cut between runs, or inside a
+    solid run where a join hides it. Translucent ones, whose overlaps would
+    show, are drawn opaque on a canvas of their own that is copied over at
+    their opacity (in Firefox, as one path).
+  - A fill would show its cuts, so one Chrome cannot paint is drawn whole on
+    a canvas in the page's own memory (`willReadFrequently`), which has no
+    longest path, and copied over. Strokes there take minutes. In Firefox
+    areas are cut every 100 runs or more, where no pixel holds part of both
+    sides, or not at all.
+  - Opaque dots and line markers too many for a path are drawn in as few as
+    hold them (`draw/point.ts`, `marks/features/markers.ts`): on a canvas in
+    memory they take ten times longer.
 
 ## Choosing a renderer
 
@@ -202,8 +222,8 @@ paint: by series, look by look, then by row.
 Points are drawn per series into a packed coordinate buffer.
 
 - **Opaque points** (a hex, `rgb()`, `hsl()`, or named fill at
-  `fillOpacity` 1) fill as one path per series; translucent ones fill one by
-  one so overlaps darken.
+  `fillOpacity` 1) fill as one path per series, or on canvases as few as Chrome can
+  paint; translucent ones fill one by one so overlaps darken.
 - **Exports of 2,000 or more opaque points** (`renderSvg` and `renderPdf`;
   the live SVG layer and snapshots keep one path per color) are written in
   paths of 50 points. WebKit, and macOS showing PDFs, fill a path in time

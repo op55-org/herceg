@@ -105,15 +105,17 @@ function lineElements(line: LineGeometry): SvgElement[] {
 
 export const lineDrawing: Drawing<LineGeometry> = {
   size: (line) => line.path.count,
+  long: 6e5,
   elements: lineElements,
   svg: (line) => markupOf(lineElements(line)),
   canvas(context, line) {
     // A width of 0 strokes nothing, as in SVG; the canvas would keep its last width.
     if (!(line.strokeWidth > 0)) return;
+    // Canvas copies its input; the geometry's readonly array can be passed directly.
+    // Set first: a long line is cut as it is traced, unless dashed (render/large.ts).
+    context.setLineDash((line.dash ?? []) as number[]);
     context.beginPath();
     traceLine(context, line.path);
-    // Canvas copies its input; the geometry's readonly array can be passed directly.
-    context.setLineDash((line.dash ?? []) as number[]);
     context.lineDashOffset = line.dashOffset ?? 0;
     context.strokeStyle = line.stroke;
     context.lineWidth = line.strokeWidth;

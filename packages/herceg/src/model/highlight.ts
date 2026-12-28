@@ -913,6 +913,7 @@ function clipped(
   const id = `herceg-runs-${hash(`${geometry.key}${part}${along} ${spans.join(" ")} ${plot.x} ${plot.y} ${plot.width} ${plot.height}`)}`;
   const drawing: Drawing<Geometry> = {
     size: draw.size,
+    long: draw.long,
     opacity: draw.opacity,
     clip: Array.from({ length: spans.length / 2 }, (_, i) => rect(i * 2)).flat(),
     // What it leaves out where style runs meet, which PDF cuts as the drawing's own clips do.

@@ -275,6 +275,7 @@ function arcElements(mark: ArcGeometry): SvgElement[] {
 
 export const arcDrawing: Drawing<ArcGeometry> = {
   size: (mark) => mark.count,
+  long: 5e4,
   elements: arcElements,
   svg: (mark) => markupOf(arcElements(mark)),
   canvas(context, mark) {

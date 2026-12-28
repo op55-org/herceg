@@ -175,6 +175,10 @@ positions in common cost more than their rows.
   millionth of the data's range or less (neighboring points more than about
   10^7 pixels outside the plot), lines between them can be visibly
   displaced.
+- On canvases in Chrome, filled series past that size take seconds to draw
+  (500,000 regions: 1.4 s at 800 by 400, 3.3 s at 3840 by 2160). A dashed
+  line of more than 1.8 million points without a gap is missing, and so are
+  the edges of a network of over 900,000 where there is no WebGL.
 - Firefox strokes canvas lines wider than one device pixel slowly, so dense
   contour fields take seconds to draw first there: the lines of a 1000²
   noise field at 10 levels (7.5 million points in about 850,000 lines,

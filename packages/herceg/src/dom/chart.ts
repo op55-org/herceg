@@ -60,7 +60,7 @@ import { verticalOf, viewKey, withY } from "../model/value-axes.ts";
 import { viewReport } from "../model/view-report.ts";
 import { CHART_NAMES } from "../options/names.ts";
 import { type ChartCheck, REFUSAL, refuseUnknown } from "../options/refuse.ts";
-import { encodeInPage, paintCanvas } from "../render/canvas.ts";
+import { encodeInPage, loadLarge, paintCanvas } from "../render/canvas.ts";
 import { EXPORT_FONTS, EXPORT_SCENE, type ExportsScene } from "../render/export-scene.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "../render/svg.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -474,6 +474,8 @@ export class MountedChart implements Chart, ExportsScene {
   /** The parts `#clouds` was loaded with beyond 2D points (bits 2 and 4 of `cloudsIn`). */
   #cloudsFor = 0;
   #cloudsLoading: Promise<void> | undefined;
+  /** The loading of what paints marks of long paths; settled, once it failed, until asked for again. */
+  #largeLoading: Promise<void> | undefined;
   /** The compilers' loading while the configuration waits for them. */
   #compiling: Promise<void> | undefined;
   /** Times code that did not load was asked for again since the last update, and what ends the wait to ask. */
@@ -1010,7 +1012,9 @@ export class MountedChart implements Chart, ExportsScene {
     this.#described = undefined;
     // Taken before listeners hear of them: one may export.
     if (!checked) this.#taken(whole ?? options, next);
-    // A controller that refused the options, or failed to load, tries again with these.
+    // A controller that refused the options, or failed to load, tries again
+    // with these, as does what the next frame needs for long paths.
+    if (this.#stopAsking) this.#largeLoading = undefined;
     this.#stopAsking?.();
     this.#lost = 0;
     this.#inputLost = false;
@@ -1666,6 +1670,7 @@ export class MountedChart implements Chart, ExportsScene {
       this.#checking,
       this.#fontsLoading,
       this.#cloudsLoading,
+      this.#largeLoading,
       this.#animationLoading,
       this.#valuesLoading,
       this.#values?.loading,
@@ -1677,8 +1682,13 @@ export class MountedChart implements Chart, ExportsScene {
       this.#navigator?.loading,
       this.#anchors?.loading,
     ].filter((loading) => loading !== undefined);
-    // A frame that ends this work may start loading a GPU painter's part: that too.
-    return pending.length > 0 ? Promise.all(pending).then(() => this.#cloudsLoading) : undefined;
+    // A frame that ends this work may start loading a painter or its part: that too.
+    return pending.length > 0
+      ? Promise.all(pending).then(async () => {
+          await this.#cloudsLoading;
+          await this.#largeLoading;
+        })
+      : undefined;
   }
 
   getCamera(target?: PanelTarget): Camera | undefined {
@@ -2363,16 +2373,31 @@ export class MountedChart implements Chart, ExportsScene {
   /**
    * Paints `scene` on the canvas. Until the painter has loaded, clouds are
    * left out (`defer`) rather than drawn slowly on the CPU; `loading`
-   * settles once they are on screen.
+   * settles once they are on screen. Marks of long paths are painted again
+   * once what cuts them has loaded.
    */
   #paint(scene: Scene, defer: boolean): void {
-    paintCanvas(
+    const whole = paintCanvas(
       this.#canvas!,
       scene,
       { painter: this.#clouds ?? undefined, owner: this, defer },
       !this.#fonts,
       this.#underlay,
     );
+    if (whole)
+      this.#largeLoading ??= loadLarge().then(
+        () => this.#paintAgain(),
+        (error: unknown) => {
+          if (!this.#lost) this.#report(chartError(error, "load"));
+          this.#askAgain();
+        },
+      );
+  }
+
+  #paintAgain(): void {
+    this.#largeLoading = undefined;
+    this.#repaint = true;
+    this.#loaded();
   }
 
   /**
@@ -3220,6 +3245,7 @@ export class MountedChart implements Chart, ExportsScene {
       if (this.#compileFailure?.phase === "load") this.#loadCompilers();
       // One that refused the options waits for others.
       if (this.#inputLost) this.#reloadController();
+      if (this.#largeLoading) this.#paintAgain();
     };
     const timer = setTimeout(again, Math.min(1000 * 2 ** this.#lost, LONGEST_WAIT));
     window.addEventListener("online", again);

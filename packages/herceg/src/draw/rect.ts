@@ -207,6 +207,7 @@ function rectElements(mark: RectGeometry): SvgElement[] {
 
 export const rectDrawing: Drawing<RectGeometry> = {
   size: (mark) => mark.count,
+  long: 1.6e5,
   elements: rectElements,
   svg: (mark) => markupOf(rectElements(mark)),
   canvas(context, mark) {

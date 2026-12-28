@@ -7,9 +7,12 @@
 import { gridLines } from "../scene/grid.ts";
 import { eachPainted } from "../scene/paint.ts";
 import {
+  type AreaGeometry,
   type CloudOptions,
   clipOf,
   contextOf,
+  type Geometry,
+  type LineGeometry,
   type Panel,
   plotCuts,
   type RasterEncoder,
@@ -18,10 +21,35 @@ import {
 } from "../scene/scene.ts";
 import type { Underlay } from "../scene/underlay.ts";
 
+/** What paints marks of long paths, once `loadLarge` has loaded it. */
+let large: typeof import("./large.ts") | undefined;
+
+/** Loads what paints marks of long paths: once for the page, unless it fails. */
+export const loadLarge = (): Promise<void> =>
+  import("./large.ts").then((module) => {
+    large = module;
+  });
+
+/**
+ * Whether a mark's paths may be too long for the browser to draw whole (see
+ * render/large.ts): in Chrome by their bytes; in Firefox, those of lines
+ * and areas of many runs, which it draws fast up to about 4,000 points.
+ */
+function isLong(mark: Geometry, engine: string | undefined): boolean {
+  const { size, long } = mark.draw;
+  if (!long || !engine) return false;
+  if (engine === "Chrome") return size(mark) > long;
+  const path = (mark as LineGeometry).path ?? (mark as AreaGeometry).upper;
+  return path?.starts.length > 100 && size(mark) > 4_000;
+}
+
 /**
  * Paints the scene. The canvas backing store is sized to the scene times
  * its pixel ratio; drawing happens in CSS pixels. Geometry whose drawing
  * has no canvas painter is left out: charts draw such scenes in SVG.
+ *
+ * Returns whether it painted a mark of long paths as one path, as it does
+ * until `loadLarge` has loaded: then the scene is painted again.
  */
 export function paintCanvas(
   canvas: HTMLCanvasElement,
@@ -29,7 +57,7 @@ export function paintCanvas(
   clouds: CloudOptions = {},
   kerning = true,
   underlay?: Pick<Underlay, "paint">,
-): void {
+): boolean {
   const ratio = scene.pixelRatio;
   const width = Math.round(scene.width * ratio);
   const height = Math.round(scene.height * ratio);
@@ -38,7 +66,10 @@ export function paintCanvas(
     canvas.height = height;
   }
   const context = contextOf(canvas, scene);
-  if (!context) return;
+  if (!context) return false;
+  const engine = /(Chrome|Firefox)\//.exec(globalThis.navigator?.userAgent)?.[1];
+  const firefox = engine === "Firefox";
+  let whole = false;
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, width, height);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -91,7 +122,6 @@ export function paintCanvas(
     eachPainted(panel, grid(panel), (mark) => {
       const paint = mark.draw.canvas;
       if (!paint) return;
-      paths++;
       const clip = clipOf(mark);
       // Cut to the plot (where insets over it leave it visible), or for
       // the rest, off those insets; the canvas' edges cut it anyway.
@@ -102,13 +132,22 @@ export function paintCanvas(
         for (const { x, y, width, height } of rects) context.rect(x, y, width, height);
         context.clip();
       }
-      paint(context, mark, {
+      const options = {
         plot,
         pixelRatio: ratio,
         clouds: clip === "plot" ? clouds : cpu,
         theme,
         scene,
-      });
+      };
+      const draw = () => paint(context, mark, options);
+      const long = isLong(mark, engine);
+      if (long && large)
+        paths += large.paintLarge(context, mark, options, firefox, contextOf, draw);
+      else {
+        whole ||= long;
+        paths++;
+        draw();
+      }
       context.restore();
     });
   }
@@ -121,7 +160,8 @@ export function paintCanvas(
   // as an ordinary draw, so two transparent ones per path painted (an area
   // fills and strokes) keep every frame under that share.
   context.fillStyle = "#0000";
-  for (let i = 0; i < 2 * paths; i++) context.fillRect(0, 0, 1, 1);
+  for (let i = 0; firefox && i < 2 * paths; i++) context.fillRect(0, 0, 1, 1);
+  return whole;
 }
 
 /** Encodes rasters, those of `scene`, through a canvas each of the chart's `document` (see `contextOf`). */

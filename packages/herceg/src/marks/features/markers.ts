@@ -60,14 +60,29 @@ export function markerDrawing(kit: GuideKit): Drawing<PointGeometry> {
       const c = mark.coords;
       const r = mark.radius;
       const ring = mark.ring;
+      const alpha = context.globalAlpha;
+      const fillAlpha = alpha * mark.fillOpacity;
+      const ringAlpha = ring ? alpha * (ring.opacity ?? 1) : 1;
+      context.fillStyle = mark.fill;
+      if (ring) context.strokeStyle = ring.color;
+      // Opaque ones are drawn as many a path as Chrome paints: none of one
+      // of over 16 MiB (see render/large.ts), 153,000 crosses. A canvas
+      // writes opaque styles as hex.
+      const opaque =
+        fillAlpha * ringAlpha === 1 &&
+        /^#[^r]*$/.test(`${context.fillStyle}${ring ? context.strokeStyle : ""}`);
+      const bytes = mark.symbol === "circle" ? 93 : vertices(mark.symbol).length * 4.5 + 1;
+      const longest = 2 ** 24 - 2 ** 17;
+      const most =
+        opaque && mark.count * bytes > longest ? Math.floor(longest / bytes / 25) * 25 : mark.count;
+      const paths: Path2D[] = [];
       // Markers only filled are left open, which the fill closes; ringed
       // ones closed, in paths of 25 joined into one, as polygons' rings are
       // (see `RINGS` in draw/polygons.ts). Circles are arcs, never closed,
-      // and one path: WebKit strokes arcs joined from parts a little apart.
-      const path = new Path2D();
-      const size = ring && mark.symbol !== "circle" ? 25 : mark.count;
+      // and never joined: WebKit strokes arcs joined from parts a little apart.
+      const size = ring && mark.symbol !== "circle" ? 25 : most;
       for (let at = 0; at < mark.count; at += size) {
-        const part = at ? new Path2D() : path;
+        const part = new Path2D();
         for (let i = at; i < Math.min(mark.count, at + size); i++) {
           const x = c[i * 2]!;
           const y = c[i * 2 + 1]!;
@@ -81,18 +96,16 @@ export function markerDrawing(kit: GuideKit): Drawing<PointGeometry> {
           for (let j = 2; j < v.length; j += 2) part.lineTo(x + v[j]! * r, y + v[j + 1]! * r);
           if (ring) part.closePath();
         }
-        if (at) path.addPath(part);
+        if (at % most) paths.at(-1)!.addPath(part);
+        else paths.push(part);
       }
-      const alpha = context.globalAlpha;
-      context.globalAlpha = alpha * mark.fillOpacity;
-      context.fillStyle = mark.fill;
-      context.fill(path);
+      context.globalAlpha = fillAlpha;
+      for (const path of paths) context.fill(path);
       if (ring) {
-        context.globalAlpha = alpha * (ring.opacity ?? 1);
-        context.strokeStyle = ring.color;
+        context.globalAlpha = ringAlpha;
         context.lineWidth = ring.width;
         context.lineJoin = "round";
-        context.stroke(path);
+        for (const path of paths) context.stroke(path);
       }
       context.globalAlpha = alpha;
     },
