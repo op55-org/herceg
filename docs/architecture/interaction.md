@@ -1139,8 +1139,7 @@ its table's channel holds a selection.
     an emptied point is exactly 0, and estimate a changed group's density
     once a frame (one convolution).
   - A change of more than an eighth of the rows, a dropped or reset table,
-    a new summary (rows appended into a box plot's groups make its order
-    again), or histories not loaded yet count from the bytes, for less
+    a new summary (as rows are appended into a box plot's groups), or histories not loaded yet count from the bytes, for less
     than a pass costs: a histogram's rows by item without a branch a row,
     rank trees' bits in rank order, a violin's weights in the same pass.
     These counts read a chunk of rows a call (`CHUNK`), since they run

@@ -41,6 +41,7 @@ const AREAS = [
   "align",
   "bands",
   "exports",
+  "distributions",
 ];
 
 const { values } = parseArgs({ options: { area: { type: "string" } } });

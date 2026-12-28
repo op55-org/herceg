@@ -62,6 +62,7 @@ import { Following } from "./summary-following.ts";
 import { inNoPanel } from "./summary-losses.ts";
 import { BOX_MEASURES, summaryInput, VIOLIN_MEASURES } from "./summary-tooltip.ts";
 import type { ItemReader } from "./tooltip-fields.ts";
+import { type Grouped, type GroupedValues, sortedValues, ValueOrder } from "./value-order.ts";
 
 /** Options box plots and violins share. */
 export type DistributionOptions<S extends Schema> = (
@@ -169,7 +170,17 @@ export interface Summary<G> {
    * no value of with missing statistics).
    */
   whole?: Summary<G> | undefined;
+  /** The table as it was summarized, where the summary is of every row of it. */
+  read?: Pick<Table, "generation" | "version" | "rowOffset" | "length">;
+  /** Its rows by group and value, once it follows a table that streams: the next summary's, once there is one. */
+  order?: ValueOrder | undefined;
 }
+
+/**
+ * The fewest rows a table that streams has for its summaries to keep them in
+ * order: fewer are read again as fast.
+ */
+const ORDERED = 4096;
 
 /**
  * Rows a summary leaves out of its groups (model/omissions.ts), counted as
@@ -354,7 +365,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   /** What to keep of a group's ascending, finite values besides `stats`. */
-  protected abstract describeGroup(sorted: Float64Array, stats: BoxStats): G;
+  protected abstract describeGroup(sorted: Sorted, stats: BoxStats): G;
 
   /**
    * Calls `add` with every value drawn for a row of `summary`, for the
@@ -445,7 +456,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       // Summaries of older rows go.
       for (const [other, { rows: read }] of this.#wholes)
         if (read !== rows) this.#wholes.delete(other);
-      const summary = this.summarizeRows(keep, rows.positions);
+      const summary = this.summarizeRows(keep, rows.positions, whole?.summary);
       this.compareGroups([summary]);
       whole = { rows, summary };
       this.#wholes.set(keep, whole);
@@ -493,57 +504,150 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
   }
 
   /**
-   * The statistics of each category's (and series value's) values at
-   * `rows` of the table, or at every row, with groups of the missing
-   * values `keep` keeps.
+   * The groups of the rows `rows` of the table, or of every row: by
+   * category and series value, with those of the missing values `keep`
+   * keeps, in the order of their codes.
    */
-  protected summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<G> {
-    const source = this.table;
-    const codes = this.groupCodes(keep);
-    const { width } = codes;
-    const values = source.numbers(this.value as never);
-    // The values of each group, keyed by category and series code, and a row of it.
-    const lists = new Map<number, number[]>();
-    const firsts = new Map<number, number>();
-    let lost: Losses | undefined;
-    const length = rows ? rows.length : source.length;
-    for (let k = 0; k < length; k++) {
+  #grouped(keep: Keeps, rows: Uint32Array | undefined): Grouped {
+    const { category, series, width } = this.groupCodes(keep);
+    const values = this.table.numbers(this.value as never);
+    const met = new Int32Array(rows ? rows.length : this.table.length);
+    // Groups in the order met, by their codes.
+    const ids = new Map<number, number>();
+    const firsts: number[] = [];
+    const counts: number[] = [];
+    let counted = 0;
+    for (let k = 0; k < met.length; k++) {
       const row = rows ? rows[k]! : k;
-      const c = codes.category(row);
-      const s = codes.series(row);
-      const value = values[row]!;
-      if (c < 0 || s < 0 || !Number.isFinite(value)) {
-        lost ??= new Losses(width);
-        lost.add(this.missingField(row, c, s)!, s);
+      const c = category(row);
+      const s = series(row);
+      if (c < 0 || s < 0 || !Number.isFinite(values[row]!)) {
+        met[k] = -1;
         continue;
       }
       const key = c * width + s;
-      let list = lists.get(key);
-      if (!list) {
-        list = [];
-        lists.set(key, list);
-        firsts.set(key, row);
+      let g = ids.get(key);
+      if (g === undefined) {
+        g = firsts.length;
+        ids.set(key, g);
+        firsts.push(row);
+        counts.push(0);
       }
-      list.push(value);
+      met[k] = g;
+      counts[g]!++;
+      counted++;
     }
-    const keys = [...lists.keys()].sort((a, b) => a - b);
-    const columns = Object.fromEntries(STATS.map((stat) => [stat, new Float64Array(keys.length)]));
-    const groups: G[] = [];
-    keys.forEach((key, i) => {
-      const sorted = Float64Array.from(lists.get(key)!).sort();
-      const stats = this.groupStats(sorted);
-      for (const stat of STATS) columns[stat]![i] = stats[stat];
-      groups.push(this.describeGroup(sorted, stats));
+    const order = [...ids.keys()].sort((a, b) => a - b).map((key) => ids.get(key)!);
+    const size = order.length;
+    const ends = new Uint32Array(size);
+    const starts = new Uint32Array(size + 2);
+    order.forEach((g, place) => {
+      ends[g] = starts[place]!;
+      starts[place + 1] = starts[place]! + counts[g]!;
     });
-    const summary = this.buildSummary(
-      Uint32Array.from(keys, (key) => firsts.get(key)!),
-      columns as Record<Stat, Float64Array>,
-      groups,
-      rows,
-      keep,
+    starts[size + 1] = starts[size]! + met.length - counted;
+    return { first: Uint32Array.from(order, (g) => firsts[g]!), met, ends, starts };
+  }
+
+  /**
+   * The statistics of each category's (and series value's) values at
+   * `rows` of the table, or at every row, with groups of the missing
+   * values `keep` keeps. Where all that happened to the table since
+   * `last`, a summary of every row, is that rows came at its end or left
+   * its front, its rows are kept in order, and only the groups of those
+   * are summarized again.
+   */
+  protected summarizeRows(keep: Keeps, rows?: Uint32Array, last?: Summary<G>): Summary<G> {
+    const { table } = this;
+    const { generation, version, rowOffset, length } = table;
+    const values = table.numbers(this.value as never);
+    const streams =
+      !rows &&
+      length >= ORDERED &&
+      last?.read?.generation === generation &&
+      table.modifiedVersion <= last.read.version;
+    const kept = streams ? last.order : undefined;
+    const changed = kept && this.#follow(last!, kept, values);
+    let order = changed && kept;
+    let read: GroupedValues;
+    if (order) read = order.read(values);
+    else {
+      const grouped = this.#grouped(keep, rows);
+      // Where groups came or went, they may with every change: the next one orders rows again.
+      if (streams && !kept) order = new ValueOrder(grouped, values);
+      read = order ? order.read(values) : sortedValues(grouped, values, rows);
+    }
+    const { first, lost, valuesOf } = read;
+    const [columns, groups] = this.#statistics(
+      first.length,
+      valuesOf,
+      (sorted, stats) => this.describeGroup(sorted, stats),
+      changed,
+      last,
     );
-    summary.lost = lost;
+    const summary = this.buildSummary(first, columns, groups, rows, keep);
+    // Rows added to groups alone leave the rows of none as they were.
+    const same = changed?.[first.length] === 0 && rowOffset === last?.read?.rowOffset;
+    summary.lost = same ? last.lost : this.#losses(keep, lost);
+    if (!rows) summary.read = { generation, version, rowOffset, length };
+    summary.order = order;
     return summary;
+  }
+
+  /**
+   * Moves the rows of `last` in `order`, which it gives up, on to the
+   * table's now, returning which groups changed; undefined where they are
+   * to be grouped again.
+   */
+  #follow(last: Summary<G>, order: ValueOrder, values: NumericArray): Uint8Array | undefined {
+    last.order = undefined;
+    const { rowOffset, length } = this.table;
+    const dropped = rowOffset - last.read!.rowOffset;
+    const held = last.read!.length - dropped;
+    // Many rows at once are sorted sooner than put in their places; once most have left, the order's room goes too.
+    if (held < 0 || length - held > length >> 3 || order.rows.length > 2 * length) return undefined;
+    const changed = new Uint8Array(order.first.length + 1);
+    if (dropped > 0 && !order.drop(dropped, changed)) return undefined;
+    const groupOf = this.#groupOf(order.first, last.keep);
+    return order.insert(held, length, groupOf, values, changed) ? changed : undefined;
+  }
+
+  /**
+   * The statistics of `size` groups, and what the mark keeps of each: of
+   * group g's ascending values `valuesOf(g)`; from `last` where given
+   * `changed`, but for the groups it marks.
+   */
+  #statistics(
+    size: number,
+    valuesOf: (g: number) => Sorted,
+    describe: (sorted: Sorted, stats: BoxStats, g: number) => G,
+    changed?: Uint8Array,
+    last?: Summary<G>,
+  ): [Record<Stat, Float64Array>, G[]] {
+    const columns = Object.fromEntries(
+      STATS.map((stat) => [stat, changed ? last!.stats[stat].slice() : new Float64Array(size)]),
+    ) as Record<Stat, Float64Array>;
+    const groups: G[] = changed ? last!.groups.slice() : [];
+    for (let g = 0; g < size; g++) {
+      if (changed && !changed[g]) continue;
+      const sorted = valuesOf(g);
+      const stats = this.groupStats(sorted);
+      for (const stat of STATS) columns[stat][g] = stats[stat];
+      groups[g] = describe(sorted, stats, g);
+    }
+    return [columns, groups];
+  }
+
+  /** What `rows` of no group lack; undefined for no rows. */
+  #losses(keep: Keeps, rows: Uint32Array): Losses | undefined {
+    if (rows.length === 0) return undefined;
+    const { category, series, width } = this.groupCodes(keep);
+    const lost = new Losses(width);
+    for (const row of rows) {
+      const s = series(row);
+      lost.add(this.missingField(row, category(row), s)!, s);
+    }
+    return lost;
   }
 
   /** How many rows group `g` of `summary` stands for: its values. */
@@ -806,7 +910,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       let n = 0;
       for (let k = starts[g]!; k < starts[g + 1]!; k++) {
         const row = rows[k]!;
-        if (selected[row] === 1) buffer[n++] = values[row]!;
+        if (selected[row] === 1) buffer[n++] = values[row]! + 0;
       }
       return buffer.slice(0, n);
     });
@@ -829,78 +933,67 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
     changed?: Uint8Array,
     last?: Summary<G>,
   ): Summary<G> {
-    const size = summary.first.length;
-    const columns = Object.fromEntries(
-      STATS.map((stat) => [stat, last ? last.stats[stat].slice() : new Float64Array(size)]),
-    ) as Record<Stat, Float64Array>;
-    const groups: G[] = last ? last.groups.slice() : [];
-    for (let g = 0; g < size; g++) {
-      if (changed && !changed[g]) continue;
-      const sorted = valuesOf(g);
-      const stats = this.groupStats(sorted);
-      for (const stat of STATS) columns[stat][g] = stats[stat];
-      groups[g] = this.describeSelected(
-        sorted,
-        stats,
-        summary.groups[g]!,
-        summary.stats.count[g]!,
-        weightsOf?.(g),
-      );
-    }
+    const [columns, groups] = this.#statistics(
+      summary.first.length,
+      valuesOf,
+      (sorted, stats, g) =>
+        this.describeSelected(
+          sorted,
+          stats,
+          summary.groups[g]!,
+          summary.stats.count[g]!,
+          weightsOf?.(g),
+        ),
+      last && changed,
+      last,
+    );
     const part = this.buildSummary(summary.first, columns, groups, summary.rows, summary.keep);
     part.whole = summary;
     return part;
   }
 
   /**
-   * The group of `summary` counting each table row: that of its category
-   * and series value, where its value is finite; -1 for none.
+   * The group of each table row, of those with a row each in `first`: one
+   * past the last for a row counted in none, -1 for one of another group.
    */
-  #groupOf(summary: Summary<G>): (row: number) => number {
-    const { category, series, width } = this.groupCodes(summary.keep);
+  #groupOf(first: Uint32Array, keep: Keeps): (row: number) => number {
+    const { category, series, width } = this.groupCodes(keep);
     const values = this.table.numbers(this.value as never);
     const groups = new Map<number, number>();
-    summary.first.forEach((row, g) => {
+    first.forEach((row, g) => {
       groups.set(category(row) * width + series(row), g);
     });
     return (row) => {
       const c = category(row);
       const s = series(row);
       return c < 0 || s < 0 || !Number.isFinite(values[row]!)
-        ? -1
+        ? first.length
         : (groups.get(c * width + s) ?? -1);
     };
   }
 
   /**
    * A summary's rows with values, group by group, each group's ascending by
-   * value: made once per summary (a sort of its rows), so the summaries of
-   * selections of them read their values in order.
+   * value: made once per summary (a sort of its rows, or a copy of those it
+   * keeps as its table streams), so the summaries of selections of them
+   * read their values in order.
    */
   #orderOf(summary: Summary<G>): Order {
     const known = this.#orders.get(summary);
     if (known) return known;
-    const source = this.table;
-    const values = source.numbers(this.value as never);
-    const group = this.#groupOf(summary);
-    const { rows: shown } = summary;
-    const length = shown ? shown.length : source.length;
-    const starts = new Int32Array(summary.first.length + 1);
-    for (let k = 0; k < length; k++) {
-      const g = group(shown ? shown[k]! : k);
-      if (g >= 0) starts[g + 1]!++;
-    }
-    for (let g = 0; g < summary.first.length; g++) starts[g + 1]! += starts[g]!;
-    const rows = new Uint32Array(starts[summary.first.length]!);
-    const fill = starts.slice(0, -1);
-    for (let k = 0; k < length; k++) {
-      const row = shown ? shown[k]! : k;
-      const g = group(row);
-      if (g >= 0) rows[fill[g]!++] = row;
-    }
-    for (let g = 0; g < summary.first.length; g++)
-      rows.subarray(starts[g]!, starts[g + 1]!).sort((a, b) => values[a]! - values[b]!);
-    const order = { rows, starts, version: source.version };
+    const { table } = this;
+    const { rows, starts, first } =
+      summary.order ??
+      new ValueOrder(
+        this.#grouped(summary.keep, summary.rows),
+        table.numbers(this.value as never),
+        summary.rows,
+      );
+    const order = {
+      rows: rows.slice(0, starts[first.length]),
+      starts: Int32Array.from(starts.subarray(0, first.length + 1)),
+      version: table.version,
+    };
     this.#orders.set(summary, order);
     return order;
   }
@@ -1313,7 +1406,7 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
    */
   summaries(series: Series): (row: number) => number {
     const summary = this.summaryOf(series);
-    const groupOf = this.#groupOf(summary);
+    const groupOf = this.#groupOf(summary.first, summary.keep);
     const positions = new Map<number, number>();
     for (let k = 0; k < series.length; k++) positions.set(rowOf(series, k), k);
     return (row) => positions.get(groupOf(row)) ?? -1;

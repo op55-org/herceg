@@ -97,6 +97,7 @@ Over the source data, Herceg adds:
 | Rows of drawn bars and points | 4 bytes per drawn bar or point, in each frame's pooled buffers (see [Drawn marks](marks.md#drawn-marks)). |
 | Ordered tables' identities | 8 bytes per row, with the table's room: a 20-byte row (time, value, category) holds 28 bytes. |
 | Row sets over ordered tables | 12 bytes per 32-row word holding a member: a member in every 32 rows costs three times a dense set, one in every 100 about the same. |
+| Box plots, boxen, and violins of a streaming table | 4 bytes per row, with room for up to an eighth and 64 rows more, and 8 per group: their rows by group and value (see [Marks' rows](#marks-rows)). Let go once it has room for over twice the rows left. |
 | Summaries following a selection | Histograms and layout marks, 4 bytes per row (each row's item) and 64 per item; box plots and boxen, about 8.25 (each row's rank, the rows in order of value, and per membership a bit a rank with a tree over its words, a quarter of a byte a row more for each further membership); violins as box plots, plus 12 per point of each group's grid (at most 512). Kept within the binding's budget; past it summaries count by a pass ([Selected rows](interaction.md#selected-rows)). |
 
 ## Marks' rows
@@ -135,6 +136,21 @@ revision).
   rows a provider gives. Bars' looks
   and color keys (`RowStyles`) read and check only the rows drawn, again
   whenever their revision changes.
+- **Kept in order as they stream.** Box plots, boxen marks, and violins
+  drawing every row of a table of 4,096 rows or more keep its rows by group
+  and value (`marks/value-order.ts`), from the first change that only
+  appends rows or drops them from the front. What is worked out again is
+  the groups that gained or lost rows: a box plot's statistics are read by
+  rank, in O(log n) and its outliers; a violin's density reads all the
+  group's values. Keeping the order is linear in the table: an appended row
+  is found its place by bisection, but moves every row after it, those of
+  later groups too (one `copyWithin`; the least value of the first group
+  moves them all), and a drop scans every row. So is the band of each row
+  on the category axis. Rows of no group are counted again when one comes,
+  and after a drop. All rows are read again after any other change, when a
+  group comes or goes, when over an eighth of the rows are new, and once
+  the order has room for over twice the rows. Rows of a view and of facet
+  panels are read again each time.
 - **Not yet through it.** Contours read matrix grids, dendrograms their
   own clustering, and selected rows' view filters still read tables or
   views directly. Custom marks take views, and hand `draw` series of the
@@ -242,7 +258,8 @@ A data entry with `source` and `transform` derives rows from another table
 - **Steps run over columns.** Filters and sorts gather rows into new typed
   arrays, calculations add columns, bins replace values with their bin's
   start, aggregates group by values (codes for categories) in order of
-  appearance. Columns still read from the source are copied at the end, so
+  appearance, medians and quartiles placing only the values they need rather
+  than sorting each group. Columns still read from the source are copied at the end, so
   a derived table never shares a buffer the source may overwrite.
 - **Rolling windows** keep a two-stack sliding window of partial aggregates
   (count, mean, squared deviations, min, max) combined with Chan's pairwise
@@ -314,7 +331,9 @@ as they are. Labels are ranked by the same sort on their first characters
 after the start they all share, then on the next for those alike in them,
 with at least 20 bytes a label while it runs; labels nearly all alike in a
 round are compared instead. Where the rows show few of a long dictionary's
-labels, those rows are compared.
+labels, those rows are compared. Rugs and the summaries of box plots, boxen
+marks, and violins sort rows by one number field with the same digits
+(`sortByValue`).
 
 A row's identity across resets is its table, `generation`, and
 `identity(position)` (in tables that only append, the position plus

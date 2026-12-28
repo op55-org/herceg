@@ -213,9 +213,13 @@ export class BoxPlotMark extends BoxesMark<BoxPlotSpec, readonly number[]> {
     return (row) => positions.get(row) ?? -1;
   }
 
-  protected override summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<readonly number[]> {
+  protected override summarizeRows(
+    keep: Keeps,
+    rows?: Uint32Array,
+    last?: Summary<readonly number[]>,
+  ): Summary<readonly number[]> {
     const spec = this.spec;
-    if (spec.median === undefined) return super.summarizeRows(keep, rows);
+    if (spec.median === undefined) return super.summarizeRows(keep, rows, last);
     const source = this.table;
     // Boxes of missing values `keep` keeps are coded after the others.
     const codes = this.groupCodes(keep);
@@ -300,7 +304,7 @@ export class BoxPlotMark extends BoxesMark<BoxPlotSpec, readonly number[]> {
     return this.spec.median === undefined ? super.selectionIndexes() : 0;
   }
 
-  protected describeGroup(_sorted: Float64Array, stats: BoxStats): number[] {
+  protected describeGroup(_sorted: Sorted, stats: BoxStats): number[] {
     return stats.outliers;
   }
 

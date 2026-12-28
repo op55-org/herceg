@@ -370,7 +370,7 @@ function ranked(t: Trees, { rows, starts }: Ordered, values: ArrayLike<number>, 
   };
   return {
     length,
-    at: (k: number) => (k >= 0 && k < length ? values[rows[kth(t, before + k)]!]! : undefined),
+    at: (k: number) => (k >= 0 && k < length ? values[rows[kth(t, before + k)]!]! + 0 : undefined),
     below: (bound: number) => prefix(t, start + first((v) => v < bound)) - before,
     above: (bound: number) => length - (prefix(t, start + first((v) => !(v > bound))) - before),
   };

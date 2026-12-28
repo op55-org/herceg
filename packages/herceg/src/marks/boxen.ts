@@ -90,7 +90,7 @@ export class BoxenMark extends BoxesMark<BoxenSpec, Letters> {
     };
   }
 
-  protected describeGroup(_sorted: Float64Array, stats: BoxStats): Letters {
+  protected describeGroup(_sorted: Sorted, stats: BoxStats): Letters {
     return (stats as LetterStats).letters;
   }
 

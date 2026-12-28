@@ -1,5 +1,5 @@
 import { bandwidthOf, type Density, kde, partDensity, weighedDensity } from "../data/density.ts";
-import { type BoxStats, rankAt, type Sorted } from "../data/quantile.ts";
+import { arrayOf, type BoxStats, rankAt, type Sorted } from "../data/quantile.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
@@ -357,9 +357,13 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
       );
   }
 
-  protected override summarizeRows(keep: Keeps, rows?: Uint32Array): Summary<Shape> {
+  protected override summarizeRows(
+    keep: Keeps,
+    rows?: Uint32Array,
+    last?: Summary<Shape>,
+  ): Summary<Shape> {
     this.#checkSplit(keep);
-    return super.summarizeRows(keep, rows);
+    return super.summarizeRows(keep, rows, last);
   }
 
   /**
@@ -386,8 +390,10 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     };
   }
 
-  protected describeGroup(sorted: Float64Array, stats: BoxStats): Shape {
+  protected describeGroup(ranked: Sorted, stats: BoxStats): Shape {
     const n = stats.count;
+    // A density reads every value.
+    const sorted = "below" in ranked ? arrayOf(ranked) : ranked;
     const { bandwidth, cut, gridSize } = this.spec;
     const density = n > 0 ? kde(sorted, bandwidthOf(sorted, bandwidth), cut, gridSize) : undefined;
     let peak = 0;
@@ -412,11 +418,16 @@ export class ViolinMark extends DistributionMark<ViolinSpec, Shape> {
     // Each violin's set, and the largest peak and count of each set.
     const violins = summaries.flatMap(({ table, groups, stats }, p) => {
       const codes = table.categories("group" as never).codes;
-      return groups.map((shape, g) => ({
-        shape,
-        count: stats.count[g]!,
-        key: this.spec.commonNorm ? "" : `${p} ${codes[g]}`,
-      }));
+      return groups.map((shared, g) => {
+        // Its own: the summary before, which a chart may still read, shares shapes that did not change.
+        const shape = { ...shared };
+        groups[g] = shape;
+        return {
+          shape,
+          count: stats.count[g]!,
+          key: this.spec.commonNorm ? "" : `${p} ${codes[g]}`,
+        };
+      });
     });
     const peaks = new Map<string, number>();
     const counts = new Map<string, number>();
