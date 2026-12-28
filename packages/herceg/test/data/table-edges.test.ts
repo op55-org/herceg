@@ -31,6 +31,15 @@ describe("append edge cases", () => {
     expect(changes[0]).toMatchObject({ dropped: 2, appended: 3 });
     expect(t.rowOffset).toBe(4);
   });
+
+  it("forgets the labels that left a long window of labels of their own", () => {
+    const rows = 200_000;
+    const labels = (from: number) => Array.from({ length: rows }, (_, i) => `id-${from + i}`);
+    const t = table({ id: labels(0) }, { maxRows: rows });
+    for (let k = 1; k <= 3; k++) t.append({ id: labels(k * rows) });
+    expect(t.categories("id").dictionary.length).toBeLessThanOrEqual(2 * rows + 64);
+    expect(t.value("id", rows - 1)).toBe(`id-${4 * rows - 1}`);
+  });
 });
 
 describe("validation", () => {

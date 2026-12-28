@@ -843,7 +843,8 @@ export class Table<S extends Schema = Schema> {
       if (code >= 0) column.buffer[i] = remap[code]!;
     }
     column.dictionary.length = 0;
-    column.dictionary.push(...survivors);
+    // One by one: a call takes only so many arguments.
+    for (const label of survivors) column.dictionary.push(label);
     column.codes = undefined;
     column.revision++;
   }
