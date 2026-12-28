@@ -29,7 +29,9 @@ chart.widget()  # a live notebook chart
 
 - HTML and notebook output embed the engine, so they work offline: about
   0.6 MB for a file or a notebook's cell, compressed, with the marks and
-  features the chart uses. The chart is drawn before the page's `load`
+  features the chart uses. Columns that shrink by a quarter or more are
+  compressed too (a million-point line of times and rounded values is about
+  8 MB, not 23). The chart is drawn before the page's `load`
   event, so programs that print or photograph pages catch it.
 - Under a Content Security Policy, HTML output needs
   `script-src 'unsafe-inline'`, or `script-src 'nonce-...'` with that nonce

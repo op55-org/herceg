@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import gzip
 import html as _html
 import io
 import json
@@ -75,6 +76,25 @@ def asset(name: str) -> str:
 
 def _encoded(buffers: list[bytes]) -> list[str]:
     return [base64.b64encode(buffer).decode("ascii") for buffer in buffers]
+
+
+def _buffers_json(buffers: list[bytes]) -> str:
+    """Columns as HTML's script takes them: base64, or ``{"gzip": base64}`` for
+    those that compress well. Base64 needs no escapes in JSON or HTML."""
+    texts = []
+    for buffer in buffers:
+        packed = _shrinks(buffer)
+        text = base64.b64encode(gzip.compress(buffer, 1, mtime=0) if packed else buffer).decode()
+        texts.append(f'{{"gzip":"{text}"}}' if packed else f'"{text}"')
+    return f"[{','.join(texts)}]"
+
+
+def _shrinks(buffer: bytes) -> bool:
+    """Whether compressing a column saves a quarter of it or more, as 64 KB from
+    its middle say: noise would take longer to compress than its bytes to write."""
+    start = len(buffer) // 2
+    sample = buffer[start : start + 65536]
+    return len(buffer) > 4096 and len(gzip.compress(sample, 1)) < 0.75 * len(sample)
 
 
 _SCRIPT_ESCAPES = {
@@ -153,7 +173,7 @@ def html(spec: dict[str, Any], buffers: list[bytes], *, full_page: bool = True) 
         f"<script>{asset('page/loader.js')}hercegPython.add({packs});</script>\n"
         f'<script>hercegPython.render("{_page_manifest()["entry"]}", '
         f"document.getElementById({_script_json(element)}), "
-        f"{_script_json(spec)}, {_script_json(_encoded(buffers))});</script>"
+        f"{_script_json(spec)}, {_buffers_json(buffers)});</script>"
     )
     if not full_page:
         return body

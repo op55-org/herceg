@@ -246,8 +246,9 @@ FORM = """<!doctype html>
 
 def cells() -> list[hg.Chart]:
     """A chart of every kind, and two that name the families of marks and
-    features (packages/herceg/src/web/families.ts) no kind does."""
-    data = series()
+    features (packages/herceg/src/web/families.ts) no kind does, of columns
+    long enough that HTML holds some compressed."""
+    data = series(2000)
     groups = hg.group_rows(data, by="region", rows="count")
     features = hg.Chart(
         data,

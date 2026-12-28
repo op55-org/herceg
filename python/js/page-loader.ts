@@ -14,6 +14,9 @@ import type { render } from "./page.ts";
 type Module = { exports: object };
 type Define = (require: (name: string) => object, exports: object, module: Module) => void;
 
+/** A column's bytes in base64, compressed before that where it says so. */
+type Column = string | { gzip: string };
+
 const page = window as { hercegPython?: ReturnType<typeof runtime> };
 page.hercegPython ??= runtime(document.currentScript?.nonce);
 
@@ -69,11 +72,14 @@ function runtime(nonce: string | undefined) {
      * Draws a chart with the engine whose page module (page.ts) is `entry`,
      * and returns it, or undefined where it says that it cannot.
      */
-    render(entry: string, element: HTMLElement, spec: ChartSpec, buffers: string[]) {
+    render(entry: string, element: HTMLElement, spec: ChartSpec, buffers: Column[]) {
       try {
         const engine = require(entry) as { render: typeof render };
+        const columns = buffers.map((column) =>
+          typeof column === "string" ? decode(column) : gunzip(decode(column.gzip)),
+        );
         const family = ((name: string) => require(`${entry}/${name}`)) as FamilyModules;
-        return engine.render(element, spec, buffers.map(decode), family);
+        return engine.render(element, spec, columns, family);
       } catch (error) {
         element.textContent = `This chart could not load: ${(error as Error).message}`;
         console.error(error);
