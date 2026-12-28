@@ -1,10 +1,11 @@
 // A chart whose guides need the guide compiler, when the compiler cannot
 // load: it draws nothing and exports nothing until the compiler loads, and
-// draws again once its configuration no longer needs it.
+// draws again once its configuration no longer needs it, or it loads.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
+import { GUIDE_KIT } from "../../src/model/guides.ts";
 
 // The compiler's module loads, but making the compiler fails, as a module
 // that cannot load would fail the import: at once, or when a test says.
@@ -77,4 +78,49 @@ it("keeps what an update drew when a load the update made needless fails", async
   expect(chart.toSVG()).toContain("Plain");
   chart.destroy();
   load.failing = failing;
+});
+
+// Last: the page has the compiler from here on.
+it("asks for the compiler again after a second, and as the page is back online, and draws", async () => {
+  const { guideCompiler } = await vi.importActual<typeof import("../../src/guides/compile.ts")>(
+    "../../src/guides/compile.ts",
+  );
+  let asked = 0;
+  load.failing = () => {
+    asked++;
+    return Promise.reject(new Error("offline"));
+  };
+  const [errors, refusals]: [unknown[], unknown[]] = [[], []];
+  const made = (number: string, onError: (error: unknown) => void, on: HTMLElement) =>
+    createChart(on, {
+      marks: [line(data, { x: "x", y: "v" })],
+      y: { title: "Load", format: { number } },
+      onError,
+    });
+  const chart = made(".1f", (error) => errors.push(error), host);
+  await expect(chart.loading).rejects.toThrow("offline");
+  await vi.waitFor(() => expect(asked).toBe(2), { timeout: 3000 });
+  await expect(chart.loading).rejects.toThrow("offline");
+  // The message stays in the chart's place meanwhile, said once.
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("offline");
+  // A chart whose pattern is refused, once the compiler is here.
+  const other = document.createElement("div");
+  other.style.cssText = host.style.cssText;
+  document.body.append(other);
+  const refused = made("bad", (error) => refusals.push(error), other);
+  await expect(refused.loading).rejects.toThrow("offline");
+  load.failing = async () => guideCompiler(GUIDE_KIT) as never;
+  window.dispatchEvent(new Event("online"));
+  await chart.loading;
+  chart.render();
+  expect(texts()).toContain("Load");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(errors).toHaveLength(1);
+  await refused.loading;
+  refused.render();
+  expect(refusals).toHaveLength(2);
+  expect(other.querySelector('[role="alert"]')?.textContent).toContain("bad");
+  chart.destroy();
+  refused.destroy();
+  other.remove();
 });

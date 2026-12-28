@@ -262,6 +262,9 @@ function loadControllers(): Promise<typeof import("./interaction.ts")> {
   return controllersLoading;
 }
 
+/** Longest wait, in milliseconds, before code that did not load is asked for again. */
+const LONGEST_WAIT = 30_000;
+
 /** Keys the keyboard cursor and selections answer to. */
 const NAVIGATION_KEYS = [
   "ArrowLeft",
@@ -462,6 +465,11 @@ export class MountedChart implements Chart, ExportsScene {
   #cloudsLoading: Promise<void> | undefined;
   /** The compilers' loading while the configuration waits for them. */
   #compiling: Promise<void> | undefined;
+  /** Times code that did not load was asked for again since the last update, and what ends the wait to ask. */
+  #lost = 0;
+  /** Whether the controller is what did not load. */
+  #inputLost = false;
+  #stopAsking: (() => void) | undefined;
   /**
    * `#compiling` loads only the tooltip writers, which only inspections
    * read: the chart draws meanwhile, and its controller (until attached)
@@ -989,11 +997,10 @@ export class MountedChart implements Chart, ExportsScene {
     // Taken before listeners hear of them: one may export.
     if (!checked) this.#taken(whole ?? options, next);
     // A controller that refused the options, or failed to load, tries again with these.
-    if (!this.#controller && this.#held === null) {
-      this.#held = [];
-      this.#attaching = undefined;
-      this.#awaitController(this.#loadController());
-    }
+    this.#stopAsking?.();
+    this.#lost = 0;
+    this.#inputLost = false;
+    this.#reloadController();
     this.#snapshotMeasure = undefined;
     // The page was just read; a change it had is in the theme now.
     this.#pageChanged = false;
@@ -2025,6 +2032,7 @@ export class MountedChart implements Chart, ExportsScene {
     unschedule(this.#scheduled);
     if (this.#describeTimer !== 0) clearTimeout(this.#describeTimer);
     for (const stop of this.#cleanup) stop();
+    this.#stopAsking?.();
     this.#unwatchPage?.();
     for (const stop of this.#sources.values()) stop();
     this.#sources.clear();
@@ -2539,6 +2547,8 @@ export class MountedChart implements Chart, ExportsScene {
     const fail = (phase: ChartErrorPhase) => (error: unknown) => {
       if (this.#compiling === compiling) {
         this.#compileFailure = chartError(error, phase);
+        // Before it is told of, as who hears may update the chart.
+        if (phase === "load") this.#askAgain();
         this.#fail(this.#compileFailure, phase);
       }
       throw error;
@@ -2551,8 +2561,8 @@ export class MountedChart implements Chart, ExportsScene {
               compilers[i] = compiler as never;
             },
             (error: unknown) => {
-              // A later update imports again, though browsers that keep a failed
-              // module's result (Chrome does) reject it until the page reloads.
+              // The chart asks again, though browsers that keep a failed
+              // module's result reject it until the page reloads.
               imports[i] = undefined;
               throw error;
             },
@@ -2561,6 +2571,8 @@ export class MountedChart implements Chart, ExportsScene {
       }),
     ).then(() => {
       if (this.#compiling !== compiling) return;
+      // What fails from here on is news, though the options are those told of as this load failed.
+      if (this.#lost > 0) this.#reportedFailure = -1;
       try {
         readPage(this.#container, (page) => this.#model.use(compilers, page));
       } catch (error) {
@@ -3172,12 +3184,45 @@ export class MountedChart implements Chart, ExportsScene {
     this.#controllerLoading = loading;
   }
 
+  /** Loads the controller again, and holds input for it, where the chart was left without one. */
+  #reloadController(): void {
+    if (this.#controller || this.#held !== null) return;
+    this.#held = [];
+    this.#attaching = undefined;
+    this.#awaitController(this.#loadController());
+  }
+
+  /**
+   * Asks again for code that did not load, and without which the chart is
+   * blank or takes no input: after a second, then after twice as long each
+   * time, or as the page comes back online.
+   */
+  #askAgain(): void {
+    if (this.#destroyed) return;
+    this.#stopAsking?.();
+    const again = () => {
+      this.#stopAsking?.();
+      this.#lost++;
+      if (this.#compileFailure?.phase === "load") this.#loadCompilers();
+      // One that refused the options waits for others.
+      if (this.#inputLost) this.#reloadController();
+    };
+    const timer = setTimeout(again, Math.min(1000 * 2 ** this.#lost, LONGEST_WAIT));
+    window.addEventListener("online", again);
+    this.#stopAsking = () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", again);
+      this.#stopAsking = undefined;
+    };
+  }
+
   /** Imports the controller, once, and attaches it when it arrives. */
   #loadController(): Promise<void> {
     this.#attaching ??= loadControllers().then(
       // A drag held for the controller needs the brush, should it brush,
       // and the panels it lands in, which a chart waiting for code draws once it has it.
       async (module) => {
+        this.#inputLost = false;
         await Promise.all([this.#brushLoading, this.#compiling?.catch(() => {})]);
         if (!this.#destroyed && !this.#controller) this.#attach(module);
         // What attaching started to load (crosshair labels, tooltip content) is part of it.
@@ -3187,9 +3232,12 @@ export class MountedChart implements Chart, ExportsScene {
         });
       },
       (error: unknown) => {
-        // The chart still draws and answers, without input: said, not shown.
+        // The chart still draws and answers, without input: said (once), not shown.
         this.#stopHolding();
-        this.#report(chartError(error, "load"), "unready");
+        const told = this.#inputLost;
+        this.#inputLost = true;
+        this.#askAgain();
+        if (!told) this.#report(chartError(error, "load"), "unready");
         throw error;
       },
     );
@@ -3201,9 +3249,12 @@ export class MountedChart implements Chart, ExportsScene {
    * but takes no input: what was held goes, and nothing more is.
    */
   #stopHolding(): void {
-    for (const event of this.#held ?? [])
-      if (event.type === "pointerdown")
-        this.root.releasePointerCapture?.((event as PointerEvent).pointerId);
+    for (const event of this.#held ?? []) {
+      const { pointerId } = event as PointerEvent;
+      // A press may have ended since, and its capture with it.
+      if (event.type === "pointerdown" && this.root.hasPointerCapture?.(pointerId))
+        this.root.releasePointerCapture(pointerId);
+    }
     this.#held = null;
   }
 

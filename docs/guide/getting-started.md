@@ -245,6 +245,12 @@ Each failure is reported once: to `onError`, to `"error"` listeners, or,
 with neither, to the console. Exports (`toSVG`, `toPNG`) throw what keeps a
 frame from drawing.
 
+Code that a chart cannot draw or take input without, and that did not load,
+is asked for again by itself: after a second, then after twice as long each
+time, up to 30 seconds, and at once as the page comes back online. The
+failure is reported once; meanwhile `loading` rejects. Safari keeps the
+failure of a file that a loaded file imports until the page reloads.
+
 A chart whose canvas the browser gives no 2D context (too many canvases on
 the page), or whose context is lost, reports `"render-failed"` in phase
 `"render"`, once until a frame paints again or fails for another reason. A

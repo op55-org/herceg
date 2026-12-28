@@ -1479,6 +1479,11 @@ What keeps a chart from drawing has one shape everywhere
   change of options or data: `ready` rejects if nothing was drawn (or
   the tooltip writers it waits for did not load),
   `onError` and `"error"` listeners hear it, else the console.
+- The compilers and the controller, without which a chart is blank or takes
+  no input, are asked for again (`#askAgain` in `dom/chart.ts`) after a wait
+  that doubles from 1 s to 30 s, or on the window's `online` event. An update
+  asks at once. The parts a chart does without (brush, looks, animation, the
+  GPU painter) are not.
 - With `errorMode: "inline"` (default), the chart shows a box of its size
   in its place, or a banner over the last frame for a refused update
   (`dom/errors.ts`; styling in `dom/failure-style.ts`, loaded with the first

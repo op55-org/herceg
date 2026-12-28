@@ -498,6 +498,30 @@ describe("the interaction controller", () => {
     chart.destroy();
   });
 
+  it("takes input once it loads after failing, its failure said once", async () => {
+    const module = await import("../../src/dom/interaction.ts");
+    let failing = true;
+    forgetInteraction(async () => {
+      if (failing) throw new Error("offline");
+      return module;
+    });
+    const errors: ChartError[] = [];
+    const chart = createChart(host, {
+      marks: [line(data(), { x: "t", y: "v" })],
+      onError: (error) => errors.push(error),
+    });
+    await expect(chart.loading).rejects.toThrow("offline");
+    window.dispatchEvent(new Event("online"));
+    await expect(chart.loading).rejects.toThrow("offline");
+    expect(errors).toHaveLength(1);
+    failing = false;
+    window.dispatchEvent(new Event("online"));
+    await chart.loading;
+    pointer(chart, "pointermove", 300, 150);
+    await expect.poll(() => tooltipOf(chart)?.textContent).toContain("30");
+    chart.destroy();
+  });
+
   it("rejects loading when it cannot load, and takes no more input", async () => {
     forgetInteraction(() => Promise.reject(new Error("offline")));
     const errors: ChartError[] = [];
