@@ -1,5 +1,5 @@
-// Decompression (gzip, RFC 1951 and 1952) for the code and columns embedded
-// in HTML output. Browsers' own DecompressionStream is asynchronous, and a
+// Reads what Python's outputs embed compressed: the engine's code and columns,
+// gzip (RFC 1951 and 1952) in base64. Browsers' own DecompressionStream is asynchronous, and a
 // chart must be drawn before its page's load event, which programs that
 // print or photograph pages wait for.
 
@@ -9,6 +9,18 @@ import {
   LENGTH_BASE,
   LENGTH_EXTRA,
 } from "../../packages/herceg/src/render/deflate.ts";
+
+/** Base64's bytes, which browsers without `fromBase64` (Chrome before 140, say) read by character. */
+export function decode(text: string): Uint8Array<ArrayBuffer> {
+  const { fromBase64 } = Uint8Array as unknown as {
+    fromBase64?: (text: string) => Uint8Array<ArrayBuffer>;
+  };
+  if (fromBase64) return fromBase64.call(Uint8Array, text);
+  const binary = atob(text);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < out.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
 
 /** The order a block gives the lengths of its code lengths' codes in. */
 const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];

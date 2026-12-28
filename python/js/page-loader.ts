@@ -8,7 +8,7 @@
 
 import type { ChartSpec } from "herceg/spec";
 import type { FamilyModules } from "../../packages/herceg/src/web/families.ts";
-import { gunzip } from "./inflate.ts";
+import { decode, gunzip } from "./inflate.ts";
 import type { render } from "./page.ts";
 
 type Module = { exports: object };
@@ -19,18 +19,6 @@ type Column = string | { gzip: string };
 
 const page = window as { hercegPython?: ReturnType<typeof runtime> };
 page.hercegPython ??= runtime(document.currentScript?.nonce);
-
-/** Base64's bytes, which browsers without `fromBase64` (Chrome before 140, say) read by character. */
-function decode(text: string): Uint8Array<ArrayBuffer> {
-  const { fromBase64 } = Uint8Array as unknown as {
-    fromBase64?: (text: string) => Uint8Array<ArrayBuffer>;
-  };
-  if (fromBase64) return fromBase64.call(Uint8Array, text);
-  const binary = atob(text);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < out.length; i++) out[i] = binary.charCodeAt(i);
-  return out;
-}
 
 function runtime(nonce: string | undefined) {
   /** The packs given, each once, and whether it is unpacked: the first a chart needs come first. */

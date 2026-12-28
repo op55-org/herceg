@@ -47,6 +47,8 @@ const writeJson = (file, value) =>
 // The words a chart writes itself, and the places each holds, which the
 // Chart's `messages` are checked by.
 writeJson("messages.json", (await tablesOf("options/messages.ts")).MESSAGE_PLACES);
+/** Code as the browser's inflate.ts unpacks it. */
+const packed = (code) => gzipSync(code, { level: 9 });
 // Embedded engines: a classic script defining `hercegStatic`. Its street-map
 // tile layer is a stub, as static output draws no tiles and fetches nothing;
 // the browser bundles above and below include the real one.
@@ -66,11 +68,19 @@ await esbuild.build({
   plugins: [noTiles],
   outfile: join(out, "herceg-static.js"),
 });
-// Notebook widgets: an ES module, as anywidget loads it.
-await esbuild.build({
+// Notebook widgets: an ES module, as anywidget loads it, which holds the
+// widget's own compressed, as every widget sends it.
+const widget = await esbuild.build({
   ...common,
+  write: false,
   entryPoints: [join(here, "widget.ts")],
   format: "esm",
+});
+await esbuild.build({
+  ...common,
+  entryPoints: [join(here, "widget-loader.ts")],
+  format: "esm",
+  define: { MODULE: JSON.stringify(packed(widget.outputFiles[0].text).toString("base64")) },
   outfile: join(out, "herceg-widget.js"),
 });
 // The Streamlit component: an ES module in a directory of its own, which
@@ -225,7 +235,7 @@ const pack = (name, chunks, ...more) => {
     /[^\0-\x7f]/g,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
-  writeFileSync(join(page, `${name}.js.gz`), gzipSync(script, { level: 9 }));
+  writeFileSync(join(page, `${name}.js.gz`), packed(script));
 };
 const start = modules.find((chunk) => chunk.isEntry).fileName;
 const base = reach(start, false, new Set());

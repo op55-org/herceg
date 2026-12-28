@@ -295,6 +295,19 @@ describe.each(engines)("web pages in %s", (engine) => {
     await context.close();
   });
 
+  it("load the notebook widget's module, which unpacks itself, as anywidget does", async () => {
+    const { context, page } = await open(browser);
+    await page.goto(`${origin}/test/page?kinds=&csp=none`);
+    const module = readFileSync(new URL("../herceg-widget.js", STATIC)).toString("base64");
+    await page.addScriptTag({
+      type: "module",
+      content: `import widget from "data:text/javascript;base64,${module}";
+        document.title = Object.keys(widget()).join();`,
+    });
+    await expect.poll(() => page.title()).toContain("render");
+    await context.close();
+  });
+
   it("fetch the code of each family a page's charts draw once, and none they do not", async () => {
     /** The family files fetched since the last reset, by family. */
     const families = async () => {

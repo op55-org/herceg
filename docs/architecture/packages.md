@@ -120,7 +120,8 @@ and docs. A new mark's method goes in its family's module, with
 one-call helpers (`hg.line`, `hg.bar`, ...) are in `herceg/_helpers.py`;
 `herceg.express` is split by Seaborn's families.
 
-**Live notebook charts** (`chart.widget()`, an anywidget) keep the current
+**Live notebook charts** (`chart.widget()`, an anywidget; each sends its
+module, 1 MB, compressed in a small one that unpacks it) keep the current
 data in Python and send each change as one message: appended or replaced
 columns as binary buffers, changed options as JSON.
 
