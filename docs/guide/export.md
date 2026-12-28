@@ -86,6 +86,13 @@ data and series keys stay intact.
   Lines and areas over sorted x are drawn from the points a canvas draws:
   [a few points](large-data.md#lines-and-areas-level-of-detail) per
   device-pixel column per continuous run, before steps are added.
+- **Many points** export as compact dots from 2,000 opaque circles of a
+  series on, to a tenth of a pixel in PDF too, those of one color and size
+  in the same place once: 100,000 take about 0.9 MB of SVG or PDF.
+  Translucent points overlap visibly, so each is written: 100,000 take 3.9
+  MB of SVG and 1.5 MB of PDF. Python raises a `ChartError` for a chart too
+  large for its export engine's memory, such as 10,000,000 segments; bin or
+  sample the rows first, or write HTML, whose charts browsers draw.
 - PNG and WebP stay transparent where the chart is unless given a
   `background`; JPEG is drawn on `background`, else the chart's
   background, else white.

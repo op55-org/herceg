@@ -1,5 +1,7 @@
+import asyncio
 import base64
 import json
+import os
 import re
 import shutil
 import struct
@@ -306,6 +308,79 @@ def test_uncovered_text_falls_back_and_is_refused_alike_in_every_format(tmp_path
 def test_unicode_pdf_refuses_text_outside_the_allowlist_before_replacement(title):
     with pytest.raises(Exception, match=rf"U\+{ord(title[0]):04X}"):
         unicode_chart(title).to_pdf(fonts=unicode_fonts(), missing_glyph="?")
+
+
+def test_an_export_past_the_engines_memory_is_refused_and_the_next_one_drawn():
+    small = chart()
+    expected = small.to_pdf()
+    # Large columns, which reach the engine as memory rather than text.
+    many = {"x": range(100_000), "y": range(100_000)}
+    large = hg.Chart(many).point(x="x", y="y", fill_opacity=0.5)
+    assert large.to_svg().count("<circle") == 100_000
+    engine = _render._engine()
+    # What it holds already is more, which V8 finds as it next collects: within any large export.
+    engine.set_hard_memory_limit(1)
+    try:
+        with pytest.raises(hg.ChartError, match="to_svg: the chart is too large for the export"):
+            large.to_svg()
+        assert _render._engine() is not engine
+        assert small.to_pdf() == expected
+    finally:
+        _render._on_exporter(lambda: _render._drop_engine(_render._engine()))
+
+
+def test_a_color_that_reads_like_an_engines_failure_is_refused_as_a_color():
+    odd = hg.Chart({"x": [1], "y": [2]}).point(x="x", y="y", fill="Invalid string length")
+    with pytest.raises(hg.ChartError, match='cannot read the color "Invalid string length"'):
+        odd.to_pdf()
+
+
+def test_exports_under_an_event_loop_do_not_wait_for_it():
+    small = chart()
+    expected = small.to_pdf()
+    # The engine is made under a running loop, which one export then blocks
+    # while another thread's is on its way, and is used after it has closed.
+    _render._on_exporter(lambda: _render._drop_engine(_render._engine()))
+
+    async def exports() -> list[bytes]:
+        first = small.to_pdf()
+        elsewhere = asyncio.get_running_loop().run_in_executor(None, small.to_pdf)
+        return [first, *(small.to_pdf() for _ in range(50)), await elsewhere]
+
+    assert set(asyncio.run(exports())) == {expected}
+    assert small.to_pdf() == expected
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+@pytest.mark.parametrize("way", ["fork", "interrupt"])
+def test_an_export_ends_in_a_forked_process_and_after_an_interrupted_start(way):
+    # Either would wait forever for the engine's thread: the last one as Python exits.
+    script = f"""
+import os, signal, sys
+import herceg as hg
+chart = hg.Chart({{"x": [1], "y": [2]}}).point(x="x", y="y")
+if {way!r} == "fork":
+    chart.to_svg()
+    if os.fork() == 0:
+        try:
+            chart.to_svg()
+        except RuntimeError as error:
+            os._exit(7 if "forked" in str(error) else 1)
+    sys.exit(os.waitstatus_to_exitcode(os.wait()[1]))
+def interrupt(frame, event, arg):
+    if event == "return" and frame.f_code.co_name == "start":
+        sys.setprofile(None)
+        os.kill(os.getpid(), signal.SIGINT)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+sys.setprofile(interrupt)
+try:
+    chart.to_svg()
+except KeyboardInterrupt:
+    sys.setprofile(None)
+    sys.exit(7 if chart.to_svg() else 1)
+"""
+    ran = subprocess.run([sys.executable, "-W", "ignore", "-c", script], timeout=30)
+    assert ran.returncode == 7
 
 
 def test_unicode_pdf_segmentation_with_and_without_intl():

@@ -1,6 +1,7 @@
 // Static rendering inside an embedded JavaScript engine (no DOM): the Python
-// package calls `hercegStatic.svg(specJson, base64Buffers, ...)`, and `pdf`, which
+// package calls `hercegStatic.svg(specJson, buffers, ...)`, and `pdf`, which
 // returns the document as base64, and `omissions`, which writes no output.
+// Buffers are base64, or the ids of large ones written to memory `hold` gives.
 
 import { omissions } from "herceg";
 import { type FontSource, type Fonts, prepareFonts } from "herceg/fonts";
@@ -66,49 +67,83 @@ function fontsOf(options: string): { sources: FontSource[]; fonts: Fonts | undef
   };
 }
 
-/** What an export returns: its output, with what the engine reported drawing it; or a refusal. */
+/** What an export returns, as JSON: its output, with what the engine reported drawing it; or a refusal. */
 type Exported =
-  | string
-  | { output: string; warnings: string[] }
-  | { error: string; info: ChartErrorInfo };
+  | { output: string; warnings?: string[] }
+  | { info: ChartErrorInfo }
+  | { tooLarge: true };
+
+/** A buffer Python sends: as base64, or the id of one it wrote to memory held for it. */
+type Sent = string | number;
+
+/** The buffers Python wrote for the next export, by the ids it gave them. */
+const held = new Map<number, Uint8Array<ArrayBuffer>>();
+
+/** The bytes of a buffer sent. */
+function received(buffer: Sent): Uint8Array<ArrayBuffer> {
+  return typeof buffer === "string" ? decodeBase64(buffer) : held.get(buffer)!;
+}
+
+/** What V8 throws, as RangeErrors of its own, for something larger than it holds. */
+const TOO_LARGE =
+  /^(Invalid (string|array) length|Invalid typed array length: \d+|Array buffer allocation failed|(Map|Set) maximum size exceeded)$/;
+
+/** Whether `error`, or what it was made from, says that V8 cannot hold something. */
+function isTooLarge(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (error instanceof RangeError && TOO_LARGE.test(error.message)) || isTooLarge(error.cause);
+}
 
 /**
  * Runs an export. What herceg refuses (a spec it does not accept, a font it
- * cannot embed) is returned as `{ error }`, its message, and `info`, the
- * `ChartErrorInfo` Python raises as a `ChartError`: thrown, it would reach
- * Python as V8's report, with a line of this bundle's source in it. What
- * the engine reports drawing on (`reportError`: a binding past its budget),
- * which V8 here shows nowhere, comes back with the output, as `warnings`,
- * which Python warns of.
+ * cannot embed) is returned as the `ChartErrorInfo` Python raises as a
+ * `ChartError`: thrown, it would reach Python as V8's report, with a line
+ * of this bundle's source in it. What the engine reports drawing on
+ * (`reportError`: a binding past its budget), which V8 here shows nowhere,
+ * comes back with the output, as `warnings`, which Python warns of. Its
+ * `buffers` are held no longer.
  */
-function exported(run: () => string): Exported {
+function exported(buffers: readonly (Sent | Sent[])[], run: () => string): string {
   const page = globalThis as { reportError?: (error: unknown) => void };
   const given = page.reportError;
   const warnings: string[] = [];
   page.reportError = (error) =>
     warnings.push(error instanceof Error ? error.message : String(error));
+  const json = (result: Exported) => JSON.stringify(result);
   try {
     const output = run();
-    return warnings.length > 0 ? { output, warnings } : output;
+    return json(warnings.length > 0 ? { output, warnings } : { output });
   } catch (error) {
-    const info = errorInfo(chartError(error, "validate"));
-    return { error: info.message, info };
+    return json(
+      isTooLarge(error) ? { tooLarge: true } : { info: errorInfo(chartError(error, "validate")) },
+    );
   } finally {
+    for (const buffer of buffers.flat()) held.delete(buffer as number);
     if (given) page.reportError = given;
     else delete page.reportError;
   }
 }
 
 (globalThis as { hercegStatic?: unknown }).hercegStatic = {
+  /** Memory for a buffer of `length` bytes, which Python writes; null where there is none. */
+  hold(id: number, length: number): Uint8Array | null {
+    try {
+      const buffer = new Uint8Array(length);
+      held.set(id, buffer);
+      return buffer;
+    } catch {
+      return null;
+    }
+  },
   /**
    * Standalone SVG; with `report` in its settings, as JSON `{ output,
    * reports }`, what the chart's marks left out beside it, and with
    * `report: "items"`, `items` too, what it drew.
    */
-  svg(spec: string, buffers: string[], options = "[]", raster = false, settings = "{}"): Exported {
-    return exported(() => {
+  svg(spec: string, buffers: Sent[], options = "[]", raster = false, settings = "{}"): string {
+    return exported(buffers, () => {
       const { sources, fonts } = fontsOf(options);
-      const drawn = specToSVG(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64), {
+      const drawn = specToSVG(JSON.parse(spec) as ChartSpec, buffers.map(received), {
         ...(JSON.parse(settings) as SvgSettings),
         ...(fonts && { fonts }),
       });
@@ -130,20 +165,22 @@ function exported(run: () => string): Exported {
    */
   image(
     spec: string,
-    buffers: string[],
+    buffers: Sent[],
     options = "[]",
     settings = "{}",
     where = "to_image",
-  ): Exported {
-    return exported(() => {
+  ): string {
+    return exported(buffers, () => {
       const { sources, fonts } = fontsOf(options);
-      const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64));
+      const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(received));
       const chart = { ...config, width: config.width ?? 640, height: config.height ?? 320 };
       const source = staticRaster(
         where,
         chart,
         JSON.parse(settings) as RasterSettings & { report?: boolean },
         fonts,
+        undefined,
+        true,
       );
       const [width, height] = source.plan.pixels;
       return JSON.stringify({
@@ -163,8 +200,8 @@ function exported(run: () => string): Exported {
    * `options` hold its size, id prefix, locale, and zone, and its fonts as
    * base64.
    */
-  snapshot(spec: string, buffers: string[], options = "{}"): Exported {
-    return exported(() => {
+  snapshot(spec: string, buffers: Sent[], options = "{}"): string {
+    return exported(buffers, () => {
       const { fonts, ...settings } = JSON.parse(options) as {
         fonts?: (Omit<FontSource, "data"> & { data: string })[];
       } & Record<string, unknown>;
@@ -174,7 +211,7 @@ function exported(run: () => string): Exported {
           )
         : undefined;
       return JSON.stringify(
-        specToSnapshot(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64), {
+        specToSnapshot(JSON.parse(spec) as ChartSpec, buffers.map(received), {
           ...(settings as { idPrefix: string }),
           ...(prepared && { fonts: prepared }),
         }),
@@ -185,19 +222,19 @@ function exported(run: () => string): Exported {
    * What the spec's marks leave out (`omissions`), as JSON: the report an
    * export returns with `report`, without drawing the export.
    */
-  omissions(spec: string, buffers: string[]): Exported {
-    return exported(() => {
-      const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(decodeBase64));
+  omissions(spec: string, buffers: Sent[]): string {
+    return exported(buffers, () => {
+      const { config } = loadSpec(JSON.parse(spec) as ChartSpec, buffers.map(received));
       return JSON.stringify(omissions(config));
     });
   },
-  pdf(spec: string, buffers: string[] | string[][], options = "{}"): Exported {
+  pdf(spec: string, buffers: Sent[] | Sent[][], options = "{}"): string {
     const supplied = JSON.parse(options) as Omit<PdfExportOptions, "fonts"> & {
       fonts?: (Omit<FontSource, "data"> & { data: string })[];
       report?: boolean;
     };
     const { fonts, fallback, missingGlyph, ...settings } = supplied;
-    return exported(() => {
+    return exported(buffers, () => {
       const prepared = {
         ...settings,
         ...(fonts?.length && {
@@ -214,12 +251,12 @@ function exported(run: () => string): Exported {
             input.map(
               (spec, i): PdfSpec => ({
                 spec,
-                buffers: (buffers as string[][])[i]!.map(decodeBase64),
+                buffers: (buffers as Sent[][])[i]!.map(received),
               }),
             ),
             prepared,
           )
-        : specToPDF({ spec: input, buffers: (buffers as string[]).map(decodeBase64) }, prepared);
+        : specToPDF({ spec: input, buffers: (buffers as Sent[]).map(received) }, prepared);
       // With `report`, as JSON: the document as base64, and each page's report.
       return written instanceof Uint8Array
         ? encodeBase64(written)

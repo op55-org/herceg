@@ -22,15 +22,23 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** Characters made at once, from as many arguments of one call. */
+const PART = 8192;
+
 export function encodeBase64(bytes: Uint8Array): string {
-  let out = "";
+  const parts: string[] = [];
+  const codes = new Uint8Array(PART);
+  let at = 0;
   for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!;
-    const b = bytes[i + 1] ?? 0;
-    const c = bytes[i + 2] ?? 0;
-    out += ALPHABET[a >> 2]! + ALPHABET[((a & 3) << 4) | (b >> 4)]!;
-    out += i + 1 < bytes.length ? ALPHABET[((b & 15) << 2) | (c >> 6)]! : "=";
-    out += i + 2 < bytes.length ? ALPHABET[c & 63]! : "=";
+    const [a, b, c] = [bytes[i]!, bytes[i + 1] ?? 0, bytes[i + 2] ?? 0];
+    codes[at++] = ALPHABET.charCodeAt(a >> 2);
+    codes[at++] = ALPHABET.charCodeAt(((a & 3) << 4) | (b >> 4));
+    codes[at++] = i + 1 < bytes.length ? ALPHABET.charCodeAt(((b & 15) << 2) | (c >> 6)) : 61;
+    codes[at++] = i + 2 < bytes.length ? ALPHABET.charCodeAt(c & 63) : 61;
+    if (at < PART) continue;
+    parts.push(String.fromCharCode(...codes));
+    at = 0;
   }
-  return out;
+  parts.push(String.fromCharCode(...codes.subarray(0, at)));
+  return parts.join("");
 }

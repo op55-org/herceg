@@ -313,7 +313,8 @@ function pythonImages(entries) {
     );
     if (run.error?.code === "ENOENT")
       fail("the Python examples need uv (https://docs.astral.sh/uv/)");
-    if (run.status !== 0) fail(`${source(entry)}: ${run.stderr.trim()}`);
+    if (run.status !== 0)
+      fail(`${source(entry)}: ended with ${run.signal ?? run.status}; ${run.stderr.trim()}`);
     const drawn = JSON.parse(run.stdout);
     for (const theme of THEMES) images[image(entry, theme)] = drawn[theme];
   }

@@ -7,17 +7,23 @@ import base64
 import gzip
 import html as _html
 import io
+import itertools
 import json
 import math
+import os
 import re
 import tempfile
+import threading
 import uuid
 import webbrowser
-from collections.abc import Mapping, Sequence
-from functools import cache
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
+from contextlib import suppress
+from functools import cache, partial
 from importlib.resources import files
 from os import PathLike
 from pathlib import Path
+from queue import SimpleQueue
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from ._data import listlike
@@ -205,39 +211,193 @@ def notebook_html(spec: dict[str, Any], buffers: list[bytes], *, height: int | N
     )
 
 
+#: The most memory V8 can use, in megabytes (its pointers reach no farther).
+_HEAP = 4096
+#: Bytes in V8's heap past which it is collected after an export: what a large
+#: one leaves there would count against the next one's limit.
+_LEFT_OVER = 2**26
+#: Characters of output from which that is looked at, which takes 0.1 ms.
+_LARGE_OUTPUT = 2**16
+#: Bytes from which a column is written to the engine's own memory rather
+#: than sent as text, which takes less time for less.
+_LARGE_BUFFER = 2**16
+#: The longest text V8 holds, less room for the name of what it is given to.
+_LONGEST_TEXT = 2**29 - 100
+
+#: Exports waiting for the thread that owns the engine and runs them one by
+#: one, as V8 does; None ends it, and the engine with it: where processors
+#: have memory protection keys, only the thread that started V8, and those it
+#: started, may touch its memory. Callers only wait: they may be on any
+#: thread, run an event loop, or be interrupted, which leaves the export to
+#: end by itself. (A pool's thread would hold up the interpreter's exit if
+#: interrupted as it starts, and take a lock all pools share.)
+_exports: SimpleQueue[tuple[Future[Any], Callable[[], Any] | None]] = SimpleQueue()
+#: Held by that thread for as long as it lives: a second one ends at once.
+_exporting = threading.Lock()
+#: That thread, by its identity, and the process it is in.
+_exporter: tuple[int, int] | None = None
+
+
+def _run_exports() -> None:
+    global _exporter
+    if not _exporting.acquire(blocking=False):
+        return
+    _exporter = (threading.get_ident(), os.getpid())
+    while True:
+        job, export = _exports.get()
+        if export is None:
+            if _engine.cache_info().currsize:
+                _drop_engine(_engine())
+            _exporter = None
+            _exporting.release()
+            job.set_result(None)
+            return
+        try:
+            job.set_result(export())
+        except BaseException as error:
+            job.set_exception(error)
+        # Not held while waiting for the next: they hold the chart's data.
+        del job, export
+
+
+def _on_exporter(export: Callable[[], Any]) -> Any:
+    """What ``export`` returns, run by the thread that owns the engine."""
+    if _exporter and _exporter[1] != os.getpid():
+        raise RuntimeError(
+            "herceg: static export cannot run in a process forked after its parent exported a "
+            "chart (V8's threads stay behind); fork before the first export, or start the "
+            'process with multiprocessing\'s "spawn"'
+        )
+    if _exporter and _exporter[0] == threading.get_ident():
+        # A finalizer or profiler on that thread cannot wait for it.
+        return export()
+    if not _exporting.locked():
+        try:
+            threading.Thread(target=_run_exports, name="herceg-export", daemon=True).start()
+        except RuntimeError:
+            # As the interpreter exits, no thread starts.
+            return export()
+    job: Future[Any] = Future()
+    _exports.put((job, export))
+    return job.result()
+
+
+def _end_exports() -> None:
+    """Ends that thread and its engine, once it has run what it was given."""
+    if _exporter and _exporter[1] == os.getpid():
+        job: Future[Any] = Future()
+        _exports.put((job, None))
+        job.result()
+
+
 @cache
 def _engine() -> Any:
     try:
-        from py_mini_racer import MiniRacer
+        from py_mini_racer import DEFAULT_V8_FLAGS, MiniRacer, init_mini_racer
     except ImportError as error:
         raise ImportError(
             "Static SVG, PNG, and PDF export need the `export` extra: pip install 'herceg[export]'"
         ) from error
+    # Another user of mini-racer in the process may have started V8 with less.
+    init_mini_racer(
+        flags=(*DEFAULT_V8_FLAGS, f"--max-old-space-size={_HEAP}"), ignore_duplicate_init=True
+    )
     engine = MiniRacer()
     # V8's thread must be stopped before interpreter shutdown, which
-    # otherwise waits for it forever.
+    # otherwise waits for it forever, and before that, what exports with it.
     atexit.register(engine.close)
+    atexit.unregister(_end_exports)
+    atexit.register(_end_exports)
+    # V8 ends the whole process when its heap is full. Exports are stopped at
+    # half of it: a single step, such as writing one long string, runs to its
+    # end first, and needs the rest.
+    engine.set_hard_memory_limit(engine.heap_stats()["heap_size_limit"] // 2)
     engine.eval(asset("herceg-static.js"))
     return engine
 
 
-def _call(function: str, *args: Any) -> str:
-    """Calls an export of the embedded renderer, which returns its output, or
-    ``{"error": message, "info": ...}`` for what it refuses (a spec it does
-    not accept, a font it cannot embed): raised here as a ChartError with
-    herceg's message, code, and path. What it reports drawing on (a
-    selection binding past its budget, drawn without highlighting) comes
-    with the output, ``{"output": ..., "warnings": [message, ...]}``: each
-    is a UserWarning where the export was asked for. The engine's own
-    failures (out of memory, a timeout) propagate as they are."""
-    result = _engine().call(function, *args)
-    if isinstance(result, str):
-        return result
-    if "output" in result:
-        for message in result["warnings"]:
-            warn(_in_python(message))
-        return cast(str, result["output"])
-    raise ChartError.from_info(result["info"])
+def _drop_engine(engine: Any) -> None:
+    """Closes an engine that ran out of memory, which stays unusable; the
+    next export starts another."""
+    _engine.cache_clear()
+    atexit.unregister(engine.close)
+    engine.close()
+
+
+#: A chart's columns, or those of each page of a document.
+_Buffers = Sequence[bytes] | Sequence[list[bytes]]
+_buffer_ids = itertools.count()
+
+
+def _sent(engine: Any, buffers: _Buffers) -> list[Any]:
+    """Columns as the embedded renderer's next call takes them: base64, or
+    the ids of large ones, written to its memory here, as V8 would hold
+    their text in its heap, and refuses more than 512 MB of it."""
+    sent: list[Any] = []
+    for data in buffers:
+        if isinstance(data, list):
+            sent.append(_sent(engine, data))
+        elif len(data) < _LARGE_BUFFER:
+            sent.append(base64.b64encode(data).decode("ascii"))
+        else:
+            sent.append(next(_buffer_ids))
+            memory = engine.eval(f"hercegStatic.hold({sent[-1]}, {len(data)})")
+            if memory is None:
+                raise MemoryError
+            memory[:] = data
+    return sent
+
+
+def _answer(function: str, spec: str, buffers: _Buffers, *args: str | bool) -> Any:
+    """What an export of the embedded renderer returns, or None for a chart
+    too large for the engine's memory; on the thread that owns the engine."""
+    engine = _engine()
+    from py_mini_racer import JSOOMException
+
+    try:
+        given = json.dumps([spec, _sent(engine, buffers), *args], separators=(",", ":"))
+        if len(given) > _LONGEST_TEXT:
+            raise MemoryError
+        answer = engine.eval(f"{function}({given[1:-1]})")
+    except BaseException as error:
+        # With the columns it may still hold.
+        _drop_engine(engine)
+        if isinstance(error, (JSOOMException, MemoryError)):
+            return None
+        raise
+    used = 0
+    if len(answer) > _LARGE_OUTPUT:
+        # Its numbers are JSON, or nothing once the limit is reached.
+        with suppress(ValueError):
+            used = engine.heap_stats()["used_heap_size"]
+    if engine.was_hard_memory_limit_reached():
+        _drop_engine(engine)
+    elif used > _LEFT_OVER:
+        engine.low_memory_notification()
+    return json.loads(answer)
+
+
+def _call(location: str, function: str, spec: str, buffers: _Buffers, *args: str | bool) -> str:
+    """The output of an export of the embedded renderer. What it refuses (a
+    spec it does not accept, a font it cannot embed) is raised as a
+    ChartError with herceg's message, code, and path. What it reports
+    drawing on (a selection binding past its budget, drawn without
+    highlighting) is a UserWarning where the export was asked for. A chart
+    too large for the engine's memory is refused at ``location``."""
+    answer = _on_exporter(partial(_answer, function, spec, buffers, *args))
+    if answer is None or "tooLarge" in answer:
+        raise ChartError(
+            f"{location}: the chart is too large for the export engine's memory; bin or sample "
+            "its rows first (a heatmap or hexbin of them, say), or use to_html, whose charts "
+            "browsers draw",
+            code="render-failed",
+            phase="render",
+        )
+    if "info" in answer:
+        raise ChartError.from_info(answer["info"])
+    for message in answer.get("warnings", ()):
+        warn(_in_python(message))
+    return cast(str, answer["output"])
 
 
 def _in_python(message: str) -> str:
@@ -322,9 +482,10 @@ def svg(
     faces = _font_faces(fonts, location)
     try:
         drawn = _call(
+            location,
             "hercegStatic.svg",
             json.dumps(spec),
-            _encoded(buffers),
+            buffers,
             json.dumps(faces),
             False,
             _settings_json(options),
@@ -345,7 +506,7 @@ def omissions(spec: dict[str, Any], buffers: list[bytes]) -> OmissionReport:
     """What the chart's marks leave out (see ``Chart.omissions``), read by
     herceg's DOM-free engine in an embedded V8 without writing an export."""
     return report_of(
-        json.loads(_call("hercegStatic.omissions", json.dumps(spec), _encoded(buffers)))
+        json.loads(_call("omissions", "hercegStatic.omissions", json.dumps(spec), buffers))
     )
 
 
@@ -402,9 +563,10 @@ def snapshot(
     }
     try:
         result = _call(
+            "to_snapshot",
             "hercegStatic.snapshot",
             json.dumps(spec),
-            _encoded(buffers),
+            buffers,
             _settings_json(options),
         )
     except ChartError as error:
@@ -535,14 +697,9 @@ def pdf(
         "subject": subject,
         "language": language,
     }
-    encoded_buffers = (
-        [_encoded(page) for page in cast(list[list[bytes]], buffers)]
-        if isinstance(spec, list)
-        else _encoded(cast(list[bytes], buffers))
-    )
     try:
         encoded = _call(
-            "hercegStatic.pdf", json.dumps(spec), encoded_buffers, _settings_json(options)
+            "to_pdf", "hercegStatic.pdf", json.dumps(spec), buffers, _settings_json(options)
         )
     except ChartError as error:
         message = str(error)
@@ -628,9 +785,10 @@ def image(
     }
     try:
         result = _call(
+            location,
             "hercegStatic.image",
             json.dumps(spec),
-            _encoded(buffers),
+            buffers,
             json.dumps(faces),
             _settings_json(settings),
             location,

@@ -221,8 +221,9 @@ until PDF draws it; an unknown third-party kind is refused. PDF reuses the
 drawings' path tracing (`traceLine`, `traceArea`), so outlines match the
 canvas.
 
-- Marks, axes, and legends are vector paths (circles as Béziers; custom
-  marks' SVG path data converted, arcs included).
+- Marks, axes, and legends are vector paths (circles as Béziers, or where
+  they are many as [dots](rendering.md#points); custom marks' SVG path data
+  converted, arcs included).
 - Opacities are graphics states.
 - Heatmaps of at most 4,096 cells are rectangles, those of one color one
   path ([Heatmap rasters](rendering.md#heatmap-rasters)). Larger ones are
@@ -240,6 +241,17 @@ programs and Unicode maps are written after every page has contributed
 glyphs, so each face is subset once. Each export makes a fresh resolver, so
 glyph usage never leaks between documents. Single and list exports share
 orchestration code, which single-chart bundles keep.
+
+**Memory.** A page's operators are kept as bytes once written, outside the
+heap an engine limits strings to. V8 ends its whole process when that heap
+is full, which in Python is the user's, so `_render.py` gives the embedded
+V8 its largest heap (4 GB), stops an export that passes half of it, and
+raises a `ChartError`; the engine is then replaced. A single step of an
+export, which V8 finishes before it stops, has the other half. Columns of
+64 KB or more are written straight into the engine's memory rather than
+sent as text. One thread owns the engine and runs every export on it, in
+turn: callers only wait, from any thread or event loop, and one that is
+interrupted leaves its export to end by itself.
 
 **Metadata.** A single chart's document defaults its title, subject, and
 language to the chart's title, description, and locale; multi-chart
