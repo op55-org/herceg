@@ -12,6 +12,19 @@ import { GridSourceError, type GridSourceErrorCode } from "./source.ts";
 export const DROPPED = new Error("Dropped before it was asked");
 /** A jump farther than this many blocks waits for scrolling to settle. */
 export const JUMP = 2;
+/** Requests in flight at once, unless `maxRequests` says. */
+const REQUESTS = 2;
+/**
+ * The most in flight, unless `maxRequests` says, while a grid scrolls faster
+ * than those bring rows. Two short of the six connections browsers open to
+ * a host over HTTP/1.1, which the page's other requests need too.
+ */
+const SCROLL_REQUESTS = 4;
+/** Milliseconds without a move after which a scroll has ended: more than a slow device's frame. */
+export const PAUSE = 120;
+/** The answers that say how quickly a source answers: the latest few that took a frame's milliseconds or longer. */
+const FRAME = 16;
+const LATEST = 16;
 /** Rows the DOM grid mounts past the view on each side. */
 export const MOUNTED = 10;
 
@@ -37,6 +50,7 @@ export function blockOf<L extends BlockList>(list: L, index: number) {
     index,
     state: "loading" as const,
     controller: null,
+    asked: performance.now(),
     version: 0,
     used: 0,
     bytes: 0,
@@ -119,7 +133,11 @@ export interface BlockOptions {
   cachedBlocks?: number;
   /** Bytes of blocks kept besides those in view; 8 MiB by default. */
   cacheBytes?: number;
-  /** Requests in flight at once; 2 by default. */
+  /**
+   * The most requests in flight at once. By default 2, and up to 4 while
+   * the grid scrolls faster than 2 can bring rows, for a source that
+   * answers more at once as quickly.
+   */
   maxRequests?: number;
   /**
    * Whether a block is asked for before it comes into view: the next one
@@ -140,7 +158,13 @@ export interface BlockOptions {
 }
 
 /** The options checked, with their defaults. */
-export function blockLimits(options: BlockOptions, surface: string): Required<BlockOptions> {
+export interface BlockLimits extends Required<BlockOptions> {
+  /** The most requests in flight while the grid scrolls faster than `maxRequests` of them answer. */
+  readonly scrollRequests: number;
+}
+
+/** The limits `options` give. */
+export function blockLimits(options: BlockOptions, surface: string): BlockLimits {
   const positive = (value: number | undefined, fallback: number, what: string) => {
     const n = value ?? fallback;
     if (!(Number.isInteger(n) && n > 0))
@@ -156,7 +180,8 @@ export function blockLimits(options: BlockOptions, surface: string): Required<Bl
     blockSize: positive(options.blockSize, 128, "blockSize"),
     cachedBlocks: positive(options.cachedBlocks, 16, "cachedBlocks"),
     cacheBytes: positive(options.cacheBytes, 8 * 2 ** 20, "cacheBytes"),
-    maxRequests: positive(options.maxRequests, 2, "maxRequests"),
+    maxRequests: positive(options.maxRequests, REQUESTS, "maxRequests"),
+    scrollRequests: options.maxRequests ?? SCROLL_REQUESTS,
     ahead: aheadOf(options.ahead, surface),
     settleDelay,
   };
@@ -244,13 +269,86 @@ export class Settling {
 }
 
 /**
+ * How fast the view scrolls, how long answers take, and how many at once
+ * take no longer: what says how far ahead to read, and with how many requests.
+ */
+export class Pace {
+  #row = 0;
+  #at = Number.NEGATIVE_INFINITY;
+  /** Rows a millisecond of the last move, negative up, and the slower of the last two, as one step is no scrolling. */
+  #moved = 0;
+  #speed = 0;
+  /** Milliseconds answers take, the latest weighing most, and what the latest took. */
+  #answer = 0;
+  readonly #latest: number[] = [];
+  #spare = 0;
+
+  /** Takes in the first row in view now; a jump there is no scrolling. */
+  follow(row: number, jumped: boolean): void {
+    const now = performance.now();
+    const since = now - this.#at;
+    const paused = since >= PAUSE;
+    if (row === this.#row && !paused) return;
+    const moved = jumped || paused ? 0 : (row - this.#row) / Math.max(since, 1);
+    const last = this.#moved;
+    this.#speed = moved * last <= 0 ? 0 : Math.abs(moved) < Math.abs(last) ? moved : last;
+    this.#moved = moved;
+    this.#row = row;
+    this.#at = now;
+  }
+
+  /** Takes in that an answer took `ms`; `full` where as many requests were in flight as may be. */
+  answered(ms: number, full: boolean): void {
+    const took = this.#bounded(ms);
+    this.#answer = this.#answer < FRAME ? took : (this.#answer + took) / 2;
+    // An answer within a frame came from a cache: the others take no less for it.
+    if (ms >= FRAME && this.#latest.push(ms) > LATEST) this.#latest.shift();
+    if (full) this.#spare++;
+    this.#queued();
+  }
+
+  /** Takes in that a request was given up after `ms`: an answer takes that long at least. */
+  gaveUp(ms: number): void {
+    this.#answer = Math.max(this.#answer, this.#bounded(ms));
+    this.#queued();
+  }
+
+  get #quickest(): number {
+    return Math.min(...this.#latest);
+  }
+
+  /** One that takes far longer than others (a packet lost) says little of the next. */
+  #bounded(ms: number): number {
+    return Math.min(ms, 4 * this.#quickest);
+  }
+
+  /**
+   * Answers that wait on one another (a slow line, a server working on one
+   * at a time) come no sooner for asking more at once.
+   */
+  #queued() {
+    if (this.#answer > 1.5 * this.#quickest) this.#spare = 0;
+  }
+
+  /** Requests in flight, besides those `maxRequests` says, that the source answers as quickly as fewer. */
+  get spare(): number {
+    return this.#spare;
+  }
+
+  /** Rows the view scrolls while a request is answered, negative up. */
+  get reach(): number {
+    return Math.round(this.#speed * this.#answer);
+  }
+}
+
+/**
  * Which of the blocks kept outside the view go, farthest from it first
  * (then those used longest ago), so that those kept are within the
  * cache's limits.
  */
 export function evicted(
   kept: { block: RemoteBlock; distance: number }[],
-  { cachedBlocks, cacheBytes }: Required<BlockOptions>,
+  { cachedBlocks, cacheBytes }: BlockLimits,
 ): RemoteBlock[] {
   kept.sort((a, b) => a.distance - b.distance || b.block.used - a.block.used);
   let total = 0;

@@ -51,6 +51,8 @@ export interface RemoteBlock {
   readonly index: number;
   state: "loading" | "loaded" | "failed" | "refused" | "aborted";
   controller: AbortController | null;
+  /** When it was asked for, in `performance.now()` milliseconds. */
+  readonly asked: number;
   /** Counts the blocks loaded: what its rows show changes with it. */
   version: number;
   used: number;

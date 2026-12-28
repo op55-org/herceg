@@ -499,11 +499,21 @@ Refs are a list and a place, so focus and the top row follow rows through
 expansion and loading.
 
 **Requests** are planned once changes settle (a microtask): blocks in
-view, then the focused row's, then one ahead in the scroll direction (not with `ahead: false`), two
-at a time. Requests more than two blocks from the view are aborted. A jump
+view, then the focused row's, then one ahead in the scroll direction (not
+with `ahead: false`), two at a time. While the view scrolls, `Pace`
+(`remote-blocks.ts`) multiplies its speed by how long answers have been
+taking: the rows that pass while one is answered. Past half a block of
+them, as many blocks more are read ahead, with up to four requests at
+once, a third and fourth only while answers take no longer for being
+asked together. Where that is not enough (or the cache would not hold
+them), rows in view would be gone before they came, so the blocks of the
+rows in view by then are asked for instead; 120 ms without a move end the
+scroll, and the rows in view are asked for. Requests more than two blocks
+from the view, or from where it will be, are aborted. A jump
 waits 50 ms to settle and asks at least every 150 ms; keyboard moves never
 wait. The first request of a revision goes alone, so the rest ask for its
-snapshot. The cache keeps wanted blocks plus 16 (and 8 MiB), dropping the
+snapshot. The cache keeps wanted blocks plus 16 (and 8 MiB; blocks
+read further ahead than the next count among them), dropping the
 farthest first, never a mounted block. The model calls the source only in a
 microtask after a command, so neither listeners nor the source ever see a
 command half done, and checks again when the microtask comes: a block,

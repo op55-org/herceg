@@ -28,6 +28,7 @@ import type { GridQuery, GridSchema } from "./query.ts";
 import {
   abort,
   aheadOf,
+  type BlockLimits,
   type BlockOptions,
   blockLimits,
   DROPPED,
@@ -35,6 +36,8 @@ import {
   failureOf,
   JUMP,
   MOUNTED,
+  PAUSE,
+  Pace,
   refusedReturning,
   rowsInView,
   Settling,
@@ -91,7 +94,7 @@ export abstract class RemoteModel<
   readonly selectionStore: RemoteSelectionStore;
   readonly channel: string;
   readonly blockSize: number;
-  readonly #limits: Required<BlockOptions>;
+  readonly #limits: BlockLimits;
   protected readonly settleDelay: number;
   protected disposed = false;
   #message: RemoteGridMessage | null = null;
@@ -113,7 +116,14 @@ export abstract class RemoteModel<
   /** The focused cell; undefined before the first plan, which never waits. */
   #wantedFocus: string | null | undefined;
   #wantedDown = true;
+  #pace = new Pace();
+  /** Plans once more as a scroll read far ahead of ends: no move tells that it has. */
+  #resting: ReturnType<typeof setTimeout> | undefined;
+  /** The most bytes a block of the query has held. */
+  #largest = 0;
   #working: ReadonlySet<string> = new Set();
+  /** Blocks further ahead than the next, nearest first, wanted while the grid scrolls fast: the cache counts them, and keeps them first. */
+  #ahead: readonly string[] = [];
   /** The blocks of the rows the DOM grid renders, as the last plan saw them: refused ones are asked again as they come back. */
   #rendered: ReadonlySet<string> = new Set();
   #scope: Scope | null = null;
@@ -331,6 +341,8 @@ export abstract class RemoteModel<
   /** Forgets what the last query was doing: a new one is asked for at once, not after a jump that was settling. */
   protected restart(): void {
     this.#settling.stop();
+    this.#pace = new Pace();
+    this.#largest = 0;
     this.#wantedFirst = -1;
     this.rangeAnchor = null;
     this.error = this.rowsError = null;
@@ -426,6 +438,8 @@ export abstract class RemoteModel<
             unread();
             return;
           }
+          const full = revision.loading >= this.#limits.maxRequests + this.#pace.spare;
+          this.#pace.answered(performance.now() - block.asked, full);
           revision.loading--;
           block.controller = null;
           block.state = "loaded";
@@ -435,6 +449,7 @@ export abstract class RemoteModel<
           }
           if (take()) {
             block.version = ++this.#versions;
+            this.#largest = Math.max(this.#largest, block.bytes + (block.shared?.bytes ?? 0));
             this.evict();
           } else list.blocks.delete(index);
           this.changed();
@@ -492,8 +507,9 @@ export abstract class RemoteModel<
 
   /**
    * Asks for the blocks the view needs: those in view, the focused row's,
-   * then a block ahead, in the direction of scrolling, unless `ahead` is off.
-   * Requests for blocks more than two blocks from the view are aborted.
+   * then a block ahead, in the direction of scrolling, unless `ahead` is off;
+   * while the grid scrolls, also those it will pass before an answer comes.
+   * Requests for blocks more than two blocks from these are aborted.
    * After a jump (a scrollbar dragged far), requests wait for the scrolling
    * to settle for `settleDelay` ms, but never longer than three times that while it
    * goes on; moves of the focus (the keyboard) do not wait.
@@ -508,25 +524,26 @@ export abstract class RemoteModel<
     const cell = focus && `${focus.rowIndex} ${focus.column}`;
     type Slots = Map<string, { list: BlockList; index: number }>;
     const beside = this.beside();
-    /** Adds the blocks of rows `[from, to)`, in order: of `lists`, where rows lie in several. */
-    const add = (into: Slots, from: number, to: number, lists?: readonly BlockList[]) => {
-      for (let x = Math.max(0, from); x < Math.min(to, length); ) {
+    /** Adds the blocks of rows `[from, to)`, in order: of `lists`, where rows lie in several; up to `limit` in all. */
+    const add = (
+      into: Slots,
+      from: number,
+      to: number,
+      lists?: readonly BlockList[],
+      limit = Number.POSITIVE_INFINITY,
+    ) => {
+      for (let x = Math.max(0, from); x < Math.min(to, length) && into.size < limit; ) {
         const { list: own, ordinal, run } = this.placeOf(x);
         const index = Math.floor(ordinal / size);
         for (const list of lists ?? [own]) {
           const slot = slotOf(list, index);
-          if (!into.has(slot)) into.set(slot, { list, index });
+          if (!into.has(slot) && into.size < limit) into.set(slot, { list, index });
         }
         // On to the first row that may be of another block.
         x += Math.min(run, (index + 1) * size - ordinal);
       }
     };
     const wanted: Slots = new Map();
-    add(wanted, first, last, beside?.view);
-    const asked = beside?.row ?? focus?.rowIndex ?? -1;
-    if (asked >= 0) add(wanted, asked, asked + 1, beside?.focused);
-    // A block ahead, in the direction of scrolling (rows behind were just
-    // shown), which holds until the rows in view move; after a jump, below.
     const previousFirst = this.#wantedFirst;
     const previousFocus = this.#wantedFocus;
     // A new query has no rows wanted before to have jumped from.
@@ -536,16 +553,61 @@ export abstract class RemoteModel<
     let down = this.#wantedDown;
     if (far) down = true;
     else if (first !== previousFirst) down = first > previousFirst;
-    if (this.#limits.ahead) {
+    // Blocks that pass while one is answered are asked for before they come,
+    // as far as the source answers them at once and the cache holds them.
+    const { ahead, maxRequests, scrollRequests, cachedBlocks, cacheBytes } = this.#limits;
+    this.#pace.follow(first, far);
+    const reach = ahead ? this.#pace.reach : 0;
+    const passing = Math.ceil(Math.abs(reach) / size);
+    // Up to half a block, the one ahead comes in time.
+    const further = Math.abs(reach) > size / 2;
+    // Each row lies in this many lists in view.
+    const abreast = beside?.view.length ?? 1;
+    const most = Math.min(scrollRequests, maxRequests + this.#pace.spare);
+    const held = Math.min(cachedBlocks, Math.floor(cacheBytes / this.#largest));
+    // Past more than that, the rows in view would be gone before they came:
+    // those in view by then are asked for instead.
+    const outrun = passing > 1 && passing * abreast > Math.min(most, held);
+    const lead = outrun ? Math.max(-first, Math.min(reach, length - last)) : 0;
+    add(wanted, first + lead, last + lead, beside?.view);
+    const focused: Slots = new Map();
+    const asked = beside?.row ?? focus?.rowIndex ?? -1;
+    if (asked >= 0) add(focused, asked, asked + 1, beside?.focused);
+    // A block ahead, in the direction of scrolling (rows behind were just
+    // shown), which holds until the rows in view move; after a jump, below.
+    const next = (k: number, limit?: number) => {
+      const from = down ? last + k * size : first - (k + 1) * size;
+      add(wanted, from, from + size, beside?.view, limit);
+    };
+    if (!outrun) for (const [slot, at] of focused) wanted.set(slot, at);
+    if (ahead && !outrun) {
       if (beside?.ahead) add(wanted, first, last, beside.ahead);
-      else if (down) add(wanted, last, last + size, beside?.view);
-      else add(wanted, first - size, first, beside?.view);
+      else next(0);
     }
+    const near = new Set([...wanted.keys(), ...focused.keys()]);
+    // No more than the cache holds, however few of its rows each block has (small groups' lists).
+    const limit = wanted.size + held;
+    if (further && !outrun && !beside?.ahead)
+      for (let k = 1; k <= passing && wanted.size < limit; k++) next(k, limit);
+    this.#ahead = [...wanted.keys()].filter((slot) => !near.has(slot));
+    clearTimeout(this.#resting);
+    if (outrun || this.#ahead.length > 0) this.#resting = setTimeout(() => this.plan(), PAUSE);
     // Requests a little past those wanted go on, so scrolling back and forth reuses them.
-    const kept: Slots = new Map(wanted);
-    add(kept, first - 2 * size, last + 2 * size, beside?.near);
-    for (const block of this.#blocks(revision))
-      if (block.state === "loading" && !kept.has(slotOf(block.list, block.index))) abort(block);
+    const from = first + Math.min(reach, 0) - 2 * size;
+    const to = last + Math.max(reach, 0) + 2 * size;
+    for (const block of this.#blocks(revision)) {
+      const { list, index, state } = block;
+      if (state !== "loading" || near.has(slotOf(list, index)) || wanted.has(slotOf(list, index)))
+        continue;
+      if (
+        (beside?.near.includes(list) ?? true) &&
+        this.indexIn(list, index * size) < to &&
+        this.indexIn(list, (index + 1) * size) > from
+      )
+        continue;
+      this.#pace.gaveUp(performance.now() - block.asked);
+      abort(block);
+    }
     this.#wantedFirst = first;
     this.#wantedLast = last;
     this.#wantedFocus = cell;
@@ -555,7 +617,7 @@ export abstract class RemoteModel<
     const rendered: Slots = new Map();
     add(rendered, first - MOUNTED, last + MOUNTED, beside?.mounted);
     this.#rendered = new Set(rendered.keys());
-    this.#working = new Set([...wanted.keys(), ...rendered.keys()]);
+    this.#working = new Set([...near, ...rendered.keys()]);
     // Windows the source refused on their own, back in view after leaving it, are asked again.
     let returned = false;
     for (const list of revision.lists.values())
@@ -568,8 +630,11 @@ export abstract class RemoteModel<
     try {
       if (this.#settling.waits(far, first, cell !== previousFocus)) return;
       if (revision.expired !== null || revision.starting) return;
+      const requests = further
+        ? Math.max(maxRequests, Math.min(most, passing * abreast))
+        : maxRequests;
       for (const { list, index } of wanted.values()) {
-        if (revision.loading >= this.#limits.maxRequests) break;
+        if (revision.loading >= requests) break;
         if (list.blocks.has(index) || !this.ready(list)) continue;
         // Past a known end there is nothing to ask for.
         if (list.total !== null && index * size >= list.total) continue;
@@ -598,7 +663,14 @@ export abstract class RemoteModel<
       const { list, index } = block;
       if (block.state === "loading" || this.working(list, index)) continue;
       const start = this.indexIn(list, index * size);
-      const distance = start >= last ? start - last : Math.max(0, first - start - size);
+      // Those read ahead first, the nearest of them before the others.
+      const place = this.#ahead.indexOf(slotOf(list, index));
+      const distance =
+        place >= 0
+          ? place - this.#ahead.length
+          : start >= last
+            ? start - last
+            : Math.max(0, first - start - size);
       kept.push({ block, distance: distance + this.aside(list) });
     }
     const going = evicted(kept, this.#limits);
@@ -708,6 +780,7 @@ export abstract class RemoteModel<
     this.end(this.active);
     this.error = this.rowsError = null;
     this.#settling.stop();
+    clearTimeout(this.#resting);
     super.dispose();
   }
 }

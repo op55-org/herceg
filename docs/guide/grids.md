@@ -1137,8 +1137,8 @@ them; it stays asked open, and opens again where a later snapshot has it.
 | Model option | Default | Means |
 | --- | --- | --- |
 | `blockSize` | 128 | Rows per request. |
-| `maxRequests` | 2 | Requests at a time. |
-| `ahead` | `true` | Reads the next block before it comes into view, the way the grid last scrolled, in a remote pivot across too. With `false`, blocks are asked for once they are in view or hold the focused row: for a source where each is a costly query. Exports read as they always do. [Changes](#reading-ahead) through `model.update({ ahead })`. |
+| `maxRequests` | 2, up to 4 in a fast scroll | Requests at a time. By default a third and fourth go out only while the grid scrolls faster than two bring rows, and only to a source that answers them as quickly as two. A number given is the most at any time. |
+| `ahead` | `true` | Reads the next block before it comes into view, the way the grid last scrolled, in a remote pivot across too. While the grid scrolls, reads as many blocks ahead as it will pass before an answer comes, by its speed and the time answers have been taking, as far as the cache holds them; scrolling faster than that, the rows that will be in view by then. With `false`, blocks are asked for once they are in view or hold the focused row: for a source where each is a costly query. Exports read as they always do. [Changes](#reading-ahead) through `model.update({ ahead })`. |
 | `cachedBlocks`, `cacheBytes` | 16, 8 MiB | Blocks kept besides those in view. |
 | `settleDelay` | 50 ms | Wait while a scrollbar is dragged far (asking at least every 150 ms), and in a remote pivot while it scrolls sideways at all (until it rests). |
 | `maxExpanded` | 256 | Groups expanded at once. |
