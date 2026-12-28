@@ -4,7 +4,6 @@ import { pointDrawing } from "../draw/point.ts";
 import { SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../draw/symbols.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import type { DisplayTones } from "../fields/colors.ts";
-import { GridIndex } from "../lod/grid-index.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
 import type { PointChannel, PointChannels, PointLooks } from "../model/features.ts";
@@ -80,6 +79,7 @@ import {
   seriesOf,
   type TableMark,
 } from "./mark.ts";
+import { type PlacedPoints, PointIndex } from "./point-index.ts";
 import { scaleRamp } from "./ramp-legend.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
 import { extentAt, positiveExtentAt } from "./rows.ts";
@@ -320,7 +320,12 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   /** Which positions are categories: each row's band index places it. */
   readonly #banded: { readonly x: boolean; readonly y: boolean };
   /** Pick indexes per frame (charts sharing this mark have separate frames), per series key. */
-  readonly #indexes = new WeakMap<Frame, Map<string, GridIndex>>();
+  readonly #indexes = new WeakMap<Frame, Map<string, PointIndex>>();
+  /** Each chart's indexes in the last scene searched, by panel and series key, which the next may go on using, and the one before it's. */
+  readonly #kept = new WeakMap<
+    object,
+    { scene: number; now: Map<string, PointIndex>; before: ReadonlyMap<string, PointIndex> }
+  >();
   /** Number fields points map themselves: sizes by area, opacities, a color ramp. */
   readonly #sizeField: string | undefined;
   /** The fields it encodes (size, color, opacity), whose missing values leave a row undrawn. */
@@ -554,6 +559,9 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   }
 
   geometry(series: readonly Series[], frame: Frame): PointGeometry[] {
+    // Nothing pointed at the last scene: its indexes go, as a pointer left.
+    const kept = this.#kept.get(frame.owner);
+    if (kept && frame.scene > kept.scene + 1) this.#kept.delete(frame.owner);
     const looks = looksOf(series);
     const encoding = this.#encoding(frame, looks);
     // With no color value at all, no point has the value it encodes.
@@ -1196,25 +1204,39 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       indexes = new Map();
       this.#indexes.set(frame, indexes);
     }
+    let kept = this.#kept.get(frame.owner);
+    if (kept?.scene !== frame.scene) {
+      kept = { scene: frame.scene, now: new Map(), before: kept?.now ?? new Map() };
+      this.#kept.set(frame.owner, kept);
+    }
     const radiusOf = this.#radiusScale();
     const placeRow = this.#placer();
     const lit = frame.highlighted?.(this.table);
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
+      const looks = s.features?.points;
+      const points: PlacedPoints = {
+        series: s,
+        frame,
+        range: this.#visible(s, frame),
+        box: this.#bounds(frame),
+        place: (row, box) => {
+          const reach = this.#reach(row, radiusOf, looks);
+          return reach >= 0 ? placeRow(s, row, frame, reach, box) : undefined;
+        },
+        // Sizes, looks, and bands place or draw rows by what others hold.
+        stream: radiusOf || looks || this.#banded.x || this.#banded.y ? undefined : this.#stream(s),
+      };
       let index = indexes.get(s.key);
       if (!index) {
-        index = buildIndex(
-          s,
-          frame,
-          this.#visible(s, frame),
-          this.#bounds(frame),
-          placeRow,
-          (row) => this.#reach(row, radiusOf, s.features?.points),
-        );
+        const key = `${frame.panel}|${s.key}`;
+        const last = kept.before.get(key);
+        index = last?.serves(points) ? last : new PointIndex(points);
         indexes.set(s.key, index);
+        if (points.stream) kept.now.set(key, index);
       }
       const over = this.paintsOver(series, s, frame);
-      index.visit(px, py, {
+      index.visit(px, py, points, {
         get limit() {
           return found.limit;
         },
@@ -1408,31 +1430,6 @@ function bandedExtent(s: Series, axis: "x" | "y", log: boolean): [number, number
     if (value > max) max = value;
   }
   return min <= max ? [min, max] : undefined;
-}
-
-/** A grid index of the rows in [start, end) whose points reach into `box`. */
-function buildIndex(
-  s: Series,
-  frame: Frame,
-  [start, end]: [number, number],
-  box: Rect,
-  placeRow: Place,
-  reachOf: (row: number) => number,
-): GridIndex {
-  const coords = new Float32Array((end - start) * 2);
-  const ids = new Uint32Array(end - start);
-  let count = 0;
-  for (let k = start; k < end; k++) {
-    const row = rowOf(s, k);
-    const reach = reachOf(row);
-    const placed = reach >= 0 ? placeRow(s, row, frame, reach, box) : undefined;
-    if (!placed) continue;
-    coords[count * 2] = placed[0];
-    coords[count * 2 + 1] = placed[1];
-    ids[count] = k;
-    count++;
-  }
-  return new GridIndex(coords, ids, count, box);
 }
 
 /**

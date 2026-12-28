@@ -67,9 +67,10 @@ export class GridIndex {
   /**
    * Hands `query` each point within its `limit` of (x, y), nearest cells
    * first, with its id and distance; the limit is read again after each
-   * point taken, so a query narrowing it as points come stops sooner.
+   * point taken, so a query narrowing it as points come stops sooner. With
+   * `scaleX` and `scaleY`, distances are measured with x and y stretched so.
    */
-  visit(x: number, y: number, query: GridQuery): void {
+  visit(x: number, y: number, query: GridQuery, scaleX = 1, scaleY = 1): void {
     let limit = query.limit;
     let squared = limit * limit;
     const column = Math.min(
@@ -78,9 +79,10 @@ export class GridIndex {
     );
     const row = Math.min(this.#rows - 1, Math.max(0, Math.floor((y - this.#y0) / this.#cell)));
     const rings = Math.max(this.#columns, this.#rows);
+    const apart = this.#cell * Math.min(scaleX, scaleY);
     for (let ring = 0; ring <= rings; ring++) {
       // Points in ring r are at least (r - 1) cells away from the target.
-      const reach = (ring - 1) * this.#cell;
+      const reach = (ring - 1) * apart;
       if (ring > 0 && reach > query.limit) break;
       for (let r = row - ring; r <= row + ring; r++) {
         if (r < 0 || r >= this.#rows) continue;
@@ -90,8 +92,8 @@ export class GridIndex {
           const cell = r * this.#columns + c;
           for (let k = this.#starts[cell]!; k < this.#starts[cell + 1]!; k++) {
             const i = this.#items[k]!;
-            const dx = this.#coords[i * 2]! - x;
-            const dy = this.#coords[i * 2 + 1]! - y;
+            const dx = (this.#coords[i * 2]! - x) * scaleX;
+            const dy = (this.#coords[i * 2 + 1]! - y) * scaleY;
             const d = dx * dx + dy * dy;
             if (d > squared) continue;
             query.take(this.#ids[i]!, Math.sqrt(d));

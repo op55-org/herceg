@@ -1,4 +1,4 @@
-// Picking, the keyboard's cursor, and candles drawn as they stream.
+// Picking, the keyboard's cursor, and candles and points drawn as they stream.
 
 import { orderedTable } from "../../src/data/ordered.ts";
 import { type Table, table } from "../../src/data/table.ts";
@@ -449,5 +449,37 @@ export async function run(): Promise<void> {
   firstQuery("pick: first query after a draw, 12 lines × 2,160", pickCrowdChart);
   firstQuery("pick: first query after a draw, 20,000 custom squares", () =>
     picking([pickDenseShapes]),
+  );
+
+  // A pointer over a line of 50 categories, each shared by 2,000 rows.
+  const shared = table({
+    c: Array.from({ length: 100_000 }, (_, i) => `c${i % 50}`),
+    v: Float64Array.from({ length: 100_000 }, (_, i) => 50 + 30 * Math.sin(i / 40) + (i % 7)),
+  });
+  measure(
+    "pick: a line of 100k rows in 50 categories",
+    pickUnder(picking([line(shared, { x: "c", y: "v" })])),
+    { warmup: 2, samples: 10 },
+  );
+
+  // A point more a frame under a resting pointer, the oldest leaving.
+  const cloud = table(
+    {
+      x: Float64Array.from({ length: N }, (_, i) => i),
+      y: Float64Array.from({ length: N }, (_, i) => (i * 7919) % 1009),
+    },
+    { maxRows: N },
+  );
+  const streaming = new ChartModel({ marks: [point(cloud, { x: "x", y: "y" })] });
+  streaming.setSize(960, 400, 1);
+  let next = N;
+  measure(
+    "append to 1M points, their scene, and its hover",
+    () => {
+      cloud.append({ x: [next], y: [(next++ * 7919) % 1009] });
+      streaming.scene(estimateText);
+      streaming.inspect(400, 200);
+    },
+    { warmup: 5, samples: 30 },
   );
 }

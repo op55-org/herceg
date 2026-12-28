@@ -207,9 +207,18 @@ Points are drawn per series into a packed coordinate buffer.
 - **`sampling: "pixel"`**, above 4,096 points per series, draws opaque
   points whose centers share a device pixel once, through a reusable
   occupancy buffer.
-- **Picking** uses a uniform grid index over the points drawn in the plot
-  (two `Uint32Array`s), built on the first pointer query after a frame, per
-  chart.
+- **Picking** uses a uniform grid index over the points drawn in the
+  plot (two `Uint32Array`s), built on the first pointer query after a
+  frame, per chart. Under a resting pointer, a streaming cloud's next
+  frames go on using it (`marks/point-index.ts`): moved axes only shift
+  and stretch where its points were, so the pointer is looked up where
+  it was among them, a hundredth of a pixel past the limit for their
+  rounding, and what is found is measured as the frame draws it, in
+  32-bit floats. Rows come since are read one by one. Once those come
+  and gone pass 4,096 or a 32nd of the rows, or an axis stretches places
+  more than twice, a new index is built; so it is for points sized,
+  styled, or in bands, and for views that moved to points the grid left
+  out. It goes with the first frame no pointer asked.
 - **Domains** leave room for the radius: after rounding to nice values, the
   domain widens by the radius in pixels, and ticks are chosen in the
   rounded domain (choosing in the widened one could take a coarser step).
