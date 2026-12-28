@@ -40,6 +40,7 @@ import type {
 import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { specOf } from "./build.ts";
+import { dataOptions } from "./data-options.ts";
 import { largestOf } from "./largest.ts";
 import {
   drawnEmpty,
@@ -483,17 +484,17 @@ export class GraphMark implements LayoutMark {
   /** What writes its nodes in tooltips. */
   readonly #nodeWriter: WrittenMark;
   /** Each facet panel's part of the network, by its rows (see `#part`). */
-  readonly #parts = new WeakMap<Uint32Array, Network>();
+  #parts = new WeakMap<Uint32Array, Network>();
   /** Networks with the group of nodes missing their color, by the network without it (see `#grouped`). */
-  readonly #withMissing = new WeakMap<Network, Network>();
+  #withMissing = new WeakMap<Network, Network>();
   /**
    * What each node, by the whole network, and each link, by the network of
    * the rows drawn, stands for (see `SoleRows`).
    */
-  readonly #nodeSoles = new WeakMap<Network, SoleRows>();
-  readonly #linkSoles = new WeakMap<Network, SoleRows>();
+  #nodeSoles = new WeakMap<Network, SoleRows>();
+  #linkSoles = new WeakMap<Network, SoleRows>();
   /** Placements by the positions they place, then by the size of the room, at its top left corner (see `#place`). */
-  readonly #placed = new WeakMap<NodePositions, Map<string, Placement>>();
+  #placed = new WeakMap<NodePositions, Map<string, Placement>>();
   /** What is drawn whatever the view, by the positions or facet panel's rows drawn (see `#sketch`). */
   readonly #sketches = new WeakMap<object, Sketch>();
   /** Where nodes are when a frame keeps no state for them (a mark drawn on its own). */
@@ -556,6 +557,17 @@ export class GraphMark implements LayoutMark {
       nodes && spec.color !== undefined
         ? { field: spec.color, table: nodes, ...memberKeys("group") }
         : undefined;
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.#network = last.#network;
+    this.#parts = last.#parts;
+    this.#withMissing = last.#withMissing;
+    this.#nodeSoles = last.#nodeSoles;
+    this.#linkSoles = last.#linkSoles;
+    this.#placed = last.#placed;
   }
 
   controls(interaction: InteractionConfig | undefined): LayoutControls {
@@ -958,6 +970,12 @@ export class GraphMark implements LayoutMark {
 
   /** Why the network is too large to lay out, or undefined when it is not. */
   overLimit(): string | undefined {
+    const { table, nodes, spec } = this;
+    // Its rows and their names are as many links and nodes as it can have:
+    // most networks need not be built to tell, and may inherit what is.
+    const names = [spec.source, spec.target].map((field) => table.categories(field).dictionary);
+    const most = names.reduce((sum, { length }) => sum + length, nodes?.length ?? 0);
+    if (table.length <= MAX_LINKS && most <= MAX_NODES) return undefined;
     return overLimit(this.#build());
   }
 

@@ -64,6 +64,7 @@ import {
   seriesKey,
   usesY,
 } from "../marks/mark.ts";
+import { useMarks } from "../marks/replace.ts";
 import { offAxis, standsOn } from "../marks/row-bindings.ts";
 import type { Series } from "../marks/series.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
@@ -1072,6 +1073,11 @@ export class ChartModel {
     this.#clash = !named;
     this.#source = source;
     this.#compiled = compiled;
+    for (const layout of layouts) {
+      const { type, panel } = layout.spec;
+      const last = this.#layouts.find(({ spec }) => spec.type === type && spec.panel === panel);
+      if (last) layout.resume?.(last);
+    }
     [this.#marks, this.#layouts, this.#positions, this.#featured, this.#scopes, this.#pairings] = [
       marks,
       layouts,
@@ -1081,6 +1087,7 @@ export class ChartModel {
       pairings,
     ];
     this.#config = read;
+    useMarks(read.marks);
     this.say = sayIn(read.messages, read.locale);
     // What was counted of the options before is let go of, with their tables.
     this.#tallied = undefined;

@@ -715,6 +715,15 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
   /** The view of `table` whose rows the mark shows, when it shows only some, in its order. */
   readonly view?: RowView | undefined;
   /**
+   * Takes over what `last`, a mark of its class whose place it takes in a
+   * chart, worked out of its data: the two read the same rows, and their
+   * `dataOptions` are equal (marks/replace.ts). For marks whose data takes
+   * long to work out; others start afresh.
+   */
+  inherit?(last: Mark): void;
+  /** For marks that `inherit`: the options one's data is read by. */
+  readonly dataOptions?: (mark: ChartMark) => object;
+  /**
    * For custom marks: how many times what their `draw` paints has changed
    * (`redraw()`). Records drawn at another count are not read.
    */
@@ -1598,6 +1607,12 @@ export class SeriesSplitter {
     this.#seriesField = seriesField;
     this.#label = label as string | undefined;
     requireDistinctFields(yFields);
+  }
+
+  /** Takes over what `last`, splitting the same rows by the same fields and label, has read. */
+  inherit(last: SeriesSplitter): void {
+    this.#cache = last.#cache;
+    this.#groups = last.#groups;
   }
 
   /**

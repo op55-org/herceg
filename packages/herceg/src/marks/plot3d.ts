@@ -330,7 +330,7 @@ export class Plot3D implements LayoutMark {
   readonly layers: readonly Layer3D[];
   readonly #config: ChartConfig;
   /** This chart's faces, reused from scene to scene. */
-  readonly #faces = new FaceBuffer();
+  #faces = new FaceBuffer();
   /** The axes, and the table versions they were planned for. */
   #axes: { key: string; axes: readonly [PlannedAxis, PlannedAxis, PlannedAxis] } | undefined;
 
@@ -349,6 +349,16 @@ export class Plot3D implements LayoutMark {
       ...(layer.otherTables ?? []),
     ]);
     this.measure = layers[0]?.measure ?? "";
+  }
+
+  resume(last: Plot3D): void {
+    // Layers keep where their rows lie by these faces and their identities.
+    const { layers } = last;
+    if (
+      layers.length === this.layers.length &&
+      layers.every((layer, i) => layer === this.layers[i] && last.#id(i) === this.#id(i))
+    )
+      this.#faces = last.#faces;
   }
 
   /** A layer's identity: its `id`, or its place among the layers. */

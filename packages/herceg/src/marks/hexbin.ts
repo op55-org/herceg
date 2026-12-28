@@ -235,6 +235,11 @@ export class HexbinMark
     checkRampOptions(spec);
   }
 
+  override inherit(last: this): void {
+    super.inherit(last);
+    this.#whole = last.#whole;
+  }
+
   protected labelIn(s: Series): string {
     const { label, aggregate } = this.spec;
     if (label !== undefined) return label;

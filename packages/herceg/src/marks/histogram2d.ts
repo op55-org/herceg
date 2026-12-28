@@ -327,11 +327,11 @@ export class Histogram2DMark
   /** Explicit edges per axis, used as given. */
   readonly #explicit: { x: Float64Array | undefined; y: Float64Array | undefined };
   /** One chart's cells per axes they are counted for (`#axesOf`). */
-  readonly #binned = new Map<string, Binned>();
+  #binned = new Map<string, Binned>();
   /** How many rows each cell of a weighted histogram holds, counted as first asked for. */
-  readonly #rowCounts = new WeakMap<Cells, Float64Array>();
+  #rowCounts = new WeakMap<Cells, Float64Array>();
   /** For what a cell its key alone names groups by (see `groupsOf`). */
-  readonly #binnings = new Binnings<Edges>();
+  #binnings = new Binnings<Edges>();
 
   constructor(input: Histogram2DSpec, table: Table<Schema>, view?: RowView) {
     super(input, table, view);
@@ -356,6 +356,13 @@ export class Histogram2DMark
     };
     this.#explicit = { x: explicit("x"), y: explicit("y") };
     checkRampOptions(spec);
+  }
+
+  override inherit(last: this): void {
+    super.inherit(last);
+    this.#binned = last.#binned;
+    this.#rowCounts = last.#rowCounts;
+    this.#binnings = last.#binnings;
   }
 
   /** The bin definition along an axis. */

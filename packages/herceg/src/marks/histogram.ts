@@ -45,6 +45,7 @@ import type {
 import type { SelectionLooks } from "../spec/state.ts";
 import { settleRamp, sourceOf, specOf } from "./build.ts";
 import { colored } from "./colored.ts";
+import { dataOptions } from "./data-options.ts";
 import { BandShares, STILL } from "./dodge.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
@@ -301,28 +302,28 @@ export class HistogramMark
    * One chart's bins per axis they are counted for (`axisKey`), as of the
    * mark's rows and whether the missing category has a series (`keep`).
    */
-  readonly #binned = new Map<string, Binned & { rows: MarkRows; keep: boolean }>();
+  #binned = new Map<string, Binned & { rows: MarkRows; keep: boolean }>();
   /** The series a split histogram lists, as of the mark's rows and `keep` (see `#present`). */
   #seriesPresent: ({ rows: MarkRows; keep: boolean } & Present) | undefined;
   /** Facet splits' counts, by their first panel's rows: charts split rows apart. */
-  readonly #panels = new WeakMap<Uint32Array, PanelCounts>();
+  #panels = new WeakMap<Uint32Array, PanelCounts>();
   /**
    * The bins each series was counted in, for its drawing, tooltips, and
    * summary, by its values, which only it holds.
    */
-  readonly #bins = new WeakMap<NumericArray, Bins>();
+  #bins = new WeakMap<NumericArray, Bins>();
   /** What each series drawn highlighted holds of the selection, for its tooltips. */
   readonly #selected = new WeakMap<Series, Picked>();
   /** The bins of every series counted with a series' counts, by its counts (see `#collect`). */
-  readonly #sets = new WeakMap<Float64Array, CountedParts>();
+  #sets = new WeakMap<Float64Array, CountedParts>();
   /** Once a store's selection changes, its rows are counted by what changed. */
   readonly #following = new Following();
   /** The bin each rectangle of a geometry drawn is (see `partOf`). */
   readonly #drawnBins = new WeakMap<Geometry, Uint32Array>();
   /** Each panel's edges, for what bins group by (see `groupsOf`). */
-  readonly #binnings = new Binnings<Float64Array>();
+  #binnings = new Binnings<Float64Array>();
   /** How many rows each bin of a weighted series has, by the series' counts. */
-  readonly #binnedRows = new WeakMap<NumericArray, NumericArray>();
+  #binnedRows = new WeakMap<NumericArray, NumericArray>();
   /**
    * For parts of steps and polygons (a selection's, and the rest of the
    * bars), by their tops: the bins where they have no height, which their
@@ -357,6 +358,20 @@ export class HistogramMark
     );
     this.identity = { field: spec.series, values: [this.#field] };
     if (spec.dodge) this.#shares = new BandShares();
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.inheritRows(last);
+    this.#split.inherit(last.#split);
+    this.#binned = last.#binned;
+    this.#seriesPresent = last.#seriesPresent;
+    this.#panels = last.#panels;
+    this.#bins = last.#bins;
+    this.#sets = last.#sets;
+    this.#binnings = last.#binnings;
+    this.#binnedRows = last.#binnedRows;
   }
 
   channelKind(axis: "x" | "y") {

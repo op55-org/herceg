@@ -9,6 +9,7 @@ import type { LegendPart } from "../model/legend.ts";
 import { rampInk, type SequentialScale } from "../scale/ramp.ts";
 import type { HexbinSpec, Histogram2DSpec } from "../spec/spec.ts";
 import type { PaintReader, Theme } from "../theme.ts";
+import { dataOptions } from "./data-options.ts";
 import { after, fieldName, fieldWriter } from "./field-text.ts";
 import { heatmapUpdates } from "./heatmap-updates.ts";
 import type { AxisFormat, BandContext, CellRows, Frame, Hit, SelectionDrawing } from "./mark.ts";
@@ -43,15 +44,15 @@ export abstract class CountedCellsMark<
   readonly bandPadding = 0;
   /** Automatic domains end at the cells' edges rather than at round values. */
   readonly tight = true;
-  readonly #splits = new WeakMap<Uint32Array, Split>();
+  #splits = new WeakMap<Uint32Array, Split>();
   /** Each series' cells, by its values, which only it holds. */
-  readonly #cells = new WeakMap<NumericArray, Cells>();
+  #cells = new WeakMap<NumericArray, Cells>();
   /** The panels' series counted for a split chart's roster series, which legends read. */
   readonly #rosters = new WeakMap<Series, Series[]>();
   /** What selections hold of the cells, by membership, then by the cells. */
-  readonly #picks = new WeakMap<Uint8Array, WeakMap<Cells, Picked>>();
+  #picks = new WeakMap<Uint8Array, WeakMap<Cells, Picked>>();
   /** The cells as selections are counted in them. */
-  readonly #counted = new WeakMap<Cells, CellRows>();
+  #counted = new WeakMap<Cells, CellRows>();
   /** What the selection drawn with each series holds of its cells, for tooltips. */
   protected readonly selected = new WeakMap<Series, Picked>();
   /** The selection last drawn: a selection of other bytes is a change. */
@@ -59,6 +60,16 @@ export abstract class CountedCellsMark<
 
   constructor(input: Spec, table: Table<Schema>, view?: RowView) {
     super(summaryInput(input, BIN_MEASURES, [input.x, input.y], input.x === input.y), table, view);
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.inheritRows(last);
+    this.#splits = last.#splits;
+    this.#cells = last.#cells;
+    this.#picks = last.#picks;
+    this.#counted = last.#counted;
   }
 
   /** What cells show, as legends and tooltips name it in the chart of `s`. */

@@ -163,8 +163,14 @@ formats, field displays, and expression trees; no functions or typed arrays.
 
 - **Marks carry their implementation.** `line(table, options)` returns a
   `ChartMark` whose `spec` is a frozen copy of what built it, since the
-  mark's caches depend on it; charts change by taking new marks. Mark
-  implementations are attached to mark objects rather than looked up in a
+  mark's caches depend on it; charts change by taking new marks. An
+  update's mark that equals the one in its place (by `id`, else by order)
+  gives way to it, and one that differs only in looks (`LOOKS` in
+  `marks/data-options.ts`: colors, widths, opacities, tooltips) takes over
+  the bins, boxes, contours, orders, and links it worked out
+  (`Mark.inherit`), so recoloring reads no data again. A mark some chart
+  already draws takes over nothing: that chart reads what it worked out.
+  What is kept hangs on the marks and goes with them. Mark implementations are attached to mark objects rather than looked up in a
   registry, so unused mark types are tree shaken away.
 - **Typed fields.** Field options are typed from the table's schema:
   numeric encodings accept number or time fields, positions also take

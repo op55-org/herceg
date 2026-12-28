@@ -31,6 +31,7 @@ import type { CellReduce, Frozen, RadarSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
 import type { PaintReader, Theme } from "../theme.ts";
 import { specOf } from "./build.ts";
+import { dataOptions } from "./data-options.ts";
 import { largestOf } from "./largest.ts";
 import {
   drawnEmpty,
@@ -171,7 +172,7 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
     | { version: number; keep: Keep; series: Used | undefined; spokes: Used | undefined }
     | undefined;
   /** The values of all rows and of each facet panel's, by what is kept of rows missing a category. */
-  readonly #read = new Map<Keep, RowsCache<Values>>();
+  #read = new Map<Keep, RowsCache<Values>>();
 
   constructor(input: RadarSpec, table: Table) {
     super(input, table);
@@ -222,6 +223,13 @@ export class RadarMark extends TableLayoutMark<RadarSpec> implements LayoutMark 
       const named = names.length - +(missing >= 0);
       if (named > MAX_SPOKES || names.length < 3) checkSpokes(named, "category");
     }
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.#named = last.#named;
+    this.#read = last.#read;
   }
 
   /**

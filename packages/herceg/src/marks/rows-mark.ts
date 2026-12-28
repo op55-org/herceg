@@ -26,6 +26,11 @@ export abstract class RowsMark<Spec extends MarkIdentity> {
     checkItemKey(table, itemKey, type);
   }
 
+  /** Takes over what `last` read, for marks that keep what they work out (see `Mark.inherit`). */
+  protected inheritRows(last: this): void {
+    this.#rows = last.#rows;
+  }
+
   /** What the mark reads of its table now (see marks/rows.ts). */
   rows(): MarkRows {
     this.#rows = rowsOf(this.view ?? this.table, this.#rows);

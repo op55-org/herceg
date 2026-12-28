@@ -19,7 +19,15 @@ import { fallingBack, type MeasureText, shapeOf } from "../layout/text.ts";
 import { Polyline } from "../lod/polyline.ts";
 import { monotonePolyline } from "../marks/curve.ts";
 import { tablesOf, viewOf } from "../marks/layout-mark.ts";
-import { isPair, keepsKey, type Mark, referenceOf, seriesKey } from "../marks/mark.ts";
+import {
+  type ChartMark,
+  isPair,
+  keepsKey,
+  type Mark,
+  referenceOf,
+  seriesKey,
+} from "../marks/mark.ts";
+import { replaceMarks } from "../marks/replace.ts";
 import { placeAt, rowOf, xAt } from "../marks/series.ts";
 import type { DrillRoot } from "../marks/tree-data.ts";
 import { scaleOfAxis } from "../marks/value-axis.ts";
@@ -982,6 +990,9 @@ export class MountedChart implements Chart, ExportsScene {
     const views = this.#model.views();
     this.#content++;
     try {
+      // What its marks worked out stays, where the new ones only look
+      // otherwise; marks refused before may be anything.
+      if (!whole) next.marks = replaceMarks(next.marks as readonly ChartMark[], previous.marks);
       // Bindings the controller refuses, fonts the page refuses, and options
       // the model refuses leave the chart as it was.
       this.#controller?.check(next as unknown as ChartOptions);

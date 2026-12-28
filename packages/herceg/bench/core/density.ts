@@ -10,6 +10,8 @@ import { contour } from "../../src/marks/contour.ts";
 import { GridTracer } from "../../src/marks/contour-trace.ts";
 import { hexbin } from "../../src/marks/hexbin.ts";
 import { histogram } from "../../src/marks/histogram.ts";
+import type { ChartMark } from "../../src/marks/mark.ts";
+import { replaceMarks } from "../../src/marks/replace.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { PolygonGeometry } from "../../src/scene/scene.ts";
 import { measure, N, seeded } from "./shared.ts";
@@ -22,8 +24,8 @@ export async function run(): Promise<void> {
   };
   // Contours of 1000 x 1000 grids: a smooth field, whose ten thresholds cross
   // few cells, and uniform noise, whose cells each cross six of the ten on
-  // average, traced (lines; bands' rings), then a chart's scenes as its colors change
-  // and as it zooms, which only project what was traced.
+  // average, traced (lines; bands' rings), then a chart's scenes as its colors
+  // change, by its theme or a new mark, and as it zooms, which only project what was traced.
   const side = 1000;
   const gridXs = Float64Array.from({ length: side }, (_, i) => i);
   const fields = {
@@ -71,6 +73,20 @@ export async function run(): Promise<void> {
       `contour: scene of ${name} bands, colors changed`,
       () => {
         chart.update({ marks: chart.config.marks, theme: theme++ % 2 ? "dark" : "light" });
+        chart.scene(estimateText);
+      },
+      { warmup: 1, samples: 5 },
+    );
+    // A new mark for each color, as applications make them on each render.
+    let marks = chart.config.marks as readonly ChartMark[];
+    const { table: grid, spec } = marks[0]!;
+    const { type: _, ...options } = spec;
+    measure(
+      `contour: scene of ${name} bands, a new mark of other colors`,
+      () => {
+        const colors = theme++ % 2 ? ["#fff", "#036"] : ["#fff", "#600"];
+        marks = replaceMarks([contour(grid as never, { ...options, colors } as never)], marks);
+        chart.update({ marks });
         chart.scene(estimateText);
       },
       { warmup: 1, samples: 5 },

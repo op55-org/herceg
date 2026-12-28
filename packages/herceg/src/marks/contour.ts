@@ -40,6 +40,7 @@ import {
   type ScalarGrid,
   type Traced,
 } from "./contour-trace.ts";
+import { dataOptions } from "./data-options.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { distinct, logsOf, onLogs } from "./heatmap-cells.ts";
 import { keyLegend } from "./legend-parts.ts";
@@ -218,11 +219,11 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
   readonly unreported = true;
   readonly filled: boolean;
   /** By the kinds of its axes: charts drawing the mark may differ in them. */
-  readonly #readings = new Map<Logs, Reading>();
+  #readings = new Map<Logs, Reading>();
   /** The rows each series contours, by its values; every row for undefined. */
-  readonly #sampled = new WeakMap<NumericArray, Uint32Array | undefined>();
+  #sampled = new WeakMap<NumericArray, Uint32Array | undefined>();
   /** Each series' contours, by its values, which only it holds. */
-  readonly contours = new WeakMap<NumericArray, Contours>();
+  contours = new WeakMap<NumericArray, Contours>();
 
   constructor(input: ContourSpec, table: Table<Schema>) {
     this.spec = frozen(summaryInput(input, [], [input.color]));
@@ -255,6 +256,14 @@ export class ContourMark implements Mark<Frozen<ContourSpec>> {
       throw new RangeError(
         `contour fillOpacity: expected a number from 0 to 1; received ${spec.fillOpacity}`,
       );
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.#readings = last.#readings;
+    this.#sampled = last.#sampled;
+    this.contours = last.contours;
   }
 
   channelKind(axis: "x" | "y") {

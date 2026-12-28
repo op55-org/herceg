@@ -21,6 +21,7 @@ import type { BoxenSpec, BoxPlotSpec, Clip, Dodge, Frozen, ViolinSpec } from "..
 import type { SelectionLooks } from "../spec/state.ts";
 import { bandShare } from "./band-slots.ts";
 import { colored } from "./colored.ts";
+import { dataOptions } from "./data-options.ts";
 import { dodgeGroup } from "./dodge.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import type { CssColor, SeriesName } from "./encoding.ts";
@@ -253,11 +254,11 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
    * Charts' summaries of all the mark's rows, as of their revision, by what
    * each keeps (charts sharing the mark, or subplots, may keep others).
    */
-  readonly #wholes = new Map<Keeps, { rows: MarkRows; summary: Summary<G> }>();
+  #wholes = new Map<Keeps, { rows: MarkRows; summary: Summary<G> }>();
   /** What the chart last asking for a summary kept. */
   #kept: Keeps = KEEP_NONE;
   /** Facet panels' summaries, by their first panel's rows (charts split rows apart), and by what they keep. */
-  readonly #panels = new WeakMap<
+  #panels = new WeakMap<
     Uint32Array,
     Map<Keeps, { revision: string; rows: readonly Uint32Array[]; summaries: Summary<G>[] }>
   >();
@@ -265,19 +266,19 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
    * The summary each series reads, by its values (the summary's medians),
    * which panels' copies of a series share.
    */
-  readonly #summaries = new WeakMap<NumericArray, Summary<G>>();
+  #summaries = new WeakMap<NumericArray, Summary<G>>();
   /**
    * Each summary's band positions, by the chart's band indices of the
    * table's rows they were read from: charts sharing the mark may have others.
    */
-  readonly #positions = new WeakMap<Summary<G>, WeakMap<Int32Array, Int32Array>>();
+  #positions = new WeakMap<Summary<G>, WeakMap<Int32Array, Int32Array>>();
   /** The series charts' summaries have, in their order, as of the mark's rows, by what each keeps. */
-  readonly #rosters = new Map<Keeps, { rows: MarkRows; ids: (string | null)[] }>();
+  #rosters = new Map<Keeps, { rows: MarkRows; ids: (string | null)[] }>();
   readonly dodging: Dodging | undefined;
   /** Each summary's rows in order, made the first time a selection of them is drawn. */
-  readonly #orders = new WeakMap<Summary<G>, Order>();
+  #orders = new WeakMap<Summary<G>, Order>();
   /** The summaries of selections' rows, by membership, then by the whole summary. */
-  readonly #parts = new WeakMap<Uint8Array, WeakMap<Summary<G>, Summary<G>>>();
+  #parts = new WeakMap<Uint8Array, WeakMap<Summary<G>, Summary<G>>>();
   /** Once a store's selection changes, its rows are counted by what changed. */
   readonly #following = new Following();
   /** The summary of the selection drawn with each series, for its tooltips. */
@@ -316,6 +317,19 @@ export abstract class DistributionMark<T extends BoxPlotSpec | BoxenSpec | Violi
       spec.dodge === false
         ? undefined
         : { along: this.horizontal ? "y" : "x", owner: true, group, apart };
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.inheritRows(last);
+    this.#wholes = last.#wholes;
+    this.#panels = last.#panels;
+    this.#summaries = last.#summaries;
+    this.#positions = last.#positions;
+    this.#rosters = last.#rosters;
+    this.#orders = last.#orders;
+    this.#parts = last.#parts;
   }
 
   /**

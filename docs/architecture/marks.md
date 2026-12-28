@@ -638,8 +638,9 @@ comes later.
   outside a block skips it; tracing costs what the contours cross.
 - **Storage.** Float32 points in grid units, 8 bytes a point and 29 per
   ring or line. Traces are kept per grid and thresholds until the table
-  changes; zooming only projects, caching projected points per scale and
-  leaving out rings whose boxes are out of view.
+  changes, and handed to a mark of other colors; zooming only projects,
+  caching projected points per scale and leaving out rings whose boxes are
+  out of view.
 - **Picking.** Regions are anchored on a crossed cell edge; an index of
   16 × 16 blocks lists the rings and lines crossing each, for even-odd tests
   and nearest-line search. Opaque bands are outlined half a pixel in their

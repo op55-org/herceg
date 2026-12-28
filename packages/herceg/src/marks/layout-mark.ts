@@ -467,6 +467,15 @@ export interface LayoutResult {
 export interface LayoutMark extends ChartMark {
   /** Tells layout marks from marks along axes. */
   readonly layout: true;
+  /** Takes over what `last` worked out of its data, as `Mark.inherit` does. */
+  inherit?(last: LayoutMark): void;
+  readonly dataOptions?: (mark: ChartMark) => object;
+  /**
+   * For a mark joining the chart's layers, made again whenever its options
+   * change: takes over what the one its panel had before, `last`, keeps for
+   * drawing them, where their layers are the same marks.
+   */
+  resume?(last: LayoutMark): void;
   /** What the item keyed `key` groups by on the mark's table, as `Mark.groupsOf` says. */
   groupsOf?(key: string): readonly ProvenanceGroup[] | undefined;
   /**

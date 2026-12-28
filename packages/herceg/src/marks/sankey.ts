@@ -29,6 +29,7 @@ import type { Halo } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
 import { refuseColor } from "./colored.ts";
+import { dataOptions } from "./data-options.ts";
 import { largestOf } from "./largest.ts";
 import {
   type HeldItems,
@@ -187,13 +188,13 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
   /** What writes its nodes in tooltips. */
   readonly #nodes: WrittenMark;
   /** The flows of all rows and of each facet panel's, by what is kept of rows missing a name. */
-  readonly #flows = new Map<Keep, RowsCache<Flows>>();
+  #flows = new Map<Keep, RowsCache<Flows>>();
   /** What the last chart drawing the diagram kept, which its selection's budget counts the links of. */
   #kept: Keep = KEEPS[0]!;
   /** What highlighted selections hold of each flows' links and nodes. */
-  readonly #held = new SelectionCache<HeldItems>();
+  #held = new SelectionCache<HeldItems>();
   /** What each flows' nodes and links stand for (see `SoleRows`). */
-  readonly #soles = new WeakMap<Flows, SoleRows>();
+  #soles = new WeakMap<Flows, SoleRows>();
   /** Once a store's selection changes, its rows are counted by what changed. */
   readonly #following = new Following();
 
@@ -203,7 +204,7 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
     return countedBytes(this.table.length, this.#graph(undefined, this.#kept).graph.value.length);
   }
   /** Each flows' last layout, and the bounds it is for. */
-  readonly #placed = new WeakMap<Flows, { key: string; layout: SankeyLayout }>();
+  #placed = new WeakMap<Flows, { key: string; layout: SankeyLayout }>();
 
   constructor(input: SankeySpec, table: Table) {
     super(input, table);
@@ -221,6 +222,15 @@ export class SankeyMark extends TableLayoutMark<SankeySpec> implements LayoutMar
     this.#nodes = nodeWriter(spec, undefined, SANKEY_NODES, ["in", "out"]);
     this.measure = spec.value ?? "Count";
     this.measureField = spec.value;
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.#flows = last.#flows;
+    this.#held = last.#held;
+    this.#soles = last.#soles;
+    this.#placed = last.#placed;
   }
 
   /**

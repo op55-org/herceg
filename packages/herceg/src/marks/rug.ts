@@ -12,6 +12,7 @@ import type { Clip, Frozen, RugSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { tableMark } from "./build.ts";
 import { colored } from "./colored.ts";
+import { dataOptions } from "./data-options.ts";
 import { type DrawnMark, drawingRows, type PickQuery, type PickResult } from "./drawn.ts";
 import type { CssColor, ItemKeyed, SeriesName } from "./encoding.ts";
 import {
@@ -139,6 +140,14 @@ export class RugMark extends RowsMark<RugSpec> implements Mark<Frozen<RugSpec>> 
       spec.label,
     );
     this.identity = { field: spec.series, values: [this.#field] };
+  }
+
+  readonly dataOptions = dataOptions;
+
+  inherit(last: this): void {
+    this.inheritRows(last);
+    this.#split.inherit(last.#split);
+    this.#ordered = last.#ordered;
   }
 
   channelKind(axis: "x" | "y") {

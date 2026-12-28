@@ -108,6 +108,21 @@ describe("charts that cannot draw", () => {
     await expect(chart.ready).rejects.toBeInstanceOf(ChartError);
   });
 
+  it("draw once given marks after what were none, and refuse what are none later", () => {
+    const good = () => [line(data(), { x: "t", y: "v" })];
+    for (const bad of [[null], undefined, "line"]) {
+      const errors: string[] = [];
+      const onError = (error: ChartError) => errors.push(error.message);
+      const chart = createChart(host, { marks: bad as never, onError });
+      expect(errors).toHaveLength(1);
+      expect(chart.update({ marks: good() })).toBe(true);
+      chart.render();
+      expect(alert()).toBeNull();
+      expect(chart.update({ marks: bad as never })).toBe(false);
+      chart.destroy();
+    }
+  });
+
   it("show the chart again once an export draws options it takes", async () => {
     const twice = [
       line(data(), { x: "t", y: "v", id: "a" }),
