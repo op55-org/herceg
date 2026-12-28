@@ -2,7 +2,8 @@
 // radius (marks/tree-labels.ts says which a mark asks for): each part
 // written (a field of the path naming the item or its ancestor at that
 // level, another field's value that the item's rows share, the item's value, each
-// number in its part's format), set in its look as a block, and lowered to
+// number in its part's format, and nothing for items of other levels than
+// its own, where it gives one), set in its look as a block, and lowered to
 // text items. Loaded with the feature compiler, which hands it to the tree
 // marks that ask (`TreeTextUser`), so plain names cost charts nothing. It
 // imports nothing of the chart's at run time: a module both imported would
@@ -141,7 +142,7 @@ function writer(
     };
   };
   const styles: (PartStyle | undefined)[] = [];
-  const writers = content.map((part, i): PartWriter => {
+  const writerOf = (part: unknown, i: number): PartWriter => {
     if (typeof part === "string") return () => part;
     const where = `${at}[${i}]`;
     const spec = part as { field?: string; value?: true; format?: FormatSpec; style?: PartStyle };
@@ -195,6 +196,13 @@ function writer(
           ? write!(read, locale)
           : oneLine(String(read));
     };
+  };
+  const writers = content.map((part, i): PartWriter => {
+    const write = writerOf(part, i);
+    const { level } = part as { level?: number };
+    if (level === undefined) return write;
+    return (view, node, ...item) =>
+      view.prefix.length + view.tree.depth[node]! === level ? write(view, node, ...item) : "";
   });
   return (...item) => writers.map((write, i) => ({ text: write(...item), style: styles[i] }));
 }

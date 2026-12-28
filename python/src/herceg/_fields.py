@@ -357,6 +357,10 @@ def _link_parts(parts: Any, role: str) -> list[str | LabelPart]:
                 f"{at}: a link's part is text, a column (field=), or the value (value=True); "
                 f"give one of them"
             )
+        if built.level is not None:
+            raise ChartError(
+                f"{at} level: only treemaps', sunbursts', and trees' nodes have levels; drop level"
+            )
         for name in ("format", "style"):
             if getattr(built, name) is not None:
                 raise ChartError(

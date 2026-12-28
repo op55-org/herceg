@@ -62,6 +62,8 @@ export interface TreeFields {
   value?: string;
   color?: string;
   sort?: "value" | "input";
+  /** A tree's: `false` where it draws no "All", which then holds no rows of its own. */
+  root?: boolean;
 }
 
 /** A top-level node with a value, for summaries. */
@@ -202,6 +204,11 @@ export class TreeData {
   readonly colorField: string;
   /** Siblings largest first, or in the table's order; legends list groups so too. */
   readonly byValue: boolean;
+  /**
+   * Whether rows without a path's first value end at the root, which the
+   * mark draws as "All", rather than outside the tree (see `hierarchy`).
+   */
+  readonly #rooted: boolean;
   readonly #value: string | undefined;
   /** Where in the path the color field is: items at depth `level + 1` name their group. */
   readonly #level: number;
@@ -274,6 +281,7 @@ export class TreeData {
     }
     this.colorField = fields.path ? fields.path[this.#level]! : fields.node!;
     this.byValue = fields.sort !== "input";
+    this.#rooted = role === "tree" && fields.root !== false;
     this.table = table;
     this.#value = fields.value;
   }
@@ -342,7 +350,7 @@ export class TreeData {
     for (const [other, { version }] of this.#whole)
       if (version !== table.version || this.#whole.size >= POLICIES_KEPT) this.#forget(other);
     const levels = keep === "" ? undefined : Array.from(keep, (bit) => bit === "1");
-    const tree = hierarchy(table, this.encoding, levels);
+    const tree = hierarchy(table, this.encoding, levels, this.#rooted);
     const lost = noLosses();
     const values = subtreeValues(tree, this.#weights(), undefined, lost);
     const tops = Array.from(tree.children.subarray(tree.childStart[0]!, tree.childStart[1]!))
@@ -467,18 +475,25 @@ export class TreeData {
     return out;
   }
 
+  /** Whether rows of the whole table end at the root of the tree made with `keep`: under no top-level node. */
+  endsAtRoot(keep: string): boolean {
+    return this.view(undefined, keep).lost!.atRoot > 0;
+  }
+
   /**
    * What the tree made with `keep` (as drawn) leaves out
-   * (model/omissions.ts) of `rows`, a facet panel's, or of all of them,
-   * drilled into or not: rows outside it, without the first level's value
-   * or a node's id, then rows of a missing or negative value, but for
-   * those of color groups the legend hides.
+   * (model/omissions.ts) of `rows`, a facet panel's, or of all of them:
+   * rows outside it, without the first level's value or a node's id, then
+   * rows of a missing or negative value, but for those of color groups the
+   * legend hides. Rows ending at the root are "All"'s, which a view
+   * `drilled` into a node does not draw: there they are outside it too.
    */
   omissions(
     id: string | number,
     hidden: ReadonlySet<string>,
     rows: Uint32Array | undefined,
     keep: string,
+    drilled: boolean,
   ): Omission[] {
     const lost = this.view(rows, keep).lost!;
     const off = this.hiddenGroups(id, hidden, keep);
@@ -487,11 +502,13 @@ export class TreeData {
       counts?.forEach((count, g) => {
         if (!off?.[g]) n += count;
       });
-      return n;
+      // The last place is the root's own rows', each counted once.
+      return drilled && counts ? n - counts.at(-1)! : n;
     };
+    const outside = lost.outside + (drilled ? lost.atRoot : 0);
     const { path, id: node } = this.encoding as { path?: readonly string[]; id?: string };
     const tally = new Tally();
-    tally.add("missing-category", "row", lost.outside, path?.[0] ?? node);
+    tally.add("missing-category", "row", outside, path?.[0] ?? node);
     tally.add("missing-value", "row", sum(lost.missing), this.#value);
     tally.add("negative", "row", sum(lost.negative), this.#value);
     return tally.list();
@@ -1053,31 +1070,30 @@ export class TreeData {
 
 /** Counts of rows left out, none yet. */
 function noLosses(): TreeLosses {
-  return { outside: 0, missing: undefined, negative: undefined };
+  return { outside: 0, atRoot: 0, missing: undefined, negative: undefined };
 }
 
 /**
  * What a tree's totals left out (`TreeLosses`), by color group, the last
- * place for nodes of none: a view keeps these, not a count per node.
+ * places for nodes of none and for the root: a view keeps these, not a
+ * count per node.
  */
-interface GroupLosses {
-  outside: number;
-  missing: Uint32Array | undefined;
-  negative: Uint32Array | undefined;
-}
+type GroupLosses = TreeLosses;
 
 /** `lost` by the color groups of `group` (each node's of `groups`, -1 for none). */
 function groupLosses(lost: TreeLosses, group: Int32Array, groups: number): GroupLosses {
   const byGroup = (counts: Uint32Array | undefined) => {
     if (!counts) return undefined;
-    const out = new Uint32Array(groups + 1);
+    const out = new Uint32Array(groups + 2);
     counts.forEach((count, node) => {
-      if (count > 0) out[group[node]! < 0 ? groups : group[node]!]! += count;
+      if (count > 0)
+        out[node === 0 ? groups + 1 : group[node]! < 0 ? groups : group[node]!]! += count;
     });
     return out;
   };
   return {
     outside: lost.outside,
+    atRoot: lost.atRoot,
     missing: byGroup(lost.missing),
     negative: byGroup(lost.negative),
   };

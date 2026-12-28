@@ -6,10 +6,13 @@ import { describe, expect, it } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { sunburst } from "../../src/marks/sunburst.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { tree } from "../../src/marks/tree.ts";
+import { treemap } from "../../src/marks/treemap.ts";
+import { facet } from "../../src/model/facet.ts";
 import { itemCondition } from "../../src/model/item-conditions.ts";
-import type { ItemInspection } from "../../src/model/model.ts";
+import type { ChartModel, ItemInspection } from "../../src/model/model.ts";
 import type { LabelsGeometry, PointGeometry, Scene, TextItem } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { contractTest } from "../helpers/contracts.ts";
@@ -192,14 +195,9 @@ describe("trees", () => {
       } as const;
       const named = { ["name" as const]: { missing: "Unnamed", includeMissingCategory: true } };
       for (const [mark, fields, rows, condition, content] of [
-        // A row without a name is in neither tree, unless its node is kept.
-        [
-          tree(staff, { path: ["name"], tooltip }),
-          {},
-          [0, 1, 2],
-          ["!=", ["field", "name"], null],
-          "Alles|Oslo|3",
-        ],
+        // A row without a name ends at the root of a path, unless its node
+        // is kept, and is no node of a tree of nodes and parents.
+        [tree(staff, { path: ["name"], tooltip }), {}, [0, 1, 2, 3], true, "Alles|–|4"],
         [tree(staff, { path: ["name"], tooltip }), named, [0, 1, 2, 3], true, "Alles|–|4"],
         [
           tree(staff, { node: "name", parent: "boss", tooltip }),
@@ -231,4 +229,129 @@ describe("trees", () => {
     },
     "read the whole tree's node as an item of all its rows, under no level",
   );
+
+  // Two rows under North, of 6, and two under no region, one of them without a revenue.
+  const gaps = table({
+    region: ["North", "North", null, null],
+    store: ["a", "b", "c", null],
+    revenue: [2, 4, 3, null],
+    quarter: ["Q1", "Q2", "Q1", "Q2"],
+  });
+  const levels = { path: ["region", "store"], value: "revenue" } as const;
+  const read = (model: ChartModel) =>
+    itemsOf(model).map(({ points: [point] }) => `${point!.label}: ${point!.text}`);
+  const left = (model: ChartModel) =>
+    model.omissions()[0]!.omissions.map(({ reason, count, field }) => [reason, count, field]);
+
+  it('count rows under no top-level node in "All", drawn for them', () => {
+    const { model } = build({ marks: [tree(gaps, levels)] });
+    // Shares are of "All"'s total, in tooltips and the description alike.
+    expect(read(model).slice(0, 2)).toEqual(["All: 9", "North: 6 (66.7%)"]);
+    expect(model.layoutSummary()).toBe(
+      "Tree of revenue by region / store: 2 leaves in 1 group totaling 9. Largest: North 66.7%.",
+    );
+    // Of its rows, only the one without a revenue adds nothing.
+    expect(left(model)).toEqual([["missing-value", 1, "revenue"]]);
+    expect(model.items!.result()!.rowsOf!("[0]", gaps as never)).toEqual([0, 1, 2, 3]);
+    // Hiding North leaves them.
+    model.hidden.add(JSON.stringify([0, "North"]));
+    model.scene(estimateText);
+    expect(read(model)).toEqual(["All: 3"]);
+
+    const alone = table({ region: category([null, null]) });
+    const { model: rootOnly } = build({ marks: [tree(alone, { path: ["region"] })] });
+    expect(read(rootOnly)).toEqual(["All: 2"]);
+    expect(rootOnly.layoutSummary()).toBe("Tree of region: 0 leaves in 0 groups totaling 2.");
+  });
+
+  it("leave out rows under no top-level node, and say so, where nothing drawn stands for them", () => {
+    const outside = [["missing-category", 2, "region"]];
+    for (const mark of [
+      tree(gaps, { ...levels, root: false }),
+      treemap(gaps, levels),
+      sunburst(gaps, levels),
+    ]) {
+      const { model } = build({ marks: [mark] });
+      expect(read(model)[0]).toBe("North: 6 (100%)");
+      expect(left(model)).toEqual(outside);
+    }
+    // "All" of a selection made where it was drawn stands for the rows counted.
+    const undrawn = tree(gaps, { ...levels, root: false });
+    const { model: rootless } = build({ marks: [undrawn] });
+    expect(rootless.items!.result()!.rowsOf!("[0]", gaps as never)).toEqual([0, 1]);
+    const counted = ["!=", ["field", "region"], null];
+    expect(itemCondition(rootless, undrawn as never, "[0]", [0])).toEqual(counted);
+    // Drilled into a node, each once, whatever else it is missing.
+    const { model } = build({ marks: [tree(gaps, levels)] });
+    model.items!.setDrillRoot(["North"]);
+    model.scene(estimateText);
+    expect(left(model)).toEqual(outside);
+  });
+
+  it('count each facet panel\'s rows under no top-level node in its "All"', () => {
+    const { model, scene } = build({ facet: facet("quarter"), marks: [tree(gaps, levels)] });
+    const totals = scene.panels.map(({ key }) =>
+      model.items!.result(key)!.items!().map(({ value }) => value),
+    );
+    expect(totals).toEqual([
+      [5, 2, 2],
+      [4, 4, 4],
+    ]);
+    expect(left(model)).toEqual([["missing-value", 1, "revenue"]]);
+  });
+
+  it("give names the room of the parts their level writes, drilled or not", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => `x${i}`);
+    const data = table({ a: rows.map(() => "N"), b: rows.map(() => "M"), c: rows });
+    // Leaves named, and large values written at the level `large`.
+    const drawn = (mark: typeof tree | typeof treemap, drill: boolean, large?: number) => {
+      const value = { value: true, style: { fontSize: 60 } } as const;
+      const content = [
+        { field: "c", level: 3 } as const,
+        ...(large === undefined ? [] : [{ ...value, level: large }]),
+      ];
+      const { model } = building(500, 300, { compiled: true })({
+        legend: false,
+        marks: [mark(data, { path: ["a", "b", "c"], labels: { content } })],
+      });
+      if (drill) model.items!.setDrillRoot(["N"]);
+      const scene = model.scene(estimateText);
+      const leaves = names(scene).filter(({ text }) => text.startsWith("x"));
+      return {
+        named: new Set(leaves.map(({ text }) => text)),
+        boxes: model.items!.result()!.items!().map(({ box }) => box),
+      };
+    };
+    for (const drill of [false, true]) {
+      // A tree names every leaf, whatever its branches say.
+      expect(drawn(tree, drill, 2).named).toEqual(new Set(rows));
+      // A treemap's strips hold its parents' parts, not its leaves'.
+      const plain = drawn(treemap, drill).boxes;
+      expect(drawn(treemap, drill, 3).boxes).toEqual(plain);
+      expect(drawn(treemap, drill, 2).boxes).not.toEqual(plain);
+    }
+  });
+
+  it('name the whole tree by the content\'s parts of level 0, else "All"', () => {
+    const totals = table({ a: ["N", "N"], b: ["x", "y"], v: [3, 4], whole: ["$7", "$7"] });
+    const options = { path: ["a", "b"], value: "v", root: true } as const;
+    const named = (mark: ReturnType<typeof tree>) => [
+      ...new Set(
+        names(building(390, 400, { compiled: true })({ marks: [mark] }).scene).map((n) => n.text),
+      ),
+    ];
+    // Nodes none of whose parts are written have no name.
+    const top = { field: "a", level: 1 } as const;
+    expect(named(tree(totals, { ...options, labels: { content: [top] } })).sort()).toEqual([
+      "All",
+      "N",
+    ]);
+    const content = [{ field: "whole", level: 0 }, top, { value: true, level: 2 }] as const;
+    expect(named(tree(totals, { ...options, labels: { content } })).sort()).toEqual([
+      "$7",
+      "3",
+      "4",
+      "N",
+    ]);
+  });
 });

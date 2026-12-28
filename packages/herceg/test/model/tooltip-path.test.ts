@@ -7,6 +7,7 @@ import type { FieldDisplays } from "../../src/fields/rules.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { sunburst } from "../../src/marks/sunburst.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
+import { tree as branches } from "../../src/marks/tree.ts";
 import { treemap } from "../../src/marks/treemap.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
@@ -167,6 +168,48 @@ describe("tooltip paths", () => {
   });
 });
 
+describe("parts of one level", () => {
+  // Each row holds its group's amount and its own, both shared by all under them.
+  const amounts = table({
+    a: ["N", "N"],
+    b: ["x", "y"],
+    v: [3, 4],
+    ofA: ["$7", "$7"],
+    ofB: ["$3", "$4"],
+  });
+  const options = {
+    path: ["a", "b"],
+    value: "v",
+    tooltip: {
+      heading: [{ path: true, level: 2 }],
+      content: [
+        { value: true, level: 0 },
+        { field: "ofA", level: 1 },
+        { field: "ofB", level: 2 },
+        { label: "ofB", level: 3 },
+      ],
+    },
+  } as const;
+
+  it("are written for nodes of that level of the whole tree, drilled or not, and left out for others", () => {
+    for (const mark of [
+      treemap(amounts, options),
+      sunburst(amounts, options),
+      branches(amounts, { ...options, root: true }),
+    ]) {
+      const model = build({ marks: [mark] });
+      const items = written(model);
+      if (mark.spec.type === "tree") expect(items.get("All")?.content).toBe("7");
+      expect(items.get("N")).toMatchObject({ content: "$7", heading: "" });
+      expect(items.get("N / x")).toMatchObject({ content: "$3", heading: "N / x" });
+      model.items!.setDrillRoot(["N"]);
+      model.scene(estimateText);
+      expect(written(model).get("N / y")?.content).toBe("$4");
+      if (mark.spec.type !== "treemap") expect(written(model).get("N")?.content).toBe("$7");
+    }
+  });
+});
+
 describe("tooltip paths in specs", () => {
   it("write as the types do", () => {
     const { config } = loadSpec(
@@ -205,6 +248,18 @@ describe("tooltip paths in specs", () => {
     );
     expect(refusal({ ...tree, tooltip: { content: [{ path: 1 }] } })).toBe(
       "marks[0].tooltip.content[0].path: expected true; received 1",
+    );
+    // So is a part's level, which every part but text of trees' takes, from 0.
+    const level = (value: unknown) => ({ content: ["a", { field: "a", level: value }] });
+    expect(refusal({ ...tree, labels: level(2), tooltip: level(0) })).toBeUndefined();
+    expect(refusal({ ...tree, tooltip: level(-1) })).toBe(
+      "marks[0].tooltip.content[1].level: expected a whole number from 0; received -1",
+    );
+    expect(refusal({ ...tree, labels: level(1.5) })).toBe(
+      "marks[0].labels.content[1].level: expected a whole number from 0; received 1.5",
+    );
+    expect(refusal({ type: "line", x: "a", y: "v", tooltip: level(1) })).toContain(
+      "marks[0].tooltip.content[1].level: ",
     );
     // Labels' parts are the labels' own.
     expect(

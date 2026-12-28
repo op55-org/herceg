@@ -640,6 +640,44 @@ in specs `marks[0].tooltip.content[0].path: only treemaps',
 sunbursts', and trees' nodes have levels; give { series: true } or { field }`, in Python `line
 tooltip content[0] path: ...`. Labels' parts do not take it.
 
+#### Parts of one level
+
+In treemaps', sunbursts', and trees' `content`, `heading`, and labels, every
+part but text takes a `level`: it is written for the nodes of that level and
+left out for the others. Level 1 is the top level (a path's first field), 2
+the nodes under it, and 0 a tree's "All". Levels count in the whole tree,
+whatever is drilled into.
+
+A column its group's rows share writes the group's own figure, but the rows
+of every node inside the group share it too. A level per column gives each
+node its own:
+
+```ts
+tree(costs, {
+  path: ["team", "service"],
+  value: "cost",
+  tooltip: {
+    // All: $9,120.55, Search: $4,310.20, Search / Index: $1,204.98
+    content: [
+      { path: true }, ": ",
+      { field: "total", level: 0 }, { field: "teamTotal", level: 1 }, { field: "serviceTotal", level: 2 },
+    ],
+  },
+});
+```
+
+```python
+hg.tree(costs, ["team", "service"], "cost", tooltip=hg.Tooltip(content=[
+    hg.LabelPart(path=True), ": ",
+    hg.LabelPart(field="total", level=0), hg.LabelPart(field="team_total", level=1),
+    hg.LabelPart(field="service_total", level=2)]))
+```
+
+Text is written at every level. A node whose parts are all left out has an
+empty line beside its swatch (or for its heading), as parts that write empty
+text do, so give each level drawn a part. A level deeper than the tree is never written,
+and other marks refuse `level`.
+
 ### Tooltip totals
 
 A series mark's `tooltip.total` adds a row after the mark's points in a

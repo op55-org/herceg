@@ -13,6 +13,7 @@ import type {
   Schema,
 } from "../data/table.ts";
 import type {
+  AtLevel,
   BarLabelPlaceSpec,
   CalendarBreak,
   IdentityScaleSpec,
@@ -166,6 +167,11 @@ export type LabelPartOf<F extends string> =
       label?: never;
     }
   | { label: F; style?: PartStyle; field?: never; series?: never; value?: never; format?: never };
+
+/** A part of a tree node's label, reading fields `F` (see `TreeLabelsSpec`). */
+export type TreeLabelPartOf<F extends string> = AtLevel<
+  Exclude<LabelPartOf<F>, { series: true } | { label: string }>
+>;
 
 /** A part of a series' name, of category fields `F` and labels of fields `L` (see `NamePart`). */
 export type NamePartOf<F extends string, L extends string> =

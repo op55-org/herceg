@@ -10,6 +10,7 @@ import type { Weekday } from "../data/calendar-buckets.ts";
 import type { Expression } from "../data/expression.ts";
 import type {
   AreaLabelsSpec,
+  AtLevel,
   AxisTitleSpec,
   BarLabelsSpec,
   BarStackSpec,
@@ -36,6 +37,7 @@ import type {
   SymbolName,
   TrackPlaceSpec,
   TreeContent,
+  TreeLabelPart,
 } from "./encoding.ts";
 import type { FieldDisplaysSpec } from "./fields.ts";
 import type {
@@ -1874,7 +1876,10 @@ export interface SeriesTooltipSpec extends MarkTooltipSpec {
   total?: TooltipTotalSpec;
 }
 
-/** A treemap's, sunburst's, or tree's tooltip: its content and heading take `{ path: true }` too. */
+/**
+ * A treemap's, sunburst's, or tree's tooltip: its content and heading take
+ * `{ path: true }` too, and parts of one `level`.
+ */
 export interface TreeTooltipSpec extends Omit<MarkTooltipSpec, "content" | "heading"> {
   /** As `MarkTooltipSpec.content`, and `{ path: true }`, the node's levels. */
   content?: TreeContent;
@@ -3143,11 +3148,12 @@ interface TreePaintStyle extends Described {
  * its nodes): each item's name,
  * or `content` (text, `{ field }`: a field of the path names the item or
  * its ancestor at that level, another field the value that all of the
- * item's rows share; `{ value: true }`: the item's value), styled by `style`.
+ * item's rows share; `{ value: true }`: the item's value; each for every
+ * item, or for those of one `level`), styled by `style`.
  */
 export interface TreeLabelsSpec {
   /** @minItems 1 */
-  content?: readonly Exclude<LabelPart, { series: true } | { label: string }>[];
+  content?: readonly AtLevel<TreeLabelPart>[];
   style?: TextStyle;
 }
 
@@ -3256,8 +3262,9 @@ interface TreeStyle extends TreePaintStyle {
   direction?: "right" | "left" | "down" | "up";
   /**
    * The node every top-level node is under, drawn: the whole tree, named
-   * "All", or the node drilled into. By default where the tree has
-   * several top-level nodes or is drilled.
+   * "All", which rows missing their first level's value belong to, or the
+   * node drilled into. By default where one top-level node does not hold
+   * every row, or the tree is drilled.
    */
   root?: boolean;
   /** With the chart's `panels`, the id of the panel the tree has to itself. */

@@ -2164,6 +2164,16 @@ const namedScale: Check = (v, path) => {
   ordinalSettings(v, path);
 };
 
+/** A part of a tree's labels or tooltips, as `part` checks it, which may give the `level` of its nodes. */
+const atLevel =
+  (part: Check): Check =>
+  (v, path) => {
+    if (!isRecord(v) || !("level" in v)) return part(v, path);
+    const { level, ...rest } = v;
+    if (level !== undefined) wholeFromZero(level, `${path}.level`);
+    part(rest, path);
+  };
+
 /** A tree's labels: true, false, or what they say and how, with the placement its kind takes. */
 function treeLabels(placement: Record<string, Check>): Check {
   return allowing(
@@ -2171,7 +2181,7 @@ function treeLabels(placement: Record<string, Check>): Check {
       object(l, path);
       if (l.overlap !== undefined)
         throw refusal(`${path}.overlap`, "names show where they fit; drop overlap");
-      properties(l, path, { ...placement, content: labelContent, style: textStyle });
+      properties(l, path, { ...placement, content: treeContent, style: textStyle });
       for (const [i, part] of (Array.isArray(l.content) ? l.content : []).entries()) {
         if (isRecord(part) && "series" in part)
           throw refusal(
@@ -2259,24 +2269,21 @@ function noHeading(path: string): never {
  * What a mark's tooltips show of its rows: fields, by name or with a label
  * and format, a row of parts in place of each point's name and value, and
  * parts heading a tooltip of one of its points; trees' parts take
- * `{ path: true }` too (`tree`), and series marks' tooltips a reading's
+ * `{ path: true }` and a `level` too (`tree`), and series marks' tooltips a reading's
  * `total` (`totals`).
  */
 function tooltipOf(tree: boolean, totals: boolean): Check {
   const pathPart = objectOf({ path: yes, separator: string, style: partStyle });
-  const parts = listOf(
-    LABEL_PARTS,
-    (part, at) => {
-      if (!isRecord(part) || !("path" in part)) return labelPart(part, at);
-      if (!tree)
-        throw refusal(
-          `${at}.path`,
-          "only treemaps', sunbursts', and trees' nodes have levels; give { series: true } or { field }",
-        );
-      pathPart(part, at);
-    },
-    1,
-  );
+  const part: Check = (part, at) => {
+    if (!isRecord(part) || !("path" in part)) return labelPart(part, at);
+    if (!tree)
+      throw refusal(
+        `${at}.path`,
+        "only treemaps', sunbursts', and trees' nodes have levels; give { series: true } or { field }",
+      );
+    pathPart(part, at);
+  };
+  const parts = listOf(LABEL_PARTS, tree ? atLevel(part) : part, 1);
   const total = allowing(
     objectOf({ label: string, format: totalFormat }, [], "true, or { label, format }"),
     true,
@@ -2462,6 +2469,8 @@ const labelPart = textOr((part, path) => {
 const LABEL_PARTS = 'a list of parts, such as ["Peak: ", { value: true }]';
 /** A label's text made of parts, at least one. */
 const labelContent = listOf(LABEL_PARTS, labelPart, 1);
+/** A tree's labels' text, whose parts may be of one level. */
+const treeContent = listOf(LABEL_PARTS, atLevel(labelPart), 1);
 const tooltip = tooltipOf(false, false);
 const seriesTooltip = tooltipOf(false, true);
 

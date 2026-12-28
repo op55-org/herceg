@@ -5,8 +5,9 @@ import type { CategoryField, Schema, Table } from "./table.ts";
  * How a table describes a tree. With `id` and `parent`, each row is a node
  * naming its parent (rows without a parent are top-level). With `path`, each
  * row is a leaf at the end of its path of category fields, outermost first;
- * a path may stop early at a missing value, or go on through a node of the
- * level's missing value where it is kept (see `hierarchy`).
+ * a path may stop early at a missing value, at the root where its first one
+ * is, or go on through a node of the level's missing value where it is kept
+ * (see `hierarchy`).
  */
 export type HierarchyEncoding<S extends Schema = Schema> =
   | { id: CategoryField<S>; parent: CategoryField<S> }
@@ -36,7 +37,7 @@ export interface Hierarchy {
    * node of rows missing their path's value at its level, where kept.
    */
   readonly names: readonly (string | null)[];
-  /** The node each row belongs to; -1 for rows outside the tree. */
+  /** The node each row belongs to, 0 for rows ending at the root; -1 for rows outside the tree. */
   readonly nodeOfRow: Int32Array;
 }
 
@@ -44,16 +45,21 @@ export interface Hierarchy {
  * Builds the tree a table describes; throws on duplicate ids, unknown
  * parents, and cycles. With a path, `keep` says per level whether rows
  * missing its value go on through a node of their own there (named null),
- * rather than stopping above it. A missing id or parent is structure, not
- * a value: `keep` does not apply to them.
+ * rather than stopping above it. A row that stops above the first level
+ * ends at the root where `rooted`, and is outside the tree elsewhere. A
+ * missing id or parent is structure, not a value: `keep` and `rooted` do
+ * not apply to them.
  */
 export function hierarchy<S extends Schema>(
   table: Table<S>,
   encoding: HierarchyEncoding<S>,
   keep?: readonly boolean[],
+  rooted = false,
 ): Hierarchy {
   const { parent, names, nodeOfRow } =
-    "path" in encoding ? fromPaths(table, encoding.path, keep) : fromParents(table, encoding);
+    "path" in encoding
+      ? fromPaths(table, encoding.path, keep, rooted)
+      : fromParents(table, encoding);
   return link(parent, names, nodeOfRow);
 }
 
@@ -100,6 +106,7 @@ function fromPaths<S extends Schema>(
   table: Table<S>,
   path: readonly CategoryField<S>[],
   keep: readonly boolean[] | undefined,
+  rooted: boolean,
 ) {
   if (path.length === 0) throw new Error("hierarchy: a path needs at least one field");
   const levels = path.map((field) => table.categories(field));
@@ -131,7 +138,7 @@ function fromPaths<S extends Schema>(
       }
       node = child;
     }
-    if (node > 0) nodeOfRow[row] = node;
+    if (node > 0 || rooted) nodeOfRow[row] = node;
   }
   return { parent: Int32Array.from(parents), names, nodeOfRow };
 }
@@ -185,10 +192,13 @@ function link(
 /**
  * Rows a tree's totals leave out (see `subtreeValues`): rows outside the
  * tree, and per node, rows of a missing (or infinite) weight and of a
- * negative one; a node's array is made with its first such row.
+ * negative one; a node's array is made with its first such row. `atRoot`
+ * counts the rows ending at the root, which its total holds and no other
+ * node's does.
  */
 export interface TreeLosses {
   outside: number;
+  atRoot: number;
   missing: Uint32Array | undefined;
   negative: Uint32Array | undefined;
 }
@@ -221,6 +231,7 @@ export function subtreeValues(
       if (lost) lost.outside++;
       continue;
     }
+    if (node === 0 && lost) lost.atRoot++;
     const weight = weights ? weights[row]! : 1;
     if (!(weight >= 0 && weight < Number.POSITIVE_INFINITY)) {
       if (lost && (!(weight < 0) || weight === Number.NEGATIVE_INFINITY)) {

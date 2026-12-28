@@ -412,8 +412,9 @@ def tree(
     It grows to the ``"right"`` (``direction``, or ``"left"``, ``"down"``, or
     ``"up"``), a column per level and a row per leaf, each parent midway
     between its first and last child. ``root`` draws the node every top-level
-    node is under: the whole tree, named "All", or the node drilled into; by
-    default where the tree has several top-level nodes or is drilled. Names
+    node is under: the whole tree, named "All", which rows missing the first
+    column of ``path`` belong to, or the node drilled into; by default where
+    one top-level node does not hold every row, or the tree is drilled. Names
     go beside nodes, after leaves and before branches, where rows leave them
     a line (``labels``, an ``hg.TreeLabels``). Nodes above the level
     ``color`` names are hollow. ``fill_opacity``, ``leaf``, ``branch``,

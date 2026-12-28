@@ -3642,17 +3642,29 @@ def test_tooltip_path_is_a_part_of_trees_tooltips():
         "country": ["France", "Spain", "Japan"],
         "v": [1.0, 2.0, 3.0],
     }
-    parts = ["all/", hg.LabelPart(path=True, separator="/"), {"path": True}]
+    parts = [
+        "all/",
+        hg.LabelPart(path=True, separator="/"),
+        {"path": True},
+        hg.LabelPart(field="v", level=2),
+    ]
     for mark in ("sunburst", "treemap", "tree"):
         drawn, buffers = getattr(hg.Chart(data), mark)(
             path=["region", "country"],
             value="v",
+            labels={"content": [hg.LabelPart(value=True, level=1)]},
             tooltip=hg.Tooltip(content=parts, heading=[hg.LabelPart(path=True)]),
         ).to_spec()
         assert drawn["marks"][0]["tooltip"] == {
-            "content": ["all/", {"path": True, "separator": "/"}, {"path": True}],
+            "content": [
+                "all/",
+                {"path": True, "separator": "/"},
+                {"path": True},
+                {"field": "v", "level": 2},
+            ],
             "heading": [{"path": True}],
         }
+        assert drawn["marks"][0]["labels"] == {"content": [{"value": True, "level": 1}]}
         hg_render.svg(drawn, buffers)
     refused = [
         (
@@ -3704,7 +3716,40 @@ def test_tooltip_path_is_a_part_of_trees_tooltips():
             "line label[0] measure: a series' name has no measures; use "
             "hg.LabelPart(series=True), (field=...), or (label=...)",
         ),
-        # Names, labels, and links take no levels either.
+        (
+            lambda: hg.LabelPart(value=True, level=-1),
+            'LabelPart level: expected a whole number from 0, a tree\'s "All"; received -1',
+        ),
+        # Names, titles, labels, and links take no levels either.
+        *(
+            (
+                make,
+                f"{at} level: only treemaps', sunbursts', and trees' nodes have levels; drop level",
+            )
+            for make, at in (
+                (
+                    lambda: hg.Chart(data).line(
+                        "region",
+                        "v",
+                        tooltip=hg.Tooltip(content=[hg.LabelPart(value=True, level=1)]),
+                    ),
+                    "line tooltip content[0]",
+                ),
+                (
+                    lambda: hg.Chart(data).line(
+                        "region", "v", label=[hg.LabelPart(series=True, level=1)]
+                    ),
+                    "line label[0]",
+                ),
+                (
+                    lambda: hg.Chart(
+                        data, x=hg.AxisOptions(title=[hg.LabelPart(label="v", level=1)])
+                    ).line("region", "v"),
+                    "AxisOptions title[0]",
+                ),
+                (lambda: hg.Link(url=[hg.LabelPart(value=True, level=1)]), "Link url[0]"),
+            )
+        ),
         (
             lambda: hg.Chart(data).line("region", "v", label=[hg.LabelPart(path=True)]),
             "line label[0] path: only treemaps', sunbursts', and trees' nodes have levels; use "

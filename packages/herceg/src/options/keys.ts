@@ -760,7 +760,7 @@ const _TREE_LOOK: Keys = /* @__PURE__ */ keys("fill fillOpacity opacity");
 const _TREE_OPACITY: Keys = /* @__PURE__ */ keys("measure range");
 const _SUNBURST_GAP: Keys = /* @__PURE__ */ keys("angular radial");
 const _SUNBURST_LABELS_CONTENT: Keys = /* @__PURE__ */ keys(
-  "format* style*|field|value",
+  "format* level style*|field|value",
   _FORMAT,
   _PART_STYLE,
 );
@@ -770,7 +770,7 @@ const _SUNBURST_LABELS: Keys = /* @__PURE__ */ keys(
   _TEXT_STYLE,
 );
 const _SUNBURST_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
-  "style*|path separator|field format*|series|format value|label",
+  "level style*|path separator|field format*|series|format value|label",
   _PART_STYLE,
   _FORMAT,
 );

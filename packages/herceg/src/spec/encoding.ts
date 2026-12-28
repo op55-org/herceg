@@ -495,11 +495,27 @@ export type MeasurePart<M extends string = string> = {
 export type SummaryContent<M extends string> = readonly (LabelPart | MeasurePart<M>)[];
 
 /**
+ * A part of what a tree's nodes say (`Part`), written only for nodes of
+ * `level` where it gives one, and left out for the others. Levels count in
+ * the whole tree, whatever is drilled into: 0 is the whole tree's node
+ * ("All"), 1 the top level (a path's first field), 2 the nodes under it.
+ */
+export type AtLevel<Part> = Part extends string
+  ? Part
+  : Part & {
+      /** @integer @minimum 0 */
+      level?: number;
+    };
+
+/** A part of a tree node's label: text, a field's value, or the node's value. */
+export type TreeLabelPart = Exclude<LabelPart, { series: true } | { label: string }>;
+
+/**
  * A tree node's tooltip row or heading, its parts in order: the parts
- * labels take, and `{ path: true }`.
+ * labels take, and `{ path: true }`, each for every node or for one `level`.
  * @minItems 1
  */
-export type TreeContent = readonly (LabelPart | PathPart)[];
+export type TreeContent = readonly AtLevel<LabelPart | PathPart>[];
 
 /**
  * A label's text: constant `text`, each row's `field` (numbers written with

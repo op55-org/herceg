@@ -1242,6 +1242,16 @@ class LabelPart:
         chart.sunburst(path=["level1", "level2"], value="size", tooltip=hg.Tooltip(
             content=["flare/", hg.LabelPart(path=True, separator="/")]))
 
+    In their labels and tooltips, ``level`` writes a part for the nodes of
+    one level alone, and leaves it out for the others: 1 is the first column
+    of ``path``, 2 the nodes under it, and 0 a tree's "All", in the whole
+    tree whatever is drilled into. So each level writes a column of its own::
+
+        chart.tree(path=["team", "service"], value="cost", tooltip=hg.Tooltip(content=[
+            hg.LabelPart(path=True), ": ",
+            hg.LabelPart(field="team_total", level=1),
+            hg.LabelPart(field="service_total", level=2)]))
+
     In tooltips, ``measure`` names a number the mark worked out for the item,
     written with ``format``, else as the mark writes it. Of items that
     summarize rows: ``"count"``, how many rows a histogram's or hexbin's bin
@@ -1275,6 +1285,7 @@ class LabelPart:
     separator: str | None = None
     series_part: Literal["field", "series"] | None = None
     measure: SummaryMeasure | NodeMeasure | None = None
+    level: int | None = None
 
     def __post_init__(self) -> None:
         given = [name for name in _PART_KINDS if getattr(self, name) is not None]
@@ -1311,6 +1322,14 @@ class LabelPart:
                 "LabelPart format: a path's levels are written as their columns' displays "
                 "write them; drop format"
             )
+        if self.level is not None:
+            level = whole_number(self.level)
+            if level is None or level < 0:
+                raise ChartError(
+                    'LabelPart level: expected a whole number from 0, a tree\'s "All"; '
+                    f"received {shown(self.level)}"
+                )
+            object.__setattr__(self, "level", level)
         for name in ("series", "value", "path"):
             # True itself: 1 equals True, but is no flag.
             if getattr(self, name) is not None and getattr(self, name) is not True:
@@ -1354,12 +1373,17 @@ class LabelPart:
         )
         if self.separator is not None:
             spec["separator"] = self.separator
+        if self.level is not None:
+            spec["level"] = self.level
         if self.format is not None:
             spec["format"] = format_spec(self.format, "LabelPart format")
         if self.style is not None:
             spec["style"] = _spec(self.style)
         return spec
 
+
+#: Why parts of what is no tree's refuse ``level``.
+_NO_LEVELS = "only treemaps', sunbursts', and trees' nodes have levels; drop level"
 
 #: The kinds of parts, one of which each part is.
 _PART_KINDS = ("field", "series", "value", "label", "path", "series_part", "measure")
@@ -1368,11 +1392,18 @@ _PART_KINDS = ("field", "series", "value", "label", "path", "series_part", "meas
 _PART_BLOCK = ("font", "line_height", "align", "vertical_align", "halo", "background", "padding")
 
 
-def content_spec(value: Any, role: str, paths: bool = False, measures: Sequence[str] = ()) -> Any:
+def content_spec(
+    value: Any,
+    role: str,
+    paths: bool = False,
+    measures: Sequence[str] = (),
+    levels: bool = False,
+) -> Any:
     """A label's ``content`` as the spec takes it: its parts in order, each
     literal text or an ``hg.LabelPart`` (or a dict of its options); with
-    ``paths``, a tree's tooltip's, which takes ``path=True`` parts, and with
-    ``measures``, that of a mark whose items have them."""
+    ``levels``, a tree's labels', whose parts may be of one ``level``, with
+    ``paths``, a tree's tooltip's, which takes ``path=True`` parts too, and
+    with ``measures``, that of a mark whose items have them."""
     if value is None:
         return None
     if isinstance(value, (str, Mapping)) or not isinstance(value, Sequence) or not value:
@@ -1390,6 +1421,8 @@ def content_spec(value: Any, role: str, paths: bool = False, measures: Sequence[
                 f"{role}[{i}] path: only treemaps', sunbursts', and trees' nodes have levels; give "
                 "hg.LabelPart(series=True) or (field=...)"
             )
+        if not (levels or paths) and isinstance(part, dict) and "level" in part:
+            raise ChartError(f"{role}[{i}] level: {_NO_LEVELS}")
         if isinstance(part, dict) and "seriesPart" in part:
             raise ChartError(
                 f"{role}[{i}] series_part: names a part of a pair in a series' name alone; "
@@ -1444,6 +1477,8 @@ def name_spec(value: Any, mark: str, pairs: bool = False) -> Any:
                 "a series' name has no measures; use hg.LabelPart(series=True), (field=...), "
                 "or (label=...)"
             )
+        if built.level is not None:
+            raise at.field("level").error(_NO_LEVELS)
         for name in ("style", "format"):
             if getattr(built, name) is not None:
                 raise at.field(name).error(
@@ -1479,6 +1514,8 @@ def axis_title_spec(value: Any, role: str) -> Any:
                 f"{role}[{i}]: an axis' title names columns by their labels; give text, "
                 "or hg.LabelPart(label=...)"
             )
+        if built.level is not None:
+            raise ChartError(f"{role}[{i}] level: {_NO_LEVELS}")
         parts.append({"label": built.label})
     return parts
 
@@ -1865,7 +1902,7 @@ def pixels_option(value: Any, role: str) -> Any:
 def _tree_content(content: Any, role: str) -> None:
     """Refuses parts of a tree's labels that name a series, which tree items
     are none of, or a column's label, which they do not write."""
-    for i, part in enumerate(content_spec(content, f"{role} content") or ()):
+    for i, part in enumerate(content_spec(content, f"{role} content", levels=True) or ()):
         if isinstance(part, dict) and part.get("series"):
             raise ChartError(
                 f"{role} content[{i}]: names a series, and tree items are none; "
@@ -1884,8 +1921,9 @@ class TreemapLabels:
     """Names of a treemap's rectangles, inside those with room for them: each
     item's name, or ``content`` (see ``hg.LabelPart``: a column of the path
     names the item, or its ancestor at that level; another column, the value
-    all of the item's rows share; ``value=True``, the item's value),
-    styled by ``style``, in each rectangle's top-left corner (``at="top-left"``,
+    all of the item's rows share; ``value=True``, the item's value; each for
+    every item, or with ``level`` for those of one level), styled by
+    ``style``, in each rectangle's top-left corner (``at="top-left"``,
     the default) or its ``"center"``. ``parents=False`` names only rectangles
     drawn without others inside them and keeps no strip for names at the top
     of the others::
@@ -1912,7 +1950,7 @@ class TreemapLabels:
         spec = {
             "at": self.at,
             "parents": self.parents,
-            "content": content_spec(self.content, "TreemapLabels content"),
+            "content": content_spec(self.content, "TreemapLabels content", levels=True),
             "style": _spec(self.style),
         }
         return set_only(spec)
@@ -1983,7 +2021,7 @@ class SunburstLabels:
         spec = {
             "rotation": self.rotation,
             "minAngle": self.min_angle,
-            "content": content_spec(self.content, "SunburstLabels content"),
+            "content": content_spec(self.content, "SunburstLabels content", levels=True),
             "style": _spec(self.style),
         }
         return set_only(spec)
@@ -1994,7 +2032,8 @@ class SunburstLabels:
 class TreeLabels:
     """Names of a tree's nodes, beside those with room for them (after
     leaves, before branches): each item's name, or ``content`` and ``style``
-    as ``hg.TreemapLabels`` take them::
+    as ``hg.TreemapLabels`` take them. "All" says its name, unless
+    ``content`` has a part of ``level=0``::
 
         chart.tree(path=["category", "product"], labels=hg.TreeLabels(
             content=[hg.LabelPart(field="product"), " ", hg.LabelPart(value=True)]))
@@ -2010,7 +2049,7 @@ class TreeLabels:
 
     def _spec(self) -> dict[str, Any]:
         spec = {
-            "content": content_spec(self.content, "TreeLabels content"),
+            "content": content_spec(self.content, "TreeLabels content", levels=True),
             "style": _spec(self.style),
         }
         return set_only(spec)

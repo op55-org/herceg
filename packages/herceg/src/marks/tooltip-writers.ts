@@ -66,7 +66,8 @@ type PartWriter = (
  * the point has none; `{ measure }` as the mark
  * writes that number of the item, or in its format; `{ label }` as the
  * field's label; `{ path: true }` a tree node's names, each as its level's
- * field writes it, joined by its separator.
+ * field writes it, joined by its separator. A tree's part of one `level`
+ * is left out for nodes of the others.
  *
  * A reading's total of a mark is the sum of the values it lists of the
  * mark, written in the total's format, else as the mark's points' values
@@ -261,13 +262,16 @@ export const tooltipWriters: TooltipWriters = (locale, zone, kit, say, features,
     names: readonly (string | null)[] | undefined,
   ) => {
     const given = mark.spec.tooltip![list];
-    return (
-      given &&
-      partsOf(mark, list, given).map(([part, style]): ContentRun => {
-        const text = part(rowFor, point, item, names);
-        return style ? { text, style } : { text };
-      })
-    );
+    if (!given) return undefined;
+    const runs: ContentRun[] = [];
+    partsOf(mark, list, given).forEach(([part, style], i) => {
+      // A tree's node has a name per level, "All" at level 0 none.
+      const { level } = given[i] as { level?: number };
+      if (level !== undefined && level !== names?.length) return;
+      const text = part(rowFor, point, item, names);
+      runs.push(style ? { text, style } : { text });
+    });
+    return runs;
   };
   const total: TooltipWriter["total"] = (mark, series, axisText) => {
     const { type, tooltip } = mark.spec;

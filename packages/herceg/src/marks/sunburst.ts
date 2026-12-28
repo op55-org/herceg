@@ -25,7 +25,7 @@ import type { Frozen, SunburstSpec } from "../spec/spec.ts";
 import type { TextStyle } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
-import type { LabelPartOf } from "./encoding.ts";
+import type { TreeLabelPartOf } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
 import { HierarchyMark, keyedBatches, type TreeBatch } from "./hierarchy-mark.ts";
 import type { ItemInfo, LayoutFrame, LayoutItem, LayoutResult } from "./layout-mark.ts";
@@ -46,13 +46,13 @@ export interface SunburstLabels<S extends Schema> {
    * Without it, names show where they fit.
    */
   minAngle?: number;
-  content?: readonly Exclude<LabelPartOf<keyof S & string>, { series: true } | { label: string }>[];
+  content?: readonly TreeLabelPartOf<keyof S & string>[];
   style?: TextStyle;
 }
 
 export type SunburstOptions<S extends Schema> = (
   | {
-      /** Category fields from the outermost group in; a row ends at its first missing one. */
+      /** Category fields from the outermost group in; a row ends at its first missing one, and is left out without the first. */
       path: readonly CategoryField<S>[];
       node?: never;
       parent?: never;

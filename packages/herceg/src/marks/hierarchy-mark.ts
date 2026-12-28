@@ -75,6 +75,7 @@ export abstract class HierarchyMark<Spec extends AnyTree>
       type,
     );
     this.featured = this.labels.featured;
+    this.#checkPartLevels();
     this.measure = spec.value ?? "Count";
     this.measureField = spec.value;
     // Items stand for their color field's values, as series of that field do.
@@ -100,6 +101,25 @@ export abstract class HierarchyMark<Spec extends AnyTree>
         `expected a number of pixels, at least 0; received ${JSON.stringify(value)}`,
       );
     return value as number | undefined;
+  }
+
+  /** Refuses parts of labels and tooltips for a `level` no node has. */
+  #checkPartLevels(): void {
+    const { labels, tooltip }: Frozen<AnyTree> = this.spec;
+    const lists = {
+      "labels.content": typeof labels === "object" ? labels.content : undefined,
+      "tooltip.content": tooltip?.content,
+      "tooltip.heading": tooltip?.heading,
+    };
+    for (const [list, parts] of Object.entries(lists))
+      parts?.forEach((part, i) => {
+        const level = typeof part === "object" ? part.level : undefined;
+        if (level !== undefined && !(Number.isInteger(level) && level >= 0))
+          throw this.fail(
+            `${list}[${i}].level`,
+            `expected a whole number from 0; received ${JSON.stringify(level)}`,
+          );
+      });
   }
 
   /** Each row's node and each node's counts, kept once a store selection changes. */
@@ -258,7 +278,7 @@ export abstract class HierarchyMark<Spec extends AnyTree>
       /** What the layout says of its rows and in words. */
       result: {
         summary: () => this.#summary(written, shown, percent, amount, fieldText),
-        omissions: () => data.omissions(id, hidden, frame.rows, view.keep),
+        omissions: () => data.omissions(id, hidden, frame.rows, view.keep, root > 0),
         rowsOf: (key, of, hold) => (of === table ? data.rowsOf(id, view, key, hold) : undefined),
         soleRow: (key, of, field) =>
           of === table ? data.soleRow(id, view, key, field) : undefined,
@@ -293,7 +313,9 @@ export abstract class HierarchyMark<Spec extends AnyTree>
     const largest = visible
       .slice(0, 3)
       .map(({ node }) => `${tree.names[node]} ${percent(shown[node]! / total)}`);
-    return `${what}: ${count(this.data.leaves(tree, shown), "leaf", "leaves")} in ${count(visible.length, "group", "groups")} totaling ${amount(total)}. Largest: ${largest.join(", ")}.`;
+    const totals = `${what}: ${count(this.data.leaves(tree, shown), "leaf", "leaves")} in ${count(visible.length, "group", "groups")} totaling ${amount(total)}.`;
+    // None where every row ends at a tree's root.
+    return largest.length ? `${totals} Largest: ${largest.join(", ")}.` : totals;
   }
 }
 

@@ -21,7 +21,7 @@ import type { Frozen, TreeSpec } from "../spec/spec.ts";
 import type { TextStyle } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
-import type { LabelPartOf } from "./encoding.ts";
+import type { TreeLabelPartOf } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
 import { HierarchyMark } from "./hierarchy-mark.ts";
 import type { ItemInfo, LayoutFrame, LayoutItem, LayoutResult } from "./layout-mark.ts";
@@ -33,7 +33,7 @@ import { hasChildren, type TreePaintOptions } from "./tree-paint.ts";
 
 export type TreeOptions<S extends Schema> = (
   | {
-      /** Category fields from the outermost group in; a row ends at its first missing one. */
+      /** Category fields from the outermost group in; a row ends at its first missing one, at "All" without the first. */
       path: readonly CategoryField<S>[];
       node?: never;
       parent?: never;
@@ -50,23 +50,22 @@ export type TreeOptions<S extends Schema> = (
     value?: NumberField<S>;
     /**
      * Names beside the nodes that have room for them, after leaves and
-     * before branches, saying `content` in `style`; true by default.
+     * before branches, saying `content` in `style`; true by default. "All"
+     * says its name, unless `content` has a part of `level: 0`.
      */
     labels?:
       | boolean
       | {
-          content?: readonly Exclude<
-            LabelPartOf<keyof S & string>,
-            { series: true } | { label: string }
-          >[];
+          content?: readonly TreeLabelPartOf<keyof S & string>[];
           style?: TextStyle;
         };
     /** Which way the tree grows from its top level; "right" by default. */
     direction?: "right" | "left" | "down" | "up";
     /**
      * The node every top-level node is under, drawn: the whole tree, named
-     * "All", or the node drilled into. By default where the tree has
-     * several top-level nodes or is drilled.
+     * "All", which rows missing their first level's value belong to, or the
+     * node drilled into. By default where one top-level node does not hold
+     * every row, or the tree is drilled.
      */
     root?: boolean;
     /**
@@ -135,9 +134,11 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
     const deepest = this.spec.levels ?? Number.POSITIVE_INFINITY;
     const layout = layoutTree(tree, shown, data.byValue, deepest);
     const { row, room, parents } = layout;
-    // Whether there are several top-level nodes is the whole table's to say:
+    // Whether one top-level node holds every row is the whole table's to say:
     // hiding one, or a facet panel of one, moves no level.
-    const rooted = this.spec.root ?? (root > 0 || data.view(undefined, view.keep).tops.length > 1);
+    const rooted =
+      this.spec.root ??
+      (root > 0 || data.view(undefined, view.keep).tops.length > 1 || data.endsAtRoot(view.keep));
     const first = rooted ? 0 : 1;
     const levels = layout.levels.slice(first);
     const drawn = levels.flat();
@@ -171,7 +172,10 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
     const runs = (node: number) => horizontal || (turned && !parents[node]);
     if (this.labels.on) {
       const paint = this.labels.paint(frame, theme.text);
-      const tall = this.labels.height(frame);
+      const heights = levels.map((_, k) =>
+        this.labels.height(frame, view.prefix.length + first + k),
+      );
+      const tallOf = (node: number) => heights[tree.depth[node]! - first]!;
       const nameOf = (node: number) => this.#name(read, node, paint, frame);
       turned = !horizontal && leaves.some((node) => (nameOf(node)?.width ?? 0) > step - NAME_GAP);
       // Leaves, then each level's branches: names that fit their own rows,
@@ -193,17 +197,17 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
         };
         const rest = nodes.filter((node) => {
           const own = room[node]! * step;
-          if (runs(node) && tall > own) return true;
+          if (runs(node) && tallOf(node) > own) return true;
           const whole = nameOf(node);
           const fits = runs(node) || !whole || whole.width <= own - NAME_GAP;
           const name = fits ? whole : whole.fit(own - NAME_GAP);
-          if (name) take(node, name, runs(node) ? tall : name.width + NAME_GAP);
+          if (name) take(node, name, runs(node) ? tallOf(node) : name.width + NAME_GAP);
           return !!whole && !name;
         });
         for (const node of rest) {
-          if (!clear(node, runs(node) ? tall / 2 : 0)) continue;
+          if (!clear(node, runs(node) ? tallOf(node) / 2 : 0)) continue;
           const name = nameOf(node);
-          const size = runs(node) ? tall : (name?.width ?? 0) + NAME_GAP;
+          const size = runs(node) ? tallOf(node) : (name?.width ?? 0) + NAME_GAP;
           if (!name || !clear(node, size / 2)) continue;
           take(node, name, size);
           wide.add(node);
@@ -465,12 +469,13 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
       indexOf: navigation.indexOf,
       ...read.result,
       holdsRows: (key, of) => of === table && data.nodeOf(frame.id, view, key) >= 0,
-      // "All" groups by no field: its rows have a name at the first level.
+      // "All" groups by no field: a path's rows are all its own, but for
+      // those without a name at the first level where the tree never draws it.
       conditionOf: (key, of) => {
         const field = this.spec.path?.[0];
         if (of !== table || field === undefined || root > 0 || data.nodeOf(frame.id, view, key))
           return undefined;
-        return view.keep[0] === "1" || ["!=", ["field", field], null];
+        return this.spec.root !== false || view.keep[0] === "1" || ["!=", ["field", field], null];
       },
       drill: data.drill(frame, root, view, crumbs?.crumbs ?? []),
     };
@@ -478,8 +483,9 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
 
   /**
    * What names `node`, set on one line (or in the labels' content and
-   * style): the whole tree is "All", as in breadcrumbs, and a node drilled
-   * into its own name, the last of the path to it.
+   * style): the whole tree is "All", as in breadcrumbs, unless the content
+   * has a part for it, and a node drilled into its own name, the last of
+   * the path to it.
    */
   #name(
     { root, written, write }: ReturnType<TreeMark["read"]>,
@@ -491,7 +497,8 @@ export class TreeMark extends HierarchyMark<TreeSpec> {
     const { theme, measure } = frame;
     const whole = node === 0 && root === 0;
     if (labels.styled) {
-      const parts = whole ? [{ text: allOf(frame.say), style: undefined }] : write(node);
+      const parts =
+        whole && !labels.writesRoot ? [{ text: allOf(frame.say), style: undefined }] : write(node);
       if (!parts) return undefined;
       const [padX, padY] = labels.padding(paint);
       const set = (block: PartText): Name => {

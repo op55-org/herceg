@@ -441,6 +441,11 @@ describe("refused tree options", () => {
       () => treemap(sales, { path: ["market"], labels: { minAngle: 2 } as never }),
       "treemap labels minAngle: treemap labels take at, parents, content, style; drop minAngle",
     );
+    refuses(
+      () =>
+        treemap(sales, { path: ["market"], tooltip: { heading: [{ value: true, level: -1 }] } }),
+      "treemap tooltip.heading[0].level: expected a whole number from 0; received -1",
+    );
   });
 
   it("checks the same options in specs", () => {

@@ -138,6 +138,18 @@ sunburst(readings, {
 treemap(readings, { path: ["stage"], value: "cpu", tooltip: { content: [{ path: true }] } });
 // @ts-expect-error only trees' nodes have levels
 line(readings, { x: "at", y: "cpu", tooltip: { content: [{ path: true }] } });
+treemap(readings, {
+  path: ["stage"],
+  labels: { content: [{ field: "stage", level: 1 }, { value: true }] },
+  tooltip: {
+    content: [
+      { field: "stage", level: 1 },
+      { path: true, level: 2 },
+    ],
+  },
+});
+// @ts-expect-error only treemaps', sunbursts', and trees' nodes have levels
+line(readings, { x: "at", y: "cpu", tooltip: { content: [{ field: "stage", level: 1 }] } });
 // @ts-expect-error only trees' nodes have levels
 pie(readings, { category: "stage", value: "cpu", tooltip: { heading: [{ path: true }] } });
 sunburst(readings, {

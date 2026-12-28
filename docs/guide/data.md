@@ -386,7 +386,7 @@ way when they would erase an item.
 
 | Reason | What was left out | Unit |
 | --- | --- | --- |
-| `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node (a tree's top level, or its node id), or facet | row |
+| `missing-category` | A row whose category is missing: the band it is placed in, its series, slice, stage, node (the top level of a treemap or a sunburst, or of a tree that draws no "All" to count it in; or a node id), or facet | row |
 | `missing-value` | A number the mark needs is missing (null, NaN, or infinite): a position, a value, a size, a color, a weight, a map point's longitude or latitude; or a map region's shape | row, or observation |
 | `non-positive-log` | A value at or below zero on a log axis, or a color at or below zero on a log ramp (a heatmap cell's value after `reduce`, a hexagon's sum or mean, or a box plot group's median: every row it combines); or a row of a histogram bin given that starts at or below zero on a log axis | row, or observation |
 | `time-break` | A time inside a break of its time axis | row, or observation |

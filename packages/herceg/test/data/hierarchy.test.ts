@@ -112,18 +112,31 @@ describe("hierarchy", () => {
       w: [Number.POSITIVE_INFINITY, 1, Number.NaN, -1, 5, Number.NEGATIVE_INFINITY],
     });
     const tree = hierarchy(odd, { path: ["g"] });
-    const lost: TreeLosses = { outside: 0, missing: undefined, negative: undefined };
+    const lost: TreeLosses = { outside: 0, atRoot: 0, missing: undefined, negative: undefined };
     expect(Array.from(subtreeValues(tree, odd.numbers("w"), undefined, lost))).toEqual([
       1, 0, 1, 0, 0,
     ]);
     const [a, , c, d] = [1, 2, 3, 4];
-    expect(lost.outside).toBe(1);
+    expect([lost.outside, lost.atRoot]).toEqual([1, 0]);
     expect(Array.from(lost.missing!)).toEqual(
       Array.from({ length: 5 }, (_, node) => (node === a ? 2 : node === c ? 1 : 0)),
     );
     expect(Array.from(lost.negative!)).toEqual(
       Array.from({ length: 5 }, (_, node) => (node === d ? 1 : 0)),
     );
+  });
+
+  it("ends rows without a first level at the root where asked, whose total holds them", () => {
+    const sales = table({ a: ["x", null, null, "y"], b: ["p", "q", null, null], w: [1, 2, -4, 8] });
+    const path = ["a", "b"] as const;
+    expect(Array.from(hierarchy(sales, { path }).nodeOfRow)).toEqual([2, -1, -1, 3]);
+    const tree = hierarchy(sales, { path }, undefined, true);
+    expect(Array.from(tree.nodeOfRow)).toEqual([2, 0, 0, 3]);
+    const lost: TreeLosses = { outside: 0, atRoot: 0, missing: undefined, negative: undefined };
+    expect(Array.from(subtreeValues(tree, sales.numbers("w"), undefined, lost))).toEqual([
+      11, 1, 1, 8,
+    ]);
+    expect([lost.outside, lost.atRoot, lost.negative![0]]).toEqual([0, 2, 1]);
   });
 
   it("keeps depths of chains deeper than 65,536 nodes", () => {

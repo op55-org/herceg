@@ -16,7 +16,7 @@ import type { Frozen, TreemapSpec } from "../spec/spec.ts";
 import type { TextStyle } from "../spec/style.ts";
 import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
-import type { LabelPartOf } from "./encoding.ts";
+import type { TreeLabelPartOf } from "./encoding.ts";
 import { HierarchyMark, keyedBatches, type TreeBatch } from "./hierarchy-mark.ts";
 import type { ItemInfo, LayoutFrame, LayoutItem, LayoutResult } from "./layout-mark.ts";
 import { DIM, type TableMark } from "./mark.ts";
@@ -32,13 +32,13 @@ import type { TreePaintOptions } from "./tree-paint.ts";
 export interface TreemapLabels<S extends Schema> {
   at?: "top-left" | "center";
   parents?: boolean;
-  content?: readonly Exclude<LabelPartOf<keyof S & string>, { series: true } | { label: string }>[];
+  content?: readonly TreeLabelPartOf<keyof S & string>[];
   style?: TextStyle;
 }
 
 export type TreemapOptions<S extends Schema> = (
   | {
-      /** Category fields from the outermost group in; a row ends at its first missing one. */
+      /** Category fields from the outermost group in; a row ends at its first missing one, and is left out without the first. */
       path: readonly CategoryField<S>[];
       node?: never;
       parent?: never;
@@ -107,10 +107,12 @@ export class TreemapMark extends HierarchyMark<TreemapSpec> {
     const font = `${theme.fontSize}px ${theme.font}`;
     const lineHeight = Math.round(theme.fontSize * 1.25);
     // Parents keep a strip along their top for their names where children are drawn in them.
-    const header =
-      labels.on && labels.parents && Math.min(tree.height, levels) > 1
-        ? (labels.styled ? labels.height(frame) : lineHeight) + 2
-        : 0;
+    let header = 0;
+    if (labels.on && labels.parents)
+      for (let depth = 1; depth < Math.min(tree.height, levels); depth++) {
+        const level = view.prefix.length + depth;
+        header = Math.max(header, (labels.styled ? labels.height(frame, level) : lineHeight) + 2);
+      }
     const gap = this.spec.gap ?? GAP;
     const boxes = new Float64Array(tree.size * 4);
     const cuts = new Uint8Array(tree.size);

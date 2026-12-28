@@ -13,7 +13,7 @@ import type { TimeZone } from "../format/zone.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import type { AxisInspection } from "../model/inspect.ts";
 import type { Say } from "../model/messages.ts";
-import type { PartStyle, PathPart } from "../spec/encoding.ts";
+import type { AtLevel, PartStyle, PathPart } from "../spec/encoding.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
 import type { AnyTooltipSpec, Frozen, TooltipTotalSpec } from "../spec/spec.ts";
 import type { LabelPartOf } from "./encoding.ts";
@@ -68,7 +68,10 @@ export interface MarkTooltip<S extends Schema> {
  * A treemap's, sunburst's, or tree's tooltip: as `MarkTooltip`, its content and
  * heading taking `{ path: true, separator? }` too, the node's names from
  * the top of the whole tree, each as its path field's display writes it,
- * joined by `separator` (" / " by default).
+ * joined by `separator` (" / " by default). Every part but text may give the
+ * `level` of the nodes it is written for, and is left out for the others: 0
+ * for "All", 1 for the top level, 2 for the nodes under it, in the whole
+ * tree, whatever is drilled into.
  */
 export interface TreeTooltip<S extends Schema> extends Omit<MarkTooltip<S>, "content" | "heading"> {
   /**
@@ -78,12 +81,12 @@ export interface TreeTooltip<S extends Schema> extends Omit<MarkTooltip<S>, "con
    * levels it stands for.
    * @minItems 1
    */
-  content?: readonly (LabelPartOf<keyof S & string> | PathPart)[];
+  content?: readonly AtLevel<LabelPartOf<keyof S & string> | PathPart>[];
   /**
    * As `MarkTooltip.heading`, and `{ path: true }`, the node's levels.
    * @minItems 1
    */
-  heading?: readonly (LabelPartOf<keyof S & string> | PathPart)[];
+  heading?: readonly AtLevel<LabelPartOf<keyof S & string> | PathPart>[];
 }
 
 /**

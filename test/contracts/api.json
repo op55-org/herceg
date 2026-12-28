@@ -1853,6 +1853,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -1866,6 +1867,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -1934,6 +1936,7 @@
         "style": "As format.",
         "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and a series' name refuses it (`line label[0] path: only treemaps', sunbursts', and trees' nodes have levels; use hg.LabelPart(series=True), (field=...), or (label=...)`), as the spec's validator does.",
         "separator": "As path.",
+        "level": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; level names the nodes a part of a treemap's, sunburst's, or tree's labels or tooltip is written for, and a series' name refuses it (`line label[0] level: only treemaps', sunbursts', and trees' nodes have levels; drop level`), as the spec's validator does.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and a series' name refuses it."
       }
     },
@@ -1944,6 +1947,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -1954,6 +1958,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -1964,6 +1969,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -1974,6 +1980,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -1984,6 +1991,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -1994,6 +2002,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -2004,6 +2013,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -2014,6 +2024,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -2024,6 +2035,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -2052,6 +2064,7 @@
         "style": "As mark line python label's.",
         "path": "As mark line python label's.",
         "separator": "As path.",
+        "level": "As mark line python label's.",
         "measure": "As mark line python label's."
       }
     },
@@ -2132,6 +2145,7 @@
         "style": "As field.",
         "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and an axis' title refuses it (`AxisOptions title[0]: an axis' title names columns by their labels; give text, or hg.LabelPart(label=...)`), as the spec's validator does.",
         "separator": "As path.",
+        "level": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; level names the nodes a part of a treemap's, sunburst's, or tree's labels or tooltip is written for, and an axis' title refuses it (`AxisOptions title[0] level: only treemaps', sunbursts', and trees' nodes have levels; drop level`), as the spec's validator does.",
         "series_part": "Python's one hg.LabelPart; an axis' title refuses series_part, a part of a pair in a series' name (`AxisOptions title[0]: an axis' title names columns by their labels; give text, or hg.LabelPart(label=...)`), as the spec's validator does.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and an axis' title refuses it."
       }
@@ -2145,6 +2159,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -2158,6 +2173,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -2171,6 +2187,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -2184,6 +2201,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -2197,6 +2215,7 @@
         "style": "As chart python x title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -2273,6 +2292,7 @@
         "format": "As field.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
@@ -2285,43 +2305,16 @@
         "format": "As chart python guides title's.",
         "path": "As chart python x title's.",
         "separator": "As path.",
+        "level": "As chart python x title's.",
         "series_part": "As chart python x title's.",
         "measure": "As chart python x title's."
       }
     },
-    "mark treemap python labels content": {
+    "settings AtLevel<TreeLabelPart> hg.LabelPart": {
       "choices": {
         "label": {
           "takes": ["*"],
           "reason": "Python's one hg.LabelPart serves every label's content; a tree's refuses label (`TreemapLabels content[0]: tree labels write their items' values, not columns' labels; give text, a column, or the value`), as the spec's types do."
-        }
-      },
-      "only": {
-        "path": "As mark line python labels content's.",
-        "separator": "As path.",
-        "series_part": "As mark line python labels content's.",
-        "measure": "As mark line python labels content's."
-      }
-    },
-    "mark sunburst python labels content": {
-      "choices": {
-        "label": {
-          "takes": ["*"],
-          "reason": "As mark treemap python labels content's (`SunburstLabels content[0]: ...`)."
-        }
-      },
-      "only": {
-        "path": "As mark line python labels content's.",
-        "separator": "As path.",
-        "series_part": "As mark line python labels content's.",
-        "measure": "As mark line python labels content's."
-      }
-    },
-    "mark tree python labels content": {
-      "choices": {
-        "label": {
-          "takes": ["*"],
-          "reason": "As mark treemap python labels content's (`TreeLabels content[0]: ...`)."
         }
       },
       "only": {
@@ -2344,6 +2337,7 @@
         "style": "As format (`Link url[1] style: ...; drop style`).",
         "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and a link's part refuses it (`Link url[1]: a link's part is text, a column (field=), or the value (value=True); give one of them`), as the spec's validator does.",
         "separator": "As path.",
+        "level": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; level names the nodes a part of a treemap's, sunburst's, or tree's labels or tooltip is written for, and a link's part refuses it (`Link url[1] level: only treemaps', sunbursts', and trees' nodes have levels; drop level`), as the spec's validator does.",
         "series_part": "As series (`Link url[1]: a link's part is text, a column (field=), or the value (value=True); give one of them`).",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and a link's part refuses it."
       }
@@ -2402,6 +2396,7 @@
       "only": {
         "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and series' labels refuse it (`SeriesLabels content[0] path: only treemaps', sunbursts', and trees' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
         "separator": "As path.",
+        "level": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; level names the nodes a part of a treemap's, sunburst's, or tree's labels or tooltip is written for, and series' labels refuse it (`SeriesLabels content[0] level: only treemaps', sunbursts', and trees' nodes have levels; drop level`), as the spec's validator does.",
         "series_part": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; series_part writes a part of a value column and series value pair in a series' name alone, and label content refuses it (`SeriesLabels content[0] series_part: names a part of a pair in a series' name alone; give it in the mark's label, or use hg.LabelPart(series=True)`), as the spec's validator does.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and series' labels refuse it."
       }
@@ -2410,6 +2405,7 @@
       "only": {
         "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and this mark's tooltip refuses it (`line tooltip content[0] path: only treemaps', sunbursts', and trees' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
         "separator": "As path.",
+        "level": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; level names the nodes a part of a treemap's, sunburst's, or tree's labels or tooltip is written for, and this mark's tooltip refuses it (`line tooltip content[0] level: only treemaps', sunbursts', and trees' nodes have levels; drop level`), as the spec's validator does.",
         "series_part": "As mark line python labels content's.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and this mark's tooltip refuses it."
       }
@@ -2418,6 +2414,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As path.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python tooltip content's."
       }
@@ -2426,6 +2423,7 @@
       "only": {
         "path": "As mark line python labels content's.",
         "separator": "As path.",
+        "level": "As mark line python labels content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python labels content's."
       }
@@ -2434,6 +2432,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As path.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python tooltip content's."
       }
@@ -2442,6 +2441,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As path.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python tooltip content's."
       }
@@ -2450,6 +2450,7 @@
       "only": {
         "path": "As mark line python labels content's.",
         "separator": "As path.",
+        "level": "As mark line python labels content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python labels content's."
       }
@@ -2458,6 +2459,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As path.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python tooltip content's."
       }
@@ -2466,6 +2468,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As path.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark line python tooltip content's."
       }
@@ -2474,6 +2477,7 @@
       "only": {
         "path": "As mark text python label content's.",
         "separator": "As path.",
+        "level": "As mark text python label content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark text python label content's."
       }
@@ -2482,6 +2486,7 @@
       "only": {
         "path": "As mark text python label content's.",
         "separator": "As path.",
+        "level": "As mark text python label content's.",
         "series_part": "As mark line python labels content's.",
         "measure": "As mark text python label content's."
       }
@@ -2490,6 +2495,7 @@
       "only": {
         "path": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; path names a node's levels in treemaps', sunbursts', and trees' tooltips alone, and a label's content refuses it (`Label content[0] path: only treemaps', sunbursts', and trees' nodes have levels; give hg.LabelPart(series=True) or (field=...)`), as the spec's validator does.",
         "separator": "As path.",
+        "level": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; level names the nodes a part of a treemap's, sunburst's, or tree's labels or tooltip is written for, and an annotation's label refuses it (`Label content[0] level: only treemaps', sunbursts', and trees' nodes have levels; drop level`), as the spec's validator does.",
         "series_part": "As mark line python labels content's.",
         "measure": "Python's one hg.LabelPart serves labels' content, series' names, axes' titles, links' parts, and tooltips' parts; measure names a number a mark works out for the item its tooltip is on, and a label's content refuses it."
       }
@@ -2551,6 +2557,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2586,6 +2593,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2613,6 +2621,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2648,6 +2657,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2734,6 +2744,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2761,6 +2772,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2788,6 +2800,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2815,6 +2828,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2842,6 +2856,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2869,6 +2884,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's."
       },
       "choices": {
@@ -2896,6 +2912,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's.",
         "measure": "As mark line python tooltip content's."
       }
@@ -2904,6 +2921,7 @@
       "only": {
         "path": "As mark line python tooltip content's.",
         "separator": "As mark line python tooltip content's.",
+        "level": "As mark line python tooltip content's.",
         "series_part": "As mark line python tooltip content's.",
         "measure": "As mark line python tooltip content's."
       }

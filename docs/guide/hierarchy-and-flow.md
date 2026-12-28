@@ -62,7 +62,7 @@ hg.sunburst(org, node="team", parent="parent_team", value="cost")
 
 | Tree from | Means |
 | --- | --- |
-| `path` | Category fields from the outermost group in. A row ends at its first missing one; its value belongs to the node there. Where a field display includes the missing category, a row missing a level's value goes on through a node of its own there instead ([Missing categories](fields.md#missing-categories)). |
+| `path` | Category fields from the outermost group in. A row ends at its first missing one; its value belongs to the node there. A row missing the first one belongs to the whole tree: to "All" where a [tree](#trees) draws it, and to no node of a treemap or a sunburst, which leave it out. Where a field display includes the missing category, a row missing a level's value goes on through a node of its own there instead ([Missing categories](fields.md#missing-categories)). |
 | `node`, `parent` | Each row's node and parent. Rows without a parent are top-level; duplicate nodes, unknown parents, and cycles are errors. |
 
 - A node's value is the sum of `value` over its rows and descendants (or
@@ -133,7 +133,7 @@ hg.sunburst(flare, ["ring1", "ring2", "ring3"], "size", levels=2, inner_radius=1
 | `fillOpacity` | both | A number, or a measure read through a range: `{ measure, range }`, where the measure is an item's `"share"` of its parent, its `"value"`, or its `"depth"`. |
 | `leaf`, `branch` | both | Looks (`fill`, `fillOpacity`, and an `opacity` the fill opacity is multiplied by) for items without and with children, over the paint above. |
 | `breadcrumbs` | both | The strip above a drilled tree: shown while the chart drills or the tree is drilled (the default), never (`false`), or always (`true`). |
-| `labels` | both | `true`, `false`, or `{ content, style }` (parts as in [labels of parts](marks.md#parts-with-a-look-of-their-own)) with, on treemaps, `at` (`"top-left"`, the default, or `"center"`) and `parents` (`false` names only rectangles without others inside and keeps no strip at the top of the others), and on sunbursts `rotation` (`"horizontal"` or `"radial"`, upright along each sector's radius) and `minAngle`. A path field names the item, or its ancestor at that level; another field writes the value all of the item's rows share, and nothing where they differ; `{ value: true }` writes its value. Fields are written on one line (only text parts break lines), names are black or white by what they are seen over, and those that do not fit are left out; `overlap` and time formats are refused. |
+| `labels` | both | `true`, `false`, or `{ content, style }` (parts as in [labels of parts](marks.md#parts-with-a-look-of-their-own)) with, on treemaps, `at` (`"top-left"`, the default, or `"center"`) and `parents` (`false` names only rectangles without others inside and keeps no strip at the top of the others), and on sunbursts `rotation` (`"horizontal"` or `"radial"`, upright along each sector's radius) and `minAngle`. A path field names the item, or its ancestor at that level; another field writes the value all of the item's rows share, and nothing where they differ; `{ value: true }` writes its value. A part of one [`level`](interaction.md#parts-of-one-level) is written for that level's items alone, and an item none of whose parts write anything has no label. Fields are written on one line (only text parts break lines), names are black or white by what they are seen over, and those that do not fit are left out; `overlap` and time formats are refused. |
 | `labels.minAngle` | sunburst | Degrees, from 0 to 360: every sector at least this wide (before gaps) is named with its whole label, whether it fits or not (it may run past its sector, as d3's zoomable sunburst names do), and no narrower one is. `1.72` is d3's rule of 0.03 radians. Without it, names show where they fit. A drilled sunburst's middle keeps its name where it fits. Each layout drawn applies it; while a drill or value change moves, labels move and fade between the two layouts' own. |
 
 - With `color`, the legend lists the colors in `sort` order and toggles
@@ -238,7 +238,7 @@ place by its name.
 | Option | Means |
 | --- | --- |
 | `direction` | Which way it grows: `"right"` (the default), `"left"`, `"down"`, or `"up"`. |
-| `root` | Whether the node every top-level node is under is drawn: the whole tree, named "All" (whatever `labels` say of the others), or the node drilled into. By default "All" is drawn where the table has several top-level nodes, those the legend hides and other facet panels' among them, and the node drilled into always; `false` leaves out both. |
+| `root` | Whether the node every top-level node is under is drawn: the whole tree, named "All" (unless `labels.content` has a part of `level: 0`, which then writes its label), or the node drilled into. By default "All" is drawn where one top-level node does not hold every row of the table, whatever the legend hides or a facet panel shows, and the node drilled into always; `false` leaves out both. |
 | `labels` | `true` (the default), `false`, or `{ content, style }` (Python `hg.TreeLabels`), as treemaps' take them. |
 
 - Growing right or left, a tree has a column per level and a row per leaf;
@@ -258,6 +258,11 @@ place by its name.
   are all the tree's, and it is under no level, so its key is the mark's
   alone, its `names` are empty, and a reference names it `{ mark, item: [] }`,
   which anchors and text placed on items take too.
+- Rows missing their `path`'s first value are "All"'s own: its total,
+  tooltip, and selections hold them, so it can be more than the top-level
+  nodes together, whose shares are of it. No other node holds them: a tree
+  that does not draw "All" (`root: false`, or drilled into a node) counts
+  them among [what it leaves out](data.md#what-charts-leave-out).
   A click on it drills nothing. A sunburst's middle is an item where it is
   painted, over the node drilled into: empty, it stands for nothing.
 - In a drilled tree, a click on the node drilled into goes up a level, as

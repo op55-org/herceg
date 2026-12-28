@@ -415,6 +415,27 @@
       "description": "Area thickness as shares, or raw values with a stream baseline.",
       "anyOf": [{ "$ref": "#/$defs/BarStack" }, { "type": "string", "enum": ["center", "wiggle"] }]
     },
+    "AtLevel<TreeLabelPart>": {
+      "description": "A part of what a tree's nodes say (`Part`), written only for nodes of `level` where it gives one, and left out for the others. Levels count in the whole tree, whatever is drilled into: 0 is the whole tree's node (\"All\"), 1 the top level (a path's first field), 2 the nodes under it.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": { "title": "Field", "type": "string" },
+            "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
+            "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
+            "value": { "title": "Value", "const": true },
+            "level": { "title": "Level", "type": "integer", "minimum": 0 }
+          },
+          "anyOf": [
+            { "required": ["field"], "properties": { "value": false } },
+            { "required": ["value"], "properties": { "field": false } }
+          ],
+          "additionalProperties": false
+        },
+        { "type": "string" }
+      ]
+    },
     "AxisGuideSpec": {
       "description": "An axis showing a position scale along a side of the plots: its ticks (the \"major\" layer) and more `layers`, its title, and how it looks. Unset settings take the short form's (`x`, `y`, or `yRight`).",
       "type": "object",
@@ -8251,22 +8272,6 @@
       },
       "additionalProperties": false
     },
-    "PathPart": {
-      "description": "A part naming a tree node's levels, in treemaps', sunbursts', and trees' tooltips: its names from the top of the whole tree down to it, each as its path field's display writes it, joined by `separator` (\" / \" by default, as the default tooltip joins them). A node of the first level writes its own name; the middle of a drilled view writes the levels it stands for.",
-      "type": "object",
-      "properties": {
-        "path": { "title": "Path", "const": true },
-        "separator": { "title": "Separator", "type": "string" },
-        "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
-        "field": false,
-        "series": false,
-        "value": false,
-        "label": false,
-        "format": false
-      },
-      "required": ["path"],
-      "additionalProperties": false
-    },
     "PieSpec": {
       "description": "A pie or donut: a slice per category, its angle in proportion to the sum of `value` over the category's rows (or their count). Slices hidden through the legend leave the rest to fill the circle.",
       "type": "object",
@@ -10915,25 +10920,7 @@
         "content": {
           "title": "Content",
           "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "field": { "title": "Field", "type": "string" },
-                  "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
-                  "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
-                  "value": { "title": "Value", "const": true }
-                },
-                "anyOf": [
-                  { "required": ["field"], "properties": { "value": false } },
-                  { "required": ["value"], "properties": { "field": false } }
-                ],
-                "additionalProperties": false
-              },
-              { "type": "string" }
-            ]
-          },
+          "items": { "$ref": "#/$defs/AtLevel%3CTreeLabelPart%3E" },
           "minItems": 1
         },
         "style": { "title": "Style", "$ref": "#/$defs/TextStyle" }
@@ -12257,72 +12244,92 @@
       "additionalProperties": false
     },
     "TreeContent": {
-      "description": "A tree node's tooltip row or heading, its parts in order: the parts labels take, and `{ path: true }`.",
+      "description": "A tree node's tooltip row or heading, its parts in order: the parts labels take, and `{ path: true }`, each for every node or for one `level`.",
       "type": "array",
       "items": {
         "anyOf": [
           {
             "type": "object",
             "properties": {
-              "field": { "title": "Field", "type": "string" },
-              "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
+              "path": { "title": "Path", "const": true },
+              "separator": { "title": "Separator", "type": "string" },
               "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
+              "field": { "title": "Field", "type": "string" },
               "series": { "title": "Series", "const": true },
               "value": { "title": "Value", "const": true },
-              "label": { "title": "Label", "type": "string" }
+              "label": { "title": "Label", "type": "string" },
+              "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
+              "level": { "title": "Level", "type": "integer", "minimum": 0 }
             },
             "anyOf": [
               {
+                "required": ["path"],
+                "properties": {
+                  "field": false,
+                  "series": false,
+                  "value": false,
+                  "label": false,
+                  "format": false
+                }
+              },
+              {
                 "required": ["field"],
-                "properties": { "series": false, "value": false, "label": false }
+                "properties": {
+                  "path": false,
+                  "separator": false,
+                  "series": false,
+                  "value": false,
+                  "label": false
+                }
               },
               {
                 "required": ["series"],
-                "properties": { "field": false, "format": false, "value": false, "label": false }
+                "properties": {
+                  "path": false,
+                  "separator": false,
+                  "field": false,
+                  "value": false,
+                  "label": false,
+                  "format": false
+                }
               },
               {
                 "required": ["value"],
-                "properties": { "field": false, "series": false, "label": false }
+                "properties": {
+                  "path": false,
+                  "separator": false,
+                  "field": false,
+                  "series": false,
+                  "label": false
+                }
               },
               {
                 "required": ["label"],
-                "properties": { "field": false, "format": false, "series": false, "value": false }
+                "properties": {
+                  "path": false,
+                  "separator": false,
+                  "field": false,
+                  "series": false,
+                  "value": false,
+                  "format": false
+                }
               }
             ],
             "additionalProperties": false
           },
-          { "type": "string" },
-          { "$ref": "#/$defs/PathPart" }
+          { "type": "string" }
         ]
       },
       "minItems": 1
     },
     "TreeLabelsSpec": {
-      "description": "Names of tree items, inside those with room for them (a tree's, beside its nodes): each item's name, or `content` (text, `{ field }`: a field of the path names the item or its ancestor at that level, another field the value that all of the item's rows share; `{ value: true }`: the item's value), styled by `style`.",
+      "description": "Names of tree items, inside those with room for them (a tree's, beside its nodes): each item's name, or `content` (text, `{ field }`: a field of the path names the item or its ancestor at that level, another field the value that all of the item's rows share; `{ value: true }`: the item's value; each for every item, or for those of one `level`), styled by `style`.",
       "type": "object",
       "properties": {
         "content": {
           "title": "Content",
           "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "field": { "title": "Field", "type": "string" },
-                  "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
-                  "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
-                  "value": { "title": "Value", "const": true }
-                },
-                "anyOf": [
-                  { "required": ["field"], "properties": { "value": false } },
-                  { "required": ["value"], "properties": { "field": false } }
-                ],
-                "additionalProperties": false
-              },
-              { "type": "string" }
-            ]
-          },
+          "items": { "$ref": "#/$defs/AtLevel%3CTreeLabelPart%3E" },
           "minItems": 1
         },
         "style": { "title": "Style", "$ref": "#/$defs/TextStyle" }
@@ -12393,7 +12400,7 @@
         },
         "root": {
           "title": "Root",
-          "description": "The node every top-level node is under, drawn: the whole tree, named \"All\", or the node drilled into. By default where the tree has several top-level nodes or is drilled.",
+          "description": "The node every top-level node is under, drawn: the whole tree, named \"All\", which rows missing their first level's value belong to, or the node drilled into. By default where one top-level node does not hold every row, or the tree is drilled.",
           "type": "boolean"
         },
         "panel": {
@@ -12429,7 +12436,7 @@
       "additionalProperties": false
     },
     "TreeTooltipSpec": {
-      "description": "A treemap's, sunburst's, or tree's tooltip: its content and heading take `{ path: true }` too.",
+      "description": "A treemap's, sunburst's, or tree's tooltip: its content and heading take `{ path: true }` too, and parts of one `level`.",
       "type": "object",
       "properties": {
         "content": {
@@ -12460,25 +12467,7 @@
         "content": {
           "title": "Content",
           "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "field": { "title": "Field", "type": "string" },
-                  "format": { "title": "Format", "$ref": "#/$defs/FormatSpec" },
-                  "style": { "title": "Style", "$ref": "#/$defs/PartStyle" },
-                  "value": { "title": "Value", "const": true }
-                },
-                "anyOf": [
-                  { "required": ["field"], "properties": { "value": false } },
-                  { "required": ["value"], "properties": { "field": false } }
-                ],
-                "additionalProperties": false
-              },
-              { "type": "string" }
-            ]
-          },
+          "items": { "$ref": "#/$defs/AtLevel%3CTreeLabelPart%3E" },
           "minItems": 1
         },
         "style": { "title": "Style", "$ref": "#/$defs/TextStyle" }

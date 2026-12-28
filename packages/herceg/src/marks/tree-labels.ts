@@ -74,6 +74,8 @@ export class TreeLabels {
   /** A sunburst's least angle in radians that names a sector, whole, fitting or not; undefined: where names fit. */
   readonly minAngle: number | undefined;
   readonly style: TextStyle | undefined;
+  /** Whether the content has a part for the whole tree's node (`level: 0`), which is named "All" without one. */
+  readonly writesRoot: boolean;
   /** Whether they need the feature compiler's code: written by content, in a style, or turned. */
   readonly featured: boolean;
   readonly #content: readonly unknown[] | undefined;
@@ -199,6 +201,7 @@ export class TreeLabels {
     this.featured =
       this.on && (content !== undefined || spec.style !== undefined || this.rotation === "radial");
     this.#content = content;
+    this.writesRoot = !!content?.some((part) => (part as { level?: number }).level === 0);
     this.#tree = [content ?? [], table, path, node, `${role} labels.content`];
   }
 
@@ -249,11 +252,12 @@ export class TreeLabels {
   }
 
   /**
-   * How tall a label's block is at most on `frame`, as painted: each line
-   * as its content's literal text breaks it, as tall as its largest part,
-   * and its background's padding.
+   * How tall the block of a label of level `level` of the whole tree is at
+   * most on `frame`, as painted: each line as its content's literal text
+   * breaks it, as tall as the largest part that level writes, and its
+   * background's padding.
    */
-  height(frame: LayoutFrame): number {
+  height(frame: LayoutFrame, level: number): number {
     const paint = this.paint(frame, frame.theme.text);
     const ratio = paint.lineRatio ?? 1.25;
     let total = 0;
@@ -266,7 +270,8 @@ export class TreeLabels {
         }
         continue;
       }
-      const style = (part as { style?: PartStyle }).style;
+      const { style, level: only = level } = part as { style?: PartStyle; level?: number };
+      if (only !== level) continue;
       const size = style && frame.read(style, `labels.content[${i}].style`).fontSize;
       if (typeof size === "number") line = Math.max(line, Math.round(size * ratio));
     }

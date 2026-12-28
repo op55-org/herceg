@@ -647,7 +647,8 @@ the view, and the selection, each on one of the chart's scales.
 - **Paths and totals** are the writers' too. A `{ path: true }` part
   writes a tree item's names from the top of the whole tree, each level
   through its field's display, the same text as the default tooltip's
-  name. For a tooltip total, the inspector asks the writers per scene for
+  name. They leave out a tree's part of one `level` for items of another,
+  which its count of `names` says. For a tooltip total, the inspector asks the writers per scene for
   each totalling mark's text writer (`TooltipWriter.total`, made with that
   panel's axis writer, so it follows zooms) and per reading for the sums
   (`TooltipWriter.totals`, which sets or deletes `inspection.totals` in

@@ -101,6 +101,13 @@ def test_map_points_trees_and_summaries_count_what_they_leave_out():
         ("missing-value", "row", 1, "amount"),
         ("negative", "row", 1, "amount"),
     ]
+    # A tree's "All" holds the rows without a region.
+    sales = {"region": ["north", None], "amount": [5.0, 2.0]}
+    for root, expected in ((None, []), (False, [("missing-category", "row", 1, "region")])):
+        (report,) = (
+            hg.Chart(sales).tree(["region"], "amount", root=root).to_svg(report=True).reports
+        )
+        assert left_out(report) == expected
 
     values = {"g": ["a", "a", None], "v": [1.0, None, 3.0]}
     for chart in (hg.Chart(values).histogram("v"), hg.Chart(values).boxplot(x="g", y="v")):

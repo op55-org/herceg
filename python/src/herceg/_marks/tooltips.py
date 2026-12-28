@@ -171,6 +171,9 @@ class Tooltip:
         chart.sunburst(path=["level1", "level2", "level3"], value="size", tooltip=hg.Tooltip(
             content=["flare/", hg.LabelPart(path=True, separator="/")]))
 
+    Their parts also take ``level``, the one level of nodes a part is
+    written for: 1 the first column of the path, 0 a tree's "All".
+
     ``total=True`` (or an ``hg.TooltipTotal`` with its ``label`` and
     ``format``), on lines, filled areas, bars, and points of number values,
     adds a row after the mark's points in a reading along an axis (any
