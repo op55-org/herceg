@@ -31,6 +31,16 @@ export async function run(): Promise<void> {
       repeat: 100,
     },
   );
+  const rolling = table({ y }, { maxRows: N });
+  let at = 0;
+  measure(
+    "table: append a row to a 1M window, reading its extent",
+    () => {
+      rolling.append({ y: y.subarray(at, ++at) });
+      rolling.extent("y");
+    },
+    { repeat: 10 },
+  );
   const wide: Record<string, Float64Array> = {};
   for (let s = 0; s < 1000; s++) wide[`s${s}`] = new Float64Array(3000);
   const broad = table(wide, { maxRows: 3000 });

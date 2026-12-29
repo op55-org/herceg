@@ -606,7 +606,7 @@ export class Table<S extends Schema = Schema> {
       index.extend(this.#columns.get(field)!.buffer, this.#start + this.#length);
     for (const [field, column] of this.#columns) {
       if (column.kind === "category") continue;
-      this.#extendDerived(field, column.buffer, at, kept, dropped > 0);
+      this.#extendDerived(field, column.buffer, at, kept, false);
     }
     this.#changed({ dropped, appended: kept, updated: null, fields: [], reset: false });
   }
@@ -810,6 +810,12 @@ export class Table<S extends Schema = Schema> {
   }
 
   #dropFront(count: number) {
+    // Dropping a row that held an extreme leaves the extent unknown.
+    for (const [field, extent] of this.#extents) {
+      const { buffer } = this.#columns.get(field)!;
+      const left = extent && scanExtent(buffer, this.#start, this.#start + count);
+      if (left && (left[0] <= extent[0] || left[1] >= extent[1])) this.#extents.delete(field);
+    }
     this.#start += count;
     this.#length -= count;
     this.#rowOffset += count;
@@ -819,10 +825,8 @@ export class Table<S extends Schema = Schema> {
       this.#rebuildIndexes();
     }
     if (count === 0) return;
-    // Dropping rows can remove the inversion that made a field unsorted, and
-    // can remove the rows that held an extreme.
+    // Dropping rows can remove the inversion that made a field unsorted.
     for (const [field, sorted] of this.#sorted) if (!sorted) this.#sorted.delete(field);
-    this.#extents.clear();
     for (const column of this.#columns.values()) {
       if (column.kind === "category") this.#compactDictionary(column);
     }
@@ -927,10 +931,9 @@ export class Table<S extends Schema = Schema> {
     }
     const added = scanExtent(buffer, at, at + count);
     if (!added) return;
-    // Adding 0 keeps a zero positive, whichever of 0 and -0 came first.
     this.#extents.set(
       field,
-      extent ? [Math.min(extent[0], added[0]) + 0, Math.max(extent[1], added[1]) + 0] : added,
+      extent ? [Math.min(extent[0], added[0]), Math.max(extent[1], added[1])] : added,
     );
   }
 
@@ -1083,7 +1086,7 @@ function finiteEnds(values: NumericArray): readonly [number, number] | undefined
   let hi = values.length - 1;
   while (lo <= hi && !Number.isFinite(values[lo]!)) lo++;
   while (hi >= lo && !Number.isFinite(values[hi]!)) hi--;
-  return lo <= hi ? [values[lo]!, values[hi]!] : undefined;
+  return lo <= hi ? [values[lo]! + 0, values[hi]! + 0] : undefined;
 }
 
 /** [min, max] of finite values in `values[start, end)`. */
@@ -1099,7 +1102,8 @@ export function scanExtent(
     if (value < min && value > -Infinity) min = value;
     if (value > max && value < Infinity) max = value;
   }
-  return min <= max ? [min, max] : undefined;
+  // Adding 0 makes a zero 0 whether its row holds 0 or -0, so that ranges kept say what one read anew does.
+  return min <= max ? [min + 0, max + 0] : undefined;
 }
 
 /**

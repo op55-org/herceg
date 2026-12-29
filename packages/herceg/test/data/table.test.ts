@@ -294,6 +294,27 @@ describe("sortedness and extents", () => {
     expect(t.extent("y")).toEqual([7, 100]);
   });
 
+  it("follows a rolling window's extremes as they leave", () => {
+    const t = table({ y: [9, 5, 1, 4] }, { maxRows: 4 });
+    const seen = [t.extent("y")];
+    for (const y of [6, 3, 2, -1]) {
+      t.append({ y: [y] });
+      seen.push(t.extent("y"));
+    }
+    expect(seen).toEqual([
+      [1, 9],
+      [1, 6],
+      [1, 6],
+      [2, 6],
+      [-1, 6],
+    ]);
+    // A zero is 0, read anew or kept through a drop.
+    t.append({ y: [-0, 0, 1, -0] });
+    expect(t.extent("y")).toEqual([0, 1]);
+    t.append({ y: [2] });
+    expect(t.extent("y")).toEqual([0, 2]);
+  });
+
   it("computes extents of rows that come after none, or none finite", () => {
     const t = table({ y: [Number.NaN, Number.NaN] });
     expect(t.extent("y")).toBeUndefined();
