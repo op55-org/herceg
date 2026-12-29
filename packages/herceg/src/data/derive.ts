@@ -15,6 +15,7 @@ import type {
 } from "../spec/spec.ts";
 import type { Aggregation } from "./aggregations.ts";
 import { binEdges, binOf, checkBins, evenBinOf, evenStep, finiteRange, NO_BINS } from "./bins.ts";
+import { bisect } from "./bisect.ts";
 import {
   type ColumnInput,
   createCategory,
@@ -1267,10 +1268,19 @@ export function deriveTable(
     const rows = run(source, transforms, start, [], undefined, [], to);
     return start < from ? rows.pick(positions(rows.length).subarray(from - start)) : rows;
   };
-  // Writes them at `at`, in the fields the steps make.
-  const rewrite = (target: Table, at: number, from: number, to: number) => {
-    const batch = batchOf(computed(from, to));
-    target.replace(at, Object.fromEntries(made.map((name) => [name, batch[name]])) as never);
+  // Writes `rows` at `at`, in the fields the steps make and those `edited`.
+  const rewrite = (target: Table, at: number, rows: Rows, edited: readonly string[] = []) => {
+    const batch = batchOf(rows);
+    const fields = [...made, ...edited].map((name) => [name, batch[name]]);
+    target.replace(at, Object.fromEntries(fields) as never);
+  };
+  // Where the rows derived from the source's rows `start` to `end` are, or -1 where they are not `rows`.
+  const placeOf = (rows: Rows, { start, end }: { start: number; end: number }): number => {
+    const place = (position: number) =>
+      bisect(ids.length - idStart, (k) => ids[idStart + k]! < source.rowOffset + position);
+    const at = place(start);
+    const same = rows.ids!.every((id, i) => ids[idStart + at + i] === id);
+    return same && place(end) - at === rows.length ? at : -1;
   };
   // Follows a change of the source, or catches up with one unheard yet (`change` undefined).
   const follow = (change: TableChange | undefined) => {
@@ -1338,10 +1348,34 @@ export function deriveTable(
       target.transaction(() => {
         target.dropFirst(dropped);
         // The windows of the first rows left lost the rows dropped.
-        if (dropped > 0) rewrite(target, 0, 0, reach);
+        if (dropped > 0) rewrite(target, 0, computed(0, reach));
         if (appended > 0) target.append(batchOf(computed(from, source.length)) as never);
       });
       return;
+    }
+    // Rows edited in place, and those whose windows hold them, unless a
+    // filter now takes other rows, or an edit is of labels.
+    const edit = change?.updated;
+    if (
+      inTurn &&
+      edit &&
+      (incremental || reach !== undefined) &&
+      !change.reset &&
+      !change.inserted &&
+      !followed.read &&
+      dropped + appended === 0 &&
+      !labeled &&
+      target.length === (incremental ? ids.length - idStart : source.length)
+    ) {
+      const rows = computed(edit.start, Math.min(source.length, edit.end + (reach ?? 0)));
+      const at = incremental ? placeOf(rows, edit) : edit.start;
+      const fields = change.fields.filter((field) => target.has(field) && passes(field));
+      if (at >= 0 && !holdsLabels(target, fields)) {
+        followed.revision++;
+        followed.trace = null;
+        rewrite(target, at, rows, fields);
+        return;
+      }
     }
     edges = [];
     // Links read since the last computation are recorded again with it.

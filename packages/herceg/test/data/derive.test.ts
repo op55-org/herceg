@@ -524,6 +524,33 @@ describe("transforms", () => {
     expect(values(rolled[0]!, "v")).toEqual([2, 3, 4, 5, 6, 7]);
   });
 
+  it("computes the rows an edit reaches alone, unless a filter takes other rows", () => {
+    const source = table({ v: Float64Array.from({ length: 30 }, (_, i) => i) });
+    const kept = derive(source).filter(col("v").gt(4)).calculate("w", col("v").mul(2)).table();
+    const rolled = derive(source)
+      .rolling({ size: 3, ops: { m: { op: "mean", field: "v" } } })
+      .table();
+    const heard: string[] = [];
+    for (const [name, t] of Object.entries({ kept, rolled }))
+      (t as unknown as Table).subscribe(({ reset, updated }) =>
+        heard.push(`${name} ${reset ? "anew" : `${updated!.start}-${updated!.end}`}`),
+      );
+    source.set("v", 10, 49);
+    expect([kept.value("w", 5), rolled.value("m", 12)]).toEqual([98, 24]);
+    source.set("v", 10, 0);
+    expect(kept.length).toBe(24);
+    source.replace(3, { v: [9, 9] });
+    expect(values(kept, "v").slice(0, 3)).toEqual([9, 9, 5]);
+    expect(heard).toEqual([
+      "kept 5-6",
+      "rolled 10-13",
+      "kept anew",
+      "rolled 10-13",
+      "kept anew",
+      "rolled 3-7",
+    ]);
+  });
+
   it("keeps labels apart from the source's, which grow and are forgotten on their own", () => {
     const labels = (name: string, n: number) => Array.from({ length: n }, (_, i) => name + i);
     const source = table({ k: labels("a", 100), v: Float64Array.from({ length: 100 }, () => 1) });

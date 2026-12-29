@@ -124,6 +124,10 @@ export async function run(): Promise<void> {
     ticks.append(more);
     average.value("m", 0);
   });
+  measure("derive: an edit under a following rolling mean, 100k window", () => {
+    ticks.set("v", 50_000, 1);
+    average.value("m", 0);
+  });
   const sales = table({ day: x, site: sites, kind: Array.from(x, (_, i) => `k${i % 7}`), v: y });
   measure(
     "derive: aggregate by two categories, 1M rows",

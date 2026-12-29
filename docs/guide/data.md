@@ -520,11 +520,13 @@ source drops take the rows they gave with them. Rolling windows without
 `by` follow appends and drops too, where the other steps are calculations
 and bins of a width or of edges: the first rows left, whose windows lost
 the rows dropped, are computed again (every row where a calculation gives
-text). Other changes, and pipelines with
-aggregates, rolling windows by group or after a filter, sorting, or bins of
-a count, recompute the table. Treat derived tables as read-only. A derived table
-keeps its source alive; the source holds it weakly, so one no longer
-referenced stops following once collected.
+text). In both, rows edited in place are computed again alone, with those
+whose windows hold them, unless a filter now takes other rows or the edit
+is of text. Other changes, and pipelines with aggregates, rolling windows
+by group or after a filter, sorting, or bins of a count, recompute the
+table. Treat derived tables as read-only. A derived table keeps its source
+alive; the source holds it weakly, so one no longer referenced stops
+following once collected.
 
 **Back to the source rows.** A derived table remembers its source and
 steps, so a condition on its fields can be written on the source's: a
