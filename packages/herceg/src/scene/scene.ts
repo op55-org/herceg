@@ -866,6 +866,12 @@ export interface RasterPatch {
 /** One shape of a custom mark: path data in SVG syntax, with its style. */
 export interface PathShape {
   d: string;
+  /**
+   * Whether the shape is wholly past the chart's box, and past a pointer's
+   * reach from there: a canvas leaves it out, and its `d` is written when it
+   * is read.
+   */
+  readonly unseen?: boolean;
   /** Fill color, or "none". */
   fill: string;
   /** Stroke color; undefined for none. */

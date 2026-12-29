@@ -797,7 +797,7 @@ item. A geometry's items (calls' starting shapes, series, and positions)
 stay with it in a `WeakMap`; `custom-shapes.ts`'s `ShapeIndex` finds each
 item's box when first asked (a `Float64Array`, 32 bytes an item) and,
 over 256 items, files them in a grid of cells of at least 32 px over the
-mark's clip and its size around it, so a query tests the few items near
+chart's box, so a query tests the few items near
 it; their paths are traced again for the exact test
 (nonzero fills, strokes with butt ends and round joins, curves and arcs
 flattened to a quarter pixel near the query and to chords elsewhere, text

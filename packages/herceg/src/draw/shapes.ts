@@ -80,6 +80,7 @@ export const shapesDrawing: Drawing<ShapesGeometry> = {
         });
         continue;
       }
+      if (shape.unseen) continue;
       context.globalAlpha = shape.opacity;
       const path = new Path2D(shape.d);
       if (shape.fill !== "none") {

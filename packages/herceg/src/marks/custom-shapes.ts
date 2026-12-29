@@ -454,11 +454,13 @@ export class ShapeIndex {
     if (groups.length <= INDEXED) return undefined;
     if (this.#grid) return this.#grid;
     const { x: left, y: top, width, height } = this.#bounds;
-    // Its cells cover what items take of the bounds.
+    // Its cells cover what items take of the bounds; those unseen take nothing.
     const filed: number[] = [];
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    groups.forEach((_, g) => {
-      const box = this.box(g);
+    groups.forEach(({ start, end }, g) => {
+      let i = start;
+      while (i < end && (this.#shapes[i] as PathShape).unseen) i++;
+      const box = i < end ? this.box(g) : undefined;
       if (!box) return;
       const [right, bottom] = [box.x + box.width, box.y + box.height];
       if (box.x > left + width || box.y > top + height || right < left || bottom < top) return;

@@ -384,10 +384,87 @@ export interface CustomCore {
   readonly channels: readonly DrawChannel[];
   readonly declared: CustomRedraw["spec"];
   /** Draws as a custom mark's `draw` does, from its series shown (the context's, in order) and their frame too. */
-  readonly draw: (context: DataDrawContext<Schema>, shown: readonly Series[], frame: Frame) => void;
+  readonly draw: (
+    context: CoreContext,
+    shown: readonly Series[],
+    frame: Frame,
+    seen: Readonly<Rect>,
+  ) => void;
   readonly color: string | undefined;
   /** "segment": "300 segments in 300 categories". */
   readonly noun: string;
+}
+
+/** What a core's draw is given: a path may be given to write later, for a shape wholly past `seen`. */
+export interface CoreContext extends DataDrawContext<Schema> {
+  path(d: string | Later, style?: ShapeStyle): void;
+}
+
+/** A path to write later: what writes it, shared by many, and what of. */
+interface Later {
+  readonly write: (...of: never) => string;
+  readonly of: readonly unknown[];
+}
+
+/**
+ * Pixels past the chart's box that shapes count as in sight: more than a
+ * pointer reaches (`PickQuery.slop`) and a path's numbers are rounded by.
+ */
+const SIGHT = 16;
+
+/** Whether what goes from (x0, y0) to (x1, y1), and `reach` around, is wholly past `seen`. */
+export const isPast = (
+  seen: Readonly<Rect>,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  reach: number,
+): boolean =>
+  Math.max(x0, x1) + reach < seen.x ||
+  Math.max(y0, y1) + reach < seen.y ||
+  Math.min(x0, x1) - reach > seen.x + seen.width ||
+  Math.min(y0, y1) - reach > seen.y + seen.height;
+
+/** `write`, but for later: for a shape out of sight. */
+export const later =
+  <Of extends unknown[]>(write: (...of: Of) => string) =>
+  (...of: Of): Later => ({ write, of });
+
+const rectPath = (x: number, y: number, width: number, height: number) =>
+  `M${n(x)} ${n(y)}h${n(width)}v${n(height)}h${n(-width)}Z`;
+
+const circlePath = (cx: number, cy: number, r: number) => {
+  // Across twice the radius as written (see draw/symbols.ts).
+  const radius = n(r);
+  const d = n(+radius * 2);
+  return `M${n(cx - r)} ${n(cy)}a${radius} ${radius} 0 1 0 ${d} 0a${radius} ${radius} 0 1 0 -${d} 0Z`;
+};
+
+const linePath = (x1: number, y1: number, x2: number, y2: number) =>
+  `M${n(x1)} ${n(y1)}L${n(x2)} ${n(y2)}`;
+
+/** A shape out of sight, whose path is written each time it is read. */
+class Unseen implements PathShape {
+  readonly unseen = true;
+  declare fill: string;
+  declare stroke: string | undefined;
+  declare strokeWidth: number;
+  declare opacity: number;
+  declare dash: readonly number[] | undefined;
+  // Not a function closing over its own values, which would take twice the memory.
+  readonly #write: Later["write"];
+  readonly #of: Later["of"];
+
+  constructor({ write, of }: Later, { d: _, ...style }: PathShape) {
+    this.#write = write;
+    this.#of = of;
+    Object.assign(this, style);
+  }
+
+  get d(): string {
+    return this.#write(...(this.#of as never));
+  }
 }
 
 /** Pixels a series' point reaches when its mark drew no items, which the picker finds it within. */
@@ -873,7 +950,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     const values = between?.values;
     const shapes: (PathShape | TextShape)[] = [];
     // Shapes' colors are read as the chart's other colors are: each distinct one once.
-    const path = (d: string, style: ShapeStyle = {}) => {
+    /** A path of `style`, to be written. */
+    const styled = (style: ShapeStyle = {}): PathShape => {
       // A stroke of "none" or of no width is no stroke, on Canvas as in SVG.
       const width = style.strokeWidth ?? 1;
       const stroke =
@@ -881,8 +959,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
           ? paint(style.stroke, "custom stroke")
           : undefined;
       const opacity = style.opacity ?? 1;
-      shapes.push({
-        d,
+      return {
+        d: "",
         fill:
           style.fill === undefined
             ? stroke === undefined
@@ -893,8 +971,18 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         strokeWidth: stroke === undefined ? 0 : width,
         opacity: opacity >= 0 && opacity <= 1 ? opacity : opacity > 1 ? 1 : 0,
         dash: dashPattern(style.dash, width),
-      });
+      };
     };
+    const add = (d: string | Later, shape: PathShape) => {
+      if (typeof d === "string") shape.d = d;
+      shapes.push(typeof d === "string" ? shape : new Unseen(d, shape));
+    };
+    // What may show, or be under a pointer: the chart's box, as the plot's
+    // clip is known only once every mark is drawn, and may reach past it.
+    const seen = grown(clipBox("chart", frame), SIGHT);
+    /** Whether `shape`, from (x0, y0) to (x1, y1), is out of sight, half its stroke around it too. */
+    const past = (shape: PathShape, x0: number, y0: number, x1: number, y1: number) =>
+      isPast(seen, x0, y0, x1, y1, shape.strokeWidth / 2);
     // Hidden series are not drawn, as with other marks.
     const shown = series.filter((s) => !frame.hidden.has(s.key));
     const views = shown.map((s) => {
@@ -932,7 +1020,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
       return s;
     };
     // Without a table, `table` is undefined; the table-free context's type has none.
-    const context: DataDrawContext<Schema> = {
+    const context: CoreContext = {
       table: values ?? table!,
       series: views,
       x: (value) => frame.x.map(value),
@@ -941,24 +1029,21 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
       bandwidth: { x: Math.abs(frame.x.bandwidth ?? 0), y: Math.abs(frame.y.bandwidth ?? 0) },
       plot: frame.plot,
       theme,
-      path,
-      rect: (x, y, width, height, style) =>
-        path(`M${n(x)} ${n(y)}h${n(width)}v${n(height)}h${n(-width)}Z`, style),
-      circle: (cx, cy, r, style) => {
-        // Across twice the radius as written (see draw/symbols.ts).
-        const radius = n(r);
-        const d = n(+radius * 2);
-        return path(
-          `M${n(cx - r)} ${n(cy)}a${radius} ${radius} 0 1 0 ${d} 0a${radius} ${radius} 0 1 0 -${d} 0Z`,
-          style,
-        );
+      path: (d, style) => add(d, styled(style)),
+      rect: (x, y, width, height, style) => {
+        const shape = styled(style);
+        const write = past(shape, x, y, x + width, y + height) ? later(rectPath) : rectPath;
+        add(write(x, y, width, height), shape);
       },
-      line: (x1, y1, x2, y2, style) =>
-        path(`M${n(x1)} ${n(y1)}L${n(x2)} ${n(y2)}`, {
-          ...style,
-          stroke: style?.stroke ?? theme.text,
-          fill: "none",
-        }),
+      circle: (cx, cy, r, style) => {
+        const shape = styled(style);
+        const write = past(shape, cx - r, cy - r, cx + r, cy + r) ? later(circlePath) : circlePath;
+        add(write(cx, cy, r), shape);
+      },
+      line: (x1, y1, x2, y2, style) => {
+        const shape = styled({ ...style, stroke: style?.stroke ?? theme.text, fill: "none" });
+        add((past(shape, x1, y1, x2, y2) ? later(linePath) : linePath)(x1, y1, x2, y2), shape);
+      },
       text: (x, y, text, style = {}) => {
         const fill = style.fill === undefined ? theme.text : paint(style.fill, "custom text fill");
         if (fill === "none") return;
@@ -984,10 +1069,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         // An item a selection leaves out is dimmed, whatever draw made of it.
         const selected = selectedIn(s);
         if (selected && !selected[row])
-          for (let i = start; i < shapes.length; i++) {
-            const shape = shapes[i]!;
-            shapes[i] = { ...shape, opacity: (shape.opacity ?? 1) * DIM };
-          }
+          for (let i = start; i < shapes.length; i++)
+            shapes[i]!.opacity = (shapes[i]!.opacity ?? 1) * DIM;
         itemSeries.push(s);
         positions.push(position);
         starts.push(start);
@@ -1017,7 +1100,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
         return selected ? (selected[row] ? "selected" : "unselected") : undefined;
       },
     };
-    if (this.#core) this.#core.draw(context, shown, frame);
+    if (this.#core) this.#core.draw(context, shown, frame, seen);
     else this.#draw!(context);
     const font = `${theme.fontSize}px ${theme.font}`;
     const geometry: ShapesGeometry = {
@@ -1080,9 +1163,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
           font,
           theme.fontSize,
           frame.measure,
-          // Where a pointer may find items: inside the clip (the plot's, or
-          // the chart's), and its size around it for strokes reaching in.
-          grown(clipBox(this.spec.clip, frame)),
+          seen,
         ),
       });
     // In scenes whose values may move, a mark that drew nothing keeps its
@@ -1288,9 +1369,9 @@ export function customCore(
   return new CustomShapeMark(table, options, view, core);
 }
 
-/** `box` with its own size added on every side. */
-function grown({ x, y, width, height }: Readonly<Rect>): Rect {
-  return { x: x - width, y: y - height, width: 3 * width, height: 3 * height };
+/** `box` with `by` pixels more on every side. */
+function grown({ x, y, width, height }: Readonly<Rect>, by: number): Rect {
+  return { x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by };
 }
 
 /**

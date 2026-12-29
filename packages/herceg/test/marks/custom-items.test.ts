@@ -12,6 +12,7 @@ import { type Table, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { type CustomDataOptions, custom, type DataDrawContext } from "../../src/marks/custom.ts";
 import { DIM } from "../../src/marks/mark.ts";
+import { segment } from "../../src/marks/segment.ts";
 import { tooltipWriters } from "../../src/marks/tooltip-writers.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { facet } from "../../src/model/facet.ts";
@@ -186,6 +187,75 @@ describe("custom marks' items", () => {
       ["shapes", undefined],
     ]);
     expect(picked()).toBe(0);
+  });
+
+  it("leave rects, circles, and lines out of a canvas by what they paint, dimmed as the rest", () => {
+    const places = table({ at: Float64Array.from({ length: 300 }, (_, i) => i) });
+    const store = selectionStore(places);
+    store.set("held", selectRows(new RowSet(places).addAll([150])));
+    const selection = rowSelection({ store, channel: "held" });
+    /** From where to where each shape paints, along x. */
+    const painted: [number, number][] = [];
+    const { model } = build({
+      x: { domain: [149, 151], nice: false },
+      rowSelection: selection,
+      marks: [
+        custom(places, {
+          x: "at",
+          y: "at",
+          draw({ series: [s], x, y, item, rect, circle, line }) {
+            painted.length = 0;
+            for (let row = 0; row < 300; row++)
+              item(s!, row, () => {
+                const [px, py] = [x(row), y(150)];
+                rect(px, py, -9000, 4);
+                // No stroke is painted without a color, or of a width below 0.
+                rect(px, py, 4, 4, { fill: "red", strokeWidth: -9000 });
+                circle(px, py, 900, { strokeWidth: 9000 });
+                line(px, py, px, py + 5, { strokeWidth: 1800 });
+                line(px, py, px + 9000, py);
+                for (const [from, to] of [
+                  [-9000, 0],
+                  [0, 4],
+                  [-900, 900],
+                  [-900, 900],
+                  [0, 9000],
+                ] as const)
+                  painted.push([px + from, px + to]);
+              });
+          },
+        }),
+      ],
+    });
+    selection.highlight(model);
+    const { shapes } = model.scene(estimateText).panels[0]!.marks[0] as ShapesGeometry;
+    for (const [i, [from, to]] of painted.entries()) {
+      const { unseen = false, opacity } = shapes[i] as PathShape;
+      // The chart is 600 wide; rows are over 200 apart, so none ends just past it.
+      expect(unseen, `shape ${i % 5} of row ${Math.floor(i / 5)}`).toBe(to < -30 || from > 630);
+      expect(opacity).toBe(Math.floor(i / 5) === 150 ? 1 : DIM);
+    }
+  });
+
+  it("stay on a canvas where strokes of other marks widen what the plot is cut to", () => {
+    // Fitted axes: the clip reaches past the plot by half the widest stroke, 100.
+    const spans = table({ a: [50, 51, 52], b: [50, 52, 52], y: [0, 1, 2] });
+    const { scene } = build({
+      padding: { left: 500 },
+      marks: [
+        segment(spans, { x: ["a", "b"], y: "y", width: 200 }),
+        custom(spans, {
+          x: "a",
+          y: "y",
+          draw: ({ plot, rect }) => rect(plot.x - 85, plot.y + 10, 10, 10, { fill: "red" }),
+        }),
+      ],
+    });
+    const { plot, clip, marks } = scene.panels[0]!;
+    expect(clip!.x).toBe(plot.x - 100);
+    const [red] = (marks[1] as ShapesGeometry).shapes as PathShape[];
+    expect(red).toMatchObject({ fill: "red" });
+    expect(red!.unseen).toBeFalsy();
   });
 
   it("brush the rows whose ranges the brush meets", () => {

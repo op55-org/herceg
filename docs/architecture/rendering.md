@@ -139,6 +139,14 @@ Browser-specific choices in the SVG layer and canvas:
   Pointers, selections, tables, and SVG have them all. Wide bars that overlap
   from 256 places still get holes. Outlines show every bar, so outlined bars
   are all drawn, and stay slow by the hundred thousand.
+- Each shape of a custom mark or a segment is a path of its own, which takes
+  as long to write and paint off screen as on it. One wholly past the
+  chart's box, further than a pointer reaches, is left out of a canvas and of
+  the pointer's grid, and its path data is written when something reads it,
+  as SVG, PDF, anchors, and lassos do (`PathShape.unseen`). The plot's clip
+  does not decide it: strokes of marks drawn later may widen that. Paths a
+  custom mark writes itself (`path`) are always painted: only they say where
+  they go.
 - resvg, which draws Python's images, fills a path in time that grows with
   the square of its shapes: 10,000 categories' bars took it 11 s at 384 dpi.
   Python's images draw opaque fills of 200 bars or more in paths of 100 or

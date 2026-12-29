@@ -13,6 +13,7 @@ import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectRows } from "../../src/data/selection.ts";
 import { type Table, table } from "../../src/data/table.ts";
 import { n } from "../../src/draw/markup.ts";
+import { tracePath } from "../../src/draw/svg-path.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { DIM } from "../../src/marks/mark.ts";
@@ -265,6 +266,57 @@ describe("segments", () => {
     expect(picked(95, 20)).toBe(2);
     const [px, py] = pixel(model, 100, 20);
     expect(model.picker!(px + 6, py)).toBeUndefined();
+  });
+
+  it("leave out of the canvas only what is past the chart, and draw it in exports", () => {
+    // At every distance from the view, thick, and reached by heads and dots larger than they are.
+    const at = Float64Array.from({ length: 400 }, (_, i) => i / 4);
+    const places = table({
+      from: at,
+      to: at.map((v, i) => v + (i % 3)),
+      y: at.map((v) => 100 - v),
+      top: at,
+    });
+    const cap = { arrow: { length: 30, width: 90 } };
+    const { scene } = build({
+      x: { domain: [48, 52], nice: false },
+      marks: [
+        segment(places, { x: "from", y: ["y", "top"], width: 120 }),
+        segment(places, { x: ["from", "to"], y: "y", width: 1, caps: { from: cap, to: "dot" } }),
+        segment(places, { x: ["from", "to"], y: "y", width: 1, minLength: 80 }),
+      ],
+    });
+    const svg = renderSvg(scene);
+    for (const { shapes } of scene.panels[0]!.marks as ShapesGeometry[]) {
+      const left = shapes.filter((shape) => (shape as PathShape).unseen) as PathShape[];
+      expect(left.length).toBeGreaterThan(200);
+      for (const { d } of left) {
+        const xs: number[] = [];
+        const add = (x: number) => xs.push(x);
+        tracePath(d, { moveTo: add, lineTo: add, bezierCurveTo: add, closePath() {} });
+        expect(Math.max(...xs) < 0 || Math.min(...xs) > 600, d).toBe(true);
+        expect(svg).toContain(`d="${d}"`);
+      }
+    }
+  });
+
+  it("are no items out of view either where they paint nothing", () => {
+    const places = table({ from: [0.5, 50, 1e18, 52], to: [0.5, 51, 1e18, 52], y: [1, 2, 3, 4] });
+    const drawn = (options: object, domain: [number, number] = [0, 1]) => {
+      const { scene } = build({
+        x: { domain, nice: false },
+        marks: [segment(places, { x: ["from", "to"], y: "y", ...options })],
+      });
+      const shapes = scene.panels[0]!.marks.flatMap((g) => (g as ShapesGeometry).shapes);
+      return (shapes as PathShape[]).map(({ d }) => d !== "");
+    };
+    // Lengthened, but of no width.
+    expect(drawn({ width: 0, minLength: 12 })).toEqual([]);
+    // Too far off for a pixel to lengthen it: it has no length left.
+    expect(drawn({ width: 2, minLength: 12 })).toEqual([true, true, true]);
+    // No longer than a point: only what has a dot, or a length.
+    expect(drawn({ width: 2 })).toEqual([true]);
+    expect(drawn({ width: 0, caps: { to: "dot" } })).toEqual([true, true, true, true]);
   });
 
   it("refuse totals at run time: their points are ranges", () => {

@@ -30,6 +30,8 @@ import {
   type CustomDataOptions,
   type CustomSeries,
   customCore,
+  isPast,
+  later,
 } from "./custom.ts";
 import { dodgeGroup } from "./dodge.ts";
 import type {
@@ -402,7 +404,7 @@ function drawOf(
   const { along } = placing;
   /** Each panel's rows as last packed, which the frames of a value transition to them keep. */
   const packs = new WeakMap<Frame["plot"], Lines>();
-  return ({ table, series, x, y, bandwidth, item, path, encoded, theme }, shown, frame) => {
+  return ({ table, series, x, y, bandwidth, item, path, encoded, theme }, shown, frame, seen) => {
     const read = encoded as Encoded;
     ink.reach = 0;
     // The second field of a pair: the frame's values while values move.
@@ -495,18 +497,25 @@ function drawOf(
           : ends[0]
             ? [out, 0]
             : [0, out];
-        const d = segmentOutline(
-          px0 + dx - ox,
-          py0 + dy - oy,
-          px1 + dx + ox,
-          py1 + dy + oy,
+        const [ax, ay] = [px0 + dx - ox, py0 + dy - oy];
+        const [bx, by] = [px1 + dx + ox, py1 + dy + oy];
+        const thick = Math.max(w0 / 2, w1 / 2, reachOf(from), reachOf(to));
+        // What may paint nothing (no length left between its ends, or nothing along it) is
+        // written now, as it is no item then.
+        const unseen =
+          isPast(seen, ax, ay, bx, by, thick) && thick > 0 && Math.hypot(bx - ax, by - ay) > 0;
+        const d = (unseen ? later(segmentOutline) : segmentOutline)(
+          ax,
+          ay,
+          bx,
+          by,
           w0,
           w1,
           from,
           to,
         );
         if (!d) continue;
-        ink.reach = Math.max(ink.reach, out + Math.max(w0 / 2, w1 / 2, reachOf(from), reachOf(to)));
+        ink.reach = Math.max(ink.reach, out + thick);
         const fill =
           (colored ? (read("color", row, s) as string | undefined) : undefined) ?? s.color;
         const opacity = opaque ? undefined : (read("opacity", row) as number | undefined);

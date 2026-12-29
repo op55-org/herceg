@@ -1615,7 +1615,7 @@ custom(requests, {
 | --- | --- |
 | `x`, `y` | Data value to pixel (band index on category axes). |
 | `domain`, `bandwidth`, `plot`, `theme` | The scales' domains, band width, plot rectangle, theme. |
-| `path`, `rect`, `circle`, `line`, `text` | Shapes, each with an optional style (`fill`, `stroke`, `strokeWidth`, `opacity`, `dash`); they paint the same in SVG and on a canvas. |
+| `path`, `rect`, `circle`, `line`, `text` | Shapes, each with an optional style (`fill`, `stroke`, `strokeWidth`, `opacity`, `dash`); they paint the same in SVG and on a canvas. Of many shapes, `rect`, `circle`, and `line` cost little far out of view, where a canvas leaves them out; a `path` costs the same everywhere. |
 | `table`, `series` | With a table: its rows to read (a `ReadonlyTable`: `numbers`, `categories`, `value`, `extent`, and the other reading methods), and the series to draw (hidden ones left out), each with `label`, `color`, `x` and `y` columns, `length`, `rows`, and `rowAt(k)`. |
 | `item(series, row, draw)` | The shapes `draw` makes are that row's item: picked by their shapes (inside a fill, on a stroke), read by tooltips and the keyboard, dimmed while a selection leaves the row out, and named in events by `itemKey`. |
 | `encoded(channel, row, series?)` | The row's output of an `encode` channel (`color`, `strokeWidth`, `opacity`) through the chart's scales; undefined where the row has none. A `color` of the series' names colors series (`series.color`), given as `series`, also as a list's last entry; widths and opacities read fields, values, conditions, or lists of them. |
