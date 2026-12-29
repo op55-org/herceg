@@ -13,6 +13,7 @@ Page fragments carry the same envelope as JSON, buffers in base64
 from __future__ import annotations
 
 import base64
+import html
 import json
 import struct
 from typing import Any
@@ -41,14 +42,16 @@ def encode(spec: dict[str, Any], buffers: list[bytes], **extra: Any) -> bytes:
     return bytes(out)
 
 
-def inline(spec: dict[str, Any], buffers: list[bytes]) -> dict[str, Any]:
-    """The payload as JSON, as a page fragment carries it: buffers in base64."""
-    return {
-        "protocol": PROTOCOL,
-        "kind": "chart",
-        "spec": spec,
-        "buffers": [base64.b64encode(buffer).decode("ascii") for buffer in buffers],
-    }
+def inline(spec: dict[str, Any], buffers: list[bytes]) -> str:
+    """The payload as JSON escaped for HTML, as a page fragment carries it:
+    buffers in base64, which needs no escapes and is not looked at for them."""
+    head = json.dumps(
+        {"protocol": PROTOCOL, "kind": "chart", "spec": spec},
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    columns = ",".join(f'"{base64.b64encode(buffer).decode("ascii")}"' for buffer in buffers)
+    return f'{html.escape(head[:-1], quote=False)},"buffers":[{columns}]}}'
 
 
 def _aligned(size: int) -> int:

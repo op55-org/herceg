@@ -26,7 +26,6 @@ the script and on the style element that reserves each chart's size.
 
 from __future__ import annotations
 
-import html
 import json
 import re
 import uuid
@@ -211,8 +210,7 @@ def fragment(
     if data_url is None:
         spec, buffers = chart.to_spec()
         options = spec
-        text = json.dumps(inline(spec, buffers), separators=(",", ":"), allow_nan=False)
-        content = f"<template data-herceg-payload>{html.escape(text, quote=False)}</template>\n"
+        content = f"<template data-herceg-payload>{inline(spec, buffers)}</template>\n"
     elif isinstance(data_url, str) and data_url.strip():
         options = native(chart._options)
         attributes = f' data-herceg-src="{escape_html(data_url, url=True)}"'

@@ -121,6 +121,13 @@ def test_labels_that_try_to_end_the_markup_stay_text():
     held = payload_of(fragment)
     assert held["spec"]["title"] == evil
     assert evil in held["spec"]["data"]["data"]["columns"]["s"]["dictionary"]
+    # Its columns' names, categories, and labels too, comments and line separators among them.
+    evil = "</template></script><!--<script>&lt;\u2028\u2029"
+    named = hg.Chart({"x": [1, 2], evil: [evil, "b"]}, x=hg.AxisOptions(title=evil))
+    fragment = web.fragment(named.point(x="x", y="x", series=evil, id=evil))
+    (markup,) = re.findall("data-herceg-payload>(.*)</template>", fragment, re.S)
+    assert not re.search("[<>\u2028\u2029]", markup)
+    assert payload_of(fragment)["spec"] == named.to_spec()[0]
     linked = web.fragment(chart(), data_url='/x"><script>alert(1)</script>')
     assert "<script" not in linked and 'data-herceg-src="/x&quot;&gt;' in linked
 
