@@ -166,6 +166,8 @@ export function paintCanvas(
       const mark = show ? show(geometry) : geometry;
       const paint = mark?.draw.canvas;
       if (!mark || !paint) return;
+      // All of a chart's points wait together, few or many.
+      if (clouds.defer! & 8 && mark.kind === "point") return;
       const clip = clipOf(mark);
       // Cut to the plot (where insets over it leave it visible), or for
       // the rest, off those insets; the canvas' edges cut it anyway.
@@ -201,6 +203,15 @@ export function paintCanvas(
       }
       context.restore();
     });
+  }
+  // Chrome prints what is drawn on a canvas now as shapes, over 100 MB of
+  // them for 200,000 points; copied onto itself, the canvas is an image.
+  if (clouds.print) {
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalCompositeOperation = "copy";
+    context.drawImage(canvas, 0, 0);
+    context.restore();
   }
   // Firefox stops accelerating a canvas once, in over 30% of its frames
   // (from its tenth on), most draws uploaded a new path (DrawTargetWebgl's

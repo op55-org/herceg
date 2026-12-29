@@ -30,7 +30,6 @@ import {
   type PointGeometry,
   type PointItems,
   type Rect,
-  WAITING_POINTS,
 } from "../scene/scene.ts";
 import { type ChannelName, outputProblem } from "../spec/channels.ts";
 import type { ChannelSpec } from "../spec/encoding.ts";
@@ -651,14 +650,6 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
             ...this.#mapped(s, frame),
             shapes: this.#shapes(s, own),
             looks: own,
-            waits:
-              box === frame.plot &&
-              !this.view &&
-              !own &&
-              !ring &&
-              !s.bands &&
-              !this.#shape(s) &&
-              end - start >= WAITING_POINTS,
             version: this.table.version,
             stream: this.#stream(s),
           },

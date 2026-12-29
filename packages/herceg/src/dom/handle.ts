@@ -467,7 +467,9 @@ export interface Chart {
   /**
    * Draws pending changes now, at the container's current size, instead of
    * on the next frame. It always draws, so a `render` listener calling it
-   * hears of another frame.
+   * hears of another frame. Points waiting for WebGL to load are drawn on
+   * the canvas, however long that takes; without `render`, they show once
+   * `loading` settles.
    */
   render(): void;
   /**

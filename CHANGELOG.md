@@ -111,7 +111,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   chart, in a caption, or in an export report.
 - **Large data.** [Level of detail](docs/guide/large-data.md), Canvas for
   dense marks, and WebGL for scatters, bubbles, and maps of more than 10,000
-  points, large networks, and 3D.
+  points, large networks, and 3D. From 200,000 points, a chart starts
+  without them until WebGL has loaded rather than hold up the page.
   Crowded [bars](docs/guide/marks.md#bars) on number or time axes can
   show ranges by pixel column while remaining readable row by row.
 - **Export.** [SVG, PNG, JPEG, WebP, PDF, server rendering with hydration,

@@ -230,8 +230,10 @@ export interface CloudOptions {
   owner?: object;
   /** Whether the next geometry painted is a cloud cut alike, which the painter draws together with this one. */
   more?: boolean;
-  /** Leave out what waits for the painter (`PointCloud.waits`, 3D charts), while it is loading. */
-  defer?: boolean;
+  /** What to leave out as its painter is loading, as the bits of `cloudsIn` (dom/chart.ts): 8 for points; any for 3D charts. */
+  defer?: number;
+  /** Whether to print the canvas as an image, as so many points are drawn on it for the print. */
+  print?: boolean;
 }
 
 /** Draws point clouds on the GPU (render/webgl.ts). */
@@ -628,9 +630,6 @@ export type PointItems = {
  */
 export const CLOUD_POINTS = 10_000;
 
-/** Clouds of points alike of at least this many may wait for the painter to load (`PointCloud.waits`). */
-export const WAITING_POINTS = 100_000;
-
 /**
  * In scenes of charts that animate changed values, series of more bars or
  * points than these say nothing of them (no BarItems or PointItems): value
@@ -666,12 +665,6 @@ export interface PointCloud {
   shapes?: CloudShapes | undefined;
   /** What each point has of its own; without them, all are drawn alike. */
   looks?: CloudLooks | undefined;
-  /**
-   * Left out until the painter has loaded, for so many points that a canvas
-   * would hold up the page; the parts a selection draws of it wait together.
-   * Without, a canvas draws the points until then.
-   */
-  waits?: boolean | undefined;
   /**
    * How far outside the plot a point's center may lie: set where a look
    * draws points larger than their mark does, so that those the mark left

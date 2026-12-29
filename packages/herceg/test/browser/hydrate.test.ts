@@ -358,7 +358,7 @@ describe("hydrateChart", () => {
   it.skipIf(!hasWebGL2())(
     "keeps the server's points on screen until the GPU painter draws them",
     async () => {
-      const n = 100_000;
+      const n = 200_000;
       const cloud: ChartOptions = {
         marks: [
           point(

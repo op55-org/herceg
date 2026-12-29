@@ -752,7 +752,7 @@ describe.skipIf(!hasWebGL2())("point clouds on the GPU", () => {
       x: { domain: [0, 10], grid: false },
       y: { domain: [0, 10], grid: false },
       marks: [
-        point(cloudTable(150_000), {
+        point(cloudTable(200_000), {
           x: "x",
           y: "y",
           radius: 6,

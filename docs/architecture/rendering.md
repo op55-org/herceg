@@ -375,12 +375,18 @@ points' looks.
   already has all the parts its scene needs. The chart checks for 3D and
   network support on that painter, so losing the context also loses those
   parts. While a part loads, a canvas draws networks and points. Only 3D
-  clouds, and those of 100,000 points or more that are alike, without an
-  outline, cut to the plot, and of a table rather than a view
-  (`PointCloud.waits`), are left
-  out, a selection's two parts of one together; a chart waiting for them
-  keeps any server markup on screen, and `chart.loading` settles once the
-  painter has drawn them.
+  clouds, and every point of a chart whose clouds hold 200,000 or more
+  together (`WAITING_POINTS` in `dom/chart.ts`), are left out: from about
+  there a canvas holds up a fast laptop for 100 ms and more with maps,
+  bubbles of several sizes, and colored points. A chart waiting for them keeps
+  any server markup on screen, and `chart.loading` settles once they are
+  drawn, by a canvas where no painter can be had or none has come after three
+  seconds; one that comes later takes over.
+- Points on screen are never left out again: a chart whose last frame has
+  some draws all of them on the canvas until the painter is here, as after
+  `render()`. So does every chart as the page prints, covered ones too; the
+  canvas is then copied onto itself, as Chrome would else print it as shapes,
+  over 100 MB of them for 200,000 points.
 - Points are instances of a square, whose fragments are covered by their
   distance from the center: as WebKit's canvas covers them within a few
   levels, discs under a pixel included. Chrome's and Firefox's canvases round
@@ -659,8 +665,9 @@ Table changes, resizes, option updates, and pointer moves mark a chart
 dirty; the next frame renders each dirty chart once, however many changes
 arrived. Charts outside the viewport (IntersectionObserver) or covered
 by the page (`chart.setCovered(true)`) stay dirty until both in view and
-uncovered, except that the browser's `beforeprint` draws uncovered ones
-outside the viewport, their transitions ended. A chart's first frame
+uncovered, except that the browser's `beforeprint` draws them all, their
+transitions ended and with the points they leave out for the GPU painter
+([GPU point clouds](#gpu-point-clouds)). A chart's first frame
 renders synchronously when it is created. Street maps wait for the first
 intersection report before requesting tiles.
 

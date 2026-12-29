@@ -47,10 +47,14 @@ point layers of more than 10,000 points (with a series field, in all), networks 
 and a link a twentieth: 40,000 nodes with 200,000 links), and standalone 3D
 charts of 20,000 points, 10,000 surface cells, or 20,000 line segments, are
 drawn with WebGL2, loaded the first time a chart needs it. Meanwhile Canvas
-draws networks and points, but not 3D charts of these sizes, nor series of
-100,000 points or more that are alike and without an outline, which appear
-once it has loaded. Once the page has loaded it, later charts use it from
-their first frame. Without WebGL2 or a GPU to run it, after a lost
+draws networks and points, but not 3D charts of these sizes, nor the points
+of a chart, on axes or maps, that leaves 200,000 or more to WebGL: they
+appear once it has loaded, or on the canvas after three seconds, so that
+drawing them does not hold up the page. The axes, legend, and title are there
+from the start, and points, once shown, stay. `chart.render()` draws the
+points now, for code that reads the canvas next, and so does printing;
+exports always have them. Once the page has loaded it, later charts use it
+from their first frame. Without WebGL2 or a GPU to run it, after a lost
 context, with `renderer: "svg"`, and in exports, the CPU draws them. Canvas takes longer
 than the GPU for 5,000 points already, but up to 10,000 may move as their
 values change. The network threshold is the first size at which the GPU measured as

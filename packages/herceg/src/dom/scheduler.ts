@@ -130,7 +130,8 @@ export function unschedule(item: Scheduled): void {
   pending.delete(item);
 }
 
-type VisibilityListener = (visible: boolean) => void;
+/** Told whether its element is in view, or as `print` says, taken to be as the page prints. */
+type VisibilityListener = (visible: boolean, print?: boolean) => void;
 let observer: IntersectionObserver | undefined;
 const listeners = new Map<Element, VisibilityListener>();
 
@@ -144,11 +145,14 @@ function intersected(entries: IntersectionObserverEntry[]) {
 
 /**
  * Draws what charts out of view hold back, and ends what plays, as the page
- * prints them all as they are drawn; each is then observed anew.
+ * prints them all as they are drawn; each is then observed anew. Only those
+ * of the window printing: browsers tell each frame of a page they print.
  */
-function beforePrint(): void {
+function beforePrint({ currentTarget }: Event): void {
+  const printed = () =>
+    [...listeners].filter(([element]) => element.ownerDocument.defaultView === currentTarget);
   const tell = (visible: boolean) => {
-    for (const listener of listeners.values()) listener(visible);
+    for (const [, listener] of printed()) listener(visible, visible);
   };
   tell(true);
   run();
@@ -156,7 +160,7 @@ function beforePrint(): void {
   tell(false);
   tell(true);
   run();
-  for (const element of listeners.keys()) {
+  for (const [element] of printed()) {
     observer!.unobserve(element);
     observer!.observe(element);
   }
@@ -165,10 +169,9 @@ function beforePrint(): void {
 /** Reports when `element` enters or leaves the viewport. Returns a stop function. */
 export function observeVisibility(element: Element, listener: VisibilityListener): () => void {
   if (typeof IntersectionObserver === "undefined") return () => {};
-  if (!observer) {
-    observer = new IntersectionObserver(intersected);
-    window.addEventListener("beforeprint", beforePrint);
-  }
+  observer ??= new IntersectionObserver(intersected);
+  // Of the element's own window, which may be a frame of the page; adding it again does nothing.
+  element.ownerDocument.defaultView?.addEventListener("beforeprint", beforePrint);
   listeners.set(element, listener);
   observer.observe(element);
   return () => {

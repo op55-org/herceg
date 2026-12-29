@@ -395,29 +395,33 @@ function merged(options: ChartOptions, changes: ChartUpdate): Record<string, unk
   return next;
 }
 
+/** Points left to the GPU painter from which a chart starts without its points rather than hold up the page. */
+const WAITING_POINTS = 200_000;
+/** Milliseconds after which a canvas draws points whose painter has not come. */
+const PATIENCE = 3000;
+
 /**
  * What a scene leaves to the GPU painter, as bits: 1 for large point
  * series, 2 for a large 3D chart (which needs the painter's 3D part), 4 for
  * large networks (its network part; drawn on the CPU until it loads), and 8
- * for point series that wait for the painter (`PointCloud.waits`).
+ * for `WAITING_POINTS` in large series together. And 16 for any points.
  * Numbers rather than named constants, which the minifier keeps as
  * variables of the first chunk.
  */
 function cloudsIn(scene: Scene): number {
   let found = 0;
+  let points = 0;
   for (const panel of scene.panels)
-    for (const mark of panel.marks)
-      found |=
-        mark.kind === "faces" && (mark as unknown as FaceGeometry).batches
-          ? 2
-          : mark.kind === "point" && (mark as unknown as PointGeometry).cloud
-            ? (mark as unknown as PointGeometry).cloud!.waits
-              ? 9
-              : 1
-            : mark.kind === "network"
-              ? 4
-              : 0;
-  return found;
+    for (const mark of panel.marks) {
+      const { cloud, count } = mark as unknown as PointGeometry;
+      if (mark.kind === "faces" && (mark as unknown as FaceGeometry).batches) found |= 2;
+      else if (mark.kind === "network") found |= 4;
+      else if (mark.kind === "point" && count) {
+        found |= cloud ? 17 : 16;
+        if (cloud) points += count;
+      }
+    }
+  return points < WAITING_POINTS ? found : found | 8;
 }
 
 const HIDDEN_TEXT =
@@ -493,7 +497,17 @@ export class MountedChart implements Chart, ExportsScene {
   #clouds: CloudPainter | null | undefined;
   /** The parts `#clouds` was loaded with beyond 2D points (bits 2 and 4 of `cloudsIn`). */
   #cloudsFor = 0;
+  /** Whether a painter is asked for and has not come. */
+  #cloudsAsked = false;
+  /** Runs while points are left out, for a canvas to draw them if it ends. */
+  #late: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the last frame has points, or `render` asks for them: they are not left out then. */
+  #pointsShown = false;
+  /** While the page prints, which shows every point. */
+  #printing = false;
+  /** Settled by `#settleClouds` once the painter has drawn, or a canvas points that would wait for it. */
   #cloudsLoading: Promise<void> | undefined;
+  #settleClouds: ((then?: Promise<void>) => void) | undefined;
   /** The loading of what paints marks of long paths; settled, once it failed, until asked for again. */
   #largeLoading: Promise<void> | undefined;
   /** The compilers' loading while the configuration waits for them. */
@@ -888,7 +902,9 @@ export class MountedChart implements Chart, ExportsScene {
         this.#refusal = chartError(refused, "validate");
         this.#fail(this.#refusal, "validate");
       } else if (!checked) this.#taken(options);
-      this.#cleanup.push(observeVisibility(this.root, (visible) => this.#setVisible(visible)));
+      this.#cleanup.push(
+        observeVisibility(this.root, (visible, print) => this.#setVisible(visible, print)),
+      );
       this.#cleanup.push(() => this.#leaveSync?.());
       // A canvas losing its 2D context is told of as it does, before it may
       // get it back, blank, to be drawn on again. The events do not bubble.
@@ -1751,7 +1767,7 @@ export class MountedChart implements Chart, ExportsScene {
 
   getOmissions(): OmissionReport | undefined {
     // Counts are read of the data as drawn: what is pending is drawn first.
-    if (this.#dirty && this.#drawn) this.render();
+    if (this.#dirty && this.#drawn) this.#render();
     const revision = this.drawnRevision;
     if (revision === undefined) return undefined;
     // The layers a live chart leaves out are exports' alone; the axes and legends it has no room for are its own.
@@ -1986,6 +2002,13 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   render(): void {
+    // What reads the chart next is to find its points.
+    this.#pointsShown = true;
+    this.#render();
+  }
+
+  /** Draws pending changes now, but points waiting for the painter. */
+  #render(): void {
     // The container may have changed since the observer last reported.
     this.#remember();
     this.#settle();
@@ -2082,6 +2105,9 @@ export class MountedChart implements Chart, ExportsScene {
     this.#unwatchPage?.();
     for (const stop of this.#sources.values()) stop();
     this.#sources.clear();
+    clearTimeout(this.#late);
+    this.#settleClouds?.();
+    this.#cloudsLoading = undefined;
     this.#clouds?.release(this);
     this.#underlay?.dispose();
     this.#controller?.dispose();
@@ -2233,8 +2259,7 @@ export class MountedChart implements Chart, ExportsScene {
       }
     }
     // Tiles that came in are painted with the scene on screen (SVG places them itself).
-    if (!this.#dirty && this.#repaint && this.#onCanvas && this.#scene)
-      this.#paint(this.#scene, false);
+    if (!this.#dirty && this.#repaint && this.#onCanvas && this.#scene) this.#paint(this.#scene);
     // Where they, or the frame before them, lack a 2D context, the whole frame is drawn again.
     const drawn = this.#dirty || (this.#repaint && !!this.#scene?.unpainted);
     this.#repaint = false;
@@ -2393,17 +2418,33 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   /**
-   * Paints `scene` on the canvas. Until the painter has loaded, clouds are
-   * left out (`defer`) rather than drawn slowly on the CPU; `loading`
-   * settles once they are on screen. Marks of long paths are painted again
-   * once what cuts them has loaded.
+   * What of `clouds`, a scene's (`cloudsIn`), is left out until the painter
+   * is here: a large 3D chart, and so many points unless they are on screen
+   * already or printed. Others are drawn on the CPU meanwhile.
    */
-  #paint(scene: Scene, defer: boolean): void {
+  #leftOut(clouds: number): number {
+    if (!this.#cloudsAsked) return 0;
+    if (this.#clouds) return clouds & 2 & ~this.#cloudsFor;
+    return clouds & (this.#pointsShown || this.#printing ? 6 : 14);
+  }
+
+  /**
+   * Paints `scene` on the canvas, but what is left out (`#leftOut`);
+   * `loading` settles once that is on screen. Marks of long paths are
+   * painted again once what cuts them has loaded.
+   */
+  #paint(scene: Scene): void {
+    const clouds = cloudsIn(scene);
     const usable = this.#clouds?.usable;
     const wanted = paintCanvas(
       this.#canvas!,
       scene,
-      { painter: this.#clouds ?? undefined, owner: this, defer },
+      {
+        painter: this.#clouds ?? undefined,
+        owner: this,
+        defer: this.#leftOut(clouds),
+        print: this.#printing && (clouds & 8) > 0,
+      },
       !this.#fonts,
       this.#underlay,
     );
@@ -2577,9 +2618,13 @@ export class MountedChart implements Chart, ExportsScene {
     this.#setVisible(this.#inView);
   }
 
-  #setVisible(inView: boolean) {
+  /** `print` is true while the page prints, covered charts too. */
+  #setVisible(inView: boolean, print = false) {
     this.#inView = inView;
-    const visible = inView && !this.#covered;
+    const visible = inView && (print || !this.#covered);
+    // Its points are left out.
+    if (print && this.#late) this.#dirty = true;
+    this.#printing = print;
     this.#scheduled.visible = visible;
     // Replan the current view before resuming any pending tile loads.
     if (visible) this.#underlay?.resume();
@@ -2833,7 +2878,7 @@ export class MountedChart implements Chart, ExportsScene {
           },
           // The brush goes as the change that replaced its rows: a click's, another writer's.
           clear: (cause) => this.#selectAs(null, {}, cause),
-          render: () => this.render(),
+          render: () => this.#render(),
         },
         this.#events,
         () => this.#invalidate(false),
@@ -2913,29 +2958,42 @@ export class MountedChart implements Chart, ExportsScene {
    * unavailable; otherwise loads the painter and those parts.
    */
   #loadClouds(parts: number): void {
-    if (this.#cloudsLoading) return;
+    if (this.#cloudsAsked) return;
     const ready = webgl?.loadedPainter(parts);
     if (ready !== undefined) {
       this.#clouds = ready;
       this.#cloudsFor |= parts;
       return;
     }
-    this.#cloudsLoading = import("../render/webgl.ts")
+    this.#cloudsAsked = true;
+    // Held weakly: a request that never answers would keep a destroyed chart.
+    const held = new WeakRef(this);
+    import("../render/webgl.ts")
       .then((module) => {
         webgl = module;
         return module.painterFor(parts);
       })
       .catch(() => undefined)
-      .then((painter): Promise<void> | undefined => {
-        this.#clouds = painter ?? null;
-        this.#cloudsFor |= parts;
-        this.#cloudsLoading = undefined;
-        // Draw at once in view. A scene that needs another part
-        // meanwhile loads it, which `loading` waits for too.
-        this.#dirty = true;
-        this.#loaded();
-        return this.#cloudsLoading;
+      .then((painter) => {
+        const chart = held.deref();
+        if (!chart) return;
+        chart.#cloudsAsked = false;
+        chart.#clouds = painter ?? null;
+        chart.#cloudsFor |= parts;
+        chart.#drawClouds();
       });
+  }
+
+  /** Draws, at once in view, what waited for the painter, and settles `#cloudsLoading`. */
+  #drawClouds(): void {
+    clearTimeout(this.#late);
+    const settle = this.#settleClouds;
+    this.#cloudsLoading = undefined;
+    this.#dirty = true;
+    this.#loaded();
+    // A scene that needs another part meanwhile loads it, which `loading`
+    // waits for too.
+    settle?.(this.#cloudsLoading);
   }
 
   #draw() {
@@ -2964,7 +3022,7 @@ export class MountedChart implements Chart, ExportsScene {
     // A drawing without a canvas painter (another library's) keeps the
     // scene in SVG, where everything paints in its order: points too, on the CPU.
     const svg = scene.panels.some((panel) => panel.marks.some((mark) => !mark.draw.canvas));
-    if (svg && cloudsIn(scene)) scene = this.#sceneOf(measure, false);
+    if (svg && cloudsIn(scene) & 7) scene = this.#sceneOf(measure, false);
     // Its scopes are the state's from now, before listeners write against
     // them: those of the first scene are the chart's from its start.
     this.#state.own();
@@ -2992,13 +3050,28 @@ export class MountedChart implements Chart, ExportsScene {
     // The parts the scene needs that the painter was not loaded with. A
     // null painter means WebGL is unavailable; it is not loaded again.
     const parts = clouds & 6 & ~this.#cloudsFor;
-    if (clouds && this.#clouds !== null && (!this.#clouds || parts)) this.#loadClouds(parts);
-    // Clouds that wait for their painter, and 3D ones without its 3D part,
-    // are left out until it loads (other points and networks are drawn on
-    // the CPU meanwhile), and a hydrated chart shows its server markup.
-    const deferred = !!(this.#cloudsLoading && ((!this.#clouds && clouds & ~1) || parts & 2));
-    if (deferred && this.#hydrating) return;
+    if (clouds & 7 && this.#clouds !== null && (!this.#clouds || parts)) this.#loadClouds(parts);
+    // A hydrated chart shows its server markup until what it leaves out, or
+    // a network's painter, is here.
+    const left = this.#leftOut(clouds);
+    if (left & 8)
+      this.#late ??= setTimeout(() => {
+        this.#pointsShown = true;
+        this.#drawClouds();
+      }, PATIENCE);
+    else this.#late = void clearTimeout(this.#late);
+    // Nothing waits for a painter where there is nothing to draw with it,
+    // or a canvas has the points.
+    if (!(clouds & 7) || (clouds & 8 && !left)) {
+      this.#settleClouds?.();
+      this.#cloudsLoading = undefined;
+    } else if (this.#cloudsAsked)
+      this.#cloudsLoading ??= new Promise((settle) => {
+        this.#settleClouds = settle;
+      });
+    if (this.#hydrating && left) return;
     this.#hydrating = false;
+    this.#pointsShown = clouds > 15 && !(left & 8);
 
     const renderer = this.#options.renderer ?? "auto";
     const auto = !svg && renderer === "auto";
@@ -3018,7 +3091,7 @@ export class MountedChart implements Chart, ExportsScene {
         this.root.prepend(this.#canvas);
       }
       sized(this.#canvas, width, height);
-      this.#paint(scene, deferred);
+      this.#paint(scene);
     } else if (this.#canvas) {
       // Release the backing store when marks move back to SVG.
       this.#canvas.width = 0;
