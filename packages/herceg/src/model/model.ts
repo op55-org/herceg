@@ -1574,7 +1574,7 @@ export class ChartModel {
       for (const field of this.#dictionaries.get(prefix) ?? []) {
         const { dictionary, revision } = field.table.categories(field.field as never);
         // A dictionary grows at its end, so only what it gained since
-        // needs slots, unless a rolling window compacted it.
+        // needs slots, unless the table compacted it.
         const grown = field.of === dictionary && field.revision === revision;
         for (let k = grown ? field.count : 0; k < dictionary.length; k++)
           this.#take(identityOf(prefix, dictionary[k]!));

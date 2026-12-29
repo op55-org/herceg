@@ -723,6 +723,26 @@ describe("row groups in streams", () => {
     expect(groups.keyOf(groups.groupOf(1))).toEqual(["new0"]);
   });
 
+  it("follow labels written over, which the table lets go of, renumbering its codes", () => {
+    const t = table({ k: category([]) });
+    t.append({ k: ["gone", "b", "c", "d", "a", "b", "c", "d"] });
+    // Once "gone" leaves the dictionary, each label takes the code of the one before it.
+    t.set("k", 0, "a");
+    const groups = groupRows(rowView(t), { by: ["k"], ops: { n: count() } });
+    // Written over within one change, new labels give the groups nothing to follow.
+    t.transaction(() => {
+      for (let i = 0; i < 90; i++) t.set("k", 0, `new${i}`);
+      t.set("k", 0, "b");
+    });
+    expect(t.categories("k").dictionary.length).toBeLessThan(90);
+    expect(rows(groups.table)).toEqual([
+      { k: "a", n: 1 },
+      { k: "b", n: 3 },
+      { k: "c", n: 2 },
+      { k: "d", n: 2 },
+    ]);
+  });
+
   it("sum again exactly what values cancelling left inaccurate, as they leave or come", () => {
     const ops = { s: sum("v"), avg: mean("v"), lo: min("v") };
     const t = table({ g: ["a", "a", "a"], h: ["x", "x", "x"], v: [1e40, 1e16, 1] }, { maxRows: 3 });

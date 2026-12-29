@@ -605,7 +605,8 @@ describe("row pivots", () => {
         { region: Array(size).fill(1), key: Array(size).fill(2), name: Array(size).fill("a") },
         { maxRows: size },
       );
-      const budget = 30_000 + 60 * size;
+      // Room for some labels written over, not for as many as wait to be let go of.
+      const budget = 19_900 + 100 * size;
       const pivot = pivotRows(rowView(t), {
         rows: "region",
         pivot: "key",

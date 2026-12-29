@@ -186,6 +186,8 @@ interface KeyField {
   readonly ids: Map<string | number | null, number>;
   /** For categories: each dictionary code's id, -1 until seen since codes may have changed. */
   codeIds: Int32Array;
+  /** The revision of the dictionary they are of. */
+  revision: number;
 }
 
 /** Ids of groups and values combine as `group × RADIX + id`, exact while ids stay below it. */
@@ -363,7 +365,7 @@ export class RowGroups<
       const kind = source.kind(name);
       if (kind === "geometry") throw new Error(`Rows cannot group by geometry ("${name}")`);
       if (by.indexOf(name) !== i) throw new Error(`Grouping field "${name}" is given twice`);
-      return { name, kind, ids: new Map(), codeIds: new Int32Array(0) };
+      return { name, kind, ids: new Map(), codeIds: new Int32Array(0), revision: 0 };
     });
     this.by = Object.freeze(by);
     this.#lookups = by.map(() => new Map());
@@ -995,8 +997,8 @@ export class RowGroups<
     // An append larger than `maxRows` drops every row there was, and some of its own.
     const removed = Math.min(source.rowOffset - seen.rowOffset, seen.length);
     const from = Math.max(0, seen.rowOffset + seen.length - source.rowOffset);
-    // Tables compact a dictionary as rows drop, renumbering its codes.
-    if (source.rowOffset > seen.rowOffset) this.#forgetCodes();
+    // Tables compact a dictionary as rows drop and labels are written over, renumbering its codes.
+    this.#forgetCodes(true);
     if (removed > 0) this.#remove(removed, seen.rowOffset + removed);
     if (edited && !this.#edit(edited.start, Math.min(edited.end, from), rekeyed)) {
       this.#rebuild(snapshot);
@@ -1766,12 +1768,16 @@ export class RowGroups<
    * Forgets the ids of category codes, which may have been renumbered; a
    * lookup larger than its dictionary now takes (one that shrank as rows
    * dropped, or after a reset) is given back, so lookups stay within room
-   * for half again of their dictionaries.
+   * for half again of their dictionaries. With `renumbered`, only those of
+   * codes that were.
    */
-  #forgetCodes() {
+  #forgetCodes(renumbered = false) {
     for (const field of this.#fields) {
       if (field.kind !== "category") continue;
-      const needed = grown(this.#source.categories(field.name).dictionary.length);
+      const { dictionary, revision } = this.#source.categories(field.name);
+      if (renumbered && revision === field.revision) continue;
+      field.revision = revision;
+      const needed = grown(dictionary.length);
       if (field.codeIds.length > needed) field.codeIds = new Int32Array(0);
       else field.codeIds.fill(-1);
     }

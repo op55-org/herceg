@@ -920,11 +920,9 @@ export class GroupLevel {
   /**
    * Writes the table: where values of the groups marked changed differ
    * (every group's without marks), in runs of groups, then the groups added
-   * since; or anew with `reset`, when someone else changed it, or when a
-   * category aggregate's dictionary holds more than twice the labels it
-   * needs (and 64). Returns the change for the table's listeners, who are
-   * not told yet, or null. `columns` gives groups' columns as the table
-   * takes them.
+   * since; or anew with `reset`, or when someone else changed it. Returns
+   * the change for the table's listeners, who are not told yet, or null.
+   * `columns` gives groups' columns as the table takes them.
    */
   publish(
     reset: boolean,
@@ -935,12 +933,8 @@ export class GroupLevel {
     const { version, length: old } = this.published;
     const changed = this.changed;
     const aggregates = this.aggregates;
-    const grown = aggregates.some(
-      ({ name, labels }) =>
-        labels && table.categories(name).dictionary.length > 2 * this.count + 64,
-    );
     const change = table.hold(() => {
-      if (reset || grown || table.version !== version || table.length !== old || old > this.count) {
+      if (reset || table.version !== version || table.length !== old || old > this.count) {
         table.reset(columns(0, this.count) as never);
         return;
       }

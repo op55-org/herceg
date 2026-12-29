@@ -38,6 +38,8 @@ export interface CategoryColumn {
   buffer: Int32Array;
   owned: boolean;
   readonly dictionary: string[];
+  /** How many of its first labels came with the column, whose order edits keep, used or not. */
+  given: number;
   /** Code lookup for the dictionary; built lazily on first append. */
   codes: Map<string, number> | undefined;
   /** How many times the codes were renumbered (see `Table.categories`). */
@@ -206,6 +208,7 @@ function createEncodedCategory(codes: Int32Array, dictionary: readonly string[])
     buffer: codes,
     owned: false,
     dictionary: [...dictionary],
+    given: dictionary.length,
     codes: lookup,
     revision: 0,
   };
@@ -219,10 +222,12 @@ export function createCategory(
     buffer: new Int32Array(values.length),
     owned: true,
     dictionary: [],
+    given: 0,
     codes: new Map(),
     revision: 0,
   };
   for (let i = 0; i < values.length; i++) column.buffer[i] = encode(column, values[i]);
+  column.given = column.dictionary.length;
   return column;
 }
 

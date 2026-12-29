@@ -228,9 +228,11 @@ live.transaction(() => {
 - Write loops in a transaction. What follows a table in O(rows), such as a
   sorted view or an aggregate over a table with `maxRows`, otherwise computes
   again after each write.
-- In a rolling window, a category dictionary stays bounded: once it holds
-  more than twice as many entries as there are rows (and 64 more), unused
-  values leave and codes are renumbered in order.
+- A category dictionary stays bounded as rows drop and labels are written
+  over: once it holds more than twice as many entries as there are rows (and
+  64 more), unused values leave and codes are renumbered in order. Labels
+  written over leave the values the column was made with, used or not, which
+  keep their places and count as rows do.
   `categories(field).revision` counts these renumberings.
 - A categorical color scale without a domain keeps every category it has seen, so that
   one leaving the window and coming back has its color again. For a feed

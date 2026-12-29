@@ -143,6 +143,7 @@ function deferred(source: Column, nx: number, ny: number, across: boolean): Colu
     owned: true,
     ...(source.kind === "category" && {
       dictionary: (source as CategoryColumn).dictionary,
+      given: (source as CategoryColumn).given,
       codes: (source as CategoryColumn).codes,
       revision: 0,
     }),

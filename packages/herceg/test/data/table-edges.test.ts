@@ -1,7 +1,7 @@
 // Regression tests for table edge cases: aliasing, storage conversion,
 // argument validation, rolling-window bookkeeping, and empty columns.
 import { describe, expect, it } from "vitest";
-import { category, time } from "../../src/data/column.ts";
+import { category, encodedCategory, time } from "../../src/data/column.ts";
 import { fromRows, type TableChange, table } from "../../src/data/table.ts";
 
 describe("append edge cases", () => {
@@ -89,6 +89,33 @@ describe("drops", () => {
     const { codes, dictionary } = t.categories("id");
     expect([...dictionary]).toEqual(["r66", "r67", "r68", "r69", "a"]);
     expect([...codes]).toEqual([2, 3, 4]);
+  });
+
+  it("keeps the labels a column was made with as others are written over, used or not", () => {
+    const labels = Array.from({ length: 70 }, (_, i) => `L${i}`);
+    const make = () => table({ k: encodedCategory(Int32Array.of(69), labels) }, { maxRows: 1 });
+    const t = make();
+    t.set("k", 0, "L69");
+    expect(t.categories("k")).toMatchObject({ dictionary: labels, revision: 0 });
+    let longest = 0;
+    for (let i = 0; i < 1000; i++) {
+      t.set("k", 0, `new${i}`);
+      const { dictionary } = t.categories("k");
+      longest = Math.max(longest, dictionary.length);
+      expect([dictionary[0], dictionary[69], t.value("k", 0)]).toEqual(["L0", "L69", `new${i}`]);
+    }
+    expect(longest).toBeLessThanOrEqual(2 * (1 + 70) + 64);
+    t.set("k", 0, "L3");
+    expect([...t.categories("k").codes]).toEqual([3]);
+    expect(t.categories("k").dictionary.slice(0, 70)).toEqual(labels);
+    // Rows dropping take unused ones; those left still keep their places.
+    const rolled = make();
+    rolled.set("k", 0, "L5");
+    rolled.append({ k: ["other"] });
+    expect(rolled.categories("k").dictionary).toEqual(["other"]);
+    rolled.append({ k: ["L5"] });
+    for (let i = 0; i < 200; i++) rolled.set("k", 0, `new${i}`);
+    expect(rolled.categories("k").dictionary.length).toBeLessThanOrEqual(2 + 64);
   });
 
   it("reclaims dictionary entries no longer referenced by a rolling window", () => {

@@ -454,9 +454,9 @@ export class Table<S extends Schema = Schema> {
 
   /**
    * Dictionary codes (-1 for missing) and the dictionary of a category
-   * field, and its revision: how many times a rolling window renumbered the
-   * codes, compacting the dictionary in place. While the revision holds, the
-   * dictionary has only grown at its end.
+   * field, and its revision: how many times drops and replacements
+   * renumbered the codes, compacting the dictionary in place. While the
+   * revision holds, the dictionary has only grown at its end.
    */
   categories(field: CategoryField<S>): {
     codes: Int32Array;
@@ -685,7 +685,8 @@ export class Table<S extends Schema = Schema> {
       }
       this.#sorted.delete(field);
       const removed = bulk || !!(old && extent && (old[0] === extent[0] || old[1] === extent[1]));
-      this.#extendDerived(field, column.buffer, at, count, removed);
+      if (column.kind === "category") this.#compactDictionary(column, column.given);
+      else this.#extendDerived(field, column.buffer, at, count, removed);
     }
     this.#modified = this.#version + 1;
     this.#changed({
@@ -837,27 +838,30 @@ export class Table<S extends Schema = Schema> {
   }
 
   /**
-   * Rolling windows over changing categories would otherwise grow the
-   * dictionary forever. When it holds more than twice as many entries as
-   * there are live rows, unused entries are removed and codes renumbered,
+   * Rolling windows over changing categories, and labels written over,
+   * would otherwise grow the dictionary forever. When it holds more than
+   * twice as many entries as there are live rows, and entries `kept` from its
+   * start used or not, unused entries are removed and codes renumbered,
    * keeping the order of the survivors.
    */
-  #compactDictionary(column: CategoryColumn) {
-    if (column.dictionary.length <= 2 * this.#length + 64) return;
+  #compactDictionary(column: CategoryColumn, kept = 0) {
+    if (column.dictionary.length <= 2 * (this.#length + kept) + 64) return;
     // Codes borrowed from the caller (encodedCategory) are copied before
     // they are renumbered.
     if (!column.owned) own(column);
     const end = this.#start + this.#length;
-    const remap = new Int32Array(column.dictionary.length).fill(-1);
+    const remap = new Int32Array(column.dictionary.length).fill(-1).fill(0, 0, kept);
     for (let i = this.#start; i < end; i++) {
       const code = column.buffer[i]!;
       if (code >= 0) remap[code] = 0;
     }
     const survivors: string[] = [];
+    let given = 0;
     for (let code = 0; code < remap.length; code++) {
       if (remap[code] === 0) {
         remap[code] = survivors.length;
         survivors.push(column.dictionary[code]!);
+        if (code < column.given) given++;
       }
     }
     for (let i = this.#start; i < end; i++) {
@@ -867,6 +871,7 @@ export class Table<S extends Schema = Schema> {
     column.dictionary.length = 0;
     // One by one: a call takes only so many arguments.
     for (const label of survivors) column.dictionary.push(label);
+    column.given = given;
     column.codes = undefined;
     column.revision++;
   }
