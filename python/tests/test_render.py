@@ -870,15 +870,71 @@ def test_module_save_dispatches_single_charts_like_chart_save(tmp_path, extensio
     assert not hasattr(hg, "save_pdf")
 
 
-@pytest.mark.parametrize("extension", ["html", ""])
-def test_module_save_requires_pdf_for_chart_sequences(tmp_path, extension):
-    path = tmp_path / (f"report.{extension}" if extension else "report")
-    with pytest.raises(
-        ValueError,
-        match=r"save path:.*; use a .pdf extension or save each chart separately",
-    ):
+@pytest.mark.parametrize(
+    ("name", "problem"),
+    [
+        ("report.svg", "one PDF or HTML file, not svg; use a .pdf or .html extension"),
+        ("report", 'expected a ".html"'),
+    ],
+)
+def test_module_save_refuses_chart_sequences_in_formats_of_one_chart(tmp_path, name, problem):
+    path = tmp_path / name
+    with pytest.raises(ValueError, match=f"save path: .*{re.escape(problem)}"):
         hg.save([chart()], path)
     assert not path.exists()
+
+
+def test_several_charts_share_one_html_page_and_its_engine(tmp_path):
+    english = hg.Chart({"x": [1, 2], "y": [3, 4]}, title="First").line(x="x", y="y")
+    german = hg.Chart(
+        {"x": ["a", "b"], "y": [3, 4]},
+        locale="de-DE",
+        messages={"chartSummary": "{kinds} mit {count} Reihen."},
+    ).bar(x="x", y="y")
+    pie = hg.pie({"k": ["a", "b"], "v": [1, 2]}, "k", "v")
+
+    def ids_out(html):
+        return re.sub(r"herceg-[0-9a-f]{12}\b", "id", html)
+
+    page = hg.to_html([english, german, pie, german])
+    assert page.count("hercegPython.add(") == 1
+    assert page.count("hercegPython.render(") == 4
+    assert '<html lang="en">' in page
+    assert "<title>First</title>" in page
+    # The page's language is not said again; another chart's is, on its element.
+    assert re.findall(r'<div id="id"( lang="[^"]*")? style', ids_out(page)) == [
+        "",
+        ' lang="de-DE"',
+        "",
+        ' lang="de-DE"',
+    ]
+    hg.save([english, german, pie, german], tmp_path / "report.html")
+    assert ids_out((tmp_path / "report.html").read_text(encoding="utf-8")) == ids_out(page)
+    for full_page in (True, False):
+        alone = english.to_html(full_page=full_page)
+        assert ids_out(hg.to_html(english, full_page=full_page)) == ids_out(alone)
+
+
+def test_module_save_refuses_options_a_page_does_not_take(tmp_path):
+    path = tmp_path / "report.html"
+    for options in ({"dpi": 300}, {"size": []}):
+        with pytest.raises(hg.ChartError, match=r"^save (dpi|size): an option of"):
+            hg.save([chart()], path, **options)
+    assert not path.exists()
+    hg.save([chart()], path, fallback=[])
+
+
+def test_html_of_several_charts_names_the_one_refused(tmp_path):
+    unscaled = hg.Channel(field="g", scale="missing")
+    refused = hg.Chart({"x": [1], "g": ["a"]}).point(
+        x="x", y="x", encode=hg.Encodings(color=unscaled)
+    )
+    with pytest.raises(hg.ChartError, match=r"^to_html charts\[1\] point encode color") as raised:
+        hg.to_html([chart(), refused])
+    assert raised.value.path == "charts[1].marks[0].encode.color.scale"
+    with pytest.raises(hg.ChartError, match=r"^save charts\[1\] point encode color"):
+        hg.save([chart(), refused], tmp_path / "report.html")
+    assert not (tmp_path / "report.html").exists()
 
 
 def test_module_save_names_options_it_does_not_take(tmp_path):

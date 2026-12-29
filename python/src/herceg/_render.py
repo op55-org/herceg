@@ -165,44 +165,74 @@ def _families(spec: dict[str, Any]) -> list[str]:
     ]
 
 
-def html(spec: dict[str, Any], buffers: list[bytes], *, full_page: bool = True) -> str:
-    """HTML that renders the chart: the engine's code for it, the spec, and base64 buffers."""
-    element = f"herceg-{uuid.uuid4().hex[:12]}"
-    width = f"{spec['width']}px" if "width" in spec else "100%"
-    height = f"{spec.get('height', 320)}px"
+#: A chart's spec and buffers, as ``Chart.to_spec`` returns them.
+_Drawn = tuple[dict[str, Any], list[bytes]]
+
+
+def html(charts: Sequence[_Drawn], *, full_page: bool = True) -> str:
+    """HTML that renders charts one below the other: the engine's code for
+    them all, once, and each one's spec and base64 buffers."""
     # Packs are unpacked in this order, as far as the page's charts need them.
-    packs = ",".join(map(_pack, ["base", *_families(spec), "later"]))
+    families = dict.fromkeys(family for spec, _ in charts for family in _families(spec))
+    packs = ",".join(map(_pack, ["base", *families, "later"]))
+    engine = f"<script>{asset('page/loader.js')}hercegPython.add({packs});</script>\n"
+    # The page is in the first chart's language, and titled as it is.
+    first = charts[0][0]
+    language = _language(first)
     # Fragments on one page share the first one's engine, so charts with the
     # same `sync` name share cursor and zoom.
-    body = (
-        f'<div id="{element}" style="width:{width};height:{height}"></div>\n'
-        f"<script>{asset('page/loader.js')}hercegPython.add({packs});</script>\n"
-        f'<script>hercegPython.render("{_page_manifest()["entry"]}", '
-        f"document.getElementById({_script_json(element)}), "
-        f"{_script_json(spec)}, {_buffers_json(buffers)});</script>"
+    body = "\n".join(
+        _element(spec, buffers, page_language=language, engine=engine if i == 0 else "")
+        for i, (spec, buffers) in enumerate(charts)
     )
     if not full_page:
         return body
-    messages = spec.get("messages") or {}
-    given = spec.get("title", messages.get("chart", "Chart"))
-    # The language a PDF says (herceg/pdf): the locale's where the summary is
-    # in it, and English where it is the chart's own.
-    language = spec.get("locale")
-    if "chartSummary" not in messages and (language or "").split("-")[0].lower() != "en":
-        language = "en"
-    lang = f' lang="{escape_html(language)}"' if language else ""
+    given = first.get("title", (first.get("messages") or {}).get("chart", "Chart"))
     title = escape_html(given["text"] if isinstance(given, dict) else given)
+    lang = f' lang="{escape_html(language)}"' if language else ""
+    # Several charts keep apart, and whole on the sheets of a printed page.
+    several = "body>div{margin-bottom:16px;break-inside:avoid}" if len(charts) > 1 else ""
     return (
         f'<!doctype html>\n<html{lang}>\n<head>\n<meta charset="utf-8">\n'
         f"<title>{title}</title>\n"
-        "<style>body{margin:0;padding:8px;font-family:system-ui,sans-serif}</style>\n"
+        f"<style>body{{margin:0;padding:8px;font-family:system-ui,sans-serif}}{several}</style>\n"
         f"</head>\n<body>\n{body}\n</body>\n</html>\n"
     )
 
 
+def _element(
+    spec: dict[str, Any], buffers: list[bytes], *, page_language: str | None, engine: str
+) -> str:
+    """A chart's element, saying its language where the page's is another, and
+    the script that draws it there, after ``engine``."""
+    element = f"herceg-{uuid.uuid4().hex[:12]}"
+    width = f"{spec['width']}px" if "width" in spec else "100%"
+    height = f"{spec.get('height', 320)}px"
+    language = _language(spec)
+    lang = f' lang="{escape_html(language or "")}"' if language != page_language else ""
+    return (
+        f'<div id="{element}"{lang} style="width:{width};height:{height}"></div>\n'
+        f"{engine}"
+        f'<script>hercegPython.render("{_page_manifest()["entry"]}", '
+        f"document.getElementById({_script_json(element)}), "
+        f"{_script_json(spec)}, {_buffers_json(buffers)});</script>"
+    )
+
+
+def _language(spec: dict[str, Any]) -> str | None:
+    """The language a PDF of the chart says (herceg/pdf): the locale's where
+    the summary is in it, and English where it is the chart's own; None where
+    the summary is given and no locale is."""
+    language = spec.get("locale")
+    summary = "chartSummary" in (spec.get("messages") or {})
+    if not summary and (language or "").split("-")[0].lower() != "en":
+        return "en"
+    return language
+
+
 def notebook_html(spec: dict[str, Any], buffers: list[bytes], *, height: int | None) -> str:
     """The chart in an isolated iframe, as notebooks display it."""
-    page = html(spec, buffers)
+    page = html([(spec, buffers)])
     frame_height = (height or 320) + 20
     return (
         f'<iframe srcdoc="{_html.escape(page, quote=True)}" '

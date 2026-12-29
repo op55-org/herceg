@@ -1,4 +1,4 @@
-"""Export one chart, or a sequence of charts as a PDF document."""
+"""Export one chart, or a sequence of charts as one PDF document or HTML page."""
 
 from __future__ import annotations
 
@@ -109,18 +109,45 @@ def _pdf(charts: Chart | Sequence[Chart], **settings: Any) -> bytes | ReportedOu
     # A chart alone refuses as its own export does; charts in a sequence at their index.
     alone = isinstance(charts, Chart)
     items = _charts(charts, "to_pdf")
-    pages = []
-    for i, chart in enumerate(items):
-        try:
-            pages.append(chart.to_spec())
-        except ChartError as error:
-            raise _of_chart(error, i, alone) from error.__cause__
+    pages = _specs(items, "to_pdf", alone=alone)
     try:
         return _render.pdf(
             [spec for spec, _ in pages], [buffers for _, buffers in pages], **settings
         )
     except ChartError as error:
         raise _of_page(error, items, pages, settings, alone) from error.__cause__
+
+
+@checks_hints("to_html")
+def to_html(charts: Chart | Sequence[Chart], *, full_page: bool = True) -> str:
+    """Self-contained HTML that renders the charts one below the other, with
+    herceg, once, and their data embedded.
+
+    It is a page with the first chart's title and language, or with
+    ``full_page=False`` the charts' ``<div>`` elements and scripts, to put in
+    a page. One chart gives what its own ``to_html`` does. Charts with one
+    ``sync`` name share cursor and zoom, and charts naming one ``align``
+    group line up their plots.
+    """
+    if isinstance(charts, Chart):
+        return charts.to_html(full_page=full_page)
+    with refusing(("to_html",), {"charts", "full_page"}):
+        items = _charts(charts, "to_html")
+        return _render.html(_specs(items, "to_html"), full_page=full_page)
+
+
+def _specs(
+    charts: Sequence[Chart], owner: str, *, alone: bool = False
+) -> list[tuple[dict[str, Any], list[bytes]]]:
+    """Each chart's spec and buffers; what one refuses is said at its index,
+    unless it was given alone."""
+    specs = []
+    for i, chart in enumerate(charts):
+        try:
+            specs.append(chart.to_spec())
+        except ChartError as error:
+            raise _of_chart(error, i, alone, owner) from error.__cause__
+    return specs
 
 
 def _of_page(
@@ -149,8 +176,8 @@ def _of_page(
     return error
 
 
-def _of_chart(error: ChartError, index: int, alone: bool) -> ChartError:
-    """A refusal of the chart at ``index`` of those given to ``to_pdf``,
+def _of_chart(error: ChartError, index: int, alone: bool, owner: str = "to_pdf") -> ChartError:
+    """A refusal of the chart at ``index`` of those given to ``owner``,
     saying which (``to_pdf charts[1] description: ...``), unless it was
     given alone."""
     if alone:
@@ -159,10 +186,10 @@ def _of_chart(error: ChartError, index: int, alone: bool) -> ChartError:
     where, found, problem = str(error).partition(": ")
     if not found:
         # Said of the chart as a whole ("PDF export cannot read the color ...").
-        return ChartError.from_info(info, f"to_pdf charts[{index}]: {error}")
+        return ChartError.from_info(info, f"{owner} charts[{index}]: {error}")
     # The engine's layout refusals name the chart in lowercase ("chart x.padding.px").
     where = where.removeprefix("Chart ").removeprefix("chart ")
-    return ChartError.from_info(info, f"to_pdf charts[{index}] {where}: {problem}")
+    return ChartError.from_info(info, f"{owner} charts[{index}] {where}: {problem}")
 
 
 #: What ``to_pdf`` takes besides the charts.
@@ -179,7 +206,8 @@ def save(
     **options: Unpack[_render.SaveOptions],
 ) -> None:
     """Save a chart by extension, as ``Chart.save`` does with the same options,
-    or a nonempty sequence to a .pdf path with to_pdf's options."""
+    or a nonempty sequence as one document: a .pdf file, with ``hg.to_pdf``'s
+    options, or a .html page, as ``hg.to_html`` makes it."""
     for name in options:
         if name not in _render.SaveOptions.__optional_keys__:
             raise unknown_option("save", name, _render.SaveOptions.__optional_keys__)
@@ -214,26 +242,27 @@ def _save(charts: Chart | Sequence[Chart], path: Any, options: Any) -> None:
         charts.save(path, **options)
         return
     _charts(charts, "save")
-    if _render.file_path(path).suffix.lower() != ".pdf" or options.get("format") not in (
-        None,
-        "pdf",
-    ):
+    chosen = _render.save_format(path, options.get("format"))
+    if chosen not in ("pdf", "html"):
         raise ChartError(
-            "save path: a sequence of charts requires PDF export; "
-            "use a .pdf extension or save each chart separately"
+            f"save path: a list of charts is saved as one PDF or HTML file, not {chosen}; "
+            "use a .pdf or .html extension or save each chart separately"
         )
     # Options left at None are not given, whichever format they belong to.
     given = {
         name: value for name, value in options.items() if name != "format" and value is not None
     }
     _render.check_save_options(
-        "pdf",
-        [name for name, value in given.items() if not (listlike(value) and len(value) == 0)],
+        chosen,
+        # No families is no fallback, as in Chart.save.
+        [n for n, v in given.items() if n != "fallback" or not listlike(v) or len(v) > 0],
     )
     try:
         # Without report, to_pdf returns the document alone.
-        content = cast("bytes", to_pdf(charts, **given))
+        content = (
+            to_html(charts).encode() if chosen == "html" else cast("bytes", to_pdf(charts, **given))
+        )
     except ChartError as error:
         # The settings are save's: the location says so (charts' own refusals keep theirs).
-        raise renamed(error, "to_pdf", "save") from error.__cause__
+        raise renamed(error, f"to_{chosen}", "save") from error.__cause__
     Path(path).write_bytes(content)

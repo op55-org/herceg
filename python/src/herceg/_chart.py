@@ -2255,10 +2255,11 @@ class Chart:
     def to_html(self, *, full_page: bool = True) -> str:
         """Self-contained HTML that renders the chart, with herceg and the data
         embedded: a page, or with ``full_page=False`` a ``<div>`` and script
-        that repeat the engine in every chart. For pages of several charts,
-        ``herceg.web`` loads the engine once (``web.assets`` and ``web.fragment``)."""
+        that repeat the engine in every chart. ``hg.to_html`` puts several charts
+        in one page with the engine once, and ``herceg.web`` serves pages of
+        them (``web.assets`` and ``web.fragment``)."""
         _flag(full_page, "to_html full_page")
-        return _render.html(*self.to_spec(), full_page=full_page)
+        return _render.html([self.to_spec()], full_page=full_page)
 
     @overload
     def to_svg(

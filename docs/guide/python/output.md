@@ -21,6 +21,8 @@ chart.save("figure.jpg", size=(6, 4), unit="in", dpi=300)
 chart.save("chart.pdf")
 hg.save(chart, "chart.webp", dpi=192)  # the same dispatch as chart.save
 chart.to_html(full_page=False)  # a <div> and scripts, the engine in them
+hg.save([latency, throughput], "report.html")  # several charts, the engine once
+hg.to_html([latency, throughput])  # the same page as text
 chart.to_spec()  # (spec dict, list of binary buffers)
 hg.spec_schema()  # the spec's JSON Schema, a dict (see Export, editors)
 chart.to_snapshot(id_prefix="latency")  # markup a web page hydrates
@@ -41,8 +43,15 @@ chart.widget()  # a live notebook chart
   `style-src`. Pages that allow scripts only from their own origin can use
   [`herceg.web`](#web-pages).
   [Street maps](../maps.md#street-maps) need access to their tile service.
-  For a page of several charts, use [`herceg.web`](#web-pages), which loads
-  the engine once.
+- **Several charts in one page.** `hg.to_html(charts)` and
+  `hg.save(charts, "report.html")` put a list of charts one below the other
+  in one self-contained page with the engine once: 200 small charts are
+  about 1.6 MB, where 200 outputs of `to_html(full_page=False)` joined are
+  125 MB. The page has the first chart's title and language; a chart in
+  another language says so on its element. A printed page keeps each chart
+  on one sheet. With `full_page=False`, the charts' elements and scripts
+  come without the page, to put in one of your own. For pages an application
+  serves, [`herceg.web`](#web-pages) loads the engine from its own files.
 - `save` picks the format by extension (`.html`, `.svg`, `.png`, `.jpg`,
   `.jpeg`, `.webp`, `.pdf`).
 - `to_spec()` writes `version: 1` and the writer, `generator: {"name":
@@ -99,7 +108,7 @@ svg = chart.to_svg(sizing="fluid", preserve_aspect_ratio="none", stroke_scaling=
 jpeg = chart.to_image(format="jpeg", size=(16, 10), unit="in", dpi=150, quality=90)
 png = chart.to_png(dpi=192, fonts=fonts)
 pdf = hg.to_pdf([latency, throughput], page_size="A4", title="Report", fonts=fonts, fallback=["Symbols"])
-hg.save([latency, throughput], "report.pdf", page_size="A4")  # a list needs a .pdf path
+hg.save([latency, throughput], "report.pdf", page_size="A4")  # a page per chart
 ```
 
 | Output | Made by |
@@ -190,7 +199,8 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
 - **Caching.** Files are named by a hash of their content: serve them with
   `Cache-Control: public, max-age=31536000, immutable`. Ten fragments of a
   200-point line are about 49 KB of HTML; ten `to_html(full_page=False)`
-  outputs are 6 MB.
+  outputs are 6 MB, and `hg.to_html` of the ten, which needs no files
+  served, 0.6 MB.
 - **What a page downloads.** The engine once: 227 KiB gzipped in three files,
   with the series and annotation marks. Other marks, and features such as
   facets and row selections, load by family with the first chart that

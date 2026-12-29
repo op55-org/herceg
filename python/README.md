@@ -28,15 +28,24 @@ hg.heatmap(load, x="hour", y="host", color="cpu", colors="viridis")
 hg.treemap(sales, ["region", "country"], "revenue")
 
 # Colors tried in order: the three slowest red, then those erring amber, else their tier's
-hg.Chart(services).bar(x="service", y="p99", encode=hg.Encodings(color=[
-    hg.when(hg.top(3, "p99"), "#c62828"),
-    hg.when(hg.col("errors") > 0.05, "#ff9800"),
-    hg.Channel(field="tier"),
-]))
+hg.Chart(services).bar(
+    x="service",
+    y="p99",
+    encode=hg.Encodings(
+        color=[
+            hg.when(hg.top(3, "p99"), "#c62828"),
+            hg.when(hg.col("errors") > 0.05, "#ff9800"),
+            hg.Channel(field="tier"),
+        ]
+    ),
+)
 
 # Columns named, their values written, and their steps colored once, for every surface
-p99 = hg.FieldDisplay(label="99th percentile", format=hg.Format(duration="millisecond"),
-                      thresholds=hg.Thresholds(steps=[(500, "#c62828")]))
+p99 = hg.FieldDisplay(
+    label="99th percentile",
+    format=hg.Format(duration="millisecond"),
+    thresholds=hg.Thresholds(steps=[(500, "#c62828")]),
+)
 hg.Chart(df, fields={"p99": p99}).line(x="time", y="p99").rule(y=hg.AtThresholds("p99"))
 
 # Marks composed on shared axes
@@ -48,13 +57,19 @@ chart = (
 
 # Each series named at its last row in view, its leader in its line's color,
 # and the brush in the product's colors, the theme's brush role
-hg.Chart(df, brush="x", theme=hg.Theme(style=hg.Style(
-    brush=hg.PaintStyle(fill="#4c78a8", fill_opacity=0.2)))).line(
-    x="time", y=["p50", "p99"],
-    labels=hg.SeriesLabels(at="visible-end", place=hg.LabelPlace(outside=True), leader=True))
+hg.Chart(
+    df,
+    brush="x",
+    theme=hg.Theme(style=hg.Style(brush=hg.PaintStyle(fill="#4c78a8", fill_opacity=0.2))),
+).line(
+    x="time",
+    y=["p50", "p99"],
+    labels=hg.SeriesLabels(at="visible-end", place=hg.LabelPlace(outside=True), leader=True),
+)
 
 # Output
 chart.save("latency.html")  # self-contained page
+hg.save([chart, throughput], "report.html")  # several charts in one page
 chart.save("latency.pdf")  # vector PDF (the export extra)
 chart.save("figure.png", size=(6, 4), unit="in", dpi=300)
 

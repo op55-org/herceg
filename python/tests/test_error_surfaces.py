@@ -347,6 +347,7 @@ def _calls(tmp: Path) -> dict[str, Call]:
             relational=frozenset({"columns"}),
         ),
         "hg.to_pdf": Call(hg.to_pdf, {"charts": _line()}),
+        "hg.to_html": Call(hg.to_html, {"charts": _line()}),
         "hg.save": Call(hg.save, {"charts": _line(), "path": tmp / "chart.svg"}),
     }
     # Outputs of a chart.

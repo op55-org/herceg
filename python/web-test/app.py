@@ -291,6 +291,13 @@ def test_html() -> str:
     return f"<!doctype html>{first}\n<!-- next -->\n{second}"
 
 
+@app.get("/test/report")
+def test_report() -> str:
+    """Charts of different kinds in one HTML page, one of them twice."""
+    line, *others = (chart(kind) for kind in ("line", "heatmap", "network"))
+    return hg.to_html([line, *others, line])
+
+
 @app.get("/test/form")
 def test_form() -> str:
     """The example's latency chart in a form, as the example's page has it."""

@@ -7063,6 +7063,7 @@
     },
     "helper": {
       "save": "exports several charts to one file",
+      "to_html": "writes several charts to one HTML page",
       "to_pdf": "exports several charts to one PDF",
       "axis": "a guide: an axis of the chart's own",
       "colorbar": "a guide: a color ramp",

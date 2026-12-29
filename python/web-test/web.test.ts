@@ -254,6 +254,27 @@ describe.each(engines)("web pages in %s", (engine) => {
     await context.close();
   });
 
+  it("draw several charts in one HTML page, whole when printed", async () => {
+    const { context, page, errors } = await open(browser);
+    await page.goto(`${origin}/test/report?csp=none`);
+    const found = await page.evaluate(() => {
+      const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+      const charts = [...document.querySelectorAll<HTMLElement>("body > div")];
+      return {
+        drawn: charts.map((chart) => chart.querySelector("svg, canvas") !== null),
+        repeated: ids.filter((id, at) => ids.indexOf(id) !== at),
+        breaks: charts.map((chart) => getComputedStyle(chart).breakInside),
+      };
+    });
+    expect(found).toEqual({
+      drawn: [true, true, true, true],
+      repeated: [],
+      breaks: ["avoid", "avoid", "avoid", "avoid"],
+    });
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
   it("draw HTML output of two versions on one page, each with its own engine, at once", async () => {
     const { context, page, errors } = await open(browser);
     const html = await (await fetch(`${origin}/test/html?csp=none`)).text();

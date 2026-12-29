@@ -537,7 +537,7 @@ so `script-src 'nonce-...'` alone admits them. The notebook widget and the
 Streamlit component stay single files with every mark, served by the local
 Python process ([Streamlit](packages.md#the-python-package)).
 
-**HTML output** (`Chart.to_html`, notebook cells) embeds the same engine in
+**HTML output** (`Chart.to_html`, `hg.to_html`, notebook cells) embeds the same engine in
 packs, gzip in base64, of modules the build writes as CommonJS: what drawing
 any chart takes (223 KB), a pack for each family of marks and features the
 spec names, and what charts load once drawn (208 KB), unpacked only then.

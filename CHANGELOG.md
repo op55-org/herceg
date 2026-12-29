@@ -154,7 +154,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   totals and locate answers and suggest close spellings.
 - **Python.** [Build charts](docs/guide/python/README.md) over pandas,
   Polars, PyArrow, and NumPy. Use notebook widgets and Streamlit, write
-  HTML, SVG, PNG, and PDF, or serve Flask, Django, and FastAPI pages.
+  HTML pages of one chart or several, SVG, PNG, and PDF, or serve Flask,
+  Django, and FastAPI pages.
   [herceg.express](docs/guide/python/express.md) includes statistical,
   categorical, pair, joint, and cluster plots.
 

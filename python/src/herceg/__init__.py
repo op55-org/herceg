@@ -242,7 +242,7 @@ from ._omissions import (
     OmittedLayer,
     ReportedOutput,
 )
-from ._pdf import save, to_pdf
+from ._pdf import save, to_html, to_pdf
 from ._rows import RowSelection, SelectionBinding
 from ._schema import spec_schema
 from ._style import (
@@ -479,6 +479,7 @@ __all__ = [
     "TickLayer",
     "Ticks",
     "Title",
+    "to_html",
     "to_pdf",
     "Tokens",
     "Tooltip",
