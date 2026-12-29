@@ -78,6 +78,19 @@ describe("drops", () => {
     expect(Array.from(t.numbers("x"))).toEqual([2]);
   });
 
+  it("orders the labels a rolling window keeps as Python's live charts do", () => {
+    // The case of python/tests/test_widget.py: both hold the same table.
+    const t = table({ v: [0, 1], id: ["a", "b"] });
+    for (const id of [...Array.from({ length: 70 }, (_, i) => `r${i}`), "a"])
+      t.transaction(() => {
+        t.append({ v: [0], id: [id] });
+        if (t.length > 3) t.dropFirst(t.length - 3);
+      });
+    const { codes, dictionary } = t.categories("id");
+    expect([...dictionary]).toEqual(["r66", "r67", "r68", "r69", "a"]);
+    expect([...codes]).toEqual([2, 3, 4]);
+  });
+
   it("reclaims dictionary entries no longer referenced by a rolling window", () => {
     const t = table({ name: category([]) }, { maxRows: 10 });
     for (let i = 0; i < 10_000; i++) t.appendRow({ name: `host-${i}` });

@@ -173,6 +173,35 @@ def test_append_keeps_a_rolling_window():
     }
 
 
+@pytest.mark.parametrize("ordered", [False, True])
+def test_a_rolling_window_lets_labels_go_as_the_browsers_table_does(ordered):
+    data = {"v": [0.0, 1.0], "id": ["a", "b"]}
+    chart = hg.Chart(hg.ordered_table(data, by="v") if ordered else data)
+    widget = chart.point(x="v", y="v", item_key="id").widget()
+    for i in range(70):
+        widget.append({"v": 2.0 + i, "id": f"r{i}"}, max_rows=3)
+    # "a", let go meanwhile, comes back as a new label, after those kept.
+    widget.append({"v": 72.0, "id": "a"}, max_rows=3)
+    state = widget._snapshot()
+    held = state["spec"]["data"]["data"]["columns"]["id"]
+    # What packages/herceg/test/data/table-edges.test.ts finds in the browser's.
+    assert held["dictionary"] == ["r66", "r67", "r68", "r69", "a"]
+    assert np.frombuffer(state["buffers"][held["codes"]], "<i4").tolist() == [2, 3, 4]
+
+
+def test_an_ordered_window_lets_labels_go_before_an_appends_own():
+    rows = {"v": np.arange(70.0), "id": [str(i) for i in range(70)]}
+    table = hg.ordered_table(rows, by="v", max_rows=2)
+    widget = hg.Chart(table).point(x="v", y="v", item_key="id").widget()
+    widget.append({"v": 70.0, "id": "70"}, max_rows=1)
+    widget.append({"v": 71.0, "id": "69"})
+    state = widget._snapshot()
+    held = state["spec"]["data"]["data"]["columns"]["id"]
+    # What packages/herceg/test/data/ordered.test.ts finds in the browser's.
+    assert held["dictionary"] == ["69", "70"]
+    assert np.frombuffer(state["buffers"][held["codes"]], "<i4").tolist() == [1, 0]
+
+
 def test_append_takes_one_row_as_a_mapping_of_values():
     widget, browser = live()
     widget.append({"t": T0 + dt.timedelta(minutes=2), "v": 3.0, "host": "a"})

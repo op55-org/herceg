@@ -242,8 +242,8 @@ class LiveChart:
         batch = {field: _last(column, max_rows) for field, column in batch.items()}
         current = self._tables[name]
         before = self.length(name)
-        for field, column in batch.items():
-            current[field] = _last(_concatenate(current[field], column), max_rows)
+        joined = {field: _concatenate(current[field], column) for field, column in batch.items()}
+        current.update(_window(joined, max_rows))
         self.dropped[name] += before + _length(batch) - self.length(name)
         buffers: list[bytes] = []
         message: dict[str, Any] = {
@@ -275,7 +275,7 @@ class LiveChart:
         columns = columns_spec(batch, buffers)
         if name in self.ordinals:
             # Rows as given, numbered as given, then put in order.
-            order = self._order(name, batch, None, "widget.replace")
+            order = self._order(name, batch, "widget.replace")
             self._tables[name] = {field: _taken(column, order) for field, column in batch.items()}
             self.ordinals[name] = np.arange(_length(batch), dtype=np.int64)[order]
             self.next_ordinal[name] = _length(batch)
@@ -308,35 +308,37 @@ class LiveChart:
         # no dictionary), but each is numbered as it arrived. `max_rows`
         # trims after, as the browser's widget does.
         order = self._order(
-            name, {by: _concatenate(current[by], batch[by])}, None, "widget.append", before
+            name, {by: _concatenate(current[by], batch[by])}, "widget.append", before
         )
         placed = np.arange(before + count)[order]
         taken = np.sort(placed[placed >= before]) - before
         if len(taken) < count:
             batch = {field: _taken(column, taken) for field, column in batch.items()}
         joined = {field: _concatenate(current[field], column) for field, column in batch.items()}
-        order = self._order(name, joined, max_rows, "widget.append", before)
-        for field, column in joined.items():
-            current[field] = _taken(column, order)
+        order = self._order(name, joined, "widget.append", before)
         first = self.next_ordinal[name]
         ordinals = np.concatenate([self.ordinals[name], first + taken.astype(np.int64)])
-        self.ordinals[name] = ordinals[order]
+        kept = {field: _taken(column, order) for field, column in joined.items()}
+        # The table's own window drops first, then `max_rows`, each letting labels go.
+        if _length(kept) < len(ordinals):
+            kept = {field: _compacted(column) for field, column in kept.items()}
+        current.update(_window(kept, max_rows))
+        self.ordinals[name] = ordinals[order][-self.length(name) :]
+        self.dropped[name] += len(ordinals) - self.length(name)
         self.next_ordinal[name] = first + count
-        self.dropped[name] += len(ordinals) - len(self.ordinals[name])
         return message, buffers
 
     def _order(
         self,
         name: str,
         columns: dict[str, Column],
-        max_rows: int | None,
         method: str,
         kept: int = 0,
     ) -> np.ndarray | slice:
         """The positions of an ordered table's rows in order of its column
-        (ties as they are), the last of them that the table's `maxRows` and
-        `max_rows` keep: a slice where they are in order already. Rows from
-        `kept` on are new: each needs a value."""
+        (ties as they are), the last of them that the table's `maxRows`
+        keeps: a slice where they are in order already. Rows from `kept` on
+        are new: each needs a value."""
         by = self._ordered[name]["orderBy"]
         values = columns[by].values
         missing = np.flatnonzero(np.isnan(values[kept:]))
@@ -346,8 +348,7 @@ class LiveChart:
                 f"table needs every row's {by}",
                 path=key_path("rows", by),
             )
-        limits = [n for n in (max_rows, self._ordered[name].get("maxRows")) if n is not None]
-        start = max(0, len(values) - min(limits)) if limits else 0
+        start = max(0, len(values) - self._ordered[name].get("maxRows", len(values)))
         # Rows arriving in order (most of a feed) keep their places: a slice, not a sort.
         if not np.any(values[max(0, kept - 1) + 1 :] < values[max(0, kept - 1) : -1]):
             return slice(start, len(values))
@@ -831,21 +832,47 @@ def _concatenate(current: Column, new: Column) -> Column:
     # New labels join the dictionary in the order rows first use them, as the
     # browser's table adds them, so a browser that loads this state later
     # orders categories (and so bands and colors) the same way. Labels no
-    # row uses are left out, as the browser never sees them.
-    dictionary = list(current.dictionary)
-    lookup = {label: code for code, label in enumerate(dictionary)}
+    # row uses are left out, as the browser never sees them. Only the batch's
+    # labels are looked up: a column of ids has one for every row.
+    given = set(new.dictionary)
+    lookup = {}
+    if not given.isdisjoint(current.dictionary):
+        lookup = {label: i for i, label in enumerate(current.dictionary) if label in given}
+    added: list[str] = []
     remap = np.full(len(new.dictionary) + 1, -1, dtype="<i4")  # code -1 indexes the last slot
     present = new.values[new.values >= 0]
     _, first = np.unique(present, return_index=True)
     for code in present[np.sort(first)]:
         label = new.dictionary[code]
         if label not in lookup:
-            lookup[label] = len(dictionary)
-            dictionary.append(label)
+            lookup[label] = len(current.dictionary) + len(added)
+            added.append(label)
         remap[code] = lookup[label]
     return Column(
-        "category", np.concatenate([current.values, remap[new.values]]), tuple(dictionary)
+        "category",
+        np.concatenate([current.values, remap[new.values]]),
+        (*current.dictionary, *added) if added else current.dictionary,
     )
+
+
+def _compacted(column: Column) -> Column:
+    """`column` without the labels its rows no longer use, once most are not,
+    as the browser's table lets them go when rows drop: a rolling window of
+    ids would otherwise keep every one it ever held."""
+    if column.kind != "category" or len(column.dictionary) <= 2 * len(column) + 64:
+        return column
+    held = np.unique(column.values[column.values >= 0])
+    remap = np.full(len(column.dictionary) + 1, -1, dtype="<i4")
+    remap[held] = np.arange(len(held), dtype="<i4")
+    return Column("category", remap[column.values], tuple(column.dictionary[i] for i in held))
+
+
+def _window(columns: dict[str, Column], count: int | None) -> dict[str, Column]:
+    """The last `count` rows of `columns`, without labels only the others
+    used; every row for None."""
+    if count is None or _length(columns) <= count:
+        return columns
+    return {field: _compacted(_last(column, count)) for field, column in columns.items()}
 
 
 def _last(column: Column, count: int | None) -> Column:

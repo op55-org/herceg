@@ -55,6 +55,20 @@ describe("orderedTable()", () => {
     expect(t.maxRows).toBe(3);
   });
 
+  it("orders the labels a window keeps as Python's live charts do", () => {
+    // The case of python/tests/test_widget.py: both hold the same table.
+    const rows = Array.from({ length: 70 }, (_, i) => i);
+    const t = orderedTable({ v: rows, id: rows.map(String) }, { orderBy: "v", maxRows: 2 });
+    t.transaction(() => {
+      t.append({ v: [70], id: ["70"] });
+      t.dropFirst(1);
+    });
+    t.append({ v: [71], id: ["69"] });
+    const { codes, dictionary } = t.categories("id");
+    expect([...dictionary]).toEqual(["69", "70"]);
+    expect([...codes]).toEqual([1, 0]);
+  });
+
   it("appends rows at or after the last row as ordinary tables do", () => {
     const t = orderedTable({ t: [1, 2], v: [1, 2] }, { orderBy: "t" });
     const changes = changesOf(t);
