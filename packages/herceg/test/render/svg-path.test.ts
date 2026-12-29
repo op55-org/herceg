@@ -33,6 +33,21 @@ describe("tracePath", () => {
     expect(trace("M.5.5L-1-1e1L1.5e-1,2")).toEqual(["M 0.5 0.5", "L -1 -10", "L 0.15 2"]);
   });
 
+  it("reads each number to its last bit, as Number does, whatever separates them", () => {
+    const numbers = [
+      ...["12.3", "-12", "-0.1", "+7", "5.", ".05", "00.70", "999999999999999", "0.12345678901234"],
+      // More digits than a sum of them holds, and exponents.
+      ...["9007199254740993", "0.1234567890123456789", "123456789.123456789", "1.5e+2", "2E-7"],
+    ];
+    const read: number[] = [];
+    const separators = [" ", ",", " , ", "\t", "\r\n", "\u00a0"];
+    const d = numbers.map((v, i) => v + separators[i % separators.length]).join("");
+    const add = (x: number, y: number) => read.push(x, y);
+    tracePath(`M${d}`, { moveTo: add, lineTo: add, bezierCurveTo() {}, closePath() {} });
+    expect(read).toHaveLength(numbers.length);
+    for (const [i, v] of numbers.entries()) expect(read[i], v).toBe(Number(v));
+  });
+
   it("reflects control points of smooth curves", () => {
     expect(trace("M0 0C0 10 10 10 10 0S20 -10 20 0")).toEqual([
       "M 0 0",

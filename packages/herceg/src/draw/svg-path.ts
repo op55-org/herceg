@@ -8,7 +8,6 @@ import type { PathSink } from "./markup.ts";
 type Sink = Omit<PathSink, "rect">;
 
 const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/iy;
-const SEPARATOR = /[\s,]*/y;
 const PARAMETERS: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7 };
 
 /**
@@ -20,17 +19,40 @@ const PARAMETERS: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4,
 export function tracePath(d: string, sink: Sink, tolerance?: number): void {
   let at = 0;
   const skip = () => {
-    SEPARATOR.lastIndex = at;
-    SEPARATOR.exec(d);
-    at = SEPARATOR.lastIndex;
+    for (
+      let c = d.charCodeAt(at);
+      c === 32 || c === 44 || c < 14 || c > 127;
+      c = d.charCodeAt(++at)
+    )
+      if (c !== 44 && d[at]!.trim()) return;
   };
+  // Digit by digit: charts read the paths of thousands of shapes at once.
+  // A whole number below 10^15 over a power of ten is the nearest there is
+  // to what is written, as `Number` reads it.
   const number = (): number | undefined => {
     skip();
-    NUMBER.lastIndex = at;
+    const start = at;
+    let c = d.charCodeAt(at);
+    const negative = c === 45;
+    if (negative || c === 43) c = d.charCodeAt(++at);
+    const first = at;
+    let digits = 0;
+    let scale = 1;
+    for (; c >= 48 && c <= 57; c = d.charCodeAt(++at)) digits = digits * 10 + c - 48;
+    let length = at - first;
+    if (c === 46) {
+      c = d.charCodeAt(++at);
+      for (; c >= 48 && c <= 57; c = d.charCodeAt(++at), length++) {
+        digits = digits * 10 + c - 48;
+        scale *= 10;
+      }
+    }
+    if (length > 0 && length < 16 && c !== 69 && c !== 101)
+      return (negative ? -digits : digits) / scale;
+    NUMBER.lastIndex = start;
     const match = NUMBER.exec(d);
-    if (!match) return undefined;
-    at = NUMBER.lastIndex;
-    return Number(match[0]);
+    at = match ? NUMBER.lastIndex : start;
+    return match ? Number(match[0]) : undefined;
   };
   // Arc flags are single digits, which may be written without separators.
   const flag = (): number | undefined => {
@@ -57,8 +79,10 @@ export function tracePath(d: string, sink: Sink, tolerance?: number): void {
   for (;;) {
     skip();
     if (at >= d.length) return;
-    const letter = d[at]!;
-    const command = letter.toLowerCase();
+    const letter = d.charCodeAt(at);
+    const relative = letter > 96;
+    // In lower case.
+    const command = String.fromCharCode(letter | 32);
     if (command === "z") {
       if (!open) return;
       at++;
@@ -72,7 +96,6 @@ export function tracePath(d: string, sink: Sink, tolerance?: number): void {
     const count = PARAMETERS[command];
     if (count === undefined || (!open && command !== "m")) return;
     at++;
-    const relative = letter !== letter.toUpperCase();
     let first = true;
     // Parameters repeat until the next command; extra pairs after a move are lines.
     for (;;) {
@@ -226,30 +249,28 @@ function arc(
   const turn =
     tolerance === undefined
       ? Math.PI / 2
-      : (Math.PI / 2) * Math.min(1, (tolerance / (2.7e-4 * Math.max(rx, ry))) ** (1 / 6));
+      : (Math.PI / 2) * Math.min(1, tolerance / (2.7e-4 * Math.max(rx, ry))) ** (1 / 6);
   const segments = Math.min(MOST_SEGMENTS, Math.max(1, Math.ceil(Math.abs(delta) / turn - 1e-9)));
   const step = delta / segments;
   const k = (4 / 3) * Math.tan(step / 4);
-  // A point of the ellipse at parameter t, and its derivative, in user space.
-  const point = (t: number): [number, number] => {
-    const ex = rx * Math.cos(t);
-    const ey = ry * Math.sin(t);
-    return [cx + cos * ex - sin * ey, cy + sin * ex + cos * ey];
-  };
-  const tangent = (t: number): [number, number] => {
-    const ex = -rx * Math.sin(t);
-    const ey = ry * Math.cos(t);
-    return [cos * ex - sin * ey, sin * ex + cos * ey];
+  // The ellipse's point at parameter t, and its derivative there times k, in user space.
+  let [ax, ay, ad, ae] = [0, 0, 0, 0];
+  const go = (t: number) => {
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    ax = cx + cos * (rx * c) - sin * (ry * s);
+    ay = cy + sin * (rx * c) + cos * (ry * s);
+    ad = k * (cos * (-rx * s) - sin * (ry * c));
+    ae = k * (sin * (-rx * s) + cos * (ry * c));
   };
   let t = start;
+  go(t);
   for (let i = 0; i < segments; i++) {
-    const next = t + step;
-    const [ax, ay] = point(t);
-    const [ad, ae] = tangent(t);
+    const [fromX, fromY] = [ax + ad, ay + ae];
+    t += step;
+    go(t);
     // The last segment ends exactly at the requested point.
-    const [bx, by] = i === segments - 1 ? [x2, y2] : point(next);
-    const [bd, be] = tangent(next);
-    sink.bezierCurveTo(ax + k * ad, ay + k * ae, bx - k * bd, by - k * be, bx, by);
-    t = next;
+    if (i === segments - 1) [ax, ay] = [x2, y2];
+    sink.bezierCurveTo(fromX, fromY, ax - ad, ay - ae, ax, ay);
   }
 }

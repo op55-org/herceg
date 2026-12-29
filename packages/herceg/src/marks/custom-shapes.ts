@@ -136,6 +136,24 @@ function flatten(d: string, qx: number, qy: number, reach: number): Flat {
   return { points, starts, closed };
 }
 
+/** Calls `reach` with each point path data goes through and its curves' control points, whose hull holds it. */
+function throughPath(d: string, reach: (x: number, y: number) => void): void {
+  tracePath(
+    d,
+    {
+      moveTo: reach,
+      lineTo: reach,
+      bezierCurveTo(ax, ay, bx, by, x, y) {
+        reach(ax, ay);
+        reach(bx, by);
+        reach(x, y);
+      },
+      closePath() {},
+    },
+    TOLERANCE,
+  );
+}
+
 /**
  * Path data's subpaths, each by the points (x, y in turn) it goes through
  * and its curves' control points, whose hull holds it.
@@ -278,7 +296,7 @@ export class ShapeIndex {
   readonly #measure: MeasureText;
   /** Where queries are: items past it are not filed in the grid. */
   readonly #bounds: Readonly<Rect>;
-  /** x, y, width, height of each group, once asked; NaN for a group drawing nothing. */
+  /** x, y, width, height of each group: x is NaN until it is asked for, and Infinity for one drawing nothing. */
   #boxes: Float64Array | undefined;
   /** With many groups: the grid their boxes are filed in. */
   #grid: ScreenGrid | undefined;
@@ -312,22 +330,25 @@ export class ShapeIndex {
   outlines(index: number): number[][] {
     const shape = this.#shapes[index]!;
     if (!("text" in shape)) return outlinesOf(shape.d);
-    const { x, y, width, height } = textBox(shape, this.#font, this.#size, this.#measure);
+    const { x, y, width, height } = this.#textBox(shape);
     const [right, bottom] = [x + width, y + height];
     return [[x, y, right, y, right, bottom, x, bottom]];
   }
 
+  #textBox(shape: TextShape): Rect {
+    return textBox(shape, this.#font, this.#size, this.#measure);
+  }
+
   /** Group `group`'s drawn box: what its shapes paint, strokes included; undefined for nothing. */
   box(group: number): Rect | undefined {
-    const boxes = this.#boxesOf();
-    const x = boxes[group * 4]!;
-    if (Number.isNaN(x)) return undefined;
-    return {
-      x,
-      y: boxes[group * 4 + 1]!,
-      width: boxes[group * 4 + 2]!,
-      height: boxes[group * 4 + 3]!,
-    };
+    this.#boxes ??= new Float64Array(this.#groups.length * 4).fill(Number.NaN);
+    const boxes = this.#boxes;
+    const at = group * 4;
+    if (Number.isNaN(boxes[at]!)) this.#trace(group, boxes, at);
+    const x = boxes[at]!;
+    return x < Infinity
+      ? { x, y: boxes[at + 1]!, width: boxes[at + 2]!, height: boxes[at + 3]! }
+      : undefined;
   }
 
   /**
@@ -380,7 +401,7 @@ export class ShapeIndex {
       for (let i = end - 1; i >= start; i--) {
         const shape = this.#shapes[i]!;
         if ("text" in shape) {
-          const distance = toBox(textBox(shape, this.#font, this.#size, this.#measure), x, y);
+          const distance = toBox(this.#textBox(shape), x, y);
           if (distance === 0) return { ...(near && { near }), fill: group };
           beside = nearer(beside, group, distance);
           continue;
@@ -399,28 +420,33 @@ export class ShapeIndex {
     return near || beside ? { ...(near && { near }), ...(beside && { beside }) } : undefined;
   }
 
-  #boxesOf(): Float64Array {
-    if (this.#boxes) return this.#boxes;
-    const groups = this.#groups;
-    const boxes = new Float64Array(groups.length * 4).fill(Number.NaN);
-    groups.forEach(({ start, end }, g) => {
-      const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-      for (let i = start; i < end; i++) {
-        const shape = this.#shapes[i]!;
-        const pad = "text" in shape || shape.stroke === undefined ? 0 : shape.strokeWidth / 2;
-        for (const points of this.outlines(i))
-          for (let k = 0; k < points.length; k += 2) {
-            const [x, y] = [points[k]!, points[k + 1]!];
-            [box[0], box[1]] = [Math.min(box[0], x - pad), Math.min(box[1], y - pad)];
-            [box[2], box[3]] = [Math.max(box[2], x + pad), Math.max(box[3], y + pad)];
-          }
+  /** Writes group `group`'s box into `boxes` at `at`. */
+  #trace(group: number, boxes: Float64Array, at: number): void {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    let pad = 0;
+    const reach = (x: number, y: number) => {
+      x0 = Math.min(x0, x - pad);
+      y0 = Math.min(y0, y - pad);
+      x1 = Math.max(x1, x + pad);
+      y1 = Math.max(y1, y + pad);
+    };
+    const { start, end } = this.#groups[group]!;
+    for (let i = start; i < end; i++) {
+      const shape = this.#shapes[i]!;
+      pad = 0;
+      if ("text" in shape) {
+        const { x, y, width, height } = this.#textBox(shape);
+        reach(x, y);
+        reach(x + width, y + height);
+        continue;
       }
-      const [x0, y0, x1, y1] = box;
-      if (x0 > x1) return;
-      boxes.set([x0, y0, x1 - x0, y1 - y0], g * 4);
-    });
-    this.#boxes = boxes;
-    return boxes;
+      if (shape.stroke !== undefined) pad = shape.strokeWidth / 2;
+      throughPath(shape.d, reach);
+    }
+    boxes[at] = x0 > x1 ? Infinity : x0;
+    boxes[at + 1] = y0;
+    boxes[at + 2] = x1 - x0;
+    boxes[at + 3] = y1 - y0;
   }
 
   #gridOf(): ScreenGrid | undefined {
@@ -429,26 +455,27 @@ export class ShapeIndex {
     if (this.#grid) return this.#grid;
     const { x: left, y: top, width, height } = this.#bounds;
     // Its cells cover what items take of the bounds.
+    const filed: number[] = [];
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let g = 0; g < groups.length; g++) {
+    groups.forEach((_, g) => {
       const box = this.box(g);
-      if (!box) continue;
+      if (!box) return;
+      const [right, bottom] = [box.x + box.width, box.y + box.height];
+      if (box.x > left + width || box.y > top + height || right < left || bottom < top) return;
+      filed.push(g);
       [x0, y0] = [Math.min(x0, box.x), Math.min(y0, box.y)];
-      [x1, y1] = [Math.max(x1, box.x + box.width), Math.max(y1, box.y + box.height)];
-    }
+      [x1, y1] = [Math.max(x1, right), Math.max(y1, bottom)];
+    });
     [x0, y0] = [Math.max(x0, left), Math.max(y0, top)];
     const across = Math.max(0, Math.min(x1, left + width) - x0);
     const down = Math.max(0, Math.min(y1, top + height) - y0);
     this.#grid = new ScreenGrid(
       { x: x0, y: y0, width: across, height: down },
-      groups.length,
+      filed.length,
       (filer) => {
-        for (let g = 0; g < groups.length; g++) {
-          const box = this.box(g);
-          if (!box) continue;
-          const [x1, y1] = [box.x + box.width, box.y + box.height];
-          if (box.x <= left + width && box.y <= top + height && x1 >= left && y1 >= top)
-            filer.box(g, box.x, box.y, x1, y1);
+        for (const g of filed) {
+          const box = this.box(g)!;
+          filer.box(g, box.x, box.y, box.x + box.width, box.y + box.height);
         }
       },
       Math.max(CELL, across / GRID, down / GRID),
