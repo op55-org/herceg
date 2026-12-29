@@ -96,14 +96,16 @@ export class RowsIndex {
    */
   forget(from: number): void {
     if (from >= this.#end) return;
+    // The last block that keeps rows goes with them: it is summarized again even if none follow.
+    const block = Math.floor((from - 1) / BLOCK);
     // Their lowest blocks' gaps leave the count; summarized again, they return.
     const level = this.#levels[0];
     if (level)
-      for (let s = Math.max(0, Math.floor(from / BLOCK) - level.base); s < level.count; s++) {
+      for (let s = Math.max(0, block - level.base); s < level.count; s++) {
         this.#gaps -= level.gap[s]!;
         level.gap[s] = 0;
       }
-    this.#end = from;
+    this.#end = block * BLOCK;
   }
 
   /** Extremes of rows `[from, to)` of the list, by position in it. */

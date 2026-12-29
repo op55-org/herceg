@@ -100,6 +100,17 @@ describe("RowsIndex", () => {
       dropped += step;
       check();
     }
+    // Rows leave the end, some as others follow them, and some alone.
+    for (const [step, more] of [
+      [100, 700],
+      [64, 0],
+      [37, 0],
+      [600, 1],
+    ] as const) {
+      index.forget(end - step);
+      end += more - step;
+      check();
+    }
     expect(end).toBeLessThanOrEqual(y.length);
     expect(end - dropped).toBeLessThan(2_000);
   });
