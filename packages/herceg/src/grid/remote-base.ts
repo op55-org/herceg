@@ -208,6 +208,16 @@ export abstract class RemoteModel<
    */
   protected abstract placeOf(rowIndex: number): { list: BlockList; ordinal: number; run: number };
 
+  /** The rows to plan requests for: those that show, or as many as are known where a new query's wait for its rows. */
+  protected reached(): number {
+    return this.current().length;
+  }
+
+  /** Ends a wait for a new query's rows, of which those from `first` to `last` are to be in view, if it is over; whether it did. */
+  protected arrived(_first: number, _last: number): boolean {
+    return false;
+  }
+
   /** The lists the view needs, asked as requests are planned, where rows lie in several; null where each is of one. */
   protected beside(): Beside | null {
     return null;
@@ -555,9 +565,12 @@ export abstract class RemoteModel<
   protected plan(): void {
     if (this.disposed) return;
     const revision = this.active;
-    const { length } = this.current();
+    const length = this.reached();
     const size = this.blockSize;
-    const { first, last } = rowsInView(this.top, this.viewportHeight, this.rowHeight, length);
+    // The view there will be, where fewer rows are known than show.
+    const top = Math.min(this.top, Math.max(0, length * this.rowHeight - this.viewportHeight));
+    const { first, last } = rowsInView(top, this.viewportHeight, this.rowHeight, length);
+    const arrived = this.arrived(first, last);
     const { focus } = this;
     const cell = focus && `${focus.rowIndex} ${focus.column}`;
     type Slots = Map<string, { list: BlockList; index: number }>;
@@ -680,7 +693,7 @@ export abstract class RemoteModel<
         if (revision.snapshot === null) break;
       }
     } finally {
-      if (dropped || returned) this.changed();
+      if (arrived || dropped || returned) this.changed();
     }
   }
 

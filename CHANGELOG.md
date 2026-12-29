@@ -133,7 +133,7 @@ as a portable JSON spec. Custom drawing code stays in the application.
   aggregates, calendar buckets, numeric bins, source-defined text order
   and equality, exact decimal digits, estimated lengths, refused windows,
   and refresh that preserves expanded groups and scroll position. While a
-  [new sort loads](docs/guide/grids.md#while-a-new-sort-loads), the rows
+  [new sort or filter loads](docs/guide/grids.md#while-a-new-sort-loads), the rows
   stay in place, dimmed.
   [Remote pivots](docs/guide/grids.md#remote-pivots) sort at the source,
   read hundreds of keys across in

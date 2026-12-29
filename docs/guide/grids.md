@@ -1123,29 +1123,37 @@ a window the source [refuses on its own](#windows-a-source-refuses) reads
 "Not loaded". `model.status` says what is loading, what failed, and what
 is cached.
 
-<a id="while-a-new-sort-loads"></a>**While a new sort loads,** the rows drawn before stay in their places,
-dimmed after a tenth of a second, until the new order's first answer
-comes. Any other change of the query (a filter, groups, a pivot) and
-`refresh()` show placeholders at once, as rows not drawn before the sort
-do when they are scrolled to.
+<a id="while-a-new-sort-loads"></a>**While a new sort or filter loads** (a search is a filter), the rows drawn
+before stay in their places, dimmed after a tenth of a second, until the
+new query's first rows come. Another grouping, a pivot's new query, and
+`refresh()` show placeholders at once, as rows not drawn before do when
+they are scrolled to.
 
-- **They are a picture of the old order, out of reach** (`inert`, and
+- **They are a picture of the last query, out of reach** (`inert`, and
   hidden from screen readers). Presses on them do nothing: no selection,
   no `rowClick`, no link or button in a cell. The model already holds the
-  new order: `row(rowIndex)` gives placeholders, `keyAt` null, and
-  `status.starting` is true. Headers show the sort asked for, the grid is
-  `aria-busy`, and only the sort is announced.
-- **The focus** goes to its column's header, as on any new query. Moved
-  back into the rows by keys, it goes by the new order's places: the row
+  new query: `row(rowIndex)` gives placeholders, `keyAt` null, and
+  `status.starting` is true until its first answer. Headers show the sort
+  asked for, the grid is `aria-busy`, and only a sort is announced.
+- **The length, the scrollbar, and the offset** stay as they were (as
+  `rowCount` does) until a filter's rows show, and change with them: a view
+  past its last row goes to its end. That takes a second request, as the
+  first tells only how many there are. `status.total` is null until the
+  source says, as `aria-rowcount` is unknown and the totals are loading:
+  none gives the last query's count. A filter no row meets clears the grid.
+- **The focus,** where it is in the rows, goes to its column's header, as
+  on any new query; a filter's box beside the grid keeps it. Moved
+  back into the rows by keys, it goes by the new query's places: the row
   it is on reads "Loading…" and cannot be selected yet. Ctrl+A, Escape,
   and selections a page makes work, and show once the rows come. A copy of
   selected rows says they are not loaded.
 - **An edit** in a cell ends, its `change` and `blur` firing while the view
   still shows its record, as whenever its row goes
   ([Edits](#cells)).
-- **Another sort meanwhile** replaces the first, whose answer is dropped;
-  the same rows stay. A sort back to the order shown asks again too.
-- **A sort that fails** shows its rows as failed, under the notice below,
+- **Another sort or filter meanwhile** replaces the first, whose answer is
+  dropped; the same rows stay, dimmed since the first, however many letters
+  are typed. Going back to the query shown asks again too.
+- **A query that fails** shows its rows as failed, under the notice below,
   and the old ones go. One never answered leaves them dimmed.
 - **Groups' headers** stay while all are collapsed, unless columns are
   moved or resized meanwhile. With groups expanded, placeholders show at

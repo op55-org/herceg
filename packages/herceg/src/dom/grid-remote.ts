@@ -2,13 +2,13 @@
 // over a remote grid model, with what loading adds. Rows still loading are
 // placeholders marked busy (`aria-busy`), the grid itself too while it waits
 // for its query's first rows; rows that failed say so, and a notice under
-// the grid offers to try again. While a new sort waits for its first rows,
+// the grid offers to try again. While a new sort or filter waits for its rows,
 // the rows drawn before stay, dimmed: the model knows them no more, so they
 // are a picture alone (inert), and no press or key reaches a row through
 // them. Failures and the model's refusals are announced once each through the
 // grid's live region, which is outside the busy grid so announcements are not
 // held back. A remote pivot's grid (grid-remote-pivot.ts) loads its rows so
-// too, and adds its own words; it keeps none for a new sort.
+// too, and adds its own words; it keeps none for a new sort or filter.
 
 import type { Schema } from "../data/table.ts";
 import type { GridRef, ShownRow } from "../grid/base.ts";
@@ -37,7 +37,7 @@ const GROUP_INSTRUCTIONS =
   " Rows are grouped. Enter on a group expands or collapses it, and Space selects the rows matching it. On a row's first cell, Right Arrow expands a group, Left Arrow collapses it, and Left Arrow on a collapsed group or a group's row goes to the group holding it.";
 
 /**
- * How opaque rows of the order before a new sort are: plain text keeps a
+ * How opaque rows from before a new sort or filter are: plain text keeps a
  * contrast of 5 or more in every built-in theme, in selected rows too. They
  * dim after a moment, so an answer that comes at once causes no flicker.
  */
@@ -202,13 +202,14 @@ export class LoadingRows implements GridExtras {
 
   destroy(): void {
     endListening(this.#listening);
+    (this.model as Partial<RemoteGridModel>).drew?.(true);
   }
 
   rowCount(): number | null {
     return this.model.exactRowCount;
   }
 
-  /** A loaded row of the order before a new sort stays, but where the focus is: that row says it is loading. */
+  /** A loaded row from before a new sort or filter stays, but where the focus is: that row says it is loading. */
   stays(element: HTMLElement, ref: GridRef, index: number): boolean {
     const { model } = this;
     return (
@@ -232,9 +233,11 @@ export class LoadingRows implements GridExtras {
     if (notice.parentElement !== root) root.append(notice);
     this.#scroller = scroller;
     const model = this.model;
+    (model as Partial<RemoteGridModel>).drew?.();
     const status = model.status;
     // Busy while the first rows of a query load; rows loading later are busy themselves.
-    setAttribute(scroller, "aria-busy", status.starting ? "true" : undefined);
+    const busy = status.starting || (model as RemoteGridModel).outdated;
+    setAttribute(scroller, "aria-busy", busy ? "true" : undefined);
     const note = this.#words.note?.() ?? null;
     const failure = this.#failure(status);
     this.#show(status, failure, note);

@@ -539,16 +539,27 @@ source never settles hold nothing it read.
 goes to its column's header and back to its record once a source with
 `locate` finds it.
 
-**A new sort's wait** is the DOM grid's alone. The model drops the old
-blocks as for any query, so its reads and commands know only the new
-order; it keeps the scope of the rows' refs (`outdated`) while the query
-differs from theirs in its sorts alone and no answer came or failed; none
-where groups were expanded, whose rows have no place until their parents
-come. A mounted row with a ref of that scope stays as drawn
-(`GridExtras.stays`), found by its ref's id, which is its list and place.
-It keeps that ref, which the model finds nowhere, and is `inert`, so no
-event can reach a row through it. Its text, and what a renderer's context
-reads, are all that is held of the old order.
+**A new sort's or filter's wait** is mostly the DOM grid's. The model
+drops the old blocks as for any query, so its reads and commands know
+only the new one; it keeps the scope of the rows' refs (`outdated`), and
+the length they had, while the query differs from theirs in its sorts
+and filter alone and no rows came, or failed, or are none; none where
+groups were expanded, whose rows have no place until their parents come.
+A first window past a filter's end gives its length alone: requests are
+planned for the view there will be (`reached`), and the old length shows
+until those rows come; windows out of view do not end the wait. It ends
+as requests are planned, by the rows to be in view then (`arrived`),
+whether an answer or a scroll brought them there, or as a group is
+expanded. Until then a record loaded past the old length has no index
+(-1), and the focused record's place is asked for (`locate`) after it.
+The rows on screen are the last query's the grid drew, which it tells
+the model (`drew`), as it does when it goes: one answered and replaced
+between two frames changes nothing there. A mounted row with a ref of
+that scope stays as drawn (`GridExtras.stays`), found by its ref's id,
+which is its list and place. It keeps that ref, which the model finds
+nowhere, and is `inert`, so no event can reach a row through it. Its
+text, and what a renderer's context reads, are all that is held of the
+old rows.
 
 **A refresh** keeps the view. The new revision's root starts as long as
 the old one, and `hold` (`grid/remote-list.ts`) gives it held lists for

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { type Table, table } from "../../src/data/table.ts";
+import { COPY_ROWS } from "../../src/grid/export-rows.ts";
 import { memorySource } from "../../src/grid/memory.ts";
 import { validateGridQuery } from "../../src/grid/pivot-query.ts";
 import type { GridRecordQuery, GridSchema } from "../../src/grid/query.ts";
@@ -1610,6 +1611,80 @@ describe("remote selections across queries", () => {
       (i) => (m.row(i) as { key?: unknown }).key?.toString() === "web",
     )!;
     expect(m.selectionState(other)).toBe("none");
+  });
+});
+
+describe("remote grids whose rows on screen stay for a new query's", () => {
+  const from = (id: number) => ({ filter: [">=", ["field", "id"], id] }) as never;
+
+  it("plan by the rows known, more or fewer than are on screen", async () => {
+    const { source, pending, answer, answerAll } = controlled();
+    const m = model(source, { query: from(650), blockSize: 100, settleDelay: 0 });
+    await settle();
+    await answerAll();
+    m.scrollTo({ top: 220 * 28 });
+    await settle();
+    await answerAll();
+    m.drew();
+    // More rows, of which the ones to be in view are not those answered: the block ahead is past those on screen.
+    m.setQuery({});
+    await settle();
+    m.scrollTo({ top: 340 * 28 });
+    await answer(pending.findIndex(({ request }) => request.offset === 200));
+    expect([m.outdated === null, m.rowCount]).toEqual([false, 350]);
+    await answerAll();
+    expect([m.outdated, m.rowCount, m.textAt(340, 0)]).toEqual([null, 1000, "340"]);
+    m.scrollTo({ top: 500 * 28 });
+    await settle();
+    await answerAll();
+    m.drew();
+    // Fewer rows: scrolled to ones already answered, the grid is as long as they are.
+    m.setQuery(from(650));
+    await settle();
+    await answer();
+    await answer(pending.findIndex(({ request }) => request.offset === 200));
+    m.scrollTo({ top: 220 * 28 });
+    await settle();
+    expect([m.outdated, m.rowCount, m.textAt(220, 0)]).toEqual([null, 350, "870"]);
+  });
+
+  it("give no place past the rows on screen, and the focus its record once they go", async () => {
+    const { source, pending, answer, answerAll } = controlled();
+    const filter = ["and", [">=", ["field", "id"], 200], ["<", ["field", "id"], 550]];
+    const m = model(source, { query: { filter } as never, blockSize: 100, settleDelay: 0 });
+    await settle();
+    await answerAll();
+    m.scrollTo({ top: 220 * 28 });
+    await settle();
+    await answerAll();
+    m.focusCell(220, "id");
+    m.select(220);
+    m.drew();
+    m.setQuery({});
+    await settle();
+    m.scrollTo({ top: 340 * 28 });
+    const at = (offset: number) => pending.findIndex(({ request }) => request.offset === offset);
+    await answer(at(200));
+    await answer(at(400));
+    expect([m.rowCount, m.rowIndexOfKey(420), m.focus?.rowIndex]).toEqual([350, -1, -1]);
+    expect(m[COPY_ROWS](m.columnLayout as never, 10)).toMatch(/not loaded/);
+    await answerAll();
+    expect([m.rowCount, m.rowIndexOfKey(420), m.focus?.rowIndex]).toEqual([1000, 420, 420]);
+  });
+
+  it("show the groups expanded meanwhile, with the focus on its group", async () => {
+    const { source, answerAll } = controlled(300);
+    const m = model(source, { query: { group: { by: ["host"], aggregate: [] } } });
+    await settle();
+    await answerAll();
+    m.drew();
+    m.setExpanded(["api"], true);
+    m.setSort([{ field: "ms" }]);
+    expect([m.outdated === null, m.rowCount]).toEqual([false, 3]);
+    m.focusCell(2, "id");
+    await settle();
+    await answerAll();
+    expect([m.outdated, m.rowCount, m.focus?.rowIndex]).toEqual([null, 103, 102]);
   });
 });
 

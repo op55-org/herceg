@@ -219,8 +219,10 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     revision: Revision;
     controller: AbortController;
   } | null = null;
-  /** Of a query that is another sorted anew, the token of the one whose rows were shown (see `outdated`). */
-  #outdated: Revision["token"] | null = null;
+  /** What the DOM grid last drew, but the rows of a wait (`drew`); null with groups expanded, or no grid. */
+  #screen: Screen | null = null;
+  /** While a new sort or filter waits for its rows, what is on screen meanwhile (see `outdated`). */
+  #wait: Screen | null = null;
   /** Groups' selected and loaded records, counted per selection and state of the blocks. */
   #countedSelection: RemoteSelection | null = null;
   #countedArrangement = -1;
@@ -331,18 +333,29 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
   }
 
   /**
-   * While a new sort waits for its first answer, the scope of the refs of
-   * the rows loaded before it, whose places the new order's rows take: the
-   * DOM grid leaves those it drew in place meanwhile. Null otherwise: once
-   * an answer comes or fails, and after any other change of the query.
+   * While a new sort or filter waits for its rows, the scope of the refs of
+   * the rows on screen before it: the DOM grid leaves those it drew in place
+   * meanwhile, in a grid as long as it was. Null otherwise.
    * @internal
    */
   get outdated(): Revision["token"] | null {
-    return this.#outdated && this.status.starting ? this.#outdated : null;
+    return this.#wait?.token ?? null;
+  }
+
+  /**
+   * The DOM grid drew the model, or went (`gone`): what a next query's wait
+   * leaves in place is what is on screen, whatever was answered between two frames.
+   * @internal
+   */
+  drew(gone = false): void {
+    const { token, query, root } = this.#revision;
+    if (gone || root.children.length > 0) this.#screen = null;
+    else if (!this.#wait) this.#screen = { token, query, length: this.rowCount };
   }
 
   /** The rows the grid shows when every list's length is known (for assistive technology), else null. */
   get exactRowCount(): number | null {
+    if (this.#wait) return null;
     for (const list of this.#revision.lists.values()) if (list.total === null) return null;
     return this.rowCount;
   }
@@ -470,7 +483,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       if (!list.leaf) continue;
       for (const block of list.blocks.values()) {
         const at = block.keys?.get(key);
-        if (at !== undefined) return indexOf(list, block.index * this.blockSize + at);
+        if (at !== undefined) return this.#shownIndex(list, block.index * this.blockSize + at);
       }
     }
     return -1;
@@ -979,7 +992,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
   }
 
   protected placeOf(rowIndex: number): { list: List; ordinal: number; run: number } {
-    const shown = at(this.#revision.root, rowIndex, this.current().length);
+    const { root } = this.#revision;
+    const shown = at(root, rowIndex, root.span);
     const { list, ordinal } = awaitedAt(shown.list, shown.ordinal);
     // The rows of groups expanded come between a list's own.
     return { list, ordinal, run: list.children.length > 0 ? 1 : list.span - ordinal };
@@ -992,12 +1006,39 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
   protected override close(): void {
     this.#restore = forget(this.#restore);
     this.#kept = forget(this.#kept);
-    this.#totals = this.#totalsError = this.#counts = null;
+    this.#totals = this.#totalsError = this.#counts = this.#screen = this.#wait = null;
     this.#askTotals();
   }
 
   protected catchUp(previous: GridDisplay | undefined): GridDisplay {
-    return this.display(previous, this.#revision.root.span);
+    return this.display(previous, this.#wait?.length || this.#revision.root.span);
+  }
+
+  protected override reached(): number {
+    return this.#revision.root.span;
+  }
+
+  /**
+   * A wait is over once a block of the rows in view came, or failed, or there
+   * are none. An answer past a filter's last row gives the length alone: the
+   * rows in view then are still to come.
+   */
+  protected override arrived(first: number, last: number): boolean {
+    if (!this.#wait) return false;
+    const { root, expired } = this.#revision;
+    let over = root.total === 0 || expired !== null;
+    const size = this.blockSize;
+    for (let index = Math.floor(first / size); index * size < last; index++)
+      if ((root.blocks.get(index)?.state ?? "loading") !== "loading") over = true;
+    if (over) this.#endWait();
+    return over;
+  }
+
+  /** Shows the new query's length, in which the focused record's place can be asked for. */
+  #endWait() {
+    if (!this.#wait) return;
+    this.#wait = null;
+    this.#locate();
   }
 
   protected refAt(rowIndex: number): GridRef {
@@ -1014,7 +1055,13 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       if (!collapsed || !list.holder) return -1;
       ({ list, ordinal } = list.holder);
     }
-    return ordinal < count(list) ? indexOf(list, ordinal) : -1;
+    return ordinal < count(list) ? this.#shownIndex(list, ordinal) : -1;
+  }
+
+  /** The row index of a place, or -1 past the length a wait keeps on screen. */
+  #shownIndex(list: List, ordinal: number): number {
+    const index = indexOf(list, ordinal);
+    return index < this.current().length ? index : -1;
   }
 
   protected override moveInTree(focus: GridFocus, left: boolean): boolean {
@@ -1293,28 +1340,27 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       restore = { key: this.#restore.key, column: focus.column };
     this.#restore = forget(this.#restore);
     this.#kept = forget(this.#kept);
-    // Sorted another way, and again before the first answer, the rows shown stand in for
-    // the new order's; not among groups expanded, which come after their parents' answer.
-    const [rows, sort] = apart(query);
-    const [oldRows, oldSort] = apart(old.query);
-    const outdated =
-      rows === oldRows && sort !== oldSort
-        ? (this.outdated ??
-          (old.snapshot === null || old.root.children.length > 0 ? null : old.token))
+    // Sorted or filtered another way, and again before new rows are drawn, the rows on screen
+    // stand in for the new ones; not among groups expanded, which come after their parents' answer.
+    const [grouping, order] = apart(query);
+    const screen = this.#screen;
+    const wait =
+      screen && grouping === apart(screen.query)[0] && order !== apart(old.query)[1]
+        ? screen
         : null;
     this.restart();
     // Another calendar is another grouping: its buckets are others.
     const regrouped = groupingOf(old.query) !== groupingOf(query);
     if (regrouped) this.#expanded.clear();
     // As many rows as the last query showed, until the source says; none of another grouping's.
-    const revision = this.#start(query, regrouped ? 0 : count(old.root));
+    const revision = this.#start(query, regrouped ? 0 : (wait?.length ?? count(old.root)));
     if (refresh) hold(old.root, revision.root);
     this.#kept = kept && {
       ...kept,
       controller: kept.record !== undefined && this.source.locate ? new AbortController() : null,
     };
     this.#revision = revision;
-    this.#outdated = outdated;
+    this.#wait = wait;
     this.#restore =
       restore && this.source.locate
         ? { ...restore, revision, controller: new AbortController() }
@@ -1457,6 +1503,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
   /** Shows the list of an expanded group, and under groups it loaded before it was closed, those of the groups expanded. */
   #open(parent: List, ordinal: number, key: GroupKey, total: number | null): List {
     const list = attach(parent, ordinal, key, total);
+    // The rows on screen stand in for no groups expanded (`#replace`).
+    this.#endWait();
     if (!list.leaf)
       for (const block of list.blocks.values()) if (block.state === "loaded") this.#shown(block);
     return list;
@@ -1504,9 +1552,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
 
   /**
    * Asks the source where the focused record, and the record a refresh
-   * keeps at the top, went in the new query.
+   * keeps at the top, went in the new query: once a wait for its rows is
+   * over, as the places it gives are of its length.
    */
   #locate() {
+    if (this.#wait) return;
     const restore = this.#restore;
     if (restore?.revision === this.#revision)
       this.#ask(
@@ -1834,10 +1884,10 @@ function described({ op, field, aggregate }: GridAggregate): string {
   return op === undefined ? `"${aggregate}"` : `${op}(${field ?? ""})`;
 }
 
-/** Which rows and groups a query shows, and how it sorts them, as JSON. */
-function apart({ sort, group, ...rest }: GridRecordQuery): [rows: string, sort: string] {
+/** How a query groups its rows, and which it shows in what order, as JSON. */
+function apart({ filter, sort, group, ...rest }: GridRecordQuery): [groups: string, rows: string] {
   const { sort: groupSort, ...groups } = group ?? {};
-  return [JSON.stringify([rest, groups]), JSON.stringify([sort, groupSort])];
+  return [JSON.stringify([rest, groups]), JSON.stringify([filter, sort, groupSort])];
 }
 
 /** Whether two checked lists of totals ask the same of the source. */
@@ -1878,6 +1928,13 @@ interface Kept {
   readonly record?: RowKey;
   readonly group?: string;
   readonly controller: AbortController | null;
+}
+
+/** A query as the DOM grid drew it: the scope of its rows' refs, and how many rows it showed. */
+interface Screen {
+  readonly token: Revision["token"];
+  readonly query: GridRecordQuery;
+  readonly length: number;
 }
 
 /** The totals asked of the source for a revision's snapshot, and its answer's fields once loaded. */
