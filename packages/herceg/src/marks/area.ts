@@ -1167,6 +1167,8 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
               indexes && linear
                 ? indexes.top
                 : this.#indexes.index(this.table, s, frame.owner, linear),
+              // Kept as lines are (see `LineMark`).
+              orient === "x" && !this.roles.banded ? this.table : undefined,
             ),
             lower: null,
           };

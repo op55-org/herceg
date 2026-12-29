@@ -1,3 +1,6 @@
+import type { NumericArray } from "../data/column.ts";
+import type { Mapping } from "./m4.ts";
+
 /**
  * What reducers write the points they keep to: a polyline, or one that also
  * records which position of the series traced each point is (`position`),
@@ -6,6 +9,26 @@
 export interface PointSink {
   push(x: number, y: number, position: number): void;
   break(): void;
+}
+
+/**
+ * Everything the points of a trace are read from. Values written over keep
+ * their arrays, and tables may share them, so `writes` names their table's
+ * last write (`writesOf`). Whether x ascends, and which index serves,
+ * follow from these.
+ */
+export interface TraceSource {
+  readonly writes: number;
+  /** The `writesOf` that said so: each copy of Herceg on a page counts for itself. */
+  readonly count: unknown;
+  readonly x: NumericArray;
+  readonly y: NumericArray;
+  readonly rows: Uint32Array | undefined;
+  readonly start: number;
+  readonly end: number;
+  readonly pixelRatio: number;
+  readonly xMap: Mapping;
+  readonly yMap: Mapping;
 }
 
 /**
@@ -30,6 +53,8 @@ export class Polyline {
    * break. Value transitions move only lines and areas traced whole.
    */
   whole = false;
+  /** What the points were read from, where a trace may find them drawn already (marks/trace.ts); undefined for points anything else wrote. */
+  source: TraceSource | undefined;
   #limit = Infinity;
 
   /**
@@ -39,6 +64,7 @@ export class Polyline {
    */
   reset(limit = Infinity): void {
     this.#limit = limit;
+    this.source = undefined;
     this.count = 0;
     this.starts.length = 0;
     this.curved = false;

@@ -1,10 +1,15 @@
 // Lines' level of detail: M4 over a million points, gaps, a min-max index, time breaks, a zoomed window.
 
+import { category } from "../../src/data/column.ts";
+import { table } from "../../src/data/table.ts";
 import { fromWall } from "../../src/format/zone.ts";
+import { estimateText } from "../../src/layout/text.ts";
 import { m4 } from "../../src/lod/m4.ts";
 import { MinMaxIndex } from "../../src/lod/minmax-index.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
+import { line } from "../../src/marks/line.ts";
 import { bandOrder } from "../../src/marks/orient.ts";
+import { ChartModel } from "../../src/model/model.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import { LinearScale } from "../../src/scale/scale.ts";
 import { measure, millionPoints, N } from "./shared.ts";
@@ -78,5 +83,28 @@ export async function run(): Promise<void> {
   measure("m4: 10k visible of 1M, 800 px at 2x", () => {
     out.reset();
     m4(x, y, 399_999, 410_001, zoomed, yMap, 2, out);
+  });
+
+  // What a title, a dragged rule, or a selection redraws, and a zoom.
+  const long = table({
+    x: Float64Array.from({ length: N }, (_, i) => Math.floor(i / 20)),
+    y: y.slice(),
+    name: category(Array.from({ length: N }, (_, i) => `s${i % 20}`)),
+  });
+  const chart = new ChartModel({
+    marks: [line(long, { x: "x", y: "y", series: "name" })],
+    x: { domain: [0, N / 20] },
+  });
+  chart.setSize(800, 400, 2);
+  chart.scene(estimateText);
+  // The rows' grouping loads the first time a chart asks for it.
+  await import("../../src/marks/split.ts");
+  measure("line: 1M rows in 20 series, drawn again unchanged", () => {
+    chart.scene(estimateText);
+  });
+  let step = 0;
+  measure("line: 1M rows in 20 series, zoomed a step", () => {
+    chart.setView("x", "", [0, N / 20 - (step++ % 10) * 100]);
+    chart.scene(estimateText);
   });
 }

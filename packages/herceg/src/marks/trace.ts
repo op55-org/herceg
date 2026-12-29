@@ -2,10 +2,10 @@
 // level-of-detail reduction, and curves.
 
 import type { NumericArray } from "../data/column.ts";
-import type { Table } from "../data/table.ts";
+import { Table, writesOf } from "../data/table.ts";
 import { type Mapping, m4, mapValue, polylineAll } from "../lod/m4.ts";
 import type { RangeExtremes, RangeIndex } from "../lod/minmax-index.ts";
-import type { PointSink, Polyline } from "../lod/polyline.ts";
+import type { PointSink, Polyline, TraceSource } from "../lod/polyline.ts";
 import type { Curve } from "../spec/spec.ts";
 import {
   MIN_CURVE_WIDTH,
@@ -228,9 +228,39 @@ export function curveRows(series: Series, frame: TraceFrame): [number, number] {
   return [start, end];
 }
 
+/** Whether two frames' scales of a kind place every value alike. */
+function sameMapping(a: Mapping, b: Mapping): boolean {
+  return (
+    a.offset === b.offset &&
+    a.factor === b.factor &&
+    a.origin === b.origin &&
+    a.log === b.log &&
+    a.breaks === b.breaks &&
+    a.bounds === b.bounds
+  );
+}
+
+function sameSource(a: TraceSource, b: TraceSource): boolean {
+  return (
+    sameMapping(a.xMap, b.xMap) &&
+    sameMapping(a.yMap, b.yMap) &&
+    a.writes === b.writes &&
+    a.count === b.count &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.rows === b.rows &&
+    a.start === b.start &&
+    a.end === b.end &&
+    a.pixelRatio === b.pixelRatio
+  );
+}
+
 /**
  * Traces one edge of a series (`y`, or a band edge) as a polyline in pixels.
- * `index`, a min/max index of `y`, speeds up dense ranges.
+ * `index`, a min/max index of `y`, speeds up dense ranges. With `table`,
+ * whose own columns the series reads, the polyline is left as it is where
+ * it holds this trace already, as when a title, a rule, or a selection
+ * changed: for callers who do not write to it after.
  */
 export function tracePath(
   series: Series,
@@ -239,14 +269,34 @@ export function tracePath(
   stage: Stage,
   curve: Curve | undefined,
   index?: RangeIndex,
+  table?: Table,
 ): Polyline {
   const path = frame.polyline(series.key, stage);
   const [start, end] = curve === "monotone" ? curveRows(series, frame) : drawnRange(series, frame);
-  path.reset(kept(frame, start, end));
-  const step = (a: number, b: number, sink: PointSink = path) =>
-    reduce(series, y, a, b, frame, sink, index);
+  // Features record what they trace as they do.
   const trace = series.features?.trace;
-  trace ? trace(series, y, frame, stage, path, start, end, step) : step(start, end);
+  const source: TraceSource | undefined =
+    table instanceof Table && !trace
+      ? {
+          writes: writesOf(table),
+          count: writesOf,
+          x: series.x,
+          y,
+          rows: series.rows,
+          start,
+          end,
+          pixelRatio: frame.pixelRatio,
+          xMap: frame.x.mapping(),
+          yMap: frame.y.mapping(),
+        }
+      : undefined;
+  if (!source || !path.source || !sameSource(source, path.source)) {
+    path.reset(kept(frame, start, end));
+    const step = (a: number, b: number, sink: PointSink = path) =>
+      reduce(series, y, a, b, frame, sink, index);
+    trace ? trace(series, y, frame, stage, path, start, end, step) : step(start, end);
+    path.source = source;
+  }
   const traced =
     curve === "monotone"
       ? frame.polyline(series.key, `${stage}-curve`)

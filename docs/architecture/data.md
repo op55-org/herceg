@@ -726,6 +726,14 @@ intermediate points shortens the path, so dash patterns can shift.
   series scan through their rows with a loop of their own
   (`lod/m4-rows.ts`, loaded with the grouping); log scales and other row
   subsets use a per-point loop. Unsorted x is drawn point by point.
+- **Kept traces.** A polyline names what its points were read from
+  (`Polyline.source`: the arrays, their table's last write, the rows in
+  view, both scales' mappings, and the pixel ratio), and a line or an
+  unstacked area drawn again from the same is not reduced again: a title, a
+  dragged rule, or a legend toggle costs nothing per row. Whatever else
+  writes a polyline resets it, and its source with it. Lines along y,
+  positions in bands, and series whose features record their trace
+  (markers, `where`, styles along a line) are reduced every frame.
 - **Y domains** come from the same visible range, so whole columns reduce to
   a min/max scan.
 

@@ -215,9 +215,13 @@ interface Pending {
  */
 export let moved: (table: Table, start: number, modified: boolean) => void;
 
+/** Writes any table has taken, and tables made. */
+let written = 0;
+
 /**
- * How many writes `table` has taken: each of a transaction's, which
- * listeners hear of together once it returns, so that what reads the
+ * A number naming the last write `table` has taken, or its making; no two
+ * tables' are the same. Each of a transaction's writes has its own, though
+ * listeners hear of them together once it returns, so that what reads the
  * table between them (row views) can tell.
  */
 export let writesOf: (table: Table) => number;
@@ -330,8 +334,8 @@ export class Table<S extends Schema = Schema> {
   #replaced = 0;
   /** Version of the last change to existing values: a replace or a reset. */
   #modified = 0;
-  /** Counts writes, which a transaction reports together, so readers of an index can tell. */
-  #writes = 0;
+  /** Names the last write (see `writesOf`), so readers of an index can tell. */
+  #writes = ++written;
   #pending: Pending | undefined;
   #depth = 0;
 
@@ -947,14 +951,14 @@ export class Table<S extends Schema = Schema> {
       );
     this.#sorted.clear();
     this.#indexViews.clear();
-    this.#writes++;
+    this.#writes = ++written;
     if (modified) this.#modified = this.#version + 1;
   }
 
   #changed(change: TableChange) {
     this.#views.clear();
     this.#indexViews.clear();
-    this.#writes++;
+    this.#writes = ++written;
     const pending = this.#pending;
     if (!pending) {
       this.#tell(change);

@@ -322,7 +322,9 @@ export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSp
     const traced = traceSeries(s, frame, orient, this.inOrder(s));
     const linear = view.x.type !== "log" && view.y.type !== "log";
     const index = this.#indexes.index(this.table, traced, frame.owner, linear);
-    const path = tracePath(traced, traced.y, view, "line", this.spec.curve, index);
+    // Lines along y are turned in place, and panels' bands copied into one buffer.
+    const own = orient === "x" && !this.roles.banded ? this.table : undefined;
+    const path = tracePath(traced, traced.y, view, "line", this.spec.curve, index, own);
     if (orient === "y") untranspose(path);
     return path;
   }
