@@ -34,6 +34,7 @@ import { setOrigin } from "./origin.ts";
 import { quantileWithin } from "./quantile.ts";
 import {
   type CategoryField,
+  checkOptions,
   type FieldName,
   type NumericField,
   type PositionField,
@@ -1339,6 +1340,7 @@ export class Derivation<S extends Schema> {
 
   /** The derived table, kept current as the source changes. */
   table(options: { name?: string } = {}): Table<S> {
+    checkOptions("derive table", options, "name");
     return deriveTable(this.source, this.transforms, options) as unknown as Table<S>;
   }
 }

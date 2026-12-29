@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { category, time } from "../../src/data/column.ts";
+import { derive } from "../../src/data/derive.ts";
+import { orderedTable } from "../../src/data/ordered.ts";
 import { fromRows, type TableChange, table } from "../../src/data/table.ts";
 
 describe("table()", () => {
@@ -66,6 +68,24 @@ describe("table()", () => {
 
   it("rejects unsupported values", () => {
     expect(() => table({ a: [true] as unknown as number[] })).toThrow(/Unsupported/);
+  });
+});
+
+describe("options", () => {
+  it("a function making a table does not take are refused, naming those it takes", () => {
+    const columns = { x: [1, 2] };
+    const typo = { maxRow: 1 };
+    const message = (more = "") => `maxRow: no such option; it takes ${more}maxRows, name, origin`;
+    expect(() => table(columns, typo as object)).toThrow(`table ${message()}`);
+    expect(() => fromRows([{ x: 1 }], typo as object)).toThrow(
+      `fromRows ${message("fields, types, ")}`,
+    );
+    expect(() => orderedTable(columns, { orderBy: "x", ...typo })).toThrow(
+      `orderedTable ${message("orderBy, ")}`,
+    );
+    expect(() => derive(table(columns)).table({ maxRows: 1 } as object)).toThrow(
+      "derive table maxRows: no such option; it takes name",
+    );
   });
 });
 

@@ -5,7 +5,7 @@
 import type { ColumnInput } from "./column.ts";
 import { category } from "./column.ts";
 import { geometry } from "./geometry.ts";
-import { Table, type TableOptions } from "./table.ts";
+import { checkOptions, TABLE_OPTIONS, Table, type TableOptions } from "./table.ts";
 
 /** The parts of GeoJSON (RFC 7946) a feature collection is read for. */
 export interface FeatureCollection {
@@ -53,6 +53,7 @@ export function fromGeoJSON(collection: FeatureCollection, options: GeoJsonOptio
     throw new TypeError(
       'fromGeoJSON needs a GeoJSON FeatureCollection ({ type: "FeatureCollection", features })',
     );
+  checkOptions("fromGeoJSON", options, "geometry", "id", ...TABLE_OPTIONS);
   const { geometry: geometryField = "geometry", id: idField = "id", ...tableOptions } = options;
   const features = collection.features;
   // Polygons or points: the first feature with a geometry decides.

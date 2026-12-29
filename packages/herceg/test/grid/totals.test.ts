@@ -47,7 +47,7 @@ const COLUMNS = [
 
 function grid(
   columns: readonly object[] = COLUMNS,
-  options: { maxRows?: number; groups?: boolean } = {},
+  { groups, ...options }: { maxRows?: number; groups?: boolean } = {},
 ) {
   const t = requests(options);
   const view = rowView(t);
@@ -55,7 +55,7 @@ function grid(
   const model = createGridModel({
     data: view,
     totals,
-    ...(options.groups && { groups: groupRows(view, { by: ["host"], ops: OPS }) }),
+    ...(groups && { groups: groupRows(view, { by: ["host"], ops: OPS }) }),
     columns: columns as GridColumn[],
     locale: "en-US",
   } as never) as GridModel;

@@ -17,10 +17,12 @@ import { geometryOf } from "./geometry.ts";
 import { popcount, type SparseRows } from "./row-set.ts";
 import {
   type Batch,
+  checkOptions,
   moved,
   type NumericField,
   type Schema,
   type SchemaOf,
+  TABLE_OPTIONS,
   Table,
   type TableChange,
   type TableOptions,
@@ -425,6 +427,7 @@ export function orderedTable<const T extends Record<string, ColumnInput>>(
   columns: T,
   options: OrderedTableOptions<SchemaOf<T>>,
 ): OrderedTable<SchemaOf<T>> {
+  checkOptions("orderedTable", options, "orderBy", ...TABLE_OPTIONS);
   return new OrderedTable<SchemaOf<T>>(columns, options);
 }
 

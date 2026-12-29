@@ -221,7 +221,8 @@ with the name likely meant:
 own, `y2: no such chart option; did you mean "yRight"?`. Marks that draw
 the rows they are given take no `where`
 (`bar where: no such option; pass rowView(t, { filter }) as the data`).
-Each function refuses the names it does not take at once. What options
+Each function refuses the names it does not take at once; `table` and the
+other functions making tables name the options they take. What options
 hold (`tooltip.fields[1].lable`, a bar's `labels.overlpGroup`; settings
 given as `undefined` inside them are left alone), and options of two
 forms given together, the chart refuses: static exports

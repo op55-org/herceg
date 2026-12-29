@@ -12,7 +12,7 @@ import {
   createColumn,
   type NumericArray,
 } from "./column.ts";
-import { type SchemaOf, Table, type TableOptions } from "./table.ts";
+import { checkOptions, type SchemaOf, TABLE_OPTIONS, Table, type TableOptions } from "./table.ts";
 
 /**
  * A matrix table's coordinates: the fields holding them, and their values
@@ -58,6 +58,7 @@ export function fromMatrix<const T extends Record<string, ColumnInput>>(
   axes: { x: keyof T & string; y: keyof T & string },
   options?: TableOptions,
 ): Table<SchemaOf<T>> {
+  checkOptions("fromMatrix", options, ...TABLE_OPTIONS);
   const { x, y } = axes;
   for (const [axis, field] of [
     ["x", x],

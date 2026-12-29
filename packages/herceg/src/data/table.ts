@@ -180,6 +180,16 @@ export interface TableOptions {
   maxRows?: number;
 }
 
+/** The options every function making a table of its own takes. */
+export const TABLE_OPTIONS = ["maxRows", "name", "origin"] as const;
+
+/** Refuses an option `make`, a function making a table, does not take, naming those it `takes`. */
+export function checkOptions(make: string, options: object = {}, ...takes: string[]): void {
+  for (const name of Object.keys(options))
+    if (!takes.includes(name))
+      throw new TypeError(`${make} ${name}: no such option; it takes ${takes.join(", ")}`);
+}
+
 type Listener = (change: TableChange) => void;
 
 /**
@@ -1122,6 +1132,7 @@ export function table<const T extends Record<string, ColumnInput>>(
   columns: T,
   options?: TableOptions,
 ): Table<SchemaOf<T>> {
+  checkOptions("table", options, ...TABLE_OPTIONS);
   return new Table<SchemaOf<T>>(columns, options);
 }
 
@@ -1157,6 +1168,7 @@ export function fromRows<
   rows: readonly R[],
   options: TableOptions & { fields?: readonly F[]; types?: T } = {},
 ): Table<Pick<TypedRowSchema<R, T>, F>> {
+  checkOptions("fromRows", options, "fields", "types", ...TABLE_OPTIONS);
   const { fields: picked, types = {} as T, ...tableOptions } = options;
   const first = rows[0] as Record<string, unknown> | undefined;
   const fields =
