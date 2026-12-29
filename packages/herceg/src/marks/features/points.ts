@@ -51,6 +51,9 @@ interface Compiled<V> {
 /** A channel's output for each row, as a number: a palette index, an area, a shape's index. */
 type Rows = (row: number) => number;
 
+/** Counts what no short key names. */
+let made = 0;
+
 export class PointStyles {
   readonly #kit: FeatureKit;
   readonly #table: Table;
@@ -66,6 +69,8 @@ export class PointStyles {
   readonly #seriesTones = new Map<string | null, number>();
   /** The looks' colors' indexes, made as rows (and series) take colors. */
   #tone: ((color: string) => number) | undefined;
+  /** What `#outputs` gives rows, for the looks' key. */
+  #given: unknown[] = [];
   readonly #size: Compiled<number> | undefined;
   readonly #opacity: Compiled<number> | undefined;
   readonly #symbol: Compiled<SymbolName> | undefined;
@@ -216,6 +221,7 @@ export class PointStyles {
       return index;
     };
     this.#tone = tone;
+    this.#given = [];
     this.#seriesTones.clear();
     const muted = theme?.muted ?? "#999999";
     // A list ending in the series' color leaves the rows no other entry colors to it.
@@ -268,7 +274,10 @@ export class PointStyles {
       const field = compiled && fieldOf(compiled.channel);
       return field !== undefined && output ? [[field, output] as const] : [];
     });
+    // Series take colors after this, and long lists make long keys.
+    const listed = this.#tail || colors.length > 100 ? ++made : colors;
     const looks = {
+      key: JSON.stringify([this.#given, listed]),
       missing: checks.length
         ? (row: number) => checks.find(([, output]) => !(output(row) >= 0))?.[0]
         : undefined,
@@ -284,7 +293,7 @@ export class PointStyles {
           : undefined,
       keys: this.#keys(rows),
       text: (row: number, format: (value: number) => string) => this.#text(row, format),
-      reach: this.#reach(rows),
+      ...this.#extent(rows),
     };
     this.#looks = { version: table.version, subset: drawn, scaled, looks };
     return looks;
@@ -309,8 +318,11 @@ export class PointStyles {
     unmet = () => (fallback === undefined ? none : of(fallback)),
   ): Rows {
     const table = this.#table;
+    // Of these looks alone, but where few values say all a row is given.
+    const given = this.#given.push(++made) - 1;
     if (channel.kind === "value") {
       const value = of(channel.value);
+      this.#given[given] = [path, value];
       return () => value;
     }
     if (channel.kind === "condition") {
@@ -404,6 +416,8 @@ export class PointStyles {
       const output = channel.scale.output(null, defaults, fallback as V);
       if (output !== undefined) missing = of(output);
     }
+    if (dictionary.length <= 100)
+      this.#given[given] = [path, channel.field, dictionary, outputs, missing];
     return (row) => {
       const code = codes[row]!;
       return code < 0 ? missing : outputs[code]!;
@@ -507,8 +521,8 @@ export class PointStyles {
     return text;
   }
 
-  /** How far points reach past their centers at most: the largest radius, by the farthest-reaching shape, and half the outline. */
-  #reach(rows: MarkRows): number {
+  /** Points' largest radius, and how far they reach from their centers at most: by the farthest-reaching shape, and half the outline. */
+  #extent(rows: MarkRows): Pick<PointLooks, "radius" | "reach"> {
     const own = this.#own;
     const table = this.#table;
     const most = <V>(c: Channel<V> | undefined, defaults: readonly V[], fallback: V): V[] => {
@@ -547,7 +561,7 @@ export class PointStyles {
       0,
       ...shapes.filter((s) => SYMBOLS.includes(s)).map((s) => symbolReach(s)),
     );
-    return radius * reach + own.outline / 2;
+    return { radius, reach: radius * reach + own.outline / 2 };
   }
 }
 

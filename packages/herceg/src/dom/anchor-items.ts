@@ -201,7 +201,7 @@ function boxesOf(
       if (geometry.kind === "point" && (geometry as PointGeometry).cloud) {
         // The item's rows this cloud draws: not those a selection draws in
         // another, nor those without a value they encode (see `placeCloud`).
-        const { cloud, radius, ring } = geometry as PointGeometry & { cloud: PointCloud };
+        const { cloud, radius, ring, symbol } = geometry as PointGeometry & { cloud: PointCloud };
         const { rows: order, places, start, end, looks } = cloud;
         const { margin = Number.POSITIVE_INFINITY } = cloud;
         const s = seriesOf(drawn, geometry);
@@ -210,13 +210,13 @@ function boxesOf(
           const looked = (looks?.color?.(row) ?? 0) >= 0 && (looks?.opacity?.(row) ?? 1) >= 0;
           // One without a band is at none, where its index would give it a place.
           const placed = [places?.x, places?.y].every((at) => !at || Number.isFinite(at(row)));
-          if (!s || !(r > 0) || !looked || !placed) return;
+          const glyph = glyphOf(symbol, looks?.shape?.(row));
+          if (!s || !(r > 0) || !looked || !placed || !glyph) return;
           if (
             !is({ kind: "row", table: table!, position: row, series: { series: s, position: 0 } })
           )
             return;
           const box = pointBox(kit, s, row, frame, mark);
-          const reach = r + (ring?.width ?? 0) / 2;
           // Past the cloud's margin, it is not drawn.
           const { x, y, width, height } = clipOf(geometry) === "plot" ? frame.plot : clip;
           const past =
@@ -224,7 +224,7 @@ function boxesOf(
             Math.abs(box.x - x - width / 2) > width / 2 + margin ||
             Math.abs(box.y - y - height / 2) > height / 2 + margin;
           if (past) return;
-          add({ x: box.x - reach, y: box.y - reach, width: 2 * reach, height: 2 * reach });
+          add(glyphBox(glyph, box.x, box.y, r, ring));
         };
         if (order && !ascends(order, order.length)) {
           for (let i = start; i < end; i++) if (listed(order[i]!)) ask(order[i]!);
@@ -299,6 +299,27 @@ const GLYPHS: readonly (readonly [SymbolName, number, number, number, number])[]
   ["x", -1.121, -1.121, 1.121, 1.121],
 ];
 
+/** The box of a point's glyph: its symbol's, or of its own shape, an index (-1 for none). */
+const glyphOf = (symbol: SymbolName, shape?: number) =>
+  shape === undefined ? GLYPHS.find(([name]) => name === symbol) : GLYPHS[shape];
+
+/** Where a point at (x, y) of radius `r` is drawn, its outline half its width past its glyph. */
+function glyphBox(
+  [, left, top, right, bottom]: (typeof GLYPHS)[number],
+  x: number,
+  y: number,
+  r: number,
+  ring: PointGeometry["ring"],
+): Rect {
+  const outline = (ring?.width ?? 0) / 2;
+  return {
+    x: x + left * r - outline,
+    y: y + top * r - outline,
+    width: (right - left) * r + 2 * outline,
+    height: (bottom - top) * r + 2 * outline,
+  };
+}
+
 /** The first place of ascending `sorted`'s first `length` holding `value` or more. */
 function lowerBound(sorted: ArrayLike<number>, value: number, length: number): number {
   let lo = 0;
@@ -345,17 +366,8 @@ function boxAt({ textBox }: Picking, geometry: Geometry, i: number, frame: Frame
     }
     case "point": {
       const { coords, radius, radii, symbol, symbols, ring } = geometry as PointGeometry;
-      const [, left, top, right, bottom] = symbols
-        ? GLYPHS[symbols[i]!]!
-        : GLYPHS.find(([name]) => name === symbol)!;
-      const r = radii ? radii[i]! : radius;
-      const outline = (ring?.width ?? 0) / 2;
-      return {
-        x: coords[i * 2]! + left * r - outline,
-        y: coords[i * 2 + 1]! + top * r - outline,
-        width: (right - left) * r + 2 * outline,
-        height: (bottom - top) * r + 2 * outline,
-      };
+      const glyph = glyphOf(symbol, symbols?.[i])!;
+      return glyphBox(glyph, coords[i * 2]!, coords[i * 2 + 1]!, radii ? radii[i]! : radius, ring);
     }
     case "rule": {
       const { x1, y1, x2, y2 } = geometry as RuleGeometry;

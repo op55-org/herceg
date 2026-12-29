@@ -337,15 +337,19 @@ describe("point color by field", () => {
       ["in bands, dodged and jittered", { x: "kind", ...split, jitter: { width: 0.7, seed: 3 } }],
       ["in bands along y", { x: "x", y: "kind", ...split }],
       ["in bands along both", { x: "kind", y: "half" }],
+      ["of one shape", { symbol: "star", stroke: "#000000" }],
+      ["of shapes by a field", { symbol: "kind", size: "size", radiusRange: [0, 9] }],
+      ["of a shape each series", { series: "half", symbol: "half" }],
     ])("draws the points the canvas does: %s", (_, options, data) => {
       const { plot, gpu, cpu } = drawn(options, data);
       expect(gpu.map((g) => !!g.cloud)).toEqual(cpu.map(() => true));
       const read = (g: PointGeometry) => {
         const cut = (all: ArrayLike<number> | undefined, width = 1) =>
           all && Array.from(all).slice(0, g.count * width);
-        const { fill, fillOpacity, opaque, radius, ring, colors } = g;
+        const { fill, fillOpacity, opaque, radius, ring, symbol, colors } = g;
         return {
           ...{ fill, fillOpacity, opaque, radius, ring },
+          symbols: cut(g.symbols) ?? new Array(g.count).fill(SYMBOLS.indexOf(symbol)),
           palette: colors?.palette,
           colors: cut(colors?.index),
           rows: cut(g.rows),
@@ -395,9 +399,19 @@ describe("point color by field", () => {
       expect(same(cloud())).toBe(false);
     });
 
+    it("tells large shapes by the radius of their area, not how far they reach", () => {
+      const sized = (symbol: SymbolName, radius: number) =>
+        drawn({ symbol, encode: { size: { value: Math.PI * radius ** 2 } }, stroke: "#000000" })
+          .gpu[0]!;
+      expect(sized("square", 17).cloud).toBeUndefined();
+      const star = sized("star", 10);
+      expect(star.cloud).toBeDefined();
+      expect(star.radius).toBeCloseTo(10);
+    });
+
     it.each<[string, object]>([
-      ["shapes", { symbol: "star" }],
-      ["shapes by a field", { symbol: "kind" }],
+      ["large shapes", { symbol: "star", radius: 17 }],
+      ["large shapes by a field", { symbol: "kind", radius: 17 }],
       ["points sharing pixels", { sampling: "pixel" }],
       ["swarms", { x: "kind", swarm: true }],
     ])("keeps on the canvas what it does not draw: %s", (_, options) => {

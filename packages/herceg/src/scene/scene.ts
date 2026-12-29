@@ -662,6 +662,8 @@ export interface PointCloud {
     x?: ((row: number) => number) | undefined;
     y?: ((row: number) => number) | undefined;
   };
+  /** For points other than circles; SYMBOLS are draw/symbols.ts'. */
+  shapes?: CloudShapes | undefined;
   /** What each point has of its own; without them, all are drawn alike. */
   looks?: CloudLooks | undefined;
   /**
@@ -689,10 +691,21 @@ export interface PointCloud {
   stream?: { key: object; offset: number; modified: number } | undefined;
 }
 
+export interface CloudShapes {
+  /** The shape of points without one of their own, an index into SYMBOLS. */
+  symbol: number;
+  /** How far shapes reach along an axis at most, in radii. */
+  reach: number;
+  /** The radius in device pixels past which a canvas draws them. */
+  largest: number;
+  /** SYMBOLS' corners, x and y of each; none of the circle's. */
+  outlines: readonly (readonly number[])[];
+}
+
 /**
  * What a cloud's points have of their own, by row. A row one of these gives
- * no size above zero, no color, or no opacity (NaN, or a color of -1) is not
- * drawn.
+ * no size above zero, no color, no shape, or no opacity (NaN, or a color or
+ * shape of -1) is not drawn.
  */
 export interface CloudLooks {
   /**
@@ -705,6 +718,8 @@ export interface CloudLooks {
   /** An index into `palette`; without a palette, the geometry's fill. */
   color?: ((row: number) => number) | undefined;
   palette?: readonly string[] | undefined;
+  /** An index into SYMBOLS (draw/symbols.ts); without, the geometry's `symbol`. */
+  shape?: ((row: number) => number) | undefined;
   /** Opacity, times the geometry's `fillOpacity`. */
   opacity?: ((row: number) => number) | undefined;
 }

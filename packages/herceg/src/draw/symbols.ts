@@ -1,5 +1,6 @@
 // Point symbols as SVG path data and canvas paths (shapes in symbol-shapes.ts).
 
+import { SYMBOLS } from "../spec/symbols.ts";
 import { n } from "./markup.ts";
 import { type SymbolName, vertices } from "./symbol-shapes.ts";
 
@@ -7,6 +8,12 @@ export { CYCLE, SYMBOLS } from "../spec/symbols.ts";
 export { type SymbolName, symbolReach } from "./symbol-shapes.ts";
 
 const PI = Math.PI;
+
+let all: readonly (readonly number[])[] | undefined;
+
+/** Every symbol's vertices, in SYMBOLS' order; none for the circle. */
+export const outlines = () =>
+  (all ??= SYMBOLS.map((symbol) => (symbol === "circle" ? [] : vertices(symbol))));
 
 /** SVG path data of a symbol of radius `r` centered at (x, y). */
 export function symbolPath(symbol: SymbolName, x: number, y: number, r: number): string {

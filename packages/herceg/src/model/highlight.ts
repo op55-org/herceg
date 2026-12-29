@@ -1575,7 +1575,8 @@ function paintOf(kit: HighlightKit, mark: Mark, frame: Frame): Paint & { looked:
 }
 
 /** How far a geometry's points and their outlines reach from their centers, at most. */
-const pointReach = ({ radius, ring }: PointGeometry) => radius + (ring?.width ?? 0) / 2;
+const pointReach = ({ radius, ring, cloud }: PointGeometry) =>
+  radius * (cloud?.shapes?.reach ?? 1) + (ring?.width ?? 0) / 2;
 
 /** What a cloud's points keep of their own under a look; those not drawn for want of a value stay so. */
 function lookOver(own: CloudLooks, { fill, opacity, fillOpacity, radius }: Look): CloudLooks {

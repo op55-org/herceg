@@ -525,6 +525,8 @@ export interface PointChannel<V> {
  * value: nothing is made per row.
  */
 export interface PointLooks {
+  /** Names what the rows are given: one whose values stayed looks the same under the same. */
+  key: string;
   /** First field whose resolved channel output leaves a row undrawn; fallbacks that draw are eligible. */
   readonly missing?: ((row: number) => string | undefined) | undefined;
   /** A row's color, an index into `colors`; -1 where it has none, which leaves it undrawn. */
@@ -544,6 +546,8 @@ export interface PointLooks {
   readonly shape?: ((row: number) => number) | undefined;
   /** A series' shape, where its series field gives shapes: its raw value's, whatever its name. */
   readonly seriesShape?: ((series: Series) => number) | undefined;
+  /** The largest radius, of an area where rows have their own. */
+  radius: number;
   /** How far points reach past their centers at most, outlines included. */
   readonly reach: number;
   /** Keys of the values field channels map through ordinal scales: colors, shapes, and sizes. */

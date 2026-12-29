@@ -92,7 +92,7 @@ How the reduction and indexes work is in
 | Up to 10,000 | Canvas |
 | More than 10,000, or fewer where a mark's series have that many together and 200 each on average | WebGL2 (one shared context per page), placed on the GPU so zooming and panning only change shader uniforms |
 
-Sizes, colors, and opacities by field, translucent fills, outlines, and
+Shapes, sizes, colors, and opacities by field, translucent fills, outlines, and
 selections draw on the GPU too, as do points on category axes, dodged and
 jittered, and the points of maps, in facets and over street maps.
 
@@ -101,8 +101,9 @@ jittered, and the points of maps, in facets and over street maps.
   scatter plots, but it can drop subpixel edge coverage.
 - Tooltips find the nearest point through a spatial grid index, on every
   renderer.
-- Swarms, points on a time axis with breaks, and points of other shapes than
-  circles are drawn on the CPU.
+- Swarms, points on a time axis with breaks, and shapes other than circles
+  of a radius past 16 device pixels, or with an outline nearly twice as wide
+  as the smallest one's radius, are drawn on the CPU.
 
 ## Heatmaps, histograms, candlesticks, bars
 

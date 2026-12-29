@@ -372,6 +372,8 @@ export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
   const palette = looks?.palette;
   const index = palette && new (palette.length > 256 ? Float32Array : Uint8ClampedArray)(length);
   const opacities = looks?.opacity && new Float32Array(length);
+  const symbols = looks?.shape && new Uint8ClampedArray(length);
+  const reach = cloud!.shapes?.reach ?? 1;
   const edge = (mark.ring?.width ?? 0) / 2;
   let count = 0;
   for (let k = start; k < end; k++) {
@@ -379,8 +381,9 @@ export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
     const radius = radii ? looks!.radius!(row) : mark.radius;
     const tone = looks?.color ? looks.color(row) : 0;
     const opacity = opacities ? looks!.opacity!(row) : 1;
-    if (!(radius > 0 && tone >= 0 && opacity >= 0)) continue;
-    const r = Math.min(radius + edge, margin);
+    const shape = symbols ? looks!.shape!(row) : 0;
+    if (!(radius > 0 && tone >= 0 && opacity >= 0 && shape >= 0)) continue;
+    const r = Math.min(radius * reach + edge, margin);
     const vx = places?.x ? places.x(row) : x[row]!;
     const vy = places?.y ? places.y(row) : y[row]!;
     if (!(Number.isFinite(vx) && Number.isFinite(vy))) continue;
@@ -395,6 +398,7 @@ export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
     if (radii) radii[count] = radius;
     if (index) index[count] = tone;
     if (opacities) opacities[count] = opacity * mark.fillOpacity;
+    if (symbols) symbols[count] = shape;
     count++;
   }
   return {
@@ -402,7 +406,7 @@ export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
     coords,
     count,
     rows: drawn,
-    ...(looks && { radii, opacities, colors: palette && { index: index!, palette } }),
+    ...(looks && { radii, opacities, symbols, colors: palette && { index: index!, palette } }),
   };
 }
 

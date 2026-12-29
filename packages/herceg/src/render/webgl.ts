@@ -9,7 +9,6 @@
 import type { NumericArray } from "../data/column.ts";
 import type { Mapping } from "../lod/m4.ts";
 import type {
-  CloudLooks,
   CloudPainter,
   FaceGeometry,
   NetworkGeometry,
@@ -31,10 +30,11 @@ export const COVER = `float cover(float d, float h) { return clamp(min(d + .5, h
 // Points are sprites (gl.POINTS), or, past the size a browser draws those at
 // (64 pixels in some), instances of a square each. Without a GPU, browsers
 // draw instances tens of times slower.
-const VERTEX = `#version 300 es
+const vertexSource = (shapes: boolean) => `#version 300 es
 layout(location = 0) in vec2 high;
 layout(location = 1) in vec2 low;
-// A point's own, or one for all: its radius in CSS pixels, and what multiplies the fill.
+// A point's own, or one for all: its radius in CSS pixels (where there are
+// shapes, 4,096 more for each before its own), and what multiplies the fill.
 layout(location = 2) in float radius;
 layout(location = 3) in vec4 tint;
 // The view origin in the data's normalized units, split like the data.
@@ -46,6 +46,8 @@ uniform vec2 offset;
 uniform vec2 within;
 uniform vec4 fill;
 uniform float ratio;
+// How far shapes reach, in radii.
+uniform float wide;
 // The canvas, and half the ring's width, in device pixels as all below.
 uniform vec2 size;
 uniform float edge;
@@ -55,6 +57,7 @@ out vec2 local;
 flat out float extent;
 flat out vec4 color;
 flat out float reach;
+flat out float shape;
 void main() {
   // Subtracting the large parts first keeps precision deep in a zoom.
   vec2 center = ((high - shiftHigh) + (low - shiftLow)) * scale + offset;
@@ -63,8 +66,9 @@ void main() {
     gl_PointSize = 0.0;
     return;
   }
-  reach = radius * ratio;
-  extent = reach + edge + 0.5;
+  shape = ${shapes ? "floor(radius / 4096.0)" : "0.0"};
+  reach = (radius - shape * 4096.0) * ratio;
+  extent = reach * wide + edge + 0.5;
   local = sprites ? vec2(0.0) : (vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0) * extent;
   gl_PointSize = 2.0 * extent;
   color = fill * tint;
@@ -74,7 +78,14 @@ void main() {
   gl_Position = vec4(center + local * 2.0 / size, 0.0, 1.0);
 }`;
 
-const FRAGMENT = `#version 300 es
+/** Pixels a side of the squares shapes' distances are kept in, and how many radii they reach from the center. */
+const TILE = 128;
+const FAR = 2.6;
+/** The farthest places read of them, half a pixel within: rings reaching farther are left to a canvas. */
+const NEAR = FAR - 0.03;
+
+/** Coverage by the distance from a circle's center or, for points of other `shapes`, off their outline. */
+const fragmentSource = (shapes: boolean) => `#version 300 es
 precision highp float;
 in vec2 local;
 flat in float extent;
@@ -87,8 +98,21 @@ uniform vec4 ring;
 uniform vec2 depth;
 out vec4 fragment;
 ${COVER}
+${
+  shapes
+    ? `flat in float shape;
+uniform highp sampler2DArray outlines;
+float away(vec2 p) {
+  if (shape == 0.0) return length(p);
+  // In radii: past its square, as far again as from there, which is too far for a ring.
+  vec2 at = p / reach;
+  vec2 near = clamp(at, -${NEAR}, ${NEAR});
+  return (1.0 + textureLod(outlines, vec3(near / ${2 * FAR} + 0.5, shape), 0.0).r + distance(at, near)) * reach;
+}`
+    : "#define away length"
+}
 void main() {
-  float d = length(sprites ? (gl_PointCoord * 2.0 - 1.0) * extent : local);
+  float d = away(sprites ? (gl_PointCoord * 2.0 - 1.0) * extent : vec2(local.x, -local.y));
   vec4 stroke = ring * cover(d - reach, edge);
   fragment = stroke + color * cover(d, reach) * (1.0 - stroke.a);
   gl_FragDepth = depth.x - depth.y * round(fragment.a * 4096.0) / 4096.0;
@@ -124,6 +148,8 @@ interface Upload extends Held {
   axes: [Normalized, Normalized];
   /** Two floats a point each: its place's two parts, then with looks, its radius and its color's bytes. */
   buffers: WebGLBuffer[];
+  /** The least radius uploaded of points with their own. */
+  least: number;
   /**
    * For streams: the row identity and table `modifiedVersion` of what is
    * uploaded, where its first point sits in the buffers, and how many points
@@ -263,6 +289,8 @@ class Painter implements CloudPainter {
   readonly #canvas: HTMLCanvasElement | OffscreenCanvas;
   readonly #gl: WebGL2RenderingContext;
   readonly #program: Program;
+  /** Draws points of other shapes too, once there are any: null where it does not link. */
+  #shapes: Program | null | undefined;
   readonly #vao: WebGLVertexArrayObject;
   /**
    * Clouds uploaded, by series (its rows for long-format series, which
@@ -293,7 +321,7 @@ class Painter implements CloudPainter {
       failIfMajorPerformanceCaveat: true,
     }) as WebGL2RenderingContext | null | undefined;
     if (!canvas || !gl) return null;
-    const program = link(gl, VERTEX, FRAGMENT);
+    const program = link(gl, vertexSource(false), fragmentSource(false));
     return program ? new Painter(canvas, gl, program) : null;
   }
 
@@ -333,6 +361,7 @@ class Painter implements CloudPainter {
       this.#uploads = new Uploads();
       this.#deep = undefined;
       this.#networks = undefined;
+      this.#shapes = undefined;
     });
   }
 
@@ -428,14 +457,26 @@ class Painter implements CloudPainter {
     if (cloud.end <= cloud.start) return true;
     const gl = this.#gl;
     // Opaque points of several colors paint color by color (see draw/point.ts).
+    const { shapes } = cloud;
+    // A selection may draw them larger than their mark does.
+    if (shapes && mark.radius * pixelRatio > shapes.largest) return false;
+    const edge = ((ring?.width ?? 0) / 2) * pixelRatio;
+    /** Whether the ring of points of radius `r` reaches past what is known of their shape. */
+    const past = (r: number) =>
+      shapes && edge > 0 && edge + 0.5 > r * pixelRatio * (NEAR - shapes.reach);
+    if (past(mark.radius)) return false;
+    if (shapes && this.#shapes === undefined) this.#shapes = shapesProgram(gl, shapes.outlines);
+    const drawing = shapes ? this.#shapes : this.#program;
+    if (!drawing) return false;
     const byColor = mark.opaque && !ring && cloud.looks?.palette !== undefined;
-    let upload = this.#upload(context, cloud, byColor);
+    let upload = this.#upload(context, mark, byColor);
     // A stream's range may still reach points it has dropped (an outlier
     // gone), costing precision; one fresh upload fits it to what is left.
     if (!this.#placeable(upload, cloud, pixelRatio) && upload.stream?.dropped) {
-      upload = this.#upload(context, cloud, byColor, true);
+      upload = this.#upload(context, mark, byColor, true);
     }
     this.#uploads.paint(upload, owner);
+    if (cloud.looks?.radius && past(upload.least)) return false;
 
     // Clip space from the scales' mappings: pixel = offset + (v - origin) * factor,
     // with v = min + u * span for the uploaded u.
@@ -470,8 +511,8 @@ class Painter implements CloudPainter {
     const width = Math.max(1, Math.ceil((plot.x + plot.width) * pixelRatio) - x0);
     const height = Math.max(1, Math.ceil((plot.y + plot.height) * pixelRatio) - y0);
     const css = (pixels: number) => pixels / pixelRatio;
-    const edge = ((ring?.width ?? 0) / 2) * pixelRatio;
-    const extent = mark.radius * pixelRatio + edge + 0.5;
+    const wide = shapes?.reach ?? 1;
+    const extent = mark.radius * wide * pixelRatio + edge + 0.5;
     const sprites = 2 * extent <= this.#gpu.maxPointSize;
     // Browsers may leave out sprites whose center is out of view, so it
     // takes in those that reach the plot.
@@ -496,11 +537,11 @@ class Painter implements CloudPainter {
       this.#layer = { owner, at: [css(x0), css(y0), css(width), css(height)], more: 0 };
     }
     gl.viewport(-pad, -pad, across, down);
-    gl.useProgram(this.#program.program);
+    gl.useProgram(drawing.program);
     gl.bindVertexArray(this.#vao);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const { u } = this.#program;
+    const { u } = drawing;
     gl.uniform2f(u.shiftHigh!, x.high, y.high);
     gl.uniform2f(u.shiftLow!, x.low, y.low);
     gl.uniform2f(u.scale!, x.scale, y.scale);
@@ -508,6 +549,7 @@ class Painter implements CloudPainter {
     const margin = 2 * (cloud.margin ?? UNIFORM_LIMIT) * pixelRatio;
     gl.uniform2f(u.within!, (width + margin) / across, (height + margin) / down);
     gl.uniform1f(u.ratio!, pixelRatio);
+    gl.uniform1f(u.wide!, wide);
     gl.uniform2f(u.size!, across, down);
     gl.uniform1f(u.edge!, edge);
     gl.uniform1i(u.sprites!, sprites ? 1 : 0);
@@ -527,10 +569,10 @@ class Painter implements CloudPainter {
     read(1, 1, 2);
     gl.disableVertexAttribArray(2);
     gl.disableVertexAttribArray(3);
-    gl.vertexAttrib1f(2, mark.radius);
+    gl.vertexAttrib1f(2, (shapes?.symbol ?? 0) * 4096 + mark.radius);
     gl.vertexAttrib4f(3, 1, 1, 1, 1);
-    const { radius, palette, opacity } = cloud.looks ?? {};
-    if (radius) read(2, 2, 1);
+    const { radius, palette, opacity, shape } = cloud.looks ?? {};
+    if (radius || shape) read(2, 2, 1);
     if (palette || opacity) read(3, 2, 0, 4);
     const [r, g, b, a] = palette ? [1, 1, 1, 1] : rgba(context, mark.fill);
     gl.uniform4f(u.fill!, r, g, b, a * mark.fillOpacity);
@@ -602,16 +644,19 @@ class Painter implements CloudPainter {
    */
   #upload(
     context: CanvasRenderingContext2D,
-    cloud: PointCloud,
+    mark: PointGeometry,
     byColor: boolean,
     fresh = false,
   ): Upload {
+    const cloud = mark.cloud!;
     const { looks } = cloud;
     const xLog = cloud.xMap.log;
     const yLog = cloud.yMap.log;
     const length = cloud.rows?.length ?? cloud.y.length;
     const key = cloud.stream?.key ?? cloud.rows ?? cloud.y;
-    const look = `${cloud.places?.key}|${looks && byColor + looks.key}`;
+    // Of radii and shapes, which are uploaded as one, those rows do not have are the mark's.
+    const rest = looks?.shape ? !looks.radius && mark.radius : looks?.radius && mark.symbol;
+    const look = `${cloud.places?.key}|${looks && byColor + looks.key + rest}`;
     const held = this.#clouds.get(key) ?? new Map<string, Upload>();
     const cached = held.get(look);
     if (cached && cached.xLog === xLog && cached.yLog === yLog) {
@@ -621,7 +666,7 @@ class Painter implements CloudPainter {
         cached.rows === cloud.rows &&
         cached.version === cloud.version &&
         cached.length === length;
-      if (!fresh && (current || (cloud.stream && this.#follow(context, cached, cloud))))
+      if (!fresh && (current || (cloud.stream && this.#follow(context, cached, mark))))
         return cached;
     }
     const owners = cached?.owners ?? new Set<object>();
@@ -645,9 +690,10 @@ class Painter implements CloudPainter {
     const low = new Float32Array(capacity * 2);
     encode(xs, ys, length, axes, high, low);
     const columns = [high, low];
+    let least = Infinity;
     if (looks) {
       const own = new Float32Array(capacity * 2);
-      encodeLooks(context, looks, (i) => (rows ? rows[i]! : i), length, own, high);
+      least = encodeLooks(context, mark, (i) => (rows ? rows[i]! : i), length, own, high);
       columns.push(own);
     }
     const gl = this.#gl;
@@ -662,6 +708,7 @@ class Painter implements CloudPainter {
       yLog,
       axes,
       buffers,
+      least,
       bytes: columns.length * high.byteLength,
       owners,
       ...(stream && {
@@ -688,7 +735,8 @@ class Painter implements CloudPainter {
    * written after the last, when they fit the buffers and the normalized
    * range. Whether it could.
    */
-  #follow(context: CanvasRenderingContext2D, upload: Upload, cloud: PointCloud): boolean {
+  #follow(context: CanvasRenderingContext2D, upload: Upload, mark: PointGeometry): boolean {
+    const cloud = mark.cloud!;
     const held = upload.stream;
     const stream = cloud.stream!;
     if (!held || held.modified !== stream.modified) return false;
@@ -711,14 +759,8 @@ class Painter implements CloudPainter {
       const columns = [high, low];
       if (cloud.looks) {
         const own = new Float32Array(count * 2);
-        encodeLooks(
-          context,
-          cloud.looks,
-          (i) => (rows ? rows[kept + i]! : kept + i),
-          count,
-          own,
-          high,
-        );
+        const rowOf = (i: number) => (rows ? rows[kept + i]! : kept + i);
+        upload.least = Math.min(upload.least, encodeLooks(context, mark, rowOf, count, own, high));
         columns.push(own);
       }
       const gl = this.#gl;
@@ -806,29 +848,35 @@ function encode(
 /**
  * Writes what the looks give the first `length` points, `rowOf` each its
  * row, into `own`: a radius, then a color's four bytes. Those without a
- * look they need are marked missing in `high` (see `encode`).
+ * look they need are marked missing in `high` (see `encode`). The least
+ * radius of the others.
  */
 function encodeLooks(
   context: CanvasRenderingContext2D,
-  { radius, color, palette, opacity }: CloudLooks,
+  mark: PointGeometry,
   rowOf: (i: number) => number,
   length: number,
   own: Float32Array,
   high: Float32Array,
-): void {
+): number {
+  const { shapes, looks } = mark.cloud!;
+  const { radius, color, palette, opacity, shape } = looks!;
   const bytes = new Uint8ClampedArray(own.buffer);
   const colors: number[][] = [];
   const white = [1, 1, 1, 1];
+  let least = Infinity;
   for (let i = 0; i < length; i++) {
     const row = rowOf(i);
-    const r = radius ? radius(row) : 1;
+    const r = radius ? radius(row) : mark.radius;
     const tone = color ? color(row) : 0;
     const alpha = opacity ? opacity(row) : 1;
-    if (!(r > 0 && tone >= 0 && alpha >= 0)) {
+    const index = shape ? shape(row) : (shapes?.symbol ?? 0);
+    if (!(r > 0 && tone >= 0 && alpha >= 0 && index >= 0)) {
       high[i * 2] = MISSING;
       continue;
     }
-    own[i * 2] = r;
+    if (r < least) least = r;
+    own[i * 2] = index * 4096 + r;
     let tint = white;
     if (palette) {
       colors[tone] ??= rgba(context, palette[tone]!);
@@ -840,6 +888,43 @@ function encodeLooks(
     bytes[at + 2] = tint[2]! * 255;
     bytes[at + 3] = tint[3]! * alpha * 255;
   }
+  return least;
+}
+
+/** The program for points of every shape, bound to how far each place is off each of `outlines`. */
+function shapesProgram(
+  gl: WebGL2RenderingContext,
+  outlines: readonly (readonly number[])[],
+): Program | null {
+  const program = link(gl, vertexSource(true), fragmentSource(true));
+  // In radii, negative inside, a layer each.
+  const off = new Float32Array(outlines.length * TILE * TILE);
+  let at = 0;
+  for (const v of outlines)
+    for (let j = 0; j < TILE; j++)
+      for (let i = 0; i < TILE; i++) {
+        let nearest = Infinity;
+        let side = 1;
+        // Along each edge, from the corner before to this one.
+        for (let k = 0, from = v.length - 2; k < v.length; from = k, k += 2) {
+          const x = ((i + 0.5) / TILE - 0.5) * 2 * FAR - v[from]!;
+          const y = ((j + 0.5) / TILE - 0.5) * 2 * FAR - v[from + 1]!;
+          const dx = v[k]! - v[from]!;
+          const dy = v[k + 1]! - v[from + 1]!;
+          const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy)));
+          nearest = Math.min(nearest, (x - t * dx) ** 2 + (y - t * dy) ** 2);
+          if (y < 0 !== y < dy && x < (y * dx) / dy) side = -side;
+        }
+        off[at++] = side * Math.sqrt(nearest);
+      }
+  // The only texture of its kind, so it stays bound.
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16F, TILE, TILE, outlines.length);
+  const box = [0, 0, 0, 0, TILE, TILE, outlines.length] as const;
+  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, ...box, gl.RED, gl.FLOAT, off);
+  return program;
 }
 
 /** A cloud's first `length` rows by their colors, low to high, then as they are. */

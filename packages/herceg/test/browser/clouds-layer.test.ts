@@ -18,8 +18,10 @@ import { hasWebGL2 } from "./webgl.ts";
 
 let chart: Chart | undefined;
 afterEach(() => {
+  // Left on the page, later charts would be out of view, where nothing is drawn again.
+  const host = chart?.root.parentElement;
   chart?.destroy();
-  chart?.root.parentElement?.remove();
+  host?.remove();
   chart = undefined;
   vi.restoreAllMocks();
 });
@@ -95,6 +97,7 @@ describe.skipIf(!hasWebGL2())("point series drawn together", () => {
       () => ({ marks: [point(many, { ...encoding, stroke: "#222", strokeWidth: 2 })] }),
       1,
     ],
+    ["a shape each", () => ({ marks: [point(many, { ...encoding, symbol: "s" })] }), 1],
     [
       "some selected",
       () => ({

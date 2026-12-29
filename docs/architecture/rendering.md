@@ -334,10 +334,10 @@ map's points are columns of its projected plane), the table version, and its
 points' looks.
 
 - **Looks** (`CloudLooks`) are what points have of their own: functions of a
-  row giving its radius, its color in a palette, and its opacity, under a key
-  naming their scales. A canvas fallback (`placeCloud`) reads them as the
-  painter does. An outline is the geometry's, one for all, drawn with its
-  point.
+  row giving its radius, its shape, its color in a palette, and its opacity,
+  under a key naming their scales. A canvas fallback (`placeCloud`) reads
+  them as the painter does. An outline is the geometry's, one for all, drawn
+  with its point.
 - **Places** (`PointCloud.places`) are where rows in bands are: a function of
   a row giving its band's index, and how far jitter puts it from there, in
   steps between bands. That is the same at every size, and dodging moves the
@@ -374,6 +374,14 @@ points' looks.
   distance from the center: as WebKit's canvas covers them within a few
   levels, discs under a pixel included. Chrome's and Firefox's canvases round
   edges their own ways.
+- **Shapes** other than circles (`PointCloud.shapes`) are covered by their
+  distance from the shape's outline, which a second program reads from a small
+  texture made for the first of them. A series whose own field gives its shape
+  has one for all its points, and uploads no more than circles do. Shapes of a
+  radius past 16 device pixels are drawn on a canvas (`CLOUD_SHAPE`): the GPU
+  paints the whole square around each. So are those with a ring reaching past
+  the texture: about 1.8 times the smallest radius wide on stars, which reach
+  farthest, and 3.4 on squares.
 - Each coordinate is normalized to [0, 1] over its axis' data range and
   split into a float32 and its float32 remainder (about 48 bits), so zooming
   and panning change only shader uniforms. These are worked out in doubles
@@ -396,9 +404,9 @@ points' looks.
   faithfully (a range that overflows, position error above a quarter pixel
   at the current zoom), without WebGL2, where the browser says it would run
   on the CPU too (`failIfMajorPerformanceCaveat`), after a lost context, with
-  `renderer: "svg"`, for shapes other than circles, for swarms, for points on
-  broken time axes, and in `toSVG()` and `renderToSVG`. Picking always
-  uses the CPU grid index.
+  `renderer: "svg"`, for large shapes other than circles, for swarms, for
+  points on broken time axes, and in `toSVG()` and `renderToSVG`. Picking
+  always uses the CPU grid index.
 
 ### GPU networks
 

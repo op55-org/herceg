@@ -1,7 +1,7 @@
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { pointDrawing } from "../draw/point.ts";
-import { SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../draw/symbols.ts";
+import { outlines, SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../draw/symbols.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
 import type { DisplayTones } from "../fields/colors.ts";
 import type { Breaks } from "../lod/m4.ts";
@@ -301,6 +301,13 @@ function nameOf(object: object): number {
 
 /** Points a series has at least, on average, where the GPU draws several of fewer than `CLOUD_POINTS`. */
 const CLOUD_SERIES = 200;
+
+/**
+ * Radius in device pixels past which a canvas draws shapes other than
+ * circles: the GPU paints every pixel of the square around each, however
+ * many lie over each other, and larger ones' corners would be blunt.
+ */
+const CLOUD_SHAPE = 16;
 
 /** Stream identities of clouds by table, x field, and y field, shared by every chart drawing them. */
 const streamKeys = new WeakMap<Table, Map<string, Map<string, object>>>();
@@ -630,8 +637,8 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
           fill: s.color,
           fillOpacity: opacity,
           opaque,
-          radius: looks?.area ? looks.reach - this.#ringWidth / 2 : radius,
-          symbol: "circle",
+          radius: looks?.radius ?? radius,
+          symbol: SYMBOLS[this.#shape(s)]!,
           ring,
           coords: NO_COORDS,
           count: end - start,
@@ -642,6 +649,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
             start,
             end,
             ...this.#mapped(s, frame),
+            shapes: this.#shapes(s, own),
             looks: own,
             waits:
               box === frame.plot &&
@@ -649,6 +657,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
               !own &&
               !ring &&
               !s.bands &&
+              !this.#shape(s) &&
               end - start >= WAITING_POINTS,
             version: this.table.version,
             stream: this.#stream(s),
@@ -758,18 +767,22 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
 
   /**
    * The series, whose rows look as `own` says, left to the GPU painter, as
-   * clouds. It draws circles, but those in swarms and on axes with breaks,
-   * which are placed on the CPU. Series share a frame's work, so
+   * clouds. Swarms, points on axes with breaks, and large shapes are drawn
+   * on the CPU. Series share a frame's work, so
    * all go to the GPU where together they have the points for it and enough
    * each to be worth a draw; else those that have the points alone.
    */
   clouded(series: readonly Series[], frame: Frame, own?: CloudLooks): Set<Series> {
     const found = new Set<Series>();
-    if (!frame.clouds || this.#swarms || frame.x.breaks !== undefined || this.#symbol !== "circle")
-      return found;
-    const able = series.filter(
-      (s) => !looksOf([s])?.shape && !this.#samples(s, own ?? this.#looks(frame, looksOf([s]))),
-    );
+    if (!frame.clouds || this.#swarms || frame.x.breaks !== undefined) return found;
+    const able = series.filter((s) => {
+      const looks = looksOf([s]);
+      const shape = this.#shape(s);
+      const shaped = shape > 0 || (looks?.shape && !looks.seriesShape);
+      const large = (looks?.radius ?? this.#radius) * frame.pixelRatio > CLOUD_SHAPE;
+      if (shape < 0 || (shaped && large)) return false;
+      return !this.#samples(s, own ?? this.#looks(frame, looks));
+    });
     let [points, drawn] = [0, 0];
     for (const s of able) {
       const [start, end] = this.#visible(s, frame);
@@ -779,6 +792,22 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       drawn++;
     }
     return points > CLOUD_POINTS && points >= CLOUD_SERIES * drawn ? new Set(able) : found;
+  }
+
+  /** The shape of a series' points, an index into SYMBOLS: one for all, but where rows have their own. */
+  #shape(s: Series): number {
+    const looks = looksOf([s]);
+    return looks?.seriesShape && s.length > 0
+      ? looks.shape!(rowOf(s, 0))
+      : SYMBOLS.indexOf(this.#symbol);
+  }
+
+  /** What a cloud says of the shapes of a series whose rows look as `own` says. */
+  #shapes(s: Series, own: CloudLooks | undefined): PointCloud["shapes"] {
+    const symbol = this.#shape(s);
+    if (symbol === 0 && !own?.shape) return undefined;
+    const reach = own?.shape ? Math.max(...this.#reaches) : this.#reaches[symbol]!;
+    return { symbol, reach, largest: CLOUD_SHAPE, outlines: outlines() };
   }
 
   /** Whether overlapping points of a series look like one: filled at full opacity, in colors that all are opaque. */
@@ -840,16 +869,18 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
         display && nameOf(display),
       );
     }
-    if (looks?.color || looks?.area || looks?.opacity) {
-      const { color, colors, area, opacity } = looks;
+    // A series with one shape for all its rows draws it as its symbol.
+    const shape = looks?.seriesShape ? undefined : looks?.shape;
+    if (looks?.color || looks?.area || looks?.opacity || shape) {
+      const { color, colors, area, opacity } = looks!;
       add(
         {
           ...(color && { color, palette: colors }),
           ...(area && { radius: (row) => Math.sqrt(area(row) / Math.PI) }),
           ...(opacity && { opacity }),
+          ...(shape && { shape }),
         },
-        nameOf(looks),
-        colors.length,
+        looks!.key,
       );
     }
     return out.key === "" ? undefined : out;
