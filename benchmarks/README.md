@@ -1098,11 +1098,30 @@ every grid, as a click after a pause meets them; they are not throughput.
 | `sort`, `filter` | From source order to the result, each sample from a reset grid; also the time inside the library's call. |
 | `select` | Under a sort, select one displayed row, or the first half of the rows in display order, and read the selection back. |
 | `append` | An offered load with vsync: 50 slots over 5 s, one per 100 ms with seeded jitter, each appending 1,000 rows (evicting the oldest 1,000 in `rolling` cases, under a number sort in `sorted` ones). Latency from each call to the frame showing it (the first tick apart), time inside the call, lateness against the schedule, ticks delivered of those offered (a grid blocking the main thread misses slots), ticks overtaken before they showed, and frame intervals, dropped and long frames. Each trial starts from a newly mounted grid. |
-| `update` | The same with 100 rows changed per tick, 10 of them on screen: a field no query reads, the sort key, or the filtered field. |
+| `update` | The same with 100 rows changed per tick, 10 of them on screen: a field no query reads, the sort key, or the filtered field; or one row on screen (`framework-cells-update-one`). |
 | `memory` | Heap after creating the fixture, after converting it, with the grid mounted, after a sort, a second after destroying the grid, after two rounds of five more mounts, and after releasing everything; renderer footprint and GPU memory before and after mounting; each sample in a fresh page. |
 
 Streaming ticks keep the grid at the top (`scrollTo(0, 0)` after each
 change), as a live view of the top of its order does.
+
+### Pinned columns
+
+`pinned` scenarios (100,000 x 20 and 1,000,000 x 20: steps down of three
+rows and of a screen) hold the first three columns at the left edge while
+the others are scrolled two columns under them. Each frame's check expects
+the pinned columns' cells, then those of the columns beside them; cells
+behind pinned ones do not count as shown.
+
+| Grid | How it pins columns |
+| --- | --- |
+| Herceg | Columns' `pin: "left"` |
+| TanStack Table | `columnPinning` state; pinned cells sticky at `column.getStart("start")`, and kept rendered by the column virtualizer's `rangeExtractor`, as the documentation's examples do |
+| AG Grid | Columns' `pinned: "left"` |
+| Glide | `freezeColumns` |
+
+Steps are timed to the end of the frame's main-thread work. What pinned
+cells cost the browser after it (compositor layers, in the renderer's
+compositor thread and the GPU process) is not in these times.
 
 ### Looks
 
@@ -1173,7 +1192,9 @@ and tearing down stateful components. React grids draw `ReactCell`
 (`src/grid/react-cells.tsx`), the Vue grid `VueCell`
 (`src/grid/vue-cells.ts`), and the Svelte grid `SvelteCell`
 (`src/grid/svelte-cells/`), each wrapping a `CellView` component. The
-checks are the cells scenarios'.
+checks are the cells scenarios'. One more scenario, `update-one`, changes
+one value on screen, which a framework cell draws, at 10 Hz: how much a
+grid renders for an edit that one cell shows.
 
 | Grid | How it draws framework cells |
 | --- | --- |

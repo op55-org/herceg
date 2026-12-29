@@ -66,16 +66,20 @@ export class Reference {
   readonly cells: boolean | "framework";
   /** Whether grids show the summary scenarios' totals row (summary.ts), which frames are then checked for. */
   readonly summary: boolean;
+  /** Whether grids hold their first columns at the left edge, which frames are then checked for. */
+  readonly pinned: boolean;
 
   constructor(
     table: GridTable,
     looks = false,
     cells: boolean | "framework" = false,
     summary = false,
+    pinned = false,
   ) {
     this.looks = looks;
     this.cells = cells;
     this.summary = summary;
+    this.pinned = pinned;
     this.fields = table.fields;
     this.chunks.push(table);
     this.overrides = table.fields.map(() => new Map());
@@ -381,6 +385,8 @@ export interface Expected {
   content?: (id: number, field: number) => CellContent | undefined;
   /** The totals row's text under each field, when the scenario shows one. */
   totals?: readonly string[];
+  /** Columns held at the left edge, over the others: the first so many fields. */
+  pinned?: number;
   /** Requested scroll offsets; grids clamp them at the end of the content. */
   top: number;
   left: number;
@@ -423,39 +429,47 @@ export function verifyVisible(
     if (shown !== undefined && shown !== id)
       return `display row ${firstRow + r} is row ${shown}, expected ${id}`;
   }
-  const [firstColumn, lastColumn] = visibleRange(v.left, v.width, COLUMN_WIDTH, expected.fields);
-  const columns = lastColumn - firstColumn + 1;
-  if (v.columns.length !== columns || v.columns.some((field, c) => field !== firstColumn + c))
-    return `shows columns ${v.columns.join(",")}, expected ${firstColumn}-${lastColumn}`;
+  // Pinned columns, then those in the width they leave.
+  const pinned = expected.pinned ?? 0;
+  const held = pinned * COLUMN_WIDTH;
+  const [firstColumn, lastColumn] = visibleRange(
+    v.left + held,
+    v.width - held,
+    COLUMN_WIDTH,
+    expected.fields,
+  );
+  const columns = pinned + lastColumn - firstColumn + 1;
+  const fieldAt = (c: number) => (c < pinned ? c : firstColumn + c - pinned);
+  if (v.columns.length !== columns || v.columns.some((field, c) => field !== fieldAt(c)))
+    return `shows columns ${v.columns.join(",")}, expected ${pinned > 0 ? `0-${pinned - 1} pinned and ` : ""}${firstColumn}-${lastColumn}`;
   if (expected.totals)
     for (let c = 0; c < columns; c++) {
-      const want = expected.totals[firstColumn + c];
+      const want = expected.totals[fieldAt(c)];
       const got = v.totals?.[c];
       if (got !== want)
-        return `the totals row's column ${firstColumn + c} shows "${got}", expected "${want}"`;
+        return `the totals row's column ${fieldAt(c)} shows "${got}", expected "${want}"`;
     }
   for (let r = 0; r < rows; r++) {
     const id = expected.idAt(firstRow + r);
     for (let c = 0; c < columns; c++) {
-      const want = expected.text(id, firstColumn + c);
+      const want = expected.text(id, fieldAt(c));
       const got = v.text[r]?.[c];
-      if (got !== want)
-        return `row ${id} column ${firstColumn + c} shows "${got}", expected "${want}"`;
+      if (got !== want) return `row ${id} column ${fieldAt(c)} shows "${got}", expected "${want}"`;
     }
     if (expected.look) {
       for (let c = 0; c < columns; c++) {
-        const want = expected.look(id, firstColumn + c);
+        const want = expected.look(id, fieldAt(c));
         const got = v.looks?.[r]?.[c];
         if (!sameColor(got?.fill, want?.fill) || !sameColor(got?.color, want?.color))
-          return `row ${id} column ${firstColumn + c} looks ${JSON.stringify(got ?? null)}, expected ${JSON.stringify(want ?? null)}`;
+          return `row ${id} column ${fieldAt(c)} looks ${JSON.stringify(got ?? null)}, expected ${JSON.stringify(want ?? null)}`;
       }
     }
     if (expected.content) {
       for (let c = 0; c < columns; c++) {
-        const want = expected.content(id, firstColumn + c);
+        const want = expected.content(id, fieldAt(c));
         const got = v.content?.[r]?.[c];
         if (!sameContent(got, want))
-          return `row ${id} column ${firstColumn + c} draws ${JSON.stringify(got ?? null)}, expected ${JSON.stringify(want ?? null)}`;
+          return `row ${id} column ${fieldAt(c)} draws ${JSON.stringify(got ?? null)}, expected ${JSON.stringify(want ?? null)}`;
       }
     }
     const selected = expected.selected?.(id) ?? false;

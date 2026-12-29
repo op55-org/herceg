@@ -16,7 +16,7 @@ export type GridOperation =
   | "select"
   /** Append batches on a timer (vsync), optionally evicting the oldest rows. */
   | "append"
-  /** Change values of random rows on a timer (vsync). */
+  /** Change values of random rows on a timer (vsync), up to ten of them on screen. */
   | "update"
   /** Heap, DOM, and canvas footprint; destroy and repeated mounts. Driven by the runner. */
   | "memory";
@@ -63,6 +63,8 @@ export interface GridScenario {
   cells?: boolean | "framework";
   /** Grids show the summary scenarios' headings and totals row (summary.ts), its text checked in every frame. */
   summary?: boolean;
+  /** Grids hold their first columns at the left edge (`PINNED_COLUMNS`), the others scrolled two columns under them. */
+  pinned?: boolean;
   description: string;
 }
 
@@ -441,6 +443,22 @@ function cellsFor(name: SizeName, framework = false): GridScenario[] {
       warmup: big ? 0 : 1,
       description: `${shape} with ${cells}: 3 s of ${direction} scrolling, offsets set every frame`,
     })),
+    ...(framework
+      ? [
+          {
+            ...common,
+            id: id("update-one"),
+            operation: "update" as const,
+            field: "n0",
+            batch: 1,
+            rateHz: 10,
+            durationMs: 5000,
+            samples: big ? 1 : 2,
+            warmup: big ? 0 : 1,
+            description: `${shape} with ${cells}: change one value on screen, which a cell draws, at 10 Hz`,
+          },
+        ]
+      : []),
     {
       ...common,
       id: id("memory"),
@@ -451,6 +469,28 @@ function cellsFor(name: SizeName, framework = false): GridScenario[] {
       description: `${shape} with ${cells}: heap, DOM, and canvas footprint; destroy and repeated mounts`,
     },
   ];
+}
+
+/**
+ * Pinned columns at one size: the first three held at the left edge while
+ * the others are scrolled two columns under them, scrolled down.
+ */
+function pinnedFor(name: SizeName): GridScenario[] {
+  const size = SIZES[name];
+  const shape = `${size.rows.toLocaleString("en-US")} x ${size.groups * 20}`;
+  const big = size.rows >= 1_000_000;
+  return (["vertical", "rows"] as const).map((direction) => ({
+    id: `grid-${name}-pinned-scroll-${direction}`,
+    sizeName: name,
+    size,
+    pinned: true,
+    operation: "scroll" as const,
+    direction,
+    samples: big ? 10 : 40,
+    warmup: big ? 2 : 5,
+    timeout: big ? 900 : 300,
+    description: `${shape} with three pinned columns: scroll steps down of ${direction === "rows" ? "three rows" : "a screen"}`,
+  }));
 }
 
 /**
@@ -517,11 +557,13 @@ function summaryFor(name: SizeName): GridScenario[] {
 export const GRID_SCENARIOS: GridScenario[] = [
   ...scenariosFor("10k", false),
   ...scenariosFor("100k", false),
+  ...pinnedFor("100k"),
   ...looksFor("100k"),
   ...cellsFor("100k"),
   ...cellsFor("100k", true),
   ...summaryFor("100k"),
   ...scenariosFor("1m", true),
+  ...pinnedFor("1m"),
   ...looksFor("1m"),
   ...cellsFor("1m"),
   ...cellsFor("1m", true),

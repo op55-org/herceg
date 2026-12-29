@@ -64,9 +64,9 @@ function reorderDictionaries(table: GridTable): GridTable {
 
 async function runMount(adapter: Adapter, s: GridScenario): Promise<GridResult> {
   const table = gridTable(s.size, s.seed);
-  const reference = new Reference(table, s.looks, s.cells, s.summary);
+  const reference = new Reference(table, s.looks, s.cells, s.summary, s.pinned);
   const expected = expectation(reference, null);
-  const looks = { looks: s.looks, cells: s.cells, summary: s.summary };
+  const looks = { looks: s.looks, cells: s.cells, summary: s.summary, pinned: s.pinned };
   const metrics = {
     fromNative: metric("ms"),
     fromColumnar: metric("ms"),
@@ -136,18 +136,20 @@ async function runMount(adapter: Adapter, s: GridScenario): Promise<GridResult> 
 /** Scroll offsets for step `i`: a screen or a few rows down, three columns across (back and forth), or a screen and columns. */
 function scrollStep(s: GridScenario, i: number, rows: number, fields: number): [number, number] {
   if (s.direction === "end") return i % 2 === 0 ? [rows * ROW_HEIGHT, 0] : [0, 0];
-  if (s.direction === "rows") return [(i + 1) * ROWS_DOWN, 0];
+  // Columns under the pinned ones, where there are any, stay two across.
+  const under = s.pinned ? 2 * COLUMN_WIDTH : 0;
+  if (s.direction === "rows") return [(i + 1) * ROWS_DOWN, under];
   const range = Math.max(PAGE_DOWN, rows * ROW_HEIGHT - 2 * GRID_HEIGHT);
   const top = s.direction === "horizontal" ? 0 : ((i + 1) * PAGE_DOWN) % range;
   const span = Math.max(COLUMN_WIDTH, fields * COLUMN_WIDTH - GRID_WIDTH - COLUMN_WIDTH);
   const x = ((i + 1) * PAGE_RIGHT) % (2 * span);
-  const left = s.direction === "vertical" ? 0 : x <= span ? x : 2 * span - x;
+  const left = s.direction === "vertical" ? under : x <= span ? x : 2 * span - x;
   return [top, left];
 }
 
 async function runScroll(adapter: Adapter, s: GridScenario): Promise<GridResult> {
   const table = gridTable(s.size, s.seed);
-  const reference = new Reference(table, s.looks, s.cells, s.summary);
+  const reference = new Reference(table, s.looks, s.cells, s.summary, s.pinned);
   const grid = await mount(adapter, table, reference);
   const stepToFrame = metric("ms");
   const frames = metric("count");
@@ -196,7 +198,7 @@ const WHEEL_DRAIN_MS = 300;
  */
 async function runScrollTrace(adapter: Adapter, s: GridScenario): Promise<GridResult> {
   const table = gridTable(s.size, s.seed);
-  const reference = new Reference(table, s.looks, s.cells, s.summary);
+  const reference = new Reference(table, s.looks, s.cells, s.summary, s.pinned);
   const grid = await mount(adapter, table, reference);
   const refresh = await refreshInterval();
   const wheel = s.direction === "wheel";
@@ -320,7 +322,7 @@ async function runScrollTrace(adapter: Adapter, s: GridScenario): Promise<GridRe
 /** Sort or filter: from source order to the query's result, each sample from a reset grid. */
 async function runQuery(adapter: Adapter, s: GridScenario): Promise<GridResult> {
   const table = gridTable(s.size, s.seed);
-  const reference = new Reference(table, s.looks, s.cells, s.summary);
+  const reference = new Reference(table, s.looks, s.cells, s.summary, s.pinned);
   const grid = await mount(adapter, table, reference);
   const { handle } = grid;
   const sort = s.sort ?? [];
@@ -366,7 +368,7 @@ async function runQuery(adapter: Adapter, s: GridScenario): Promise<GridResult> 
 /** Selects one displayed row or a displayed-order range under a sort, then reads the selection back. */
 async function runSelect(adapter: Adapter, s: GridScenario): Promise<GridResult> {
   const table = gridTable(s.size, s.seed);
-  const reference = new Reference(table, s.looks, s.cells, s.summary);
+  const reference = new Reference(table, s.looks, s.cells, s.summary, s.pinned);
   const grid = await mount(adapter, table, reference);
   const { handle } = grid;
   const range = s.select! < 1;
@@ -538,7 +540,13 @@ export function installGridHarness(adapter: Adapter): void {
       },
       reference() {
         const { scenario, table } = held!;
-        held!.reference = new Reference(table!, scenario.looks, scenario.cells, scenario.summary);
+        held!.reference = new Reference(
+          table!,
+          scenario.looks,
+          scenario.cells,
+          scenario.summary,
+          scenario.pinned,
+        );
         held!.sorted = held!.reference.order(held!.scenario.sort ?? [], null);
       },
       input() {

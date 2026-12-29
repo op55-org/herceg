@@ -20,7 +20,8 @@
 // column groups (two levels of group headers), and the totals row is a
 // pinned bottom row (`pinnedBottomRowData`) whose values adapter code keeps
 // (summary.ts' `TotalsTracker`: Community has no aggregation) and sets
-// again after each transaction.
+// again after each transaction. With pinned columns, the first three are
+// `pinned: "left"`.
 
 import {
   CellStyleModule,
@@ -49,6 +50,7 @@ import {
   HEADER_HEIGHT,
   type MountOptions,
   OVERSCAN_ROWS,
+  PINNED_COLUMNS,
   ROW_HEIGHT,
   type RowFilter,
   type RowObject,
@@ -166,12 +168,13 @@ function mount(
   // Adapter code: the rows' extent, which n4's bars are drawn within.
   const extent = cells ? extentOf(table, "n4") : undefined;
   let membership: { field: string; labels: Set<string> } | null = null;
-  const columnDefs: ColDef<RowObject>[] = fields.map((field) => ({
+  const columnDefs: ColDef<RowObject>[] = fields.map((field, f) => ({
     field: field.name,
     headerName: field.name,
     width: COLUMN_WIDTH,
     resizable: false,
     suppressMovable: true,
+    ...(options.pinned && f < PINNED_COLUMNS && { pinned: "left" as const }),
     sortable: true,
     comparator: missingLast,
     valueFormatter: (params) =>
@@ -246,6 +249,7 @@ function mount(
         selected: (row) => row.classList.contains("ag-row-selected"),
         ...(tracker && { look: styledLook }),
         ...(cells && { content: domContent }),
+        ...(options.pinned && { pinned: PINNED_COLUMNS }),
       });
       if (bottom) {
         const texts = new Map<string, string>();

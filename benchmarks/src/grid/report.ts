@@ -197,6 +197,8 @@ export function gridSection(results: GridResults): string {
       ["scroll-horizontal", "three columns across", withFrames("stepToFrame")],
       ["scroll-diagonal", "both", withFrames("stepToFrame")],
       ["scroll-end", "to the last row and back", withFrames("stepToFrame")],
+      ["pinned-scroll-vertical", "a screen down, three columns pinned", withFrames("stepToFrame")],
+      ["pinned-scroll-rows", "three rows down, three columns pinned", withFrames("stepToFrame")],
     ]),
     grid(
       "Continuous scrolling for 3 s with vsync (frame interval p50 / p95 / p99 ms; dropped frames; incomplete frames)",
@@ -232,6 +234,7 @@ export function gridSection(results: GridResults): string {
         ["update", "change 100 rows, display field", stream],
         ["update-sorted", "change 100 rows, sort key", stream],
         ["update-filtered", "change 100 rows, filtered field", stream],
+        ["framework-cells-update-one", "change one value, framework cells", stream],
       ],
     ),
     grid(

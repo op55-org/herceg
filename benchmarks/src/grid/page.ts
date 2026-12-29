@@ -8,6 +8,7 @@ import {
   GRID_HEIGHT,
   GRID_WIDTH,
   type GridHandle,
+  PINNED_COLUMNS,
   type RowFilter,
   type SortKey,
 } from "./adapter.ts";
@@ -68,6 +69,7 @@ export function expectation(
       content: (id: number, field: number) => reference.content(id, field, extent),
     }),
     ...(reference.summary && { totals: reference.totalTexts() }),
+    ...(reference.pinned && { pinned: PINNED_COLUMNS }),
     top,
     left,
   };
@@ -131,6 +133,7 @@ export async function mount(
     looks: reference.looks,
     cells: reference.cells,
     summary: reference.summary,
+    pinned: reference.pinned,
   });
   await untilCorrect(handle, expectation(reference, null), performance.now());
   return {

@@ -23,7 +23,7 @@
 // URI cells, and bars and symbols custom cells whose renderers draw them
 // with the text (Glide's `drawTextCell`); a cell's content is recorded with
 // it as drawn, and n4's bar's domain is adapter code, found from the rows at
-// mount.
+// mount. With pinned columns, the first three are frozen (`freezeColumns`).
 
 import "@glideapps/glide-data-grid/dist/index.css";
 import {
@@ -51,6 +51,7 @@ import {
   type GridHandle,
   HEADER_HEIGHT,
   type MountOptions,
+  PINNED_COLUMNS,
   ROW_HEIGHT,
   type RowFilter,
   type SortKey,
@@ -406,9 +407,11 @@ interface GridProps {
   editor: RefObject<DataEditorRef | null>;
   drawn: RefObject<Drawn | null>;
   drawCell: DrawCellCallback;
+  /** Columns frozen at the left. */
+  frozen: number;
 }
 
-function Grid({ shown, columns, editor, drawn, drawCell }: GridProps) {
+function Grid({ shown, columns, editor, drawn, drawCell, frozen }: GridProps) {
   const [region, setRegion] = useState<Omit<Drawn, "version" | "rows"> | null>(null);
   // Runs after Glide's own layout effects, in which it draws this commit.
   useLayoutEffect(() => {
@@ -429,6 +432,7 @@ function Grid({ shown, columns, editor, drawn, drawCell }: GridProps) {
       smoothScrollX
       smoothScrollY
       rowMarkers="none"
+      freezeColumns={frozen}
       theme={THEME}
       drawCell={drawCell}
       onVisibleRegionChanged={(range, tx, ty) => setRegion({ x: range.x, y: range.y, tx, ty })}
@@ -446,6 +450,7 @@ function mount(
   const tracker = options.looks ? new LookTracker(table) : undefined;
   // Adapter code: the rows' extent, which n4's bars are drawn within.
   const extent = options.cells === true ? extentOf(table, "n4") : undefined;
+  const frozen = options.pinned ? PINNED_COLUMNS : 0;
   const fieldIndex = new Map(table.fields.map((field, f) => [field.name, f]));
   const columns: GridColumn[] = table.fields.map((field) => ({
     id: field.name,
@@ -526,7 +531,14 @@ function mount(
     };
     flushSync(() =>
       root.render(
-        <Grid shown={shown} columns={columns} editor={editor} drawn={drawn} drawCell={drawCell} />,
+        <Grid
+          shown={shown}
+          columns={columns}
+          editor={editor}
+          drawn={drawn}
+          drawCell={drawCell}
+          frozen={frozen}
+        />,
       ),
     );
   };
@@ -552,11 +564,12 @@ function mount(
       const height = element.clientHeight - HEADER_HEIGHT;
       const width = element.clientWidth;
       const top = region.y * ROW_HEIGHT - region.ty;
-      const left = region.x * COLUMN_WIDTH - region.tx;
+      // The region starts at the first column beside the frozen ones.
+      const left = (region.x - frozen) * COLUMN_WIDTH - region.tx;
       const rows: number[] = [];
       for (let row = region.y; row < region.rows && row * ROW_HEIGHT < top + height - 0.5; row++)
         rows.push(row);
-      const fields: number[] = [];
+      const fields = Array.from({ length: frozen }, (_, col) => col);
       for (
         let col = region.x;
         col < columns.length && col * COLUMN_WIDTH < left + width - 0.5;

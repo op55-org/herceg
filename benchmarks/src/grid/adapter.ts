@@ -13,6 +13,8 @@ export const HEADER_HEIGHT = 32;
 export const COLUMN_WIDTH = 120;
 /** Rows rendered beyond the viewport, for grids that render DOM rows and let it be configured. */
 export const OVERSCAN_ROWS = 10;
+/** Columns the pinned scenarios hold at the left edge: the first three. */
+export const PINNED_COLUMNS = 3;
 
 export interface SortKey {
   field: string;
@@ -147,6 +149,8 @@ export interface MountOptions {
   cells?: boolean | "framework";
   /** Showing the summary scenarios' headings and totals row (summary.ts), read back in `visible`. */
   summary?: boolean;
+  /** Holding the first `PINNED_COLUMNS` columns at the left edge as the others scroll. */
+  pinned?: boolean;
 }
 
 /** Row objects for libraries that take them: `id` plus one property per field. */
@@ -211,11 +215,14 @@ export interface DomGrid {
   look?(cell: Element): CellLook | undefined;
   /** With cells on: what a cell draws beyond its text. */
   content?(cell: Element): CellContent | undefined;
+  /** Columns held at the left edge, over the others: the first so many fields. */
+  pinned?: number;
 }
 
 /**
  * Reads rows and cells that intersect the body viewport from the DOM, by
- * geometry, so rows rendered for overscan or left behind are not counted.
+ * geometry, so rows rendered for overscan or left behind are not counted, nor
+ * cells behind pinned ones.
  */
 export function readDomVisible(grid: DomGrid): Visible {
   const { view } = grid;
@@ -230,10 +237,11 @@ export function readDomVisible(grid: DomGrid): Visible {
   const text: string[][] = [];
   const looks: (CellLook | undefined)[][] = [];
   const content: (CellContent | undefined)[][] = [];
-  const { look, content: drawn } = grid;
+  const { look, content: drawn, pinned = 0 } = grid;
   shown.forEach(({ row }, r) => {
-    const cells: {
+    let cells: {
       x: number;
+      right: number;
       field: number;
       text: string;
       look: CellLook | undefined;
@@ -244,13 +252,26 @@ export function readDomVisible(grid: DomGrid): Visible {
       if (rect.right > view.left + 0.5 && rect.left < view.right - 0.5)
         cells.push({
           x: rect.left,
+          right: rect.right,
           field: grid.cellField(cell),
           text: cell.textContent ?? "",
           look: look?.(cell),
           content: drawn?.(cell),
         });
     }
-    cells.sort((a, b) => a.x - b.x);
+    if (pinned > 0) {
+      // Pinned cells count where they belong, side by side from the grid's edge; others past them.
+      const start = (field: number) => view.left + field * COLUMN_WIDTH;
+      const near = (a: number, b: number) => Math.abs(a - b) < 1;
+      cells = cells.filter(({ field, x, right }) =>
+        field < pinned
+          ? near(x, start(field)) && near(right, start(field + 1))
+          : right > start(pinned) + 0.5,
+      );
+    }
+    // Pinned columns first: one partly behind them starts further left.
+    const isHeld = (cell: { field: number }) => (cell.field < pinned ? 0 : 1);
+    cells.sort((a, b) => isHeld(a) - isHeld(b) || a.x - b.x);
     if (r === 0) columns.push(...cells.map((cell) => cell.field));
     // Align every row with the first row's columns; a missing cell reads as blank.
     const byField = new Map(cells.map((cell) => [cell.field, cell]));

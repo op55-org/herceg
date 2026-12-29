@@ -18,6 +18,7 @@
 // and n1's display a link; the grid finds n4's bar's domain from the rows.
 // With framework cells (herceg-react, herceg-vue, herceg-svelte), columns
 // draw only text here, and the component's `cells` draw the content.
+// With pinned columns, the first three take `pin: "left"`.
 // With the summary, columns take headings, and the model the view's totals
 // (`rowTotals`), which follow appends and drops as the table streams.
 
@@ -52,6 +53,7 @@ import {
   type GridHandle,
   HEADER_HEIGHT,
   type MountOptions,
+  PINNED_COLUMNS,
   ROW_HEIGHT,
   readDomVisible,
   scrollport,
@@ -244,6 +246,7 @@ export function hercegHandle(
     field: field.name,
     width: COLUMN_WIDTH,
     align: "start",
+    ...(options.pinned && f < PINNED_COLUMNS && { pin: "left" }),
     ...(looks && ENCODE[field.name] && { encode: ENCODE[field.name] }),
     ...(cells && (CELL_FIELDS as readonly string[]).includes(field.name) && CELLS[field.name]),
     ...(summary && {
@@ -322,6 +325,7 @@ export function hercegHandle(
         ...(looks && { look: lookOf }),
         ...(cells && { content: contentOf }),
         ...(framework && { content: domContent }),
+        ...(options.pinned && { pinned: PINNED_COLUMNS }),
       });
       if (totalsRow) {
         const texts = new Map<number, string>();

@@ -52,12 +52,17 @@ function topWindow(reference: Reference, order: readonly number[] | null): Expec
   const looks =
     domain &&
     ids.map((id) => Array.from({ length: fields }, (_, f) => reference.look(id, f, domain)));
+  const extent = reference.cells ? reference.barExtent() : undefined;
+  const content =
+    extent &&
+    ids.map((id) => Array.from({ length: fields }, (_, f) => reference.content(id, f, extent)));
   return {
     count,
     fields: reference.fields.length,
     idAt: (i) => ids[i]!,
     text: (id, field) => text[ids.indexOf(id)]?.[field] ?? "(outside the checked window)",
     ...(looks && { look: (id: number, field: number) => looks[ids.indexOf(id)]?.[field] }),
+    ...(content && { content: (id: number, field: number) => content[ids.indexOf(id)]?.[field] }),
     ...(reference.summary && { totals: reference.totalTexts() }),
     top: 0,
     left: 0,
@@ -95,10 +100,10 @@ function buildTicks(s: GridScenario, table: GridTable, count: number): Tick[] {
       };
     } else {
       const field = reference.fieldIndex(s.field!);
-      // Ten rows on screen, the rest anywhere.
+      // Up to ten rows on screen, the rest anywhere.
       const onScreen = new Set<number>();
       const shown = Math.min(20, order ? order.length : reference.length);
-      while (onScreen.size < Math.min(10, shown)) {
+      while (onScreen.size < Math.min(10, shown, s.batch!)) {
         const index = Math.floor(next() * shown);
         onScreen.add(order ? order[index]! : reference.start + index);
       }

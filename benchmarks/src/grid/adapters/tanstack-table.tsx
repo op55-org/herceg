@@ -18,11 +18,16 @@
 // whose header rows draw the groups over the columns in view, and a footer
 // row sticky at the bottom shows totals adapter code keeps (summary.ts'
 // `TotalsTracker`: the table has no totals of its own), rendered again with
-// the rows after each change.
+// the rows after each change. With pinned columns, the first three are pinned
+// at the start (`columnPinning`) and their cells sticky at `getStart`, as
+// its column pinning example does, and the column virtualizer keeps them
+// rendered (`rangeExtractor`, as Virtual's sticky example does).
 
 import {
   type ColumnFiltersState,
   columnFilteringFeature,
+  columnPinningFeature,
+  columnSizingFeature,
   createColumnHelper,
   createFilteredRowModel,
   createSortedRowModel,
@@ -37,7 +42,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -50,6 +55,7 @@ import {
   HEADER_HEIGHT,
   type MountOptions,
   OVERSCAN_ROWS,
+  PINNED_COLUMNS,
   ROW_HEIGHT,
   type RowObject,
   readDomVisible,
@@ -71,7 +77,9 @@ const features = tableFeatures({
   filterFns: { inNumberRange: filterFn_inNumberRange },
   rowSelectionFeature,
 });
-type Features = typeof features;
+/** With column pinning, which only the pinned scenarios' tables have. */
+const pinnedFeatures = tableFeatures({ ...features, columnPinningFeature, columnSizingFeature });
+type Features = typeof pinnedFeatures;
 type Table = ReactTable<Features, RowObject>;
 
 const helper = createColumnHelper<Features, RowObject>();
@@ -88,6 +96,7 @@ function columnsFor(
     fields.map((field) =>
       helper.accessor(field.name, {
         header: field.name,
+        size: COLUMN_WIDTH,
         cell:
           cells && (CELL_FIELDS as readonly string[]).includes(field.name)
             ? (info) => {
@@ -137,6 +146,8 @@ const CSS = `
 .tt-grid th{height:${HEADER_HEIGHT}px;font-weight:600;border-bottom:1px solid #ddd}
 .tt-grid td{height:${ROW_HEIGHT}px;border-bottom:1px solid #eee}
 .tt-grid tr[aria-selected=true]{background:#dbe9fb}
+.tt-grid .tt-pinned{position:sticky;z-index:1;background:#fff}
+.tt-grid thead .tt-pinned{background:#f8f8f8}
 .tt-grid tfoot{display:grid;position:sticky;bottom:0;z-index:1;background:#f8f8f8}
 .tt-grid tfoot td{font-weight:600;border-top:1px solid #ddd}
 .tt-grid .tt-group{position:relative;height:${HEADER_HEIGHT}px}
@@ -159,6 +170,8 @@ interface GridProps {
   looks: { fields: GridField[]; domain: LookDomain } | undefined;
   /** With the summary: the fields, and each totalled field's total. */
   totals: { fields: GridField[]; values: Record<string, number> } | undefined;
+  /** Names of the columns pinned at the start: the first ones, if any. */
+  pinnedIds: string[];
 }
 
 /** A row object's value of a looks field: NaN for missing numbers. */
@@ -174,9 +187,10 @@ function styledLook(cell: Element): CellLook | undefined {
   return { fill: backgroundColor || undefined, color: color || undefined };
 }
 
-function Grid({ state, columns, table: tableRef, scroller, looks, totals }: GridProps) {
+function Grid({ state, columns, table: tableRef, scroller, looks, totals, pinnedIds }: GridProps) {
+  const pinned = pinnedIds.length;
   const table = useTable({
-    features,
+    features: pinned > 0 ? pinnedFeatures : (features as unknown as Features),
     columns,
     data: state.data,
     getRowId: (row) => String(row.id),
@@ -184,6 +198,9 @@ function Grid({ state, columns, table: tableRef, scroller, looks, totals }: Grid
       sorting: state.sorting,
       columnFilters: state.columnFilters,
       rowSelection: state.rowSelection,
+      ...(pinned > 0 && {
+        columnPinning: { start: pinnedIds, end: [] },
+      }),
     },
   });
   tableRef.current = table;
@@ -202,16 +219,27 @@ function Grid({ state, columns, table: tableRef, scroller, looks, totals }: Grid
     getItemKey,
     overscan: OVERSCAN_ROWS,
   });
+  // The pinned columns, then those in view beside them.
+  const rangeExtractor = useCallback(
+    (range: Range) => [
+      ...Array.from({ length: pinned }, (_, c) => c),
+      ...defaultRangeExtractor(range).filter((c) => c >= pinned),
+    ],
+    [pinned],
+  );
   const columnVirtualizer = useVirtualizer({
     count: headers.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => COLUMN_WIDTH,
     horizontal: true,
     overscan: 3,
+    ...(pinned > 0 && { rangeExtractor }),
   });
-  const virtualColumns = columnVirtualizer.getVirtualItems();
+  const allColumns = columnVirtualizer.getVirtualItems();
+  const pinnedColumns = allColumns.slice(0, pinned);
+  const virtualColumns = allColumns.slice(pinned);
   const width = columnVirtualizer.getTotalSize();
-  const paddingLeft = virtualColumns[0]?.start ?? 0;
+  const paddingLeft = (virtualColumns[0]?.start ?? 0) - pinned * COLUMN_WIDTH;
   const paddingRight = width - (virtualColumns.at(-1)?.end ?? 0);
   const pad = (size: number, Cell: "th" | "td") =>
     size > 0 ? <Cell style={{ width: size, padding: 0 }} /> : null;
@@ -248,6 +276,15 @@ function Grid({ state, columns, table: tableRef, scroller, looks, totals }: Grid
             );
           })}
           <tr style={{ width }}>
+            {pinnedColumns.map((column) => {
+              const header = headers[column.index]!;
+              const left = header.column.getStart("start");
+              return (
+                <th key={header.id} className="tt-pinned" style={{ width: COLUMN_WIDTH, left }}>
+                  <table.FlexRender header={header} />
+                </th>
+              );
+            })}
             {pad(paddingLeft, "th")}
             {virtualColumns.map((column) => {
               const header = headers[column.index]!;
@@ -273,6 +310,19 @@ function Grid({ state, columns, table: tableRef, scroller, looks, totals }: Grid
                 aria-selected={row.getIsSelected()}
                 style={{ position: "absolute", transform: `translateY(${item.start}px)`, width }}
               >
+                {pinnedColumns.map((column) => {
+                  const cell = cells[column.index]!;
+                  return (
+                    <td
+                      key={cell.id}
+                      data-field={column.index}
+                      className="tt-pinned"
+                      style={{ width: COLUMN_WIDTH, left: cell.column.getStart("start") }}
+                    >
+                      <table.FlexRender cell={cell} />
+                    </td>
+                  );
+                })}
                 {pad(paddingLeft, "td")}
                 {virtualColumns.map((column) => {
                   const cell = cells[column.index]!;
@@ -346,6 +396,9 @@ function mount(
     options.summary,
   );
   const totals = options.summary ? new TotalsTracker(gridTable) : undefined;
+  const pinnedIds = options.pinned
+    ? fields.slice(0, PINNED_COLUMNS).map((field) => field.name)
+    : [];
   const table: RefObject<Table | null> = { current: null };
   const scroller: RefObject<HTMLDivElement | null> = { current: null };
   const root = createRoot(container);
@@ -369,6 +422,7 @@ function mount(
           scroller={scroller}
           looks={looks}
           totals={summary}
+          pinnedIds={pinnedIds}
         />,
       ),
     );
@@ -398,6 +452,7 @@ function mount(
         selected: (row) => row.getAttribute("aria-selected") === "true",
         ...(tracker && { look: styledLook }),
         ...(cells && { content: domContent }),
+        ...(options.pinned && { pinned: PINNED_COLUMNS }),
       });
       if (footer) {
         const texts = new Map<number, string>();
