@@ -21,7 +21,7 @@ import { clearDomain, type DomainFit } from "../model/clearance.ts";
 import type { MarkFeatures } from "../model/features.ts";
 import { asksFeatures, type RowPaint } from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
-import { type Nearest, TIE } from "../model/nearest.ts";
+import { type Nearest, TIE, visitNear } from "../model/nearest.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
 import { BAR_NAMES } from "../options/names.ts";
 import { alphaOf } from "../scale/alpha.ts";
@@ -1467,8 +1467,19 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
       };
       const [start, end] = this.range(s, frame);
       const target = along.invert(middle);
-      if (horizontal || this.#categorical || !s.sorted || s.places?.x || !Number.isFinite(target)) {
+      if (!Number.isFinite(target)) {
         for (let k = start; k < end; k++) consider(k);
+        continue;
+      }
+      if (horizontal || this.#categorical || !s.sorted || s.places?.x) {
+        visitNear(
+          s,
+          horizontal ? "y" : "x",
+          along,
+          middle,
+          () => found.limit + reach,
+          (k) => k >= start && k < end && consider(k),
+        );
         continue;
       }
       // The least distance of position k's bar from the pointer, by its place along x

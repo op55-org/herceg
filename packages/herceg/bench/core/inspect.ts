@@ -2,6 +2,7 @@
 
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { ChartModel } from "../../src/model/model.ts";
@@ -113,4 +114,34 @@ export async function run(): Promise<void> {
     },
     { warmup: 3, samples: 15 },
   );
+
+  // Bars over categories, whose rows are in no order inspection knows of:
+  // a bar a category in the axis' order, and five a category in any.
+  for (const [rows, categories, series] of [
+    [100_000, 100_000, 1],
+    [100_000, 20_000, 5],
+  ] as const) {
+    const bars = table({
+      c: Array.from({ length: rows }, (_, i) =>
+        series === 1 ? `c${i}` : `c${(i * 7919) % categories}`,
+      ),
+      s: Array.from({ length: rows }, (_, i) => `s${Math.floor((i * series) / rows)}`),
+      v: Float64Array.from({ length: rows }, (_, i) => 1 + (i % 37)),
+    });
+    for (const mode of ["nearest-x", "nearest"] as const) {
+      const model = new ChartModel({
+        locale: "en-US",
+        marks: [bar(bars, { x: "c", y: "v", series: "s" })],
+        inspection: { mode },
+      });
+      model.setSize(1000, 400, 1);
+      model.scene(estimateText);
+      let place = 0;
+      measure(
+        `inspect: 100k bars over ${categories / 1000}k categories, ${mode}`,
+        () => model.inspect(100 + ((place++ * 131) % 850), 200),
+        { warmup: 5, samples: 40 },
+      );
+    }
+  }
 }

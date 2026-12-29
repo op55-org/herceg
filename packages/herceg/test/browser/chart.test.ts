@@ -1111,6 +1111,7 @@ describe("events and brushing", () => {
       marks: [line(table({ t: [0, 1, 2, 3], v: [1, 2, 3, 4] }), { x: "t", y: "v" })],
     });
     chart.select([1, 2]);
+    await chart.loading;
     const x = xScale(modelOf(chart))!;
     press(chart.root, "pointerdown", x.map(0.5), 150);
     press(chart.root, "pointermove", x.map(0.5) + 40, 150);

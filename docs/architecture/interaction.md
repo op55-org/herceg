@@ -29,8 +29,8 @@ the model's `inspect()`.
 
 | Mode | Search |
 | --- | --- |
-| `nearest-x` | Binary search for the nearest x in each sorted series (O(log n) per series), reporting every visible series there. Only points inside the visible x range count. |
-| `nearest-y` | The same along y, for horizontal bars (few per band axis, so scanned). |
+| `nearest-x` | Binary search for the nearest x in each sorted series (O(log n) per series), reporting every visible series there; series in no order, bars over categories among them, are scanned (`visitNear`). Only points inside the visible x range count. |
+| `nearest-y` | The same along y, for horizontal bars. |
 | `nearest` | The closest point on screen: outward from the nearest x until points are farther away horizontally than the best match. Points, heatmaps, 2D histograms, and contours answer with their own index. |
 
 - Marks only choose the default mode: `nearest-x` when every mark is drawn
@@ -84,7 +84,10 @@ the model's `inspect()`.
   not drawn, about a million rows a side (about 20 ms in `bench:core`). A sorted series reads nothing
   between two drawn points its path ends between
   (`SeriesFeatures.pathEnds`: continuity gaps, `where`); unsorted series
-  are scanned, and left out by `previous` and `next`. Marks with
+  are scanned, and left out by `previous` and `next`. A scan
+  (`visitNear`) passes rows by on their value alone, about 5 ns each,
+  outside a reach of the pointer that starts at 8 pixels and grows until it
+  holds what is nearest, so it keeps no index. Marks with
   `inspect: false` show no series to read.
 - `inspection: false` is the controller's: the pointer reads nothing, while
   the model's inspector stays, so the keyboard reads as before.

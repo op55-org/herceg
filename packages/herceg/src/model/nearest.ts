@@ -11,6 +11,8 @@
 
 import type { Hit, Mark } from "../marks/mark.ts";
 import { litOverSeries } from "../marks/mark.ts";
+import { placeAt, rowOf, type Series } from "../marks/series.ts";
+import type { PositionScale } from "../scale/scale.ts";
 
 /** Pixels apart that distances to the pointer tie within, in 2D. */
 export const TIE = 1e-3;
@@ -150,5 +152,61 @@ export function earliest(
       return wins;
     }, limit);
     if (again || best < 0 || passed > limit()) return best;
+  }
+}
+
+/** Where `s` places its positions along `axis`, as `placeAt` does, for reading many. */
+export function placing(s: Series, axis: "x" | "y"): (k: number) => number {
+  const { [axis]: values, rows } = s;
+  if (s.places?.[axis]) return (k) => placeAt(s, axis, rowOf(s, k));
+  return rows ? (k) => values[rows[k]!]! : (k) => values[k]!;
+}
+
+/**
+ * Scans a series in no order along `axis` for what is near `pixel` on
+ * `scale`: hands `visit` each position placed within `limit()` pixels of
+ * it once, and where, and some farther ones. Over categories, each scan
+ * reaches farther than the last, until the limit, which lessens as nearer
+ * ones are found, is within its reach: in one scan of rows in order of
+ * place, each up to the pointer would be nearer than the last. Other
+ * scales are scanned once, as their values are not told by a reach of
+ * pixels exactly (logarithms), or not cheaply (breaks).
+ */
+export function visitNear(
+  s: Series,
+  axis: "x" | "y",
+  scale: PositionScale,
+  pixel: number,
+  limit: () => number,
+  visit: (k: number, place: number) => void,
+): void {
+  const at = placing(s, axis);
+  if (scale.type !== "band") {
+    for (let k = 0; k < s.length; k++) visit(k, at(k));
+    return;
+  }
+  /** The places within `pixels` of the pointer, and half a pixel more, for rounding. */
+  const around = (pixels: number): [number, number] => {
+    const [a, b] = [scale.invert(pixel - pixels - 0.5), scale.invert(pixel + pixels + 0.5)];
+    // A scale of no length draws every value at one place.
+    return a < b ? [a, b] : b < a ? [b, a] : [-Infinity, Infinity];
+  };
+  // The places every row of was visited: the last scan's, whose limit stayed out of its reach.
+  let [seenFrom, seenTo] = [Infinity, -Infinity];
+  for (let reach = 8; ; reach = reach < 4096 ? reach * 8 : Infinity) {
+    let within = Math.min(limit(), reach);
+    let [from, to] = around(within);
+    const [first, last] = [from, to];
+    for (let k = 0; k < s.length; k++) {
+      const place = at(k);
+      if (!(place >= from && place <= to) || (place >= seenFrom && place <= seenTo)) continue;
+      visit(k, place);
+      const next = Math.min(limit(), reach);
+      if (next === within) continue;
+      within = next;
+      [from, to] = around(within);
+    }
+    if (limit() <= reach) return;
+    [seenFrom, seenTo] = [first, last];
   }
 }

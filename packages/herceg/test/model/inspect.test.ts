@@ -1,6 +1,7 @@
 // Inspected points name their mark, their series, and the row of the mark's
 // table they are, so applications can act on the record under the pointer.
 import { describe, expect, it } from "vitest";
+import { time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { type FeatureCollection, fromGeoJSON } from "../../src/data/geojson.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -24,6 +25,7 @@ import { treemap } from "../../src/marks/treemap.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { facet } from "../../src/model/facet.ts";
 import { type ChartConfig, ChartModel, type Inspection } from "../../src/model/model.ts";
+import { timeBreaks } from "../../src/scale/breaks.ts";
 import { contractTest } from "../helpers/contracts.ts";
 import { positionOf } from "../helpers/keyboard.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
@@ -254,6 +256,72 @@ describe("inspected items", () => {
     // The pointer finds the same.
     const { px, py } = model.inspectItem(JSON.stringify(["cities", 1]))!.points[0]!;
     expect(identities(model.inspect(px, py))![0]!.mark).toBe(1);
+  });
+});
+
+describe("bars over many categories", () => {
+  it("are read at the nearest category with a bar, checking few others", () => {
+    const count = 3000;
+    // Runs of categories without a bar, up to 200 long.
+    const y = Array.from({ length: count }, (_, i) => (i % 401 < 200 ? Number.NaN : 1 + (i % 9)));
+    const c = y.map((_, i) => `c${i}`);
+    for (const across of [false, true]) {
+      const spec = across ? { x: "y", y: "c" } : { x: "c", y: "y" };
+      const model = build({ marks: [bar(table({ c, y }), spec as { x: "c"; y: "y" })] });
+      const axis = across ? "y" : "x";
+      const inspector = model.inspectorOf("")!;
+      const { plot, [axis]: scale } = inspector.frame;
+      let checked = 0;
+      const drawn = inspector.drawn.bind(inspector);
+      inspector.drawn = (s, row) => {
+        checked++;
+        return drawn(s, row);
+      };
+      const [start, size] = across ? [plot.y, plot.height] : [plot.x, plot.width];
+      const places = Array.from({ length: 40 }, (_, i) => start + ((i + 0.3) / 40) * size);
+      const read = places.map((at) => {
+        const point = across ? [plot.x + 5, at] : [at, plot.y + 5];
+        return model.inspect(point[0]!, point[1]!)!.points[0]!.row!;
+      });
+      const nearest = places.map((at) =>
+        y.reduce((best, value, row) => {
+          const off = (k: number) => Math.abs(scale.map(k) - at);
+          return !Number.isNaN(value) && (best < 0 || off(row) < off(best)) ? row : best;
+        }, -1),
+      );
+      expect(read).toEqual(nearest);
+      expect(checked / places.length).toBeLessThan(count / 10);
+    }
+  });
+
+  it("checks each row of one category once, where none has a bar", () => {
+    const rows = 1000;
+    const c = Array.from({ length: rows }, () => "a");
+    const bars = bar(table({ c, y: new Float64Array(rows).fill(Number.NaN) }), { x: "c", y: "y" });
+    const model = build({ marks: [bars] });
+    const inspector = model.inspectorOf("")!;
+    let checked = 0;
+    inspector.drawn = () => {
+      checked++;
+      return undefined;
+    };
+    const { plot } = inspector.frame;
+    expect(model.inspect(plot.x + 0.4 * plot.width, 150)).toBeUndefined();
+    expect(checked).toBe(rows);
+  });
+
+  it("reads rows in no order on a time axis with breaks", () => {
+    // Bug: it looked thousands of pixels around, which laid out centuries of weekends.
+    const DAY = 86_400_000;
+    const points = table({ t: time([DAY, 0]), y: [Number.NaN, Number.NaN] });
+    const model = build({
+      x: {
+        domain: [0, Date.UTC(2070, 0, 1)],
+        breaks: timeBreaks([{ weekdays: ["sat", "sun"] }]),
+      },
+      marks: [point(points, { x: "t", y: "y" })],
+    });
+    expect(model.inspect(150, 150, "nearest-x")).toBeUndefined();
   });
 });
 

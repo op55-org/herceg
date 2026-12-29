@@ -24,7 +24,14 @@ import type {
 } from "../marks/tooltip-fields.ts";
 import type { PositionScale } from "../scale/scale.ts";
 import type { InspectionMode, Snap } from "../spec/spec.ts";
-import { earliest, type Nearest, settle, type TakeEarliest } from "./nearest.ts";
+import {
+  earliest,
+  type Nearest,
+  placing,
+  settle,
+  type TakeEarliest,
+  visitNear,
+} from "./nearest.ts";
 
 /** One point of an inspection: a series' point, or a layout mark's item. */
 export interface InspectedPoint {
@@ -404,7 +411,7 @@ export class Inspector {
       const hi = Math.max(domain[0], domain[1]);
       const target = scale.invert(pointer);
       // Values as drawn: a panel's own categories are places of the chart's (`placeAt`).
-      const at = (k: number) => placeAt(s, axis, rowOf(s, k));
+      const at = placing(s, axis);
       // What is read is in view on its side of the pointer's value (as that
       // value is), and within reach of it.
       const keep = (v: number) =>
@@ -447,20 +454,14 @@ export class Inspector {
         }
       } else if (!side) {
         if (ends && inGap(s, at, ends, target)) continue;
-        // By a scan: unsorted series may hold several rows at one position
+        // By scans: unsorted series may hold several rows at one position
         // (long-format bars), some of them missing, so every row is checked.
-        search = (take, limit) => {
-          // The limit changes only as rows are taken.
-          let bound = limit();
-          for (let k = 0; k < s.length; k++) {
-            const v = at(k);
-            if (!(v >= lo && v <= hi && keep(v))) continue;
+        search = (take, limit) =>
+          visitNear(s, axis, scale, pointer, limit, (k, v) => {
+            if (!(v >= lo && v <= hi && keep(v))) return;
             const distance = Math.abs(scale.map(v) - pointer);
-            if (!(distance <= bound) || !this.drawn(s, rowOf(s, k))) continue;
-            take(k, distance, v);
-            bound = limit();
-          }
-        };
+            if (distance <= limit() && this.drawn(s, rowOf(s, k))) take(k, distance, v);
+          });
       }
       if (search && shared) {
         searches.push([search, owner]);
@@ -785,7 +786,7 @@ export class Inspector {
   #positionAt(s: Series, axis: "x" | "y", value: number): number {
     // Of several points at this x, the first one drawn.
     const sorted = s.sorted && (axis === "x" || !!this.#ownerOf.get(s)!.mark.place);
-    const at = sorted ? (k: number) => xAt(s, k) : (k: number) => placeAt(s, axis, rowOf(s, k));
+    const at = sorted ? (k: number) => xAt(s, k) : placing(s, axis);
     return this.#firstAt(s, at, value, sorted);
   }
 
