@@ -2,6 +2,7 @@
 
 import { formatWriter } from "../../src/format/patterns.ts";
 import { unitWriter } from "../../src/format/units.ts";
+import { toWall } from "../../src/format/zone.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { measure } from "./shared.ts";
 
@@ -35,6 +36,18 @@ export async function run(): Promise<void> {
       for (let i = 0; i < values.length; i++) write(values[i]!);
     });
   }
+  // Two years of hours in a named zone, as a calendar heatmap reads them.
+  const hours = Float64Array.from({ length: 17_520 }, (_, i) => Date.UTC(2024, 0, 1) + i * 3.6e6);
+  let year = 0;
+  measure(
+    "format: 17,520 hours on New York's clock, first read",
+    () => {
+      // Other years each time: offsets read once are kept.
+      const ago = (year++ % 40) * 2 * 365 * 86_400_000;
+      for (const t of hours) toWall("America/New_York", t - ago);
+    },
+    { warmup: 3, samples: 10 },
+  );
   const ticks = Array.from({ length: 8 }, (_, i) => i * 250_000);
   for (const format of [{ duration: "millisecond" }, { si: "B" }] as const) {
     const writer = unitWriter(GUIDE_KIT, format, "en-US", "bench");
