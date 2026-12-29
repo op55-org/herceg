@@ -57,6 +57,8 @@ function run() {
   runningSince = took;
   const reports = [...pending].map((item) => item.visible && attempt(() => item.read?.()));
   for (const tell of reports) if (tell) attempt(tell);
+  // Before a print this runs outside the frame asked for, which has nothing left to do.
+  cancelAnimationFrame(frame);
   frame = 0;
   took = performance.now() - took;
   const due = [...pending];
@@ -140,10 +142,33 @@ function intersected(entries: IntersectionObserverEntry[]) {
   for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
 }
 
+/**
+ * Draws what charts out of view hold back, and ends what plays, as the page
+ * prints them all as they are drawn; each is then observed anew.
+ */
+function beforePrint(): void {
+  const tell = (visible: boolean) => {
+    for (const listener of listeners.values()) listener(visible);
+  };
+  tell(true);
+  run();
+  // A chart leaving the viewport ends its transitions, which that frame may have started.
+  tell(false);
+  tell(true);
+  run();
+  for (const element of listeners.keys()) {
+    observer!.unobserve(element);
+    observer!.observe(element);
+  }
+}
+
 /** Reports when `element` enters or leaves the viewport. Returns a stop function. */
 export function observeVisibility(element: Element, listener: VisibilityListener): () => void {
   if (typeof IntersectionObserver === "undefined") return () => {};
-  observer ??= new IntersectionObserver(intersected);
+  if (!observer) {
+    observer = new IntersectionObserver(intersected);
+    window.addEventListener("beforeprint", beforePrint);
+  }
   listeners.set(element, listener);
   observer.observe(element);
   return () => {

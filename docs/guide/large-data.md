@@ -153,12 +153,12 @@ positions in common cost more than their rows.
 - All charts share one animation-frame loop, so a dashboard redraws once
   per frame.
 - After the first frame, charts outside the viewport wait to draw
-  scheduled changes until they scroll into view. When a dialog covers a
-  chart, call `chart.setCovered(true)` to apply the same rule. Call
-  `chart.setCovered(false)` when the dialog closes. The chart draws the
-  latest state once it is both uncovered and in view. [Street maps](maps.md#street-maps)
-  also pause new tile requests while covered, offscreen or in a hidden
-  document.
+  scheduled changes until they scroll into view or the page prints. When a
+  dialog covers a chart, call `chart.setCovered(true)` to apply the same
+  rule. Call `chart.setCovered(false)` when the dialog closes. The chart
+  draws the latest state once it is both uncovered and in view.
+  [Street maps](maps.md#street-maps) also pause new tile requests while
+  covered, offscreen or in a hidden document.
 - Charts reading one table share its storage and indexes; nothing is
   copied per chart.
 - Each chart loads its interaction code right after its first frame, so a

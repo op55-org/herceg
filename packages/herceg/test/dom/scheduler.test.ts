@@ -12,6 +12,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.spyOn(performance, "now").mockImplementation(() => time);
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
 });
 
 afterEach(() => {
