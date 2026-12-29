@@ -653,6 +653,15 @@ export interface PointCloud {
   end: number;
   xMap: Mapping;
   yMap: Mapping;
+  /**
+   * Where rows are along a scale, on axes where not at their column's value:
+   * points in bands. A row under the same key stays at its place.
+   */
+  places?: {
+    key: string;
+    x?: ((row: number) => number) | undefined;
+    y?: ((row: number) => number) | undefined;
+  };
   /** What each point has of its own; without them, all are drawn alike. */
   looks?: CloudLooks | undefined;
   /**

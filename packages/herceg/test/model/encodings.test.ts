@@ -307,7 +307,9 @@ describe("point color by field", () => {
       tone: lacking(2),
       alpha: lacking(3),
       kind: Array.from({ length: n }, (_, i) => (i % 100 === 4 ? null : "abc"[i % 3]!)),
+      half: Array.from({ length: n }, (_, i) => (i % 2 ? "s" : "t")),
     });
+    const split = { series: "half", dodge: true };
     const sorted = rowView(big, {
       filter: ["<", ["field", "x"], 995],
       sort: [{ field: "y", order: "descending" }],
@@ -332,10 +334,12 @@ describe("point color by field", () => {
       ["by opacity", { fillOpacity: "alpha" }],
       ["by category", { series: false, encode: { color: { field: "kind" } } }],
       ["all at once", { size: "size", color: "tone", fillOpacity: "alpha", stroke: "#000000" }],
+      ["in bands, dodged and jittered", { x: "kind", ...split, jitter: { width: 0.7, seed: 3 } }],
+      ["in bands along y", { x: "x", y: "kind", ...split }],
+      ["in bands along both", { x: "kind", y: "half" }],
     ])("draws the points the canvas does: %s", (_, options, data) => {
       const { plot, gpu, cpu } = drawn(options, data);
-      expect(gpu.map((g) => !!g.cloud)).toEqual([true]);
-      const placed = placeCloud(gpu[0]!, plot);
+      expect(gpu.map((g) => !!g.cloud)).toEqual(cpu.map(() => true));
       const read = (g: PointGeometry) => {
         const cut = (all: ArrayLike<number> | undefined, width = 1) =>
           all && Array.from(all).slice(0, g.count * width);
@@ -344,21 +348,58 @@ describe("point color by field", () => {
           ...{ fill, fillOpacity, opaque, radius, ring },
           palette: colors?.palette,
           colors: cut(colors?.index),
-          coords: cut(g.coords, 2),
           rows: cut(g.rows),
           radii: cut(g.radii),
           opacities: cut(g.opacities),
         };
       };
-      expect(placed.count).toBeGreaterThan(9000);
-      expect(read(placed)).toEqual(read(cpu[0]!));
+      let count = 0;
+      for (const [i, cloud] of gpu.entries()) {
+        const placed = placeCloud(cloud, plot);
+        expect(read(placed)).toEqual(read(cpu[i]!));
+        // Bands place them in steps, which round their own way.
+        const off = Array.from({ length: placed.count * 2 }, (_, k) =>
+          Math.abs(placed.coords[k]! - cpu[i]!.coords[k]!),
+        );
+        expect(Math.max(...off)).toBeLessThan(1e-3);
+        count += placed.count;
+      }
+      expect(count).toBeGreaterThan(9000);
+    });
+
+    it("keeps the uploaded places of rows in bands while they are the same", () => {
+      const data = table({
+        c: Array.from({ length: 2 * n }, (_, i) => "abc"[i % 3]!),
+        y: Float64Array.from({ length: 2 * n }, (_, i) => i % 7),
+        s: Array.from({ length: 2 * n }, (_, i) => "st"[i % 2]!),
+      });
+      const { model } = build({
+        marks: [point(data, { x: "c", y: "y", series: "s", dodge: true, jitter: { width: 1 } })],
+      });
+      const cloud = () =>
+        (model.scene(estimateText, true).panels[0]!.marks as PointGeometry[]).at(-1)!.cloud!;
+      const first = cloud();
+      const same = (now: typeof first) => now.places!.key === first.places!.key;
+      const row = first.rows![0]!;
+      const place = first.places!.x!(row);
+      model.setSize(811, 333, 1.5);
+      data.append({ c: ["b"], y: [1], s: ["t"] });
+      expect(same(cloud())).toBe(true);
+      expect(cloud().places!.x!(row)).toBe(place);
+      // The other series hidden, jitter spreads across the whole band.
+      model.hidden.add(model.series()[0]!.key);
+      expect(same(cloud())).toBe(false);
+      model.hidden.clear();
+      expect(same(cloud())).toBe(true);
+      data.append({ c: ["d"], y: [1], s: ["t"] });
+      expect(same(cloud())).toBe(false);
     });
 
     it.each<[string, object]>([
       ["shapes", { symbol: "star" }],
       ["shapes by a field", { symbol: "kind" }],
       ["points sharing pixels", { sampling: "pixel" }],
-      ["bands", { x: "kind" }],
+      ["swarms", { x: "kind", swarm: true }],
     ])("keeps on the canvas what it does not draw: %s", (_, options) => {
       expect(drawn(options).gpu.some((g) => g.cloud)).toBe(false);
     });

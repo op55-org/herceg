@@ -93,16 +93,16 @@ How the reduction and indexes work is in
 | More than 10,000, or fewer where a mark's series have that many together and 200 each on average | WebGL2 (one shared context per page), placed on the GPU so zooming and panning only change shader uniforms |
 
 Sizes, colors, and opacities by field, translucent fills, outlines, and
-selections draw on the GPU too, as do the points of maps, in facets and over
-street maps.
+selections draw on the GPU too, as do points on category axes, dodged and
+jittered, and the points of maps, in facets and over street maps.
 
 - `sampling: "pixel"` draws opaque points whose centers land on the same
   device pixel once (above 4,096 points per series): faster for dense
   scatter plots, but it can drop subpixel edge coverage.
 - Tooltips find the nearest point through a spatial grid index, on every
   renderer.
-- Points on category axes, points on a time axis with breaks, and points of
-  other shapes than circles are drawn on the CPU.
+- Swarms, points on a time axis with breaks, and points of other shapes than
+  circles are drawn on the CPU.
 
 ## Heatmaps, histograms, candlesticks, bars
 

@@ -2006,7 +2006,7 @@ export function categoryIndices(
 }
 
 /** Whether rows missing category `field` take the missing band on `axis` (see `bandIndices`). */
-function placesMissing(
+export function placesMissing(
   rows: MarkRows,
   field: string,
   axis: "x" | "y",

@@ -611,7 +611,7 @@ class Painter implements CloudPainter {
     const yLog = cloud.yMap.log;
     const length = cloud.rows?.length ?? cloud.y.length;
     const key = cloud.stream?.key ?? cloud.rows ?? cloud.y;
-    const look = looks ? `${byColor}|${looks.key}` : "";
+    const look = `${cloud.places?.key}|${looks && byColor + looks.key}`;
     const held = this.#clouds.get(key) ?? new Map<string, Upload>();
     const cached = held.get(look);
     if (cached && cached.xLog === xLog && cached.yLog === yLog) {
@@ -629,8 +629,8 @@ class Painter implements CloudPainter {
 
     // Values in the axis' units: log10 on log axes, NaN where unplaceable.
     const rows = byColor ? colorOrder(looks!.color!, cloud.rows, length) : cloud.rows;
-    const xs = axisValues(cloud.x, rows, length, xLog);
-    const ys = axisValues(cloud.y, rows, length, yLog);
+    const xs = axisValues(cloud, "x", rows, 0, length);
+    const ys = axisValues(cloud, "y", rows, 0, length);
     // Normalizing each axis to [0, 1] over its data keeps every value, and
     // the sentinel for missing ones, within float32 range. A stream seen
     // changing gets room in its buffers and range for points to come; until
@@ -643,7 +643,7 @@ class Painter implements CloudPainter {
     const capacity = growing ? Math.max(1024, Math.ceil(length * STREAM_GROWTH)) : length;
     const high = new Float32Array(capacity * 2).fill(MISSING);
     const low = new Float32Array(capacity * 2);
-    encode(xs, ys, false, false, 0, length, axes, high, low);
+    encode(xs, ys, length, axes, high, low);
     const columns = [high, low];
     if (looks) {
       const own = new Float32Array(capacity * 2);
@@ -704,24 +704,21 @@ class Painter implements CloudPainter {
       const count = length - kept;
       const high = new Float32Array(count * 2).fill(MISSING);
       const low = new Float32Array(count * 2);
-      // A series' new points are its last rows, gathered; whole columns' are their last values.
-      const tail = cloud.rows?.subarray(kept, length);
-      const fits = encode(
-        tail ? axisValues(cloud.x, tail, count, false) : cloud.x,
-        tail ? axisValues(cloud.y, tail, count, false) : cloud.y,
-        upload.xLog,
-        upload.yLog,
-        tail ? 0 : kept,
-        tail ? count : length,
-        upload.axes,
-        high,
-        low,
-      );
-      if (!fits) return false;
+      const { rows } = cloud;
+      const xs = axisValues(cloud, "x", rows, kept, length);
+      const ys = axisValues(cloud, "y", rows, kept, length);
+      if (!encode(xs, ys, count, upload.axes, high, low)) return false;
       const columns = [high, low];
       if (cloud.looks) {
         const own = new Float32Array(count * 2);
-        encodeLooks(context, cloud.looks, (i) => (tail ? tail[i]! : kept + i), count, own, high);
+        encodeLooks(
+          context,
+          cloud.looks,
+          (i) => (rows ? rows[kept + i]! : kept + i),
+          count,
+          own,
+          high,
+        );
         columns.push(own);
       }
       const gl = this.#gl;
@@ -743,46 +740,47 @@ class Painter implements CloudPainter {
 }
 
 /**
- * A cloud axis's values by position: the column itself for whole columns on
- * linear axes, otherwise gathered rows or log10 values (NaN when not positive).
+ * Where a cloud's positions `[from, to)` are along `axis`, in its units: a
+ * view of the column for whole columns on linear axes, otherwise gathered
+ * rows, places in bands, or log10 values (NaN when not positive).
  */
 function axisValues(
-  column: NumericArray,
+  cloud: PointCloud,
+  axis: "x" | "y",
   rows: Uint32Array | undefined,
-  length: number,
-  log: boolean,
+  from: number,
+  to: number,
 ): NumericArray {
-  if (!rows && !log) return column;
-  const out = new Float64Array(length);
-  for (let k = 0; k < length; k++) {
-    const v = column[rows ? rows[k]! : k]!;
-    out[k] = log ? (v > 0 ? Math.log10(v) : Number.NaN) : v;
+  const column = cloud[axis];
+  const place = cloud.places?.[axis];
+  const { log } = cloud[`${axis}Map`];
+  if (!rows && !log && !place) return column.subarray(from, to);
+  const out = new Float64Array(to - from);
+  for (let k = from; k < to; k++) {
+    const row = rows ? rows[k]! : k;
+    const v = place ? place(row) : column[row]!;
+    out[k - from] = log ? (v > 0 ? Math.log10(v) : Number.NaN) : v;
   }
   return out;
 }
 
 /**
- * Writes points `[from, to)` as normalized float32 pairs and their
- * remainders into `high` and `low` from position 0, taking log10 of values
- * on log axes (`xLog`, `yLog`; values already in axis units pass false).
- * Missing values keep the sentinel. Whether every placeable point fell
- * inside the normalized range.
+ * Writes the first `length` points as normalized float32 pairs and their
+ * remainders into `high` and `low`. Missing values keep the sentinel.
+ * Whether every placeable point fell inside the normalized range.
  */
 function encode(
   xs: NumericArray,
   ys: NumericArray,
-  xLog: boolean,
-  yLog: boolean,
-  from: number,
-  to: number,
+  length: number,
   [ax, ay]: readonly [Normalized, Normalized],
   high: Float32Array,
   low: Float32Array,
 ): boolean {
   let fits = true;
-  for (let k = from; k < to; k++) {
-    const vx = xLog ? (xs[k]! > 0 ? Math.log10(xs[k]!) : Number.NaN) : xs[k]!;
-    const vy = yLog ? (ys[k]! > 0 ? Math.log10(ys[k]!) : Number.NaN) : ys[k]!;
+  for (let k = 0; k < length; k++) {
+    const vx = xs[k]!;
+    const vy = ys[k]!;
     // Missing values keep the sentinel.
     if (!(vx - vx === 0 && vy - vy === 0)) continue;
     const ux = (vx - ax.min) / ax.span;
@@ -794,7 +792,7 @@ function encode(
       continue;
     }
     if (ux < 0 || ux > 1 || uy < 0 || uy > 1) fits = false;
-    const at = (k - from) * 2;
+    const at = k * 2;
     const hx = Math.fround(ux);
     const hy = Math.fround(uy);
     high[at] = hx;

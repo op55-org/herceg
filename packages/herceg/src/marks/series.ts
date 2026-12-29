@@ -107,6 +107,8 @@ export interface Series {
    * indices, which `placeAt` reads through this.
    */
   places?: { readonly x?: BandPlaces; readonly y?: BandPlaces } | undefined;
+  /** For points in bands: names what gives rows their band indices, which stay while it does. */
+  bands?: string | undefined;
   /** For heatmaps and contours: which of the axes it is drawn on are logarithmic. */
   onLog?: Logs | undefined;
   /**

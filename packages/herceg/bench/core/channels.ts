@@ -181,4 +181,11 @@ export async function run(): Promise<void> {
   measure("channels: 100k points in 100 series, scene for the GPU", () =>
     series.scene(estimateText, true),
   );
+  const banded = new ChartModel({
+    marks: [point(grouped, { x: "s", y: "y", jitter: { width: 0.8 } })],
+  });
+  banded.setSize(800, 600, 1);
+  measure("channels: 100k jittered points in 100 bands, scene for the GPU", () =>
+    banded.scene(estimateText, true),
+  );
 }

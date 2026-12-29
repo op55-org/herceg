@@ -202,12 +202,15 @@ function boxesOf(
         // The item's rows this cloud draws: not those a selection draws in
         // another, nor those without a value they encode (see `placeCloud`).
         const { cloud, radius, ring } = geometry as PointGeometry & { cloud: PointCloud };
-        const { rows: order, start, end, looks, margin = Number.POSITIVE_INFINITY } = cloud;
+        const { rows: order, places, start, end, looks } = cloud;
+        const { margin = Number.POSITIVE_INFINITY } = cloud;
         const s = seriesOf(drawn, geometry);
         const ask = (row: number) => {
           const r = looks?.radius ? looks.radius(row) : radius;
           const looked = (looks?.color?.(row) ?? 0) >= 0 && (looks?.opacity?.(row) ?? 1) >= 0;
-          if (!s || !(r > 0) || !looked) return;
+          // One without a band is at none, where its index would give it a place.
+          const placed = [places?.x, places?.y].every((at) => !at || Number.isFinite(at(row)));
+          if (!s || !(r > 0) || !looked || !placed) return;
           if (
             !is({ kind: "row", table: table!, position: row, series: { series: s, position: 0 } })
           )

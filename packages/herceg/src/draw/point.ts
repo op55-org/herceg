@@ -363,7 +363,8 @@ function paintPoints(context: CanvasRenderingContext2D, mark: PointGeometry): vo
  */
 export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
   const { cloud, ...placed } = mark;
-  const { x, y, rows, start, end, xMap, yMap, looks, margin = Number.POSITIVE_INFINITY } = cloud!;
+  const { x, y, rows, places, start, end, xMap, yMap, looks } = cloud!;
+  const { margin = Number.POSITIVE_INFINITY } = cloud!;
   const length = end - start;
   const coords = new Float32Array(length * 2);
   const drawn = new Uint32Array(length);
@@ -380,8 +381,8 @@ export function placeCloud(mark: PointGeometry, plot: Rect): PointGeometry {
     const opacity = opacities ? looks!.opacity!(row) : 1;
     if (!(radius > 0 && tone >= 0 && opacity >= 0)) continue;
     const r = Math.min(radius + edge, margin);
-    const vx = x[row]!;
-    const vy = y[row]!;
+    const vx = places?.x ? places.x(row) : x[row]!;
+    const vy = places?.y ? places.y(row) : y[row]!;
     if (!(Number.isFinite(vx) && Number.isFinite(vy))) continue;
     if ((xMap.log && vx <= 0) || (yMap.log && vy <= 0)) continue;
     const px = mapValue(xMap, vx);

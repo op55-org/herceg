@@ -127,4 +127,48 @@ describe.skipIf(!hasWebGL2())("streaming point clouds", () => {
       host.remove();
     }
   });
+
+  it("draw points in bands at their bands as categories come, go, and are reordered", async () => {
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:300px";
+    document.body.append(host);
+    const n = 12_000;
+    // A band each value: a at 0, b at 1.
+    const data = table({
+      c: Array.from({ length: n }, (_, i) => "ab"[i % 2]!),
+      v: Float64Array.from({ length: n }, (_, i) => i % 2),
+    });
+    const marks = [point(data, { x: "c", y: "v", fill: "#ff0000", radius: 6 })];
+    const y = { domain: [-1, 3], grid: false } as const;
+    const chart = createChart(host, { x: { grid: false }, y, marks });
+    /** Whether points are drawn at each category's value, a band after another, and at no other value. */
+    const placed = (values: Record<string, number>) => {
+      chart.render();
+      const canvas = chart.root.querySelector("canvas")!;
+      const ratio = canvas.width / canvas.clientWidth;
+      const red = (band: number, v: number) => {
+        const x = Math.round(chart.toPixel(band, { axis: "x" })! * ratio);
+        const py = Math.round(chart.toPixel(v, { axis: "y" })! * ratio);
+        return canvas.getContext("2d")!.getImageData(x, py, 1, 1).data[1] === 0;
+      };
+      return Object.values(values).every((v, band) =>
+        [0, 1, 2].every((other) => red(band, other) === (other === v)),
+      );
+    };
+    try {
+      await chart.loading;
+      expect(placed({ a: 0, b: 1 })).toBe(true);
+      data.append({ c: ["c"], v: [2] });
+      expect(placed({ a: 0, b: 1, c: 2 })).toBe(true);
+      chart.update({ x: { grid: false, domain: ["c", "b", "a"] } });
+      expect(placed({ c: 2, b: 1, a: 0 })).toBe(true);
+      chart.update({ width: 431 });
+      data.append({ c: ["d"], v: [0] });
+      data.dropFirst(1);
+      expect(placed({ c: 2, b: 1, a: 0 })).toBe(true);
+    } finally {
+      chart.destroy();
+      host.remove();
+    }
+  });
 });

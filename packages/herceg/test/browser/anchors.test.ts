@@ -717,6 +717,27 @@ describe("anchor", () => {
     },
   );
 
+  it("finds no point without a band of thousands in bands, but one in the missing category's", async () => {
+    const n = 10_200;
+    const names = Array.from({ length: 200 }, (_, i) => String(i));
+    const data = table({
+      x: Array.from({ length: n }, (_, i) => (i === 0 ? null : names[i % 200]!)),
+      y: Float64Array.from({ length: n }, (_, i) => i % 7),
+      row: Float64Array.from({ length: n }, (_, i) => i),
+    });
+    const marks = [point(data, { id: "pts", x: "x", y: "y", itemKey: "row", radius: 5 })];
+    const chart = await mount({ renderer: "auto", marks });
+    const tag = button();
+    const held = anchor(chart, tag, { at: { item: { mark: "pts", item: [0] } }, side: "top" });
+    await settle(chart);
+    expect(held.shown).toBe(false);
+    chart.update({ x: { domain: [...names.slice(0, 100), null, ...names.slice(100)] } });
+    await settle(chart);
+    expect(held.shown).toBe(true);
+    const box = boxIn(chart, tag);
+    near(box.x + box.width / 2, chart.toPixel(100, { axis: "x" })!);
+  });
+
   it("stands at a point's glyph as drawn, each side at its symbol's edge", async () => {
     const rows = table({ x: [5], y: [5], name: ["p"] });
     const chart = await mount({

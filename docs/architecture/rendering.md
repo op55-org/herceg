@@ -313,8 +313,8 @@ Points are drawn per series into a packed coordinate buffer.
 - **Domains** leave room for the radius: after rounding to nice values, the
   domain widens by the radius in pixels, and ticks are chosen in the
   rounded domain (choosing in the widened one could take a coarser step).
-- **Points on category axes** sit at their bands' centers, always placed on
-  the CPU (a GPU cloud uploads raw columns, and a category axis has none).
+- **Points on category axes** sit at their bands' centers, moved from there
+  by `dodge` and `jitter`.
 - **Encoded points** fill per-point arrays beside their coordinates: radii
   (`Float32Array`), color lookup indexes and symbol codes (bytes), and
   opacities. Opaque encoded points draw one path per color after a counting
@@ -338,6 +338,12 @@ points' looks.
   naming their scales. A canvas fallback (`placeCloud`) reads them as the
   painter does. An outline is the geometry's, one for all, drawn with its
   point.
+- **Places** (`PointCloud.places`) are where rows in bands are: a function of
+  a row giving its band's index, and how far jitter puts it from there, in
+  steps between bands. That is the same at every size, and dodging moves the
+  axis mapping, so resizing uploads nothing. A key names the axis' bands and
+  the jitter: with other bands, or a series hidden beside jittered ones,
+  points are uploaded again.
 - **Paint order** is a canvas': points in the order of the cloud's rows (a
   map's, largest first), but opaque points of several colors color by color.
   A selection draws two clouds, its rows over the others dimmed.
@@ -390,8 +396,8 @@ points' looks.
   faithfully (a range that overflows, position error above a quarter pixel
   at the current zoom), without WebGL2, where the browser says it would run
   on the CPU too (`failIfMajorPerformanceCaveat`), after a lost context, with
-  `renderer: "svg"`, for shapes other than circles, for points on broken
-  time axes, and in `toSVG()` and `renderToSVG`. Picking always
+  `renderer: "svg"`, for shapes other than circles, for swarms, for points on
+  broken time axes, and in `toSVG()` and `renderToSVG`. Picking always
   uses the CPU grid index.
 
 ### GPU networks

@@ -74,6 +74,7 @@ import {
   NUMERIC,
   type Palette,
   painted,
+  placesMissing,
   requireField,
   rowBuffer,
   SeriesSplitter,
@@ -517,9 +518,14 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   ) {
     const { table } = this;
     const fields = this.#fields;
+    let name = "";
     // A category position is each row's band index on the chart's axis.
-    const banded = (axis: "x" | "y") =>
-      bandIndices(this.rows(), fields[axis], axis, bands[axis]?.keys ?? [], context);
+    const banded = (axis: "x" | "y") => {
+      const keys = bands[axis]?.keys ?? [];
+      const missing = placesMissing(this.rows(), fields[axis], axis, context);
+      name += `${axis}${missing}${keys.length > 100 ? nameOf(keys) : JSON.stringify(keys)}`;
+      return bandIndices(this.rows(), fields[axis], axis, keys, context);
+    };
     const series = buildSeries(
       table,
       this.#split.sources(context),
@@ -529,6 +535,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       this.#fill,
       this.#banded.y ? banded("y") : undefined,
     );
+    if (name) for (const s of series) s.bands = name;
     // Rows the legend hides by value go, as hidden series do.
     return withoutHidden(series, hidden, key, table);
   }
@@ -634,11 +641,15 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
             rows: s.rows,
             start,
             end,
-            xMap: frame.x.mapping(),
-            yMap: frame.y.mapping(),
+            ...this.#mapped(s, frame),
             looks: own,
             waits:
-              box === frame.plot && !this.view && !own && !ring && end - start >= WAITING_POINTS,
+              box === frame.plot &&
+              !this.view &&
+              !own &&
+              !ring &&
+              !s.bands &&
+              end - start >= WAITING_POINTS,
             version: this.table.version,
             stream: this.#stream(s),
           },
@@ -747,21 +758,14 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
 
   /**
    * The series, whose rows look as `own` says, left to the GPU painter, as
-   * clouds. It draws circles placed along linear axes, of columns of
-   * numbers, whole or through a series' rows: points in bands (read through
-   * a panel's places) are drawn on the CPU. Series share a frame's work, so
+   * clouds. It draws circles, but those in swarms and on axes with breaks,
+   * which are placed on the CPU. Series share a frame's work, so
    * all go to the GPU where together they have the points for it and enough
    * each to be worth a draw; else those that have the points alone.
    */
   clouded(series: readonly Series[], frame: Frame, own?: CloudLooks): Set<Series> {
     const found = new Set<Series>();
-    if (
-      !frame.clouds ||
-      this.#banded.x ||
-      this.#banded.y ||
-      frame.x.breaks !== undefined ||
-      this.#symbol !== "circle"
-    )
+    if (!frame.clouds || this.#swarms || frame.x.breaks !== undefined || this.#symbol !== "circle")
       return found;
     const able = series.filter(
       (s) => !looksOf([s])?.shape && !this.#samples(s, own ?? this.#looks(frame, looksOf([s]))),
@@ -964,15 +968,15 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   /** The stream identity of a series of whole columns, for GPU uploads that follow appends. */
   #stream(s: Series): PointCloud["stream"] {
     const { table } = this;
-    const x = this.#fields.x;
+    const { x, y } = this.#fields;
+    const whole = (axis: "x" | "y") =>
+      this.#banded[axis] || s[axis] === table.numbers(this.#fields[axis] as never);
     // A series' rows grouped from the table stream as their group does.
     if (s.rows !== undefined) {
-      if (!s.stream || s.x !== table.numbers(x as never)) return undefined;
+      if (!s.stream || !whole("x")) return undefined;
       return { key: s.stream.key, offset: s.stream.dropped, modified: table.modifiedVersion };
     }
-    if (s.field === undefined) return undefined;
-    if (s.x !== table.numbers(x as never) || s.y !== table.numbers(s.field as never))
-      return undefined;
+    if (!whole("x") || !whole("y")) return undefined;
     let byX = streamKeys.get(table);
     if (!byX) {
       byX = new Map();
@@ -983,10 +987,10 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
       byY = new Map();
       byX.set(x, byY);
     }
-    let key = byY.get(s.field);
+    let key = byY.get(y);
     if (!key) {
       key = {};
-      byY.set(s.field, key);
+      byY.set(y, key);
     }
     return { key, offset: table.rowOffset, modified: table.modifiedVersion };
   }
@@ -1203,23 +1207,62 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     return (this.dodging && frame.features?.slot(this, s, frame)) || WHOLE;
   }
 
+  /**
+   * How a cloud's rows map to pixels: those in bands from where they are
+   * along the bands, jitter included, in steps of the scale, so uploaded
+   * points stay at any size; dodging moves the scale.
+   */
+  #mapped(s: Series, frame: Frame): Pick<PointCloud, "xMap" | "yMap" | "places"> {
+    const maps = { xMap: frame.x.mapping(), yMap: frame.y.mapping() };
+    if (!s.bands) return maps;
+    let key = s.bands;
+    const along = (axis: "x" | "y") => {
+      if (!this.#banded[axis]) return undefined;
+      const places = s.places?.[axis];
+      if (places) key += `|${axis}${nameOf(places)}`;
+      let across = 0;
+      if (this.#spread?.axis === axis) {
+        const map = maps[`${axis}Map`];
+        const { center, width } = this.#share(s, frame);
+        maps[`${axis}Map`] = { ...map, offset: map.offset + center };
+        // Rounded: a size's own rounding uploads nothing again.
+        across = +(((this.spec.jitter?.width ?? 0) * width) / map.factor).toPrecision(9);
+        key += `|${across},${this.spec.jitter?.seed}`;
+      }
+      return (row: number) => {
+        const place = placeAt(s, axis, row);
+        return place >= 0 ? place + (across && this.#jittered(row) * across) : Number.NaN;
+      };
+    };
+    const [x, y] = [along("x"), along("y")];
+    return { ...maps, places: { key, x, y } };
+  }
+
+  /** The middle of a series' share of its bands, from theirs, and its width, in pixels. */
+  #share(s: Series, frame: Frame): { center: number; width: number } {
+    return (
+      (this.dodging && frame.features?.share(this, s, frame)) || {
+        center: 0,
+        width: Math.abs(frame[this.#spread!.axis].bandwidth ?? 0),
+      }
+    );
+  }
+
+  /** Where jitter puts a row across its share: from -0.5 to 0.5. */
+  #jittered(row: number): number {
+    return jitterOf(this.table.identity(row), this.spec.jitter?.seed ?? 0) - 0.5;
+  }
+
   /** How far a row stands from its band's center along the banded axis, in pixels. */
   #shift(s: Series, row: number, frame: Frame): number {
-    const spread = this.#spread!;
-    const band = spread.axis === "x" ? frame.x : frame.y;
-    const { center, width } = (this.dodging && frame.features?.share(this, s, frame)) || {
-      center: 0,
-      width: Math.abs(band.bandwidth ?? 0),
-    };
+    const { center, width } = this.#share(s, frame);
     // A swarm's offsets are its panel's last layout, which geometry made.
     if (this.#swarms) {
       const layout = this.#swarms.last(frame);
       return center + (layout ? offsetOf(layout, row) : 0);
     }
-    const jitter = this.spec.jitter;
-    if (!jitter) return center;
-    const unit = jitterOf(this.table.identity(row), jitter.seed ?? 0);
-    return center + (unit - 0.5) * jitter.width * width;
+    const { jitter } = this.spec;
+    return jitter ? center + this.#jittered(row) * jitter.width * width : center;
   }
 
   /**
