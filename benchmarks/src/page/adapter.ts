@@ -3,6 +3,7 @@ import type {
   CandleData,
   CategoryData,
   GridData,
+  JsonRow,
   Point3Data,
   PointData,
   SampleData,
@@ -54,6 +55,8 @@ export interface SeriesShown {
   lastX: number;
   first: number;
   last: number;
+  /** Charts of rows: the other measures' first and last values (`otherMeasures`). */
+  others?: readonly number[];
 }
 
 /**
@@ -131,6 +134,8 @@ export interface ChartHandle<T> {
    * camera path. 3D charts only.
    */
   setCamera?(azimuth: number, elevation: number): void | Promise<void>;
+  /** Charts of rows drawn with WebGL: the separate lines given to it, which breaks.ts cannot count. */
+  linesDrawn?(): number;
 }
 
 export interface ChartKind<T> {
@@ -154,6 +159,8 @@ export interface Adapter {
   /** Where `drawn()` reads what the library drew, recorded with the results. */
   verification: string;
   line?: ChartKind<SeriesData>;
+  /** A line per measure (`MEASURES`) over time, from the row objects themselves. */
+  rows?: ChartKind<JsonRow[]>;
   area?: ChartKind<SeriesData>;
   bar?: ChartKind<CategoryData>;
   scatter?: ChartKind<PointData>;

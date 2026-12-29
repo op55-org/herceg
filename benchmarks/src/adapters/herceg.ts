@@ -6,6 +6,7 @@ import {
   contour,
   createChart,
   fromMatrix,
+  fromRows,
   heatmap,
   histogram,
   line,
@@ -21,6 +22,9 @@ import {
   type CandleData,
   type CategoryData,
   type GridData,
+  type JsonRow,
+  MEASURES,
+  otherMeasures,
   type Point3Data,
   type PointData,
   type SampleData,
@@ -36,7 +40,7 @@ import type {
   Point,
   SeriesShown,
 } from "../page/adapter.ts";
-import { clientPoint, readoutText } from "../page/adapter.ts";
+import { clientPoint, PALETTE, readoutText } from "../page/adapter.ts";
 
 // A chart Herceg refuses throws, so the harness records the refusal rather
 // than timing a chart that draws its error in place.
@@ -281,6 +285,18 @@ function gridColumns(data: GridData) {
 
 export const lineChart = /* @__PURE__ */ lineKind(line);
 
+// Rows become a table (`fromRows`, every field of theirs), and new rows a new table and mark.
+const rowsTable = (rows: JsonRow[]) => fromRows(rows, { types: { time: "time" } });
+const rowsShown = (source: ReturnType<typeof rowsTable>): SeriesShown => ({
+  ...seriesIn(source, "time", MEASURES[0]),
+  others: otherMeasures((k) => {
+    const { first, last } = seriesIn(source, undefined, MEASURES[k]!);
+    return [first, last];
+  }),
+});
+const rowsLine = (source: ReturnType<typeof rowsTable>) =>
+  line(source, { x: "time", y: [...MEASURES] });
+
 export const barChart: ChartKind<CategoryData> = {
   prepare: (data) => table(barColumns(data)),
   create(container, data, options) {
@@ -355,6 +371,35 @@ export const adapter: Adapter = {
     large: "auto",
   },
   line: lineChart,
+  rows: {
+    prepare: rowsTable,
+    create(container, rows, options) {
+      let source = rowsTable(rows);
+      const chart = watched(
+        createChart(container, {
+          ...REFUSALS,
+          width: options.width,
+          height: options.height,
+          tooltip: options.tooltip,
+          marks: [rowsLine(source)],
+          // The colors every library is given, which the checks tell the lines apart by.
+          scales: {
+            color: {
+              type: "ordinal",
+              map: Object.fromEntries(MEASURES.map((field, s) => [field, PALETTE[s]!])),
+            },
+          },
+        }),
+      );
+      return {
+        ...common(chart, () => rowsShown(source)),
+        setData(next) {
+          source = rowsTable(next);
+          chart.update({ marks: [rowsLine(source)] });
+        },
+      };
+    },
+  },
   area: /* @__PURE__ */ lineKind(area),
   bar: barChart,
   scatter: scatterChart,

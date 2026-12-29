@@ -6,6 +6,9 @@ import {
   type CandleData,
   type CategoryData,
   type GridData,
+  type JsonRow,
+  MEASURES,
+  otherMeasures,
   type Point3Data,
   type PointData,
   type SampleData,
@@ -43,7 +46,7 @@ interface FullLayout {
 const fullLayout = (root: Root) => (root as unknown as { _fullLayout: FullLayout })._fullLayout;
 
 /** Series 0's items in the trace Plotly drew: x (or undefined for an index) and values, flattening a grid of rows. */
-type SeriesOf = (trace: Record<string, unknown>) => SeriesShown;
+type SeriesOf = (trace: Record<string, unknown>, traces: Record<string, unknown>[]) => SeriesShown;
 
 const flat = (rows: ArrayLike<ArrayLike<number>>) => {
   const last = rows[rows.length - 1]!;
@@ -67,6 +70,13 @@ const along = (x: ArrayLike<number> | undefined, values: ArrayLike<number>): Ser
 };
 const SERIES = {
   xy: ((t) => along(t.x as ArrayLike<number>, t.y as ArrayLike<number>)) as SeriesOf,
+  rows: ((t, traces) => ({
+    ...along(t.x as ArrayLike<number>, t.y as ArrayLike<number>),
+    others: otherMeasures((s) => {
+      const y = traces[s]!.y as ArrayLike<number>;
+      return [y[0]!, y[y.length - 1]!];
+    }),
+  })) as SeriesOf,
   values: ((t) => along(undefined, t.y as ArrayLike<number>)) as SeriesOf,
   bins: ((t) => along(undefined, t.x as ArrayLike<number>)) as SeriesOf,
   grid: ((t) => flat(t.z as ArrayLike<ArrayLike<number>>)) as SeriesOf,
@@ -89,6 +99,7 @@ function observer(root: Root, seriesOf: SeriesOf) {
     draws++;
     const layout = fullLayout(root);
     const size = layout._size;
+    const traces = (root as unknown as { data: Record<string, unknown>[] }).data;
     const eye = layout.scene?.camera.eye;
     const range = (axis: Axis | undefined) =>
       axis?.range ? ([axis.r2l(axis.range[0]), axis.r2l(axis.range[1])] as const) : undefined;
@@ -100,7 +111,7 @@ function observer(root: Root, seriesOf: SeriesOf) {
       plot: { left: size.l, top: size.t, width: size.w, height: size.h },
       ...(x && { x }),
       ...(y && { y }),
-      series: seriesOf((root as unknown as { data: Record<string, unknown>[] }).data[0]!),
+      series: seriesOf(traces[0]!, traces),
       ...(eye && {
         camera: {
           azimuth: (Math.atan2(eye.y, eye.x) * 180) / Math.PI,
@@ -178,6 +189,36 @@ function lineTraces(
     y: y as unknown as number[],
     line: { color: color(s), width: 1.5 },
     fill: fill ? "tozeroy" : "none",
+  }));
+}
+
+/** The runs of points between missing ones in the positions Plotly gives its WebGL lines. */
+function webglLines(root: Root): number {
+  const { _plots } = fullLayout(root) as unknown as {
+    _plots: { xy: { _scene: { lineOptions: { positions: ArrayLike<number> }[] } } };
+  };
+  let lines = 0;
+  for (const { positions } of _plots.xy._scene.lineOptions) {
+    let open = false;
+    for (let i = 1; i < positions.length; i += 2) {
+      const present = !Number.isNaN(positions[i]!);
+      if (present && !open) lines++;
+      open = present;
+    }
+  }
+  return lines;
+}
+
+// Plotly takes columns; its examples make each from rows with a map over them.
+function rowTraces(rows: JsonRow[], options: ChartOptions): Partial<Plotly.Data>[] {
+  const x = rows.map((row) => row.time);
+  return MEASURES.map((field, s) => ({
+    type: options.large ? "scattergl" : "scatter",
+    mode: "lines",
+    name: field,
+    x,
+    y: rows.map((row) => row[field]),
+    line: { color: color(s), width: 1.5 },
   }));
 }
 
@@ -483,6 +524,22 @@ export const adapter: Adapter = {
     "after each Plotly call's promise resolves (Plotly has drawn) and at plotly_afterplot: the layout's size, plot area, axis ranges, series 0's trace, the 3D camera; the hover layer's SVG text before paint, with the point from plotly_hover",
   renderer: { normal: "svg", large: "webgl (scattergl)" },
   line: lineChart,
+  rows: {
+    prepare: rowTraces,
+    async create(container, rows, options) {
+      const plotLayout = layout(options, { xaxis: { type: "date" } });
+      const root = await mount(container, rowTraces(rows, options), plotLayout, options);
+      return {
+        ...handle<JsonRow[]>(
+          root,
+          (next) => Plotly.react(root, rowTraces(next, options), plotLayout, config(options)),
+          plotLayout,
+          SERIES.rows,
+        ),
+        ...(options.large && { linesDrawn: () => webglLines(root) }),
+      };
+    },
+  },
   area: {
     prepare: (data, options) => lineTraces(data, options, true),
     create: (container, data, options) => lineKind(true).create(container, data, options),

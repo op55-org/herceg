@@ -58,6 +58,27 @@ export interface SurfaceData {
   z: Float64Array;
 }
 
+/**
+ * A row of a JSON response: a time in epoch milliseconds, a category no
+ * chart draws (as applications' rows carry fields a chart leaves out), and
+ * the measures the lines draw, null where missing.
+ */
+export interface JsonRow {
+  time: number;
+  region: string;
+  requests: number | null;
+  errors: number | null;
+  latency: number | null;
+}
+
+/** The fields of a `JsonRow` drawn, a line each. */
+export const MEASURES = ["requests", "errors", "latency"] as const;
+
+/** The measures after the first, for the checks: the first and last value of each, as `ends` reads measure k. */
+export function otherMeasures(ends: (k: number) => readonly [number, number]): number[] {
+  return MEASURES.slice(1).flatMap((_, k) => ends(k + 1));
+}
+
 /** Values to bin, for histograms. */
 export interface SampleData {
   values: Float64Array;
@@ -105,6 +126,30 @@ export function timeSeries(seriesCount: number, points: number, seed = 1, gaps =
     names.push(`series ${s + 1}`);
   }
   return { x, ys, names, ...(gaps && { gaps: true }) };
+}
+
+/** Three random walks as rows, one row in 100 without its measures, parsed from JSON as an application's are. */
+export function jsonRows(count: number, seed = 1): JsonRow[] {
+  const { x, ys } = timeSeries(MEASURES.length, count, seed, 100);
+  const regions = ["eu-west", "eu-north", "us-east", "us-west", "ap-south"];
+  const rows = Array.from(x, (time, i) => ({
+    time,
+    region: regions[i % regions.length],
+    requests: ys[0]![i],
+    errors: ys[1]![i],
+    latency: ys[2]![i],
+  }));
+  // JSON writes NaN as null.
+  return JSON.parse(JSON.stringify(rows));
+}
+
+/** The columns `rows` draw, for the checks; adapters are given the rows alone. */
+export function rowSeries(rows: readonly JsonRow[]): SeriesData {
+  return {
+    x: Float64Array.from(rows, (row) => row.time),
+    ys: MEASURES.map((field) => Float64Array.from(rows, (row) => row[field] ?? Number.NaN)),
+    names: [...MEASURES],
+  };
 }
 
 /** Continues a time series: the values that follow `data` for `count` steps. */

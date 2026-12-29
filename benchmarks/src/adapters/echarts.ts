@@ -1,5 +1,6 @@
 import { BarChart, CandlestickChart, HeatmapChart, LineChart, ScatterChart } from "echarts/charts";
 import {
+  DatasetComponent,
   DataZoomComponent,
   GridComponent,
   TooltipComponent,
@@ -14,6 +15,9 @@ import {
   type CandleData,
   type CategoryData,
   type GridData,
+  type JsonRow,
+  MEASURES,
+  otherMeasures,
   type PointData,
   type SeriesData,
 } from "../datasets.ts";
@@ -46,6 +50,7 @@ else
     TooltipComponent,
     VisualMapComponent,
     DataZoomComponent,
+    DatasetComponent,
     CanvasRenderer,
   ]);
 
@@ -93,13 +98,14 @@ function lineOption(
 }
 
 /** Series 0's raw item as the adapter gave it: its x (or undefined for an item's index) and value. */
-type ItemOf = (raw: unknown) => [x: number | undefined, value: number];
+type ItemOf = (raw: unknown, series?: number) => [x: number | undefined, value: number];
 
 /** Pairs, rows, and plain values, by chart kind. */
 const ITEMS = {
   pair: ((raw) => [(raw as number[])[0], (raw as number[])[1]!]) as ItemOf,
   value: ((raw) => [undefined, raw as number]) as ItemOf,
   cell: ((raw) => [undefined, (raw as number[])[2]!]) as ItemOf,
+  row: ((raw, s = 0) => [(raw as JsonRow).time, (raw as JsonRow)[MEASURES[s]!]!]) as ItemOf,
   candle: ((raw) => [(raw as number[])[0], (raw as number[])[2]!]) as ItemOf,
 };
 
@@ -147,6 +153,14 @@ function observe(chart: echarts.ECharts, container: HTMLElement, itemOf: ItemOf)
       const [firstX, first] = itemOf(raw.getRawDataItem(0));
       const [lastX, lastValue] = itemOf(raw.getRawDataItem(n - 1));
       shown = { count: n, firstX: firstX ?? 0, lastX: lastX ?? n - 1, first, last: lastValue };
+      if (itemOf === ITEMS.row)
+        shown.others = otherMeasures((s) => {
+          const other = m.getSeriesByIndex(s)!.getRawData();
+          return [
+            itemOf(other.getRawDataItem(0), s)[1],
+            itemOf(other.getRawDataItem(other.count() - 1), s)[1],
+          ];
+        });
     }
     last = {
       width: chart.getWidth(),
@@ -370,6 +384,34 @@ function extent(values: Float64Array): [number, number] {
 
 export const lineChart = /* @__PURE__ */ lineKind(false);
 
+/** Rows as a dataset's source, each series' keys named by `encode`. */
+const rowsChart: ChartKind<JsonRow[]> = {
+  prepare: (rows) => ({ source: rows }),
+  create(container, rows, options) {
+    return mount<JsonRow[]>(
+      container,
+      options,
+      {
+        ...base(options, "axis"),
+        dataset: { source: rows },
+        xAxis: { type: "time" },
+        yAxis: { type: "value", scale: true },
+        series: MEASURES.map((field, s) => ({
+          type: "line",
+          name: field,
+          encode: { x: "time", y: field },
+          showSymbol: false,
+          color: color(s),
+          lineStyle: { width: 1.5 },
+          // No `sampling` for large rows: each kind takes most of the breaks out of the lines.
+        })),
+      },
+      (next) => ({ dataset: { source: next } }),
+      ITEMS.row,
+    );
+  },
+};
+
 export const barChart: ChartKind<CategoryData> = {
   prepare: prepareBar,
   create(container, data, options) {
@@ -455,6 +497,7 @@ export const adapter: Adapter = {
     "the chart's rendered event (after each frame zrender draws): the grid's rectangle, the axes' extents, series 0's raw data; the tooltip element's text before paint, and the item from updateAxisPointer and mouseover events",
   renderer: { normal: "canvas", large: "canvas (sampling: minmax, large: true)" },
   line: lineChart,
+  rows: rowsChart,
   area: /* @__PURE__ */ lineKind(true),
   bar: barChart,
   scatter: scatterChart,

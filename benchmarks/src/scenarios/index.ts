@@ -6,6 +6,7 @@ import { DASHBOARD_SCENARIOS } from "./dashboard.ts";
 import { INIT_SCENARIOS } from "./init.ts";
 import { INTERACTION_SCENARIOS } from "./interaction.ts";
 import { MEMORY_SCENARIOS } from "./memory.ts";
+import { ROWS_SCENARIOS } from "./rows.ts";
 import { STREAM_SCENARIOS } from "./stream.ts";
 import { SUSTAINED_SCENARIOS } from "./sustained.ts";
 import { THREE_D_SCENARIOS } from "./three-d.ts";
@@ -23,6 +24,7 @@ export const SCENARIOS: Scenario[] = [
   ...MEMORY_SCENARIOS,
   ...THREE_D_SCENARIOS,
   ...SUSTAINED_SCENARIOS,
+  ...ROWS_SCENARIOS,
 ];
 
 export function scenario(id: string): Scenario {

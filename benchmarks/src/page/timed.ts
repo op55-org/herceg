@@ -4,9 +4,16 @@
 // mount and refresh. Runs that wait for WebGL go on from that frame until
 // the GPU has finished every WebGL context the page made (webgl.ts).
 
-import { continueSeries, type PointData, type SeriesData } from "../datasets.ts";
+import {
+  continueSeries,
+  type JsonRow,
+  MEASURES,
+  type PointData,
+  type SeriesData,
+} from "../datasets.ts";
 import type { Scenario } from "../scenarios/index.ts";
-import type { ChartKind, ChartOptions, SeriesShown } from "./adapter.ts";
+import { type ChartKind, type ChartOptions, PALETTE, type SeriesShown } from "./adapter.ts";
+import { linesStroked } from "./breaks.ts";
 import { type ChartData, mounted, redrawn, resized, seriesOf, turned, zoomed } from "./expect.ts";
 import {
   type AnyHandle,
@@ -21,7 +28,7 @@ import {
   stage,
 } from "./fixtures.ts";
 import { nextFrame } from "./frames.ts";
-import { type Check, type Verified, verifiedOperation } from "./verify.ts";
+import { type Check, Incorrect, type Verified, verifiedOperation } from "./verify.ts";
 import { finishWebgl } from "./webgl.ts";
 
 export interface RunOptions {
@@ -117,11 +124,48 @@ function timePrepare(
   return result;
 }
 
+/**
+ * The datasets a scenario draws in turn: `count`, or for rows of JSON one a
+ * drawing, since a response is always new objects (a library may remember
+ * rows it was given before). All are made before anything is timed.
+ */
+function datasetsFor(s: Scenario, count: number, drawings: number): ChartData[] {
+  return Array.from({ length: s.chart === "rows" ? drawings : count }, (_, i) =>
+    makeData(s, 1 + i),
+  );
+}
+
+/**
+ * For charts of rows, on a chart of its own: the breaks missing values make
+ * in the lines the library draws, over all three. Drawing fewer than given
+ * is incorrect: sampling took them out, which no screenshot shows of
+ * breaks narrower than a pixel.
+ */
+async function breaks(
+  kind: ChartKind<ChartData>,
+  s: Scenario,
+  options: ChartOptions,
+): Promise<Record<string, Metric>> {
+  if (s.chart !== "rows") return {};
+  const data = makeData(s, 1) as JsonRow[];
+  let handle: AnyHandle | undefined;
+  const stroked = await linesStroked(stage(), PALETTE.slice(0, MEASURES.length), async () => {
+    handle = await create(kind, s, data, options);
+  });
+  const drawn = (handle!.linesDrawn?.() ?? stroked) - MEASURES.length;
+  handle!.destroy();
+  clearStage();
+  const given = data.reduce((n, row) => n + MEASURES.filter((f) => row[f] === null).length, 0);
+  if (drawn < given) throw new Incorrect(`the lines have ${drawn} of their ${given} breaks`);
+  return { breaksGiven: metric("count", [given]), breaksDrawn: metric("count", [drawn]) };
+}
+
 export async function runInit(kind: ChartKind<ChartData>, s: Scenario): Promise<PageResult> {
-  const data = makeData(s, 1);
+  const datasets = datasetsFor(s, 1, s.warmup + s.samples);
   const options = optionsFor(s);
   const measured: Verified[] = [];
   for (let i = 0; i < s.warmup + s.samples; i++) {
+    const data = datasets[i % datasets.length]!;
     const container = box(options.width, options.height);
     let handle: AnyHandle | undefined;
     const elapsed = await timed(
@@ -152,19 +196,20 @@ export async function runInit(kind: ChartKind<ChartData>, s: Scenario): Promise<
         measured.map((t) => t.first),
       ),
       ...checks(measured),
-      prepare: timePrepare(kind, data, options, s.samples),
+      prepare: timePrepare(kind, datasets[0]!, options, s.samples),
+      ...(await breaks(kind, s, options)),
     },
   };
 }
 
 export async function runUpdate(kind: ChartKind<ChartData>, s: Scenario): Promise<PageResult> {
-  const datasets = [makeData(s, 1), makeData(s, 2)];
+  const datasets = datasetsFor(s, 2, 1 + s.warmup + s.samples);
   const expected = datasets.map((data) => seriesOf(s.chart, data));
   const options = optionsFor(s);
   const handle = await create(kind, s, datasets[0]!, options);
   const measured: Verified[] = [];
   for (let i = 0; i < s.warmup + s.samples; i++) {
-    const next = (i + 1) % 2;
+    const next = (i + 1) % datasets.length;
     const before = handle.drawn().draws;
     const elapsed = await timed(
       {},
@@ -189,6 +234,7 @@ export async function runUpdate(kind: ChartKind<ChartData>, s: Scenario): Promis
       ),
       ...checks(measured),
       prepare: timePrepare(kind, datasets[1]!, options, s.samples),
+      ...(await breaks(kind, s, options)),
     },
   };
 }

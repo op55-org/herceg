@@ -6,7 +6,15 @@ import { scaleOrdinal } from "@tanstack/charts/scales/ordinal";
 import { tooltip } from "@tanstack/charts/tooltip";
 import { interpolateRgb } from "d3-interpolate";
 import { scaleSequential, scaleUtc } from "d3-scale";
-import type { CategoryData, GridData, PointData, SeriesData } from "../datasets.ts";
+import {
+  type CategoryData,
+  type GridData,
+  type JsonRow,
+  MEASURES,
+  otherMeasures,
+  type PointData,
+  type SeriesData,
+} from "../datasets.ts";
 import type {
   Adapter,
   ChartHandle,
@@ -83,7 +91,7 @@ type Scene = ReturnType<ReturnType<typeof mount>["scene"]>;
  * values, by its category's place and y, or (heatmap cells) by its row's
  * place and the cell's value.
  */
-type ItemX = "value" | "category" | "cell";
+type ItemX = "value" | "category" | "cell" | "row";
 
 /** A scale's domain end as a number: dates as epoch ms, band categories by their index. */
 function domainOf(
@@ -138,7 +146,18 @@ function seriesInScene(scene: Scene, by: ItemX): SeriesShown | undefined {
     lastX: x(last),
     first: value(first),
     last: value(last),
+    ...(by === "row" && { others: otherLines(points, end + 1) }),
   };
+}
+
+/** The other measures' ends in a chart of rows: each line's points follow the last's, from `at`. */
+function otherLines(points: Scene["points"], at: number): number[] {
+  let from = at;
+  return otherMeasures(() => {
+    const first = points[from]!;
+    while (points[from]?.markId === first.markId) from++;
+    return [Number(first.yValue), Number(points[from - 1]!.yValue)];
+  });
 }
 
 /**
@@ -202,7 +221,9 @@ function observe(container: HTMLElement, host: ReturnType<typeof mount>, by: Ite
         readout: {
           text,
           ...(value && { value }),
-          ...(zero && by === "value" && !host.filtered() && { index: zero.datumIndex }),
+          ...(zero &&
+            (by === "value" || by === "row") &&
+            !host.filtered() && { index: zero.datumIndex }),
         },
       }),
     };
@@ -311,6 +332,33 @@ function lineKind(fill: boolean) {
     },
   };
 }
+
+// Marks read the rows themselves; an accessor makes the Date the scale requires.
+function rowsDefinition(rows: JsonRow[], options: ChartOptions): Definition {
+  return defineChart({
+    marks: MEASURES.map((field, s) =>
+      lineY(rows, {
+        x: (row) => new Date(row.time),
+        y: field,
+        z: () => field,
+        stroke: color(s),
+        strokeWidth: 1.5,
+      }),
+    ),
+    scales: { x: { scale: scaleUtc }, y: { scale: scaleLinear, nice: true } },
+    focus: options.tooltip ? "group-x" : false,
+    pointer: options.tooltip,
+    ...(options.tooltip ? { tooltip } : {}),
+  }) as Definition;
+}
+
+const rowsChart: ChartKind<JsonRow[]> = {
+  prepare: rowsDefinition,
+  create(container, rows, options) {
+    const host = mount(container, rowsDefinition(rows, options), options);
+    return handle<JsonRow[]>(container, host, (next) => rowsDefinition(next, options), "row");
+  },
+};
 
 type BarRow = { category: string; series: string; value: number };
 
@@ -449,6 +497,7 @@ export const adapter: Adapter = {
     "the host's scene (the renderer's output, new on each render) read before paint, a new scene counting as a draw: size, plot bounds, scale domains, the first mark's points and their count; the tooltip element's text, with series 0's item from its point in the focused group (onFocusGroupChange)",
   renderer: { normal: "svg", large: "canvas (mountCanvasChart)" },
   line: lineChart,
+  rows: rowsChart,
   area: /* @__PURE__ */ lineKind(true),
   bar: barChart,
   scatter: scatterChart,

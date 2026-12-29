@@ -2,6 +2,8 @@
 
 export type ChartType =
   | "line"
+  /** Lines drawn from an array of row objects, as a JSON response gives them. */
+  | "rows"
   | "area"
   | "bar"
   | "scatter"
@@ -50,9 +52,9 @@ export interface Scenario {
   id: string;
   chart: ChartType;
   operation: Operation;
-  /** Series count (line/area/bar) or 1. */
+  /** Series count (line/rows/area/bar) or 1. */
   series: number;
-  /** Points per series, categories for bars, cells for heatmaps and surfaces. */
+  /** Points per series, rows, categories for bars, cells for heatmaps and surfaces. */
   points: number;
   /** Use each library's documented large-data configuration. */
   large: boolean;

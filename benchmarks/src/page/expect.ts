@@ -7,17 +7,20 @@ import type {
   CandleData,
   CategoryData,
   GridData,
+  JsonRow,
   Point3Data,
   PointData,
   SampleData,
   SeriesData,
   SurfaceData,
 } from "../datasets.ts";
+import { MEASURES, otherMeasures } from "../datasets.ts";
 import type { ChartType } from "../scenarios/index.ts";
 import type { Drawn, Point, Readout, SeriesShown } from "./adapter.ts";
 
 export type ChartData =
   | SeriesData
+  | JsonRow[]
   | PointData
   | CategoryData
   | GridData
@@ -43,6 +46,18 @@ export function seriesOf(kind: ChartType, data: ChartData): SeriesShown {
     case "area": {
       const d = data as SeriesData;
       return of(d.x, d.ys[0]!);
+    }
+    case "rows": {
+      const rows = data as JsonRow[];
+      const [first, last] = [rows[0]!, rows[rows.length - 1]!];
+      return {
+        count: rows.length,
+        firstX: first.time,
+        lastX: last.time,
+        first: first[MEASURES[0]]!,
+        last: last[MEASURES[0]]!,
+        others: otherMeasures((k) => [first[MEASURES[k]!]!, last[MEASURES[k]!]!]),
+      };
     }
     case "bar":
       return of(undefined, (data as CategoryData).series[0]!.values);
@@ -83,6 +98,9 @@ export function seriesWrong(
   for (const key of ["firstX", "lastX", "first", "last"] as const)
     if (!same(shown[key], expected[key]))
       return `series 0's ${key} drew ${shown[key]}, not ${expected[key]}`;
+  for (const [i, value] of (expected.others ?? []).entries())
+    if (!same(shown.others?.[i] ?? Number.NaN, value))
+      return `series ${(i >> 1) + 1}'s ${i % 2 ? "last" : "first"} drew ${shown.others?.[i]}, not ${value}`;
   return undefined;
 }
 

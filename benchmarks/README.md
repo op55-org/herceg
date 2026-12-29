@@ -689,6 +689,56 @@ massive scenario gives a library 240 seconds (`--timeout` overrides every
 scenario's limit). After an error the runner starts a fresh browser, since a
 crashed tab can leave the old one unable to open pages.
 
+### Rows of JSON
+
+Most scenarios hand over prepared columns. `rows-` scenarios hand every
+library one array of row objects, as a parsed JSON response gives them
+(`jsonRows` in `src/datasets.ts`): a time in milliseconds, a category no
+chart draws, and three measures, one row in 100 with `null` in all three.
+Each library draws a line per measure at 1,000, 10,000, and 100,000 rows
+(the last with its large-data configuration, changed as told below), given
+the rows in the way its documentation takes them. What that converts is
+inside the timing; parsing the JSON, the same for all, is not. `init`
+mounts the chart;
+`update` replaces the rows with a new response of as many, as a page
+polling an API does. Every mount and poll timed draws rows no library has
+seen, all parsed before the first.
+
+| Library | Rows given as | Replaced through |
+| --- | --- | --- |
+| Herceg | `fromRows(rows, { types: { time: "time" } })`, which converts the category too | `chart.update({ marks })` with a line over the new table |
+| ECharts | `dataset.source`, each series naming its keys in `encode` | `setOption({ dataset })` |
+| Chart.js | Every dataset's `data`, its keys named in `parsing`; at 100,000 rows, points made from them, with `parsing: false` | `dataset.data` and `update("none")` |
+| Plotly | A column per field, made with `rows.map`; the time column shared | `Plotly.react` |
+| TanStack Charts | Each mark's data, fields by name and the time through an accessor making the `Date` its scale requires | `host.update` with a new definition |
+| uPlot | A column per field, made with `rows.map` | `setData` |
+
+Every library draws every break the missing values make, 1,000 in each
+line at 100,000 rows. So that they do, the large-data configuration
+differs here for three:
+
+- ECharts draws without `sampling`, whose kinds take most breaks out.
+- Chart.js draws without decimation. The plugin needs parsing off, which
+  the points keep, but it takes most breaks out, and it thins each line at
+  times of its own, which a tooltip of all three would mix.
+- uPlot's lines have `pxAlign: 0`: aligned to pixels, as they are by
+  default, it drops breaks narrower than one. It still thins each pixel
+  column.
+
+Herceg thins each column too, around the breaks.
+
+The checks read all three measures: each one's first and last values in
+every timed frame, and before timing each line's color in the screenshot,
+where it runs apart from the others. After timing, `breaksDrawn` counts
+the breaks in the paths the library strokes (or, for Plotly's WebGL lines,
+in the positions it is given), since most are narrower than a pixel; a
+library drawing fewer than `breaksGiven` is reported incorrect.
+
+Herceg and uPlot also draw a legend of the three lines, their default (for
+uPlot its hover readout), which the others are configured without.
+`prepare`, a diagnostic, times the conversion alone, over one response
+converted again and again.
+
 ### Contours zoomed
 
 `zoom-contour-lines` and `zoom-contour-bands` draw contours of a 2000 x

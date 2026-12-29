@@ -5,8 +5,8 @@
 // nothing reached the screen, or reached it elsewhere; this catches that.
 // It runs untimed, in a page of its own, before a scenario is timed.
 
-import type { SeriesData } from "../datasets.ts";
-import { BUBBLE } from "../datasets.ts";
+import type { JsonRow, SeriesData } from "../datasets.ts";
+import { BUBBLE, rowSeries } from "../datasets.ts";
 import type { ChartType } from "../scenarios/index.ts";
 import type { Box, Drawn } from "./adapter.ts";
 import { FALL, PALETTE, RISE } from "./adapter.ts";
@@ -109,15 +109,20 @@ function marksShown(pixel: Pixels, area: Box, kind: ChartType, series: number): 
  * other series run within 3 px of it, the color of one of them (the one
  * drawn later covers it, and no pixel tells them apart). Series 0 must run
  * through at least 4 of the columns, and show in at least half of them.
+ * `series` checks another in its place, in `columns` columns; with `alone`,
+ * only in those where no other runs so near, so its own color must show.
  */
 function lineShown(
   pixel: Pixels,
   drawn: Drawn,
   data: SeriesData,
   faint: boolean,
+  series = 0,
+  columns = 12,
+  alone = false,
 ): string | undefined {
   const { plot, x, y } = drawn;
-  if (!plot || !x || !y) return "the library reported no plot or domains to place series 0 by";
+  if (!plot || !x || !y) return "the library reported no plot or domains to place series by";
   const toData = (px: number) => x[0] + ((px - plot.left) / plot.width) * (x[1] - x[0]);
   const toY = (v: number) => plot.top + (1 - (v - y[0]) / (y[1] - y[0])) * plot.height;
   const xs = data.x;
@@ -157,19 +162,19 @@ function lineShown(
   };
   let checked = 0;
   let shown = 0;
-  const columns = 12;
   for (let c = 0; c < columns; c++) {
     const column = plot.left + (plot.width * (c + 0.5)) / columns;
     const left = toData(column - 1.5);
     const right = toData(column + 1.5);
-    const own = band(data.ys[0]!, left, right);
+    const own = band(data.ys[series]!, left, right);
     if (!own) continue;
     const [low, high] = own;
-    // Series 0's color, or that of a series running within 3 px of it.
+    // The series' color, or that of one running within 3 px of it.
     const colors = data.ys
-      .map((ys, k) => ({ k, other: k === 0 ? own : band(ys, left, right) }))
+      .map((ys, k) => ({ k, other: k === series ? own : band(ys, left, right) }))
       .filter(({ other }) => other !== undefined && other[0] <= high + 3 && other[1] >= low - 3)
       .map(({ k }) => rgb(PALETTE[k % PALETTE.length]!));
+    if (alone && colors.length > 1) continue;
     checked++;
     search: for (let cx = column - 1; cx <= column + 1; cx++)
       for (
@@ -183,9 +188,9 @@ function lineShown(
         }
   }
   if (checked < 4)
-    return `series 0 runs through only ${checked} of the plot's columns checked, too few to tell where it is drawn`;
+    return `series ${series} runs through only ${checked} of the plot's columns checked, too few to tell where it is drawn`;
   if (shown < checked / 2)
-    return `series 0 (or a series over it) shows in ${shown} of the ${checked} columns checked, fewer than half`;
+    return `series ${series} (or a series over it) shows in ${shown} of the ${checked} columns checked, fewer than half`;
   return undefined;
 }
 
@@ -204,10 +209,14 @@ export function pixelsWrong(
 ): string | undefined {
   const area = kind === "scatter3d" || kind === "surface" ? chartBox : drawn.plot;
   if (!area) return "the library reported no plot";
-  return (
-    marksShown(pixel, area, kind, series) ??
-    (kind === "line" || kind === "area"
-      ? lineShown(pixel, drawn, data as SeriesData, kind === "area")
-      : undefined)
-  );
+  const wrong = marksShown(pixel, area, kind, series);
+  if (wrong) return wrong;
+  if (kind === "line" || kind === "area")
+    return lineShown(pixel, drawn, data as SeriesData, kind === "area");
+  if (kind !== "rows") return undefined;
+  // Every line, each where it runs by itself.
+  const lines = rowSeries(data as JsonRow[]);
+  return lines.ys
+    .map((_, k) => lineShown(pixel, drawn, lines, false, k, 60, true))
+    .find((problem) => problem !== undefined);
 }

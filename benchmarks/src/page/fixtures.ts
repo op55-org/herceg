@@ -7,6 +7,7 @@ import {
   categories,
   field,
   grid,
+  jsonRows,
   points3d,
   samples,
   scatterPoints,
@@ -37,6 +38,8 @@ export function makeData(s: Scenario, seed: number): ChartData {
     case "line":
     case "area":
       return timeSeries(s.series, s.points, seed, s.gaps);
+    case "rows":
+      return jsonRows(s.points, seed);
     case "bar":
       return categories(s.points, s.series, seed);
     case "scatter":

@@ -19,6 +19,9 @@ import {
   bubbleColor,
   bubbleRadius,
   type CategoryData,
+  type JsonRow,
+  MEASURES,
+  otherMeasures,
   type PointData,
   type SeriesData,
 } from "../datasets.ts";
@@ -63,7 +66,9 @@ function itemsOf(chart: Chart): unknown[] {
   return dataset?._data ?? dataset?.data ?? [];
 }
 
-/** An item's x (or undefined for a bar's index) and value. */
+/** An item's x (or undefined for a bar's index) and value; an item of rows holds one for every series. */
+type ItemOf = (item: unknown, series?: number) => [number | undefined, number];
+
 function itemOf(item: unknown): [number | undefined, number] {
   return typeof item === "number" ? [undefined, item] : [(item as XY).x, (item as XY).y];
 }
@@ -97,14 +102,14 @@ function tooltipDrawn(chart: Chart): Drawn["readout"] {
  * chart resolves options for it, about 3 KB a chart Chart.js would not keep
  * otherwise.
  */
-function observe(chart: Chart): Observed {
+function observe(chart: Chart, read: ItemOf, rows: boolean): Observed {
   const state: Observed = { draws: 0, drawn: { width: 0, height: 0 } };
   const record = () => {
     state.draws++;
     const items = itemsOf(chart);
     const n = items.length;
-    const [firstX, first] = itemOf(items[0]);
-    const [lastX, last] = itemOf(items[n - 1]);
+    const [firstX, first] = read(items[0]);
+    const [lastX, last] = read(items[n - 1]);
     const area = chart.chartArea;
     const { x, y } = chart.scales;
     const readout = tooltipDrawn(chart);
@@ -114,7 +119,19 @@ function observe(chart: Chart): Observed {
       plot: { left: area.left, top: area.top, width: area.width, height: area.height },
       ...(x && { x: [x.min, x.max] as const }),
       ...(y && { y: [y.min, y.max] as const }),
-      series: { count: n, firstX: firstX ?? 0, lastX: lastX ?? n - 1, first, last },
+      series: {
+        count: n,
+        firstX: firstX ?? 0,
+        lastX: lastX ?? n - 1,
+        first,
+        last,
+        ...(rows && {
+          others: otherMeasures((s) => {
+            const { data } = chart.data.datasets[s]!;
+            return [read(data[0], s)[1], read(data[data.length - 1], s)[1]];
+          }),
+        }),
+      },
       ...(readout && { readout }),
     };
   };
@@ -167,8 +184,13 @@ function common(options: ChartOptions) {
   };
 }
 
-function handle<T>(chart: Chart, setData: (data: T) => void): ChartHandle<T> {
-  const state = observe(chart);
+function handle<T>(
+  chart: Chart,
+  setData: (data: T) => void,
+  read: ItemOf = itemOf,
+  rows = false,
+): ChartHandle<T> {
+  const state = observe(chart, read, rows);
   return {
     setData,
     pixelOf(_series, _index, x, y) {
@@ -262,6 +284,59 @@ function lineKind(fill: boolean) {
     },
   };
 }
+
+/**
+ * Each dataset's data: the rows themselves, their keys named by `parsing`;
+ * or with `large`, points in Chart.js' internal format, which it draws
+ * without parsing. No decimation there: it would take most of the breaks
+ * out of the lines, and thin each dataset at places of its own.
+ */
+function rowDatasets(rows: JsonRow[], options: ChartOptions): object[][] {
+  return MEASURES.map((field) =>
+    options.large ? rows.map((row) => ({ x: row.time, y: row[field] })) : rows,
+  );
+}
+
+const rowsChart: ChartKind<JsonRow[]> = {
+  prepare: rowDatasets,
+  create(container, rows, options) {
+    const chart = new Chart<"line", object[]>(canvasIn(container, options), {
+      type: "line",
+      data: {
+        datasets: rowDatasets(rows, options).map((data, s) => ({
+          label: MEASURES[s],
+          data,
+          parsing: options.large ? false : { xAxisKey: "time", yAxisKey: MEASURES[s] },
+          borderColor: color(s),
+          borderWidth: 1.5,
+          pointRadius: 0,
+        })),
+      },
+      options: {
+        ...common(options),
+        normalized: true,
+        interaction: { mode: "index", intersect: false },
+        scales: { x: { type: "time" }, y: { type: "linear" } },
+        plugins: { tooltip: { enabled: options.tooltip } },
+      },
+    });
+    /** Measure `s` of an item for the checks: every dataset holds one, of the rows or of its own points. */
+    const read: ItemOf = options.large
+      ? itemOf
+      : (item, s = 0) => [(item as JsonRow).time, (item as JsonRow)[MEASURES[s]!]!];
+    return handle<JsonRow[]>(
+      chart as unknown as Chart,
+      (next) => {
+        rowDatasets(next, options).forEach((data, s) => {
+          chart.data.datasets[s]!.data = data;
+        });
+        chart.update("none");
+      },
+      read,
+      true,
+    );
+  },
+};
 
 const prepareBar = (data: CategoryData) => data.series.map((s) => Array.from(s.values));
 
@@ -366,6 +441,7 @@ export const adapter: Adapter = {
     "after each of the chart's draws (its draw method, wrapped): size, chart area, scales, series 0's items, and the tooltip's text and series 0's point as drawn on the canvas",
   renderer: { normal: "canvas", large: "canvas (parsing: false, min-max decimation)" },
   line: lineChart,
+  rows: rowsChart,
   area: /* @__PURE__ */ lineKind(true),
   bar: barChart,
   scatter: scatterChart,
