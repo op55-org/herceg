@@ -462,7 +462,10 @@ export class SvgLayer {
 /** Places `node` right after `previous` (first when null), keeping document order equal to paint order. */
 function keepOrder(parent: Element, node: Element, previous: Element | null): Element {
   const expected = previous ? previous.nextSibling : parent.firstChild;
-  if (node !== expected) parent.insertBefore(node, expected);
+  // One node in the way goes, rather than every node after it moving: it is
+  // drawn no more (a series hidden), or placed again in its turn.
+  if (expected && expected.nextSibling === node) expected.remove();
+  else if (node !== expected) parent.insertBefore(node, expected);
   return node;
 }
 

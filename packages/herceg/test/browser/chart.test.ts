@@ -194,6 +194,31 @@ describe("mounting", () => {
     chart.destroy();
   });
 
+  it("hides an SVG series and shows it again in its place, moving no other", () => {
+    const names = Array.from({ length: 8 }, (_, i) => `s${i}`);
+    const chart = createChart(host, {
+      renderer: "svg",
+      marks: [line(series(10, 8), { x: "t", y: names })],
+    });
+    const drawn = () => [...chart.root.querySelectorAll("path[data-kind='line']")];
+    const all = drawn();
+    const [first, , third] = chart.getLegend();
+    const moves = new MutationObserver(() => {});
+    moves.observe(all[0]!.parentNode!, { childList: true });
+    chart.setHiddenKeys([first!.key, third!.key]);
+    chart.render();
+    expect(drawn()).toEqual(all.filter((_, i) => i !== 0 && i !== 2));
+    // A record a node that goes, and one that comes.
+    expect(moves.takeRecords().length).toBe(2);
+    chart.setHiddenKeys([]);
+    chart.render();
+    expect(drawn().map((path) => path.getAttribute("d"))).toEqual(
+      all.map((path) => path.getAttribute("d")),
+    );
+    expect(moves.takeRecords().length).toBe(2);
+    chart.destroy();
+  });
+
   it("cleans up after repeated mounting", () => {
     const data = series(100);
     for (let i = 0; i < 5; i++) {
