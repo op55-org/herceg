@@ -107,6 +107,14 @@ Browser-specific choices in the SVG layer and canvas:
   exports cut opaque strokes' paths longer than Chrome's limit
   (`render/long-strokes.ts`). Fills and translucent strokes stay one path in
   both.
+- resvg, which draws Python's images, fills a path in time that grows with
+  the square of its shapes: 10,000 categories' bars took it 11 s at 384 dpi.
+  Python's images draw opaque fills of 200 bars or more in paths of 100 or
+  more (`python/js/cut-fills.ts`). Edges of two paths in one pixel would
+  show, so a path ends only between two bars where a pixel of the image
+  ends, which draws the same picture. Bars that overlap (stacks over crowded
+  times), translucent ones, and outlined ones stay one path, and so do all
+  fills in SVG and PDF: browsers draw dense bars less exactly in short paths.
 
 ## Choosing a renderer
 

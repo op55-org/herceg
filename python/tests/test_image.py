@@ -5,15 +5,18 @@ changes the layout; JPEG is drawn on an opaque surface; text is drawn in the
 fonts it was measured with; and limits and contradictions are refused."""
 
 import io
+import re
 import struct
 from pathlib import Path
 from xml.etree import ElementTree
 
 import numpy as np
 import pytest
+import resvg_py
 from PIL import Image
 
 import herceg as hg
+from herceg import _render
 
 ROOT = Path(__file__).parents[2]
 FONT_FIXTURES = ROOT / "packages/herceg/test/fixtures/pdf-fonts"
@@ -341,3 +344,43 @@ def test_native_titles_in_svg_are_refused_where_they_cannot_go():
     )
     with pytest.raises(hg.ChartError, match='to_svg tooltip: expected "title"'):
         chart().to_svg(tooltip="native")  # type: ignore[arg-type]
+
+
+MANY = {
+    "c": [f"C {i * 1237 % 2500}" for i in range(2500)],
+    "v": [1 + i * 37 % 101 for i in range(2500)],
+    "w": [1 + i * 53 % 89 for i in range(2500)],
+}
+
+
+@pytest.mark.parametrize(
+    ("marks", "axes", "cut"),
+    [
+        ({"x": "c", "y": "v"}, {}, True),
+        ({"x": "v", "y": "c"}, {}, True),
+        ({"x": "c", "y": ["v", "w"], "stack": True}, {}, True),
+        # Rows that do not stand in their order.
+        ({"x": "c", "y": "v"}, {"x": {"domain": [f"C {i}" for i in range(2500)]}}, True),
+        ({"x": "c", "y": "v", "fill_opacity": 0.5}, {}, False),
+        ({"x": "c", "y": "v", "stroke": "#000"}, {}, False),
+        ({"x": "c", "y": "v", "stroke": "#000", "stroke_sides": ["top"]}, {}, False),
+    ],
+)
+@pytest.mark.parametrize("dpi", [96, 200])
+def test_many_bars_are_drawn_in_short_paths_as_in_one(monkeypatch, marks, axes, cut, dpi):
+    """resvg takes seconds over thousands of bars in one path; bars of two
+    paths in one pixel would draw it lighter."""
+    drawn = []
+    draw = _render._resvg
+
+    def spy(resvg_py, rendered, faces):
+        drawn.append(rendered["svg"])
+        return draw(resvg_py, rendered, faces)
+
+    monkeypatch.setattr(_render, "_resvg", spy)
+    image = picture(hg.Chart(MANY, width=400, height=200, **axes).bar(**marks).to_image(dpi=dpi))
+    whole = re.sub(r'"( fill="[^"]*" fill-opacity="1"/>)<path d="(?=[^"]*"\1)', "", drawn[0])
+    assert (whole.count("<path") + 5 < drawn[0].count("<path")) is cut
+    if cut:
+        one = picture(draw(resvg_py, {"svg": whole}, []))
+        assert np.array_equal(np.asarray(image.convert("RGBA")), np.asarray(one.convert("RGBA")))

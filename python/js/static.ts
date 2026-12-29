@@ -22,6 +22,7 @@ import { sizedRoot } from "../../packages/herceg/src/image/raster.ts";
 import { type RasterSettings, staticRaster } from "../../packages/herceg/src/render/static.ts";
 import { cssColor } from "../../packages/herceg/src/scale/css-color.ts";
 import { decodeBase64, encodeBase64 } from "./buffers.ts";
+import { cutFills } from "./cut-fills.ts";
 import { rasterFont } from "./raster-font.ts";
 
 type Sources = (Omit<FontSource, "data"> & { data: string })[];
@@ -185,7 +186,7 @@ function exported(buffers: readonly (Sent | Sent[])[], run: () => string): strin
       const [width, height] = source.plan.pixels;
       return JSON.stringify({
         ...(source.report && { reports: [source.report] }),
-        svg: sizedRoot(source.svg, String(width), String(height), true),
+        svg: sizedRoot(cutFills(source.svg, source.plan), String(width), String(height), true),
         under: (source.under ?? []).map((color) => {
           // Bytes, as Pillow takes them: hsl() and color-mix() give fractions.
           const [r, g, b, a] = cssColor(color)!;
