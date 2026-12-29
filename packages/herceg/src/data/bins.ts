@@ -3,7 +3,7 @@
 // their edges. Both find a value's bin the same way: from its left edge up
 // to its right one, the last bin holding its right edge too, as NumPy's do.
 
-import { niceDomain, tickStep } from "../scale/ticks.ts";
+import { niceDomain, shownExtent, tickStep } from "../scale/ticks.ts";
 import type { BinSpec } from "../spec/spec.ts";
 import type { NumericArray } from "./column.ts";
 
@@ -136,13 +136,14 @@ export function binEdges(
     return Float64Array.from(fixedEdges(min, max, step, log && !start ? undefined : start));
   }
   const target = Math.min(MAX_BINS, (bins as number | undefined) ?? count);
-  // One value, or values all alike: one bin around them, on a log axis a
-  // decade either way, as the axis shows it.
-  if (min === max)
+  // One value, or values all alike but for rounding: one bin around them, on
+  // a log axis a decade either way, as the axis shows it.
+  const [lo, hi] = calendar ? [min, max] : shownExtent([min, max]);
+  if (lo === hi)
     return Float64Array.from(
       log
         ? [min / 10 || min, max * 10 < Infinity ? max * 10 : max]
-        : around(min, calendar ? 1_800_000 : 0.5),
+        : around(min, calendar ? 1_800_000 : Math.max(0.5, max - min)),
     );
   const round = log ? logEdges : (calendar ?? roundEdges);
   for (let n = target; n >= 1; n = Math.floor(n / 2)) {

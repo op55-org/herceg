@@ -136,7 +136,7 @@ export function ownScales(
         const log = ctx.type === "log";
         // Zero where the settings say, else where marks stand on it (bars).
         let stands = false;
-        // Whether it measures values, as the chart's y does, not only places rows along x.
+        // Whether it measures values, as the chart's y does and its x over categories.
         let measures = false;
         const extents = among.map(
           ({ mark, series, rows }): [Mark, [number, number] | undefined] => {
@@ -161,7 +161,8 @@ export function ownScales(
                   : mark.yExtent(shown, -Infinity, Infinity, log, undefined, rows, features),
               );
               if (mark.zero === axis && shown.length > 0) stands = true;
-              if (mark.zero === axis || axis === "y") measures = true;
+              if (axis === "y" || mark.zero === axis || mark.channelKind("y") === "category")
+                measures = true;
             }
             return [mark, kit.unionExtent(parts)];
           },

@@ -26,6 +26,7 @@ import { numberFormatter } from "../format/format.ts";
 import { type Mapping, mapValue } from "../lod/m4.ts";
 import { m4Joined } from "../lod/m4-joined.ts";
 import { Polyline } from "../lod/polyline.ts";
+import { shownExtent } from "../scale/ticks.ts";
 import {
   type CellFieldKind,
   type CellKind,
@@ -719,8 +720,9 @@ export class Sparkline {
     if (!Number.isNaN(exit)) last = exit;
     if (!(low <= high)) return nothing(words.noValuesInRange ?? "No values in this range");
     // Each end given, else the display's, else what is drawn; a domain of no height draws level.
-    const bottom = this.#low ?? low;
-    const domain = Object.freeze([bottom, Math.max(bottom, this.#high ?? high)] as const);
+    const shown = shownExtent([low, high]);
+    const bottom = this.#low ?? shown[0];
+    const domain = Object.freeze([bottom, Math.max(bottom, this.#high ?? shown[1])] as const);
     const write = this.#write;
     const values = `${this.#count(count)} ${count === 1 ? "value" : "values"}`;
     const parts = { count, low: write(low), high: write(high), last: write(last) };

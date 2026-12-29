@@ -2467,8 +2467,14 @@ export class ChartModel {
       const view = playingX?.range ?? this.#viewAs("x", xKeys[h]!, type);
       const ends = domainEnds(spec?.domain);
       const fixed = view ? oriented(view, ends, xMarks[h]!, "x") : ends;
+      // Over categories, x measures values; else it may be where rows stand.
+      const measures =
+        xMeasures[h] ||
+        xMarks[h]!.some(
+          ({ mark }) => mark.channelKind("y") === "category" && !offAxis(mark.bound, "x"),
+        );
       xDomains[h] =
-        fixed || !xMeasures[h] ? usableDomain(fixed ?? dataX, type) : valueDomain(dataX, type);
+        fixed || !measures ? usableDomain(fixed ?? dataX, type) : valueDomain(dataX, type);
       if (breaks) xDomains[h] = breaks.showing(xDomains[h]!, !view && ends !== undefined);
       xSources[h] = playingX ? "drawn" : view || ends ? "set" : "fit";
       if (!view && !ends) xLone[h] = loneInstant(dataX, type);

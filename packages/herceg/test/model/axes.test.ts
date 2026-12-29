@@ -1,5 +1,6 @@
 // A second y axis on the right for marks with `axis: "right"`.
 import { describe, expect, it } from "vitest";
+import { binEdges } from "../../src/data/bins.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -318,6 +319,24 @@ describe("averages of equal numbers", () => {
     const { path } = scene.panels[0]!.marks[0] as LineGeometry;
     const y = [1, 3, 5].map((i) => path.coords[i]!);
     expect(Math.max(...y) - Math.min(...y)).toBeLessThan(0.01);
+  });
+
+  it("are drawn at one place of an x axis over categories, and count in one bin", () => {
+    const v = [99.90000000000002, 99.89999999999999, 99.9];
+    const named = table({ name: ["a", "b", "c"], v });
+    const { model } = build({ marks: [point(named, { x: "v", y: "name" })] });
+    const [lo, hi] = xScale(model)!.domain as [number, number];
+    expect(lo).toBeLessThan(91);
+    expect(hi).toBeGreaterThan(109);
+    const range = { min: Math.min(...v), max: Math.max(...v), finite: 3 };
+    expect(binEdges(undefined, range, 5)).toHaveLength(2);
+    // Times stay apart, by fractions of a millisecond too.
+    const at = { min: 1.7e12 + 0.5, max: 1.7e12 + 100.5, finite: 2 };
+    expect(binEdges(undefined, at, 5, (from, to) => [from, from + 50, to])).toHaveLength(3);
+    // The bin reaches the far end where a rounding is wider than it.
+    const edges = binEdges(undefined, { min: 1e12 + 0.5, max: 1e12 + 60, finite: 2 }, 5);
+    expect(edges).toHaveLength(2);
+    expect(edges[1]).toBeGreaterThanOrEqual(1e12 + 60);
   });
 
   it("take one color of a ramp, unless its domain is set", () => {

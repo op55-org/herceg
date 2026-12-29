@@ -47,6 +47,7 @@ import {
   loneInstant,
   planAxis,
   usableDomain,
+  valueDomain,
 } from "./axis.ts";
 import type { CompiledFeatures } from "./features.ts";
 import type { InspectedMark, Inspector, MarkSeries } from "./inspect.ts";
@@ -830,7 +831,10 @@ function yScale(
     }),
   );
   const zero = (spec?.zero ?? stands) && !log && data;
-  const domain = domainEnds(spec?.domain) ?? (zero ? unionExtent([data, [0, 0]]) : data);
+  const ends = domainEnds(spec?.domain);
+  const domain = ends
+    ? usableDomain(ends, type)
+    : valueDomain(zero ? unionExtent([data, [0, 0]]) : data, type);
   const context: AxisContext = {
     type,
     spec,
@@ -838,10 +842,7 @@ function yScale(
     weekStart: x.weekStart,
     locale: x.locale,
   };
-  return createScale(context, usableDomain(domain, type), [
-    strip.y + strip.height - PAD,
-    strip.y + PAD,
-  ]);
+  return createScale(context, domain, [strip.y + strip.height - PAD, strip.y + PAD]);
 }
 
 /**

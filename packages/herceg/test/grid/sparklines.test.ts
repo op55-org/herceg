@@ -446,8 +446,9 @@ describe("domains", () => {
       expect(line).not.toMatch(/NaN|Infinity/);
       return subpaths(line).flat();
     };
-    // Spans too small or too large for a factor: level lines.
+    // Spans too small or too large for a factor, or of rounding alone: level lines.
     for (const values of [
+      [99.9, 99.90000000000002],
       [1e-310, 2e-310],
       [-1e308, 1e308],
     ])
