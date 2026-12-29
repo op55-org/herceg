@@ -408,6 +408,16 @@ function Live() {
 | Vue | A plain `const`, `shallowRef`, or `markRaw` | Tables keep private fields that deep proxies cannot reach: the chart unwraps a table given through `ref()` or `reactive()`, but `appendRow` on the proxy fails. Arrays and objects in props are copied, so changing reactive state in place updates the chart. |
 | Svelte | A plain variable | `$state` does not proxy class instances. Each mark component renders one empty `<template>` to keep template order. Invalid props throw to the nearest `<svelte:boundary>`. |
 
+Groups, totals, and pivots of what a reader picks (`groupRows` of a view with
+their filter, say) follow their table until they are collected, at a cost to
+each of its changes: call `dispose()` on those that are replaced. Make them
+where they are disposed of, in one effect or watcher (`useEffect`,
+`watchEffect` with `onWatcherCleanup`, `$effect`), and keep them in state (a
+`shallowRef` in Vue).
+Do not make them while rendering and dispose of them in an effect's cleanup:
+React's Strict Mode runs effects twice, and the second run would find them
+disposed.
+
 See [Changing data and streaming](data.md#changing-data-and-streaming) for
 the table's methods.
 
