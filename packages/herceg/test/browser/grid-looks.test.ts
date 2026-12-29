@@ -310,7 +310,6 @@ describe("grid looks in the page", () => {
     );
     const pinned = cellOf(grid as unknown as Grid<Schema>, 0, 0);
     const style = getComputedStyle(pinned);
-    expect(style.position).toBe("sticky");
     expect(style.backgroundImage).toMatch(/gradient/);
     // Opaque under the fill: rows scrolling under a pinned cell stay hidden.
     expect(channelsOf(style.backgroundColor)).toEqual(

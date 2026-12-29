@@ -28,7 +28,7 @@ import type {
 } from "../grid/base.ts";
 import { asInput, onSelection } from "../grid/base.ts";
 import type { PivotColumnDescription } from "../grid/column-order.ts";
-import type { ColumnContent, GridColumnLayout, PlacedColumn } from "../grid/columns.ts";
+import type { ColumnContent, GridColumnLayout, PinSide, PlacedColumn } from "../grid/columns.ts";
 import { CONTENTS } from "../grid/export-rows.ts";
 import type { CellLook } from "../grid/looks.ts";
 import type { GridModel } from "../grid/model.ts";
@@ -235,6 +235,18 @@ interface Cell extends HostedCell {
 interface Row {
   readonly element: HTMLDivElement;
   cells: Cell[];
+  /**
+   * What holds its cells pinned to an edge there, made when first needed.
+   * One for all of them: browsers give every sticky element a layer of its
+   * own, which each frame pays for.
+   */
+  readonly held: { left?: HTMLDivElement; right?: HTMLDivElement };
+  /**
+   * Whether its pinned cells are held each on its own, as a cell with the
+   * page's focus was pinned or unpinned: moving it into or out of what holds
+   * the others would drop the focus, and what an editor in it composes.
+   */
+  loose: boolean;
   index: number;
   ref: GridRef | null;
   /**
@@ -243,6 +255,8 @@ interface Row {
    */
   written: { version: number; layout: readonly GridColumnLayout[] } | null;
   y: number;
+  /** Whether it was placed there in a grid scrolling scaled. */
+  scaled: boolean;
   width: number;
   selected: SelectionState | null;
   /** Whether its selection was written as a group's header's, which its checkbox says. */
@@ -1094,6 +1108,10 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     if (this.#destroyed || model.revision !== drawing) return false;
 
     const grouped = model.grouped;
+    // By `top`, rows paint into one layer under what holds their pinned cells;
+    // transformed, each splits it. Scrolling scaled moves every row in each
+    // frame, which a transform does without laying them out.
+    const scaled = this.#ratio > 1;
     // Mounted cells read their looks again when what looks follow besides
     // their rows moved (a domain, a rank, the looks themselves).
     const looks = model.hasLooks;
@@ -1115,9 +1133,11 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         row.element.setAttribute("aria-rowindex", String(index + 1 + this.#levels));
       }
       const y = index * height - shift;
-      if (row.y !== y) {
+      if (row.y !== y || row.scaled !== scaled) {
         row.y = y;
-        row.element.style.transform = `translateY(${y}px)`;
+        row.scaled = scaled;
+        row.element.style.top = scaled ? "" : `${y}px`;
+        row.element.style.transform = scaled ? `translateY(${y}px)` : "";
       }
       if (row.width !== this.#spacer.width) {
         row.width = this.#spacer.width;
@@ -1419,10 +1439,13 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     return {
       element: newDiv(this.root.ownerDocument, undefined, "row"),
       cells: [],
+      held: {},
+      loose: false,
       index: -1,
       ref: null,
       written: null,
       y: Number.NaN,
+      scaled: false,
       width: -1,
       selected: null,
       header: false,
@@ -1444,8 +1467,14 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   ): Cell[] {
     const ids = columns.map((column) => layout[column]!.id);
     if (
+      !row?.loose &&
       current.length === columns.length &&
-      current.every((cell, k) => cell.column === columns[k] && cell.id === ids[k])
+      current.every(
+        (cell, k) =>
+          cell.column === columns[k] &&
+          cell.id === ids[k] &&
+          cell.placed?.pinned === layout[columns[k]!]!.pinned,
+      )
     )
       return current;
     // Cells keep their column by id, so the focused one stays when columns move.
@@ -1468,12 +1497,55 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       cell.element.remove();
     }
     const mounted = cells as Cell[];
-    arrange(
-      parent,
-      mounted.map(({ element }) => element),
-      this.#holder(parent),
-    );
+    const order =
+      row && row !== this.#totals
+        ? this.#hold(row, mounted, layout)
+        : mounted.map(({ element }) => element);
+    arrange(parent, order, this.#holder(parent));
     return mounted;
+  }
+
+  /**
+   * Puts a body row's pinned cells in what holds them at each edge; gives
+   * the row's children in order. A cell with the page's focus stays where it
+   * is, and while that is not where its column is pinned, the row is loose:
+   * the others are the row's own children around it (or around what held it,
+   * which then lays out nothing itself).
+   */
+  #hold(row: Row, cells: readonly Cell[], layout: readonly GridColumnLayout[]): Element[] {
+    const homeOf = (cell: Cell) => {
+      const side = layout[cell.column]!.pinned;
+      if (!side) return null;
+      row.held[side] ??= this.#newHeld(side);
+      return row.held[side];
+    };
+    const active = focusedIn(this.root);
+    const focused = cells.find(({ element }) => element.contains(active));
+    const at = focused?.element.parentElement ?? row.element;
+    row.loose = focused !== undefined && at !== (homeOf(focused) ?? row.element);
+    const homes = new Map<Element, Element[]>();
+    const order: Element[] = [];
+    for (const cell of cells) {
+      const home = row.loose ? cell === focused && at !== row.element && at : homeOf(cell);
+      const own = home && homes.get(home);
+      if (own) own.push(cell.element);
+      else if (home) homes.set(home, [cell.element]);
+      if (!own) order.push(home || cell.element);
+    }
+    for (const held of Object.values(row.held)) {
+      held.toggleAttribute("data-loose", row.loose);
+      const own = homes.get(held);
+      if (own) arrange(held, own, this.#holder(held));
+      else held.remove();
+    }
+    return order;
+  }
+
+  /** What holds a body row's cells pinned to `side` there (see `Row.held`). */
+  #newHeld(side: PinSide): HTMLDivElement {
+    const held = newDiv(this.root.ownerDocument, "hg-held", "none");
+    held.dataset.side = side;
+    return held;
   }
 
   #cell(row: Row | null): Cell {

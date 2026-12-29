@@ -259,9 +259,15 @@ row and a spacer as tall as the rows.
   for new columns. Elements of rows that left are reused for rows that
   entered, moved into place so the DOM order is the display order screen
   readers follow.
-- **Pinned cells** are in the row's flex flow with `position: sticky`, so
-  the browser holds them with no frame of lag; other cells are placed
-  absolutely and scroll under them. Pinning duplicates nothing: each row is
+- **Pinned cells** are held with `position: sticky`, so the browser holds
+  them with no frame of lag; other cells are placed absolutely and scroll
+  under them. A body row's cells pinned to one edge share one sticky
+  element (`hg-held`), as browsers give each sticky element a layer of its
+  own, which every frame pays for. It has no role, and in Firefox no box:
+  Firefox puts every sticky element in the accessibility tree, between the
+  row and its cells. A cell holding the page's focus never moves into or out
+  of it, which would close an editor: until the focus leaves, its row's
+  cells stick one by one around it. Pinning duplicates nothing: each row is
   one element with its cells in display order and logical `aria-colindex`.
   A 1200 × 600 grid of 100k rows by 20 columns mounts 588 cells in 42 rows
   with or without three pinned columns.

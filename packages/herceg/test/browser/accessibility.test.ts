@@ -648,6 +648,20 @@ describe("grids", () => {
     // Three accessibility snapshots: past 15 s in WebKit on a loaded machine.
   }, 30_000);
 
+  it("expose rows whose pinned cells are held at an edge as rows of the same cells unpinned", async () => {
+    const { model } = grid("light", "#ffffff");
+    const outlined = async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return outline(await treeUnder("grid", ["selected", "focused"])).slice(1);
+    };
+    const unpinned = await outlined();
+    expect(unpinned.filter((line) => line.startsWith("    gridcell"))).not.toHaveLength(0);
+    model.pinColumn("id", "left");
+    model.pinColumn("ms", "left");
+    model.pinColumn("host", "right");
+    expect(await outlined()).toEqual(unpinned);
+  }, 30_000);
+
   it("expose a totals row whose cells without a total take their columns' names, and pass audits", async () => {
     const host = document.createElement("div");
     host.style.cssText = "width:600px;height:300px;background:#ffffff";

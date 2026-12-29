@@ -44,7 +44,8 @@ export function endAbove(notice: HTMLElement, scroller: HTMLElement) {
  * Places a cell over shown columns `start` to `end` (one column's, or a
  * header's over several) at `column`'s offset, width, and edge, in a grid of
  * columns `width` wide: cells of columns held at an edge are in the row's
- * flow and stick there (sticky offsets are their distances from the edge);
+ * flow and stick there (sticky offsets are their distances from the edge),
+ * in body rows held by one element that does (`hg-held`);
  * the others are placed absolutely, and scroll under them.
  */
 export function placeCell(

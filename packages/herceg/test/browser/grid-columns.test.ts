@@ -3,7 +3,7 @@
 // edges as the others scroll; and hiding and showing columns.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page, server, userEvent } from "vitest/browser";
 import { category } from "../../src/data/column.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { type Table, table } from "../../src/data/table.ts";
@@ -318,6 +318,30 @@ describe("moving grid columns by dragging", () => {
     await mouse.send("release", x, y);
     await frames();
     expect(headers(grid)).toEqual(["Latency", "at", "host", "id"]);
+  });
+
+  it("holds a row's cells pinned to an edge there as one, as columns pin and unpin", () => {
+    const grid = wide({ f3: "left", f7: "left" });
+    // Browsers give every sticky element a layer, which each frame pays for; Firefox shows it to
+    // screen readers too, so its cells stick one by one.
+    const count = (edges: number, cells: number) => (server.browser === "firefox" ? cells : edges);
+    const sticky = () =>
+      [...rowAt(grid, 0).querySelectorAll("*")].filter(
+        (element) => getComputedStyle(element).position === "sticky",
+      ).length;
+    const shown = () => cellsOf(rowAt(grid, 0)).map((cell) => cell.textContent);
+    expect(sticky()).toBe(count(1, 2));
+    grid.model.pinColumn("f1", "right");
+    // The first shown, whose place among the others stays.
+    grid.model.pinColumn("f0", "left");
+    grid.render();
+    expect(sticky()).toBe(count(2, 4));
+    expect(shown().slice(0, 4)).toEqual(["0", "3", "7", "2"]);
+    expect(shown().at(-1)).toBe("1");
+    for (const id of ["f0", "f1", "f3", "f7"]) grid.model.pinColumn(id, null);
+    grid.render();
+    expect(sticky()).toBe(0);
+    expect(shown().slice(0, 4)).toEqual(["0", "1", "2", "3"]);
   });
 
   it("moves pinned columns among the pinned, and the others among themselves", async () => {

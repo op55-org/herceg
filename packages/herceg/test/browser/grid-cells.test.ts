@@ -967,6 +967,52 @@ describe("control and composite cells", () => {
     },
   );
 
+  it("keep an editor open, half typed, as its column and others are pinned, moved, and unpinned", async () => {
+    const renderer: GridCellRenderer = {
+      interaction: "composite",
+      create(host) {
+        const input = host.ownerDocument.createElement("input");
+        host.append(input);
+        return {
+          update({ text }) {
+            if (!input.value) input.value = text;
+          },
+        };
+      },
+    };
+    const model = createGridModel({
+      data: rowView(services()),
+      columns: [{ field: "id" }, { field: "service" }, { field: "latency" }],
+    });
+    const grid = mount(model, { cells: { service: renderer } });
+    grid.focusCell(2, "service");
+    await userEvent.keyboard("{Enter}half");
+    const input = document.activeElement as HTMLInputElement;
+    const typed = input.value;
+    expect(typed).toContain("half");
+    let blurs = 0;
+    input.addEventListener("blur", () => blurs++);
+    const row = grid.root.querySelector('.hg-body [aria-rowindex="4"]')!;
+    const lefts = () =>
+      [...row.querySelectorAll("[role=gridcell]")].map((cell) =>
+        Math.round(cell.getBoundingClientRect().left - row.getBoundingClientRect().left),
+      );
+    const width = model.viewportWidth;
+    const changes: [() => void, number[]][] = [
+      [() => model.pinColumn("service", "left"), [0, 120, 240]],
+      [() => model.pinColumn("id", "left"), [0, 120, 240]],
+      [() => model.moveColumn("service", "id"), [0, 120, 240]],
+      [() => model.pinColumn("service", "right"), [0, 120, width - 120]],
+      [() => model.pinColumn("service", null), [0, 120, 240]],
+    ];
+    for (const [change, placed] of changes) {
+      change();
+      grid.render();
+      expect(lefts()).toEqual(placed);
+      expect([document.activeElement === input, input.value, blurs]).toEqual([true, typed, 0]);
+    }
+  });
+
   it("leave the grid with Tab from inside a composite cell, as from the cell", async () => {
     const { grid } = mounted(2, "composite");
     // An input: WebKit leaves buttons out of the Tab order.

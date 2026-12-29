@@ -20,6 +20,8 @@ import type { ResolvedTokens } from "../theme.ts";
 import { COARSE, TOUCH_SIZE } from "./control-size.ts";
 
 const G = ".herceg-grid";
+/** The cells of `row`: its children, and those of what holds its pinned cells at an edge. */
+const cellsOf = (row: string) => `${G} :is(${row},${row}>.hg-held)>`;
 
 /** `color` over `under` (channels from 0 to 1: the surface's by default), opaque. */
 const over = (
@@ -53,6 +55,8 @@ const CROSSOVER = 0.1791;
 const SELECTED = 0.16;
 
 // Cells and headers start at their start, spaced and cased as written, whatever the page gives text.
+// What holds a row's pinned cells (`hg-held`) lays nothing out in Firefox, whose cells stick one by
+// one: it gives screen readers every sticky element, between the row and its cells, whatever its role.
 export const GRID_CSS = `
 ${G}{position:relative;text-align:start;letter-spacing:normal;word-spacing:normal;text-transform:none;font-family:var(--hg-font);font-size:var(--hg-size);color:var(--hg-text);background:var(--hg-background)}
 ${G} .hg-scroller{position:absolute;inset:0;overflow:auto;overflow-anchor:none;scroll-behavior:auto;outline-offset:-2px}
@@ -60,7 +64,7 @@ ${G} .hg-scroller:focus-visible{outline:2px solid var(--hg-accent)}
 ${G} .hg-header{position:sticky;top:0;z-index:2;width:max-content;min-width:100%;background:var(--hg-surface)}
 ${G} .hg-header [role=row]{position:relative;display:flex;height:var(--hg-header-height);box-sizing:border-box;border-bottom:1px solid var(--hg-rule)}
 ${G} .hg-band [role=columnheader]{border-inline-start:1px solid var(--hg-line)}
-${G} .hg-body{position:relative;overflow:clip}
+${G} .hg-body{position:relative;isolation:isolate;overflow:clip}
 ${G} .hg-footer{position:sticky;bottom:0;z-index:2;width:max-content;min-width:100%;background:var(--hg-surface)}
 ${G} .hg-totals{position:relative;display:flex;height:var(--hg-row-height);box-sizing:border-box;border-top:1px solid var(--hg-rule);font-weight:600}
 ${G} .hg-body [role=row]{position:absolute;display:flex;left:0;top:0;height:var(--hg-row-height);box-sizing:border-box;border-bottom:1px solid var(--hg-line)}
@@ -76,15 +80,22 @@ ${G} .hg-sort:empty{margin:0}
 ${G} [data-selection=all]{background:var(--hg-selected);box-shadow:inset 3px 0 var(--hg-accent)}
 ${G} [role=gridcell]:focus,${G} [role=columnheader]:focus{outline:2px solid var(--hg-accent);outline-offset:-2px}
 ${G} [data-pin]{position:sticky;top:auto;flex:none;z-index:1;background:var(--hg-surface)}
+${G} .hg-held{display:contents}
+@supports not (-moz-appearance:none){
+${G} .hg-held:not([data-loose]){position:sticky;display:flex;flex:none;z-index:1;height:100%}
+${G} .hg-held[data-side=left]{left:0}
+${G} .hg-held[data-side=right]{right:0;margin-left:auto}
+${G} .hg-held:not([data-loose])>[data-pin]{position:relative;left:0!important;right:0!important}
+}
 ${G} [data-edge=left]{border-right:1px solid var(--hg-rule)}
 ${G} [data-edge=right]{border-left:1px solid var(--hg-rule)}
-${G} [data-selection=all]>[data-pin]{background:linear-gradient(var(--hg-selected),var(--hg-selected)) var(--hg-surface)}
-${G} [data-selection=all]>[data-pin][aria-colindex="1"]{box-shadow:inset 3px 0 var(--hg-accent)}
+${cellsOf("[data-selection=all]")}[data-pin]{background:linear-gradient(var(--hg-selected),var(--hg-selected)) var(--hg-surface)}
+${cellsOf("[data-selection=all]")}[data-pin][aria-colindex="1"]{box-shadow:inset 3px 0 var(--hg-accent)}
 ${G}{--hg-ink:clamp(0,(${CROSSOVER} - 0.2126*r - 0.7152*g - 0.0722*b)*1e6,1)}
 ${G} [data-look~=color]{color:var(--hg-look-color)}
 ${G} [data-look~=fill]{background:linear-gradient(var(--hg-look-fill),var(--hg-look-fill)) var(--hg-under);color:var(--hg-look-color,var(--hg-look-ink))}
-${G} [data-selection=all]>[data-look~=fill]{background:linear-gradient(var(--hg-selected),var(--hg-selected)),linear-gradient(var(--hg-look-fill),var(--hg-look-fill)) var(--hg-under);color:var(--hg-look-color,var(--hg-look-ink-selected))}
-${G} [data-selection=all]>[data-look~=fill][aria-colindex="1"]{box-shadow:inset 3px 0 var(--hg-accent)}
+${cellsOf("[data-selection=all]")}[data-look~=fill]{background:linear-gradient(var(--hg-selected),var(--hg-selected)),linear-gradient(var(--hg-look-fill),var(--hg-look-fill)) var(--hg-under);color:var(--hg-look-color,var(--hg-look-ink-selected))}
+${cellsOf("[data-selection=all]")}[data-look~=fill][aria-colindex="1"]{box-shadow:inset 3px 0 var(--hg-accent)}
 ${G} .hg-menu-button{display:none;flex:none;width:18px;margin-inline-start:auto;text-align:center;cursor:pointer;color:var(--hg-muted)}
 ${G} .hg-menu-button::before{content:"\\22EE"}
 ${G} .hg-head:hover>.hg-menu-button,${G} .hg-head:focus>.hg-menu-button{display:block}
@@ -110,8 +121,8 @@ ${G} .hg-keys{margin-left:auto;color:var(--hg-muted)}
 ${G} .hg-menu [role=separator]{height:1px;margin:4px 0;background:var(--hg-rule)}
 ${G} .hg-menu-title{padding:4px 12px;color:var(--hg-muted);font-size:0.85em}
 ${G} .hg-body [aria-expanded]{font-weight:600}
-${G} .hg-body [aria-expanded]>[aria-colindex="1"]{text-align:start;padding-inline-start:calc(8px + var(--hg-indent) * (1em + 6px))}
-${G} .hg-body [aria-level]:not([aria-expanded])>[aria-colindex="1"]{padding-inline-start:calc(34px + 1em + var(--hg-indent) * (1em + 6px))}
+${cellsOf(".hg-body [aria-expanded]")}[aria-colindex="1"]{text-align:start;padding-inline-start:calc(8px + var(--hg-indent) * (1em + 6px))}
+${cellsOf(".hg-body [aria-level]:not([aria-expanded])")}[aria-colindex="1"]{padding-inline-start:calc(34px + 1em + var(--hg-indent) * (1em + 6px))}
 ${G} .hg-controls{display:inline-flex;align-items:center;gap:6px;height:100%;margin-inline-end:6px;vertical-align:top}
 ${G} .hg-toggle{width:1em;text-align:center;cursor:pointer;color:var(--hg-muted)}
 ${G} .hg-toggle::before{content:"\\25B8"}
@@ -125,14 +136,14 @@ ${G} .hg-menu [role^=menuitem]{box-sizing:border-box;min-height:${TOUCH_SIZE}px;
 @media (forced-colors:active){
 ${G} [data-selection=all]{forced-color-adjust:none;background:Highlight;color:HighlightText;box-shadow:none}
 ${G} [role=gridcell]:focus,${G} [role=columnheader]:focus,${G} .hg-scroller:focus-visible,${G} .hg-menu [role^=menuitem]:focus{outline-color:CanvasText}
-${G} [data-selection=all]>[data-pin]{background:Highlight}
+${cellsOf("[data-selection=all]")}[data-pin]{background:Highlight}
 ${G} .hg-drop{forced-color-adjust:none;background:Highlight}
 ${G} .hg-check{forced-color-adjust:none;border-color:currentColor}
 ${G} .hg-check[aria-checked=true]{background:currentColor}
 ${G} .hg-check[aria-checked=mixed]{background:linear-gradient(currentColor,currentColor) center/6px 2px no-repeat}
-${G} [role=row]>[data-look]{background:none;color:inherit}
-${G} [role=row]>[data-pin][data-look]{background:Canvas}
-${G} [data-selection=all]>[data-pin][data-look]{background:Highlight}
+${cellsOf("[role=row]")}[data-look]{background:none;color:inherit}
+${cellsOf("[role=row]")}[data-pin][data-look]{background:Canvas}
+${cellsOf("[data-selection=all]")}[data-pin][data-look]{background:Highlight}
 }`;
 
 /** What cells are drawn over: the theme's background, or where it is transparent its tooltips' fill. */
