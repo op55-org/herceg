@@ -408,11 +408,8 @@ export class Highlighter {
       runs,
       frame,
       shift,
-      (s) => {
-        const at = s.features?.lookAt?.(s);
-        const look = whole.get(s.key) ?? { color: s.color, opacity: 1, width: 0 };
-        return at ?? (() => look);
-      },
+      (s) =>
+        s.features?.lookAt?.(s) ?? whole.get(s.key) ?? { color: s.color, opacity: 1, width: 0 },
     )) {
       const owner = d.key.slice(0, d.key.indexOf(ON));
       (dotsOf.get(owner) ?? dotsOf.set(owner, []).get(owner)!).push(d);
@@ -653,6 +650,8 @@ interface Runs {
   count: number;
   /** The position at an index in x order. */
   at(i: number): number;
+  /** Where the row at an index in x order is placed along the axis the series runs along. */
+  xAt(i: number): number;
   /** Whether the mark draws through the row at an index in x order. */
   drawn(i: number): boolean;
   /** From `i` on by `step`, the first index an axis break does not hide (-1 or `count` past the ends). */
@@ -704,9 +703,16 @@ function runsOf(
     frame[across].type === "band"
       ? (v: number) => v >= 0
       : (v: number) => (low && v === 0) || !unmappable(acrossMap, v);
+  // Series of whole columns in their own order read the columns directly.
+  const direct = order === undefined && rows === undefined;
+  const values = s[along];
+  const xAt =
+    direct && !s.places?.[along]
+      ? (i: number) => values[i]!
+      : (i: number) => placeAt(s, along, rowOf(s, at(i)));
   const drawn = (i: number) => {
-    const row = rowOf(s, at(i));
-    const position = placeAt(s, along, row);
+    const position = xAt(i);
+    const row = direct ? i : rowOf(s, at(i));
     if (!onAlong(position) || breaks?.hides(placeAt(s, "x", row))) return false;
     // Rows `where` and `continuity.defined` leave out.
     if (s.features?.drawn?.(row) === false) return false;
@@ -721,8 +727,6 @@ function runsOf(
       j += step;
     return j;
   };
-  // Series of whole columns in their own order read the membership directly.
-  const direct = order === undefined && rows === undefined;
   const chosen = (i: number) => selected[direct ? i : rowOf(s, at(i))] === 1;
   const runs: number[] = [];
   for (let i = 0; i < count; i++) {
@@ -751,7 +755,7 @@ function runsOf(
     // The hidden rows after the run were read: go on from the row shown next.
     i = next - 1;
   }
-  return { runs, count, at, drawn, shown };
+  return { runs, count, at, xAt, drawn, shown };
 }
 
 /**
@@ -779,7 +783,7 @@ function runsAlong(s: Series, frame: Frame, along: "x" | "y"): boolean {
  * drawn as a run across, all selected or some at a run's end.
  */
 function runEnds(
-  { placeAt, rowOf }: HighlightKit,
+  { rowOf }: HighlightKit,
   s: Series,
   found: Runs,
   frame: Frame,
@@ -789,10 +793,9 @@ function runEnds(
   const edges = s.edges;
   const sorted = runsAlong(s, frame, along);
   if (!sorted && !edges && frame[along].type !== "band") return undefined;
-  const { at, drawn, shown, count: n } = found;
+  const { at, xAt, drawn, shown, count: n } = found;
   // Where the series was traced, as its trace ended its paths (`continuity`, `where`).
   const stops = s.features?.pathEnds?.(s, frame);
-  const xAt = (i: number) => placeAt(s, along, rowOf(s, at(i)));
   // Edges hold positions as the series does: bands read through a panel's places.
   const places = s.places?.[along];
   const placed = (value: number) => (places && value >= 0 ? places.at(value) : value);
@@ -983,33 +986,8 @@ function hash(text: string): string {
 }
 
 /**
- * Where a series draws its runs of one selected row, which no span shows:
- * x, y pixels per row; with `positions`, the position of each in it too.
- */
-function loneRows(
-  { placeAt, rowOf }: HighlightKit,
-  s: Series,
-  runs: (s: Series) => Runs,
-  frame: Frame,
-  shift: (s: Series) => readonly [number, number],
-  positions?: number[],
-): number[] {
-  const coords: number[] = [];
-  const found = runs(s);
-  const [dx, dy] = shift(s);
-  for (let r = 0; r < found.runs.length; r += 2) {
-    if (found.runs[r] !== found.runs[r + 1]) continue;
-    const k = found.at(found.runs[r]!);
-    const row = rowOf(s, k);
-    coords.push(frame.x.map(placeAt(s, "x", row)) + dx, frame.y.map(placeAt(s, "y", row)) + dy);
-    positions?.push(k);
-  }
-  return coords;
-}
-
-/**
  * Dots at runs of one row drawn, which no span shows, where `shift` says
- * each series is drawn, in the look `looks` gives each position: a
+ * each series is drawn, in the look `looks` gives each position, or all: a
  * geometry per series, a piece of it (`of`), which value animation moves
  * with it by the rows of `table` the dots are. Each covers its
  * observation's stroke, or its dot where it stands alone, and composites
@@ -1022,43 +1000,46 @@ function dots(
   runs: (s: Series) => Runs,
   frame: Frame,
   shift: (s: Series) => readonly [number, number],
-  looks: (s: Series) => (position: number) => DotLook,
+  looks: (s: Series) => DotLook | ((position: number) => DotLook),
 ): PointGeometry[] {
+  const { placeAt, rowOf } = kit;
   const out: PointGeometry[] = [];
   for (const s of series) {
     if (frame.hidden.has(s.key)) continue;
-    const positions: number[] = [];
-    const coords = loneRows(kit, s, runs, frame, shift, positions);
-    if (coords.length === 0) continue;
-    const lookAt = looks(s);
-    // In observation order, each in its own look: later dots over earlier
-    // ones, as translucent points draw (never grouped by color).
-    const count = positions.length;
-    const palette: string[] = [];
-    const indexOf = new Map<string, number>();
-    const [index, opacities, radii] = [
-      new Float32Array(count),
-      new Float32Array(count),
-      new Float32Array(count),
-    ];
+    const found = runs(s);
+    let count = 0;
+    for (let r = 0; r < found.runs.length; r += 2) if (found.runs[r] === found.runs[r + 1]) count++;
+    if (count === 0) continue;
+    const [dx, dy] = shift(s);
+    const coords = new Float32Array(count * 2);
+    const positions = new Uint32Array(count);
+    const rows = new Uint32Array(count);
+    for (let r = 0, i = 0; r < found.runs.length; r += 2) {
+      if (found.runs[r] !== found.runs[r + 1]) continue;
+      const k = found.at(found.runs[r]!);
+      const row = rowOf(s, k);
+      positions[i] = k;
+      rows[i] = row;
+      coords[i * 2] = frame.x.map(placeAt(s, "x", row)) + dx;
+      coords[i * 2 + 1] = frame.y.map(placeAt(s, "y", row)) + dy;
+      i++;
+    }
     const least = Math.max(2.5, frame.theme.style.line.strokeWidth * 1.5);
-    positions.forEach((k, i) => {
-      const { color, opacity, width } = lookAt(k);
-      let at = indexOf.get(color);
-      if (at === undefined) {
-        at = palette.length;
-        palette.push(color);
-        indexOf.set(color, at);
-      }
-      [index[i], opacities[i], radii[i]] = [at, opacity, Math.max(least, width / 2)];
-    });
-    const alike = (values: Float32Array) => values.every((value) => value === values[0]);
-    const one = palette.length === 1 && alike(opacities) && alike(radii);
+    const look = looks(s);
+    const paint =
+      typeof look === "function"
+        ? pointPaint(positions, look, least)
+        : {
+            fill: look.color,
+            // As the arrays of dots that differ hold them.
+            fillOpacity: Math.fround(look.opacity),
+            radius: Math.fround(Math.max(least, look.width / 2)),
+          };
     const items = frame.keyed
       ? {
           table,
           generation: table.generation,
-          ids: Float64Array.from(positions, (k) => table.identity(kit.rowOf(s, k))),
+          ids: Float64Array.from(rows, (row) => table.identity(row)),
         }
       : undefined;
     const dot: PointGeometry = {
@@ -1067,23 +1048,53 @@ function dots(
       key: `${s.key}${ON}-dots`,
       of: s.key,
       ...(items && { items }),
-      fill: palette[0]!,
-      fillOpacity: opacities[0]!,
       opaque: false,
-      radius: radii.reduce((most, r) => Math.max(most, r), 0),
       symbol: "circle",
-      coords: Float32Array.from(coords),
+      coords,
       count,
-      ...(!one && { colors: { index, palette, categorical: true as const }, opacities, radii }),
+      ...paint,
     };
-    out.push(
-      drawingRows(
-        dot,
-        Uint32Array.from(positions, (k) => kit.rowOf(s, k)),
-      ),
-    );
+    out.push(drawingRows(dot, rows));
   }
   return out;
+}
+
+/**
+ * Dots' paint, each in the look `lookAt` gives its position, in observation
+ * order: later dots over earlier ones, as translucent points draw (never
+ * grouped by color).
+ */
+function pointPaint(
+  positions: Uint32Array,
+  lookAt: (position: number) => DotLook,
+  least: number,
+): Pick<PointGeometry, "fill" | "fillOpacity" | "radius" | "colors" | "opacities" | "radii"> {
+  const count = positions.length;
+  const palette: string[] = [];
+  const indexOf = new Map<string, number>();
+  const [index, opacities, radii] = [
+    new Float32Array(count),
+    new Float32Array(count),
+    new Float32Array(count),
+  ];
+  positions.forEach((k, i) => {
+    const { color, opacity, width } = lookAt(k);
+    let at = indexOf.get(color);
+    if (at === undefined) {
+      at = palette.length;
+      palette.push(color);
+      indexOf.set(color, at);
+    }
+    [index[i], opacities[i], radii[i]] = [at, opacity, Math.max(least, width / 2)];
+  });
+  const alike = (values: Float32Array) => values.every((value) => value === values[0]);
+  const one = palette.length === 1 && alike(opacities) && alike(radii);
+  return {
+    fill: palette[0]!,
+    fillOpacity: opacities[0]!,
+    radius: radii.reduce((most, r) => Math.max(most, r), 0),
+    ...(!one && { colors: { index, palette, categorical: true as const }, opacities, radii }),
+  };
 }
 
 const dotDrawings = new WeakMap<HighlightKit, Drawing<PointGeometry>>();

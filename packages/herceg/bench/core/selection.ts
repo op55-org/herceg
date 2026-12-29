@@ -20,6 +20,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { boxplot } from "../../src/marks/boxplot.ts";
 import { histogram } from "../../src/marks/histogram.ts";
+import { line } from "../../src/marks/line.ts";
 import type { ChartMark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { violin } from "../../src/marks/violin.ts";
@@ -251,4 +252,29 @@ export async function run(): Promise<void> {
     const members = legendMembers(hidden, keys);
     for (const key of hidden.groups.values()) members([key]);
   });
+
+  // The brushed rows lit on a line of the same rows in another order: runs
+  // of a row or two, over a tenth of the rows.
+  const series = table({
+    t: Float64Array.from({ length: N }, (_, i) => i),
+    x: brushed.numbers("x"),
+    y: brushed.numbers("y"),
+  });
+  const follows = selectionStore(series);
+  const lit = chartOf(line(series, { x: "t", y: "y" }), follows as never);
+  let step = 0;
+  const lightScattered = () => {
+    const a = 10 + (step++ % 20);
+    follows.set(
+      "brush",
+      selectWhere(
+        col("x")
+          .ge(a)
+          .and(col("x").le(a + 10)),
+      ),
+    );
+    return lit.scene(estimateText, true);
+  };
+  lightScattered();
+  measure("row selection: 100k scattered rows lit on a line of 1M", lightScattered, STEPS);
 }
