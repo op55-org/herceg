@@ -164,6 +164,10 @@ export const estimateText: MeasureText = (text, font) => {
 
 /** Most widths a canvas measurer keeps of a generation, more than a frame of labels measures. */
 export const KEPT_WIDTHS = 25_000;
+/** Most it keeps of one while frames of more labels fill it. */
+const MOST_WIDTHS = 200_000;
+/** Milliseconds after which widths unused go, where it keeps more than `KEPT_WIDTHS`. */
+const UNUSED = 10_000;
 
 /**
  * Measures with a 2D canvas context, keeping widths by font and string.
@@ -176,7 +180,9 @@ export const KEPT_WIDTHS = 25_000;
  * Widths are kept in two generations: once those used fill one, they
  * become the earlier, which move up as they are used and otherwise go when
  * the next fills. So a frame of up to `KEPT_WIDTHS` labels finds the last
- * one's however many have come and gone since.
+ * one's however many have come and gone since. Where more come within a
+ * second, as in frames of more labels, a generation grows to hold them, and
+ * every `UNUSED` the next begins until few are used again.
  */
 export function canvasMeasurer(
   context: MeasuringContext,
@@ -187,6 +193,18 @@ export function canvasMeasurer(
   let earlier = used;
   let size = 0;
   let measured = 0;
+  let room = KEPT_WIDTHS;
+  let filled = Number.NEGATIVE_INFINITY;
+  const next = () => {
+    earlier = used;
+    used = new Map();
+    size = 0;
+  };
+  const tidy = () => {
+    if (size > KEPT_WIDTHS) setTimeout(tidy, UNUSED);
+    else room = KEPT_WIDTHS;
+    next();
+  };
   const measure: MeasureText = (text, font) => {
     const kept = used.get(font)?.get(text);
     if (kept !== undefined) return kept;
@@ -200,11 +218,15 @@ export function canvasMeasurer(
       if (context.font !== font) context.font = font;
       width = widestLine(text, (line) => context.measureText(line).width);
     }
-    if (++size > KEPT_WIDTHS) {
-      earlier = used;
-      used = new Map();
-      size = 1;
+    if (size >= room) {
+      const now = performance.now();
+      if (now - filled < 1000 && room < MOST_WIDTHS) {
+        if (room === KEPT_WIDTHS) setTimeout(tidy, UNUSED);
+        room *= 2;
+      } else next();
+      filled = now;
     }
+    size++;
     let widths = used.get(font);
     if (!widths) {
       widths = new Map();

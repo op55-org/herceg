@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { textItemMarkup } from "../../src/draw/text.ts";
 import { paintedMiddle } from "../../src/layout/attached.ts";
 import { anchorBlock } from "../../src/layout/block.ts";
@@ -235,6 +235,8 @@ describe("text layout", () => {
   });
 
   it("keeps a frame's widths for the next while others come and go, and a bounded number", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
     let measured = 0;
     const measure = canvasMeasurer({
       font: "",
@@ -251,9 +253,17 @@ describe("text layout", () => {
     expect(frame(0)).toBe(10_000);
     // 200 labels more a frame, as text streams: no others are measured again.
     for (let i = 1; i <= 300; i++) expect(frame(i * 200)).toBe(200);
-    // However many are measured at once, the first of them are let go.
-    frame(1_000_000, 60_000);
-    expect(frame(1_000_000)).toBe(10_000);
+    // Frames of more labels find theirs too, up to a number, until 10 to 20 seconds unused.
+    frame(1_000_000, 100_000);
+    expect(frame(1_000_000, 100_000)).toBe(0);
+    vi.advanceTimersByTime(15_000);
+    expect(frame(1_000_000, 100_000)).toBe(0);
+    vi.advanceTimersByTime(25_000);
+    expect(frame(1_000_000, 100_000)).toBe(100_000);
+    frame(2_000_000, 500_000);
+    expect(frame(2_000_000)).toBe(10_000);
+    vi.advanceTimersByTime(60_000);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("finds the widest of many labels, measuring few of plain text and all of others", () => {

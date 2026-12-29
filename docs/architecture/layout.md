@@ -677,7 +677,10 @@ widest line.
   last filled, and that one, whose widths move up as they are used and
   otherwise go when the next fills. So a frame of up to 25,000 labels
   finds the last one's, and a page that measured a million strings holds
-  50,000. Chrome's 2D context keeps what it shaped of every distinct
+  50,000. Where a generation fills again within a second, as in frames of
+  more labels, it grows to hold up to 200,000 (two such take 12 MB, or 21
+  MB with strings nothing else holds). While they are grown, widths a frame
+  no longer measures go after 10 to 20 seconds. Chrome's 2D context keeps what it shaped of every distinct
   string it measures for as long as it lives (1 to 1.6 KB each, near 30
   MB before it levels off). Counting labels, streaming values, and
   moving axes write new strings every frame, so the measurer measures on
