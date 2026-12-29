@@ -1206,10 +1206,10 @@ wireframes in grid order) and the CPU would draw at least 20,000 faces
 keeps the surface vector and antialiased and took under about 7 ms per
 frame in the threshold measurements. In the [3D benchmarks](../comparison.md#3d-charts),
 turning a 50 × 50 surface takes 2.2 ms on the CPU. At 200 × 200 it takes
-23 ms on the CPU against 0.2 ms to the frame on the GPU and 3.4 ms
+23 ms on the CPU against 0.2 ms to the frame on the GPU and 3.3 ms
 through WebGL drawing. The GPU raises its clock as it works: turning a
 1001 × 1001 surface takes 4.4 ms through WebGL drawing over the first 20
-or so frames, then 1.0 ms, and the benchmark measures ten (4.3 ms).
+or so frames, then 1.0 ms, and the benchmark measures ten (4.2 ms).
 
 - The painter (`render/webgl3d.ts`) loads only for a 3D chart's first
   batch, through the page's shared context (`render/webgl.ts`). Every batch

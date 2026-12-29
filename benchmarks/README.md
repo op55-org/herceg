@@ -166,10 +166,13 @@ median less sensitive to when its library ran:
 - Every scenario's first round keeps the order the seed gives it, whatever
   rounds follow: the later rounds' orders are drawn after them all.
 
-Each committed file is one whole run of its suite, made on 2026-12-27 in one
-session on an otherwise idle machine (load average 1.5 to 2.5): nothing was
-rerun or picked. In suites with a shuffled order, its `order` holds the
-seed and the order planned. `pdf-fonts-size.json` is a one-off with its own
+The committed files were measured on 2026-12-28 and 29 at one commit. Each is
+one whole run of its suite, but for WebKit's: there eight scenarios, after a
+disturbed stretch, were run again for every library and replaced
+(`order.rerun` in `browser-webkit.json` lists them). Suites that other work
+on the machine disturbed longer were run again whole, and the later run is
+the one committed. In suites with a shuffled order, `order` holds the seed and the order
+planned. `pdf-fonts-size.json` is a one-off with its own
 date.
 
 ### Input
@@ -397,7 +400,7 @@ and SVG, compositing) is not in them.
 - A pause before a short operation lets an otherwise idle CPU lower its
   clocks, and on machines that do, the operation can take several times
   longer than in a continuous stream of input. The committed results come
-  from an idle machine, and Herceg's hover rows there take 1.5-2.1 ms. In
+  from an idle machine, and Herceg's hover rows there take 0.5-2.3 ms. In
   one Chrome 157 session on the same Apple M6 they measured 1.9-2.7 ms
   idle and 0.2-0.3 ms with a busy loop running beside the browser. The
   same holds for live appends, grid mounts, filters, and selections of a
@@ -408,10 +411,10 @@ and SVG, compositing) is not in them.
   times slower in the slow stretches, the same work at another speed.
   A library's main and WebGL-done runs show how far a median can depend on
   when it ran, where neither page has a WebGL context to wait for: over
-  10 x 5,000 points most agree within 20% in Chrome and Firefox, but
-  uPlot's differ by a factor of two in Firefox (2.8 and 1.5 ms), and in
-  WebKit Herceg's (4.2 and 1.4 ms) and Plotly's (4.4 and 13.9 ms) by three.
-  Hover scenarios are timed in rounds to lessen this (see "Run order").
+  10 x 5,000 points they agree within 10% in Chrome, but in Firefox
+  Herceg's (3.3 and 1.0 ms), uPlot's (1.1 and 3.0 ms), and Chart.js's (1.3
+  and 5.1 ms) differ by a factor of three to four. Hover scenarios are timed
+  in rounds to lessen this (see "Run order").
   Compare such figures only within one session, and a change to the
   harness only with both versions alternating in one page or in pages
   close together; see "Pointer interactions".
@@ -802,8 +805,8 @@ showed the tooltip before the checks began fails the run. `frame` is a
 scheduling diagnostic. After a frame that a trusted move started, Chrome
 often waits a display refresh before the next one (about 20 ms after
 `drawn`). Compare `shown` instead. In the committed results, with one
-chart and a 0 ms delay, its median is 19.7 ms cold and 21.0 ms warm, with
-the warm samples ranging from 18.5 to 21.8 ms. Caches are `cold` (HTTP
+chart and a 0 ms delay, its median is 20.4 ms cold and 22.6 ms warm, with
+the warm samples ranging from 3.2 to 23.4 ms. Caches are `cold` (HTTP
 cache off), `warm` (chunks cached), and `slow` (cold, with
 100 ms of latency per request and no bandwidth limit, Chrome's network
 emulation). `--baseline DIR` builds another herceg source tree into the
@@ -952,13 +955,11 @@ millisecond test compares the two builds' medians, not paired blocks: the
 crosshair's latency, 1.13 by its paired blocks, was 0.04 ms slower by its
 medians and not flagged (its work was).
 
-`results/interaction.json` compares `cf3f1b85b` with `8d0b63e9` in the same
+`results/interaction.json` compares `42580bea0` with `28133a0a8` in the same
 session. Ratios of candidate to baseline across the 30 sustained
-comparisons range from 0.92 to 1.10. The gate flagged one, the work of
-`pan-labels` (1.10, 0.16 ms slower). Three repeats of that fixture gave
-0.95, 0.99, and 1.09 for its work, and 1.01 to 1.19 for its latency, so the
-flag is within that fixture's noise. In quiet mode the 30 ratios range from
-0.88 to 1.04, though individual blocks range from 0.66 to 4.30. The gate
+comparisons range from 0.92 to 1.06, and the gate flagged none. In quiet
+mode the 30 ratios range from 0.58 to 1.15, though individual blocks range
+from 0.22 to 4.60. The gate
 applies only to sustained input.
 
 With other processes keeping about two cores busy, one engine measured
