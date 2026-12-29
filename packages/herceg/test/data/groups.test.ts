@@ -1,7 +1,7 @@
 // Row groups: aggregates over a view's positions, as derived tables compute
 // them, kept current as the view's table streams, with stable keys.
 import { describe, expect, it } from "vitest";
-import { count, max, mean, min, sum } from "../../src/data/aggregations.ts";
+import { count, max, mean, min, only, sum } from "../../src/data/aggregations.ts";
 import { category, encodedCategory, time } from "../../src/data/column.ts";
 import { relationTo } from "../../src/data/contributors.ts";
 import { derive } from "../../src/data/derive.ts";
@@ -11,6 +11,7 @@ import { RowSet } from "../../src/data/row-set.ts";
 import { rowView } from "../../src/data/row-view.ts";
 import { selectionStore, selectWhere } from "../../src/data/selection.ts";
 import { type Schema, type Table, type TableChange, table } from "../../src/data/table.ts";
+import { rowTotals } from "../../src/data/totals.ts";
 import { coverageOf } from "../../src/model/coverage.ts";
 import { contractTest } from "../helpers/contracts.ts";
 
@@ -292,7 +293,7 @@ describe("row groups following their view", () => {
     expect(rows(groups.table)).toEqual([{ host: "web", total: 8 }]);
   });
 
-  it("recompute after values change in place in a field they group by", () => {
+  it("follow values changed in place in a field they group by", () => {
     const t = requests();
     const groups = groupRows(rowView(t), { by: ["host"], ops: OPS });
     t.set("host", 5, "web");
@@ -546,6 +547,91 @@ describe("row groups in streams", () => {
     }
   });
 
+  it("follow rows edited in place, alone or with rows that come and go, as computing again would give", () => {
+    const random = randoms(9);
+    const pick = (n: number) => Math.floor(random() * n);
+    const zeros = [0, -0, Number.NaN, Number.NEGATIVE_INFINITY];
+    for (const maxRows of [Number.POSITIVE_INFINITY, 150])
+      for (const query of [
+        {},
+        { filter: col("at").gt(2e5), sort: [{ field: "ms" as const }] },
+        { sort: [{ field: "at" as const }] },
+      ]) {
+        const { region, ...others } = traffic(150, random);
+        const t = table({ region: category(region), ...others }, { maxRows });
+        const view = rowView(t, query);
+        const groups = groupRows(view, { by: BY, ops: OPS });
+        for (let step = 0; step < 40; step++) {
+          const start = pick(t.length - 4);
+          // A few rows are followed; many at once are quicker computed again.
+          const { at, ...edits } = traffic(1 + pick(step % 4 ? 4 : t.length - start), random);
+          edits.ms[0] = zeros[step % 7] ?? edits.ms[0]!;
+          const { host, ms, region: regions } = edits;
+          t.transaction(() => {
+            t.replace(
+              start,
+              [{ ms }, { host }, { region: regions }, { ms, host }, { at }][step % 5]!,
+            );
+            if (step % 3 === 0) t.append(traffic(1 + pick(9), random));
+            if (step % 9 === 0) t.dropFirst(pick(5));
+          });
+          expect(BY.map((field) => byKey(rounded(rows(groups.tableOf(field)))))).toEqual(
+            fresh(t as unknown as Table, query),
+          );
+          const shown = view.read();
+          const order = Array.from(shown.indices ?? Array(t.length).keys()).slice(0, shown.length);
+          const group = groups.groupOf(order[0]!);
+          expect(Array.from(groups.members(group))).toEqual(
+            order.filter((p) => groups.groupOf(p) === group),
+          );
+        }
+      }
+  });
+
+  it("keep the sign of the zero their rows' order gives, as rows are edited", () => {
+    for (const op of [min("v"), only("v")]) {
+      const t = table({ g: ["a", "a", "a"], v: [5, -0, 0] });
+      const grouped = () => groupRows(rowView(t), { by: ["g"], ops: { zero: op } });
+      const groups = grouped();
+      const ofA = (one: typeof groups) => rows(one.table).find(({ g }) => g === "a");
+      for (const row of [0, 2])
+        for (const edit of [{ v: [-0] }, { v: [0] }, { g: ["b"] }, { g: ["a"] }]) {
+          t.replace(row, edit);
+          expect(ofA(groups)).toEqual(ofA(grouped()));
+        }
+    }
+  });
+
+  it("sum again what overflowed as a row is edited, or comes into the group", () => {
+    const t = table({ g: [1, 1, 1, 2], v: [1e308, Number.NaN, 1e308, 1e308] }, { maxRows: 4 });
+    const ops = { s: sum("v"), avg: mean("v") };
+    const groups = groupRows(rowView(t), { by: ["g"], ops });
+    const totals = rowTotals(rowView(t), { ops });
+    for (const edit of [
+      { v: [-1e308] },
+      { v: [Number.NaN] },
+      { v: [-1e308], g: [2] },
+      { g: [1] },
+    ]) {
+      t.replace(1, edit);
+      expect(rows(groups.table)).toEqual(rows(groupRows(rowView(t), { by: ["g"], ops }).table));
+      expect(rows(totals.table)).toEqual(rows(rowTotals(rowView(t), { ops }).table));
+    }
+    expect(groups.table.value("s", 0)).toBe(1e308);
+  });
+
+  it("let go of labels edited away", () => {
+    const t = table({ g: [1], v: ["a"] });
+    const groups = groupRows(rowView(t), { by: ["g"], ops: { low: min("v") } });
+    const totals = rowTotals(rowView(t), { ops: { low: min("v") } });
+    for (let i = 0; i < 1000; i++) t.set("v", 0, `label ${i}`);
+    expect(groups.table.value("low", 0)).toBe("label 999");
+    expect(totals.table.value("low", 0)).toBe("label 999");
+    // The lookup of the table's 1,001 labels stays; of the labels, fewer than 100 do.
+    expect(groups.byteLength).toBeLessThan(20_000);
+    expect(totals.byteLength).toBeLessThan(20_000);
+  });
+
   it("find minimums and maximums again when theirs leave, and keep sums from drifting", () => {
     const t = table({ g: category([]), v: [] as number[] }, { maxRows: 3 });
     const groups = groupRows(rowView(t), {
@@ -644,6 +730,11 @@ describe("row groups in streams", () => {
     t.dropFirst(2);
     for (const field of ["g", "h"] as const)
       expect(rows(groups.tableOf(field))[0]).toMatchObject({ s: 1, avg: 1, lo: 1 });
+    // Edited: 1e40 and 1e16 leave without a trace.
+    const edited = table({ g: ["a", "a", "a"], v: [1e40, 1e16, 1] });
+    const changed = groupRows(rowView(edited), { by: ["g"], ops });
+    for (const row of [0, 1]) edited.set("v", row, 2);
+    expect(rows(changed.table)).toEqual([{ g: "a", s: 5, avg: 5 / 3, lo: 1 }]);
     // Appended values cancelling: a plain sum would say -1e16.
     const appended = table({ g: ["a"], v: [1e40] });
     const grouped = groupRows(rowView(appended), { by: ["g"], ops: { s: sum("v") } });

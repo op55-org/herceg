@@ -428,12 +428,19 @@ went; fuzzing over values spanning 40 orders of magnitude in a rolling
 window held every level within an ulp. An overflowing sum is infinite until
 a row leaves it.
 
-**Following changes.** Appends and front drops (no reset, query change, or
-update of a field the groups read) are added to or taken from their group
-at every level: O((appended + dropped) × levels × aggregates). Taking a row
-away needs its values after the table dropped them, so groups over tables
-that drop rows keep each aggregated field's values per table row. A group
-whose min or max left is recomputed from its rows. Dictionary compaction
+**Following changes.** Appended, dropped, and edited rows are added to or
+taken from their group at every level: O((appended + dropped + edited) ×
+levels × aggregates), and comparing the rows of the range written. Taking a
+row away needs its values after the table dropped or changed them, so
+groups over tables that drop rows, or edited some since their last reset,
+keep each aggregated field's values per table row. The first edit
+recomputes, which keeps them; an edit of more than a sixteenth of the rows
+does too, as moving them costs more. A group whose min or max left is
+recomputed from its rows, as is one changed with an edit whose sum
+overflowed or whose zero may change its sign, which only its rows in order
+tell. Pivots
+keep no places (below) and recompute when a grouping field is edited, so
+that new combinations stand where a fresh pivot puts them. Dictionary compaction
 renumbers codes, so groups forget code ids when rows drop and find them by
 label. Anything else recomputes everything from the same ids, so surviving
 groups keep their numbers; empty groups are dropped and the rest
@@ -452,8 +459,8 @@ when a reader asks (an expanded grid group, a selection, a stale minimum):
 one packed `Uint32Array` of runs, each with a quarter more room, as
 identities less a base so front drops move nothing. Appends write into
 their run's room (sorted views merge from the back); a full run moves to
-the end with half again of room. A new query, a reset, or an update of a
-read field drops the lists. Members' identities are positions plus
+the end with half again of room. A new query, a reset, a recomputation, or
+a row edited into another group drops the lists. Members' identities are positions plus
 `rowOffset`, which holds for tables that only append and drop; tables
 whose rows move will need the lists to follow `Table.identity`.
 
@@ -475,7 +482,8 @@ of unique keys stays bounded. Groups bounded by a limit (pivots') keep
 no places.
 
 Memory: 4 bytes per table row (each row's group); for tables that drop
-rows, 8 bytes per row per aggregated field; about 6 bytes per shown row once
+rows, or from the first edit of a field the groups read to the next reset,
+8 bytes per row per aggregated field; about 6 bytes per shown row once
 listed; and per group and level, 8 bytes per running value and 24 more per
 sum or mean. `byteLength` counts the typed arrays, not keys and maps. A
 million rows into a thousand groups take 4 MiB and about 20 ms to group, and
@@ -491,23 +499,24 @@ and charts read as any table. They are a group level of one group
 (`data/group-levels.ts`), so sums are compensated and checked as groups'
 are, without groups' ids, maps, or member lists.
 
-**Following changes.** Appended rows the view shows are added, and rows a
-rolling window drops taken away, reading no other row: O((appended +
-dropped) × aggregates). A minimum or maximum that leaves is found again
-from the rows shown. Anything else (a value the totals or the view's
-filter read changed in place, a new query or restriction, rows inserted, a
+**Following changes.** Appended rows the view shows are added, rows a
+rolling window drops taken away, and rows edited in place both, as groups
+follow them, reading no other row: O((appended + dropped + edited) ×
+aggregates). A minimum or maximum that leaves is found again from the rows
+shown. Anything else (an edit of a field the view's filter reads or of more
+than a sixteenth of the rows, a new query or restriction, rows inserted, a
 reset) computes them again: O(rows). The table is written once per change,
 after the totals are current, and its listeners hear it then. The source
 holds the totals weakly; `dispose()` stops them.
 
-**Membership.** Taking a dropped row away needs its values and whether the
-view showed it after the table dropped both. Totals over tables that drop
-rows keep 8 bytes per row per aggregated field, and over views that leave
+**Membership.** Taking a row away needs its values and whether the view
+showed it after the table dropped or changed them. Totals over tables that
+drop rows, or edited some since the last reset, keep 8 bytes per row per aggregated field, and over views that leave
 rows out (a filter or a row set) 1 byte per row more, saying whether the
 view showed it. Totals over tables that only append keep nothing per row.
 1,000 appended rows take about 0.04 ms on 100,000 rows and 0.07 ms on a
-million (Node, Apple M6); a value changed in place, recomputing, about
-10 ms per million rows.
+million (Node, Apple M6); a value changed in place about 0.02 ms, the first
+one, recomputing, about 10 ms per million rows.
 
 ## Row pivots
 
@@ -546,7 +555,9 @@ them (`GroupBounds`): table rows tracked, and per level groups and values.
 Groups being built ask as they grow, so a refusal comes as the limit is
 passed. Groups following a view count first without changing anything, so
 a refused change leaves them exactly as last published: they stop
-following and answer from their own record of each row's group. Owned bytes
+following and answer from their own record of each row's group. Following
+edits counts more than recomputing (values kept, and groups their last rows
+leave), so what is refused is asked once more as recomputed. Owned bytes
 count the groups' typed arrays now, what growth would take under their
 policies, the most readers can still make them take (every group's rows
 listed, a sorted view's order, children lists), the index, the tables, and

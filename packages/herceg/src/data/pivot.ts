@@ -852,7 +852,9 @@ class PivotBounds implements GroupBounds {
     this.#categories = categories;
   }
 
+  /** The limit passed, which `failure` is until a check passes again: groups let go of what they can spare. */
   check(groups: readonly number[], values: readonly number[], bytes: number): Error | null {
+    this.failure = null;
     const [limits, totals] = [this.#limits, this.#totals];
     const columns = (values[1]! + (totals.columns ? 1 : 0)) * this.#aggregates;
     if (columns > limits.generatedColumns)

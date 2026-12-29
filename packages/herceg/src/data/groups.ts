@@ -24,6 +24,8 @@ import {
 } from "./contributor-records.ts";
 import {
   checkAggregates,
+  differ,
+  editRoom,
   GroupLevel,
   GroupTable,
   type LabelIds,
@@ -231,9 +233,9 @@ const followers = new FinalizationRegistry<() => void>((stop) => stop());
  * order groups first appeared, holding the grouping fields' values and each
  * aggregate. Rows are read through the view's positions; no column is copied.
  *
- * The tables are current as soon as the view's table changes: appended and
- * dropped rows update the groups they join and leave and add the groups they
- * start; other changes compute the groups again. Tables change where their
+ * The tables are current as soon as the view's table changes: appended,
+ * dropped, and edited rows update the groups they join and leave and add the
+ * groups they start; other changes compute the groups again. Tables change where their
  * values differ, or reset when one of their groups lost its last row. Treat
  * them as read-only. They keep the groups following; `dispose()` stops them.
  */
@@ -262,10 +264,12 @@ export class RowGroups<
   /** The last level's group of each row the view shows, -1 for others: position `p` at `#offset + p`. */
   #slots = new Int32Array(0);
   #offset = 0;
-  /** The values of the fields in `#read`, at the same indices: kept to take rows away once the table drops them. */
+  /** The values of the fields in `#read`, at the same indices: kept to take rows away once the table drops or edits them. */
   #kept: Float64Array[] | null = null;
   /** Whether the table drops rows (it has `maxRows`, or has dropped some). */
   #dropping: boolean;
+  /** Whether values are kept: the table drops rows, or edited some since its last reset. */
+  #keeping: boolean;
   /** Each last-level group's rows, once a reader asked for them. */
   #members: MemberRuns | null = null;
   #children: {
@@ -309,6 +313,8 @@ export class RowGroups<
   #heard = 0;
   #recompute = false;
   #reordered = false;
+  /** The rows a change edited in place, where following them is enough. */
+  #edited: TableChange["updated"] = null;
   #revision = 0;
   /** Set while changing the groups' tables, whose listeners may read the groups or change their source. */
   #updating = false;
@@ -376,7 +382,7 @@ export class RowGroups<
     this.#ordered = aggregates.some(({ op }) => op === "first" || op === "last");
     this.#levels = by.map((_, depth) => new GroupLevel(depth, depth === by.length - 1, leveled));
     levels.set(this as unknown as RowGroups, this.#levels);
-    this.#dropping = source.maxRows !== Number.POSITIVE_INFINITY;
+    this.#dropping = this.#keeping = source.maxRows !== Number.POSITIVE_INFINITY;
 
     if (bounds) {
       this.#making = { rows: 0, groups: by.map(() => 0), values: by.map(() => 0) };
@@ -387,7 +393,7 @@ export class RowGroups<
     this.#compute(view.read());
     this.#making = null;
     this.#seen = this.#state();
-    this.#refresh();
+    this.#refresh(false);
     for (const level of this.#levels) {
       level.table = new GroupTable(
         this.#columns(level, 0, level.count, true),
@@ -443,7 +449,7 @@ export class RowGroups<
 
   /**
    * Bytes of the typed arrays the groups hold beyond their view and tables:
-   * each row's group, values kept for rows to drop, the rows listed by
+   * each row's group, values kept for rows to drop or edit, the rows listed by
    * group, and each group's running aggregates. Keys, ids, and the maps of
    * values, which grow with the number of groups, are not counted.
    */
@@ -851,23 +857,26 @@ export class RowGroups<
     // A read inside an earlier listener caught up with it already.
     if (this.#source.version === this.#seen.version) return;
     this.#heard++;
+    const { updated, fields } = change;
+    const edits = (names: readonly string[]) => fields.some((field) => names.includes(field));
     // Rows inserted before others move them, and every row's slot after them:
-    // the groups are computed again (rows keep their groups).
-    if (change.inserted) this.#recompute = this.#rekeyed = true;
-    else if (change.updated) {
-      const query = this.view.query;
-      // The filter the view applies: its own and its channels' conditions.
-      const keys = new Set<string>([...this.by, ...fieldsOf(this.view.filter)]);
-      const sorted = query.sort?.some(({ field }) => change.fields.includes(field));
-      if (change.fields.some((field) => keys.has(field))) this.#recompute = this.#rekeyed = true;
-      // First and last rows are of the view's order too.
-      else if (
-        change.fields.some((field) => this.#read.includes(field)) ||
-        (sorted && this.#ordered)
-      )
-        this.#recompute = true;
-      else if (sorted) this.#reordered = true;
+    // the groups are computed again (rows keep their groups). So they are
+    // where the filter the view applies (its own and its channels'
+    // conditions) may show other rows.
+    if (change.inserted || (updated && edits(fieldsOf(this.view.filter))))
+      this.#recompute = this.#rekeyed = true;
+    else if (updated) {
+      const sorted = edits(this.view.query.sort?.map(({ field }) => field) ?? []);
+      const rekeyed = edits(this.by);
+      if (rekeyed) this.#rekeyed = true;
+      if (sorted) this.#reordered = true;
+      // First and last rows are of the view's order. Bounded groups are
+      // numbered in the order their keys appear in the rows as they are.
+      if ((sorted && this.#ordered) || (rekeyed && this.#bounds)) this.#recompute = true;
+      else if (rekeyed || edits(this.#read)) this.#edited = updated;
     }
+    // Rows edited before others came or went are no longer where they were.
+    if (this.#heard > 1 && this.#edited) this.#recompute = true;
     this.#update();
   }
 
@@ -882,23 +891,49 @@ export class RowGroups<
     // Changes made before a read caught up, which no listener call described.
     const unheard = source.version - seen.version > this.#heard;
     const dropped = source.rowOffset - seen.rowOffset;
+    const edited = this.#edited;
+    this.#edited = null;
+    const dropping = this.#dropping;
     if (dropped > 0) this.#dropping = true;
+    // Values kept for edits alone go with a reset.
+    if (source.generation !== seen.generation && !dropping) this.#keeping = false;
+    if (!this.#keeping) this.#kept = null;
+    if (dropped > 0 || edited) this.#keeping = true;
     const anew =
       (unheard && source.modifiedVersion !== seen.modified) ||
       source.generation !== seen.generation ||
       view.queryRevision !== seen.query ||
       // Dropped rows are taken away by their values, kept from now on.
       (dropped > 0 && this.#read.length > 0 && !this.#kept);
-    const recompute = this.#recompute || anew;
+    let recompute =
+      this.#recompute || anew || (edited !== null && this.#read.length > 0 && !this.#kept);
     const moved = dropped > 0 || source.rowOffset + source.length !== seen.rowOffset + seen.length;
     const reordered = this.#reordered;
     // Rows may change groups (see `#lineage`) unless only aggregated values were edited.
     const rekeyed = this.#rekeyed || anew;
     this.#rekeyed = false;
-    // Bounded groups refused what the change would make them stop as they are.
-    if (this.#bounds && (recompute || moved)) {
-      const from = recompute ? 0 : Math.max(0, seen.rowOffset + seen.length - source.rowOffset);
-      if (this.#refusal(snapshot, from, recompute, Math.min(dropped, seen.length))) {
+    // Bounded groups refused what the change would make them stop as they are
+    // (edited labels take room too).
+    if (this.#bounds && (recompute || moved || edited)) {
+      const refused = () => {
+        const from = recompute ? 0 : Math.max(0, seen.rowOffset + seen.length - source.rowOffset);
+        return this.#refusal(snapshot, from, recompute, Math.min(dropped, seen.length)) !== null;
+      };
+      let stop = refused();
+      // So many edits are computed afresh (see `#edit`), which can take other room.
+      if (!stop && edited && !recompute && this.#manyEdited(edited, seen, dropped)) {
+        recompute = true;
+        stop = refused();
+      }
+      if (stop && (edited || (this.#keeping && !dropping))) {
+        // Computed afresh they may take less: rows edited leave groups, and
+        // values kept for edits alone are not needed.
+        this.#keeping = this.#dropping;
+        this.#kept = null;
+        recompute = true;
+        stop = refused();
+      }
+      if (stop) {
         this.#frozen = true;
         this.#lineage++;
         this.#removals = null;
@@ -908,7 +943,7 @@ export class RowGroups<
         return;
       }
     }
-    if (recompute || moved || reordered) this.#revision++;
+    if (recompute || moved || reordered || edited) this.#revision++;
     if (rekeyed) {
       this.#lineage++;
       this.#removals?.clear();
@@ -924,7 +959,7 @@ export class RowGroups<
       if (reordered) this.#members = null;
       this.#order();
       if (recompute) this.#rebuild(snapshot);
-      else if (moved) this.#follow(snapshot, seen);
+      else if (moved || edited) this.#follow(snapshot, seen, edited, rekeyed);
     } finally {
       this.#updating = false;
     }
@@ -940,6 +975,8 @@ export class RowGroups<
 
   /** Computes every group again; groups that remain keep their numbers. */
   #rebuild(snapshot: RowSnapshot) {
+    // Rows taken away before (see `#follow`) say nothing of the groups computed.
+    this.#emptied = false;
     this.#compute(snapshot);
     const last = this.#levels.at(-1)!;
     for (let group = 0; group < last.count && !this.#emptied; group++)
@@ -947,8 +984,13 @@ export class RowGroups<
     this.#finish(true);
   }
 
-  /** Takes away the rows dropped since `seen` and adds those appended. */
-  #follow(snapshot: RowSnapshot, seen: { rowOffset: number; length: number }) {
+  /** Takes away the rows dropped since `seen`, follows those `edited`, and adds those appended. */
+  #follow(
+    snapshot: RowSnapshot,
+    seen: { rowOffset: number; length: number },
+    edited: TableChange["updated"],
+    rekeyed: boolean,
+  ) {
     const source = this.#source;
     // An append larger than `maxRows` drops every row there was, and some of its own.
     const removed = Math.min(source.rowOffset - seen.rowOffset, seen.length);
@@ -956,26 +998,31 @@ export class RowGroups<
     // Tables compact a dictionary as rows drop, renumbering its codes.
     if (source.rowOffset > seen.rowOffset) this.#forgetCodes();
     if (removed > 0) this.#remove(removed, seen.rowOffset + removed);
+    if (edited && !this.#edit(edited.start, Math.min(edited.end, from), rekeyed)) {
+      this.#rebuild(snapshot);
+      return;
+    }
     if (from < source.length) this.#add(snapshot, from);
-    // Labels of rows dropped long ago are let go, as the table lets go of them.
+    // Labels no row holds any more are let go: there are no more than rows, or than the table's.
     this.#labels.forEach((labels, field) => {
-      const live = labels && source.categories(this.#read[field]!).dictionary.length;
-      labels?.compact(live!, (renumber) => {
+      if (!labels) return;
+      const { length } = source.categories(this.#read[field]!).dictionary;
+      labels.compact(Math.min(length, source.length), (renumber) => {
         for (const level of this.#levels) level.relabel(field, renumber);
         const kept = this.#kept?.[field];
         const end = this.#offset + source.length;
         if (kept) for (let i = this.#offset; i < end; i++) kept[i] = renumber(kept[i]!);
       });
     });
-    this.#finish(false);
+    this.#finish(false, edited !== null);
   }
 
   /**
    * Brings the groups up to date once rows were added and taken away, and
    * writes the tables, telling their listeners once every table is written.
    */
-  #finish(everyGroup: boolean) {
-    this.#refresh();
+  #finish(everyGroup: boolean, edited = false) {
+    this.#refresh(edited);
     const reset =
       this.#emptied || this.#unordered.includes(true)
         ? this.#compact()
@@ -1041,7 +1088,7 @@ export class RowGroups<
     // Values cancelling can leave a sum's compensation off: those are summed again exactly.
     for (const level of levels) level.checkSums(null);
     this.#kept =
-      this.#dropping && columns.length > 0
+      this.#keeping && columns.length > 0
         ? columns.map((column) => {
             const kept = new Float64Array(slots.length);
             kept.set(column);
@@ -1078,6 +1125,7 @@ export class RowGroups<
     // A computation from scratch numbers groups afresh, giving back the levels' room (`forget`).
     const ask = () => bounds.check(groups, values, this.#bytesAt(rows, groups, fresh));
     let refusal = ask();
+    if (from >= length) return refusal;
     // Values and groups new to each level, by key, with the numbers they would take.
     const newValues = fields.map(() => new Map<string | number | null, number>());
     const newGroups = fields.map(() => new Map<number, number>());
@@ -1160,6 +1208,72 @@ export class RowGroups<
       }
     }
     this.#offset += removed;
+  }
+
+  /** Whether more values of the rows edited since `seen` changed than `#edit` follows, before the rows `dropped` are taken away. */
+  #manyEdited(
+    { start, end }: { start: number; end: number },
+    seen: { length: number },
+    dropped: number,
+  ): boolean {
+    const columns = this.#values(start, end);
+    const at = this.#offset + dropped + start;
+    const kept = this.#kept ?? [];
+    let room = editRoom(this.#source.length);
+    for (let row = 0; row < Math.min(end, seen.length - dropped) - start; row++)
+      if (this.#slots[at + row]! >= 0 && differ(columns, row, kept, at + row) && --room < 0)
+        return true;
+    return false;
+  }
+
+  /**
+   * Moves the rows from `start` to `end` whose values or groups are others
+   * than those kept from those to the ones they have now; only `rekeyed`
+   * rows change groups. False, having moved none, where they are so many
+   * that computing every group again is quicker.
+   */
+  #edit(start: number, end: number, rekeyed: boolean): boolean {
+    const offset = this.#offset;
+    const base = this.#source.rowOffset - offset;
+    const slots = this.#slots;
+    const kept = this.#kept ?? [];
+    const columns = this.#values(start, Math.max(start, end));
+    const find = rekeyed ? this.#finder() : null;
+    const room = editRoom(this.#source.length);
+    const rows: number[] = [];
+    const joins: number[] = [];
+    for (let row = 0; row < end - start; row++) {
+      const index = offset + start + row;
+      const group = slots[index]!;
+      if (group < 0) continue;
+      const joined = find ? find(start + row) : group;
+      if (joined === group && !differ(columns, row, kept, index)) continue;
+      if (rows.push(row) > room) return false;
+      joins.push(joined);
+    }
+    rows.forEach((row, i) => {
+      const index = offset + start + row;
+      let left = slots[index]!;
+      let joined = joins[i]!;
+      if (joined !== left) this.#members = null;
+      // Added before it is taken away, so that no group is empty in between.
+      slots[index] = joined;
+      this.#apply(index, index + 1, 1, columns, offset + start, base);
+      slots[index] = left;
+      this.#apply(index, index + 1, -1, kept, 0, base);
+      slots[index] = joined;
+      for (let depth = this.#levels.length - 1; depth >= 0; depth--) {
+        const level = this.#levels[depth]!;
+        level.checkZeros(joined, columns, row);
+        level.checkZeros(left, kept, index);
+        joined = level.parents[joined]!;
+        left = level.parents[left]!;
+      }
+      kept.forEach((values, k) => {
+        values[index] = columns[k]![row]!;
+      });
+    });
+    return true;
   }
 
   /** Groups the rows from position `from` on, all appended, and adds them to their groups. */
@@ -1256,9 +1370,9 @@ export class RowGroups<
    * rows; groups above add up the level below, and read their rows when
    * their groups' sums cancel beyond their accuracy.
    */
-  #refresh() {
+  #refresh(edited: boolean) {
     const levels = this.#levels;
-    for (const level of levels) level.checkSums(level.changed);
+    for (const level of levels) level.checkSums(level.changed, edited);
     const last = levels.at(-1)!;
     if (last.staleCount > 0) {
       const read = this.#readers();
@@ -1603,7 +1717,7 @@ export class RowGroups<
       bytes -= members + children;
     }
     const read = this.#read.length;
-    const kept = this.#dropping && read > 0;
+    const kept = this.#keeping && read > 0;
     const capacity = this.#slots.length;
     if (rows > capacity) bytes += (rows - capacity) * (4 + (kept && this.#kept ? 8 * read : 0));
     if (kept && !this.#kept) bytes += Math.max(rows, capacity) * 8 * read;
@@ -1624,7 +1738,9 @@ export class RowGroups<
     this.#labels.forEach((labels, i) => {
       if (!labels) return;
       const entries = this.#source.categories(this.#read[i]!).dictionary.length;
-      bytes += Math.max(0, 4 * grown(entries) + 64 * entries - labels.byteLength);
+      const growth = 4 * grown(entries) + 64 * entries - labels.byteLength;
+      // A computation from scratch lets go of labels no row holds.
+      bytes += fresh ? growth : Math.max(0, growth);
     });
     return bytes + this.#lookupGrowth();
   }

@@ -537,6 +537,21 @@ export class GroupLevel {
     }
   }
 
+  /**
+   * Makes a group stale where a value a row was edited to or from,
+   * `columns[field][index]`, may change the sign of a zero it holds: -0 and
+   * 0 are equal, and which one stands is told by their rows' order.
+   */
+  checkZeros(group: number, columns: readonly ArrayLike<number>[], index: number) {
+    this.aggregates.forEach(({ op, field, labels }, k) => {
+      if (field < 0 || labels || (op !== "min" && op !== "max" && op !== "only")) return;
+      const value = columns[field]![index]!;
+      const held = this.running[k]![group]!;
+      if (value === 0 && held === 0 && (op === "only" || !Object.is(value, held)))
+        this.spoil(group);
+    });
+  }
+
   /** Whether a stale group can refresh its order winners without rereading its rows. */
   canRefreshEndpoints(group: number): boolean {
     return this.aggregates.every(
@@ -663,16 +678,17 @@ export class GroupLevel {
   /**
    * Makes stale the groups (of `groups`, or all) whose sums may no longer
    * be within an ulp of their rows' exact sums. A last-level sum that
-   * overflowed adding its rows is let be; one above may have overflowed
+   * overflowed adding its rows is let be, unless rows were `edited`, which
+   * their order may take otherwise now; one above may have overflowed
    * adding its groups' sums, which its rows need not.
    */
-  checkSums(groups: readonly number[] | null) {
+  checkSums(groups: readonly number[] | null, edited = false) {
     this.low.forEach((low, k) => {
       if (!low) return;
       const [high, error, overflowed] = [this.running[k]!, this.error[k]!, this.overflowed[k]!];
       const check = (group: number) => {
-        if (!accurate(high, low, error, group, this.last || overflowed[group] === 1))
-          this.spoil(group);
+        const overflow = !edited && (this.last || overflowed[group] === 1);
+        if (!accurate(high, low, error, group, overflow)) this.spoil(group);
       };
       if (groups) groups.forEach(check);
       else for (let group = 0; group < this.count; group++) check(group);
@@ -990,6 +1006,23 @@ export class GroupLevel {
     this.#marked = grow(this.#marked);
     if (capacity > old) this.clear(old, capacity);
   }
+}
+
+/** Whether two rows hold other values: `columns` at index `i`, and `kept` at `k`. */
+export function differ(
+  columns: readonly ArrayLike<number>[],
+  i: number,
+  kept: readonly ArrayLike<number>[],
+  k: number,
+): boolean {
+  for (let field = 0; field < columns.length; field++)
+    if (!Object.is(columns[field]![i], kept[field]![k])) return true;
+  return false;
+}
+
+/** Of a table's `rows`, how many edited at once are quicker to follow than all are to read again. */
+export function editRoom(rows: number): number {
+  return 1 + rows / 16;
 }
 
 /** Whether `value` comes before `current` as a minimum (`min`) or maximum: labels by their text, as views sort them. */

@@ -225,6 +225,10 @@ live.transaction(() => {
   its writes so far. From its first write until the outermost transaction
   returns, a chart reading the table draws nothing, and an export, of the
   chart or from options, throws.
+- Write loops in a transaction. What follows a table in O(rows), such as a
+  derived table that aggregates or a sorted view, otherwise computes again
+  after each write. For aggregates that follow a stream, [row
+  groups](#row-groups) add only the new rows.
 - In a rolling window, a category dictionary stays bounded: once it holds
   more than twice as many entries as there are rows (and 64 more), unused
   values leave and codes are renumbered in order.
@@ -779,11 +783,13 @@ bar(traffic.table, { x: "service", y: "latency", series: "region" }); // the las
 
 **Following the view.** Appended rows update the groups they join, at every
 level, and add new groups. Rows a rolling window drops are taken away the
-same way, except that a group whose minimum, maximum, first or last row,
-or one of several values left is computed again from its rows. Anything
-else (a value the groups read changed in place, a new filter, a reset, an
-edit of the field the view sorts by where `first` or `last` reads its
-order) computes the groups again. Each level's table
+same way, and rows changed in place (`set`, `replace`) are taken from the
+groups they were in and added to those they are in now, except that a group
+whose minimum, maximum, first or last row, or one of several values left is
+computed again from its rows. Anything else computes the groups again: a
+change of more than a sixteenth of the rows at once, one of a field the
+view filters by (or sorts by, where `first` or `last` reads its order), a
+new filter, or a reset. Each level's table
 changes only where values differ, and listeners hear one change once every
 level is written. `dispose()` stops following; the tables keep their last
 values.
@@ -800,13 +806,15 @@ values.
 | `byteLength` | The typed arrays the groups hold. |
 
 Memory: 4 bytes per table row for each row's group; about 6 more per shown
-row once a reader lists groups' rows; and, for tables that drop rows, 8
-bytes per row for each aggregated field (the values to take away; a
-category's as ids of its labels, which groups keep apart from the table's
+row once a reader lists groups' rows; and, for tables that drop rows or
+once an aggregated field or a field of `by` is changed in place (until the
+next reset), 8 bytes per row for each aggregated field (the values to take
+away, with room to grow after appends; a category's as ids of its labels, which groups keep apart from the table's
 codes, about 64 bytes per label). `first`, `last`, and `only` keep 8 more
 bytes per group each. Grouping
 a million rows into a thousand groups takes about 20 ms; 1,000 appended
-rows update them in about 0.1 ms (Node, Apple M6).
+rows update them in about 0.1 ms, and one row changed in place in about
+0.02 ms (Node, Apple M6).
 
 ## Totals
 
@@ -831,20 +839,24 @@ gauge(totals.table, { value: "latency" });
   Reading `revision` (or the table, through a grid) brings the totals up to
   date with the view.
 - **Following the view** works as groups' does: appends add their rows,
-  rows a rolling window drops are taken away (a minimum or maximum that
-  left is found again from the rows), and anything else (a value changed
-  in place, a new filter, a reset) computes the totals again. Sums are
+  rows a rolling window drops are taken away, rows changed in place are
+  taken away as they were and added as they are (a minimum or maximum that
+  left is found again from the rows), and anything else (a change of more
+  than a sixteenth of the rows at once or of a field the view filters by, a
+  new filter, a reset) computes the totals again. Sums are
   compensated, and summed again exactly from the rows where cancelling
   values leave them beyond their accuracy.
 - `subscribe(listener)` hears each change; `dispose()` stops following. Held
   weakly by what they follow, totals no one keeps stop on their own.
 
-Memory: one row; for tables that drop rows, 8 bytes per row for each field
+Memory: one row; for tables that drop rows, or once a field the totals read
+is changed in place (until the next reset), 8 bytes per row for each field
 the totals read (the values to take away), and for a view that leaves rows
 out (a filter or restriction) a byte per row saying which rows it showed.
 1,000 rows appended to a million update the totals in about 0.07 ms, and
 drops from a rolling window in about 0.09 ms; one value changed in place
-computes them again, about 10 ms over a million rows (Node, Apple M6).
+takes about 0.02 ms, and the first about 10 ms, which keeps the values
+(Node, Apple M6).
 
 ## Groups highlighting their rows
 
@@ -1314,7 +1326,10 @@ owners.read().result(0, 0, "owner");
   stopped.
 
 The pivot follows its view as groups do; combinations and values left
-without rows go.
+without rows go. Its rows stand in the order their keys first appeared, and
+keep it as older rows drop and other fields' values change. Computing it
+again (a new filter, a reset, or a change in place of its rows' or pivot
+field) puts them in the order of the rows there are then.
 
 **Limits.** Pivots are bounded. These are the defaults:
 

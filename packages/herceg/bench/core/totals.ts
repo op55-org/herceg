@@ -11,8 +11,8 @@ import { measure, N } from "./shared.ts";
 
 export async function run(): Promise<void> {
   // Totals of every row a view shows (a grid's totals row), kept as rows
-  // stream: appends add the batch's rows, drops take theirs away from kept
-  // values, other changes compute them again. A rolling window over rising
+  // stream: appends add the batch's rows, drops and rows edited in place take
+  // theirs away from kept values, other changes compute them again. A rolling window over rising
   // values drops its minimum on every append, which is found again from the
   // window; sums of values cancelling beyond their accuracy are summed again
   // exactly. Groups by a category of 20, and a pivot's totals row (folded from
@@ -120,6 +120,24 @@ export async function run(): Promise<void> {
       },
       { warmup: 5, samples: 30 },
     );
+    // One group's values, and one row's group, changed in place (the first edit keeps the values).
+    let edits = 0;
+    measure(
+      "groups: change one of 1M rows in place, by 20 values",
+      () => {
+        grouped.replace((edits * 7919) % N, { v: [edits++] });
+        groups.revision;
+      },
+      { warmup: 5, samples: 30 },
+    );
+    measure(
+      "groups: move one of 1M rows to another of 20 groups",
+      () => {
+        grouped.replace((edits * 7919) % N, { host: labels(edits++, 1, regions) });
+        groups.revision;
+      },
+      { warmup: 5, samples: 30 },
+    );
     groups.dispose();
     const crossed = table({
       v: values(0, 100_000, wavy),
@@ -144,6 +162,16 @@ export async function run(): Promise<void> {
           region: regionsOf(pivots, 1000),
         });
         pivots += 1000;
+        const crosstab = pivot.read();
+        for (let index = -1; index < crosstab.values.length; index++)
+          crosstab.columnTotal(index, "avg");
+      },
+      { warmup: 5, samples: 30 },
+    );
+    measure(
+      "pivot: change one of its rows in place, then its totals row (of 4,000 combinations)",
+      () => {
+        crossed.replace(pivots++ % 100_000, { v: [pivots] });
         const crosstab = pivot.read();
         for (let index = -1; index < crosstab.values.length; index++)
           crosstab.columnTotal(index, "avg");

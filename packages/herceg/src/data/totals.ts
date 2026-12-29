@@ -16,6 +16,8 @@ import { addCompensated } from "./compensated.ts";
 import { setContributors, type TotalsRecord } from "./contributor-records.ts";
 import {
   checkAggregates,
+  differ,
+  editRoom,
   GroupLevel,
   GroupTable,
   type LabelIds,
@@ -74,6 +76,8 @@ export class RowTotals<
   #offset = 0;
   /** Whether the table drops rows (it has `maxRows`, or has dropped some). */
   #dropping: boolean;
+  /** Whether values are kept: the table drops rows, or edited some since its last reset. */
+  #keeping: boolean;
   /** What the totals were computed from. */
   #seen: {
     version: number;
@@ -86,6 +90,8 @@ export class RowTotals<
   /** Table changes heard since the last update, and whether they need every row read again. */
   #heard = 0;
   #recompute = false;
+  /** The rows a change edited in place, where following them is enough. */
+  #edited: TableChange["updated"] = null;
   #revision = 0;
   /** Set while writing the table, whose listeners may read the totals or change their source. */
   #updating = false;
@@ -128,7 +134,7 @@ export class RowTotals<
     const level = new GroupLevel(0, true, leveled);
     level.add(null, -1);
     this.#level = level;
-    this.#dropping = source.maxRows !== Number.POSITIVE_INFINITY;
+    this.#dropping = this.#keeping = source.maxRows !== Number.POSITIVE_INFINITY;
     const snapshot = view.read();
     this.#order();
     this.#compute(snapshot);
@@ -235,19 +241,19 @@ export class RowTotals<
     // A read inside an earlier listener caught up with it already.
     if (this.#source.version === this.#seen.version) return;
     this.#heard++;
-    if (change.inserted) this.#recompute = this.#rekeyed = true;
-    else if (change.updated) {
-      // The filter the view applies: its own and its channels' conditions.
-      const keys = fieldsOf(this.view.filter);
-      if (change.fields.some((field) => keys.includes(field)))
-        this.#recompute = this.#rekeyed = true;
-      else if (
-        change.fields.some((field) => this.#read.includes(field)) ||
-        // First and last rows are of the view's order.
-        (this.#ordered && this.view.query.sort?.some(({ field }) => change.fields.includes(field)))
-      )
+    const { updated, fields } = change;
+    const edits = (names: readonly string[]) => fields.some((field) => names.includes(field));
+    // The filter the view applies: its own and its channels' conditions.
+    if (change.inserted || (updated && edits(fieldsOf(this.view.filter))))
+      this.#recompute = this.#rekeyed = true;
+    else if (updated) {
+      // First and last rows are of the view's order.
+      if (this.#ordered && edits(this.view.query.sort?.map(({ field }) => field) ?? []))
         this.#recompute = true;
+      else if (edits(this.#read)) this.#edited = updated;
     }
+    // Rows edited before others came or went are no longer where they were.
+    if (this.#heard > 1 && this.#edited) this.#recompute = true;
     this.#update();
   }
 
@@ -262,7 +268,12 @@ export class RowTotals<
     // Changes made before a read caught up, which no listener call described.
     const unheard = source.version - seen.version > this.#heard;
     const dropped = source.rowOffset - seen.rowOffset;
+    const edited = this.#edited;
+    this.#edited = null;
+    // Values kept for edits alone go with a reset.
+    if (source.generation !== seen.generation && !this.#dropping) this.#keeping = false;
     if (dropped > 0) this.#dropping = true;
+    if (dropped > 0 || edited) this.#keeping = true;
     // Rows may come or go other than by appends and drops (see `#lineage`).
     const rekeyed =
       this.#rekeyed ||
@@ -271,7 +282,7 @@ export class RowTotals<
       view.queryRevision !== seen.query ||
       // Dropped rows are taken away by what was kept of them, kept from now on.
       (dropped > 0 && !this.#keeps(snapshot));
-    const recompute = this.#recompute || rekeyed;
+    const recompute = this.#recompute || rekeyed || (edited !== null && !this.#keeps(snapshot));
     if (rekeyed) {
       this.#lineage++;
       this.#removals?.clear();
@@ -284,10 +295,11 @@ export class RowTotals<
     try {
       this.#order();
       if (recompute) this.#compute(snapshot);
-      else this.#follow(snapshot, seen);
-      this.#settle(snapshot);
+      else this.#follow(snapshot, seen, edited);
+      this.#settle(snapshot, edited !== null);
       if (
         recompute ||
+        edited ||
         dropped > 0 ||
         source.rowOffset + source.length !== seen.rowOffset + seen.length
       )
@@ -328,27 +340,36 @@ export class RowTotals<
     add(level, columns, 0, length, indices, 0, source.rowOffset);
     this.#offset = 0;
     const rows = source.length;
-    const kept = this.#dropping && columns.length > 0;
+    const kept = this.#keeping && columns.length > 0;
     this.#kept = kept ? columns.map((column) => grownCopy(column, rows)) : null;
-    if (this.#dropping && !this.#all(snapshot)) {
+    if (this.#keeping && !this.#all(snapshot)) {
       const shown = new Uint8Array(grown(rows));
       for (let i = 0; i < length; i++) shown[indices![i]!] = 1;
       this.#shown = shown;
     } else this.#shown = null;
   }
 
-  /** Takes away the rows dropped since `seen` and adds those appended. */
-  #follow(snapshot: RowSnapshot, seen: { rowOffset: number; length: number }) {
+  /** Takes away the rows dropped since `seen`, follows those `edited`, and adds those appended. */
+  #follow(
+    snapshot: RowSnapshot,
+    seen: { rowOffset: number; length: number },
+    edited: TableChange["updated"],
+  ) {
     const source = this.#source;
     // An append larger than `maxRows` drops every row there was, and some of its own.
     const removed = Math.min(source.rowOffset - seen.rowOffset, seen.length);
     const from = Math.max(0, seen.rowOffset + seen.length - source.rowOffset);
     if (removed > 0) this.#remove(removed, seen.rowOffset);
+    if (edited && !this.#edit(edited.start, Math.min(edited.end, from))) {
+      this.#compute(snapshot);
+      return;
+    }
     if (from < source.length) this.#add(snapshot, from);
-    // Labels of rows dropped long ago are let go, as the table lets go of them.
+    // Labels no row holds any more are let go: there are no more than rows, or than the table's.
     this.#labels.forEach((labels, field) => {
-      const live = labels && source.categories(this.#read[field]!).dictionary.length;
-      labels?.compact(live!, (renumber) => {
+      if (!labels) return;
+      const { length } = source.categories(this.#read[field]!).dictionary;
+      labels.compact(Math.min(length, source.length), (renumber) => {
         this.#level.relabel(field, renumber);
         const kept = this.#kept?.[field];
         const end = this.#offset + source.length;
@@ -370,6 +391,37 @@ export class RowTotals<
     for (let index = start; index < start + removed; index++)
       if (!shown || shown[index]) level.change(0, -1, kept, index, first + index - start);
     this.#offset += removed;
+  }
+
+  /**
+   * Adds the values the rows from `start` to `end` have now and takes away
+   * those kept of them, where they differ. False, having changed nothing,
+   * where they are so many that computing the totals again is quicker.
+   */
+  #edit(start: number, end: number): boolean {
+    const level = this.#level;
+    const base = this.#source.rowOffset;
+    const offset = this.#offset + start;
+    const shown = this.#shown;
+    const kept = this.#kept ?? [];
+    const columns = this.#values(start, Math.max(start, end));
+    const room = editRoom(this.#source.length);
+    const rows: number[] = [];
+    for (let row = 0; row < end - start; row++) {
+      if ((shown && !shown[offset + row]) || !differ(columns, row, kept, offset + row)) continue;
+      if (rows.push(row) > room) return false;
+    }
+    for (const row of rows) {
+      const index = offset + row;
+      level.change(0, 1, columns, row, base + start + row);
+      level.change(0, -1, kept, index, base + start + row);
+      level.checkZeros(0, columns, row);
+      level.checkZeros(0, kept, index);
+      kept.forEach((values, k) => {
+        values[index] = columns[k]![row]!;
+      });
+    }
+    return true;
   }
 
   /** Adds the rows the view shows from position `from` on, all appended. */
@@ -454,9 +506,9 @@ export class RowTotals<
   }
 
   /** Computes again a minimum or maximum that left, and sums that lost their accuracy, from the rows shown. */
-  #settle({ indices, length }: RowSnapshot) {
+  #settle({ indices, length }: RowSnapshot, edited = false) {
     const level = this.#level;
-    level.checkSums(null);
+    level.checkSums(null, edited);
     if (level.staleCount === 0) return;
     const source = this.#source;
     const read = this.#read.map((field, i) => {

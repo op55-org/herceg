@@ -598,6 +598,32 @@ describe("row pivots", () => {
     }
   });
 
+  it("stop where labels edited in place would pass the byte limit, keeping what they held", () => {
+    // One row edited over and over is followed; every row at once is computed again.
+    for (const size of [1, 40]) {
+      const t = table(
+        { region: Array(size).fill(1), key: Array(size).fill(2), name: Array(size).fill("a") },
+        { maxRows: size },
+      );
+      const budget = 30_000 + 60 * size;
+      const pivot = pivotRows(rowView(t), {
+        rows: "region",
+        pivot: "key",
+        ops: { low: min("name") },
+        limits: { ownedBytes: budget },
+      });
+      let held = "a";
+      for (let i = 0; i < 1000 && !pivot.failure; i++) {
+        const names = Array.from({ length: size }, (_, k) => `${1000 + i} ${10 + k}`);
+        t.replace(0, { name: names });
+        if (!pivot.failure) held = names[0]!;
+        expect(pivot.table.value("low", 0)).toBe(held);
+        expect(pivot.byteLength).toBeLessThanOrEqual(budget);
+      }
+      expect(pivot.failure?.limit).toBe("ownedBytes");
+    }
+  });
+
   it("let go of a crosstab its groups renumbered at once, before it is read again", () => {
     const rows = 600;
     const t = table(
@@ -647,6 +673,43 @@ describe("row pivots", () => {
     view.setQuery({ filter: col("region").eq("us") });
     expect(pivot.read().values).toEqual(["c", "d"]);
     expect(pivot.failure).toBeNull();
+  });
+
+  it("count what remains of rows edited, dropped, and appended in one change against the limit", () => {
+    const t = table({
+      region: category(["eu", "us"]),
+      key: category(["a", "b"]),
+      ms: [1, 2],
+    });
+    const pivot = pivotRows(rowView(t), {
+      rows: "region",
+      pivot: "key",
+      ops: { total: sum("ms") },
+      limits: { generatedColumns: 2 },
+    });
+    t.set("ms", 0, 4);
+    t.transaction(() => {
+      t.set("ms", 1, 5);
+      t.dropFirst(1);
+      t.append({ region: ["eu"], key: ["c"], ms: [3] });
+    });
+    expect(pivot.failure).toBeNull();
+    expect(pivot.read().values).toEqual(["b", "c"]);
+    expect(pivot.table.value("total", 0)).toBe(5);
+    // Every row left edited, one combination gone and another come.
+    t.append({ region: ["us", "us"], key: ["b", "b"], ms: [1, 1] });
+    t.transaction(() => {
+      t.dropFirst(2);
+      t.replace(0, { ms: [7, 8] });
+      t.append({ region: ["us"], key: ["c"], ms: [2] });
+    });
+    const { table: long } = pivot;
+    expect(
+      [0, 1].map((i) => [long.value("region", i), long.value("key", i), long.value("total", i)]),
+    ).toEqual([
+      ["us", "b", 15],
+      ["us", "c", 2],
+    ]);
   });
 
   it("list a row's rows and a combination's rows, and none for an absent one", () => {

@@ -2455,11 +2455,11 @@ cells.
 - Copy runs in the key's event, all at once: 5,000 rows of 20 columns
   (100,000 cells, the default limit) take ~17 ms, and 100,000 rows ~350 ms
   with the limits raised.
-- A totals row follows appends in O(batch), and rolling windows' drops by
-  taking the dropped rows away (from values it keeps, 8 bytes a row per
-  field, and a byte a row for a filtered view); other changes compute it
-  again from the rows, O(rows): ~10 ms for one value changed in place over
-  a million rows. A minimum or maximum leaving a rolling window is found
+- A totals row follows appends in O(batch), and rolling windows' drops and
+  rows changed in place by taking the rows away as they were (from values it
+  keeps, 8 bytes a row per field, and a byte a row for a filtered view);
+  other changes compute it again from the rows, O(rows): ~10 ms over a
+  million. A minimum or maximum leaving a rolling window is found
   again from the rows, so a window of rising values costs O(window) per
   append for its minimum (see [Totals](data.md#totals)).
 - Custom renderers update every mounted cell of their columns when any row

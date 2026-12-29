@@ -168,7 +168,7 @@ describe("row totals following their view", () => {
     same(row(totals.table), fresh(view));
   });
 
-  it("take away rows a rolling window drops, and compute again an extreme that leaves", () => {
+  it("take away rows a rolling window drops, follow edited ones, and compute again an extreme that leaves", () => {
     const t = requests({ maxRows: 8 });
     const views = [
       rowView(t),
@@ -183,6 +183,8 @@ describe("row totals following their view", () => {
     // The first row (10 ms, web's maximum) leaves; then rising values push every old row out.
     for (let step = 0; step < 12; step++) {
       t.append({ host: [["web", "api", "db"][step % 3]!], ms: [step * 3 - 4], at: [20 + step] });
+      // A value edited in place, at times the extreme.
+      t.set("ms", step % 8, step % 2 ? 40 - step : -step);
       totals.forEach((one, i) => {
         same(row(one.table), fresh(views[i]!));
       });
@@ -199,7 +201,7 @@ describe("row totals following their view", () => {
     expect(row(totals[0]!.table)).toMatchObject({ n: 8, low: 2, high: 9 });
   });
 
-  it("compute again when a value they or the filter read changes in place, or the query changes", () => {
+  it("follow a value changed in place, one the filter reads, and a new query", () => {
     const t = requests();
     const view = rowView(t, { filter: col("host").eq("web") });
     const totals = rowTotals(view, { ops: OPS });
