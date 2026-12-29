@@ -370,21 +370,57 @@ function groupsOf(rows: Rows, fields: readonly string[]): { group: Int32Array; f
     if (rows.length > 0) firsts.push(0);
     return { group, firsts };
   }
-  const keys = fields.map((name) =>
-    rows.kind(name) === "category" ? rows.categories(name).codes : rows.numbers(name),
-  );
-  const index = new Map<string | number, number>();
-  for (let i = 0; i < rows.length; i++) {
-    const key = keys.length === 1 ? keys[0]![i]! : keys.map((k) => k[i]).join("\u0000");
-    let g = index.get(key);
-    if (g === undefined) {
-      g = firsts.length;
-      index.set(key, g);
-      firsts.push(i);
-    }
-    group[i] = g;
+  for (const name of fields) {
+    const category = rows.kind(name) === "category";
+    const codes = category ? rows.categories(name).codes : valueIds(rows.numbers(name));
+    let ids = 1;
+    for (let i = 0; i < codes.length; i++) if (codes[i]! >= ids) ids = codes[i]! + 1;
+    split(group, Math.max(1, firsts.length), codes, ids + 1, firsts);
   }
   return { group, firsts };
+}
+
+/** Each value's id, in order of appearance: values in runs, as binned times are, are looked up once a run. */
+function valueIds(values: NumericArray): Int32Array {
+  const ids = new Map<number, number>();
+  const out = new Int32Array(values.length);
+  let last = Number.NaN;
+  let id = -1;
+  for (let i = 0; i < out.length; i++) {
+    const value = values[i]!;
+    if (value !== last) {
+      id = ids.get(value) ?? ids.size;
+      if (id === ids.size) ids.set(value, id);
+      last = value;
+    }
+    out[i] = id;
+  }
+  return out;
+}
+
+/** Splits `groups` groups by a code of each row (-1 or more, `width` of them), numbering them, and their `firsts`, anew. */
+function split(
+  group: Int32Array,
+  groups: number,
+  codes: Int32Array,
+  width: number,
+  firsts: number[],
+): void {
+  firsts.length = 0;
+  // Room for every combination, where rows are not few beside them.
+  const dense = groups * width <= 4 * group.length + 1024;
+  const seen = new Int32Array(dense ? groups * width : 0);
+  const index = new Map<number, number>();
+  for (let i = 0; i < group.length; i++) {
+    const key = group[i]! * width + codes[i]! + 1;
+    let next = dense ? seen[key]! : (index.get(key) ?? 0);
+    if (next === 0) {
+      next = firsts.push(i);
+      if (dense) seen[key] = next;
+      else index.set(key, next);
+    }
+    group[i] = next - 1;
+  }
 }
 
 /** Operations whose result is a value of the field (a time stays a time); the others count or measure spread. */
