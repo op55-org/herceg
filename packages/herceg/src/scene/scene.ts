@@ -217,7 +217,7 @@ export interface CanvasOptions {
   /** The chart's theme, whose font text without a paint of its own is drawn in. */
   theme: Theme;
   /** The scene drawn, which says what a drawing leaves out (see `contextOf`). */
-  scene: Pick<Scene, "unpainted">;
+  scene: Pick<Scene, "width" | "height" | "unpainted">;
   /** Told how many paths a drawing painted before its last one. */
   stroked?: ((paths: number) => void) | undefined;
 }

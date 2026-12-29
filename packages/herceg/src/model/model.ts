@@ -3980,9 +3980,9 @@ export class ChartModel {
             };
           }
         }
-        // GPU clouds are drawn over the plot only: marks it does not cut place points on the CPU.
-        const { clip } = mark.spec;
-        return clip !== undefined && clip !== "plot" && own.clouds
+        // The GPU draws networks over the plot only: those it does not cut are placed on the CPU.
+        const { clip, type } = mark.spec;
+        return clip !== undefined && clip !== "plot" && own.clouds && type !== "point"
           ? { ...own, clouds: false }
           : own;
       };

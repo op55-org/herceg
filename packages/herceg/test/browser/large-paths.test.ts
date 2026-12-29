@@ -30,7 +30,7 @@ function painted(mark: object, how: "Chrome" | "Firefox" | "whole", width = 100)
     paths = paintLarge(
       context,
       geometry,
-      { scene: {}, pixelRatio: 1 },
+      { scene: { width, height: 20 }, pixelRatio: 1 },
       how === "Firefox",
       contextOf,
       paint,

@@ -4,7 +4,7 @@
 // WebGL2 fails these proofs rather than skipping them; gpu-fallback.test.ts
 // proves the drawing without it.
 
-import { expect } from "vitest";
+import { expect, it } from "vitest";
 import { type Table, table } from "../../../src/data/table.ts";
 import { estimateText } from "../../../src/layout/text.ts";
 import { line3d } from "../../../src/marks/line3d.ts";
@@ -13,6 +13,7 @@ import { point } from "../../../src/marks/point.ts";
 import { point3d } from "../../../src/marks/point3d.ts";
 import { surface } from "../../../src/marks/surface.ts";
 import { cloudPainter } from "../../../src/render/webgl.ts";
+import type { PointGeometry } from "../../../src/scene/scene.ts";
 import { markColors, nearColor } from "../../contracts/matrix.ts";
 import { contractTest } from "../../helpers/contracts.ts";
 import { modelOf } from "../helpers.ts";
@@ -58,6 +59,35 @@ async function expectOnGpu(mark: ChartMark, kind: "points" | "3d" | "network"): 
 contractTest("rendering.gpu.points", () =>
   expectOnGpu(point(spiral(120_000), { x: "x", y: "y" }), "points"),
 );
+
+it("points not cut to the plot are drawn on the GPU over the chart", async () => {
+  if (!cloudPainter()) expect.unreachable(`WebGL2: ${webGL2Problem()}`);
+  const n = 20_000;
+  const data = table({
+    x: Float64Array.from({ length: n }, (_, i) => i / n),
+    y: Float64Array.from({ length: n }, () => 1),
+  });
+  const chart = await mount(
+    { marks: [] },
+    {
+      marks: [point(data, { x: "x", y: "y", fill: "#ff0000", clip: false })],
+      x: { domain: [0.5, 1] },
+    },
+  );
+  const scene = modelOf(chart).scene(estimateText, true);
+  const [panel] = scene.panels;
+  expect((panel!.marks[0] as PointGeometry).cloud).toBeDefined();
+  // Left of the plot, where rows before the domain are.
+  expect(panel!.plot.x).toBeGreaterThan(6);
+  const { width } = chart.root.querySelector("canvas")!;
+  const pixels = canvasPixels(chart)!;
+  const edge = Math.floor((panel!.plot.x / scene.width) * width) - 2;
+  let outside = 0;
+  for (let i = 0; i < pixels.length; i += 4)
+    if ((i / 4) % width < edge && pixels[i]! > 200 && pixels[i + 1]! < 60 && pixels[i + 3]! > 200)
+      outside++;
+  expect(outside).toBeGreaterThan(10);
+});
 
 contractTest("rendering.gpu.point3d", () =>
   expectOnGpu(point3d(spiral(25_000), { x: "x", y: "y", z: "z" }), "3d"),

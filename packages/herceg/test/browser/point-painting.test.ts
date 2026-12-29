@@ -91,7 +91,7 @@ const options = {
   pixelRatio: 1,
   clouds: {},
   theme: LIGHT,
-  scene: {},
+  scene: { width: SIZE, height: SIZE },
 };
 
 describe("points painted one at a time", () => {

@@ -124,8 +124,8 @@ Browser-specific choices in the SVG layer and canvas:
 - Canvases take seconds to fill a path of bars that lie over one another by
   the thousand (a fixed `width`, or many rows a category), and Chrome leaves
   holes where 256 overlap. From 5,000 bars of a series, a canvas fills only
-  the longest at each place, to 1/16 of a pixel and of a bar's thickness, on
-  each side of zero (`draw/rect.ts`): the others are wholly behind it.
+  the longest at each place, to 1/8 of a device pixel and 1/16 of a bar's
+  thickness, on each side of zero (`draw/rect.ts`): the others are behind it.
   Pointers, selections, tables, and SVG have them all. Wide bars that overlap
   from 256 places still get holes. Outlines show every bar, so outlined bars
   are all drawn, and stay slow by the hundred thousand.
@@ -331,14 +331,16 @@ points' looks.
   A selection draws two clouds, its rows over the others dimmed.
 - A WebGL2 painter loads with a dynamic `import()` the first time a scene
   holds a cloud. One WebGL context serves every chart on the page (browsers
-  allow few); each cloud is drawn into a plot-sized canvas and copied into
-  the chart's 2D canvas at its place in paint order.
+  allow few); each cloud is drawn into a canvas as large as what it is cut
+  to (the plot, or the chart for scatters with a `clip` of false or
+  "chart"), copied into the chart's 2D canvas at its place in paint order.
 - A new chart uses the painter in its first frame if the current context
   already has all the parts its scene needs. The chart checks for 3D and
   network support on that painter, so losing the context also loses those
   parts. While a part loads, a canvas draws networks and points. Only 3D
   clouds, and those of 100,000 points or more that are alike, without an
-  outline, and of a table rather than a view (`PointCloud.waits`), are left
+  outline, cut to the plot, and of a table rather than a view
+  (`PointCloud.waits`), are left
   out, a selection's two parts of one together; a chart waiting for them
   keeps any server markup on screen, and `chart.loading` settles once the
   painter has drawn them.

@@ -1,5 +1,11 @@
 import { mapValue } from "../lod/m4.ts";
-import type { Drawing, PointGeometry, Rect, SvgElement } from "../scene/scene.ts";
+import {
+  clipOf,
+  type Drawing,
+  type PointGeometry,
+  type Rect,
+  type SvgElement,
+} from "../scene/scene.ts";
 import { escapeXml, markupOf, n } from "./markup.ts";
 import { SYMBOLS, symbolBytes, symbolPath, traceSymbol } from "./symbols.ts";
 
@@ -422,8 +428,10 @@ export const pointDrawing: Drawing<PointGeometry> = {
       ? markupOf(elements)
       : `<g fill="${escapeXml(mark.fill)}" fill-opacity="${mark.fillOpacity}"${mark.ring ? ` stroke="${escapeXml(mark.ring.color)}" stroke-width="${mark.ring.width}"${mark.ring.opacity === undefined ? "" : ` stroke-opacity="${mark.ring.opacity}"`}` : ""}>${pointCircles(mark)}</g>`;
   },
-  canvas(context, mark, { plot, pixelRatio, clouds }) {
+  canvas(context, mark, { plot: within, pixelRatio, clouds, scene }) {
     if (!mark.cloud) return paintPoints(context, mark);
+    const { width, height } = scene;
+    const plot = clipOf(mark) === "plot" ? within : { x: 0, y: 0, width, height };
     if (clouds.defer && mark.cloud.waits) return;
     const owner = clouds.owner ?? context.canvas;
     if (!clouds.painter?.paint(context, mark, plot, pixelRatio, owner))

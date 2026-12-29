@@ -1066,7 +1066,13 @@ export function drawPdfPage(scene: Scene, page: PdfPage, locale?: string): PdfPa
         if (clip === "plot") to(clip, plotCuts(panel));
         else if (keep) to("keep", keep);
         else to(clip || undefined, [chart]);
-        paintGeometry(page, mark, plot, theme, regular);
+        paintGeometry(
+          page,
+          mark,
+          clip === "plot" ? plot : { x: 0, y: 0, width, height },
+          theme,
+          regular,
+        );
       },
     );
     to(undefined);

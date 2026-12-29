@@ -12,17 +12,18 @@ import type { Frame, Mark, MarkKey } from "../marks/mark.ts";
 import type { ItemResolver, KeyPart } from "../model/items.ts";
 import type { ChartModel } from "../model/model.ts";
 import { eachNamed, type Test, testsOf } from "../model/named-rows.ts";
-import type {
-  Geometry,
-  LabelsGeometry,
-  PointCloud,
-  PointGeometry,
-  Rect,
-  RectGeometry,
-  RuleGeometry,
-  Scene,
-  SegmentGeometry,
-  TextGeometry,
+import {
+  clipOf,
+  type Geometry,
+  type LabelsGeometry,
+  type PointCloud,
+  type PointGeometry,
+  type Rect,
+  type RectGeometry,
+  type RuleGeometry,
+  type Scene,
+  type SegmentGeometry,
+  type TextGeometry,
 } from "../scene/scene.ts";
 import type { SymbolName } from "../spec/encoding.ts";
 import type { ChartErrorCode } from "../spec/errors.ts";
@@ -189,7 +190,7 @@ function boxesOf(
     // latest `draw` drew it.
     if (drawn.mark !== named || !frame || drawn.layout || !drawn.current(!!framed)) continue;
     drawn.geometry.forEach((geometry, g) => {
-      const clip = clipBox(geometry.clip ?? geometry.draw.defaultClip ?? "plot", frame);
+      const clip = clipBox(clipOf(geometry), frame);
       const shown = drawn.keep ? within(clip, drawn.keep) : clip;
       const at = framed?.(geometry) ?? geometry;
       const add = (box: Rect | undefined) => {
@@ -213,8 +214,8 @@ function boxesOf(
             return;
           const box = pointBox(kit, s, row, frame, mark);
           const reach = r + (ring?.width ?? 0) / 2;
-          const { x, y, width, height } = frame.plot;
           // Past the cloud's margin, it is not drawn.
+          const { x, y, width, height } = clipOf(geometry) === "plot" ? frame.plot : clip;
           const past =
             !box ||
             Math.abs(box.x - x - width / 2) > width / 2 + margin ||

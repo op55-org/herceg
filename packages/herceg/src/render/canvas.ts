@@ -111,7 +111,7 @@ export function paintCanvas(
   // Under every panel, the chart's background; then each panel in its
   // paint order (an inset over its box): its plot's background, then its plan.
   if (background) fill([{ x: 0, y: 0, width: scene.width, height: scene.height }], background);
-  // GPU clouds are drawn over the plot only: those not cut to it are placed on the CPU.
+  // The GPU draws points wherever they are cut to, the rest over the plot only.
   const cpu: CloudOptions = {};
   for (const panel of scene.painted ?? scene.panels) {
     const { plot, visible, keep, cover, frame } = panel;
@@ -135,7 +135,7 @@ export function paintCanvas(
       const options = {
         plot,
         pixelRatio: ratio,
-        clouds: clip === "plot" ? clouds : cpu,
+        clouds: clip === "plot" || mark.kind === "point" ? clouds : cpu,
         theme,
         scene,
         stroked: (more: number) => {

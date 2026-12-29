@@ -633,7 +633,8 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
             xMap: frame.x.mapping(),
             yMap: frame.y.mapping(),
             looks: own,
-            waits: !this.view && !own && !ring && end - start >= WAITING_POINTS,
+            waits:
+              box === frame.plot && !this.view && !own && !ring && end - start >= WAITING_POINTS,
             version: this.table.version,
             stream: this.#stream(s),
           },

@@ -938,7 +938,13 @@ describe.skipIf(!hasWebGL2())("point clouds on the GPU", () => {
           context.rect(plot.x, plot.y, plot.width, plot.height);
           context.clip();
           const clouds = { painter, owner: mark };
-          const options = { plot, pixelRatio: ratio, clouds, theme: LIGHT, scene: {} };
+          const options = {
+            plot,
+            pixelRatio: ratio,
+            clouds,
+            theme: LIGHT,
+            scene: { width, height },
+          };
           if (pointDrawing.canvas) pointDrawing.canvas(context, mark, options);
           return context.getImageData(0, 0, canvas.width, canvas.height).data;
         });
@@ -990,7 +996,7 @@ describe.skipIf(!hasWebGL2())("point clouds on the GPU", () => {
       const clouds = { painter, owner: model };
       if (pointDrawing.canvas)
         pointDrawing.canvas(context, one, {
-          ...{ plot, pixelRatio: 1, clouds, theme: LIGHT, scene: {} },
+          ...{ plot, pixelRatio: 1, clouds, theme: LIGHT, scene: { width: 600, height: 300 } },
         });
       const { data } = context.getImageData(0, 0, 600, 300);
       let [ink, x, y] = [0, 0, 0];

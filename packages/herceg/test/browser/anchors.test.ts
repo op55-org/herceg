@@ -528,6 +528,29 @@ describe("anchor", () => {
     held.set({ at: { item: { mark: "pts", item: [5000] } } });
     await frame();
     expect(held.shown).toBe(false);
+    // Drawn outside the plot, where nothing cuts it.
+    store.set("pick", selectWhere(col("x").eq(0)));
+    for (const [clip, shown] of [
+      ["plot", false],
+      [false, true],
+    ] as const) {
+      chart.update({
+        x: { domain: [200, n] },
+        marks: [
+          point(data, {
+            id: "pts",
+            x: "x",
+            y: "y",
+            itemKey: "x",
+            clip,
+            selected: { radius: 20 },
+          }),
+        ],
+      });
+      held.set({ at: { item: { mark: "pts", item: [0] } } });
+      await frame();
+      expect(held.shown).toBe(shown);
+    }
   });
 
   it("finds rows again when a view asks another question, and lets go of tables no item anchor names", async () => {
