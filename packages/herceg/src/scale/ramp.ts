@@ -16,6 +16,7 @@ import {
   rampColors,
   stopChannels,
 } from "./mix.ts";
+import { shownExtent } from "./ticks.ts";
 
 /** Odd, so one entry is the ramp's exact middle, and below 256, so an index fits a byte. */
 const LUT_SIZE = 255;
@@ -156,17 +157,23 @@ export function rampInk(spec: RampSpec, theme: Theme, paint: PaintReader): strin
   return ink;
 }
 
-/** The scale of a mark's ramp over `domain`, `colorDomain` or its values' extent; none without one. */
+/**
+ * The scale of a mark's ramp over `domain`, `colorDomain` or its values'
+ * extent (one color where they differ by rounding); none without one.
+ */
 export function rampScale(
   spec: RampSpec,
   domain: readonly [number, number] | undefined,
   theme: Theme,
   paint: PaintReader,
 ): SequentialScale | undefined {
-  return (
-    domain &&
-    new SequentialScale(domain, markRamp(spec, theme, paint), spec.colorMidpoint, spec.colorType)
-  );
+  if (!domain) return undefined;
+  const { colorDomain, colorMidpoint, colorType } = spec;
+  // Values a rounding away from the midpoint take its color.
+  const mid = colorMidpoint ?? domain[0];
+  const fitted = shownExtent([Math.min(domain[0], mid), Math.max(domain[1], mid)], mid);
+  const stops = markRamp(spec, theme, paint);
+  return new SequentialScale(colorDomain ?? fitted, stops, colorMidpoint, colorType);
 }
 
 /**

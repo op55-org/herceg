@@ -131,6 +131,14 @@ channels read by name, and position scales of a mark's own (see
 [Styling](styling.md#scales-of-categories) and
 [Marks](marks.md#placing-rows-by-pixels-or-fractions)).
 
+Values that only rounding tells apart count as one: averages of equal
+numbers, which differ in their last digits, are drawn as a level line and
+in one color. This holds where a value axis (y, yRight, `yAxes`, a scale of
+`scales` along y, x under horizontal bars, a 3D chart's z) or a color ramp
+fits its ends to values less than a ten-billionth of them apart; whole
+numbers up to 2^53, which are exact, always stay apart. Set `domain` or
+`colorDomain` on a linear scale to see such differences.
+
 ### How bands are ordered
 
 A category axis has a band for each category its marks place on it. By

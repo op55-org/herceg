@@ -30,6 +30,7 @@ import {
   niceAxisDomain,
   planAxis,
   usableDomain,
+  valueDomain,
   valueFormatter,
 } from "../model/axis.ts";
 import { ItemViews } from "../model/item-views.ts";
@@ -857,7 +858,12 @@ function planAxis3D(
   const count = ticks ?? 5;
   const domain = ends
     ? usableDomain(ends, type)
-    : niceAxisDomain(usableDomain(extent, type), context, count, spec?.nice ?? true);
+    : niceAxisDomain(
+        name === "z" ? valueDomain(extent, type) : usableDomain(extent, type),
+        context,
+        count,
+        spec?.nice ?? true,
+      );
   const plan = planAxis(context, domain, [-1, 1], count);
   const scale = plan.scale;
   const mapping = scale.mapping();

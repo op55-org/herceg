@@ -9,8 +9,8 @@ import { point } from "../../src/marks/point.ts";
 import { rule } from "../../src/marks/rule.ts";
 import { text } from "../../src/marks/text.ts";
 import { describeChart } from "../../src/model/describe.ts";
-import type { AxisInspection } from "../../src/model/model.ts";
-import type { LineGeometry, RuleGeometry, Scene } from "../../src/scene/scene.ts";
+import type { AxisInspection, ChartConfig } from "../../src/model/model.ts";
+import type { LineGeometry, PointGeometry, RuleGeometry, Scene } from "../../src/scene/scene.ts";
 import { building } from "../helpers/build.ts";
 import { gridAt } from "../helpers/grid.ts";
 import { positionOf } from "../helpers/keyboard.ts";
@@ -293,6 +293,43 @@ describe("right y axis", () => {
     const along = model.inspect(scene.panels[0]!.plot.x + 5, right.map(3100), "nearest-y")!;
     expect(along.label).toBe("3.1K");
     expect(along.points.map((p) => p.text)).toEqual(["3.1K"]);
+  });
+});
+
+describe("averages of equal numbers", () => {
+  // Sums of 99.9 over groups of 3, 10, and 4 rows, divided.
+  const averages = table({ t: [1, 2, 3], v: [99.90000000000002, 99.89999999999999, 99.9] });
+  const level = (config: Partial<ChartConfig>) =>
+    build({ marks: [line(averages, { x: "t", y: "v" })], ...config }).model;
+
+  it("are drawn level, as equal numbers are, unless the domain is set", () => {
+    const [lo, hi] = yScale(level({}))!.domain as [number, number];
+    expect(lo).toBeLessThan(90);
+    expect(hi).toBeGreaterThan(109);
+    const domain: [number, number] = [99.89999999999999, 99.90000000000002];
+    expect(yScale(level({ y: { domain } }))!.domain).toEqual(domain);
+  });
+
+  it("are drawn level on a scale of the chart's own", () => {
+    const { scene } = build({
+      marks: [line(averages, { x: "t", y: { field: "v", scale: "depth" } })],
+      scales: { depth: { type: "linear", nice: false } },
+    });
+    const { path } = scene.panels[0]!.marks[0] as LineGeometry;
+    const y = [1, 3, 5].map((i) => path.coords[i]!);
+    expect(Math.max(...y) - Math.min(...y)).toBeLessThan(0.01);
+  });
+
+  it("take one color of a ramp, unless its domain is set", () => {
+    const colors = (set: { colorDomain?: [number, number]; colorMidpoint?: number }) => {
+      const mark = point(averages, { x: "t", y: "t", color: "v", ...set });
+      const { scene } = build({ marks: [mark] });
+      const points = scene.panels[0]!.marks.find((g) => g.kind === "point") as PointGeometry;
+      return new Set(points.colors!.index.slice(0, 3)).size;
+    };
+    expect(colors({})).toBe(1);
+    expect(colors({ colorMidpoint: 99.9 })).toBe(1);
+    expect(colors({ colorDomain: [99.89999999999999, 99.90000000000002] })).toBe(3);
   });
 });
 

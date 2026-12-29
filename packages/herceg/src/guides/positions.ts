@@ -136,6 +136,8 @@ export function ownScales(
         const log = ctx.type === "log";
         // Zero where the settings say, else where marks stand on it (bars).
         let stands = false;
+        // Whether it measures values, as the chart's y does, not only places rows along x.
+        let measures = false;
         const extents = among.map(
           ({ mark, series, rows }): [Mark, [number, number] | undefined] => {
             const parts: (readonly [number, number] | undefined)[] = [];
@@ -159,6 +161,7 @@ export function ownScales(
                   : mark.yExtent(shown, -Infinity, Infinity, log, undefined, rows, features),
               );
               if (mark.zero === axis && shown.length > 0) stands = true;
+              if (mark.zero === axis || axis === "y") measures = true;
             }
             return [mark, kit.unionExtent(parts)];
           },
@@ -166,7 +169,7 @@ export function ownScales(
         let extent = kit.domainExtent(extents);
         if ((spec.zero ?? stands) && !log && extent) extent = kit.unionExtent([extent, [0, 0]]);
         const domain = kit.niceAxisDomain(
-          kit.usableDomain(extent, ctx.type),
+          (measures ? kit.valueDomain : kit.usableDomain)(extent, ctx.type),
           ctx,
           COUNT,
           spec.nice ?? true,

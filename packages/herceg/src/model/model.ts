@@ -126,6 +126,7 @@ import {
   tickCountOf,
   tooltipFormatter,
   usableDomain,
+  valueDomain,
 } from "./axis.ts";
 import { axisGuide, TICK } from "./axis-guide.ts";
 import type { Facet } from "./facet.ts";
@@ -2465,10 +2466,9 @@ export class ChartModel {
       xHas[h] = dataX !== undefined;
       const view = playingX?.range ?? this.#viewAs("x", xKeys[h]!, type);
       const ends = domainEnds(spec?.domain);
-      xDomains[h] = usableDomain(
-        view ? oriented(view, ends, xMarks[h]!, "x") : (ends ?? dataX),
-        type,
-      );
+      const fixed = view ? oriented(view, ends, xMarks[h]!, "x") : ends;
+      xDomains[h] =
+        fixed || !xMeasures[h] ? usableDomain(fixed ?? dataX, type) : valueDomain(dataX, type);
       if (breaks) xDomains[h] = breaks.showing(xDomains[h]!, !view && ends !== undefined);
       xSources[h] = playingX ? "drawn" : view || ends ? "set" : "fit";
       if (!view && !ends) xLone[h] = loneInstant(dataX, type);
@@ -2685,7 +2685,7 @@ export class ChartModel {
             // annotations included; the extent of a fixed shared domain is not read.
             const extent = groups || !fixed ? this.#yData(parts, own, spec) : undefined;
             if (groups && !extent) empty.add(g);
-            const base = usableDomain(fixed ?? extent, own);
+            const base = fixed ? usableDomain(fixed, own) : valueDomain(extent, own);
             // Where its ticks go: a change of view playing says; else a lone instant fitted.
             const ticks = playing ? playing.ticks : fixed ? undefined : loneInstant(extent, own);
             plans[g] = planValueAxis(contexts[g]!, base, among, source, heightOf(g), ticks);

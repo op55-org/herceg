@@ -21,6 +21,7 @@ import {
   niceLogDomain,
   type PositionScale,
 } from "../scale/scale.ts";
+import { shownExtent } from "../scale/ticks.ts";
 import {
   type CalendarScale,
   niceTimeDomain,
@@ -202,6 +203,17 @@ export function usableDomain(
   if (type === "time") return [lo - 3_600_000, lo + 3_600_000];
   const pad = lo === 0 ? 1 : Math.abs(lo) * 0.1;
   return [lo - pad, lo + pad];
+}
+
+/**
+ * The domain of a fitted axis that measures values over their `extent`:
+ * values that differ by rounding alone are drawn level, as equal ones are.
+ */
+export function valueDomain(
+  extent: readonly [number, number] | undefined,
+  type: AxisType,
+): [number, number] {
+  return usableDomain(extent && type !== "time" ? shownExtent(extent) : extent, type);
 }
 
 /**

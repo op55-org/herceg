@@ -62,6 +62,28 @@ export function linearTicks(start: number, stop: number, count: number, finest =
   return ticks;
 }
 
+/**
+ * How far apart, as a share of them, values still count as one that was
+ * rounded: averages of a million equal numbers differ by up to 3e-11.
+ */
+const ROUNDING = 1e-10;
+
+/**
+ * The extent values are shown over: theirs, or `one` value where only
+ * rounding tells its ends apart. Averages of equal numbers over groups of
+ * different sizes differ in their last digits, which would swing from end
+ * to end of an axis or a ramp. Whole numbers are exact, so milliseconds
+ * since 1970 stay apart.
+ */
+export function shownExtent(
+  [lo, hi]: readonly [number, number],
+  one: number = lo,
+): [number, number] {
+  const exact = Number.isSafeInteger(lo) && Number.isSafeInteger(hi);
+  const rounded = !exact && hi - lo <= ROUNDING * Math.max(Math.abs(lo), Math.abs(hi));
+  return rounded ? [one, one] : [lo, hi];
+}
+
 /** Extends [start, stop] outward to multiples of the tick step (of a round number of `finest`). */
 export function niceDomain(
   start: number,

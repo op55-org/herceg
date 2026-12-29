@@ -4,7 +4,7 @@ import { fromWall, toWall, zoneOffset } from "../../src/format/zone.ts";
 import { alphaOf } from "../../src/scale/alpha.ts";
 import { colorChannels, isLightColor } from "../../src/scale/color.ts";
 import { BandScale, LinearScale, LogScale, niceLogDomain } from "../../src/scale/scale.ts";
-import { linearTicks, niceDomain, tickStep } from "../../src/scale/ticks.ts";
+import { linearTicks, niceDomain, shownExtent, tickStep } from "../../src/scale/ticks.ts";
 import { chooseInterval, niceTimeDomain, TimeScale, timeTicks } from "../../src/scale/time.ts";
 
 const utc = (iso: string) => Date.parse(`${iso}Z`);
@@ -105,6 +105,16 @@ describe("linear ticks", () => {
     }
     // 0.018 / 0.002 * 0.002 is 0.018000000000000002, past the lowest value.
     expect(niceDomain(0.018, 0.0278, 12)).toEqual([0.018, 0.028]);
+  });
+
+  it("shows values only rounding tells apart as one, and whole numbers as they are", () => {
+    // Averages of a million equal numbers drift 3e-11 of them apart.
+    expect(shownExtent([99.9, 99.900000003])).toEqual([99.9, 99.9]);
+    expect(shownExtent([-99.90000000000002, -99.9])).toEqual([
+      -99.90000000000002, -99.90000000000002,
+    ]);
+    expect(shownExtent([99.9, 99.9000001])).toEqual([99.9, 99.9000001]);
+    expect(shownExtent([1735459200000, 1735459200001])).toEqual([1735459200000, 1735459200001]);
   });
 });
 

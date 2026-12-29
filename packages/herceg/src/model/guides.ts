@@ -76,6 +76,7 @@ import {
   tickCountOf,
   tooltipFormatter,
   usableDomain,
+  valueDomain,
   wholeCount,
   writtenTicks,
 } from "./axis.ts";
@@ -180,6 +181,7 @@ export const GUIDE_KIT = {
   domainExtent,
   unionExtent,
   usableDomain,
+  valueDomain,
   loneInstant,
   unsuitedDomain,
   niceAxisDomain,
