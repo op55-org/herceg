@@ -123,19 +123,42 @@ export function bandOrder(
   length: number,
 ): Uint32Array | undefined {
   return kept(orders, bands, rows, () => {
+    let sorted = true;
     let previous = 0;
+    let last = -1;
     for (let k = 0; k < length; k++) {
       const band = bands[rows ? rows[k]! : k]!;
-      if (band < previous) {
-        // Rows of one band keep their order in the series (a provider's, not the table's).
-        const out = withBands(bands, rows, length) ?? Uint32Array.from({ length }, (_, i) => i);
-        return Uint32Array.from({ length: out.length }, (_, k) => k)
-          .sort((a, b) => bands[out[a]!]! - bands[out[b]!]! || a - b)
-          .map((k) => out[k]!);
-      }
+      if (band < previous) sorted = false;
+      if (band > last) last = band;
       previous = band;
     }
-    return rows;
+    if (sorted) return rows;
+    // Few rows among many bands (one of many series over a shared axis) are
+    // sorted: counting passes every band.
+    if (last > 4 * length) {
+      const keys = new Float64Array(length);
+      let count = 0;
+      for (let k = 0; k < length; k++) {
+        const band = bands[rows ? rows[k]! : k]!;
+        if (band >= 0) keys[count++] = band * length + k;
+      }
+      const places = Uint32Array.from(keys.subarray(0, count).sort(), (key) => key % length);
+      return rows ? places.map((k) => rows[k]!) : places;
+    }
+    // Counted, then each row put at the next place of its band: rows of one
+    // band keep their order in the series (a provider's, not the table's).
+    const places = new Uint32Array(last + 2);
+    for (let k = 0; k < length; k++) places[bands[rows ? rows[k]! : k]! + 1]!++;
+    // Rows without a band are counted first, and take no place.
+    places[0] = 0;
+    for (let band = 1; band <= last + 1; band++) places[band]! += places[band - 1]!;
+    const out = new Uint32Array(places[last + 1]!);
+    for (let k = 0; k < length; k++) {
+      const row = rows ? rows[k]! : k;
+      const band = bands[row]!;
+      if (band >= 0) out[places[band]!++] = row;
+    }
+    return out;
   });
 }
 

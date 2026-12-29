@@ -4,6 +4,7 @@ import { fromWall } from "../../src/format/zone.ts";
 import { m4 } from "../../src/lod/m4.ts";
 import { MinMaxIndex } from "../../src/lod/minmax-index.ts";
 import { Polyline } from "../../src/lod/polyline.ts";
+import { bandOrder } from "../../src/marks/orient.ts";
 import { timeBreaks } from "../../src/scale/breaks.ts";
 import { LinearScale } from "../../src/scale/scale.ts";
 import { measure, millionPoints, N } from "./shared.ts";
@@ -30,6 +31,17 @@ export async function run(): Promise<void> {
   measure("m4 with index: 1M points, 800 px at 2x", () => {
     out.reset();
     m4(x, y, 0, N, full, yMap, 2, out, undefined, index);
+  });
+  const bands = Int32Array.from({ length: N }, (_, i) => i % 50);
+  measure("bands: a line's 1M rows in the order of 50 categories", () => {
+    // A new array, as an append makes: the order is kept by the one it is of.
+    bandOrder(bands.subarray(), undefined, N);
+  });
+  const sparse = Int32Array.from({ length: 100_000 }, (_, i) => 99_999 - i);
+  const pairs = Array.from({ length: 500 }, (_, i) => Uint32Array.of(i, i + 500));
+  measure("bands: 500 lines of two rows each over 100k categories", () => {
+    const fresh = sparse.subarray();
+    for (const rows of pairs) bandOrder(fresh, rows, 2);
   });
   // Minute bars of New York trading sessions, about ten years of them, on an
   // axis that leaves out nights and weekends.
