@@ -542,6 +542,12 @@ const binned = derive(live).bin("time", { bins: { step: 60_000 }, as: "minute" }
 const minutes = groupRows(rowView(binned), { by: ["minute"], ops: { load: mean("cpu") } });
 ```
 
+Where every change computes the table again (after an aggregate, a sort,
+bins of a count, or rolling windows with `by`), a table nothing listens to
+(no chart, view, groups, or `subscribe` listener) computes when it is next
+read, or as a transaction of its source begins, however many changes came
+before.
+
 Treat derived tables as read-only. A derived table keeps its source
 alive; the source holds it weakly, so one no longer referenced stops
 following once collected.

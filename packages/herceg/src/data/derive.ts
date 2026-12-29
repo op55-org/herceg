@@ -39,12 +39,15 @@ import {
   type CategoryField,
   checkOptions,
   type FieldName,
+  isBehind,
   type NumericField,
   type PositionField,
   type Schema,
   type Table,
   type TableChange,
   table,
+  together,
+  wait,
 } from "./table.ts";
 
 /**
@@ -1314,9 +1317,14 @@ export function deriveTable(
   setLineage(derived, {
     source,
     steps: transforms,
-    back: (condition) => back(transforms, edges, condition),
+    back: (condition) => {
+      current();
+      return back(transforms, edges, condition);
+    },
   });
   const ref = new WeakRef(derived);
+  /** Reads the derived table, which brings it up to date where it waits to be (see `wait`). */
+  const current = () => ref.deref()?.version;
   // What contributors read, which the subscription writes as it follows.
   const followed: Followed = {
     revision: 0,
@@ -1338,6 +1346,8 @@ export function deriveTable(
   // The source slot after the last row read. A table made inside a
   // transaction has read rows that the transaction's change counts as appended.
   let end = 0;
+  // The source slot of the first row it held then.
+  let begin = 0;
   // Rows that keep their source's numbers, which drops leave them with, rather than rows of their own.
   const numbered = transforms.every(keepsRows) && firstRows.get(source)?.number !== null;
   const firstRow = { number: null as number | null };
@@ -1345,6 +1355,7 @@ export function deriveTable(
   const passed = source.fields().filter(passes);
   let renumbered = 0;
   const caughtUp = () => {
+    begin = source.rowOffset;
     end = source.rowOffset + source.length;
     renumbered = renumberings(source, passed);
     if (numbered) firstRow.number = numberOf(source);
@@ -1380,22 +1391,18 @@ export function deriveTable(
   let kept: Kept | undefined;
   /** Whether the last change only appended rows. */
   let calm = false;
-  // Follows a change of the source, or catches up with one unheard yet (`change` undefined).
-  const follow = (change: TableChange | undefined) => {
+  // Follows the source from the version held: by `change`, where that is all
+  // that changed since, or by computing every row.
+  const follow = (change?: TableChange) => {
     const target = ref.deref();
-    if (!target) {
-      stop();
-      return;
-    }
-    if (source.version === held) return;
-    const inTurn = change !== undefined && source.version === held + 1;
+    if (!target || source.version === held) return;
     held = source.version;
     // Rows an ordered source inserted move the rows after them: computed again.
-    if (inTurn && incremental && !change.reset && change.updated === null && !change.inserted) {
+    if (change && incremental && !change.reset && change.updated === null && !change.inserted) {
       // Drop rows whose source rows left, then append those of new rows, as
       // one change: its listeners, which may write to the source, hear it
       // once the rows and their source identities agree.
-      target.transaction(() => {
+      together(target, () => {
         let dropped = 0;
         while (idStart + dropped < ids.length && ids[idStart + dropped]! < source.rowOffset)
           dropped++;
@@ -1427,7 +1434,7 @@ export function deriveTable(
     const { dropped = 0, appended = 0 } = change ?? {};
     const from = source.length - appended;
     const appends =
-      inTurn &&
+      change !== undefined &&
       !change.reset &&
       !change.updated &&
       !change.inserted &&
@@ -1446,7 +1453,7 @@ export function deriveTable(
       followed.trace = null;
       followed.revision++;
       followed.layout++;
-      target.transaction(() => {
+      together(target, () => {
         target.dropFirst(dropped);
         // The windows of the first rows left lost the rows dropped.
         if (dropped > 0) rewrite(target, 0, computed(0, reach));
@@ -1460,7 +1467,7 @@ export function deriveTable(
     // filter now takes other rows, or an edit is of labels.
     const edit = change?.updated;
     if (
-      inTurn &&
+      change &&
       edit &&
       (incremental || reach !== undefined) &&
       !change.reset &&
@@ -1508,8 +1515,36 @@ export function deriveTable(
     followed.read = false;
     target.reset(inputsOf(rows) as never);
   };
-  const stop = source.subscribe((change: TableChange) => follow(change));
-  followed.sync = () => follow(undefined);
+  // Brings a table that waited up to date. Rows only appended meanwhile are
+  // one change. After a step that throws, every row is computed next time.
+  const catchUp = () => {
+    const appended = source.rowOffset + source.length - end;
+    const only = source.modifiedVersion <= held && source.rowOffset === begin;
+    try {
+      follow(only ? { dropped: 0, appended, updated: null, fields: [], reset: false } : undefined);
+    } catch (error) {
+      held = -1;
+      throw error;
+    }
+  };
+  const unsubscribe = source.subscribe((change) => {
+    const target = ref.deref();
+    if (!target) stop();
+    else if (!isBehind(target)) follow(source.version === held + 1 ? change : undefined);
+  });
+  // While nothing listens, steps whose every change resets the table wait
+  // until it is read: one let go of, but not collected yet, then costs its
+  // source nothing. Steps that follow a change by its rows do so at once, as
+  // they keep rows' identities and labels in the order they came.
+  const release = !incremental && reach === undefined ? wait(source, ref, catchUp) : undefined;
+  const stop = () => {
+    unsubscribe();
+    release?.();
+  };
+  followed.sync = () => {
+    current();
+    follow();
+  };
   followers.register(derived, stop);
   return derived;
 }

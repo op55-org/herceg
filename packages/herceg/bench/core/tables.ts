@@ -169,4 +169,19 @@ export async function run(): Promise<void> {
   });
   // Read once timed: a derived table no one keeps stops following.
   if (failed.length === 0) throw new Error("no rows followed");
+  // Derived tables a page made and let go of, as a slider's filters do, are not computed.
+  const sliced = table(
+    { v: y.slice(0, 100_000), site: sites.slice(0, 100_000) },
+    { maxRows: 100_000 },
+  );
+  const left = Array.from({ length: 60 }, (_, i) =>
+    derive(sliced)
+      .filter(col("v").gt(i / 100))
+      .aggregate({ by: ["site"], ops: { mean: mean("v") } })
+      .table(),
+  );
+  measure("derive: append a row under 60 aggregates nobody reads, 100k window", () => {
+    sliced.append({ v: [1], site: ["site 1"] });
+  });
+  if (left.some((t) => t.length === 0)) throw new Error("no rows followed");
 }

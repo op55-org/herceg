@@ -281,6 +281,23 @@ A data entry with `source` and `transform` derives rows from another table
   the derived table before the change that listener heard, so it keeps
   the source version it holds: a change it holds already is skipped, and
   one heard out of turn is computed again from the source.
+- **Waiting to be read.** Where every change resets the table (not every step
+  works row by row, nor are they rolling windows without `by` over steps that
+  keep rows), a derived table nothing listens to is left to its next read
+  (`wait` in `data/table.ts`), so those a page made and let go of cost their
+  source's writes nothing until collected. One rule says what it holds: the
+  last change its source has told. The source marks such tables behind
+  before it tells any listener, so a listener reads them with the change in
+  them, and one that subscribes then hears of the changes after. As a
+  transaction begins, the source brings those behind up to date, since its
+  writes overwrite what they would be computed from; a page that writes in
+  transactions so pays for them as for tables listened to. They keep no
+  changes: the source's versions and row slots say whether rows were only
+  appended, which are then one change, or every row is computed, as it is
+  after a step that threw. Whatever subscribed listens, a view, groups, or a
+  derived table of it too, kept or not. Steps that follow a change by its
+  rows follow every one, as their rows keep their identities and labels the
+  order they came in.
 - **Lifetime.** A `WeakMap` from derived to source (`data/origin.ts`) keeps
   chains alive; the source's subscription holds the derived table through a
   `WeakRef`, removed by a `FinalizationRegistry`. The same map records which

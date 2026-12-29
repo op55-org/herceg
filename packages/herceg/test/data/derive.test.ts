@@ -1,6 +1,6 @@
 // Portable expressions and derived tables: each transform, incremental
 // following of the source, and derived tables in specs.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   count,
   distinct,
@@ -20,10 +20,13 @@ import { category, encodedCategory, time } from "../../src/data/column.ts";
 import { derive, deriveTable } from "../../src/data/derive.ts";
 import { col, when } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
+import { groupRows } from "../../src/data/groups.ts";
 import { lineageOf, sourceOf } from "../../src/data/lineage.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { quantile } from "../../src/data/quantile.ts";
-import { type Schema, type Table, type TableChange, table } from "../../src/data/table.ts";
+import { rowView } from "../../src/data/row-view.ts";
+import { selectionStore, selectWhere } from "../../src/data/selection.ts";
+import { type Schema, Table, type TableChange, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
@@ -935,6 +938,284 @@ describe("following the source", () => {
       ordered.append({ t: [2] });
     });
     expect(values(late!, "t")).toEqual([1, 2, 3]);
+  });
+
+  it("gives, read after changes nothing listened to, what a table that followed each gives", () => {
+    const by = { by: ["k"] };
+    const total = { aggregate: [{ op: "sum", field: "v", as: "total" }], ...by } as const;
+    const pipelines: TransformSpec[][] = [
+      [total],
+      [{ aggregate: [{ op: "median", field: "v", as: "mid" }] }],
+      [{ calculate: ["if", [">", ["field", "v"], 50], "high", ["field", "k"]], as: "k" }, total],
+      [{ sort: "k" }],
+      [{ bin: "v", bins: 6, end: "to" }],
+      [{ rolling: [{ op: "max", field: "v", as: "top" }], size: 3, ...by }],
+      // These keep their rows' identities, and labels in the order they came.
+      [{ rolling: [{ op: "mean", field: "v", as: "mean" }], size: 3 }],
+      [{ filter: [">", ["field", "v"], 30] }],
+    ];
+    let seed = 5;
+    const random = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    let named = 0;
+    const batch = (n: number) => ({
+      v: Array.from({ length: n }, () => random(100) || Number.NaN),
+      k: Array.from({ length: n }, () => (random(3) ? `new${named++}` : `k${random(5)}`)),
+    });
+    const source = table(batch(20), { maxRows: 24 }) as unknown as Table;
+    // Hears each change before the derived tables do.
+    let early = () => {};
+    source.subscribe(() => early());
+    const read = pipelines.map((steps) => deriveTable(source, steps));
+    const followed = pipelines.map((steps) => deriveTable(source, steps));
+    const shown = (t: Table, held: readonly [number, number][]) => [
+      t.length,
+      ...t
+        .fields()
+        .map((f) =>
+          t.kind(f) === "category"
+            ? [values(t, f), [...t.categories(f).dictionary]]
+            : [values(t, f), t.extent(f), t.isSorted(f)],
+        ),
+      held.map(([identity, generation]) => t.positionOf(identity, generation)),
+      sourceOf(t, ["<", ["field", "v"], 40])?.condition,
+    ];
+    // What is read first of a table that waited brings the rest up to date.
+    const numbers = read.map((t) => t.fields().find((f) => t.kind(f) === "number")!);
+    const firsts: ((t: Table, field: string) => unknown)[] = [
+      (t) => t.length,
+      (t, field) => t.extent(field),
+      (t, field) => t.isSorted(field),
+      (t, field) => t.value(field, 0),
+      (t) => sourceOf(t, ["<", ["field", "v"], 40])?.condition,
+    ];
+    const identities = [read, followed].map((all) => all.map((): [number, number][] => []));
+    // Whether each waits, with nothing listening, and what listeners of it and of the one followed heard.
+    const waits = pipelines.map((_, i) => i < 6);
+    const listening = read.map(() => undefined as { stop(): void; heard: number } | undefined);
+    const heard = followed.map(() => 0);
+    for (const [i, t] of followed.entries()) t.subscribe(() => heard[i]!++);
+    const listen = (i: number, told: boolean) => {
+      const had = listening[i];
+      had?.stop();
+      listening[i] = undefined;
+      if (had) return;
+      // A listener that joins while a change is told to others hears of it, unless the table has it already.
+      const listener = { heard: heard[i]! + (told && waits[i] ? 1 : 0), stop: () => {} };
+      listener.stop = read[i]!.subscribe(() => listener.heard++);
+      listening[i] = listener;
+    };
+    // Checked once the change is told: a table that waits has it before any listener hears.
+    const checks: (() => void)[] = [];
+    let step = 0;
+    early = () => {
+      const i = random(read.length * 3);
+      if (i >= read.length) return;
+      if (!random(3)) listen(i, true);
+      else if (waits[i] && !listening[i]) {
+        const now = shown(read[i]!, []);
+        checks.push(() => expect(now, `step ${step}, early ${i}`).toEqual(shown(followed[i]!, [])));
+      } else expect(shown(read[i]!, [])).toEqual(shown(followed[i]!, []));
+    };
+    // Between the writes of a transaction, tables are as they were before it.
+    const within = () => {
+      for (const i of read.keys()) {
+        if (random(3)) continue;
+        if (!random(4)) listen(i, false);
+        const pair = [read, followed].map((all, side) => shown(all[i]!, identities[side]![i]!));
+        expect(pair[0], `step ${step}, within ${i}`).toEqual(pair[1]);
+      }
+    };
+    const writes: (() => void)[] = [
+      () => source.append(batch(1 + random(3))),
+      () => source.append(batch(1)),
+      () => source.dropFirst(random(4)),
+      () => source.set("v", random(source.length), random(100)),
+      () => source.replace(random(source.length - 3), batch(3)),
+      () => source.setColumn("k", batch(source.length).k),
+      () => source.reset(batch(20)),
+      () =>
+        source.transaction(() => {
+          within();
+          source.append(batch(2));
+          within();
+          source.set("k", 0, `new${named++}`);
+          source.dropFirst(1);
+          within();
+        }),
+    ];
+    let renumbered = 0;
+    for (; step < 600; step++) {
+      writes[random(random(4) ? 5 : writes.length)]!();
+      for (const check of checks.splice(0)) check();
+      renumbered = Math.max(renumbered, source.categories("k").revision);
+      for (const [i, t] of read.entries()) {
+        expect(listening[i]?.heard ?? heard[i], `step ${step}, heard ${i}`).toBe(heard[i]);
+        if (!random(6)) listen(i, false);
+        if (random(4)) continue;
+        const first = firsts[(step + i) % firsts.length]!;
+        expect(first(t, numbers[i]!), `step ${step}, pipeline ${i}, first`).toEqual(
+          first(followed[i]!, numbers[i]!),
+        );
+        const [before, version] = [t.version, followed[i]!.version];
+        const pair = [t, followed[i]!].map((one, side) => shown(one, identities[side]![i]!));
+        expect(pair[0], `step ${step}, pipeline ${i}`).toEqual(pair[1]);
+        expect([t.version, followed[i]!.version]).toEqual([before, version]);
+        for (const [side, one] of [t, followed[i]!].entries())
+          if (one.length > 0) identities[side]![i]!.push([one.identity(0), one.generation]);
+      }
+    }
+    expect(renumbered).toBeGreaterThan(0);
+  });
+
+  it("compute nothing for changes nothing reads or listens to", () => {
+    const source = table({ k: ["a", "b"], v: [1, 2] });
+    const totals = derive(source)
+      .aggregate({ by: ["k"], ops: { total: sum("v") } })
+      .table();
+    expect(totals.isSorted("total")).toBe(true);
+    const made = vi.spyOn(Table.prototype, "reset");
+    try {
+      for (let i = 0; i < 5; i++) source.append({ k: ["a"], v: [1] });
+      expect(made).toHaveBeenCalledTimes(0);
+      expect(totals.isSorted("total")).toBe(false);
+      const { version } = totals;
+      expect(made).toHaveBeenCalledTimes(1);
+      expect([values(totals, "total"), totals.version]).toEqual([[6, 2], version]);
+      expect(made).toHaveBeenCalledTimes(1);
+      const stop = totals.subscribe(() => {});
+      source.append({ k: ["a"], v: [1] });
+      expect(made).toHaveBeenCalledTimes(2);
+      stop();
+      source.append({ k: ["a"], v: [1] });
+      expect(made).toHaveBeenCalledTimes(2);
+    } finally {
+      made.mockRestore();
+    }
+  });
+
+  it("tells listeners that come between changes of those after them, once each", () => {
+    const source = table({ k: ["a", "b"], v: [1, 2] });
+    const ops = { total: sum("v") };
+    let early: (() => void) | undefined;
+    // Hears each change before the derived tables do.
+    source.subscribe(() => early?.());
+    const totals = derive(source)
+      .aggregate({ by: ["k"], ops })
+      .table();
+    const other = derive(source).sort("v").table();
+    const heard: string[] = [];
+    const listen = (name: string) =>
+      totals.subscribe(({ reset }) => heard.push(`${name} ${reset} ${totals.value("total", 0)}`));
+    const add = (v: number) => source.append({ k: ["a"], v: [v] });
+    add(10);
+    const stop = listen("late");
+    expect([totals.value("total", 0), heard]).toEqual([11, []]);
+    add(100);
+    expect(heard.splice(0)).toEqual(["late true 111"]);
+    stop();
+    // Whether it was read since the change before or not, a table is, between the
+    // writes of a transaction, as it was before them.
+    let total = 111;
+    for (const reads of [false, true]) {
+      add(1);
+      if (reads) expect(totals.value("total", 0)).toBe(total + 1);
+      let stop = () => {};
+      source.transaction(() => {
+        add(1);
+        expect(totals.value("total", 0)).toBe(total + 1);
+        stop = listen("within");
+        add(1);
+        expect([totals.value("total", 0), heard]).toEqual([total + 1, []]);
+      });
+      total += 3;
+      expect(heard.splice(0)).toEqual([`within true ${total}`]);
+      stop();
+    }
+    // As a listener hears of a change, a table that waited has it, read before or
+    // not: one that then listens to it hears of the changes after.
+    for (const reads of [false, true]) {
+      const [first, second] = [0, 1].map(() =>
+        derive(source)
+          .aggregate({ by: ["k"], ops })
+          .table(),
+      ) as [typeof totals, typeof totals];
+      const told: string[] = [];
+      const join = (name: string, t: typeof totals) => {
+        const tell = () => told.push(`${name} ${t.value("total", 0)}`);
+        t.subscribe(tell);
+        tell();
+      };
+      add(1);
+      if (reads) expect([first.length, second.length]).toEqual([2, 2]);
+      early = () => {
+        early = undefined;
+        join("first", first);
+      };
+      const once = other.subscribe(() => {
+        once();
+        join("second", second);
+      });
+      add(1);
+      expect(told.splice(0)).toEqual([`first ${total + 2}`, `second ${total + 2}`]);
+      add(1);
+      total += 3;
+      expect(told).toEqual([`first ${total}`, `second ${total}`]);
+    }
+  });
+
+  it("compute every row at the next read after one that threw", () => {
+    const source = table({ v: [2] });
+    const sorted = derive(source).sort("v").table();
+    const read = vi.spyOn(source, "numbers").mockImplementation(() => {
+      throw new Error("no numbers");
+    });
+    source.append({ v: [1] });
+    expect(() => sorted.length).toThrow("no numbers");
+    expect(() => sorted.subscribe(() => {})).toThrow("no numbers");
+    expect(() => sorted.transaction(() => {})).toThrow("no numbers");
+    // The source is written all the same.
+    source.transaction(() => source.append({ v: [3] }));
+    read.mockRestore();
+    expect(values(sorted, "v")).toEqual([1, 2, 3]);
+    source.append({ v: [0] });
+    let told = 0;
+    sorted.subscribe(() => told++);
+    source.append({ v: [4] });
+    expect([values(sorted, "v"), told]).toEqual([[0, 1, 2, 3, 4], 1]);
+    // Its length is that of the source, when its other values are written over.
+    const copy = derive(source).sort("v").table();
+    source.append({ v: [5] });
+    copy.setColumn("v", [9, 9, 9, 9, 9, 9]);
+    expect(copy.length).toBe(6);
+  });
+
+  it("follows a table that waits to be read, through whatever stands on it", () => {
+    const source = table({ k: ["b", "a", "b"], v: [1, 2, 3] });
+    const totals = derive(source)
+      .aggregate({ by: ["k"], ops: { total: sum("v") } })
+      .table();
+    // Taken in turn: each stands on a table of its own nothing else listens to.
+    const stand = () => derive(source).sort("v", "descending").table();
+    const again = derive(totals).filter(col("total").gt(5)).table();
+    const view = rowView(stand(), { filter: col("k").eq("b") });
+    const groups = groupRows(rowView(stand()), { by: ["k"], ops: { n: count() } });
+    const selected = stand();
+    const store = selectionStore(selected);
+    store.set("picked", selectWhere(col("v").gt(2)));
+    const picked = rowView(selected, { selection: { store, channels: ["picked"] } });
+    const row = (v: number) => source.append({ k: ["b"], v: [v] });
+    for (const v of [4, 5, 6]) row(v);
+    expect(values(again, "total")).toEqual([19]);
+    expect(view.length).toBe(5);
+    expect(values(groups.table, "n")).toEqual([5, 1]);
+    expect(picked.length).toBe(4);
+    source.set("k", 0, "a");
+    expect(values(again, "total")).toEqual([18]);
+    expect([view.length, picked.length]).toEqual([4, 4]);
+    expect(values(groups.table, "n")).toEqual([4, 2]);
   });
 
   it("does not share storage with its source", () => {

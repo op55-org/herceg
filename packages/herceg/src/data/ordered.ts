@@ -26,6 +26,7 @@ import {
   Table,
   type TableChange,
   type TableOptions,
+  together,
 } from "./table.ts";
 
 /** How many changes that move rows `changedFrom` remembers. */
@@ -209,7 +210,7 @@ export class OrderedTable<S extends Schema = Schema> extends Table<S> implements
     // A transaction's earlier rows may have been read since: rows moved
     // among them are told as inserted, not appended.
     this.#end = Math.max(this.#end, this.rowOffset + this.length);
-    this.transaction(() => {
+    together(this as unknown as Table, () => {
       const before = this.length;
       super.append(kept ? (taken(batch, kept) as Batch<S>) : batch);
       const count = this.length - before;
@@ -240,7 +241,7 @@ export class OrderedTable<S extends Schema = Schema> extends Table<S> implements
 
   override dropFirst(count: number): void {
     // Listeners hear the drop once the ordinals have dropped too.
-    this.transaction(() => {
+    together(this as unknown as Table, () => {
       const before = this.length;
       super.dropFirst(count);
       this.#first += before - this.length;
@@ -276,7 +277,7 @@ export class OrderedTable<S extends Schema = Schema> extends Table<S> implements
     const given = new Table(empty);
     given.reset(columns);
     const kept = sortedOrder(given, this.orderBy as string, "reset", this.maxRows);
-    this.transaction(() => {
+    together(this as unknown as Table, () => {
       super.reset(reordered(given, kept) as { [K in keyof S]: ColumnInput });
       this.#ordinals = Float64Array.from(kept);
       this.#first = 0;

@@ -234,6 +234,29 @@ export let writesOf: (table: Table) => number;
  */
 export let untold: (table: object) => boolean;
 
+/**
+ * Has `target`, derived from `source`, wait to be read while nothing listens
+ * to it. Each change `source` tells leaves it behind before any listener
+ * hears of the change; `catchUp` then brings it up to date when it is next
+ * read, written, or listened to, or when a transaction of `source` begins,
+ * whose writes it is not to show yet. Returns what ends this; undefined,
+ * with nothing begun, where `source` is a table of another copy of Herceg.
+ */
+export let wait: (
+  source: Table,
+  target: WeakRef<Table>,
+  catchUp: () => void,
+) => (() => void) | undefined;
+
+/** Whether `table` waits to be brought up to date (see `wait`). */
+export let isBehind: (table: Table) => boolean;
+
+/**
+ * `table.transaction(change)` for writes the library makes, during which
+ * nothing reads the tables that wait: they are left to wait.
+ */
+export let together: (table: Table, change: () => void) => void;
+
 const GROWTH = 1.5;
 const MIN_CAPACITY = 64;
 
@@ -338,6 +361,10 @@ export class Table<S extends Schema = Schema> {
   #writes = ++written;
   #pending: Pending | undefined;
   #depth = 0;
+  /** Brings the rows up to date, where they wait to be read (see `wait`). */
+  #behind: (() => void) | undefined;
+  /** Tables derived from this one that wait to be read, and what brings each up to date. */
+  #waiting: Map<WeakRef<Table>, () => void> | undefined;
 
   constructor(columns: Record<string, ColumnInput>, options: TableOptions = {}) {
     this.name = options.name;
@@ -371,18 +398,26 @@ export class Table<S extends Schema = Schema> {
 
   static {
     moved = (table, start, modified) => table.#moved(start, modified);
-    writesOf = (table) => table.#writes;
+    writesOf = (table) => table.#current().#writes;
     untold = (table) => #pending in table && !!table.#pending?.changed;
+    wait = (source, target, catchUp) => {
+      if (!(#waiting in source)) return;
+      source.#waiting ??= new Map();
+      source.#waiting.set(target, catchUp);
+      return () => source.#waiting!.delete(target);
+    };
+    isBehind = (table) => table.#behind !== undefined;
+    together = (table, change) => table.#together(change);
   }
 
   /** Number of live rows. */
   get length(): number {
-    return this.#length;
+    return this.#current().#length;
   }
 
   /** Increments on every change: a write, or the writes of a transaction together. */
   get version(): number {
-    return this.#version;
+    return this.#current().#version;
   }
 
   /**
@@ -391,12 +426,12 @@ export class Table<S extends Schema = Schema> {
    * `identity`.
    */
   get rowOffset(): number {
-    return this.#rowOffset;
+    return this.#current().#rowOffset;
   }
 
   /** Counts resets, which start row identities again from 0. */
   get generation(): number {
-    return this.#generation;
+    return this.#current().#generation;
   }
 
   /**
@@ -405,7 +440,7 @@ export class Table<S extends Schema = Schema> {
    * Identity 0 is in every generation, so keep the generation with it.
    */
   identity(position: number): number {
-    return this.#rowOffset + position;
+    return this.rowOffset + position;
   }
 
   /**
@@ -413,7 +448,7 @@ export class Table<S extends Schema = Schema> {
    * `generation` is not the table's (the identity is from before a reset).
    */
   positionOf(identity: number, generation: number): number {
-    const position = identity - this.#rowOffset;
+    const position = identity - this.rowOffset;
     return generation === this.#generation &&
       Number.isInteger(position) &&
       position >= 0 &&
@@ -425,7 +460,7 @@ export class Table<S extends Schema = Schema> {
   /** Bytes reserved by column buffers, including unused capacity. */
   get byteLength(): number {
     let bytes = 0;
-    for (const column of this.#columns.values())
+    for (const column of this.#current().#columns.values())
       bytes += (column.deferred ?? column.buffer).byteLength;
     return bytes;
   }
@@ -499,7 +534,7 @@ export class Table<S extends Schema = Schema> {
    * then is likely to stay useful; before then, it would be rebuilt each time.
    */
   get replacedVersion(): number {
-    return this.#replaced;
+    return this.#current().#replaced;
   }
 
   /**
@@ -509,12 +544,12 @@ export class Table<S extends Schema = Schema> {
    * the front (see `rowOffset`).
    */
   get modifiedVersion(): number {
-    return this.#modified;
+    return this.#current().#modified;
   }
 
   /** Whether the field has a min/max index, kept current by every change since it was built. */
   hasMinMaxIndex(field: NumericField<S>): boolean {
-    return this.#indexes.has(field);
+    return this.#current().#indexes.has(field);
   }
 
   /**
@@ -525,7 +560,7 @@ export class Table<S extends Schema = Schema> {
    * only valid for the current version: ask again after a change.
    */
   minMaxIndex(field: NumericField<S>): RangeIndex {
-    let view = this.#indexViews.get(field);
+    let view = this.#current().#indexViews.get(field);
     if (view) return view;
     const column = this.#column(field);
     if (column.kind === "category") throw new TypeError(`Field "${field}" is not numeric`);
@@ -556,7 +591,7 @@ export class Table<S extends Schema = Schema> {
 
   /** True when the field has no NaN and never decreases, enabling binary search. */
   isSorted(field: NumericField<S>): boolean {
-    let sorted = this.#sorted.get(field);
+    let sorted = this.#current().#sorted.get(field);
     if (sorted === undefined) {
       sorted = isAscending(this.numbers(field), 0, this.#length);
       this.#sorted.set(field, sorted);
@@ -566,7 +601,7 @@ export class Table<S extends Schema = Schema> {
 
   /** [min, max] of finite values, or undefined when there are none. */
   extent(field: NumericField<S>): readonly [number, number] | undefined {
-    let extent = this.#extents.get(field);
+    let extent = this.#current().#extents.get(field);
     if (extent === undefined) {
       const values = this.numbers(field);
       extent =
@@ -627,7 +662,7 @@ export class Table<S extends Schema = Schema> {
    */
   dropFirst(count: number): void {
     requireCount(count, "dropFirst() count");
-    const dropped = Math.min(count, this.#length);
+    const dropped = Math.min(count, this.length);
     if (dropped === 0) return;
     this.#dropFront(dropped);
     const target = Math.max(MIN_CAPACITY, Math.ceil(this.#length * GROWTH));
@@ -655,7 +690,7 @@ export class Table<S extends Schema = Schema> {
     const entries = Object.entries(values) as [string, ArrayLike<unknown>][];
     const count = entries[0]?.[1].length ?? 0;
     requireCount(start, "replace() start");
-    if (start + count > this.#length) throw new RangeError("replace() range is out of bounds");
+    if (start + count > this.length) throw new RangeError("replace() range is out of bounds");
     // Values are checked before anything changes.
     for (const [field, input] of entries) {
       if (input.length !== count)
@@ -700,7 +735,7 @@ export class Table<S extends Schema = Schema> {
 
   /** Replaces every value of one field, keeping the row count. */
   setColumn<K extends FieldName<S>>(field: K, values: ValuesOf<S[K]>): void {
-    if ((values as ArrayLike<unknown>).length !== this.#length) {
+    if ((values as ArrayLike<unknown>).length !== this.length) {
       throw new RangeError(`setColumn() needs ${this.#length} values`);
     }
     this.replace(0, { [field]: values } as unknown as Partial<Batch<S>>);
@@ -713,7 +748,7 @@ export class Table<S extends Schema = Schema> {
    */
   reset(columns: { [K in keyof S]: ColumnInput }): void {
     const inputs = columns as Record<string, ColumnInput>;
-    if (Object.keys(inputs).length !== this.#columns.size)
+    if (Object.keys(inputs).length !== this.#current().#columns.size)
       throw new TypeError("reset() must keep the same fields");
     const next = new Map<string, Column>();
     let length: number | undefined;
@@ -752,6 +787,20 @@ export class Table<S extends Schema = Schema> {
    * there is.
    */
   transaction(change: () => void): void {
+    if (this.#depth === 0 && this.#waiting)
+      for (const target of this.#waiting.keys()) {
+        const table = target.deref();
+        try {
+          if (table) table.#current();
+        } catch {
+          // It waits on, and throws to whoever reads it.
+        }
+      }
+    this.#together(change);
+  }
+
+  #together(change: () => void) {
+    this.#current();
     if (this.#depth++ === 0)
       this.#pending = {
         offset: this.#rowOffset,
@@ -775,12 +824,30 @@ export class Table<S extends Schema = Schema> {
 
   /** Calls `listener` after every change. Returns an unsubscribe function. */
   subscribe(listener: Listener): () => void {
-    this.#listeners.add(listener);
+    this.#current().#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
 
+  /** This table, once brought up to date where its rows wait to be read (see `wait`). */
+  #current(): this {
+    if (this.#behind) this.#catchUp();
+    return this;
+  }
+
+  /** Apart, as every read passes `#current`. */
+  #catchUp() {
+    const catchUp = this.#behind!;
+    this.#behind = undefined;
+    try {
+      catchUp();
+    } catch (error) {
+      this.#behind = catchUp;
+      throw error;
+    }
+  }
+
   #column(field: string): Column {
-    const column = this.#columns.get(field);
+    const column = this.#current().#columns.get(field);
     if (!column) throw new Error(`Unknown field "${field}"`);
     return column;
   }
@@ -983,6 +1050,11 @@ export class Table<S extends Schema = Schema> {
 
   #tell(change: TableChange) {
     this.#version++;
+    if (this.#waiting)
+      for (const [target, catchUp] of this.#waiting) {
+        const table = target.deref();
+        if (table && table.#listeners.size === 0) table.#behind = catchUp;
+      }
     for (const listener of this.#listeners) listener(change);
   }
 
