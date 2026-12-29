@@ -1190,6 +1190,7 @@ export function fromRows<
       );
   }
   const columns: Record<string, ColumnInput> = {};
+  const direct: { field: string; time: boolean; out: Float64Array }[] = [];
   for (const field of fields) {
     const sample = rows.find((row) => (row as Record<string, unknown>)[field] != null) as
       | Record<string, unknown>
@@ -1204,16 +1205,26 @@ export function fromRows<
       );
       continue;
     }
-    // Numbers and times fill their column directly, row by row.
     const out = new Float64Array(rows.length);
-    const time = kind === "time";
-    try {
-      for (let i = 0; i < rows.length; i++)
-        out[i] = toNumber((rows[i] as Record<string, unknown>)[field], i, time);
-    } catch (error) {
-      throw new TypeError(`fromRows "${field}": ${(error as Error).message}`);
+    direct.push({ field, time: kind === "time", out });
+    columns[field] = kind === "time" ? { kind: "time", values: out } : out;
+  }
+  // Numbers and times fill their columns directly, some rows at a time: wide
+  // rows are far apart in memory, and a pass over all of them for each field
+  // would load each row once a field.
+  let field = "";
+  try {
+    for (let start = 0; start < rows.length; start += 256) {
+      const end = Math.min(start + 256, rows.length);
+      for (const column of direct) {
+        const { time, out } = column;
+        field = column.field;
+        for (let i = start; i < end; i++)
+          out[i] = toNumber((rows[i] as Record<string, unknown>)[field], i, time);
+      }
     }
-    columns[field] = time ? { kind: "time", values: out } : out;
+  } catch (error) {
+    throw new TypeError(`fromRows "${field}": ${(error as Error).message}`);
   }
   return new Table<Pick<TypedRowSchema<R, T>, F>>(columns, tableOptions);
 }

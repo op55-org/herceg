@@ -363,6 +363,12 @@ describe("fromRows()", () => {
     expect(() => fromRows([{ at: "soon" }], { types: { at: "time" } })).toThrow(
       'fromRows "at": row 0: expected an ISO 8601 time',
     );
+    // Rows are read some at a time, whichever field they are read for.
+    const many = Array.from({ length: 600 }, (_, i) => ({ i, half: i / 2 }));
+    expect(Array.from(fromRows(many).numbers("half"))).toEqual(many.map(({ half }) => half));
+    expect(() => fromRows([...many, { i: "x" as never, half: 0 }])).toThrow(
+      'fromRows "i": row 600: expected a number; received "x"',
+    );
   });
 });
 
