@@ -23,7 +23,7 @@ import { compileExpression, type Expression } from "../../src/data/expression.ts
 import { lineageOf, sourceOf } from "../../src/data/lineage.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
 import { quantile } from "../../src/data/quantile.ts";
-import { type Schema, type Table, table } from "../../src/data/table.ts";
+import { type Schema, type Table, type TableChange, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
@@ -461,6 +461,67 @@ describe("transforms", () => {
       .rolling({ size: 3, ops: { lo: { op: "min", field: "v" } } })
       .table();
     expect(values(lows, "lo")).toEqual([5, 1, 1, 1, 2, 0, 0]);
+  });
+
+  it("follows appends and drops through rolling windows as computing every row does, naming the rows changed", () => {
+    const source = table({ v: Float64Array.from({ length: 40 }, (_, i) => 1 / (i + 1)) });
+    const steps = () =>
+      derive(source)
+        .rolling({ size: 4, ops: { m: { op: "mean", field: "v" } } })
+        .calculate("gap", col("v").sub(col("m")))
+        .rolling({ size: 3, ops: { sd: { op: "stdev", field: "gap" } } })
+        .table();
+    const rolled = steps();
+    const heard: TableChange[] = [];
+    rolled.subscribe((change) => heard.push(change));
+    for (let i = 0; i < 5; i++)
+      source.transaction(() => {
+        source.append({ v: [1 / 3 + i] });
+        source.dropFirst(i);
+      });
+    const whole = steps();
+    for (const field of ["m", "gap", "sd"] as const)
+      expect(rolled.numbers(field)).toEqual(whole.numbers(field));
+    // Rows whose windows lost dropped rows: 3 and 2 of the two windows.
+    expect(heard.slice(0, 2)).toEqual([
+      { dropped: 0, appended: 1, updated: null, fields: [], reset: false },
+      {
+        dropped: 1,
+        appended: 1,
+        updated: { start: 0, end: 5 },
+        fields: ["m", "gap", "sd"],
+        reset: false,
+      },
+    ]);
+  });
+
+  it("rolls windows to the same digits in one pipeline, through tables made on the way, and following", () => {
+    const source = table({ v: [0, 0, 0, 4, 3, 1e20, -1e20, 1] }, { maxRows: 8 });
+    const window = { size: 3, ops: { s: { op: "sum", field: "v" } } } as const;
+    const again = { size: 2, ops: { t: { op: "mean", field: "s" } } } as const;
+    const some = col("s").ne(5);
+    const made = derive(source).rolling(window).table();
+    const ways = () => [
+      derive(source).rolling(window).rolling(again).filter(some).table(),
+      derive(derive(source).rolling(window).table()).rolling(again).filter(some).table(),
+      derive(derive(made).rolling(again).table()).filter(some).table(),
+    ];
+    const followed = ways();
+    source.append({ v: [7, 0.1] });
+    source.append({ v: [0.7] });
+    const [first, ...others] = [...followed, ...ways()].map((t) => values(t as never, "t"));
+    for (const other of others) expect(other).toEqual(first);
+  });
+
+  it("reads a change once when made inside the transaction that makes it", () => {
+    const source = table({ v: [1, 2, 3, 4, 5, 6] }, { maxRows: 6 });
+    const rolled: Table[] = [];
+    source.transaction(() => {
+      source.append({ v: [7] });
+      const { m } = { m: { op: "mean", field: "v" } } as const;
+      rolled.push(derive(source).rolling({ size: 2, ops: { m } }).table() as never);
+    });
+    expect(values(rolled[0]!, "v")).toEqual([2, 3, 4, 5, 6, 7]);
   });
 
   it("keeps labels apart from the source's, which grow and are forgotten on their own", () => {

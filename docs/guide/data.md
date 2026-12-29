@@ -516,9 +516,13 @@ hg.derive(prices).rolling(20, ma=("close", "mean"))
 
 **Following the source.** Rows appended to the source run through filters,
 calculations, and bins of a width or of edges on their own, and rows the
-source drops take the rows they gave with them. Other changes, and
-pipelines with aggregates, rolling windows, sorting, or bins of a count,
-recompute the table. Treat derived tables as read-only. A derived table
+source drops take the rows they gave with them. Rolling windows without
+`by` follow appends and drops too, where the other steps are calculations
+and bins of a width or of edges: the first rows left, whose windows lost
+the rows dropped, are computed again (every row where a calculation gives
+text). Other changes, and pipelines with
+aggregates, rolling windows by group or after a filter, sorting, or bins of
+a count, recompute the table. Treat derived tables as read-only. A derived table
 keeps its source alive; the source holds it weakly, so one no longer
 referenced stops following once collected.
 

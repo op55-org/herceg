@@ -132,11 +132,11 @@ export class Rows implements Fields {
 }
 
 /**
- * The rows of a table from position `from`, as views of its columns and
+ * The rows of a table at positions from `from` up to `to`, as views of its columns and
  * dictionaries: steps read them at once, and tables made of them copy both.
  */
-function rowsOf(source: Table, from: number): Rows {
-  const n = source.length - from;
+function rowsOf(source: Table, from: number, to: number): Rows {
+  const n = to - from;
   const columns = new Map<string, Column>();
   for (const name of source.fields()) {
     const kind = source.kind(name);
@@ -144,15 +144,15 @@ function rowsOf(source: Table, from: number): Rows {
       const { codes, dictionary } = source.categories(name);
       columns.set(name, {
         kind,
-        codes: codes.subarray(from),
+        codes: codes.subarray(from, to),
         dictionary,
         owned: false,
       });
     } else if (kind === "geometry") {
       const { codes, set } = source.geometries(name);
-      columns.set(name, { kind, codes: codes.subarray(from), set, owned: false });
+      columns.set(name, { kind, codes: codes.subarray(from, to), set, owned: false });
     } else {
-      columns.set(name, { kind, values: source.numbers(name).subarray(from), owned: false });
+      columns.set(name, { kind, values: source.numbers(name).subarray(from, to), owned: false });
     }
   }
   const ids = new Float64Array(n);
@@ -168,21 +168,54 @@ function rowwise(step: TransformSpec): boolean {
   );
 }
 
+/** Whether a step gives each row one row, in order. */
+const keepsRows = (step: TransformSpec) =>
+  "calculate" in step || "bin" in step || "rolling" in step;
+
+/**
+ * The number of a derived table's first row, as it last read its source:
+ * that of the source's row it is of, where every step keeps rows, else null,
+ * its rows being its own. Other tables number rows by `rowOffset`.
+ */
+const firstRows = new WeakMap<Table, { number: number | null }>();
+
+/** The number of a table's first row, which drops leave rows with; rows of a table's own count from 0 at all times. */
+function numberOf(table: Table): number {
+  const first = firstRows.get(table);
+  return first ? (first.number ?? 0) : table.rowOffset;
+}
+
+/**
+ * How many rows before a row its values read, where every step keeps rows
+ * and computes each from those alone; undefined for other steps.
+ */
+function reachOf(transforms: readonly TransformSpec[]): number | undefined {
+  let reach = 0;
+  for (const step of transforms) {
+    if ("rolling" in step && !step.by?.length) reach += step.size - 1;
+    else if (!keepsRows(step) || !rowwise(step)) return undefined;
+  }
+  return reach;
+}
+
 /**
  * Rows after `step`; `counted` hears the edges a bin of a count used, and
- * `trace` where the rows came from.
+ * `trace` where the rows came from. `number` is the first row's, which
+ * rolling windows count from.
  */
 function apply(
   rows: Rows,
   step: TransformSpec,
   counted?: (edges: Float64Array) => void,
   trace?: Trace,
+  number = 0,
 ): Rows {
   if ("filter" in step) return filter(rows, step.filter);
   if ("calculate" in step) return calculate(rows, step);
   if ("bin" in step) return bin(rows, step, counted);
   if ("aggregate" in step) return aggregate(rows, step.aggregate, step.by ?? [], trace);
-  if ("rolling" in step) return rolling(rows, step.rolling, step.size, step.by ?? [], trace);
+  if ("rolling" in step)
+    return rolling(rows, step.rolling, step.size, step.by ?? [], number, trace);
   if ("sort" in step) return sort(rows, step.sort, step.order ?? "ascending", !!trace);
   throw new TypeError(
     `expected a filter, calculate, bin, aggregate, rolling, or sort step; received ${JSON.stringify(step)}`,
@@ -627,6 +660,7 @@ function rolling(
   specs: readonly RollingSpec[],
   size: number,
   by: readonly string[],
+  number: number,
   trace?: Trace,
 ): Rows {
   if (!(Number.isInteger(size) && size >= 1))
@@ -640,7 +674,9 @@ function rolling(
   for (const spec of specs) {
     const values = rows.numbers(spec.field);
     const result = new Float64Array(rows.length);
-    for (const list of members) rollingOp(spec.op, values, list, size, result);
+    // Groups count their rows from 0.
+    const start = by.length === 0 ? number : 0;
+    for (const list of members) rollingOp(spec.op, values, list, size, start, result);
     const kind = KEEPS_KIND.has(spec.op) && rows.kind(spec.field) === "time" ? "time" : "number";
     out = out.with(spec.as, { kind, values: result, owned: true });
   }
@@ -650,18 +686,21 @@ function rolling(
 /**
  * One rolling operation over a group's rows: each row takes the operation
  * over the finite values among itself and the `size` − 1 rows before it.
- * The window is a queue kept as two stacks (the "two stacks" sliding
- * window): the front holds the aggregate of each value and those after it,
- * the back one running aggregate, and the window's is their combination.
+ * Rows fall in blocks of `size`, so a window is the end of one block (the
+ * front, the aggregate of each value and those after it in the block) and
+ * the start of the next (the back, one running aggregate), combined.
  * Aggregates only ever combine, never subtract a value that left, so huge
  * values leaving a window do not wipe out small ones (as running sums do),
- * and each row costs O(1) amortized.
+ * and each row costs O(1) amortized. Blocks start at the rows whose numbers
+ * (from `number` on) are multiples of `size`: a row's result is the same to
+ * the last digit whichever rows it is computed with, given its window.
  */
 function rollingOp(
   op: RollingOp,
   values: NumericArray,
   list: readonly number[],
   size: number,
+  number: number,
   out: Float64Array,
 ): void {
   const capacity = Math.min(size, list.length);
@@ -675,36 +714,35 @@ function rollingOp(
   // Back stack: one running aggregate of the newest values.
   const back = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
   const result = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
+  // Where the next block starts, and the one k is in.
+  let next = (size - (number % size)) % size;
+  let start = 0;
   for (let k = 0; k < list.length; k++) {
-    // Push value k on the back.
+    // The window's first row.
+    const first = Math.max(0, k - size + 1);
+    if (k === next) {
+      // The block before, as suffix aggregates: newest first.
+      front = 0;
+      const running = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
+      for (let p = k - 1; p >= first; p--) {
+        const v = values[list[p]!]! + 0;
+        if (Number.isFinite(v)) add(running, 1, v, 0, v, v);
+        // Stored oldest last: index (k − 1 − p).
+        fn[front] = running.n;
+        fMean[front] = running.mean;
+        fM2[front] = running.m2;
+        fMin[front] = running.min;
+        fMax[front] = running.max;
+        front++;
+      }
+      reset(back);
+      start = k;
+      next += size;
+    }
+    // Of the block before, the rows still in the window.
+    front = Math.min(front, Math.max(0, start - first));
     const value = values[list[k]!]! + 0;
     if (Number.isFinite(value)) add(back, 1, value, 0, value, value);
-    // Drop the value that left the window from the front, refilling it from
-    // the back when empty.
-    if (k >= size) {
-      if (front === 0) {
-        // The back's positions (k − size + 1 … k − 1, oldest first) after the
-        // one leaving, as suffix aggregates: newest first.
-        const first = k - size + 1;
-        const running = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
-        for (let p = k - 1; p >= first; p--) {
-          const v = values[list[p]!]! + 0;
-          if (Number.isFinite(v)) add(running, 1, v, 0, v, v);
-          // Stored oldest last: index (k − 1 − p).
-          fn[front] = running.n;
-          fMean[front] = running.mean;
-          fM2[front] = running.m2;
-          fMin[front] = running.min;
-          fMax[front] = running.max;
-          front++;
-        }
-        // The back now holds only position k.
-        reset(back);
-        if (Number.isFinite(value)) add(back, 1, value, 0, value, value);
-      } else {
-        front--;
-      }
-    }
     // The window: the oldest front aggregate (covering all of the front) and the back.
     reset(result);
     if (front > 0) {
@@ -807,7 +845,7 @@ function inputsOf(rows: Rows): Record<string, ColumnInput> {
 }
 
 /**
- * Runs transforms over a table's rows from position `from`, keeping in
+ * Runs transforms over a table's rows from position `from` up to `to`, keeping in
  * `edges` the edges each bin of a count used (by step), with `trace` where
  * every row came from, and in `sizes` the rows entering each step and
  * those made.
@@ -819,8 +857,10 @@ function run(
   edges: Float64Array[] = [],
   trace?: Trace,
   sizes: number[] = [],
+  to = source.length,
 ): Rows {
-  let rows = rowsOf(source, from);
+  let rows = rowsOf(source, from, to);
+  let number = numberOf(source) + from;
   // Traced rows carry positions in the layer below, the source's at first.
   if (trace) rows = new Rows(rows.length, rows.columns, counting(rows.length));
   transforms.forEach((step, i) => {
@@ -833,7 +873,10 @@ function run(
           edges[i] = used;
         },
         trace,
+        number,
       );
+      // Rows a step makes are its own, though a filter keeps each.
+      if (!keepsRows(step)) number = 0;
     } catch (error) {
       throw new Error(`transform[${i}] (${Object.keys(step)[0]}): ${(error as Error).message}`);
     }
@@ -1142,6 +1185,11 @@ function listOf(ids: Float64Array | undefined): number[] {
   return list;
 }
 
+/** Whether one of a table's `fields` is a category: apart, as a function made where a table is derived would hold it. */
+function holdsLabels(table: Table, fields: readonly string[]): boolean {
+  return fields.some((field) => table.kind(field) === "category");
+}
+
 /** Stops a collected derived table's subscription to its source. */
 const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
@@ -1166,12 +1214,17 @@ export function deriveTable(
   // Slots of the source rows behind the derived rows (`rowOffset` plus their
   // positions, which drops leave in place), while every step works row by row.
   const incremental = transforms.every(rowwise);
+  // Of steps with rolling windows, how many rows before a row it reads, and the fields the steps make.
+  const reach = incremental ? undefined : reachOf(transforms);
+  const passes = passesThrough(transforms);
+  const made = derived.fields().filter((field) => !passes(field));
+  const labeled = holdsLabels(derived, made);
   let ids: number[] = incremental ? listOf(first.ids) : [];
   let idStart = 0;
   // The derived table keeps its source alive, so chains of derived tables
   // hold together; the source's subscription holds the derived table weakly
   // and ends when it is collected.
-  setOrigin(derived, source, passesThrough(transforms));
+  setOrigin(derived, source, passes);
   setLineage(derived, {
     source,
     steps: transforms,
@@ -1198,7 +1251,27 @@ export function deriveTable(
   let held = source.version;
   // The source slot after the last row read. A table made inside a
   // transaction has read rows that the transaction's change counts as appended.
-  let end = source.rowOffset + source.length;
+  let end = 0;
+  // Rows that keep their source's numbers, which drops leave them with, rather than rows of their own.
+  const numbered = transforms.every(keepsRows) && firstRows.get(source)?.number !== null;
+  const firstRow = { number: null as number | null };
+  const caughtUp = () => {
+    end = source.rowOffset + source.length;
+    if (numbered) firstRow.number = numberOf(source);
+  };
+  caughtUp();
+  firstRows.set(derived, firstRow);
+  // The derived rows of the source's rows from `from` up to `to`, computed with those they read before them.
+  const computed = (from: number, to: number): Rows => {
+    const start = Math.max(0, from - (reach ?? 0));
+    const rows = run(source, transforms, start, [], undefined, [], to);
+    return start < from ? rows.pick(positions(rows.length).subarray(from - start)) : rows;
+  };
+  // Writes them at `at`, in the fields the steps make.
+  const rewrite = (target: Table, at: number, from: number, to: number) => {
+    const batch = batchOf(computed(from, to));
+    target.replace(at, Object.fromEntries(made.map((name) => [name, batch[name]])) as never);
+  };
   // Follows a change of the source, or catches up with one unheard yet (`change` undefined).
   const follow = (change: TableChange | undefined) => {
     const target = ref.deref();
@@ -1228,7 +1301,7 @@ export function deriveTable(
           }
         }
         const from = Math.max(0, end - source.rowOffset);
-        end = source.rowOffset + source.length;
+        caughtUp();
         if (from < source.length) {
           const added = run(source, transforms, from);
           if (added.length > 0) {
@@ -1239,6 +1312,37 @@ export function deriveTable(
       });
       return;
     }
+    // Rolling windows read only so many rows back: rows left, or numbered
+    // as before, are computed with those alone. Links read are recorded with
+    // a computation of every row, labels come in the order of all of them,
+    // and a table made inside a transaction may have read some of its change.
+    const { dropped = 0, appended = 0 } = change ?? {};
+    const from = source.length - appended;
+    if (
+      inTurn &&
+      reach !== undefined &&
+      !change.reset &&
+      !change.updated &&
+      !change.inserted &&
+      !followed.read &&
+      (dropped === 0 || (numbered && !labeled)) &&
+      end === source.rowOffset + from &&
+      target.length - dropped === from &&
+      from > 2 * reach
+    ) {
+      caughtUp();
+      followed.sizes = sizes.map(() => source.length);
+      followed.trace = null;
+      followed.revision++;
+      followed.layout++;
+      target.transaction(() => {
+        target.dropFirst(dropped);
+        // The windows of the first rows left lost the rows dropped.
+        if (dropped > 0) rewrite(target, 0, 0, reach);
+        if (appended > 0) target.append(batchOf(computed(from, source.length)) as never);
+      });
+      return;
+    }
     edges = [];
     // Links read since the last computation are recorded again with it.
     const tracer = !incremental && followed.read ? followed.tracer?.(source.length) : undefined;
@@ -1246,7 +1350,7 @@ export function deriveTable(
     const rows = run(source, transforms, 0, edges, tracer, followed.sizes);
     ids = incremental ? listOf(rows.ids) : [];
     idStart = 0;
-    end = source.rowOffset + source.length;
+    caughtUp();
     followed.revision++;
     followed.layout++;
     followed.trace = tracer ?? null;

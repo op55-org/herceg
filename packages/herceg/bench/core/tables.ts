@@ -115,6 +115,25 @@ export async function run(): Promise<void> {
   const stream = table({ t: x.slice(0, 100_000), v: y.slice(0, 100_000) }, { maxRows: 100_000 });
   derive(stream).filter(col("v").gt(0)).calculate("w", col("v").mul(2)).table();
   let next = 100_000;
+  const ticks = table({ v: y.slice(0, 100_000) }, { maxRows: 100_000 });
+  const average = derive(ticks)
+    .rolling({ size: 20, ops: { m: mean("v") } })
+    .table();
+  const more = { v: y.slice(0, 100) };
+  measure("derive: append 100 rows to a following rolling mean, 100k window", () => {
+    ticks.append(more);
+    average.value("m", 0);
+  });
+  const sales = table({ day: x, site: sites, kind: Array.from(x, (_, i) => `k${i % 7}`), v: y });
+  measure(
+    "derive: aggregate by two categories, 1M rows",
+    () => {
+      derive(sales)
+        .aggregate({ by: ["site", "kind"], ops: { m: mean("v") } })
+        .table();
+    },
+    { warmup: 3, samples: 10 },
+  );
   measure("derive: append 100 rows to a following filter, 100k window", () => {
     const t = Float64Array.from({ length: 100 }, (_, i) => next + i);
     stream.append({ t, v: t.map((value) => Math.sin(value)) });
