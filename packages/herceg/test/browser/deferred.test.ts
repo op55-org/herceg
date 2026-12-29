@@ -612,3 +612,90 @@ describe("input while picking loads", () => {
     chart.destroy();
   });
 });
+
+describe("a brush dragged before its code loaded", () => {
+  type Path = readonly [t: number, y: number][];
+  /** Presses and moves along `path`, of values on x and heights in pixels; gives where it got. */
+  const press = (chart: Chart, path: Path) => {
+    const at = path.map(([t, y]) => [chart.toPixel(t, { axis: "x" })!, y] as const);
+    pointer(chart, "pointerdown", ...at[0]!, { button: 0, buttons: 1 });
+    for (const to of at.slice(1)) pointer(chart, "pointermove", ...to, { buttons: 1 });
+    return at.at(-1)!;
+  };
+  const drag = (chart: Chart, ...path: Path) =>
+    pointer(chart, "pointerup", ...press(chart, path), { button: 0 });
+  /** What a selection's brush holds: its range on x, or a lasso's corners. */
+  const brushed = (selection: Chart["selection"]) => {
+    const got = brushOf(selection);
+    if (got?.lasso) return `${got.lasso.length} corners`;
+    return got?.x?.map((t) => Math.round(Number(t) * 100) / 100).join(" to ") ?? "none";
+  };
+  /** A chart whose brush starts to load now: its code comes in a later task, however soon. */
+  const mount = async (brush: "x" | "lasso") => {
+    const chart = createChart(host, { marks: [line(data(), { x: "t", y: "v" })] });
+    await chart.loading;
+    const events: string[] = [];
+    chart.on("select", ({ phase, selection }) => events.push(`${phase} ${brushed(selection)}`));
+    chart.update({ interaction: { brush } });
+    chart.render();
+    return { chart, events };
+  };
+
+  // Bug: it selected nothing.
+  it("selects once it has, unless it was given up", async () => {
+    const giveUp = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    const leave = (chart: Chart) => {
+      pointer(chart, "lostpointercapture", 650, 90);
+      pointer(chart, "pointerleave", 650, 90, { bubbles: false });
+    };
+    const inside: Path = [
+      [1, 90],
+      [3, 90],
+      [3, 180],
+      [2, 180],
+    ];
+    const outside: Path = [
+      [1, 90],
+      [3, 90],
+      [9, 90],
+    ];
+    const cases: [string, "x" | "lasso", Path, meanwhile: (chart: Chart) => void, string][] = [
+      ["a drag", "x", inside, () => {}, "1 to 2"],
+      ["a lasso", "lasso", inside, () => {}, "4 corners"],
+      ["leaving the chart", "x", inside, leave, "1 to 2"],
+      ["released outside it", "x", outside, leave, "1 to 4"],
+      ["Escape", "x", inside, ({ root }) => root.dispatchEvent(giveUp()), "none"],
+      ["a click", "x", inside, (chart) => drag(chart, [3, 90], [3, 90]), "none"],
+      ["another drag", "x", inside, (chart) => drag(chart, [3, 90], [4, 90]), "3 to 4"],
+      ["another selection", "x", inside, (chart) => chart.select([0, 1]), "0 to 1"],
+      ["no brush", "x", inside, (chart) => chart.update({ interaction: {} }), "none"],
+      ["the chart's end", "x", inside, (chart) => chart.destroy(), "none"],
+    ];
+    for (const [name, brush, path, meanwhile, expected] of cases) {
+      const { chart, events } = await mount(brush);
+      drag(chart, ...path);
+      expect(events, name).toEqual([]);
+      meanwhile(chart);
+      await chart.loading;
+      await frame();
+      expect(brushed(chart.selection), name).toBe(expected);
+      expect(events, name).toEqual(expected === "none" ? [] : [`commit ${expected}`]);
+      chart.destroy();
+    }
+  });
+
+  it("shows where it is held still through the load, and selects once", async () => {
+    const { chart, events } = await mount("x");
+    const at = press(chart, [
+      [1, 90],
+      [2, 90],
+      [3, 90],
+    ]);
+    await chart.loading;
+    await expect.poll(() => events).toEqual(["preview 1 to 3"]);
+    pointer(chart, "pointerup", ...at, { button: 0 });
+    await frame();
+    expect(events).toEqual(["preview 1 to 3", "commit 1 to 3"]);
+    chart.destroy();
+  });
+});

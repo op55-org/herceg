@@ -272,6 +272,8 @@ export interface InteractionHost {
   rows(): RowLink | undefined;
   /** The brush, once loaded: it draws drags and the selection. */
   brush(): Brush | undefined;
+  /** Its loading, while pending. */
+  brushLoading(): Promise<void> | undefined;
   /** The scale the chart's cursor channel carries, when it syncs its cursor. */
   cursorScale(): "x" | "y" | "xy" | undefined;
   /**
@@ -385,6 +387,8 @@ interface Press {
   moved: boolean;
   /** Whether it reached content of its own (see `#overContent`): it may still drag, but clicks nothing. */
   off?: boolean;
+  /** Where a brush went before its code loaded: a lasso's path, or the last corner. */
+  early?: [x: number, y: number][] | undefined;
   /** What a brush's gesture last reported it shows (as JSON); undefined before it reported any. */
   previewed?: string | undefined;
   /** The view when it started and the last its pan set, which Escape goes back from to the first. */
@@ -615,6 +619,15 @@ export class Interaction {
   #gone: KeyboardCursor | null = null;
   #run: Run | null = null;
   #press: Press | null = null;
+  /**
+   * A brush's press released before the brush's code loaded, at `end`: it
+   * selects once that has, unless given up first, or `before` is selected no more.
+   */
+  #released: {
+    press: Press;
+    end: { x: number; y: number };
+    before: ChartSelection | null;
+  } | null = null;
   /** The frame count when a brush's move last reported its preview at once (see `frameCount`). */
   #previewedIn = -1;
   /** Where each touch is, for pinches. */
@@ -981,7 +994,7 @@ export class Interaction {
    * a change of `cause`: a brush drawn, moved, or resized reports `cancel`.
    */
   end(state: "selection" | "viewport" | "visibility" | "drillRoot", cause: ChangeCause): void {
-    const mode = this.#press?.mode;
+    const mode = (this.#press ?? this.#released?.press)?.mode;
     if (
       state === "selection"
         ? mode === "brush" || mode === "edit"
@@ -1018,6 +1031,91 @@ export class Interaction {
     if (shown === (press.previewed ?? "null")) return;
     press.previewed = shown;
     this.#host.preview(selection, press.panel, "preview", "pointer");
+  }
+
+  /** Draws a press's brush to a pixel, from where the press landed; before the brush's code loaded, once it has. */
+  #brushTo(press: Press, x: number, y: number): Brush | undefined {
+    const brush = this.#host.brush();
+    if (!brush) {
+      this.#keepMove(press, x, y);
+      return undefined;
+    }
+    if (!brush.dragging) {
+      if (press.mode === "brush") {
+        brush.mode = this.#shape(press);
+        brush.start(press.x, press.y, press.panel);
+        for (const [px, py] of press.early ?? []) brush.move(px, py);
+        press.early = undefined;
+      } else {
+        // What it moves, as it was where the press landed.
+        const at = this.#brushAt(press.panel, press.x, press.y);
+        if (at) brush.edit(at.handle, at.selection, press.x, press.y, at.on);
+      }
+    }
+    brush.move(x, y);
+    return brush;
+  }
+
+  /** Keeps a move for the brush to take up once its code has loaded, within its limits (see `Brush.move`). */
+  #keepMove(press: Press, x: number, y: number): void {
+    const { early } = press;
+    if (!early) this.#host.brushLoading()?.then(() => this.#takeUp(press));
+    if (!early || this.#shape(press) !== "lasso") {
+      press.early = [[x, y]];
+      return;
+    }
+    const [lx, ly] = early.at(-1)!;
+    if (Math.hypot(x - lx, y - ly) < 2) return;
+    if (early.length >= 400) press.early = early.filter((_, i) => i % 2 === 0);
+    press.early!.push([x, y]);
+  }
+
+  /** Goes on with a brush that began before its code loaded: draws it, or selects where it was released. */
+  #takeUp(press: Press): void {
+    const released = this.#released;
+    if (this.#disposed) return;
+    if (press === this.#press) {
+      this.#brushTo(press, ...press.early!.at(-1)!);
+      this.#host.schedule();
+    } else if (press === released?.press) {
+      this.#released = null;
+      if (this.#host.selection() === released.before) this.#endBrush(press, released.end);
+    }
+  }
+
+  /** Selects what a press released at `end` brushed, or zooms to it. */
+  #endBrush(press: Press, end: { x: number; y: number }): void {
+    const host = this.#host;
+    // The release point ends the brush, wherever the last move was.
+    const selection = this.#brushTo(press, end.x, end.y)?.end() ?? null;
+    // The drag outline goes, whether or not the brush selects anything.
+    host.schedule();
+    // A panel that went while dragging (its facet value did) selects nothing;
+    // a brush that showed something and selects nothing went back.
+    if (!selection || !this.#still(press.panel)) {
+      if (press.previewed !== undefined) host.preview(null, press.panel, "cancel", "pointer");
+      return;
+    }
+    if (this.#zoomsOnRelease(press) && this.#zoomable(selection, press.panel)) {
+      this.#zoomTo(selection, press.panel);
+      return;
+    }
+    const before = host.selection();
+    host.select(selection, press.panel);
+    const selected = host.selection();
+    // Released where it began, the brush changed nothing: its previews end
+    // as undone, and nothing is said.
+    if (selected === before && press.previewed !== undefined)
+      host.preview(null, press.panel, "cancel", "pointer");
+    if (!same(selected, before) && selected?.kind === "brush") {
+      // Its y is in the units of the value axis it is on.
+      const { panel } = press;
+      const on = this.#kit.verticalOf(host.owner()) ?? panel.primary;
+      const format = { x: this.#formatIn(panel, "x"), y: this.#formatIn(panel, on) };
+      this.#say(
+        describeSelection(selected, format, host.model.say) + (host.rows()?.countBrushed() ?? ""),
+      );
+    }
   }
 
   /** Whether a press's brush zooms to its ranges on release rather than selecting them. */
@@ -1651,7 +1749,7 @@ export class Interaction {
       this.#bindingsIn(panel).list.some(
         (binding) => JSON.stringify(binding.action) === JSON.stringify(action),
       );
-    const press = this.#press;
+    const press = this.#press ?? this.#released?.press;
     if (press?.action && !bound(press.panel, press.action)) this.#cancelPress();
     // A pinch ends unless it would begin alike now.
     const pinch = this.#pinch;
@@ -3232,21 +3330,8 @@ export class Interaction {
           this.#moveRule(press, x, y);
           return;
         }
-        const brush = host.brush();
-        if (press.moved && press.mode === "brush" && brush) {
-          if (!brush.dragging) {
-            brush.mode = this.#shape(press);
-            brush.start(press.x, press.y, press.panel);
-          }
-          brush.move(x, y);
-        } else if (press.moved && press.mode === "edit" && brush) {
-          if (!brush.dragging) {
-            // What it moves, as it was where the press landed.
-            const at = this.#brushAt(press.panel, press.x, press.y);
-            if (at) brush.edit(at.handle, at.selection, press.x, press.y, at.on);
-          }
-          brush.move(x, y);
-        }
+        if (press.moved && (press.mode === "brush" || press.mode === "edit"))
+          this.#brushTo(press, x, y);
         // A brush's first move between two frames reports what it shows at
         // once, so that every chart its rows reach draws it on the coming
         // frame; later moves report with that frame (see `draw`).
@@ -3274,7 +3359,7 @@ export class Interaction {
       // from before the controller took it), else it is dropped where it was
       // (its press played after its release outside).
       const press = this.#press;
-      if (press?.mode !== "move") this.#cancelPress();
+      if (press?.mode !== "move") this.#lose();
       else if (!this.#besideRule(event) && !root.hasPointerCapture?.(event.pointerId)) {
         this.#press = null;
         this.#dropRule(press);
@@ -3362,6 +3447,7 @@ export class Interaction {
           this.#tap = { pointer: event.pointerId, x, y, moved: false, label: true };
         return;
       }
+      this.#released = null;
       // A press on a rule with `drag` moves it, whatever else dragging does
       // there; which rule it presses, picking says, which it may wait for.
       if (event.button === 0 && this.#draggable && !this.#picking && this.#pickingLoad) {
@@ -3444,39 +3530,9 @@ export class Interaction {
         return;
       }
       if (press.mode !== "brush" && press.mode !== "edit") return;
-      // The release point ends the brush, wherever the last move was.
       const end = local(event);
-      const brush = host.brush();
-      brush?.move(end.x, end.y);
-      const selection = brush?.end() ?? null;
-      // The drag outline goes, whether or not the brush selects anything.
-      host.schedule();
-      // A panel that went while dragging (its facet value did) selects nothing;
-      // a brush that showed something and selects nothing went back.
-      if (!selection || !this.#still(press.panel)) {
-        if (press.previewed !== undefined) host.preview(null, press.panel, "cancel", "pointer");
-        return;
-      }
-      if (this.#zoomsOnRelease(press) && this.#zoomable(selection, press.panel)) {
-        this.#zoomTo(selection, press.panel);
-        return;
-      }
-      const before = host.selection();
-      host.select(selection, press.panel);
-      const selected = host.selection();
-      // Released where it began, the brush changed nothing: its previews end
-      // as undone, and nothing is said.
-      if (selected === before && press.previewed !== undefined)
-        host.preview(null, press.panel, "cancel", "pointer");
-      if (!same(selected, before) && selected?.kind === "brush") {
-        // Its y is in the units of the value axis it is on.
-        const { panel } = press;
-        const on = this.#kit.verticalOf(host.owner()) ?? panel.primary;
-        const format = { x: this.#formatIn(panel, "x"), y: this.#formatIn(panel, on) };
-        this.#say(
-          describeSelection(selected, format, host.model.say) + (host.rows()?.countBrushed() ?? ""),
-        );
-      }
+      if (host.brush() || !host.brushLoading()) this.#endBrush(press, end);
+      else this.#released = { press, end, before: host.selection() };
     });
     // A drag the chart makes of a press (a brush, pan, lasso, node move, or
     // turn) captures its pointer at the root. The browser must not drag the
@@ -3500,7 +3556,7 @@ export class Interaction {
     const cancel = (event: PointerEvent) => {
       if (this.#stray(event)) return;
       this.#lift(event.pointerId);
-      if (!this.#besideRule(event)) this.#cancelPress();
+      if (!this.#besideRule(event)) this.#lose();
       if (this.#tap?.pointer === event.pointerId) this.#tap = null;
     };
     on("pointercancel", cancel);
@@ -3861,13 +3917,19 @@ export class Interaction {
     if (items) items.pinching = !!pinch;
   }
 
+  /** The pointer went: the press it has, if any, ends; one released before stays. */
+  #lose(): void {
+    if (this.#press) this.#cancelPress();
+    else this.#host.schedule();
+  }
+
   /**
    * A press ends without doing more: the browser took the pointer, or its
    * panel went. With `back` (Escape), a pan goes back to where it started,
    * unless the view changed since in another way (`setViewport`, a synced chart).
    */
   #cancelPress(back = false, cause: ChangeCause = "pointer", press = this.#press) {
-    this.#press = null;
+    this.#press = this.#released = null;
     this.#host.brush()?.cancel();
     this.#host.schedule();
     // A brush that reported what it showed reports going back.
@@ -4415,7 +4477,7 @@ export class Interaction {
     }
     // Escape lets a pinned tooltip go, the focus in its content or not,
     // unless it ends a drag first.
-    if (event.key === "Escape" && this.#pin && !this.#press) {
+    if (event.key === "Escape" && this.#pin && !this.#press && !this.#released) {
       event.preventDefault();
       this.#setPin(null, "keyboard");
       return;
@@ -4429,7 +4491,7 @@ export class Interaction {
     }
     if (!this.#kit.keys.includes(event.key)) return;
     // Escape ends a drag, a pan going back to where it started.
-    if (event.key === "Escape" && this.#press) {
+    if (event.key === "Escape" && (this.#press || this.#released)) {
       event.preventDefault();
       this.#cancelPress(true, "keyboard");
       return;

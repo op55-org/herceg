@@ -3399,6 +3399,7 @@ export class MountedChart implements Chart, ExportsScene {
       owner: () => this.#owner,
       rows: () => this.#rows,
       brush: () => this.#brush,
+      brushLoading: () => this.#brushLoading,
       cursorScale: () => this.#channels.cursor?.scale,
       shareCursor: (value, panel) => {
         const channel = this.#channels.cursor;
@@ -3427,8 +3428,8 @@ export class MountedChart implements Chart, ExportsScene {
 
   /**
    * Loads the brush the first time a chart brushes or shows a selection.
-   * The selection itself is kept without it; a press before it loads still
-   * drags from where it started, once the pointer moves after it has.
+   * The selection itself is kept without it, and a drag made before it
+   * loads is drawn, or selects, once it has.
    */
   #loadBrush(): void {
     if (this.#brush || this.#brushLoading) return;

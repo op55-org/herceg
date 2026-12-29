@@ -390,7 +390,10 @@ drawn in the pointer overlay, clipped to each plot.
 - The chart keeps the selection and its rules (`dom/brushed.ts`); the drag
   and its drawing (`dom/brush.ts`) load when a chart can brush or first has
   a selection to show. The brush receives the rules from the chart rather
-  than importing them, so no shared chunk splits out.
+  than importing them, so no shared chunk splits out. A drag before that
+  code is there is kept (a lasso's path, else its last corner): the brush
+  draws it once loaded, and one already released selects then, unless Escape, another press, another
+  selection, or options without the brush gave it up.
 - When zoom covers every axis a selection has a range on, releasing the
   brush (or Enter) sets the viewport instead; lassos never zoom, and
   brushes that write rows never zoom.
