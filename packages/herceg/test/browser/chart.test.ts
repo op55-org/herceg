@@ -137,6 +137,63 @@ describe("mounting", () => {
     chart.destroy();
   });
 
+  it("takes the size of a container that loses its box while the chart stays in view", async () => {
+    const options = { marks: [line(series(10), { x: "t", y: "s0" })] };
+    const chart = createChart(host, options);
+    await chart.ready;
+    host.style.display = "contents";
+    const mounted = createChart(host, options);
+    const width = (of: Chart) => of.root.querySelector("svg")!.getAttribute("width");
+    expect(width(mounted)).not.toBe("600");
+    await until(() => width(chart) === width(mounted));
+    chart.destroy();
+    mounted.destroy();
+  });
+
+  // A hidden tab: its container has no box, which is no size to draw at.
+  it("draws nothing for its container hidden and shown, but what changed meanwhile", async () => {
+    /** Resolves once the page has told every observer that the host is `visible`. */
+    const told = (visible: boolean) =>
+      new Promise<void>((resolve) => {
+        const watch = new IntersectionObserver((entries) => {
+          if (entries.at(-1)!.isIntersecting !== visible) return;
+          watch.disconnect();
+          setTimeout(resolve);
+        });
+        watch.observe(host);
+      });
+    const data = series(10);
+    const chart = createChart(host, { renderer: "svg", marks: [line(data, { x: "t", y: "s0" })] });
+    await chart.ready;
+    let draws = 0;
+    chart.on("render", () => draws++);
+    const cases: [string, () => void, drawn: number, width: string][] = [
+      ["nothing", () => {}, 0, "600"],
+      ["data", () => data.append({ t: [10_000], s0: [1], s1: [1] }), 1, "600"],
+      ["options", () => chart.update({ title: "Load" }), 1, "600"],
+      ["its size", () => (host.style.width = "450px"), 1, "450"],
+      ["a frame asked for", () => chart.render(), 1, "450"],
+    ];
+    for (const [changed, change, drawn, width] of cases) {
+      host.style.display = "none";
+      await told(false);
+      expect(draws, `${changed}, hidden`).toBe(0);
+      change();
+      await frame();
+      draws = 0;
+      host.style.display = "";
+      await told(true);
+      await frame();
+      await frame();
+      expect(draws, changed).toBe(drawn);
+      expect(chart.root.querySelector("svg")!.getAttribute("width"), changed).toBe(width);
+      draws = 0;
+    }
+    expect(modelOf(chart).series()[0]!.length).toBe(11);
+    expect(chart.root.getAttribute("aria-label")).toBe("Load");
+    chart.destroy();
+  });
+
   it("cleans up after repeated mounting", () => {
     const data = series(100);
     for (let i = 0; i < 5; i++) {

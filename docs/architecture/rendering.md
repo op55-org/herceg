@@ -216,7 +216,10 @@ controls over it.
 - Scheduled frames read no layout (which would force layout of the previous
   frame's DOM writes). The container is measured when a `ResizeObserver`
   reports a change, for the first frame (not at all when `width` and
-  `height` are both given), and on explicit `render()` and `toSVG()`.
+  `height` are both given), and on explicit `render()` and `toSVG()`. A
+  report of a container without a box (in a hidden tab) redraws nothing:
+  the chart keeps its drawing, and what changed meanwhile, its size too, is
+  drawn once it shows again.
 - Legend entries are rewritten only when what they show changes, and the
   assistive data summary only when data or options change, not on zoom.
 - **Text on the canvas.** A chart on a canvas draws its labels and text

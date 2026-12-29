@@ -905,6 +905,9 @@ export class MountedChart implements Chart, ExportsScene {
         const observer = new ResizeObserver(() => {
           // Measured again, unless the chart is of a given size.
           this.#containerSize = undefined;
+          // Hidden (its tab is), neither has a box: it most often comes back at the size
+          // it has. (A container of `display: contents` has none, but the chart shows.)
+          if (![container, this.root].some((shown) => shown.getClientRects().length > 0)) return;
           const { width, height } = this.#size();
           if (width === this.#model.width && height === this.#model.height) return;
           this.#snapshotMeasure = undefined;
