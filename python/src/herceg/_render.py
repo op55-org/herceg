@@ -12,10 +12,12 @@ import json
 import math
 import os
 import re
+import struct
 import tempfile
 import threading
 import uuid
 import webbrowser
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from contextlib import suppress
@@ -827,19 +829,24 @@ def image(
         raise _reworded(error, _located(str(error), location)) from error.__cause__
     rendered = json.loads(result)
     width, height = (int(side) for side in plan.pixels)
-    drawn = Image.open(io.BytesIO(_resvg(resvg_py, rendered, faces))).convert("RGBA")
+    png = _resvg(resvg_py, rendered, faces)
+    drawn = Image.open(io.BytesIO(png))
     if drawn.size != (width, height):
         raise ChartError(
             f"{location}: resvg drew {drawn.size[0]} by {drawn.size[1]} pixels of the "
             f"{width} by {height} planned; report this as a bug",
             code="render-failed",
         )
-    picture = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    for color in rendered["under"]:
-        picture.alpha_composite(Image.new("RGBA", (width, height), tuple(color)))
-    picture.alpha_composite(drawn)
-    del drawn
-    encoded = _encode(picture, plan)
+    if plan.format == "png" and not rendered["under"]:
+        # resvg's file as it is: encoding it again would change no pixel.
+        encoded = _with_resolution(png, plan.dpi)
+    else:
+        picture = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        for color in rendered["under"]:
+            picture.alpha_composite(Image.new("RGBA", (width, height), tuple(color)))
+        picture.alpha_composite(drawn.convert("RGBA"))
+        del drawn
+        encoded = _encode(picture, plan)
     if not report:
         return encoded
     return ReportedOutput(encoded, tuple(report_of(item) for item in rendered["reports"]))
@@ -888,6 +895,18 @@ def _plain(value: Any) -> Any:
 def _half_up(value: float) -> int:
     """``value`` rounded to a whole number, halves up (as the engine rounds)."""
     return math.floor(value + 0.5)
+
+
+def _with_resolution(png: bytes, dpi: float) -> bytes:
+    """A PNG file without one, with its resolution recorded as Pillow records
+    it: a pHYs chunk, in pixels per meter, after the header."""
+    per_meter = _half_up(dpi / 0.0254)
+    chunk = b"pHYs" + struct.pack(">IIB", per_meter, per_meter, 1)
+    # The signature takes 8 bytes and the header's chunk 25.
+    header, rest = png[:33], png[33:]
+    return b"".join(
+        [header, struct.pack(">I", 9), chunk, struct.pack(">I", zlib.crc32(chunk)), rest]
+    )
 
 
 def _encode(picture: Any, plan: ExportPlan) -> bytes:
