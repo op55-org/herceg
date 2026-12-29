@@ -136,9 +136,9 @@ numbers, which differ in their last digits, are drawn as a level line and
 in one color. This holds where a value axis (y, yRight, `yAxes`, a scale of
 `scales` along y, x over categories or under horizontal bars, a 3D chart's
 z), a color ramp, a sparkline, or bins without a `step` fit their ends to
-values less than a ten-billionth of them apart; whole numbers below 2^53,
-which are exact, always stay apart. Set `domain` or `colorDomain` on a
-linear scale to see such differences.
+values less than a ten-billionth of them apart. Whole numbers below 2^53
+always stay apart; larger ones count as one too, exact or not. Set `domain`
+or `colorDomain` on a linear scale to see such differences.
 
 ### How bands are ordered
 
