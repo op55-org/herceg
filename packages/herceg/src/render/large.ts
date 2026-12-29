@@ -9,6 +9,9 @@
 
 import type { CanvasOptions, contextOf, Geometry, PolygonGeometry } from "../scene/scene.ts";
 
+// What a canvas need not paint of very many segments and rules, loaded with this.
+export { shown } from "./covered.ts";
+
 /**
  * Bytes of the longest path Chrome paints: 16 MiB, with room for what it
  * adds itself (under 70 KB measured). A point takes 8, a verb 1, and a

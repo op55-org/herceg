@@ -18,17 +18,35 @@ import {
   type RasterEncoder,
   type Rect,
   type Scene,
+  type SegmentGeometry,
 } from "../scene/scene.ts";
 import type { Underlay } from "../scene/underlay.ts";
 
-/** What paints marks of long paths, once `loadLarge` has loaded it. */
+/**
+ * Whether very many of a panel's rules, or of a mark's segments (over
+ * `most`), may be hidden by others (see render/covered.ts).
+ */
+const isDense = ({ marks }: Panel, most: number): boolean =>
+  (marks.length > 2_000 && marks.filter(({ kind }) => kind === "rule").length > 2_000) ||
+  marks.some((mark) => mark.kind === "segments" && (mark as SegmentGeometry).count > most);
+
+/** What paints marks of long paths, and finds the hidden ones, once `loadLarge` has loaded it. */
 let large: typeof import("./large.ts") | undefined;
 
-/** Loads what paints marks of long paths: once for the page, unless it fails. */
+/** Whether it failed to: marks drawn whole without it, but slower, do not ask for it again. */
+let failed = false;
+
+/** Loads what paints those marks: once for the page, unless it fails. */
 export const loadLarge = (): Promise<void> =>
-  import("./large.ts").then((module) => {
-    large = module;
-  });
+  import("./large.ts").then(
+    (module) => {
+      large = module;
+    },
+    (error: unknown) => {
+      failed = true;
+      throw error;
+    },
+  );
 
 /**
  * Whether a mark's paths may be too long for the browser to draw whole (see
@@ -48,8 +66,9 @@ function isLong(mark: Geometry, engine: string | undefined): boolean {
  * its pixel ratio; drawing happens in CSS pixels. Geometry whose drawing
  * has no canvas painter is left out: charts draw such scenes in SVG.
  *
- * Returns whether it painted a mark of long paths as one path, as it does
- * until `loadLarge` has loaded: then the scene is painted again.
+ * Returns what `loadLarge` is to load for, after which the scene is painted
+ * again: "whole" where a mark of long paths, painted as one, may be missing,
+ * "faster" where all of very many segments or rules were painted.
  */
 export function paintCanvas(
   canvas: HTMLCanvasElement,
@@ -57,7 +76,7 @@ export function paintCanvas(
   clouds: CloudOptions = {},
   kerning = true,
   underlay?: Pick<Underlay, "paint">,
-): boolean {
+): "whole" | "faster" | undefined {
   const ratio = scene.pixelRatio;
   const width = Math.round(scene.width * ratio);
   const height = Math.round(scene.height * ratio);
@@ -66,10 +85,13 @@ export function paintCanvas(
     canvas.height = height;
   }
   const context = contextOf(canvas, scene);
-  if (!context) return false;
+  if (!context) return undefined;
   const engine = /(Chrome|Firefox)\//.exec(globalThis.navigator?.userAgent)?.[1];
   const firefox = engine === "Firefox";
+  // Chrome strokes up to so many, on a GPU, in less time than it takes to join them.
+  const most = engine === "Chrome" ? 200_000 : 15_000;
   let whole = false;
+  let slow = false;
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, width, height);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -119,9 +141,13 @@ export function paintCanvas(
     if (frame?.fill) fill(visible ?? [plot], frame.fill);
     // A street map's tiles, over the plot's background (dom/underlay.ts).
     underlay?.paint(context, panel);
-    eachPainted(panel, grid(panel), (mark) => {
-      const paint = mark.draw.canvas;
-      if (!paint) return;
+    const dense = isDense(panel, most);
+    const show = dense ? large?.shown(panel, scene, context, most, eachPainted) : undefined;
+    slow ||= dense && !large && !failed;
+    eachPainted(panel, grid(panel), (geometry) => {
+      const mark = show ? show(geometry) : geometry;
+      const paint = mark?.draw.canvas;
+      if (!mark || !paint) return;
       const clip = clipOf(mark);
       // Cut to the plot (where insets over it leave it visible), or for
       // the rest, off those insets; the canvas' edges cut it anyway.
@@ -164,7 +190,7 @@ export function paintCanvas(
   // fills and strokes) keep every frame under that share.
   context.fillStyle = "#0000";
   for (let i = 0; firefox && i < 2 * paths; i++) context.fillRect(0, 0, 1, 1);
-  return whole;
+  return whole ? "whole" : slow ? "faster" : undefined;
 }
 
 /** Encodes rasters, those of `scene`, through a canvas each of the chart's `document` (see `contextOf`). */

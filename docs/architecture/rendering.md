@@ -100,6 +100,16 @@ Browser-specific choices in the SVG layer and canvas:
   - Opaque dots and line markers too many for a path are drawn in as few as
     hold them (`draw/point.ts`, `marks/features/markers.ts`): on a canvas in
     memory they take ten times longer.
+- A million error bars are three million segments, over some thousands of
+  columns of pixels. Past 200,000 segments of a mark in Chrome, and 15,000 in
+  other browsers, a canvas strokes only those that show, and those that meet
+  as one; and past 2,000 rules in a panel, only those no later one hides
+  (`render/covered.ts`, loaded with `render/large.ts`; until then, or where
+  it does not load, all are painted). Places within half a device pixel count as one, so edges differ
+  by less than that. Joining may take a fourth of the canvas' own memory
+  while it runs (as much as the canvas at one device pixel to a CSS pixel),
+  and is left on canvases where that is over 32 MB. Only opaque rules of the
+  same color, at least as wide and long, hide others, solid or dashed alike. The geometry stays whole for picking, SVG, PDF, and images.
 - Without a GPU, Chrome and Firefox stroke a line in time that grows with
   the square of its edges crossing a row of pixels: a million noisy points,
   some 6,000 after level of detail, took Chrome 49 ms a frame. So an opaque,

@@ -2397,17 +2397,22 @@ export class MountedChart implements Chart, ExportsScene {
    * once what cuts them has loaded.
    */
   #paint(scene: Scene, defer: boolean): void {
-    const whole = paintCanvas(
+    const wanted = paintCanvas(
       this.#canvas!,
       scene,
       { painter: this.#clouds ?? undefined, owner: this, defer },
       !this.#fonts,
       this.#underlay,
     );
-    if (whole)
+    if (wanted)
       this.#largeLoading ??= loadLarge().then(
         () => this.#paintAgain(),
         (error: unknown) => {
+          // Nothing is missing from the chart.
+          if (wanted === "faster") {
+            this.#largeLoading = undefined;
+            return;
+          }
           if (!this.#lost) this.#report(chartError(error, "load"));
           this.#askAgain();
         },
