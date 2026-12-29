@@ -1017,7 +1017,14 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   ): boolean {
     const model = this.model;
     const drawing = model.revision;
-    const { rowStart, rowEnd } = shown;
+    const { rowStart } = shown;
+    // As many rows wherever the grid is scrolled: a viewport shows one row
+    // more where its edges cut rows, which would come and go as it scrolls.
+    const height = model.rowHeight;
+    const rowEnd = Math.min(
+      model.rowCount,
+      Math.floor(model.top / height) + Math.ceil(model.viewportHeight / height) + 1 + OVERSCAN.rows,
+    );
     // The focused row stays mounted wherever it is scrolled (not the totals row, always in view).
     const outside =
       keep &&
@@ -1087,7 +1094,6 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     if (this.#destroyed || model.revision !== drawing) return false;
 
     const grouped = model.grouped;
-    const height = model.rowHeight;
     // Mounted cells read their looks again when what looks follow besides
     // their rows moved (a domain, a rank, the looks themselves).
     const looks = model.hasLooks;

@@ -124,8 +124,8 @@ describe("grids", () => {
     expect(
       [...grid.root.querySelectorAll("[role=columnheader]")].map((h) => h.textContent),
     ).toEqual(["id", "Latency", "at", "host"]);
-    // 300 px less a 32 px header shows 10 rows of 28 px; ten more below.
-    expect(bodyRows(grid)).toHaveLength(20);
+    // 300 px less a 32 px header shows 10 rows of 28 px, or 11 cut at its edges; ten more below.
+    expect(bodyRows(grid)).toHaveLength(21);
     expect(texts(rowAt(grid, 0))).toEqual(["0", "0.00", "00:00:00", "web"]);
     expect(texts(rowAt(grid, 1))).toEqual(["1", "229.75", "00:00:01", "api"]);
     const latency = rowAt(grid, 0)!.querySelector("[aria-colindex='2']")!;
