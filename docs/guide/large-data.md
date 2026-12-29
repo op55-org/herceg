@@ -43,7 +43,7 @@ with more than 4,096 cells in view, whose image a canvas encodes: show fewer
 cells there.
 
 `renderer` does not choose the GPU. In the browser, point series and maps'
-point layers of more than 10,000 points, networks of 50,000 work units or more (a node counting one
+point layers of more than 10,000 points (with a series field, in all), networks of 50,000 work units or more (a node counting one
 and a link a twentieth: 40,000 nodes with 200,000 links), and standalone 3D
 charts of 20,000 points, 10,000 surface cells, or 20,000 line segments, are
 drawn with WebGL2, loaded the first time a chart needs it. Meanwhile Canvas
@@ -90,7 +90,7 @@ How the reduction and indexes work is in
 | --- | --- |
 | Under 4,000 drawn points in the chart | SVG (with `renderer: "auto"`) |
 | Up to 10,000 | Canvas |
-| More than 10,000 | WebGL2 (one shared context per page), placed on the GPU so zooming and panning only change shader uniforms |
+| More than 10,000, or fewer where a mark's series have that many together and 200 each on average | WebGL2 (one shared context per page), placed on the GPU so zooming and panning only change shader uniforms |
 
 Sizes, colors, and opacities by field, translucent fills, outlines, and
 selections draw on the GPU too, as do the points of maps, in facets and over

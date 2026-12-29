@@ -228,6 +228,8 @@ export interface CloudOptions {
   painter?: CloudPainter | undefined;
   /** The chart painting, which owns the painter's uploads. */
   owner?: object;
+  /** Whether the next geometry painted is a cloud cut alike, which the painter draws together with this one. */
+  more?: boolean;
   /** Leave out what waits for the painter (`PointCloud.waits`, 3D charts), while it is loading. */
   defer?: boolean;
 }
@@ -238,7 +240,8 @@ export interface CloudPainter {
    * Draws a point geometry that has a cloud into `context`, over `plot`, for
    * the chart `owner`. Returns false when it cannot represent the cloud
    * (sizes or values beyond what the GPU path handles); the caller then
-   * places the points on the CPU.
+   * places the points on the CPU. With `more`, another cloud over the same
+   * `plot` is painted next, and they are copied into `context` together.
    */
   paint(
     context: CanvasRenderingContext2D,
@@ -246,6 +249,7 @@ export interface CloudPainter {
     plot: Rect,
     pixelRatio: number,
     owner: object,
+    more?: boolean,
   ): boolean;
   /** Releases uploads `owner` did not paint since its last call (a frame). */
   endFrame(owner: object): void;

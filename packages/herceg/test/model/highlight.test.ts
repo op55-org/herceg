@@ -263,23 +263,23 @@ describe("highlighting", () => {
       [expect.stringContaining("a"), 1],
       [expect.stringContaining("b"), 1],
     ]);
-    // A series of a few points drawn on the CPU before a cloud keeps its
+    // Series of a point each, drawn on the CPU before a cloud, keep their
     // place: under it, where picking finds the later series' point.
+    const few = 1000;
     const mixed = table({
-      x: Float64Array.from({ length: n + 1 }, (_, i) => (i === 0 ? 5 : i - 1)),
-      y: new Float64Array(n + 1),
-      s: Array.from({ length: n + 1 }, (_, i) => (i === 0 ? "few" : "many")),
+      x: Float64Array.from({ length: n + few }, (_, i) => (i < few ? 5 : i - few)),
+      y: new Float64Array(n + few),
+      s: Array.from({ length: n + few }, (_, i) => (i < few ? `few ${i}` : "many")),
     });
     const both = highlighted(mixed, [point(mixed, { x: "x", y: "y", series: "s" })]);
     both.store.set("focus", selectWhere(true));
     const drawn = both.model.scene(estimateText, true).panels[0]!.marks as PointGeometry[];
     const lit = drawn.filter((g) => g.key.includes("\u0001on"));
-    expect(lit.map((g) => [Boolean(g.cloud), g.key.includes("few")])).toEqual([
-      [false, true],
-      [true, false],
-    ]);
+    expect(lit).toHaveLength(few + 1);
+    expect(lit.findIndex((g) => g.cloud)).toBe(few);
+    expect(lit[few]!.key).toContain("many");
     const [px, py] = [xScale(both.model)!.map(5), yScale(both.model)!.map(0)];
-    expect(both.model.inspect(px, py, "nearest")!.points[0]!.row).toBe(6);
+    expect(both.model.inspect(px, py, "nearest")!.points[0]!.row).toBe(few + 5);
   });
 
   it("dims outlined points' rings too, and draws translucent clouds' points once", () => {

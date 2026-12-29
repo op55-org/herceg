@@ -29,7 +29,7 @@ const tiles: Plugin = {
 const gpuFiles = [
   "test/browser/network-gpu*.test.ts",
   "test/browser/contracts/gpu*.test.ts",
-  "test/browser/{clouds-fallback,hydrate,marks,streaming-clouds,three,three-gpu}.test.ts",
+  "test/browser/{clouds-fallback,clouds-layer,hydrate,marks,streaming-clouds,three,three-gpu}.test.ts",
 ];
 // Pages with a finger for a pointer, in browsers of their own, which
 // `npm run test:touch` runs apart from the others' (scripts/browser/run.mjs

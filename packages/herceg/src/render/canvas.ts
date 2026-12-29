@@ -14,6 +14,7 @@ import {
   type Geometry,
   type LineGeometry,
   type Panel,
+  type PointGeometry,
   plotCuts,
   type RasterEncoder,
   type Rect,
@@ -135,6 +136,9 @@ export function paintCanvas(
   if (background) fill([{ x: 0, y: 0, width: scene.width, height: scene.height }], background);
   // The GPU draws points wherever they are cut to, the rest over the plot only.
   const cpu: CloudOptions = {};
+  // Clouds drawn as they are, not faded or cut by a highlight.
+  const clouded = (mark: Geometry) =>
+    (mark as PointGeometry).cloud && mark.draw.opacity === undefined && !mark.draw.clip;
   for (const panel of scene.painted ?? scene.panels) {
     const { plot, visible, keep, cover, frame } = panel;
     if (cover && background) fill([cover], background);
@@ -144,6 +148,20 @@ export function paintCanvas(
     const dense = isDense(panel, most);
     const show = dense ? large?.shown(panel, scene, context, most, eachPainted) : undefined;
     slow ||= dense && !large && !failed;
+    // Clouds with another right after them, which the painter copies together.
+    const followed = new Set<Geometry>();
+    let last: Geometry | undefined;
+    if (clouds.painter && !clouds.defer)
+      eachPainted(
+        panel,
+        () => {
+          last = undefined;
+        },
+        (mark) => {
+          if (last && clouded(mark) && clipOf(last) === clipOf(mark)) followed.add(last);
+          last = clouded(mark) ? mark : undefined;
+        },
+      );
     eachPainted(panel, grid(panel), (geometry) => {
       const mark = show ? show(geometry) : geometry;
       const paint = mark?.draw.canvas;
@@ -161,7 +179,11 @@ export function paintCanvas(
       const options = {
         plot,
         pixelRatio: ratio,
-        clouds: clip === "plot" || mark.kind === "point" ? clouds : cpu,
+        clouds: followed.has(mark)
+          ? { ...clouds, more: true }
+          : clip === "plot" || mark.kind === "point"
+            ? clouds
+            : cpu,
         theme,
         scene,
         stroked: (more: number) => {

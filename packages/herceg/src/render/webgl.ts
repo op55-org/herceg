@@ -83,12 +83,15 @@ flat in float reach;
 uniform float edge;
 uniform bool sprites;
 uniform vec4 ring;
+// Where the series' depths start, toward the viewer, and how deep they reach at full coverage.
+uniform vec2 depth;
 out vec4 fragment;
 ${COVER}
 void main() {
   float d = length(sprites ? (gl_PointCoord * 2.0 - 1.0) * extent : local);
   vec4 stroke = ring * cover(d - reach, edge);
   fragment = stroke + color * cover(d, reach) * (1.0 - stroke.a);
+  gl_FragDepth = depth.x - depth.y * round(fragment.a * 4096.0) / 4096.0;
 }`;
 
 /** How one axis was normalized: uploaded u = (v - min) / span, v in log10 units on log axes. */
@@ -251,6 +254,12 @@ async function load(parts: number): Promise<CloudPainter | undefined> {
 }
 
 class Painter implements CloudPainter {
+  /** What is drawn on the canvas for `owner` and not copied yet: where it goes, in CSS pixels, and how many series after the first. */
+  #layer:
+    | { owner: object; at: [x: number, y: number, width: number, height: number]; more: number }
+    | undefined;
+  /** Series the depth buffer tells apart, at 2 ** 15 depths each, and room before the nearest: under 2, none. */
+  readonly #depths: number;
   readonly #canvas: HTMLCanvasElement | OffscreenCanvas;
   readonly #gl: WebGL2RenderingContext;
   readonly #program: Program;
@@ -297,6 +306,7 @@ class Painter implements CloudPainter {
     this.#gl = gl;
     this.#program = program;
     this.#vao = gl.createVertexArray()!;
+    this.#depths = 2 ** (Math.min(24, gl.getParameter(gl.DEPTH_BITS)) - 15);
     const resize = (width: number, height: number) => {
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
@@ -382,6 +392,36 @@ class Painter implements CloudPainter {
     plot: Rect,
     pixelRatio: number,
     owner: object,
+    more = false,
+  ): boolean {
+    // Left by a chart whose painting failed.
+    if (this.#layer?.owner !== owner) this.#layer = undefined;
+    try {
+      const drawn = this.#draw(context, mark, plot, pixelRatio, owner);
+      // What is held goes under the points the caller draws when this was not.
+      if (this.#layer && !(drawn && more && this.#depths >= 2)) {
+        context.drawImage(this.#canvas, ...this.#layer.at);
+        this.#layer = undefined;
+      }
+      return drawn;
+    } catch (error) {
+      const gl = this.#gl;
+      this.#layer = undefined;
+      gl.disable(gl.DEPTH_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.blendEquation(gl.FUNC_ADD);
+      gl.bindVertexArray(null);
+      throw error;
+    }
+  }
+
+  /** Draws a cloud on the canvas: over those not copied yet, or alone. */
+  #draw(
+    context: CanvasRenderingContext2D,
+    mark: PointGeometry,
+    plot: Rect,
+    pixelRatio: number,
+    owner: object,
   ): boolean {
     const { cloud, ring } = mark;
     if (!cloud || !this.usable) return false;
@@ -448,10 +488,14 @@ class Painter implements CloudPainter {
     );
     if (!safe) return false;
 
-    this.#gpu.resize(width, height);
+    const under = this.#layer;
+    if (!under) {
+      this.#gpu.resize(width, height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.#layer = { owner, at: [css(x0), css(y0), css(width), css(height)], more: 0 };
+    }
     gl.viewport(-pad, -pad, across, down);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.#program.program);
     gl.bindVertexArray(this.#vao);
     gl.enable(gl.BLEND);
@@ -496,16 +540,39 @@ class Painter implements CloudPainter {
     // Opaque points of one fill cover a pixel once, as in one path on a
     // canvas, however many lie at one place. Dots within a pixel add up.
     const once = mark.opaque && !ring && !palette && mark.radius * pixelRatio >= 1;
-    if (once) gl.blendEquation(gl.MAX);
-    if (sprites) gl.drawArrays(gl.POINTS, 0, count);
-    else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-    if (once) gl.blendEquation(gl.FUNC_ADD);
+    const draw = () => {
+      if (sprites) gl.drawArrays(gl.POINTS, 0, count);
+      else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    };
+    if (!once) draw();
+    else if (!under) {
+      gl.blendEquation(gl.MAX);
+      draw();
+      gl.blendEquation(gl.FUNC_ADD);
+    } else {
+      // Over other colors, the greatest coverage is found first, as depth in
+      // steps of 8 (of a series' 2 ** 15), each series nearer than the last;
+      // then it alone passes, once: drawn 4 nearer than it was found, it
+      // hides its equals.
+      const nth = under.more++ % (this.#depths - 1);
+      if (nth === 0) gl.clear(gl.DEPTH_BUFFER_BIT);
+      const start = 1 - nth / this.#depths;
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LESS);
+      gl.colorMask(false, false, false, false);
+      gl.uniform2f(u.depth!, start, 1 / this.#depths);
+      draw();
+      gl.colorMask(true, true, true, true);
+      gl.uniform2f(u.depth!, start - 2 ** -13 / this.#depths, 1 / this.#depths);
+      draw();
+      gl.disable(gl.DEPTH_TEST);
+    }
     gl.bindVertexArray(null);
-    context.drawImage(this.#canvas, css(x0), css(y0), css(width), css(height));
     return true;
   }
 
   endFrame(owner: object): void {
+    if (this.#layer?.owner === owner) this.#layer = undefined;
     this.#uploads.endFrame(owner);
     this.#deep?.endFrame(owner);
     this.#networks?.endFrame(owner);

@@ -434,7 +434,7 @@ export const pointDrawing: Drawing<PointGeometry> = {
     const plot = clipOf(mark) === "plot" ? within : { x: 0, y: 0, width, height };
     if (clouds.defer && mark.cloud.waits) return;
     const owner = clouds.owner ?? context.canvas;
-    if (!clouds.painter?.paint(context, mark, plot, pixelRatio, owner))
+    if (!clouds.painter?.paint(context, mark, plot, pixelRatio, owner, clouds.more))
       paintPoints(context, placeCloud(mark, plot));
   },
 };

@@ -298,6 +298,9 @@ function nameOf(object: object): number {
   return names.get(object)!;
 }
 
+/** Points a series has at least, on average, where the GPU draws several of fewer than `CLOUD_POINTS`. */
+const CLOUD_SERIES = 200;
+
 /** Stream identities of clouds by table, x field, and y field, shared by every chart drawing them. */
 const streamKeys = new WeakMap<Table, Map<string, Map<string, object>>>();
 
@@ -606,12 +609,13 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     }
     const placeRow = this.#placer();
     const box = this.#bounds(frame);
+    const clouds = this.clouded(series, frame, own);
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
       const opaque = this.#opaque(s, own);
       const sample = this.#samples(s, own);
       const [start, end] = this.#visible(s, frame);
-      if (this.clouded(s, frame, own)) {
+      if (clouds.has(s)) {
         out.push({
           kind: "point",
           draw: pointDrawing,
@@ -742,25 +746,35 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
   }
 
   /**
-   * Whether series `s`, whose rows look as `own` says, is left to the GPU
-   * painter, as a cloud. It draws circles placed along linear axes, of
-   * columns of numbers, whole or through a series' rows: points in bands
-   * (read through a panel's places) are drawn on the CPU.
+   * The series, whose rows look as `own` says, left to the GPU painter, as
+   * clouds. It draws circles placed along linear axes, of columns of
+   * numbers, whole or through a series' rows: points in bands (read through
+   * a panel's places) are drawn on the CPU. Series share a frame's work, so
+   * all go to the GPU where together they have the points for it and enough
+   * each to be worth a draw; else those that have the points alone.
    */
-  clouded(s: Series, frame: Frame, own?: CloudLooks): boolean {
+  clouded(series: readonly Series[], frame: Frame, own?: CloudLooks): Set<Series> {
+    const found = new Set<Series>();
     if (
       !frame.clouds ||
-      s.length <= CLOUD_POINTS ||
       this.#banded.x ||
       this.#banded.y ||
       frame.x.breaks !== undefined ||
-      this.#symbol !== "circle" ||
-      looksOf([s])?.shape ||
-      this.#samples(s, own ?? this.#looks(frame, looksOf([s])))
+      this.#symbol !== "circle"
     )
-      return false;
-    const [start, end] = this.#visible(s, frame);
-    return end - start > CLOUD_POINTS;
+      return found;
+    const able = series.filter(
+      (s) => !looksOf([s])?.shape && !this.#samples(s, own ?? this.#looks(frame, looksOf([s]))),
+    );
+    let [points, drawn] = [0, 0];
+    for (const s of able) {
+      const [start, end] = this.#visible(s, frame);
+      if (end - start > CLOUD_POINTS) found.add(s);
+      if (end === start || frame.hidden.has(s.key)) continue;
+      points += end - start;
+      drawn++;
+    }
+    return points > CLOUD_POINTS && points >= CLOUD_SERIES * drawn ? new Set(able) : found;
   }
 
   /** Whether overlapping points of a series look like one: filled at full opacity, in colors that all are opaque. */

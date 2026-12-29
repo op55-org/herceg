@@ -169,4 +169,16 @@ export async function run(): Promise<void> {
       { warmup: 5, samples: 40 },
     );
   }
+
+  // Points of many series, which the browser's GPU painter draws: none are placed.
+  const grouped = table({
+    x: Float64Array.from({ length: SCALED }, (_, i) => (i * 7919) % 1000),
+    y: Float64Array.from({ length: SCALED }, (_, i) => (i * 104_729) % 1000),
+    s: Array.from({ length: SCALED }, (_, i) => `s${i % 100}`),
+  });
+  const series = new ChartModel({ marks: [point(grouped, { x: "x", y: "y", series: "s" })] });
+  series.setSize(800, 600, 1);
+  measure("channels: 100k points in 100 series, scene for the GPU", () =>
+    series.scene(estimateText, true),
+  );
 }

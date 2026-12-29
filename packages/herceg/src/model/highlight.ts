@@ -243,19 +243,18 @@ export class Highlighter {
       // finds those on top (`Frame.highlighted`).
       const dimClouds: Geometry[] = [];
       const litClouds: Geometry[] = [];
-      const big =
-        type === "point"
-          ? series.filter((s) => (mark as unknown as PointMark).clouded(s, frame))
-          : [];
-      if (big.length > 0)
-        for (const g of mark.geometry(big, frame, key) as PointGeometry[]) {
-          const s = big.find(({ key }) => key === g.key)!;
+      const big = new Map<string, Series>();
+      if (type === "point")
+        for (const s of (mark as unknown as PointMark).clouded(series, frame)) big.set(s.key, s);
+      if (big.size > 0)
+        for (const g of mark.geometry([...big.values()], frame, key) as PointGeometry[]) {
+          const s = big.get(g.key)!;
           const held = chosen(s);
           const [off, on] = lightClouds(g, split(kit, s, held.selected), held, table, paint);
           dimClouds.push(off);
           litClouds.push(on);
         }
-      const rest = series.filter((s) => !big.includes(s));
+      const rest = series.filter((s) => !big.has(s.key));
       const parts = rest.map((s) => split(kit, s, selectedOf(s)));
       const off = rest.map((s, i) => part(s, OFF, parts[i]!.off));
       const on = rest.map((s, i) => part(s, ON, parts[i]!.on));

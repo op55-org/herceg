@@ -593,6 +593,32 @@ describe("point", () => {
     expect(placed!.count).toBe(n);
   });
 
+  it("leaves series to a GPU painter together where they are worth a draw each", () => {
+    /** Of series of `sizes` points, how many are left to the painter, the first `hidden` hidden. */
+    const clouds = (sizes: number[], hidden = 0, view?: [number, number]) => {
+      const s = sizes.flatMap((size, k) => new Array<string>(size).fill(`s${k}`));
+      const data = table({ x: s.map((_, i) => i), y: s.map((_, i) => i % 7), s });
+      const model = new ChartModel({ marks: [point(data, { x: "x", y: "y", series: "s" })] });
+      model.setSize(600, 300, 1);
+      if (view) model.setView("x", "", view);
+      for (const { key } of model.series().slice(0, hidden)) model.hidden.add(key);
+      const marks = model.scene(estimateText, true).panels[0]!.marks as PointGeometry[];
+      return marks.filter((mark) => mark.cloud).length;
+    };
+    const twelve = new Array<number>(12).fill(1000);
+    expect(clouds(twelve)).toBe(12);
+    expect(clouds(twelve.slice(3))).toBe(0);
+    // By what shows: with series hidden, or in a part of the axis.
+    expect(clouds(twelve, 3)).toBe(0);
+    expect(clouds(twelve, 0, [0, 5000])).toBe(0);
+    // Many of a few points each stay on a canvas, around one large enough alone.
+    const few = new Array<number>(300).fill(40);
+    expect(clouds(few)).toBe(0);
+    expect(clouds([15_000, ...few])).toBe(1);
+    // Small ones among large are drawn with them, not copied between.
+    expect(clouds([...twelve, 5, 5])).toBe(14);
+  });
+
   it("samples opaque points per device pixel only when asked", () => {
     const n = 20_000;
     const dense = table({

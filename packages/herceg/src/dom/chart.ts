@@ -2397,6 +2397,7 @@ export class MountedChart implements Chart, ExportsScene {
    * once what cuts them has loaded.
    */
   #paint(scene: Scene, defer: boolean): void {
+    const usable = this.#clouds?.usable;
     const wanted = paintCanvas(
       this.#canvas!,
       scene,
@@ -2404,6 +2405,8 @@ export class MountedChart implements Chart, ExportsScene {
       !this.#fonts,
       this.#underlay,
     );
+    // A context lost while painting took what it had not copied: once more.
+    if (usable && !this.#clouds!.usable) this.#invalidate(false);
     if (wanted)
       this.#largeLoading ??= loadLarge().then(
         () => this.#paintAgain(),

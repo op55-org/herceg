@@ -324,9 +324,11 @@ Points are drawn per series into a packed coordinate buffer.
 
 ### GPU point clouds
 
-Point series of more than 10,000 visible points, and maps' layers of more
-than 10,000 points, are drawn by the GPU in the browser (`CLOUD_POINTS`: more
-than value transitions move). The mark emits a **point cloud** instead of
+Point series of more than 10,000 visible points, a mark's series that have
+them together, with 200 each or more on average (fewer are not worth a draw
+of their own), and maps' layers of more than 10,000 points, are drawn by the
+GPU in the browser (`CLOUD_POINTS`: more than value transitions move). The
+mark emits a **point cloud** instead of
 pixel coordinates: references to its source columns, the axis mappings (a
 map's points are columns of its projected plane), the table version, and its
 points' looks.
@@ -341,9 +343,17 @@ points' looks.
   A selection draws two clouds, its rows over the others dimmed.
 - A WebGL2 painter loads with a dynamic `import()` the first time a scene
   holds a cloud. One WebGL context serves every chart on the page (browsers
-  allow few); each cloud is drawn into a canvas as large as what it is cut
+  allow few); clouds are drawn into a canvas as large as what they are cut
   to (the plot, or the chart for scatters with a `clip` of false or
-  "chart"), copied into the chart's 2D canvas at its place in paint order.
+  "chart") and copied into the chart's 2D canvas at their place in paint
+  order. The copy takes as long as
+  thousands of points, so clouds painted one after another, cut alike, are
+  drawn over each other and copied once.
+- **Opaque series** cover a pixel by as much as the point covering most of it
+  does, as in one path on a canvas, however many meet there: the first in the
+  painter's canvas by a blend that keeps the greater, and those over other
+  colors by finding the greatest coverage in the depth buffer first and then
+  drawing the points that have it.
 - A new chart uses the painter in its first frame if the current context
   already has all the parts its scene needs. The chart checks for 3D and
   network support on that painter, so losing the context also loses those
