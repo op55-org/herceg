@@ -383,7 +383,7 @@ describe("shapes of many rings on canvas", () => {
         const placed = layout();
         const mark = bars(fillOpacity, edge, placed);
         const drawn = canvasAt(ratio, placed.size);
-        paintBars(drawn, mark, undefined as never);
+        paintBars(drawn, mark, { pixelRatio: ratio } as never);
         const reference = canvasAt(ratio, placed.size);
         closedBars(reference, mark);
         expect(differing(pixels(drawn), pixels(reference))).toBe(0);

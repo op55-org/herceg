@@ -7,21 +7,26 @@ import { KAPPA, markupOf, n, type PathSink, SvgPath } from "./markup.ts";
  * (bars, at their value's end) get corners of up to `rounded.radius` there,
  * no more than half their width or their whole length; closed, or left
  * open for a fill (`open`), which closes them itself (see `RINGS` in
- * draw/polygons.ts).
+ * draw/polygons.ts). Only those `drawn` where given.
  */
-export function traceRects(sink: PathSink, mark: RectGeometry, open = false): void {
+export function traceRects(
+  sink: PathSink,
+  mark: RectGeometry,
+  open = false,
+  drawn?: Uint8Array,
+): void {
   const r = mark.rects;
   const ends = mark.rounded?.ends;
   const radius = mark.rounded?.radius ?? 0;
   for (let i = 0; i < mark.count; i++) {
+    if (drawn && !drawn[i]) continue;
     const x = r[i * 4]!;
     const y = r[i * 4 + 1]!;
     const w = r[i * 4 + 2]!;
     const h = r[i * 4 + 3]!;
     const end = ends ? ends[i]! : NONE;
-    const vertical = end === TOP || end === BOTTOM;
-    const c = end === NONE ? 0 : Math.min(radius, (vertical ? w : h) / 2, vertical ? h : w);
-    if (!(c > 0.5)) {
+    const c = cornerOf(end, radius, w, h);
+    if (!c) {
       sink.rect(x, y, w, h);
       continue;
     }
@@ -205,16 +210,58 @@ function rectElements(mark: RectGeometry): SvgElement[] {
   return elements;
 }
 
+/** A bar's corners' radius, of up to `radius`; half a pixel or less is square. */
+function cornerOf(end: number, radius: number, w: number, h: number): number {
+  const vertical = end === TOP || end === BOTTOM;
+  const c = end === NONE ? 0 : Math.min(radius, (vertical ? w : h) / 2, vertical ? h : w);
+  return c > 0.5 ? c : 0;
+}
+
+/** Bars past which a canvas' path leaves out those behind longer ones. */
+const CROWD = 5000;
+
+/**
+ * Of many bars standing on one line (those with an end to round), which are
+ * the longest at their place, to an eighth of a device pixel and a 16th of
+ * their thickness (thin ones side by side make a shade), on their side of the
+ * line; square ones, too short to round, apart from round ones. The rest are
+ * behind these and add nothing to a path filled once, but
+ * by the thousand they take canvases seconds to fill, and Chrome leaves holes
+ * where 256 overlap. Outlines are drawn over every bar and show them all.
+ */
+function longest(mark: RectGeometry, pixelRatio: number): Uint8Array | undefined {
+  const { rects, count, along, rounded, edge } = mark;
+  if (count < CROWD || edge || !rounded) return undefined;
+  const at = along === "y" ? 1 : 0;
+  const even = Math.min(1 / 8 / pixelRatio, rects[at + 2]! / 16);
+  // In order along the axis, each at a place of its own.
+  let apart = 1;
+  while (apart < count && rects[apart * 4 + at]! > rects[apart * 4 - 4 + at]! + even) apart++;
+  if (apart === count) return undefined;
+  const found = new Map<number, number>();
+  for (let i = 0; i < count; i++) {
+    const end = rounded.ends[i]!;
+    const square = !cornerOf(end, rounded.radius, rects[i * 4 + 2]!, rects[i * 4 + 3]!);
+    const place = Math.round(rects[i * 4 + at]! / even) * 16 + end + (square ? 8 : 0);
+    const other = found.get(place);
+    if (other === undefined || rects[i * 4 + 3 - at]! > rects[other * 4 + 3 - at]!)
+      found.set(place, i);
+  }
+  const drawn = new Uint8Array(count);
+  for (const i of found.values()) drawn[i] = 1;
+  return drawn;
+}
+
 export const rectDrawing: Drawing<RectGeometry> = {
   size: (mark) => mark.count,
   long: 1.6e5,
   elements: rectElements,
   svg: (mark) => markupOf(rectElements(mark)),
-  canvas(context, mark) {
+  canvas(context, mark, { pixelRatio }) {
     const edge = mark.edge;
     context.beginPath();
     // Open unless the outline strokes this path.
-    traceRects(context, mark, !edge || edge.sides !== undefined);
+    traceRects(context, mark, !edge || edge.sides !== undefined, longest(mark, pixelRatio));
     context.globalAlpha = mark.fillOpacity;
     context.fillStyle = mark.fill;
     context.fill();

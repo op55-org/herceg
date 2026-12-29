@@ -121,6 +121,14 @@ Browser-specific choices in the SVG layer and canvas:
   exports cut opaque strokes' paths longer than Chrome's limit
   (`render/long-strokes.ts`). Fills and translucent strokes stay one path in
   both.
+- Canvases take seconds to fill a path of bars that lie over one another by
+  the thousand (a fixed `width`, or many rows a category), and Chrome leaves
+  holes where 256 overlap. From 5,000 bars of a series, a canvas fills only
+  the longest at each place, to 1/16 of a pixel and of a bar's thickness, on
+  each side of zero (`draw/rect.ts`): the others are wholly behind it.
+  Pointers, selections, tables, and SVG have them all. Wide bars that overlap
+  from 256 places still get holes. Outlines show every bar, so outlined bars
+  are all drawn, and stay slow by the hundred thousand.
 - resvg, which draws Python's images, fills a path in time that grows with
   the square of its shapes: 10,000 categories' bars took it 11 s at 384 dpi.
   Python's images draw opaque fills of 200 bars or more in paths of 100 or

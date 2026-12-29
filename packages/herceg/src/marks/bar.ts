@@ -1023,10 +1023,9 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
       const square = outlines.map((outline) => outline?.sides !== undefined);
       // Unstacked bars round the corners at their value's end. The buffer
       // matches the rectangles' capacity, so it grows only when they do.
-      const rounding =
-        !spec.stack && radius > 0
-          ? rects.map((r, part) => frame.bytes(keyOf(part), "ends", Math.ceil(r.length / 4)))
-          : undefined;
+      const rounding = spec.stack
+        ? undefined
+        : rects.map((r, part) => frame.bytes(keyOf(part), "ends", Math.ceil(r.length / 4)));
       const items = keyed && parts === 1 && end - start <= MOVING_BARS;
       const names: (string | number)[] | undefined = items ? [] : undefined;
       const span = items ? frame.floats(s.key, "span", (end - start) * 2) : undefined;

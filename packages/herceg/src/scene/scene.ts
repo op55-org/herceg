@@ -516,8 +516,9 @@ export interface RectGeometry extends Geometry {
    */
   along?: "x" | "y" | "xy" | undefined;
   /**
-   * Bars' rounded value ends: a radius, and per rectangle which end is
-   * rounded (draw/rect.ts: NONE, TOP, BOTTOM, LEFT, RIGHT).
+   * Value ends of bars that stand on one line, as thick as each other: the
+   * radius they are rounded by, and per rectangle which end is rounded
+   * (draw/rect.ts: NONE, TOP, BOTTOM, LEFT, RIGHT).
    */
   rounded?: { radius: number; ends: Uint8ClampedArray } | undefined;
   /** Bars in scenes of charts that animate changed values: what identifies each and where it ends. */
