@@ -2,7 +2,7 @@
 // default, which views and groups do not change; `domain` lists categories in
 // the order their bands take, each keeping its band without rows, with the
 // categories it leaves out after them.
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import { sum } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
@@ -72,6 +72,33 @@ const center = (model: ChartModel, category: string, panel = 0) => {
   const { x } = model.panels()[panel]!;
   return x.map(x.categories!.indexOf(category));
 };
+
+it("measures few of a long axis' labels, and those of categories added", () => {
+  const data = table({
+    name: Array.from({ length: 30_000 }, (_, i) => `item ${i}`),
+    value: Float64Array.from({ length: 30_000 }, (_, i) => i),
+  });
+  const model = new ChartModel({ marks: [bar(data, { x: "name", y: "value" })] });
+  model.setSize(600, 300, 1);
+  let measured = 0;
+  const measure = (text: string, font: string) => {
+    measured++;
+    return estimateText(text, font);
+  };
+  const widest = () => {
+    measured = 0;
+    return model.scene(measure).panels[0]!.axes.find((axis) => axis.side === "bottom")!.ticks
+      .length;
+  };
+  const before = widest();
+  data.append({ name: ["one"], value: [1] });
+  expect(widest()).toBe(before);
+  expect(measured).toBeLessThan(200);
+  // One much wider than the others leaves room for fewer.
+  data.append({ name: ["a category of a long name"], value: [1] });
+  expect(widest()).toBeLessThan(before);
+  expect(measured).toBeLessThan(200);
+});
 
 describe("bands on category axes", () => {
   contractTest("axis.bands.order.default", () => {

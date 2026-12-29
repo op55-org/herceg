@@ -34,6 +34,61 @@ export function widestLine(text: string, measure: (line: string) => number): num
   return text.includes("\n") ? Math.max(...text.split("\n").map(measure)) : measure(text);
 }
 
+/** Latin, Greek, and Cyrillic text, as wide as its characters, each beside the one before it. */
+const PLAIN = /^[\n -~\xa0-\xac\xae-\u024f\u0370-\u0482\u048a-\u052f\u1e00-\u1eff\u2010-\u2027]*$/;
+
+/**
+ * The width of the widest of `labels`. Of more than `many`, plain ones are
+ * measured only where their characters, each as wide as it is after the one
+ * before it (kerning), add up to more than the widest so far. Text in other
+ * scripts, emoji, and combining marks are all measured.
+ */
+export function widestLabel(
+  labels: readonly string[],
+  measure: MeasureText,
+  font: string,
+  many: number,
+): number {
+  let width = 0;
+  let sums: Float64Array | undefined;
+  let first = 0;
+  if (labels.length > many) {
+    const alone: number[] = [];
+    const after: number[][] = [];
+    const sum = (line: string) => {
+      let all = 0;
+      for (let i = 0; i < line.length; i++) {
+        const code = line.charCodeAt(i);
+        alone[code] ??= measure(line[i]!, font);
+        if (i === 0) {
+          all = alone[code];
+          continue;
+        }
+        const before = line.charCodeAt(i - 1);
+        after[before] ??= [];
+        after[before][code] ??= measure(line.slice(i - 1, i + 1), font) - alone[before]!;
+        all += after[before][code];
+      }
+      return all;
+    };
+    let widest = -1;
+    sums = Float64Array.from(labels, (label, i) => {
+      if (!PLAIN.test(label)) return Number.POSITIVE_INFINITY;
+      const all = widestLine(label, sum);
+      if (all > widest) {
+        widest = all;
+        first = i;
+      }
+      return all;
+    });
+    if (widest >= 0) width = measure(labels[first]!, font);
+  }
+  labels.forEach((label, i) => {
+    if (!sums || sums[i]! > width + 0.01) width = Math.max(width, measure(label, font));
+  });
+  return width;
+}
+
 // Advance widths of ASCII 32..126 in Helvetica / Arial, in 1/1000 em. Used to
 // lay out charts where no browser is available (server rendering, exports).
 const WIDTHS = [
@@ -108,7 +163,7 @@ export const estimateText: MeasureText = (text, font) => {
 };
 
 /** Most widths a canvas measurer keeps of a generation, more than a frame of labels measures. */
-const KEPT_WIDTHS = 25_000;
+export const KEPT_WIDTHS = 25_000;
 
 /**
  * Measures with a 2D canvas context, keeping widths by font and string.

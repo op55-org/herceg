@@ -22,11 +22,13 @@ import type {
 import type { AlignGroup } from "../layout/align.ts";
 import { aligned, alignedAt, insideAt } from "../layout/place.ts";
 import {
+  KEPT_WIDTHS,
   lineCount,
   type MeasureText,
   textHeight,
   textItem,
   textWidth,
+  widestLabel,
   wrapText,
 } from "../layout/text.ts";
 import { stackTracks, type TrackRequest } from "../layout/tracks.ts";
@@ -846,6 +848,8 @@ export class ChartModel {
     readonly string[],
     { measure: MeasureText; widths: Map<string, number> }
   >();
+  /** Whether an axis' band labels have been measured. */
+  #labeled = false;
   #margins: Margins = { left: 0, right: 0, columnGap: 0 };
   #layoutKey = "";
   /** Value axes the last scene's width left out, as marks name them. */
@@ -1955,9 +1959,10 @@ export class ChartModel {
   }
 
   /**
-   * The width of the widest of `labels`, measured once per list of band
-   * labels (the chart keeps a list while its bands are unchanged), since
-   * band axes may have thousands of them.
+   * The width of the widest of `labels`, found once per list of band labels
+   * (the chart keeps a list while its bands are unchanged), since band axes
+   * may have thousands of them. The first list's are seldom measured before;
+   * most of later ones' are, whose widths measurers keep.
    */
   #widest(labels: readonly string[], measure: MeasureText, font: string): number {
     let cached = this.#labelWidths.get(labels);
@@ -1967,9 +1972,9 @@ export class ChartModel {
     }
     let width = cached.widths.get(font);
     if (width === undefined) {
-      width = 0;
-      for (const label of labels) width = Math.max(width, measure(label, font));
+      width = widestLabel(labels, measure, font, this.#labeled ? KEPT_WIDTHS : 1000);
       cached.widths.set(font, width);
+      this.#labeled = true;
     }
     return width;
   }

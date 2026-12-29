@@ -11,6 +11,8 @@ import {
   textBox,
   textItem,
   textLines,
+  widestLabel,
+  widestLine,
   wrapText,
 } from "../../src/layout/text.ts";
 import { measurePdfText } from "../../src/render/pdf-fonts.ts";
@@ -252,6 +254,36 @@ describe("text layout", () => {
     // However many are measured at once, the first of them are let go.
     frame(1_000_000, 60_000);
     expect(frame(1_000_000)).toBe(10_000);
+  });
+
+  it("finds the widest of many labels, measuring few of plain text and all of others", () => {
+    // Characters are 10 wide, two capitals 1 closer, "rf" 2 apart; two of ARABIC join into 95, one alone is 5.
+    const ARABIC = "\u0628";
+    let measured = 0;
+    const measure = (text: string) => {
+      measured++;
+      if (text.startsWith(ARABIC)) return text.length > 1 ? 95 : 5;
+      return widestLine(
+        text,
+        (line) =>
+          line.length * 10 -
+          (line.match(/[A-Z](?=[A-Z])/g)?.length ?? 0) +
+          2 * (line.match(/rf/g)?.length ?? 0),
+      );
+    };
+    const labels = Array.from({ length: 5000 }, (_, i) => `item ${1000 + i}`);
+    const widest = (more: string[]) => {
+      measured = 0;
+      return widestLabel([...labels, ...more], measure, "12px x", 1000);
+    };
+    expect(widest([])).toBe(90);
+    expect(measured).toBeLessThan(200);
+    expect(widest(["ABCDEFGHIJ", "abcdefghijk\nab"])).toBe(110);
+    // Longer by its characters, narrower as drawn.
+    expect(widest(["ABCDEFGHIJ", "abcdefghi1"])).toBe(100);
+    expect(widest(["rrrrrfffff", "rfrfrfrfrf"])).toBe(110);
+    expect(widest([ARABIC.repeat(2)])).toBe(95);
+    expect(measured).toBeLessThan(200);
   });
 
   it("gives automatic halos the surface's color, whatever the text's, and others their own", () => {

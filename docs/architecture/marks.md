@@ -428,8 +428,12 @@ group's places need not ascend with the chart's bands; where they do not
 keyboard go by place. Bands are identified by raw value, so
 values whose formatted labels coincide stay separate. Each row's band index
 is computed once per table version (4 bytes per row). Labels thin to every
-k-th band when neighbors would overlap; the widest label is measured once
-per band list. A categorical axis cannot be shared with marks placing
+k-th band when neighbors would overlap; the widest label is found once
+per band list. Of over 1,000 (25,000 once a chart has measured some, whose
+widths its measurer keeps), those in Latin, Greek, or Cyrillic letters are
+measured only where their characters' widths, each after the one before it,
+add up to more than the widest found, and all others are (`widestLabel`).
+A categorical axis cannot be shared with marks placing
 numbers along it.
 
 Waterfalls compute their balances before panel band placement, in chart

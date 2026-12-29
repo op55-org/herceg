@@ -2,7 +2,8 @@
 // their bands in the rows' order and in the dictionary's, as a value changes
 // (the view sorts again and the bands are found again) and in a scene with
 // nothing changed (what an unchanged chart pays), alone and in facets whose
-// panels each order their own.
+// panels each order their own; and a category appended to 100,000, whose
+// labels tell how many the axis has room for.
 
 import { category } from "../../src/data/column.ts";
 import { rowView } from "../../src/data/row-view.ts";
@@ -47,6 +48,23 @@ export async function run(): Promise<void> {
       );
       measure(`${what}: unchanged`, () => model.scene(estimateText), { warmup: 10, samples: 40 });
     }
+
+  const items = table({
+    name: Array.from({ length: 100_000 }, (_, i) => `item ${i}`),
+    value: Float64Array.from({ length: 100_000 }, (_, i) => i % 97),
+  });
+  const model = new ChartModel({ marks: [bar(items, { x: "name", y: "value" })] });
+  model.setSize(800, 400, 1);
+  model.scene(estimateText);
+  let next = items.length;
+  measure(
+    "100,000 bars of a category each: one appended",
+    () => {
+      items.append({ name: [`item ${next++}`], value: [1] });
+      model.scene(estimateText);
+    },
+    { warmup: 5, samples: 20 },
+  );
 }
 
 function brandsTable() {
