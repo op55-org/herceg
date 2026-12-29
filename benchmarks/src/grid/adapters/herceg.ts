@@ -20,12 +20,15 @@
 // draw only text here, and the component's `cells` draw the content.
 // With pinned columns, the first three take `pin: "left"`.
 // With the summary, columns take headings, and the model the view's totals
-// (`rowTotals`), which follow appends and drops as the table streams.
+// (`rowTotals`), which follow appends and drops as the table streams. With
+// groups, the model takes the view's (`groupRows`), and the summed column
+// names the sum as its `aggregate`.
 
 import {
   col,
   count,
   encodedCategory,
+  groupRows,
   max,
   mean,
   min,
@@ -69,6 +72,7 @@ import {
   type Shape,
 } from "../cells.ts";
 import { FORMAT, type GridTable } from "../fixture.ts";
+import { GROUP_BY, GROUP_SUM } from "../groups.ts";
 import {
   C0_COLORS,
   type CellLook,
@@ -249,6 +253,7 @@ export function hercegHandle(
     ...(options.pinned && f < PINNED_COLUMNS && { pin: "left" }),
     ...(looks && ENCODE[field.name] && { encode: ENCODE[field.name] }),
     ...(cells && (CELL_FIELDS as readonly string[]).includes(field.name) && CELLS[field.name]),
+    ...(options.groups && field.name === GROUP_SUM && { aggregate: "sum" }),
     ...(summary && {
       heading: headingsOf(f),
       ...(TOTALS[field.name] && {
@@ -257,9 +262,13 @@ export function hercegHandle(
     }),
   }));
   const totals = summary ? rowTotals(view, { ops: TOTAL_OPS }) : null;
+  const groups = options.groups
+    ? groupRows(view, { by: [GROUP_BY], ops: { sum: sum(GROUP_SUM) } })
+    : undefined;
   const model = createGridModel({
     data: view,
     totals,
+    ...(groups && { groups }),
     columns,
     rowHeight: ROW_HEIGHT,
     locale: FORMAT.locale,
@@ -380,10 +389,14 @@ export function hercegHandle(
       if (evict > 0) source.dropFirst(evict);
       source.append(batchOf(batch));
     },
-    update(field, ids, values) {
+    update(field, ids, values, once) {
       const name = fixture.fields[field]!.name;
       const offset = source.rowOffset;
-      for (let i = 0; i < ids.length; i++) source.set(name, ids[i]! - offset, values[i]!);
+      const write = () => {
+        for (let i = 0; i < ids.length; i++) source.set(name, ids[i]! - offset, values[i]!);
+      };
+      if (once) source.transaction(write);
+      else write();
     },
     selectRange(start, end) {
       model.select(start, "only");
@@ -402,6 +415,7 @@ export function hercegHandle(
       grid.destroy();
       model.dispose();
       totals?.dispose();
+      groups?.dispose();
       view.dispose();
     },
   };

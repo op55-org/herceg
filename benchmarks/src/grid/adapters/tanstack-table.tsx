@@ -22,19 +22,28 @@
 // at the start (`columnPinning`) and their cells sticky at `getStart`, as
 // its column pinning example does, and the column virtualizer keeps them
 // rendered (`rangeExtractor`, as Virtual's sticky example does).
+// With groups, the table takes the grouped and expanded row models and the
+// built-in `sum` (features of their own, so the other scenarios' tables do
+// not carry them).
 
 import {
+  aggregationFn_sum,
   type ColumnFiltersState,
   columnFilteringFeature,
+  columnGroupingFeature,
   columnPinningFeature,
   columnSizingFeature,
   createColumnHelper,
+  createExpandedRowModel,
   createFilteredRowModel,
+  createGroupedRowModel,
   createSortedRowModel,
   type FilterFn,
   filterFn_inNumberRange,
   type ReactTable,
   type RowSelectionState,
+  rowAggregationFeature,
+  rowExpandingFeature,
   rowSelectionFeature,
   rowSortingFeature,
   type SortingState,
@@ -63,7 +72,8 @@ import {
   scrollport,
 } from "../adapter.ts";
 import { CELL_FIELDS, DOM_CELL_CSS, domContent, extentOf } from "../cells.ts";
-import { formatValue, type GridField, type GridTable } from "../fixture.ts";
+import { formatNumber, formatValue, type GridField, type GridTable } from "../fixture.ts";
+import { GROUP_BY, GROUP_SUM, groupText } from "../groups.ts";
 import { type CellLook, cellLook, type LookDomain, LookTracker } from "../looks.ts";
 import { CellView, ReactCell } from "../react-cells.tsx";
 import { headingsOf, TotalsTracker, totalText } from "../summary.ts";
@@ -81,6 +91,16 @@ const features = tableFeatures({
 const pinnedFeatures = tableFeatures({ ...features, columnPinningFeature, columnSizingFeature });
 type Features = typeof pinnedFeatures;
 type Table = ReactTable<Features, RowObject>;
+
+const groupedFeatures = tableFeatures({
+  ...features,
+  columnGroupingFeature,
+  groupedRowModel: createGroupedRowModel(),
+  rowExpandingFeature,
+  expandedRowModel: createExpandedRowModel(),
+  rowAggregationFeature,
+  aggregationFns: { sum: aggregationFn_sum },
+});
 
 const helper = createColumnHelper<Features, RowObject>();
 
@@ -137,6 +157,29 @@ function columnsFor(
   ) as unknown as typeof leaves;
 }
 
+const groupedHelper = createColumnHelper<typeof groupedFeatures, RowObject>();
+
+/** The grouped scenario's columns. Its groups stay collapsed, so cells draw group rows alone. */
+function groupedColumns(fields: GridField[]) {
+  return groupedHelper.columns(
+    fields.map(({ name }) =>
+      groupedHelper.accessor(name, {
+        header: name,
+        cell: ({ row, getValue }) =>
+          name === GROUP_BY
+            ? groupText(getValue() as string | undefined, row.subRows.length)
+            : null,
+        aggregatedCell: ({ getValue }) =>
+          name === GROUP_SUM ? formatNumber(getValue() as number) : null,
+        ...(name === GROUP_SUM && { aggregationFn: "sum" as const }),
+      }),
+    ),
+  );
+}
+
+/** One level of groups, the same array on every render. */
+const GROUPING = [GROUP_BY];
+
 const CSS = `
 .tt-grid{background:#fff;color:#181d1f}
 .tt-grid table{display:grid;border-collapse:collapse}
@@ -172,6 +215,8 @@ interface GridProps {
   totals: { fields: GridField[]; values: Record<string, number> } | undefined;
   /** Names of the columns pinned at the start: the first ones, if any. */
   pinnedIds: string[];
+  /** Whether rows are grouped (`groupedColumns`). */
+  grouped: boolean;
 }
 
 /** A row object's value of a looks field: NaN for missing numbers. */
@@ -187,10 +232,21 @@ function styledLook(cell: Element): CellLook | undefined {
   return { fill: backgroundColor || undefined, color: color || undefined };
 }
 
-function Grid({ state, columns, table: tableRef, scroller, looks, totals, pinnedIds }: GridProps) {
+function Grid({
+  state,
+  columns,
+  table: tableRef,
+  scroller,
+  looks,
+  totals,
+  pinnedIds,
+  grouped,
+}: GridProps) {
   const pinned = pinnedIds.length;
+  // The features a grouped table has besides are read only by `groupedColumns`.
+  const chosen = pinned > 0 ? pinnedFeatures : grouped ? groupedFeatures : features;
   const table = useTable({
-    features: pinned > 0 ? pinnedFeatures : (features as unknown as Features),
+    features: chosen as unknown as Features,
     columns,
     data: state.data,
     getRowId: (row) => String(row.id),
@@ -201,6 +257,7 @@ function Grid({ state, columns, table: tableRef, scroller, looks, totals, pinned
       ...(pinned > 0 && {
         columnPinning: { start: pinnedIds, end: [] },
       }),
+      ...(grouped && { grouping: GROUPING }),
     },
   });
   tableRef.current = table;
@@ -390,11 +447,16 @@ function mount(
     document.head.append(style);
   }
   // Adapter code: the rows' extent, which n4's bars are drawn within.
-  const columns = columnsFor(
-    fields,
-    cells ? { extent: extentOf(gridTable, "n4"), react: options.cells === "framework" } : undefined,
-    options.summary,
-  );
+  const grouped = options.groups === true;
+  const columns = grouped
+    ? (groupedColumns(fields) as unknown as ReturnType<typeof columnsFor>)
+    : columnsFor(
+        fields,
+        cells
+          ? { extent: extentOf(gridTable, "n4"), react: options.cells === "framework" }
+          : undefined,
+        options.summary,
+      );
   const totals = options.summary ? new TotalsTracker(gridTable) : undefined;
   const pinnedIds = options.pinned
     ? fields.slice(0, PINNED_COLUMNS).map((field) => field.name)
@@ -423,6 +485,7 @@ function mount(
           looks={looks}
           totals={summary}
           pinnedIds={pinnedIds}
+          grouped={grouped}
         />,
       ),
     );
@@ -446,7 +509,7 @@ function mount(
         top: scroll.scrollTop,
         left: scroll.scrollLeft,
         rows: scroll.querySelectorAll("tbody tr"),
-        rowId: (row) => Number(row.getAttribute("data-id")),
+        rowId: (row) => (grouped ? undefined : Number(row.getAttribute("data-id"))),
         cells: (row) => row.querySelectorAll("td[data-field]"),
         cellField: (cell) => Number(cell.getAttribute("data-field")),
         selected: (row) => row.getAttribute("aria-selected") === "true",

@@ -8,6 +8,7 @@
 // Untimed verification also compares the library's full display order with
 // the reference. Streaming scenarios are in stream.ts.
 
+import { random } from "../datasets.ts";
 import {
   afterTimers,
   beforePaint,
@@ -19,7 +20,8 @@ import {
 } from "../page/frames.ts";
 import type { Adapter, Operation } from "./adapter.ts";
 import { COLUMN_WIDTH, GRID_HEIGHT, GRID_WIDTH, ROW_HEIGHT } from "./adapter.ts";
-import { dataBytes, type GridTable, gridTable, tableBytes } from "./fixture.ts";
+import { dataBytes, type GridTable, gridTable, tableBytes, updateValues } from "./fixture.ts";
+import { groupedExpectation } from "./groups.ts";
 import {
   applyQuery,
   box,
@@ -429,12 +431,56 @@ async function runSelect(adapter: Adapter, s: GridScenario): Promise<GridResult>
   return { status: "measured", metrics };
 }
 
+/** Writes `batch` cells of random rows in one task, to the frame showing every group's new sum. */
+async function runWriteGrouped(adapter: Adapter, s: GridScenario): Promise<GridResult> {
+  const table = gridTable(s.size, s.seed);
+  const reference = new Reference(table);
+  const field = reference.fieldIndex(s.field!);
+  const element = box();
+  const handle = await adapter.mount(element, table, adapter.prepare(table), { groups: true });
+  const metrics = {
+    toFrame: metric("ms"),
+    processing: metric("ms"),
+    frames: metric("count"),
+    unobservedFrames: metric("count"),
+    checkTime: metric("ms"),
+  };
+  try {
+    await untilCorrect(handle, groupedExpectation(reference), performance.now());
+    for (let i = 0; i < s.warmup + s.samples; i++) {
+      const next = random(i + 1);
+      const ids = new Set<number>();
+      while (ids.size < s.batch!) ids.add(table.firstId + Math.floor(next() * table.length));
+      const rows = [...ids];
+      const values = updateValues(table, field, rows, i, s.seed);
+      reference.update(field, rows, values);
+      const expected = groupedExpectation(reference);
+      await settle();
+      const start = performance.now();
+      handle.update(field, rows, values, s.publish === "once");
+      const processed = performance.now();
+      const correct = await untilCorrect(handle, expected, start);
+      if (i < s.warmup) continue;
+      metrics.toFrame.samples.push(correct.toFrame);
+      metrics.processing.samples.push(processed - start);
+      metrics.frames.samples.push(correct.frames);
+      metrics.unobservedFrames.samples.push(correct.unobserved);
+      metrics.checkTime.samples.push(correct.checking);
+    }
+  } finally {
+    handle.destroy();
+    element.remove();
+  }
+  return { status: "measured", metrics };
+}
+
 const OPERATION: Partial<Record<GridScenario["operation"], Operation>> = {
   sort: "sort",
   filter: "filter",
   select: "select",
   append: "append",
   update: "update",
+  "write-grouped": "group",
 };
 
 /** State for the memory scenario, which the runner drives step by step in a fresh page per sample. */
@@ -517,6 +563,8 @@ export function installGridHarness(adapter: Adapter): void {
           case "append":
           case "update":
             return await runStream(adapter, s);
+          case "write-grouped":
+            return await runWriteGrouped(adapter, s);
           case "memory":
             throw new Error("memory is driven by the runner");
         }

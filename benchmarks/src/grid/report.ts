@@ -238,6 +238,17 @@ export function gridSection(results: GridResults): string {
       ],
     ),
     grid(
+      "Write 100 cells in one task, under one level of groups with a sum (ms to the correct frame; time inside the call)",
+      [
+        ["write-grouped", "Herceg 100 changes, TanStack Table one replacement", withProcessing],
+        [
+          "write-grouped-once",
+          "Herceg one transaction, TanStack Table one replacement",
+          withProcessing,
+        ],
+      ],
+    ),
+    grid(
       "Memory with the grid mounted (retained heap, and growth of the reserved heap while mounting; native input; DOM nodes; canvas)",
       [["memory", "mounted", memory]],
     ),

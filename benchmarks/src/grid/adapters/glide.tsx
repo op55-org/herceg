@@ -681,6 +681,8 @@ export const adapter: Adapter = {
     filter: "external: adapter code (typed-array scan)",
   },
   unsupported: {
+    group:
+      "no grouping or sums of its own: `rowGrouping` collapses rows at the headers an application has worked out",
     "framework-cells":
       "cells are drawn on a canvas: custom cells (the cells scenarios) are drawing callbacks, not React components",
     summary:

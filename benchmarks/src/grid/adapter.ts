@@ -95,8 +95,11 @@ export interface GridHandle {
   filter(filter: RowFilter | null): void | Promise<void>;
   /** Appends rows after the newest and removes the `evict` oldest rows. */
   append(batch: GridTable, evict: number): void;
-  /** Sets field `field` of the rows with identities `ids`. */
-  update(field: number, ids: ArrayLike<number>, values: Float64Array): void;
+  /**
+   * Sets field `field` of the rows with identities `ids`; with `once`,
+   * published as one change by a grid that otherwise publishes each write.
+   */
+  update(field: number, ids: ArrayLike<number>, values: Float64Array, once?: boolean): void;
   /** Selects the displayed rows [start, end) in display order, replacing the selection. */
   selectRange(start: number, end: number): void;
   clearSelection(): void;
@@ -105,7 +108,7 @@ export interface GridHandle {
   destroy(): void;
 }
 
-export type Operation = "sort" | "filter" | "append" | "update" | "select";
+export type Operation = "sort" | "filter" | "append" | "update" | "select" | "group";
 
 export interface Adapter {
   id: string;
@@ -151,6 +154,8 @@ export interface MountOptions {
   summary?: boolean;
   /** Holding the first `PINNED_COLUMNS` columns at the left edge as the others scroll. */
   pinned?: boolean;
+  /** Showing the grouped scenario's groups (groups.ts), whose rows `visible` reads without identities. */
+  groups?: boolean;
 }
 
 /** Row objects for libraries that take them: `id` plus one property per field. */

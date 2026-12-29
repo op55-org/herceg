@@ -2,6 +2,7 @@
 
 import type { RowFilter, SortKey } from "./adapter.ts";
 import type { GridSize } from "./fixture.ts";
+import { GROUP_BY, GROUP_SUM } from "./groups.ts";
 
 export type GridOperation =
   /** Mount from prepared native input and from the columnar fixture (conversion counted); destroy. */
@@ -18,6 +19,8 @@ export type GridOperation =
   | "append"
   /** Change values of random rows on a timer (vsync), up to ten of them on screen. */
   | "update"
+  /** Under one level of groups with a sum (groups.ts), change `batch` cells in one task (see `publish`). */
+  | "write-grouped"
   /** Heap, DOM, and canvas footprint; destroy and repeated mounts. Driven by the runner. */
   | "memory";
 
@@ -40,11 +43,13 @@ export interface GridScenario {
   filter?: RowFilter;
   /** `select`: rows selected at once (1 for a single row; 0.5 means half the rows). */
   select?: number;
-  /** `append`: rows per batch, evicting as many when `evict`. `update`: rows changed per tick. */
+  /** `append`: rows per batch, evicting as many when `evict`. `update` and `write-grouped`: rows changed at a time. */
   batch?: number;
   evict?: boolean;
   /** `update`: the field changed. */
   field?: string;
+  /** `write-grouped`: the writes published one by one, or as one change. */
+  publish?: "each" | "once";
   /** Timer rate and trial length for `append` and `update` (a fixed-duration offered load), and `scroll-trace`. */
   rateHz?: number;
   durationMs?: number;
@@ -554,6 +559,27 @@ function summaryFor(name: SizeName): GridScenario[] {
   ];
 }
 
+/**
+ * Cells changing under groups, as a feed of values into a grouped table
+ * does: each published as a change of its own where the grid's data takes
+ * single writes, or all as one.
+ */
+const WRITE_GROUPED = (["each", "once"] as const).map(
+  (publish): GridScenario => ({
+    id: `grid-100k-write-grouped${publish === "once" ? "-once" : ""}`,
+    sizeName: "100k",
+    size: SIZES["100k"],
+    operation: "write-grouped",
+    field: GROUP_SUM,
+    batch: 100,
+    publish,
+    samples: 20,
+    warmup: 3,
+    timeout: 300,
+    description: `100,000 x 20 under ${GROUP_BY}'s groups with ${GROUP_SUM}'s sum: 100 cells of ${GROUP_SUM} written in one task, published as ${publish === "once" ? "one Herceg transaction" : "100 Herceg changes"} or one TanStack Table replacement`,
+  }),
+);
+
 export const GRID_SCENARIOS: GridScenario[] = [
   ...scenariosFor("10k", false),
   ...scenariosFor("100k", false),
@@ -562,6 +588,7 @@ export const GRID_SCENARIOS: GridScenario[] = [
   ...cellsFor("100k"),
   ...cellsFor("100k", true),
   ...summaryFor("100k"),
+  ...WRITE_GROUPED,
   ...scenariosFor("1m", true),
   ...pinnedFor("1m"),
   ...looksFor("1m"),

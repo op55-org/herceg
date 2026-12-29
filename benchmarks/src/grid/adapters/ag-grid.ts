@@ -365,6 +365,7 @@ export const adapter: Adapter = {
     filter: "native number filter; external filter for category membership",
   },
   unsupported: {
+    group: "row grouping and its aggregation are AG Grid Enterprise's",
     "framework-cells": "AG Grid's React cell renderers need ag-grid-react, which is not installed",
   },
   prepare: rowObjects,
