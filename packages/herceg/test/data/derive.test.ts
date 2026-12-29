@@ -16,7 +16,7 @@ import {
   sum,
   variance,
 } from "../../src/data/aggregations.ts";
-import { category, time } from "../../src/data/column.ts";
+import { category, encodedCategory, time } from "../../src/data/column.ts";
 import { derive, deriveTable } from "../../src/data/derive.ts";
 import { col, when } from "../../src/data/expr.ts";
 import { compileExpression, type Expression } from "../../src/data/expression.ts";
@@ -511,6 +511,34 @@ describe("transforms", () => {
     source.append({ v: [0.7] });
     const [first, ...others] = [...followed, ...ways()].map((t) => values(t as never, "t"));
     for (const other of others) expect(other).toEqual(first);
+  });
+
+  it("adds whole numbers up exactly in every window, and values whose sum overflows by their mean", () => {
+    const v = [0, 0, 0, 4, 3, 7, 11];
+    const sums = (values: number[]) =>
+      derive(table({ v: values })).rolling({ size: 3, ops: { s: { op: "sum", field: "v" } } });
+    for (let from = 0; from < 3; from++)
+      expect(values(sums(v.slice(from)).table(), "s").slice(-4)).toEqual([4, 7, 14, 21]);
+    const [, , huge] = values(sums([9e307, 9e307, -8e307]).table(), "s");
+    expect(Number(huge) / 1e308).toBeCloseTo(1);
+  });
+
+  it("keeps labels in the source's order as rows it dropped in turns renumber them", () => {
+    const labels = Array.from({ length: 73 }, (_, i) => String(i));
+    const codes = Int32Array.from([0, 1, 2, 3, 4, 5]);
+    const source = table(
+      { v: [1, 2, 3, 4, 5, 6], k: encodedCategory(codes, labels) },
+      { maxRows: 6 },
+    );
+    const rolled = derive(source)
+      .rolling({ size: 2, ops: { s: { op: "sum", field: "v" } } })
+      .table();
+    source.transaction(() => {
+      source.append({ v: [7], k: ["0"] });
+      source.append({ v: [8], k: ["1"] });
+    });
+    expect(values(rolled, "s")).toEqual([3, 7, 9, 11, 13, 15]);
+    expect(rolled.categories("k").dictionary).toEqual(source.categories("k").dictionary);
   });
 
   it("reads a change once when made inside the transaction that makes it", () => {

@@ -707,14 +707,15 @@ function rollingOp(
   const capacity = Math.min(size, list.length);
   // Front stack: suffix aggregates, the newest at index 0, `front` of them.
   const fn = new Float64Array(capacity);
+  const fSum = new Float64Array(capacity);
   const fMean = new Float64Array(capacity);
   const fM2 = new Float64Array(capacity);
   const fMin = new Float64Array(capacity);
   const fMax = new Float64Array(capacity);
   let front = 0;
   // Back stack: one running aggregate of the newest values.
-  const back = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
-  const result = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
+  const back = { n: 0, sum: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
+  const result = { n: 0, sum: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
   // Where the next block starts, and the one k is in.
   let next = (size - (number % size)) % size;
   let start = 0;
@@ -724,12 +725,13 @@ function rollingOp(
     if (k === next) {
       // The block before, as suffix aggregates: newest first.
       front = 0;
-      const running = { n: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
+      const running = { n: 0, sum: 0, mean: 0, m2: 0, min: Infinity, max: -Infinity };
       for (let p = k - 1; p >= first; p--) {
         const v = values[list[p]!]! + 0;
-        if (Number.isFinite(v)) add(running, 1, v, 0, v, v);
+        if (Number.isFinite(v)) add(running, 1, v, v, 0, v, v);
         // Stored oldest last: index (k − 1 − p).
         fn[front] = running.n;
+        fSum[front] = running.sum;
         fMean[front] = running.mean;
         fM2[front] = running.m2;
         fMin[front] = running.min;
@@ -743,21 +745,26 @@ function rollingOp(
     // Of the block before, the rows still in the window.
     front = Math.min(front, Math.max(0, start - first));
     const value = values[list[k]!]! + 0;
-    if (Number.isFinite(value)) add(back, 1, value, 0, value, value);
+    if (Number.isFinite(value)) add(back, 1, value, value, 0, value, value);
     // The window: the oldest front aggregate (covering all of the front) and the back.
     reset(result);
     if (front > 0) {
       const top = front - 1;
-      add(result, fn[top]!, fMean[top]!, fM2[top]!, fMin[top]!, fMax[top]!);
+      add(result, fn[top]!, fSum[top]!, fMean[top]!, fM2[top]!, fMin[top]!, fMax[top]!);
     }
-    add(result, back.n, back.mean, back.m2, back.min, back.max);
+    add(result, back.n, back.sum, back.mean, back.m2, back.min, back.max);
     const row = list[k]!;
     switch (op) {
       case "count":
         out[row] = result.n;
         break;
       case "sum":
-        out[row] = result.n > 0 ? result.mean * result.n : Number.NaN;
+        // Added up, so whole numbers stay whole; by the mean where parts overflow.
+        out[row] = !result.n
+          ? Number.NaN
+          : Number.isFinite(result.sum)
+            ? result.sum
+            : result.mean * result.n;
         break;
       case "mean":
         out[row] = result.n > 0 ? result.mean : Number.NaN;
@@ -775,9 +782,10 @@ function rollingOp(
   }
 }
 
-/** Running count, mean, sum of squared deviations, minimum, and maximum. */
+/** Running count, sum, mean, sum of squared deviations, minimum, and maximum. */
 interface Moments {
   n: number;
+  sum: number;
   mean: number;
   m2: number;
   min: number;
@@ -786,6 +794,7 @@ interface Moments {
 
 function reset(m: Moments): void {
   m.n = 0;
+  m.sum = 0;
   m.mean = 0;
   m.m2 = 0;
   m.min = Infinity;
@@ -793,11 +802,20 @@ function reset(m: Moments): void {
 }
 
 /** Combines another aggregate into `m` (Chan, Golub, and LeVeque's pairwise update). */
-function add(m: Moments, n: number, mean: number, m2: number, min: number, max: number): void {
+function add(
+  m: Moments,
+  n: number,
+  sum: number,
+  mean: number,
+  m2: number,
+  min: number,
+  max: number,
+): void {
   if (n === 0) return;
   if (m.n === 0) {
     // Copied: the update would square the mean, which overflows for huge values.
     m.n = n;
+    m.sum = sum;
     m.mean = mean;
     m.m2 = m2;
     m.min = min;
@@ -813,6 +831,7 @@ function add(m: Moments, n: number, mean: number, m2: number, min: number, max: 
   m.mean += delta * weight;
   m.m2 += m2 + delta * (delta * (m.n * weight));
   m.n = total;
+  m.sum += sum;
   if (min < m.min) m.min = min;
   if (max > m.max) m.max = max;
 }
@@ -1191,6 +1210,15 @@ function holdsLabels(table: Table, fields: readonly string[]): boolean {
   return fields.some((field) => table.kind(field) === "category");
 }
 
+/** How often `table` renumbered the labels of those of `fields` it has, as rows dropped. */
+function renumberings(table: Table, fields: readonly string[]): number {
+  let count = 0;
+  for (const field of fields)
+    if (table.has(field) && table.kind(field) === "category")
+      count += table.categories(field).revision;
+  return count;
+}
+
 /** Stops a collected derived table's subscription to its source. */
 const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
@@ -1256,8 +1284,12 @@ export function deriveTable(
   // Rows that keep their source's numbers, which drops leave them with, rather than rows of their own.
   const numbered = transforms.every(keepsRows) && firstRows.get(source)?.number !== null;
   const firstRow = { number: null as number | null };
+  // Fields taken as they are, and how often the source renumbered their labels.
+  const passed = source.fields().filter(passes);
+  let renumbered = 0;
   const caughtUp = () => {
     end = source.rowOffset + source.length;
+    renumbered = renumberings(source, passed);
     if (numbered) firstRow.number = numberOf(source);
   };
   caughtUp();
@@ -1335,11 +1367,12 @@ export function deriveTable(
       !change.updated &&
       !change.inserted &&
       !followed.read &&
-      (dropped === 0 || (numbered && !labeled)) &&
+      (dropped === 0 || (numbered && !labeled && renumberings(source, passed) === renumbered)) &&
       end === source.rowOffset + from &&
       target.length - dropped === from &&
       from > 2 * reach
     ) {
+      const before = renumberings(target, passed);
       caughtUp();
       followed.sizes = sizes.map(() => source.length);
       followed.trace = null;
@@ -1351,7 +1384,9 @@ export function deriveTable(
         if (dropped > 0) rewrite(target, 0, computed(0, reach));
         if (appended > 0) target.append(batchOf(computed(from, source.length)) as never);
       });
-      return;
+      // Labels in the source's order: rows it dropped by turns, dropped here
+      // together, may leave few enough for the labels to be renumbered.
+      if (renumberings(target, passed) === before) return;
     }
     // Rows edited in place, and those whose windows hold them, unless a
     // filter now takes other rows, or an edit is of labels.
