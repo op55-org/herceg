@@ -73,6 +73,9 @@ export function fontKind(family: string): "monospace" | "serif" | "sans" {
   return "sans";
 }
 
+/** The font `estimateText` read last: a chart's labels come many in one font. */
+let estimated = { font: "", size: 12, monospace: false };
+
 /**
  * What SVG from options (`renderToSVG`) measures text with when given
  * neither fonts nor `measureText`, and snapshots without fonts: an estimate
@@ -82,8 +85,11 @@ export function fontKind(family: string): "monospace" | "serif" | "sans" {
  * labels; serif fonts, narrower, are estimated as Helvetica.
  */
 export const estimateText: MeasureText = (text, font) => {
-  const { size, family } = parseFont(font);
-  const monospace = fontKind(family) === "monospace";
+  if (font !== estimated.font) {
+    const { size, family } = parseFont(font);
+    estimated = { font, size, monospace: fontKind(family) === "monospace" };
+  }
+  const { size, monospace } = estimated;
   return widestLine(text, (line) => {
     let units = 0;
     for (let i = 0; i < line.length; i++) {
