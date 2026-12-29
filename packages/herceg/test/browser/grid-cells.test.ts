@@ -812,13 +812,14 @@ describe("custom renderers", () => {
 });
 
 describe("control and composite cells", () => {
-  const buttons = (count: number, interaction: "control" | "composite") => {
+  const buttons = (count: number, interaction: "control" | "composite", tag = "button") => {
     const pressed: string[] = [];
     const renderer: GridCellRenderer = {
       interaction,
       create(host) {
         const made = Array.from({ length: count }, (_, i) => {
-          const button = host.ownerDocument.createElement("button");
+          const button = host.ownerDocument.createElement(tag);
+          if (tag === "input") (button as HTMLInputElement).type = "button";
           button.addEventListener("click", () => pressed.push(`${button.dataset.row}:${i}`));
           host.append(button);
           return button;
@@ -900,6 +901,28 @@ describe("control and composite cells", () => {
     await userEvent.keyboard("{Escape}");
     expect(document.activeElement).toBe(controls(2)[0]);
   });
+
+  it.each(["button", "input"])(
+    "keep the focus of a %s pressed as its element is given another row",
+    async (tag) => {
+      const view = rowView(services(), { filter: ["<", ["field", "id"], 1] });
+      const model = createGridModel({
+        data: view,
+        columns: [{ field: "id" }, { field: "service" }],
+      });
+      const grid = mount(model, { cells: { service: buttons(1, "composite", tag).renderer } });
+      grid.focusCell(0, "service");
+      await userEvent.keyboard("{Enter}");
+      const button = document.activeElement as HTMLElement;
+      let blurs = 0;
+      button.addEventListener("blur", () => blurs++);
+      const text = button.textContent;
+      view.setQuery({ filter: ["==", ["field", "id"], 5] });
+      grid.render();
+      expect(button.textContent).not.toBe(text);
+      expect([document.activeElement, blurs]).toEqual([button, 0]);
+    },
+  );
 
   it("leave the grid with Tab from inside a composite cell, as from the cell", async () => {
     const { grid } = mounted(2, "composite");

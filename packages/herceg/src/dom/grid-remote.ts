@@ -2,13 +2,16 @@
 // over a remote grid model, with what loading adds. Rows still loading are
 // placeholders marked busy (`aria-busy`), the grid itself too while it waits
 // for its query's first rows; rows that failed say so, and a notice under
-// the grid offers to try again. Failures and the model's refusals are
-// announced once each through the grid's live region, which is outside the
-// busy grid so announcements are not held back. A remote pivot's grid
-// (grid-remote-pivot.ts) loads its rows so too, and adds its own words.
+// the grid offers to try again. While a new sort waits for its first rows,
+// the rows drawn before stay, dimmed: the model knows them no more, so they
+// are a picture alone (inert), and no press or key reaches a row through
+// them. Failures and the model's refusals are announced once each through the
+// grid's live region, which is outside the busy grid so announcements are not
+// held back. A remote pivot's grid (grid-remote-pivot.ts) loads its rows so
+// too, and adds its own words; it keeps none for a new sort.
 
 import type { Schema } from "../data/table.ts";
-import type { ShownRow } from "../grid/base.ts";
+import type { GridRef, ShownRow } from "../grid/base.ts";
 import type { GridMessages } from "../grid/messages.ts";
 import type { RemoteGridModel, RemoteGridRow, RemoteGridStatus } from "../grid/remote.ts";
 import type { RemotePivotModel } from "../grid/remote-pivot.ts";
@@ -33,8 +36,17 @@ const INSTRUCTIONS = `Rows load as they come into view. ${CELL_KEYS} Space selec
 const GROUP_INSTRUCTIONS =
   " Rows are grouped. Enter on a group expands or collapses it, and Space selects the rows matching it. On a row's first cell, Right Arrow expands a group, Left Arrow collapses it, and Left Arrow on a collapsed group or a group's row goes to the group holding it.";
 
+/**
+ * How opaque rows of the order before a new sort are: plain text keeps a
+ * contrast of 5 or more in every built-in theme, in selected rows too. They
+ * dim after a moment, so an answer that comes at once causes no flicker.
+ */
+const DIMMED = 0.7;
+
 const CSS = `.herceg-grid [data-state] [aria-colindex]{color:var(--hg-muted)}
 .herceg-grid [data-state=failed] [aria-colindex="1"],.herceg-grid [data-state=refused] [aria-colindex="1"]{font-style:italic}
+.herceg-grid [data-outdated]{opacity:${DIMMED};transition:opacity 150ms 100ms}
+@media (prefers-reduced-motion:reduce){.herceg-grid [data-outdated]{transition-duration:0s}}
 .herceg-grid .hg-status{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;gap:8px;align-items:center;padding:4px 8px;background:var(--hg-surface);border-top:1px solid var(--hg-rule)}
 .herceg-grid .hg-status[hidden],.herceg-grid .hg-status [hidden]{display:none}
 .herceg-grid .hg-status button{font:inherit}
@@ -196,10 +208,21 @@ export class LoadingRows implements GridExtras {
     return this.model.exactRowCount;
   }
 
-  row(element: HTMLElement, row: ShownRow): void {
+  /** A loaded row of the order before a new sort stays, but where the focus is: that row says it is loading. */
+  stays(element: HTMLElement, ref: GridRef, index: number): boolean {
+    const { model } = this;
+    return (
+      ref.scope === (model as RemoteGridModel).outdated &&
+      !element.dataset.state &&
+      model.focus?.rowIndex !== index
+    );
+  }
+
+  row(element: HTMLElement, row: ShownRow, stays: boolean): void {
     const state =
       row.kind === "placeholder" ? (row as RemoteGridRow & { kind: "placeholder" }).state : "";
-    setAttribute(element, "data-state", state);
+    setAttribute(element, "data-state", stays ? "" : state);
+    setAttribute(element, "data-outdated", stays ? "true" : "");
     setAttribute(element, "aria-busy", state === "loading" ? "true" : undefined);
   }
 

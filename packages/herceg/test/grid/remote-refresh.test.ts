@@ -5,7 +5,12 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createRemoteGridModel, type RemoteGridModel } from "../../src/grid/remote.ts";
-import type { GridSource, LocateRequest, RowsRequest } from "../../src/grid/source.ts";
+import {
+  type GridSource,
+  GridSourceError,
+  type LocateRequest,
+  type RowsRequest,
+} from "../../src/grid/source.ts";
 
 const models: { dispose(): void }[] = [];
 afterEach(() => {
@@ -483,4 +488,32 @@ describe("a refresh", () => {
     await settle();
     expect([m.top, top(m)]).toEqual([2_920 * m.rowHeight, "record 2860"]);
   });
+});
+
+it.each([
+  ["unavailable", "failed"],
+  ["window-refused", "refused"],
+] as const)("rows held for a refresh say that their groups were %s", async (code, state) => {
+  const { grid } = source(
+    groups([
+      ["a", 350],
+      ["b", 150],
+    ]),
+  );
+  const m = model(grid, ["region"]);
+  await settle();
+  m.setExpanded(["a"], true);
+  await settle();
+  await readTo(m, 200);
+  const { rows } = grid;
+  grid.rows = () => Promise.reject(new GridSourceError(code, "No"));
+  m.refresh();
+  expect(m.row(200)).toMatchObject({ kind: "placeholder", state: "loading" });
+  await settle();
+  expect(m.row(200)).toMatchObject({ kind: "placeholder", state });
+  grid.rows = rows;
+  if (state === "failed") m.retry();
+  else m.refresh();
+  for (let i = 0; i < 2; i++) await settle();
+  expect(m.keyAt(200)).toBe(199);
 });

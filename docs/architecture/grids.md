@@ -533,6 +533,17 @@ source never settles hold nothing it read.
 goes to its column's header and back to its record once a source with
 `locate` finds it.
 
+**A new sort's wait** is the DOM grid's alone. The model drops the old
+blocks as for any query, so its reads and commands know only the new
+order; it keeps the scope of the rows' refs (`outdated`) while the query
+differs from theirs in its sorts alone and no answer came or failed; none
+where groups were expanded, whose rows have no place until their parents
+come. A mounted row with a ref of that scope stays as drawn
+(`GridExtras.stays`), found by its ref's id, which is its list and place.
+It keeps that ref, which the model finds nowhere, and is `inert`, so no
+event can reach a row through it. Its text, and what a renderer's context
+reads, are all that is held of the old order.
+
 **A refresh** keeps the view. The new revision's root starts as long as
 the old one, and `hold` (`grid/remote-list.ts`) gives it held lists for
 the old tree's expanded groups, at their places and lengths (an estimated

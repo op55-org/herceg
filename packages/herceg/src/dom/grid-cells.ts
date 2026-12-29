@@ -484,6 +484,11 @@ export class CellHost {
     return controlsOf(held.renderer);
   }
 
+  /** Whether a cell holds the view its column's renderer now draws with. */
+  renders(cell: HostedCell, column: string): boolean {
+    return cell.held?.type === "custom" && cell.held.renderer === this.#renderers.get(column);
+  }
+
   /** Moves the focus into a composite cell's first control (Enter or F2 on the cell); whether it did. */
   enter(cell: HostedCell): boolean {
     const { held } = cell;

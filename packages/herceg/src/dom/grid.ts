@@ -249,6 +249,11 @@ interface Row {
   header: boolean;
   /** What a partly selected row says of its selection (see `selectionNote`). */
   note?: string | undefined;
+  /**
+   * Whether it shows another row than the one at its place: one that stays
+   * (see `GridExtras.stays`), or, reused, one not drawn yet.
+   */
+  old: boolean;
 }
 
 /**
@@ -265,8 +270,14 @@ export interface GridExtras {
   summary?(): string | null;
   /** The rows there are for assistive technology, null when unknown; the model's row count by default. */
   rowCount?(): number | null;
-  /** Marks a mounted row as it is drawn. */
-  row?(element: HTMLElement, row: ShownRow): void;
+  /**
+   * Whether a mounted row of a query since replaced (`ref`) stays as it was
+   * drawn, in place of the row now at `index`. It keeps its ref, which the
+   * model finds no more, and is inert, so nothing reaches a row through it.
+   */
+  stays?(element: HTMLElement, ref: GridRef, index: number): boolean;
+  /** Marks a mounted row as it is drawn, or `stays` as it was. */
+  row?(element: HTMLElement, row: ShownRow, stays: boolean): void;
   /** Marks a cell as its text is written, which it gives: the totals row's by its `read`, a row's by what it reads. */
   cell?(element: HTMLElement, row: number, column: number, read?: GridCellRead): string;
   /**
@@ -587,6 +598,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     if (this.#destroyed) return;
     // First: cleanups below run renderers' code, which may call back into the grid.
     this.#destroyed = true;
+    this.#endEdit();
     this.#controls.destroy();
     this.#extras.destroy?.();
     this.#host.destroy();
@@ -726,13 +738,17 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     }
     this.#dirty = false;
     const model = this.model;
-    // What the frame draws: changes made as it draws (by a focus listener) are the next frame's.
-    const revision = model.revision;
-    // A request to move the focus in made as it draws (by a framework's commit) is the next's too.
-    let requested = this.#focusRequested;
-    this.#focusRequested = false;
+    let revision: number;
     this.#rendering = true;
     try {
+      // Its listeners may change the model, or destroy the grid: before anything is read.
+      this.#endEdit();
+      if (this.#destroyed) return;
+      // What the frame draws: changes made as it draws (by a focus listener) are the next frame's.
+      revision = model.revision;
+      // A request to move the focus in made as it draws (by a framework's commit) is the next's too.
+      let requested = this.#focusRequested;
+      this.#focusRequested = false;
       const count = model.rowCount;
       // The model's layout is of placed columns, which say what they show.
       const layout = model.columnLayout as readonly PlacedColumn[];
@@ -756,15 +772,25 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const focus = model.focus;
       if (this.root.getRootNode() !== this.#styled) this.#adopt();
       const holding = this.#scroller.contains(focusedIn(this.root)) || requested;
+      // Something the frame runs may move the page's focus out (to a dialog
+      // it opened): the grid takes it back only when asked to.
+      const holds = () => {
+        const { activeElement, body } = this.root.ownerDocument;
+        const away =
+          activeElement !== null &&
+          activeElement !== body &&
+          !this.#scroller.contains(focusedIn(this.root));
+        return requested || (holding && !away);
+      };
       // While it holds the page's focus, the focused cell stays mounted wherever it is scrolled.
       const keep = holding ? focus : null;
       this.#drawHeader(shown, keep, layout);
       if (!this.#drawRows(shown, keep, shift, layout)) {
         if (this.#destroyed) return;
-        // Cells left unwritten, and looks and kinds unread, are the next frame's.
-        for (const row of this.#rows) row.written = null;
+        // Rows not reached, and looks unread, are the next frame's; those showing others, out of reach.
+        for (const row of this.#rows) if (row.old) row.element.inert = true;
         this.#looks = Number.NaN;
-        if (requested) this.#focusRequested = true;
+        if (holds()) this.#focusRequested = true;
         // Out of view no frame comes: what was handed over goes now, hosts let go of too.
         if (!this.#visible && this.#host.pending) this.#host.hand(false);
         this.#invalidate();
@@ -783,14 +809,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         // A framework's draw destroyed the grid.
         if (this.#destroyed) return;
       }
-      // A framework's commit may have moved the page's focus out (to a dialog
-      // it opened): the grid takes it back only when asked to.
-      const page = this.root.ownerDocument.activeElement;
-      const away =
-        page !== null &&
-        page !== this.root.ownerDocument.body &&
-        !this.#scroller.contains(focusedIn(this.root));
-      this.#placeFocus(focus, requested || (holding && !away));
+      this.#placeFocus(focus, holds());
       // Once: a second text would take the first's place in the live region unread.
       const said = this.#extras.drawn?.(this.#scroller, this.#sorted) ?? this.#sorted;
       if (said) this.#say(said);
@@ -800,6 +819,43 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     }
     this.#drawn = revision;
     if (this.#listeners.get("render")?.size) this.#emit("render", { revision });
+  }
+
+  /**
+   * Ends an edit under way in a cell this frame takes away, or gives another
+   * row: the focus goes to the grid, so the editor's `change` and `blur`
+   * fire as its own row's, its view still there. The rows are inert
+   * meanwhile: a listener cannot focus an editor again (to have a value
+   * corrected), which would then hold another row's.
+   */
+  #endEdit() {
+    const model = this.model;
+    let active = focusedIn(this.root);
+    const cell = this.#holding(active)?.cell;
+    if (!cell || active === cell.element) return;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    // Other controls (buttons, links) keep the focus where their element stays.
+    if (
+      !active?.matches(
+        "input:not([type=button],[type=submit],[type=reset],[type=image]),textarea,select",
+      ) &&
+      !(active as HTMLElement).isContentEditable
+    )
+      return;
+    const at = this.#cellOf(cell.element);
+    const focus = model.focus;
+    if (
+      !this.#destroyed &&
+      at !== null &&
+      at.rowIndex === focus?.rowIndex &&
+      at.column === focus.column &&
+      this.#host.renders(cell, at.column) &&
+      model.row(at.rowIndex).kind === "row"
+    )
+      return;
+    this.#body.inert = true;
+    this.#scroller.focus({ preventScroll: true });
+    this.#body.inert = false;
   }
 
   /**
@@ -984,10 +1040,18 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     const previous = new Map<number | string, Row>();
     for (const row of this.#rows) if (row.ref) previous.set(row.ref.id, row);
     const entries = indices.map((index) => model.row(index));
-    const found = entries.map(({ ref }) => {
+    const found = entries.map(({ ref }, k) => {
       const row = previous.get(ref.id);
+      if (!row) return undefined;
       // Rows of another scope (from before a reset, or of groups replaced) may share ids.
-      if (row?.ref?.scope !== ref.scope) return undefined;
+      if (row.ref!.scope !== ref.scope) {
+        const { written, header } = row;
+        // Not one a frame cut short left unwritten, nor a group's header, whose
+        // cells go by the columns' places, once those changed.
+        if (!written || (header && written.layout !== layout)) return undefined;
+        if (!this.#extras.stays?.(row.element, row.ref!, indices[k]!)) return undefined;
+        row.old = true;
+      }
       previous.delete(ref.id);
       return row;
     });
@@ -998,11 +1062,12 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       const entry = entries[k]!;
       // The same row may come with a new ref (its group collapsed and expanded again).
       if (row) {
-        row.ref = entry.ref;
+        if (row.ref!.scope === entry.ref.scope) row.ref = entry.ref;
         return row;
       }
       const reused = free.pop() ?? this.#newRow();
       reused.ref = entry.ref;
+      reused.old = true;
       reused.written = null;
       // Group headers and table rows mark selection differently.
       reused.selected = null;
@@ -1052,38 +1117,21 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         row.width = this.#spacer.width;
         row.element.style.width = `${row.width}px`;
       }
-      this.#placeInTree(row.element, entry, grouped);
-      this.#extras.row?.(row.element, entry);
-      const selected = model.selectionState(index);
-      // A row loading (a placeholder) and the group it becomes keep one ref, and one element.
-      const header = entry.kind === "group";
-      if (row.selected !== selected || row.header !== header) {
-        row.selected = selected;
-        row.header = header;
-        // A group's header can be partly selected, which its checkbox says.
-        const whole = header ? undefined : String(selected === "all");
-        setAttribute(row.element, "aria-selected", whole);
-        row.element.dataset.selection = selected;
+      const stays = row.ref !== entry.ref;
+      this.#extras.row?.(row.element, entry, stays);
+      if (!stays) {
+        this.#placeInTree(row.element, entry, grouped);
+        this.#markSelection(row, entry, index);
       }
-      // A row partly selected through lineage (data-selection "some") says
-      // how much, and a group's header without a checkbox how many of its rows.
-      const note =
-        model.selectionNote?.(index) ??
-        (header && !model.groupCheckboxes
-          ? (model.messages.groupSelection?.(selected) ??
-            `${selected[0]!.toUpperCase()}${selected.slice(1)} of its rows selected`)
-          : undefined);
-      if (row.note !== note) {
-        row.note = note;
-        setAttribute(row.element, "aria-description", note || undefined);
-      }
+      const selected = row.selected!;
       // A table row's cells keep their text while their columns only move or
       // resize; a group's header's first cell names the group, so its text
       // goes with the columns' places.
       const written = row.written;
       const stale =
         written?.version !== entry.version || (entry.kind !== "row" && written.layout !== layout);
-      row.written = { version: entry.version, layout };
+      // Until its cells are: a frame cut short among them writes them all again.
+      row.written = null;
       const columns = columnsOf(shown, keep?.rowIndex === index ? keep : null, layout);
       row.cells = this.#mountCells(row.element, row, row.cells, columns, layout);
       if (this.#destroyed || model.revision !== drawing) return false;
@@ -1091,6 +1139,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         const column = layout[cell.column]!;
         const controls = entry.kind === "group" && cell.column === 0;
         this.#place(cell, column, layout);
+        // Of a row that stays, only cells given another column since are written: as the row loading there.
+        if (stays && cell.content === column.content) continue;
         const host = hosted[cell.column] && entry.kind === "row";
         // Rows of other kinds, and columns drawing text alone, write text.
         if (cell.held && !host) {
@@ -1127,8 +1177,39 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
           (c) => (looks ? model.lookAt(index, c) : undefined),
         );
       }
+      row.written = { version: entry.version, layout };
+      row.old = stays;
+      if (row.element.inert !== stays) row.element.inert = stays;
     }
     return true;
+  }
+
+  /** Writes how much of the row at `index` is selected, where it changed. */
+  #markSelection(row: Row, entry: ShownRow, index: number) {
+    const model = this.model;
+    const selected = model.selectionState(index);
+    // A row loading (a placeholder) and the group it becomes keep one ref, and one element.
+    const header = entry.kind === "group";
+    if (row.selected !== selected || row.header !== header) {
+      row.selected = selected;
+      row.header = header;
+      // A group's header can be partly selected, which its checkbox says.
+      const whole = header ? undefined : String(selected === "all");
+      setAttribute(row.element, "aria-selected", whole);
+      row.element.dataset.selection = selected;
+    }
+    // A row partly selected through lineage (data-selection "some") says
+    // how much, and a group's header without a checkbox how many of its rows.
+    const note =
+      model.selectionNote?.(index) ??
+      (header && !model.groupCheckboxes
+        ? (model.messages.groupSelection?.(selected) ??
+          `${selected[0]!.toUpperCase()}${selected.slice(1)} of its rows selected`)
+        : undefined);
+    if (row.note !== note) {
+      row.note = note;
+      setAttribute(row.element, "aria-description", note || undefined);
+    }
   }
 
   /**
@@ -1338,6 +1419,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       width: -1,
       selected: null,
       header: false,
+      old: false,
     };
   }
 

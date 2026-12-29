@@ -102,6 +102,7 @@ import type { RemoteRead } from "./remote-export.ts";
 import {
   at,
   attach,
+  awaitedAt,
   blockAt,
   bound,
   checkLength,
@@ -218,6 +219,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     revision: Revision;
     controller: AbortController;
   } | null = null;
+  /** Of a query that is another sorted anew, the token of the one whose rows were shown (see `outdated`). */
+  #outdated: Revision["token"] | null = null;
   /** Groups' selected and loaded records, counted per selection and state of the blocks. */
   #countedSelection: RemoteSelection | null = null;
   #countedArrangement = -1;
@@ -325,6 +328,17 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       estimate,
       totals: this.#totals && this.#totalsState(),
     };
+  }
+
+  /**
+   * While a new sort waits for its first answer, the scope of the refs of
+   * the rows loaded before it, whose places the new order's rows take: the
+   * DOM grid leaves those it drew in place meanwhile. Null otherwise: once
+   * an answer comes or fails, and after any other change of the query.
+   * @internal
+   */
+  get outdated(): Revision["token"] | null {
+    return this.#outdated && this.status.starting ? this.#outdated : null;
   }
 
   /** The rows the grid shows when every list's length is known (for assistive technology), else null. */
@@ -965,9 +979,8 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
   }
 
   protected placeOf(rowIndex: number): { list: List; ordinal: number; run: number } {
-    let { list, ordinal } = at(this.#revision.root, rowIndex, this.current().length);
-    // A list held from before a refresh waits for its parent's window, which places it.
-    while (list.held) ({ list, ordinal } = list.holder!);
+    const shown = at(this.#revision.root, rowIndex, this.current().length);
+    const { list, ordinal } = awaitedAt(shown.list, shown.ordinal);
     // The rows of groups expanded come between a list's own.
     return { list, ordinal, run: list.children.length > 0 ? 1 : list.span - ordinal };
   }
@@ -1017,10 +1030,11 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
     return true;
   }
 
-  /** Where the row at `rowIndex` is: its list and place there, its block, and its row in it. */
+  /** Where the row at `rowIndex` is: its list and place there, its block (or the one it waits for), and its row in it. */
   #at(rowIndex: number) {
     const { list, ordinal } = at(this.#revision.root, rowIndex, this.current().length);
-    const { block, row } = blockAt(list, ordinal);
+    const awaited = awaitedAt(list, ordinal);
+    const { block, row } = blockAt(awaited.list, awaited.ordinal);
     return { list, ordinal, block, row };
   }
 
@@ -1279,6 +1293,15 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       restore = { key: this.#restore.key, column: focus.column };
     this.#restore = forget(this.#restore);
     this.#kept = forget(this.#kept);
+    // Sorted another way, and again before the first answer, the rows shown stand in for
+    // the new order's; not among groups expanded, which come after their parents' answer.
+    const [rows, sort] = apart(query);
+    const [oldRows, oldSort] = apart(old.query);
+    const outdated =
+      rows === oldRows && sort !== oldSort
+        ? (this.outdated ??
+          (old.snapshot === null || old.root.children.length > 0 ? null : old.token))
+        : null;
     this.restart();
     // Another calendar is another grouping: its buckets are others.
     const regrouped = groupingOf(old.query) !== groupingOf(query);
@@ -1291,6 +1314,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
       controller: kept.record !== undefined && this.source.locate ? new AbortController() : null,
     };
     this.#revision = revision;
+    this.#outdated = outdated;
     this.#restore =
       restore && this.source.locate
         ? { ...restore, revision, controller: new AbortController() }
@@ -1808,6 +1832,12 @@ function named(aggregates: readonly GridAggregate[]): NamedAggregate[] {
 /** An aggregate as messages write it: `sum(v)`, or a named one's name. */
 function described({ op, field, aggregate }: GridAggregate): string {
   return op === undefined ? `"${aggregate}"` : `${op}(${field ?? ""})`;
+}
+
+/** Which rows and groups a query shows, and how it sorts them, as JSON. */
+function apart({ sort, group, ...rest }: GridRecordQuery): [rows: string, sort: string] {
+  const { sort: groupSort, ...groups } = group ?? {};
+  return [JSON.stringify([rest, groups]), JSON.stringify([sort, groupSort])];
 }
 
 /** Whether two checked lists of totals ask the same of the source. */

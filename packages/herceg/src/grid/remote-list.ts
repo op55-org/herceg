@@ -343,6 +343,16 @@ export function blockAt(list: List, ordinal: number): { block: Block | undefined
   return { block: list.blocks.get(index), row: ordinal - index * size };
 }
 
+/**
+ * The place whose window a row waits for: its own, or in a list held from
+ * before a refresh, its holder's, whose window places the list.
+ */
+export function awaitedAt(list: List, ordinal: number): { list: List; ordinal: number } {
+  let at = { list, ordinal };
+  while (at.list.held) at = at.list.holder!;
+  return at;
+}
+
 /** The key path of the group at row `row` of a loaded block of groups. */
 export function groupPath({ list, data }: Block, row: number): GroupKey {
   return [...list.parent, valueAt(data!, list.revision.by[list.depth]!, row)];

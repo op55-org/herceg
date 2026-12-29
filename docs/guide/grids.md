@@ -550,6 +550,18 @@ createGrid(element, {
   shows a group's row, when the renderer is replaced
   (`grid.update({ cells })`; `cells: undefined` gives columns their own
   cells back), and with the grid.
+- **Another record.** A view may be given another record through `update`,
+  after a sort for example, its host and controls the same: it writes
+  everything that is the record's there.
+- **Edits.** Before a frame takes away the cell of an editor holding the
+  focus (`input`, `textarea`, `select`, or editable content), or gives it
+  another record, the grid takes the focus back: the browser's `change` and
+  `blur` fire on the editor while its view still shows its record, for the
+  listeners attached then, which cannot keep the focus there. That does not cover a grid
+  destroyed or unmounted during an edit: a listener destroying the grid
+  removes the others, and React calls no `onBlur` of a root it unmounts.
+  Where that may happen, or an editor saves on Enter alone, keep the draft
+  by the record's key on each `input` (React's `onChange`).
 - **The cell** (`GridCellContext`) is the model's read of it (`state`,
   `value`, `text`, `look`, `link`, `bar`, `sparkline`), its `row`, `rowIndex`,
   `column`, and `selected`, and `read(field)` of the fields the renderer
@@ -1102,6 +1114,37 @@ const source: GridSource = {
 a window the source [refuses on its own](#windows-a-source-refuses) reads
 "Not loaded". `model.status` says what is loading, what failed, and what
 is cached.
+
+<a id="while-a-new-sort-loads"></a>**While a new sort loads,** the rows drawn before stay in their places,
+dimmed after a tenth of a second, until the new order's first answer
+comes. Any other change of the query (a filter, groups, a pivot) and
+`refresh()` show placeholders at once, as rows not drawn before the sort
+do when they are scrolled to.
+
+- **They are a picture of the old order, out of reach** (`inert`, and
+  hidden from screen readers). Presses on them do nothing: no selection,
+  no `rowClick`, no link or button in a cell. The model already holds the
+  new order: `row(rowIndex)` gives placeholders, `keyAt` null, and
+  `status.starting` is true. Headers show the sort asked for, the grid is
+  `aria-busy`, and only the sort is announced.
+- **The focus** goes to its column's header, as on any new query. Moved
+  back into the rows by keys, it goes by the new order's places: the row
+  it is on reads "Loading…" and cannot be selected yet. Ctrl+A, Escape,
+  and selections a page makes work, and show once the rows come. A copy of
+  selected rows says they are not loaded.
+- **An edit** in a cell ends, its `change` and `blur` firing while the view
+  still shows its record, as whenever its row goes
+  ([Edits](#cells)).
+- **Another sort meanwhile** replaces the first, whose answer is dropped;
+  the same rows stay. A sort back to the order shown asks again too.
+- **A sort that fails** shows its rows as failed, under the notice below,
+  and the old ones go. One never answered leaves them dimmed.
+- **Groups' headers** stay while all are collapsed, unless columns are
+  moved or resized meanwhile. With groups expanded, placeholders show at
+  once: the grid is as long as its groups alone until they come and open
+  again, so a view past that length goes toward the top.
+- `.herceg-grid [data-outdated]` selects these rows, for a page to dim
+  otherwise.
 
 **Failures** show in a notice under the rows, in one sentence the grid
 also announces, the source's message after the colon:

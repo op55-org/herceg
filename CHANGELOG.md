@@ -132,7 +132,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   [Remote grids](docs/guide/grids.md#remote-grids) support named
   aggregates, calendar buckets, numeric bins, source-defined text order
   and equality, exact decimal digits, estimated lengths, refused windows,
-  and refresh that preserves expanded groups and scroll position.
+  and refresh that preserves expanded groups and scroll position. While a
+  [new sort loads](docs/guide/grids.md#while-a-new-sort-loads), the rows
+  stay in place, dimmed.
   [Remote pivots](docs/guide/grids.md#remote-pivots) sort at the source,
   read hundreds of keys across in
   [blocks](docs/guide/grids.md#blocks-of-keys-across) as they are scrolled
