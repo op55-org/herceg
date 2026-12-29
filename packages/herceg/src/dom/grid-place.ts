@@ -89,21 +89,40 @@ export function setText(text: Text, value: string) {
 }
 
 /**
- * Puts `elements` in `parent` in this order, with no other children. The
- * element `fixed` holds the page's focus and stays put; the others move
- * around it, each only if it is out of place.
+ * Puts `elements` in `parent` in this order, with no other children, moving
+ * as few as it can: browsers style, lay out, and paint an element that moves
+ * anew, and it loses the page's focus. The one holding that (`fixed`) stays
+ * put, and with it the most elements already in order with it and each other.
  */
 export function arrange(parent: Element, elements: readonly Element[], fixed: Element | null) {
-  if (elements.length === 0) return;
-  let pivot = fixed ? elements.indexOf(fixed) : -1;
-  if (pivot < 0) {
-    pivot = 0;
-    if (parent.firstElementChild !== elements[0]) parent.prepend(elements[0]!);
+  const places = new Map<Element, number>();
+  for (let child = parent.firstElementChild; child; child = child.nextElementSibling)
+    places.set(child, places.size);
+  const held = fixed ? elements.indexOf(fixed) : -1;
+  const at = elements.map((element) => places.get(element) ?? -1);
+  // The longest ascending run of places, gaps allowed: for each length, the
+  // element that ends such a run earliest, and for each element the one before it.
+  const ends: number[] = [];
+  const before: number[] = [];
+  for (let k = 0; k < at.length; k++) {
+    const place = at[k]!;
+    if (place < 0 || (held >= 0 && k !== held && k < held !== place < at[held]!)) continue;
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (at[ends[middle]!]! < place) low = middle + 1;
+      else high = middle;
+    }
+    before[k] = ends[low - 1] ?? -1;
+    ends[low] = k;
   }
-  for (let k = pivot + 1; k < elements.length; k++)
-    if (elements[k]!.previousElementSibling !== elements[k - 1])
-      elements[k - 1]!.after(elements[k]!);
-  for (let k = pivot - 1; k >= 0; k--)
-    if (elements[k]!.nextElementSibling !== elements[k + 1])
-      parent.insertBefore(elements[k]!, elements[k + 1]!);
+  let stays = ends.at(-1) ?? -1;
+  let next: Element | null = null;
+  for (let k = elements.length - 1; k >= 0; k--) {
+    const element = elements[k]!;
+    if (k === stays) stays = before[k]!;
+    else parent.insertBefore(element, next);
+    next = element;
+  }
 }

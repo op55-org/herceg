@@ -1093,7 +1093,7 @@ every grid, as a click after a pause meets them; they are not throughput.
 | Operation | Measures |
 | --- | --- |
 | `mount` | Create the grid from prepared native input, and from the shared columns (conversion included), to the first correct frame; destroy it. |
-| `scroll` | 40 steps of the scroll offset (a screen down, three columns across, both, or to the last row and back), each to its correct frame. Herceg scales scrolling above 8 million pixels of rows, so at 1M rows a scroll lands within one scaled pixel of the requested offset. |
+| `scroll` | 40 steps of the scroll offset (a screen down, three rows down as a wheel does, three columns across, a screen down and columns across, or to the last row and back), each to its correct frame. Herceg scales scrolling above 8 million pixels of rows, so at 1M rows a scroll lands within one scaled pixel of the requested offset. |
 | `scroll-trace` | Three seconds with vsync of scrolling down at 3,000 px/s (and across at 1,500 px/s for `diagonal`), the offset set every frame; or (`wheel`) 50 px wheel events every 16 ms sent through the DevTools protocol on a fixed schedule. Frame intervals, dropped and long frames, incomplete frames (not showing the rows for the offset just before painting), and for wheel traces the events received and distance scrolled. |
 | `sort`, `filter` | From source order to the result, each sample from a reset grid; also the time inside the library's call. |
 | `select` | Under a sort, select one displayed row, or the first half of the rows in display order, and read the selection back. |

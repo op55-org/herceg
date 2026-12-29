@@ -193,6 +193,7 @@ export function gridSection(results: GridResults): string {
     ]),
     grid("Scroll a step to its correct frame (ms)", [
       ["scroll-vertical", "a screen down", withFrames("stepToFrame")],
+      ["scroll-rows", "three rows down", withFrames("stepToFrame")],
       ["scroll-horizontal", "three columns across", withFrames("stepToFrame")],
       ["scroll-diagonal", "both", withFrames("stepToFrame")],
       ["scroll-end", "to the last row and back", withFrames("stepToFrame")],

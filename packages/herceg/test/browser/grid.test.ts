@@ -625,6 +625,73 @@ describe("streaming grids", () => {
     expect(root.scrollTop).toBe(28 * 170);
   });
 
+  it.each<[string, boolean]>([
+    ["", false],
+    [" with the focused cell out of view", true],
+  ])("move only the rows and cells coming into view as they scroll%s", async (_, held) => {
+    const t = requests(500, { maxRows: 500 });
+    const wide = Array.from({ length: 40 }, (_, i) => ({
+      id: `c${i}`,
+      field: "id" as const,
+      width: 80,
+    }));
+    const grid = mount(model(t, wide));
+    const root = scroller(grid);
+    if (held) grid.focusCell(20, "c0");
+    const cell = document.activeElement;
+    root.scrollTop = 28 * 100;
+    root.scrollLeft = 800;
+    await frames();
+    expect(rowAt(grid, 20) !== null).toBe(held);
+    let blurs = 0;
+    grid.root.addEventListener("focusout", () => blurs++);
+    const inserted = async (change: () => void) => {
+      const added: Node[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const { addedNodes } of records) added.push(...addedNodes);
+      });
+      observer.observe(grid.root, { childList: true, subtree: true });
+      change();
+      await frames();
+      observer.disconnect();
+      const indexes = bodyRows(grid).map((row) => Number(row.getAttribute("aria-rowindex")));
+      expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+      for (const row of grid.root.querySelectorAll("[role=row]")) {
+        const columns = [...row.children].map((c) => Number(c.getAttribute("aria-colindex")));
+        expect(columns).toEqual([...columns].sort((a, b) => a - b));
+      }
+      return {
+        rows: added.filter((node) => (node as Element).role === "row").length,
+        cells: added.filter((node) => (node as Element).role?.match(/gridcell|header/)).length,
+      };
+    };
+    /** The indices of the last row and column mounted. */
+    const last = () => {
+      const row = bodyRows(grid).at(-1)!;
+      return [row.ariaRowIndex, row.lastElementChild!.ariaColIndex].map(Number);
+    };
+    const lines = bodyRows(grid).length + 1;
+    const [row, column] = last() as [number, number];
+    expect(await inserted(() => (root.scrollTop += 28 * 3))).toEqual({ rows: 3, cells: 0 });
+    expect(last()).toEqual([row + 3, column]);
+    expect(await inserted(() => (root.scrollTop -= 28 * 3))).toEqual({ rows: 3, cells: 0 });
+    expect(last()).toEqual([row, column]);
+    // Two columns: two cells of each row, and of the header's.
+    for (const by of [160, -160]) {
+      const { rows, cells } = await inserted(() => (root.scrollLeft += by));
+      expect(rows).toBe(0);
+      expect(cells).toBeLessThanOrEqual(2 * lines);
+      expect(last()).toEqual([row, by > 0 ? column + 2 : column]);
+    }
+    root.scrollTop = root.scrollHeight;
+    await frames();
+    const rolled = await inserted(() => t.append({ id: [500], ms: [0], at: [0], host: ["web"] }));
+    expect(rolled.rows).toBeLessThanOrEqual(2);
+    expect(bodyRows(grid).at(-1)!.textContent).toMatch(/^500/);
+    if (held) expect(document.activeElement).toBe(cell);
+    expect(blurs).toBe(0);
+  });
+
   it("keep the top row as sorted rows arrive above it, and follow filters", async () => {
     const t = requests(300);
     const data = rowView(t, { sort: [{ field: "id", order: "descending" }] });

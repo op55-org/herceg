@@ -40,8 +40,9 @@ import { runStream } from "./stream.ts";
 
 export type { GridResult } from "./page.ts";
 
-/** Scroll step sizes: about a screen of rows, three columns. */
+/** Scroll step sizes: about a screen of rows, a wheel's few, three columns. */
 const PAGE_DOWN = 20 * ROW_HEIGHT;
+const ROWS_DOWN = 3 * ROW_HEIGHT;
 const PAGE_RIGHT = 3 * COLUMN_WIDTH;
 /** Scripted scrolling speed, CSS pixels per second. */
 const TRACE_SPEED = { vertical: 3000, horizontal: 1500 };
@@ -132,9 +133,10 @@ async function runMount(adapter: Adapter, s: GridScenario): Promise<GridResult> 
   return { status: "measured", metrics };
 }
 
-/** Scroll offsets for step `i`: a screen down, three columns across (back and forth), or both. */
+/** Scroll offsets for step `i`: a screen or a few rows down, three columns across (back and forth), or a screen and columns. */
 function scrollStep(s: GridScenario, i: number, rows: number, fields: number): [number, number] {
   if (s.direction === "end") return i % 2 === 0 ? [rows * ROW_HEIGHT, 0] : [0, 0];
+  if (s.direction === "rows") return [(i + 1) * ROWS_DOWN, 0];
   const range = Math.max(PAGE_DOWN, rows * ROW_HEIGHT - 2 * GRID_HEIGHT);
   const top = s.direction === "horizontal" ? 0 : ((i + 1) * PAGE_DOWN) % range;
   const span = Math.max(COLUMN_WIDTH, fields * COLUMN_WIDTH - GRID_WIDTH - COLUMN_WIDTH);

@@ -30,10 +30,11 @@ export interface GridScenario {
   operation: GridOperation;
   /**
    * Scroll direction for `scroll` and `scroll-trace`; `end` jumps between the
-   * last row and the top; `wheel` scrolls down with wheel events the runner
-   * dispatches through the browser.
+   * last row and the top; `rows` goes down a few rows a step, as a wheel
+   * does; `wheel` scrolls down with wheel events the runner dispatches
+   * through the browser.
    */
-  direction?: "vertical" | "horizontal" | "diagonal" | "end" | "wheel";
+  direction?: "vertical" | "rows" | "horizontal" | "diagonal" | "end" | "wheel";
   /** Sort applied by the operation (`sort`) or before it (`select`, `append`, `update`). */
   sort?: SortKey[];
   filter?: RowFilter;
@@ -101,7 +102,7 @@ function scenariosFor(name: SizeName, stress: boolean): GridScenario[] {
       stress: true,
       description: `${shape}: mount to first correct frame, then destroy`,
     },
-    ...(["vertical", "horizontal", "diagonal", "end"] as const).map((direction) => ({
+    ...(["vertical", "rows", "horizontal", "diagonal", "end"] as const).map((direction) => ({
       id: id(`scroll-${direction}`),
       size,
       operation: "scroll" as const,
@@ -113,7 +114,9 @@ function scenariosFor(name: SizeName, stress: boolean): GridScenario[] {
       description:
         direction === "end"
           ? `${shape}: jump to the last row and back`
-          : `${shape}: ${direction} scroll steps of a screen`,
+          : direction === "rows"
+            ? `${shape}: scroll steps down of three rows`
+            : `${shape}: ${direction} scroll steps of a screen`,
     })),
     ...(["vertical", "diagonal", "wheel"] as const).map((direction) => ({
       id: id(`trace-${direction}`),
@@ -416,14 +419,17 @@ function cellsFor(name: SizeName, framework = false): GridScenario[] {
       warmup: big ? 1 : 3,
       description: `${shape} with ${cells}: mount to the first correct frame`,
     },
-    ...(["vertical", "diagonal"] as const).map((direction) => ({
+    ...(["vertical", "rows", "diagonal"] as const).map((direction) => ({
       ...common,
       id: id(`scroll-${direction}`),
       operation: "scroll" as const,
       direction,
       samples: big ? 10 : 40,
       warmup: big ? 2 : 5,
-      description: `${shape} with ${cells}: ${direction} scroll steps of a screen`,
+      description:
+        direction === "rows"
+          ? `${shape} with ${cells}: scroll steps down of three rows`
+          : `${shape} with ${cells}: ${direction} scroll steps of a screen`,
     })),
     ...(["vertical", "diagonal"] as const).map((direction) => ({
       ...common,
