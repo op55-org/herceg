@@ -141,7 +141,9 @@ class ChartWidget(anywidget.AnyWidget):
     Several outputs of one widget show the same chart and stay in step.
     """
 
-    _esm = _render.asset_path("herceg-widget.js")
+    # The text, not its path: anywidget watches a file for each widget it is
+    # given one by, which would keep closed widgets, and their data, for good.
+    _esm = _render.asset("herceg-widget.js")
     # The whole chart, as a browser draws it when it connects. It is built
     # from the current data each time it is sent, so a browser that connects
     # or reloads after updates draws them; the updates themselves travel as

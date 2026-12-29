@@ -1,5 +1,7 @@
 import datetime as dt
+import gc
 import threading
+import weakref
 
 import numpy as np
 import pandas as pd
@@ -187,6 +189,16 @@ def test_a_rolling_window_lets_labels_go_as_the_browsers_table_does(ordered):
     # What packages/herceg/test/data/table-edges.test.ts finds in the browser's.
     assert held["dictionary"] == ["r66", "r67", "r68", "r69", "a"]
     assert np.frombuffer(state["buffers"][held["codes"]], "<i4").tolist() == [2, 3, 4]
+
+
+def test_a_closed_widget_is_let_go_with_its_data():
+    widget = hg.Chart({"x": [1, 2], "y": [3, 4]}).line(x="x", y="y").widget()
+    # anywidget would hold every widget given its module by a file's path.
+    held = weakref.ref(widget)
+    widget.close()
+    del widget
+    gc.collect()
+    assert held() is None
 
 
 def test_an_ordered_window_lets_labels_go_before_an_appends_own():
