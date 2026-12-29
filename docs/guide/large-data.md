@@ -21,7 +21,7 @@ fast.
 
 | `renderer` | Draws marks in |
 | --- | --- |
-| `"auto"` (default) | SVG until a scene draws more than 4,000 points (line vertices, bars, points, or heatmap cells, after level of detail, and labels and rules, one each), Canvas from then on, back to SVG below 2,000. |
+| `"auto"` (default) | SVG until a scene draws more than 4,000 points (line vertices, bars, points, or heatmap cells, after level of detail, and labels and rules, one each), Canvas from then on, back to SVG below 2,000. In a chart that draws no text among its marks, a heatmap's cell (columns x rows, as drawn) counts as four: a heatmap alone is on Canvas over 1,000 cells, back in SVG below 500. |
 | `"svg"` | SVG always. |
 | `"canvas"` | Canvas always; axes, labels, and the legend stay SVG and HTML. |
 

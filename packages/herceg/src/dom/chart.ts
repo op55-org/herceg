@@ -196,6 +196,24 @@ type SharedSelection = [
 const CANVAS_ABOVE = 4000;
 /** Below this many, "auto" moves them back (hysteresis avoids flapping). */
 const SVG_BELOW = 2000;
+
+/** Kinds of geometry holding text, which the browser finds and selects in SVG alone. */
+const TEXTUAL = new Set(["text", "labels", "shapes"]);
+
+/**
+ * A scene's drawn points with a heatmap's cells counted four times: each is
+ * an SVG element, written again as its values change, which canvas does
+ * faster from a few hundred cells up. 0 where the marks hold text.
+ */
+function weightOf({ vertices, panels }: Scene): number {
+  let weight = vertices;
+  for (const { marks } of panels)
+    for (const mark of marks) {
+      if (TEXTUAL.has(mark.kind)) return 0;
+      if (mark.kind === "raster") weight += 3 * mark.draw.size(mark);
+    }
+  return weight;
+}
 const DEFAULT_HEIGHT = 320;
 
 let nextId = 0;
@@ -466,6 +484,8 @@ export class MountedChart implements Chart, ExportsScene {
   #held: Event[] | null = [];
   #canvas: HTMLCanvasElement | null = null;
   #onCanvas = false;
+  /** On the canvas for a heatmap's cells alone, not for how many points are drawn. */
+  #forCells = false;
   /** What draws under map marks, and whether incoming tiles need a canvas repaint. */
   #underlay: MountedUnderlay | undefined;
   #repaint = false;
@@ -2971,11 +2991,13 @@ export class MountedChart implements Chart, ExportsScene {
     this.#hydrating = false;
 
     const renderer = this.#options.renderer ?? "auto";
-    this.#onCanvas =
-      !svg &&
-      (renderer === "canvas" ||
-        (renderer === "auto" &&
-          (this.#onCanvas ? scene.vertices >= SVG_BELOW : scene.vertices > CANVAS_ABOVE)));
+    const auto = !svg && renderer === "auto";
+    const past = (count: number, was: boolean) => (was ? count >= SVG_BELOW : count > CANVAS_ABOVE);
+    const many = auto
+      ? past(scene.vertices, this.#onCanvas && !this.#forCells)
+      : !svg && renderer === "canvas";
+    this.#forCells = auto && !many && past(weightOf(scene), this.#onCanvas);
+    this.#onCanvas = many || this.#forCells;
     this.#underlay?.frame(scene, this.#onCanvas);
     if (this.#onCanvas) {
       if (!this.#canvas) {

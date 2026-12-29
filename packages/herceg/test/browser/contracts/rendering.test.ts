@@ -8,7 +8,9 @@
 import { describe, expect } from "vitest";
 import { table } from "../../../src/data/table.ts";
 import type { Chart } from "../../../src/dom/chart.ts";
+import { heatmap } from "../../../src/marks/heatmap.ts";
 import { line } from "../../../src/marks/line.ts";
+import { text } from "../../../src/marks/text.ts";
 import { expectDrawn } from "../../contracts/drawn.ts";
 import {
   cellsOf,
@@ -172,5 +174,24 @@ describe("rendering.auto", () => {
     chart.update({ marks: lines(10) });
     chart.render();
     expect(chart.root.querySelector("canvas")).toBeNull();
+    // A heatmap's cells count four times, but not beside text the browser finds in SVG.
+    const cells = (n: number, labelled = false) => {
+      const i = Float64Array.from({ length: n }, (_, k) => k);
+      const grid = table({ x: i.map((k) => k % 25), y: i.map((k) => Math.floor(k / 25)), v: i });
+      const map = heatmap(grid, { x: "x", y: "y", color: "v" });
+      const peak = text(table({ x: [1], y: [1], l: ["Peak"] }), { x: "x", y: "y", label: "l" });
+      chart.update({ marks: labelled ? [map, peak] : [map] });
+      chart.render();
+      return chart.root.querySelector("canvas") !== null;
+    };
+    expect(cells(1000)).toBe(false);
+    expect(cells(1025)).toBe(true);
+    // Not back at once as cells go, until under 500.
+    expect(cells(500)).toBe(true);
+    expect(cells(475)).toBe(false);
+    expect(cells(2500, true)).toBe(false);
+    // Nor once such text joins cells on the canvas.
+    expect(cells(2500)).toBe(true);
+    expect(cells(2500, true)).toBe(false);
   });
 });

@@ -128,7 +128,10 @@ line at 800 px is under the threshold at DPR 1 and over it at DPR 2. The
 thresholds have not been tuned with benchmarks. A label or a rule is an SVG
 element or two of its own, which a canvas redraws faster from a few hundred
 up; it still counts as one, because the browser finds, selects, and copies
-only text in SVG.
+only text in SVG. A heatmap's cell is an SVG element too, and its markup is
+written again with its color: 2,500 cells taking new values cost Chrome
+7.7 ms of CPU a frame in SVG and 1.1 ms on a canvas. So a cell counts as four points
+where the marks hold no text (`weightOf` in `dom/chart.ts`).
 
 The GPU is not a `renderer` value: point clouds and large 3D charts go to a
 WebGL2 painter by size, inside Canvas or automatic rendering (see
