@@ -93,6 +93,19 @@ describe("linear ticks", () => {
     expect(niceDomain(-12, 87, 5)).toEqual([-20, 100]);
     expect(niceDomain(9.7, 0.13, 10)).toEqual([10, 0]);
   });
+
+  it("keeps values a rounding apart inside a nice domain", () => {
+    // Equal averages often differ in their last digit; both ends rounded to
+    // one value, and the chart was blank.
+    for (const lo of [12.5, 99.9, 98765.4321]) {
+      const hi = lo + 2 ** Math.floor(Math.log2(lo) - 52);
+      const [start, stop] = niceDomain(lo, hi, 5);
+      expect(start).toBeLessThanOrEqual(lo);
+      expect(stop).toBeGreaterThanOrEqual(hi);
+    }
+    // 0.018 / 0.002 * 0.002 is 0.018000000000000002, past the lowest value.
+    expect(niceDomain(0.018, 0.0278, 12)).toEqual([0.018, 0.028]);
+  });
 });
 
 describe("LinearScale", () => {

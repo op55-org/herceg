@@ -141,8 +141,8 @@ describe("points streaming under a pointer", () => {
   });
 
   it("read nothing on an axis that places no value", () => {
-    // Values a rounding apart, for which an axis this tall finds no ends.
-    const data = table({ x: [1, 2], y: [110.00000000000003, 110.00000000000004] });
+    // Values whose span no double holds, for which the axis finds no ends.
+    const data = table({ x: [1, 2], y: [-1.7e308, 1.7e308] });
     const model = new ChartModel({ marks: [point(data, { x: "x", y: "y" })] });
     model.setSize(480, 200, 1);
     model.scene(estimateText);

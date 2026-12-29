@@ -95,8 +95,10 @@ export function niceDomain(
       if (!ends.every(Number.isFinite) || ends[0] > lo || ends[1] < hi) break;
       [lo, hi] = ends;
     } else {
-      lo = Math.floor(lo / step) * step;
-      hi = Math.ceil(hi / step) * step;
+      // Multiples of a step near the values' precision (99.9 and the next
+      // double) can round to inside the domain, or both ends to one value.
+      lo = Math.min(lo, Math.floor(lo / step) * step);
+      hi = Math.max(hi, Math.ceil(hi / step) * step);
     }
     previous = step;
   }
