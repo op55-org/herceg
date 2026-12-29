@@ -154,11 +154,18 @@ controls over it.
   content changed, so the overlay is apart from the marks: in Chrome, a
   hover over 4,000 SVG paths paints 0.08 ms a move (0.2 ms with the CPU
   idle), where an overlay inside the data's SVG would paint every path
-  again, 0.3-0.4 ms (2 ms idle). The browser may still raster again the
-  tiles under what changed, marks included. The overlay has no
-  compositing layer of its own: `will-change: transform` would give it
-  one, and Chrome's GPU process would hold 18 MB more for 10 synced charts
-  with their cursors shown, and 285 MB more for 100.
+  again, 0.3-0.4 ms (2 ms idle).
+- **What a hover rasterizes.** In one layer, the browser would still
+  rasterize the marks around whatever moved: without a GPU, 4 ms a move
+  over four SVG lines of 990 points. So while a mouse or pen is over a
+  chart whose marks are SVG, the group of what the pointer draws is a
+  compositing layer of its own (`will-change: opacity`), and the same move
+  takes under 1 ms. Only that group, not the overlay: the overlay's box
+  covers the legend, whose text would lose its subpixel edges in a layer
+  over it. Only the chart under the pointer, as a layer holds pixels: with
+  one for every chart sharing a cursor, Chrome's GPU process held 18 MB
+  more for 10 charts, and 285 MB more for 100. In a rotated parent, Chrome
+  draws the tooltip's text a little softer meanwhile.
 - The overlay is made the first time something draws there (a cursor, a
   selection, a lasso), right after the data's SVG, and kept until the chart
   goes: a chart nothing draws over has none, which saves about 3.4 KB of

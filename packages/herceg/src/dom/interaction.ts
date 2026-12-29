@@ -207,6 +207,8 @@ export interface InteractionHost {
   readonly model: ChartModel;
   /** The pointer overlay, the `<svg>` over the chart's marks and axes; made when first asked for. */
   overlay(): SVGSVGElement;
+  /** Whether a canvas draws the marks. */
+  onCanvas(): boolean;
   /** The live region, which reads sentences aloud. */
   readonly live: HTMLElement;
   /** The legend: its element, whose presses and clicks are its own, the entry each click was on, and its lost focus. */
@@ -2536,6 +2538,13 @@ export class Interaction {
         : undefined;
     const drawn = (showTooltip || !(own ?? cue) ? shown : []).concat(cue ?? []);
     if (drawn.length && !this.#feedback.parentNode) host.overlay().append(this.#feedback);
+    // Under a moving pointer, what it draws is a compositing layer of its
+    // own: else each move rasterizes the SVG marks around it again (a canvas
+    // is a layer already). Not the whole overlay, whose box covers the
+    // legend: text over it would lose its subpixel edges. As a layer holds
+    // pixels, charts sharing the cursor have none.
+    this.#feedback.style.willChange =
+      this.#pointer && !this.#touch && !host.onCanvas() ? "opacity" : "";
     while (lines.length < drawn.length) {
       const line = svgElement(document, "line", { "stroke-width": "1" });
       this.#dots.before(line);

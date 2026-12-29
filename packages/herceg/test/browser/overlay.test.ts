@@ -215,6 +215,42 @@ describe("the pointer overlay", () => {
     }
   });
 
+  it("is a layer of its own only under a mouse over SVG marks, which it would rasterize again", async () => {
+    const layered = (chart: Chart) =>
+      [...chart.root.querySelectorAll("g")].filter((g) => g.style.willChange).length;
+    const input = async (chart: Chart, type: string, pointerType = "mouse") => {
+      const rect = chart.root.getBoundingClientRect();
+      const at = middle(chart);
+      chart.root.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: type === "pointermove",
+          clientX: rect.left + at.x,
+          clientY: rect.top + at.y,
+          pointerId: MOUSE,
+          pointerType,
+        }),
+      );
+      await frame();
+      await frame();
+      return layered(chart);
+    };
+    const marks = [line(data, { x: "t", y: ["a", "b"] })];
+    const chart = await mount({ renderer: "svg", marks });
+    expect(await input(chart, "pointermove")).toBe(1);
+    expect(await input(chart, "pointerleave")).toBe(0);
+    expect(await input(chart, "pointermove")).toBe(1);
+    // Reading on with the keyboard.
+    chart.root.focus();
+    chart.root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await frame();
+    await frame();
+    expect(crosshairs(chart.root)).toHaveLength(1);
+    expect(layered(chart)).toBe(0);
+    expect(await input(chart, "pointermove", "touch")).toBe(0);
+    const canvas = await mount({ renderer: "canvas", marks });
+    expect(await input(canvas, "pointermove")).toBe(0);
+  });
+
   it("adds nothing for assistive technology to read", async () => {
     const chart = await mount({
       renderer: "svg",

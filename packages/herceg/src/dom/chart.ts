@@ -3349,6 +3349,7 @@ export class MountedChart implements Chart, ExportsScene {
       root: this.root,
       model: this.#model,
       overlay: () => this.#svg.overlay(),
+      onCanvas: () => this.#onCanvas,
       live: this.#live,
       legend: this.#legend,
       anchors: () => this.#anchors?.layer,
