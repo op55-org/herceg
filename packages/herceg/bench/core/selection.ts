@@ -1,6 +1,6 @@
 // Brushing a scatter of a million rows, with a histogram, a box plot, and a
 // violin following, each alone too; toggling one row; and bars of groups'
-// means and medians following through lineage.
+// means and medians following through lineage. Then what legend entries stand for.
 
 import { mean } from "../../src/data/aggregations.ts";
 import { category } from "../../src/data/column.ts";
@@ -24,6 +24,7 @@ import type { ChartMark } from "../../src/marks/mark.ts";
 import { point } from "../../src/marks/point.ts";
 import { violin } from "../../src/marks/violin.ts";
 import { coverageWork } from "../../src/model/coverage.ts";
+import { legendMembers } from "../../src/model/legend.ts";
 import { lineage } from "../../src/model/lineage-kit.ts";
 import { membershipOf } from "../../src/model/memberships.ts";
 import { ChartModel } from "../../src/model/model.ts";
@@ -242,4 +243,12 @@ export async function run(): Promise<void> {
     console.log(`  a step: ${read} incidences read, ${again} counts made again`);
   }
   means.dispose();
+
+  // `getLegend`, and each frame of a legend that selects, ask for every entry.
+  const keys = Array.from({ length: 500 }, (_, i) => `["m","host ${i}"]`);
+  const hidden = { groups: new Map(keys.map((key, i) => [key, `host ${i}`])) };
+  measure("legend: what 500 entries stand for", () => {
+    const members = legendMembers(hidden, keys);
+    for (const key of hidden.groups.values()) members([key]);
+  });
 }

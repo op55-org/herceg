@@ -54,19 +54,34 @@ describe("legend members", () => {
     return model;
   }
   /** What each legend entry stands for, as references. */
-  const references = (model: ChartModel) =>
-    model.legendEntries().map(({ key }) => {
-      const { series, items } = legendMembers(
-        model.hidden,
-        [key],
-        model.series().map((s) => s.key),
-      );
+  const references = (model: ChartModel) => {
+    const members = legendMembers(
+      model.hidden,
+      model.series().map((s) => s.key),
+    );
+    return model.legendEntries().map(({ key }) => {
+      const { series, items } = members([key]);
       const { marks } = model.config;
       return [
         ...series.map((s) => referenceOf("series", s, marks)),
         ...items.map((i) => referenceOf("item", i, marks)),
       ].filter((reference) => reference !== undefined);
     });
+  };
+
+  it("lists what several keys stand for once, in the order drawn", () => {
+    const groups = new Map([
+      ["a1", "a"],
+      ["b1", "b"],
+      ["a2", "a"],
+      ["slice", "b"],
+    ]);
+    const members = legendMembers({ groups }, ["a1", "b1", "a2"]);
+    expect(members(["b", "a2", "a", "none"])).toEqual({
+      series: ["a1", "b1", "a2"],
+      items: ["slice"],
+    });
+  });
 
   it("lists every series of an identity a line and an area share, and none of marks without an id", () => {
     const latency = table({ t: [0, 1], p50: [1, 2], p99: [3, 4] });

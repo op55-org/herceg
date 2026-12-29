@@ -43,6 +43,7 @@ import {
   stepPoint,
   type Visit,
 } from "../model/keyboard.ts";
+import type { LegendMembers } from "../model/legend.ts";
 import type { Say } from "../model/messages.ts";
 import type { ChartModel, DrawnAxes, DrawnPanel, Inspection } from "../model/model.ts";
 import type { earliest } from "../model/nearest.ts";
@@ -215,8 +216,8 @@ export interface InteractionHost {
   readonly legend: Pick<Legend, "element" | "clicked" | "focused">;
   /** What holds the chart's anchors (dom/anchors.ts), whose input is the application's; undefined before the first. */
   anchors(): HTMLElement | undefined;
-  /** What a legend entry of `keys` (its own, or its targets) stands for (see `legendMembers`). */
-  members(keys: readonly string[]): { series: string[]; items: string[] };
+  /** What legend entries' keys (their own, or their targets) stand for (see `legendMembers`). */
+  members(): (keys: readonly string[]) => LegendMembers;
   /** What a legend entry of `keys` acts on, as references name it. */
   references(keys: readonly string[]): (SeriesReference | ItemReference)[];
   readonly events: Emitter;
@@ -2256,8 +2257,11 @@ export class Interaction {
    * stand for, or where they name none, the layout marks' items that stand
    * for them (a pie's slices).
    */
-  #legendNames(targets: string | readonly string[]): ["series" | "items", string[]] {
-    const { series, items } = this.#host.members([targets].flat());
+  #legendNames(
+    targets: string | readonly string[],
+    members = this.#host.members(),
+  ): ["series" | "items", string[]] {
+    const { series, items } = members([targets].flat());
     return series.length > 0 ? ["series", series] : ["items", items];
   }
 
@@ -2282,9 +2286,10 @@ export class Interaction {
         .map((entry, i) => ({ ...entry, button: buttons[i]! }))
         .filter(({ button }) => button);
     }
-    for (const { guide, item, button } of this.#legendEntries) {
-      if (guide.action !== "select") continue;
-      const [kind, keys] = this.#legendNames(item.selects ?? item.key);
+    const selects = this.#legendEntries.filter(({ guide }) => guide.action === "select");
+    const members = selects.length > 0 ? this.#host.members() : undefined;
+    for (const { item, button } of selects) {
+      const [kind, keys] = this.#legendNames(item.selects ?? item.key, members);
       const chosen = new Set(this.#heldOf(kind));
       const on = keys.length > 0 && keys.every((key) => chosen.has(key));
       const { say } = this.#host.model;

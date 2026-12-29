@@ -36,7 +36,7 @@ import { axisGuide } from "../model/axis-guide.ts";
 import { chartDescription, describeChart } from "../model/describe.ts";
 import { LOADED as compilers, GUIDE_KIT } from "../model/guides.ts";
 import type { PlaneViewChange } from "../model/item-views.ts";
-import { legendMembers } from "../model/legend.ts";
+import { type LegendMembers, legendMembers } from "../model/legend.ts";
 import { sayIn } from "../model/messages.ts";
 import {
   type ChartConfig,
@@ -1846,9 +1846,10 @@ export class MountedChart implements Chart, ExportsScene {
   }
 
   getLegend(): readonly LegendEntry[] {
-    return this.#model
-      .legendEntries()
-      .map(({ key, label, color }) => ({ key, label, color, references: this.#references([key]) }));
+    const members = this.#members();
+    return this.#model.legendEntries().map(({ key, label, color }) => {
+      return { key, label, color, references: this.#references(members([key])) };
+    });
   }
 
   referenceOf<K extends keyof ReferenceOf>(kind: K, key: string): ReferenceOf[K] | undefined {
@@ -1861,20 +1862,18 @@ export class MountedChart implements Chart, ExportsScene {
     return referenceOf(kind, key, this.#options.marks) as ReferenceOf[K] | undefined;
   }
 
-  /** What a legend entry of `keys` (its own, or its targets) stands for (see `legendMembers`). */
-  #members(keys: readonly string[]): { series: string[]; items: string[] } {
+  /** What legend entries' keys (their own, or their targets) stand for (see `legendMembers`). */
+  #members(): (keys: readonly string[]) => LegendMembers {
     const model = this.#model;
     return legendMembers(
       model.hidden,
-      keys,
       model.series().map(({ key }) => key),
     );
   }
 
-  /** What a legend entry of `keys` acts on, as references name it. */
-  #references(keys: readonly string[]): (SeriesReference | ItemReference)[] {
+  /** What a legend entry acts on, as references name it. */
+  #references({ series, items }: LegendMembers): (SeriesReference | ItemReference)[] {
     const { marks } = this.#options;
-    const { series, items } = this.#members(keys);
     return [
       ...series.map((key) => referenceOf("series", key, marks)),
       ...items.map((key) => referenceOf("item", key, marks)),
@@ -3364,8 +3363,8 @@ export class MountedChart implements Chart, ExportsScene {
       live: this.#live,
       legend: this.#legend,
       anchors: () => this.#anchors?.layer,
-      members: (keys) => this.#members(keys),
-      references: (keys) => this.#references(keys),
+      members: () => this.#members(),
+      references: (keys) => this.#references(this.#members()(keys)),
       events: this.#events,
       id: this.#id,
       options: () => this.#options,

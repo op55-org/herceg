@@ -138,25 +138,47 @@ export class HiddenKeys extends Keys {
   }
 }
 
+/** The series and the layout items legend entries stand for, by key. */
+export interface LegendMembers {
+  series: string[];
+  items: string[];
+}
+
 /**
- * What a legend entry's keys (its own, or its targets) stand for: of the
- * series keyed `series`, those named by their own keys, by what they stand
- * for (`hidden.groups`), or by their marks whole; and the layout items
- * standing for them (a pie's slices).
+ * Finds what a legend entry's keys (its own, or its targets) stand for: of
+ * the series keyed `series`, those named by their own keys, by what they
+ * stand for (`hidden.groups`), or by their marks whole; and the layout items
+ * standing for them (a pie's slices). Every key is read once, for a legend
+ * asking for each of its entries.
  */
 export function legendMembers(
   hidden: Pick<HiddenKeys, "groups">,
-  keys: readonly string[],
   series: readonly string[],
-): { series: string[]; items: string[] } {
-  const named = new Set(keys);
+): (keys: readonly string[]) => LegendMembers {
   const { groups } = hidden;
   const listed = new Set(series);
-  return {
-    series: series.filter(
-      (key) => named.has(key) || named.has(groups.get(key)!) || named.has(wholeOf(key)!),
-    ),
-    items: [...groups.keys()].filter((key) => named.has(groups.get(key)!) && !listed.has(key)),
+  // By name, places in `series` and then in `groups`, ascending.
+  const named = new Map<string, number[]>();
+  const name = (by: string | undefined, place: number) => {
+    if (by === undefined) return;
+    const places = named.get(by);
+    if (!places) named.set(by, [place]);
+    else if (places[places.length - 1] !== place) places.push(place);
+  };
+  series.forEach((key, i) => {
+    for (const by of [key, groups.get(key), wholeOf(key)]) name(by, i);
+  });
+  const others = [...groups.keys()];
+  others.forEach((key, i) => {
+    if (!listed.has(key)) name(groups.get(key), series.length + i);
+  });
+  return (keys) => {
+    const places = new Set(keys.flatMap((key) => named.get(key) ?? []));
+    const members: LegendMembers = { series: [], items: [] };
+    for (const place of [...places].sort((a, b) => a - b))
+      if (place < series.length) members.series.push(series[place]!);
+      else members.items.push(others[place - series.length]!);
+    return members;
   };
 }
 
