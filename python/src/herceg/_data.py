@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import math
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +33,14 @@ import numpy as np
 
 from . import _geo
 from ._errors import ChartError, key_path, shown
+
+#: Python's and NumPy's own numbers, which NumPy reads as ``float()`` does. A
+#: subclass may compare or convert in a way of its own, and durations have units.
+_NUMBERS = {float, int, bool} | {
+    one
+    for one in np.sctypeDict.values()
+    if issubclass(one, (np.floating, np.integer, np.bool_)) and not issubclass(one, np.timedelta64)
+}
 
 #: Largest integer magnitude float64 holds exactly.
 _EXACT_INTEGERS = 2**53
@@ -400,14 +409,21 @@ def _kind_of(value: Any) -> str:
     )
 
 
-def _from_sequence(values: list[Any]) -> Column:
+def _from_sequence(given: list[Any]) -> Column:
     # Most columns hold one type, and None or NaN, which NumPy or a dict reads
     # without a look at each value here.
+    values = given
     types = set(map(type, values)) - {type(None)}
-    if types <= {float, int, bool, np.float64}:
-        if int in types:
-            whole = [value for value in values if type(value) is int]
-            if max(-min(whole), max(whole)) > _EXACT_INTEGERS:
+    if missing := {one for one in types if one.__name__ in ("NAType", "NaTType")}:
+        types -= missing
+        values = [None if type(value) in missing else value for value in values]
+    if types <= _NUMBERS:
+        whole_types = {one for one in types if issubclass(one, (int, np.integer))}
+        if whole_types:
+            whole = values
+            if types != whole_types or None in values:
+                whole = [value for value in values if type(value) in whole_types]
+            if max(-int(min(whole)), int(max(whole))) > _EXACT_INTEGERS:
                 raise ValueError(_INEXACT)
         return Column("number", np.array(values, "<f8"))
     if str in types and types <= {str, float}:
@@ -422,6 +438,11 @@ def _from_sequence(values: list[Any]) -> Column:
         if len(naive) == 1:
             zone = None if naive.pop() else _dt.UTC
             return Column("time", _since_ms(values, _dt.datetime(1970, 1, 1, tzinfo=zone)))
+    pandas = sys.modules.get("pandas")
+    if pandas is not None and types == {pandas.Timestamp}:
+        milliseconds = _timestamps_ms(values)
+        if milliseconds is not None:
+            return Column("time", milliseconds)
     present = [value for value in values if not _is_missing(value)]
     kinds = {_kind_of(value) for value in present}
     if len(kinds) > 1:
@@ -432,7 +453,7 @@ def _from_sequence(values: list[Any]) -> Column:
     if kind == "text":
         return _categories([None if _is_missing(value) else value for value in values])
     if kind == "geometry":
-        return _shapes(values)
+        return _shapes(given)
     if kind == "time":
         return Column(
             "time", np.array([np.nan if _is_missing(v) else _time_ms(v) for v in values], "<f8")
@@ -486,6 +507,23 @@ def _since_ms(values: list[Any], epoch: _dt.date) -> np.ndarray:
     milliseconds = np.full(len(values), np.nan, "<f8")
     milliseconds[present] = seconds * 1_000 + microseconds / 1_000
     return milliseconds
+
+
+def _timestamps_ms(values: list[Any]) -> np.ndarray | None:
+    """pandas Timestamps (NaN for None) as milliseconds, by ``_time_ms``'s
+    arithmetic; None where a 64-bit count of nanoseconds does not reach them."""
+    import pandas as pd
+
+    try:
+        # Times without a zone are UTC, as elsewhere.
+        times = pd.DatetimeIndex(values, dtype="datetime64[ns, UTC]")
+    except (ValueError, OverflowError):
+        return None
+    seconds, rest = np.divmod(times.asi8, 1_000_000_000)
+    microseconds, nanoseconds = np.divmod(rest, 1_000)
+    milliseconds = seconds * 1_000 + microseconds / 1_000 + nanoseconds / 1e6
+    milliseconds[times.isna()] = np.nan
+    return np.asarray(milliseconds, "<f8")
 
 
 def _time_ms(value: Any) -> float:
@@ -553,6 +591,8 @@ def _from_pandas(series: Any) -> Column:
         return Column("number", series.to_numpy(dtype="<f8", na_value=np.nan))
     if pd.api.types.is_object_dtype(dtype):
         return _from_sequence(series.tolist())
+    if isinstance(dtype, pd.ArrowDtype) and dtype.type is _dt.date:
+        return _from_arrow(series.array.__arrow_array__())
     if pd.api.types.is_string_dtype(dtype):
         # String dtypes hold text even when empty or all missing.
         codes, labels = pd.factorize(series)

@@ -1,4 +1,5 @@
 import datetime as dt
+import decimal
 
 import numpy as np
 import pandas as pd
@@ -174,6 +175,71 @@ def test_columns_of_one_type_convert_exactly():
     assert text.values.tolist() == [0, -1, 1, -1, -1, 0] and text.dictionary == ("b", "a")
     with pytest.raises(TypeError, match="mixes number and text values"):
         convert(["b", 1.0])
+
+
+class Label(str):
+    """Text of a type of its own."""
+
+
+class Rank(int):
+    """An integer that does not say which is larger."""
+
+    def __lt__(self, other):
+        return False
+
+    __gt__ = __lt__
+
+
+def test_columns_of_awkward_values_convert_as_one_by_one():
+    utc, new_york = pd.Timestamp("2026-01-01", tz="UTC"), "America/New_York"
+    before = pd.Timestamp("1969-12-31 23:59:59.500000001")
+    for values, expected in (
+        # Numbers, and what NumPy's and pandas' own types leave in lists.
+        ([True, np.bool_(False), np.int64(-3), 2.5], [1, 0, -3, 2.5]),
+        ([np.uint8(200), None, np.uint8(3)], [200, None, 3]),
+        ([pd.NA, 1, np.float32(0.5), pd.NA], [None, 1, 0.5, None]),
+        ([pd.NaT, 1.5], [None, 1.5]),
+        # Times: to the nanosecond before 1970, zones (none is UTC), units, and
+        # years a count of nanoseconds does not reach.
+        ([before, None, pd.NaT], [-499.999999, None, None]),
+        ([utc, pd.Timestamp("2026-01-01")], [JAN_1, JAN_1]),
+        ([utc, utc.tz_convert(new_york), pd.NA], [JAN_1, JAN_1, None]),
+        ([pd.Timestamp("2026-01-01").tz_localize(new_york)], [JAN_1 + 5 * 3_600_000]),
+        (
+            [pd.Timestamp("9999-12-31"), pd.Timestamp("0001-01-01")],
+            [253402214400000, -62135596800000],
+        ),
+        ([pd.Timestamp("2026-01-01"), dt.date(2026, 1, 1)], [JAN_1, JAN_1]),
+        ([np.datetime64("2026-01-01"), np.datetime64("NaT", "D")], [JAN_1, None]),
+    ):
+        for given in (values, pd.Series(values, dtype=object)):
+            found = convert(given).values.tolist()
+            assert [None if v != v else v for v in found] == expected, values
+    text = convert([pd.NA, Label("b"), "a", "b", pd.NA])
+    assert text.values.tolist() == [-1, 0, 1, 0, -1] and text.dictionary == ("b", "a")
+    for values, problem in (
+        ([1, decimal.Decimal(1)], "received Decimal"),
+        ([np.int64(2**53 + 1), None], "2\\*\\*53"),
+        ([np.int64(-(2**63))], "2\\*\\*53"),
+        ([Rank(1), Rank(2**53 + 1)], "2\\*\\*53"),
+        ([np.timedelta64(1, "ns"), np.timedelta64(1, "ms")], "not .datetime.timedelta"),
+        ([pd.NA, "a", 1.5], "mixes number and text"),
+        ([pd.Timestamp("2026-01-01"), 1], "mixes number and time"),
+        ([pd.Timedelta(1, "s")], "received Timedelta"),
+    ):
+        with pytest.raises((TypeError, ValueError), match=problem):
+            convert(values)
+
+
+def test_arrow_dates_in_pandas_are_times():
+    days = [dt.date(1900, 2, 3), None, dt.date(2026, 1, 1)]
+    for kind in (pa.date32(), pa.date64()):
+        column = convert(pd.Series(days, dtype=pd.ArrowDtype(kind)))
+        assert column.kind == "time" and np.isnan(column.values[1])
+        assert column.values[[0, 2]].tolist() == [-2_206_137_600_000, JAN_1]
+        # Dates of a filter that keeps none, or that are all missing.
+        for few in ([], [None]):
+            assert convert(pd.Series(few, dtype=pd.ArrowDtype(kind))).kind == "time"
 
 
 def test_empty_columns_take_their_kind_from_their_type():
