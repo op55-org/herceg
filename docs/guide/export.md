@@ -795,7 +795,8 @@ load fails the charts needing it with a `load-failed` error (`payload: the
 code of "contour" marks could not load (...); check that the page serves
 every file of herceg's assets`), and the next chart tries again.
 `herceg/spec`'s `chartFromSpec` and `loadSpec` carry every mark and stay
-synchronous.
+synchronous. [Bundling an application](getting-started.md#bundling-an-application)
+says how the files of charts written in TypeScript load.
 
 Fragments report through DOM events that bubble and cross shadow roots
 (typed in `HercegEventMap`), with JSON details:

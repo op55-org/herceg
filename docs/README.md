@@ -8,7 +8,7 @@ what it draws in the [gallery](gallery/README.md).
 
 | Guide | Covers |
 | --- | --- |
-| [Getting started](guide/getting-started.md) | Install, a first chart, chart options, the chart handle, updates, errors |
+| [Getting started](guide/getting-started.md) | Install, a first chart, chart options, the chart handle, updates, errors, bundling |
 | [Data](guide/data.md) | Tables, field kinds, streaming, what charts leave out, derived tables, row views, selections, row groups, row totals, pivots, data in Python |
 | [Marks](guide/marks.md) | Lines, areas, bars, points, heatmaps, annotations, encodings, custom marks |
 | [Statistical charts](guide/statistical-charts.md) | Histograms, hexagonal bins, box plots, boxen, violins, error bars, rugs, contours, dendrograms |

@@ -1,8 +1,9 @@
 # Getting started
 
 This guide shows a first chart on every surface, the chart options, the
-handle a mounted chart returns, what happens when a chart cannot draw, and
-what a page's content security policy needs to allow.
+handle a mounted chart returns, what happens when a chart cannot draw,
+what a page's content security policy needs to allow, and how to bundle an
+application.
 
 - [Install](#install)
 - [A first chart](#a-first-chart)
@@ -12,6 +13,7 @@ what a page's content security policy needs to allow.
 - [Views and selections](#views-and-selections)
 - [When a chart cannot draw](#when-a-chart-cannot-draw)
 - [Content security policies](#content-security-policies)
+- [Bundling an application](#bundling-an-application)
 - [More examples](#more-examples)
 
 ## Install
@@ -340,6 +342,31 @@ document.addEventListener("securitypolicyviolation", (event) =>
   refused.push(`${event.effectiveDirective} ${event.sourceFile}:${event.lineNumber}`),
 );
 ```
+
+## Bundling an application
+
+With static imports, Vite puts all a chart's first frame needs in one file;
+[the guide compiler](axes-and-legends.md#the-guide-compiler), input, and
+other optional code load later, so serve every file the build writes.
+
+Loading each kind of chart with its own `import()` spares a page the kinds
+it does not show, but the kinds share code, which Vite splits into small
+files: 49 for twelve kinds. That matters little over HTTP/2. Over HTTP/1.1,
+at 150 ms latency, all twelve draw after 1.8 s; with this setting, 21 files
+and 1.1 s. The first chart comes no sooner, and later on slow lines where a
+page shows one kind, which loads code of others (17 KiB for a line, 27 for bars):
+
+```ts
+// vite.config.ts (Vite 8)
+const shared = { minShareCount: 2, entriesAware: true, entriesAwareMergeThreshold: 50_000 };
+const groups = [{ name: "charts", test: /[\\/]herceg[\\/]dist[\\/]/, ...shared }];
+export default { build: { rolldownOptions: { output: { codeSplitting: { groups } } } } };
+```
+
+esbuild (`splitting: true`) splits small files off the first one even with
+static imports. List them (the entry's `import-statement` imports in the
+`metafile`) as `<link rel="modulepreload">` in the page: at 150 ms a line
+draws after 0.63 s instead of 0.78.
 
 ## More examples
 
