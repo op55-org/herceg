@@ -163,6 +163,11 @@ positions in common cost more than their rows.
   copied per chart.
 - Each chart loads its interaction code right after its first frame, so a
   page of charts shows before any of it arrives.
+- A page with very many elements of its own slows every chart on it: when
+  anything moves, a tooltip included, Chrome goes through all it paints in the same
+  stacking context. Give a long table or list beside charts
+  `isolation: isolate`: with 20,000 cells below a chart, a hover took
+  5 ms of the main thread without it and 0.2 ms with it.
 
 ## Limits
 

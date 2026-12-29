@@ -138,6 +138,9 @@ export function paintCanvas(
         clouds: clip === "plot" ? clouds : cpu,
         theme,
         scene,
+        stroked: (more: number) => {
+          paths += more;
+        },
       };
       const draw = () => paint(context, mark, options);
       const long = isLong(mark, engine);

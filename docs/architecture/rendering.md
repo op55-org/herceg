@@ -100,6 +100,20 @@ Browser-specific choices in the SVG layer and canvas:
   - Opaque dots and line markers too many for a path are drawn in as few as
     hold them (`draw/point.ts`, `marks/features/markers.ts`): on a canvas in
     memory they take ten times longer.
+- Without a GPU, Chrome and Firefox stroke a line in time that grows with
+  the square of its edges crossing a row of pixels: a million noisy points,
+  some 6,000 after level of detail, took Chrome 49 ms a frame. So an opaque,
+  solid line of over 1,000 points is stroked anew after every 16,384 pixels
+  up and down (`traceLine` in `draw/line.ts`), which takes 13. It must go on
+  in x, by more than its width a piece: the soft edges of strokes one over
+  the other add up and make a line drawn back over itself thicker. Round ends
+  cover the cuts, but for the partly covered pixels at a line's edge, where
+  both pieces add up: by a quarter of the color or so in a few pixels of a
+  steep line. Smooth lines go less far and stay one path. The pieces of
+  `render/large.ts` are another matter: it loads for paths browsers fail
+  to draw, however flat, and draws through `Path2D` objects. With a GPU
+  the cuts cost nothing measurable, and no browser says cheaply whether it
+  has one, so they are made everywhere.
 - PDFium, which Chrome shows PDFs with, draws a path until it has crossed
   some 4 million pixels and leaves out the rest: at the size of a window,
   error bars past the 45,000th. PDFs hold opaque strokes in paths of 1,000

@@ -218,6 +218,8 @@ export interface CanvasOptions {
   theme: Theme;
   /** The scene drawn, which says what a drawing leaves out (see `contextOf`). */
   scene: Pick<Scene, "unpainted">;
+  /** Told how many paths a drawing painted before its last one. */
+  stroked?: ((paths: number) => void) | undefined;
 }
 
 /** How point clouds are painted on a canvas. */

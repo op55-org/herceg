@@ -61,18 +61,68 @@ export function dotAt(sink: PathSink, x: number, y: number): void {
   else sink.lineTo(x + DOT_LENGTH, y);
 }
 
-/** Adds a polyline's runs to `sink`, one subpath each. */
-export function traceLine(sink: PathSink, path: Polyline): void {
+/**
+ * How far up and down, in CSS pixels, a line goes before it is stroked and
+ * goes on in a new path. Without a GPU, browsers take time that grows with
+ * the square of the edges crossing a row of pixels: a million noisy points
+ * took Chrome 49 ms a frame in one path, and 13 in pieces. Smooth lines
+ * hardly go this far and stay whole; in ones as steep, no cut shows.
+ */
+const STEEP = 2 ** 14;
+
+/** Whether a line only goes on in x, one way or the other. */
+function goesOn({ coords, count }: Polyline): boolean {
+  let way = 0;
+  for (let i = 2; i < count * 2; i += 2) {
+    const step = coords[i]! - coords[i - 2]!;
+    if (step * way < 0) return false;
+    way ||= step;
+  }
+  return true;
+}
+
+/** Points up to which a line, however steep, is quick to stroke whole. */
+const DENSE = 1_000;
+
+/**
+ * Adds a polyline's runs to `sink`, one subpath each. With `strokes`, the
+ * canvas `sink` is, long steep runs are stroked in pieces, the last left to
+ * stroke: for opaque, solid strokes, whose round ends cover the cuts, of
+ * lines that go on in x, by more than their width a piece, as the soft edges
+ * of strokes over each other add up. Returns how many it stroked.
+ */
+export function traceLine(
+  sink: PathSink,
+  path: Polyline,
+  strokes?: Pick<CanvasRenderingContext2D, "beginPath" | "stroke" | "lineWidth">,
+): number {
   const c = path.coords;
+  let stroked = 0;
+  let steep = 0;
+  let from = c[0]!;
   for (let run = 0; run < path.starts.length; run++) {
-    const start = path.starts[run]!;
+    let start = path.starts[run]!;
     const end = path.runEnd(run);
     if (end - start < 1) continue;
     sink.moveTo(c[start * 2]!, c[start * 2 + 1]!);
     // Round caps paint a stroke-sized dot; a lone move paints nothing.
     if (end === start + 1) dotAt(sink, c[start * 2]!, c[start * 2 + 1]!);
+    for (let i = start + 1; strokes && i < end; i++) {
+      // No more a step than a canvas has rows, or a view zoomed far in would cut at every point.
+      steep += Math.min(Math.abs(c[i * 2 + 1]! - c[i * 2 - 1]!), 1024);
+      if (steep < STEEP || Math.abs(c[i * 2]! - from) < strokes.lineWidth + 2) continue;
+      traceRun(sink, path, start, i + 1, true);
+      strokes.stroke();
+      strokes.beginPath();
+      stroked++;
+      start = i;
+      from = c[i * 2]!;
+      sink.moveTo(c[i * 2]!, c[i * 2 + 1]!);
+      steep = 0;
+    }
     traceRun(sink, path, start, end, true);
   }
+  return stroked;
 }
 
 /** Whether any run has just one point, needing a round cap to be visible. */
@@ -108,19 +158,23 @@ export const lineDrawing: Drawing<LineGeometry> = {
   long: 6e5,
   elements: lineElements,
   svg: (line) => markupOf(lineElements(line)),
-  canvas(context, line) {
+  canvas(context, line, options) {
     // A width of 0 strokes nothing, as in SVG; the canvas would keep its last width.
     if (!(line.strokeWidth > 0)) return;
     // Canvas copies its input; the geometry's readonly array can be passed directly.
     // Set first: a long line is cut as it is traced, unless dashed (render/large.ts).
     context.setLineDash((line.dash ?? []) as number[]);
-    context.beginPath();
-    traceLine(context, line.path);
     context.lineDashOffset = line.dashOffset ?? 0;
     context.strokeStyle = line.stroke;
     context.lineWidth = line.strokeWidth;
+    context.beginPath();
+    // An opaque color reads back as "#rrggbb"; patterns and translucent ones do not.
+    const opaque = String(context.strokeStyle)[0] === "#" && context.globalAlpha === 1;
+    const cut = line.path.count > DENSE && opaque && !line.dash?.length && goesOn(line.path);
+    const stroked = traceLine(context, line.path, cut ? context : undefined);
     context.stroke();
     context.setLineDash([]);
     context.lineDashOffset = 0;
+    options.stroked?.(stroked);
   },
 };
