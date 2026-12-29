@@ -544,12 +544,20 @@ createGrid(element, {
 ```
 
 - **Lifecycle.** A view is created once for each cell element given the
-  column, and updated as the element shows another row, its row changes
-  (a table's rows change together), or its look, selection, or index
-  moves. It is destroyed once: when the element leaves the column or
-  shows a group's row, when the renderer is replaced
-  (`grid.update({ cells })`; `cells: undefined` gives columns their own
-  cells back), and with the grid.
+  column, and updated as the element shows another row, or as something it
+  is given changes: its value, text, look, link, selection, or index, a
+  field it `read`, a sparkline's data, the theme. It is destroyed once: when
+  the element leaves the column or shows a group's row, when the renderer
+  is replaced (`grid.update({ cells })`; `cells: undefined` gives columns
+  their own cells back), and with the grid.
+- **Name what a view reads.** A renderer draws from its cell and the
+  `fields` it names and reads. One drawing from anything else (another
+  table, a variable of the page, the row's other fields read around the
+  cell) is not told when that changes: name the field, or call
+  `grid.update({ cells })` with a new renderer. In React, Vue, and Svelte,
+  state the cell's component reads itself renders it as usual. Nor does
+  writing a value again that a row already holds draw its cell: an editor
+  puts back a refused draft itself.
 - **Another record.** A view may be given another record through `update`,
   after a sort for example, its host and controls the same: it writes
   everything that is the record's there.
@@ -2462,8 +2470,6 @@ cells.
   million. A minimum or maximum leaving a rolling window is found
   again from the rows, so a window of rising values costs O(window) per
   append for its minimum (see [Totals](data.md#totals)).
-- Custom renderers update every mounted cell of their columns when any row
-  of a local grid's table changes, as a table's rows share one version.
 - A sparkline column over a million data rows mounts in ~20–23 ms, a
   median ~5–9 ms after TanStack Table with the same sparklines in custom
   cells (most of it indexing the rows by key), and shows ten appends a

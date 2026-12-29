@@ -1149,7 +1149,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
           if (this.#destroyed || model.revision !== drawing) return false;
         }
         const decorated = this.#decorate(cell, controls, selected, grouped);
-        const write = stale || decorated || cell.content !== column.content;
+        const changed = decorated || cell.content !== column.content;
         if (host) {
           const redraw = cell.kinds !== kinds[cell.column];
           cell.kinds = kinds[cell.column]!;
@@ -1161,7 +1161,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
             entry,
             index,
             selected,
-            write || relook || redraw,
+            stale,
+            changed || relook || redraw,
             model as unknown as BaseGridModel,
             this.#hostPaint,
           );
@@ -1171,7 +1172,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         this.#write(
           cell,
           column,
-          write,
+          stale || changed,
           relook,
           (c) => this.#extras.cell?.(cell.element, index, c) ?? model.textAt(index, c),
           (c) => (looks ? model.lookAt(index, c) : undefined),

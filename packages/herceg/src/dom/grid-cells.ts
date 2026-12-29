@@ -50,9 +50,10 @@ export interface GridCellContext<S extends Schema = Schema> extends GridCellRead
 /** What one cell element draws for a custom renderer, while the element shows its column. */
 export interface GridCellView<S extends Schema = Schema> {
   /**
-   * Draws the cell: when first shown, and when it shows another row, its
-   * row's version moves, its column's content, look, or selection changes,
-   * or its row index moves.
+   * Draws the cell: when first shown, and when it shows another row, what
+   * the context says or a field it read changes, its column's content, a
+   * sparkline's data, or the theme does, or its row index moves. Changes of
+   * other fields, and of anything the context does not give, draw nothing.
    */
   update(cell: GridCellContext<S>): void;
   /**
@@ -167,7 +168,16 @@ interface Custom {
   controller: AbortController | null;
   reader: Reader;
   /** What the last update was of. */
-  drawn: { scope: unknown; id: unknown; index: number; selected: SelectionState } | null;
+  drawn: {
+    scope: unknown;
+    id: unknown;
+    index: number;
+    selected: SelectionState;
+    level: number;
+    setIndex: number;
+    setSize: number;
+    read: GridCellRead;
+  } | null;
 }
 
 /** What a context's `read` reads: the row's values, bound to the row; null once its update is superseded. */
@@ -177,7 +187,17 @@ interface Reader {
     values: (field: string) => number | string | null;
     digits: ((field: string) => string | null | undefined) | undefined;
   } | null;
+  /** What the renderer read first, by field: a change of these draws the cell again. */
+  readonly values: Map<string, number | string | null>;
+  readonly digits: Map<string, string | null | undefined>;
+  /** Whether it has read another value of a field since. */
+  changed: boolean;
+  /** Whether it read how many rows there are, which each row that comes or goes changes. */
+  sized: boolean;
 }
+
+/** What a renderer naming no fields read: nothing, ever. */
+const NONE = new Map<string, never>();
 
 /** A grid's cell element, as the host reads it. */
 export interface HostedCell {
@@ -331,9 +351,11 @@ export class CellHost {
 
   /**
    * Draws a table row's cell of a hosted column: its content for the
-   * column, and, when `changed` (its row, text, or look may have), its
-   * text and look as the model reads them (`read`, made only then).
-   * Custom renderers also update as the row's index or selection moves.
+   * column, and, when `changed` (its text or look may have) or `stale` (its
+   * row's version moved), its text and look as the model reads them (`read`,
+   * made only then). Custom renderers also update as the row's index or
+   * selection moves, but not as its version alone does: a table's rows share
+   * one, so most rows of an edited table hold what their cells drew.
    */
   draw(
     cell: HostedCell,
@@ -342,6 +364,7 @@ export class CellHost {
     row: Extract<ShownRow, { kind: "row" }>,
     rowIndex: number,
     selected: SelectionState,
+    stale: boolean,
     changed: boolean,
     model: BaseGridModel,
     paint: HostPaint,
@@ -386,7 +409,8 @@ export class CellHost {
         drawn.id !== row.ref.id ||
         drawn.index !== rowIndex ||
         drawn.selected !== selected;
-      if (!changed && !(moved && !held.failed)) return;
+      const redraw = changed || (moved && !held.failed);
+      if (!redraw && !stale) return;
       this.#update(
         cell,
         held,
@@ -395,13 +419,14 @@ export class CellHost {
         row,
         rowIndex,
         selected,
+        redraw,
         model,
         paint,
         revision,
       );
       return;
     }
-    if (!changed) {
+    if (!changed && !stale) {
       // Its view checks the cell's size and the pixel ratio it drew at.
       if (held.type === "kind" && held.kind.sized && held.read)
         held.view.write(held.read, paint, column, model.rowHeight);
@@ -556,7 +581,7 @@ export class CellHost {
       ack: { drawn: null },
       failed: false,
       controller: null,
-      reader: { row: null },
+      reader: { row: null, values: NONE, digits: NONE, changed: false, sized: false },
       drawn: null,
     };
     if ("framework" in renderer) {
@@ -610,6 +635,7 @@ export class CellHost {
     row: Extract<ShownRow, { kind: "row" }>,
     rowIndex: number,
     selected: SelectionState,
+    redraw: boolean,
     model: BaseGridModel,
     paint: HostPaint,
     revision: number,
@@ -617,8 +643,29 @@ export class CellHost {
     const read = model.cellAt(rowIndex, columnIndex);
     paint.look(cell, read.look, true);
     const before = held.drawn;
-    const fresh = before?.scope !== row.ref.scope || before?.id !== row.ref.id;
-    held.drawn = { scope: row.ref.scope, id: row.ref.id, index: rowIndex, selected };
+    const fields = held.renderer.fields ?? [];
+    // Reads are of this row, wherever it goes before the next update.
+    const values =
+      fields.length > 0
+        ? { values: model.rowValues(rowIndex), digits: model.rowDigits?.(rowIndex) }
+        : null;
+    const { level, setIndex, setSize } = row;
+    const { scope, id } = row.ref;
+    if (
+      !redraw &&
+      before &&
+      before.level === level &&
+      before.setIndex === setIndex &&
+      (before.setSize === setSize || !held.reader.sized) &&
+      same(before.read, read) &&
+      reads(held.reader, values)
+    ) {
+      // Of the row as it is now: a remote row's may have come in a new window.
+      held.reader.row = values;
+      return;
+    }
+    const fresh = before?.scope !== scope || before?.id !== id;
+    held.drawn = { scope, id, index: rowIndex, selected, level, setIndex, setSize, read };
     setText(cell.text, read.text);
     const framework = "framework" in held.renderer ? held.renderer.framework : null;
     if (held.failed || !(held.view || framework)) return;
@@ -641,20 +688,22 @@ export class CellHost {
       return;
     }
     const controller = new AbortController();
-    const fields = held.renderer.fields ?? [];
-    // Reads are of this row, wherever it goes before the next update.
-    const reader: Reader = {
-      row:
-        fields.length > 0
-          ? { values: model.rowValues(rowIndex), digits: model.rowDigits?.(rowIndex) }
-          : null,
-    };
+    const reader: Reader = values
+      ? { row: values, values: new Map(), digits: new Map(), changed: false, sized: false }
+      : { row: null, values: NONE, digits: NONE, changed: false, sized: false };
     held.controller = controller;
     held.reader = reader;
     const at = `grid cells.${column.id}`;
     const context: GridCellContext = {
       ...read,
-      row: { ...row, ref: { scope: row.ref.scope, id: row.ref.id } },
+      row: {
+        ...row,
+        ref: { scope, id },
+        get setSize() {
+          reader.sized = true;
+          return setSize;
+        },
+      },
       rowIndex,
       column: layoutOf(column),
       selected,
@@ -729,8 +778,32 @@ function reading(
       throw new Error(
         `${at}: ${call} after its update was superseded; check cell.signal before reading`,
       );
-    return digits ? row.digits?.(field) : row.values(field);
+    const value = digits ? row.digits?.(field) : row.values(field);
+    const read = (digits ? reader.digits : reader.values) as Map<string, typeof value>;
+    if (!read.has(field)) read.set(field, value);
+    else if (!Object.is(read.get(field), value)) reader.changed = true;
+    return value;
   }) as never;
+}
+
+/** Whether a row (`now`) holds what a renderer read of it. */
+function reads(reader: Reader, now: Reader["row"]): boolean {
+  if (reader.changed) return false;
+  for (const [field, value] of reader.values)
+    if (!Object.is(now?.values(field), value)) return false;
+  for (const [field, value] of reader.digits) if (now?.digits?.(field) !== value) return false;
+  return true;
+}
+
+/** Whether two reads, plain values and objects of them, say the same. */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const [before, now] = [Object.entries(a), Object.entries(b)];
+  return (
+    before.length === now.length &&
+    before.every(([key, value], i) => key === now[i]![0] && same(value, now[i]![1]))
+  );
 }
 
 /** A framework cell's `drawn`: reaches the view through `ack` while the view lives. */

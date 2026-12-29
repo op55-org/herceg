@@ -23,6 +23,7 @@ import {
   chipCell,
   createGridModel,
   type GridModel,
+  sparklineCell,
   symbolCell,
 } from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
@@ -111,6 +112,7 @@ function counting(options: Partial<GridCellRenderer> = {}) {
       return {
         update(cell: GridCellContext) {
           counts.update++;
+          for (const field of options.fields ?? []) cell.read(field as never);
           signals.push(cell.signal);
           contexts.push(cell);
           span.textContent = `<${cell.text}>`;
@@ -556,7 +558,7 @@ describe("custom renderers", () => {
       data: rowView(data),
       columns: [{ field: "id" }, { field: "service" }],
     });
-    const { counts, renderer } = counting();
+    const { counts, renderer } = counting({ fields: ["latency"] });
     const grid = mount(model, { cells: { service: renderer } });
     const { create, update } = counts;
     const mounted = cellsOf(grid, 2).length;
@@ -564,16 +566,57 @@ describe("custom renderers", () => {
     data.append({ id: Float64Array.of(1000), service: ["svc1000"], latency: Float64Array.of(1) });
     grid.render();
     expect(counts).toEqual({ create, update, destroy: 0 });
-    // A row's value changes: a table's rows share one version, so every view draws again.
+    // A row's value changes, then a field its renderer reads: that row's view alone draws again.
     data.set("service", 2, "renamed");
     grid.render();
-    expect(counts).toEqual({ create, update: update + mounted, destroy: 0 });
+    data.set("latency", 3, -1);
+    grid.render();
+    // A field it does not read.
+    data.set("id", 4, -1);
+    grid.render();
+    expect(counts).toEqual({ create, update: update + 2, destroy: 0 });
     expect(cellAt(grid, 2, 2).textContent).toBe("<renamed>");
     // Rows dropped before the view move every row up: each cell shows another row.
     data.dropFirst(1);
     grid.render();
-    expect(counts).toEqual({ create, update: update + 2 * mounted, destroy: 0 });
+    expect(counts).toEqual({ create, update: update + 2 + mounted, destroy: 0 });
     expect(cellAt(grid, 0, 2).textContent).toBe("<svc1>");
+  });
+
+  it("update where a value was read again since, and as rows leave the view", () => {
+    const data = services(3);
+    const model = createGridModel({
+      data: rowView(data, { filter: col("latency").lt(1000) }),
+      columns: [{ field: "id" }, { field: "service" }],
+    });
+    const { counts, contexts, renderer } = counting({ fields: ["latency"] });
+    const grid = mount(model, { cells: { service: renderer } });
+    for (const { row } of contexts) expect(row.setSize).toBe(3);
+    const { update } = counts;
+    // A listener of the page's reads the new value before the grid draws it.
+    data.set("latency", 0, 99);
+    expect(contexts[0]!.read("latency" as never)).toBe(99);
+    grid.render();
+    expect(counts.update).toBe(update + 1);
+    expect(contexts.at(-1)!.row.setSize).toBe(3);
+    data.set("latency", 2, 5000);
+    grid.render();
+    expect(contexts.slice(-2).map(({ row }) => row.setSize)).toEqual([2, 2]);
+  });
+
+  it("update as a sparkline's data changes where its summary stays", () => {
+    const series = table({ id: [0, 0, 0, 0], x: [0, 1, 2, 3], y: [1, 9, 4, 5] });
+    const cell = sparklineCell({ data: series, key: "id", x: "x", y: "y" });
+    const { counts, renderer } = counting();
+    const model = createGridModel({
+      data: rowView(services(3)),
+      columns: [{ field: "id" }, { id: "trend", cell }],
+    });
+    const grid = mount(model, { cells: { trend: renderer } });
+    const { update } = counts;
+    series.set("y", 2, 6);
+    grid.render();
+    expect(counts.update).toBe(update + 3);
   });
 
   it("keep their views as columns move, and destroy them as columns hide", () => {
