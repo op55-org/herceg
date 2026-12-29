@@ -31,6 +31,8 @@ jobs:
         with:
           name: contracts-check
           path: tmp/contracts/
+          # A job run again replaces what its first run found.
+          overwrite: true
       - run: npm run bench:size
 
   # A job per engine, so that the slowest engine, and not their sum, is what
@@ -85,6 +87,8 @@ jobs:
         with:
           name: contracts-browser-${{ matrix.engine }}
           path: tmp/contracts/
+          # A job run again replaces what its first run found.
+          overwrite: true
 
   # The newest Python, with the locked dependencies.
   python:
@@ -124,6 +128,8 @@ jobs:
         with:
           name: contracts-python
           path: tmp/contracts/
+          # A job run again replaces what its first run found.
+          overwrite: true
       # The built wheel must carry the JavaScript bundles and work outside the checkout.
       - run: cd python && uv build
       - run: |
