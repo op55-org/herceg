@@ -128,6 +128,22 @@ export async function run(): Promise<void> {
     ticks.set("v", 50_000, 1);
     average.value("m", 0);
   });
+  // Aggregates rows appended are added to.
+  const grown = table({ t: x.slice(), v: y.slice(), site: sites });
+  const bySite = derive(grown)
+    .aggregate({ by: ["site"], ops: { mean: mean("v"), n: count() } })
+    .table();
+  const byMinute = derive(grown)
+    .bin("t", { bins: { step: 60_000 } })
+    .aggregate({ by: ["t"], ops: { mean: mean("v") } })
+    .table();
+  let last = x[N - 1]!;
+  measure("derive: append 100 rows to following means by site and by minute, 1M rows", () => {
+    const at = Float64Array.from({ length: 100 }, () => (last += 1000));
+    grown.append({ t: at, v: at, site: sites.slice(0, 100) });
+    bySite.value("mean", 0);
+    byMinute.value("mean", 0);
+  });
   const sales = table({ day: x, site: sites, kind: Array.from(x, (_, i) => `k${i % 7}`), v: y });
   measure(
     "derive: aggregate by two categories, 1M rows",

@@ -2,8 +2,9 @@
 // (filter, calculate, bin, aggregate, rolling, sort). The result is an
 // ordinary table that follows its source: rows appended to the source go
 // through pipelines that work row by row (filter, calculate, bin) on their
-// own, and drops remove the rows they produced; any other change, or any
-// other pipeline, recomputes the table.
+// own, and drops remove the rows they produced; rows only appended are added
+// to the groups of an aggregate over such steps; other changes and pipelines
+// recompute the table, but for some rolling windows and edits (`follow`).
 
 import type {
   AggregateOp,
@@ -17,6 +18,7 @@ import type { Aggregation } from "./aggregations.ts";
 import { binEdges, binOf, checkBins, evenBinOf, evenStep, finiteRange, NO_BINS } from "./bins.ts";
 import { bisect } from "./bisect.ts";
 import {
+  type CategoryColumn,
   type ColumnInput,
   createCategory,
   encode,
@@ -210,11 +212,12 @@ function apply(
   counted?: (edges: Float64Array) => void,
   trace?: Trace,
   number = 0,
+  kept?: Kept,
 ): Rows {
   if ("filter" in step) return filter(rows, step.filter);
-  if ("calculate" in step) return calculate(rows, step);
+  if ("calculate" in step) return calculate(rows, step, kept);
   if ("bin" in step) return bin(rows, step, counted);
-  if ("aggregate" in step) return aggregate(rows, step.aggregate, step.by ?? [], trace);
+  if ("aggregate" in step) return aggregate(rows, step.aggregate, step.by ?? [], trace, kept);
   if ("rolling" in step)
     return rolling(rows, step.rolling, step.size, step.by ?? [], number, trace);
   if ("sort" in step) return sort(rows, step.sort, step.order ?? "ascending", !!trace);
@@ -234,12 +237,15 @@ function filter(rows: Rows, expression: Expression): Rows {
 
 function calculate(
   rows: Rows,
-  { calculate: expression, as }: { calculate: Expression; as: string },
+  step: Extract<TransformSpec, { calculate: unknown }>,
+  kept?: Kept,
 ): Rows {
+  const { calculate: expression, as } = step;
   const value = compileExpression(expression, rows);
   const n = rows.length;
   if (value.type === "string") {
-    const column = createCategory([]);
+    const column = kept?.labels.get(step) ?? createCategory([]);
+    kept?.labels.set(step, column);
     const codes = new Int32Array(n);
     for (let i = 0; i < n; i++) codes[i] = encode(column, value.at(i) as string | null);
     return rows.with(as, {
@@ -469,42 +475,87 @@ const KEEPS_KIND = new Set<AggregateOp | RollingOp>([
   "last",
 ]);
 
+/**
+ * What a derivation keeps of its steps up to its first aggregate, for rows
+ * appended to be added to: each result is then that of all rows computed at
+ * once, as either way adds them in order.
+ */
+interface Kept {
+  /** The labels each calculation has made. */
+  readonly labels: Map<TransformSpec, CategoryColumn>;
+  /** Each group's number, by its grouping fields' values or codes, joined. */
+  readonly index: Map<string, number>;
+  /** The arrays each grouping field's first value, then each operation, adds to. */
+  readonly running: Float64Array[][];
+}
+
+/** Operations that read all of a group's rows at once, which rows cannot be added to. */
+const WHOLE = new Set<AggregateOp>(["median", "q1", "q3", "distinct"]);
+
 function aggregate(
   rows: Rows,
   specs: readonly AggregateSpec[],
   by: readonly string[],
   trace?: Trace,
+  kept?: Kept,
 ): Rows {
   const { group, firsts } = groupsOf(rows, by);
-  // Without groups there is always one row, even for no input: a count of 0.
-  const groups = by.length === 0 ? 1 : firsts.length;
-  const columns = new Map<string, Column>();
-  // Grouping fields keep the value of each group's first row.
-  const firstRows = rows.pick(firsts);
-  for (const name of by) columns.set(name, firstRows.columns.get(name)!);
-  for (const spec of specs) {
-    // A category's first, last, minimum, or maximum is one of its labels.
-    if (
-      spec.field !== undefined &&
-      rows.kind(spec.field) === "category" &&
-      LABELS_KEPT.has(spec.op)
-    ) {
-      const { codes, dictionary } = rows.categories(spec.field);
-      const out = categoryOp(spec.op, codes, dictionary, group, groups, rows.length);
-      columns.set(spec.as, { kind: "category", codes: out, dictionary, owned: true });
-      continue;
+  const first = rows.pick(firsts);
+  const numbers = new Int32Array(firsts.length);
+  if (kept) {
+    const { index } = kept;
+    const keys = by.map((name) =>
+      rows.kind(name) === "category" ? first.categories(name).codes : first.numbers(name),
+    );
+    for (let i = 0; i < numbers.length; i++) {
+      const key = keys.map((values) => values[i]).join();
+      if (!index.has(key)) index.set(key, index.size);
+      numbers[i] = index.get(key)!;
     }
-    const values = spec.field === undefined ? undefined : rows.numbers(spec.field);
-    if (spec.op !== "count" && !values) throw new TypeError(`field: required for "${spec.op}"`);
-    const out = aggregateOp(spec.op, values, group, groups, rows.length);
-    const kind =
-      spec.field !== undefined && KEEPS_KIND.has(spec.op) && rows.kind(spec.field) === "time"
-        ? "time"
-        : "number";
-    columns.set(spec.as, { kind, values: out, owned: true });
+    for (let i = 0; i < group.length; i++) group[i] = numbers[group[i]!]!;
   }
+  // Without groups there is always one row, even for no input: a count of 0.
+  const groups = by.length === 0 ? 1 : (kept?.index.size ?? firsts.length);
+  const columns = new Map<string, Column>();
+  const add = ({ as, op, field }: AggregateSpec, rows: Rows, group: Int32Array, k: number) => {
+    const running = kept?.running[k] ?? [];
+    if (kept) kept.running[k] = running;
+    // A category's first, last, minimum, or maximum is one of its labels.
+    if (field !== undefined && rows.kind(field) === "category" && LABELS_KEPT.has(op)) {
+      const { codes, dictionary } = rows.categories(field);
+      const out = categoryOp(op, codes, dictionary, group, groups, running);
+      columns.set(as, { kind: "category", codes: new Int32Array(out), dictionary, owned: true });
+      return;
+    }
+    const values = field === undefined ? undefined : rows.numbers(field);
+    if (op !== "count" && !values) throw new TypeError(`field: required for "${op}"`);
+    // Arrays kept to add to may have room for more groups.
+    const out = aggregateOp(op, values, group, groups, running).subarray(0, groups);
+    const time = field !== undefined && KEEPS_KIND.has(op) && rows.kind(field) === "time";
+    columns.set(as, { kind: time ? "time" : "number", values: out, owned: !kept });
+  };
+  // Grouping fields keep the value of each group's first row.
+  by.forEach((field, k) => {
+    if (kept) add({ op: "first", field, as: field }, first, numbers, k);
+    else columns.set(field, first.columns.get(field)!);
+  });
+  specs.forEach((spec, k) => {
+    add(spec, rows, group, by.length + k);
+  });
   trace?.layer(rows, { kind: "aggregate", group, groups, specs });
   return new Rows(groups, columns, trace && counting(groups));
+}
+
+/** The `k`th of the arrays an operation adds to, with room for `groups`: `empty` where new. */
+function runningOf(running: Float64Array[], k: number, groups: number, empty = 0): Float64Array {
+  let array = running[k];
+  if (!array || array.length < groups) {
+    const held = array ?? [];
+    array = new Float64Array(array ? 2 * groups : groups).fill(empty);
+    array.set(held);
+    running[k] = array;
+  }
+  return array;
 }
 
 /** Operations that take a category and give one of its labels. */
@@ -521,11 +572,11 @@ function categoryOp(
   dictionary: readonly string[],
   group: Int32Array,
   groups: number,
-  n: number,
-): Int32Array {
-  const out = new Int32Array(groups).fill(-1);
-  const seen = new Uint8Array(groups);
-  for (let i = 0; i < n; i++) {
+  running: Float64Array[],
+): Float64Array {
+  const out = runningOf(running, 0, groups, -1);
+  const seen = runningOf(running, 1, groups);
+  for (let i = 0; i < group.length; i++) {
     const g = group[i]!;
     const code = codes[i]!;
     if (op === "first" || op === "last") {
@@ -544,22 +595,24 @@ function categoryOp(
     )
       out[g] = code;
   }
-  return out;
+  return out.subarray(0, groups);
 }
 
 /**
- * One operation over each group's values. A result that is zero is 0, not
- * -0, here and in rolling windows (by adding 0), whatever order rows come
- * in; but a first or last value is the row's own.
+ * One operation over each group's values, added to what `running` holds. A
+ * result that is zero is 0, not -0, here and in rolling windows (by adding
+ * 0), whatever order rows come in; but a first or last value is the row's own.
  */
 function aggregateOp(
   op: AggregateOp,
   values: NumericArray | undefined,
   group: Int32Array,
   groups: number,
-  n: number,
+  running: Float64Array[],
 ): Float64Array {
-  const out = new Float64Array(groups);
+  const n = group.length;
+  const missing = op === "min" || op === "max" || op === "first" || op === "last";
+  const out = runningOf(running, 0, groups, missing ? Number.NaN : 0);
   const finite = (i: number) => values !== undefined && Number.isFinite(values[i]!);
   switch (op) {
     case "count": {
@@ -571,8 +624,9 @@ function aggregateOp(
       // Compensated (Neumaier), as groups and totals sum: what a large value
       // leaving a small one rounds away is kept, so the sums of a selection's
       // rows that highlighting keeps (model/coverage.ts) agree with these.
-      const counts = new Float64Array(groups);
-      const low = new Float64Array(groups);
+      const counts = runningOf(running, 1, groups);
+      const low = runningOf(running, 2, groups);
+      const result = new Float64Array(groups);
       for (let i = 0; i < n; i++) {
         if (!finite(i)) continue;
         const g = group[i]!;
@@ -585,13 +639,12 @@ function aggregateOp(
       }
       for (let g = 0; g < groups; g++) {
         const total = Number.isFinite(out[g]!) ? out[g]! + low[g]! : out[g]!;
-        out[g] = counts[g]! > 0 ? (op === "sum" ? total : total / counts[g]!) : Number.NaN;
+        result[g] = counts[g]! > 0 ? (op === "sum" ? total : total / counts[g]!) : Number.NaN;
       }
-      return out;
+      return result;
     }
     case "min":
     case "max": {
-      out.fill(Number.NaN);
       const better =
         op === "min" ? (a: number, b: number) => a < b : (a: number, b: number) => a > b;
       for (let i = 0; i < n; i++) {
@@ -603,8 +656,7 @@ function aggregateOp(
     }
     case "first":
     case "last": {
-      out.fill(Number.NaN);
-      const seen = new Uint8Array(groups);
+      const seen = runningOf(running, 1, groups);
       for (let i = 0; i < n; i++) {
         const g = group[i]!;
         if (op === "first" && seen[g]) continue;
@@ -616,8 +668,9 @@ function aggregateOp(
     case "stdev":
     case "variance": {
       // Welford's running mean and squared deviations; sample (n − 1) statistics.
-      const counts = new Float64Array(groups);
-      const means = new Float64Array(groups);
+      const counts = runningOf(running, 1, groups);
+      const means = runningOf(running, 2, groups);
+      const result = new Float64Array(groups);
       for (let i = 0; i < n; i++) {
         if (!finite(i)) continue;
         const g = group[i]!;
@@ -628,9 +681,9 @@ function aggregateOp(
       }
       for (let g = 0; g < groups; g++) {
         const variance = counts[g]! > 1 ? out[g]! / (counts[g]! - 1) : Number.NaN;
-        out[g] = op === "stdev" ? Math.sqrt(variance) : variance;
+        result[g] = op === "stdev" ? Math.sqrt(variance) : variance;
       }
-      return out;
+      return result;
     }
     case "distinct": {
       const sets = Array.from({ length: groups }, () => new Set<number>());
@@ -868,7 +921,8 @@ function inputsOf(rows: Rows): Record<string, ColumnInput> {
  * Runs transforms over a table's rows from position `from` up to `to`, keeping in
  * `edges` the edges each bin of a count used (by step), with `trace` where
  * every row came from, and in `sizes` the rows entering each step and
- * those made.
+ * those made. With `kept`, the steps up to the first aggregate add the
+ * rows to those they ran over before, as `sizes` counts them.
  */
 function run(
   source: Table,
@@ -878,13 +932,14 @@ function run(
   trace?: Trace,
   sizes: number[] = [],
   to = source.length,
+  kept?: Kept,
 ): Rows {
   let rows = rowsOf(source, from, to);
   let number = numberOf(source) + from;
   // Traced rows carry positions in the layer below, the source's at first.
   if (trace) rows = new Rows(rows.length, rows.columns, counting(rows.length));
   transforms.forEach((step, i) => {
-    sizes[i] = rows.length;
+    sizes[i] = rows.length + ((kept && sizes[i]) || 0);
     try {
       rows = apply(
         rows,
@@ -894,7 +949,9 @@ function run(
         },
         trace,
         number,
+        kept,
       );
+      if ("aggregate" in step) kept = undefined;
       // Rows a step makes are its own, though a filter keeps each.
       if (!keepsRows(step)) number = 0;
     } catch (error) {
@@ -1314,6 +1371,15 @@ export function deriveTable(
     const same = rows.ids!.every((id, i) => ids[idStart + at + i] === id);
     return same && place(end) - at === rows.length ? at : -1;
   };
+  // Whether rows appended can be added to an aggregate's groups, which are kept once some are.
+  const step = transforms.findIndex((step) => "aggregate" in step);
+  const summary = transforms[step] as Extract<TransformSpec, { aggregate: unknown }> | undefined;
+  const adds =
+    summary?.aggregate.every(({ op }) => !WHOLE.has(op)) &&
+    transforms.slice(0, step).every(rowwise);
+  let kept: Kept | undefined;
+  /** Whether the last change only appended rows. */
+  let calm = false;
   // Follows a change of the source, or catches up with one unheard yet (`change` undefined).
   const follow = (change: TableChange | undefined) => {
     const target = ref.deref();
@@ -1360,15 +1426,17 @@ export function deriveTable(
     // and a table made inside a transaction may have read some of its change.
     const { dropped = 0, appended = 0 } = change ?? {};
     const from = source.length - appended;
-    if (
+    const appends =
       inTurn &&
-      reach !== undefined &&
       !change.reset &&
       !change.updated &&
       !change.inserted &&
       !followed.read &&
+      end === source.rowOffset + from;
+    if (
+      appends &&
+      reach !== undefined &&
       (dropped === 0 || (numbered && !labeled && renumberings(source, passed) === renumbered)) &&
-      end === source.rowOffset + from &&
       target.length - dropped === from &&
       from > 2 * reach
     ) {
@@ -1415,8 +1483,22 @@ export function deriveTable(
     edges = [];
     // Links read since the last computation are recorded again with it.
     const tracer = !incremental && followed.read ? followed.tracer?.(source.length) : undefined;
-    followed.sizes = [];
-    const rows = run(source, transforms, 0, edges, tracer, followed.sizes);
+    // Rows appended twice running are added to an aggregate's groups from then
+    // on: the second time every row is computed, which gives the groups to
+    // keep (at about 100 bytes each, so not with fewer than four rows each).
+    // Other changes let go of them, and so does a step that throws.
+    const worth = () => 4 * followed.sizes[step + 1]! <= followed.sizes[step]!;
+    const again = calm;
+    calm = appends && dropped === 0;
+    const state =
+      adds && again && calm && worth()
+        ? (kept ?? { labels: new Map(), index: new Map(), running: [] })
+        : undefined;
+    const start = state && state === kept ? from : 0;
+    kept = undefined;
+    if (start === 0) followed.sizes = [];
+    const rows = run(source, transforms, start, edges, tracer, followed.sizes, undefined, state);
+    kept = state && worth() ? state : undefined;
     ids = incremental ? listOf(rows.ids) : [];
     idStart = 0;
     caughtUp();

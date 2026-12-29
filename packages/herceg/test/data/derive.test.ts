@@ -28,7 +28,7 @@ import { estimateText } from "../../src/layout/text.ts";
 import { ChartModel } from "../../src/model/model.ts";
 import type { RectGeometry } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
-import type { ChartSpec } from "../../src/spec/spec.ts";
+import type { ChartSpec, TransformSpec } from "../../src/spec/spec.ts";
 
 /** A field's values, missing ones as null. */
 const values = <S extends Schema>(t: Table<S>, field: string) =>
@@ -810,6 +810,85 @@ describe("following the source", () => {
     const doubled = derive(source).calculate("w", col("v").mul(2)).table();
     source.set("v", 0, 4);
     expect(values(doubled, "w")).toEqual([8]);
+  });
+
+  it("adds appended rows to an aggregate's groups as computing every row does", () => {
+    const batch = (from: number, n: number) => {
+      const at = Array.from({ length: n }, (_, i) => from + i);
+      return {
+        t: at.map((i) => i * 7),
+        // Sums only compensation keeps, zeros of both signs, and missing values.
+        v: at.map((i) => [0.1, 1e16, -1e16, -0, Number.NaN, i][i % 6]!),
+        g: at.map((i) => (i % 5 === 4 ? null : `g${i % 40 > 30 ? i : i % 3}`)),
+      };
+    };
+    const aggregate = [
+      { op: "count", as: "n" },
+      ...(["sum", "mean", "min", "max", "first", "last", "stdev"] as const).map((op) => ({
+        op,
+        field: "v",
+        as: op,
+      })),
+      { op: "max", field: "g", as: "label" },
+      { op: "last", field: "g", as: "latest" },
+    ] as const;
+    const kind = ["if", [">", ["field", "v"], 0], "up", "down"] as const;
+    const pipelines: TransformSpec[][] = [
+      [{ aggregate, by: ["g"] }],
+      [{ aggregate }],
+      [{ bin: "t", bins: { step: 100 } }, { aggregate, by: ["t"] }, { sort: "sum" }],
+      [{ filter: [">", ["field", "v"], 0] }, { aggregate, by: ["g"] }],
+      [
+        { calculate: kind, as: "kind" },
+        { aggregate, by: ["kind", "g"] },
+        { aggregate: [{ op: "sum", field: "n", as: "all" }], by: ["kind"] },
+      ],
+      [{ aggregate: [{ op: "median", field: "v", as: "mid" }], by: ["g"] }],
+    ];
+    const source = table(batch(0, 60)) as unknown as Table;
+    const following = pipelines.map((steps) => deriveTable(source, steps));
+    const all = (t: Table) =>
+      t
+        .fields()
+        .map((f) => [f, values(t, f), t.kind(f) === "category" && t.categories(f).dictionary]);
+    let next = 60;
+    const append = (n: number) => {
+      source.append(batch(next, n));
+      next += n;
+    };
+    const changes = [
+      ...[1, 2, 30, 1].map((n) => () => append(n)),
+      () => source.set("v", 3, 5),
+      ...[1, 1, 4].map((n) => () => append(n)),
+      () => source.dropFirst(10),
+      ...[1, 1, 4].map((n) => () => append(n)),
+      () =>
+        source.transaction(() => {
+          append(2);
+          append(3);
+        }),
+    ];
+    for (const change of changes) {
+      change();
+      for (const [i, steps] of pipelines.entries())
+        expect(all(following[i]!)).toEqual(all(deriveTable(source, steps)));
+    }
+  });
+
+  it("keeps the labels of equal calculations apart as rows are added", () => {
+    const label = ["field", "k"] as const;
+    const source = table({ x: [0, 1, 1, 1, 1, 1, 1, 1], k: ["b", ..."aaaaaaa"] });
+    const following = deriveTable(source as unknown as Table, [
+      { calculate: label, as: "before" },
+      { filter: [">", ["field", "x"], 0] },
+      { calculate: label, as: "after" },
+      { aggregate: [{ op: "count", as: "n" }], by: ["after"] },
+    ]);
+    for (let i = 0; i < 3; i++) {
+      source.append({ x: [1], k: ["a"] });
+      expect(following.categories("after").dictionary).toEqual(["a"]);
+      expect(values(following, "n")).toEqual([8 + i]);
+    }
   });
 
   it("hold every row once when a listener before them writes as it hears a change", () => {

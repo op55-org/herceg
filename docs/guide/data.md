@@ -226,9 +226,8 @@ live.transaction(() => {
   returns, a chart reading the table draws nothing, and an export, of the
   chart or from options, throws.
 - Write loops in a transaction. What follows a table in O(rows), such as a
-  derived table that aggregates or a sorted view, otherwise computes again
-  after each write. For aggregates that follow a stream, [row
-  groups](#row-groups) add only the new rows.
+  sorted view or an aggregate over a table with `maxRows`, otherwise computes
+  again after each write.
 - In a rolling window, a category dictionary stays bounded: once it holds
   more than twice as many entries as there are rows (and 64 more), unused
   values leave and codes are renumbered in order.
@@ -526,9 +525,22 @@ and bins of a width or of edges: the first rows left, whose windows lost
 the rows dropped, are computed again (every row where a calculation gives
 text). In both, rows edited in place are computed again alone, with those
 whose windows hold them, unless a filter now takes other rows or the edit
-is of text. Other changes, and pipelines with aggregates, rolling windows
-by group or after a filter, sorting, or bins of a count, recompute the
-table. Treat derived tables as read-only. A derived table keeps its source
+is of text. Appended rows are added to an aggregate's groups where the steps
+before it are filters, calculations, and bins of a width or of edges, from
+the third append running, and the steps after it run on the groups:
+results are those of computing every row, to the last digit. Medians,
+quartiles, `distinct`, and groups of fewer than four rows each on average
+are computed from every row. Other changes, among them the drops of a table
+with `maxRows`, and other pipelines with rolling windows, sorting, or bins
+of a count recompute the table. [Row groups](#row-groups) follow drops too,
+over a table that bins the rows:
+
+```ts
+const binned = derive(live).bin("time", { bins: { step: 60_000 }, as: "minute" }).table();
+const minutes = groupRows(rowView(binned), { by: ["minute"], ops: { load: mean("cpu") } });
+```
+
+Treat derived tables as read-only. A derived table keeps its source
 alive; the source holds it weakly, so one no longer referenced stops
 following once collected.
 

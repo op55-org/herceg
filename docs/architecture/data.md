@@ -268,8 +268,16 @@ A data entry with `source` and `transform` derives rows from another table
   calculations, bins of a step or edges), appended rows run through the
   steps alone and each derived row remembers its source row's identity, so
   drops remove exactly the rows they produced; a source change's drops and
-  appends reach the derived table's listeners as one change. Otherwise the
-  table recomputes with `reset`. A write made in another listener reaches
+  appends reach the derived table's listeners as one change. An aggregate
+  over such steps keeps, from the second append running, each group's number
+  by its key and the arrays its operations add to (`Kept`: compensated sums,
+  counts, extremes, and Welford's means, about 100 bytes a group, and only
+  with four rows a group or more). Appended rows go through the steps before
+  it and are added in the order a computation of every row would add them,
+  so results agree to the last digit; the steps after it run on every group,
+  and the table resets. Drops let go of what is kept: a sum less the values
+  dropped is not the sum of those left to the last digit, and a minimum
+  needs its rows. Otherwise the table recomputes with `reset`. A write made in another listener reaches
   the derived table before the change that listener heard, so it keeps
   the source version it holds: a change it holds already is skipped, and
   one heard out of turn is computed again from the source.
