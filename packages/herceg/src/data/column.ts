@@ -167,6 +167,21 @@ export function toNumber(value: unknown, row?: number, time?: boolean): number {
 export const toMilliseconds = (value: TimeValue | null | undefined, row?: number): number =>
   toNumber(value, row, true);
 
+/**
+ * An array as a column stores it: each value as `read` gives it. A loop, as
+ * `Float64Array.from(values, read)` runs an array through its iterator in
+ * V8, 30 times slower; loops that many kinds of arrays share are as slow,
+ * so only columns use this one.
+ */
+function stored<T>(
+  values: readonly T[],
+  read: (value: T, row: number) => number,
+): Float64Array<ArrayBuffer> {
+  const out = new Float64Array(values.length);
+  for (let i = 0; i < out.length; i++) out[i] = read(values[i]!, i);
+  return out;
+}
+
 function firstPresent(values: ArrayLike<unknown>): unknown {
   for (let i = 0; i < values.length; i++) {
     if (values[i] != null) return values[i];
@@ -243,19 +258,21 @@ export function createColumn(input: ColumnInput): Column {
         ? createEncodedCategory(tagged.codes, tagged.dictionary)
         : createCategory(tagged.values);
     }
-    const timed = tagged;
-    if (isNumericArray(timed.values)) return { kind: "time", buffer: timed.values, owned: false };
-    const buffer = Float64Array.from(timed.values as ArrayLike<TimeValue>, toMilliseconds);
+    const { values } = tagged;
+    if (isNumericArray(values)) return { kind: "time", buffer: values, owned: false };
+    const buffer = Array.isArray(values)
+      ? stored(values as readonly TimeValue[], toMilliseconds)
+      : Float64Array.from(values as ArrayLike<TimeValue>, toMilliseconds);
     return { kind: "time", buffer, owned: true };
   }
   const sample = firstPresent(input);
   if (typeof sample === "string") return createCategory(input as readonly (string | null)[]);
   if (sample instanceof Date) {
-    const buffer = Float64Array.from(input as readonly (Date | null)[], toMilliseconds);
+    const buffer = stored(input as readonly (Date | null)[], toMilliseconds);
     return { kind: "time", buffer, owned: true };
   }
   if (sample === undefined || typeof sample === "number") {
-    const buffer = Float64Array.from(input as readonly (number | null)[], (v) => v ?? Number.NaN);
+    const buffer = stored(input as readonly (number | null)[], (v) => v ?? Number.NaN);
     return { kind: "number", buffer, owned: true };
   }
   throw new TypeError(`Unsupported column value: ${String(sample)}`);

@@ -6,7 +6,7 @@
 
 import type { Fields } from "../data/expression.ts";
 import type { RowGroups } from "../data/groups.ts";
-import { keyComparator, rowComparator, rowSorter, type SortKey } from "../data/order.ts";
+import { keyComparator, positions, rowComparator, rowSorter, type SortKey } from "../data/order.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { DataSelection } from "../data/selection.ts";
 import type { Table } from "../data/table.ts";
@@ -87,11 +87,11 @@ export function project(
             ? aggregateOrder(groups, depth, key)
             : keyComparator(table, key),
         );
-    return (list: Int32Array) => list.sort(order);
+    return (list: Int32Array | Uint32Array) => list.sort(order);
   });
   let shown = 0;
   let row = 0;
-  const visit = (list: Int32Array, depth: number) => {
+  const visit = (list: Int32Array | Uint32Array, depth: number) => {
     orders[depth]?.(list);
     for (let i = 0; i < list.length; i++) {
       const group = list[i]!;
@@ -108,10 +108,7 @@ export function project(
       else visit(groups.childrenOf(group, depth).slice(), depth + 1);
     }
   };
-  visit(
-    Int32Array.from({ length: counts[0]! }, (_, group) => group),
-    0,
-  );
+  visit(positions(counts[0]!), 0);
   starts[shown] = row;
   return { groups, count: shown, heads, depths, starts, places, siblings, rank, open };
 }

@@ -1099,6 +1099,13 @@ function recordOf(
   };
 }
 
+/** Source slots as a list to add to, by a loop: `Array.from` takes several times as long. */
+function listOf(ids: Float64Array | undefined): number[] {
+  const list: number[] = [];
+  if (ids) for (let i = 0; i < ids.length; i++) list.push(ids[i]!);
+  return list;
+}
+
 /** Stops a collected derived table's subscription to its source. */
 const followers = new FinalizationRegistry<() => void>((stop) => stop());
 
@@ -1123,7 +1130,7 @@ export function deriveTable(
   // Slots of the source rows behind the derived rows (`rowOffset` plus their
   // positions, which drops leave in place), while every step works row by row.
   const incremental = transforms.every(rowwise);
-  let ids: number[] = incremental ? Array.from(first.ids ?? []) : [];
+  let ids: number[] = incremental ? listOf(first.ids) : [];
   let idStart = 0;
   // The derived table keeps its source alive, so chains of derived tables
   // hold together; the source's subscription holds the derived table weakly
@@ -1201,7 +1208,7 @@ export function deriveTable(
     const tracer = !incremental && followed.read ? followed.tracer?.(source.length) : undefined;
     followed.sizes = [];
     const rows = run(source, transforms, 0, edges, tracer, followed.sizes);
-    ids = incremental ? Array.from(rows.ids ?? []) : [];
+    ids = incremental ? listOf(rows.ids) : [];
     idStart = 0;
     end = source.rowOffset + source.length;
     followed.revision++;

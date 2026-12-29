@@ -118,9 +118,12 @@ export function placeCalendar(
   const [from, to] = lattice ? latticeEdges(lattice, lower.length) : [lower, upper];
   const cells = byRow((day) => index.get(day - weekday(day) * DAY)!);
   const instants = Float64Array.from(days, (day) => fromWall(zone, day));
+  const starting = new Float64Array(instant.length);
+  for (let row = 0; row < starting.length; row++)
+    starting[row] = instant[row]! < 0 ? Number.NaN : instants[instant[row]!]!;
   return {
     weeks: new AxisCells(lower, from, to, cells, lattice),
-    days: Float64Array.from(instant, (id) => (id < 0 ? Number.NaN : instants[id]!)),
+    days: starting,
     bands: { along: undefined, across: weekdays },
     rows: { along: undefined, across: byRow(weekday) },
     first,

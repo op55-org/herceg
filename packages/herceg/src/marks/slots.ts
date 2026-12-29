@@ -43,7 +43,8 @@ export class Slots {
       const x = table.numbers(field);
       let values = x;
       if (positions || !table.isSorted(field)) {
-        values = positions ? Float64Array.from(positions, (row) => x[row]!) : Float64Array.from(x);
+        values = new Float64Array(positions ?? x);
+        if (positions) for (let i = 0; i < values.length; i++) values[i] = x[positions[i]!]!;
         values.sort();
       }
       // Sorted, what is not finite is at the ends.

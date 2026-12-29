@@ -654,14 +654,17 @@ function timeValues(values: unknown): number[] {
 
 function inlineCodes(codes: unknown, size: number): Int32Array {
   if (!Array.isArray(codes)) throw new TypeError("codes: expected a buffer index or an array");
-  return Int32Array.from(codes, (code, row) => {
+  const out = new Int32Array(codes.length);
+  for (let row = 0; row < out.length; row++) {
+    const code = codes[row];
     if (!Number.isInteger(code) || code < -1 || code >= size) {
       throw new RangeError(
         `row ${row}: code ${JSON.stringify(code)} is outside the dictionary; codes run from -1 to ${size - 1}`,
       );
     }
-    return code;
-  });
+    out[row] = code;
+  }
+  return out;
 }
 
 /** Whether this machine stores multi-byte numbers little-endian, as the spec does. */

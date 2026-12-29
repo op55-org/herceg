@@ -11,7 +11,7 @@
 
 import type { Expression } from "../data/expression.ts";
 import { type GroupKey, groupId, groupRows, type RowGroups } from "../data/groups.ts";
-import { keyComparator, type SortKey } from "../data/order.ts";
+import { keyComparator, positions, type SortKey } from "../data/order.ts";
 import { type RowView, rowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
@@ -259,7 +259,7 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
     try {
       const table = totals?.table as unknown as Table;
       const { indices, length } = snapshot.view.read();
-      const rows = indices?.slice(0, length) ?? Uint32Array.from({ length }, (_, i) => i);
+      const rows = indices?.slice(0, length) ?? positions(length);
       const columns: Record<string, WindowColumn> = Object.create(null);
       for (const aggregate of aggregates) {
         if (aggregate.op === undefined) continue;
@@ -742,7 +742,9 @@ function gather(
       columns[as[k]!] = { codes: out, dictionary: labels };
     } else {
       const values = table.numbers(field);
-      columns[as[k]!] = Float64Array.from(rows, (row) => values[row]!);
+      const out = new Float64Array(rows.length);
+      for (let i = 0; i < out.length; i++) out[i] = values[rows[i]!]!;
+      columns[as[k]!] = out;
     }
   }
   return columns;

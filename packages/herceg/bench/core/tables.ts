@@ -1,6 +1,7 @@
 // Tables: appends to a live table, and derived tables over a million rows.
 
 import { count, mean, median } from "../../src/data/aggregations.ts";
+import { time } from "../../src/data/column.ts";
 import { derive } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
@@ -35,6 +36,33 @@ export async function run(): Promise<void> {
   const broad = table(wide, { maxRows: 3000 });
   const tick = Object.fromEntries(Object.keys(wide).map((field) => [field, new Float64Array(1)]));
   measure("table: append a row of typed arrays, 1,000 fields", () => broad.append(tick));
+
+  // Plain arrays, as JSON gives them: every other case reads typed arrays.
+  const plain = { t: Array.from(x), v: Array.from(y, (v, i) => (i % 100 === 0 ? null : v)) };
+  const dates = plain.t.map((t) => new Date(t));
+  const once = { warmup: 3, samples: 10 };
+  measure(
+    "table: 1M times and numbers with nulls, plain arrays",
+    () => {
+      table({ t: time(plain.t), v: plain.v });
+    },
+    once,
+  );
+  measure(
+    "table: 1M Dates",
+    () => {
+      table({ t: dates });
+    },
+    once,
+  );
+  const few = { t: plain.t.slice(0, 1000), v: plain.v.slice(0, 1000) };
+  measure(
+    "table: 1,000 times and numbers, plain arrays",
+    () => {
+      table({ t: time(few.t), v: few.v });
+    },
+    { repeat: 100 },
+  );
 
   // Derived tables over 1M rows: a filter with a calculation, an aggregate by a
   // category of 20 values, a rolling mean, and appends through a row-by-row pipeline.

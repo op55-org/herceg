@@ -703,7 +703,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
         series.map((s, i) => (shown[i] ? s.values : undefined)),
         shown.map(Number).join(""),
         this.roles.banded && typeof this.#stacking.mode === "string"
-          ? Float64Array.from(positions, (p) => (p < 0 ? Number.NaN : p))
+          ? placedOnly(positions)
           : positions,
         places,
         kept ?? (viewed ? rows.positions : undefined),
@@ -842,9 +842,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
       viewed ? stackedRows(rows) : this.table,
       values,
       series.map((s) => Number(!hidden.has(s.key))).join(""),
-      this.roles.banded && offset
-        ? Float64Array.from(positions, (p) => (p < 0 ? Number.NaN : p))
-        : positions,
+      this.roles.banded && offset ? placedOnly(positions) : positions,
       places,
       keptRows ?? (viewed ? rows.positions : undefined),
     );
@@ -1312,6 +1310,13 @@ function edgeSeries(s: Series, edges: LayerEdges, orient: "x" | "y"): Series {
     ySorted: !along,
     places: s.places,
   };
+}
+
+/** Band indices as positions: rows of no band (-1) are missing. */
+function placedOnly(bands: NumericArray): Float64Array {
+  const out = new Float64Array(bands);
+  for (let i = 0; i < out.length; i++) if (out[i]! < 0) out[i] = Number.NaN;
+  return out;
 }
 
 /**

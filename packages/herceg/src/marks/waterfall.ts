@@ -9,6 +9,7 @@
 
 import { bisect } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
+import { positions as inOrder } from "../data/order.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumberField, PositionField, Schema, Table } from "../data/table.ts";
 import { connectorDrawing } from "../draw/connectors.ts";
@@ -1192,9 +1193,7 @@ export class WaterfallMark extends RowsMark<WaterfallSpec> implements Mark<Froze
  */
 function ordered(rows: MarkRows, positions: NumericArray, categorical: boolean): Uint32Array {
   const { positions: shown, table } = rows;
-  const order = shown
-    ? Uint32Array.from(shown)
-    : Uint32Array.from({ length: table.length }, (_, i) => i);
+  const order = shown ? Uint32Array.from(shown) : inOrder(table.length);
   const known = (at: number) => (categorical ? at >= 0 : Number.isFinite(at));
   return order.sort((a, b) => {
     const [p, q] = [positions[a]!, positions[b]!];

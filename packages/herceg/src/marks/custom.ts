@@ -702,7 +702,8 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     }
     const cached = byPlaces.get(places);
     if (cached?.version === version) return cached.values;
-    const placed = Float64Array.from(values, (v) => (v >= 0 ? places.at(v) : v));
+    const placed = new Float64Array(values);
+    for (let i = 0; i < placed.length; i++) if (placed[i]! >= 0) placed[i] = places.at(placed[i]!);
     byPlaces.set(places, { version, values: placed });
     return placed;
   };

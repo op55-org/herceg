@@ -492,7 +492,9 @@ class Widget {
           : identity < ordinals.length
             ? ordinals[identity]!
             : next + identity - ordinals.length;
-    const identities = Float64Array.from(positions, (position) => python(table.identity(position)));
+    const identities = new Float64Array(positions.length);
+    for (let i = 0; i < identities.length; i++)
+      identities[i] = python(table.identity(positions[i]!));
     this.#outbox.post(`rows:${name}:${channel}`, {
       ...content,
       selection: { kind: "rows", generation: generation + table.generation },

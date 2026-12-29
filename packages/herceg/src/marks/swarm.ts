@@ -6,6 +6,7 @@
 
 import { indexIn } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
+import { positions } from "../data/order.ts";
 import type { Slot } from "./dodge.ts";
 import type { Frame } from "./mark.ts";
 import { placeAt, rowOf, type Series } from "./series.ts";
@@ -312,10 +313,14 @@ export class Swarms {
     if (m === 0) return 0;
     // Points of each group together, still in order of value: rows come
     // by band, so only dodged slots need gathering, band by band.
-    const by = Uint32Array.from({ length: m }, (_, i) => i);
+    const by = positions(m);
     if (count > 1) gather(groups, count, by, m);
-    const sortedPixels = Float64Array.from(by, (i) => pixels[i]!);
-    const sortedRadii = Float64Array.from(by, (i) => radii[i]!);
+    const sortedPixels = new Float64Array(m);
+    const sortedRadii = new Float64Array(m);
+    for (let i = 0; i < m; i++) {
+      sortedPixels[i] = pixels[by[i]!]!;
+      sortedRadii[i] = radii[by[i]!]!;
+    }
     const offsets = new Float64Array(m);
     const width = (Math.abs(band.bandwidth ?? 0) * size) / count;
     let edged = 0;
@@ -369,7 +374,7 @@ export class Swarms {
         k++;
       }
     });
-    const order = Uint32Array.from({ length }, (_, i) => i).sort(
+    const order = positions(length).sort(
       (a, b) => bands[a]! - bands[b]! || by[a]! - by[b]! || a - b,
     );
     const byValue = Uint32Array.from(order, (i) => rows[i]!);
@@ -377,9 +382,7 @@ export class Swarms {
     let ascending: Uint32Array | undefined;
     let slots = byValue;
     if (length !== values.length) {
-      const byRow = Uint32Array.from({ length }, (_, i) => i).sort(
-        (a, b) => byValue[a]! - byValue[b]!,
-      );
+      const byRow = positions(length).sort((a, b) => byValue[a]! - byValue[b]!);
       ascending = Uint32Array.from(byRow, (i) => byValue[i]!);
       slots = new Uint32Array(length);
       byRow.forEach((i, place) => {

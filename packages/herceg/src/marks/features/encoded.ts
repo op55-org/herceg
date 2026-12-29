@@ -131,7 +131,10 @@ export function encodedChannels(
       for (const [name, { whole, colors }] of compiled) {
         if (whole.kind !== "scaled") continue;
         const map = colors ? whole.scale.colorSteps() : whole.scale.numberOutputs(whole.limits);
-        out.set(name, Float64Array.from(table.numbers(whole.field), map));
+        const values = table.numbers(whole.field);
+        const outputs = new Float64Array(values.length);
+        for (let i = 0; i < outputs.length; i++) outputs[i] = map(values[i]!);
+        out.set(name, outputs);
       }
       return out;
     },

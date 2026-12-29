@@ -1137,7 +1137,10 @@ const FILLED = 0.25;
 
 /** `column` at `rows`; the column itself without them. */
 function gathered(column: NumericArray, rows: Uint32Array | undefined): NumericArray {
-  return rows ? Float64Array.from(rows, (row) => column[row]!) : column;
+  if (!rows) return column;
+  const out = new Float64Array(rows.length);
+  for (let i = 0; i < out.length; i++) out[i] = column[rows[i]!]!;
+  return out;
 }
 
 /**

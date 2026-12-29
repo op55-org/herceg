@@ -94,9 +94,10 @@ export function finiteRange(
  * places. The column itself on axes placing every value.
  */
 export function valuesFrom(values: NumericArray, least: number): NumericArray {
-  return least < 0
-    ? values
-    : Float64Array.from(values, (value) => (value < least ? Number.NaN : value));
+  if (least < 0) return values;
+  const kept = new Float64Array(values);
+  for (let i = 0; i < kept.length; i++) if (kept[i]! < least) kept[i] = Number.NaN;
+  return kept;
 }
 
 /**

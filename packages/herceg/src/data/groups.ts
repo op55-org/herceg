@@ -1773,10 +1773,9 @@ export class RowGroups<
         const labels = Array.from(groups, (group) => at.values[group] as string | null);
         keys[depth] = tagged ? category(labels) : labels;
       } else {
-        const values = Float64Array.from(
-          groups,
-          (group) => (at.values[group] as number | null) ?? Number.NaN,
-        );
+        const values = new Float64Array(groups.length);
+        for (let i = 0; i < groups.length; i++)
+          values[i] = (at.values[groups[i]!] as number | null) ?? Number.NaN;
         keys[depth] = tagged && kind === "time" ? time(values) : values;
       }
       for (let i = 0; depth > 0 && i < groups.length; i++) groups[i] = at.parents[groups[i]!]!;

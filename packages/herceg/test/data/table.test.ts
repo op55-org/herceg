@@ -44,6 +44,13 @@ describe("table()", () => {
     );
   });
 
+  it("reads holes as missing, and times from any list Float64Array.from takes", () => {
+    // biome-ignore lint/suspicious/noSparseArray: a hole is what is read.
+    expect([...table({ v: [1, , 3] }).numbers("v")]).toEqual([1, Number.NaN, 3]);
+    for (const values of [{ length: 2, 0: 5, 1: 6 }, new Set([5, 6])])
+      expect([...table({ t: time(values as never) }).numbers("t")]).toEqual([5, 6]);
+  });
+
   it("reads numbers as categories with category()", () => {
     const t = table({
       year: category([2025, 2024, 2025, Number.NaN, null]),
