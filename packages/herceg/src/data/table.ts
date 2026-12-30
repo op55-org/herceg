@@ -1447,7 +1447,7 @@ function readRows<S extends Schema>(
             : values;
   }
   const table = new Table<S>(columns as Record<string, ColumnInput>, options);
-  if (!length) learning.add(table);
+  if (!length) learning.set(table, null);
   return table;
 }
 

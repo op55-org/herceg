@@ -254,6 +254,13 @@ describe("no rows", () => {
     const typed = fromRows(none, { types: { k: "category" } });
     const byK = groupRows(rowView(typed), { by: ["k"], ops: { v: sum("v") } });
     expect(byK.table.fields()).toEqual(["k"]);
+    const kept = derive(typed).filter(col("v").gt(0)).sort("v");
+    expect(kept.table().fields()).toEqual(["k"]);
+    expect(() => kept.bin("k" as never).table()).toThrow('field "k" holds category values');
+    const numbers = fromRows([] as { x: number }[], { types: { x: "number" } });
+    const big = derive(numbers).filter(col("x").gt(9)).table();
+    numbers.append({ x: [1] });
+    expect(() => mark("line", { x: "x", y: "typo" }, big)).toThrow('no field "typo"');
     expect(() => {
       typed.append({ k: ["a"] } as never);
       byK.table.length;

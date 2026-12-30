@@ -406,7 +406,7 @@ export class RowGroups<
       level.unmark();
       keepers.set(level.table, this as unknown as RowGroups);
       setContributors(this.#record(level));
-      if (learning.has(source) && !source.length) learning.add(level.table);
+      learning.set(level.table, source);
     }
     this.table = this.#levels.at(-1)!.table as unknown as Table<R>;
 

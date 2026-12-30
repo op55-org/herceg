@@ -976,11 +976,10 @@ function run(
   let number = numberOf(source) + from;
   // Traced rows carry positions in the layer below, the source's at first.
   if (trace) rows = new Rows(rows.length, rows.columns, counting(rows.length));
-  const learns = learning.has(source) && !source.length;
   transforms.forEach((step, i) => {
     sizes[i] = rows.length + ((kept && sizes[i]) || 0);
     const read = rows;
-    if (learns) learning.add(read);
+    learning.set(read, source);
     try {
       rows = apply(
         rows,
@@ -993,8 +992,11 @@ function run(
         kept,
       );
       // What a step makes of a field no rows tell of yet is as unknown, but in the row of an aggregate of all.
-      if (!rows.length && (read.guessed || readsAbsent(read, step)))
-        rows = new Rows(0, new Map(), rows.ids);
+      if (!rows.length && (read.guessed || readsAbsent(read, step))) {
+        const passes = passesThrough([step]);
+        for (const name of rows.fields())
+          if (!passes(name) || !read.has(name)) rows.columns.delete(name);
+      }
       if ("aggregate" in step) kept = undefined;
       // Rows a step makes are its own, though a filter keeps each.
       if (!keepsRows(step)) number = 0;
@@ -1355,7 +1357,7 @@ export function deriveTable(
   // hold together; the source's subscription holds the derived table weakly
   // and ends when it is collected.
   setOrigin(derived, source, passes);
-  if (learning.has(source) && !source.length) learning.add(derived);
+  learning.set(derived, source);
   setLineage(derived, {
     source,
     steps: transforms,

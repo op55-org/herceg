@@ -112,6 +112,7 @@ describe("dates given as text", () => {
       table({ day: category(["2026-01-01"]), revenue: [1] }),
       [...days, { day: "total", revenue: 1 }],
       [{ day: "2026-13-45", revenue: 1 }],
+      [...days, { day: "2026-01-02T01:00Z", revenue: 1 }],
     ])
       expect(told(quiet as never)).toBeUndefined();
   });

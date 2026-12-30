@@ -3,7 +3,7 @@
 
 import type { Table } from "../data/table.ts";
 import type { TimeZone } from "../format/zone.ts";
-import type { ChartMark } from "../marks/mark.ts";
+import type { ChartMark, Mark } from "../marks/mark.ts";
 
 /** A clock (see `Table.clock`), and a field whose times are on it. */
 export type FieldClock = readonly [clock: string, field: string];
@@ -66,7 +66,7 @@ export function clockOf(marks: readonly ChartMark[]): {
 } {
   const clocks = new Map<string, string>();
   for (const mark of marks)
-    for (const [table, field] of timeFieldsOf(mark)) {
+    for (const [table, field] of (mark as Mark).blank ? [] : timeFieldsOf(mark)) {
       const clock = table.clock(field);
       if (clock && !clocks.has(clock)) clocks.set(clock, field);
     }

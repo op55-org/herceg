@@ -6,7 +6,7 @@ import { sum } from "../../src/data/aggregations.ts";
 import { type TimeInput, time } from "../../src/data/column.ts";
 import { derive } from "../../src/data/derive.ts";
 import { col } from "../../src/data/expr.ts";
-import { table } from "../../src/data/table.ts";
+import { fromRows, table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -49,6 +49,11 @@ describe("a chart without a timeZone", () => {
     expect(modelOf({ marks: [drawn(instants)] }).config.timeZone).toBe("local");
     const zoned = { timeZone: "Asia/Tokyo", marks: [drawn(dates)] };
     expect(modelOf(zoned).config.timeZone).toBe("Asia/Tokyo");
+    // A mark that draws nothing has no say, whatever its table came to hold.
+    const none = fromRows([] as { at: string; missing: number }[], { types: { at: "time" } });
+    const blank = line(none, { x: "at", y: "missing" });
+    none.append({ at: ["2026-01-01"] } as never);
+    expect(modelOf({ marks: [drawn(instants), blank] }).mixedClocks).toBeUndefined();
   });
 
   it("shows both kinds in UTC, telling once what to do", () => {

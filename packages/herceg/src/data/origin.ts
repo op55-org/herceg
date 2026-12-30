@@ -20,8 +20,14 @@ export const origins = new WeakMap<Table, { source: Table; passes(field: string)
 /** A table, or the rows between a derivation's steps. */
 type Learner = { readonly length: number; has(field: string): boolean };
 
-/** Tables that learn their fields from their rows, and were made of none: of an empty array, and derived from such. */
-export const learning = new WeakSet<object>();
+/** Tables that learn their fields from their rows: null for one made of an empty array, and its source for what is made of another. */
+export const learning = new WeakMap<object, Learner | null>();
+
+/** Whether `table` learns its fields from rows, and neither it nor what it is made of has any. */
+function untold(table: Learner): boolean {
+  const source = learning.get(table);
+  return source !== undefined && !table.length && (!source || untold(source));
+}
 
 /**
  * Whether nothing tells yet if `table` has `field`: it learns its fields
@@ -30,7 +36,7 @@ export const learning = new WeakSet<object>();
  * Every other field is judged as on any table.
  */
 export function absent(table: Learner, field: string): boolean {
-  return learning.has(table) && !table.length && !table.has(field);
+  return !table.has(field) && untold(table);
 }
 
 /** Whether `table` has `field`, or nothing tells yet (see `absent`): what views, groups, and totals ask of the fields they read. */
@@ -40,7 +46,7 @@ export function known(table: Learner, field: string): boolean {
 
 /** Whether `options` (a channel, a condition, an expression, or lists of them) read a field `absent` from `table`. */
 export function readsAbsent(table: Learner, options: unknown): boolean {
-  if (!learning.has(table) || typeof options !== "object" || !options) return false;
+  if (!untold(table) || typeof options !== "object" || !options) return false;
   const field = Array.isArray(options)
     ? options[0] === "field" && options[1]
     : (options as { field?: unknown }).field;

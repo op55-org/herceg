@@ -6,7 +6,7 @@
 // to panels, so one subplot can put categories on its y axis while another
 // puts numbers on its own.
 
-import { isoTime } from "../data/iso-time.ts";
+import { hasOffset, isoTime } from "../data/iso-time.ts";
 import { textOf } from "../data/table.ts";
 import { constantTime, type TimeZone } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
@@ -124,7 +124,11 @@ export function textDates(
     if (typeof field !== "string" || NAMED.includes(spec.type)) return undefined;
     if (axis === "y" && along === "y" && !orient) return undefined;
     const labels = textOf(table!, field);
-    return labels?.length && labels.every(isDate) ? field : undefined;
+    // `fromRows` reads instants and times without a zone as no one column.
+    return labels?.length &&
+      labels.every((text) => isDate(text) && hasOffset(text) === hasOffset(labels[0]!))
+      ? field
+      : undefined;
   });
   return fields[0] !== undefined && !fields.includes(undefined)
     ? { mark: named[0]!, field: fields[0] }
