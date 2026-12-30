@@ -46,7 +46,7 @@ violin, and layout-mark performance has not been compared.
 | Incremental update | Measured. Tables append, drop, replace ranges, and reset in place; the chart redraws once on the next frame. Replacing 10 × 5,000 line points takes 1.1 ms (uPlot 1.0), 1M points 3.0 ms (uPlot 4.8), 10k scatter points 1.6 ms, 100 × 100 heatmap cells 0.7 ms. | Measured. `setOption` re-processes the series; no rolling-window append. | Measured. Updates rebuild the definition and scene. | Measured. Mutate arrays and `update('none')`; cheap. | Measured. `extendTraces` with `maxPoints` gives a documented rolling window, but each tick costs ~18–28 ms here (~268 ms in a million-point window). |
 | Streaming | Measured. 0.92 ms a tick for 15 series × 3,000 points (uPlot 0.78) and 1.0 ms per 10,000-point tick into a million-point window (uPlot 5.2), as min/max indexes follow the rows. At most one dropped frame in any paced scenario in Chrome (uPlot none). Rolling windows through `maxRows`; ordered tables merge late rows into place (about 4 ms a tick in Node for ten series at 10 Hz in a 180,000-row window, one row in 150 late, lines and a stack redrawn with their gaps). | Measured. ~8.4 ms per tick for 15 series × 3,000 points. Reaches ~99 Hz of 100 on that chart, ~69 Hz in a 100,000-point window. Drops ~135 frames in five seconds on a 10-chart dashboard at 10 Hz. | Measured. ~32 ms per tick; at 60–100 Hz ingestion only ~30 updates per second get through. | Measured. ~3.0 ms per tick. Reaches the target rates but drops two frames in five seconds on the 10-chart dashboard. | Measured. ~18 ms per tick, ~54 updates per second at 100 Hz, ~6 Hz for the 10-chart dashboard. |
 | Memory | Measured (Chrome). Retained heap 0.33 MB for 1M points (uPlot 0.18) and 6.1 MB for the ten-chart dashboard (uPlot 2.9, whose paths live outside the heap). Counted in full, the renderer grows 8.0, 23, and 36 MB for 1M points, the dashboard, and 100 small charts (uPlot 5.7, 30, 38). | Measured (Chrome). ~243 MB retained heap for 1M points (internal storage plus per-point structures); the renderer grows ~257 MB on a first mount. Dashboard ~115 MB heap, renderer ~136 MB. | Measured (Chrome). ~605 MB retained heap for 1M points (row objects, Dates, scene nodes); the renderer grows ~662 MB on a first mount. Dashboard ~276 MB heap, renderer ~318 MB. | Measured (Chrome). ~49 MB retained heap for 1M points (one `{x, y}` object per point); the renderer grows ~61 MB on a first mount. Dashboard ~57 MB heap, renderer ~82 MB; 100 small charts ~72 MB of GPU canvas memory. | Measured (Chrome). ~111 MB retained heap for 1M points with WebGL; a first mount grows the renderer ~131 MB, with ~137 MB of GPU memory. A 1001 × 1001 surface keeps ~1.4 MB on repeated mounts but 343 MB of heap on the first. |
-| Bundle size (line chart, gzip) | Measured. 92.5 KiB for a line chart with tooltip, events, selections, and brushing, plus 38.2 KiB loaded after the first frame: a 30.3 KiB interaction controller and the check of nested options. Each mark brings its own drawing code; WebGL, animation, crosshair labels, PDF, grids, and specs load or bundle only when used. | Measured. ~167 KiB tree-shaken, ~371 KiB full. | Measured. ~44 KiB including `d3-scale` for time. | Measured. ~64 KiB with time scale and date adapter. | Measured. ~391 KiB basic bundle, ~1.4 MiB full. |
+| Bundle size (line chart, gzip) | Measured. 104.0 KiB for a line chart with tooltip, events, selections, and brushing, plus 41.0 KiB loaded after the first frame: a 30.4 KiB interaction controller and the check of nested options. Each mark brings its own drawing code; WebGL, animation, crosshair labels, PDF, grids, and specs load or bundle only when used. | Measured. ~167 KiB tree-shaken, ~371 KiB full. | Measured. ~44 KiB including `d3-scale` for time. | Measured. ~64 KiB with time scale and date adapter. | Measured. ~391 KiB basic bundle, ~1.4 MiB full. |
 | Line | Line, step, and monotone curves; several y fields or a series field; gaps by missing values, distance, or calendar; log and time axes; lines along y; level of detail for large series; labels following series. Areas stacked, banded, or as streamgraphs. | Documented. Time axes, sampling, area fill, step lines. | Documented. `lineY`/`lineX`, gaps, curves. | Documented. Line, stepped, filled; decimation plugin. | Documented. `scatter`/`scattergl` lines, rich hover. |
 | Stacked areas and bars | Fields or a series field stacked by row, positive up and negative down; `fill`, `center`, and `wiggle` offsets with inside-out order; a series missing a row counts as zero or is interpolated; `support: "intersection"` stops the stack where any series has no data, and a series' `continuity` breaks break the stack. `where` on a stack picks its series from a table of more (a condition on the series field) or leaves rows out, which break the whole stack. Streaming restacks only what appended, dropped, and late rows touch. | Documented. `stack` groups series, with `stackStrategy` and `stackOrder`; series match by category, or by data index on time and value axes (so they must share x in order); a missing value is skipped rather than filled. | Documented. `areaY` stacks implicitly at repeated x by series (`z`), with `stack()` layouts for order, offset (diverging, normalize, center, wiggle), and reversal; a missing position and series pair counts as zero for the layout without a point of its own, so each area is drawn through its own rows. | Documented. `stacked: true` on the value scale stacks datasets matched by their index-scale value; filled lines (`fill: "stack"` or `"-1"`) run through each dataset's own points, so a dataset missing an x adds nothing there and its fill joins its neighbors (from its source, 4.5). | Documented. `stackgroup` on scatter traces with `stackgaps` "infer zero" (the default) or "interpolate" (constant beyond a trace's ends), `groupnorm` for fraction or percent stacks, and orientation; bars with `barmode: "stack"` or "relative". |
 | Scatter | Measured. Every point drawn; WebGL past 10,000 points: 1M points mount in 12 ms and zoom in 2.5 ms to the frame (Plotly 6.7). Size, color, opacity, and shape by field; jitter and beeswarms on category axes; hover through a spatial index. | Documented. `large` mode for big scatter. | Documented. `dot` mark; one scene node per point. | Documented. Scatter/bubble. | Documented. SVG and WebGL scatter. |
@@ -78,12 +78,12 @@ violin, and layout-mark performance has not been compared.
 | Axes, legends, and colorbars | Ticks by count, calendar step, values, or function, automatic ones at the finest interval their labels fit (each digit judged as its widest, so a streamed axis keeps its interval) and none finer than a step or calendar unit asked for (`finest`: whole numbers, weeks, months, quarters), weeks starting on any weekday (`weekStart`); category axes in a listed order (`domain`) or the rows' (`order: "rows"`, ranking bars over a view sorted by value), names along x wrapping, then turning, before any is left out; Intl, d3-like, and strftime formats, durations ("1m 6s"), SI and binary prefixes, and text around numbers; calendar labels on time axes whose first label says its year and day ("Feb 2024 · Mar · Apr", as Plotly's date axes do, and quarters, where asked for, as "Q1 2025 · Q2"); tick layers, label rows, rotation, and overlap rules; end labels at the chart's edge widen the margin or are left out (`ends: "hide"`); log axes tick and label as d3's (every digit of short spans, labels on the leading digits that fit the count); axes on any side; legends in columns or rows with custom entries, listing or leaving out any key by its mark and channel (`include`, `exclude`: a map's size key alone), with `maxShare` (two thirds of the height by default) to omit a legend beside the whole chart and its track when it exceeds a share of the remaining chart span (series visibility and external controls are retained); colorbars, of linear and log color ramps (`colorType: "log"`). Field displays (`fields`) name fields and write their values once for axes, legends, series' names, tooltips, labels, gauges, layout marks' names and amounts, grid columns and pivots, and the text alternative, and color values by thresholds and mapping colors (marks colored by the field without a scale, gauges' bands, tooltip swatches, a legend key of the steps, rules and bands at the steps), much as ECharts' piecewise `visualMap` and Plotly's gauge `steps` do for one chart, and link each value to a URL made of its row's values, drawn in pinned tooltips and grid cells; grid cells draw the colors through their looks (`encode: { fill: { field } }`), and bar cells take a field's bounds. Chart titles wrap to the chart's width in at most `maxLines` lines. Value axes beyond y and yRight (`yAxes`) stack outward on either side, each its own scale, titled and colored by its one series; a narrow chart drops the last declared axis first, then the other declared axes, then right and left, and says so in its description, caption, and reports; tooltips, the keyboard, zoom, pan, brushes, sync, value transitions, and dragged rules read and move each in its own units, and the React, Vue, Svelte, and Python surfaces carry their views and brushes by name. Horizontal bars have one value axis, and x one axis per side. | Documented. Several axes per side with `offset`; ticks, minor ticks, `minInterval` (1 for whole numbers, milliseconds on time axes), label formatters and rotation, `hideOverlap`; times in local time or UTC only. Several legends, scrolling legends, custom icons; continuous `visualMap` (with filtering handles) and piecewise color guides. | Documented. A registry of named scales; several axes per side stack outward. `axis.ticks` (count, spacing, values, a format function), tick label rotation and collision thinning. One `colorLegend` per chart from the color scale: swatches, a sampled ramp, or bins; hidden from the accessibility tree; `interactiveColorLegend` toggles series. | Documented. Scales by id with `position`; `ticks.stepSize`, `ticks.precision` (0 for whole numbers), `maxTicksLimit`, `callback` labels, `autoSkip`, rotation limits, time `unit`, `minUnit`, and `displayFormats` through a date adapter, major ticks. One legend plugin per chart (`generateLabels`, `filter`, `position`); no colorbar without a plugin. | Documented. `dtick`, `tickvals`, d3 `tickformat` with format stops by zoom, minor ticks, angles; overlaying and free-floating axes. Several legends; a colorbar per trace or a shared `coloraxis` across subplots. |
 | Themes | Light, dark, and high-contrast themes on surfaces of their own, and `auto`, the default, which follows the page; 10 color tokens and role styles for 14 roles, which axes, legends, and subplots restyle; CSS variables with static fallbacks. | Documented. 36 bundled themes (`echarts/theme`), registered JSON themes, and an online theme builder; `setTheme` switches at runtime. Colors are canvas color strings, so the app reads CSS variables itself. | Documented. Styled through `--ts-chart-*` CSS custom properties, resolved for canvas painting; follows `prefers-color-scheme` and forced colors and re-renders when the theme changes. | Documented. Global and per-chart defaults (`Chart.defaults.color`, `borderColor`, `font`); no built-in dark or high-contrast theme; the app reads CSS variables and updates charts. | Documented. Python ships named templates (`plotly_white`, `plotly_dark`, `ggplot2`, `seaborn`, `simple_white`, ...); plotly.js takes a template object in `layout.template`. No CSS variables. |
 | TypeScript | Field options are typed from the table schema: a category field passed as a numeric encoding is a compile error. Compile-time tests guard this. | Documented. Large option types; tree-shaken `ComposeOption` types. | Documented. Fields and callbacks inferred from row types. | Documented. Typed configuration generics. | Community `@types/plotly.js`, not first-party. |
-| React | Measured. First-party `@herceg/react`: marks typed against the table; no element per data point. State props (selection, viewport, visibility, drill root) that reports written back cannot loop. Single charts mount up to ~0.5 ms later, or within the spreads. Mounting ten charts takes ~20 ms, against ~15 ms directly. Streaming and hover bypass React. The adapter adds ~3.0 KiB gzip to a line chart. | Community wrappers (for example `echarts-for-react`). | First-party adapters for React and other frameworks. | Community `react-chartjs-2`. | `react-plotly.js`. |
-| Vue and Svelte | First-party `@herceg/vue` and `@herceg/svelte`, typed in templates by vue-tsc and svelte-check; no component per data point; data updates bypass the framework; state through `v-model:*` and `bind:*`. ~3.4 and ~3.7 KiB gzip over a line chart; charts' runtime cost not measured (grids' is, in [Grids](#grids)). | Community `vue-echarts`; Svelte wrappers not verified here. | First-party Vue and Svelte adapters (`@tanstack/charts/vue`, `@tanstack/charts/svelte`). | Community `vue-chartjs`; Svelte wrappers not verified here. | No first-party Vue or Svelte component. |
+| React | Measured. First-party `@herceg/react`: marks typed against the table; no element per data point. State props (selection, viewport, visibility, drill root) that reports written back cannot loop. Single charts mount up to ~0.5 ms later, or within the spreads. Mounting ten charts takes ~20 ms, against ~15 ms directly. Streaming and hover bypass React. The adapter adds ~3.1 KiB gzip to a line chart. | Community wrappers (for example `echarts-for-react`). | First-party adapters for React and other frameworks. | Community `react-chartjs-2`. | `react-plotly.js`. |
+| Vue and Svelte | First-party `@herceg/vue` and `@herceg/svelte`, typed in templates by vue-tsc and svelte-check; no component per data point; data updates bypass the framework; state through `v-model:*` and `bind:*`. ~3.5 and ~3.8 KiB gzip over a line chart; charts' runtime cost not measured (grids' is, in [Grids](#grids)). | Community `vue-echarts`; Svelte wrappers not verified here. | First-party Vue and Svelte adapters (`@tanstack/charts/vue`, `@tanstack/charts/svelte`). | Community `vue-chartjs`; Svelte wrappers not verified here. | No first-party Vue or Svelte component. |
 | Python | First-party: one-call helpers and a chainable `hg.Chart` for pandas, Polars, PyArrow, and NumPy; columns travel as binary buffers. Notebooks, HTML, SVG, PNG, JPEG, WebP, PDF, live widgets, Streamlit (returning selections, clicks, and rows), and web pages. | Community `pyecharts`; community `streamlit-echarts` for Streamlit. | None. | None. | First-class Plotly Python and Plotly Express; Streamlit's built-in `st.plotly_chart` returns point, box, and lasso selections. |
 | Statistical charts | `herceg.express`: Seaborn-named functions computing statistics in NumPy (bootstrap intervals matching Seaborn's for a seed; polynomial, logistic, robust, and lowess fits; densities; letter values; clustering) and drawing interactive charts; `hx.recompute` reuses unchanged groups' work. | Documented. The `ecStat` extension (regression, histogram, clustering) and dataset transforms; no Seaborn-like API. | None. | None (community plugins for box plots and others). | Documented. Plotly Express: `histogram` with marginals, `ecdf`, `box`, `violin`, `strip`, `density_heatmap` and `density_contour`, OLS and lowess `trendline`s (statsmodels), and `scatter_matrix`; figure factory dendrograms. No bootstrap intervals or clustermap. |
 | Notebooks | Static output works offline in an isolated frame. Live widgets (anywidget) take appends, replacements, and option changes as binary messages and report brushes, views, hovers, clicks, row selections, drills, and node moves to Python callbacks. | Community `pyecharts` renders notebook HTML; no first-party widget. | None. | None. | Documented. `fig.show()` in notebooks and `go.FigureWidget` (anywidget-based since Plotly.py 6), which updates traces from Python and calls Python on click, hover, and selection. |
-| Web pages | `herceg.web`: pages load the engine once (231 KiB gzip in three files with the series and annotation marks, other marks by family as charts need them; cached immutably) and each chart is a fragment, or a route returning a binary payload; strict CSP; DOM events to the page; a Flask helper. Ten 200-point fragments are 49 KB of HTML (ten `to_html` outputs: 6 MB; one page of all ten by `to_html([...])`: 0.6 MB). | Documented. A JavaScript library: a page loads it once and calls `echarts.init(element).setOption(options)` per chart in its own script; `renderToSVGString` renders on a server. Community `pyecharts` writes chart HTML, also for Flask and Django templates, loading ECharts from a CDN; no binary data path or DOM events beyond its JavaScript API. | A JavaScript library for an application's own pages; no server-side format or Python helper. | A JavaScript library: a page loads it once and creates each chart in script; no server-side format or Python helper. | Documented. `to_html(include_plotlyjs="cdn", full_html=False)` writes a `<div>` and an inline script per chart, data inline (a strict CSP needs a nonce added by hand); events in page scripts. Dash is a framework of its own with Python callbacks. |
+| Web pages | `herceg.web`: pages load the engine once (242 KiB gzip in three files with the series and annotation marks, other marks by family as charts need them; cached immutably) and each chart is a fragment, or a route returning a binary payload; strict CSP; DOM events to the page; a Flask helper. Ten 200-point fragments are 49 KB of HTML (ten `to_html` outputs: 6 MB; one page of all ten by `to_html([...])`: 0.6 MB). | Documented. A JavaScript library: a page loads it once and calls `echarts.init(element).setOption(options)` per chart in its own script; `renderToSVGString` renders on a server. Community `pyecharts` writes chart HTML, also for Flask and Django templates, loading ECharts from a CDN; no binary data path or DOM events beyond its JavaScript API. | A JavaScript library for an application's own pages; no server-side format or Python helper. | A JavaScript library: a page loads it once and creates each chart in script; no server-side format or Python helper. | Documented. `to_html(include_plotlyjs="cdn", full_html=False)` writes a `<div>` and an inline script per chart, data inline (a strict CSP needs a nonce added by hand); events in page scripts. Dash is a framework of its own with Python callbacks. |
 | Accessibility | Focusable figure with a generated summary of what was drawn, ending with the rows left out and why (also an optional visible caption and `getOmissions()`), arrow-key navigation through every series in screen order announced in a live region (`i` reads every series at the cursor), selections and hidden series announced alike for clicks and keys, a legend of buttons in one tab stop, keyboard range selection, SVG `desc`, tagged PDF. axe-core audits and accessibility trees checked in Chrome, Firefox, and WebKit; not yet tried with screen readers. | Documented. `aria` option generates descriptions; decal patterns. | Documented. Required accessible name, keyboard focus navigation. | Canvas only; the application supplies fallback content. | Limited; no keyboard navigation of data. |
 | Export | A mounted chart as shown, or options without a DOM: SVG and PDF anywhere; PNG, JPEG, and WebP at a size and dpi in browsers and Python; supplied fonts for identical layout and Unicode PDF; multi-page PDF reports; each export can return what its charts left out. SVG titles carry live tooltip text for bars, points, line and area observations, heatmap cells, pie sectors, funnel stages, statistical and layout marks, and map points and regions, up to 5,000 targets. Map items are listed with click keys, rows, and projected boxes cut to the plot. No raster images in Node. | Documented. PNG/SVG from the browser, server-side SVG strings; no built-in PDF. | Documented. Static SVG, SSR, browser raster export. | PNG via `toBase64Image`; no built-in PDF. | Documented. PNG/SVG/JPEG/WebP; Kaleido for Python, which also writes PDF. |
 | Server rendering | `renderToSnapshot` writes a chart's SVG without a DOM, deterministically; `hydrateChart` and the adapters adopt it without drawing again; Python `to_snapshot`. Tested with React, Vue, and Svelte hydration, without mismatch warnings. Not benchmarked. | Documented. `ssr: true` with `renderToSVGString()` writes SVG on a server; in the browser a 1.3 KiB gzip client (`echarts/ssr/client`) reports `click`, `mouseover`, and `mouseout` on it with series and data indexes; tooltips and zoom need the chart created again in the browser, which draws anew. | Documented. Its framework adapters render the accessible SVG on the server at `initialWidth` and adopt and reconcile it on mount, with ids kept stable through hydration (`useId`); Canvas marks emit shells that paint after mount. | None: Canvas in the browser only. | None: plotly.js needs a DOM; servers write static images (Kaleido) or HTML that renders in the browser. |
@@ -124,7 +124,8 @@ Entries mount charts or grids, bundled for production with tree shaking
 (`benchmarks/src/size/entries/`). The line entries render the same
 time-series chart with a tooltip; `herceg-react-line`, `herceg-vue-line`,
 and `herceg-svelte-line` render it through the adapters and leave the
-framework's runtime out, as an application already ships it.
+framework's runtime out, as an application already ships it. Measured on
+2026-12-30, after the results below, at the commit the table names.
 
 - **Columns.** Sizes are the first load: the entry chunk and every chunk it
   imports statically, each compressed on its own. A plain chart draws from
@@ -161,7 +162,7 @@ framework's runtime out, as an application already ships it.
   `herceg-pdf-document` (a two-chart A4 report), `herceg-spec-pdf` (one
   buffered spec), and `herceg-image` export; `herceg-web` is the page
   script `herceg.web` serves, split into chunks as the other entries are
-  (Python's build serves it in three files, 231 KiB gzip), and `herceg-web-heatmap`,
+  (Python's build serves it in three files, 242 KiB gzip), and `herceg-web-heatmap`,
   `herceg-web-segment`, and `herceg-web-dashboard` add the mark families
   those pages load. None has a counterpart among the other
   libraries' entries.
@@ -178,8 +179,8 @@ framework's runtime out, as an application already ships it.
   make them.
 - **What loads after the first frame.** The interaction controller (tooltips,
   pinned ones too, the pointer, the wheel, keys, selecting, and dragged rules)
-  is 30.3 KiB. The check of options, 7.9 KiB, is mostly the list of the
-  options each function takes.
+  is 30.4 KiB. The check of options, 10.6 KiB, is mostly the list of the
+  options each function takes and their kinds.
 - **First hover.** For a trusted move requested as soon as `createChart`
   returns, one chart shows its tooltip a median of 19.7 ms after the move
   arrives with a cold cache, 23.0 ms with cached chunks (samples from 2.9 to
@@ -191,62 +192,63 @@ framework's runtime out, as an application already ships it.
   `benchmarks/results/first-hover.json`).
 
 <!-- results:size -->
-| Entry | Version | Minified KiB | Gzip KiB | Brotli KiB | Required CSS, gzip KiB | After the first frame, gzip KiB | Optional chunks, gzip KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| chartjs-auto | 4.5.1 | 246.8 | 79.9 | 69.3 | - | - | - |
-| chartjs-line | 4.5.1 | 196.4 | 63.7 | 56.0 | - | - | - |
-| echarts-full | 6.1.0 | 1107.9 | 370.5 | 302.3 | - | - | - |
-| echarts-line | 6.1.0 | 490.7 | 166.8 | 142.7 | - | - | - |
-| herceg-area | 0.1.0 (a0ea21cd7) | 267.4 | 105.3 | 93.2 | - | 38.2 | 214.8 |
-| herceg-bar | 0.1.0 (a0ea21cd7) | 278.0 | 111.2 | 98.1 | - | 38.2 | 213.0 |
-| herceg-contour | 0.1.0 (a0ea21cd7) | 258.6 | 103.5 | 91.8 | - | 38.2 | 210.0 |
-| herceg-fields | 0.1.0 (a0ea21cd7) | 25.0 | 9.7 | 8.9 | - | - | - |
-| herceg-geo-tiles | 0.1.0 (a0ea21cd7) | 291.6 | 116.5 | 102.9 | - | 38.2 | 215.3 |
-| herceg-geo | 0.1.0 (a0ea21cd7) | 291.5 | 116.4 | 102.8 | - | 38.2 | 215.3 |
-| herceg-graph | 0.1.0 (a0ea21cd7) | 324.2 | 128.4 | 113.3 | - | 38.2 | 209.8 |
-| herceg-grid-export | 0.1.0 (a0ea21cd7) | 208.3 | 77.5 | 68.9 | - | - | - |
-| herceg-grid-fields | 0.1.0 (a0ea21cd7) | 201.1 | 74.6 | 66.6 | - | - | - |
-| herceg-grid-memory | 0.1.0 (a0ea21cd7) | 316.4 | 115.9 | 103.4 | - | - | 7.5 |
-| herceg-grid-pivot | 0.1.0 (a0ea21cd7) | 261.1 | 95.0 | 84.2 | - | - | - |
-| herceg-grid-presentation | 0.1.0 (a0ea21cd7) | 204.3 | 75.7 | 67.5 | - | - | - |
-| herceg-grid-remote-pivot | 0.1.0 (a0ea21cd7) | 193.9 | 70.2 | 63.0 | - | - | 6.2 |
-| herceg-grid-remote | 0.1.0 (a0ea21cd7) | 224.4 | 80.4 | 71.8 | - | - | 7.5 |
-| herceg-grid-sparklines | 0.1.0 (a0ea21cd7) | 217.5 | 80.8 | 71.8 | - | - | - |
-| herceg-grid | 0.1.0 (a0ea21cd7) | 201.0 | 74.5 | 66.4 | - | - | - |
-| herceg-heatmap | 0.1.0 (a0ea21cd7) | 268.5 | 107.3 | 95.0 | - | 38.2 | 215.9 |
-| herceg-histogram | 0.1.0 (a0ea21cd7) | 289.1 | 114.6 | 101.1 | - | 38.2 | 224.4 |
-| herceg-image | 0.1.0 (a0ea21cd7) | 501.9 | 200.8 | 179.6 | - | - | 3.2 |
-| herceg-line-fields | 0.1.0 (a0ea21cd7) | 232.4 | 92.5 | 82.1 | - | 38.2 | 214.8 |
-| herceg-line | 0.1.0 (a0ea21cd7) | 232.3 | 92.5 | 82.1 | - | 38.2 | 214.8 |
-| herceg-lineage | 0.1.0 (a0ea21cd7) | 435.2 | 168.9 | 148.1 | - | 38.2 | 200.9 |
-| herceg-pdf-document | 0.1.0 (a0ea21cd7) | 523.1 | 208.3 | 185.8 | - | - | 3.2 |
-| herceg-pdf-fonts | 0.1.0 (a0ea21cd7) | 546.6 | 217.7 | 193.8 | - | - | 3.2 |
-| herceg-pdf | 0.1.0 (a0ea21cd7) | 523.0 | 208.3 | 185.8 | - | - | 3.2 |
-| herceg-pivot | 0.1.0 (a0ea21cd7) | 85.2 | 29.8 | 26.9 | - | - | - |
-| herceg-react-grid-pivot | 0.1.0 (a0ea21cd7) | 262.8 | 95.5 | 84.8 | - | - | - |
-| herceg-react-grid-remote | 0.1.0 (a0ea21cd7) | 229.2 | 82.3 | 73.5 | - | - | 7.5 |
-| herceg-react-grid | 0.1.0 (a0ea21cd7) | 205.7 | 76.3 | 68.1 | - | - | - |
-| herceg-react-line-hydrated | 0.1.0 (a0ea21cd7) | 245.0 | 97.9 | 86.7 | - | 38.2 | 214.8 |
-| herceg-react-line | 0.1.0 (a0ea21cd7) | 239.7 | 95.5 | 84.8 | - | 38.2 | 214.8 |
-| herceg-scatter | 0.1.0 (a0ea21cd7) | 266.0 | 107.0 | 94.6 | - | 38.2 | 212.7 |
-| herceg-segment | 0.1.0 (a0ea21cd7) | 251.1 | 100.6 | 89.0 | - | 38.2 | 214.4 |
-| herceg-spec-pdf | 0.1.0 (a0ea21cd7) | 1621.8 | 626.9 | 527.6 | - | - | 18.7 |
-| herceg-svelte-grid-pivot | 0.1.0 (a0ea21cd7) | 263.3 | 95.7 | 85.0 | - | - | - |
-| herceg-svelte-grid-remote | 0.1.0 (a0ea21cd7) | 230.4 | 82.6 | 73.8 | - | - | 7.5 |
-| herceg-svelte-grid | 0.1.0 (a0ea21cd7) | 207.0 | 76.7 | 68.4 | - | - | - |
-| herceg-svelte-line | 0.1.0 (a0ea21cd7) | 241.8 | 96.2 | 85.3 | - | 38.2 | 214.8 |
-| herceg-vue-grid-pivot | 0.1.0 (a0ea21cd7) | 263.1 | 95.6 | 84.8 | - | - | - |
-| herceg-vue-grid-remote | 0.1.0 (a0ea21cd7) | 230.7 | 82.8 | 73.9 | - | - | 7.5 |
-| herceg-vue-grid | 0.1.0 (a0ea21cd7) | 207.2 | 76.8 | 68.5 | - | - | - |
-| herceg-vue-line | 0.1.0 (a0ea21cd7) | 240.8 | 95.9 | 85.0 | - | 38.2 | 214.8 |
-| herceg-web-dashboard | 0.1.0 (a0ea21cd7) | 916.3 | 372.0 | 332.9 | - | 35.4 | 408.8 |
-| herceg-web-heatmap | 0.1.0 (a0ea21cd7) | 714.5 | 290.1 | 259.8 | - | 35.3 | 489.6 |
-| herceg-web-segment | 0.1.0 (a0ea21cd7) | 669.1 | 272.4 | 243.9 | - | 35.3 | 507.3 |
-| herceg-web | 0.1.0 (a0ea21cd7) | 637.9 | 258.6 | 231.2 | - | 35.3 | 520.9 |
-| plotly-basic | 4.1.2 | 1184.3 | 391.4 | 325.2 | - | - | - |
-| plotly-full | 4.1.2 | 4699.6 | 1432.7 | 1084.5 | - | - | - |
-| tanstack-line | 1.0.0 | 125.5 | 44.4 | 39.4 | - | - | - |
-| uplot | 1.6.32 | 50.9 | 22.5 | 20.4 | 0.7 | - | - |
+| Entry | Version | Minified KiB | Gzip KiB | Brotli KiB | Required CSS, gzip KiB | To draw the entry's chart, gzip KiB | After the first frame, gzip KiB | Optional chunks, gzip KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| chartjs-auto | 4.5.1 | 246.8 | 79.9 | 69.3 | - | - | - | - |
+| chartjs-line | 4.5.1 | 196.4 | 63.7 | 56.0 | - | - | - | - |
+| echarts-full | 6.1.0 | 1107.9 | 370.5 | 302.3 | - | - | - | - |
+| echarts-line | 6.1.0 | 490.7 | 166.8 | 142.7 | - | - | - | - |
+| herceg-area | 0.1.0 (51a7d4b34) | 295.5 | 117.1 | 103.5 | - | 117.1 | 41.0 | 213.2 |
+| herceg-bar | 0.1.0 (51a7d4b34) | 306.4 | 122.9 | 108.7 | - | 122.9 | 41.0 | 211.4 |
+| herceg-contour | 0.1.0 (51a7d4b34) | 285.5 | 114.7 | 101.8 | - | 114.7 | 41.0 | 208.4 |
+| herceg-fields | 0.1.0 (51a7d4b34) | 26.1 | 10.2 | 9.3 | - | - | - | - |
+| herceg-geo-tiles | 0.1.0 (51a7d4b34) | 318.5 | 127.7 | 112.7 | - | 127.7 | 41.0 | 213.7 |
+| herceg-geo | 0.1.0 (51a7d4b34) | 318.3 | 127.7 | 112.8 | - | 127.7 | 41.0 | 213.7 |
+| herceg-graph | 0.1.0 (51a7d4b34) | 350.5 | 139.5 | 123.2 | - | 139.5 | 41.0 | 208.2 |
+| herceg-grid-export | 0.1.0 (51a7d4b34) | 221.6 | 82.9 | 73.8 | - | - | - | - |
+| herceg-grid-fields | 0.1.0 (51a7d4b34) | 214.0 | 79.9 | 71.3 | - | - | - | - |
+| herceg-grid-memory | 0.1.0 (51a7d4b34) | 327.4 | 120.5 | 107.3 | - | - | - | 7.6 |
+| herceg-grid-pivot | 0.1.0 (51a7d4b34) | 274.4 | 100.6 | 89.1 | - | - | - | - |
+| herceg-grid-presentation | 0.1.0 (51a7d4b34) | 217.2 | 81.1 | 72.3 | - | - | - | - |
+| herceg-grid-remote-pivot | 0.1.0 (51a7d4b34) | 201.0 | 73.2 | 65.5 | - | - | - | 6.3 |
+| herceg-grid-remote | 0.1.0 (51a7d4b34) | 231.9 | 83.4 | 74.4 | - | - | - | 7.6 |
+| herceg-grid-sparklines | 0.1.0 (51a7d4b34) | 230.6 | 86.3 | 76.6 | - | - | - | - |
+| herceg-grid | 0.1.0 (51a7d4b34) | 213.9 | 79.8 | 71.3 | - | - | - | - |
+| herceg-heatmap | 0.1.0 (51a7d4b34) | 295.3 | 118.5 | 105.0 | - | 118.5 | 41.0 | 214.3 |
+| herceg-histogram | 0.1.0 (51a7d4b34) | 316.0 | 125.7 | 111.3 | - | 125.7 | 41.0 | 222.7 |
+| herceg-image | 0.1.0 (51a7d4b34) | 532.4 | 212.4 | 189.7 | - | - | - | 3.2 |
+| herceg-line-fields | 0.1.0 (51a7d4b34) | 259.6 | 104.1 | 92.3 | - | 218.4 | 41.0 | 213.2 |
+| herceg-line-money | 0.1.0 (51a7d4b34) | 259.6 | 104.1 | 92.3 | - | 104.1 | 41.0 | 213.2 |
+| herceg-line | 0.1.0 (51a7d4b34) | 259.5 | 104.0 | 92.2 | - | 104.0 | 41.0 | 213.2 |
+| herceg-lineage | 0.1.0 (51a7d4b34) | 463.5 | 180.4 | 158.2 | - | 180.4 | 41.0 | 199.6 |
+| herceg-pdf-document | 0.1.0 (51a7d4b34) | 553.2 | 219.6 | 196.0 | - | - | - | 3.2 |
+| herceg-pdf-fonts | 0.1.0 (51a7d4b34) | 576.8 | 229.0 | 203.9 | - | - | - | 3.2 |
+| herceg-pdf | 0.1.0 (51a7d4b34) | 553.2 | 219.6 | 195.9 | - | - | - | 3.2 |
+| herceg-pivot | 0.1.0 (51a7d4b34) | 91.0 | 32.0 | 29.0 | - | - | - | - |
+| herceg-react-grid-pivot | 0.1.0 (51a7d4b34) | 276.0 | 101.1 | 89.6 | - | - | - | - |
+| herceg-react-grid-remote | 0.1.0 (51a7d4b34) | 236.6 | 85.3 | 76.1 | - | - | - | 7.6 |
+| herceg-react-grid | 0.1.0 (51a7d4b34) | 218.7 | 81.7 | 73.0 | - | - | - | - |
+| herceg-react-line-hydrated | 0.1.0 (51a7d4b34) | 272.3 | 109.4 | 96.8 | - | - | 41.0 | 213.2 |
+| herceg-react-line | 0.1.0 (51a7d4b34) | 266.9 | 107.1 | 94.9 | - | - | 41.0 | 213.2 |
+| herceg-scatter | 0.1.0 (51a7d4b34) | 293.0 | 118.1 | 104.5 | - | 118.1 | 41.0 | 211.1 |
+| herceg-segment | 0.1.0 (51a7d4b34) | 278.0 | 112.0 | 99.1 | - | 112.0 | 41.0 | 212.8 |
+| herceg-spec-pdf | 0.1.0 (51a7d4b34) | 1653.7 | 638.9 | 538.0 | - | - | - | 18.7 |
+| herceg-svelte-grid-pivot | 0.1.0 (51a7d4b34) | 276.6 | 101.3 | 89.8 | - | - | - | - |
+| herceg-svelte-grid-remote | 0.1.0 (51a7d4b34) | 237.8 | 85.5 | 76.4 | - | - | - | 7.6 |
+| herceg-svelte-grid | 0.1.0 (51a7d4b34) | 219.9 | 82.0 | 73.2 | - | - | - | - |
+| herceg-svelte-line | 0.1.0 (51a7d4b34) | 269.2 | 107.8 | 95.3 | - | - | 41.0 | 213.2 |
+| herceg-vue-grid-pivot | 0.1.0 (51a7d4b34) | 276.3 | 101.2 | 89.7 | - | - | - | - |
+| herceg-vue-grid-remote | 0.1.0 (51a7d4b34) | 238.1 | 85.8 | 76.5 | - | - | - | 7.6 |
+| herceg-vue-grid | 0.1.0 (51a7d4b34) | 220.1 | 82.2 | 73.3 | - | - | - | - |
+| herceg-vue-line | 0.1.0 (51a7d4b34) | 268.2 | 107.5 | 95.4 | - | - | 41.0 | 213.2 |
+| herceg-web-dashboard | 0.1.0 (51a7d4b34) | 946.8 | 385.3 | 344.8 | - | - | 37.3 | 408.2 |
+| herceg-web-heatmap | 0.1.0 (51a7d4b34) | 744.9 | 303.3 | 271.7 | - | - | 37.3 | 489.0 |
+| herceg-web-segment | 0.1.0 (51a7d4b34) | 699.5 | 285.7 | 255.9 | - | - | 37.3 | 506.7 |
+| herceg-web | 0.1.0 (51a7d4b34) | 668.2 | 271.9 | 243.3 | - | - | 37.3 | 520.3 |
+| plotly-basic | 4.1.2 | 1184.3 | 391.4 | 325.2 | - | - | - | - |
+| plotly-full | 4.1.2 | 4699.6 | 1432.7 | 1084.5 | - | - | - | - |
+| tanstack-line | 1.0.0 | 125.5 | 44.4 | 39.4 | - | - | - | - |
+| uplot | 1.6.32 | 50.9 | 22.5 | 20.4 | 0.7 | - | - | - |
 <!-- /results:size -->
 
 ## Page startup
