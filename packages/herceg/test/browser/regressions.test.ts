@@ -20,13 +20,13 @@ beforeEach(() => {
 afterEach(() => host.remove());
 
 describe("runtime regressions", () => {
-  it("sizes to the container's border box, whatever its writing mode", async () => {
+  it("sizes to the container's content box, whatever its writing mode", async () => {
     const data = table({ x: [0, 1], y: [0, 1] });
     host.style.cssText = "width:600px;height:300px;border:10px solid transparent";
     const chart = createChart(host, { marks: [line(data, { x: "x", y: "y" })] });
-    await expect.poll(() => [modelOf(chart).width, modelOf(chart).height]).toEqual([620, 320]);
-    host.style.cssText = "width:600px;height:300px;writing-mode:vertical-rl";
     await expect.poll(() => [modelOf(chart).width, modelOf(chart).height]).toEqual([600, 300]);
+    host.style.cssText = "width:500px;height:200px;writing-mode:vertical-rl";
+    await expect.poll(() => [modelOf(chart).width, modelOf(chart).height]).toEqual([500, 200]);
     chart.destroy();
   });
 

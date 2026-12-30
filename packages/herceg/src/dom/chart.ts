@@ -93,6 +93,7 @@ import type { AnchorHost, Anchors } from "./anchors.ts";
 import type { Brush } from "./brush.ts";
 import { ascending, DRAG_THRESHOLD, normalize } from "./brushed.ts";
 import { ChartState } from "./chart-state.ts";
+import { type Room, roomIn } from "./container.ts";
 import { failureHeading } from "./errors.ts";
 import {
   type Basis,
@@ -468,6 +469,7 @@ export class MountedChart implements Chart, ExportsScene {
    * need not read layout after the previous frame's DOM writes.
    */
   #containerSize: { width: number; height: number } | undefined;
+  #room: Room | undefined;
   readonly #id: string;
   /**
    * How a hydrated chart's server markup measured its text, which the chart
@@ -940,7 +942,7 @@ export class MountedChart implements Chart, ExportsScene {
           this.#settle();
           this.#invalidate(true, false);
         });
-        observer.observe(container, { box: "border-box" });
+        observer.observe(container);
         this.#cleanup.push(() => observer.disconnect());
       }
       // The first frame renders synchronously so the chart is never blank.
@@ -2962,13 +2964,16 @@ export class MountedChart implements Chart, ExportsScene {
   /** Measures the container and caches the size where the observer keeps it current. */
   #remember(): { width: number; height: number } {
     const container = this.#container;
-    const { width, height } = container.getBoundingClientRect();
     // Inline hosts have no box of their own and get no resize notifications
     // when they reflow, so they are measured on every frame instead.
-    const display = container.ownerDocument.defaultView?.getComputedStyle(container).display;
-    const observed = display !== "inline" && display !== "contents";
-    this.#containerSize = observed ? { width, height } : undefined;
-    return { width, height };
+    const { display } = getComputedStyle(container);
+    if (display === "inline" || display === "contents") {
+      this.#containerSize = undefined;
+      return container.getBoundingClientRect();
+    }
+    this.#room = roomIn(container, this.root, this.#room);
+    this.#containerSize = this.#room;
+    return this.#room;
   }
 
   #size(): { width: number; height: number } {

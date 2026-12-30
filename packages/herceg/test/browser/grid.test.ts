@@ -146,6 +146,15 @@ describe("grids", () => {
     expect(getComputedStyle(latency).textAlign).toBe("end");
   });
 
+  it("stay 320 px tall beside other content in an element without a height of its own", async () => {
+    const page = host("width:600px;padding:10px");
+    page.textContent = "Requests";
+    const grid = createGrid(page, { model: model(requests(10), COLUMNS), ariaLabel: "Requests" });
+    grids.push(grid);
+    await frames(5);
+    expect(grid.root.offsetHeight).toBe(320);
+  });
+
   it("write text as it is, whatever spacing and case the page gives text", () => {
     const page = host();
     page.style.cssText += ";letter-spacing:3px;word-spacing:6px;text-transform:uppercase";

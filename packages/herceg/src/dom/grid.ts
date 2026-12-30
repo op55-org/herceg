@@ -38,6 +38,7 @@ import { GRID_NAMES } from "../options/grid-names.ts";
 import { refuseUnknown } from "../options/refuse.ts";
 import type { ThemeName, ThemeSpec } from "../spec/spec.ts";
 import { resolveTokens, themeReadsPage } from "../theme.ts";
+import { type Room, roomIn } from "./container.ts";
 import {
   CellHost,
   canFocus,
@@ -325,6 +326,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   /** The element the grid adds to its container. */
   readonly root: HTMLDivElement;
   readonly #container: HTMLElement;
+  #room: Room | undefined;
   readonly #scroller: HTMLDivElement;
   readonly #headerRow: HTMLDivElement;
   readonly #body: HTMLDivElement;
@@ -504,7 +506,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       if (typeof ResizeObserver !== "undefined") {
         const observer = new ResizeObserver((entries) => {
           for (const entry of entries) {
-            if (entry.target === container) this.#fit(entry.contentRect.height);
+            if (entry.target === container) this.#fit();
             else this.#measured(entry.contentRect.width, entry.contentRect.height);
           }
         });
@@ -513,12 +515,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
         this.#stops.push(() => observer.disconnect());
       }
       // The first frame draws at once, so the grid is never blank.
-      const sizes = getComputedStyle(container);
-      this.#fit(
-        container.clientHeight -
-          Number.parseFloat(sizes.paddingTop) -
-          Number.parseFloat(sizes.paddingBottom),
-      );
+      this.#fit();
       this.#placeSpacer();
       this.#measured(this.#scroller.clientWidth, this.#scroller.clientHeight);
       this.#draw();
@@ -727,8 +724,9 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   }
 
   /** Sizes the grid to its container's content height, or the default without one. */
-  #fit(height: number) {
-    const value = `${height > 0 ? height : DEFAULT_HEIGHT}px`;
+  #fit() {
+    this.#room = roomIn(this.#container, this.root, this.#room);
+    const value = `${this.#room.height || DEFAULT_HEIGHT}px`;
     if (this.root.style.height !== value) this.root.style.height = value;
   }
 

@@ -137,6 +137,68 @@ describe("mounting", () => {
     chart.destroy();
   });
 
+  it("stays 320 px tall in an element without a height of its own, whatever else is in it", async () => {
+    const options = { marks: [line(series(10), { x: "t", y: "s0" })] };
+    const sizes = async (style: string, beside: string) => {
+      host.style.cssText = `width:400px;${style}`;
+      host.innerHTML = beside;
+      const charts = [createChart(host, options), createChart(host, options)];
+      // Any growth goes on, a step each time the container is seen taller.
+      for (let k = 0; k < 5; k++) await frame();
+      const seen = charts.map(({ root }) => [root.offsetWidth, root.offsetHeight]);
+      for (const chart of charts) chart.destroy();
+      return seen;
+    };
+    const own = [400, 320];
+    expect(await sizes("padding:10px;border:1px solid", "<h2>Sales</h2>")).toEqual([own, own]);
+    expect(await sizes("min-height:200px", "Sales")).toEqual([own, own]);
+    // A height of its own is each chart's.
+    const set = [380, 180];
+    expect(await sizes("height:200px;padding:10px;box-sizing:border-box", "")).toEqual([set, set]);
+  });
+
+  it("fills an element given a height later, and what scroll bars leave of it", async () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = ".bars::-webkit-scrollbar { width: 16px; height: 16px }";
+    document.head.append(sheet);
+    onTestFinished(() => sheet.remove());
+    host.style.cssText = "width:500px";
+    host.innerHTML = "<div style='height:20px'></div>";
+    const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
+    const { root } = chart;
+    await until(() => root.offsetHeight === 320);
+    host.style.cssText = "width:430px;height:340px";
+    await until(() => root.offsetHeight === 340 && root.offsetWidth === 430);
+    host.className = "bars";
+    host.style.cssText = "width:400px;height:200px;box-sizing:border-box;overflow:scroll";
+    await until(() => root.offsetWidth === host.clientWidth);
+    expect(root.offsetHeight).toBe(host.clientHeight);
+    chart.destroy();
+  });
+
+  it("stays 320 px tall alone in an element of padding, a margin, or generated content", async () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = `.before::before { content: "Sales"; display: block; height: 20px }
+      .margin { display: flow-root } .margin > * { margin: 4px }`;
+    document.head.append(sheet);
+    onTestFinished(() => sheet.remove());
+    const heights: number[] = [];
+    for (const [name, padding] of [
+      ["", "0.75px"],
+      ["", "0.3px"],
+      ["before", ""],
+      ["margin", ""],
+    ]) {
+      host.className = name!;
+      host.style.cssText = `padding:${padding}`;
+      const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
+      for (let k = 0; k < 6; k++) await frame();
+      heights.push(chart.root.offsetHeight);
+      chart.destroy();
+    }
+    expect(heights).toEqual([320, 320, 320, 320]);
+  });
+
   it("takes the size of a container that loses its box while the chart stays in view", async () => {
     const options = { marks: [line(series(10), { x: "t", y: "s0" })] };
     const chart = createChart(host, options);
@@ -172,7 +234,8 @@ describe("mounting", () => {
       ["data", () => data.append({ t: [10_000], s0: [1], s1: [1] }), 1, "600"],
       ["options", () => chart.update({ title: "Load" }), 1, "600"],
       ["its size", () => (host.style.width = "450px"), 1, "450"],
-      ["a frame asked for", () => chart.render(), 1, "450"],
+      // Drawn at the size the host is given, which holds once it is shown.
+      ["a frame asked for", () => chart.render(), 0, "450"],
     ];
     for (const [changed, change, drawn, width] of cases) {
       host.style.display = "none";
