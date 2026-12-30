@@ -50,6 +50,7 @@ interface SizeResults {
     gzip: number;
     brotli: number;
     css: { gzip: number } | null;
+    drawing?: { gzip: number } | null;
     deferred?: { gzip: number } | null;
     lazy?: { gzip: number } | null;
   }[];
@@ -329,6 +330,7 @@ function sizeTable(): string {
       "Gzip KiB",
       "Brotli KiB",
       "Required CSS, gzip KiB",
+      "To draw the entry's chart, gzip KiB",
       "After the first frame, gzip KiB",
       "Optional chunks, gzip KiB",
     ],
@@ -339,6 +341,7 @@ function sizeTable(): string {
       kib(r.gzip),
       kib(r.brotli),
       r.css ? kib(r.css.gzip) : "-",
+      r.drawing ? kib(r.drawing.gzip) : "-",
       r.deferred ? kib(r.deferred.gzip) : "-",
       r.lazy ? kib(r.lazy.gzip) : "-",
     ]),

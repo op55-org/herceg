@@ -126,9 +126,12 @@ time-series chart with a tooltip; `herceg-react-line`, `herceg-vue-line`,
 and `herceg-svelte-line` render it through the adapters and leave the
 framework's runtime out, as an application already ships it.
 
-- **Columns.** Sizes are what a page loads before the chart renders: the
-  entry chunk and every chunk it imports statically, each compressed on
-  its own. "After the first frame" is Herceg's interaction controller
+- **Columns.** Sizes are the first load: the entry chunk and every chunk it
+  imports statically, each compressed on its own. A plain chart draws from
+  it. Some options have Herceg load more before the first frame, in a
+  second round of requests: the guide compiler, the feature compiler, or
+  the code of [field displays](guide/fields.md#charts). "To draw the
+  entry's chart" counts them for the options an entry gives. "After the first frame" is Herceg's interaction controller
   (tooltips, the pointer, the wheel, keys) and the full check of options
   (what they hold, at every depth), which every chart loads right after
   drawing. "Optional chunks" are every chunk an entry could load for
@@ -151,8 +154,9 @@ framework's runtime out, as an application already ships it.
   `memorySource`; `herceg-grid-presentation` adds
   looks, a bar cell, and links, `herceg-grid-sparklines` a sparkline
   column, and `herceg-grid-export` a CSV download; `herceg-fields` is a
-  field display alone, and `herceg-line-fields` and `herceg-grid-fields`
-  a line chart and a grid given one. `herceg-pivot` pivots without a DOM;
+  field display alone, `herceg-line-money` a line chart whose field has a
+  label and a currency, and `herceg-line-fields` and `herceg-grid-fields`
+  a line chart and a grid whose field has a duration. `herceg-pivot` pivots without a DOM;
   `herceg-pdf`, `herceg-pdf-fonts`,
   `herceg-pdf-document` (a two-chart A4 report), `herceg-spec-pdf` (one
   buffered spec), and `herceg-image` export; `herceg-web` is the page

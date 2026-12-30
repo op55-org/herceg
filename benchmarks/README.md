@@ -775,9 +775,12 @@ and draws SVG, and is left until contours are compared across libraries.
 
 `npm run bench:size` bundles each entry in `src/size/entries/` for
 production with tree shaking and reports raw, minified, gzip, and brotli
-sizes, JavaScript and required CSS apart. Sizes count what a page loads
-before the chart renders: the entry chunk and the chunks it imports
-statically, each compressed on its own as browsers fetch them. Herceg's
+sizes, JavaScript and required CSS apart. Sizes count the first load: the
+entry chunk and the chunks it imports statically, each compressed on its
+own as browsers fetch them. Some options have Herceg load more before it
+draws, so `drawing` counts all an entry's chart loads up to its first
+frame: the first load and the chunks its model asks for, given the entry's
+options (`ChartModel.lacks`; entries that call `createChart`). Herceg's
 interaction controller (tooltips, the pointer, the wheel, and keys) and
 the full check of options (what they hold, at every depth), which every
 chart loads right after its first frame, are reported apart. Chunks
@@ -792,6 +795,10 @@ could load for some chart, not what its own chart downloads.
   `svelte/compiler`, is measured with it. So do the grid entries of each
   adapter (`herceg-react-grid`, `herceg-vue-grid`, `herceg-svelte-grid`,
   and their `-remote` and `-pivot` entries).
+- `herceg-line-money` is the line with a label and a currency on its field,
+  a title, and a count of ticks, which draw from the first load;
+  `herceg-line-fields` one with a duration on its field, which needs both
+  compilers and the display code first.
 - `herceg-react-line-hydrated` is the React line entry hydrating the chart
   its server rendered (`<Chart initial={hydration(snapshot)}>`, with React
   DOM's `hydrateRoot`): the adoption code, which only hydrating pages

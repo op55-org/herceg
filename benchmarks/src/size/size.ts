@@ -3,7 +3,7 @@
 //
 //   npm run size -- [--out results/size.json]
 
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
@@ -22,6 +22,7 @@ const ENTRIES = join(ROOT, "src", "size", "entries");
 const ENTRY_PACKAGES: Record<string, string> = {
   "herceg-line": "herceg",
   "herceg-line-fields": "herceg",
+  "herceg-line-money": "herceg",
   "herceg-fields": "herceg",
   "herceg-pdf": "herceg",
   "herceg-image": "herceg",
@@ -78,8 +79,8 @@ const ENTRY_PACKAGES: Record<string, string> = {
 
 interface Bundle {
   /**
-   * What a page loads before the chart can render: the entry chunk and the
-   * chunks it imports statically, fetched (and compressed) one by one.
+   * What a page loads first: the entry chunk and the chunks it imports
+   * statically, fetched (and compressed) one by one.
    */
   initial: Uint8Array[];
   css: Uint8Array | undefined;
@@ -89,6 +90,12 @@ interface Bundle {
    * what they import.
    */
   deferred: Uint8Array[];
+  /**
+   * What the entry's chart loads before it draws: the initial chunks and
+   * those of the code its options need first (see `neededFirst`);
+   * undefined for entries not asked.
+   */
+  drawing: Uint8Array[] | undefined;
   /** Other chunks the page can reach only through dynamic imports, loaded when needed. */
   lazy: Uint8Array[];
 }
@@ -110,7 +117,65 @@ const FRAMEWORKS: Record<string, string[]> = {
   "herceg-svelte-grid-pivot": ["svelte", "svelte/*"],
 };
 
-async function bundle(entry: string, minify: boolean, external: string[]): Promise<Bundle> {
+/** The modules a mounted chart imports before drawing what needs them, as `ChartModel.lacks` lists them. */
+const NEEDED = [
+  "src/guides/compile.ts",
+  "src/marks/features/compile.ts",
+  "src/fields/compile.ts",
+  "src/marks/tooltip-writers.ts",
+];
+
+/**
+ * Which of `NEEDED` the chart of `entry` loads before it draws, as its model
+ * says of the options the entry gives `createChart`; undefined for entries
+ * that mount through an adapter, a grid, or another library.
+ */
+async function neededFirst(entry: string): Promise<string[] | undefined> {
+  if (!/createChart\b[^;]*from "herceg"/.test(readFileSync(entry, "utf8"))) return undefined;
+  const source = dirname(HERCEG_ALIAS.herceg);
+  const { herceg: _, ...alias } = HERCEG_ALIAS;
+  const result = await esbuild.build({
+    stdin: {
+      contents: `export { render } from ${JSON.stringify(entry)};`,
+      resolveDir: ENTRIES,
+    },
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    alias,
+    plugins: [
+      {
+        name: "asked",
+        setup(build) {
+          build.onResolve({ filter: /^herceg$/ }, () => ({ path: "herceg", namespace: "asked" }));
+          build.onLoad({ filter: /.*/, namespace: "asked" }, () => ({
+            contents: `export * from "./index.ts";
+              import { ChartModel } from "./model/model.ts";
+              export const createChart = (_, options) => new ChartModel(options).lacks();`,
+            resolveDir: source,
+          }));
+        },
+      },
+    ],
+    logLevel: "error",
+  });
+  const code = Buffer.from(result.outputFiles[0]!.contents).toString("base64");
+  const { render } = (await import(`data:text/javascript;base64,${code}`)) as {
+    render(element: undefined, ...columns: Float64Array[]): boolean[];
+  };
+  const column = Float64Array.of(1, 2, 3);
+  const lacks = render(undefined, column, column, column, column);
+  // Tooltip writers alone load as the chart draws (dom/chart.ts `#loadCompilers`).
+  return lacks.indexOf(true) > 2 ? [] : NEEDED.filter((_, i) => lacks[i]);
+}
+
+async function bundle(
+  entry: string,
+  minify: boolean,
+  external: string[],
+  needed: readonly string[] | undefined,
+): Promise<Bundle> {
   const result = await esbuild.build({
     external,
     jsx: "automatic",
@@ -171,11 +236,22 @@ async function bundle(entry: string, minify: boolean, external: string[]): Promi
   const unasked = ["src/dom/interaction.ts", "src/options/check.ts"];
   for (const path of [...lazy])
     if (unasked.some((entry) => outputs[path]!.entryPoint?.endsWith(entry))) defer(path);
+  // The entry's chunks, then what its chart asks for before drawing.
+  const drawing = new Set(initial);
+  const draws = (path: string) => {
+    if (drawing.has(path)) return;
+    drawing.add(path);
+    for (const { path: imported, kind } of outputs[path]!.imports)
+      if (kind === "import-statement" && outputs[imported]) draws(imported);
+  };
+  for (const module of needed ?? [])
+    draws(Object.keys(outputs).find((path) => outputs[path]!.entryPoint?.endsWith(module))!);
   const css = Object.keys(outputs).find((path) => path.endsWith(".css"));
   const bytes = (paths: Set<string>) => [...paths].map((path) => contents.get(path)!);
   return {
     initial: bytes(initial),
     css: css === undefined ? undefined : contents.get(css),
+    drawing: needed && bytes(drawing),
     deferred: bytes(deferred),
     lazy: bytes(lazy),
   };
@@ -197,8 +273,9 @@ for (const file of readdirSync(ENTRIES)
   if (args.filter && !name.includes(args.filter)) continue;
   const entry = join(ENTRIES, file);
   const external = FRAMEWORKS[name] ?? [];
-  const raw = await bundle(entry, false, external);
-  const minified = await bundle(entry, true, external);
+  const needed = await neededFirst(entry);
+  const raw = await bundle(entry, false, external, needed);
+  const minified = await bundle(entry, true, external, needed);
   const css = minified.css;
   const pkg = ENTRY_PACKAGES[name] ?? name;
   rows.push({
@@ -213,6 +290,13 @@ for (const file of readdirSync(ENTRIES)
     chunks: minified.initial.length,
     // Stylesheets the library requires, reported separately from JavaScript.
     css: css ? { minified: css.byteLength, gzip: gzip(css), brotli: brotli(css) } : null,
+    // All this entry's chart loads before it draws, what its options ask for included.
+    drawing: minified.drawing
+      ? {
+          minified: total(minified.drawing, (bytes) => bytes.byteLength),
+          gzip: total(minified.drawing, gzip),
+        }
+      : null,
     // Code a chart loads after its first frame, unasked: Herceg's interaction
     // controller and the full check of its options.
     deferred: minified.deferred.length
@@ -233,11 +317,11 @@ for (const file of readdirSync(ENTRIES)
 
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`;
 console.log(
-  `${"entry".padEnd(16)} ${"min".padStart(11)} ${"gzip".padStart(11)} ${"brotli".padStart(11)} ${"css gzip".padStart(11)}`,
+  `${"entry".padEnd(16)} ${"min".padStart(11)} ${"gzip".padStart(11)} ${"brotli".padStart(11)} ${"css gzip".padStart(11)} ${"to draw".padStart(11)}`,
 );
 for (const row of rows) {
   console.log(
-    `${row.entry.padEnd(16)} ${kb(row.minified).padStart(11)} ${kb(row.gzip).padStart(11)} ${kb(row.brotli).padStart(11)} ${(row.css ? kb(row.css.gzip) : "-").padStart(11)}`,
+    `${row.entry.padEnd(16)} ${kb(row.minified).padStart(11)} ${kb(row.gzip).padStart(11)} ${kb(row.brotli).padStart(11)} ${(row.css ? kb(row.css.gzip) : "-").padStart(11)} ${(row.drawing ? kb(row.drawing.gzip) : "-").padStart(11)}`,
   );
 }
 
@@ -249,7 +333,7 @@ if (args.out) {
     date: new Date().toISOString(),
     commit: commit(),
     method:
-      "esbuild bundle, ESM, es2022, minified, NODE_ENV=production, code splitting; measured is what loads before the chart renders, the entry chunk and the chunks it imports statically, each compressed on its own as browsers fetch them; chunks reached only by dynamic imports and required CSS are reported separately; gzip level 9; brotli quality 11",
+      "esbuild bundle, ESM, es2022, minified, NODE_ENV=production, code splitting; measured is the first load, the entry chunk and the chunks it imports statically, each compressed on its own as browsers fetch them; drawing adds the chunks the entry's chart then asks for before it draws, as its model says of its options; chunks reached only by dynamic imports and required CSS are reported separately; gzip level 9; brotli quality 11",
     environment: { ...machine(), esbuild: esbuild.version },
     results: rows,
   };
