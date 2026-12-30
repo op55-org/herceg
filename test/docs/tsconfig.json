@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "paths": {
+      "herceg": ["../../packages/herceg/src/index.ts"],
+      "herceg/internal": ["../../packages/herceg/src/internal.ts"],
+      "herceg/pdf": ["../../packages/herceg/src/pdf.ts"],
+      "@herceg/react": ["../../packages/react/src/index.ts"]
+    }
+  },
+  "include": ["*.ts", "tmp/**/*.ts", "tmp/**/*.tsx"]
+}

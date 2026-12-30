@@ -240,10 +240,18 @@ in every engine.
   feature, in TypeScript and Python; `docs/architecture/` says how it is
   built. Package READMEs are short entry points for npm and PyPI, linking
   with absolute URLs.
-- **Examples compile.** `packages/herceg/test/types/readme.types.ts`,
+- **Examples run.** The code blocks of the READMEs, Getting started, and the
+  Recipes are type checked (`npm run typecheck`; Vue's block is not, as that
+  takes vue-tsc) and drawn (`test/docs`, in `npm run test:browser`;
+  `python/tests/test_first_examples.py`) as they are printed, with the
+  elements their page shows. A page's later blocks may use the names of its
+  first. In a comment before a block, `<!-- fragment -->` leaves it out,
+  `<!-- no chart -->` says that it makes none, and `<!-- with: code -->`
+  gives what it calls of an application.
+- **The guides' examples compile.** `packages/herceg/test/types/readme.types.ts`,
   `packages/react/test/readme.types.tsx`, and
-  `packages/svelte/test/Readme.svelte` compile the documentation's
-  examples in `npm run typecheck`.
+  `packages/svelte/test/Readme.svelte` hold those of the other guides, for
+  `npm run typecheck`.
 - **Generated sections.** `docs/capabilities.md` and `.json`, and the
   package's `capabilities.json`, are written by `npm run contracts:docs`
   from a complete passing check; CI fails when they are stale

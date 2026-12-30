@@ -43,7 +43,7 @@ npm run lint             # biome lint + format check
 npm run format           # apply biome formatting and safe fixes
 npm run typecheck        # type check all TypeScript, including compile-time tests
 npm test                 # unit tests (vitest, Node): herceg's and the benchmark harness's
-npm run test:browser     # browser tests: herceg, the adapters, and python/js in Chrome, Firefox, and WebKit (HERCEG_BROWSERS=chromium for one), then the benchmark harness's: ease-of-use samples and page checks in Chrome, trusted input and frame watch in Chrome, Firefox, and WebKit
+npm run test:browser     # browser tests: herceg, the adapters, and python/js in Chrome, Firefox, and WebKit (HERCEG_BROWSERS=chromium for one), then the examples of the documentation's first pages in Chrome, and the benchmark harness's: ease-of-use samples and page checks in Chrome, trusted input and frame watch in Chrome, Firefox, and WebKit
 npm run test:package     # test installed npm tarballs (run build first)
 npm run bench:core       # engine microbenchmarks (Node)
 npm run bench:size       # bundle size benchmark

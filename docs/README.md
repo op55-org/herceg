@@ -1,14 +1,15 @@
 # Herceg documentation
 
 Herceg is a charting library for TypeScript, React, Vue, Svelte, and
-Python. Start with [Getting started](guide/getting-started.md), or see
-what it draws in the [gallery](gallery/README.md).
+Python. Start with [Getting started](guide/getting-started.md), look a task up
+in the [Recipes](guide/recipes.md), or see what it draws in the [gallery](gallery/README.md).
 
 ## Guides
 
 | Guide | Covers |
 | --- | --- |
-| [Getting started](guide/getting-started.md) | Install, a first chart, chart options, the chart handle, updates |
+| [Getting started](guide/getting-started.md) | Install, a first chart, what comes next, chart options, the chart handle, updates |
+| [Recipes](guide/recipes.md) | Everyday tasks with their code: totals by month, a second axis, fixed colors, clicks, live data |
 | [Data](guide/data.md) | Tables, field kinds, streaming, what charts leave out, derived tables, row views, selections, row groups, row totals, pivots, data in Python |
 | [Marks](guide/marks.md) | Lines, areas, bars, points, heatmaps, annotations, encodings, custom marks |
 | [Statistical charts](guide/statistical-charts.md) | Histograms, hexagonal bins, box plots, boxen, violins, error bars, rugs, contours, dendrograms |

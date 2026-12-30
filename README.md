@@ -15,6 +15,100 @@ whose data is large or changes often.
 </p>
 <!-- gallery:end -->
 
+Early development; not yet published to npm or PyPI. Build it from a
+checkout ([Install](docs/guide/getting-started.md#install)).
+
+## A first chart
+
+In an element of the page:
+
+```html
+<div id="chart"></div>
+```
+
+draw rows of data:
+
+```ts
+import { createChart, fromRows, line } from "herceg";
+
+const rows = [
+  { date: "2026-01-05", region: "North", revenue: 4200 },
+  { date: "2026-01-05", region: "South", revenue: 3150 },
+  { date: "2026-01-19", region: "North", revenue: 4650 },
+  { date: "2026-01-19", region: "South", revenue: 3850 },
+  { date: "2026-02-02", region: "North", revenue: 5250 },
+  { date: "2026-02-02", region: "South", revenue: 4080 },
+];
+const sales = fromRows(rows, { types: { date: "time" } }); // the dates are text: say so
+
+createChart(document.getElementById("chart")!, {
+  title: "Revenue by region",
+  fields: {
+    revenue: {
+      label: "Revenue",
+      format: { style: "currency", currency: "USD", maximumFractionDigits: 0 },
+    },
+  },
+  marks: [line(sales, { x: "date", y: "revenue", series: "region" })],
+});
+```
+
+In React, with the same `sales`:
+
+```tsx
+import { Chart, Line } from "@herceg/react";
+
+export function RevenueChart() {
+  return (
+    <Chart
+      title="Revenue by region"
+      fields={{
+        revenue: {
+          label: "Revenue",
+          format: { style: "currency", currency: "USD", maximumFractionDigits: 0 },
+        },
+      }}
+    >
+      <Line data={sales} x="date" y="revenue" series="region" />
+    </Chart>
+  );
+}
+```
+
+[Vue](packages/vue/README.md) and [Svelte](packages/svelte/README.md)
+components work the same way. In Python:
+
+```python
+import herceg as hg
+import pandas as pd
+
+sales = pd.DataFrame(
+    {
+        "date": pd.to_datetime(["2026-01-05", "2026-01-19", "2026-02-02"] * 2),
+        "region": ["North"] * 3 + ["South"] * 3,
+        "revenue": [4200, 4650, 5250, 3150, 3850, 4080],
+    }
+)
+usd = {"style": "currency", "currency": "USD", "maximumFractionDigits": 0}
+fields = {"revenue": hg.FieldDisplay(label="Revenue", format=usd)}
+
+chart = hg.line(
+    sales,
+    x="date",
+    y="revenue",
+    series="region",
+    title="Revenue by region",
+    fields=fields,
+)
+chart.save("revenue.html")  # in a notebook, `chart` alone shows it
+```
+
+[Getting started](docs/guide/getting-started.md) goes on from here, and the
+[recipes](docs/guide/recipes.md) are everyday tasks with their code: totals
+by month, a second axis, a record that opens on a click.
+
+## What it does
+
 - **Charts.** Line, area, bar, scatter, heatmap, contour, histogram,
   hexagonal bins, box plot, violin, error bar, segment, candlestick,
   waterfall, pie, treemap, sunburst, tree, gauge, funnel, radar, Sankey, network,
@@ -64,61 +158,9 @@ whose data is large or changes often.
   notebook widgets, Streamlit, Seaborn-style statistics
   (`herceg.express`), and Flask, Django, and FastAPI pages.
 
-## Status
-
-Early development; not yet published to npm or PyPI. Build it from a
-checkout ([Install](docs/guide/getting-started.md#install)). Behavior is
-tested in Chrome, Firefox, and WebKit, and measured against Apache ECharts,
-TanStack Charts, Chart.js, Plotly, and uPlot in a reproducible benchmark
-suite.
-
-## Examples
-
-```ts
-import { createChart, line, rule, table, time } from "herceg";
-
-const latency = table({
-  time: time(["2026-01-01", "2026-01-02", "2026-01-03"]),
-  p50: [120, 135, 128],
-  p99: [310, 290, 335],
-});
-
-createChart(document.querySelector("#chart")!, {
-  title: "Request latency",
-  marks: [line(latency, { x: "time", y: ["p50", "p99"] }), rule({ y: 300, label: "SLO" })],
-  y: { title: "ms" },
-  interaction: { zoom: "x" }, // drag pans; Ctrl/⌘ + wheel or a pinch zooms
-});
-
-latency.appendRow({ time: "2026-01-04", p50: 131, p99: 302 }); // draws on the next frame
-```
-
-```tsx
-import { Chart, Line, Rule } from "@herceg/react";
-
-export function Latency() {
-  return (
-    <Chart title="Request latency" y={{ title: "ms" }} interaction={{ zoom: "x" }}>
-      <Line data={latency} x="time" y={["p50", "p99"]} />
-      <Rule y={300} label="SLO" />
-    </Chart>
-  );
-}
-```
-
-```python
-import herceg as hg
-
-chart = (
-    hg.Chart(df, title="Request latency", y=hg.AxisOptions(title="ms"), zoom="x")
-    .line(x="time", y=["p50", "p99"])
-    .rule(y=300, label="SLO")
-)
-chart.save("latency.html")
-```
-
-Vue and Svelte components work the same way
-([React, Vue, and Svelte](docs/guide/frameworks.md)).
+Behavior is tested in Chrome, Firefox, and WebKit, and measured against
+Apache ECharts, TanStack Charts, Chart.js, Plotly, and uPlot in a
+reproducible benchmark suite.
 
 ## At a glance
 
@@ -142,7 +184,8 @@ of use are compared, wins and losses alike, in
 ## Documentation
 
 - [Documentation index](docs/README.md): every guide and reference page
-- [Getting started](docs/guide/getting-started.md)
+- [Getting started](docs/guide/getting-started.md) and
+  [recipes](docs/guide/recipes.md)
 - [Gallery](docs/gallery/README.md): a selection of charts, each with its code
 - [Herceg for Python](docs/guide/python/README.md)
 - [What each mark supports](docs/guide/support.md) and the generated

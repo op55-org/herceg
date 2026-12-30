@@ -11,76 +11,65 @@ and a Python package sit on the same engine.
 
 ## Quick start
 
-```ts
-import { createChart, line, rule, table, time } from "herceg";
+In a project with a bundler, such as Vite, give the page an element:
 
-const metrics = table({
-  time: time(timestamps), // Float64Array of epoch ms, Date[], or ISO 8601 strings
-  p50: p50Latency, // Float64Array or number[]
-  p99: p99Latency,
-});
-
-const chart = createChart(document.querySelector("#latency")!, {
-  title: "Request latency",
-  marks: [line(metrics, { x: "time", y: ["p50", "p99"] }), rule({ y: 250, label: "SLO" })],
-  y: { title: "ms" },
-  interaction: { zoom: "x" },
-});
-
-metrics.appendRow({ time: Date.now(), p50: 120, p99: 300 }); // drawn on the next frame
+```html
+<div id="chart"></div>
 ```
 
-Field names are checked against the table at compile time: `y` accepts
-number and time fields, `series` category fields.
-
-## More examples
+and draw rows of data in it:
 
 ```ts
-import {
-  bar, col, createChart, groupRows, heatmap, line, lineage, mean, point,
-  rowSelection, rowView, selectionStore,
-} from "herceg";
+import { bar, createChart, fromRows, line, rule } from "herceg";
 
-bar(sales, { x: "region", y: ["q1", "q2"] }); // grouped bars
-point(cars, { x: "weight", y: "mpg", color: "origin", size: "power" });
-heatmap(load, { x: "hour", y: "host", color: "cpu" });
+const rows = [
+  { date: "2026-01-05", region: "North", revenue: 4200 },
+  { date: "2026-01-05", region: "South", revenue: 3150 },
+  { date: "2026-01-19", region: "North", revenue: 4650 },
+  { date: "2026-01-19", region: "South", revenue: 3850 },
+  { date: "2026-02-02", region: "North", revenue: 5250 },
+  { date: "2026-02-02", region: "South", revenue: 4080 },
+];
+const sales = fromRows(rows, { types: { date: "time" } }); // the dates are text: say so
 
-// Colors tried in order: the three slowest red, then those erring amber, else their tier's.
-bar(services, { x: "service", y: "p99", encode: { color: [
-  { condition: { when: { top: 3, field: "p99" }, then: "#c62828" } },
-  { condition: { when: col("errors").gt(0.05), then: "#ff9800" } },
-  { field: "tier" },
-] } });
-
-// Fields named, their values written, and their steps colored once, for every surface.
-createChart(c, {
-  fields: { p99: { label: "99th percentile", format: { duration: "millisecond" },
-    thresholds: { steps: [{ value: 500, color: "#c62828" }] } } },
-  marks: [line(metrics, { x: "time", y: "p99" }), rule({ y: { thresholds: "p99" } })],
+const chart = createChart(document.getElementById("chart")!, {
+  title: "Revenue by region",
+  fields: {
+    revenue: {
+      label: "Revenue",
+      format: { style: "currency", currency: "USD", maximumFractionDigits: 0 },
+    },
+  },
+  marks: [line(sales, { x: "date", y: "revenue", series: "region" })],
 });
-
-// Each series named at its last row in view as rows stream in, its leader in its line's color,
-// and the brush in the product's colors, the theme's brush role.
-createChart(d, {
-  marks: [line(metrics, { x: "time", y: ["p50", "p99"],
-    labels: { at: "visible-end", place: { outside: true }, leader: true } })],
-  interaction: { brush: "x" },
-  theme: { style: { brush: { fill: "#4c78a8", fillOpacity: 0.2 } } },
-});
-
-// Brushing one chart highlights the same rows in another, here one bar per origin.
-const focus = selectionStore(cars);
-createChart(a, { marks: [point(cars, { x: "weight", y: "mpg" })], interaction: { brush: "xy" },
-  rowSelection: rowSelection({ store: focus, channel: "focus" }) });
-const origins = groupRows(rowView(cars), { by: ["origin"], ops: { mpg: mean("mpg") } });
-createChart(b, { marks: [bar(origins.table, { x: "origin", y: "mpg" })],
-  rowSelection: rowSelection({ store: focus, channel: "focus", lineage }) });
 ```
 
+Field names are checked against the rows at compile time.
+
+A chart draws a list of marks, one over the other:
+
+```ts
+createChart(document.getElementById("chart")!, {
+  marks: [
+    bar(rows, { x: "region", y: "revenue", stack: true }),
+    rule({ y: 15000, label: "Target" }),
+  ],
+});
+```
+
+[Getting started](https://github.com/op55-org/herceg/blob/main/docs/guide/getting-started.md)
+goes on from here: new data, clicks, sizes, and the chart's options. The
+[recipes](https://github.com/op55-org/herceg/blob/main/docs/guide/recipes.md)
+are everyday tasks with their code.
+
+## Export
+
+<!-- no chart -->
 ```ts
 import { renderToSVG } from "herceg";
 import { renderToPDF } from "herceg/pdf";
 
+const marks = [line(sales, { x: "date", y: "revenue", series: "region" })];
 const svg = renderToSVG({ width: 640, height: 320, marks }); // no DOM needed
 const pdf = renderToPDF(chart); // a mounted chart as it is shown
 ```

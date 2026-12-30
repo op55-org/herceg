@@ -11,83 +11,67 @@ PDF, Streamlit, and web pages.
 
 ```python
 import herceg as hg
+import pandas as pd
 
-hg.line(df, x="time", y=["p50", "p99"], title="Request latency")
+sales = pd.DataFrame(
+    {
+        "date": pd.to_datetime(["2026-01-05", "2026-01-19", "2026-02-02"] * 2),
+        "region": ["North"] * 3 + ["South"] * 3,
+        "revenue": [4200, 4650, 5250, 3150, 3850, 4080],
+    }
+)
+usd = {"style": "currency", "currency": "USD", "maximumFractionDigits": 0}
+fields = {"revenue": hg.FieldDisplay(label="Revenue", format=usd)}
+
+chart = hg.line(
+    sales,
+    x="date",
+    y="revenue",
+    series="region",
+    title="Revenue by region",
+    fields=fields,
+)
+chart.save("revenue.html")  # in a notebook, `chart` alone shows it
 ```
 
-## Examples
+Marks compose on shared axes, and options are keywords:
 
 ```python
-import herceg as hg
+chart = (
+    hg.Chart(sales, fields=fields, y=hg.AxisOptions(zero=True), zoom="x")
+    .line(x="date", y="revenue", series="region", markers=True)
+    .rule(y=5000, label="Target", dash="--")
+)
+chart.save("revenue.svg")  # or .png, .pdf (the export extra)
+```
+
+[Getting started](https://github.com/op55-org/herceg/blob/main/docs/guide/getting-started.md)
+goes on from here, and the
+[recipes](https://github.com/op55-org/herceg/blob/main/docs/guide/recipes.md)
+are everyday tasks with their code. Statistical charts in Seaborn's style
+are in [`herceg.express`](https://github.com/op55-org/herceg/blob/main/docs/guide/python/express.md):
+
+```python
 import herceg.express as hx
 
-# One call per chart
-hg.bar(sales, x="region", y=["q1", "q2"])
-hg.scatter(cars, x="weight", y="mpg", series="origin", zoom="xy")
-hg.heatmap(load, x="hour", y="host", color="cpu", colors="viridis")
-hg.treemap(sales, ["region", "country"], "revenue")
+hx.boxplot(sales, x="region", y="revenue")
+```
 
-# Colors tried in order: the three slowest red, then those erring amber, else their tier's
-hg.Chart(services).bar(
-    x="service",
-    y="p99",
-    encode=hg.Encodings(
-        color=[
-            hg.when(hg.top(3, "p99"), "#c62828"),
-            hg.when(hg.col("errors") > 0.05, "#ff9800"),
-            hg.Channel(field="tier"),
-        ]
-    ),
-)
+A live chart in a notebook takes new rows and reports what is selected:
 
-# Columns named, their values written, and their steps colored once, for every surface
-p99 = hg.FieldDisplay(
-    label="99th percentile",
-    format=hg.Format(duration="millisecond"),
-    thresholds=hg.Thresholds(steps=[(500, "#c62828")]),
-)
-hg.Chart(df, fields={"p99": p99}).line(x="time", y="p99").rule(y=hg.AtThresholds("p99"))
-
-# Marks composed on shared axes
-chart = (
-    hg.Chart(df, title="Request latency", y=hg.AxisOptions(title="ms"), zoom=True)
-    .line(x="time", y=["p50", "p99"])
-    .rule(y=250, label="SLO")
-)
-
-# Each series named at its last row in view, its leader in its line's color,
-# and the brush in the product's colors, the theme's brush role
-hg.Chart(
-    df,
-    brush="x",
-    theme=hg.Theme(style=hg.Style(brush=hg.PaintStyle(fill="#4c78a8", fill_opacity=0.2))),
-).line(
-    x="time",
-    y=["p50", "p99"],
-    labels=hg.SeriesLabels(at="visible-end", place=hg.LabelPlace(outside=True), leader=True),
-)
-
-# Output
-chart.save("latency.html")  # self-contained page
-hg.save([chart, throughput], "report.html")  # several charts in one page
-chart.save("latency.pdf")  # vector PDF (the export extra)
-chart.save("figure.png", size=(6, 4), unit="in", dpi=300)
-
-# Seaborn-style statistics, computed with NumPy
-hx.lineplot(fmri, x="timepoint", y="signal", series="event", errorbar=("se", 1))
-
-# A live notebook chart that streams rows and reports brushing
-live = hg.Chart(df, brush="x").line(x="time", y="cpu").widget()
-live.append(new_rows, max_rows=10_000)
+```python
+live = hg.Chart(sales, brush="x").line(x="date", y="revenue", series="region").widget()
 live.on_select(lambda event: print(event.selection))
+live  # shows it; live.append(new_rows, max_rows=10_000) adds rows
 ```
 
 In Streamlit:
 
+<!-- fragment -->
 ```python
 import herceg.streamlit as hst
 
-state = hst.chart(chart, key="latency", on_select="rerun")
+state = hst.chart(chart, key="revenue", on_select="rerun")
 ```
 
 A legend beside the whole chart can opt out when it takes too much of a small card:

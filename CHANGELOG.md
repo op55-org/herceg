@@ -20,7 +20,7 @@ as a portable JSON spec. Custom drawing code stays in the application.
 ### What it includes
 
 - **Packages.** [Get started](docs/guide/getting-started.md) with `herceg`
-  and optional entries such as `herceg/pdf` and `herceg/grid`, or the Python
+  ([recipes](docs/guide/recipes.md) cover everyday tasks) and optional entries such as `herceg/pdf` and `herceg/grid`, or the Python
   package `herceg`. The [React, Vue, and Svelte adapters](docs/guide/frameworks.md)
   take chart options as props and `hostAttrs` for extra HTML attributes.
   In throw mode adapters throw only errors that prevent drawing

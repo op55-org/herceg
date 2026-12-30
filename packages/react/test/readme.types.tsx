@@ -1,4 +1,4 @@
-// The examples of the README and docs/guide/frameworks.md, and what elements
+// The examples of docs/guide/frameworks.md, and what elements
 // infer from their `data` and refuse, compiled by `npm run typecheck` so the
 // docs stay true.
 import { table, time, type ViewportState } from "herceg";

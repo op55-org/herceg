@@ -5,6 +5,7 @@
     "allowImportingTsExtensions": true,
     "types": [],
     "paths": {
+      "@herceg/svelte": ["./src/index.ts"],
       "herceg": ["../herceg/src/index.ts"],
       "herceg/spec": ["../herceg/src/from-spec.ts"],
       "herceg/grid": ["../herceg/src/grid.ts"],
@@ -18,5 +19,6 @@
       "herceg/internal": ["../herceg/src/internal.ts"]
     }
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  // With the README's example, once test/docs/examples.ts has written it.
+  "include": ["src", "test", "vitest.config.ts", "../../test/docs/tmp/**/*.svelte"]
 }

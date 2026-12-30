@@ -1,9 +1,10 @@
-// The documentation's examples (README and docs/guide), compiled by
+// The guides' examples (docs/guide), compiled by
 // `npm run typecheck` so the docs stay true.
 import {
   area,
   bar,
   boxplot,
+  type Chart,
   type ChartSelection,
   type ColumnInput,
   type CustomMark,
@@ -56,18 +57,11 @@ declare const newValues: Float64Array;
 declare const newMem: Float64Array;
 declare const deployTime: number;
 declare const element: HTMLElement;
+declare const chart: Chart;
 
-// Quick start
 const metrics = table({ time: time(timestamps), p50: p50Latency, p99: p99Latency });
-const chart = createChart(element, {
-  title: "Request latency",
-  marks: [line(metrics, { x: "time", y: ["p50", "p99"] }), rule({ y: 250, label: "SLO" })],
-  y: { title: "ms" },
-});
-chart.setViewport([0, 1]);
-chart.update({ theme: "dark", interaction: { zoom: true, sync: "dashboard" } });
 
-// More examples: labels at the last rows in view, and the brush role
+// Labels at the last rows in view, and the brush role
 createChart(element, {
   marks: [
     line(metrics, {

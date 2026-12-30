@@ -10,19 +10,40 @@ point.
 
 ```vue
 <script setup lang="ts">
-import { Chart, Line, Rule } from "@herceg/vue";
-import { table, time } from "herceg";
+import { Chart, Line } from "@herceg/vue";
+import { fromRows } from "herceg";
 
-const metrics = table({ time: time(timestamps), p50, p99 });
+const rows = [
+  { date: "2026-01-05", region: "North", revenue: 4200 },
+  { date: "2026-01-05", region: "South", revenue: 3150 },
+  { date: "2026-01-19", region: "North", revenue: 4650 },
+  { date: "2026-01-19", region: "South", revenue: 3850 },
+  { date: "2026-02-02", region: "North", revenue: 5250 },
+  { date: "2026-02-02", region: "South", revenue: 4080 },
+];
+const sales = fromRows(rows, { types: { date: "time" } }); // the dates are text: say so
 </script>
 
 <template>
-  <Chart title="Request latency" :y="{ title: 'ms' }" :interaction="{ zoom: true }">
-    <Line :data="metrics" x="time" :y="['p50', 'p99']" />
-    <Rule :y="250" label="SLO" />
+  <Chart
+    title="Revenue by region"
+    :fields="{
+      revenue: {
+        label: 'Revenue',
+        format: { style: 'currency', currency: 'USD', maximumFractionDigits: 0 },
+      },
+    }"
+  >
+    <Line :data="sales" x="date" y="revenue" series="region" />
   </Chart>
 </template>
 ```
+
+Every option of a chart is a prop.
+[Getting started](https://github.com/op55-org/herceg/blob/main/docs/guide/getting-started.md)
+goes on from here, and the
+[recipes](https://github.com/op55-org/herceg/blob/main/docs/guide/recipes.md)
+are everyday tasks with their code.
 
 Pass the chart handle to `renderToSVG(chart, { tooltip: "title" })` from
 `herceg` for native SVG tooltip titles, including maps. See [Export](https://github.com/op55-org/herceg/blob/main/docs/guide/export.md)
