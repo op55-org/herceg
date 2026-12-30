@@ -2,7 +2,7 @@
 
 import "./interactive.ts";
 import { onTestFinished } from "vitest";
-import { commands, server } from "vitest/browser";
+import { commands } from "vitest/browser";
 import type { MouseInput } from "../../../../scripts/browser/commands.ts";
 
 export { MOUSE } from "../../../../scripts/browser/mouse.ts";
@@ -79,7 +79,7 @@ export async function collectGarbage(): Promise<void> {
  * collection may leave some for the next one, under load especially, and
  * JavaScriptCore keeps what a stale pointer on the stack reaches, which a
  * later round may no longer find. Reading a reference keeps its object a
- * while (in Firefox, past many collections), hence the ten between reads.
+ * while, hence the ten between reads.
  */
 export async function collectUntilGone(
   refs: readonly WeakRef<object>[],
@@ -142,8 +142,7 @@ async function giveOwn(
 /**
  * Of `count` mounted charts that `give` gave data and options, which `read`
  * then read as a user does, and that `give` gave others since: how many
- * keep some of the first, of which a check takes `KEPT_BY_JIT` as none; and
- * what holds it, as `holding` tells.
+ * keep some of the first, and what holds it, as `holding` tells.
  */
 export async function firstKept(
   count: number,
@@ -164,13 +163,6 @@ export async function firstKept(
   const kept = first.filter((refs) => refs.some((ref) => ref.deref() !== undefined)).length;
   return { kept, holders };
 }
-
-/**
- * How many of a page's charts made alike may keep what the others let go
- * of: Firefox's JIT keeps what one of them held (which one depends on what
- * ran before; with the JIT off, none), so a check there makes several.
- */
-export const KEPT_BY_JIT = server.browser === "firefox" ? 1 : 0;
 
 /**
  * The options of tests that collect garbage many times: a page starved by

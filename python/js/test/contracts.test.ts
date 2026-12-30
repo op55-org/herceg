@@ -113,9 +113,8 @@ describe("integration.widget", () => {
     });
   });
 
-  // Chrome alone collects exactly: WebKit scans stacks conservatively, and
-  // Firefox kept a closed chart through a hundred collections in 2 runs of 25.
-  it.skipIf(server.browser !== "chromium")("lets go of its chart once closed", async () => {
+  // WebKit scans stacks conservatively, so what it keeps proves nothing.
+  it.skipIf(server.browser === "webkit")("lets go of its chart once closed", async () => {
     await withPage(async (page, model) => {
       const drawn = await closed(page, model);
       await collectUntilGone(drawn);
@@ -266,9 +265,8 @@ describe("integration.streamlit", () => {
   proveIntegration(streamlit);
 
   // What each row's proof leaves to this: what the component held of its
-  // charts goes once it is removed. Chrome alone collects exactly (see the
-  // widget's).
-  it.skipIf(server.browser !== "chromium")("lets go of its charts once removed", async () => {
+  // charts goes once it is removed. Not in WebKit (see the widget's).
+  it.skipIf(server.browser === "webkit")("lets go of its charts once removed", async () => {
     const page = document.createElement("div");
     page.style.width = "600px";
     document.body.append(page);
@@ -476,8 +474,8 @@ describe("integration.web", () => {
     ]);
   });
 
-  // Chrome alone collects exactly (see the widget's).
-  it.skipIf(server.browser !== "chromium")("lets go of its chart once unmounted", async () => {
+  // Not in WebKit (see the widget's).
+  it.skipIf(server.browser === "webkit")("lets go of its chart once unmounted", async () => {
     const page = document.createElement("div");
     page.style.width = "600px";
     document.body.append(page);

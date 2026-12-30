@@ -13,7 +13,7 @@ import { memorySource } from "herceg/grid/memory";
 import { createRemoteGridModel } from "herceg/grid/remote";
 import { type Component, createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { server, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 import { frame, frames, until } from "../../herceg/test/browser/frames.ts";
 import { collectGarbage, collectUntilGone, whatHolds } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.js";
@@ -406,10 +406,7 @@ describe("<Grid> cells", () => {
     ["remote grid with its cells shown", true, true],
   ] as const)(
     "hold nothing of the component once it went, though its destroyed %s is kept",
-    async ([, remote, drawn], test) => {
-      // Firefox keeps the context once a source's answer drew the cells; Chrome
-      // and WebKit let it go. What holds it there is not known.
-      if (remote && drawn && server.browser === "firefox") test.skip("kept in Firefox");
+    async ([, remote, drawn]) => {
       const model = remote
         ? createRemoteGridModel({
             source: memorySource(services(100), { key: "id" }),

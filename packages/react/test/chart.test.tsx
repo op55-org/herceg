@@ -36,7 +36,6 @@ import {
   COLLECTING,
   collectUntilGone,
   firstKept,
-  KEPT_BY_JIT,
   type OwnData,
 } from "../../herceg/test/browser/helpers.ts";
 import { refuseContexts } from "../../herceg/test/helpers/contexts.ts";
@@ -609,7 +608,7 @@ describe("<Chart>", () => {
           }),
       );
       expect(shown).not.toBe("");
-      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+      expect(kept, holders).toBe(0);
     },
   );
 

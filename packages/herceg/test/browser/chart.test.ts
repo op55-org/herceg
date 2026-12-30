@@ -1,7 +1,6 @@
 import { frame, until } from "./frames.ts";
 import "./interactive.ts";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { server } from "vitest/browser";
 import { time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { fromGeoJSON } from "../../src/data/geojson.ts";
@@ -40,7 +39,6 @@ import {
   COLLECTING,
   collectUntilGone,
   firstKept,
-  KEPT_BY_JIT,
   labelsOf,
   MOUSE,
   modelOf,
@@ -307,10 +305,6 @@ describe("mounting", () => {
     {
       with: "a range navigator",
       controls: ['[role="slider"]'],
-      // Firefox's baseline interpreter keeps one navigator chart of a page
-      // (the fourth made, in these tests' runs), its elements kept or not:
-      // which one depends on what ran before. With the JIT off it goes.
-      skip: server.browser === "firefox",
       make: () =>
         createChart(host, {
           marks: [line(series(200, 1), { x: "t", y: "s0" })],
@@ -335,8 +329,7 @@ describe("mounting", () => {
   // WebKit keeps every element of a destroyed chart's tree for a stale
   // pointer to one of them on the stack: none of them may hold the chart.
   describe("lets go of itself once destroyed, though the page keeps its elements", () => {
-    it.for(controlled)("with $with", async ({ controls, make, skip = false }, context) => {
-      if (skip) context.skip("Firefox's baseline interpreter keeps a navigator chart");
+    it.for(controlled)("with $with", async ({ controls, make }) => {
       // Made in a function of its own, so that nothing on the stack holds the chart.
       const { chart, elements } = await (async () => {
         const made = make();
@@ -473,7 +466,7 @@ describe("mounting", () => {
         vi.useRealTimers();
       });
       const { kept, holders } = await keptOf(lines);
-      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+      expect(kept, holders).toBe(0);
     });
 
     // Each case checks that its input was read, by what is on the page: a
@@ -569,7 +562,7 @@ describe("mounting", () => {
       },
     ])("after $after", async ({ options, reads, listen, later }) => {
       const { kept, holders } = await keptOf(options, reads, listen, later);
-      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+      expect(kept, holders).toBe(0);
     });
   });
 });

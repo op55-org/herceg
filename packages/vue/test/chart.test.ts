@@ -37,7 +37,6 @@ import {
   COLLECTING,
   clickItem,
   firstKept,
-  KEPT_BY_JIT,
   missingEnds,
   type OwnData,
 } from "../../herceg/test/browser/helpers.ts";
@@ -798,7 +797,7 @@ describe("<Chart>", () => {
         async () => "of what they were first given",
       );
       expect(shown).not.toBe("");
-      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+      expect(kept, holders).toBe(0);
     },
   );
 

@@ -35,7 +35,6 @@ import {
   COLLECTING,
   collectGarbage,
   firstKept,
-  KEPT_BY_JIT,
   type OwnData,
 } from "../../herceg/test/browser/helpers.ts";
 import { PivotGrid } from "../src/grid/pivot.tsx";
@@ -991,7 +990,7 @@ describe("<Grid> cells", () => {
           expect(host.querySelector(".hg-body i")!.textContent).toBe("4");
         },
       );
-      expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+      expect(kept, holders).toBe(0);
     },
   );
 

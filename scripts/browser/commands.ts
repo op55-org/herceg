@@ -100,9 +100,12 @@ const collectGarbage: BrowserCommand<[]> = async (context) => {
   } else {
     const devtools = await DevTools.connect(firefoxDevTools);
     try {
-      const { memoryActor } = await devtools.target(context.page.url());
-      await devtools.request(memoryActor!, "forceCycleCollection");
-      await devtools.request(memoryActor!, "forceGarbageCollection");
+      const { processID } = await devtools.target(context.page.url());
+      // Shrinking, which drops compiled code: Firefox's compilers write
+      // objects they saw into the code they make, a destroyed chart among
+      // them, and other collections keep the code of a page that drew a
+      // frame in the last second.
+      await devtools.runPrivileged(processID, "Cu.forceShrinkingGC(); Cu.forceCC(); Cu.forceGC();");
     } finally {
       devtools.close();
     }

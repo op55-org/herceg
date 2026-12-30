@@ -5,12 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { frames } from "../../herceg/test/browser/frames.ts";
-import {
-  COLLECTING,
-  firstKept,
-  KEPT_BY_JIT,
-  type OwnData,
-} from "../../herceg/test/browser/helpers.ts";
+import { COLLECTING, firstKept, type OwnData } from "../../herceg/test/browser/helpers.ts";
 import { Grid } from "../src/grid.tsx";
 
 declare global {}
@@ -219,7 +214,7 @@ describe("<Grid>", () => {
       },
       frames,
     );
-    expect(kept, holders).toBeLessThanOrEqual(KEPT_BY_JIT);
+    expect(kept, holders).toBe(0);
   });
 
   it("draws its model, and applies changed props without a new grid", async () => {
