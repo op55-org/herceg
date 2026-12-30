@@ -128,6 +128,39 @@ function chartRef() {
 }
 
 describe("<Chart>", () => {
+  it("leaves marks out until their rows are here, and reads an array of them once", async () => {
+    const { view, chart } = chartRef();
+    const data = ref<object[] | null>();
+    const width = ref(400);
+    mount(
+      `<Chart ref="view" :width="width">
+        <Line :data="data" x="t" y="v" />
+        <Rule :data="data" x="t" />
+      </Chart>`,
+      () => ({ view, data, width }),
+    );
+    const marks = () => optionsOf(chart()).marks;
+    const show = async (rows: object[] | null | undefined) => {
+      data.value = rows;
+      await nextTick();
+      return marks();
+    };
+    for (const none of [undefined, null, []]) expect(await show(none)).toEqual([]);
+    const rows = [
+      { t: 0, v: 1 },
+      { t: 1, v: 3 },
+    ];
+    const [lines, rules] = await show(rows);
+    expect(lines!.table!.length).toBe(2);
+    expect(rules!.table).toBe(lines!.table);
+    // The table of the array itself, not of a proxy or a copy.
+    expect(line(rows, { x: "t", y: "v" }).table).toBe(lines!.table);
+    width.value = 500;
+    await nextTick();
+    expect(marks()[0]).toBe(lines);
+    expect((await show([...rows, { t: 2, v: 2 }]))[0]!.table!.length).toBe(3);
+  });
+
   it("places rules at thresholds, comparing the tables they name by identity", async () => {
     // Two unnamed tables write the same JSON; each takes its own steps.
     const { view, chart } = chartRef();

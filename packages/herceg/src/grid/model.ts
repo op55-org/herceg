@@ -12,7 +12,15 @@ import { compileExpression, type Expression, type Fields } from "../data/express
 import { type GroupKey, groupId, type NamedAggregate, type RowGroups } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import { RowSet } from "../data/row-set.ts";
-import type { MarkRows, RowSnapshot, RowView } from "../data/row-view.ts";
+import {
+  type MarkData,
+  type MarkRows,
+  type RowSnapshot,
+  type RowView,
+  rowView,
+  type SchemaIn,
+  type TableData,
+} from "../data/row-view.ts";
 import {
   type DataSelection,
   type SelectionChange,
@@ -20,7 +28,7 @@ import {
   selectionStore,
   selectRows,
 } from "../data/selection.ts";
-import type { PositionField, Schema, Table } from "../data/table.ts";
+import { type PositionField, type Schema, type Table, tableOf } from "../data/table.ts";
 import type { RowTotals } from "../data/totals.ts";
 import { wholeTable } from "../encoding/channel-scales.ts";
 import { missingValue } from "../fields/values.ts";
@@ -171,10 +179,10 @@ type Given<T extends Schema> = [keyof T] extends [never] ? any : T;
 /**
  * A model's options. `G` and `B` are its groups' (their last level's table
  * and grouping fields), inferred from `groups`, and `T` its totals'
- * (their table), inferred from `totals`; by default (none, a schema given
- * alone: `createGridModel<S>(...)`, or options annotated
- * `GridModelOptions<S>`), they take groups and totals of any aggregates,
- * and columns name any, which the model checks as groups and totals arrive.
+ * (their table), inferred from `totals`; by default (none, or options
+ * annotated `GridModelOptions<S>`), they take groups and totals of any
+ * aggregates, and columns name any, which the model checks as groups and
+ * totals arrive. `D` is what `data` is given.
  */
 export interface GridModelOptions<
   S extends Schema = Schema,
@@ -182,9 +190,14 @@ export interface GridModelOptions<
   B extends readonly string[] = readonly string[],
   T extends Schema = NoTables,
   R extends Schema = S,
+  D = RowView<S> | Table<S>,
 > extends GridSettings {
-  /** The rows to show, in order. The application owns the view; the grid sorts through it. */
-  data: RowView<S>;
+  /**
+   * The rows to show: a view of them, in its order, which the application
+   * owns and the grid sorts through; or a table, or an array of row
+   * objects, whose rows the model views itself (its `data`).
+   */
+  data: D;
   /**
    * The columns. Their `aggregate` and `aggregateEncode` name what the
    * groups' and the totals' tables hold, checked against those the model
@@ -434,7 +447,7 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
 
   /** `pivot`, from `createPivotGridModel`, shows a pivot's rows. */
   // biome-ignore lint/suspicious/noExplicitAny: groups and totals of any fields, which the columns' types were checked against.
-  constructor(options: GridModelOptions<S, any, any, any, R>, pivot?: GridPivot) {
+  constructor(options: GridModelOptions<S, any, any, any, R, RowView<S>>, pivot?: GridPivot) {
     super(options, pivot ? "pivot grid" : "grid", options.data.source as unknown as Table);
     const { data, selectionStore: store } = options;
     this.data = data;
@@ -1661,14 +1674,16 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
  * which `setGroups` checks, as `setColumns` checks the columns it takes.
  */
 export function createGridModel<
-  S extends Schema,
+  D extends MarkData,
   G extends Schema = NoTables,
   B extends readonly string[] = readonly string[],
   T extends Schema = NoTables,
-  R extends Schema = S,
->(options: GridModelOptions<S, G, B, T, R>): GridModel<S, R> {
+  R extends Schema = SchemaIn<D>,
+>(options: GridModelOptions<SchemaIn<D>, G, B, T, R, D>): GridModel<SchemaIn<D>, R> {
   refuseUnknown("grid", options, GRID_MODEL_NAMES);
-  return new GridModel(options);
+  const given = options.data as RowView | undefined;
+  const data = given?.markRows ? given : rowView(tableOf(options.data as TableData, "grid data"));
+  return new GridModel({ ...options, data } as never);
 }
 
 /** Adds the rows at view indices `[start, end)`. */

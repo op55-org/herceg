@@ -1437,6 +1437,17 @@ export const isPixels = (value: unknown): boolean =>
 export const isSides = (value: unknown): boolean =>
   Array.isArray(value) && value.every((side) => ["top", "right", "bottom", "left"].includes(side));
 
+/** The field `mark` places along `axis`, where one alone does. */
+export function placedBy(mark: Mark, axis: "x" | "y"): string | undefined {
+  const given = (mark.spec as { x?: unknown; y?: unknown })[axis];
+  const field = (given as { field?: unknown } | undefined)?.field ?? given;
+  return typeof field === "string" ? field : undefined;
+}
+
+/** Options of `fromRows` declaring `field` of `kind`, quoted, as messages write them. */
+export const typesOf = (field: string, kind: string): string =>
+  `{ types: { ${/^[A-Za-z_$][\w$]*$/.test(field) ? field : JSON.stringify(field)}: ${kind} } }`;
+
 export function requireField(
   table: Table,
   field: string,
@@ -1445,13 +1456,15 @@ export function requireField(
 ): void {
   const path = role.slice(role.lastIndexOf(" ") + 1);
   if (!table.has(field)) {
+    const fields = table.fields().map((f) => `"${f}"`);
     throw new ChartError({
       code: "unknown-field",
       path,
-      message: `${role}: no field "${field}"; the table has ${table
-        .fields()
-        .map((f) => `"${f}"`)
-        .join(", ")}`,
+      message: `${role}: no field "${field}"; ${
+        fields.length
+          ? `the table has ${fields.join(", ")}`
+          : `the table has none, as of no rows; declare them: fromRows(rows, ${typesOf(field, kinds.map((kind) => `"${kind}"`).join(" | "))})`
+      }`,
     });
   }
   const kind = table.kind(field);

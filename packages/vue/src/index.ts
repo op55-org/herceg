@@ -39,5 +39,4 @@ export {
   Violin,
   Waterfall,
   type WithData,
-  type WithRows,
 } from "./marks.ts";

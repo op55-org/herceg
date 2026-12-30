@@ -193,8 +193,10 @@
     for (const entry of entries.toSorted(byPosition)) {
       if ("kind" in entry) layouts.push(entry);
       else if ("mark" in entry) {
-        if ("refused" in entry.mark) refuse(entry.mark.refused);
-        else next.push(entry.mark);
+        const { mark } = entry;
+        if (!mark) continue;
+        if ("refused" in mark) refuse(mark.refused);
+        else next.push(mark);
       } else if ("refused" in entry.guide) refuse(entry.guide.refused);
       else guides.push(entry.guide);
     }

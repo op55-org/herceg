@@ -8,6 +8,7 @@
 import { upperBound } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import { type Matrix, matrixOf } from "../data/matrix.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import {
   type NumberField,
   type NumericField,
@@ -1685,15 +1686,15 @@ function nearestOnSegment(
  * contour(field, { x: "x", y: "y", color: "density", thresholds: [0.01, 0.05, 0.1], variant: "bands", colors: viridis })
  * ```
  */
-export function contour<S extends Schema>(
-  table: Table<S>,
-  options: ContourOptions<S>,
-): TableMark<Frozen<ContourSpec>, S> {
+export function contour<D extends TableData>(
+  data: D,
+  options: ContourOptions<SchemaIn<D>>,
+): TableMark<Frozen<ContourSpec>, SchemaIn<D>> {
   const settle = (spec: ContourSpec) => {
     settleRamp(spec);
     if (typeof spec.thresholds === "object") spec.thresholds = [...spec.thresholds];
   };
-  return tableMark(ContourMark, "contour", CONTOUR_NAMES, table, options, settle);
+  return tableMark(ContourMark, "contour", CONTOUR_NAMES, data, options, settle);
 }
 
 /** What its lookup reads of this module (see marks/lookups.ts). */

@@ -3,6 +3,7 @@
 // values; the faint connectors between bars only lead the eye from one stage
 // to the next, so their areas mean nothing.
 
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { type PlainLabel, plainLabels } from "../draw/labels.ts";
@@ -360,9 +361,9 @@ export class FunnelMark extends CategoryMark<FunnelSpec> {
  * funnel(signups, { category: "stage", value: "users" })
  * ```
  */
-export function funnel<S extends Schema>(
-  table: Table<S>,
-  options: FunnelOptions<S>,
-): TableMark<Frozen<FunnelSpec>, S> {
-  return tableMark(FunnelMark, "funnel", FUNNEL_NAMES, table, options);
+export function funnel<D extends TableData>(
+  data: D,
+  options: FunnelOptions<SchemaIn<D>>,
+): TableMark<Frozen<FunnelSpec>, SchemaIn<D>> {
+  return tableMark(FunnelMark, "funnel", FUNNEL_NAMES, data, options);
 }

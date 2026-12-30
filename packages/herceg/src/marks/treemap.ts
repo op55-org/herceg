@@ -1,3 +1,4 @@
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelsDrawing, type PlainLabel, plainLabels } from "../draw/labels.ts";
 import {
@@ -470,9 +471,9 @@ export class TreemapMark extends HierarchyMark<TreemapSpec> {
  * treemap(sales, { path: ["region", "country"], value: "revenue" })
  * ```
  */
-export function treemap<S extends Schema>(
-  table: Table<S>,
-  options: TreemapOptions<S>,
-): TableMark<Frozen<TreemapSpec>, S> {
-  return tableMark(TreemapMark, "treemap", TREEMAP_NAMES, table, options);
+export function treemap<D extends TableData>(
+  data: D,
+  options: TreemapOptions<SchemaIn<D>>,
+): TableMark<Frozen<TreemapSpec>, SchemaIn<D>> {
+  return tableMark(TreemapMark, "treemap", TREEMAP_NAMES, data, options);
 }

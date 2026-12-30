@@ -7,6 +7,7 @@
 import {
   type Clock,
   type ColumnInput,
+  category,
   encodedCategory,
   type NumericArray,
   type TimeInput,
@@ -628,7 +629,10 @@ function inlineValues(values: readonly unknown[]): ColumnInput {
         `row ${row}: a ${type} in a column of ${kind}s; give one kind per column`,
       );
   });
-  return values as ColumnInput;
+  // A spec's text is what its writer made of the data: a category by its word.
+  return kind === "string"
+    ? category(values as readonly (string | null)[])
+    : (values as ColumnInput);
 }
 
 /** A JSON array of finite numbers. */

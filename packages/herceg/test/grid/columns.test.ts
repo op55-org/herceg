@@ -18,7 +18,6 @@ const requests = () =>
     at: Float64Array.from({ length: 50 }, (_, i) => i * 1000),
     host: category(Array.from({ length: 50 }, (_, i) => ["web", "api", "db"][i % 3]!)),
   });
-type Requests = ReturnType<typeof requests> extends Table<infer S> ? S : never;
 
 const COLUMNS = [
   { field: "id", width: 60 },
@@ -313,7 +312,7 @@ describe("grid column layouts", () => {
   it("keep group headers naming their group in the first column, wherever columns move", () => {
     const t = requests();
     const view = rowView(t);
-    const m = createGridModel<Requests>({
+    const m = createGridModel({
       data: view,
       groups: groupRows(view, { by: ["host"], ops: { n: count(), avg: mean("ms") } }),
       columns: [{ field: "host" }, { field: "id" }, { field: "ms", aggregate: "avg" }],

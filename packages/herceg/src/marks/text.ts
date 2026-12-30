@@ -1,4 +1,12 @@
-import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
+import {
+  type CategoryField,
+  type FieldName,
+  type PositionField,
+  type Schema,
+  type Table,
+  tableOf,
+} from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { type Formatter, formatNumber } from "../format/format.ts";
 import { lazyFormat } from "../format/plain.ts";
@@ -886,16 +894,16 @@ function holds(box: Rect, x: number, y: number): boolean {
  * ```
  */
 export function text(options: TextOptions): ChartMark<Frozen<TextSpec>>;
-export function text<S extends Schema>(
-  table: Table<S>,
-  options: TextDataOptions<S>,
-): TableMark<Frozen<TextSpec>, S>;
-export function text<S extends Schema>(
-  first: Table<S> | TextOptions,
-  second?: TextDataOptions<S>,
+export function text<D extends TableData>(
+  data: D,
+  options: TextDataOptions<SchemaIn<D>>,
+): TableMark<Frozen<TextSpec>, SchemaIn<D>>;
+export function text(
+  first: TableData | TextOptions,
+  second?: TextDataOptions<Schema>,
 ): ChartMark<Frozen<TextSpec>> {
-  const table = second ? (first as Table<S>) : undefined;
-  const options = (second ?? first) as TextDataOptions<S>;
+  const table = second && tableOf(first as TableData, "text data");
+  const options = (second ?? first) as TextDataOptions<Schema>;
   // A position's places are coordinates in specs: values and fields tagged.
   const tagged = (place: PlaceOption<string, string>) => {
     const value = position(place);

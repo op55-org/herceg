@@ -258,6 +258,11 @@ def _accessor(data: Any) -> tuple[Callable[[Any], Any], list[Any], list[Any]]:
     ):
         keys = list(dict.fromkeys(key for record in data for key in record))
         return (lambda key: [record.get(key) for record in data]), keys, keys
+    if isinstance(data, Sequence) and not data and not isinstance(data, str):
+        raise ChartError(
+            "data: an empty list names no columns; give them empty, "
+            'as {"month": pd.Series([], dtype="string"), "revenue": []}'
+        )
     raise ChartError(
         "data: expected a pandas, Polars, or PyArrow table, a GeoJSON FeatureCollection, "
         f"a mapping of column names to arrays, or a list of records; received {type(data).__name__}"

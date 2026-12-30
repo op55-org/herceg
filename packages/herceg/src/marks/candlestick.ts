@@ -1,5 +1,5 @@
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { segmentDrawing } from "../draw/segments.ts";
@@ -739,10 +739,10 @@ export class CandlestickMark
  * candlestick(prices, { x: "day", open: "open", high: "high", low: "low", close: "close" })
  * ```
  */
-export function candlestick<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: CandlestickOptions<S>,
-): TableMark<Frozen<CandlestickSpec>, S> {
+export function candlestick<D extends MarkData>(
+  data: D,
+  options: CandlestickOptions<SchemaIn<D>>,
+): TableMark<Frozen<CandlestickSpec>, SchemaIn<D>> {
   refuseColor(options, "candlestick");
   return tableMark(CandlestickMark, "candlestick", CANDLESTICK_NAMES, data, options);
 }

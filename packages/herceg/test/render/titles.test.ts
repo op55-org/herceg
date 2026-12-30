@@ -237,8 +237,9 @@ describe("titles in static SVG", () => {
       y: [10, 20, 30, 40, 50],
       g: ["a", "a", "a", "b", "b"],
     });
+    const places = { x: "x", y: "y" } as const;
     for (const make of [point, bar, line, area] as const) {
-      const { titled } = render({ facet: facet("g"), marks: [make(rows, { x: "x", y: "y" })] });
+      const { titled } = render({ facet: facet("g"), marks: [make(rows, places)] });
       const values = titles(titled).map((title) => title.split(": ")[1]);
       expect(values, make.name).toEqual(["10", "20", "30", "40", "50"]);
     }
@@ -279,6 +280,7 @@ describe("titles in static SVG", () => {
     // A chart highlighting a selection draws its rows in parts, each of
     // which keeps its rows' titles.
     const rows = table({ x: [1, 2, 3], y: [10, 20, 30] });
+    const places = { x: "x", y: "y" } as const;
     for (const make of [point, bar, line, area] as const) {
       const store = selectionStore(rows);
       const highlighter = channelHighlighter([
@@ -289,7 +291,7 @@ describe("titles in static SVG", () => {
           locale: "en-US",
           timeZone: "UTC",
           legend: false,
-          marks: [make(rows, { x: "x", y: "y" })],
+          marks: [make(rows, places)],
         },
         NO_PAGE,
         staticCompilers(),

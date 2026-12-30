@@ -202,7 +202,10 @@ class Describer {
       const parameters = signature.getParameters();
       if (parameters.length < 2) continue;
       const data = this.checker.getTypeOfSymbol(parameters[0]);
-      const names = alternativeTypes(data).map((part) => part.getSymbol()?.name);
+      // Its type parameter's constraint says what it may be.
+      const names = alternativeTypes(this.checker.getBaseConstraintOfType(data) ?? data).map(
+        (part) => part.getSymbol()?.name,
+      );
       found = names.includes("RowView") ? "rows" : (found ?? "table");
     }
     return found;

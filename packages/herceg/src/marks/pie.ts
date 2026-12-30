@@ -1,4 +1,5 @@
 import { bisect } from "../data/bisect.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import {
   ArcPath,
@@ -343,10 +344,10 @@ export class PieMark extends CategoryMark<PieSpec> {
  * pie(sales, { category: "region", value: "revenue", innerRadius: 0.6 })
  * ```
  */
-export function pie<S extends Schema>(
-  table: Table<S>,
-  options: PieOptions<S>,
-): TableMark<Frozen<PieSpec>, S> {
+export function pie<D extends TableData>(
+  data: D,
+  options: PieOptions<SchemaIn<D>>,
+): TableMark<Frozen<PieSpec>, SchemaIn<D>> {
   refuseColor(options, "pie");
-  return tableMark(PieMark, "pie", PIE_NAMES, table, options);
+  return tableMark(PieMark, "pie", PIE_NAMES, data, options);
 }

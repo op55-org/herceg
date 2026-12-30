@@ -11,6 +11,7 @@
 import { bisect, indexIn } from "../data/bisect.ts";
 import { heldCodes } from "../data/held-codes.ts";
 import { matrixOf } from "../data/matrix.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import {
   type NumberField,
   type PositionField,
@@ -1256,9 +1257,9 @@ function rowAt(grid: Grid, p: number): number {
  * surface(terrain, { x: "east", y: "north", z: "elevation" })
  * ```
  */
-export function surface<S extends Schema>(
-  table: Table<S>,
-  options: SurfaceOptions<S>,
-): TableMark<Frozen<SurfaceSpec>, S> {
-  return tableMark(SurfaceMark, "surface", SURFACE_NAMES, table, options, settlePairs);
+export function surface<D extends TableData>(
+  data: D,
+  options: SurfaceOptions<SchemaIn<D>>,
+): TableMark<Frozen<SurfaceSpec>, SchemaIn<D>> {
+  return tableMark(SurfaceMark, "surface", SURFACE_NAMES, data, options, settlePairs);
 }

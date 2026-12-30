@@ -1,4 +1,12 @@
-import type { CategoryField, NumberField, ReadonlyTableOf, Schema, Table } from "../data/table.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
+import {
+  type CategoryField,
+  type NumberField,
+  type ReadonlyTableOf,
+  type Schema,
+  type Table,
+  tableOf,
+} from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import { n } from "../draw/markup.ts";
@@ -83,7 +91,8 @@ import { distanceToSegment, inside } from "./shapes.ts";
 import { refuseValues } from "./still.ts";
 import { checkTooltip, type MarkTooltip, type WrittenMark } from "./tooltip-fields.ts";
 
-export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
+/** A network's options, of links of schema `S` and nodes of schema `N`, given as `D`. */
+export type GraphOptions<S extends Schema, N extends Schema = Schema, D = Table<N>> = {
   /** The outline that keeps text readable: "auto" (the default), false for none, or a color of its own. */
   halo?: Halo;
   /** Category field naming one end of each row's link. */
@@ -138,8 +147,8 @@ export type GraphOptions<S extends Schema, N extends Schema = Schema> = {
       nodeTooltip?: NodeTooltip<Record<never, never>, GraphMeasure>;
     }
   | {
-      /** A table with a row per node, for nodes without links and for colors and sizes. */
-      nodes: Table<N>;
+      /** A table with a row per node, or an array of them, for nodes without links and for colors and sizes. */
+      nodes: D;
       /** Category field of `nodes` naming each row's node, as `source` and `target` do. */
       node: CategoryField<N>;
       /** Category field of `nodes`: nodes are colored by it, with a legend. */
@@ -2996,16 +3005,19 @@ function plural(count: number, one: string, many: string): string {
  * graph(friendships, { source: "a", target: "b", nodes: people, node: "name", color: "team" })
  * ```
  */
-export function graph<S extends Schema, N extends Schema = Schema>(
-  links: Table<S>,
-  options: GraphOptions<S, N>,
-): TableMark<Frozen<GraphSpec>, S> & { readonly nodes: ReadonlyTableOf<N> | undefined } {
-  const { nodes } = options;
+export function graph<D extends TableData, N extends TableData = Table>(
+  data: D,
+  options: GraphOptions<SchemaIn<D>, SchemaIn<N>, N>,
+): TableMark<Frozen<GraphSpec>, SchemaIn<D>> & {
+  readonly nodes: ReadonlyTableOf<SchemaIn<N>> | undefined;
+} {
+  const links = tableOf(data, "graph data");
+  const nodes = options.nodes && tableOf(options.nodes, "graph nodes");
   // Specs name the nodes' table.
   const spec = specOf<GraphSpec>("graph", GRAPH_NAMES, options, links, ["nodes"]);
   if (nodes?.name !== undefined) spec.nodes = nodes.name;
-  // Field names were checked against S and N above; marks work on the erased schemas.
-  const mark = new GraphMark(spec, links as unknown as Table, nodes as unknown as Table);
+  // Field names were checked against the tables' above; marks work on the erased schemas.
+  const mark = new GraphMark(spec, links, nodes);
   // Too large a network is a mistake when written. Marks loaded from specs
   // (a live chart's snapshot after rows streamed in, say) draw nothing and
   // say why instead, as growth while drawn does, so later changes can bring
@@ -3013,8 +3025,8 @@ export function graph<S extends Schema, N extends Schema = Schema>(
   const refused = mark.overLimit();
   if (refused) throw new Error(`graph: ${refused}; filter or aggregate the links first`);
   return made(
-    mark as unknown as TableMark<Frozen<GraphSpec>, S> & {
-      readonly nodes: ReadonlyTableOf<N> | undefined;
+    mark as unknown as TableMark<Frozen<GraphSpec>, SchemaIn<D>> & {
+      readonly nodes: ReadonlyTableOf<SchemaIn<N>> | undefined;
     },
     "graph",
     options,

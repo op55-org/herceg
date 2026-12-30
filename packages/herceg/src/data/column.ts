@@ -56,6 +56,8 @@ export interface CategoryColumn {
   codes: Map<string, number> | undefined;
   /** How many times the codes were renumbered (see `Table.categories`). */
   revision: number;
+  /** Whether its values alone made it one: text not declared a category. */
+  inferred?: boolean;
   readonly check?: undefined;
   readonly deferred?: Deferred | undefined;
 }
@@ -357,7 +359,8 @@ export function createColumn(input: ColumnInput): Column {
     return { kind: "time", buffer, owned: true, clock: reader.clock };
   }
   const sample = firstPresent(input);
-  if (typeof sample === "string") return createCategory(input as readonly (string | null)[]);
+  if (typeof sample === "string")
+    return { ...createCategory(input as readonly (string | null)[]), inferred: true };
   if (sample instanceof Date) {
     return createColumn({ kind: "time", values: input as TimeInput["values"] });
   }

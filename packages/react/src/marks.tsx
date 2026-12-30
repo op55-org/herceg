@@ -24,12 +24,12 @@ import {
   histogram,
   line,
   line3d,
+  type MarkData,
   pie,
   point,
   point3d,
   type RegionDataOptions,
   type RegionOptions,
-  type RowView,
   type RuleDataOptions,
   type RuleOptions,
   radar,
@@ -37,11 +37,13 @@ import {
   rug,
   rule,
   type Schema,
+  type SchemaIn,
   sankey,
   segment,
   sunburst,
   surface,
   Table,
+  type TableData,
   type TextDataOptions,
   type TextOptions,
   text,
@@ -50,12 +52,15 @@ import {
   violin,
   waterfall,
 } from "herceg";
+import { lacksRows } from "herceg/internal";
 import { partElement } from "./parts.ts";
 
-/** Props of a mark element: the mark's options plus the table it reads. */
-export type WithData<O, S extends Schema> = O & { data: Table<S> };
-/** Props of marks that show a table's rows or a row view's. */
-export type WithRows<O, S extends Schema> = O & { data: Table<S> | RowView<S> };
+/**
+ * Props of a mark component: the mark's options, and its `data`, a table,
+ * an array of row objects, or for marks showing rows a row view. While it is
+ * undefined, null, or an array of no rows, the chart is without the mark.
+ */
+export type WithData<O, D> = O & { data: D | null | undefined };
 
 /**
  * The element of `make`, a mark's function: its `data`, and its options as
@@ -65,10 +70,11 @@ export type WithRows<O, S extends Schema> = O & { data: Table<S> | RowView<S> };
 function markElement<D, O>(
   name: string,
   make: (data: D, options: O) => ChartMark,
-): (props: O & { data: D }) => null {
-  const element = partElement<O & { data: D }>(name, (props, parts, placing) => {
+): (props: WithData<O, D>) => null {
+  const element = partElement<WithData<O, D>>(name, (props, parts, placing) => {
+    if (lacksRows(props)) return;
     const { data, ...options } = placing?.props(element, props) ?? props;
-    parts.marks.push(make(data, options as O));
+    parts.marks.push(make(data as D, options as O));
   });
   return element;
 }
@@ -191,19 +197,19 @@ export const Heatmap = /* @__PURE__ */ markElement("Heatmap", heatmap);
 /** Horizontal (`y`) or vertical (`x`) reference lines, constant or one per row of `data`. */
 export const Rule = /* @__PURE__ */ annotationElement("Rule", rule) as {
   (props: RuleOptions): null;
-  <S extends Schema>(props: WithData<RuleDataOptions<S>, S>): null;
+  <D extends TableData>(props: WithData<RuleDataOptions<SchemaIn<D>>, D>): null;
 };
 
 /** Shaded x or y ranges, constant or one per row of `data`. */
 export const Region = /* @__PURE__ */ annotationElement("Region", region) as {
   (props: RegionOptions): null;
-  <S extends Schema>(props: WithData<RegionDataOptions<S>, S>): null;
+  <D extends TableData>(props: WithData<RegionDataOptions<SchemaIn<D>>, D>): null;
 };
 
 /** Text labels, constant or one per row of `data`. */
 export const Text = /* @__PURE__ */ annotationElement("Text", text) as {
   (props: TextOptions): null;
-  <S extends Schema>(props: WithData<TextDataOptions<S>, S>): null;
+  <D extends TableData>(props: WithData<TextDataOptions<SchemaIn<D>>, D>): null;
 };
 
 // Generic in the table rather than in its schema, unlike the annotations'
@@ -211,8 +217,8 @@ export const Text = /* @__PURE__ */ annotationElement("Text", text) as {
 // the first overload TypeScript tries, so with overloads `draw` would never
 // see the table or its series. The table is inferred from the optional
 // `data`, and required once the props are those of a mark over it.
-type CustomProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? CustomDataOptions<S> & { data: T }
+type CustomProps<T> = { data?: T | null | undefined } & (T extends MarkData
+  ? CustomDataOptions<SchemaIn<T>> & { data: T | null | undefined }
   : CustomOptions & { data?: undefined });
 
 /**
@@ -222,6 +228,15 @@ type CustomProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
  */
 const identities = new WeakMap<object, number>();
 let identified = 0;
+
+function idOf(value: object): number {
+  let id = identities.get(value);
+  if (id === undefined) {
+    id = ++identified;
+    identities.set(value, id);
+  }
+  return id;
+}
 
 /**
  * JSON with object keys sorted, so equal settings written in any order
@@ -233,14 +248,8 @@ export function canonical(value: unknown): string {
     // A row view by its method: a key of settings (a value axis' name) may be "markRows" too.
     const table =
       v instanceof Table || typeof (v as { markRows?: unknown } | null)?.markRows === "function";
-    if (typeof v === "function" || table) {
-      let id = identities.get(v as object);
-      if (id === undefined) {
-        id = ++identified;
-        identities.set(v as object, id);
-      }
-      return `${typeof v === "function" ? "function" : "table"} ${id}`;
-    }
+    if (typeof v === "function" || table)
+      return `${typeof v === "function" ? "function" : "table"} ${idOf(v as object)}`;
     return v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : v;
@@ -271,16 +280,16 @@ export const heldCustoms = /* @__PURE__ */ new WeakMap<ChartMark, HeldCustom>();
  */
 export const Custom = /* @__PURE__ */ markElement(
   "Custom",
-  (data: Table | undefined, { draw, pointText, ...options }: CustomDataOptions<Schema>) => {
+  (data: MarkData | undefined, { draw, pointText, ...options }: CustomDataOptions<Schema>) => {
     // A pointText given or not is another mark: without one, values are written as axes write them.
-    const key = canonical([options, data, !!pointText]);
+    const key = canonical([options, data && idOf(data), !!pointText]);
     const held: HeldCustom = { draw, pointText, key };
     const own: CustomDataOptions<Schema> = {
       ...options,
       draw: (context) => held.draw(context),
       ...(pointText && { pointText: (...args) => held.pointText!(...args) }),
     };
-    const mark = data ? custom(data, own) : custom(own as CustomOptions);
+    const mark = data ? custom(data, own as never) : custom(own as CustomOptions);
     heldCustoms.set(mark, held);
     return mark;
   },

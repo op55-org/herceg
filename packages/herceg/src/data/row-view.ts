@@ -14,6 +14,7 @@ import type { ReadonlyRowSet } from "./row-set.ts";
 import type { DataSelection, SelectionStore } from "./selection.ts";
 import {
   type PositionField,
+  type RowSchema,
   type Schema,
   type Table,
   type TableChange,
@@ -672,6 +673,21 @@ export class RowView<S extends Schema = Schema> {
     this.#indices = next;
   }
 }
+
+/** A table, or an array of row objects, read as `fromRows(rows)`: the data of marks showing whole tables. */
+// biome-ignore lint/suspicious/noExplicitAny: a table of any schema, which SchemaIn finds.
+export type TableData = Table<any> | readonly object[];
+
+/** A table, an array of row objects, or a row view: the data of marks showing rows. */
+// biome-ignore lint/suspicious/noExplicitAny: a view of any schema, which SchemaIn finds.
+export type MarkData = TableData | RowView<any>;
+
+/** The schema of a mark's data: a table's or a row view's, or the one `fromRows` reads rows with. */
+export type SchemaIn<D> = D extends Table<infer S> | RowView<infer S>
+  ? S
+  : D extends readonly (infer R)[]
+    ? RowSchema<R>
+    : Schema;
 
 /** Views a table's rows; see `RowView`. */
 export function rowView<S extends Schema>(source: Table<S>, query?: RowQuery<S>): RowView<S> {

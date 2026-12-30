@@ -1,5 +1,5 @@
 import { type BoxStats, boxStats, type Sorted } from "../data/quantile.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import { rectDrawing } from "../draw/rect.ts";
@@ -517,9 +517,9 @@ export class BoxPlotMark extends BoxesMark<BoxPlotSpec, readonly number[]> {
  * boxplot(requests, { x: "region", y: "latency" })
  * ```
  */
-export function boxplot<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: BoxPlotOptions<S>,
-): TableMark<Frozen<BoxPlotSpec>, S> {
+export function boxplot<D extends MarkData>(
+  data: D,
+  options: BoxPlotOptions<SchemaIn<D>>,
+): TableMark<Frozen<BoxPlotSpec>, SchemaIn<D>> {
   return tableMark(BoxPlotMark, "boxplot", BOXPLOT_NAMES, data, options);
 }

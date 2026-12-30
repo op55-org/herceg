@@ -7,7 +7,7 @@
 // between the ends (or the heads' bases), each head, each dot, all wound
 // alike, so that where they overlap they paint once.
 
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { n } from "../draw/markup.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
@@ -668,14 +668,14 @@ export function segmentMark(input: SegmentSpec, table: Table, view?: RowView): M
  * })
  * ```
  */
-export function segment<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: SegmentOptions<S>,
-): TableMark<Frozen<SegmentSpec>, S> {
-  const [table, view] = sourceOf(data);
+export function segment<D extends MarkData>(
+  data: D,
+  options: SegmentOptions<SchemaIn<D>>,
+): TableMark<Frozen<SegmentSpec>, SchemaIn<D>> {
+  const [table, view] = sourceOf(data, "segment");
   const spec = specOf<SegmentSpec>("segment", SEGMENT_NAMES, options, table);
   return made(
-    segmentMark(spec, table, view) as unknown as TableMark<Frozen<SegmentSpec>, S>,
+    segmentMark(spec, table, view) as unknown as TableMark<Frozen<SegmentSpec>, SchemaIn<D>>,
     "segment",
     options,
   );

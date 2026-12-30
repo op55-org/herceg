@@ -10,6 +10,7 @@
 // painter's depth test does not. Items are the samples, path after path.
 
 import { indexIn } from "../data/bisect.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumericField, Schema, Table } from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { ScreenGrid } from "../lod/screen-grid.ts";
@@ -593,9 +594,9 @@ function crossings(positions: Float64Array, from: number, to: number, cuts: numb
  * line3d(flights, { x: "east", y: "north", z: "altitude", series: "flight" })
  * ```
  */
-export function line3d<S extends Schema>(
-  table: Table<S>,
-  options: Line3DOptions<S>,
-): TableMark<Frozen<Line3DSpec>, S> {
-  return tableMark(Line3DMark, "line3d", LINE3D_NAMES, table, options);
+export function line3d<D extends TableData>(
+  data: D,
+  options: Line3DOptions<SchemaIn<D>>,
+): TableMark<Frozen<Line3DSpec>, SchemaIn<D>> {
+  return tableMark(Line3DMark, "line3d", LINE3D_NAMES, data, options);
 }

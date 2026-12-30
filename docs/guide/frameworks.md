@@ -103,8 +103,9 @@ Every mark has a component, named as its function: `Line`, `Area`, `Bar`,
 `GeoShape`, `GeoPoint`, `Point3D`, `Line3D`, `Surface`, `Rule`, `Region`,
 `Text`, and `Custom`. Their props are the [mark's options](marks.md).
 
-- Each takes the table it reads as `data`, so the type checker (tsc,
-  vue-tsc, svelte-check) checks field names against its columns. `Graph`
+- Each takes what it reads as `data`, a table or an array of [row
+  objects](data.md#rows), so the type checker (tsc, vue-tsc,
+  svelte-check) checks field names against it. `Graph`
   takes links as `data` and nodes as `nodes`. Series marks (`Line`,
   `Area`, `Bar`, `Point`, `Rug`, `Heatmap`, `ErrorBar`, `Segment`,
   `Candlestick`, `Histogram`, `Hexbin`, `BoxPlot`, `Boxen`, `Violin`) also take a
@@ -112,6 +113,15 @@ Every mark has a component, named as its function: `Line`, `Area`, `Bar`,
   alike: `<Histogram data={rowView(flights, { filter })} x="distance" />`.
 - Annotations (`Rule`, `Region`, `Text`) take `data` only when they draw
   an item per row: `<Rule data={deploys} x="time" label={{ field: "version" }} />`.
+- **Rows from state.** An array is read once, so pass it as it is, with no
+  `useMemo`: `<Line data={rows} x="at" y="total" />`. A new array is new
+  data; rows pushed into the same one are not seen, in a `ref` or `$state`
+  too. An array made anew each render (`rows.filter(...)`) is read each
+  render: keep it (`useMemo`, `computed`, `$derived`), as a
+  `fromRows(rows, { types })`. In Svelte, hold large arrays in
+  `$state.raw`, whose rows are not proxies.
+- **While data loads.** With `data` undefined, null, or an array of no
+  rows, the chart is without the mark until rows come, then draws it.
 - Marks built with herceg's functions can be passed as a `marks` prop.
 - **Where marks may sit.** The chart reads its children's props; it does
   not render them. React and Vue take marks in fragments, arrays, `v-if`,

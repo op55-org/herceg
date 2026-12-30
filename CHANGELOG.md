@@ -60,7 +60,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   take widths as a share of their band, are drawn at least as long as
   `minLength` says, and stand side by side where they overlap (`pack`) or
   by series (`dodge`).
-- **Data.** [Columnar tables](docs/guide/data.md) over typed arrays,
+- **Data.** Marks, components, and grids take
+  [arrays of row objects](docs/guide/data.md#rows) as they are, or
+  [columnar tables](docs/guide/data.md#tables) over typed arrays,
   streaming appends, rolling windows, derived tables, row views, and
   selections shared by charts and grids. Groups, totals, and pivots
   distinguish missing results from multiple values and preserve field

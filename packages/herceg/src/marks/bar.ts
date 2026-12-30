@@ -1,5 +1,5 @@
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
@@ -2679,9 +2679,9 @@ function nans(length: number): Float64Array {
  * bar(requests, { x: "minute", y: "count", series: "status", stack: true })
  * ```
  */
-export function bar<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: BarOptions<S>,
-): TableMark<Frozen<BarSpec>, S> {
+export function bar<D extends MarkData>(
+  data: D,
+  options: BarOptions<SchemaIn<D>>,
+): TableMark<Frozen<BarSpec>, SchemaIn<D>> {
   return tableMark(BarMark, "bar", BAR_NAMES, data, options);
 }

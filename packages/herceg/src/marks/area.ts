@@ -1,5 +1,5 @@
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import { fadeArea } from "../draw/translucent.ts";
@@ -1331,10 +1331,10 @@ function atLow(
  * area(profile, { x: "density", y: "depth", orient: "y" })
  * ```
  */
-export function area<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: AreaOptions<S>,
-): TableMark<Frozen<AreaSpec>, S> {
+export function area<D extends MarkData>(
+  data: D,
+  options: AreaOptions<SchemaIn<D>>,
+): TableMark<Frozen<AreaSpec>, SchemaIn<D>> {
   // Every option is kept, so the mark refuses forms mixed by casts or JavaScript.
   return tableMark(AreaMark, "area", AREA_NAMES, data, options);
 }

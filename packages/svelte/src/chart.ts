@@ -145,6 +145,16 @@ export interface ChartProps
 const identities = new WeakMap<object, number>();
 let identified = 0;
 
+/** The id `value` has by identity. */
+export function idOf(value: object): number {
+  let id = identities.get(value);
+  if (id === undefined) {
+    id = ++identified;
+    identities.set(value, id);
+  }
+  return id;
+}
+
 /**
  * JSON with object keys sorted, so equal settings written in any order
  * compare equal, and functions, tables, and row views by identity (two
@@ -155,14 +165,8 @@ export function canonical(value: unknown): string {
     // A row view by its method: a key of settings (a value axis' name) may be "markRows" too.
     const table =
       v instanceof Table || typeof (v as { markRows?: unknown } | null)?.markRows === "function";
-    if (typeof v === "function" || table) {
-      let id = identities.get(v as object);
-      if (id === undefined) {
-        id = ++identified;
-        identities.set(v as object, id);
-      }
-      return `${typeof v === "function" ? "function" : "table"} ${id}`;
-    }
+    if (typeof v === "function" || table)
+      return `${typeof v === "function" ? "function" : "table"} ${idOf(v as object)}`;
     return v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : v;

@@ -13,7 +13,7 @@ import {
   valuesFrom,
 } from "../data/bins.ts";
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import { lineDrawing } from "../draw/line.ts";
@@ -1726,11 +1726,11 @@ export function sturges(count: number): number {
  * histogram(penguins, { x: "flipper", y: "mass", bins: { x: 30, y: 20 } })
  * ```
  */
-export function histogram<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: HistogramOptions<S>,
-): TableMark<Frozen<HistogramSpec>, S> {
-  const [table, view] = sourceOf(data);
+export function histogram<D extends MarkData>(
+  data: D,
+  options: HistogramOptions<SchemaIn<D>>,
+): TableMark<Frozen<HistogramSpec>, SchemaIn<D>> {
+  const [table, view] = sourceOf(data, "histogram");
   const both = options.x !== undefined && options.y !== undefined;
   // Options of bars a 2D histogram does not take are refused with what to do instead.
   const problem = both && histogramFormError(options as unknown as Record<string, unknown>);
@@ -1744,7 +1744,7 @@ export function histogram<S extends Schema>(
       ? new Histogram2DMark(spec as Histogram2DSpec, table, view)
       : new HistogramMark(spec as Histogram1DSpec, table, view)) as unknown as TableMark<
       Frozen<HistogramSpec>,
-      S
+      SchemaIn<D>
     >,
     "histogram",
     options,

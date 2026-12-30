@@ -1,4 +1,4 @@
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { pointDrawing } from "../draw/point.ts";
 import { outlines, SYMBOLS, type SymbolName, symbolPath, symbolReach } from "../draw/symbols.ts";
@@ -1547,11 +1547,11 @@ function bandedExtent(s: Series, axis: "x" | "y", log: boolean): [number, number
  * point(cars, { x: "weight", y: "mpg", series: "origin" })
  * ```
  */
-export function point<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: PointOptions<S>,
-): TableMark<Frozen<PointSpec>, S> {
-  const [table, view] = sourceOf(data);
+export function point<D extends MarkData>(
+  data: D,
+  options: PointOptions<SchemaIn<D>>,
+): TableMark<Frozen<PointSpec>, SchemaIn<D>> {
+  const [table, view] = sourceOf(data, "point");
   // A radius or a size, as the options' types allow; the mark refuses both from others.
   const spec = specOf<PointSpec>("point", POINT_NAMES, options, table);
   settlePairs(spec);
@@ -1560,7 +1560,7 @@ export function point<S extends Schema>(
   if (typeof symbol === "string" && !SYMBOLS.includes(symbol as SymbolName) && table.has(symbol))
     spec.symbol = { field: symbol };
   return made(
-    new PointMark(spec, table, view) as unknown as TableMark<Frozen<PointSpec>, S>,
+    new PointMark(spec, table, view) as unknown as TableMark<Frozen<PointSpec>, SchemaIn<D>>,
     "point",
     options,
   );

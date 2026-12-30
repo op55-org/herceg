@@ -24,12 +24,12 @@ import {
   histogram,
   line,
   line3d,
+  type MarkData,
   pie,
   point,
   point3d,
   type RegionDataOptions,
   type RegionOptions,
-  type RowView,
   type RuleDataOptions,
   type RuleOptions,
   radar,
@@ -37,11 +37,13 @@ import {
   rug,
   rule,
   type Schema,
+  type SchemaIn,
   sankey,
   segment,
   sunburst,
   surface,
   Table,
+  type TableData,
   type TextDataOptions,
   type TextOptions,
   text,
@@ -50,14 +52,16 @@ import {
   violin,
   waterfall,
 } from "herceg";
-import { spelledAs } from "herceg/internal";
+import { lacksRows, spelledAs } from "herceg/internal";
 import { camelize, toRaw } from "vue";
 import { partComponent } from "./parts.ts";
 
-/** Props of a mark component: the mark's options plus the table it reads. */
-export type WithData<O, S extends Schema> = O & { data: Table<S> };
-/** Props of marks that show a table's rows or a row view's. */
-export type WithRows<O, S extends Schema> = O & { data: Table<S> | RowView<S> };
+/**
+ * Props of a mark component: the mark's options, and its `data`, a table,
+ * an array of row objects, or for marks showing rows a row view. While it is
+ * undefined, null, or an array of no rows, the chart is without the mark.
+ */
+export type WithData<O, D> = O & { data: D | null | undefined };
 
 // Annotations and custom marks draw from constants, or from `data` and its
 // fields. Their components are generic in the table rather than its schema:
@@ -67,17 +71,17 @@ export type WithRows<O, S extends Schema> = O & { data: Table<S> | RowView<S> };
 // no overload matches.
 
 type NoData = { data?: undefined };
-type RuleProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? RuleDataOptions<S>
+type RuleProps<T> = { data?: T | null | undefined } & (T extends TableData
+  ? RuleDataOptions<SchemaIn<T>>
   : RuleOptions & NoData);
-type RegionProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? RegionDataOptions<S>
+type RegionProps<T> = { data?: T | null | undefined } & (T extends TableData
+  ? RegionDataOptions<SchemaIn<T>>
   : RegionOptions & NoData);
-type TextProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? TextDataOptions<S>
+type TextProps<T> = { data?: T | null | undefined } & (T extends TableData
+  ? TextDataOptions<SchemaIn<T>>
   : TextOptions & NoData);
-type CustomProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? CustomDataOptions<S>
+type CustomProps<T> = { data?: T | null | undefined } & (T extends MarkData
+  ? CustomDataOptions<SchemaIn<T>>
   : CustomOptions & NoData);
 
 /** Vue's own vnode props, which are not mark options. */
@@ -119,7 +123,8 @@ export function builtFrom<T>(
 /**
  * A vnode's props as options: kebab-case names camelized (each one's name
  * as written kept in `written`), bare `flags` (`<Area stack />`) true, and
- * values without Vue's proxies.
+ * values without Vue's proxies: copies, but of rows, whose array names
+ * their table.
  */
 export function optionsOf(
   props: object | null,
@@ -131,7 +136,12 @@ export function optionsOf(
     if (RESERVED.has(key) || key.startsWith("onVnode")) continue;
     const name = camelize(key);
     if (name !== key) written?.set(name, key);
-    options[name] = value === "" && flags.includes(name) ? true : plain(value);
+    options[name] =
+      value === "" && flags.includes(name)
+        ? true
+        : name === "data" || name === "nodes"
+          ? toRaw(value)
+          : plain(value);
   }
   return options;
 }
@@ -146,8 +156,9 @@ function markComponent<D, O>(
   name: string,
   make: (data: D, options: O) => ChartMark,
   flags: readonly string[] = [],
-): (props: O & { data: D }) => null {
+): (props: WithData<O, D>) => null {
   const component = partComponent(name, (vnode, parts, placing) => {
+    if (lacksRows(vnode.props)) return;
     const mark = builtFrom(vnode.props, flags, (given) => {
       const { data, ...options } = placing?.props(component, given) ?? given;
       return make(data as D, options as O);
@@ -387,6 +398,15 @@ export const Text = /* @__PURE__ */ annotationComponent("Text", text, [
 const identities = new WeakMap<object, number>();
 let identified = 0;
 
+function idOf(value: object): number {
+  let id = identities.get(value);
+  if (id === undefined) {
+    id = ++identified;
+    identities.set(value, id);
+  }
+  return id;
+}
+
 /**
  * JSON with object keys sorted, so equal settings written in any order
  * compare equal, and functions, tables, and row views by identity (two
@@ -397,14 +417,8 @@ export function canonical(value: unknown): string {
     // A row view by its method: a key of settings (a value axis' name) may be "markRows" too.
     const table =
       v instanceof Table || typeof (v as { markRows?: unknown } | null)?.markRows === "function";
-    if (typeof v === "function" || table) {
-      let id = identities.get(v as object);
-      if (id === undefined) {
-        id = ++identified;
-        identities.set(v as object, id);
-      }
-      return `${typeof v === "function" ? "function" : "table"} ${id}`;
-    }
+    if (typeof v === "function" || table)
+      return `${typeof v === "function" ? "function" : "table"} ${idOf(v as object)}`;
     return v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : v;
@@ -435,16 +449,16 @@ export const heldCustoms = /* @__PURE__ */ new WeakMap<ChartMark, HeldCustom>();
  */
 export const Custom = /* @__PURE__ */ markComponent(
   "Custom",
-  (data: Table | undefined, { draw, pointText, ...options }: CustomDataOptions<Schema>) => {
+  (data: MarkData | undefined, { draw, pointText, ...options }: CustomDataOptions<Schema>) => {
     // A pointText given or not is another mark: without one, values are written as axes write them.
-    const key = canonical([options, data, !!pointText]);
+    const key = canonical([options, data && idOf(data), !!pointText]);
     const held: HeldCustom = { draw, pointText, key };
     const own: CustomDataOptions<Schema> = {
       ...options,
       draw: (context) => held.draw(context),
       ...(pointText && { pointText: (...args) => held.pointText!(...args) }),
     };
-    const mark = data ? custom(data, own) : custom(own as CustomOptions);
+    const mark = data ? custom(data, own as never) : custom(own as CustomOptions);
     heldCustoms.set(mark, held);
     return mark;
   },

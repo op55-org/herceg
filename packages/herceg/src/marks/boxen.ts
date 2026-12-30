@@ -1,6 +1,6 @@
 import { type LetterDepth, letterDepth, letterValues } from "../data/letter-values.ts";
 import { type BoxStats, quantile, rankAt, type Sorted } from "../data/quantile.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { rectDrawing } from "../draw/rect.ts";
 import { BOXEN_NAMES } from "../options/names.ts";
@@ -244,9 +244,9 @@ export class BoxenMark extends BoxesMark<BoxenSpec, Letters> {
  * boxen(requests, { x: "region", y: "latency" })
  * ```
  */
-export function boxen<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: BoxenOptions<S>,
-): TableMark<Frozen<BoxenSpec>, S> {
+export function boxen<D extends MarkData>(
+  data: D,
+  options: BoxenOptions<SchemaIn<D>>,
+): TableMark<Frozen<BoxenSpec>, SchemaIn<D>> {
   return tableMark(BoxenMark, "boxen", BOXEN_NAMES, data, options);
 }

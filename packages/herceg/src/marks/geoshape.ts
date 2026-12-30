@@ -4,6 +4,7 @@
 
 import type { FieldKind } from "../data/column.ts";
 import { heldCodes } from "../data/held-codes.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, GeometryField, NumberField, Schema, Table } from "../data/table.ts";
 import { movedPolygonPath, roomPolygonPath } from "../draw/polygons.ts";
 import { regionsDrawing } from "../draw/regions.ts";
@@ -638,9 +639,9 @@ function plural(count: number, one: string, many: string): string {
  * geoshape(countries, { labelField: "name", color: "gdp" })
  * ```
  */
-export function geoshape<S extends Schema>(
-  table: Table<S>,
-  options: GeoShapeOptions<S> = {},
-): TableMark<Frozen<GeoShapeSpec>, S> {
-  return tableMark(GeoShapeMark, "geoshape", GEOSHAPE_NAMES, table, options, settlePairs);
+export function geoshape<D extends TableData>(
+  data: D,
+  options: GeoShapeOptions<SchemaIn<D>> = {},
+): TableMark<Frozen<GeoShapeSpec>, SchemaIn<D>> {
+  return tableMark(GeoShapeMark, "geoshape", GEOSHAPE_NAMES, data, options, settlePairs);
 }

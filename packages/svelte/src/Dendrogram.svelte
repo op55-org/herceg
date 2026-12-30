@@ -1,9 +1,9 @@
 <!-- A linkage tree whose leaves stand on category bands. -->
-<script lang="ts" generics="S extends Schema">
-  import { type DendrogramOptions, dendrogram, type Schema } from "herceg";
+<script lang="ts" generics="D extends TableData">
+  import { type DendrogramOptions, dendrogram, type SchemaIn, type TableData } from "herceg";
   import { markAnchor, type WithData } from "./marks.svelte.js";
 
-  const props: WithData<DendrogramOptions<S>, S> = $props();
+  const props: WithData<DendrogramOptions<SchemaIn<D>>, D> = $props();
   const anchor = markAnchor("Dendrogram", dendrogram, () => props);
 </script>
 

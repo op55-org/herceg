@@ -1,3 +1,4 @@
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { NumberField, Schema, Table } from "../data/table.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import { formatNumber } from "../format/format.ts";
@@ -275,9 +276,9 @@ export class DendrogramMark implements Mark<Frozen<DendrogramSpec>> {
 }
 
 /** A dendrogram over category bands from a SciPy-layout linkage table. */
-export function dendrogram<S extends Schema>(
-  table: Table<S>,
-  options: DendrogramOptions<S>,
-): TableMark<Frozen<DendrogramSpec>, S> {
-  return tableMark(DendrogramMark, "dendrogram", DENDROGRAM_NAMES, table, options);
+export function dendrogram<D extends TableData>(
+  data: D,
+  options: DendrogramOptions<SchemaIn<D>>,
+): TableMark<Frozen<DendrogramSpec>, SchemaIn<D>> {
+  return tableMark(DendrogramMark, "dendrogram", DENDROGRAM_NAMES, data, options);
 }

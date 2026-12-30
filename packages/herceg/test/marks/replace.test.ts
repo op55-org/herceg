@@ -192,7 +192,7 @@ it("keeps the mark in an equal one's place, by its id or else its order, of the 
   const source = rows();
   const options = { x: "from", y: "y", labels: { content: ["n ", { value: true }] } };
   const mark = (data: unknown, more: object = {}) =>
-    bar(data as Table<never>, { ...options, ...more } as never) as unknown as ChartMark;
+    bar(data as Table, { ...options, ...more } as never) as unknown as ChartMark;
   const old = mark(source);
   const kept = (made: ChartMark) => replaceMarks([made], [old])[0] === old;
   expect(kept(mark(source, { labels: { content: ["n ", { value: true }] } }))).toBe(true);

@@ -1,4 +1,5 @@
 import type { Expression } from "../data/expression.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { type PlainLabel, plainLabels } from "../draw/labels.ts";
@@ -1062,10 +1063,10 @@ function count(n: number, one: string, many: string): string {
  * sankey(energy, { source: "from", target: "to", value: "twh" })
  * ```
  */
-export function sankey<S extends Schema>(
-  table: Table<S>,
-  options: SankeyOptions<S>,
-): TableMark<Frozen<SankeySpec>, S> {
+export function sankey<D extends TableData>(
+  data: D,
+  options: SankeyOptions<SchemaIn<D>>,
+): TableMark<Frozen<SankeySpec>, SchemaIn<D>> {
   refuseColor(options, "sankey");
-  return tableMark(SankeyMark, "sankey", SANKEY_NAMES, table, options);
+  return tableMark(SankeyMark, "sankey", SANKEY_NAMES, data, options);
 }

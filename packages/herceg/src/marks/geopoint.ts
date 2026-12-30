@@ -4,6 +4,7 @@
 // and the pointer finds the topmost point whose disc it is on.
 
 import { lowerBound } from "../data/bisect.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { placeCloud, pointDrawing } from "../draw/point.ts";
 import { symbolPath } from "../draw/symbols.ts";
@@ -849,10 +850,10 @@ function plural(count: number, one: string, many: string): string {
  * geopoint(cities, { longitude: "lon", latitude: "lat", size: "population", labelField: "city" })
  * ```
  */
-export function geopoint<S extends Schema>(
-  table: Table<S>,
-  options: GeoPointOptions<S>,
-): TableMark<Frozen<GeoPointSpec>, S> {
+export function geopoint<D extends TableData>(
+  data: D,
+  options: GeoPointOptions<SchemaIn<D>>,
+): TableMark<Frozen<GeoPointSpec>, SchemaIn<D>> {
   // A radius or a size, as the options' types allow; the mark refuses both from others.
-  return tableMark(GeoPointMark, "geopoint", GEOPOINT_NAMES, table, options, settlePairs);
+  return tableMark(GeoPointMark, "geopoint", GEOPOINT_NAMES, data, options, settlePairs);
 }

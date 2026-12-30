@@ -1,5 +1,13 @@
 import { isoTime } from "../data/iso-time.ts";
-import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
+import {
+  type CategoryField,
+  type FieldName,
+  type PositionField,
+  type Schema,
+  type Table,
+  tableOf,
+} from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { ruleDrawing } from "../draw/rule.ts";
 import { lazyFormat } from "../format/plain.ts";
@@ -849,17 +857,17 @@ export class RuleMark
  * ```
  */
 export function rule(options: RuleOptions): ChartMark<Frozen<RuleSpec>>;
-export function rule<S extends Schema>(
-  table: Table<S>,
-  options: RuleDataOptions<S>,
-): TableMark<Frozen<RuleSpec>, S>;
-export function rule<S extends Schema>(
-  first: Table<S> | RuleOptions,
-  second?: RuleDataOptions<S>,
+export function rule<D extends TableData>(
+  data: D,
+  options: RuleDataOptions<SchemaIn<D>>,
+): TableMark<Frozen<RuleSpec>, SchemaIn<D>>;
+export function rule(
+  first: TableData | RuleOptions,
+  second?: RuleDataOptions<Schema>,
 ): ChartMark<Frozen<RuleSpec>> {
-  const table = second ? (first as Table<S>) : undefined;
+  const table = second && tableOf(first as TableData, "rule data");
   // Constant rules may drag; the constructor refuses drag over a table.
-  const options = (second ?? first) as RuleDataOptions<S> & Pick<RuleOptions, "drag">;
+  const options = (second ?? first) as RuleDataOptions<Schema> & Pick<RuleOptions, "drag">;
   const spec = specOf<RuleSpec>("rule", RULE_NAMES, {
     ...options,
     x: position(options.x),

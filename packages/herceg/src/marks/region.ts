@@ -1,4 +1,12 @@
-import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
+import {
+  type CategoryField,
+  type FieldName,
+  type PositionField,
+  type Schema,
+  type Table,
+  tableOf,
+} from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { rectDrawing, sideMask } from "../draw/rect.ts";
 import type { Formatter } from "../format/format.ts";
@@ -831,16 +839,16 @@ function stepsOf(keys: readonly string[], rows: Uint32Array): string[] {
  * ```
  */
 export function region(options: RegionOptions): ChartMark<Frozen<RegionSpec>>;
-export function region<S extends Schema>(
-  table: Table<S>,
-  options: RegionDataOptions<S>,
-): TableMark<Frozen<RegionSpec>, S>;
-export function region<S extends Schema>(
-  first: Table<S> | RegionOptions,
-  second?: RegionDataOptions<S>,
+export function region<D extends TableData>(
+  data: D,
+  options: RegionDataOptions<SchemaIn<D>>,
+): TableMark<Frozen<RegionSpec>, SchemaIn<D>>;
+export function region(
+  first: TableData | RegionOptions,
+  second?: RegionDataOptions<Schema>,
 ): ChartMark<Frozen<RegionSpec>> {
-  const table = second ? (first as Table<S>) : undefined;
-  const options = (second ?? first) as RegionDataOptions<S>;
+  const table = second && tableOf(first as TableData, "region data");
+  const options = (second ?? first) as RegionDataOptions<Schema>;
   const spec = specOf<RegionSpec>("region", REGION_NAMES, {
     ...options,
     x1: position(options.x1),

@@ -57,10 +57,13 @@ export type { SortKey } from "./data/order.ts";
 export { OrderedTable, type OrderedTableOptions, orderedTable } from "./data/ordered.ts";
 export { type ReadonlyRowSet, RowSet } from "./data/row-set.ts";
 export {
+  type MarkData,
   type RowQuery,
   type RowSnapshot,
   RowView,
   rowView,
+  type SchemaIn,
+  type TableData,
   type ViewSelection,
 } from "./data/row-view.ts";
 export {

@@ -1,6 +1,6 @@
 import { bandwidthOf, type Density, kde, partDensity, weighedDensity } from "../data/density.ts";
 import { arrayOf, type BoxStats, rankAt, type Sorted } from "../data/quantile.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
 import { lineDrawing } from "../draw/line.ts";
@@ -844,10 +844,10 @@ function within(whole: Density, values: Float64Array): Density | undefined {
  * violin(requests, { x: "region", y: "latency" })
  * ```
  */
-export function violin<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: ViolinOptions<S>,
-): TableMark<Frozen<ViolinSpec>, S> {
+export function violin<D extends MarkData>(
+  data: D,
+  options: ViolinOptions<SchemaIn<D>>,
+): TableMark<Frozen<ViolinSpec>, SchemaIn<D>> {
   return tableMark(ViolinMark, "violin", VIOLIN_NAMES, data, options);
 }
 

@@ -7,7 +7,6 @@ import {
   type Clock,
   type Column,
   type ColumnInput,
-  category,
   createColumn,
   createColumnOfKind,
   encode,
@@ -24,7 +23,7 @@ import {
   untagged,
 } from "./column.ts";
 import type { GeometryInput, GeometrySet } from "./geometry.ts";
-import { setOrigin } from "./origin.ts";
+import { rootOf, setOrigin } from "./origin.ts";
 
 /** Field name to storage kind. */
 export type Schema = Record<string, FieldKind>;
@@ -264,6 +263,12 @@ export let isBehind: (table: Table) => boolean;
  */
 export let together: (table: Table, change: () => void) => void;
 
+/**
+ * The labels of a category field whose values alone made it one: text the
+ * table it comes from was not told the kind of. Undefined for other fields.
+ */
+export let textOf: (table: Table, field: string) => readonly string[] | undefined;
+
 const GROWTH = 1.5;
 const MIN_CAPACITY = 64;
 
@@ -415,6 +420,11 @@ export class Table<S extends Schema = Schema> {
     };
     isBehind = (table) => table.#behind !== undefined;
     together = (table, change) => table.#together(change);
+    textOf = (table, field) => {
+      const root = rootOf(table, [field]);
+      const column = #columns in root ? root.#columns.get(field) : undefined;
+      return column?.kind === "category" && column.inferred ? column.dictionary : undefined;
+    };
   }
 
   /** Number of live rows. */
@@ -1280,14 +1290,26 @@ export function table<const T extends Record<string, ColumnInput>>(
   return new Table<SchemaOf<T>>(columns, options);
 }
 
-type RowSchema<R> = {
-  [K in keyof R & string as Present<R[K]> extends number | Date | string ? K : never]: Present<
-    R[K]
-  > extends Date
+/** The kind of a field read from properties of type `V`, null and undefined aside. */
+type KindOfProperty<V> = unknown extends V
+  ? FieldKind
+  : V extends Date
     ? "time"
-    : Present<R[K]> extends string
+    : V extends string
       ? "category"
       : "number";
+
+/**
+ * The schema of rows of type `R`, as `fromRows` reads them: their number,
+ * string, and Date properties. Rows whose properties are known only at
+ * runtime take any field, checked then.
+ */
+export type RowSchema<R> = {
+  [K in keyof R & string as Present<R[K]> extends number | Date | string
+    ? K
+    : unknown extends R[K]
+      ? K
+      : never]: KindOfProperty<Present<R[K]>>;
 };
 
 /** Kinds `fromRows` reads properties as, in place of the kinds of their values. */
@@ -1299,11 +1321,13 @@ type TypedRowSchema<R, T> = {
 };
 
 /**
- * Converts row objects into a table. Only number, Date, and string properties
- * become fields: numbers, times, and categories. Pass `fields` to pick them,
- * and `types` to read a property as another kind: "time" for epoch
- * milliseconds or ISO 8601 strings (read as `time` reads them), "category"
- * for numeric codes.
+ * Converts row objects into a table. Number, Date, and string properties
+ * become fields: numbers, times, and categories, each by its first value
+ * in any row, in the order the rows name them; a row without a property
+ * lacks its value. Pass `fields` to pick them, and `types` to read a
+ * property as another kind: "time" for epoch milliseconds or ISO 8601
+ * strings (read as `time` reads them), "category" for numeric codes. `types` declares its fields: no
+ * rows, or none with a value, still make them.
  */
 export function fromRows<
   R extends object,
@@ -1314,68 +1338,191 @@ export function fromRows<
   options: TableOptions & { fields?: readonly F[]; types?: T } = {},
 ): Table<Pick<TypedRowSchema<R, T>, F>> {
   checkOptions("fromRows", options, "fields", "types", ...TABLE_OPTIONS);
-  const { fields: picked, types = {} as T, ...tableOptions } = options;
-  const first = rows[0] as Record<string, unknown> | undefined;
-  const fields =
-    (picked as readonly string[] | undefined) ??
-    (first ? Object.keys(first).filter((key) => isColumnValue(first[key])) : []);
-  const kinds = types as Record<string, string | undefined>;
-  for (const [field, kind] of Object.entries(kinds)) {
-    if (!fields.includes(field))
-      throw new TypeError(
-        `fromRows types: no field "${field}"; the rows have "${fields.join('", "')}"`,
-      );
+  const { fields, types = {}, ...tableOptions } = options;
+  for (const [field, kind] of Object.entries(types))
     if (kind !== "number" && kind !== "time" && kind !== "category")
       throw new TypeError(
         `fromRows types.${field}: expected "number", "time", or "category"; received ${JSON.stringify(kind)}`,
       );
-  }
-  const columns: Record<string, ColumnInput> = {};
-  const direct: { field: string; times: TimeReader | undefined; out: Float64Array }[] = [];
-  for (const field of fields) {
-    const sample = rows.find((row) => (row as Record<string, unknown>)[field] != null) as
-      | Record<string, unknown>
-      | undefined;
-    const value = sample?.[field];
-    const kind =
-      kinds[field] ??
-      (typeof value === "string" ? "category" : value instanceof Date ? "time" : "number");
-    if (kind === "category") {
-      columns[field] = category(
-        rows.map((row) => (row as Record<string, CategoryValue | null>)[field] ?? null),
+  if (!Array.isArray(rows)) throw notRows("fromRows", rows);
+  const table = readRows<Pick<TypedRowSchema<R, T>, F>>(
+    "fromRows",
+    rows,
+    tableOptions,
+    types,
+    fields,
+  );
+  for (const field of fields ?? [])
+    if (!table.has(field))
+      throw new TypeError(
+        `fromRows fields: "${field}" holds no numbers, strings, or Dates; leave it out`,
       );
-      continue;
-    }
-    const out = new Float64Array(rows.length);
-    direct.push({ field, times: kind === "time" ? new TimeReader() : undefined, out });
-    columns[field] = out;
-  }
-  // Numbers and times fill their columns directly, some rows at a time: wide
-  // rows are far apart in memory, and a pass over all of them for each field
-  // would load each row once a field.
-  let field = "";
-  try {
-    for (let start = 0; start < rows.length; start += 256) {
-      const end = Math.min(start + 256, rows.length);
-      for (const column of direct) {
-        const { times, out } = column;
-        field = column.field;
-        for (let i = start; i < end; i++) {
-          const value = (rows[i] as Record<string, unknown>)[field];
-          out[i] = times ? times.read(value, i) : toNumber(value, i);
-        }
-      }
-    }
-    for (const { field, times, out } of direct)
-      if (times) columns[field] = { kind: "time", values: out, clock: times.clock };
-  } catch (error) {
-    throw new TypeError(`fromRows "${field}": ${(error as Error).message}`);
-  }
-  return new Table<Pick<TypedRowSchema<R, T>, F>>(columns, tableOptions);
+  return table;
 }
 
-function isColumnValue(value: unknown): boolean {
-  return (
-    typeof value === "number" || typeof value === "string" || value instanceof Date || value == null
+/** A field as `readRows` reads it: its kind, declared or told by its first value ("" for none a table holds), and its values. */
+interface RowField {
+  readonly field: string;
+  kind: "number" | "time" | "category" | "" | undefined;
+  values: Float64Array | unknown[] | undefined;
+  /** What reads its times, all on one clock. */
+  times?: TimeReader;
+}
+
+type AnyRow = Readonly<Record<string, unknown>>;
+
+/** The table of `rows` (see `fromRows`), `where` naming what was given them. */
+function readRows<S extends Schema>(
+  where: string,
+  rows: readonly object[],
+  options: TableOptions = {},
+  types: Record<string, unknown> = {},
+  picked?: readonly string[],
+): Table<S> {
+  const { length } = rows;
+  const read: RowField[] = [];
+  const names: string[] = picked ? [...picked] : [];
+  // Some rows at a time, each field of theirs in turn: wide rows are far
+  // apart in memory, and a pass over all of them for each field would load
+  // each row once a field.
+  for (let start = 0; start < length; start += 256) {
+    const end = Math.min(start + 256, length);
+    if (!picked) findNames(where, rows as readonly AnyRow[], start, end, names);
+    for (const [at, field] of names.entries()) {
+      read[at] ??= { field, kind: kindOf(types, field), values: undefined };
+      const column = read[at];
+      try {
+        readField(rows as readonly AnyRow[], column, start, end);
+      } catch (error) {
+        throw new TypeError(`${where} "${field}": ${(error as Error).message}`);
+      }
+    }
+  }
+  if (!picked) for (const field in types) if (!names.includes(field)) names.push(field);
+  const columns: Record<string, unknown> = {};
+  // Text not declared a category goes as it is, so that its column knows (see `CategoryColumn`).
+  for (const [at, field] of names.entries()) {
+    const {
+      kind,
+      values = new Array(length),
+      times,
+    } = read[at] ?? ({ kind: kindOf(types, field) } as RowField);
+    if (kind !== "")
+      columns[field] =
+        kind === "time"
+          ? { kind, values, clock: times?.clock }
+          : kind === "category" && kindOf(types, field)
+            ? { kind, values }
+            : values;
+  }
+  return new Table<S>(columns as Record<string, ColumnInput>, options);
+}
+
+const kindOf = (types: Record<string, unknown>, field: string) =>
+  (Object.hasOwn(types, field) ? types[field] : undefined) as RowField["kind"];
+
+/** Adds to `names` the properties of `rows[start, end)` it lacks, in the order met. */
+function findNames(
+  where: string,
+  rows: readonly AnyRow[],
+  start: number,
+  end: number,
+  names: string[],
+): void {
+  for (let i = start; i < end; i++) {
+    const row = rows[i]!;
+    if (typeof row !== "object" || !row) throw notRows(where, row, i);
+    // Rows mostly name the same properties in the same order: each is
+    // looked for after the last.
+    let at = 0;
+    for (const name in row)
+      if (names[at++] !== name) {
+        at = names.indexOf(name) + 1;
+        if (!at && Object.hasOwn(row, name)) at = names.push(name);
+      }
+  }
+}
+
+/** Reads `rows[start, end)`'s values of a column, its kind too while no value told it. */
+function readField(rows: readonly AnyRow[], column: RowField, start: number, end: number): void {
+  const { field } = column;
+  for (let i = start; column.kind === undefined; i++) {
+    if (i === end) return;
+    const value = rows[i]![field];
+    if (value != null)
+      column.kind =
+        typeof value === "string"
+          ? "category"
+          : value instanceof Date
+            ? "time"
+            : typeof value === "number"
+              ? "number"
+              : "";
+  }
+  const { kind } = column;
+  if (kind === "category") {
+    column.values ??= new Array(rows.length);
+    const values = column.values as unknown[];
+    for (let i = start; i < end; i++) values[i] = rows[i]![field];
+  } else if (kind) {
+    column.values ??= new Float64Array(rows.length).fill(Number.NaN, 0, start);
+    if (kind === "time") column.times ??= new TimeReader();
+    readNumbers(rows, field, start, end, column.times, column.values as Float64Array);
+  }
+}
+
+/** Reads numbers or times: a loop of its own, which is compiled for it alone. */
+function readNumbers(
+  rows: readonly AnyRow[],
+  field: string,
+  start: number,
+  end: number,
+  times: TimeReader | undefined,
+  out: Float64Array,
+): void {
+  if (times) for (let i = start; i < end; i++) out[i] = times.read(rows[i]![field], i);
+  else for (let i = start; i < end; i++) out[i] = toNumber(rows[i]![field], i);
+}
+
+/** The error for data at `where` that is no rows: not here yet, columns, or a list of numbers, whose row `at` is one. */
+function notRows(where: string, given: unknown, at?: number): TypeError {
+  const [expected, fix] =
+    at === undefined
+      ? ["an array of row objects or a table", "wait until the data is here"]
+      : [`row ${at} to be an object`, "leave it out"];
+  return new TypeError(
+    `${where}: expected ${expected}; received ${typeof given === "object" && given ? "an object" : given}; ${given == null ? fix : "give columns of values to table({ name: values })"}`,
   );
+}
+
+/** The tables of arrays of rows given where a table is taken, one an array, however many are given it. */
+const implied = new WeakMap<object, Table>();
+
+/**
+ * The table of `data`, itself or an array of rows, which is read as
+ * `fromRows(rows)` once: whatever is given the same array shares its table,
+ * and a new array is new data. `where` names what was given it.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: a table of any schema.
+export function tableOf(data: Table<any> | readonly object[], where: string): Table {
+  // By a method, as tables of another copy of Herceg are read too.
+  if (typeof (data as Table | undefined)?.numbers === "function") return data as Table;
+  if (!Array.isArray(data)) throw notRows(where, data);
+  let table = implied.get(data);
+  if (!table) {
+    table = readRows(where, data);
+    implied.set(data, table);
+  }
+  return table;
+}
+
+/**
+ * Whether the `data` among a mark component's `props` has no rows to draw:
+ * undefined or null, as while it loads, or an array of none, whose fields
+ * nothing tells. `props` without `data` do not say so.
+ */
+export function lacksRows(props: object | null): boolean {
+  if (!props || !("data" in props)) return false;
+  const { data } = props;
+  return data == null || (Array.isArray(data) && data.length === 0);
 }

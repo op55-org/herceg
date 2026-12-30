@@ -4,6 +4,7 @@
 // and need no sort.
 
 import { indexIn } from "../data/bisect.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { symbolPath } from "../draw/symbols.ts";
 import { formatNumber } from "../format/format.ts";
@@ -450,9 +451,9 @@ export class Point3DMark extends RowsLayer3D<Point3DSpec & { readonly series?: s
  * point3d(iris, { x: "sepalLength", y: "sepalWidth", z: "petalLength", series: "species" })
  * ```
  */
-export function point3d<S extends Schema>(
-  table: Table<S>,
-  options: Point3DOptions<S>,
-): TableMark<Frozen<Point3DSpec>, S> {
-  return tableMark(Point3DMark, "point3d", POINT3D_NAMES, table, options, settlePairs);
+export function point3d<D extends TableData>(
+  data: D,
+  options: Point3DOptions<SchemaIn<D>>,
+): TableMark<Frozen<Point3DSpec>, SchemaIn<D>> {
+  return tableMark(Point3DMark, "point3d", POINT3D_NAMES, data, options, settlePairs);
 }

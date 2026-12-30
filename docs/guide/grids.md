@@ -59,7 +59,7 @@ grids of the same rows share the view and the selection store.
 
 | Model option | Means |
 | --- | --- |
-| `data` | A row view. |
+| `data` | A row view, a table, or an array of [row objects](data.md#rows). Of the last two the model makes a view of its own, `model.data`. |
 | `columns` | The columns, as above. |
 | `timeZone`, `locale` | How times and numbers are written. By default the runtime's locale, and each column's times on their own clock: [those without a zone](data.md#times-with-and-without-a-zone) as written, instants on the reader's. An unknown zone is refused as the model is made. |
 | `rowHeight` | Pixels per row; 28 by default. |

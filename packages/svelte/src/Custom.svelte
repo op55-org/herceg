@@ -10,11 +10,12 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
     type CustomDataOptions,
     type CustomOptions,
     custom,
+    type MarkData,
     type Schema,
-    type Table,
   } from "herceg";
+  import { lacksRows } from "herceg/internal";
   import { untrack } from "svelte";
-  import { canonical } from "./chart.js";
+  import { canonical, idOf } from "./chart.js";
   import {
     built,
     type CustomCalls,
@@ -25,7 +26,8 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
     plain,
   } from "./marks.svelte.js";
 
-  let { data, draw, ...options }: CustomProps<T> = $props();
+  const props: CustomProps<T> = $props();
+  const { data, draw, ...options } = $derived(props);
   const inPanel = panelled("Custom");
   /** The `draw` and `pointText` given now. */
   const latest = () =>
@@ -35,11 +37,16 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
   // transition playing: the mark calls what it holds, which the chart gives
   // the latest once it takes an update (chart.ts, `install`).
   let kept: { key: string; mark: ChartMark } | undefined;
-  const mark = $derived(
-    built(() => {
+  const mark = $derived.by(() => {
+    if (lacksRows(props)) return undefined;
+    return built(() => {
       const { pointText, ...others } = inPanel(plain(options)) as Partial<CustomCalls>;
       // A pointText given or not is another mark: without one, values are written as axes write them.
-      const key = canonical({ ...others, data, pointText: pointText !== undefined });
+      const key = canonical({
+        ...others,
+        data: data && idOf(data),
+        pointText: pointText !== undefined,
+      });
       if (kept?.key === key) return kept.mark;
       const calls = untrack(latest);
       const own: CustomDataOptions<Schema> = {
@@ -48,13 +55,13 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
         ...(pointText && { pointText: (...args) => calls.pointText!(...args) }),
       };
       const made = data
-        ? custom(data as unknown as Table, own)
+        ? custom(data as MarkData, own as never)
         : custom(own as unknown as CustomOptions);
       heldCustoms.set(made, { calls, latest });
       kept = { key, mark: made };
       return made;
-    }),
-  );
+    });
+  });
   // The chart reads `draw` and `pointText` with the mark, so that a new one updates it.
   const anchor = partAnchor("Custom", (node) => ({
     node,

@@ -6,9 +6,10 @@
 // to panels, so one subplot can put categories on its y axis while another
 // puts numbers on its own.
 
+import { type Table, textOf } from "../data/table.ts";
 import { constantTime, type TimeZone } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
-import type { Mark } from "../marks/mark.ts";
+import { type Mark, placedBy, typesOf } from "../marks/mark.ts";
 import { takes, wrongKind } from "../options/kinds.ts";
 import type { AxisSpec, ScaleScope } from "../spec/spec.ts";
 import type { AxisType } from "./axis.ts";
@@ -136,10 +137,17 @@ export function instanceType(
         new Error(`${numbers.spec.type} ${channel}: numbers cannot share a category axis`)
       );
     }
-    if (declared?.type)
+    if (declared?.type) {
+      const mark = marks[banding]!;
+      const field = declared.type === "time" && placedBy(mark, channel);
+      const times =
+        field && textOf(mark.table as Table, field)
+          ? `read them as times, fromRows(rows, ${typesOf(field, '"time"')}), or `
+          : "";
       throw new Error(
-        `${settingsAt(where)}.type: the axis shows categories; drop "${declared.type}"`,
+        `${settingsAt(where)}.type: the axis shows categories; ${times}drop "${declared.type}"`,
       );
+    }
     if (declared?.domain?.length && !listedCategories(declared.domain))
       throw unsuitedDomain(settingsAt(where), false);
     return "band";

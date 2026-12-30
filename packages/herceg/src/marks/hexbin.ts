@@ -10,7 +10,7 @@
 import { indexIn } from "../data/bisect.ts";
 import { changesSince } from "../data/changes.ts";
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { NumberField, NumericField, Schema, Table } from "../data/table.ts";
 import { polygonsDrawing } from "../draw/polygons.ts";
 import { formatNumber } from "../format/format.ts";
@@ -978,9 +978,9 @@ function settle(spec: HexbinSpec): void {
  * Hexagonal bins of a table's `x` and `y`, or of a view's rows: each
  * hexagon colored by its rows' count, or a number field's sum or mean.
  */
-export function hexbin<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: HexbinOptions<S>,
-): TableMark<Frozen<HexbinSpec>, S> {
+export function hexbin<D extends MarkData>(
+  data: D,
+  options: HexbinOptions<SchemaIn<D>>,
+): TableMark<Frozen<HexbinSpec>, SchemaIn<D>> {
   return tableMark(HexbinMark, "hexbin", HEXBIN_NAMES, data, options, settle);
 }

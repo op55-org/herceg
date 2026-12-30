@@ -3,8 +3,11 @@
 Charts and grids read **tables**: named columns of equal length, stored as
 typed arrays. This guide covers building tables, changing them while charts
 show them, preparing data with derived tables, and choosing, grouping, and
-totalling, and pivoting rows without copying them.
+totalling, and pivoting rows without copying them. An array of row
+objects, as an API answers, does for a table where a mark or a grid takes
+one.
 
+- [Rows](#rows)
 - [Tables](#tables)
 - [Field kinds](#field-kinds)
 - [Changing data and streaming](#changing-data-and-streaming)
@@ -19,6 +22,50 @@ totalling, and pivoting rows without copying them.
 - [Cross-filtering](#cross-filtering)
 - [Row pivots](#row-pivots)
 - [Data in Python](#data-in-python)
+
+## Rows
+
+Marks, components, and grid models take an array of objects in place of a
+table, and read it as `fromRows(rows)`:
+
+```ts
+import { fromRows, line } from "herceg";
+
+const sales = [
+  { month: "Jan", revenue: 1200 },
+  { month: "Feb", revenue: 1450 },
+];
+line(sales, { x: "month", y: "revenue" }); // fields checked against the rows' type
+```
+
+- **Kinds.** Numbers become number fields, strings category fields, and
+  `Date`s time fields, each property by its first value. Other properties
+  (booleans, objects) are left out. Herceg does not guess that text holds
+  dates: declare what the values do not say with `fromRows`' `types`,
+  `"time"` for ISO 8601 strings or epoch milliseconds, `"category"` for
+  numeric codes:
+
+  ```ts
+  const orders = fromRows(records, { types: { at: "time", status: "category" } });
+  ```
+
+  A chart placing text that is all ISO dates along an axis says so once
+  (`onError`, else the console), with the declaration to write.
+- **Rows that differ.** Fields are found in every row, in the order met; a
+  row without one lacks its value. `fields` picks some.
+- **No rows.** An empty array has no fields for a mark to find. `types`
+  declares its fields whether or not a row has them, so a filter that
+  matches nothing still makes a chart:
+  `fromRows(matching, { types: { at: "time", total: "number" } })`.
+- **One table an array.** An array is read once, and all the marks,
+  charts, and grids given it share its table. It is a snapshot: rows
+  pushed into it or edited later are not seen, and a new array is new
+  data.
+- **Data that changes or is large** wants a table: it takes appended rows
+  and edits without reading the others again ([Changing data and
+  streaming](#changing-data-and-streaming)), and columns take less memory
+  than the rows they came from. What works on a table (row views, derived
+  tables, selection stores) takes `fromRows(rows)`.
 
 ## Tables
 
@@ -83,15 +130,6 @@ field).
 A record built without that type (`{ time, ...Object.fromEntries(pairs) }`)
 leaves the table knowing only the fields written out, and options refuse
 the others at compile time.
-
-`fromRows(rows, { types })` converts row objects: `Date` properties become
-time fields, numbers number fields, strings category fields. `types` reads a
-property as another kind (`"time"` for epoch milliseconds or ISO strings,
-`"category"` for numeric codes):
-
-```ts
-const rows = fromRows(records, { types: { at: "time", status: "category" } });
-```
 
 ### Matrices
 

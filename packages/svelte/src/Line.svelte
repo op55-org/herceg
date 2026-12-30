@@ -1,9 +1,9 @@
 <!-- Lines through x and y fields of `data`. -->
-<script lang="ts" generics="S extends Schema">
-  import { type LineOptions, line, type Schema } from "herceg";
-  import { markAnchor, type WithRows } from "./marks.svelte.js";
+<script lang="ts" generics="D extends MarkData">
+  import { type LineOptions, line, type MarkData, type SchemaIn } from "herceg";
+  import { markAnchor, type WithData } from "./marks.svelte.js";
 
-  const props: WithRows<LineOptions<S>, S> = $props();
+  const props: WithData<LineOptions<SchemaIn<D>>, D> = $props();
   const anchor = markAnchor("Line", line, () => props);
 </script>
 

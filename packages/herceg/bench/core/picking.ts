@@ -1,7 +1,7 @@
 // Picking, the keyboard's cursor, and candles and points drawn as they stream.
 
 import { orderedTable } from "../../src/data/ordered.ts";
-import { type Table, table } from "../../src/data/table.ts";
+import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
 import { bar } from "../../src/marks/bar.ts";
@@ -284,8 +284,7 @@ export async function run(): Promise<void> {
     x: Float64Array.from({ length: PICK_DENSE }, (_, i) => (i * 7919) % 1000),
     y: Float64Array.from({ length: PICK_DENSE }, (_, i) => (i * 104_729) % 1000),
   });
-  type PickDense = typeof pickDenseRows extends Table<infer S> ? S : never;
-  const pickDenseShapes = custom<PickDense>(pickDenseRows, {
+  const pickDenseShapes = custom(pickDenseRows, {
     x: "x",
     y: "y",
     draw({ series, x, y, item, rect }) {

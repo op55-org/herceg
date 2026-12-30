@@ -114,46 +114,61 @@ type PropsOf<C> = C extends (internals: never, props: infer P) => unknown ? P : 
 type Children = { children?: Snippet };
 type Table_ = Table<Mixed>;
 
-true satisfies Takes<PropsOf<typeof Area<Mixed>>, MarkProps<typeof area<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Bar<Mixed>>, MarkProps<typeof bar<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Boxen<Mixed>>, MarkProps<typeof boxen<Mixed>>>;
-true satisfies Takes<PropsOf<typeof BoxPlot<Mixed>>, MarkProps<typeof boxplot<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Candlestick<Mixed>>, MarkProps<typeof candlestick<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Contour<Mixed>>, MarkProps<typeof contour<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Area<Table_>>, MarkProps<typeof area<Table_>>>;
+true satisfies Takes<PropsOf<typeof Bar<Table_>>, MarkProps<typeof bar<Table_>>>;
+true satisfies Takes<PropsOf<typeof Boxen<Table_>>, MarkProps<typeof boxen<Table_>>>;
+true satisfies Takes<PropsOf<typeof BoxPlot<Table_>>, MarkProps<typeof boxplot<Table_>>>;
+true satisfies Takes<PropsOf<typeof Candlestick<Table_>>, MarkProps<typeof candlestick<Table_>>>;
+true satisfies Takes<PropsOf<typeof Contour<Table_>>, MarkProps<typeof contour<Table_>>>;
 true satisfies Takes<PropsOf<typeof Custom<undefined>>, CustomOptions & { data?: undefined }>;
 // Annotations and Custom infer their table from `data`, which their type leaves optional.
-true satisfies Takes<PropsOf<typeof Custom<Table_>>, CustomDataOptions<Mixed> & { data?: Table_ }>;
-true satisfies Takes<PropsOf<typeof Dendrogram<Mixed>>, MarkProps<typeof dendrogram<Mixed>>>;
-true satisfies Takes<PropsOf<typeof ErrorBar<Mixed>>, MarkProps<typeof errorbar<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Funnel<Mixed>>, MarkProps<typeof funnel<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Gauge<Mixed>>, MarkProps<typeof gauge<Mixed>>>;
-true satisfies Takes<PropsOf<typeof GeoPoint<Mixed>>, MarkProps<typeof geopoint<Mixed>>>;
-true satisfies Takes<PropsOf<typeof GeoShape<Mixed>>, MarkProps<typeof geoshape<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Graph<Mixed, Mixed>>, MarkProps<typeof graph<Mixed, Mixed>>>;
-true satisfies Takes<PropsOf<typeof Heatmap<Mixed>>, MarkProps<typeof heatmap<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Hexbin<Mixed>>, MarkProps<typeof hexbin<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Histogram<Mixed>>, MarkProps<typeof histogram<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Line<Mixed>>, MarkProps<typeof line<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Line3D<Mixed>>, MarkProps<typeof line3d<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Pie<Mixed>>, MarkProps<typeof pie<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Point<Mixed>>, MarkProps<typeof point<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Point3D<Mixed>>, MarkProps<typeof point3d<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Radar<Mixed>>, MarkProps<typeof radar<Mixed>>>;
+true satisfies Takes<
+  PropsOf<typeof Custom<Table_>>,
+  CustomDataOptions<Mixed> & { data?: Table_ | null | undefined }
+>;
+true satisfies Takes<PropsOf<typeof Dendrogram<Table_>>, MarkProps<typeof dendrogram<Table_>>>;
+true satisfies Takes<PropsOf<typeof ErrorBar<Table_>>, MarkProps<typeof errorbar<Table_>>>;
+true satisfies Takes<PropsOf<typeof Funnel<Table_>>, MarkProps<typeof funnel<Table_>>>;
+true satisfies Takes<PropsOf<typeof Gauge<Table_>>, MarkProps<typeof gauge<Table_>>>;
+true satisfies Takes<PropsOf<typeof GeoPoint<Table_>>, MarkProps<typeof geopoint<Table_>>>;
+true satisfies Takes<PropsOf<typeof GeoShape<Table_>>, MarkProps<typeof geoshape<Table_>>>;
+true satisfies Takes<
+  PropsOf<typeof Graph<Table_, Table_>>,
+  MarkProps<typeof graph<Table_, Table_>>
+>;
+true satisfies Takes<PropsOf<typeof Heatmap<Table_>>, MarkProps<typeof heatmap<Table_>>>;
+true satisfies Takes<PropsOf<typeof Hexbin<Table_>>, MarkProps<typeof hexbin<Table_>>>;
+true satisfies Takes<PropsOf<typeof Histogram<Table_>>, MarkProps<typeof histogram<Table_>>>;
+true satisfies Takes<PropsOf<typeof Line<Table_>>, MarkProps<typeof line<Table_>>>;
+true satisfies Takes<PropsOf<typeof Line3D<Table_>>, MarkProps<typeof line3d<Table_>>>;
+true satisfies Takes<PropsOf<typeof Pie<Table_>>, MarkProps<typeof pie<Table_>>>;
+true satisfies Takes<PropsOf<typeof Point<Table_>>, MarkProps<typeof point<Table_>>>;
+true satisfies Takes<PropsOf<typeof Point3D<Table_>>, MarkProps<typeof point3d<Table_>>>;
+true satisfies Takes<PropsOf<typeof Radar<Table_>>, MarkProps<typeof radar<Table_>>>;
 true satisfies Takes<PropsOf<typeof Region<undefined>>, RegionOptions & { data?: undefined }>;
-true satisfies Takes<PropsOf<typeof Region<Table_>>, RegionDataOptions<Mixed> & { data?: Table_ }>;
-true satisfies Takes<PropsOf<typeof Rug<Mixed>>, MarkProps<typeof rug<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Segment<Mixed>>, MarkProps<typeof segment<Mixed>>>;
+true satisfies Takes<
+  PropsOf<typeof Region<Table_>>,
+  RegionDataOptions<Mixed> & { data?: Table_ | null | undefined }
+>;
+true satisfies Takes<PropsOf<typeof Rug<Table_>>, MarkProps<typeof rug<Table_>>>;
+true satisfies Takes<PropsOf<typeof Segment<Table_>>, MarkProps<typeof segment<Table_>>>;
 true satisfies Takes<PropsOf<typeof Rule<undefined>>, RuleOptions & { data?: undefined }>;
-true satisfies Takes<PropsOf<typeof Rule<Table_>>, RuleDataOptions<Mixed> & { data?: Table_ }>;
-true satisfies Takes<PropsOf<typeof Sankey<Mixed>>, MarkProps<typeof sankey<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Sunburst<Mixed>>, MarkProps<typeof sunburst<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Surface<Mixed>>, MarkProps<typeof surface<Mixed>>>;
+true satisfies Takes<
+  PropsOf<typeof Rule<Table_>>,
+  RuleDataOptions<Mixed> & { data?: Table_ | null | undefined }
+>;
+true satisfies Takes<PropsOf<typeof Sankey<Table_>>, MarkProps<typeof sankey<Table_>>>;
+true satisfies Takes<PropsOf<typeof Sunburst<Table_>>, MarkProps<typeof sunburst<Table_>>>;
+true satisfies Takes<PropsOf<typeof Surface<Table_>>, MarkProps<typeof surface<Table_>>>;
 true satisfies Takes<PropsOf<typeof Text<undefined>>, TextOptions & { data?: undefined }>;
-true satisfies Takes<PropsOf<typeof Text<Table_>>, TextDataOptions<Mixed> & { data?: Table_ }>;
-true satisfies Takes<PropsOf<typeof Treemap<Mixed>>, MarkProps<typeof treemap<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Tree<Mixed>>, MarkProps<typeof tree<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Violin<Mixed>>, MarkProps<typeof violin<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Waterfall<Mixed>>, MarkProps<typeof waterfall<Mixed>>>;
+true satisfies Takes<
+  PropsOf<typeof Text<Table_>>,
+  TextDataOptions<Mixed> & { data?: Table_ | null | undefined }
+>;
+true satisfies Takes<PropsOf<typeof Treemap<Table_>>, MarkProps<typeof treemap<Table_>>>;
+true satisfies Takes<PropsOf<typeof Tree<Table_>>, MarkProps<typeof tree<Table_>>>;
+true satisfies Takes<PropsOf<typeof Violin<Table_>>, MarkProps<typeof violin<Table_>>>;
+true satisfies Takes<PropsOf<typeof Waterfall<Table_>>, MarkProps<typeof waterfall<Table_>>>;
 
 true satisfies Takes<
   PropsOf<typeof Columns>,

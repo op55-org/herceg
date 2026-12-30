@@ -499,3 +499,21 @@ describe("charts that cannot draw", () => {
     );
   });
 });
+
+it("say once that dates given as text stand side by side, and draw on", async () => {
+  const errors: ChartError[] = [];
+  const sales = (days: string[]) => days.map((day, v) => ({ day, v }));
+  const chart = createChart(host, {
+    marks: [bar(sales(["Mon", "Tue"]), { x: "day", y: "v" })],
+    onError: (error) => errors.push(error),
+  });
+  await chart.ready;
+  // Each change of the marks is read with the description, at most once a second.
+  const dates = ["2026-01-01", "2026-01-05"];
+  chart.update({ marks: [bar(sales(dates), { x: "day", y: "v" })] });
+  await expect.poll(() => errors.length, { timeout: 5000 }).toBe(1);
+  expect(errors[0]).toMatchObject({ fatal: false, code: "field-type", path: "marks[0].x" });
+  expect(errors[0]!.message).toContain('fromRows(rows, { types: { day: "time" } })');
+  expect(alert()).toBeNull();
+  chart.destroy();
+});

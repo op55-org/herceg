@@ -1,9 +1,9 @@
 <!-- Individual observations as short ticks at a plot edge. -->
-<script lang="ts" generics="S extends Schema">
-  import { type RugOptions, rug, type Schema } from "herceg";
-  import { markAnchor, type WithRows } from "./marks.svelte.js";
+<script lang="ts" generics="D extends MarkData">
+  import { type MarkData, type RugOptions, rug, type SchemaIn } from "herceg";
+  import { markAnchor, type WithData } from "./marks.svelte.js";
 
-  const props: WithRows<RugOptions<S>, S> = $props();
+  const props: WithData<RugOptions<SchemaIn<D>>, D> = $props();
   const anchor = markAnchor("Rug", rug, () => props);
 </script>
 

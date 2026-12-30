@@ -413,9 +413,6 @@ describe("fromRows()", () => {
     expect(t.categories("status").dictionary).toEqual(["200", "404"]);
     // Strings stay categories unless typed as times.
     expect(fromRows(rows).kind("iso")).toBe("category");
-    expect(() => fromRows(rows, { types: { atx: "time" } as never })).toThrow(
-      'fromRows types: no field "atx"; the rows have "at", "iso", "status", "value"',
-    );
     expect(() => fromRows(rows, { types: { at: "date" } as never })).toThrow(
       'fromRows types.at: expected "number", "time", or "category"; received "date"',
     );
@@ -428,6 +425,47 @@ describe("fromRows()", () => {
     expect(() => fromRows([...many, { i: "x" as never, half: 0 }])).toThrow(
       'fromRows "i": row 600: expected a number; received "x"',
     );
+  });
+
+  it("finds fields in every row, in the order met, by their first value", () => {
+    class Order {
+      id = "a";
+      get total() {
+        return 1;
+      }
+    }
+    const rows = [
+      { at: 1, note: null },
+      { late: 7, at: 2, flag: true, note: null },
+      { at: 3, flag: false, label: "x", when: new Date(5) },
+    ];
+    const t = fromRows<Record<string, unknown>>(rows);
+    expect(t.fields().map((field) => [field, t.kind(field)])).toEqual([
+      ["at", "number"],
+      ["note", "number"],
+      ["late", "number"],
+      ["label", "category"],
+      ["when", "time"],
+    ]);
+    expect(Array.from(t.numbers("late"))).toEqual([Number.NaN, 7, Number.NaN]);
+    expect([0, 1, 2].map((row) => t.value("label", row))).toEqual([null, null, "x"]);
+    // An object's own properties, as they stand in it, and what is picked from it.
+    expect(fromRows([new Order()]).fields()).toEqual(["id"]);
+    expect(fromRows([new Order()], { fields: ["total"] }).numbers("total")[0]).toBe(1);
+  });
+
+  it("makes the fields types declares, whatever the rows have", () => {
+    const types = { at: "time", status: "category" } as const;
+    const empty = fromRows([] as { at: string; status: number }[], { types });
+    expect([empty.length, empty.kind("at"), empty.kind("status")]).toEqual([0, "time", "category"]);
+    const lacking = fromRows<Record<string, unknown>>([{ v: 1 }], { types });
+    expect(lacking.fields()).toEqual(["v", "at", "status"]);
+    expect(lacking.value("status", 0)).toBeNull();
+    // Fields still pick, of what a table holds.
+    expect(() => fromRows([{ v: true }], { fields: ["v"] as never })).toThrow(
+      'fromRows fields: "v" holds no numbers, strings, or Dates; leave it out',
+    );
+    expect(fromRows([{ v: 1 }], { fields: ["v"], types: types as object }).fields()).toEqual(["v"]);
   });
 });
 

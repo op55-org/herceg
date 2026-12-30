@@ -1,4 +1,5 @@
 import { bisect } from "../data/bisect.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import { labelsDrawing } from "../draw/labels.ts";
 import { SvgPath } from "../draw/markup.ts";
@@ -628,9 +629,9 @@ function colored(
  * tree(orders, { path: ["category", "product"], value: "amount" })
  * ```
  */
-export function tree<S extends Schema>(
-  table: Table<S>,
-  options: TreeOptions<S>,
-): TableMark<Frozen<TreeSpec>, S> {
-  return tableMark(TreeMark, "tree", TREE_NAMES, table, options);
+export function tree<D extends TableData>(
+  data: D,
+  options: TreeOptions<SchemaIn<D>>,
+): TableMark<Frozen<TreeSpec>, SchemaIn<D>> {
+  return tableMark(TreeMark, "tree", TREE_NAMES, data, options);
 }

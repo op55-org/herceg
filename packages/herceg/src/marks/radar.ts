@@ -1,5 +1,12 @@
 import { heldCodes } from "../data/held-codes.ts";
-import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
+import {
+  type CategoryField,
+  type NumberField,
+  type Schema,
+  type Table,
+  tableOf,
+} from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { plainLabels } from "../draw/labels.ts";
 import { lineDrawing } from "../draw/line.ts";
@@ -926,17 +933,21 @@ function rowsBySeries(
  * radar(players, { fields: ["speed", "power", "range"], series: "name" })
  * ```
  */
-export function radar<S extends Schema>(
-  table: Table<S>,
-  options: RadarOptions<S>,
-): TableMark<Frozen<RadarSpec>, S> {
+export function radar<D extends TableData>(
+  data: D,
+  options: RadarOptions<SchemaIn<D>>,
+): TableMark<Frozen<RadarSpec>, SchemaIn<D>> {
+  const table = tableOf(data, "radar data");
   // Fields are the spokes themselves: a category and a value given too are dropped.
   const other = options.fields === undefined ? ["fields"] : ["category", "value"];
   const spec = specOf<RadarSpec>("radar", RADAR_NAMES, options, table, other);
   const { domain } = spec;
   if (domain !== undefined) spec.domain = [domain[0], domain[1]];
   return made(
-    new RadarMark(spec, table as unknown as Table) as unknown as TableMark<Frozen<RadarSpec>, S>,
+    new RadarMark(spec, table as unknown as Table) as unknown as TableMark<
+      Frozen<RadarSpec>,
+      SchemaIn<D>
+    >,
     "radar",
     options,
   );

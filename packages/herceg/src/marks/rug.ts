@@ -1,6 +1,6 @@
 import { bisect } from "../data/bisect.ts";
 import { sortByValue } from "../data/order.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, Schema, Table } from "../data/table.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
@@ -433,9 +433,9 @@ export class RugMark extends RowsMark<RugSpec> implements Mark<Frozen<RugSpec>> 
 }
 
 /** Short ticks for each observation of one number or time field. */
-export function rug<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: RugOptions<S>,
-): TableMark<Frozen<RugSpec>, S> {
+export function rug<D extends MarkData>(
+  data: D,
+  options: RugOptions<SchemaIn<D>>,
+): TableMark<Frozen<RugSpec>, SchemaIn<D>> {
   return tableMark(RugMark, "rug", RUG_NAMES, data, options);
 }

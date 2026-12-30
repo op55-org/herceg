@@ -1,9 +1,9 @@
 <!-- Scatter points. -->
-<script lang="ts" generics="S extends Schema">
-  import { type PointOptions, point, type Schema } from "herceg";
-  import { markAnchor, type WithRows } from "./marks.svelte.js";
+<script lang="ts" generics="D extends MarkData">
+  import { type MarkData, type PointOptions, point, type SchemaIn } from "herceg";
+  import { markAnchor, type WithData } from "./marks.svelte.js";
 
-  const props: WithRows<PointOptions<S>, S> = $props();
+  const props: WithData<PointOptions<SchemaIn<D>>, D> = $props();
   const anchor = markAnchor("Point", point, () => props);
 </script>
 

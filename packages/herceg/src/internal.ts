@@ -3,6 +3,7 @@
 // any release may change it, and the adapters depend on the exact herceg
 // release they were built with.
 
+export { lacksRows } from "./data/table.ts";
 export { normalizeLayout } from "./layout/options.ts";
 export { tablesOf, viewOf } from "./marks/layout-mark.ts";
 export { chartProps } from "./options/host.ts";

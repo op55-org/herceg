@@ -1,9 +1,9 @@
 <!-- Open-high-low-close candles: `x`, `open`, `high`, `low`, `close`. -->
-<script lang="ts" generics="S extends Schema">
-  import { type CandlestickOptions, candlestick, type Schema } from "herceg";
-  import { markAnchor, type WithRows } from "./marks.svelte.js";
+<script lang="ts" generics="D extends MarkData">
+  import { type CandlestickOptions, candlestick, type MarkData, type SchemaIn } from "herceg";
+  import { markAnchor, type WithData } from "./marks.svelte.js";
 
-  const props: WithRows<CandlestickOptions<S>, S> = $props();
+  const props: WithData<CandlestickOptions<SchemaIn<D>>, D> = $props();
   const anchor = markAnchor("Candlestick", candlestick, () => props);
 </script>
 

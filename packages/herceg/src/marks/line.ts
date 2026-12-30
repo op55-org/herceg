@@ -1,4 +1,4 @@
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { lineDrawing } from "../draw/line.ts";
 import { translucent } from "../draw/translucent.ts";
@@ -333,9 +333,9 @@ export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSp
  * line(casts, { x: "temperature", y: "depth", orient: "y" })
  * ```
  */
-export function line<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: LineOptions<S>,
-): TableMark<Frozen<LineSpec>, S> {
+export function line<D extends MarkData>(
+  data: D,
+  options: LineOptions<SchemaIn<D>>,
+): TableMark<Frozen<LineSpec>, SchemaIn<D>> {
   return tableMark(LineMark, "line", LINE_NAMES, data, options);
 }

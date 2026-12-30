@@ -48,7 +48,7 @@ function refusal(make: () => unknown): Pick<ChartError, "code" | "path" | "messa
 }
 
 /** Options as JavaScript or a cast gives them: unchecked by the compiler. */
-const loose = <T>(options: object) => options as T;
+const loose = (options: object) => options as never;
 
 describe("mark functions", () => {
   it("refuse where on marks that draw the rows of their data, saying how to filter them", () => {
@@ -263,7 +263,7 @@ describe("static output", () => {
   });
 
   it("refuses chart settings at any depth", () => {
-    const options = loose<herceg.StaticOptions>({
+    const options: herceg.StaticOptions = loose({
       marks,
       width: 300,
       height: 200,

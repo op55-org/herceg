@@ -17,7 +17,7 @@ import {
 const t = table({ a: [1, 2, 3], b: [2, 3, 4], c: [1, 5, 9], k: ["p", "q", "r"] });
 
 /** Options as JavaScript or a cast gives them: unchecked by the compiler. */
-const loose = <T>(options: object) => options as T;
+const loose = (options: object) => options as never;
 
 const xyz = { x: "a", y: "b", z: "c" };
 const xyc = { x: "a", y: "b", color: "c" };

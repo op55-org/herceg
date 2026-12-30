@@ -1,6 +1,7 @@
 // Gauges: one value on a dial. The value is the last finite one of a number
 // field, so a table that streams readings moves the gauge as rows arrive.
 
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { NumberField, Schema, Table } from "../data/table.ts";
 import { ArcPath, arcDrawing, traceSector } from "../draw/arc.ts";
 import { type PlainLabel, plainLabels } from "../draw/labels.ts";
@@ -413,10 +414,10 @@ function outside(value: number, min: number, max: number): string {
  * gauge(metrics, { value: "cpu", bands: [{ to: 70 }, { to: 90 }, { to: 100 }] })
  * ```
  */
-export function gauge<S extends Schema>(
-  table: Table<S>,
-  options: GaugeOptions<S>,
-): TableMark<Frozen<GaugeSpec>, S> {
+export function gauge<D extends TableData>(
+  data: D,
+  options: GaugeOptions<SchemaIn<D>>,
+): TableMark<Frozen<GaugeSpec>, SchemaIn<D>> {
   refuseColor(options, "gauge");
-  return tableMark(GaugeMark, "gauge", GAUGE_NAMES, table, options);
+  return tableMark(GaugeMark, "gauge", GAUGE_NAMES, data, options);
 }

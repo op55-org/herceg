@@ -30,6 +30,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetChecks } from "../../herceg/src/dom/chart.ts";
+import { EXPORT_SCENE, type ExportsScene } from "../../herceg/src/render/export-scene.ts";
 import { loaded, pointAt, pointAtEach, spyUpdates } from "../../herceg/test/browser/charts.ts";
 import {
   COLLECTING,
@@ -55,6 +56,10 @@ import {
   Surface,
   Treemap,
 } from "../src/index.ts";
+
+/** The chart's options as it applied them. */
+const optionsOf = (chart: HercegChart) =>
+  (chart as HercegChart & ExportsScene)[EXPORT_SCENE]((_, model) => model.config);
 
 declare global {}
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -127,6 +132,40 @@ function ownCharts(own: readonly OwnData[], charts: (HercegChart | null)[], tool
 }
 
 describe("<Chart>", () => {
+  it("leaves marks out until their rows are here, and reads an array of them once", () => {
+    let chart: HercegChart | null = null;
+    const show = (data: { t: number; v: number }[] | null | undefined) =>
+      act(() =>
+        root.render(
+          <Chart
+            ref={(made) => {
+              chart = made;
+            }}
+          >
+            <Line data={data} x="t" y="v" />
+            <Rule data={data} x="t" />
+          </Chart>,
+        ),
+      );
+    const marks = () => optionsOf(chart!).marks;
+    for (const data of [undefined, null, []]) {
+      show(data);
+      expect(marks()).toEqual([]);
+    }
+    const rows = [
+      { t: 0, v: 1 },
+      { t: 1, v: 3 },
+    ];
+    show(rows);
+    const [lines, rules] = marks();
+    expect(lines!.table!.length).toBe(2);
+    expect(rules!.table).toBe(lines!.table);
+    show(rows);
+    expect(marks()[0]).toBe(lines);
+    show([...rows, { t: 2, v: 2 }]);
+    expect(marks()[0]!.table!.length).toBe(3);
+  });
+
   it("takes a new tick format function as a change, and the same one as none", async () => {
     let chart: HercegChart | null = null;
     let updates = 0;

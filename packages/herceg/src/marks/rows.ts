@@ -141,6 +141,6 @@ export class MarkRowsCache<T> {
  * Whether marks' data is a row view rather than a table, told apart by
  * shape so that charts without views do not bundle the view code.
  */
-export function isRowView<S extends Schema>(data: Table<S> | RowView<S>): data is RowView<S> {
-  return "markRows" in data;
+export function isRowView<D>(data: D): data is Extract<D, { markRows: unknown }> {
+  return typeof (data as RowView | undefined)?.markRows === "function";
 }

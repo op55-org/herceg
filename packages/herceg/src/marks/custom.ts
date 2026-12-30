@@ -12,7 +12,7 @@ import type { Clip, Dash, Frozen, SeriesTooltipSpec } from "../spec/spec.ts";
 // row (ranges) are inspected by their items' shapes, under the pointer.
 
 import { indexIn, upperBound } from "../data/bisect.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type {
   CategoryField,
   NumericField,
@@ -1438,22 +1438,16 @@ function positionOf(s: Series, row: number): number {
  * @experimental
  */
 export function custom(options: CustomOptions): CustomMark;
-export function custom<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: CustomDataOptions<S>,
+export function custom<D extends MarkData>(
+  data: D,
+  options: CustomDataOptions<SchemaIn<D>>,
 ): CustomMark;
-export function custom<S extends Schema>(
-  first: Table<S> | RowView<S> | CustomOptions,
-  second?: CustomDataOptions<S>,
+export function custom(
+  first: MarkData | CustomOptions,
+  second?: CustomDataOptions<Schema>,
 ): CustomMark {
-  const data = second ? (first as Table<S> | RowView<S>) : undefined;
-  const [table, view] = data ? sourceOf(data) : [];
-  const options = (second ?? first) as CustomDataOptions<S>;
+  const [table, view] = second ? sourceOf(first as MarkData, "custom") : [];
+  const options = (second ?? first) as CustomDataOptions<Schema>;
   refuseUnknown("custom", options, CUSTOM_NAMES);
-  // Field names were checked against S above; marks work on the erased schema.
-  return made(
-    new CustomShapeMark(table, options as unknown as CustomDataOptions<Schema>, view),
-    "custom",
-    options,
-  );
+  return made(new CustomShapeMark(table, options, view), "custom", options);
 }

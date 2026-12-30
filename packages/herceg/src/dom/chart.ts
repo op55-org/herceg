@@ -11,7 +11,7 @@
 // visually hidden description, and the tooltip.
 
 import type { RowView } from "../data/row-view.ts";
-import { type Table, type TableChange, untold } from "../data/table.ts";
+import { type Table, type TableChange, textOf, untold } from "../data/table.ts";
 import { checkFonts, type PageFonts, USE_FONTS } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import type { Membership } from "../layout/align.ts";
@@ -224,6 +224,8 @@ let nextId = 0;
  * once from then on, by name alone before.
  */
 let checkFully: ChartCheck | undefined;
+/** What finds dates given as text, which comes with it. */
+let findDates: typeof import("../options/check.ts").datesInfo | undefined;
 /** The check of options' messages, which `checkFully` leaves out: loaded for the first options that hold some. */
 let checkMessages: ChartCheck | undefined;
 /**
@@ -382,7 +384,7 @@ export function forgetWriters(load: () => Promise<NonNullable<(typeof compilers)
 export function forgetChecks(
   load: () => Promise<typeof import("../options/check.ts")> = importCheckModule,
 ): void {
-  checkFully = checkMessages = undefined;
+  checkFully = checkMessages = findDates = undefined;
   importChecks = load;
 }
 
@@ -677,6 +679,7 @@ export class MountedChart implements Chart, ExportsScene {
   #toldOverlap = false;
   /** Whether it has told of times on two clocks. */
   #toldClocks = false;
+  #toldDates = false;
   /** The navigator's sliders, which load when the chart first has a navigator. */
   #navigator: NavigatorControls | undefined;
   /** The chart's place in its alignment group, while its options name one. */
@@ -1123,7 +1126,11 @@ export class MountedChart implements Chart, ExportsScene {
   /** Loads what is not here of the full check, that of `messages` with it, and checks what the chart took. */
   #loadChecks(messages: boolean): Promise<void> {
     return Promise.all([
-      checkFully ?? importChecks().then((module) => module.checkChart),
+      checkFully ??
+        importChecks().then((module) => {
+          findDates = module.datesInfo;
+          return module.checkChart;
+        }),
       messages && import("../options/messages.ts"),
     ]).then(
       ([check, words]) => {
@@ -1179,6 +1186,7 @@ export class MountedChart implements Chart, ExportsScene {
         this.#fail(this.#refusal, "validate");
       }
     this.#tell();
+    this.#tellDates();
     this.#ready();
   }
 
@@ -3656,6 +3664,7 @@ export class MountedChart implements Chart, ExportsScene {
     this.#description.textContent = chartDescription(model);
     // The caption says what the description says, drawn again where it changed.
     if (model.recountCaption()) this.#invalidate(false);
+    this.#tellDates();
     if (model.overlapped) this.#tellOverlap(model.overlapped);
     const { mixedClocks } = model;
     if (mixedClocks && !this.#toldClocks) {
@@ -3687,6 +3696,14 @@ export class MountedChart implements Chart, ExportsScene {
       },
       () => {},
     );
+  }
+
+  /** Says once that a mark places dates given as text side by side, once what finds them has loaded. */
+  #tellDates(): void {
+    const info = this.#toldDates ? undefined : findDates?.(this.#model.config.marks, textOf);
+    if (!info) return;
+    this.#toldDates = true;
+    this.#report(new ChartError(info));
   }
 }
 

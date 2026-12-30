@@ -1,6 +1,6 @@
 import { bisect } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import {
   type NumericField,
   type PositionField,
@@ -2042,17 +2042,17 @@ function lastBand(places: BandPlaces | undefined, count: number): number {
  * heatmap(load, { x: "hour", y: "host", color: "cpu" })
  * ```
  */
-export function heatmap<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: HeatmapOptions<S>,
-): TableMark<Frozen<HeatmapSpec>, S> {
-  const [table, view] = sourceOf(data);
+export function heatmap<D extends MarkData>(
+  data: D,
+  options: HeatmapOptions<SchemaIn<D>>,
+): TableMark<Frozen<HeatmapSpec>, SchemaIn<D>> {
+  const [table, view] = sourceOf(data, "heatmap");
   // A calendar's options or a grid's, whichever form it is; the other's are dropped.
   const other = options.date === undefined ? CALENDAR_ONLY : GRID_ONLY;
   const spec = specOf<HeatmapSpec>("heatmap", HEATMAP_NAMES, options, table, other);
   settleRamp(spec);
   return made(
-    new HeatmapMark(spec, table, view) as unknown as TableMark<Frozen<HeatmapSpec>, S>,
+    new HeatmapMark(spec, table, view) as unknown as TableMark<Frozen<HeatmapSpec>, SchemaIn<D>>,
     "heatmap",
     options,
   );

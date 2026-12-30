@@ -30,6 +30,7 @@ import Charts from "./Charts.svelte";
 import Faulty from "./Faulty.svelte";
 import Flows from "./Flows.svelte";
 import Lines from "./Lines.svelte";
+import Loading from "./Loading.svelte";
 import Lollipops from "./Lollipops.svelte";
 import Maps from "./Maps.svelte";
 import MarkTips from "./MarkTips.svelte";
@@ -125,6 +126,36 @@ const order = (chart: HercegChart) =>
   });
 
 describe("<Chart>", () => {
+  it("leaves marks out until their rows are here, and reads an array of them once", () => {
+    const props = $state<Parameters<typeof Loading>[1]>({
+      data: undefined,
+      width: 400,
+      chart: null,
+    });
+    render(Loading, props);
+    const marks = () => optionsOf(props.chart!).marks;
+    for (const none of [undefined, null, []]) {
+      props.data = none;
+      flushSync();
+      expect(marks()).toEqual([]);
+    }
+    const rows = [
+      { t: 0, v: 1 },
+      { t: 1, v: 3 },
+    ];
+    props.data = rows;
+    flushSync();
+    const [lines, rules] = marks();
+    expect(lines!.table!.length).toBe(2);
+    expect(rules!.table).toBe(lines!.table);
+    props.width = 500;
+    flushSync();
+    expect(marks()[0]).toBe(lines);
+    props.data = [...rows, { t: 2, v: 2 }];
+    flushSync();
+    expect(marks()[0]!.table!.length).toBe(3);
+  });
+
   it("shows the pointer over clickable items while onclick listens, as handlers and options change", async () => {
     const props = lines({ options: { interaction: { clickable: true } } });
     const chart = () => props.chart;

@@ -1,4 +1,5 @@
 import { bisect } from "../data/bisect.ts";
+import type { SchemaIn, TableData } from "../data/row-view.ts";
 import type { CategoryField, NumberField, Schema, Table } from "../data/table.ts";
 import {
   ArcPath,
@@ -690,9 +691,9 @@ export class SunburstMark extends HierarchyMark<SunburstSpec> {
  * sunburst(sales, { path: ["region", "country"], value: "revenue" })
  * ```
  */
-export function sunburst<S extends Schema>(
-  table: Table<S>,
-  options: SunburstOptions<S>,
-): TableMark<Frozen<SunburstSpec>, S> {
-  return tableMark(SunburstMark, "sunburst", SUNBURST_NAMES, table, options);
+export function sunburst<D extends TableData>(
+  data: D,
+  options: SunburstOptions<SchemaIn<D>>,
+): TableMark<Frozen<SunburstSpec>, SchemaIn<D>> {
+  return tableMark(SunburstMark, "sunburst", SUNBURST_NAMES, data, options);
 }

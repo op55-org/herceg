@@ -7,24 +7,28 @@ import type {
   CustomOptions,
   GuideOptions,
   Chart as HercegChart,
+  MarkData,
   Panels,
   RegionDataOptions,
   RegionOptions,
-  RowView,
   RuleDataOptions,
   RuleOptions,
   Schema,
-  Table,
+  SchemaIn,
+  TableData,
   TextDataOptions,
   TextOptions,
 } from "herceg";
+import { lacksRows } from "herceg/internal";
 import { getContext, setContext } from "svelte";
 import type { Attachment } from "svelte/attachments";
 
-/** Props of a mark component: the mark's options plus the table it reads. */
-export type WithData<O, S extends Schema> = O & { data: Table<S> };
-/** Props of marks that show a table's rows or a row view's. */
-export type WithRows<O, S extends Schema> = O & { data: Table<S> | RowView<S> };
+/**
+ * Props of a mark component: the mark's options, and its `data`, a table,
+ * an array of row objects, or for marks showing rows a row view. While it is
+ * undefined, null, or an array of no rows, the chart is without the mark.
+ */
+export type WithData<O, D> = O & { data: D | null | undefined };
 
 // Annotations and custom marks draw from constants, or from `data` and its
 // fields. Their components are generic in the table rather than its schema,
@@ -32,17 +36,17 @@ export type WithRows<O, S extends Schema> = O & { data: Table<S> | RowView<S> };
 // callbacks such as `draw`.
 
 type NoData = { data?: undefined };
-export type RuleProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? RuleDataOptions<S>
+export type RuleProps<T> = { data?: T | null | undefined } & (T extends TableData
+  ? RuleDataOptions<SchemaIn<T>>
   : RuleOptions & NoData);
-export type RegionProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? RegionDataOptions<S>
+export type RegionProps<T> = { data?: T | null | undefined } & (T extends TableData
+  ? RegionDataOptions<SchemaIn<T>>
   : RegionOptions & NoData);
-export type TextProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? TextDataOptions<S>
+export type TextProps<T> = { data?: T | null | undefined } & (T extends TableData
+  ? TextDataOptions<SchemaIn<T>>
   : TextOptions & NoData);
-export type CustomProps<T> = { data?: T } & (T extends Table<infer S extends Schema>
-  ? CustomDataOptions<S>
+export type CustomProps<T> = { data?: T | null | undefined } & (T extends MarkData
+  ? CustomDataOptions<SchemaIn<T>>
   : CustomOptions & NoData);
 
 /** What a <Custom> component's mark calls. */
@@ -83,8 +87,11 @@ export function built<T extends object = ChartMark>(make: () => T): T | Refused 
 interface MarkEntry {
   /** The component's anchor element, in template order among the others. */
   readonly node: Element;
-  /** The component's current mark, or what refused it; reading it tracks the component's props. */
-  readonly mark: ChartMark | Refused;
+  /**
+   * The component's current mark, what refused it, or undefined while its
+   * data has no rows; reading it tracks the component's props.
+   */
+  readonly mark: ChartMark | Refused | undefined;
 }
 
 /** A mounted guide component (<Legend>) as <Chart> sees it. */
@@ -155,15 +162,16 @@ export function partAnchor(name: string, part: (node: Element) => Entry): Attach
 export function markAnchor<D, O>(
   name: string,
   make: (data: D, options: O) => ChartMark,
-  props: () => O & { data: D },
+  props: () => WithData<O, D>,
 ): Attachment {
   const inPanel = panelled(name);
-  const mark = $derived(
-    built(() => {
+  const mark = $derived.by(() => {
+    if (lacksRows(props())) return undefined;
+    return built(() => {
       const { data, ...options } = props();
-      return make(data, inPanel(plain(options)) as O);
-    }),
-  );
+      return make(data as D, inPanel(plain(options)) as O);
+    });
+  });
   return partAnchor(name, (node) => ({
     node,
     get mark() {
@@ -231,7 +239,10 @@ export function plain(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(plain);
   if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
     const object = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(object).map((key) => [key, plain(object[key])]));
+    return Object.fromEntries(
+      // A network's nodes as they are: their array names their table.
+      Object.keys(object).map((key) => [key, key === "nodes" ? object[key] : plain(object[key])]),
+    );
   }
   return value;
 }

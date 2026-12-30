@@ -1,5 +1,5 @@
 import type { NumericArray } from "../data/column.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { segmentDrawing } from "../draw/segments.ts";
 import type { Breaks } from "../lod/m4.ts";
@@ -653,10 +653,10 @@ function swap(s: Series): Series {
  * errorbar(fits, { y: "model", x1: "lower", x2: "upper", cap: 0 })
  * ```
  */
-export function errorbar<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: ErrorBarOptions<S>,
-): TableMark<Frozen<ErrorBarSpec>, S> {
+export function errorbar<D extends MarkData>(
+  data: D,
+  options: ErrorBarOptions<SchemaIn<D>>,
+): TableMark<Frozen<ErrorBarSpec>, SchemaIn<D>> {
   return tableMark(ErrorBarMark, "errorbar", ERRORBAR_NAMES, data, options);
 }
 

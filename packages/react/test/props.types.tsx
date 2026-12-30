@@ -113,45 +113,51 @@ type First<C> = C extends { (props: infer P): null; (props: never): null } ? P :
 type Children = { children?: ReactNode };
 type Table_ = Table<Mixed>;
 
-true satisfies Takes<PropsOf<typeof Area<Mixed>>, MarkProps<typeof area<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Bar<Mixed>>, MarkProps<typeof bar<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Boxen<Mixed>>, MarkProps<typeof boxen<Mixed>>>;
-true satisfies Takes<PropsOf<typeof BoxPlot<Mixed>>, MarkProps<typeof boxplot<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Candlestick<Mixed>>, MarkProps<typeof candlestick<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Contour<Mixed>>, MarkProps<typeof contour<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Area<Table_>>, MarkProps<typeof area<Table_>>>;
+true satisfies Takes<PropsOf<typeof Bar<Table_>>, MarkProps<typeof bar<Table_>>>;
+true satisfies Takes<PropsOf<typeof Boxen<Table_>>, MarkProps<typeof boxen<Table_>>>;
+true satisfies Takes<PropsOf<typeof BoxPlot<Table_>>, MarkProps<typeof boxplot<Table_>>>;
+true satisfies Takes<PropsOf<typeof Candlestick<Table_>>, MarkProps<typeof candlestick<Table_>>>;
+true satisfies Takes<PropsOf<typeof Contour<Table_>>, MarkProps<typeof contour<Table_>>>;
 true satisfies Takes<PropsOf<typeof Custom<undefined>>, CustomOptions & { data?: undefined }>;
-true satisfies Takes<PropsOf<typeof Custom<Table_>>, CustomDataOptions<Mixed> & { data: Table_ }>;
-true satisfies Takes<PropsOf<typeof Dendrogram<Mixed>>, MarkProps<typeof dendrogram<Mixed>>>;
-true satisfies Takes<PropsOf<typeof ErrorBar<Mixed>>, MarkProps<typeof errorbar<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Funnel<Mixed>>, MarkProps<typeof funnel<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Gauge<Mixed>>, MarkProps<typeof gauge<Mixed>>>;
-true satisfies Takes<PropsOf<typeof GeoPoint<Mixed>>, MarkProps<typeof geopoint<Mixed>>>;
-true satisfies Takes<PropsOf<typeof GeoShape<Mixed>>, MarkProps<typeof geoshape<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Graph<Mixed, Mixed>>, MarkProps<typeof graph<Mixed, Mixed>>>;
-true satisfies Takes<PropsOf<typeof Heatmap<Mixed>>, MarkProps<typeof heatmap<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Hexbin<Mixed>>, MarkProps<typeof hexbin<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Histogram<Mixed>>, MarkProps<typeof histogram<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Line<Mixed>>, MarkProps<typeof line<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Line3D<Mixed>>, MarkProps<typeof line3d<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Pie<Mixed>>, MarkProps<typeof pie<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Point<Mixed>>, MarkProps<typeof point<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Point3D<Mixed>>, MarkProps<typeof point3d<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Radar<Mixed>>, MarkProps<typeof radar<Mixed>>>;
+true satisfies Takes<
+  PropsOf<typeof Custom<Table_>>,
+  CustomDataOptions<Mixed> & { data: Table_ | null | undefined }
+>;
+true satisfies Takes<PropsOf<typeof Dendrogram<Table_>>, MarkProps<typeof dendrogram<Table_>>>;
+true satisfies Takes<PropsOf<typeof ErrorBar<Table_>>, MarkProps<typeof errorbar<Table_>>>;
+true satisfies Takes<PropsOf<typeof Funnel<Table_>>, MarkProps<typeof funnel<Table_>>>;
+true satisfies Takes<PropsOf<typeof Gauge<Table_>>, MarkProps<typeof gauge<Table_>>>;
+true satisfies Takes<PropsOf<typeof GeoPoint<Table_>>, MarkProps<typeof geopoint<Table_>>>;
+true satisfies Takes<PropsOf<typeof GeoShape<Table_>>, MarkProps<typeof geoshape<Table_>>>;
+true satisfies Takes<
+  PropsOf<typeof Graph<Table_, Table_>>,
+  MarkProps<typeof graph<Table_, Table_>>
+>;
+true satisfies Takes<PropsOf<typeof Heatmap<Table_>>, MarkProps<typeof heatmap<Table_>>>;
+true satisfies Takes<PropsOf<typeof Hexbin<Table_>>, MarkProps<typeof hexbin<Table_>>>;
+true satisfies Takes<PropsOf<typeof Histogram<Table_>>, MarkProps<typeof histogram<Table_>>>;
+true satisfies Takes<PropsOf<typeof Line<Table_>>, MarkProps<typeof line<Table_>>>;
+true satisfies Takes<PropsOf<typeof Line3D<Table_>>, MarkProps<typeof line3d<Table_>>>;
+true satisfies Takes<PropsOf<typeof Pie<Table_>>, MarkProps<typeof pie<Table_>>>;
+true satisfies Takes<PropsOf<typeof Point<Table_>>, MarkProps<typeof point<Table_>>>;
+true satisfies Takes<PropsOf<typeof Point3D<Table_>>, MarkProps<typeof point3d<Table_>>>;
+true satisfies Takes<PropsOf<typeof Radar<Table_>>, MarkProps<typeof radar<Table_>>>;
 true satisfies Takes<First<typeof Region>, RegionOptions>;
-true satisfies Takes<PropsOf<typeof Region<Mixed>>, MarkProps<typeof region<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Rug<Mixed>>, MarkProps<typeof rug<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Segment<Mixed>>, MarkProps<typeof segment<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Region<Table_>>, MarkProps<typeof region<Table_>>>;
+true satisfies Takes<PropsOf<typeof Rug<Table_>>, MarkProps<typeof rug<Table_>>>;
+true satisfies Takes<PropsOf<typeof Segment<Table_>>, MarkProps<typeof segment<Table_>>>;
 true satisfies Takes<First<typeof Rule>, RuleOptions>;
-true satisfies Takes<PropsOf<typeof Rule<Mixed>>, MarkProps<typeof rule<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Sankey<Mixed>>, MarkProps<typeof sankey<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Sunburst<Mixed>>, MarkProps<typeof sunburst<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Surface<Mixed>>, MarkProps<typeof surface<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Rule<Table_>>, MarkProps<typeof rule<Table_>>>;
+true satisfies Takes<PropsOf<typeof Sankey<Table_>>, MarkProps<typeof sankey<Table_>>>;
+true satisfies Takes<PropsOf<typeof Sunburst<Table_>>, MarkProps<typeof sunburst<Table_>>>;
+true satisfies Takes<PropsOf<typeof Surface<Table_>>, MarkProps<typeof surface<Table_>>>;
 true satisfies Takes<First<typeof Text>, TextOptions>;
-true satisfies Takes<PropsOf<typeof Text<Mixed>>, MarkProps<typeof text<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Treemap<Mixed>>, MarkProps<typeof treemap<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Tree<Mixed>>, MarkProps<typeof tree<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Violin<Mixed>>, MarkProps<typeof violin<Mixed>>>;
-true satisfies Takes<PropsOf<typeof Waterfall<Mixed>>, MarkProps<typeof waterfall<Mixed>>>;
+true satisfies Takes<PropsOf<typeof Text<Table_>>, MarkProps<typeof text<Table_>>>;
+true satisfies Takes<PropsOf<typeof Treemap<Table_>>, MarkProps<typeof treemap<Table_>>>;
+true satisfies Takes<PropsOf<typeof Tree<Table_>>, MarkProps<typeof tree<Table_>>>;
+true satisfies Takes<PropsOf<typeof Violin<Table_>>, MarkProps<typeof violin<Table_>>>;
+true satisfies Takes<PropsOf<typeof Waterfall<Table_>>, MarkProps<typeof waterfall<Table_>>>;
 
 true satisfies Takes<
   PropsOf<typeof Columns>,
@@ -184,7 +190,7 @@ true satisfies Takes<PropsOf<typeof Anchor>, AnchorOptions & Children>;
 
 // Bars' labels stand their offset from their bar's edge, centered ones taking
 // none; legends take a room on their side, as axes do.
-type BarLabelsProp = Exclude<PropsOf<typeof Bar<Mixed>>["labels"], boolean | undefined>;
+type BarLabelsProp = Exclude<PropsOf<typeof Bar<Table_>>["labels"], boolean | undefined>;
 ({ place: { outside: false, offset: 6 } }) satisfies BarLabelsProp;
 // @ts-expect-error a centered label stands at its bar's middle
 ({ place: { attachment: "center", offset: 6 } }) satisfies BarLabelsProp;
@@ -193,14 +199,14 @@ type BarLabelsProp = Exclude<PropsOf<typeof Bar<Mixed>>["labels"], boolean | und
   boolean | undefined
 >;
 // Names outside the plot take a room of their own; inside ones take none.
-type LineLabelsProp = Exclude<PropsOf<typeof Line<Mixed>>["labels"], boolean | undefined>;
+type LineLabelsProp = Exclude<PropsOf<typeof Line<Table_>>["labels"], boolean | undefined>;
 ({ at: "last", place: { outside: true, offset: 8, room: 64 } }) satisfies LineLabelsProp;
 // @ts-expect-error labels inside the plot take no room
 ({ at: "last", place: { offset: 8, room: 64 } }) satisfies LineLabelsProp;
 // A mark's label is placed by its baseline; bars' labels, which fit their bars, are not.
 ({ at: "last", style: { verticalAlign: "baseline" } }) satisfies LineLabelsProp;
 ({ text: "now", style: { verticalAlign: "baseline", lineHeight: 1.2 } }) satisfies Exclude<
-  PropsOf<typeof Text<Mixed>>["label"],
+  PropsOf<typeof Text<Table_>>["label"],
   string | undefined
 >;
 // @ts-expect-error bars' labels fit their bars, placed by no point

@@ -10,7 +10,7 @@
 import { bisect } from "../data/bisect.ts";
 import type { NumericArray } from "../data/column.ts";
 import { positions as inOrder } from "../data/order.ts";
-import type { RowView } from "../data/row-view.ts";
+import type { MarkData, RowView, SchemaIn } from "../data/row-view.ts";
 import type { CategoryField, NumberField, PositionField, Schema, Table } from "../data/table.ts";
 import { connectorDrawing } from "../draw/connectors.ts";
 import { labelHalo } from "../draw/label-halo.ts";
@@ -1210,10 +1210,10 @@ function ordered(rows: MarkRows, positions: NumericArray, categorical: boolean):
  * waterfall(accounts, { x: "stage", y: "amount", measure: "role" })
  * ```
  */
-export function waterfall<S extends Schema>(
-  data: Table<S> | RowView<S>,
-  options: WaterfallOptions<S>,
-): TableMark<Frozen<WaterfallSpec>, S> {
+export function waterfall<D extends MarkData>(
+  data: D,
+  options: WaterfallOptions<SchemaIn<D>>,
+): TableMark<Frozen<WaterfallSpec>, SchemaIn<D>> {
   refuseOptions(options);
   return tableMark(WaterfallMark, "waterfall", WATERFALL_NAMES, data, options);
 }

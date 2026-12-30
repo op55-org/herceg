@@ -42,8 +42,9 @@ y axes, the options they share, encodings, annotations, and custom marks.
 What each mark supports (facets, zoom, brushing, legend toggles, animation,
 ...) is in [one table](support.md).
 
-In TypeScript a mark is a function of a table and options:
-`line(table, { x, y })`. In Python, a helper makes a chart of one mark
+In TypeScript a mark is a function of a table, or an array of [row
+objects](data.md#rows), and options: `line(table, { x, y })`. In Python, a
+helper makes a chart of one mark
 (`hg.line(df, x=, y=)`), and `hg.Chart(df)` composes marks with methods
 (`.line(x=, y=)`), each returning the chart. Python spells options in
 snake_case; the meaning is the same.

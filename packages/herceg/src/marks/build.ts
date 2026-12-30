@@ -3,8 +3,8 @@
 // Their options' types check field names against the table's schema; marks
 // work on the erased schema.
 
-import type { RowView } from "../data/row-view.ts";
-import type { Schema, Table } from "../data/table.ts";
+import type { MarkData, RowView, TableData } from "../data/row-view.ts";
+import { type Schema, type Table, tableOf } from "../data/table.ts";
 import { listed, made, type Names, refuseUnknown } from "../options/refuse.ts";
 import type { Frozen } from "../spec/spec.ts";
 import type { MarkIdentity, TableMark } from "./mark.ts";
@@ -69,9 +69,9 @@ export function specOf<Spec extends { type: string }>(
   return spec as Spec;
 }
 
-/** The table of a mark's `data`, and the view of its rows when it is given one. */
-export function sourceOf<S extends Schema>(data: Table<S> | RowView<S>): [Table, RowView?] {
-  return (isRowView(data) ? [data.source, data] : [data]) as unknown as [Table, RowView?];
+/** The table of the `data` given a mark `type`, and the view of its rows when it is given one. */
+export function sourceOf(data: MarkData, type: string): [Table, RowView?] {
+  return isRowView(data) ? [data.source, data] : [tableOf(data, `${type} data`)];
 }
 
 /**
@@ -86,12 +86,13 @@ export function tableMark<Spec extends MarkIdentity, S extends Schema>(
   ) => { readonly spec: Frozen<Spec>; readonly table: Table },
   type: Spec["type"],
   names: Names,
-  data: Table<S> | RowView<S>,
+  data: MarkData,
   options: object,
   settle?: (spec: Spec) => void,
 ): TableMark<Frozen<Spec>, S> {
   // Marks of whole tables take no views.
-  const [table, view] = names[1] === "rows" ? sourceOf(data) : [data as unknown as Table];
+  const [table, view] =
+    names[1] === "rows" ? sourceOf(data, type) : [tableOf(data as TableData, `${type} data`)];
   const spec = specOf<Spec>(type, names, options, table);
   settle?.(spec);
   return made(new Kind(spec, table, view) as unknown as TableMark<Frozen<Spec>, S>, type, options);
