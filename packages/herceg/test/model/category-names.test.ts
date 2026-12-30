@@ -187,20 +187,22 @@ describe("category names along x", () => {
     expect(names(model.scene(estimateText))).toEqual(names(build(chart(SHOP), 500).scene));
   });
 
-  it("are cut in the middle where two would read alike, beside a plot and turned under it", () => {
-    const centers = ["East", "West", "Midlands"].map((name) => `Distribution Center ${name}`);
-    const data = table({ name: centers, v: [3, 2, 1] });
+  it("show what sets them apart where their ends are cut, beside a plot and turned under it", () => {
+    const centers = ["East", "West"].map((name) => `Distribution Center ${name} Warehouse`);
+    const data = table({ name: [...centers, "Distribution Hub"], v: [3, 2, 1] });
+    const beside = (own: object) => {
+      const { scene } = build({ marks: [bar(data, { x: "v", y: "name" })], ...own }, 304);
+      const left = scene.panels[0]!.axes.find(({ side }) => side === "left")!;
+      return left.ticks.map(({ label }) => label);
+    };
     for (const own of [{}, { guides: [axis({ scale: "x" }), axis({ scale: "y" })] }]) {
-      const under = build({ marks: [bar(data, { x: "name", y: "v" })], ...own }, 160).scene;
-      const beside = build({ marks: [bar(data, { x: "v", y: "name" })], ...own }, 304).scene;
-      const left = beside.panels[0]!.axes.find(({ side }) => side === "left")!;
-      expect(names(under)).toEqual(["Distri…r East", "Distrib…r West", "Distrib…idlands"]);
-      expect(left.ticks.map(({ label }) => label)).toEqual([
-        "Distrib…er East",
-        "Distrib…er West",
-        "Distrib…idlands",
-      ]);
+      const under = build({ marks: [bar(data, { x: "name", y: "v" })], ...own }, 180).scene;
+      expect(names(under)).toEqual(["Distri…East…", "Distri…West…", "Distribution H…"]);
+      expect(beside(own)).toEqual(["Distri…East W…", "Distri…West W…", "Distribution H…"]);
     }
+    // In a room narrower than their share, too.
+    const narrow = { guides: [axis({ scale: "y", room: 70 })] };
+    expect(beside(narrow)).toEqual(["Dist…Eas…", "Dis…Wes…", "Distr…Hub"]);
     // On one line, as those cut at their ends are, which are placed by theirs.
     const halls = Array.from({ length: 8 }, (_, i) => `Distribution center East\nH${i}`);
     const rows = table({ name: halls, v: halls.map((_, i) => i) });

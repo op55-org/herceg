@@ -675,8 +675,8 @@ export function planBandAxis(
     }
     if (meet) continue;
     const written = ticks.map((i) => texts[i]!);
-    const shown = fitApart(written, (k, middle) =>
-      middle ? fitText(written[k]!, most, measure, paint.css, false, true) : names[ticks[k]!]!,
+    const shown = fitApart(written, (k, from) =>
+      from ? fitText(written[k]!, most, measure, paint.css, false, from) : names[ticks[k]!]!,
     );
     return { scale, ticks, labels: shown, texts, every, most };
   }

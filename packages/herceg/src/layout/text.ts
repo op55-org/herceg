@@ -5,6 +5,7 @@
 import { bisect } from "../data/bisect.ts";
 import type { Rect, SegmentsItem, TextItem } from "../scene/scene.ts";
 import { haloOf, type ResolvedHalo, type TextPaint } from "../style/style.ts";
+import { graphemeClusters } from "./graphemes.ts";
 
 /**
  * Returns the width in CSS pixels of `text` drawn with a CSS `font`: of
@@ -362,9 +363,10 @@ export function forgetShapes(measure: MeasureText): void {
 /**
  * `text` shortened with an ellipsis, if needed, to at most `width` pixels;
  * with `cut`, text goes on past it (lines left out), so it ends with one
- * even where it fits, and with `middle`, its end is kept as its beginning
- * is, on one line. The ellipsis is "…", or "..." in fonts `measure` refuses it in
- * (supplied fonts without one, which exports would refuse).
+ * even where it fits. Where that hides the character at `from`, as much is
+ * kept from there on as of its beginning, on one line ("Distri…East W…").
+ * The ellipsis is "…", or "..." in fonts `measure` refuses it in (supplied
+ * fonts without one, which exports would refuse).
  */
 export function fitText(
   text: string,
@@ -372,35 +374,87 @@ export function fitText(
   measure: MeasureText,
   font: string,
   cut = false,
-  middle = false,
+  from = 0,
 ): string {
   if (!cut && measure(text, font) <= width) return text;
   const ellipsis = ellipsisIn(measure, font);
-  // Cut between code points so surrogate pairs stay whole.
-  const characters = Array.from(middle ? oneLineText(text) : text);
-  const shortened = (n: number) => {
-    const ending = middle ? n >> 1 : 0;
-    const end = characters.slice(characters.length - ending).join("");
-    return `${characters
-      .slice(0, n - ending)
-      .join("")
-      .trimEnd()}${ellipsis}${end.trimStart()}`;
-  };
+  // Cut between the characters people read: emoji of several stay whole.
+  const characters = [...graphemeClusters(text)];
+  const all = characters.length;
+  const some = (start: number, end: number) => characters.slice(start, end).join("");
   // The most characters that fit, fewer than all unless cut.
-  const most = characters.length - (cut ? 0 : 1);
-  return shortened(bisect(most, (k) => measure(shortened(k + 1), font) <= width));
+  const most = all - (cut ? 0 : 1);
+  const longest = (shortened: (n: number) => string, least = 0) => {
+    const fits = (n: number) => measure(shortened(n), font) <= width;
+    const low = least && least <= most && fits(least) ? least : 0;
+    return shortened(low + bisect(most - low, (k) => fits(low + k + 1)));
+  };
+  const ended = longest((n) => some(0, n).trimEnd() + ellipsis);
+  if (!from || ended.startsWith(text.slice(0, from + 1))) return ended;
+  // The character `from` is in, or the first after it that is no space.
+  let apart = 0;
+  let left = from;
+  while (apart < all && left >= characters[apart]!.length) left -= characters[apart++]!.length;
+  while (apart < all && !characters[apart]!.trim()) apart++;
+  // From as many as reach the text's end on, there is one ellipsis fewer.
+  return longest(
+    (n) => {
+      if (n < 2) return ended;
+      const rest = n >> 1;
+      const start = Math.min(apart, all - rest);
+      const end = start + rest < all ? ellipsis : "";
+      const kept = some(start, start + rest).trim();
+      return oneLineText(some(0, n - rest).trimEnd() + ellipsis + kept + end);
+    },
+    2 * (all - apart),
+  );
 }
 
 /**
- * `texts` as `fit` shortens them, the k-th at its end, or all in their
- * middles where two would read alike otherwise ("Department…").
+ * `text` shortened to `width` pixels as `fitText` does, line by line, the
+ * line `from` is in from there: lines where not even the ellipsis fits are
+ * left out, and text none of whose lines fit is left out whole.
+ */
+export function fitLines(
+  text: string,
+  width: number,
+  measure: MeasureText,
+  font: string,
+  from = 0,
+): string {
+  let start = 0;
+  const lines = text.split("\n").map((line) => {
+    const at = from - start;
+    start += line.length + 1;
+    const apart = at > 0 && at <= line.length ? at : 0;
+    const shown = fitText(line, width, measure, font, false, apart);
+    return measure(shown, font) <= width ? shown : "";
+  });
+  return lines.some((line) => line) ? lines.join("\n") : "";
+}
+
+/**
+ * `texts` as `fit` shortens the k-th, given the first character it differs
+ * in from the one most like it (`fitText`'s `from`), so that both do not
+ * read "Department…".
  */
 export function fitApart(
   texts: readonly string[],
-  fit: (k: number, middle: boolean) => string,
+  fit: (k: number, from: number) => string,
 ): string[] {
-  const fitted = texts.map((_, k) => fit(k, false));
-  return new Set(fitted).size < new Set(texts).size ? texts.map((_, k) => fit(k, true)) : fitted;
+  const fitted = texts.map((_, k) => fit(k, 0));
+  if (fitted.every((name, k) => name === texts[k])) return fitted;
+  const apart = new Map<string, number>();
+  // In order, the one most like each is beside it.
+  let last = "";
+  for (const text of [...new Set(texts)].sort()) {
+    let shared = 0;
+    while (shared < last.length && text[shared] === last[shared]) shared++;
+    apart.set(text, shared);
+    if (shared > (apart.get(last) ?? 0)) apart.set(last, shared);
+    last = text;
+  }
+  return texts.map((text, k) => fit(k, apart.get(text)!));
 }
 
 /**

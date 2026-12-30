@@ -10,10 +10,11 @@
 
 import { claimFaces } from "../dom/font-claims.ts";
 import { fallbackMeasure, registerFonts } from "../dom/fonts.ts";
+import { graphemeClusters } from "../layout/graphemes.ts";
 import { fallingBack, type MeasureText, parseFont, widestLine } from "../layout/text.ts";
 import { checkCoverage } from "../render/coverage.ts";
 import { PdfFontResolver } from "../render/pdf-font-embed.ts";
-import { checkSimpleText, graphemeClusters } from "./clusters.ts";
+import { checkSimpleText } from "./clusters.ts";
 import { EMBED_FONTS, type PageFonts, USE_FONTS } from "./prepared.ts";
 import { parseSfnt, type SfntFont } from "./sfnt.ts";
 
@@ -127,10 +128,6 @@ class FontRegistry implements Fonts {
   readonly #name = `fonts ${++prepared}`;
   #families = new Map<string, Face[]>();
   #orders = new Map<string, Face[]>();
-  #segmenter =
-    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-      ? new Intl.Segmenter("und", { granularity: "grapheme" })
-      : undefined;
 
   constructor(sources: readonly FontSource[]) {
     if (!Array.isArray(sources) || !sources.length)
@@ -229,7 +226,7 @@ class FontRegistry implements Fonts {
     // NFC composition handles simple accents without mark positioning. The
     // selected face must cover the original scalars and the composed glyph;
     // ToUnicode retains the original sequence, including decomposed input.
-    for (let sequence of graphemeClusters(text, this.#segmenter)) {
+    for (let sequence of graphemeClusters(text)) {
       const original = Array.from(sequence, (char) => char.codePointAt(0)!);
       const combining = /\p{Mark}/u.test(sequence);
       const normalized = combining ? sequence.normalize("NFC") : sequence;

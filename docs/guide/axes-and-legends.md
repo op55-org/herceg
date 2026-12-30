@@ -764,8 +764,9 @@ no fewer fit so. Two kinds of names are left out rather than turned:
 - names of a chart too low to leave its plots 48 px beside turned ones, whose
   long ones are shortened to 30% of the width.
 
-Names are shortened at their ends, or all in the middle where two would read
-alike otherwise ("Distrib…er East", "Distrib…er West"), beside a y axis too.
+Names are shortened at their ends, or where that would hide what sets one
+apart from the name most like it, before that ("Distri…East W…",
+"Distri…West W…"), beside a y axis too.
 Tooltips and the keyboard read every name whole.
 
 Panels sharing the axis write its names alike, and a live chart goes back to

@@ -5,6 +5,8 @@ import { anchorBlock } from "../../src/layout/block.ts";
 import {
   canvasMeasurer,
   estimateText,
+  fitApart,
+  fitLines,
   fitText,
   fontKind,
   type MeasuringContext,
@@ -359,6 +361,34 @@ describe("wrapped text", () => {
     expect(lines("one two three four", 90, 2)).toEqual(["one two", "three..."]);
     expect(lines("one two three four", 70, 2)).toEqual(["one two", "thre..."]);
     expect(fitText("abcdefgh", 60, refusing, "10px sans-serif")).toBe("abc...");
+  });
+
+  it.each([true, false])("cuts no emoji of several code points (Intl: %s)", (native) => {
+    if (!native) vi.stubGlobal("Intl", undefined);
+    for (const emoji of ["👩🏽‍🚀", "🇬🇧"]) {
+      const text = `${emoji.repeat(4)}a`;
+      for (let width = 10; width < tens(text); width += 10)
+        for (const from of [0, emoji.length * 2 + 3]) {
+          const shown = fitText(text, width, tens, "10px sans-serif", false, from);
+          expect(shown.replaceAll(emoji, "")).toMatch(/^…a?…?$/);
+        }
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it("shows what sets two apart, on the line it is on, in as much of them as fits", () => {
+    const apart = (texts: string[], width: number, measure = tens) =>
+      fitApart(texts, (k, from) => fitLines(texts[k]!, width, measure, "10px sans-serif", from));
+    expect(apart(["longcategory\nAX1234", "longcategory\nAY1234"], 40)).toEqual([
+      "lon…\nAX1…",
+      "lon…\nAY1…",
+    ]);
+    // Reaching their ends takes one ellipsis less.
+    const refusing = (text: string) => {
+      if (text.includes("…")) throw new Error("no glyph");
+      return tens(text);
+    };
+    expect(apart(["District AA", "District BB"], 70, refusing)).toEqual(["Di...AA", "Di...BB"]);
   });
 
   it("leaves a line blank where not even an ellipsis fits", () => {

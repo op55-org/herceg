@@ -2,8 +2,9 @@
 // once, for every chart using them, so text draws in what it was measured
 // in. Part of the font registry's code (herceg/fonts), not the chart's.
 
-import { checkSimpleText, graphemeClusters } from "../fonts/clusters.ts";
+import { checkSimpleText } from "../fonts/clusters.ts";
 import type { FontSource } from "../fonts/registry.ts";
+import { graphemeClusters } from "../layout/graphemes.ts";
 import { canvasMeasurer, type MeasureText, parseFont, widestLine } from "../layout/text.ts";
 import { faceKey } from "./font-claims.ts";
 import { facesLoaded, measurer } from "./measurers.ts";
@@ -32,10 +33,6 @@ export function fallbackMeasure(document: Document): MeasureText {
     const canvas: MeasureText = context
       ? canvasMeasurer(context)
       : (text, css) => text.length * 0.6 * parseFont(css).size;
-    const segmenter =
-      typeof Intl.Segmenter === "function"
-        ? new Intl.Segmenter("und", { granularity: "grapheme" })
-        : undefined;
     // Shaped runs, rare, are measured as SVG text unkerned and unligated:
     // in a document, laid out, then removed.
     const shaped: MeasureText = (run, css) => {
@@ -60,7 +57,7 @@ export function fallbackMeasure(document: Document): MeasureText {
       if (width === undefined) {
         width = 0;
         let run = "";
-        for (const cluster of graphemeClusters(text, segmenter)) {
+        for (const cluster of graphemeClusters(text)) {
           try {
             checkSimpleText(cluster);
           } catch {

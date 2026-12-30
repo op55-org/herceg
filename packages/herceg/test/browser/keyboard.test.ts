@@ -958,11 +958,13 @@ describe("the keyboard tooltip", () => {
 
 describe("category names shortened on their axis", () => {
   it("are read, shown, and reported whole, where two are drawn alike", async () => {
-    // Alike at both ends, which are what is drawn of them.
-    const names = ["north", "south"].map((part) => `A region with a long name, ${part}, by shop`);
+    // Each shows its shop, which sets it apart from the one most like it, and not its region.
+    const names = ["north", "south"].flatMap((part) =>
+      [1, 2].map((shop) => `A region with a long name, ${part}, by shop ${shop}`),
+    );
     const chart = await mount(
       {
-        marks: [bar(table({ name: names, v: [1, 2] }), { x: "v", y: "name" })],
+        marks: [bar(table({ name: names, v: [1, 2, 3, 4] }), { x: "v", y: "name" })],
         guides: [axis({ scale: "y", labels: { overlap: "show" } })],
       },
       host(390, 260),
@@ -970,16 +972,17 @@ describe("category names shortened on their axis", () => {
     const drawn = [...chart.root.querySelectorAll("svg text")].filter((text) =>
       text.textContent?.startsWith("A region"),
     );
-    const [first, second] = drawn.map((text) => text.textContent!);
-    expect(drawn).toHaveLength(2);
-    expect(first).toContain("…");
-    expect(second).toBe(first);
+    const texts = drawn.map((text) => text.textContent!);
+    expect(texts).toHaveLength(4);
+    expect(texts[0]).toContain("…");
+    expect(texts[1]).not.toBe(texts[0]);
+    expect(texts.slice(2)).toEqual(texts.slice(0, 2));
 
     chart.root.focus();
     for (const [k, name] of names.entries()) {
       expect(await press(chart, "ArrowRight")).toContain(name);
       expect(tooltipOf(chart)!.textContent).toContain(name);
-      expect(tooltipOf(chart)!.textContent).not.toContain(names[1 - k]);
+      expect(tooltipOf(chart)!.textContent).not.toContain(names[(k + 2) % 4]);
     }
 
     const [clicks, hovers] = [heard(chart, "click"), heard(chart, "hover")];
@@ -988,7 +991,7 @@ describe("category names shortened on their axis", () => {
     for (const [k, name] of names.entries()) {
       const box = boxes[k]!;
       const at = [box.x - root.x + box.width / 2, box.y - root.y + box.height / 2] as const;
-      const target = { kind: "axisLabel", scale: "y", category: name, text: first };
+      const target = { kind: "axisLabel", scale: "y", category: name, text: texts[k] };
       pointer(chart, "pointermove", ...at);
       await expect.poll(() => hovers.at(-1)?.target).toMatchObject(target);
       pointer(chart, "pointerdown", ...at);

@@ -300,7 +300,7 @@ halos included). Cap heights come from OS/2 (hhea ascent otherwise).
 **The registry** (`fonts/registry.ts`) holds faces parsed once
 (`fonts/sfnt.ts`, `fonts/binary.ts`) and resolves text into glyph runs: the
 faces of a CSS family list and weight in order, each grapheme cluster
-(`fonts/clusters.ts`) in one face. Its `measure` (cached by font and text)
+(`layout/graphemes.ts`) in one face. Its `measure` (cached by font and text)
 is what every output lays out with when a chart has `fonts`, and every
 output sets text as it measures. Measuring reads only metrics and the
 character map (`head`, `hhea`, `hmtx`, `maxp`, `cmap`, `OS/2`), so CFF

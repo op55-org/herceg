@@ -504,41 +504,21 @@ function aroundText(
 }
 
 /**
- * How labels outside the plot of an axis with a `room`, in `label`, are
- * shortened to fit it as painted (boxes, and outlines or halos past them,
- * too): with an ellipsis, line by line, lines where not even the ellipsis
- * fits left out, and a label none of whose lines fit left out whole.
- * Undefined where the room leaves them as they are.
+ * The pixels `kit.fitLines` shortens labels outside the plot of an axis
+ * with a `room` to, in `label`, to fit it as painted: boxes, and outlines
+ * or halos past them, too. Undefined where the room leaves them as they are.
  */
-function roomFit(
+function roomWidth(
   kit: GuideKit,
   axis: { layers: readonly Layer[]; across: boolean; room?: Bounds | undefined },
   labels: TickLabelsSpec,
   label: TextPaint,
   gap: number,
-  measure: MeasureText,
-): ((text: string, middle?: boolean) => string) | undefined {
+): number | undefined {
   const { room } = axis;
   // Rows of labels along x are left out whole instead (see `rowsKept`).
   if (!room || labels.inside || axis.across) return undefined;
-  const width = room.max - aroundText(kit, axis.layers, labels, label, gap);
-  return (text, middle) => fitLines(kit, text, width, measure, label.css, middle);
-}
-
-/** `text` shortened to `width` pixels in font `css` as a room shortens labels (see `roomFit`). */
-function fitLines(
-  kit: GuideKit,
-  text: string,
-  width: number,
-  measure: MeasureText,
-  css: string,
-  middle?: boolean,
-): string {
-  const lines = text.split("\n").map((line) => {
-    const shown = kit.fitText(line, width, measure, css, false, middle);
-    return measure(shown, css) <= width ? shown : "";
-  });
-  return lines.some((line) => line) ? lines.join("\n") : "";
+  return room.max - aroundText(kit, axis.layers, labels, label, gap);
 }
 
 /**
@@ -1556,7 +1536,7 @@ function laidOwn(labels: TickLabelsSpec): boolean {
   return !!labels.inside || labels.rotation !== undefined || labels.overlap !== undefined;
 }
 
-/** How category names are shortened: to `most` pixels, whole or line by line as a room shortens labels (`fitLines`). */
+/** How category names are shortened: to `most` pixels, whole or line by line as a room shortens labels. */
 interface NamesFit {
   readonly most: number;
   readonly lines: boolean;
@@ -1594,32 +1574,38 @@ function namesFit(
 }
 
 /** Names as `namesOf` shortened them, by plan: a scene asks for each several times. */
-const shortened = new WeakMap<AxisPlan, { of: string; names: string[]; middles: string[] }>();
+const shortened = new WeakMap<AxisPlan, { of: string; names: Map<number, string> }>();
 
-/** The name of each of `plan`'s bands in font `css`, shortened as `fit` says, or in its `middle`. */
+/** The name of each of `plan`'s bands in font `css`, shortened as `fit` says, at its end or `from` where it parts from another. */
 function namesOf(
   kit: GuideKit,
   plan: AxisPlan,
   fit: NamesFit | undefined,
   css: string,
   measure: MeasureText,
-): (band: number, middle?: boolean) => string {
+): (band: number, from?: number) => string {
   const texts = plan.texts!;
   if (!fit) return (band) => texts[band]!;
   const { most, lines } = fit;
   const of = `${css} ${most} ${lines}`;
   let kept = shortened.get(plan);
   if (kept?.of !== of) {
-    kept = { of, names: [], middles: [] };
+    kept = { of, names: new Map() };
     shortened.set(plan, kept);
   }
-  const { names, middles } = kept;
-  return (band, middle) => {
-    const written = middle ? middles : names;
-    written[band] ??= lines
-      ? fitLines(kit, texts[band]!, most, measure, css, middle)
-      : kit.fitText(texts[band]!, most, measure, css, false, middle);
-    return written[band];
+  const { names } = kept;
+  return (band, from = 0) => {
+    const key = band + from * texts.length;
+    let name = names.get(key);
+    if (name === undefined) {
+      name = lines
+        ? kit.fitLines(texts[band]!, most, measure, css, from)
+        : kit.fitText(texts[band]!, most, measure, css, false, from);
+      // Left out where not even the ellipsis fits.
+      if (measure(name, css) > most) name = "";
+      names.set(key, name);
+    }
+    return name;
   };
 }
 
@@ -1720,7 +1706,11 @@ export function layered(
     const labels = layer.labels;
     // Shortened to a y axis' room first: what is left out hides and
     // reaches nothing.
-    const fit = labels ? roomFit(kit, axis, labels, label, gap, measure) : undefined;
+    const most = labels ? roomWidth(kit, axis, labels, label, gap) : undefined;
+    const fit =
+      most === undefined
+        ? undefined
+        : (text: string) => kit.fitLines(text, most, measure, label.css);
     // A category axis' own layer labels its categories, on any side: names
     // along y at the bands that keep them apart where they are drawn, and
     // turned or kept-apart ones chosen among all.
@@ -1745,11 +1735,10 @@ export function layered(
               }),
             );
       if (names) {
-        const written = namesOf(kit, plan, axis.names, label.css, measure);
-        const nameOf = (band: number, middle?: boolean) => {
-          const name = written(band, middle);
-          return fit ? fit(name, middle) : name;
-        };
+        // Whole names are shortened once, to the lesser width: `from` is a place in the whole.
+        const width = Math.min(axis.names?.most ?? Infinity, most ?? Infinity);
+        const shorter = width < Infinity ? { lines: true, ...axis.names, most: width } : undefined;
+        const nameOf = namesOf(kit, plan, shorter, label.css, measure);
         const all = labels && (labels.rotation !== undefined || labels.overlap !== undefined);
         const meet =
           all || (axis.across && !laid)
@@ -1783,7 +1772,7 @@ export function layered(
         const bands = ticks.map(({ value }) => value);
         const apart = kit.fitApart(
           bands.map((band) => names[band]!),
-          (k, middle) => (middle ? nameOf(bands[k]!, true) : ticks[k]!.label),
+          (k, from) => (from ? nameOf(bands[k]!, from) : ticks[k]!.label),
         );
         ticks = ticks.map((tick, k) => ({ ...tick, label: apart[k]! }));
       } else

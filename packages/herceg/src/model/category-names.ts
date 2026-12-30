@@ -6,6 +6,7 @@
 import {
   breakLine,
   fitApart,
+  fitLines,
   fitText,
   type MeasureText,
   nameHeight,
@@ -163,19 +164,16 @@ export function planNames(
   const ticks: number[] = [];
   for (let i = 0; i < texts.length; i += every) ticks.push(i);
   const written = ticks.map((i) => (angle ? oneLineText(texts[i]!) : texts[i]!));
-  const fit = (line: string, width: number, middle: boolean) =>
-    fitText(line, width - around, measure, paint.css, false, middle);
-  const labels = fitApart(written, (k, middle) => {
+  const labels = fitApart(written, (k, from) => {
     const text = written[k]!;
     if (angle) {
       // The room a name turned by 45 degrees has to the edge.
       const inside = Math.abs(scale.map(ticks[k]!) - edge) / sin - tall / 2;
-      return fit(text, angle === -45 ? Math.min(length, inside) : length, middle);
+      const width = (angle === -45 ? Math.min(length, inside) : length) - around;
+      return fitText(text, width, measure, paint.css, false, from);
     }
     if (way === 1) return brokenName(text, step, paint, measure).join("\n");
-    if (!cut) return text;
-    const lines = text.split("\n");
-    return lines.map((line) => fit(line, limit, middle)).join("\n");
+    return cut ? fitLines(text, limit - around, measure, paint.css, from) : text;
   });
   return {
     scale,

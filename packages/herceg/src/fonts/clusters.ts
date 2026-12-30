@@ -57,26 +57,3 @@ export function checkSimpleText(text: string): void {
     }
   }
 }
-
-/** Native extended graphemes, or conservative grouping for the admitted repertoire. */
-export function* graphemeClusters(text: string, segmenter?: Intl.Segmenter): Iterable<string> {
-  if (segmenter) {
-    for (const { segment } of segmenter.segment(text)) yield segment;
-    return;
-  }
-  // Grapheme_Extend includes the Lm halfwidth kana marks FF9E/FF9F and
-  // variation selectors. Other spacing modifier letters remain independent.
-  // Joiners and emoji modifiers are grouped here but refused by admission.
-  let cluster = "";
-  let joined = false;
-  for (const char of text) {
-    if (cluster && (joined || /\p{Mark}|\p{Grapheme_Extend}|\p{Emoji_Modifier}|\u200d/u.test(char)))
-      cluster += char;
-    else {
-      if (cluster) yield cluster;
-      cluster = char;
-    }
-    joined = char === "\u200d";
-  }
-  if (cluster) yield cluster;
-}
